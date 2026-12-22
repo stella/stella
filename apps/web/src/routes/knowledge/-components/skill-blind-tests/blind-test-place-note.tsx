@@ -1,27 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
-import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { Prose } from "@stll/ui/prose";
 
-import { rememberedRunTarget } from "@/features/chat/run-on-preference-store";
 import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
-/** Whose model answers; `cloud` while that is not known, or no model does. */
-const modelSource = (
-  availability: OrganizationAIAvailability | undefined,
-): "cloud" | "organization" | "stella" => {
-  if (!availability?.available) {
-    return "cloud";
-  }
-  return availability.orgConfigured ? "organization" : "stella";
-};
-
 /**
- * For a member who last chose their own computer to answer: a blind test does
- * not run there, and the texts of the matter go where this note says.
+ * Where the texts of the matter go. The availability is read from the same
+ * settings the start picks its model from; without a model it refuses the
+ * start itself, so nothing is said here.
  */
 export const BlindTestPlaceNote = ({
   organizationId,
@@ -29,19 +18,24 @@ export const BlindTestPlaceNote = ({
   organizationId: string;
 }) => {
   const tTests = useTranslations("knowledge.agentSkills.blindTests");
-  const isOnComputer = rememberedRunTarget(organizationId)?.kind === "local";
-  const view = queryView(
-    useQuery({
-      ...aiAvailabilityOptions({ organizationId }),
-      enabled: isOnComputer,
-    }),
-  );
+  const view = queryView(useQuery(aiAvailabilityOptions({ organizationId })));
   useQueryViewError(view, "BlindTestPlaceNote:availability");
-  return isOnComputer ? (
-    <Prose size="sm">
-      {tTests("notOnComputer", {
-        source: modelSource(view.type === "items" ? view.items : undefined),
+  if (view.type === "pending") {
+    // Holds the sentence's place, so the buttons below stay where they are.
+    return (
+      <div aria-hidden="true" className="invisible">
+        <Prose size="sm">{tTests("runsInCloud", { source: "stella" })}</Prose>
+      </div>
+    );
+  }
+  if (view.type !== "items" || !view.items.available) {
+    return null;
+  }
+  return (
+    <Prose size="sm" tone="muted">
+      {tTests("runsInCloud", {
+        source: view.items.orgConfigured ? "organization" : "stella",
       })}
     </Prose>
-  ) : null;
+  );
 };

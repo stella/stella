@@ -9,8 +9,6 @@ import {
   test,
 } from "bun:test";
 
-import { CHAT_CLOUD_RUN_TARGET } from "@stll/api-contract/chat-run-target";
-import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { SKILL_BLIND_TEST_LIMITS } from "@stll/api-contract/skill-blind-test";
@@ -40,8 +38,6 @@ const { workspaceFilesOptions } =
 const { toSafeId } = await import("@/lib/safe-id");
 const { aiAvailabilityOptions } =
   await import("@/lib/organization/ai-config-queries");
-const { rememberRunTarget } =
-  await import("@/features/chat/run-on-preference-store");
 const { BlindTestResults } = await import("./blind-test-results");
 const { skillBlindTestsOptions } =
   await import("@/lib/knowledge/skill-blind-test-queries");
@@ -79,7 +75,8 @@ const NO_TESTS: { tests: SkillBlindTestSummary[]; truncated: boolean } = {
 };
 
 type Seeded = {
-  availability?: OrganizationAIAvailability;
+  /** Null while it is still being read. */
+  availability?: OrganizationAIAvailability | null;
   listed?: typeof NO_TESTS;
 };
 
@@ -92,10 +89,12 @@ const renderWithFiles = (
   });
   queryClient.setQueryData(workspaceFilesOptions(MATTER_ID).queryKey, FILES);
   queryClient.setQueryData(LIST_KEY, listed);
-  queryClient.setQueryData(
-    aiAvailabilityOptions({ organizationId: "org" }).queryKey,
-    availability,
-  );
+  if (availability !== null) {
+    queryClient.setQueryData(
+      aiAvailabilityOptions({ organizationId: "org" }).queryKey,
+      availability,
+    );
+  }
   return render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
@@ -207,13 +206,6 @@ describe("the list of tests", () => {
 });
 
 describe("where a test runs", () => {
-  const COMPUTER: ChatRunTarget = {
-    kind: "local",
-    harness: "codex",
-    model: "gpt-5-codex",
-    approvals: "ask",
-    reasoningEffort: null,
-  };
   // The matter picker of the form keeps loading.
   const previousFetch = globalThis.fetch;
   beforeEach(() => {
@@ -226,7 +218,7 @@ describe("where a test runs", () => {
     globalThis.fetch = previousFetch;
   });
 
-  const openStartForm = (availability: OrganizationAIAvailability) => {
+  const openStartForm = (availability: OrganizationAIAvailability | null) => {
     renderWithFiles(
       <SkillBlindTests organizationId="org" skillId="skill" userId="user" />,
       { availability },
@@ -240,20 +232,21 @@ describe("where a test runs", () => {
       says: "your organization's key",
     },
     { availability: aiAvailableResponse(), says: "provided by stella" },
-    { availability: aiUnavailableResponse(), says: "in the cloud" },
-  ])(
-    "a member on their own computer reads: $says",
-    ({ availability, says }) => {
-      rememberRunTarget("org", COMPUTER);
-      openStartForm(availability);
-      const note = screen.getByText(/does not run on your computer/u);
-      expect(note.textContent).toContain(says);
-    },
-  );
+  ])("every author reads before the start: $says", ({ availability, says }) => {
+    openStartForm(availability);
+    const note = screen.getByText(/The test runs in the cloud/u);
+    expect(note.textContent).toContain(says);
+    expect(note.closest("[aria-hidden]")).toBeNull();
+  });
 
-  test("a member who chose the cloud reads nothing about it", () => {
-    rememberRunTarget("org", CHAT_CLOUD_RUN_TARGET);
-    openStartForm(aiAvailableResponse());
-    expect(screen.queryByText(/your computer/u)).toBeNull();
+  test("without a model nothing is said; the start refuses", () => {
+    openStartForm(aiUnavailableResponse());
+    expect(screen.queryByText(/The test runs in the cloud/u)).toBeNull();
+  });
+
+  test("while it is read its place is held, and nothing is claimed", () => {
+    openStartForm(null);
+    const held = screen.getByText(/The test runs in the cloud/u);
+    expect(held.closest("[aria-hidden]")?.className).toBe("invisible");
   });
 });
