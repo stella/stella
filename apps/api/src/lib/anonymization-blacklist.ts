@@ -57,7 +57,7 @@ export const normalizeAnonymizationBlacklistEntry = ({
   variants: normalizeVariants(arrayOrEmpty(variants)),
 });
 
-export type NormalizedAnonymizationBlacklistEntry = ReturnType<
+type NormalizedAnonymizationBlacklistEntry = ReturnType<
   typeof normalizeAnonymizationBlacklistEntry
 >;
 

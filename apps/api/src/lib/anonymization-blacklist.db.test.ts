@@ -167,8 +167,8 @@ beforeAll(async () => {
         id: keptId,
         organizationId,
         label: "Client",
-        canonical: "Acme Holdings",
-        variants: ["Acme"],
+        canonical: "Project Juniper",
+        variants: ["Juniper"],
         createdBy: originalAuthorId,
         updatedBy: originalAuthorId,
         createdAt: CREATED_AT,
@@ -188,7 +188,7 @@ beforeAll(async () => {
         id: otherOrgId,
         organizationId: otherOrganizationId,
         label: "Client",
-        canonical: "Acme Holdings",
+        canonical: "Project Juniper",
         variants: [],
         createdBy: originalAuthorId,
         updatedBy: originalAuthorId,
@@ -226,7 +226,7 @@ test("a listed term is skipped, a new one is added and an unnamed one stays", as
     await runChange({
       // The first differs from the listed term only in case.
       add: [
-        { canonical: "ACME Holdings", label: "Counterparty" },
+        { canonical: "PROJECT JUNIPER", label: "Counterparty" },
         { canonical: "Fresh Term", label: "Client" },
       ],
       remove: ["  stale TERM "],
@@ -236,7 +236,7 @@ test("a listed term is skipped, a new one is added and an unnamed one stays", as
   const rows = await orgWideRows(organizationId);
   expect(rows).toHaveLength(2);
   expect(rows.find((row) => row.id === keptId)).toMatchObject({
-    canonical: "Acme Holdings",
+    canonical: "Project Juniper",
     label: "Client",
     updatedBy: originalAuthorId,
   });
@@ -258,7 +258,7 @@ test("a listed term is skipped, a new one is added and an unnamed one stays", as
     },
   ]);
   const logged = JSON.stringify(events).toLowerCase();
-  for (const term of ["Acme Holdings", "Fresh Term", "Stale Term"]) {
+  for (const term of ["Project Juniper", "Fresh Term", "Stale Term"]) {
     expect(logged).not.toContain(term.toLowerCase());
   }
 });
@@ -284,15 +284,15 @@ test("repeating a change stores nothing twice and removes nothing more", async (
 test("a term named on both sides is rewritten and keeps its history", async () => {
   expect(
     await runChange({
-      add: [{ canonical: "ACME Holdings", label: "Counterparty" }],
-      remove: ["Acme Holdings"],
+      add: [{ canonical: "PROJECT JUNIPER", label: "Counterparty" }],
+      remove: ["Project Juniper"],
     }),
   ).toEqual({ type: "changed", added: 1, removed: 1, total: 2 });
   expect(
     (await orgWideRows(organizationId)).find((row) => row.id === keptId),
   ).toEqual({
     id: keptId,
-    canonical: "ACME Holdings",
+    canonical: "PROJECT JUNIPER",
     label: "Counterparty",
     createdBy: originalAuthorId,
     createdAt: CREATED_AT,
@@ -313,9 +313,9 @@ test("two administrators who started from one list both keep their term", async 
   expect(
     (await orgWideRows(organizationId)).map((row) => row.canonical).toSorted(),
   ).toEqual([
-    "ACME Holdings",
     "First Admin Term",
     "Fresh Term",
+    "PROJECT JUNIPER",
     "Second Admin Term",
   ]);
 });
@@ -419,7 +419,7 @@ test("another organization's terms and this one's matter terms are untouched", a
   expect(otherRows).toEqual([
     expect.objectContaining({
       id: otherOrgId,
-      canonical: "Acme Holdings",
+      canonical: "Project Juniper",
       label: "Client",
       updatedBy: originalAuthorId,
     }),
