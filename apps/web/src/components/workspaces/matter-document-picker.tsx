@@ -125,9 +125,7 @@ export const MatterDocumentPicker = ({
     <div className="flex flex-col gap-1.5">
       {formState}
       <QueryViewFeedback view={filesView} />
-      <span className="text-muted-foreground text-xs font-medium">
-        {heading}
-      </span>
+      <Label render={<span />}>{heading}</Label>
       <SearchField
         ref={searchFieldRef}
         aria-label={t("common.search")}

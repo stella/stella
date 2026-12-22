@@ -205,7 +205,7 @@ const ResultRow = ({
         </div>
         <CollapsiblePanel>
           <div className="pt-2">
-            <DetailsGrid orientation="auto" variant="list">
+            <DetailsGrid labelWidth="lg" orientation="auto" variant="list">
               <DetailsItem label={tTests("outcome")}>
                 {point.quote === null ? (
                   tTests("ownPoint")

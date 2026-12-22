@@ -161,20 +161,22 @@ const OpenTest = ({ access, actions, test }: OpenTestProps) => {
 const Materials = ({ access }: { access: OpenSkillBlindTest }) => {
   const tTests = useTranslations("knowledge.agentSkills.blindTests");
   return (
-    <DetailsGrid orientation="auto" variant="list">
-      <DetailsItem label={tTests("outcome")}>
-        <BidiText>{access.outcome.name}</BidiText>
-      </DetailsItem>
-      <DetailsItem label={tTests("documents")}>
-        <ul>
-          {access.documents.map(({ entityId, name }) => (
-            <li key={entityId}>
-              <BidiText>{name}</BidiText>
-            </li>
-          ))}
-        </ul>
-      </DetailsItem>
-    </DetailsGrid>
+    <div className="w-full">
+      <DetailsGrid labelWidth="lg" orientation="auto" variant="list">
+        <DetailsItem label={tTests("outcome")}>
+          <BidiText>{access.outcome.name}</BidiText>
+        </DetailsItem>
+        <DetailsItem label={tTests("documents")}>
+          <ul>
+            {access.documents.map(({ entityId, name }) => (
+              <li key={entityId}>
+                <BidiText>{name}</BidiText>
+              </li>
+            ))}
+          </ul>
+        </DetailsItem>
+      </DetailsGrid>
+    </div>
   );
 };
 
