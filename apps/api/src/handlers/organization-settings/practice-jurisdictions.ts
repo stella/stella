@@ -139,13 +139,12 @@ const upsertPracticeJurisdictions = async ({
   });
 };
 
-/** The stored list, held until the transaction ends. */
-const lockPracticeJurisdictions = async (
+/** A new organization has no row to lock yet. */
+const ensureOrganizationSettings = async (
   tx: Transaction,
   organizationId: SafeId<"organization">,
   recordAuditEvent: AuditRecorder,
-): Promise<PracticeJurisdiction[]> => {
-  // A new organization has no row to lock yet.
+): Promise<void> => {
   const [created] = await tx
     .insert(organizationSettings)
     .values({ id: createSafeId<"organizationSettings">(), organizationId })
@@ -158,20 +157,6 @@ const lockPracticeJurisdictions = async (
       resourceId: organizationId,
     });
   }
-  const { rows } = await withAggregateRowQuery({
-    aggregate: "organizationSettings",
-    id: organizationId,
-    tx,
-    mode: "update",
-    select: (lockTx) =>
-      lockTx
-        .select({
-          organizationId: organizationSettings.organizationId,
-          practiceJurisdictions: organizationSettings.practiceJurisdictions,
-        })
-        .from(organizationSettings),
-  });
-  return arrayOrEmpty(rows.at(0)?.practiceJurisdictions);
 };
 
 /** More than one requested jurisdiction was marked primary. */
@@ -207,11 +192,21 @@ export const savePracticeJurisdictions = async ({
     );
   }
   const practiceJurisdictions = normalizePracticeJurisdictions(requested);
-  const previous = await lockPracticeJurisdictions(
+  await ensureOrganizationSettings(tx, organizationId, recordAuditEvent);
+  const { rows } = await withAggregateRowQuery({
+    aggregate: "organizationSettings",
+    id: organizationId,
     tx,
-    organizationId,
-    recordAuditEvent,
-  );
+    mode: "update",
+    select: (lockTx) =>
+      lockTx
+        .select({
+          organizationId: organizationSettings.organizationId,
+          practiceJurisdictions: organizationSettings.practiceJurisdictions,
+        })
+        .from(organizationSettings),
+  });
+  const previous = arrayOrEmpty(rows.at(0)?.practiceJurisdictions);
   await upsertPracticeJurisdictions({
     organizationId,
     practiceJurisdictions,
@@ -255,11 +250,21 @@ export const changePracticeJurisdictions = async ({
   if (unknown.length > 0) {
     return { type: "unknown", countryCodes: unknown };
   }
-  const previous = await lockPracticeJurisdictions(
+  await ensureOrganizationSettings(tx, organizationId, recordAuditEvent);
+  const { rows } = await withAggregateRowQuery({
+    aggregate: "organizationSettings",
+    id: organizationId,
     tx,
-    organizationId,
-    recordAuditEvent,
-  );
+    mode: "update",
+    select: (lockTx) =>
+      lockTx
+        .select({
+          organizationId: organizationSettings.organizationId,
+          practiceJurisdictions: organizationSettings.practiceJurisdictions,
+        })
+        .from(organizationSettings),
+  });
+  const previous = arrayOrEmpty(rows.at(0)?.practiceJurisdictions);
   const removed = new Set(remove.map((code) => code.toUpperCase()));
   const primaryCode = primary?.toUpperCase();
   const requested = [
