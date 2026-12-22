@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { ApiProtocolFailure } from "@stll/api-client";
 import {
   AI_FAILURE_CODES,
   API_VALIDATION_ERROR_CODE,
@@ -19,6 +20,8 @@ import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
 import {
   isDisplayableAPIError,
   isPreviewUnavailableError,
+  isUnconfirmedWriteError,
+  shouldRetryAPIRequest,
   toAPIError,
 } from "./api";
 
@@ -160,6 +163,35 @@ describe("transport failures", () => {
     expect(error.message).not.toBe(messages.common.networkError);
   });
 });
+
+test.each([
+  ["GET", 200, false],
+  ["GET", 503, true],
+  ["GET", 429, true],
+  ["POST", 503, false],
+  ["POST", 200, false],
+] as const)(
+  "a protocol failure on %s with HTTP %i has bounded retry behavior",
+  (method, httpStatus, retry) => {
+    const cause = new ApiProtocolFailure({
+      reason: "media",
+      method,
+      httpStatus,
+      routeTemplate: "/reports",
+      message: "Unexpected media",
+    });
+    const error = toAPIError({
+      status: 0,
+      kind: "protocol",
+      value: null,
+      cause,
+    });
+    expect(error.message).toBe(messages.errors.api.unknown);
+    expect(isUnconfirmedWriteError(error)).toBe(false);
+    expect(shouldRetryAPIRequest(0, error)).toBe(retry);
+    expect(shouldRetryAPIRequest(10, error)).toBe(false);
+  },
+);
 
 describe("validation API failures", () => {
   test.each([

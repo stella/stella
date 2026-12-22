@@ -356,7 +356,9 @@ const checkRepositoryModelDefaultsSources = (): string[] => {
     ) {
       continue;
     }
-    errors.push(...checkModelDefaultsSource({ relativePath, source }));
+    for (const item of checkModelDefaultsSource({ relativePath, source })) {
+      errors.push(item);
+    }
   }
   return errors;
 };
@@ -378,7 +380,9 @@ if (import.meta.main) {
     ledger: MODEL_DEFAULTS_LEDGER,
     exceptions,
   });
-  errors.push(...checkRepositoryModelDefaultsSources());
+  for (const item of checkRepositoryModelDefaultsSources()) {
+    errors.push(item);
+  }
   if (errors.length > 0) {
     process.exit(
       failCheck({

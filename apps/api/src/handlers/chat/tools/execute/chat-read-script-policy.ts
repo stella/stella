@@ -44,6 +44,7 @@ export const CHAT_READ_SCRIPT_POLICY = {
   list_properties: "script",
   list_tasks: "script",
   list_clauses: "script",
+  read_document_review: "script",
   list_playbooks: "script",
   list_reader_annotations: "script",
   list_time_entries: "script",
@@ -76,6 +77,12 @@ type DirectOnlyChatReadToolName = {
     ? TName
     : never;
 }[keyof typeof CHAT_READ_SCRIPT_POLICY];
+
+/** The reads a chat script can call. */
+export type ChatScriptReadToolName = Exclude<
+  keyof typeof CHAT_READ_SCRIPT_POLICY,
+  DirectOnlyChatReadToolName
+>;
 
 /**
  * The direct tool that offers each `direct-only` read in chat. A skill that

@@ -246,9 +246,10 @@ export const listOutgoingDecisionCitationRoutes = async ({
           row.visible && row.target !== null
             ? buildCaseLawDecisionAppUrl({
                 ...row.target,
-                languageAlternates: alternates.alternatesFor(
-                  row.target.languageGroupKey,
-                ),
+                languageAlternates: alternates.alternatesFor({
+                  id: row.target.decisionId,
+                  languageGroupKey: row.target.languageGroupKey,
+                }),
               })
             : null,
       },

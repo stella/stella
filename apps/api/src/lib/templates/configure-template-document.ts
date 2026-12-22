@@ -9,6 +9,7 @@
  * service run the same code.
  */
 
+import { pushEach } from "@stll/collections";
 import { filterChainSignature } from "@stll/docx-engine/field-filters";
 import type {
   DiscoveredField,
@@ -228,8 +229,9 @@ export const configureTemplateDocument = async ({
   for (const { field, filters, index } of configured) {
     const carriers = carrierPaths(field, markers);
     if (carriers.length > 0) {
-      candidates.push(
-        ...carriers.map((path) => ({
+      pushEach(
+        candidates,
+        carriers.map((path) => ({
           index,
           path,
           filters,

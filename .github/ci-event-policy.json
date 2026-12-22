@@ -298,8 +298,8 @@
       "cancelInProgress": true
     },
     "local-run-e2e.yml": {
-      "role": "analysis",
-      "cancelInProgress": true
+      "role": "per-run-analysis",
+      "cancelInProgress": false
     },
     "publish-npm.yml": {
       "role": "publish",
@@ -334,8 +334,8 @@
       "cancelInProgress": false
     },
     "release-rehearsal.yml": {
-      "role": "analysis",
-      "cancelInProgress": true
+      "role": "per-run-analysis",
+      "cancelInProgress": false
     }
   },
   "periodicJobs": ["ci.yml/release-typecheck"]

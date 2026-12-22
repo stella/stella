@@ -115,6 +115,12 @@ const readWorkerTextPages = textReader(
   pdfTextPagesSchema,
 );
 
+/** The text of a PDF's opening pages, at most the given number. */
+export const readPdfOpeningPages = (pageLimit: number) =>
+  textReader(PDF_WORKER_OPERATION.textPages, pdfTextPagesSchema, [
+    String(pageLimit),
+  ]);
+
 /** Every PDF page, including empty ones, parsed outside the caller's event loop. */
 export const readIsolatedPdfTextPages = async (
   bytes: Uint8Array,

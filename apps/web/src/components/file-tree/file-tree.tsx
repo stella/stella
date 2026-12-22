@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type KeyboardEvent, type ReactNode, useRef } from "react";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -7,13 +7,17 @@ import { ChevronRightIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { fileTreeActionIds } from "@/components/file-tree/file-tree-drop.logic";
+import { FileTreeRootDrop } from "@/components/file-tree/file-tree-root-drop";
 import { FILE_TREE_ROW_HEIGHT_PX } from "@/components/file-tree/file-tree.pending";
+import { useFileTreeDrag } from "@/components/file-tree/use-file-tree-drag";
+import type { useFileTreeSelection } from "@/components/file-tree/use-file-tree-selection";
+import { resolveAncestorIds } from "@/components/workspaces/copy-to-matter-dialog.logic";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 
 // Shared presentation for the file/folder tree used by the workspace Files view
 // and the skills file browser, so both render an identical tree (indentation
-// guides, disclosure chevron, icon, name) from one place. Data, selection, and
-// behaviour live in the host; this module owns the look.
+// guides, disclosure chevron, icon, name) from one place.
 
 const FILE_TREE_INDENT_PX = 20;
 const DISCLOSURE_SLOT_PX = 14;
@@ -52,6 +56,7 @@ const TreeGuideLines = ({ depth }: { depth: number }) => {
 };
 
 type FileTreeNameCellProps = {
+  className?: string;
   depth: number;
   isFolder: boolean;
   expanded: boolean;
@@ -71,9 +76,13 @@ export const FileTreeNameCell = ({
   expanded,
   icon,
   children,
+  className,
 }: FileTreeNameCellProps) => (
   <span
-    className="relative flex h-full min-w-0 items-center gap-1.5 self-stretch"
+    className={cn(
+      "relative flex h-full min-w-0 items-center gap-1.5 self-stretch",
+      className,
+    )}
     style={{ paddingLeft: `${depth * FILE_TREE_INDENT_PX}px` }}
   >
     <TreeGuideLines depth={depth} />
@@ -123,6 +132,155 @@ const flatten = (
   return rows;
 };
 
+export const visibleFileTreeIds = (
+  nodes: readonly FileTreeNode[],
+  expandedIds: ReadonlySet<string>,
+) => flatten(nodes, expandedIds).map(({ node }) => node.id);
+
+type SelectInteraction = ReturnType<typeof useFileTreeSelection> & {
+  /** Rows can be selected, and an editable tree moves, renames and deletes. */
+  type: "select";
+  editable: boolean;
+  dragType: string;
+  onMove: (ids: string[], folderId: string | null) => void;
+  onMoveRequest?: (ids: string[]) => void;
+  onDelete?: (ids: string[]) => void;
+  onRename?: (id: string) => void;
+};
+
+type Interaction =
+  | {
+      /** A click opens a file or turns a folder; the host owns the rest. */
+      type: "open";
+    }
+  | SelectInteraction;
+
+const handleRowKey = (
+  event: KeyboardEvent,
+  id: string,
+  interaction: SelectInteraction,
+) => {
+  if (event.defaultPrevented || event.altKey || event.nativeEvent.isComposing) {
+    return;
+  }
+  const ids = fileTreeActionIds(id, interaction.selectedIds);
+  const command = event.metaKey || event.ctrlKey;
+  const { onDelete, onRename, onMoveRequest } = interaction;
+  if (command && !event.shiftKey && event.key.toLowerCase() === "a") {
+    interaction.selectAll();
+  } else if (command || event.repeat) {
+    return;
+  } else if (event.key === "Escape") {
+    interaction.clearSelection();
+  } else if (!interaction.editable) {
+    return;
+  } else if (
+    event.shiftKey &&
+    event.key.toLowerCase() === "m" &&
+    onMoveRequest
+  ) {
+    onMoveRequest(ids);
+  } else if (!event.shiftKey && event.key === "F2" && onRename) {
+    onRename(id);
+  } else if (!event.shiftKey && event.key === "Delete" && onDelete) {
+    onDelete(ids);
+  } else {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+};
+
+const indexTree = (nodes: FileTreeNode[]) => {
+  const parentById = new Map<string, string | null>();
+  const byId = new Map<string, FileTreeNode>();
+  const visit = (siblings: FileTreeNode[], parentId: string | null) => {
+    for (const node of siblings) {
+      parentById.set(node.id, parentId);
+      byId.set(node.id, node);
+      if (node.children) {
+        visit(node.children, node.id);
+      }
+    }
+  };
+  visit(nodes, null);
+  const getAncestorIds = (id: string) => resolveAncestorIds(id, parentById);
+  const itemFor = (node: FileTreeNode) => ({
+    entityId: node.id,
+    name: node.name,
+    kind: node.kind === "folder" ? "folder" : "document",
+    mimeType: null,
+    parentId: parentById.get(node.id) ?? null,
+  });
+  const selectedItems = (ids: Set<string>) =>
+    [...ids].flatMap((id) => {
+      const node = byId.get(id);
+      return node
+        ? [{ ...itemFor(node), ancestorIds: getAncestorIds(id) }]
+        : [];
+    });
+  return { parentById, getAncestorIds, itemFor, selectedItems };
+};
+
+const ROW_CLASS = "group/row relative flex items-center";
+
+type SelectRowProps = {
+  node: FileTreeNode;
+  index: ReturnType<typeof indexTree>;
+  interaction: SelectInteraction;
+  expanded: boolean;
+  editing: boolean;
+  onToggle: (id: string) => void;
+  children: ReactNode;
+};
+
+const SelectRow = ({
+  node,
+  index,
+  interaction,
+  expanded,
+  editing,
+  onToggle,
+  children,
+}: SelectRowProps) => {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const enabled = interaction.editable && !editing;
+  const active = useFileTreeDrag({
+    rowRef,
+    dragType: interaction.dragType,
+    item: index.itemFor(node),
+    getAncestorIds: index.getAncestorIds,
+    isFolder: node.kind === "folder",
+    canDrag: enabled,
+    canReceive: enabled,
+    expanded,
+    onExpand: () => onToggle(node.id),
+    selectedIds: interaction.selectedIds,
+    getSelectedItems: index.selectedItems,
+    getSelectedDragItems: index.selectedItems,
+    canMove: (_id, ids) => {
+      const ancestors = index.getAncestorIds(node.id);
+      return (
+        ids.every((id) => id !== node.id && !ancestors.includes(id)) &&
+        ids.some((id) => index.parentById.get(id) !== node.id)
+      );
+    },
+    onMove: (ids) => interaction.onMove(ids, node.id),
+  });
+  return (
+    <div
+      ref={rowRef}
+      className={cn(
+        ROW_CLASS,
+        active && "bg-accent ring-primary rounded-sm ring-2 ring-inset",
+      )}
+      style={{ height: `${FILE_TREE_ROW_HEIGHT_PX}px` }}
+    >
+      {children}
+    </div>
+  );
+};
+
 const defaultIcon = (node: FileTreeNode, expanded: boolean): ReactNode => (
   <EntityKindIcon
     className="text-muted-foreground size-4 shrink-0"
@@ -133,6 +291,7 @@ const defaultIcon = (node: FileTreeNode, expanded: boolean): ReactNode => (
 
 export type FileTreeProps = {
   nodes: FileTreeNode[];
+  interaction: Interaction;
   expandedIds: ReadonlySet<string>;
   selectedId: string | null;
   onToggle: (id: string) => void;
@@ -158,11 +317,13 @@ export type FileTreeProps = {
 
 /**
  * A non-virtualized file/folder tree for small trees (e.g. a skill's files).
- * The workspace Files view keeps its own virtualized, drag-enabled grid but
- * shares the row presentation ({@link FileTreeNameCell}, {@link TreeGuideLines}).
+ * The virtualized matter grid uses the same name cell, selection hook,
+ * row drag registration and root drop bar. Hosts supply their own moves
+ * and decide how a file opens or what an external drop creates.
  */
 export const FileTree = ({
   nodes,
+  interaction,
   expandedIds,
   selectedId,
   onToggle,
@@ -175,18 +336,40 @@ export const FileTree = ({
   className,
 }: FileTreeProps) => {
   const rows = flatten(nodes, expandedIds);
+  const select =
+    interaction.type === "select"
+      ? { interaction, index: indexTree(nodes) }
+      : null;
   return (
     <div className={cn("flex flex-col", className)}>
+      {interaction.type === "select" && interaction.editable && (
+        <FileTreeRootDrop
+          dragType={interaction.dragType}
+          onMove={interaction.onMove}
+        />
+      )}
       {rows.map(({ node, depth }): ReactNode => {
         const isFolder = node.kind === "folder";
         const expanded = isFolder && expandedIds.has(node.id);
         const renameField = renderRenameField?.(node) ?? null;
+        const selected =
+          interaction.type === "select" && interaction.selectedIds.size > 0
+            ? interaction.selectedIds.has(node.id)
+            : selectedId === node.id;
+        const press = () => {
+          if (isFolder) {
+            onToggle(node.id);
+          } else {
+            onSelect(node);
+          }
+        };
         const rowSurface = cn(
           "hover:bg-muted flex h-full min-w-0 flex-1 items-center rounded-sm px-2 text-start text-sm",
-          selectedId === node.id && "bg-accent",
+          selected && "bg-accent",
         );
         const nameCell = (content: ReactNode) => (
           <FileTreeNameCell
+            className="flex-1"
             depth={depth}
             expanded={expanded}
             icon={renderIcon?.(node, expanded) ?? defaultIcon(node, expanded)}
@@ -195,32 +378,55 @@ export const FileTree = ({
             {content}
           </FileTreeNameCell>
         );
-        const row = (
-          <div
-            className="group/row relative flex items-center"
-            key={node.id}
-            style={{ height: `${FILE_TREE_ROW_HEIGHT_PX}px` }}
+        const label = (
+          <span className={rowSurface}>
+            {nameCell(
+              renderName ? (
+                renderName(node)
+              ) : (
+                <TruncatedText render={<BidiText as="span" />}>
+                  {node.name}
+                </TruncatedText>
+              ),
+            )}
+          </span>
+        );
+        const button = (
+          <Button
+            aria-expanded={isFolder ? expanded : undefined}
+            aria-pressed={interaction.type === "select" ? selected : undefined}
+            className="flex h-full min-w-0 flex-1"
+            focusRing="inside"
+            onClick={(event) => {
+              if (interaction.type === "open") {
+                press();
+                return;
+              }
+              const meta = event.metaKey || event.ctrlKey;
+              const shift = event.shiftKey;
+              if (meta || shift || !isFolder) {
+                interaction.onSelect(node.id, { meta, shift });
+              } else {
+                interaction.clearSelection();
+              }
+              if (!meta && !shift) {
+                press();
+              }
+            }}
+            onKeyDown={(event) => {
+              if (interaction.type === "select") {
+                handleRowKey(event, node.id, interaction);
+              }
+            }}
+            variant="plain"
           >
+            {label}
+          </Button>
+        );
+        const content = (
+          <>
             {renameField === null ? (
-              <Button
-                aria-expanded={isFolder ? expanded : undefined}
-                className="flex h-full min-w-0 flex-1"
-                focusRing="inside"
-                onClick={() => (isFolder ? onToggle(node.id) : onSelect(node))}
-                variant="plain"
-              >
-                <span className={rowSurface}>
-                  {nameCell(
-                    renderName ? (
-                      renderName(node)
-                    ) : (
-                      <TruncatedText render={<BidiText as="span" />}>
-                        {node.name}
-                      </TruncatedText>
-                    ),
-                  )}
-                </span>
-              </Button>
+              button
             ) : (
               // Renaming: the field takes the row's place, beside no button.
               <span className={rowSurface}>{nameCell(renameField)}</span>
@@ -230,8 +436,29 @@ export const FileTree = ({
                 {renderActions(node)}
               </span>
             )}
-          </div>
+          </>
         );
+        const row =
+          select !== null ? (
+            <SelectRow
+              key={node.id}
+              node={node}
+              {...select}
+              expanded={expanded}
+              editing={renameField !== null}
+              onToggle={onToggle}
+            >
+              {content}
+            </SelectRow>
+          ) : (
+            <div
+              className={ROW_CLASS}
+              key={node.id}
+              style={{ height: `${FILE_TREE_ROW_HEIGHT_PX}px` }}
+            >
+              {content}
+            </div>
+          );
         return renderRow ? renderRow(node, row) : row;
       })}
     </div>

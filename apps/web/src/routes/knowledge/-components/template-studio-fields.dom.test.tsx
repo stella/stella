@@ -22,13 +22,16 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { templateRecipesOptions } = await import("@/lib/knowledge/queries");
 const { FieldFace } = await import("./template-studio-fields");
 const { defaultStudioField, useTemplateStudioStore } =
   await import("./template-studio-store");
 
 const templateId = "template-fixture";
-const organizationId = "organization-fixture";
+const organizationId = MEMBER_SESSION.session.activeOrganizationId;
 
 afterEach(async () => {
   await act(async () => cleanup());
@@ -87,6 +90,7 @@ test("recipe creation locks the name across competing submits and retries a refu
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
   const options = templateRecipesOptions(organizationId);
   const toast = spyOn(stellaToast, "add");
   try {

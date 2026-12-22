@@ -3,7 +3,13 @@ import { describe, expect, mock, test } from "bun:test";
 import * as v from "valibot";
 
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
-import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
+import {
+  CASE_LAW_SEARCH_PAGINATION_OUTCOMES,
+  SEARCH_PAGE_REACH,
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+} from "@stll/api-contract/search";
 
 import {
   searchCaseLawSectionBodySchema,
@@ -72,6 +78,7 @@ const corpus = (
     hits: [corpusHit(body.country)],
     nextCursor: `${body.country}:${body.cursor ?? "0"}+1`,
     paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+    pageReach: SEARCH_PAGE_REACH.REACHED,
   }),
 ) => {
   const calls: SearchCall[] = [];
@@ -222,6 +229,7 @@ describe("the palette's case-law section", () => {
       hits: [corpusHit(country)],
       nextCursor: null,
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
     }));
     const answer = await searchCaseLawSectionHandler({
       body: body(),
@@ -231,8 +239,117 @@ describe("the palette's case-law section", () => {
       loadJurisdictions: practising([{ countryCode: "CZ", isPrimary: true }]),
     });
 
-    expect(answer).toMatchObject({ nextCursor: null });
+    expect(answer).toMatchObject({ nextCursor: null, stoppedCountries: [] });
   });
+
+  for (const outcome of CASE_LAW_SEARCH_PAGINATION_OUTCOMES) {
+    const complete = outcome.type === SEARCH_PAGINATION_COMPLETE.type;
+    const restart =
+      outcome === SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET;
+    test(`reports the country's ${complete ? outcome.type : outcome.reason} outcome independently of its continuation`, async () => {
+      let recovered = false;
+      const { calls, search } = corpus(({ body: { country } }) => ({
+        hits:
+          !recovered && outcome === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE
+            ? []
+            : [corpusHit(country)],
+        nextCursor: recovered || restart ? null : "CZE:1",
+        paginationOutcome: recovered ? SEARCH_PAGINATION_COMPLETE : outcome,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
+      }));
+      const options = {
+        organizationId: ORGANIZATION_ID,
+        scopedDb,
+        search,
+        loadJurisdictions: practising([{ countryCode: "CZ", isPrimary: true }]),
+      };
+      const first = await searchCaseLawSectionHandler({
+        ...options,
+        body: body(),
+      });
+      expect(first).toMatchObject({
+        stoppedCountries: complete ? [] : ["CZE"],
+      });
+      const cursor =
+        "nextCursor" in first && typeof first.nextCursor === "string"
+          ? first.nextCursor
+          : panic("The country must remain resumable");
+      recovered = true;
+      const next = await searchCaseLawSectionHandler({
+        ...options,
+        body: body({ cursor }),
+      });
+      expect(calls.map((call) => call.body.cursor)).toEqual([
+        undefined,
+        restart ? undefined : "CZE:1",
+      ]);
+      expect(next).toMatchObject({
+        hits: [{ decisionId: DECISION_ID }],
+        nextCursor: null,
+        stoppedCountries: [],
+      });
+    });
+  }
+
+  test.each([
+    { position: "stopped", removed: false },
+    { position: "stopped", removed: true },
+    { position: "continuing", removed: true },
+  ])(
+    "keeps a country on later pages ($position) (removed from practice: $removed)",
+    async ({ position, removed }) => {
+      const stopped = position === "stopped" ? ["CZE"] : [];
+      const { calls, search } = corpus(({ body: { country, cursor } }) => {
+        const atStop = country === "CZE" && position === "stopped";
+        return {
+          hits: cursor === "CZE:1" ? [corpusHit(country)] : [],
+          nextCursor: atStop || cursor !== undefined ? null : `${country}:1`,
+          paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+          pageReach: atStop
+            ? SEARCH_PAGE_REACH.SCAN_BUDGET
+            : SEARCH_PAGE_REACH.REACHED,
+        };
+      });
+      const practice = practising([
+        { countryCode: "CZ", isPrimary: true },
+        { countryCode: "SK", isPrimary: false },
+      ]);
+      const options = { organizationId: ORGANIZATION_ID, scopedDb, search };
+      const answer = await searchCaseLawSectionHandler({
+        ...options,
+        loadJurisdictions: practice,
+        body: body(),
+      });
+      const nextCursor =
+        "nextCursor" in answer && typeof answer.nextCursor === "string"
+          ? answer.nextCursor
+          : panic("The first page carries no cursor");
+      expect(answer).toMatchObject({ stoppedCountries: stopped });
+      calls.length = 0;
+      const next = await searchCaseLawSectionHandler({
+        ...options,
+        loadJurisdictions: removed
+          ? practising([{ countryCode: "SK", isPrimary: true }])
+          : practice,
+        body: body({ cursor: nextCursor }),
+      });
+      expect(next).toMatchObject({
+        nextCursor: null,
+        stoppedCountries: stopped,
+        hits: position === "stopped" ? [] : [{ country: "CZE" }],
+      });
+      expect(
+        calls.map(({ body: { country, cursor } }) => [country, cursor]),
+      ).toEqual(
+        position === "stopped"
+          ? [["SVK", "SVK:1"]]
+          : [
+              ["SVK", "SVK:1"],
+              ["CZE", "CZE:1"],
+            ],
+      );
+    },
+  );
 
   test("a country's refusal is the answer, not an empty section", async () => {
     const refusal = status(503, { message: "Search index unavailable" });

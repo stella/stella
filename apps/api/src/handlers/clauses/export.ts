@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { Temporal } from "@stll/time";
 
+import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { clauses, clauseVariants } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -80,7 +81,7 @@ export const exportHandler = async function* ({
           categoryId: clauses.categoryId,
         })
         .from(clauses)
-        .where(and(...conditions))
+        .where(allOf(conditions))
         .limit(LIMITS.clausesPerOrganization),
     ),
   );

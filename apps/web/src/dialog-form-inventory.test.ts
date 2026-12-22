@@ -456,14 +456,6 @@ const NON_DRAFT_OWNERS = new Map<
       reason: "This field persists each committed inline value immediately.",
     },
   ],
-  [
-    "components/billing/billing-codes-dialog.tsx#BillingCodesPanel",
-    {
-      type: "parent-owned",
-      reason:
-        "The visible CreateCodeForm owns and registers the new code values.",
-    },
-  ],
 ]);
 
 // timeout: parses every web and desktop component; SOURCE_TREE_SCAN_TIMEOUT_MS owns the budget.

@@ -1612,7 +1612,7 @@ describe("document review, matter documents & workflow adversarial runtime isola
               b.workspaceId,
               {
                 params: { runId: b.flowReviewRunId },
-                body: { decision: "approved" },
+                body: { stepIndex: 0, decision: "approved" },
               },
               bypass,
             ),
@@ -2172,7 +2172,7 @@ describe("document review, matter documents & workflow adversarial runtime isola
                 m1.workspaceId,
                 {
                   params: { runId: m2.flowReviewRunId },
-                  body: { decision: "approved" },
+                  body: { stepIndex: 0, decision: "approved" },
                 },
               ),
           ],
@@ -2441,7 +2441,7 @@ describe("document review, matter documents & workflow adversarial runtime isola
                 arch.workspaceId,
                 {
                   params: { runId: arch.flowReviewRunId },
-                  body: { decision: "approved" },
+                  body: { stepIndex: 0, decision: "approved" },
                 },
               ),
           ],
@@ -2764,7 +2764,7 @@ describe("document review, matter documents & workflow adversarial runtime isola
               open.workspaceId,
               {
                 params: { runId: open.flowReviewRunId },
-                body: { decision: "approved" },
+                body: { stepIndex: 0, decision: "approved" },
               },
             ),
         ],

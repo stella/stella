@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { clauseCategoryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -20,6 +21,7 @@ const config = {
     "parent, and a move that would make the tree circular is refused.",
   permissions: { clause: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: clauseCategoryRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "knowledge_library_admin",

@@ -615,9 +615,16 @@ const resolveSearchResultsStatus = ({
 };
 
 const UploadDocumentDialog = lazy(async () => {
-  const module =
-    await import("@/features/command-palette/components/upload-document-dialog");
-  return { default: module.UploadDocumentDialog };
+  const [{ UploadDocumentDialog: Dialog }, { DeliveryUploadOptions }] =
+    await Promise.all([
+      import("@/features/command-palette/components/upload-document-dialog"),
+      import("@/features/correspondence/delivery-upload-options"),
+    ]);
+  return {
+    default: (props: Omit<ComponentProps<typeof Dialog>, "UploadOptions">) => (
+      <Dialog {...props} UploadOptions={DeliveryUploadOptions} />
+    ),
+  };
 });
 
 type SearchDialogProps = {
@@ -1718,7 +1725,8 @@ export const SearchDialog = ({
   const resultsStatus = resolveSearchResultsStatus({
     hasActiveSearch,
     hasQuery,
-    hasResults,
+    // An empty page with another behind it is loaded on, not answered.
+    hasResults: hasResults || (hasActiveSearch && hasNextPage),
     hasUnavailableSelectedType,
     hasVisibleSearch: scopeVisibility.visibleSearch,
     isBlockingSearchError,

@@ -42,6 +42,7 @@ import type { ChatTurnIntent } from "@stll/api-contract/chat-turn-request";
 import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
+import { resolveUiLocale } from "@stll/locales";
 import type { PermissionInput } from "@stll/permissions";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
@@ -100,6 +101,7 @@ import {
   CLOUD_PROMPT_TARGET,
   extendChatUntrustedPromptSuffix,
   extractTitle,
+  RUN_DOCUMENT_REVIEW_TOOL,
 } from "@/api/handlers/chat/chat-prompt";
 import type {
   ChatPromptTarget,
@@ -221,6 +223,7 @@ import {
 import { ResumedAnswers } from "@/api/handlers/chat/resumed-answers";
 import {
   compactMessagesForContext,
+  historyForStepCompaction,
   markChatCompactionDue,
   selectMessagesForContextInput,
 } from "@/api/handlers/chat/send-message-compaction";
@@ -256,10 +259,6 @@ import {
   createChatThirdPartyBoundary,
   storedRestorationsOf,
 } from "@/api/handlers/chat/third-party-boundary";
-import {
-  refuseComputerWhileCoworking,
-  sharedScopeRefusalOf,
-} from "@/api/handlers/chat/thread-shares/access";
 import {
   createToolReadScopeRecorder,
   recordToolReadScope,
@@ -299,6 +298,10 @@ import type {
   LoadedExternalMcpTools,
 } from "@/api/handlers/chat/tools/external-mcp-tools";
 import {
+  libraryToolsOffered,
+  readableOpenLibraryEdition,
+} from "@/api/handlers/chat/tools/library-tools";
+import {
   PAST_CHAT_SCOPE_TYPE,
   resolvePastChatScope,
 } from "@/api/handlers/chat/tools/past-chat-tools";
@@ -323,6 +326,7 @@ import {
   scopeAllowsTool,
 } from "@/api/handlers/chat/tools/tool-scope";
 import { resolveChatTurnModel } from "@/api/handlers/chat/turn-model";
+import { loadTurnOrganization } from "@/api/handlers/chat/turn-organization";
 import { loadTurnPromptSources } from "@/api/handlers/chat/turn-prompt-sources";
 import {
   type AssistantTurnFailure,
@@ -399,6 +403,10 @@ import {
   storedChatRunTarget,
   turnRunTarget,
 } from "@/api/lib/chat/run-target";
+import {
+  refuseComputerWhileCoworking,
+  sharedScopeRefusalOf,
+} from "@/api/lib/chat/thread-access";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import {
   type ChatThreadNamesRead,
@@ -2858,6 +2866,11 @@ const turnCopiesFiles = (
   sendMode: ChatSendMode,
 ) => localRun !== undefined && sendMode !== CHAT_SEND_MODE.anonymized;
 
+const interfaceLanguageOf = (userContext: IncomingUserContext | undefined) =>
+  userContext === undefined
+    ? undefined
+    : (resolveUiLocale(userContext.locale) ?? undefined);
+
 const localRunForTurn = (
   localRun: LocalChatRun | undefined,
   attachments: readonly LocalRunAttachment[],
@@ -3142,24 +3155,15 @@ export const createSendMessage = (
             cause,
           }),
       });
-      const orgSettingsForChat = yield* Result.await(
-        safeDb((tx) =>
-          tx.query.organizationSettings.findFirst({
-            where: {
-              organizationId: { eq: session.activeOrganizationId },
-            },
-            columns: {
-              practiceJurisdictions: true,
-              nativeToolOverrides: true,
-            },
-          }),
-        ),
+      const turnOrganization = yield* Result.await(
+        loadTurnOrganization({
+          organizationId: session.activeOrganizationId,
+          safeDb,
+        }),
       );
       const disabledNativeToolSlugs = getDisabledNativeToolSlugs({
-        practiceJurisdictions: normalizeOptionalArray(
-          orgSettingsForChat?.practiceJurisdictions,
-        ),
-        nativeToolOverrides: orgSettingsForChat?.nativeToolOverrides ?? {},
+        practiceJurisdictions: turnOrganization.practiceJurisdictions,
+        nativeToolOverrides: turnOrganization.nativeToolOverrides,
       });
       const registryDispatch = yield* Result.await(registryDispatchResult);
 
@@ -3722,8 +3726,10 @@ export const createSendMessage = (
 
         // Never fails the turn: a failed compaction carries the newest history
         // that fits instead (`compactChatMessages`).
-        const messagesForContext = await dependencies.compactMessagesForContext(
-          {
+        const messagesForContext = await compactBeforeResponse({
+          body,
+          compact: dependencies.compactMessagesForContext,
+          input: {
             abortSignal: createMeteredAIAbortSignal(),
             admission: modelAdmission,
             boundary: thirdPartyBoundary,
@@ -3739,7 +3745,7 @@ export const createSendMessage = (
             userId: user.id,
             workspaceId,
           },
-        );
+        });
         if (isClientConnectionAborted()) {
           yield* Result.await(lifecycle.interruptCurrentTurn());
           return Result.err(
@@ -3814,8 +3820,10 @@ export const createSendMessage = (
             createAbortSignal: createMeteredAIAbortSignal,
           }),
         );
+        const { libraryReadable } = turnOrganization;
         const chatToolContext = {
           calendarTools,
+          libraryReadable,
           contextMode: thread.data.writeAccess.contextMode,
           memoryInAnswers,
           visualTools,
@@ -3928,7 +3936,10 @@ export const createSendMessage = (
           activeDraft: body.activeDraft,
           activeExternal: body.activeExternal,
           activeFile: boundActiveFile,
-          activeLibraryEdition: body.activeLibraryEdition,
+          activeLibraryEdition: readableOpenLibraryEdition({
+            activeLibraryEdition: body.activeLibraryEdition,
+            memberRole,
+          }),
           activeSkillContext: validationActiveSkillContext,
           activeStatute: body.activeStatute,
           activeTemplate: body.activeTemplate,
@@ -3953,6 +3964,12 @@ export const createSendMessage = (
               registeredDocxEditMode,
             ),
             templateAuthoring: areTemplateAuthoringToolsRegistered(memberRole),
+            // Only an open editable DOCX has prompt text that names the tool,
+            // and the MCP surface a local run gets does not serve it.
+            documentReview:
+              promptTarget.value.type === "cloud" &&
+              boundActiveFile?.supportsDocxEdits === true &&
+              offeredToolNamesForSkills().has(RUN_DOCUMENT_REVIEW_TOOL),
             webResearch: areWebResearchToolsRegistered({
               webSearchEnabled: thread.data.webSearchEnabled,
               webSearchProviders,
@@ -3961,6 +3978,11 @@ export const createSendMessage = (
             folioAgentDocTools: hasActiveDocxFileClient,
             subagents: areSubagentToolsAvailableForTurn({
               activeSkillContext: validationActiveSkillContext,
+              toolScope: body.toolScope,
+            }),
+            library: libraryToolsOffered({
+              libraryReadable,
+              memberRole,
               toolScope: body.toolScope,
             }),
           },
@@ -4063,6 +4085,7 @@ export const createSendMessage = (
           tools: getChatTools({
             ...chatToolContext,
             downloadSource: callerDownloadSource(session),
+            interfaceLanguage: interfaceLanguageOf(body.userContext),
             // The same selection `streamChat` runs the turn on: a `deep`
             // subagent runs on the parent's own model.
             subagentTurnModel: resolveChatTurnModel({
@@ -4626,6 +4649,32 @@ const turnRunModeOf = (
   body: Pick<ChatSendRequest, "runMode" | "runTarget">,
 ): ChatSendRequest["runMode"] =>
   body.runTarget?.kind === "local" ? CHAT_RUN_MODE.agent : body.runMode;
+
+type CompactBeforeResponseOptions = {
+  body: Pick<ChatSendRequest, "consult" | "runMode" | "runTarget">;
+  compact: SendMessageDependencies["compactMessagesForContext"];
+  input: Parameters<SendMessageDependencies["compactMessagesForContext"]>[0];
+};
+
+/**
+ * A harness and a consult's participants read the history as the send hands it
+ * over, and an anonymized turn masks all of it, so these turns compact it
+ * before the response starts. Every other turn brings it within budget at its
+ * own model steps, the first included, inside the open response, where a
+ * summary has the time it needs.
+ */
+const compactBeforeResponse = async ({
+  body,
+  compact,
+  input,
+}: CompactBeforeResponseOptions): ReturnType<
+  SendMessageDependencies["compactMessagesForContext"]
+> =>
+  turnRunModeOf(body) === CHAT_RUN_MODE.agent ||
+  body.consult !== undefined ||
+  input.boundary.type !== "raw"
+    ? await compact(input)
+    : historyForStepCompaction(input);
 
 type PrepareChatContextProps = {
   /** What the turn may draw on that is one person's own. */

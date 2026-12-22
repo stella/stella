@@ -134,9 +134,12 @@ export const REVIEW_EVENT_KINDS = Object.keys(
 export type ListItem =
   ListsRoutes[":listId"]["items"]["get"]["response"][200]["items"][number];
 export type FactDetails = NonNullable<ListItem["factDetails"]>;
-export type FactDetailsBody = ListsRoutes["item-fact-details"]["put"]["body"];
-export type EditableFactDetails = FactDetails &
-  Pick<FactDetailsBody, "scoring">;
+type FactDetailsBody = ListsRoutes["item-fact-details"]["put"]["body"];
+/** The details one edit sets; the ones it leaves out keep their stored value. */
+export type FactDetailChanges = Pick<
+  FactDetailsBody,
+  "confidence" | "interpretationNote" | "scoring"
+>;
 export type FactConfidence = NonNullable<FactDetails["confidence"]>;
 export type FactDatePrecision = NonNullable<FactDetails["occurredOnPrecision"]>;
 

@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { pushEach } from "@stll/collections";
 import { mergeManifestWithDiscovery } from "@stll/docx-engine/template-manifest";
 
 import {
@@ -35,6 +36,7 @@ import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { parsePickedEntityIdsJson } from "@/api/lib/safe-id-boundaries";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 import { extractFileText } from "@/api/lib/search/extract-content";
@@ -190,6 +192,9 @@ const config = {
     "Consumes AI usage.",
   permissions: { template: ["use"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: noResourceSetUpdates(
+    "The suggested values go back to the caller and the template stays as it is.",
+  ),
   access: "write",
   mcp: {
     type: "capability",
@@ -355,8 +360,9 @@ const prefillTemplate = createSafeRootHandler(config, async function* (ctx) {
         }),
       );
 
-      sources.push(
-        ...contentRows.map((row) => ({ label: row.name, text: row.text })),
+      pushEach(
+        sources,
+        contentRows.map((row) => ({ label: row.name, text: row.text })),
       );
     }
   }

@@ -104,6 +104,8 @@ test("two decisions from one court render each case number once as the accessibl
   const screen = mount(
     client,
     <ChatAnswerDecisionProvider
+      threadAnonymization={{ status: "unknown" }}
+      turnStatus="finished"
       message={answer(
         `[${first.caseNumber}](${href(first.id)}) [${second.caseNumber}](${href(second.id)})`,
       )}
@@ -200,6 +202,8 @@ test("a real slug cache read contributes its resolved canonical decision to answ
   const screen = mount(
     client,
     <ChatAnswerDecisionProvider
+      threadAnonymization={{ status: "unknown" }}
+      turnStatus="finished"
       message={answer(`[First](${href(first.id)}) [Second](${path})`)}
       isAwaitingUser={false}
     >
@@ -248,6 +252,8 @@ test("passive answer links and complete carried source metadata schedule no deci
   const passive = mount(
     client,
     <ChatAnswerDecisionProvider
+      threadAnonymization={{ status: "unknown" }}
+      turnStatus="finished"
       message={answer(`[First](${href(first.id)})`)}
       isAwaitingUser={false}
     >
@@ -286,6 +292,8 @@ test("passive answer links and complete carried source metadata schedule no deci
   const active = mount(
     client,
     <ChatAnswerDecisionProvider
+      threadAnonymization={{ status: "unknown" }}
+      turnStatus="finished"
       message={answer(`[First](${first.sourceUrl})`)}
       isAwaitingUser={false}
     >
@@ -361,6 +369,8 @@ test("the court's number the link carries shows at first paint, from a read or a
   const view = mount(
     client,
     <ChatAnswerDecisionProvider
+      threadAnonymization={{ status: "unknown" }}
+      turnStatus="finished"
       message={answer(`[First](${first.sourceUrl})`)}
       isAwaitingUser={false}
     >

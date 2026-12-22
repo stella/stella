@@ -496,6 +496,12 @@ describe("the composer's Stop", () => {
       tool: "create-document",
       toolCallId: CLIENT_CALL_ID,
     });
+    expect(
+      await page.runtime.answerAskUser({
+        output: { answers: [] },
+        toolCallId: CLIENT_CALL_ID,
+      }),
+    ).toBe("not_sent");
     await tick();
 
     expect(server.log).toEqual([`chat ${TURN_A}`, `cancel ${TURN_A}`]);

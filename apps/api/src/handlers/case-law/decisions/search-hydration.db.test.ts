@@ -1,9 +1,10 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
+import fc from "fast-check";
 
 import {
   DEFAULT_CASE_LAW_SEARCH_FACETS,
@@ -12,10 +13,12 @@ import {
   SEARCH_PAGE_END,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   SEARCH_TOTAL_NOT_COUNTED,
   searchPageEnd,
   type SearchPageReach,
 } from "@stll/api-contract/search";
+import { assertProperty } from "@stll/property-testing";
 
 import {
   caseLawDecisions,
@@ -50,17 +53,23 @@ import {
 } from "@/api/handlers/case-law/decisions/search";
 import type { ProvisionRank } from "@/api/handlers/case-law/decisions/search";
 import { NO_HIT_TERMS } from "@/api/handlers/case-law/decisions/search-relaxed";
+import { citationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { decisionDateRankSql } from "@/api/lib/case-law/decision-date-order";
+import {
+  type DecisionWorkGroups,
+  readPublicDecisionLanguageAlternatesByGroup,
+} from "@/api/lib/case-law/language-alternates";
 import { provisionScopeLinksQuery } from "@/api/lib/case-law/provision-filter";
 import { CASE_LAW_PROVISION_SEARCH_INDEX } from "@/api/lib/case-law/provision-search-index";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
 import { createCorpusHitDispositionCounter } from "@/api/lib/legal-search/corpus-hit-telemetry";
 import {
+  type CorpusIndexBatchedAggregation,
   type CorpusIndexClient,
   CorpusIndexError,
   getCorpusIndexClient,
@@ -732,40 +741,70 @@ test("the blend read carries what ranking and the fold need, and nothing a card 
   }
 });
 
-test("a candidate is read once however many rounds ask for it", async () => {
+test("a scan reads each candidate once and shares one group read with the page", async () => {
   const hydrated: HydratedRows = new Map();
-  await rehydrateCaseLawCandidates({
-    body: SEARCH_BODY,
-    candidates: candidatesOf(czechId),
-    caseLawDb,
-    courtWeights,
-    generation: GENERATION,
-    hydrated,
-  });
+  const groups: DecisionWorkGroups = new Map();
+  let candidateReads = 0;
+  const rank = async (candidates: ReturnType<typeof candidatesOf>) =>
+    await rehydrateCaseLawCandidates({
+      body: SEARCH_BODY,
+      candidates,
+      caseLawDb,
+      courtWeights,
+      generation: GENERATION,
+      hydrated,
+      groups,
+      carryGroups: false,
+      timeDbRead: async (run) => {
+        candidateReads += 1;
+        return await run();
+      },
+    });
+
+  await rank(candidatesOf(czechId));
+  expect(candidateReads).toBe(1);
   expect(reads).toBe(1);
+  expect(groups.size).toBe(0);
 
-  // The second round accumulates the first round's candidates plus one more:
-  // only the new id may reach the database.
-  await rehydrateCaseLawCandidates({
+  const pair = candidatesOf(czechId, slovakId);
+  expect((await rank(pair)).ranked.map((hit) => hit.id)).toEqual([czechId]);
+  expect(candidateReads).toBe(2);
+  expect(reads).toBe(3);
+  const page = await readPublicDecisionLanguageAlternatesByGroup({
+    caseLawDb,
+    groups,
+    languageGroupKeys: ["hydration-group"],
+  });
+  expect(
+    page
+      .alternatesFor({ id: czechId, languageGroupKey: "hydration-group" })
+      .map((row) => row.id),
+  ).toEqual([czechId, slovakId]);
+  await rank(pair);
+  expect(candidateReads).toBe(2);
+  expect(reads).toBe(3);
+});
+
+test("a window carries the work even when its translation is only in the next window", async () => {
+  const options = {
     body: SEARCH_BODY,
-    candidates: candidatesOf(czechId, slovakId),
     caseLawDb,
     courtWeights,
     generation: GENERATION,
-    hydrated,
+  };
+  const first = await rehydrateCaseLawCandidates({
+    ...options,
+    candidates: candidatesOf(czechId),
+    carryGroups: true,
   });
-  expect(reads).toBe(2);
-
-  // A round that adds nothing new asks the database for nothing at all.
-  await rehydrateCaseLawCandidates({
-    body: SEARCH_BODY,
-    candidates: candidatesOf(czechId, slovakId),
-    caseLawDb,
-    courtWeights,
-    generation: GENERATION,
-    hydrated,
+  expect(first.groups).toHaveLength(1);
+  const next = await rehydrateCaseLawCandidates({
+    ...options,
+    candidates: candidatesOf(slovakId),
+    carryGroups: false,
+    excludedGroups: new Set(first.groups),
   });
-  expect(reads).toBe(2);
+  expect(next.ranked).toEqual([]);
 });
 
 test("the page read carries what a result card shows, for the page ids only", async () => {
@@ -1458,6 +1497,304 @@ test.each([
   },
 );
 
+/**
+ * Decisions that each hold the first of two query words and not the second:
+ * partial matches only, so the strict search finds none and the partial
+ * phase answers alone. Each is stored for both providers, as Postgres search
+ * text and as a copy the index serves.
+ */
+const PARTIAL_QUERY = "qzvprvni qzvdruhe";
+const PARTIAL_WORD = "qzvprvni";
+
+const withIndexedDecisions = async (
+  count: number,
+  run: (ids: readonly SafeId<"caseLawDecision">[]) => Promise<void>,
+) => {
+  const db = drizzle({ client });
+  const manifest = CORPUS_INDEX_MANIFESTS.case_law_v7;
+  const indexId = corpusIndexId(manifest.generation, "CZE");
+  const ids = Array.from({ length: count }, () =>
+    createSafeId<"caseLawDecision">(),
+  );
+  const held = ids.map((entityId) =>
+    heldProjection({
+      entityId,
+      generation: manifest.generation,
+      indexId,
+      intentId: createSafeId<"corpusIndexProjectionIntent">(),
+    }),
+  );
+  await db
+    .insert(corpusIndexGenerations)
+    .values({
+      family: "case_law",
+      generation: manifest.generation,
+      cluster: manifest.cluster,
+      manifestDigest: corpusIndexManifestDigest(manifest),
+      status: "building",
+    })
+    .onConflictDoNothing();
+  try {
+    if (count > 0) {
+      await db.insert(caseLawDecisions).values(
+        ids.map((id, index) => ({
+          id,
+          sourceId,
+          caseNumber: `partial/${String(index)}`,
+          court: "Nejvyšší soud",
+          country: "CZE",
+          language: "cs",
+          contentHash: `hash-partial-${String(id)}`,
+          fulltext: PARTIAL_WORD,
+        })),
+      );
+      await db.insert(caseLawSearchDocuments).values(
+        ids.map((id) => ({
+          decisionId: id,
+          language: "cs",
+          regconfig: "simple",
+          searchableText: PARTIAL_WORD,
+          tsv: sql`to_tsvector('simple', unaccent(${PARTIAL_WORD}))`,
+        })),
+      );
+      await db
+        .insert(corpusIndexProjectionIntents)
+        .values(held.map(({ intent }) => intent));
+      await db
+        .insert(corpusIndexProjectionStates)
+        .values(held.map(({ state }) => state));
+    }
+    await run(ids);
+  } finally {
+    if (count > 0) {
+      await db
+        .delete(corpusIndexProjectionStates)
+        .where(inArray(corpusIndexProjectionStates.entityId, ids));
+      await db.delete(corpusIndexProjectionIntents).where(
+        inArray(
+          corpusIndexProjectionIntents.id,
+          held.map(({ intent }) => intent.id),
+        ),
+      );
+      await db
+        .delete(caseLawSearchDocuments)
+        .where(inArray(caseLawSearchDocuments.decisionId, ids));
+      await db
+        .delete(caseLawDecisions)
+        .where(inArray(caseLawDecisions.id, ids));
+    }
+  }
+};
+
+/**
+ * The engine returns the supplied text matches in stable order. For the
+ * partial query only, they hold just the first word and miss the strict scan.
+ */
+const indexFixtureSearch = async (
+  ids: readonly SafeId<"caseLawDecision">[],
+  limit: number,
+  searchQuery = PARTIAL_QUERY,
+) => {
+  const manifest = CORPUS_INDEX_MANIFESTS.case_law_v7;
+  const resolution = corpusIndexReadTarget({
+    manifest,
+    jurisdiction: "CZE",
+    attestedGroups: new Set(),
+    enrolledGroups: new Set(),
+  });
+  if (resolution.type !== "ready") {
+    return panic("Expected the Czech corpus group to be ready");
+  }
+  const ordered = ids.map(String).toSorted();
+  let scans = 0;
+  const engine = getCorpusIndexClient(manifest.cluster);
+  const scoredSpy = spyOn(engine, "scoredSearch").mockImplementation(
+    async ({ from, size }) => {
+      scans += 1;
+      const strictMiss = searchQuery === PARTIAL_QUERY && scans === 1;
+      const window = strictMiss ? [] : ordered.slice(from, from + size);
+      return await Promise.resolve(
+        Result.ok({
+          numHits: strictMiss ? 0 : ordered.length,
+          hits: window.map((id) => ({
+            fields: { document_id: id, anchor_id: `${id}-p` },
+            score: ordered.length - ordered.indexOf(id),
+          })),
+        }),
+      );
+    },
+  );
+  const searchSpy = spyOn(engine, "search").mockImplementation(
+    async (options) => {
+      const named = ordered.filter((id) => options.query.includes(id));
+      return await Promise.resolve(
+        Result.ok({
+          numHits: named.length,
+          hits: named.map((id) => ({ document_id: id, anchor_id: `${id}-p` })),
+          snippets: named.map(() => ({ text: [`<b>${PARTIAL_WORD}</b>`] })),
+        }),
+      );
+    },
+  );
+  const answerAggregation = ({
+    aggs,
+    query,
+  }: CorpusIndexBatchedAggregation) => {
+    if ("term_coverage" in aggs) {
+      const holders = query.includes(PARTIAL_WORD)
+        ? ordered.filter((id) => query.includes(id))
+        : [];
+      return Result.ok({
+        term_coverage: {
+          buckets: holders.map((key) => ({ key, doc_count: 1 })),
+          sum_other_doc_count: 0,
+          doc_count_error_upper_bound: 0,
+        },
+      });
+    }
+    const answered: Record<string, unknown> = {};
+    for (const name of Object.keys(aggs)) {
+      answered[name] =
+        name === "total" || name === "decisions"
+          ? { value: 0 }
+          : { buckets: [] };
+    }
+    return Result.ok(answered);
+  };
+  const aggregateSpy = spyOn(engine, "aggregate").mockImplementation(
+    async (input) => await Promise.resolve(answerAggregation(input)),
+  );
+  const aggregateBatchSpy = spyOn(engine, "aggregateBatch").mockImplementation(
+    async ({ aggregations }) =>
+      await Promise.resolve(
+        aggregations.map((aggregation) => ({
+          aggregation,
+          answer: answerAggregation(aggregation),
+        })),
+      ),
+  );
+  try {
+    const result = await searchCorpusIndexDecisions({
+      body: { country: "CZE", query: searchQuery, limit },
+      caseLawDb,
+      observer: "unobserved",
+      dependencies: {
+        configuredVariant: "off",
+        loadCourtWeights: async () => await Promise.resolve(courtWeights),
+        readSourceRegistry: async () =>
+          await Promise.resolve(
+            Result.ok({ excludedSourceIds: [], nameById: new Map() }),
+          ),
+        readServingTarget: async () =>
+          await Promise.resolve(
+            Result.ok({
+              ...resolution.target,
+              manifest,
+              serving: {
+                family: "case_law",
+                generation: manifest.generation,
+                cluster: manifest.cluster,
+              },
+            }),
+          ),
+      },
+    });
+    return "hits" in result
+      ? result
+      : panic("Expected a successful indexed search page");
+  } finally {
+    scoredSpy.mockRestore();
+    searchSpy.mockRestore();
+    aggregateSpy.mockRestore();
+    aggregateBatchSpy.mockRestore();
+  }
+};
+
+test("a limit-one pin leaves the other judgment on the same docket in the text results", async () => {
+  resetPublicCaseLawConfigForTesting(caseLawDb);
+  try {
+    await withIndexedDecisions(2, async (ids) => {
+      const [pin, match] = ids;
+      if (pin === undefined || match === undefined) {
+        panic("Expected two docket decisions");
+      }
+      const db = drizzle({ client });
+      const docket = "25 Cdo 1234/2019";
+      await db
+        .update(caseLawDecisions)
+        .set({
+          caseNumber: docket,
+          citationKey: citationKeyOf(docket),
+          languageGroupKey: "pin-docket",
+        })
+        .where(inArray(caseLawDecisions.id, ids));
+      await db
+        .update(caseLawDecisions)
+        .set({ citationAuthority: 100 })
+        .where(eq(caseLawDecisions.id, pin));
+      const page = await indexFixtureSearch(
+        [match],
+        1,
+        `${PARTIAL_WORD} ${docket} hypoteka`,
+      );
+      expect(page.hits.map(({ decisionId }) => decisionId)).toEqual([
+        pin,
+        match,
+      ]);
+      expect(page.nextCursor).toBeNull();
+    });
+  } finally {
+    resetPublicCaseLawConfigForTesting(caseLawDb);
+  }
+});
+
+test("both search paths end the partial phase the same way for every set of matches", async () => {
+  resetPublicCaseLawConfigForTesting(caseLawDb);
+  try {
+    await assertProperty(
+      "both search paths end the partial phase the same way for every set of matches",
+      fc.asyncProperty(
+        fc.integer({ min: 0, max: 8 }),
+        fc.integer({ min: 1, max: 3 }),
+        async (count, limit) => {
+          await withIndexedDecisions(count, async (ids) => {
+            const postgres = await searchPostgresDecisions(
+              { country: "CZE", query: PARTIAL_QUERY, limit },
+              caseLawDb,
+            );
+            if (!("hits" in postgres)) {
+              panic("Expected a successful Postgres search");
+            }
+            const index = await indexFixtureSearch(ids, limit);
+            const read = (page: typeof postgres) => ({
+              outcome: page.paginationOutcome,
+              shown: page.hits.length,
+              partial: page.hits.every(
+                ({ decisionId, match }) =>
+                  match === "some_terms" &&
+                  ids.some((id) => String(id) === decisionId),
+              ),
+            });
+            expect(read(index)).toEqual(read(postgres));
+            // Partial matches past the slots are ones no cursor reaches.
+            expect(read(postgres)).toEqual({
+              outcome:
+                count > limit
+                  ? SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET
+                  : SEARCH_PAGINATION_COMPLETE,
+              shown: Math.min(count, limit),
+              partial: true,
+            });
+          });
+        },
+      ),
+      { numRuns: 12 },
+    );
+  } finally {
+    resetPublicCaseLawConfigForTesting();
+  }
+});
+
 test("Postgres relaxes an empty six-term question using whole-document term coverage", async () => {
   const db = drizzle({ client });
   const query = "promlčení nároku náhrada škody smlouva odpovědnost";
@@ -1586,6 +1923,87 @@ test("a Postgres description alone reads its counts and no page", async () => {
   } finally {
     executedStatements.length = 0;
     resetPublicCaseLawConfigForTesting();
+  }
+});
+
+test("Postgres folds the versions of one work and counts one docket's same-language decisions apart", async () => {
+  const db = drizzle({ client });
+  const word = "docketfoldword";
+  const row = (language: string, languageGroupKey: string) => ({
+    id: createSafeId<"caseLawDecision">(),
+    sourceId,
+    caseNumber: "31 Cdo 5/2026",
+    court: "Nejvyšší soud",
+    country: "CZE",
+    language,
+    languageGroupKey,
+    contentHash: `hash-${language}-${languageGroupKey}`,
+    fulltext: word,
+    metadata: {},
+  });
+  // One docket's two Czech decisions; one judgment in Czech and Slovak.
+  const docket = [row("cs", "pg-docket"), row("cs", "pg-docket")];
+  const work = [row("cs", "pg-work"), row("sk", "pg-work")];
+  const fixtures = [...docket, ...work];
+  const ids = fixtures.map(({ id }) => id);
+  await db.insert(caseLawDecisions).values(fixtures);
+  await db.insert(caseLawSearchDocuments).values(
+    fixtures.map(({ id, language }) => ({
+      decisionId: id,
+      language,
+      regconfig: "simple",
+      searchableText: word,
+      tsv: sql`to_tsvector('simple', ${word})`,
+    })),
+  );
+  resetPublicCaseLawConfigForTesting(caseLawDb);
+  try {
+    const body = {
+      country: "CZE",
+      query: word,
+      facets: ["court" as const],
+    };
+    // One result a page, by cursor, to the end.
+    const shown: string[] = [];
+    let cursor: string | null | undefined;
+    for (const _page of fixtures) {
+      if (cursor === null) {
+        break;
+      }
+      const answered = await searchPostgresDecisions(
+        { ...body, limit: 1, ...(cursor === undefined ? {} : { cursor }) },
+        caseLawDb,
+      );
+      if (!("hits" in answered)) {
+        panic("Expected a successful Postgres search");
+      }
+      shown.push(...answered.hits.map(({ decisionId }) => decisionId));
+      cursor = answered.nextCursor;
+    }
+    expect(cursor).toBeNull();
+    const whole = await searchPostgresDecisions(
+      { ...body, limit: 10 },
+      caseLawDb,
+    );
+    if (!("hits" in whole)) {
+      panic("Expected a successful Postgres search");
+    }
+
+    // Both docket decisions, and one version of the work.
+    expect(shown.toSorted()).toEqual(
+      whole.hits.map(({ decisionId }) => decisionId).toSorted(),
+    );
+    expect(shown.filter((id) => docket.some((d) => d.id === id))).toHaveLength(
+      2,
+    );
+    expect(shown.filter((id) => work.some((w) => w.id === id))).toHaveLength(1);
+    expect(whole.total).toEqual({ type: "exact", count: 3 });
+  } finally {
+    resetPublicCaseLawConfigForTesting();
+    await db
+      .delete(caseLawSearchDocuments)
+      .where(inArray(caseLawSearchDocuments.decisionId, ids));
+    await db.delete(caseLawDecisions).where(inArray(caseLawDecisions.id, ids));
   }
 });
 
@@ -3178,6 +3596,7 @@ test("rehydration counts ids absent from the published surface as exclusions in 
     generation: GENERATION,
     hydrated,
     hitDispositions,
+    carryGroups: false,
     candidates: candidatesOf(czechId, foreignId, closedId, queuedId, missingId),
   };
   const result = await rehydrateCaseLawCandidates(options);
@@ -3502,6 +3921,7 @@ test.each(["off", "bm25-ratio"] as const)(
               courtWeights,
               generation: GENERATION,
               candidates,
+              carryGroups: scope.carryGroups,
               selectAppliedCandidates: scope.selectAppliedCandidates,
             }),
         });

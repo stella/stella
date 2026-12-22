@@ -10,6 +10,7 @@ import {
   CHAT_THREAD_CONTEXT_MODE,
   type ChatThreadContextMode,
 } from "@stll/api-contract/chat-thread-shares";
+import type { UiLocale } from "@stll/locales";
 import { readSkillRequiredTools } from "@stll/skills";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
@@ -60,6 +61,10 @@ import {
   createSuggestChangesTools,
   SUGGEST_CHANGES_TOOL_NAME,
 } from "@/api/handlers/chat/tools/folio-agent-tools";
+import {
+  areLibraryToolsRegistered,
+  createLibraryTools,
+} from "@/api/handlers/chat/tools/library-tools";
 import { createNormattivaTools } from "@/api/handlers/chat/tools/normattiva-tools";
 import { createOrgTools } from "@/api/handlers/chat/tools/org-tools";
 import {
@@ -91,6 +96,7 @@ import {
 } from "@/api/handlers/chat/tools/show-app-tool";
 import type { TurnAppLedger } from "@/api/handlers/chat/tools/show-app-tool";
 import { createShowVisualTools } from "@/api/handlers/chat/tools/show-visual-tools";
+import { createSkillBuildTool } from "@/api/handlers/chat/tools/skill-build-tool";
 import { createSkillPackageTools } from "@/api/handlers/chat/tools/skill-package-tools";
 import {
   businessRegistryCallScope,
@@ -134,6 +140,7 @@ import {
   createSkillTools,
   toActiveEditableSkillContext,
 } from "@/api/lib/agent-skills/skill-tools";
+import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
@@ -173,6 +180,10 @@ import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { SignedDownloadSource } from "@/api/lib/s3-presign";
+import {
+  linkSavedSkillToBuild,
+  SKILL_BUILDER_SKILL_NAME,
+} from "@/api/lib/skill-builds/store";
 import type { LibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
 import {
   ACTION_COST_CALL_KIND,
@@ -180,7 +191,7 @@ import {
 } from "@/api/lib/usage/action-costs/context";
 import type { ResolvedWebSearchProviders } from "@/api/lib/web-search/select-provider";
 import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
-import { getStaticMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
+import { getChatRegistryToolDefinition } from "@/api/mcp/static-tool-definitions";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/tool-feature";
 import { isAccountAuthorizedForMcpTool } from "@/api/mcp/write-tool-authority";
 
@@ -373,6 +384,7 @@ type OrgTools = ReturnType<typeof createOrgTools>;
 type ChatExecutionTools = ChatCodeModeToolMap;
 type SkillTools = ReturnType<typeof createSkillTools>;
 type SkillPackageTools = ReturnType<typeof createSkillPackageTools>;
+type SkillBuildTools = ReturnType<typeof createSkillBuildTool>;
 type BusinessRegistryTools = ReturnType<typeof createBusinessRegistryTools>;
 type BusinessRegistryFilingTools = ReturnType<
   typeof createBusinessRegistryFilingTools
@@ -419,7 +431,7 @@ const withAccountAuthorizedTemplateFill = (
 ) => {
   const { [FILL_TEMPLATE_TOOL_NAME]: fillTemplate, ...readTools } = tools;
   const definition =
-    getStaticMcpToolDefinition(FILL_TEMPLATE_TOOL_NAME) ??
+    getChatRegistryToolDefinition(FILL_TEMPLATE_TOOL_NAME) ??
     panic(`${FILL_TEMPLATE_TOOL_NAME} is missing from the static registry`);
   return {
     ...readTools,
@@ -436,6 +448,7 @@ type RegistryWriteTools = ChatRegistryWriteToolMap;
 type SubagentTools = ReturnType<typeof createSpawnSubagentsTool>;
 type RememberTools = ReturnType<typeof createRememberTools>;
 type SearchMemoryTools = ReturnType<typeof createSearchMemoryTools>;
+type LibraryTools = ReturnType<typeof createLibraryTools>;
 type ShowVisualTools = ReturnType<typeof createShowVisualTools>;
 type ShowAppTools = ReturnType<typeof createShowAppTool>;
 type SecretTools = ReturnType<typeof createSecretTools>;
@@ -448,6 +461,7 @@ type BuiltInChatTools = ReturnType<typeof createCalendarTools> &
   ChatExecutionTools &
   SkillTools &
   SkillPackageTools &
+  SkillBuildTools &
   CurrentSkillEditTools &
   BusinessRegistryTools &
   BusinessRegistryFilingTools &
@@ -472,6 +486,7 @@ type BuiltInChatTools = ReturnType<typeof createCalendarTools> &
   SubagentTools &
   RememberTools &
   SearchMemoryTools &
+  LibraryTools &
   ShowVisualTools &
   ShowAppTools;
 
@@ -536,6 +551,11 @@ export type GetChatToolsProps = {
    */
   memoryInAnswers?: boolean | undefined;
   calendarTools?: ReturnType<typeof createCalendarTools> | undefined;
+  /**
+   * The organization has a library book somebody can read
+   * (`loadTurnOrganization`). Omitted means none, so no library tools.
+   */
+  libraryReadable?: boolean | undefined;
   safeDb: SafeDb;
   scopedDb: ScopedDb;
   pinServerValidatedWorkspaceId: (workspaceId: SafeId<"workspace">) => boolean;
@@ -578,6 +598,8 @@ export type GetChatToolsProps = {
   pastChatScope: PastChatScope;
   userId: SafeId<"user">;
   userEmail: string;
+  /** The language the author reads stella in. */
+  interfaceLanguage?: UiLocale | undefined;
   // Use `resolveToolWorkspaceIds` to construct this — that helper is
   // the only path that intersects pinned IDs with the currently
   // accessible set, preventing stale stored pins from widening tool
@@ -929,6 +951,27 @@ const createSearchMemoryTools = (
   [SEARCH_MEMORY_TOOL_NAME]: createSearchMemoryTool(props),
 });
 
+/**
+ * The organization's library, once it holds a readable book. A shared thread
+ * keeps it: a thread is shared only inside its organization, and every member
+ * who may read a matter may open every library book.
+ */
+const libraryToolsForTurn = (
+  {
+    libraryReadable = false,
+    memberRole,
+    organizationId,
+    safeDb,
+  }: Pick<
+    GetChatToolsProps,
+    "libraryReadable" | "memberRole" | "organizationId" | "safeDb"
+  >,
+  forValidation: boolean,
+) =>
+  forValidation || areLibraryToolsRegistered({ libraryReadable, memberRole })
+    ? createLibraryTools({ organizationId, safeDb })
+    : {};
+
 const resolveSearchMemoryTools = (
   props: Pick<
     GetChatToolsProps,
@@ -1107,6 +1150,7 @@ const personalToolsForTurn = (
       : {},
     memoryEnabled: allowed("memoryWrites") && resolveMemoryEnabled(props),
     pastChats: allowed("pastChats"),
+    skillBuild: allowed("skillBuild"),
     // The chat's own history stays readable; other chats only where past
     // chats are.
     historyScope: allowed("pastChats")
@@ -1261,6 +1305,41 @@ const browserToolsForTurn = ({
   };
 };
 
+/**
+ * The build record of a chat that runs stella's own skill builder: offered in
+ * the author's top-level turn only, since the record is private to them.
+ * `buildThread` is null in every other turn.
+ */
+const skillBuildForTurn = (
+  props: GetChatToolsProps,
+  { allowed, forValidation }: { allowed: boolean; forValidation: boolean },
+) => {
+  const { activeSkillContext, delegationDepth, recordAuditEvent } = props;
+  const building =
+    allowed &&
+    hasMemberPermission(props.memberRole, { agentSkill: ["create"] }) &&
+    (delegationDepth ?? 0) === 0 &&
+    activeSkillContext?.source === CHAT_SKILL_SOURCE.builtIn &&
+    activeSkillContext.toolName === SKILL_BUILDER_SKILL_NAME;
+  if (recordAuditEvent === undefined || !(building || forValidation)) {
+    return { buildThread: null, tools: {} };
+  }
+  const buildThread = {
+    interfaceLanguage: props.interfaceLanguage ?? null,
+    owner: { organizationId: props.organizationId, userId: props.userId },
+    recordAuditEvent,
+    safeDb: props.safeDb,
+    threadId: props.threadId,
+  };
+  return {
+    buildThread,
+    tools: createSkillBuildTool({
+      ...buildThread,
+      memberRole: props.memberRole,
+    }),
+  };
+};
+
 const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   const {
     featureAccessSnapshot,
@@ -1408,7 +1487,16 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     onSkillLoaded,
     userId,
   });
+  const skillBuild = skillBuildForTurn(props, {
+    allowed: personal.skillBuild,
+    forValidation,
+  });
   const skillPackageTools = createSkillPackageTools({
+    onSaved: async (skillId) => {
+      if (skillBuild.buildThread !== null) {
+        await linkSavedSkillToBuild({ ...skillBuild.buildThread, skillId });
+      }
+    },
     editSnapshot,
     memberRole,
     offer:
@@ -1645,6 +1733,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     ...props,
     enabled: memoryEnabled || forValidation,
   });
+  const libraryTools = libraryToolsForTurn(props, forValidation);
   const externalChatTools = applyChatToolPolicies({
     defaultPolicyKind: CHAT_TOOL_POLICY_KIND.external,
     tools: externalTools,
@@ -1820,6 +1909,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       ...executionTools,
       ...skillTools,
       ...skillPackageTools,
+      ...skillBuild.tools,
       ...businessRegistryTools,
       ...businessRegistryFilingTools,
       ...counterpartyCheckTools,
@@ -1835,6 +1925,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       ...pastChatTools,
       ...rememberTools,
       ...searchMemoryTools,
+      ...libraryTools,
       ...createDocumentTools,
       ...createWorkspaceDocumentTools,
       ...suggestChangesTools,
@@ -1851,7 +1942,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   const toolFeatureId = (name: string) =>
     CHAT_ONLY_FEATURE_TOOL_DEFINITIONS.find(
       (definition) => definition.name === name,
-    )?.featureId ?? getStaticMcpToolDefinition(name)?.featureId;
+    )?.featureId ?? getChatRegistryToolDefinition(name)?.featureId;
   const sourceScope = {
     scopes: sourceScopes,
     externalToolNames: Object.keys(externalTools),

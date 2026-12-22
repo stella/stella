@@ -5,6 +5,7 @@
 // reports the mismatch. A hint for a human, never a correction: the reference
 // stays linked to what the text says.
 
+import { maxOf, minOf } from "@stll/collections";
 import { stripDiacritics } from "@stll/text-normalize";
 
 import type { DocxBlockManifest } from "@/api/lib/templates/house-style/folio-contract";
@@ -60,11 +61,11 @@ const sentenceAround = (
   const before = text.slice(0, start);
   const after = text.slice(end);
   const from =
-    Math.max(...SENTENCE_STOPS.map((stop) => before.lastIndexOf(stop))) + 1;
+    maxOf(SENTENCE_STOPS.map((stop) => before.lastIndexOf(stop))) + 1;
   const stops = SENTENCE_STOPS.map((stop) => after.indexOf(stop)).filter(
     (stop) => stop >= 0,
   );
-  const to = end + (stops.length > 0 ? Math.min(...stops) : after.length);
+  const to = end + (stops.length > 0 ? minOf(stops) : after.length);
   let sentence = "";
   let cursor = from;
   for (const reference of references) {

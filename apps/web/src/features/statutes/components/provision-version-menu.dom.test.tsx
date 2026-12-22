@@ -4,9 +4,12 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { amendmentsNotTracked } from "@/__fixtures__/statute-amendments";
 import type { ProvisionHistoryWalk } from "@/features/statutes/queries/provision-history";
 import type { PublicStatuteVersion } from "@/features/statutes/queries/statutes";
 import { toSafeId } from "@/lib/safe-id";
+
+const AMENDMENTS_NOT_TRACKED = amendmentsNotTracked();
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law" });
 const { act, cleanup, fireEvent, render, within } =
@@ -64,7 +67,7 @@ const version = ({
   sourceUrl: null,
   documentUrl: null,
   isDefault,
-  amendedBy: null,
+  amendedBy: AMENDMENTS_NOT_TRACKED,
   changes: null,
 });
 

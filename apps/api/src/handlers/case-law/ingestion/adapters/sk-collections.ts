@@ -1,3 +1,4 @@
+// parser-output-unchanged: [sk-courts] The decision index is a separate disabled read; issue parsing and decision parsing do not use it.
 // parser-output-unchanged: [sk-courts] The registered sk-courts adapter disables collection enrichment. The separate collection cache moves to version 6.
 // parser-output-unchanged: Checked collection responses retain the same robots rules and valid document bytes.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -30,17 +31,27 @@ import {
   parseSkCollectionPages,
   type SkCollectionTextPage,
 } from "@/api/handlers/case-law/ingestion/adapters/sk-collection-parser";
+import {
+  advanceSkCourtIndexRun,
+  nextSkCourtIndexPage,
+  readSkCourtIndexPage,
+  SK_COURT_INDEX_PAGE_SIZE,
+  type SkCourtIndexPage,
+} from "@/api/handlers/case-law/ingestion/adapters/sk-court-index";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
 import type { ReadOutcome } from "@/api/lib/errors/read-outcome";
 import {
   SK_COLLECTION_PARSER_VERSION,
   SK_COLLECTION_SERIES,
+  SK_COURT_INDEX_VERSION,
   type SkCollectionIssue,
   type SkCollectionIssueCache,
   SkCollectionIssueError,
   type SkCollectionReadOptions,
   type SkCollectionReadOutcome,
   type SkCollectionSeries,
+  type SkCourtIndexReadOutcome,
+  type SkCourtIndexRun,
 } from "@/api/lib/legal-search/sk-collection-enrichment";
 
 const PUBLISHERS = {
@@ -59,6 +70,14 @@ const PUBLISHERS = {
   { origin: string; gate: PublisherGateId; prefix: string }
 >;
 
+const INDEX_PATH = "/wp-json/nssud/v1/rozhodnutia/search";
+/** The one collection resource the court's decision index is read from. */
+const INDEX_RESOURCE = {
+  series: SK_COLLECTION_SERIES.NSS_ZNSS,
+  url: `${PUBLISHERS[SK_COLLECTION_SERIES.NSS_ZNSS].origin}${INDEX_PATH}`,
+} as const;
+const INDEX_MAX_BYTES = 8 * 1024 * 1024;
+
 const REQUEST_TIMEOUT_MS = 30_000;
 const PDF_MAX_BYTES = 8 * 1024 * 1024;
 const ROBOTS_MAX_BYTES = 512 * 1024;
@@ -69,10 +88,14 @@ const USER_AGENT = `${INGESTION_USER_AGENT} ${PRODUCT_TOKEN}/1.0`;
 type CollectionRequestOptions = {
   series: SkCollectionSeries;
   url: string;
-  method: "GET" | "HEAD";
   headers: Headers;
   signal?: AbortSignal | undefined;
-};
+} & (
+  { method: "GET" | "HEAD"; body?: never } | { method: "POST"; body: string }
+);
+
+/** What a response belongs to: an issue, or the decision index. */
+type CollectionResource = Pick<SkCollectionIssue, "series" | "url">;
 
 const outcomeHttpStatus = (
   outcome: ReadOutcome<Response>,
@@ -116,6 +139,7 @@ const requestIssue = async ({
   method,
   headers,
   signal,
+  body,
 }: CollectionRequestOptions): Promise<ReadOutcome<Response>> => {
   const publisher = PUBLISHERS[series];
   const target = restrictOutboundUrl({
@@ -123,7 +147,12 @@ const requestIssue = async ({
       type: "exact-origin",
       origins: ["https://www.nsud.sk", "https://www.nssud.sk"],
     },
-    pathPrefixes: ["/data/att/", "/wp-content/uploads/", "/robots.txt"],
+    pathPrefixes: [
+      "/data/att/",
+      "/wp-content/uploads/",
+      "/robots.txt",
+      INDEX_PATH,
+    ],
     rawUrl: url,
   });
   if (target === null) {
@@ -132,6 +161,7 @@ const requestIssue = async ({
   if (
     target.origin !== publisher.origin ||
     (target.pathname !== "/robots.txt" &&
+      target.href !== INDEX_RESOURCE.url &&
       !target.pathname.startsWith(publisher.prefix))
   ) {
     return panic("Collection URL is outside the selected publisher");
@@ -142,6 +172,7 @@ const requestIssue = async ({
     publisherGate: publisher.gate,
     headers,
     method,
+    ...(body === undefined ? {} : { body }),
     redirect: "error",
     signal,
     timeoutMs: REQUEST_TIMEOUT_MS,
@@ -268,7 +299,7 @@ const COLLECTION_PAGE_CONTEXT = {
 
 const collectionPageError = async (
   failure: PublisherPageError,
-  issue: SkCollectionIssue,
+  issue: CollectionResource,
   signal: AbortSignal | undefined,
   message = failure.message,
 ): Promise<SkCollectionIssueError> => {
@@ -288,6 +319,22 @@ const collectionPageError = async (
   });
 };
 
+type CollectionBodyKind = "robots" | "pdf" | "index";
+
+const isExpectedBody = (kind: CollectionBodyKind, body: Uint8Array) => {
+  switch (kind) {
+    case "robots":
+      return !decodeUtf8(body).trimStart().startsWith("<");
+    case "pdf":
+      return decodeUtf8(body.subarray(0, 5)) === "%PDF-";
+    case "index":
+      return decodeUtf8(body).trimStart().startsWith("{");
+    default:
+      kind satisfies never;
+      return panic(`Unhandled collection body: ${String(kind)}`);
+  }
+};
+
 const responseBytes = async ({
   response,
   maxBytes,
@@ -297,8 +344,8 @@ const responseBytes = async ({
 }: {
   response: Response;
   maxBytes: number;
-  issue: SkCollectionIssue;
-  kind: "robots" | "pdf";
+  issue: CollectionResource;
+  kind: CollectionBodyKind;
   signal: AbortSignal | undefined;
 }): Promise<Result<Uint8Array, SkCollectionIssueError>> => {
   const context = {
@@ -319,15 +366,10 @@ const responseBytes = async ({
     ...context,
     body: bytes ?? new Uint8Array(),
     emptyBody: kind === "robots" && bytes !== null ? "inspect" : undefined,
-    inspect: (body) => {
-      const expected =
-        kind === "robots"
-          ? !decodeUtf8(body).trimStart().startsWith("<")
-          : decodeUtf8(body.subarray(0, 5)) === "%PDF-";
-      return expected
+    inspect: (body) =>
+      isExpectedBody(kind, body)
         ? Result.ok(body)
-        : Result.err({ type: "expected-content-missing" });
-    },
+        : Result.err({ type: "expected-content-missing" }),
     isEmpty: (body) => body.length === 0,
   });
   if (page.isOk()) {
@@ -487,6 +529,207 @@ const cachedIssueUnchanged = async ({
   });
 };
 
+type RobotsPermissionOptions = {
+  resource: CollectionResource;
+  request: typeof requestIssue;
+  headers: Headers;
+  signal: AbortSignal | undefined;
+};
+
+const readRobotsPermission = async ({
+  resource,
+  request,
+  headers,
+  signal,
+}: RobotsPermissionOptions): Promise<
+  Result<"allowed" | "denied", SkCollectionIssueError>
+> => {
+  const robots = await request({
+    series: resource.series,
+    url: `${PUBLISHERS[resource.series].origin}/robots.txt`,
+    method: "GET",
+    headers,
+    signal,
+  });
+  if (robots.type === "present") {
+    const body = await responseBytes({
+      response: robots.value,
+      maxBytes: ROBOTS_MAX_BYTES,
+      issue: resource,
+      kind: "robots",
+      signal,
+    });
+    return body.map((bytes) =>
+      robotsAllows(
+        new TextDecoder().decode(bytes),
+        new URL(resource.url).pathname,
+      )
+        ? "allowed"
+        : "denied",
+    );
+  }
+  return robots.type === "absent" && robots.evidence === "http-404"
+    ? Result.ok("allowed")
+    : Result.err(
+        new SkCollectionIssueError({
+          message: `Robots request failed (${outcomeStatusLabel(robots)})`,
+          issueUrl: resource.url,
+        }),
+      );
+};
+
+type IndexPageOptions = {
+  number: number;
+  request: typeof requestIssue;
+  headers: Headers;
+  signal: AbortSignal | undefined;
+};
+
+const requestIndexPage = async ({
+  number,
+  request,
+  headers,
+  signal,
+}: IndexPageOptions): Promise<
+  Result<SkCourtIndexPage, SkCollectionIssueError>
+> => {
+  const refused = (message: string) =>
+    Result.err(
+      new SkCollectionIssueError({ message, issueUrl: INDEX_RESOURCE.url }),
+    );
+  const jsonHeaders = new Headers(headers);
+  jsonHeaders.set("Content-Type", "application/json");
+  jsonHeaders.set("Accept", "application/json");
+  const response = await request({
+    ...INDEX_RESOURCE,
+    method: "POST",
+    headers: jsonHeaders,
+    signal,
+    body: JSON.stringify({
+      page: number,
+      perPage: SK_COURT_INDEX_PAGE_SIZE,
+      // Oldest first: a new decision lands behind the offsets already read.
+      sort: "date_asc",
+      filters: {},
+      mode: "AND",
+      items: [],
+      includeTotal: true,
+    }),
+  });
+  if (response.type !== "present") {
+    return refused(`Index request failed (${outcomeStatusLabel(response)})`);
+  }
+  const bytes = await responseBytes({
+    response: response.value,
+    maxBytes: INDEX_MAX_BYTES,
+    issue: INDEX_RESOURCE,
+    kind: "index",
+    signal,
+  });
+  if (bytes.isErr()) {
+    return bytes;
+  }
+  const value = Result.try((): unknown => JSON.parse(decodeUtf8(bytes.value)));
+  const page = value.isOk() ? readSkCourtIndexPage(value.value) : undefined;
+  return page === undefined
+    ? refused("Index response is not a search page")
+    : Result.ok(page);
+};
+
+type ReadIndexPageOptions = {
+  run: SkCourtIndexRun;
+  signal?: AbortSignal | undefined;
+};
+
+type IndexRequests = {
+  request: typeof requestIssue;
+  /** Whether this reader has read a page before. */
+  position: "first" | "later";
+};
+
+const readIndexPage = async ({
+  run,
+  signal,
+  request,
+  position,
+}: ReadIndexPageOptions & IndexRequests): Promise<
+  Result<SkCourtIndexReadOutcome, SkCollectionIssueError>
+> => {
+  if (run.version !== SK_COURT_INDEX_VERSION) {
+    return Result.ok({ status: "version-differs", version: run.version });
+  }
+  const number = nextSkCourtIndexPage(run);
+  if (number === null) {
+    return Result.ok({ status: "advanced", run });
+  }
+  const headers = new Headers({ "User-Agent": USER_AGENT });
+  const result = await Result.tryPromise({
+    try: async (): Promise<
+      Result<SkCourtIndexReadOutcome, SkCollectionIssueError>
+    > => {
+      // Asked at the start of each pass, and again when a saved run resumes,
+      // rather than before every page.
+      if (number === 1 || position === "first") {
+        const robots = await readRobotsPermission({
+          resource: INDEX_RESOURCE,
+          request,
+          headers,
+          signal,
+        });
+        if (robots.isErr()) {
+          return robots;
+        }
+        if (robots.value === "denied") {
+          return Result.ok({ status: "robots-denied" });
+        }
+      }
+      const page = await requestIndexPage({
+        number,
+        request,
+        headers,
+        signal,
+      });
+      return page.map((answer) => ({
+        status: "advanced",
+        run: advanceSkCourtIndexRun(run, answer),
+      }));
+    },
+    catch: (cause) =>
+      cause instanceof SkCollectionIssueError
+        ? cause
+        : new SkCollectionIssueError({
+            message: "Index page read failed",
+            issueUrl: INDEX_RESOURCE.url,
+            cause,
+          }),
+  });
+  return result.andThen((outcome) => outcome);
+};
+
+type IndexReaderOptions = {
+  status: "disabled" | "enabled";
+  request: typeof requestIssue;
+};
+
+const createIndexReader = ({ status, request }: IndexReaderOptions) => {
+  let position: IndexRequests["position"] = "first";
+  return async (options: ReadIndexPageOptions) => {
+    if (status === "disabled") {
+      return Result.ok({ status } as const);
+    }
+    const read = await readIndexPage({ ...options, request, position });
+    // A settled run answers without a request, so it asked nothing.
+    if (
+      read.isOk() &&
+      read.value.status === "advanced" &&
+      nextSkCourtIndexPage(options.run) !== null
+    ) {
+      position = "later";
+    }
+    return read;
+  };
+};
+
 type CollectionConnectorOptions = {
   status: "disabled" | "enabled";
   request?: typeof requestIssue | undefined;
@@ -505,6 +748,7 @@ export const createSkCollectionConnector = ({
 }: CollectionConnectorOptions) => ({
   status,
   join: joinSkCollectionRecords,
+  readIndexPage: createIndexReader({ status, request }),
   readIssue: async ({
     issue,
     cache,
@@ -570,36 +814,17 @@ export const createSkCollectionConnector = ({
           return Result.ok({ status: "unchanged", cache: currentCache });
         }
         const headers = new Headers({ "User-Agent": USER_AGENT });
-        const robots = await request({
-          series: issue.series,
-          url: `${publisher.origin}/robots.txt`,
-          method: "GET",
+        const robots = await readRobotsPermission({
+          resource: issue,
+          request,
           headers,
           signal,
         });
-        if (robots.type === "present") {
-          const body = await responseBytes({
-            response: robots.value,
-            maxBytes: ROBOTS_MAX_BYTES,
-            issue,
-            kind: "robots",
-            signal,
-          });
-          if (body.isErr()) {
-            return body;
-          }
-          if (
-            !robotsAllows(new TextDecoder().decode(body.value), target.pathname)
-          ) {
-            return Result.ok({ status: "robots-denied", issueUrl: issue.url });
-          }
-        } else if (robots.type !== "absent" || robots.evidence !== "http-404") {
-          return Result.err(
-            new SkCollectionIssueError({
-              message: `Robots request failed (${outcomeStatusLabel(robots)})`,
-              issueUrl: issue.url,
-            }),
-          );
+        if (robots.isErr()) {
+          return robots;
+        }
+        if (robots.value === "denied") {
+          return Result.ok({ status: "robots-denied", issueUrl: issue.url });
         }
         const validation =
           currentCache === null

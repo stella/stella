@@ -11,6 +11,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocale, useTranslations } from "use-intl";
 
+import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
@@ -173,13 +174,13 @@ function matching(
   matters: readonly MatterSummary[],
   query: string,
 ): readonly MatterSummary[] {
-  const needle = query.trim().toLocaleLowerCase();
-  if (needle === "") {
-    return matters;
-  }
-  return matters.filter((matter) =>
-    [matter.name, matter.reference, matter.client?.displayName].some(
-      (field) => field?.toLocaleLowerCase().includes(needle) === true,
-    ),
-  );
+  return filterBySearchQuery({
+    fields: (matter) => [
+      matter.name,
+      matter.reference,
+      matter.client?.displayName,
+    ],
+    items: matters,
+    query,
+  });
 }

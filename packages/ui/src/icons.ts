@@ -31,14 +31,13 @@ import type { LucideIcon } from "lucide-react";
 
 // --- Semantic entries ------------------------------------------------------
 
-// A skill or saved prompt is saved instructions, so it reads as a book; the
-// wand is reserved for AI actions.
-export { BookOpenIcon as SkillIcon } from "lucide-react";
+// A skill or saved prompt is something the assistant has been taught, so it
+// reads as a graduation cap; the book is the law and the wand is an AI action.
+export { GraduationCapIcon as SkillIcon } from "lucide-react";
 // An action the AI performs on the user's text or data (improve prompt,
 // rewrite, refine a search, AI rename, summarize, auto-run).
 export { WandSparklesIcon as AiActionIcon } from "lucide-react";
 // The case-law section: its sidebar entry, landing page and research tool.
-// sharedOnPurpose: SkillIcon, the law section's book predates the skill icon; giving it its own glyph is a separate product call.
 export { BookOpenIcon as CaseLawIcon } from "lucide-react";
 // Starting a new AI chat: a chat bubble with a plus, the same glyph on every
 // new-chat button, menu item and rail action.
@@ -168,7 +167,6 @@ export {
   BellIcon,
   BlocksIcon,
   BoldIcon,
-  BookOpenCheckIcon,
   BookTextIcon,
   BookmarkIcon,
   BookmarkPlusIcon,
@@ -258,7 +256,6 @@ export {
   GitCommitHorizontalIcon,
   GitPullRequestIcon,
   GlobeIcon,
-  GraduationCapIcon,
   GripVerticalIcon,
   HashIcon,
   Heading1Icon,
@@ -312,6 +309,7 @@ export {
   MonitorIcon,
   MoonIcon,
   MoreHorizontalIcon,
+  MoveUpRightIcon,
   PackageIcon,
   PaletteIcon,
   PanelLeftIcon,
@@ -378,6 +376,7 @@ export {
   Trash2Icon,
   TrashIcon,
   TriangleAlertIcon,
+  TypeIcon,
   UnderlineIcon,
   Undo2Icon,
   UndoIcon,

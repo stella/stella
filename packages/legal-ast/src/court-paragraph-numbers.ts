@@ -1,3 +1,4 @@
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: walk the same ordered court markers by index, preserving lookahead positions.
 /**
  * The court's own paragraph numbers, read off the start of its paragraphs.
@@ -19,6 +20,7 @@
  */
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { maxOf } from "@stll/collections";
 
 import { closedQuotationParagraphStarts } from "./closed-quotation-paragraphs";
 import {
@@ -834,10 +836,10 @@ const provenRun = ({
   }
   // The lead-in is counted from where the reasoning opens: the scope's
   // start, or the first paragraph after the operative part before the run.
-  const leadInFrom = Math.max(
+  const leadInFrom = maxOf([
     from,
     ...[...body.reasoningStarts].filter((start) => start <= first.bodyIndex),
-  );
+  ]);
   if (first.bodyIndex - leadInFrom > limits.maxLeadIn) {
     return null;
   }
@@ -867,14 +869,14 @@ const provenRun = ({
   // runs on after leaves more text after its last item than between any
   // two of its items.
   const tail = to - 1 - last.bodyIndex;
-  const widestGap = Math.max(
+  const widestGap = maxOf([
     0,
     ...accepted.map((candidate, position) =>
       position === 0
         ? 0
         : candidate.bodyIndex - (accepted[position - 1]?.bodyIndex ?? 0) - 1,
     ),
-  );
+  ]);
   const spansScope =
     best.unassigned.length === 0 &&
     accepted.length >=

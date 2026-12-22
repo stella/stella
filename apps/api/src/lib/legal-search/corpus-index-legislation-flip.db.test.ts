@@ -37,9 +37,23 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const V3 = "legislation_v3";
 const V4 = "legislation_v4";
+const V4_AUT = `${V4}_aut`;
 const V4_CZE = `${V4}_cze`;
+const V4_HUN = `${V4}_hun`;
+const V4_ITA = `${V4}_ita`;
+const V4_POL = `${V4}_pol`;
 const V4_SVK = `${V4}_svk`;
 const V4_USA = `${V4}_usa`;
+const V4_EMPTY_ROUTES = [V4_AUT, V4_HUN, V4_ITA, V4_POL, V4_USA] as const;
+const V4_ROUTES = [
+  V4_AUT,
+  V4_CZE,
+  V4_HUN,
+  V4_ITA,
+  V4_POL,
+  V4_SVK,
+  V4_USA,
+] as const;
 const V3_CZE = `${V3}_cze`;
 const V3_SVK = `${V3}_svk`;
 const V3_USA = `${V3}_usa`;
@@ -53,7 +67,13 @@ const documentId = (n: number) =>
     `0198e331-e578-7000-8000-${String(n).padStart(12, "0")}`,
   );
 
-const LANGUAGE_OF = { CZE: "cs", SVK: "sk", USA: "en", POL: "pl" } as const;
+const LANGUAGE_OF = {
+  CZE: "cs",
+  GBR: "en",
+  SVK: "sk",
+  USA: "en",
+  POL: "pl",
+} as const;
 type Country = keyof typeof LANGUAGE_OF;
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -264,41 +284,47 @@ test("v4 goes from registered to serving once every recorded country's index is 
   ]);
   expect(await statuses()).toEqual(V3_STILL_SERVES);
 
-  // No route is proven: the flip names all three.
+  // No route is proven: the flip names all recorded routes.
   const unproven = await refusalOf(V4, V3);
   expect(unproven).toEqual({
     reason: "route_proofs:not_current",
-    details: [V4_CZE, V4_SVK, V4_USA].map(
-      (indexId) => `${indexId}: never proven`,
-    ),
+    details: V4_ROUTES.map((indexId) => `${indexId}: never proven`),
   });
 
-  // Both countries with statutes are ready. The third index does not exist,
-  // so its census proves nothing and the flip still refuses.
+  // Both countries with statutes are ready. The remaining indexes do not exist,
+  // so their census proves nothing and the flip still refuses.
   await createAndProve([V4_CZE, V4_SVK]);
   expect(await fixture.proveRoute(V4, V4_USA)).toBe("index_missing");
   expect(await refusalOf(V4, V3)).toEqual({
     reason: "route_proofs:not_current",
     details: [
+      `${V4_AUT}: never proven`,
       `${V4_CZE}: current`,
+      `${V4_HUN}: never proven`,
+      `${V4_ITA}: never proven`,
+      `${V4_POL}: never proven`,
       `${V4_SVK}: current`,
       `${V4_USA}: never proven`,
     ],
   });
   await expectNothingMoved();
 
-  // Created and empty, its census finds what PostgreSQL records: nothing.
-  await createAndProve([V4_USA]);
+  // Created and empty, each census finds what PostgreSQL records: nothing.
+  await createAndProve(V4_EMPTY_ROUTES);
   const { evidence } = await flip(V4, V3);
   expect(await statuses()).toEqual({ [V3]: "building", [V4]: "serving" });
   expect(evidence.documents).toEqual([
+    { indexId: V4_AUT, appliedRevisions: 0, expected: 0, engine: 0 },
     { indexId: V4_CZE, appliedRevisions: 2, expected: 6, engine: 6 },
+    { indexId: V4_HUN, appliedRevisions: 0, expected: 0, engine: 0 },
+    { indexId: V4_ITA, appliedRevisions: 0, expected: 0, engine: 0 },
+    { indexId: V4_POL, appliedRevisions: 0, expected: 0, engine: 0 },
     { indexId: V4_SVK, appliedRevisions: 1, expected: 3, engine: 3 },
     { indexId: V4_USA, appliedRevisions: 0, expected: 0, engine: 0 },
   ]);
   expect(
     evidence.seedings.candidate.map(({ indexId }) => indexId).toSorted(),
-  ).toEqual([V4_CZE, V4_SVK, V4_USA]);
+  ).toEqual([...V4_ROUTES]);
 });
 
 test("statutes of a country neither generation shows yet do not hold the flip back", async () => {
@@ -310,7 +336,7 @@ test("statutes of a country neither generation shows yet do not hold the flip ba
     ],
     { [V3]: `${V3}_usa`, [V4]: V4_USA },
   );
-  await createAndProve([V4_CZE, V4_SVK, V4_USA]);
+  await createAndProve(V4_ROUTES);
   const { evidence } = await flip(V4, V3);
   expect(evidence.documents.at(-1)).toEqual({
     indexId: V4_USA,
@@ -324,7 +350,7 @@ test("statutes of a country neither generation shows yet do not hold the flip ba
 test("a country v3 shows and v4 does not record refuses the flip", async () => {
   await standPair([
     { n: 1, country: "CZE" },
-    { n: 2, country: "POL" },
+    { n: 2, country: "GBR" },
   ]);
   expect(
     await db
@@ -336,10 +362,10 @@ test("a country v3 shows and v4 does not record refuses the flip", async () => {
       .orderBy(corpusIndexProjectionStates.desiredIndexId),
   ).toEqual([
     { generation: V3, indexId: `${V3}_cze` },
-    { generation: V3, indexId: `${V3}_pol` },
+    { generation: V3, indexId: `${V3}_gbr` },
     { generation: V4, indexId: V4_CZE },
   ]);
-  await createAndProve([V4_CZE, V4_SVK, V4_USA]);
+  await createAndProve(V4_ROUTES);
   expect((await refusalOf(V4, V3)).reason).toBe("parity:regressions");
   await expectNothingMoved();
 });
@@ -349,7 +375,7 @@ test("a statute moved out of the recorded countries refuses the flip after v4 le
     { n: 1, country: "CZE" },
     { n: 2, country: "CZE" },
   ]);
-  await createAndProve([V4_CZE, V4_SVK, V4_USA]);
+  await createAndProve(V4_ROUTES);
   // v4 erased its copy and settled: no unfinished work names the statute.
   await db.execute(sql`
     UPDATE corpus_index_projection_states
@@ -368,7 +394,7 @@ const standFlipped = async (
   pendingInV3: string = V3_USA,
 ) => {
   await standPair(statutes, { [V3]: pendingInV3 });
-  await createAndProve([V4_CZE, V4_SVK, V4_USA]);
+  await createAndProve(V4_ROUTES);
   await flip(V4, V3);
 };
 

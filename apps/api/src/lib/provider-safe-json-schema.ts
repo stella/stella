@@ -753,6 +753,31 @@ const isNullOnlySchema = (entry: JsonObject): boolean => {
   );
 };
 
+/** Keywords outside the allowlist that the projection lowers into it. */
+const LOWERED_KEYWORDS = new Set(["$ref", "allOf", "const", "oneOf"]);
+
+/** Whether the projection of `branch` accepts every value. */
+const constrainsNothing = (branch: unknown): boolean =>
+  branch === true ||
+  (isJsonObject(branch) &&
+    Object.keys(branch).every(
+      (key) => !ALLOWED_KEYWORDS.has(key) && !LOWERED_KEYWORDS.has(key),
+    ));
+
+/**
+ * Whether a union says nothing its siblings do not: one branch accepts every
+ * value, so copying the siblings into each would multiply the schema for
+ * nothing. The siblings must hold a shape of their own, and no keyword still to
+ * be lowered: only the branches resolve those.
+ */
+const isVacuousUnion = (
+  anyOf: readonly unknown[],
+  siblings: JsonObject,
+): boolean =>
+  isAllowedTypeValue(siblings["type"]) &&
+  !Object.keys(siblings).some((key) => LOWERED_KEYWORDS.has(key)) &&
+  anyOf.some(constrainsNothing);
+
 const normalizeAnyOfKeyword = ({
   context,
   next,
@@ -769,6 +794,13 @@ const normalizeAnyOfKeyword = ({
   }
 
   const anyOf = next["anyOf"];
+  const unionSiblings = { ...next };
+  delete unionSiblings["anyOf"];
+  if (isVacuousUnion(anyOf, unionSiblings)) {
+    context.dropped.push(joinPath(path, "anyOf"));
+    return unionSiblings;
+  }
+
   if (context.nullUnionStrategy === "json-schema") {
     if (Object.keys(next).length <= 1) {
       return next;

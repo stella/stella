@@ -33,10 +33,13 @@ afterAll(() => {
 
 const { InfiniteQueryObserver, QueryClient } =
   await import("@tanstack/react-query");
-const { clauseListOptions, invalidateClauses } =
-  await import("@/lib/knowledge/queries");
+const { clauseListOptions } = await import("@/lib/knowledge/queries");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { resourceMutation } = await import("@/lib/workspace-realtime");
 
-const ORG = "org-a";
+const ORG = MEMBER_SESSION.session.activeOrganizationId;
 
 const seed = (count: number) => {
   rows = Array.from({ length: count }, (_, index) => ({
@@ -61,6 +64,7 @@ describe("the clauses page's list", () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
+    queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
     const observer = new InfiniteQueryObserver(
       queryClient,
       clauseListOptions(ORG, { categoryId: null, search: "" }),
@@ -71,12 +75,25 @@ describe("the clauses page's list", () => {
     expect(shown(observer)).toHaveLength(100);
 
     // A rename moves a clause from the second page to the top.
-    rows = rows.map((row) =>
-      row.id === "clause-70"
-        ? { ...row, title: "Renamed", updatedAt: 1000 }
-        : row,
-    );
-    await invalidateClauses(queryClient, ORG);
+    const rename = resourceMutation({
+      mutation: "updateClause",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async (title: string) => {
+        rows = rows.map((row) =>
+          row.id === "clause-70" ? { ...row, title, updatedAt: 1000 } : row,
+        );
+      },
+    });
+    const refreshed = Promise.withResolvers<undefined>();
+    const stop = observer.subscribe((result) => {
+      if (result.fetchStatus === "idle" && !result.isStale) {
+        refreshed.resolve(undefined);
+      }
+    });
+    await rename("Renamed");
+    await refreshed.promise;
+    stop();
 
     const after = shown(observer);
     expect(after.map((row) => row.id)).toEqual(

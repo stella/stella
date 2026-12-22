@@ -9,6 +9,11 @@
       "unknown": "Neurčené"
     },
     "backToList": "Späť na korešpondenciu",
+    "courtPortal": {
+      "details": "Vložte údaje o jednom doručení. Uložia sa ako textový súbor spolu s vybraným potvrdením EPOK a prílohami.",
+      "invalid": "Uveďte jeden údaj Identyfikator a jeden údaj Sygnatura v samostatných riadkoch, spolu najviac {limit, number} znakov.",
+      "upload": "Vybrať súbory a nahrať"
+    },
     "createAddress": "Vytvoriť adresu",
     "dataBox": {
       "acceptedAt": "Doručené",
@@ -55,6 +60,7 @@
     "forwardedBy": "Preposlal <address>{sender}</address>",
     "forwardedByAuthenticated": "Preposlal <address>{sender}</address> · overené",
     "inboundNotConfigured": "Prichádzajúci e-mail nie je nastavený. Požiadajte správcu o nastavenie domény pre prichádzajúcu poštu.",
+    "invalidDeliveryArchive": "Vyberte čitateľný ZIP z e-Doręczenia s jednou správou PPSA-E vo formáte PDF, najviac {size, number} MB a {entries, number} položiek.",
     "markHandled": "Označiť ako vybavené",
     "markNew": "Označiť ako nové",
     "noAddress": "Nie je aktívna žiadna e-mailová adresa.",
@@ -342,7 +348,6 @@
         "warn": "Pýtať sa, keď spis môžu otvoriť aj ďalší ľudia"
       },
       "description": "Členovia pripoja svoj vlastný účet Microsoft a importujú súbory do spisov. stella číta iba to, čo môže každý člen otvoriť v Microsoft 365.",
-      "disableConfirm": "Vypnúť",
       "disableDescription": "Pripojenie všetkých členov k Microsoftu sa odstráni a ich uložené prihlásenia sa vymažú. Už importované dokumenty zostanú vo svojich spisoch. Ak funkciu znova zapnete, členovia sa budú musieť pripojiť znova.",
       "disableInputLabel": "Na vypnutie napíšte {confirmation}",
       "disableTitle": "Vypnúť SharePoint a OneDrive?",
@@ -710,9 +715,11 @@
     "duplicateMatter": "Duplikovať spis",
     "duplicateMatterDescription": "Duplikujete spis, jeho názov, klienta, členov tímu, strany a zobrazenia.",
     "duplicateMatterWithContentDescription": "Duplikujete spis, jeho názov, klienta, členov tímu, strany, zobrazenia a obsah.",
+    "duplicateUnconfirmed": "Spis sa možno ešte kopíruje. Skôr než ho zduplikujete znova, pozrite si o pár minút zoznam spisov.",
     "duplicateWithContent": "Duplikovať s obsahom",
     "duplicatingRow": "Vytvára sa kópia riadka…",
     "duplicatingWorkspace": "Duplikovanie spisu",
+    "duplicatingWorkspaceDescription": "Pri spise s mnohými súbormi to môže trvať niekoľko minút. Medzitým môžete ďalej pracovať.",
     "emptyArchivedMatters": "Žiadne archivované spisy",
     "emptyDocuments": {
       "description": "Nahrajte dokumenty, aby ste mohli extrahovať tabuľky, organizovať dokumenty, upravovať ich priamo v prehliadači a vyhľadávať v tomto spise.",
@@ -980,6 +987,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# prázdny priečinok na zmazanie} few {# prázdne priečinky na zmazanie} other {# prázdnych priečinkov na zmazanie} many {# prázdneho priečinka na zmazanie}}",
       "expandFolder": "Rozbaliť priečinok",
       "failed": "Usporiadanie zlyhalo",
+      "foldersKept": "Priečinky, ktoré už nie sú prázdne, zostali zachované: {folders}",
       "generateAi": "Generovať návrhy pomocou AI",
       "generating": "Generujem návrhy pomocou AI…",
       "instructionsEmpty": "Žiadne vlastné pokyny",

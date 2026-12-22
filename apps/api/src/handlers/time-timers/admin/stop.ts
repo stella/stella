@@ -5,11 +5,12 @@ import * as v from "valibot";
 import { TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/billing";
 
 import { timeTimerConfirmations, timeTimers } from "@/api/db/schema";
+import { timerCompletionRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { timerNotFound, timerParams } from "@/api/lib/billing/time-timers";
+import { announceTimerChange } from "@/api/lib/billing/timer-changes";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { hasManagementPermission } from "@/api/lib/permission-authorization";
-import { scheduleTimerActivityUpdates } from "@/api/lib/push/timer-activity-queue";
 import type { TimerOwnerChange } from "@/api/lib/push/timer-activity-queue";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
@@ -24,6 +25,7 @@ const stopMemberTimer = createSafeRootHandler(
     permissions: { timeEntry: ["approve"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },
+    realtime: timerCompletionRealtimeUpdates,
     access: "write",
     mcp: {
       type: "capability",
@@ -104,7 +106,7 @@ const stopMemberTimer = createSafeRootHandler(
       }),
     );
     if (outcome.isOk() && stopped !== undefined) {
-      scheduleTimerActivityUpdates([stopped]);
+      announceTimerChange(stopped);
     }
     return Result.ok(yield* outcome);
   },

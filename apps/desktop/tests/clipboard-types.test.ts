@@ -275,6 +275,11 @@ describe("clipboard image items", () => {
     expect(isClipboardItem(image)).toBe(true);
   });
 
+  test("accepts the words in an image only as text", () => {
+    expect(isClipboardItem({ ...image, imageText: "" })).toBe(true);
+    expect(isClipboardItem({ ...image, imageText: null })).toBe(false);
+  });
+
   test("rejects invalid image dimensions and sizes", () => {
     expect(isClipboardItem({ ...image, byteSize: -1 })).toBe(false);
     expect(isClipboardItem({ ...image, byteSize: "2048" })).toBe(false);

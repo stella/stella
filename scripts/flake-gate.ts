@@ -8,6 +8,7 @@ import {
 import path from "node:path";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import apiManifest from "../apps/api/package.json" with { type: "json" };
@@ -310,7 +311,7 @@ export const selectTargets = ({
       runner: "rust",
     });
   }
-  skipped.push(...rust.unsupported);
+  pushEach(skipped, rust.unsupported);
   return { targets, skipped };
 };
 

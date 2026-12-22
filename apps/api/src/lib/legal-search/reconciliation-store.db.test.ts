@@ -1,10 +1,17 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
-import { listingIdentityKey } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  LISTING_EXCLUSION_EVIDENCE,
+  LISTING_EXCLUSION_REASON,
+  listingExclusionErrorTag,
+  listingIdentityKey,
+  unkeyableErrorTag,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import { assertProperty } from "@stll/property-testing";
 import { DAY_IN_MS } from "@stll/time";
 
@@ -26,6 +33,7 @@ import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import {
   countReconciliationItems,
   countTerminalReconciliationItemsBySlice,
+  countTrackedReconciliationItems,
   deferParkedSliceRetries,
   listReconciliationItems,
   owedReconciliationBatches,
@@ -40,6 +48,8 @@ import {
   resolveReconciliationItem,
   resolveReconciliationItems,
   retireReconciliationItem,
+  type RetireReconciliationItemInput,
+  retireReconciliationItems,
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -63,6 +73,10 @@ let db: ReturnType<typeof connect>;
 const scopedDb: ScopedDb = async (callback) =>
   await db.transaction(async (tx) => await callback(testTransaction(tx)));
 const LEASE_TOKEN = createSafeId<"caseLawSourceIngestionLease">();
+const NON_COURT_TAG = listingExclusionErrorTag({
+  reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+  evidence: LISTING_EXCLUSION_EVIDENCE.COURT_CODE_NONE,
+});
 
 beforeAll(async () => {
   client = await createTestPglite();
@@ -687,6 +701,223 @@ test("a reset puts retired items back into the hunt, due immediately", async () 
       })
     ).map(({ identityKey }) => identityKey),
   ).toEqual([DOCUMENT_KEY]);
+});
+
+test("an excluded listing is kept retired with its reason and payload, and replays", async () => {
+  const sourceId = await seedSource();
+  const now = new Date("2026-08-11T09:00:00.000Z");
+  expect(
+    await retireReconciliationItem(scopedDb, {
+      revisionOf: (payload) => payload,
+      leaseToken: LEASE_TOKEN,
+      sourceId,
+      slice: SLICE,
+      identityKey: DOCUMENT_KEY,
+      payload: PAYLOAD,
+      errorTag: NON_COURT_TAG,
+      now,
+    }),
+  ).toEqual({ outcome: "recorded" });
+
+  const retired = await readRow(sourceId, DOCUMENT_KEY);
+  expect(retired?.status).toBe(RECONCILIATION_ITEM_STATUS.TERMINAL);
+  expect(retired?.lastError).toBe("non_court_listing:court_code_none");
+  expect(retired?.payload).toEqual(PAYLOAD);
+  expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
+    parked: 0,
+    owed: 0,
+    terminal: 1,
+  });
+
+  // A changed rule replays it through the same path as any retired item.
+  expect(
+    await resetTerminalReconciliationItems(scopedDb, {
+      sourceId,
+      now,
+      limit: 10,
+    }),
+  ).toBe(1);
+  expect((await readRow(sourceId, DOCUMENT_KEY))?.status).toBe(
+    RECONCILIATION_ITEM_STATUS.PARKED,
+  );
+});
+
+test("a page's items retire in one call: new, already retired, newer revision, repeated", async () => {
+  const sourceId = await seedSource();
+  const now = new Date("2026-08-11T09:00:00.000Z");
+  const page = {
+    revisionOf: (payload: unknown) => payload,
+    leaseToken: LEASE_TOKEN,
+    sourceId,
+  };
+  const newerKey =
+    listingIdentityKey({
+      type: "document",
+      sourceDocumentId: "7b4e2a90-1c3d-4e5f-8a6b-9c0d1e2f3a4b",
+    }) ?? "";
+  const excluded = {
+    slice: SLICE,
+    payload: PAYLOAD,
+    errorTag: NON_COURT_TAG,
+  };
+  await retireReconciliationItem(scopedDb, {
+    ...page,
+    ...excluded,
+    identityKey: DOCKET_KEY,
+    now,
+  });
+  const alreadyRetired = await readRow(sourceId, DOCKET_KEY);
+  await parkReconciliationItem(scopedDb, {
+    ...page,
+    slice: SLICE,
+    identityKey: newerKey,
+    payload: { ...PAYLOAD, jednaciCislo: "11 C 153/2025-40" },
+    errorTag: "publisher-miss",
+    now,
+  });
+  const newer = await readRow(sourceId, newerKey);
+
+  expect(
+    await retireReconciliationItems(scopedDb, {
+      ...page,
+      items: [
+        { ...excluded, identityKey: DOCUMENT_KEY },
+        { ...excluded, identityKey: DOCKET_KEY },
+        { ...excluded, identityKey: newerKey },
+        { ...excluded, identityKey: DOCUMENT_KEY },
+      ],
+      now: new Date(now.getTime() + DAY_IN_MS),
+      listingObservedAt: new Date(now.getTime() + DAY_IN_MS),
+    }),
+  ).toEqual({ outcome: "recorded", superseded: [newerKey] });
+
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toMatchObject({
+    status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+    attempts: 1,
+    lastError: "non_court_listing:court_code_none",
+    payload: PAYLOAD,
+    nextAttemptAt: null,
+  });
+  expect(await readRow(sourceId, DOCKET_KEY)).toEqual(alreadyRetired);
+  expect(await readRow(sourceId, newerKey)).toEqual(newer);
+});
+
+/**
+ * A transaction in which another writer's row for `identityKey` appears
+ * after the retire locked its rows and before its write: the insert lands
+ * just ahead of the first statement that writes reconciliation items.
+ */
+const scopedDbWithRowInsertedAfterLock =
+  (row: typeof caseLawReconciliationItems.$inferInsert): ScopedDb =>
+  async (callback) =>
+    await db.transaction(async (tx) => {
+      const scoped = testTransaction(tx);
+      let inserted = false;
+      return await callback(
+        new Proxy(scoped, {
+          get: (target, property, receiver) => {
+            if (property !== "execute" || inserted) {
+              const value: unknown = Reflect.get(target, property, receiver);
+              return value;
+            }
+            return async (query: SQL) => {
+              if (
+                new PgDialect()
+                  .sqlToQuery(query)
+                  .sql.includes('INSERT INTO "case_law_reconciliation_items"')
+              ) {
+                inserted = true;
+                await target.insert(caseLawReconciliationItems).values(row);
+              }
+              return await target.execute(query);
+            };
+          },
+        }),
+      );
+    });
+
+test("a retire never overwrites a row another writer inserted after its lock", async () => {
+  const now = new Date("2026-08-11T09:00:00.000Z");
+  const retire = async (
+    single: boolean,
+  ): Promise<{
+    outcome: unknown;
+    row: Awaited<ReturnType<typeof readRow>>;
+    competing: { id: SafeId<"caseLawReconciliationItem"> };
+  }> => {
+    const sourceId = await seedSource();
+    const competing = {
+      id: createSafeId<"caseLawReconciliationItem">(),
+      sourceId,
+      slice: SLICE,
+      identityKey: DOCUMENT_KEY,
+      payload: PAYLOAD,
+      status: RECONCILIATION_ITEM_STATUS.OWED,
+      attempts: 0,
+      nextAttemptAt: now,
+    };
+    const racing = scopedDbWithRowInsertedAfterLock(competing);
+    const page = {
+      revisionOf: (payload: unknown) => payload,
+      leaseToken: LEASE_TOKEN,
+      sourceId,
+      now,
+    };
+    const item = {
+      slice: SLICE,
+      identityKey: DOCUMENT_KEY,
+      payload: PAYLOAD,
+      errorTag: NON_COURT_TAG,
+    };
+    const outcome = single
+      ? await retireReconciliationItem(racing, { ...page, ...item })
+      : await retireReconciliationItems(racing, { ...page, items: [item] });
+    return { outcome, row: await readRow(sourceId, DOCUMENT_KEY), competing };
+  };
+
+  const single = await retire(true);
+  expect(single.outcome).toEqual({ outcome: "superseded" });
+  expect(single.row).toMatchObject({
+    id: single.competing.id,
+    status: RECONCILIATION_ITEM_STATUS.OWED,
+    lastError: null,
+  });
+
+  const paged = await retire(false);
+  expect(paged.outcome).toEqual({
+    outcome: "recorded",
+    superseded: [DOCUMENT_KEY],
+  });
+  expect(paged.row).toMatchObject({
+    id: paged.competing.id,
+    status: RECONCILIATION_ITEM_STATUS.OWED,
+    lastError: null,
+  });
+});
+
+test("a page retired after its lease moved on writes nothing", async () => {
+  const sourceId = await seedSource();
+  await db
+    .update(caseLawSources)
+    .set({ ingestionLeaseToken: createSafeId<"caseLawSourceIngestionLease">() })
+    .where(eq(caseLawSources.id, sourceId));
+  expect(
+    await retireReconciliationItems(scopedDb, {
+      revisionOf: (payload) => payload,
+      leaseToken: LEASE_TOKEN,
+      sourceId,
+      items: [
+        {
+          slice: SLICE,
+          identityKey: DOCUMENT_KEY,
+          payload: PAYLOAD,
+          errorTag: NON_COURT_TAG,
+        },
+      ],
+      now: new Date("2026-08-11T09:00:00.000Z"),
+    }),
+  ).toEqual({ outcome: "superseded" });
+  expect(await readRow(sourceId, DOCUMENT_KEY)).toBeUndefined();
 });
 
 test("a sliced reset leaves the other slices retired", async () => {
@@ -1430,6 +1661,49 @@ test("a fresh-listing park spends and honours the terminal revival cap", async (
     status: "terminal",
   });
   expect(await readRow(sourceId, DOCUMENT_KEY)).toStrictEqual(capped);
+});
+
+test("a row retired as excluded accounts for no record its slice reports", async () => {
+  const sourceId = await seedSource();
+  const retire = async (
+    sourceDocumentId: string,
+    errorTag: RetireReconciliationItemInput["errorTag"],
+  ) => {
+    await retireReconciliationItem(scopedDb, {
+      revisionOf: (payload) => payload,
+      sourceId,
+      leaseToken: LEASE_TOKEN,
+      identityKey:
+        listingIdentityKey({ type: "document", sourceDocumentId }) ??
+        panic("A document keys on its publisher id"),
+      slice: SLICE,
+      payload: { sourceDocumentId },
+      errorTag,
+      now: new Date("2026-10-02T12:00:00Z"),
+    });
+  };
+  await retire("excluded", NON_COURT_TAG);
+  await retire(
+    "quarantined",
+    unkeyableErrorTag({ kind: "court_code_unknown", courtCode: "ZZZZ" }),
+  );
+  await retire("unkeyable", unkeyableErrorTag(undefined));
+  // Every retired row stays a terminal row; only two stand in for a record
+  // the slice reports.
+  expect(await countReconciliationItems(scopedDb, sourceId)).toEqual({
+    parked: 0,
+    owed: 0,
+    terminal: 3,
+  });
+  expect(
+    await countTerminalReconciliationItemsBySlice(scopedDb, {
+      sourceId,
+      slices: [SLICE],
+    }),
+  ).toEqual(new Map([[SLICE, 2]]));
+  expect(
+    await countTrackedReconciliationItems(scopedDb, { sourceId, slice: SLICE }),
+  ).toEqual({ parked: 0, owed: 0, terminal: 2 });
 });
 
 test("park and retire reject stale projections using the persisted hash, including legacy null hashes", async () => {

@@ -1,5 +1,6 @@
 // parser-output-unchanged: emit the same caption blocks and only read the following header for centered page numbers.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: inline lists are appended through pushEach instead of spread into push; same inlines, same order.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
 // parser-output-unchanged: Map and own-property refactor preserves identical runtime output
@@ -27,6 +28,7 @@ import {
   visibleHtmlText,
   walkInlines as walkInlinesShared,
 } from "@stll/case-law-parsers/shared-inlines";
+import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import {
@@ -526,7 +528,7 @@ export const extractRawChunks = ($: cheerio.CheerioAPI): RawChunk[] => {
     if (centered) {
       bufferCentered = true;
     }
-    inlineBuffer.push(...inlines);
+    pushEach(inlineBuffer, inlines);
   };
 
   const processNode = (node: AnyNode, parentCentered: boolean) => {
@@ -985,7 +987,8 @@ const mergeBlocks = (
     const prev = merged.at(-1);
 
     if (prev && block.type === "paragraph" && shouldMerge(prev, block)) {
-      prev.inlines.push({ type: "text", text: " " }, ...block.inlines);
+      prev.inlines.push({ type: "text", text: " " });
+      pushEach(prev.inlines, block.inlines);
       prev.plainText = `${prev.plainText} ${block.plainText}`.trim();
       continue;
     }

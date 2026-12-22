@@ -56,6 +56,8 @@ import type {
 } from "@/components/chat/chat-ui-tools";
 import {
   consumePlaybookSaveToolCalls,
+  consumeSkillBuildToolCalls,
+  consumeSkillSaveToolCalls,
   getAwaitedAssistantMessageId,
   getChatAssistantTurnError,
   getChatWorkAwaitedAtOpen,
@@ -114,6 +116,7 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { entityReferenceHref } from "@/components/references/reference.logic";
 import { chatKeys } from "@/features/chat/chat-query-contract";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import {
   type ChatQueue,
   type ChatQueueItem,
@@ -195,11 +198,16 @@ import {
 import type { PlaybookPaneMode } from "@/features/chat/hooks/use-chat-session-playbook-save.logic";
 import { reconcileReaderAnnotationWriteToolCalls } from "@/features/chat/hooks/use-chat-session-reader-annotation-write.logic";
 import {
+  invalidateReplacedDocuments,
+  openDocumentEntityId,
+} from "@/features/chat/hooks/use-chat-session-replaced-document.logic";
+import {
   fetchChatMessage,
   fetchOlderMessages,
   invalidateChatThreadAcrossScopes,
   nextChatThreadTick,
 } from "@/features/chat/queries";
+import { useThreadSavedSkillStore } from "@/features/chat/thread-saved-skill-store";
 import { getChatTurnPhase } from "@/features/chat/turn-notifications.logic";
 import { useChatTurnNotifications } from "@/features/chat/use-chat-turn-notifications";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -228,6 +236,7 @@ import {
   playbookDraftTabId,
 } from "@/lib/knowledge/playbook-draft-view";
 import { knowledgeKeys, playbookDetailOptions } from "@/lib/knowledge/queries";
+import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { toSafeId } from "@/lib/safe-id";
 import type { PropertyId } from "@/lib/types";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -237,7 +246,6 @@ import {
   workspacesKeys,
   workspacesNavigationOptions,
 } from "@/lib/workspaces/queries";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import {
   type CurrentWorkspaceDocument,
@@ -1811,14 +1819,12 @@ export const useChatSession = ({
     [liveChat],
   );
   const handleAskUserSubmit = useCallback(
-    async (toolCallId: string, output: AskUserOutput) => {
-      await addToolResult({
-        tool: "ask-user",
-        toolCallId,
-        output,
-      });
-    },
-    [addToolResult],
+    async (
+      toolCallId: string,
+      output: AskUserOutput,
+    ): Promise<ChatAnswerDelivery> =>
+      await liveChat().answerAskUser({ toolCallId, output }),
+    [liveChat],
   );
   // Submitting the decision and continuing the chat are separate
   // steps: once the server commits a decision, the card keeps the
@@ -1932,25 +1938,22 @@ export const useChatSession = ({
 
   /**
    * Answer an answered ask-user card again: its card goes back to awaiting
-   * the answer, and `addToolResult` writes the new one, which drives the
+   * the answer, and `answerAskUser` writes the new one, which drives the
    * next turn.
    */
   const handleAskUserEditAndRerun = useCallback(
-    async (toolCallId: string, output: AskUserOutput) => {
-      await replayFromTruncation(
+    async (
+      toolCallId: string,
+      output: AskUserOutput,
+    ): Promise<ChatAnswerDelivery> => {
+      const delivery = await replayFromTruncation(
         { type: "ask-user-answer", toolCallId },
-        async (options) => {
+        async (options) =>
           // The runtime the replay just rewound: nothing awaited since.
-          await liveChat().addToolResult(
-            {
-              tool: "ask-user",
-              toolCallId,
-              output,
-            },
-            options,
-          );
-        },
+          await liveChat().answerAskUser({ toolCallId, output }, options),
       );
+      // Nothing to replay from: the call left the transcript.
+      return delivery ?? "not_sent";
     },
     [liveChat, replayFromTruncation],
   );
@@ -2115,6 +2118,8 @@ export const useChatSession = ({
   const handledDocumentDeletionToolCallIdsRef = useRef(new Set<string>());
   const handledDocxReplacementToolCallIdsRef = useRef(new Set<string>());
   const handledPlaybookSaveToolCallIdsRef = useRef(new Set<string>());
+  const handledSkillSaveToolCallIdsRef = useRef(new Set<string>());
+  const handledSkillBuildToolCallIdsRef = useRef(new Set<string>());
   const handledReaderAnnotationWriteToolCallIdsRef = useRef(new Set<string>());
 
   // Chat registry writes run outside the workspace route's HTTP mutation, so
@@ -2128,7 +2133,6 @@ export const useChatSession = ({
         : getContextMatterIds();
     detached(
       reconcileDocumentDeletionToolCalls({
-        entityKeys: entitiesKeys,
         contextMatterIds,
         handledToolCallIds: handledDocumentDeletionToolCallIdsRef.current,
         messages,
@@ -2274,6 +2278,53 @@ export const useChatSession = ({
     queryClient,
   ]);
 
+  // A chat `save_skill_package` writes outside the skill page's own mutations,
+  // so the skills and the catalogue refetch once per completed save, and the
+  // page that opened this chat learns which skill it is building.
+  useExternalSyncEffect(() => {
+    const skillId = consumeSkillSaveToolCalls({
+      handledToolCallIds: handledSkillSaveToolCallIdsRef.current,
+      messages,
+    });
+    if (skillId === null) {
+      return;
+    }
+    useThreadSavedSkillStore
+      .getState()
+      .recordSavedSkill(threadRef.threadId, skillId);
+    detached(
+      Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: knowledgeKeys.skills.all(organizationId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: catalogueKeys.all(organizationId),
+        }),
+      ]),
+      "use-chat-session.reconcile-skill-save-tool-calls",
+    );
+  }, [messages, organizationId, queryClient, threadRef.threadId]);
+
+  // The page beside a build chat shows what the chat records about the skill.
+  useExternalSyncEffect(() => {
+    const changed = consumeSkillBuildToolCalls({
+      handledToolCallIds: handledSkillBuildToolCallIdsRef.current,
+      messages,
+    });
+    if (changed) {
+      detached(
+        queryClient.invalidateQueries({
+          queryKey: knowledgeKeys.skills.build(
+            organizationId,
+            userId,
+            threadRef.threadId,
+          ),
+        }),
+        "use-chat-session.reconcile-skill-build-tool-calls",
+      );
+    }
+  }, [messages, organizationId, queryClient, threadRef.threadId, userId]);
+
   // A chat highlight or comment on the open decision or statute writes outside
   // the reader's own mutations, so its margin refetches once per completed write.
   useExternalSyncEffect(() => {
@@ -2294,7 +2345,7 @@ export const useChatSession = ({
   // moves the file-chat mapping in the same transaction, so resolving the new
   // field id preserves this conversation.
   useExternalSyncEffect(() => {
-    let shouldInvalidateEntities = false;
+    const replacedEntityIds: (string | null)[] = [];
 
     for (const message of messages) {
       if (message.role !== "assistant") {
@@ -2314,17 +2365,24 @@ export const useChatSession = ({
         }
 
         handledDocxReplacementToolCallIdsRef.current.add(part.id);
-        useInspectorTabsStore
-          .getState()
-          .replaceFileFieldId(part.output.replacedFieldId, part.output.fieldId);
-        shouldInvalidateEntities = true;
+        // Read before the tab moves on: a later edit replaces this one's field.
+        const { tabs, replaceFileFieldId } = useInspectorTabsStore.getState();
+        replacedEntityIds.push(
+          openDocumentEntityId({
+            tabs,
+            fieldId: part.output.replacedFieldId,
+          }),
+        );
+        replaceFileFieldId(part.output.replacedFieldId, part.output.fieldId);
       }
     }
 
-    if (shouldInvalidateEntities && workspaceId !== undefined) {
+    if (replacedEntityIds.length > 0 && workspaceId !== undefined) {
       detached(
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
+        invalidateReplacedDocuments({
+          queryClient,
+          workspaceId,
+          entityIds: replacedEntityIds,
         }),
         "use-chat-session.invalidate",
       );
@@ -2486,11 +2544,8 @@ export const useChatSession = ({
 
       await invalidateCreatedDocumentQueries({
         queryClient,
-        queryKeys: [
-          entitiesKeys.all(matterId),
-          workspacesKeys.activityAll(matterId),
-          workspacesKeys.overviewActivityAll(matterId),
-        ],
+        workspaceId: matterId,
+        entityId: output.entityId,
       });
 
       // Prime the file-bytes cache the moment the server returns —
@@ -2692,6 +2747,7 @@ export const useChatSession = ({
   return {
     activitySession: chat,
     approvalIdsAwaitedAtOpen: workAwaitedAtOpen.approvalIds,
+    questionAnswers: snapshot.questionAnswers,
     browserGate: chat.browserGate,
     workAwaitedAtOpen,
     clientStatus: status,

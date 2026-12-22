@@ -22,6 +22,7 @@ import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-sto
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
 import { useSyncJustifications } from "@/components/workspaces/hooks/use-sync-justifications";
 import { useFormatter } from "@/i18n/formatting-context";
+import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
 import type { Citation } from "@/lib/citations";
 import { iterateJustificationCitations } from "@/lib/citations";
@@ -152,7 +153,7 @@ export const DocumentAiSourceBar = ({
       "generate-bounding-boxes",
       justificationId,
     ],
-    queryFn: async ({ client, signal }) => {
+    queryFn: finishPaidRead(async ({ client }) => {
       // `enabled` gates this query on `justificationId !== undefined`, so an
       // undefined id here is an impossible invariant, not a runtime state.
       if (justificationId === undefined) {
@@ -163,12 +164,9 @@ export const DocumentAiSourceBar = ({
           workspaceId: toSafeId<"workspace">(workspaceId),
         });
 
-        const response = await workspaceApi["bounding-boxes"].post(
-          {
-            justificationId: toSafeId<"justification">(justificationId),
-          },
-          { fetch: { signal } },
-        );
+        const response = await workspaceApi["bounding-boxes"].post({
+          justificationId: toSafeId<"justification">(justificationId),
+        });
         if (response.error) {
           throw toAPIError(response.error);
         }
@@ -188,7 +186,7 @@ export const DocumentAiSourceBar = ({
         throw result.error;
       }
       return result.value;
-    },
+    }),
     enabled: shouldGenerateBoxes && justificationId !== undefined,
     retry: false,
     staleTime: Infinity,

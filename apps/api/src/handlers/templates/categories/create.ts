@@ -1,3 +1,4 @@
+import { templateCategoryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 
@@ -14,6 +15,7 @@ const config = {
     "optionally under a parent category.",
   permissions: { template: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: templateCategoryRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",

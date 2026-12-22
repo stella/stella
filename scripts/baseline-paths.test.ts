@@ -27,7 +27,9 @@ test("every committed baseline file is enumerated", () => {
       TRACKED_BASELINE.test(file) &&
       // Per-job classification decisions are named after their job (a job
       // called `network-baseline-record` is no baseline).
-      !file.startsWith(".github/ci-job-classification-decisions/"),
+      !file.startsWith(".github/ci-job-classification-decisions/") &&
+      // An allowance is named after its metric (`search-score-baseline`).
+      !file.startsWith("scripts/ratchet-allowances/"),
   );
 
   expect(committed.length).toBeGreaterThan(0);

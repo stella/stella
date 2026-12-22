@@ -19,11 +19,10 @@ import { TimeReviewRowLayout } from "@/features/time-review/time-review-row.pend
 import type { TimeReview } from "@/features/time-review/use-time-review";
 import { useFormatter } from "@/i18n/formatting-context";
 import { formatMinutes } from "@/lib/workspaces/format-duration";
+import type { TimeEntryReviewTarget } from "@/lib/workspaces/mutations/time-entries";
 
 /** What a reviewer sees of one entry, whichever list it came from. */
-export type TimeReviewRowData = {
-  id: string;
-  workspaceId: string | null;
+export type TimeReviewRowData = TimeEntryReviewTarget & {
   timekeeperName: string | null;
   matterName: string | null;
   dateWorked: string;

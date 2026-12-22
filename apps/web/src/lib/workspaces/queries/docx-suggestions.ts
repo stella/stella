@@ -5,6 +5,7 @@ import {
   DOCX_SUGGESTIONS_PAGE_SIZE_MAX,
   DOCX_SUGGESTIONS_PENDING_MAX,
 } from "@stll/api-contract";
+import { pushEach } from "@stll/collections";
 
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api";
@@ -13,7 +14,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { captureQueryError } from "@/lib/errors/query-result";
 import { visitCursorPages } from "@/lib/infinite-query";
 
-import { entitiesKeys } from "./entities";
+import { entityReadKey } from "./entity-keys.logic";
 
 /**
  * Responses carry timestamps as ISO strings. Hydration, the pending-list cache
@@ -47,11 +48,8 @@ type DocxSuggestionsKey = {
 };
 
 const docxSuggestionsKeys = {
-  all: ({ workspaceId, entityId }: DocxSuggestionsKey) => [
-    ...entitiesKeys.all(workspaceId),
-    entityId,
-    "docx-suggestions",
-  ],
+  all: ({ workspaceId, entityId }: DocxSuggestionsKey) =>
+    entityReadKey(workspaceId, entityId, "docx-suggestions"),
 };
 
 export const docxSuggestionsOptions = ({
@@ -89,7 +87,7 @@ export const docxSuggestionsOptions = ({
               }),
             ),
           visit: (page) => {
-            result.items.push(...page.items);
+            pushEach(result.items, page.items);
             result.nextCursor = page.nextCursor;
           },
           shouldContinue: () => result.items.length < max,

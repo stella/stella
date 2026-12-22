@@ -258,9 +258,29 @@ const REDUCERS = {
     }
     return ((sorted[middle - 1] ?? 0) + upper) / 2;
   },
-  min: (values) => Math.min(...values),
-  max: (values) => Math.max(...values),
-  range: (values) => Math.max(...values) - Math.min(...values),
+  min: (values) => {
+    let min = Infinity;
+    for (const value of values) {
+      min = Math.min(min, value);
+    }
+    return min;
+  },
+  max: (values) => {
+    let max = -Infinity;
+    for (const value of values) {
+      max = Math.max(max, value);
+    }
+    return max;
+  },
+  range: (values) => {
+    let min = Infinity;
+    let max = -Infinity;
+    for (const value of values) {
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    }
+    return max - min;
+  },
 } as const satisfies Record<
   Exclude<NumericCalculationKind, "percent-of-total">,
   NumericReducer

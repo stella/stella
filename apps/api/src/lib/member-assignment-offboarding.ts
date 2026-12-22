@@ -19,6 +19,7 @@ import {
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import { abortTransaction } from "@/api/db/safe-db";
 import {
+  agentSkillGrants,
   BILLING_STATUS,
   billingDraftUserSettings,
   chatBrowserSiteGrants,
@@ -120,11 +121,13 @@ type AssignmentScope =
   | { type: "account" };
 
 /**
- * Who removes a member: a signed-in user, or the organization's directory
- * through the SCIM connection that authenticated the request.
+ * Who ends a membership: a signed-in user, the member who leaves from one of
+ * their own browser sessions, or the organization's directory through the
+ * SCIM connection that authenticated the request.
  */
 type MemberRemovalActor =
   | { type: "user"; userId: SafeId<"user"> }
+  | { type: "leaving-member"; userId: SafeId<"user">; sessionId: string }
   | { type: "directory"; connectionId: string };
 
 const MEMBER_REMOVAL_TRIGGER = {
@@ -141,6 +144,7 @@ type MemberRemovalAudit = {
 const memberRemovalAudit = (actor: MemberRemovalActor): MemberRemovalAudit => {
   switch (actor.type) {
     case "user":
+    case "leaving-member":
       return {
         userId: actor.userId,
         execution: {
@@ -163,12 +167,28 @@ const memberRemovalAudit = (actor: MemberRemovalActor): MemberRemovalAudit => {
   }
 };
 
+/** How the audit log names the end of a membership. */
+const membershipEndChange = (actor: MemberRemovalActor) => {
+  switch (actor.type) {
+    case "leaving-member":
+      return "member-left";
+    case "user":
+    case "directory":
+      return "member-removed";
+    default: {
+      actor satisfies never;
+      return panic("Unhandled member removal actor");
+    }
+  }
+};
+
 /** The person a removal's history rows name; a directory is none. */
 const memberRemovalActorUserId = (
   actor: MemberRemovalActor,
 ): SafeId<"user"> | null => {
   switch (actor.type) {
     case "user":
+    case "leaving-member":
       return actor.userId;
     case "directory":
       return null;
@@ -1834,8 +1854,19 @@ const clearMemberConnectorAuthorization = async ({
       ),
     );
   }
+  const [tools, reminders, notes, shares, readers] = clearedSettings;
+  if (
+    !tools ||
+    !reminders ||
+    !notes ||
+    !shares ||
+    !readers ||
+    clearedSettings.length !== 5
+  ) {
+    panic("Every member setting must have a clearing CTE");
+  }
   await tx
-    .with(...clearedSettings)
+    .with(tools, reminders, notes, shares, readers)
     .delete(chatBrowserSiteGrants)
     .where(
       and(
@@ -2065,6 +2096,22 @@ export const removeOrganizationMemberInTransaction = async (
     organizationId,
     userId,
   });
+  if (actor.type === "leaving-member") {
+    // The revocation below deletes every session active in this organization.
+    // The one the member leaves from stays signed in, without an organization.
+    // Another tab may have switched it meanwhile: the update matches only the
+    // organization being left, so a new selection is kept.
+    await tx
+      .update(session)
+      .set({ activeOrganizationId: null })
+      .where(
+        and(
+          eq(session.id, actor.sessionId),
+          eq(session.userId, userId),
+          eq(session.activeOrganizationId, organizationId),
+        ),
+      );
+  }
   await removeOrganizationMemberWithAuthArtifacts(tx, {
     memberId,
     organizationId,
@@ -2074,7 +2121,7 @@ export const removeOrganizationMemberInTransaction = async (
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
     resourceId: organizationId,
-    metadata: { change: "member-removed", memberId, userId },
+    metadata: { change: membershipEndChange(actor), memberId, userId },
   });
 };
 
@@ -2100,6 +2147,8 @@ export const ORGANIZATION_MEMBER_CLEANUP_COLUMNS: readonly (readonly [
   [requestIdempotencyReceipts.userId, "cleared"],
   [requestIdempotencyReceipts.responseBody, "cleared"],
   // The composite membership foreign key cascades on member deletion.
+  [agentSkillGrants.organizationId, "cleared"],
+  [agentSkillGrants.granteeUserId, "cleared"],
   [organizationGroupMembers.organizationId, "cleared"],
   [organizationGroupMembers.userId, "cleared"],
   [member.userId, "cleared"],

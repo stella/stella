@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import { caseNumberMatchKey } from "@stll/api-contract/case-number-match-key";
 import {
@@ -15,6 +15,8 @@ import type {
   LibraryTemporalBasis,
   LibraryWorkKind,
 } from "@stll/api-contract/library";
+import { pushEach } from "@stll/collections";
+import { mapWithConcurrency } from "@stll/concurrency";
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 import type { Block } from "@stll/legal-ast/document-ast";
@@ -28,17 +30,26 @@ import {
   parseEuWorkIdentifier,
 } from "@stll/legal-atlas/eu-provision-citations";
 import { locateGazetteCitations } from "@stll/legal-atlas/provision-citation-grammars";
+import type { AdmittedProvisionJurisdiction } from "@stll/legal-atlas/provision-citation-profile";
 import {
   ADMITTED_PROVISION_PROFILES,
   type AdmittedProfile,
 } from "@stll/legal-atlas/provision-citation-profiles";
 import { resolveProvisionCitation } from "@stll/legal-atlas/provision-citation-resolve";
-import { todayFor } from "@stll/time";
+import { type Temporal, todayFor } from "@stll/time";
 
 import type { LibraryShardNote } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { provisionAnchorLineage } from "@/api/lib/case-law/provision-anchor-lineage";
 
-export const LIBRARY_CITATION_EXTRACTOR_VERSION = 3;
+import {
+  type NationalAct,
+  nationalActFromEli,
+  normalizeLibraryEli,
+} from "./act-address";
+import { actUnitOf, readProvisionActContexts } from "./provision-act-context";
+
+export const LIBRARY_CITATION_EXTRACTOR_VERSION = 4;
 
 export type LibraryCitationSectionInput = {
   id: SafeId<"librarySection">;
@@ -76,6 +87,22 @@ type DecisionIdResolver = (
   | Result<ReadonlyMap<string, string>, unknown>
   | Promise<Result<ReadonlyMap<string, string>, unknown>>;
 
+/** What the public corpus can say of the provisions an act has. */
+export type ActProvisions =
+  | { type: "provisions"; anchors: ReadonlySet<string> }
+  /** The corpus does not hold the act's provisions, so none can be confirmed. */
+  | { type: "not_held" }
+  /** The act's text is held and cannot be read, so none can be confirmed. */
+  | { type: "unreadable" };
+
+/** An error means the read may answer another time, so nothing is concluded. */
+export type ActProvisionsReader = (act: {
+  /** The address the corpus stores the act under. */
+  eli: string;
+  jurisdiction: AdmittedProvisionJurisdiction;
+  citedOn: string;
+}) => Promise<Result<ActProvisions, unknown>>;
+
 export type LibraryCaseLawCitationExtractor = {
   extractCitations: (
     sections: { index: number; text: string }[],
@@ -100,62 +127,60 @@ type ExtractLibraryRevisionCitationsOptions = {
   jurisdiction: string | null;
   language: string | null;
   editorialCutoffDate: string | null;
+  extractedAt: Temporal.Instant;
   resolveDecisionIds?: DecisionIdResolver;
+  readActProvisions?: ActProvisionsReader;
   caseLawExtractor?: LibraryCaseLawCitationExtractor;
 };
 
+/**
+ * The day a revision's citations are read for: the edition's cutoff, or the
+ * day they were extracted where the edition states none.
+ */
+export const citationDay = (
+  editorialCutoffDate: string | null,
+  extractedAt: Temporal.Instant,
+): string =>
+  editorialCutoffDate ?? todayFor("Europe/Prague", extractedAt).toString();
+
 const MAX_RAW_TEXT_LENGTH = 512;
 const EXPLICIT_PROVISION_LOOKBACK = 120;
-// Matches standalone Central European statutory provision references (§ 1729 odst. 1 písm. a), čl. 11 odst. 2).
-const IMPLICIT_PROVISION_REGEX =
-  /(?:§|čl\.)\s*\d+[a-z]?(?:\s+odst\.\s*\d+[a-z]?)?(?:\s+písm\.\s*[a-z]\))?(?:\s+bod(?:u|em)?\s*\d+)?/giu;
-
+/** Whole acts are read and parsed, so few are held at once. */
+const ACT_READ_CONCURRENCY = 3;
 const trimBounded = (value: string, maxLength: number): string =>
   value.length <= maxLength ? value : value.slice(0, maxLength);
 
-/**
- * Normalizes a statutory ELI (full URL, leading-slash path, or bare `eli/...`)
- * into a canonical host-independent path (`eli/cz/sb/2012/89`) so writes and
- * reverse lookups always match regardless of publisher host or leading slash.
- */
-export const normalizeLibraryEli = (raw: string): string => {
-  const trimmed = raw.trim();
-  const withoutOrigin = trimmed.replace(/^https?:\/\/[^/]+/iu, "");
-  return withoutOrigin.replace(/^\/+/u, "");
-};
-
-const admittedProfileFor = (
+const admittedJurisdictionOf = (
   jurisdiction: string | null,
-): AdmittedProfile | null => {
+): AdmittedProvisionJurisdiction | null => {
   const normalized = jurisdiction?.trim().toUpperCase();
   if (normalized === "CZE" || normalized === "CZ") {
-    return ADMITTED_PROVISION_PROFILES.CZE;
+    return "CZE";
   }
   if (normalized === "SVK" || normalized === "SK") {
-    return ADMITTED_PROVISION_PROFILES.SVK;
+    return "SVK";
   }
   return null;
 };
 
-const syntheticActSuffixFromEli = (
-  eli: string,
-): { jurisdiction: "CZE" | "SVK"; suffix: string } | null => {
-  const normalized = normalizeLibraryEli(eli);
-  const czMatch = /^eli\/cz\/sb\/(\d{4})\/(\d+)$/u.exec(normalized);
-  if (czMatch) {
-    const [, year, num] = czMatch;
-    if (year !== undefined && num !== undefined) {
-      return { jurisdiction: "CZE", suffix: `zák. č. ${num}/${year} Sb.` };
-    }
+/** Whose way of citing a book without a national act of its own is read in. */
+const citingJurisdictionOf = (
+  jurisdiction: string | null,
+  language: string,
+): AdmittedProvisionJurisdiction | null => {
+  const own = admittedJurisdictionOf(jurisdiction);
+  if (own !== null) {
+    return own;
   }
-  const skMatch = /^eli\/sk\/zb\/(\d{4})\/(\d+)$/u.exec(eli);
-  if (skMatch) {
-    const [, year, num] = skMatch;
-    if (year !== undefined && num !== undefined) {
-      return { jurisdiction: "SVK", suffix: `zák. č. ${num}/${year} Zb.` };
-    }
+  const [primary = ""] = language.toLowerCase().split("-");
+  switch (primary) {
+    case "cs":
+      return "CZE";
+    case "sk":
+      return "SVK";
+    default:
+      return null;
   }
-  return null;
 };
 
 const rangesOverlap = (
@@ -166,6 +191,150 @@ const rangesOverlap = (
 ): boolean => aStart < bEnd && bStart < aEnd;
 
 const emptyDecisionIdResolver: DecisionIdResolver = () => Result.ok(new Map());
+
+const noActProvisions: ActProvisionsReader = async () =>
+  await Promise.resolve(Result.ok({ type: "not_held" }));
+
+/** What a statute citation points at, before the acts it names are read. */
+type StatuteTarget =
+  /** Another act than the book's, which nothing here identifies. */
+  | { type: "unknown_act" }
+  | { type: "act_alone"; jurisdiction: string; eli: string }
+  | { type: "eu_provision"; eli: string; anchor: string }
+  | {
+      type: "national_provision";
+      jurisdiction: AdmittedProvisionJurisdiction;
+      /** The address the corpus stores the act under. */
+      corpusEli: string;
+      anchor: string;
+    };
+
+type StatuteTargetFields = Pick<
+  ExtractedLibraryCitationOccurrence,
+  | "actContextBasis"
+  | "resolutionStatus"
+  | "targetEli"
+  | "targetJurisdiction"
+  | "targetProvisionAnchor"
+>;
+
+type PendingStatuteOccurrence = {
+  occurrence: Omit<
+    ExtractedLibraryCitationOccurrence,
+    keyof StatuteTargetFields
+  >;
+  target: StatuteTarget;
+  /** How the act was told. */
+  basis: LibraryActContextBasis;
+};
+
+const UNKNOWN_ACT = {
+  resolutionStatus: "unresolved",
+  targetJurisdiction: null,
+  targetEli: null,
+  targetProvisionAnchor: null,
+  actContextBasis: "none",
+} as const satisfies StatuteTargetFields;
+
+const boundedEli = (eli: string): string =>
+  trimBounded(normalizeLibraryEli(eli), LIBRARY_ELI_MAX_LENGTH);
+
+const boundedAnchor = (anchor: string): string =>
+  trimBounded(anchor, LIBRARY_ANCHOR_MAX_LENGTH);
+
+/**
+ * The one place a statute citation becomes resolved. A national provision is
+ * resolved only when the act's text that was read has that very provision; one
+ * that cannot be confirmed keeps the target it means, for a later run.
+ */
+const statuteTargetFields = (
+  { target, basis }: Pick<PendingStatuteOccurrence, "target" | "basis">,
+  provisionsByAct: ReadonlyMap<string, ActProvisions>,
+): StatuteTargetFields => {
+  switch (target.type) {
+    case "unknown_act":
+      return UNKNOWN_ACT;
+    case "act_alone":
+      return {
+        resolutionStatus: "unresolved",
+        targetJurisdiction: trimBounded(
+          target.jurisdiction,
+          LIBRARY_JURISDICTION_MAX_LENGTH,
+        ),
+        targetEli: boundedEli(target.eli),
+        targetProvisionAnchor: null,
+        actContextBasis: basis,
+      };
+    case "eu_provision":
+      return {
+        resolutionStatus: "resolved",
+        targetJurisdiction: "EU",
+        targetEli: boundedEli(target.eli),
+        targetProvisionAnchor: boundedAnchor(target.anchor),
+        actContextBasis: basis,
+      };
+    case "national_provision": {
+      const { jurisdiction, corpusEli, anchor } = target;
+      const provisions = provisionsByAct.get(corpusEli);
+      if (provisions === undefined) {
+        return panic("A cited act was not read");
+      }
+      const isHeld = provisions.type === "provisions";
+      // Nothing names the act: a section the book's act does not have is
+      // some other act's.
+      if (
+        isHeld &&
+        basis !== "explicit" &&
+        !provisionAnchorLineage({ jurisdiction, anchor }).some((held) =>
+          provisions.anchors.has(held),
+        )
+      ) {
+        return UNKNOWN_ACT;
+      }
+      return {
+        resolutionStatus:
+          isHeld && provisions.anchors.has(anchor) ? "resolved" : "unresolved",
+        targetJurisdiction: jurisdiction,
+        targetEli: boundedEli(corpusEli),
+        targetProvisionAnchor: boundedAnchor(anchor),
+        actContextBasis: basis,
+      };
+    }
+    default:
+      target satisfies never;
+      return panic("Unhandled statute target");
+  }
+};
+
+/** Every act a provision is cited from, read once. */
+const readCitedActs = async (
+  pending: readonly PendingStatuteOccurrence[],
+  readActProvisions: ActProvisionsReader,
+  citedOn: string,
+): Promise<Result<ReadonlyMap<string, ActProvisions>, unknown>> => {
+  const jurisdictionByAct = new Map<string, AdmittedProvisionJurisdiction>();
+  for (const { target } of pending) {
+    if (target.type === "national_provision") {
+      jurisdictionByAct.set(target.corpusEli, target.jurisdiction);
+    }
+  }
+  const reads = await mapWithConcurrency({
+    items: [...jurisdictionByAct],
+    limit: ACT_READ_CONCURRENCY,
+    operation: async ([eli, jurisdiction]) => ({
+      eli,
+      read: await readActProvisions({ eli, jurisdiction, citedOn }),
+    }),
+  });
+  const provisionsByAct = new Map<string, ActProvisions>();
+  for (const { eli, read } of reads) {
+    if (Result.isError(read)) {
+      return read;
+    }
+    provisionsByAct.set(eli, read.value);
+  }
+  return Result.ok(provisionsByAct);
+};
 
 const actContextBasisFor = (
   sectionScopeActEli: string | null,
@@ -251,36 +420,132 @@ const scopedEuWork = (scope: string): EuActIdentity | null => {
   );
 };
 
+type ProvisionActReference = ReturnType<
+  typeof readProvisionActContexts
+>[number];
+
+type GazetteTargetOptions = {
+  match: ReturnType<typeof locateGazetteCitations>[number];
+  text: string;
+  citedOn: string;
+  contextsIn: (profile: AdmittedProfile) => readonly ProvisionActReference[];
+};
+
+/** The provision a gazette number is cited for, and where the citation starts. */
+const gazetteTargetOf = ({
+  match,
+  text,
+  citedOn,
+  contextsIn,
+}: GazetteTargetOptions): { target: StatuteTarget; start: number } => {
+  const actAlone = {
+    target: {
+      type: "act_alone" as const,
+      jurisdiction: match.jurisdiction,
+      eli: match.eli,
+    },
+    start: match.start,
+  };
+  const jurisdiction = admittedJurisdictionOf(match.jurisdiction);
+  if (jurisdiction === null) {
+    return actAlone;
+  }
+  const profile = ADMITTED_PROVISION_PROFILES[jurisdiction];
+  const windowStart = Math.max(0, match.start - EXPLICIT_PROVISION_LOOKBACK);
+  const windowText = text.slice(windowStart, match.end);
+  const resolved = resolveProvisionCitation({
+    text: windowText,
+    profile,
+    citedOn,
+    context: "prose",
+  });
+  if (resolved.status !== "resolved") {
+    return actAlone;
+  }
+  const localStart = Math.max(
+    windowText.lastIndexOf("§"),
+    windowText.toLowerCase().lastIndexOf("čl."),
+  );
+  const reference = contextsIn(profile).find(
+    ({ start }) => start === windowStart + localStart,
+  );
+  // A number in a later sentence, or one that only says which act amended the
+  // reference's own (`ve znění zákona č. …`), is not the act the reference is
+  // cited from.
+  if (reference?.context.type === "unnamed") {
+    return actAlone;
+  }
+  return {
+    target: {
+      type: "national_provision",
+      jurisdiction,
+      corpusEli: match.eli,
+      anchor: resolved.anchor,
+    },
+    start: localStart >= 0 ? windowStart + localStart : match.start,
+  };
+};
+
+type OwnTargetOptions = {
+  reference: Pick<ProvisionActReference, "text" | "unit" | "context">;
+  act: NationalAct;
+  citedOn: string;
+};
+
+/** The provision of the book's act a reference means, if it means one. */
+const ownTargetOf = ({
+  reference: { text, unit, context },
+  act: { jurisdiction, suffix, corpusEli, work },
+  citedOn,
+}: OwnTargetOptions): StatuteTarget => {
+  const profile = ADMITTED_PROVISION_PROFILES[jurisdiction];
+  const actUnit = actUnitOf(work, profile);
+  if (context.type === "other_act" || (actUnit !== null && actUnit !== unit)) {
+    return { type: "unknown_act" };
+  }
+  const resolved = resolveProvisionCitation({
+    text: `${text} ${suffix}`,
+    profile,
+    citedOn,
+    context: "prose",
+  });
+  return resolved.status === "resolved"
+    ? {
+        type: "national_provision",
+        jurisdiction,
+        corpusEli,
+        anchor: resolved.anchor,
+      }
+    : { type: "unknown_act" };
+};
+
 const extractStatuteOccurrencesFromPiece = ({
   piece,
   citedOn,
   temporalBasis,
   workKind,
-  fallbackJurisdiction,
+  citingJurisdiction,
 }: {
   piece: PieceContext;
   citedOn: string;
   temporalBasis: LibraryTemporalBasis;
   workKind: LibraryWorkKind;
-  fallbackJurisdiction: string | null;
-}): ExtractedLibraryCitationOccurrence[] => {
-  const results: ExtractedLibraryCitationOccurrence[] = [];
+  /** Whose references are read where the book has no national act. */
+  citingJurisdiction: AdmittedProvisionJurisdiction | null;
+}): PendingStatuteOccurrence[] => {
+  const results: PendingStatuteOccurrence[] = [];
   const explicitSpans: { start: number; end: number }[] = [];
 
   const addProvision = ({
     start,
     end,
-    jurisdiction,
-    eli,
-    anchor,
+    target,
     label,
     basis,
   }: {
     start: number;
     end: number;
-    jurisdiction: string | null;
-    eli: string;
-    anchor: string | null;
+    target: StatuteTarget;
     label?: string;
     basis: LibraryActContextBasis;
   }) => {
@@ -289,30 +554,25 @@ const extractStatuteOccurrencesFromPiece = ({
       MAX_RAW_TEXT_LENGTH,
     );
     results.push({
-      sectionId: piece.sectionId,
-      blockAnchorId: piece.blockAnchorId,
-      noteId: piece.noteId,
-      startOffset: start,
-      endOffset: end,
-      rawText,
-      relation:
-        piece.evidence === "heading" && workKind === "commentary"
-          ? "comments_on"
-          : "cites",
-      evidence: piece.evidence,
-      resolutionStatus: anchor === null ? "unresolved" : "resolved",
-      targetKind: "statute_provision",
-      targetJurisdiction:
-        jurisdiction === null
-          ? null
-          : trimBounded(jurisdiction, LIBRARY_JURISDICTION_MAX_LENGTH),
-      targetEli: trimBounded(normalizeLibraryEli(eli), LIBRARY_ELI_MAX_LENGTH),
-      targetProvisionAnchor:
-        anchor === null ? null : trimBounded(anchor, LIBRARY_ANCHOR_MAX_LENGTH),
-      targetDecisionId: null,
-      targetReferenceLabel: label ?? rawText,
-      actContextBasis: basis,
-      temporalBasis,
+      occurrence: {
+        sectionId: piece.sectionId,
+        blockAnchorId: piece.blockAnchorId,
+        noteId: piece.noteId,
+        startOffset: start,
+        endOffset: end,
+        rawText,
+        relation:
+          piece.evidence === "heading" && workKind === "commentary"
+            ? "comments_on"
+            : "cites",
+        evidence: piece.evidence,
+        targetKind: "statute_provision",
+        targetDecisionId: null,
+        targetReferenceLabel: label ?? rawText,
+        temporalBasis,
+      },
+      target,
+      basis,
     });
   };
 
@@ -353,88 +613,85 @@ const extractStatuteOccurrencesFromPiece = ({
     addProvision({
       start,
       end,
-      jurisdiction: "EU",
-      eli: act.eli,
-      anchor: euProvisionAnchor(reference),
+      target: {
+        type: "eu_provision",
+        eli: act.eli,
+        anchor: euProvisionAnchor(reference),
+      },
       label: act.celex,
       basis: scopedAct ? piece.actContextBasis : "explicit",
     });
   }
 
   // 1. Explicit gazette citations (e.g. "§ 1729 odst. 1 zák. č. 89/2012 Sb.")
+  const scopeAct =
+    piece.scopeActEli === null ? null : nationalActFromEli(piece.scopeActEli);
+  const contextsByProfile = new Map<
+    AdmittedProfile,
+    ReturnType<typeof readProvisionActContexts>
+  >();
+  const contextsIn = (profile: AdmittedProfile) => {
+    const known = contextsByProfile.get(profile);
+    if (known !== undefined) {
+      return known;
+    }
+    const contexts = readProvisionActContexts({
+      text: piece.text,
+      evidence: piece.evidence,
+      profile,
+      scope: scopeAct?.work ?? null,
+      citedOn,
+    });
+    contextsByProfile.set(profile, contexts);
+    return contexts;
+  };
   const gazetteMatches = locateGazetteCitations(piece.text);
   for (const match of gazetteMatches) {
-    const windowStart = Math.max(0, match.start - EXPLICIT_PROVISION_LOOKBACK);
-    const windowText = piece.text.slice(windowStart, match.end);
-    const profile = admittedProfileFor(match.jurisdiction);
-    let anchor: string | null = null;
-    let spanStart = match.start;
-
-    if (profile !== null) {
-      const resolved = resolveProvisionCitation({
-        text: windowText,
-        profile,
-        citedOn,
-        context: "prose",
-      });
-      if (resolved.status === "resolved") {
-        anchor = resolved.anchor;
-        const symbolIdx = windowText.lastIndexOf("§");
-        const artIdx = windowText.toLowerCase().lastIndexOf("čl.");
-        const localStart = Math.max(symbolIdx, artIdx);
-        if (localStart >= 0) {
-          spanStart = windowStart + localStart;
-        }
-      }
-    }
+    const { target, start: spanStart } = gazetteTargetOf({
+      match,
+      text: piece.text,
+      citedOn,
+      contextsIn,
+    });
 
     explicitSpans.push({ start: spanStart, end: match.end });
     addProvision({
       start: spanStart,
       end: match.end,
-      jurisdiction: match.jurisdiction,
-      eli: match.eli,
-      anchor,
+      target,
       basis: "explicit",
     });
   }
 
-  // 2. Implicit provision citations resolved against section/edition primaryActEli
-  if (piece.scopeActEli !== null) {
-    const synthetic = syntheticActSuffixFromEli(piece.scopeActEli);
-    const jurisdiction = synthetic?.jurisdiction ?? fallbackJurisdiction;
-    const profile = admittedProfileFor(jurisdiction);
-    if (synthetic !== null && profile !== null) {
-      for (const match of piece.text.matchAll(IMPLICIT_PROVISION_REGEX)) {
-        const matchStart = match.index;
-        const matchText = match[0];
-        const matchEnd = matchStart + matchText.length;
-        if (
-          explicitSpans.some((span) =>
-            rangesOverlap(matchStart, matchEnd, span.start, span.end),
-          )
-        ) {
-          continue;
-        }
-        const resolved = resolveProvisionCitation({
-          text: `${matchText} ${synthetic.suffix}`,
-          profile,
-          citedOn,
-          context: "prose",
-        });
-        if (resolved.status !== "resolved") {
-          continue;
-        }
-        addProvision({
-          start: matchStart,
-          end: matchEnd,
-          jurisdiction,
-          eli: piece.scopeActEli,
-          anchor: resolved.anchor,
-          basis: piece.actContextBasis,
-        });
-      }
+  // 2. References that print no gazette number: the book's act where nothing
+  // beside them names another. Every other one is kept, unresolved: a link to
+  // the wrong act is worse than none.
+  const jurisdiction = scopeAct?.jurisdiction ?? citingJurisdiction;
+  if (jurisdiction === null) {
+    return results;
+  }
+  for (const reference of contextsIn(
+    ADMITTED_PROVISION_PROFILES[jurisdiction],
+  )) {
+    const { start, end, text, context } = reference;
+    if (
+      explicitSpans.some((span) =>
+        rangesOverlap(start, end, span.start, span.end),
+      )
+    ) {
+      continue;
     }
+    const target: StatuteTarget =
+      scopeAct === null
+        ? { type: "unknown_act" }
+        : ownTargetOf({ reference, act: scopeAct, citedOn });
+    addProvision({
+      start,
+      end,
+      target,
+      label: text,
+      basis: context.type === "scope_act" ? "explicit" : piece.actContextBasis,
+    });
   }
 
   return results;
@@ -518,20 +775,26 @@ export const extractLibraryRevisionCitations = async ({
   jurisdiction,
   language,
   editorialCutoffDate,
+  extractedAt,
   resolveDecisionIds = emptyDecisionIdResolver,
+  readActProvisions = noActProvisions,
   caseLawExtractor,
 }: ExtractLibraryRevisionCitationsOptions): Promise<
   Result<ExtractedLibraryCitationOccurrence[], unknown>
 > => {
   const editionPrimaryActEli =
     editionPrimaryActEliOverride ?? workPrimaryActEli;
-  const citedOn = editorialCutoffDate ?? todayFor("Europe/Prague").toString();
+  const citedOn = citationDay(editorialCutoffDate, extractedAt);
   const temporalBasis: LibraryTemporalBasis =
     editorialCutoffDate !== null ? "editorial_cutoff" : "unknown";
   const effectiveLanguage = language ?? "cs";
 
   const pieces = collectSectionPieces(sections, editionPrimaryActEli);
-  const occurrences: ExtractedLibraryCitationOccurrence[] = [];
+  const citingJurisdiction = citingJurisdictionOf(
+    jurisdiction,
+    effectiveLanguage,
+  );
+  const pendingStatutes: PendingStatuteOccurrence[] = [];
   const pendingCaseLaw: PendingCaseLawOccurrence[] = [];
 
   for (const piece of pieces) {
@@ -540,9 +803,9 @@ export const extractLibraryRevisionCitations = async ({
       citedOn,
       temporalBasis,
       workKind,
-      fallbackJurisdiction: jurisdiction,
+      citingJurisdiction,
     });
-    occurrences.push(...statuteHits);
+    pushEach(pendingStatutes, statuteHits);
 
     if (caseLawExtractor !== undefined) {
       const caseHits = extractCaseLawPendingFromPiece({
@@ -551,9 +814,24 @@ export const extractLibraryRevisionCitations = async ({
         jurisdiction,
         caseLawExtractor,
       });
-      pendingCaseLaw.push(...caseHits);
+      pushEach(pendingCaseLaw, caseHits);
     }
   }
+
+  const citedActs = await readCitedActs(
+    pendingStatutes,
+    readActProvisions,
+    citedOn,
+  );
+  if (Result.isError(citedActs)) {
+    return citedActs;
+  }
+  const occurrences: ExtractedLibraryCitationOccurrence[] = pendingStatutes.map(
+    ({ occurrence, target, basis }) => ({
+      ...occurrence,
+      ...statuteTargetFields({ target, basis }, citedActs.value),
+    }),
+  );
 
   const resolvedDecisions = await resolveDecisionIds(
     pendingCaseLaw.map((item) => item.normalizedKey),

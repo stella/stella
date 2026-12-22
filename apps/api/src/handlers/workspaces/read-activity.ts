@@ -1,10 +1,11 @@
 import { panic, Result } from "better-result";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
+import { allOf } from "@/api/db/predicates";
 import { chatMessages, chatThreads, entities, fields } from "@/api/db/schema";
 import {
   decodeWorkspaceActivityCursor,
@@ -168,10 +169,10 @@ const readWorkspaceActivity = createSafeHandler(
           })
           .from(entities)
           .where(
-            and(
+            allOf([
               eq(entities.workspaceId, workspaceId),
               ...(entityCursorCondition ? [entityCursorCondition] : []),
-            ),
+            ]),
           )
           .orderBy(desc(entityActivityAt), desc(entities.id))
           .limit(limit + 1);
@@ -194,7 +195,7 @@ const readWorkspaceActivity = createSafeHandler(
             })
             .from(chatThreads)
             .where(
-              and(
+              allOf([
                 eq(chatThreads.organizationId, session.activeOrganizationId),
                 eq(chatThreads.userId, user.id),
                 eq(chatThreads.workspaceId, workspaceId),
@@ -204,7 +205,7 @@ const readWorkspaceActivity = createSafeHandler(
                   where ${chatMessages.threadId} = ${chatThreads.id}
                 )`,
                 ...(threadCursorCondition ? [threadCursorCondition] : []),
-              ),
+              ]),
             )
             .orderBy(desc(chatThreads.updatedAt), desc(chatThreads.id))
             .limit(limit + 1),

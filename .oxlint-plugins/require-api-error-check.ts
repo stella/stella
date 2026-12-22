@@ -23,6 +23,8 @@ import type { Plugin, Ranged, Variable } from "@oxlint/plugins";
 // Flags:
 //   api.tasks({ id }).patch(body).then((response) => { ... })
 //   api.tasks({ id }).patch(body).then(cb).catch(cb)
+//   const apiResult = api.tasks.get(); apiResult.then(cb); // the same chain
+//                                // through a local alias (see "Aliasing")
 //   api.entities({ id })["some-route"].post(body).catch(cb)
 //   await api.tasks({ id }).patch(body);      // bare statement, result discarded
 //   api.tasks({ id }).patch(body);            // bare fire-and-forget, no await/void at all
@@ -35,9 +37,6 @@ import type { Plugin, Ranged, Variable } from "@oxlint/plugins";
 //   const { data, error } = await api.tasks.get()
 //   return unwrapApiResponse(response)
 //   promise.then(cb)            // chain rooted at a non-`api` identifier
-//   apiResult.then(cb)          // `api` call already assigned to a variable;
-//                                // trace the call site where the variable
-//                                // was produced instead
 //   const api = makeScopedClient(); api.tasks({ id }).patch(body);
 //                                     // a local `api` that shadows the
 //                                     // `@/lib/api` import resolves to a
@@ -408,7 +407,7 @@ export default {
         };
 
         const mergeStates = (
-          ...stateSets: readonly ReadonlySet<FlowState>[]
+          stateSets: readonly ReadonlySet<FlowState>[],
         ): Set<FlowState> => {
           const merged = new Set<FlowState>();
           for (const states of stateSets) {
@@ -600,7 +599,7 @@ export default {
               binding,
             );
             return {
-              states: mergeStates(consequent.states, alternate.states),
+              states: mergeStates([consequent.states, alternate.states]),
               unsafe: test.unsafe || consequent.unsafe || alternate.unsafe,
             };
           }
@@ -613,7 +612,7 @@ export default {
               binding,
             );
             return {
-              states: mergeStates(left.states, right.states),
+              states: mergeStates([left.states, right.states]),
               unsafe: left.unsafe || right.unsafe,
             };
           }
@@ -816,7 +815,7 @@ export default {
                 unsafeExit: undefined,
               };
           return {
-            states: mergeStates(consequent.states, alternate.states),
+            states: mergeStates([consequent.states, alternate.states]),
             unsafe: consequent.unsafe || alternate.unsafe,
             unsafeExit: consequent.unsafeExit ?? alternate.unsafeExit,
           };
@@ -867,7 +866,7 @@ export default {
           const body = analyzeStatement(node.body, right.states, binding);
           const update = analyzeExpression(node.update, body.states, binding);
           return {
-            states: mergeStates(test.states, update.states),
+            states: mergeStates([test.states, update.states]),
             unsafe:
               entry.unsafe ||
               test.unsafe ||
@@ -921,7 +920,7 @@ export default {
             unsafeExit ??= test.unsafeExit ?? branch.unsafeExit;
           }
           return {
-            states: mergeStates(...branches),
+            states: mergeStates(branches),
             unsafe,
             unsafeExit,
           };
@@ -944,7 +943,7 @@ export default {
                 unsafeExit: undefined,
               };
           const combined = {
-            states: mergeStates(tried.states, caught.states),
+            states: mergeStates([tried.states, caught.states]),
             unsafe: tried.unsafe || caught.unsafe,
             unsafeExit: tried.unsafeExit ?? caught.unsafeExit,
           };
@@ -952,7 +951,7 @@ export default {
             return combined;
           }
           const finalizerInput = combined.unsafeExit
-            ? mergeStates(combined.states, states)
+            ? mergeStates([combined.states, states])
             : combined.states;
           const finalized = analyzeStatement(
             node.finalizer,
@@ -1003,7 +1002,7 @@ export default {
               const body = analyzeStatement(node.body, states, binding);
               const test = analyzeExpression(node.test, body.states, binding);
               return {
-                states: mergeStates(body.states, test.states),
+                states: mergeStates([body.states, test.states]),
                 unsafe: body.unsafe || test.unsafe,
                 unsafeExit: body.unsafeExit ?? test.unsafeExit,
               };
@@ -1057,7 +1056,8 @@ export default {
             current = current.parent;
           }
 
-          while (current !== null) {
+          // Once no path is unhandled, no later statement can be unsafe.
+          while (current !== null && hasUnhandled(states)) {
             const parent = isAstNode(current.parent) ? current.parent : null;
             if (
               parent !== null &&
@@ -1120,6 +1120,8 @@ export default {
             apiLocalNames.clear();
             pendingApiClientBindings.clear();
             assignedResults.length = 0;
+            // Only a chain rooted at the client import is ever reported.
+            return context.sourceCode.text.includes(API_MODULE);
           },
           ImportDeclaration(node) {
             if (node.source.value !== API_MODULE) {

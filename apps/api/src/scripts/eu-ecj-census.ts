@@ -1,6 +1,7 @@
 import { and, eq, gt, sql } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 import { Temporal } from "@stll/time";
@@ -160,7 +161,7 @@ await runScriptWithErrorOutput(async () => {
   for (;;) {
     // db-await-in-loop: keyset page per iteration; the page is the batch
     const page = await selectCensusPage(after);
-    rows.push(...page);
+    pushEach(rows, page);
     const last = page.at(-1);
     if (page.length < pageSize || !last) {
       break;

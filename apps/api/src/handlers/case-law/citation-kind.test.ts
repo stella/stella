@@ -907,3 +907,125 @@ test("a statement about the case's own numbered proceedings stays procedural", (
     ).toBe(CITATION_KIND.PROCEDURAL);
   }
 });
+
+describe("publication and procedural evidence across languages", () => {
+  test.each(["cs", "sk", "pl", "en", "fr", "de", "fi", "hu", "lv", "el"])(
+    "%s keeps published identifiers visible until the publisher identifies a review",
+    (language) => {
+      for (const citationText of [
+        ...["C", "T", "F"].flatMap((court) =>
+          ["-", "‑", " – ", "\u00ad"].flatMap((dash) =>
+            ["12", "2012"].map((year) => `${court}${dash}73/${year}`),
+          ),
+        ),
+        "EU:T:2026:35",
+        "ECLI:EU:C:2026:838",
+        "ECLI:SK:OSKE1:2018:7117220342.4",
+        "ECLI:NL:HR:2024:17",
+      ]) {
+        const input = {
+          language,
+          citationText,
+          context: null,
+          citationKey: citationText,
+        };
+        expect(classifyCitationVerdict(input)).toEqual({
+          kind: CITATION_KIND.PRECEDENT,
+          evidence: CITATION_KIND_EVIDENCE.REGISTRY,
+        });
+        expect(
+          classifyCitationVerdict({
+            ...input,
+            proceduralKeys: new Set([citationText]),
+          }),
+        ).toEqual({
+          kind: CITATION_KIND.PROCEDURAL,
+          evidence: CITATION_KIND_EVIDENCE.PUBLISHER,
+        });
+      }
+    },
+  );
+
+  test.each(["fr", "de", "fi", "en", "lv"])(
+    "%s cannot infer history from a missing cue list",
+    (language) => {
+      const input = {
+        language,
+        citationText: "[2020] UKSC 12",
+        context: "napadené rozhodnutí [2020] UKSC 12",
+      };
+      expect(classifyCitation(input)).toBe(CITATION_KIND.PRECEDENT);
+    },
+  );
+
+  test.each(["hu", "de", "en", "cs"])(
+    "%s leaves a case number whose court is read to its registry",
+    (language) => {
+      // Lower-court dockets of the case's own history, Hungarian and Czech.
+      for (const citationText of [
+        "5.Gf.40.014/2023/15",
+        "21.G.40.036/2022/64",
+        "15 C 73/2024",
+      ]) {
+        expect(
+          classifyCitationVerdict({ language, citationText, context: null }),
+        ).toEqual({
+          kind: CITATION_KIND.PROCEDURAL,
+          evidence: CITATION_KIND_EVIDENCE.REGISTRY,
+        });
+      }
+      expect(
+        classifyCitationVerdict({
+          language,
+          citationText: "Pfv.V.20.675/2022/2",
+          context: null,
+        }),
+      ).toEqual({
+        kind: CITATION_KIND.PRECEDENT,
+        evidence: CITATION_KIND_EVIDENCE.REGISTRY,
+      });
+    },
+  );
+
+  test.each(["fr", "de", "fi", "en", "lv"])(
+    "%s keeps an unread court visible without cue evidence",
+    (language) => {
+      expect(
+        classifyCitationVerdict({
+          language,
+          citationText: "NC/12/2019",
+          context: null,
+        }),
+      ).toEqual({
+        kind: CITATION_KIND.PRECEDENT,
+        evidence: CITATION_KIND_EVIDENCE.NO_CUES,
+      });
+    },
+  );
+});
+
+describe("a case number whose court cannot be read stays visible", () => {
+  test.each(["cs", "sk", "pl"])(
+    "%s keeps an unread court as precedent and leaves named registries to decide",
+    (language) => {
+      for (const citationText of ["NC/12/2019", "sp. zn. NC/12/2019"]) {
+        expect(
+          classifyCitationVerdict({ language, citationText, context: null }),
+        ).toEqual({
+          kind: CITATION_KIND.PRECEDENT,
+          evidence: CITATION_KIND_EVIDENCE.UNKNOWN_COURT,
+        });
+      }
+      expect(
+        classifyCitationVerdict({
+          language,
+          citationText: "15 C 73/2024",
+          context: null,
+        }),
+      ).toEqual({
+        kind: CITATION_KIND.PROCEDURAL,
+        evidence: CITATION_KIND_EVIDENCE.REGISTRY,
+      });
+    },
+  );
+});

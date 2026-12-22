@@ -70,8 +70,8 @@ const readOf = () =>
       id: createSafeId<"caseLawSource">(),
       name: "Test source",
       adapterKey: "sk-courts",
-      allowsDerivedAi: true,
     },
+    aiUse: { text: true, publisherFields: true },
     judges: [],
     citationsFrom: [],
     citationsTo: [],
@@ -206,15 +206,12 @@ test("unreadable text never becomes a negative quote verdict", async () => {
       "unavailable",
     ],
     [{ ...base, documentReadFailed: true, fulltext: null }, "failed"],
-    [
-      { ...base, source: { ...base.source, allowsDerivedAi: false } },
-      "withheld",
-    ],
+    [{ ...base, aiUse: { text: false, publisherFields: false } }, "withheld"],
     // What the completion check leaves of a text its terms keep back.
     [
       {
         ...base,
-        source: { ...base.source, allowsDerivedAi: false },
+        aiUse: { text: false, publisherFields: false },
         textWithheldReason: "source_licence",
         documentUnavailable: true,
         fulltext: null,
@@ -225,7 +222,7 @@ test("unreadable text never becomes a negative quote verdict", async () => {
     [
       {
         ...base,
-        source: { ...base.source, allowsDerivedAi: false },
+        aiUse: { text: false, publisherFields: false },
         documentUnavailable: true,
         fulltext: null,
       },
@@ -249,7 +246,7 @@ test("unreadable text never becomes a negative quote verdict", async () => {
 // A decision that left the corpus is not pointed back to a read that would
 // not find it.
 const HELD_TEXT_ANSWERS = {
-  not_published: {
+  not_served: {
     textState: "unavailable",
     hint: "This decision is not available from this corpus any more, so no stored text can verify this quote.",
   },
@@ -265,12 +262,10 @@ test.each(DECISION_TEXT_INCOMPLETE_REASONS)(
   "a text the completion check held back for %s answers that reason, not the body state",
   async (reason) => {
     const base = readOf();
-    const { allowsDerivedAi, ...held } = heldDecisionReadState(reason);
     expect(
       await call({
         ...base,
-        ...held,
-        source: { ...base.source, allowsDerivedAi },
+        ...heldDecisionReadState(reason),
       }),
     ).toMatchObject({
       status: "success",

@@ -1,7 +1,7 @@
 use crate::logging::best_effort;
 use serde::{Deserialize, Serialize};
 use std::{sync::PoisonError, time::Instant};
-use tauri::{AppHandle, Emitter, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 use crate::{
   clipboard::{
@@ -254,10 +254,13 @@ pub fn clipboard_open_editor(
   app: AppHandle,
   state: State<'_, ClipboardAppState>,
 ) -> Result<(), String> {
-  if state.lock().map_err(lock_error)?.item(&id).is_none() {
-    return Err(ITEM_NOT_FOUND_ERROR.to_string());
-  }
-  clipboard_window::open_editor(&app, id)
+  let item = state.lock().map_err(lock_error)?.item(&id);
+  let content = match item {
+    Some(ClipboardItem::Image { .. }) => clipboard_window::EditorContent::Image,
+    Some(_) => clipboard_window::EditorContent::Text,
+    None => return Err(ITEM_NOT_FOUND_ERROR.to_string()),
+  };
+  clipboard_window::open_editor(&app, id, content)
 }
 
 /// The open clip, or `None` while the editor window is idle (prewarmed or
@@ -343,6 +346,170 @@ pub fn clipboard_save_editor_item(
     "clipboard history change was not announced",
   );
   Ok(())
+}
+
+/// The full-size image as PNG bytes, for the editor to draw on.
+#[tauri::command]
+pub async fn clipboard_get_image(
+  _caller: ClipboardCaller,
+  id: String,
+  state: State<'_, ClipboardAppState>,
+) -> Result<tauri::ipc::Response, String> {
+  let image = state.lock().map_err(lock_error)?.image(&id)?;
+  let bytes = tauri::async_runtime::spawn_blocking(move || image.load())
+    .await
+    .map_err(crate::logging::with_cause_logged(
+      "clipboard image could not be read",
+    ))??;
+  Ok(tauri::ipc::Response::new(bytes))
+}
+
+const MARKED_UP_CLIP_HEADER: &str = "x-stella-clip";
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MarkedUpClip {
+  group_id: Option<String>,
+  id: String,
+  name: ClipboardEditorNameUpdate,
+}
+
+/// Saves the PNG in the request body as a new clip beside the image it was
+/// drawn on, which the `x-stella-clip` header names.
+#[tauri::command]
+pub async fn clipboard_save_marked_up_image(
+  _caller: ClipboardCaller,
+  app: AppHandle,
+  request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+  let tauri::ipc::InvokeBody::Raw(png) = request.body() else {
+    return Err("the marked-up image must be sent as bytes".to_string());
+  };
+  let header = request
+    .headers()
+    .get(MARKED_UP_CLIP_HEADER)
+    .and_then(|value| value.to_str().ok())
+    .ok_or_else(|| "the marked-up image names no clip".to_string())?;
+  let MarkedUpClip { group_id, id, name } =
+    serde_json::from_str(&crate::transcribe_save::percent_decoded(header)).map_err(
+      crate::logging::with_cause_logged("the marked-up image names no clip"),
+    )?;
+  let png = png.clone();
+  let saving_app = app.clone();
+  let saved = tauri::async_runtime::spawn_blocking(move || {
+    crate::clipboard::save_marked_up_image(
+      &saving_app.state::<ClipboardAppState>(),
+      &id,
+      name,
+      group_id,
+      png,
+    )
+  })
+  .await
+  .map_err(crate::logging::with_cause_logged(
+    "the marked-up image could not be saved",
+  ))??;
+  if !saved {
+    return Err(ITEM_NOT_FOUND_ERROR.to_string());
+  }
+  best_effort(
+    app.emit(HISTORY_EVENT, ()),
+    "clipboard history change was not announced",
+  );
+  Ok(())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageTextRead {
+  /// The system clipboard's version when the read began.
+  clipboard_version: i64,
+  language: ImageTextLanguage,
+  text: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum ImageTextLanguage {
+  Available,
+  Approximate,
+  PackMissing,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ImageTextCopy {
+  Copied,
+  /// Something else was copied since the read began, and stays.
+  ClipboardChanged,
+}
+
+/// Reads the text in the PNG in the request body, on this computer. A read can
+/// take a while, so it copies nothing: the editor first checks that the picture
+/// is still the one it sent, or text redacted meanwhile would be copied.
+#[tauri::command]
+pub async fn clipboard_read_image_text(
+  _caller: ClipboardCaller,
+  request: tauri::ipc::Request<'_>,
+) -> Result<ImageTextRead, String> {
+  const FAILED: &str = "the text in the image could not be read";
+  let tauri::ipc::InvokeBody::Raw(png) = request.body() else {
+    return Err("the image must be sent as bytes".to_string());
+  };
+  let png = png.clone();
+  let language = crate::i18n::get_desktop_language();
+  let clipboard_version = crate::clipboard::system_clipboard_version();
+  tauri::async_runtime::spawn_blocking(move || {
+    let read = stella_desktop_image_text::read_image_text(&png, &language)
+      .map_err(crate::logging::with_cause_logged(FAILED))?;
+    Ok(ImageTextRead {
+      clipboard_version,
+      language: match read.language {
+        stella_desktop_image_text::LanguageSupport::Available => {
+          ImageTextLanguage::Available
+        }
+        stella_desktop_image_text::LanguageSupport::Approximate => {
+          ImageTextLanguage::Approximate
+        }
+        stella_desktop_image_text::LanguageSupport::PackMissing => {
+          ImageTextLanguage::PackMissing
+        }
+      },
+      text: read.text,
+    })
+  })
+  .await
+  .map_err(crate::logging::with_cause_logged(FAILED))?
+}
+
+/// Copies text `clipboard_read_image_text` returned, unless something else was
+/// copied since that read began.
+#[tauri::command]
+pub fn clipboard_copy_image_text(
+  _caller: ClipboardCaller,
+  text: String,
+  clipboard_version: i64,
+) -> Result<ImageTextCopy, String> {
+  if crate::clipboard::system_clipboard_version() != clipboard_version {
+    return Ok(ImageTextCopy::ClipboardChanged);
+  }
+  crate::clipboard::write_clips_selection(text, None)?;
+  Ok(ImageTextCopy::Copied)
+}
+
+/// Opens the Windows page that adds a language and its text recognition.
+#[tauri::command]
+pub fn clipboard_open_text_recognition_settings(
+  _caller: ClipboardCaller,
+  app: AppHandle,
+) -> Result<(), String> {
+  use tauri_plugin_opener::OpenerExt as _;
+  app
+    .opener()
+    .open_url("ms-settings:regionlanguage", None::<&str>)
+    .map_err(crate::logging::with_cause_logged(
+      "Windows settings could not be opened",
+    ))
 }
 
 #[tauri::command]

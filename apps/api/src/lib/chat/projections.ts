@@ -22,6 +22,7 @@ import {
   DECISION_TEXT_WITHHELD_REASON,
   type DecisionTextFieldKey,
 } from "@stll/api-contract/case-law-text-field";
+import { CITATION_TRACKINGS } from "@stll/api-contract/citation-tracking";
 import {
   READER_ANNOTATION_COLORS,
   READER_ANNOTATION_KINDS,
@@ -109,7 +110,7 @@ import {
   SANCTIONS_SOURCE_IDS,
   SANCTIONS_UNAVAILABLE_REASONS,
 } from "@/api/lib/lists/sanctions/screening-vocabulary";
-import { SEARCH_PAGINATION_OUTCOME_SCHEMA } from "@/api/lib/search/pagination-outcome-projection";
+import { SEARCH_PAGINATION_OUTCOME_PROJECTION_SCHEMA } from "@/api/lib/search/pagination-outcome-projection";
 import {
   REFORMAT_NOTE_ITEM_KINDS,
   REFORMAT_NUMBERING_MODES,
@@ -1199,6 +1200,8 @@ export const LIST_PLAYBOOKS_DETAIL_PROJECTION = v.strictObject({
  */
 export const LIST_PLAYBOOKS_PROJECTION = v.strictObject({
   ...LIST_PLAYBOOKS_ROWS_PROJECTION.entries,
+  whenToUse: v.string(),
+  whenNotToUse: v.string(),
   items: v.array(
     v.strictObject({
       ...LIST_PLAYBOOKS_ROWS_PROJECTION.entries.items.item.entries,
@@ -1587,6 +1590,7 @@ const caseLawCompletenessReasonProjection = v.variant("type", [
         CASE_LAW_COMPLETENESS_REASON.HELD_EXCEEDS_PUBLISHED,
         CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER,
         CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_READ_NOT_RECORDED,
+        CASE_LAW_COMPLETENESS_REASON.NOT_RECONCILED,
         CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT,
       ]),
     }),
@@ -1947,7 +1951,8 @@ const caseLawCitationSummaryProjection = v.strictObject({
   }),
 });
 
-const caseLawDecisionProjection = v.strictObject({
+/** v0.9.136 decision shape. Keep additions alongside these released fields. */
+export const RELEASED_DECISION_PROJECTION = v.strictObject({
   appealReviews: v.optional(DECISION_REVIEWS_PROJECTION),
   extractionWarnings: extractionWarningsSchema,
   // The shared link contract: `url` is the reader's page (the publisher's
@@ -2154,6 +2159,21 @@ const caseLawDecisionProjection = v.strictObject({
   bodyUnavailableReason: v.optional(v.enum(DECISION_BODY_UNAVAILABLE_REASON)),
 });
 
+const directionBasisProjection = v.strictObject({
+  tracking: v.picklist(CITATION_TRACKINGS),
+  doctrine: v.picklist(["read", "not_read", "unavailable"]),
+});
+
+const caseLawDecisionProjection = v.strictObject({
+  ...RELEASED_DECISION_PROJECTION.entries,
+  citationBasis: v.optional(
+    v.strictObject({
+      citedBy: directionBasisProjection,
+      cites: directionBasisProjection,
+    }),
+  ),
+});
+
 /**
  * read_case_law_decision. Source of truth: `handleReadCaseLawDecisionTool`
  * (`stella-tools.ts`) over `readGatedDecisionWithDocument` and
@@ -2326,46 +2346,45 @@ const amendmentCoverageAggregationFields = {
  * Newest validity window first, bounded by the versions page size: enough to
  * see which consolidations exist, not the whole amendment history.
  */
-const STATUTE_AMENDMENT_PAGE_PROJECTION = v.nullable(
-  v.strictObject({
-    items: v.array(
+const STATUTE_AMENDMENT_PAGE_PROJECTION = v.strictObject({
+  items: v.array(
+    v.strictObject({
+      publisherId: v.string(),
+      duplicatePublisherIds: v.array(v.string()),
+      amendingEli: v.string(),
+      amendingTitle: v.nullable(v.string()),
+      affectedAnchor: v.string(),
+      changeKind: v.picklist(LEGISLATION_AMENDMENT_CHANGE_KINDS),
+      effectiveDate: v.nullable(v.string()),
+      effectiveText: v.nullable(v.string()),
+      effective: amendmentResolvedEffectProjection,
+      observations: v.array(amendmentObservationProjection),
+    }),
+  ),
+  observedAt: v.nullable(v.string()),
+  coverage: v.variant("type", [
+    projectionBranch(v.strictObject({ type: v.literal("not-tracked") })),
+    projectionBranch(
       v.strictObject({
-        publisherId: v.string(),
-        duplicatePublisherIds: v.array(v.string()),
-        amendingEli: v.string(),
-        amendingTitle: v.nullable(v.string()),
-        affectedAnchor: v.string(),
-        changeKind: v.picklist(LEGISLATION_AMENDMENT_CHANGE_KINDS),
-        effectiveDate: v.nullable(v.string()),
-        effectiveText: v.nullable(v.string()),
-        effective: amendmentResolvedEffectProjection,
-        observations: v.array(amendmentObservationProjection),
+        ...amendmentCoverageFields.complete,
+        ...amendmentCoverageAggregationFields,
       }),
     ),
-    observedAt: v.string(),
-    coverage: v.variant("type", [
-      projectionBranch(
-        v.strictObject({
-          ...amendmentCoverageFields.complete,
-          ...amendmentCoverageAggregationFields,
-        }),
-      ),
-      projectionBranch(
-        v.strictObject({
-          ...amendmentCoverageFields.partial,
-          ...amendmentCoverageAggregationFields,
-        }),
-      ),
-      projectionBranch(
-        v.strictObject({
-          ...amendmentCoverageFields["not-stated"],
-          ...amendmentCoverageAggregationFields,
-        }),
-      ),
-    ]),
-    truncated: v.boolean(),
-  }),
-);
+    projectionBranch(
+      v.strictObject({
+        ...amendmentCoverageFields.partial,
+        ...amendmentCoverageAggregationFields,
+      }),
+    ),
+    projectionBranch(
+      v.strictObject({
+        ...amendmentCoverageFields["not-stated"],
+        ...amendmentCoverageAggregationFields,
+      }),
+    ),
+  ]),
+  truncated: v.boolean(),
+});
 
 const STATUTE_VERSION_PROJECTION = v.strictObject({
   amendedBy: STATUTE_AMENDMENT_PAGE_PROJECTION,
@@ -2390,7 +2409,9 @@ export const SEARCH_LEGISLATION_PROJECTION = v.union([
     v.strictObject({
       // Opaque corpus-search cursor, base64url-encoded.
       nextCursor: v.nullable(passthroughId()),
-      paginationOutcome: v.optional(SEARCH_PAGINATION_OUTCOME_SCHEMA),
+      paginationOutcome: v.optional(
+        SEARCH_PAGINATION_OUTCOME_PROJECTION_SCHEMA,
+      ),
       results: v.array(
         v.strictObject({
           // The reader is primary when served; otherwise use the publisher.
@@ -2502,7 +2523,9 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
     versionValidFrom: v.nullable(v.string()),
     versionValidTo: v.nullable(v.string()),
     ...statuteExpressionLabel,
-    pendingChanges: STATUTE_AMENDMENT_PAGE_PROJECTION,
+    // Always a page; the declared type still admits the null released clients
+    // accept.
+    pendingChanges: v.nullable(STATUTE_AMENDMENT_PAGE_PROJECTION),
     versions: v.optional(v.array(STATUTE_VERSION_PROJECTION)),
   }),
 });
@@ -3315,9 +3338,18 @@ export const SAVE_PLAYBOOK_PROJECTION = v.strictObject({
   ),
 });
 
-/** run_playbook returns `{ runPropertyCount }`: an integer, no id. */
+/** Matched includes active and over-limit documents. Only started runs will generate new findings. */
 export const RUN_PLAYBOOK_PROJECTION = v.strictObject({
   runPropertyCount: v.number(),
+  documentsMatched: v.number(),
+  reviewsStarted: v.number(),
+  skipped: v.strictObject({
+    notDocx: v.number(),
+    unclassified: v.number(),
+    typeMismatch: v.number(),
+    activeReview: v.number(),
+    overLimit: v.number(),
+  }),
 });
 
 /**

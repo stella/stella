@@ -16,7 +16,6 @@ import {
   parseSuggestChangesInput,
 } from "@stll/folio-agents";
 import type {
-  FolioAgentBridge,
   FolioAgentToolOptions,
   FolioSuggestChangesOptions,
 } from "@stll/folio-agents";
@@ -28,6 +27,7 @@ import {
   type DocxEditRepresentation,
 } from "@/api/handlers/chat/chat-schema";
 import {
+  HARD_PAGE_BREAK_RULE,
   providerSafeFolioInputSchema,
   requireFolioToolDefinition,
   SUGGEST_CHANGES_TOOL_NAME,
@@ -360,6 +360,7 @@ const buildAutoApplyOptions = (
 });
 
 export const AUTO_APPLY_DESCRIPTION_SUFFIX =
+  ` ${HARD_PAGE_BREAK_RULE}` +
   " In this session the operations are applied directly and saved as a new " +
   "document version: there is no review step after your call. The " +
   "representation (tracked changes or direct rewrite) is fixed by the " +
@@ -744,15 +745,12 @@ export const createAutoApplySuggestChangesTools = ({
         const reviewer = await openScannedDocxReviewer(loaded.scanned, {
           author: authorName ?? "",
         });
-        // The reviewer bridge has no version notion of its own; the loaded
-        // entity version is the host's, and folio compares the model's
-        // `documentVersion` pin against it before applying anything.
-        // Set on the bridge itself: folio keys its comment handlers and
-        // operation session by the bridge's identity, which a copy would lose.
-        const bridge: FolioAgentBridge = createReviewerBridge(reviewer, {
+        // A fresh bridge owns one batch. Folio captures the version reader
+        // at construction and checks it again immediately before applying.
+        const bridge = createReviewerBridge(reviewer, {
           mode: docxEditRepresentation,
+          getDocumentVersion: () => loaded.entityVersionId,
         });
-        bridge.getDocumentVersion = () => loaded.entityVersionId;
         const executed = executeFolioToolCall(
           SUGGEST_CHANGES_TOOL_NAME,
           input,

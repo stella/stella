@@ -15,7 +15,7 @@ import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { prefetchRouteQuery } from "@/lib/react-query";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { entityReadKey } from "@/lib/workspaces/queries/entity-keys.logic";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import {
@@ -143,23 +143,31 @@ const fetchSitesPage = async ({
     }),
   );
 
+// Every listing follows the organization's SharePoint settings.
+
 /** Followed sites, or the sites a search finds. */
 export const sharepointSitesOptions = (
   { organizationId, userId }: SharepointViewer,
   search: string,
 ) =>
-  infiniteQueryOptions({
-    queryKey: [
-      ...sharepointKeys.browse({ organizationId, userId }),
-      "sites",
-      { search },
-    ],
-    initialPageParam: stringCursorSeed(),
-    staleTime: SHAREPOINT_BROWSE_STALE_TIME_MS,
-    queryFn: async ({ pageParam, signal }) =>
-      await fetchSitesPage({ search, cursor: pageParam, signal }),
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-  });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: [
+        ...sharepointKeys.browse({ organizationId, userId }),
+        "sites",
+        { search },
+      ],
+      initialPageParam: stringCursorSeed(),
+      staleTime: SHAREPOINT_BROWSE_STALE_TIME_MS,
+      queryFn: async ({ pageParam, signal }) =>
+        await fetchSitesPage({ search, cursor: pageParam, signal }),
+      getNextPageParam: (page) => page.nextCursor ?? undefined,
+    }),
+    {
+      resources: [RESOURCE_TYPE.ORGANIZATION],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
 
 const fetchDrivesPage = async ({
   siteId,
@@ -181,18 +189,24 @@ export const sharepointDrivesOptions = (
   { organizationId, userId }: SharepointViewer,
   siteId: string | null,
 ) =>
-  infiniteQueryOptions({
-    queryKey: [
-      ...sharepointKeys.browse({ organizationId, userId }),
-      "drives",
-      { siteId },
-    ],
-    initialPageParam: stringCursorSeed(),
-    staleTime: SHAREPOINT_BROWSE_STALE_TIME_MS,
-    queryFn: async ({ pageParam, signal }) =>
-      await fetchDrivesPage({ siteId, cursor: pageParam, signal }),
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-  });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: [
+        ...sharepointKeys.browse({ organizationId, userId }),
+        "drives",
+        { siteId },
+      ],
+      initialPageParam: stringCursorSeed(),
+      staleTime: SHAREPOINT_BROWSE_STALE_TIME_MS,
+      queryFn: async ({ pageParam, signal }) =>
+        await fetchDrivesPage({ siteId, cursor: pageParam, signal }),
+      getNextPageParam: (page) => page.nextCursor ?? undefined,
+    }),
+    {
+      resources: [RESOURCE_TYPE.ORGANIZATION],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
 
 type FolderLocation = {
   driveId: string;
@@ -223,18 +237,29 @@ export const sharepointChildrenOptions = (
   { organizationId, userId }: SharepointViewer,
   { driveId, folderId }: FolderLocation,
 ) =>
-  infiniteQueryOptions({
-    queryKey: [
-      ...sharepointKeys.browse({ organizationId, userId }),
-      "children",
-      { driveId, folderId },
-    ],
-    initialPageParam: stringCursorSeed(),
-    staleTime: SHAREPOINT_BROWSE_STALE_TIME_MS,
-    queryFn: async ({ pageParam, signal }) =>
-      await fetchChildrenPage({ driveId, folderId, cursor: pageParam, signal }),
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-  });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: [
+        ...sharepointKeys.browse({ organizationId, userId }),
+        "children",
+        { driveId, folderId },
+      ],
+      initialPageParam: stringCursorSeed(),
+      staleTime: SHAREPOINT_BROWSE_STALE_TIME_MS,
+      queryFn: async ({ pageParam, signal }) =>
+        await fetchChildrenPage({
+          driveId,
+          folderId,
+          cursor: pageParam,
+          signal,
+        }),
+      getNextPageParam: (page) => page.nextCursor ?? undefined,
+    }),
+    {
+      resources: [RESOURCE_TYPE.ORGANIZATION],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
 
 type ReadLinkFn = ReturnType<ReturnType<typeof api.sharepoint.links>>["get"];
 
@@ -260,10 +285,7 @@ export const sharepointLinkOptions = ({
     queryOptions({
       // The link is the document's own data, the same for every member who can
       // read it: it is read again whenever the document changes.
-      queryKey: [
-        ...entitiesKeys.detail(workspaceId, entityId),
-        "sharepoint-link",
-      ],
+      queryKey: entityReadKey(workspaceId, entityId, "sharepoint-link"),
       queryFn: async ({ signal }): Promise<SharepointLinkRead> => {
         const response = await api.sharepoint
           .links({ workspaceId })({ entityId })
@@ -300,10 +322,7 @@ export const sharepointConflictsOptions = ({
   resourceQueryOptions(
     queryOptions({
       // Conflicts are the document's own data, read again with it.
-      queryKey: [
-        ...entitiesKeys.detail(workspaceId, entityId),
-        "sharepoint-conflicts",
-      ],
+      queryKey: entityReadKey(workspaceId, entityId, "sharepoint-conflicts"),
       queryFn: async ({ signal }) =>
         unwrapApiResponse(
           await api.sharepoint

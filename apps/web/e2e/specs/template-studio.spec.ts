@@ -5,8 +5,8 @@ import path from "node:path";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { CORE_WORKFLOW } from "../core/workflows";
-import { apiDelete, apiGet, apiUploadTemplate } from "../helpers/api";
-import type { ApiOk } from "../helpers/route-mock";
+import { apiDelete, apiUploadTemplate } from "../helpers/api";
+import { readSavedTemplate } from "../helpers/docx";
 import { expect, test } from "../helpers/test";
 import {
   PLAYWRIGHT_EXPECT_TIMEOUT_20_SECONDS_MS,
@@ -231,12 +231,21 @@ test.describe("Template Studio", () => {
         await expect(saveCompleted).toBeVisible();
         await expect(saveButton).toHaveCount(0);
 
-        const saved = await apiGet<ApiOk<"v1/templates/:templateId", "get">>(
-          request,
-          `/templates/${template.id}`,
-        );
-        expect(saved.id).toBe(template.id);
+        const saved = await readSavedTemplate(request, template.id);
         expect(saved.fieldCount).toBeGreaterThanOrEqual(2);
+        for (const token of [
+          "{{ signer | text }}",
+          editToken.trim(),
+          `{{ ${field} | text }}`,
+          `{% if ${conditionName} %}`,
+          "{% endif %}",
+          "Used to verify upload + inspector rendering.",
+        ]) {
+          expect(
+            saved.text.split(token),
+            `Expected exactly one ${token} in the saved DOCX`,
+          ).toHaveLength(2);
+        }
 
         // The open template is in the URL, so the reload lands back in its
         // Studio rather than on the list.

@@ -7,6 +7,8 @@ import {
   type StatedEcliIdentity,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+import { pushEach } from "@stll/collections";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import {
@@ -257,7 +259,7 @@ export const readObservedDecision = ({
     }
     const identities = [observed.sourceDocumentId];
     if (observed.sourceDocumentIdAliases !== undefined) {
-      identities.push(...observed.sourceDocumentIdAliases);
+      pushEach(identities, observed.sourceDocumentIdAliases);
     }
     return [...new Set(identities)].toSorted();
   })();

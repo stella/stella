@@ -1,7 +1,10 @@
 import { Result, TaggedError } from "better-result";
 
 import { UPLOAD_DOCUMENT_MAX_BYTES } from "@stll/api-contract/limits";
-import type { SignaturePackaging } from "@stll/api-contract/signature";
+import type {
+  DeliveryEvidence,
+  SignaturePackaging,
+} from "@stll/api-contract/signature";
 import { declareFingerprintFields } from "@stll/errors";
 
 import {
@@ -60,6 +63,7 @@ export type SignatureReference = {
 };
 
 export type ParsedSignatureFile = {
+  deliveryEvidence?: DeliveryEvidence;
   standard: "cades" | "xades";
   packaging: SignaturePackaging;
   signers: SignatureSigner[];

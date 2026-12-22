@@ -7,14 +7,20 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
-import { roles } from "@stll/permissions";
+import { MCP_HANDOFF_STEP_UP_REQUIRED } from "@stll/api-contract/mcp-web-handoff";
+import { SSO_SETTINGS_REFUSAL_CODE } from "@stll/api-contract/sso-entry";
+import { ORGANIZATION_MANAGEMENT_ROLES, roles } from "@stll/permissions";
+import { systemClock } from "@stll/test-kit";
 
 import {
+  invitation as invitations,
   member,
   organization as organizationTable,
+  organizationSsoPolicy,
+  session,
   user,
 } from "@/api/db/auth-schema";
 import { timeEntries, timeTimers } from "@/api/db/schema";
@@ -22,6 +28,7 @@ import { getAuth } from "@/api/lib/auth";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
 import { createSafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
+import { hasRecentAdministratorSignIn } from "@/api/lib/db/session-liveness";
 import {
   ACCOUNT_DELETION_ERROR_CODE,
   verifyAndDeleteUser,
@@ -65,6 +72,108 @@ const createOrganization = async () => {
 const productRoles = Object.keys(roles).filter(isMemberRole);
 
 describe("live organization ownership", () => {
+  test("a direct sign-in covers only the first five minutes", () => {
+    const now = new Date("2026-01-01T10:05:00Z");
+    for (const [age, allowed] of [
+      [-1, false],
+      [0, true],
+      [299_999, true],
+      [300_000, false],
+    ] as const) {
+      const current = {
+        id: "session",
+        createdAt: new Date(now.getTime() - age),
+      };
+      expect(hasRecentAdministratorSignIn(current, now)).toBe(allowed);
+      expect(
+        hasRecentAdministratorSignIn(
+          { ...current, originConsentId: "consent" },
+          now,
+        ),
+      ).toBe(false);
+    }
+  });
+
+  test("management grants need a recent sign-in while ordinary membership stays available", async () => {
+    const { auth, owner, organization } = await createOrganization();
+    const organizationId = organization.id;
+    const target = await signInHuman(
+      `role-change-${Bun.randomUUIDv7()}@stella.dev`,
+    );
+    const invitee = await signInHuman(
+      `role-invite-${Bun.randomUUIDv7()}@stella.dev`,
+    );
+    await testDb
+      .update(session)
+      .set({ createdAt: sql`${session.createdAt} - interval '10 minutes'` })
+      .where(eq(session.userId, owner.userId));
+    const added = await auth.api.addMember({
+      body: { organizationId, userId: target.userId, role: "member" },
+      headers: owner.headers(),
+    });
+    for (const role of ORGANIZATION_MANAGEMENT_ROLES) {
+      const headers = owner.headers();
+      const update = await auth.api.updateMemberRole({
+        body: { organizationId, memberId: added.id, role },
+        headers,
+        asResponse: true,
+      });
+      const invite = await auth.api.createInvitation({
+        body: { organizationId, email: invitee.email, role },
+        headers,
+        asResponse: true,
+      });
+      const add = await auth.api.addMember({
+        body: { organizationId, userId: invitee.userId, role },
+        headers,
+        asResponse: true,
+      });
+      for (const response of [update, invite, add]) {
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({
+          code: MCP_HANDOFF_STEP_UP_REQUIRED,
+        });
+      }
+    }
+    expect(
+      await testDb
+        .select({ id: invitations.id })
+        .from(invitations)
+        .where(eq(invitations.organizationId, organizationId)),
+    ).toEqual([]);
+    const currentRoles = async () =>
+      await testDb
+        .select({ role: member.role })
+        .from(member)
+        .where(
+          and(
+            eq(member.organizationId, organizationId),
+            eq(member.userId, target.userId),
+          ),
+        );
+    expect(await currentRoles()).toEqual([{ role: "member" }]);
+    expect(
+      await testDb
+        .select({ id: member.id })
+        .from(member)
+        .where(
+          and(
+            eq(member.organizationId, organizationId),
+            eq(member.userId, invitee.userId),
+          ),
+        ),
+    ).toEqual([]);
+    const signedIn = await signInHuman(owner.email);
+    await signedIn.setActiveOrganization(organizationId);
+    const approved = await auth.api.updateMemberRole({
+      body: { organizationId, memberId: added.id, role: "admin" },
+      headers: signedIn.headers(),
+      asResponse: true,
+    });
+    expect(approved.status).toBe(200);
+    expect(await currentRoles()).toEqual([{ role: "admin" }]);
+  });
+
   test("ownership transfer promotes the successor before demoting the previous owner", async () => {
     const { auth, owner, organization } = await createOrganization();
     const successor = await signInHuman(
@@ -233,6 +342,82 @@ describe("live organization ownership", () => {
     expect(deletedAccount.at(0)?.email).not.toBe(owner.email);
   });
 
+  test("invite-only seat changes govern invitations, acceptance and direct membership", async () => {
+    const { auth, owner, organization } = await createOrganization();
+    const organizationId = organization.id;
+    const invitee = await signInHuman(
+      `seat-invite-${Bun.randomUUIDv7()}@stella.dev`,
+    );
+    const other = await signInHuman(
+      `seat-member-${Bun.randomUUIDv7()}@stella.dev`,
+    );
+    const seats = async (seatLimit: number) => {
+      await testDb
+        .insert(organizationSsoPolicy)
+        .values({
+          organizationId,
+          requirement: "optional",
+          seatLimit,
+        })
+        .onConflictDoUpdate({
+          target: organizationSsoPolicy.organizationId,
+          set: { seatLimit },
+        });
+    };
+    const invite = async (email: string) =>
+      await auth.api.createInvitation({
+        body: { organizationId, email, role: "member" },
+        headers: owner.headers(),
+        asResponse: true,
+      });
+    const refused = async (response: Response) => {
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({
+        code: SSO_SETTINGS_REFUSAL_CODE.seatLimitReached,
+      });
+    };
+    await seats(1);
+    await refused(await invite(invitee.email));
+    await seats(2);
+    const pending = await auth.api.createInvitation({
+      body: { organizationId, email: invitee.email, role: "member" },
+      headers: owner.headers(),
+    });
+    await refused(await invite(other.email));
+    const accept = async () =>
+      await auth.api.acceptInvitation({
+        body: { invitationId: pending.id },
+        headers: invitee.headers(),
+        asResponse: true,
+      });
+    await seats(1);
+    await refused(await accept());
+    await refused(
+      await auth.api.addMember({
+        body: { organizationId, userId: other.userId, role: "member" },
+        headers: owner.headers(),
+        asResponse: true,
+      }),
+    );
+    const members = async () =>
+      await testDb
+        .select({ userId: member.userId })
+        .from(member)
+        .where(eq(member.organizationId, organizationId));
+    expect(await members()).toEqual([{ userId: owner.userId }]);
+    expect(
+      await testDb
+        .select({ id: invitations.id, status: invitations.status })
+        .from(invitations)
+        .where(eq(invitations.organizationId, organizationId)),
+    ).toEqual([{ id: pending.id, status: "pending" }]);
+    await seats(2);
+    expect((await accept()).ok).toBe(true);
+    expect((await members()).map(({ userId }) => userId).toSorted()).toEqual(
+      [owner.userId, invitee.userId].toSorted(),
+    );
+  });
+
   test("member offboarding closes its active timer while preserving the organization's owner", async () => {
     const { auth, owner, organization } = await createOrganization();
     const departing = await signInHuman(
@@ -254,7 +439,7 @@ describe("live organization ownership", () => {
     const userId = brandPersistedUserId(departing.userId);
     const entryId = createSafeId<"timeEntry">();
     const timerId = createSafeId<"timeTimer">();
-    const startedAt = new Date(Date.now() - 60_000);
+    const startedAt = new Date(systemClock.now() - 60_000);
     await getTestDatabase()
       .insert(timeEntries)
       .values({

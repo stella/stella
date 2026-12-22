@@ -6,13 +6,11 @@ import { api } from "@/lib/api";
 import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
-import { entityDetailKey } from "./entity-keys.logic";
+import { entityReadKey } from "./entity-keys.logic";
 
 /** Under the entity's own key, so a new version refreshes it too. */
-export const similarDocumentsKey = (workspaceId: string, entityId: string) => [
-  ...entityDetailKey(workspaceId, entityId),
-  "similar",
-];
+export const similarDocumentsKey = (workspaceId: string, entityId: string) =>
+  entityReadKey(workspaceId, entityId, "similar");
 
 export const similarDocumentsOptions = (
   workspaceId: string,

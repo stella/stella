@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { decisionAiUse } from "@stll/api-contract/case-law-body-source";
 import type { DecisionBodySource } from "@stll/api-contract/case-law-body-source";
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
 import {
@@ -74,8 +75,10 @@ import {
 } from "@/api/lib/case-law/court-presentation";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
+import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import { publicDateObservationMetadata } from "@/api/lib/case-law/decision-date-observation-metadata";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
+import { decisionReadTiming } from "@/api/lib/case-law/decision-read-timing";
 import {
   readDecisionReviewsWithin,
   requireDecisionReviews,
@@ -1182,6 +1185,24 @@ const readProvisionMetadata = async ({
   });
 };
 
+const decisionIdentifierFields = (
+  decision: ResolveDecisionBodyOptions["decision"],
+) => {
+  const shown = shownDecisionIdentifiers(
+    decisionIdentifierProjection(decision.identifiers, decision),
+    decision,
+  );
+  return {
+    identifiers: shown.identifiers,
+    ...(shown.identifiersOmitted === 0
+      ? {}
+      : {
+          identifiersOmitted: shown.identifiersOmitted,
+          identifiersOmittedByType: shown.identifiersOmittedByType,
+        }),
+  };
+};
+
 export const readDecisionHandler = definePublicLawSharedQuery(
   PUBLIC_LAW_SHARED_QUERY.caseLawDecisionRead,
   async ({
@@ -1202,7 +1223,13 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       return status(400, { message: "Invalid cursor" });
     }
 
+    const timing = decisionReadTiming();
+    const recordStart = performance.now();
     const decision = await readDecisionRecord(subject);
+    const relatedStart = performance.now();
+    if (timing) {
+      timing.recordMs = Math.round(relatedStart - recordStart);
+    }
 
     if (!decision) {
       // The subject existed moments ago; a redaction can race the read.
@@ -1240,6 +1267,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       readCourtRegistry(readRegistry),
       listPublicDecisionLanguageAlternates({
         tx,
+        decisionId,
         languageGroupKey: decision.languageGroupKey,
         countries: subject.countries,
       }),
@@ -1278,6 +1306,11 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       to: citationStreamCursorFromNext(citationsToPage.nextCursor),
     });
 
+    // Wall time includes work membership and the parallel related reads once.
+    const bodyStart = performance.now();
+    if (timing) {
+      timing.relatedMs = Math.round(bodyStart - relatedStart);
+    }
     const resolvedBody = await resolveDecisionBody({
       tx,
       decision,
@@ -1298,6 +1331,9 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     const selectedText = selectedBodyText(readBody);
     const { documentState, normalizesEmptyAst } =
       await deriveBodyDocumentState(readBody);
+    if (timing) {
+      timing.documentMs = Math.round(performance.now() - bodyStart);
+    }
 
     const presentation = courtPresentation(courtWeights, {
       country: decision.country,
@@ -1305,11 +1341,6 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       courtId: decision.courtId,
       ecli: decision.ecli,
     });
-
-    const shown = shownDecisionIdentifiers(
-      decisionIdentifierProjection(decision.identifiers, decision),
-      decision,
-    );
 
     return withResolvedDecisionBody(
       {
@@ -1324,13 +1355,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         caseNumberType: decision.caseNumberType,
         slug: decision.slug,
         ecli: decision.ecli,
-        identifiers: shown.identifiers,
-        ...(shown.identifiersOmitted === 0
-          ? {}
-          : {
-              identifiersOmitted: shown.identifiersOmitted,
-              identifiersOmittedByType: shown.identifiersOmittedByType,
-            }),
+        ...decisionIdentifierFields(decision),
         court: decision.court,
         courtId: decision.courtId,
         courtAbbreviation: presentation.courtAbbreviation,
@@ -1340,7 +1365,10 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         languageGroupKey: decision.languageGroupKey,
         decisionDate: decision.decisionDate,
         decisionType: decision.decisionType,
-        citationCount: decision.citationCount,
+        citationCount: servedCitationCount({
+          country: decision.country,
+          count: decision.citationCount,
+        }),
         appealReviews: reviews,
         // EmptyAst is an accepted storage placeholder, not a document envelope.
         documentAst: normalizesEmptyAst ? null : documentAst,
@@ -1389,10 +1417,11 @@ export const readDecisionHandler = definePublicLawSharedQuery(
           id: source.id,
           name: source.name,
           adapterKey: source.adapterKey,
-          // Derived licence bit (never the raw descriptor): AI consumers
-          // must not feed the full text to a model when this is false.
-          allowsDerivedAi: allowsDerivedAi(source.descriptor),
         },
+        aiUse: decisionAiUse({
+          source: { allowsDerivedAi: allowsDerivedAi(source.descriptor) },
+          bodySource: resolvedBody.bodySource,
+        }),
         judges,
         citationsFrom: citationsFromPage.items,
         citationsTo: citationsToPage.items,

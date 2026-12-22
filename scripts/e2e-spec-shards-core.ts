@@ -27,7 +27,9 @@ const walk = (directory: string): string[] => {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const child = path.join(directory, entry.name);
     if (entry.isDirectory()) {
-      files.push(...walk(child));
+      for (const item of walk(child)) {
+        files.push(item);
+      }
     } else if (entry.isFile() && isPlaywrightTestFile(child)) {
       files.push(child);
     }

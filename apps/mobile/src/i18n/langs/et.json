@@ -182,6 +182,7 @@
       "commandExited": "{command} (väljumiskood {code})",
       "desktopSettingsSteps": "Ava oma arvutis stella desktopis Seaded › Üldine › AI-tellimused.",
       "errorLimitResetsAt": "Teie arvutis töötav programmeerimisagent jõudis kasutuslimiidini. Uuesti saate proovida alates {time}.",
+      "fileMoved": "{from} → {to}",
       "limitReminderCancel": "Tühista",
       "limitReminderNotify": "Teavita mind, kui limiit lähtestub",
       "limitReminderScheduled": "Teavitame teid alates {time}.",
@@ -489,6 +490,7 @@
       "resolve_comment": "Kommentaari lahendamine",
       "review_folder_consistency": "Kausta kooskõla kontrollimine",
       "run-stella-query": "Toimiku andmete lugemine",
+      "run_document_review": "Alusta dokumendi ülevaatust",
       "run_playbook": "Käivita playbook",
       "save_clause": "Salvesta klausel",
       "save_contact": "Salvesta kontakt",
@@ -505,12 +507,14 @@
       "search-chat-history": "Vestlusajaloo otsimine",
       "search-memory": "Mälu otsimine",
       "search-past-chats": "Varasemate vestluste otsimine",
+      "search_library": "Otsi teegist",
       "set_field_value": "Määra välja väärtus",
       "set_practice_jurisdictions": "Määra praktikajurisdiktsioonid",
       "show_app": "Interaktiivse vaate kuvamine",
       "show_in_document": "Dokumendis kuvamine",
       "show_visual": "Loodud vaade",
       "skill-edit": "Muuda",
+      "skill_build": "Oskuse koostamise uuendamine",
       "spawn_subagents": "Delegeerimine alamagentidele",
       "suggest_changes": "Dokumendi muudatuste ettevalmistamine",
       "suggest_template_fields": "Pakun malli välju",
@@ -807,6 +811,7 @@
     "noResultsHint": "Proovige vähem või teisi sõnu: mõisteid, mida kasutaks kohtulahend, mitte lauset, millega küsimus esitatakse.",
     "openSource": "Ava algallikas",
     "retry": "Proovi uuesti",
+    "searchStopped": "Otsing peatus enne lõpuni jõudmist, seega võib olla tulemusi, milleni see ei jõudnud. Proovige kitsamat otsingut.",
     "share": "Jaga",
     "textLeftCorpus": "See lahend ei ole siin enam saadaval",
     "textPending": "Lahendi teksti alles hangitakse",
@@ -992,6 +997,59 @@
   },
   "network": {
     "offline": "Võrguühenduseta · muudatused sünkroonitakse ühenduse taastumisel"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-post",
+        "inApp": "Rakenduses",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Kui teie organisatsioon avaldab teadaande.",
+          "title": "Teadaanded"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Kui töövoog ootab teie kinnitust.",
+          "title": "Kinnitused"
+        },
+        "flowRunCompleted": {
+          "description": "Kui teie käivitatud töövoog lõpeb.",
+          "title": "Lõpetatud töövood"
+        },
+        "flowRunFailed": {
+          "description": "Kui teie käivitatud töövoog ebaõnnestub.",
+          "title": "Ebaõnnestunud töövood"
+        },
+        "localRunLimitReset": {
+          "description": "Kui teie arvutis olev programmeerimisagent saab jätkata vestlust, mille kohta küsisite.",
+          "title": "Agent saab jätkata"
+        },
+        "mention": {
+          "description": "Kui keegi mainib teid kommentaaris.",
+          "title": "Mainimised"
+        },
+        "reportExportFailed": {
+          "description": "Kui teie käivitatud aruande eksport ebaõnnestub.",
+          "title": "Ebaõnnestunud aruandeekspordid"
+        },
+        "reportExportSucceeded": {
+          "description": "Kui teie käivitatud aruande eksport on valmis.",
+          "title": "Valmis aruandeekspordid"
+        },
+        "taskAssigned": {
+          "description": "Kui keegi määrab teile ülesande.",
+          "title": "Määratud ülesanded"
+        }
+      },
+      "loadFailed": "Teie teavituste seadeid ei õnnestunud laadida.",
+      "pushNotAllowed": "Push-teavitused pole selles telefonis stella jaoks sisse lülitatud. Lubage teavitused seadetes ja tulge siis siia tagasi.",
+      "pushUnsupported": "See rakenduse versioon ei saa push-teavitusi vastu võtta.",
+      "saveFailed": "Seda seadet ei õnnestunud salvestada. Proovige uuesti.",
+      "saveUnconfirmed": "Teie server ei vastanud, seega ei pruugi see seade olla salvestatud. Laadige uuesti, et näha, mis salvestati."
+    },
+    "title": "Teavitused"
   },
   "palette": {
     "noResults": "Päringule „{query}” ei vasta midagi",

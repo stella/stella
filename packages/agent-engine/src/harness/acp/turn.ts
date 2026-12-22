@@ -215,6 +215,11 @@ export const permissionDisposition = ({
   const inside =
     files.length > 0 && files.every((file) => isPathInside(workspace, file));
   const kind = call.kind ?? "other";
+  // A move that names one place leaves the other unknown: it may lead out of
+  // the folder.
+  if (kind === "move" && new Set(files).size < 2) {
+    return "ask";
+  }
   if (READ_KINDS.has(kind) && inside) {
     return "allow";
   }

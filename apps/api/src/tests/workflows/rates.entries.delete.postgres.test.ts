@@ -32,7 +32,13 @@ testPostgresWriteWorkflow(
           read,
           before,
           refused: input(primary.id),
-          refusal: { code: 404, response: { message: "Rate entry not found" } },
+          refusal: {
+            code: 404,
+            response: {
+              code: "rate_entry_not_found",
+              message: "Rate entry not found",
+            },
+          },
           retry: input(secondary.id),
           success: { deleted: true },
           after: {

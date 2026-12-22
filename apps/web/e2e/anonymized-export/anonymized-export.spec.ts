@@ -13,14 +13,14 @@ test("rebuilds rotated pages from masked pixels and removes source data", async 
 
   expect(result.source.pageCount).toBe(2);
   expect(result.source.pageRotations).toEqual([0, 90]);
-  expect(result.source.attachmentCount).toBe(1);
+  expect(result.source.hasAttachments).toBe(true);
   expect(result.source.metadata.author).toBe("Privileged author");
   expect(result.source.metadata.title).toBe("Privileged matter title");
   expect(result.source.text).toContain("Secret Person");
   expect(result.source.text).toContain("secret@example.test");
 
   expect(result.output.pageCount).toBe(2);
-  expect(result.output.attachmentCount).toBe(0);
+  expect(result.output.hasAttachments).toBe(false);
   expect(result.output.text).toBe("");
   expect(JSON.stringify(result.output.metadata)).not.toContain("Privileged");
   expect(result.output.pageRotations).toEqual([0, 0]);

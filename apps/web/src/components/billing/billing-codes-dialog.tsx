@@ -1,12 +1,16 @@
 import { useState } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
-import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { RESOURCE_TYPE, resourceRef, toResourceName } from "@stll/api-contract";
 import { BILLING_CODE_MAX_LENGTH } from "@stll/api-contract/billing";
 import type { BillingCodeScope } from "@stll/api-contract/billing";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
@@ -31,22 +35,23 @@ import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { useCapabilityMutation } from "@/lib/capabilities/use-capability-mutation";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { useScreenAction } from "@/lib/capabilities/screen-actions";
+import {
+  deletedOrGone,
+  isUnconfirmedWriteError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
-import type { NonEmptyPatch } from "@/lib/mutation-command";
+import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import { toSafeId } from "@/lib/safe-id";
 import {
   requiredTrimmedStringSchema,
   schemaFormOptions,
   toFormErrors,
 } from "@/lib/schema";
-import {
-  resourceMutation,
-  useResourceMutation,
-} from "@/lib/workspace-realtime";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { billingCodesManagementOptions } from "@/lib/workspaces/queries/billing-codes";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import type { BillingCodeListOwner } from "@/lib/workspaces/queries/rate-owner";
@@ -61,19 +66,8 @@ type CreateCodeVars = {
   sortOrder?: number;
 };
 
-type UpdateCodeVars = { id: string } & NonEmptyPatch<{
-  code: string;
-  label: string;
-  active: boolean;
-  sortOrder: number;
-}>;
-
-/** The owner's own writes; the panel renders the same list for both owners. */
-type CodeWrites = {
-  create: (values: CreateCodeVars) => Promise<unknown>;
-  update: (values: UpdateCodeVars) => void;
-  remove: (id: string) => void;
-};
+/** A matter's own write names the matter whose readers it refreshes. */
+type InMatter<TValues> = TValues & { workspaceId: string };
 
 const CODE_DIALOG_HEADINGS = {
   matter: "billing.codes.manageCodes",
@@ -126,8 +120,8 @@ const MatterBillingCodesDialog = ({
   onOpenChange: (open: boolean) => void;
   workspaceId: string;
 }) => {
-  const t = useTranslations();
   const analytics = useAnalytics();
+  const queryClient = useQueryClient();
   const matter = resourceRef({
     type: RESOURCE_TYPE.WORKSPACE,
     id: toSafeId<"workspace">(workspaceId),
@@ -136,11 +130,31 @@ const MatterBillingCodesDialog = ({
     workspaceId: toSafeId<"workspace">(workspaceId),
   });
 
-  const createCode = useCapabilityMutation({
-    capability: "billing-codes.create",
-    target: matter,
-    mutationFn: async (body: CreateCodeVars, request) =>
-      unwrapApiResponse(await endpoint.put(body, request)),
+  const saveNewCode = resourceMutation({
+    mutation: "createBillingCode",
+    queryClient,
+    mutationFn: async (
+      { workspaceId: _workspaceId, ...body }: InMatter<CreateCodeVars>,
+      replay: IdempotentRequest,
+    ) =>
+      await invokeCapability("billing-codes.create", async (request) =>
+        unwrapApiResponse(
+          await endpoint.put(body, {
+            ...request,
+            headers: {
+              "Idempotency-Key": replay.headers["Idempotency-Key"],
+              ...request.headers,
+            },
+          }),
+        ),
+      ),
+  });
+  const resource = toResourceName(matter);
+  useScreenAction({ capability: "billing-codes.create", resource });
+  useScreenAction({ capability: "billing-codes.update", resource });
+  useScreenAction({ capability: "billing-codes.delete", resource });
+  const createCode = useIdempotentMutation({
+    mutationFn: saveNewCode,
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "BillingCodesDialog:failure",
@@ -148,51 +162,14 @@ const MatterBillingCodesDialog = ({
       });
     },
   });
-  const deleteCode = useCapabilityMutation({
-    capability: "billing-codes.delete",
-    target: matter,
-    mutationFn: async (id: string, request) =>
-      unwrapApiResponse(
-        await endpoint.delete({ id: toSafeId<"billingCode">(id) }, request),
-      ),
-    onError: (error) => {
-      analytics.captureError(error, {
-        fingerprintKey: "BillingCodesDialog:failure-2",
-        scope: { type: "handler", handlerId: "BillingCodesDialog:failure-2" },
-      });
-    },
-  });
-  const updateCode = useCapabilityMutation({
-    capability: "billing-codes.update",
-    target: matter,
-    mutationFn: async (body: UpdateCodeVars, request) =>
-      unwrapApiResponse(
-        await endpoint.patch(
-          { ...body, id: toSafeId<"billingCode">(body.id) },
-          request,
-        ),
-      ),
-    onError: (error) => {
-      analytics.captureError(error, {
-        fingerprintKey: "BillingCodesDialog:failure-3",
-        scope: { type: "handler", handlerId: "BillingCodesDialog:failure-3" },
-      });
-    },
-  });
-
-  const onError = (error: Error) => {
-    notifyUserError(error, t("common.somethingWentWrong"));
-  };
   return (
     <BillingCodesPanel
       onOpenChange={onOpenChange}
       open={open}
       owner={{ scope: RATE_OWNER_SCOPE.MATTER, workspaceId }}
-      writes={{
-        create: async (values) => await createCode.mutateAsync(values),
-        update: (values) => updateCode.mutate(values, { onError }),
-        remove: (id) => deleteCode.mutate(id, { onError }),
-      }}
+      createCode={async (values) =>
+        await createCode.mutateAsync({ ...values, workspaceId })
+      }
     />
   );
 };
@@ -206,7 +183,6 @@ const TeamBillingCodesDialog = ({
   onOpenChange: (open: boolean) => void;
   organizationId: string;
 }) => {
-  const t = useTranslations();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
   const endpoint = api["firm-billing-codes"];
@@ -237,49 +213,12 @@ const TeamBillingCodesDialog = ({
     }),
     onError: captureError,
   });
-  const deleteCode = useResourceMutation({
-    resource: {
-      mutation: "deleteTeamBillingCode",
-      scope: { type: "organization" },
-    },
-    mutationFn: async (id: string) =>
-      await invokeCapability("billing-codes.firm.delete", async (request) =>
-        unwrapApiResponse(
-          await endpoint.delete({ id: toSafeId<"billingCode">(id) }, request),
-        ),
-      ),
-    onError: captureError,
-  });
-  const updateCode = useResourceMutation({
-    resource: {
-      mutation: "updateTeamBillingCode",
-      scope: { type: "organization" },
-    },
-    mutationFn: async (body: UpdateCodeVars) =>
-      await invokeCapability("billing-codes.firm.update", async (request) =>
-        unwrapApiResponse(
-          await endpoint.patch(
-            { ...body, id: toSafeId<"billingCode">(body.id) },
-            request,
-          ),
-        ),
-      ),
-    onError: captureError,
-  });
-
-  const onError = (error: Error) => {
-    notifyUserError(error, t("common.somethingWentWrong"));
-  };
   return (
     <BillingCodesPanel
       onOpenChange={onOpenChange}
       open={open}
       owner={{ scope: RATE_OWNER_SCOPE.ORGANIZATION, organizationId }}
-      writes={{
-        create: async (values) => await createCode.mutateAsync(values),
-        update: (values) => updateCode.mutate(values, { onError }),
-        remove: (id) => deleteCode.mutate(id, { onError }),
-      }}
+      createCode={async (values) => await createCode.mutateAsync(values)}
     />
   );
 };
@@ -288,15 +227,14 @@ const BillingCodesPanel = ({
   open,
   onOpenChange,
   owner,
-  writes,
+  createCode,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   owner: BillingCodeListOwner;
-  writes: CodeWrites;
+  createCode: (values: CreateCodeVars) => Promise<unknown>;
 }) => {
   const t = useTranslations();
-  const commonT = useTranslations("common");
   const [activeTab, setActiveTab] = useState<CodeType>("task");
   const [showForm, setShowForm] = useState(false);
 
@@ -308,7 +246,7 @@ const BillingCodesPanel = ({
     values,
   ) => {
     const created = await Result.tryPromise(
-      async () => await writes.create({ type: activeTab, ...values }),
+      async () => await createCode({ type: activeTab, ...values }),
     );
     if (created.isErr()) {
       notifyUserError(created.error.cause, t("common.somethingWentWrong"));
@@ -363,68 +301,7 @@ const BillingCodesPanel = ({
             {codes.length > 0 ? (
               <div className="flex flex-col gap-1.5">
                 {codes.map((code) => (
-                  <div
-                    className="group flex items-center gap-3 rounded-md border px-3 py-2"
-                    key={code.id}
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-2">
-                      <span className="text-muted-foreground shrink-0 font-mono text-xs">
-                        {code.code}
-                      </span>
-                      <TruncatedText className="text-sm">
-                        {code.label}
-                      </TruncatedText>
-                      {!code.active && (
-                        <span className="bg-muted text-muted-foreground text-3xs shrink-0 rounded-sm px-1.5 py-0.5">
-                          {t("billing.codes.inactive")}
-                        </span>
-                      )}
-                      {code.scope !== owner.scope && (
-                        <Tooltip
-                          content={t("billing.codes.teamCodeHint")}
-                          render={<span />}
-                        >
-                          <span className="bg-muted text-muted-foreground text-3xs shrink-0 rounded-sm px-1.5 py-0.5">
-                            {t("workspaces.team")}
-                          </span>
-                        </Tooltip>
-                      )}
-                    </div>
-                    {/* A matter shows the team's codes but changes only its own. */}
-                    {code.scope === owner.scope && (
-                      <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
-                        <Tooltip
-                          content={
-                            code.active
-                              ? t("billing.codes.inactive")
-                              : commonT("active")
-                          }
-                          render={<span className="flex" />}
-                        >
-                          {/* The label forwards a press anywhere in the square
-                            to its checkbox, as the button around it did. */}
-                          <Label className="size-7 cursor-pointer justify-center">
-                            <Checkbox
-                              aria-label={commonT("active")}
-                              checked={code.active}
-                              onCheckedChange={(active) =>
-                                writes.update({ id: code.id, active })
-                              }
-                            />
-                          </Label>
-                        </Tooltip>
-                        <Button
-                          aria-label={t("common.delete")}
-                          className="size-7"
-                          onClick={() => writes.remove(code.id)}
-                          size="icon"
-                          variant="destructive-ghost"
-                        >
-                          <TrashIcon className="size-3.5" />
-                        </Button>
-                      </div>
-                    )}
-                  </div>
+                  <BillingCodeRow code={code} key={code.id} owner={owner} />
                 ))}
               </div>
             ) : (
@@ -438,6 +315,241 @@ const BillingCodesPanel = ({
         </BlockingSubmissionGroup>
       </DialogPopup>
     </Dialog>
+  );
+};
+
+type BillingCode = Awaited<
+  ReturnType<
+    NonNullable<ReturnType<typeof billingCodesManagementOptions>["queryFn"]>
+  >
+>[number];
+
+type CodeEdits = {
+  /** What was last chosen, until the list shows it. */
+  active: boolean;
+  setActive: (active: boolean) => void;
+  remove: () => void;
+};
+
+type CodeEditsOptions = {
+  code: BillingCode;
+  owner: BillingCodeListOwner;
+  handlerId: `${string}:${string}`;
+  save: (active: boolean) => Promise<unknown>;
+  drop: () => Promise<unknown>;
+};
+
+/** One code's own changes, sent in the order they were made. */
+const useCodeEdits = ({
+  code,
+  owner,
+  handlerId,
+  save,
+  drop,
+}: CodeEditsOptions): CodeEdits => {
+  const t = useTranslations();
+  const analytics = useAnalytics();
+  const queryClient = useQueryClient();
+  const lifecycle = {
+    scope: { id: `billing-code:${code.id}` },
+    // Pending until the list is read back, so the row keeps what was chosen.
+    // The write already started that read.
+    onSettled: async (_saved: unknown, error: Error | null) => {
+      if (error === null || isUnconfirmedWriteError(error)) {
+        await queryClient.invalidateQueries(
+          {
+            queryKey: billingCodesManagementOptions(owner, code.type).queryKey,
+          },
+          { cancelRefetch: false },
+        );
+      }
+    },
+    onError: (error: Error) => {
+      analytics.captureError(error, {
+        fingerprintKey: handlerId,
+        scope: { type: "handler", handlerId },
+      });
+      notifyUserError(error, t("common.somethingWentWrong"));
+    },
+  };
+  // The choice belongs to the code: a row mounted again during a save, after a
+  // tab change or a closed dialog, still shows it.
+  const mutationKey = ["billing-code-active", code.id];
+  const chosen = useObservedMutationState({
+    filters: { mutationKey, exact: true, status: "pending" },
+    select: ({ variables }) => variables,
+  }).at(-1);
+  const update = useMutation({ ...lifecycle, mutationKey, mutationFn: save });
+  const remove = useMutation({ ...lifecycle, mutationFn: drop });
+  return {
+    active: typeof chosen === "boolean" ? chosen : code.active,
+    setActive: (active) => update.mutate(active),
+    remove: () => remove.mutate(),
+  };
+};
+
+const BillingCodeRow = ({
+  code,
+  owner,
+}: {
+  code: BillingCode;
+  owner: BillingCodeListOwner;
+}) => {
+  // A matter shows the team's codes but changes only its own.
+  if (code.scope !== owner.scope) {
+    return <BillingCodeRowView code={code} edits={null} />;
+  }
+  return owner.scope === RATE_OWNER_SCOPE.MATTER ? (
+    <MatterBillingCodeRow code={code} owner={owner} />
+  ) : (
+    <TeamBillingCodeRow code={code} owner={owner} />
+  );
+};
+
+const MatterBillingCodeRow = ({
+  code,
+  owner,
+}: {
+  code: BillingCode;
+  owner: Extract<BillingCodeListOwner, { scope: "matter" }>;
+}) => {
+  const queryClient = useQueryClient();
+  const { workspaceId } = owner;
+  const endpoint = api["billing-codes"]({
+    workspaceId: toSafeId<"workspace">(workspaceId),
+  });
+  const id = toSafeId<"billingCode">(code.id);
+  const saveCode = resourceMutation({
+    mutation: "updateBillingCode",
+    queryClient,
+    mutationFn: async ({ active }: InMatter<{ active: boolean }>) =>
+      await invokeCapability("billing-codes.update", async (request) =>
+        unwrapApiResponse(await endpoint.patch({ id, active }, request)),
+      ),
+  });
+  const removeCode = resourceMutation({
+    mutation: "deleteBillingCode",
+    queryClient,
+    mutationFn: async (_matter: { workspaceId: string }) =>
+      await deletedOrGone(
+        "billing_code_not_found",
+        async () =>
+          await invokeCapability("billing-codes.delete", async (request) =>
+            unwrapApiResponse(await endpoint.delete({ id }, request)),
+          ),
+      ),
+  });
+  const edits = useCodeEdits({
+    code,
+    owner,
+    handlerId: "BillingCodesDialog:row",
+    save: async (active) => await saveCode({ active, workspaceId }),
+    drop: async () => await removeCode({ workspaceId }),
+  });
+  return <BillingCodeRowView code={code} edits={edits} />;
+};
+
+const TeamBillingCodeRow = ({
+  code,
+  owner,
+}: {
+  code: BillingCode;
+  owner: Extract<BillingCodeListOwner, { scope: "organization" }>;
+}) => {
+  const queryClient = useQueryClient();
+  const endpoint = api["firm-billing-codes"];
+  const id = toSafeId<"billingCode">(code.id);
+  const saveCode = resourceMutation({
+    mutation: "updateTeamBillingCode",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (active: boolean) =>
+      await invokeCapability("billing-codes.firm.update", async (request) =>
+        unwrapApiResponse(await endpoint.patch({ id, active }, request)),
+      ),
+  });
+  const removeCode = resourceMutation({
+    mutation: "deleteTeamBillingCode",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async () =>
+      await deletedOrGone(
+        "billing_code_not_found",
+        async () =>
+          await invokeCapability("billing-codes.firm.delete", async (request) =>
+            unwrapApiResponse(await endpoint.delete({ id }, request)),
+          ),
+      ),
+  });
+  const edits = useCodeEdits({
+    code,
+    owner,
+    handlerId: "TeamBillingCodesDialog:row",
+    save: saveCode,
+    drop: async () => await removeCode(undefined),
+  });
+  return <BillingCodeRowView code={code} edits={edits} />;
+};
+
+const BillingCodeRowView = ({
+  code,
+  edits,
+}: {
+  code: BillingCode;
+  /** Null for a team code shown in a matter. */
+  edits: CodeEdits | null;
+}) => {
+  const t = useTranslations();
+  const commonT = useTranslations("common");
+  const active = edits === null ? code.active : edits.active;
+  return (
+    <div className="group flex items-center gap-3 rounded-md border px-3 py-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <span className="text-muted-foreground shrink-0 font-mono text-xs">
+          {code.code}
+        </span>
+        <TruncatedText className="text-sm">{code.label}</TruncatedText>
+        {!active && (
+          <span className="bg-muted text-muted-foreground text-3xs shrink-0 rounded-sm px-1.5 py-0.5">
+            {t("billing.codes.inactive")}
+          </span>
+        )}
+        {edits === null && (
+          <Tooltip content={t("billing.codes.teamCodeHint")} render={<span />}>
+            <span className="bg-muted text-muted-foreground text-3xs shrink-0 rounded-sm px-1.5 py-0.5">
+              {t("workspaces.team")}
+            </span>
+          </Tooltip>
+        )}
+      </div>
+      {edits !== null && (
+        <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+          <Tooltip
+            content={active ? t("billing.codes.inactive") : commonT("active")}
+            render={<span className="flex" />}
+          >
+            {/* The label forwards a press anywhere in the square
+              to its checkbox, as the button around it did. */}
+            <Label className="size-7 cursor-pointer justify-center">
+              <Checkbox
+                aria-label={commonT("active")}
+                checked={active}
+                onCheckedChange={edits.setActive}
+              />
+            </Label>
+          </Tooltip>
+          <Button
+            aria-label={t("common.delete")}
+            className="size-7"
+            onClick={edits.remove}
+            size="icon"
+            variant="destructive-ghost"
+          >
+            <TrashIcon className="size-3.5" />
+          </Button>
+        </div>
+      )}
+    </div>
   );
 };
 

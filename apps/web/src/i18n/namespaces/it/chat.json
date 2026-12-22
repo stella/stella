@@ -210,7 +210,8 @@
       "noOptionsSelected": "Non ci sono opzioni selezionate da deselezionare.",
       "placeholder": "La tua risposta",
       "rerun": "Riesegui da qui",
-      "submit": "Invia risposte"
+      "submit": "Invia risposte",
+      "waitsForOthers": "In attesa delle altre risposte"
     },
     "attachFile": "Allega file",
     "attachedImage": "Immagine allegata",
@@ -376,6 +377,7 @@
     "credentialSendDescription": "Invia solo se intendi condividere questo valore nella conversazione.",
     "credentialSendTitle": "Questo messaggio potrebbe contenere una credenziale",
     "deleteThread": "Elimina conversazione",
+    "describeWork": "Descrivi il lavoro",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop sul tuo computer chiede conferma per ogni sito web, anche per quelli sempre consentiti, finché non viene aggiornata."
     },
@@ -636,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Dimentica",
       "referenced": "Richiamata",
-      "title": "Memoria utilizzata in questa risposta",
+      "title": "Memoria consultata o salvata per questa risposta",
       "trigger": "Memoria ({count})",
       "unavailable": "Questa memoria non è più disponibile."
     },
@@ -1103,6 +1105,7 @@
       "resolve_comment": "Risoluzione del commento",
       "review_folder_consistency": "Verifica della coerenza della cartella",
       "run-stella-query": "Lettura dei dati della pratica",
+      "run_document_review": "Avvia revisione del documento",
       "run_playbook": "Esegui playbook",
       "save_clause": "Salva clausola",
       "save_contact": "Salva contatto",
@@ -1123,6 +1126,7 @@
       "set_practice_jurisdictions": "Imposta le giurisdizioni dello studio",
       "show_app": "Visualizzazione di una vista interattiva",
       "show_in_document": "Individuazione nel documento",
+      "skill_build": "Aggiornamento della creazione della skill",
       "spawn_subagents": "Delega ai sottoagenti",
       "suggestChangesApplied": "{applied, plural, one {# modifica applicata} many {# modifiche applicate} other {# modifiche applicate}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# modifica applicata} many {# modifiche applicate} other {# modifiche applicate}} ({skipped, plural, one {# ignorata} many {# ignorate} other {# ignorate}})",
@@ -1154,6 +1158,7 @@
       "exactCall": "Chiamata esatta",
       "failed": "Questo passaggio non è riuscito.",
       "field": "Campo",
+      "fileMoved": "{from} → {to}",
       "input": "Input",
       "interrupted": "Interrotto prima del completamento",
       "localOutput": {
@@ -1266,7 +1271,7 @@
       "mine": "Le mie note"
     },
     "useInAnswers": "Usa la memoria nelle risposte",
-    "useInAnswersDescription": "L’assistente si basa sulla memoria salvata e può salvare o suggerire nuovi elementi. Se disattivato, non fa né l’una né l’altra cosa.",
+    "useInAnswersDescription": "L’assistente si basa sulla memoria salvata e può salvare o suggerire nuovi elementi. Se disattivato, non fa né l’una né l’altra cosa, ma continua a seguire le istruzioni del tuo studio.",
     "views": {
       "archived": "Archiviate"
     }

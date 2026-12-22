@@ -2,6 +2,7 @@ import { infiniteQueryOptions } from "@tanstack/react-query";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { MAX_DICTATION_TERMS_PER_REQUEST } from "@stll/api-contract/dictation-vocabulary";
+import { maxOf } from "@stll/collections";
 
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -93,7 +94,7 @@ export const checkDictationTerms = async (terms: readonly string[]) => {
   );
   return {
     listed: sum(checked.map(({ listed }) => listed)),
-    total: Math.max(0, ...checked.map(({ total }) => total)),
+    total: maxOf([0, ...checked.map(({ total }) => total)]),
   };
 };
 

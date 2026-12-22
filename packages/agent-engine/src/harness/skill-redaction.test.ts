@@ -296,6 +296,22 @@ describe("what a turn reports about its skill folders", () => {
         conversation(`${FOLDER}/references/commentary.md: a licensed clause`),
       ),
     ).toBeUndefined();
+    // A file moved into or out of a skill names it by either path.
+    const change: HarnessToolCall = {
+      id: "call-move",
+      name: "file_change",
+      input: { changes: [] },
+    };
+    const move = (path: string, movedTo: string) =>
+      ({ type: "diff", files: [{ path, movedTo, diff: "+x" }] }) as const;
+    const outside = move("/srv/member/a.md", "/srv/member/b.md");
+    expect(await kept(change, outside)).toEqual(outside);
+    expect(
+      await kept(change, move("/srv/member/a.md", `${FOLDER}/a.md`)),
+    ).toBeUndefined();
+    expect(
+      await kept(change, move(`${FOLDER}/a.md`, "/srv/member/a.md")),
+    ).toBeUndefined();
     const scan = { type: "image", path: "/srv/member/scan.png" } as const;
     expect(await kept(image, scan)).toEqual(scan);
     expect(

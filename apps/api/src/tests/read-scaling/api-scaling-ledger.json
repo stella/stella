@@ -2296,6 +2296,13 @@
       }
     },
     {
+      "id": "GET /v1/files/:workspaceId/document-mask/:fieldId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "The saved rendition read records a delivery audit. Measure it with the print PDF fixture and a populated organization vocabulary."
+      }
+    },
+    {
       "id": "GET /v1/files/:workspaceId/print-pdf/:fieldId",
       "reason": {
         "type": "awaits-write-harness",
@@ -2711,6 +2718,12 @@
     },
     {
       "id": "PATCH /v1/sharepoint/links/:workspaceId/:entityId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "PATCH /v1/skill-builds/:skillBuildId",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -4082,6 +4095,13 @@
       }
     },
     {
+      "id": "POST /v1/organizations/leave",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "New route over the existing membership removal, pending write scaling harness coverage."
+      }
+    },
+    {
       "id": "POST /v1/pdf-signing-handoffs/redeem",
       "reason": {
         "type": "awaits-write-harness"
@@ -4305,6 +4325,12 @@
     },
     {
       "id": "POST /v1/signals/requests",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/skill-builds",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -5129,12 +5155,6 @@
       "reason": {
         "type": "awaits-write-harness",
         "note": "New AI assistant policy route; one policy row by key, pending write scaling harness coverage."
-      }
-    },
-    {
-      "id": "PUT /v1/organization-settings/anonymization-blacklist",
-      "reason": {
-        "type": "awaits-write-harness"
       }
     },
     {

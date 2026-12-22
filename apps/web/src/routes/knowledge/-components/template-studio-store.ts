@@ -1,6 +1,7 @@
 import type { Node as DocumentNode } from "@tiptap/pm/model";
 import { create } from "zustand";
 
+import { pushEach } from "@stll/collections";
 import type { DirectiveRange, TemplatePreviewValue } from "@stll/folio-react";
 
 import type { GroupDirectiveKind } from "@/features/knowledge/views/templates/directive-kinds";
@@ -50,7 +51,11 @@ type TemplateStudioSession = {
  *  name the step renames away from: until the flush lands, the server row
  *  (first step) or the replay sequence (intermediate steps) still claims it,
  *  so new-slot pickers must treat both names as reserved. */
-type PendingSlotRename = { linkId: string; slotName: string; fromSlot: string };
+export type PendingSlotRename = {
+  linkId: string;
+  slotName: string;
+  fromSlot: string;
+};
 
 /** Document actions the page owns; the inspector tab renders the buttons. */
 export type StudioActions = {
@@ -176,7 +181,7 @@ const fieldCounts = (outline: OutlineNode[]) => {
   const pending = [...outline];
   for (const node of pending) {
     if (node.type === "group") {
-      pending.push(...node.children);
+      pushEach(pending, node.children);
     }
     if (node.type === "field") {
       counts.set(node.path, (counts.get(node.path) ?? 0) + 1);

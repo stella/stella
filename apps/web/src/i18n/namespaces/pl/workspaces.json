@@ -9,6 +9,11 @@
       "unknown": "Nieustalone"
     },
     "backToList": "Wróć do korespondencji",
+    "courtPortal": {
+      "details": "Wklej szczegóły jednego doręczenia. Zapiszemy je w pliku tekstowym razem z wybranym potwierdzeniem EPOK i załącznikami.",
+      "invalid": "Podaj jeden identyfikator i jedną sygnaturę w osobnych wierszach, łącznie do {limit, number} znaków.",
+      "upload": "Wybierz pliki i prześlij"
+    },
     "createAddress": "Utwórz adres",
     "dataBox": {
       "acceptedAt": "Doręczono",
@@ -55,6 +60,7 @@
     "forwardedBy": "Przekazane przez <address>{sender}</address>",
     "forwardedByAuthenticated": "Przekazane przez <address>{sender}</address> · uwierzytelniono",
     "inboundNotConfigured": "Poczta przychodząca nie jest skonfigurowana. Poproś administratora o skonfigurowanie domeny poczty przychodzącej.",
+    "invalidDeliveryArchive": "Wybierz poprawne archiwum ZIP z e-Doręczeń z jednym plikiem PDF wiadomości PPSA-E, do {size, number} MB i {entries, number} pozycji.",
     "markHandled": "Oznacz jako obsłużone",
     "markNew": "Oznacz jako nowe",
     "noAddress": "Brak aktywnego adresu e-mail.",
@@ -342,7 +348,6 @@
         "warn": "Pytaj, gdy inni mogą otworzyć sprawę"
       },
       "description": "Członkowie łączą własne konto Microsoft i importują pliki do spraw. stella odczytuje tylko to, co dany członek może otworzyć w Microsoft 365.",
-      "disableConfirm": "Wyłącz",
       "disableDescription": "Połączenia wszystkich członków z Microsoft zostaną usunięte, a zapisane logowania skasowane. Zaimportowane już dokumenty pozostaną w swoich sprawach. Jeśli ponownie włączysz tę funkcję, członkowie będą musieli połączyć się ponownie.",
       "disableInputLabel": "Wpisz {confirmation}, aby wyłączyć",
       "disableTitle": "Wyłączyć SharePoint i OneDrive?",
@@ -710,9 +715,11 @@
     "duplicateMatter": "Duplikuj sprawę",
     "duplicateMatterDescription": "Zduplikujesz sprawę, jej nazwę, klienta, członków zespołu, strony i widoki.",
     "duplicateMatterWithContentDescription": "Zduplikujesz sprawę, jej nazwę, klienta, członków zespołu, strony, widoki i treść.",
+    "duplicateUnconfirmed": "Sprawa może być nadal kopiowana. Zanim zduplikujesz ją ponownie, sprawdź za kilka minut listę spraw.",
     "duplicateWithContent": "Duplikuj z zawartością",
     "duplicatingRow": "Powielanie wiersza…",
     "duplicatingWorkspace": "Duplikowanie sprawy",
+    "duplicatingWorkspaceDescription": "W przypadku sprawy z wieloma plikami może to potrwać kilka minut. Możesz pracować dalej.",
     "emptyArchivedMatters": "Brak zarchiwizowanych spraw",
     "emptyDocuments": {
       "description": "Prześlij dokumenty, aby włączyć wyodrębnianie tabel, porządkowanie dokumentów, edycję w przeglądarce i wyszukiwanie w tej sprawie.",
@@ -980,6 +987,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# pusty folder do usunięcia} few {# puste foldery do usunięcia} many {# pustych folderów do usunięcia} other {# pustego folderu do usunięcia}}",
       "expandFolder": "Rozwiń folder",
       "failed": "Porządkowanie nie powiodło się",
+      "foldersKept": "Foldery, które nie są już puste, zostały zachowane: {folders}",
       "generateAi": "Generuj sugestie AI",
       "generating": "Generowanie sugestii AI…",
       "instructionsEmpty": "Brak niestandardowych instrukcji",

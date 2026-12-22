@@ -7,9 +7,6 @@ import {
   useState,
 } from "react";
 
-import { monitorForElements } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
-import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
-import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
@@ -26,7 +23,6 @@ import {
 } from "@stll/ui/breadcrumb";
 import { Button } from "@stll/ui/button";
 import {
-  useDebouncedCallback,
   useExternalSyncEffect,
   useLatestCallback,
   useMountEffect,
@@ -46,16 +42,11 @@ import { RecordFieldValue } from "@stll/workspace-ui/field-value";
 
 import { CollectionEmpty } from "@/components/collection-empty";
 import { DocumentIcon } from "@/components/document-icon";
-import {
-  withDragAnnouncementData,
-  withDropAnnouncementData,
-} from "@/components/drag-and-drop-live-region.logic";
-import {
-  renderDragPreview,
-  renderMultiDragPreview,
-} from "@/components/drag-preview";
 import type { DragPreviewData } from "@/components/drag-preview";
 import { FileTreeNameCell } from "@/components/file-tree/file-tree";
+import { FileTreeRootDrop } from "@/components/file-tree/file-tree-root-drop";
+import { useFileTreeDrag } from "@/components/file-tree/use-file-tree-drag";
+import { useFileTreeSelection } from "@/components/file-tree/use-file-tree-selection";
 import { InlineEdit } from "@/components/inline-edit";
 import { openInspectorSelection } from "@/components/inspector/inspector-actions";
 import { ActiveEditBadge } from "@/components/workspaces/active-edit-badge";
@@ -74,21 +65,12 @@ import { RowActions } from "@/components/workspaces/row-actions";
 import type { TableTreeNode } from "@/components/workspaces/table/types";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
-import {
-  draggable,
-  dropTargetForElements,
-} from "@/lib/drag-and-drop/element-registration";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { UTC_CALENDAR_DATE_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceEntity, WorkspaceView } from "@/lib/types";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
 import { ENTITY_DRAG_TYPE } from "@/lib/workspaces/drag-constants";
-import {
-  applySelectionGesture,
-  SELECTION_GESTURE,
-  selectionGestureForModifiers,
-} from "@/lib/workspaces/multi-selection.logic";
 import {
   useMoveEntity,
   useRenameEntity,
@@ -100,7 +82,6 @@ import {
 } from "@/lib/workspaces/queries/entities";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
-import { mergeLayout } from "@/lib/workspaces/view-layout";
 import { AddEntityMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/add-entity-menu";
 import { calculateFolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import type { FolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
@@ -151,42 +132,6 @@ import { useColumnWidths } from "./use-column-widths";
 
 const FILESYSTEM_ROW_OVERSCAN = 16;
 
-const isStringArray = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every((item) => typeof item === "string");
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const hasNullableParentId = (
-  value: unknown,
-): value is { parentId: string | null } => {
-  if (!isRecord(value)) {
-    return false;
-  }
-
-  const parentId = value["parentId"];
-  return typeof parentId === "string" || parentId === null;
-};
-
-const isDragEntityList = (
-  value: unknown,
-): value is { parentId: string | null }[] =>
-  Array.isArray(value) && value.every(hasNullableParentId);
-
-const getDragEntityId = (
-  data: Record<string | symbol, unknown>,
-): string | null => {
-  const entityId = data["entityId"];
-  return typeof entityId === "string" ? entityId : null;
-};
-
-const getDragEntityIds = (
-  data: Record<string | symbol, unknown>,
-): string[] | null => {
-  const entityIds = data["entityIds"];
-  return isStringArray(entityIds) ? entityIds : null;
-};
-
 // -- Component --
 
 /** A reveal scrolls the virtualized list to the row and flashes the row once
@@ -220,10 +165,6 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
   const updateView = useUpdateView(workspaceId);
   const [editingEntityId, setEditingEntityId] = useState<string | null>(null);
   const [breadcrumbEditValue, setBreadcrumbEditValue] = useState("");
-  const [selectedIds, setSelectedIds] = useState(new Set<string>());
-  // Pivot for shift-range selection: the last row chosen by a plain or
-  // cmd/ctrl click; a shift-click extends from here to the clicked row.
-  const anchorIdRef = useRef<string | null>(null);
   const setFilesystemSelectedIds = useWorkspaceStore(
     (s) => s.setFilesystemSelectedIds,
   );
@@ -250,7 +191,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
     updateView.mutate({
       viewId: view.id,
       layout: {
-        ...view.layout,
+        type: view.layout.type,
         sorts: [
           { propertyId, desc },
           ...view.layout.sorts.filter((sort) => sort.propertyId !== propertyId),
@@ -378,21 +319,6 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
     return ids;
   }, [visibleNodes]);
 
-  useHotkey(
-    useEffectiveHotkey("selectAll"),
-    () => {
-      setSelectedIds(allVisibleIds);
-    },
-    { ignoreInputs: true },
-  );
-
-  const clearSelection = useCallback(() => {
-    setSelectedIds(new Set());
-    anchorIdRef.current = null;
-  }, []);
-
-  useHotkey("Escape", clearSelection, { ignoreInputs: true });
-
   const breadcrumbs = useMemo(() => {
     if (!currentFolderId) {
       return [];
@@ -502,9 +428,10 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
   const handleHideColumn = (propertyId: string) => {
     updateView.mutate({
       viewId: view.id,
-      layout: mergeLayout(view.layout, {
+      layout: {
+        type: view.layout.type,
         hiddenProperties: [...new Set([...hiddenProperties, propertyId])],
-      }),
+      },
     });
   };
 
@@ -552,25 +479,16 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
     [treeNodeMap, orderedEntityIds],
   );
 
-  // meta = cmd/ctrl (toggle a single row); shift = extend a contiguous range
-  // from the anchor to the clicked row, inclusive, over the visible order.
-  const handleSelect = (
-    entityId: string,
-    mods: { meta: boolean; shift: boolean },
-  ) => {
-    const next = applySelectionGesture({
-      selection: { selectedIds, anchorId: anchorIdRef.current },
-      // Plain click: sole selection (clicking the only selected row clears it).
-      gesture: selectionGestureForModifiers(
-        mods,
-        SELECTION_GESTURE.exclusiveToggle,
-      ),
-      id: entityId,
-      orderedIds: orderedEntityIds,
-    });
-    anchorIdRef.current = next.anchorId;
-    setSelectedIds(new Set(next.selectedIds));
-  };
+  const {
+    selectedIds,
+    onSelect: handleSelect,
+    selectAll,
+    clearSelection,
+  } = useFileTreeSelection(orderedEntityIds);
+  useHotkey(useEffectiveHotkey("selectAll"), () => selectAll(allVisibleIds), {
+    ignoreInputs: true,
+  });
+  useHotkey("Escape", clearSelection, { ignoreInputs: true });
 
   const rowsViewportRef = useRef<HTMLDivElement>(null);
   const rowVirtualizer = useVirtualizer({
@@ -632,10 +550,6 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
     rowVirtualizer.scrollToIndex(revealState.rowIndex, { align: "center" });
   }, [revealState, rowVirtualizer]);
 
-  const [isRootDropTarget, setIsRootDropTarget] = useState(false);
-  const [isDragActive, setIsDragActive] = useState(false);
-  const rootBarRef = useRef<HTMLDivElement>(null);
-  const rootFolderAnnouncementName = t("workspaces.copyToMatter.rootFolder");
   const handleMoveEntitiesToRoot = useLatestCallback((entityIds: string[]) => {
     for (const entityId of entityIds) {
       moveEntity.mutate(
@@ -649,58 +563,11 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
     }
   });
 
-  // Track whether an entity drag is active and whether any
-  // dragged entity is nested (has a parentId). Only show the
-  // root drop bar when at least one entity can be moved to root.
-  useMountEffect(() =>
-    monitorForElements({
-      canMonitor: ({ source }) => source.data["type"] === ENTITY_DRAG_TYPE,
-      onDragStart: ({ source }) => {
-        const entities = source.data["entities"];
-        const parentId = source.data["parentId"];
-        const hasNested = isDragEntityList(entities)
-          ? entities.some((entity) => entity.parentId !== null)
-          : typeof parentId === "string";
-        if (hasNested) {
-          setIsDragActive(true);
-        }
-      },
-      onDrop: () => setIsDragActive(false),
-    }),
-  );
-
   useExternalSyncEffect(() => {
     setFilesystemSelectedIds(selectedIds);
   }, [selectedIds, setFilesystemSelectedIds]);
 
   useMountEffect(() => clearFilesystemSelectedIds);
-
-  // Dedicated root-level drop bar (visible during drags).
-  useExternalSyncEffect(() => {
-    const el = rootBarRef.current;
-    if (!el) {
-      return undefined;
-    }
-    return dropTargetForElements({
-      element: el,
-      canDrop: ({ source }) => source.data["type"] === ENTITY_DRAG_TYPE,
-      getData: () =>
-        withDropAnnouncementData(
-          {},
-          { type: "container", name: rootFolderAnnouncementName },
-        ),
-      onDragEnter: () => setIsRootDropTarget(true),
-      onDragLeave: () => setIsRootDropTarget(false),
-      onDrop: ({ source }) => {
-        setIsRootDropTarget(false);
-        const entityIds = getDragEntityIds(source.data);
-        if (!entityIds) {
-          return;
-        }
-        handleMoveEntitiesToRoot(entityIds);
-      },
-    });
-  }, [handleMoveEntitiesToRoot, rootFolderAnnouncementName]);
 
   if (data.length === 0) {
     return (
@@ -711,7 +578,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
           onClear: () =>
             updateView.mutate({
               viewId: view.id,
-              layout: mergeLayout(view.layout, { filters: [] }),
+              layout: { type: view.layout.type, filters: [] },
             }),
         }}
         elsewhere={null}
@@ -835,19 +702,10 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
             )}
           </div>
         </div>
-        <div
-          className={cn(
-            "text-muted-foreground mt-1 flex items-center gap-2 rounded-sm border border-dashed px-3 py-1.5 text-xs",
-            isDragActive ? "visible" : "hidden",
-            isRootDropTarget
-              ? "border-primary bg-primary/10 text-foreground"
-              : "border-muted-foreground/30",
-          )}
-          ref={rootBarRef}
-        >
-          <EntityKindIcon className="size-3.5" kind="folder" />
-          {t("workspaces.filesystem.moveToRoot")}
-        </div>
+        <FileTreeRootDrop
+          dragType={ENTITY_DRAG_TYPE}
+          onMove={handleMoveEntitiesToRoot}
+        />
         <div className={FILESYSTEM_SCROLL_CLASS} ref={rowsViewportRef}>
           <div className={FILESYSTEM_CONTENT_CLASS}>
             <div
@@ -1273,199 +1131,53 @@ export const FilesystemRow = ({
   }, [flash, onFlashed]);
 
   const moveEntity = useMoveEntity();
-  const [isFolderDropTarget, setIsFolderDropTarget] = useState(false);
-
   const { isDropTarget: isExternalDropTarget, pendingDrop } =
     useVersionOrNewFileDrop({ entity: node, workspaceId, rowRef });
 
-  const isExpanded = useLatestCallback(() => expanded);
-  const isAncestor = useLatestCallback((entityId: string) =>
-    ancestorIds.has(entityId),
-  );
-  const getCurrentSelectedIds = useLatestCallback(() => selectedIds);
-  const getCurrentSelectedDragItems = useLatestCallback((ids: Set<string>) =>
-    getSelectedDragItems(ids),
-  );
-  const getCurrentSelectedEntities = useLatestCallback((ids: Set<string>) =>
-    getSelectedEntities(ids),
-  );
-  const getCurrentAncestorIds = useLatestCallback((id: string) =>
-    getAncestorIds(id),
-  );
-  const toggleCurrentFolder = useLatestCallback(() => {
-    onToggleFolder(node.entityId);
-  });
-  const moveEntitiesToFolder = useLatestCallback((entityIds: string[]) => {
-    for (const entityId of entityIds) {
-      if (isAncestor(entityId)) {
-        continue;
-      }
-      if (entityId === node.entityId) {
-        continue;
-      }
-      moveEntity.mutate(
-        {
-          workspaceId,
-          entityId,
-          parentId: node.entityId,
-        },
-        {
-          onError: (error) => {
-            notifyUserError(error, t("errors.actionFailed"));
-          },
-        },
-      );
-    }
-  });
-
-  const scheduleAutoExpand = useDebouncedCallback(() => {
-    toggleCurrentFolder();
-  }, 600);
-
-  useExternalSyncEffect(() => {
-    const el = rowRef.current;
-    if (!el) {
-      return undefined;
-    }
-    const cleanup = combine(
-      ...(!isEditing
-        ? [
-            draggable({
-              element: el,
-              getInitialData: () => {
-                const sel = getCurrentSelectedIds();
-                const isMulti = sel.size > 1 && sel.has(node.entityId);
-                // When the dragged item is part of a multi-selection,
-                // include all selected entity IDs in the drag data.
-                const entityIds = isMulti ? [...sel] : [node.entityId];
-                // Include metadata for each entity so drop targets
-                // (e.g. the chat panel) can create mentions for all.
-                const entities = isMulti
-                  ? getCurrentSelectedEntities(sel).map((e) => ({
-                      entityId: e.entityId,
-                      name: getEntityName(e),
-                      kind: e.kind,
-                      mimeType: getFirstFile(e)?.mimeType ?? null,
-                      parentId: e.parentId ?? null,
-                      ancestorIds: getCurrentAncestorIds(e.entityId),
-                    }))
-                  : [
-                      {
-                        entityId: node.entityId,
-                        name,
-                        kind: node.kind,
-                        mimeType: file?.mimeType ?? null,
-                        parentId: node.parentId ?? null,
-                        ancestorIds: getCurrentAncestorIds(node.entityId),
-                      },
-                    ];
-                return withDragAnnouncementData(
-                  {
-                    type: ENTITY_DRAG_TYPE,
-                    entityId: node.entityId,
-                    entityIds,
-                    entities,
-                    parentId: node.parentId ?? null,
-                    name,
-                    kind: node.kind,
-                    mimeType: file?.mimeType ?? null,
-                  },
-                  isMulti
-                    ? t("common.dragAndDrop.selectedItems", {
-                        count: entityIds.length,
-                      })
-                    : name,
-                  entityIds.length,
-                );
-              },
-              onGenerateDragPreview: ({ nativeSetDragImage }) => {
-                setCustomNativeDragPreview({
-                  nativeSetDragImage,
-                  render: ({ container }) => {
-                    const sel = getCurrentSelectedIds();
-                    if (sel.size > 1 && sel.has(node.entityId)) {
-                      const items = getCurrentSelectedDragItems(sel);
-                      return renderMultiDragPreview(container, items);
-                    }
-                    return renderDragPreview(container, {
-                      name,
-                      kind: node.kind,
-                      mimeType: file?.mimeType ?? null,
-                    });
-                  },
-                });
-              },
-            }),
-          ]
-        : []),
-      // Only folders are drop targets.
-      ...(isFolder
-        ? [
-            dropTargetForElements({
-              element: el,
-              canDrop: ({ source }) => {
-                if (source.data["type"] !== ENTITY_DRAG_TYPE) {
-                  return false;
-                }
-
-                const entityId = getDragEntityId(source.data);
-                return (
-                  entityId !== null &&
-                  entityId !== node.entityId &&
-                  !isAncestor(entityId)
-                );
-              },
-              getData: () =>
-                withDropAnnouncementData(
-                  { entityId: node.entityId },
-                  { type: "container", name },
-                ),
-              onDragEnter: () => {
-                setIsFolderDropTarget(true);
-                if (!isExpanded()) {
-                  scheduleAutoExpand();
-                }
-              },
-              onDragLeave: () => {
-                setIsFolderDropTarget(false);
-                scheduleAutoExpand.cancel();
-              },
-              onDrop: ({ source }) => {
-                setIsFolderDropTarget(false);
-                scheduleAutoExpand.cancel();
-                const entityIds = getDragEntityIds(source.data);
-                if (!entityIds) {
-                  return;
-                }
-                moveEntitiesToFolder(entityIds);
-              },
-            }),
-          ]
-        : []),
-    );
-    return () => {
-      cleanup();
-      scheduleAutoExpand.cancel();
-    };
-  }, [
-    node.entityId,
-    node.parentId,
-    node.kind,
-    name,
-    file?.mimeType,
+  const isFolderDropTarget = useFileTreeDrag({
+    rowRef,
+    dragType: ENTITY_DRAG_TYPE,
+    item: {
+      entityId: node.entityId,
+      name,
+      kind: node.kind,
+      mimeType: file?.mimeType ?? null,
+      parentId: node.parentId ?? null,
+    },
+    getAncestorIds,
     isFolder,
-    isEditing,
-    workspaceId,
-    scheduleAutoExpand,
-    getCurrentSelectedDragItems,
-    getCurrentSelectedEntities,
-    isExpanded,
-    isAncestor,
-    getCurrentSelectedIds,
-    getCurrentAncestorIds,
-    moveEntitiesToFolder,
-    t,
-  ]);
+    canDrag: !isEditing,
+    canReceive: true,
+    expanded,
+    onExpand: () => onToggleFolder(node.entityId),
+    selectedIds,
+    getSelectedItems: (ids) =>
+      getSelectedEntities(ids).map((entity) => ({
+        entityId: entity.entityId,
+        name: getEntityName(entity),
+        kind: entity.kind,
+        mimeType: getFirstFile(entity)?.mimeType ?? null,
+        parentId: entity.parentId ?? null,
+        ancestorIds: getAncestorIds(entity.entityId),
+      })),
+    getSelectedDragItems,
+    canMove: (id) => !ancestorIds.has(id),
+    onMove: (entityIds) => {
+      for (const entityId of entityIds) {
+        if (ancestorIds.has(entityId) || entityId === node.entityId) {
+          continue;
+        }
+        moveEntity.mutate(
+          { workspaceId, entityId, parentId: node.entityId },
+          {
+            onError: (error) => {
+              notifyUserError(error, t("errors.actionFailed"));
+            },
+          },
+        );
+      }
+    },
+  });
 
   // Shared cells: Name + Type. The presentation (indent, guide lines, chevron,
   // icon slot) is the shared FileTreeNameCell; this row supplies the workspace

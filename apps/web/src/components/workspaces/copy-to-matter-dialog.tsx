@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -37,8 +37,9 @@ import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import { toSafeId } from "@/lib/safe-id";
+import { createUuid } from "@/lib/uuid";
 import { useResourceMutation } from "@/lib/workspace-realtime";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 type CopyToMatterDialogProps = {
   open: boolean;
@@ -113,6 +114,35 @@ const movedSelection = (
   );
 };
 
+type TransferredItem = {
+  workspaceId: string;
+  parentId: string | null;
+  entityId: string;
+  action: MoveMode;
+};
+
+/**
+ * One target id per item and destination, kept while this selection is open: a
+ * repeat after a lost reply or a partial batch answers with the first copy. A
+ * moved item takes none.
+ */
+const useCopyTargetIds = () => {
+  const idsRef = useRef(new Map<string, string>());
+  return ({ workspaceId, parentId, entityId, action }: TransferredItem) => {
+    if (action === "move") {
+      return undefined;
+    }
+    const key = JSON.stringify([workspaceId, parentId, entityId]);
+    const targetEntityId = idsRef.current.get(key) ?? createUuid();
+    idsRef.current.set(key, targetEntityId);
+    return toSafeId<"entity">(targetEntityId);
+  };
+};
+
+/** The dialog stays open on a partial copy: repeating it copies the rest. */
+const transferOutcome = (action: MoveMode, failedCount: number) =>
+  action === "copy" && failedCount > 0 ? "partial" : "transferred";
+
 const CopyToMatterForm = ({
   onOpenChange,
   sourceWorkspaceId,
@@ -138,6 +168,7 @@ const CopyToMatterForm = ({
       : null,
   );
   const resolveTarget = useResolveMatterTarget();
+  const targetIdFor = useCopyTargetIds();
 
   const transferEntities = getCopyToMatterRootEntities(entities);
   const singleEntity =
@@ -213,6 +244,7 @@ const CopyToMatterForm = ({
             ? toSafeId<"entity">(targetParentId)
             : null,
           deleteSource: action === "move",
+          targetEntityId: targetIdFor({ ...resolved.value, entityId, action }),
         });
         return { data, error };
       });
@@ -239,8 +271,10 @@ const CopyToMatterForm = ({
 
     // The resource mutation refreshes the source. A partial batch can
     // also have committed items in the other matter.
-    await queryClient.invalidateQueries({
-      queryKey: entitiesKeys.all(targetWorkspaceId),
+    await invalidateChangedEntities({
+      queryClient,
+      workspaceId: targetWorkspaceId,
+      entityIds: [],
     });
 
     if (failedCount === entityIds.length) {
@@ -283,7 +317,7 @@ const CopyToMatterForm = ({
       });
     }
 
-    return { outcome: "transferred" as const, moved };
+    return { outcome: transferOutcome(action, failedCount), moved };
   };
 
   const transfer = useResourceMutation({

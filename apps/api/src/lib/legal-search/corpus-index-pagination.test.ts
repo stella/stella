@@ -35,6 +35,7 @@ import {
   emptyCorpusIndexScan,
   NATIVE_SCAN_TRANSPORT,
   readCorpusIndexSearchPage,
+  scanPageEnd,
   sumCorpusIndexScans,
 } from "@/api/lib/legal-search/corpus-index-pagination";
 import { corpusSearchGroupToken } from "@/api/lib/legal-search/corpus-search-cursor";
@@ -721,6 +722,32 @@ describe("the scan is bounded by engine round trips", () => {
       expect(seen).toEqual(expectedIds);
     },
   );
+
+  // An empty round ends the scan, but the engine still counted hits after
+  // it: no cursor reaches them, so the page must not read as the end.
+  test("a round that returns nothing while the engine counts more is a stop", async () => {
+    engineHits = null;
+    responseBody = { num_hits: 40, hits: [], snippets: [] };
+
+    const page = await readCappedPage(10);
+
+    expect(page.pageRanked).toEqual([]);
+    expect(page.scan.roundCapHit).toBe(false);
+    expect(page).toMatchObject(
+      scanPageEnd({ type: "budget", budget: "engine" }),
+    );
+    expect(searchPageEnd(page)).toBe(SEARCH_PAGE_END.STOPPED);
+  });
+
+  test("a round that returns nothing when the engine counts nothing more is the end", async () => {
+    engineHits = null;
+    responseBody = { num_hits: 0, hits: [], snippets: [] };
+
+    const page = await readCappedPage(10);
+
+    expect(page.pageRanked).toEqual([]);
+    expect(searchPageEnd(page)).toBe(SEARCH_PAGE_END.COMPLETE);
+  });
 
   test("a scan that reached the end of the hit list offers no next window", async () => {
     engineHits = Array.from({ length: 40 }, (_, index) => ({
@@ -2535,6 +2562,8 @@ describe("a page addressed by offset", () => {
      * leave out: none by default, or every one (each decision its own group).
      */
     carries?: "none" | "every";
+    /** Groups an earlier read showed, for a read with no cursor. */
+    shownBefore?: readonly string[];
   };
 
   const readOffsetPage = async ({
@@ -2543,6 +2572,7 @@ describe("a page addressed by offset", () => {
     limit,
     parsedCursor = null,
     skip,
+    shownBefore,
   }: ReadOffsetPageOptions) =>
     await readCorpusIndexSearchPage({
       scanTransport: NATIVE_SCAN_TRANSPORT,
@@ -2553,6 +2583,7 @@ describe("a page addressed by offset", () => {
       limit,
       order: RELEVANCE_ORDER,
       parsedCursor,
+      excludedGroups: shownBefore,
       skip,
       snippetFields: ["text"],
       projectionRevisionField: "projection_revision",
@@ -2890,28 +2921,33 @@ describe("a page addressed by offset", () => {
 
   test("with decisions pinned above the text results, offset pages match the cursor chain with no gap or repeat", async () => {
     // The composition the case-law search performs for an entry carrying a
-    // reference among other words: the decisions it names are pinned above
-    // the first page and dropped from the text ranking on every page.
+    // reference among other words: the decisions it pins are shown above the
+    // first page, and every page's scan leaves their groups out from the
+    // start, through the cursor or, on an offset page, from the same pins.
     engineHits = Array.from({ length: 300 }, (_, index) => ({
       document_id: documentId(index),
     }));
     const limit = 25;
-    // One named decision outside the text ranking, one inside page 1's text
+    // One pinned decision outside the text ranking, one inside page 1's text
     // slice and one inside page 2's.
     const named = ["named-elsewhere", documentId(3), documentId(30)];
     const pinnedIds = new Set(named);
     const pinned = named.map((id) => ({ id }));
+    const pinnedGroups = named.map((id) => corpusSearchGroupToken(id));
     const shown = (
       page: Awaited<ReturnType<typeof readOffsetPage>>,
       prefix: readonly { id: string }[],
     ) =>
       withPinnedDecisions({
         pinned: prefix,
-        pinnedIds,
         ranked: page.pageRanked.map(({ id }) => ({ id })),
       }).map(({ id }) => id);
 
-    const firstRead = await readOffsetPage({ limit, skip: 0 });
+    const firstRead = await readOffsetPage({
+      limit,
+      skip: 0,
+      shownBefore: pinnedGroups,
+    });
     const first = shown(firstRead, pinned);
     const byCursor: string[][] = [];
     let cursor = firstRead.nextCursor;
@@ -2926,20 +2962,30 @@ describe("a page addressed by offset", () => {
     }
     const byOffset = await Promise.all(
       [1, 2].map(async (page) =>
-        shown(await readOffsetPage({ limit, skip: page * limit }), []),
+        shown(
+          await readOffsetPage({
+            limit,
+            skip: page * limit,
+            shownBefore: pinnedGroups,
+          }),
+          [],
+        ),
       ),
     );
 
     expect(byOffset).toEqual(byCursor);
     const reading = [...first, ...byOffset.flat()];
     expect(new Set(reading).size).toBe(reading.length);
-    // Every text result up to the third page's end is read once, in order,
-    // after the named decisions.
+    // Every page is full, and every text result up to the third page's end is
+    // read once, in order, after the pinned decisions.
+    expect(first).toHaveLength(named.length + limit);
     expect(reading).toEqual([
       ...named,
-      ...Array.from({ length: 3 * limit }, (_, index) =>
+      ...Array.from({ length: 3 * limit + named.length }, (_, index) =>
         documentId(index),
-      ).filter((id) => !pinnedIds.has(id)),
+      )
+        .filter((id) => !pinnedIds.has(id))
+        .slice(0, 3 * limit),
     ]);
   });
 

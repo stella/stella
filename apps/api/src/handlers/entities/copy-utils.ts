@@ -2,6 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 import { deepEquals } from "bun";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import {
@@ -468,7 +469,7 @@ const stageAndCopyFiles = async ({
   };
   const prepared: Awaited<ReturnType<typeof prepareFile>>[] = [];
   for (const itemBatch of chunkItems(mappings, FILE_COPY_CONCURRENCY)) {
-    prepared.push(...(await Promise.all(itemBatch.map(prepareFile))));
+    pushEach(prepared, await Promise.all(itemBatch.map(prepareFile)));
   }
   const inputs = Result.all(prepared);
   if (Result.isError(inputs)) {
@@ -719,6 +720,8 @@ export const getFolderSubtree = <
 
 export type CopyEntitiesResult = {
   entityId: SafeId<"entity">;
+  /** The root copy's current version, minted by this copy alone. */
+  rootVersionId: SafeId<"entityVersion">;
   /**
    * The copies grouped by which mechanism writes their search projection.
    * `search-mark` copies already carry a dirty mark committed with this
@@ -1852,6 +1855,10 @@ export const copyEntities = async ({
 
   return Result.ok({
     entityId: plan.rootEntityId,
+    rootVersionId:
+      plan.currentVersions.find(
+        ({ entityId }) => entityId === plan.rootEntityId,
+      )?.versionId ?? panic("Copied root has no current version"),
     entityIdsBySearchIndexOwner: plan.entityIdsBySearchIndexOwner,
     copiedEntities: plan.copiedEntities,
     copiedField: plan.copiedField,
@@ -1859,3 +1866,20 @@ export const copyEntities = async ({
     nativeExtractionRunIds,
   });
 };
+
+/**
+ * Whether the rows of this copy are stored. A repeat under the same target id
+ * can own the entity id, so the version this copy minted is what identifies it.
+ */
+export const isEntityCopyStored = async (
+  tx: Transaction,
+  { rootVersionId }: Pick<CopyEntitiesResult, "rootVersionId">,
+): Promise<boolean> =>
+  // Withdrawn versions count: their rows still name the copied files.
+  (
+    await tx
+      .select({ id: entityVersions.id })
+      .from(entityVersions)
+      .where(eq(entityVersions.id, rootVersionId))
+      .limit(1)
+  ).length > 0;

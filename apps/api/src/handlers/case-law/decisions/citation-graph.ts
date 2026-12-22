@@ -18,6 +18,7 @@ import {
   CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT as CITATION_SUMMARY_SCAN_LIMIT,
   CASE_LAW_CITATION_TIMELINE_MAX_YEARS,
 } from "@stll/api-contract";
+import type { CitationTracking } from "@stll/api-contract/citation-tracking";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import { Temporal } from "@stll/time";
 
@@ -43,6 +44,10 @@ import type {
   CitationTreatment,
 } from "@/api/lib/case-law/citation-vocabulary";
 import { decisionCourtAbbreviation } from "@/api/lib/case-law/court-presentation";
+import {
+  decisionCitationTracking,
+  ecliOnlyCitationJurisdictions,
+} from "@/api/lib/case-law/decision-citation-tracking";
 import {
   canonicalRuleApplies,
   citationHostQueuedSql,
@@ -252,7 +257,10 @@ const withLanguageAlternates = async (
   return ({ languageGroupKey, courtId, ...decision }) => ({
     ...decision,
     courtAbbreviation: decisionCourtAbbreviation({ ...decision, courtId }),
-    languageAlternates: alternates.alternatesFor(languageGroupKey),
+    languageAlternates: alternates.alternatesFor({
+      id: decision.id,
+      languageGroupKey,
+    }),
   });
 };
 
@@ -589,6 +597,11 @@ export const listDecisionCitationsHandler = async ({
       toRelatedDecision,
       query: cursorQuery,
     }),
+    tracking: decisionCitationTracking(subject.country)[query.direction],
+    linkedOnlyByEcli: ecliOnlyCitationJurisdictions(
+      subject.country,
+      query.direction,
+    ),
     doctrineAvailability: doctrineAvailable
       ? ("available" as const)
       : ("unavailable" as const),
@@ -936,9 +949,12 @@ export const summarizeDecisionCitationsHandler = async ({
   const precision = isExact
     ? { status: "exact" as const }
     : { status: "bounded" as const, capped };
+  const tracking = decisionCitationTracking(subject.country);
   return {
     ...summary,
     precision,
+    incomingTracking: tracking.incoming,
+    outgoingTracking: tracking.outgoing,
   };
 };
 
@@ -1110,7 +1126,7 @@ export const decisionCitationSummaryQuery = ({
           canonical,
         ),
       )
-      .groupBy(...Object.values(columns))
+      .groupBy(() => [...Object.values(columns)])
       .orderBy(
         desc(citingDecision.citationAuthority),
         sql`${citingDecision.decisionDate} DESC NULLS LAST`,
@@ -1288,6 +1304,11 @@ export type LeadingCitationRow = {
   decision: RankedRelatedDecision;
 };
 
+type LeadingCitations = {
+  items: LeadingCitationRow[];
+  tracking: CitationTracking;
+};
+
 type ListLeadingCitationsOptions = {
   subject: RedistributableDecisionSubject;
   query: ListLeadingCitationsQuery;
@@ -1322,7 +1343,7 @@ END`;
 export const listLeadingCitationsHandler = async ({
   subject,
   query,
-}: ListLeadingCitationsOptions): Promise<{ items: LeadingCitationRow[] }> => {
+}: ListLeadingCitationsOptions): Promise<LeadingCitations> => {
   const { countries, tx } = subject;
   const work = await decisionWorkOf(subject);
   const window = workCitationStream({
@@ -1436,5 +1457,6 @@ export const listLeadingCitationsHandler = async ({
       treatment: treatmentOf(row.polarity),
       decision: toRelatedDecision(row.decision),
     })),
+    tracking: decisionCitationTracking(subject.country)[query.direction],
   };
 };

@@ -55,6 +55,10 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   staticRoute("/knowledge/styles"),
   staticRoute("/knowledge/templates"),
   staticRoute("/knowledge/tools"),
+  // The page names its chat in the address once it has opened it.
+  staticRoute("/knowledge/tools/skills/new", {
+    expectation: { kind: "settles" },
+  }),
   staticRoute("/knowledge/workflows"),
   staticRoute("/settings", {
     expectation: { kind: "redirectsTo", to: "/settings/account/profile" },

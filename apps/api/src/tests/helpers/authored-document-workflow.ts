@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import { deepStrictEqual, ok } from "node:assert";
 
+import { extractDocxText } from "@stll/folio-core/server";
+
 import { entities, fields, properties } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import update from "@/api/handlers/organization-settings/letterhead/update";
@@ -18,6 +20,13 @@ import {
   nextHeader,
   readHeaders,
 } from "@/api/tests/helpers/letterhead-workflow";
+
+export const readAuthoredBody = async (bytes: Uint8Array) => {
+  const { paragraphs } = await extractDocxText(bytes);
+  return paragraphs
+    .filter(({ source }) => source === "body")
+    .map(({ text }) => text);
+};
 
 const authoredDocument = async (
   fixture: EntityWorkflow,
@@ -76,11 +85,17 @@ const authoredDocument = async (
     ok(row);
     return storedFile(row.file).bytes;
   };
-  const read = async () => {
+  const readDocuments = async () => {
     const result = [];
-    for (const { entityId, file } of await documents()) {
+    for (const { entityId, fieldId, file } of await documents()) {
       const { bytes, storedName } = storedFile(file);
-      result.push({ entityId, storedName, headers: await readHeaders(bytes) });
+      result.push({
+        entityId,
+        fieldId,
+        storedName,
+        headers: await readHeaders(bytes),
+        body: await readAuthoredBody(bytes),
+      });
     }
     return result;
   };
@@ -99,7 +114,11 @@ const authoredDocument = async (
   return {
     context,
     workspaceId,
-    read,
+    readDocuments,
+    read: async () =>
+      (await readDocuments()).map(
+        ({ fieldId: _fieldId, ...document }) => document,
+      ),
     readStoredFieldId,
     readBytes,
     replace,

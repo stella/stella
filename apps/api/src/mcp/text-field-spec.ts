@@ -1,3 +1,5 @@
+import { pushEach } from "@stll/collections";
+
 import type {
   McpStructuredTextField,
   McpTextFieldSpec,
@@ -45,7 +47,7 @@ export const runTextFieldSpecs = <TPayload>(
   const fields: McpStructuredTextField[] = [];
 
   for (const spec of specs) {
-    fields.push(...spec.collect(payload));
+    pushEach(fields, spec.collect(payload));
   }
 
   return fields;
@@ -91,30 +93,36 @@ export const nestTextFieldSpecs = <TOuter, TInner>(
  * this repo's `method-signature-style` lint rule forbids method shorthand in
  * type literals, so the cast is the sanctioned way to express this here.)
  */
-export const defineTextFieldSpec = <TPayload, TItem>(spec: {
+export const defineTextFieldSpec = <TPayload, TItem>({
+  path,
+  items: listItems,
+  scope,
+  read,
+  apply,
+}: {
   path: string;
   items: (payload: TPayload) => readonly TItem[];
   scope: (item: TItem, index: number) => string;
   read: (item: TItem, index: number) => string | null | undefined;
   apply: (item: TItem, value: string, index: number) => void;
 }): McpTextFieldSpec<TPayload> => ({
-  path: spec.path,
+  path,
   collect: (payload) => {
     const fields: McpStructuredTextField[] = [];
-    const items = spec.items(payload);
+    const items = listItems(payload);
     for (let index = 0; index < items.length; index += 1) {
       const item = items[index];
       if (item === undefined) {
         continue;
       }
-      const value = spec.read(item, index);
+      const value = read(item, index);
       if (typeof value !== "string" || value.length === 0) {
         continue;
       }
       fields.push({
-        apply: (next) => spec.apply(item, next, index),
+        apply: (next) => apply(item, next, index),
         value,
-        workspaceId: spec.scope(item, index),
+        workspaceId: scope(item, index),
       });
     }
     return fields;

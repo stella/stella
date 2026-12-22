@@ -7,23 +7,20 @@ import { aiAvailabilityOptions } from "@/lib/organization/ai-config-queries";
 
 type UseLazyDecisionAnalysisOptions = DecisionAnalysisKey & {
   documentReady: boolean;
-  sourceAllowsDerivedAi: boolean;
+  textAllowsDerivedAi: boolean;
   mode: "enabled" | "gated";
 };
 
 /** The reader and inspector share the authenticated, versioned lazy generation path. */
 export const useLazyDecisionAnalysis = ({
   documentReady,
-  sourceAllowsDerivedAi,
+  textAllowsDerivedAi,
   mode,
   ...key
 }: UseLazyDecisionAnalysisOptions) => {
   const user = useMaybeAuthenticatedUser();
   const eligible =
-    mode === "enabled" &&
-    user !== null &&
-    documentReady &&
-    sourceAllowsDerivedAi;
+    mode === "enabled" && user !== null && documentReady && textAllowsDerivedAi;
   const availability = useQuery({
     ...aiAvailabilityOptions({
       organizationId: user?.activeOrganizationId ?? "",

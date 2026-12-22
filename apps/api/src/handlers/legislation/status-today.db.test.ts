@@ -320,6 +320,27 @@ describe("a version's status is read from its window on today's date", () => {
     expect(statuses.get(repealed.id)).toBe("repealed");
   });
 
+  test.each([
+    { act: repealed, asOf: undefined },
+    { act: repealed, asOf: "2010-06-01" },
+    { act: draft, asOf: "2000-06-01" },
+  ])(
+    "an open window does not list a $act.stored act as in force (asOf $asOf)",
+    async ({ act, asOf }) => {
+      const page = await listStatutesHandler(
+        { country: "CZE", ...(asOf === undefined ? {} : { asOf }) },
+        legislationDb,
+      );
+      if (!("items" in page)) {
+        panic("statute list was refused");
+      }
+      expect(page.items.find(({ id }) => id === act.id)).toMatchObject({
+        status: act.expected,
+        validity: "unknown",
+      });
+    },
+  );
+
   describe.each(["pg-fts", "corpus-index"] as const)(
     "search over %s",
     (provider) => {

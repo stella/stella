@@ -1,3 +1,6 @@
+import { panic, Result } from "better-result";
+import { desc, eq } from "drizzle-orm";
+
 /**
  * Keeps the route proofs of a generation flip current: walks every route of
  * the generations a flip or a flip back would read, one census page at a
@@ -74,8 +77,7 @@
  * longer lets anyone walk, or whose index is missing or holds documents
  * PostgreSQL does not know, is set aside and named in the report.
  */
-import { panic, Result } from "better-result";
-import { desc, eq } from "drizzle-orm";
+import { minOf } from "@stll/collections";
 
 import {
   corpusIndexGenerationFlips,
@@ -581,7 +583,7 @@ const takeRange = (
       ? []
       : [dueAt(report) - at],
   );
-  const due = waits.length === 0 ? null : Math.max(Math.min(...waits), 0);
+  const due = waits.length === 0 ? null : Math.max(minOf(waits), 0);
   // A page in flight may lay out its pass's ranges or end its route's pass,
   // giving a waiting worker a range at once, so the worker waits for it, or
   // for the next route due, whichever comes first.

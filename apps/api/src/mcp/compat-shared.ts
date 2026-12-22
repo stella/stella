@@ -91,7 +91,7 @@ export const jurisdictionsNotSearchedField = (
 
 export type CompatSearchPosition = {
   /**
-   * Three states, as in the corpus sub-cursors: a string continues the
+   * Three states: a string continues the
    * matter-knowledge provider, `undefined` is its first page, and `null` means
    * its pages ended on an earlier call.
    */

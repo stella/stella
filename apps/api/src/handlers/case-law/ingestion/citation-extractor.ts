@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] Appending identifiers individually preserves their order before normalization.
 // parser-output-unchanged: [case-law-citations] Single-edition documents retain the same citation scopes, scan order and annotations.
 // parser-output-unchanged: [case-law-reviews] Review extraction reads the same primary sections.
 // parser-output-unchanged: [case-law-citations] only publisher record references are exempt from self-citation; no existing decision carries one.
@@ -37,6 +38,7 @@ import {
   type CitationScopesRejectedError,
   indexCitationScopes,
 } from "@stll/case-law-parsers/citation-scopes";
+import { pushEach } from "@stll/collections";
 import {
   CZ_FILE_NUMBER_PREFIX_SOURCE,
   stripCitationPrefix,
@@ -1656,7 +1658,7 @@ export const decisionIdentifiersFromMetadata = ({
       : []),
   ];
   if (identifiers !== undefined) {
-    candidates.push(...identifiers);
+    pushEach(candidates, identifiers);
   }
   const normalizedCaseNumber = normalizeDecisionIdentifierIn(
     jurisdiction,

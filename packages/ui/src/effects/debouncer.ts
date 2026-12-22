@@ -64,7 +64,7 @@ export const createDebouncer = <
   let leading = initialLeading;
   let maxWait = normalizeMaxWait(wait, initialMaxWait);
   let cancelTimer: (() => void) | null = null;
-  let pendingArgs: TArgs | null = null;
+  let pending: (() => TResult) | null = null;
   let burstStart: number | null = null;
   let lastResult: TResult | undefined;
 
@@ -78,13 +78,13 @@ export const createDebouncer = <
 
   const fire = (): TResult | undefined => {
     stopTimer();
-    const args = pendingArgs;
-    pendingArgs = null;
+    const run = pending;
+    pending = null;
     burstStart = null;
-    if (args === null) {
+    if (run === null) {
       return lastResult;
     }
-    lastResult = invoke(...args);
+    lastResult = run();
     return lastResult;
   };
 
@@ -110,13 +110,13 @@ export const createDebouncer = <
 
   const call = (...args: TArgs): TResult | undefined => {
     const currentTime = now();
-    if (leading && cancelTimer === null && pendingArgs === null) {
+    if (leading && cancelTimer === null && pending === null) {
       burstStart = currentTime;
       schedule(wait);
       lastResult = invoke(...args);
       return lastResult;
     }
-    pendingArgs = args;
+    pending = () => invoke(...args);
     burstStart ??= currentTime;
     if (maxWait !== undefined) {
       const elapsed = currentTime - burstStart;
@@ -132,18 +132,18 @@ export const createDebouncer = <
 
   const cancel = (): void => {
     stopTimer();
-    pendingArgs = null;
+    pending = null;
     burstStart = null;
   };
 
   const flush = (): TResult | undefined => {
-    if (pendingArgs === null) {
+    if (pending === null) {
       return lastResult;
     }
     return fire();
   };
 
-  const isPending = (): boolean => pendingArgs !== null;
+  const isPending = (): boolean => pending !== null;
 
   const updateConfig = (
     nextWait: number,

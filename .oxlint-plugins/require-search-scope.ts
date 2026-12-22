@@ -11,6 +11,7 @@ import type { Plugin, Variable } from "@oxlint/plugins";
 import { panic } from "better-result";
 
 import {
+  FUNCTION_NODE_TYPES,
   getImportedName,
   isAstNode,
   isIdentifier,
@@ -2212,12 +2213,6 @@ export default {
           return isApprovedSqlReference(tag);
         };
 
-        const FUNCTION_NODE_TYPES = new Set([
-          "ArrowFunctionExpression",
-          "FunctionDeclaration",
-          "FunctionExpression",
-        ]);
-
         const functionReturnExpressions = (
           functionNode: AstNode,
         ): unknown[] => {
@@ -2510,7 +2505,9 @@ export default {
               if (spreadElements === null) {
                 return null;
               }
-              elements.push(...spreadElements);
+              for (const item of spreadElements) {
+                elements.push(item);
+              }
               continue;
             }
             elements.push(element);
@@ -2776,7 +2773,9 @@ export default {
                   localHelper.parameterBindings,
                 );
                 if (helperPaths !== null) {
-                  paths.push(...helperPaths);
+                  for (const item of helperPaths) {
+                    paths.push(item);
+                  }
                 }
               }
               if (hasEligibleHelper) {

@@ -12,6 +12,7 @@ import {
   CHAT_MESSAGE_LINK_INTENT,
 } from "@stll/api-contract/chat-message-revisions";
 import type { ChatMessageAcceptedEdit } from "@stll/api-contract/chat-message-revisions";
+import { maxOf, minOf, pushEach } from "@stll/collections";
 
 import { markdownTextLeaves } from "@/components/chat/markdown-selection.logic";
 
@@ -58,7 +59,7 @@ const descendants = (root: MarkdownNode) => {
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     nodes.push(node);
     if ("children" in node) {
-      pending.push(...node.children.toReversed());
+      pushEach(pending, node.children.toReversed());
     }
   }
   return nodes;
@@ -845,7 +846,7 @@ const markRuns = ({
           }
           current = undefined;
           if ("children" in piece.node) {
-            runs.push(...runsIn(piece.node.children, piece.insideMark));
+            pushEach(runs, runsIn(piece.node.children, piece.insideMark));
           }
           break;
         default:
@@ -925,7 +926,7 @@ const formatMark = (context: FormatContext, action: MarkAction) => {
     ...unwrapEdits.flatMap((edit) => [edit.start, edit.end]),
     ...runs.flatMap((run) => [run.start, run.end]),
   ];
-  const span = { start: Math.min(...offsets), end: Math.max(...offsets) };
+  const span = { start: minOf(offsets), end: maxOf(offsets) };
   const expectedMarks = (char: FormattedChar) => {
     if (!contains(selection, char) || char.origin === "break") {
       return char.marks;

@@ -493,7 +493,7 @@ type DependencyPatch = {
 };
 
 type DependencyPatchesResult = {
-  /** By patched package name (`@libpdf/core`). */
+  /** By patched package name. */
   patches: ReadonlyMap<string, DependencyPatch>;
   errors: readonly string[];
 };
@@ -748,7 +748,9 @@ class StaticTree {
         continue;
       }
       files.add(current);
-      queue.push(...this.imports(current));
+      for (const item of this.imports(current)) {
+        queue.push(item);
+      }
     }
     this.closureCache.set(file, files);
     return files;
@@ -1382,7 +1384,9 @@ class StaticTree {
         stampedIn: [...stampedIn].toSorted(),
       });
     }
-    errors.push(...this.importErrors, ...this.schemaErrors);
+    for (const item of [...this.importErrors, ...this.schemaErrors]) {
+      errors.push(item);
+    }
     const registeredSources: RegisteredParserSource[] = [];
     const parserFiles = new Set<string>();
     const registryErrors: string[] = [];
@@ -1425,7 +1429,9 @@ class StaticTree {
         }
       }
     }
-    registryErrors.push(...this.importErrors);
+    for (const item of this.importErrors) {
+      registryErrors.push(item);
+    }
     return {
       owners,
       recordOwners,
@@ -1475,9 +1481,11 @@ class StaticTree {
         file: version.file,
       });
     }
-    errors.push(
-      ...[...this.importErrors].filter((error) => !reported.has(error)),
-    );
+    for (const item of [...this.importErrors].filter(
+      (error) => !reported.has(error),
+    )) {
+      errors.push(item);
+    }
     return { owners, errors };
   }
 }
@@ -1877,33 +1885,31 @@ export const readParserVersionCheck = ({
     headTree,
     requireDerivedOutputs,
   });
-  const errors = [
-    ...boundaryErrors(head, boundaries),
-    ...packageBoundaryErrors(packageBoundaries),
-    ...before.errors,
-    ...after.errors,
-    ...derived.errors,
-  ];
   const replay = readReplayDeclarations(head);
-  errors.push(...replay.errors);
-  errors.push(
-    ...identifierRetypeErrors(base, head, before.owners, after.owners),
-  );
   const hasNewUnchangedMarker = addedUnchangedMarker(base, head);
   const sharedRules = compareSharedTextRules({
     base: sharedRuleTree(baseTree, before.owners),
     head: sharedRuleTree(headTree, after.owners),
     hasNewUnchangedMarker,
   });
-  errors.push(
-    ...sharedRules.errors,
-    ...unregisteredReplaySources(replay.declarations, after.owners),
-  );
   const movedSources = movedParserSources(baseTree, headTree);
   const deletedReexports = deletedReexportModules(base, head);
   const basePatches = baseTree.dependencyPatches();
   const headPatches = headTree.dependencyPatches();
-  errors.push(...basePatches.errors, ...headPatches.errors);
+
+  const errors = [
+    ...boundaryErrors(head, boundaries),
+    ...packageBoundaryErrors(packageBoundaries),
+    ...before.errors,
+    ...after.errors,
+    ...derived.errors,
+    ...replay.errors,
+    ...identifierRetypeErrors(base, head, before.owners, after.owners),
+    ...sharedRules.errors,
+    ...unregisteredReplaySources(replay.declarations, after.owners),
+    ...basePatches.errors,
+    ...headPatches.errors,
+  ];
 
   const compare = (comparison: OwnerComparison): void => {
     const { key, label, previous, current, scope } = comparison;

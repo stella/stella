@@ -99,7 +99,7 @@ export const CaseDecisionInspectorView = ({
     decisionId,
     decisionUpdatedAt: decision?.updatedAt ?? "",
     documentReady: ast !== null,
-    sourceAllowsDerivedAi: decision?.source.allowsDerivedAi === true,
+    textAllowsDerivedAi: decision?.aiUse.text === true,
     mode: "enabled",
   });
   const analysisTree = (() => {

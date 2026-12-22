@@ -539,6 +539,7 @@
       "labelPickerEmpty": "Brak pasującej etykiety.",
       "labelPickerPlaceholder": "Etykieta",
       "matchCount": "{count, plural, one {Wyróżniono # dopasowanie w tym dokumencie.} few {Wyróżniono # dopasowania w tym dokumencie.} many {Wyróżniono # dopasowań w tym dokumencie.} other {Wyróżniono # dopasowania w tym dokumencie.}}",
+      "matchedOrganizationTermsHeading": "Terminy organizacji w tym dokumencie ({count})",
       "matchedWorkspaceTermsHeading": "Pasujące terminy obszaru roboczego ({count})",
       "noMatchesInDocument": "Żaden z Twoich terminów obszaru roboczego nie występuje w tym dokumencie.",
       "noText": "W tym dokumencie nie ma tekstu do anonimizacji. Jeśli to skan, najpierw uruchom rozpoznawanie tekstu.",

@@ -182,6 +182,7 @@
       "commandExited": "{command} (kod wyjścia {code})",
       "desktopSettingsSteps": "W stella desktop na swoim komputerze otwórz Ustawienia › Ogólne › Subskrypcje AI.",
       "errorLimitResetsAt": "Agent programistyczny na Twoim komputerze osiągnął limit użycia. Możesz spróbować ponownie po {time}.",
+      "fileMoved": "{from} → {to}",
       "limitReminderCancel": "Anuluj",
       "limitReminderNotify": "Powiadom mnie po odnowieniu",
       "limitReminderScheduled": "Powiadomimy Cię po {time}.",
@@ -489,6 +490,7 @@
       "resolve_comment": "Rozwiązywanie komentarza",
       "review_folder_consistency": "Sprawdzanie spójności folderu",
       "run-stella-query": "Odczytywanie danych sprawy",
+      "run_document_review": "Rozpocznij przegląd dokumentu",
       "run_playbook": "Uruchom playbook",
       "save_clause": "Zapisz klauzulę",
       "save_contact": "Zapisz kontakt",
@@ -505,12 +507,14 @@
       "search-chat-history": "Przeszukiwanie historii czatu",
       "search-memory": "Przeszukiwanie pamięci",
       "search-past-chats": "Przeszukiwanie poprzednich czatów",
+      "search_library": "Szukaj w bibliotece",
       "set_field_value": "Ustaw wartość pola",
       "set_practice_jurisdictions": "Ustaw jurysdykcje praktyki",
       "show_app": "Wyświetlanie widoku interaktywnego",
       "show_in_document": "Pokazywanie w dokumencie",
       "show_visual": "Wygenerowany widok",
       "skill-edit": "Edytuj",
+      "skill_build": "Aktualizowanie tworzenia umiejętności",
       "spawn_subagents": "Delegowanie do subagentów",
       "suggest_changes": "Przygotowywanie zmian w dokumencie",
       "suggest_template_fields": "Proponowanie pól szablonu",
@@ -807,6 +811,7 @@
     "noResultsHint": "Spróbuj mniej lub innych słów: pojęć, których użyłoby orzeczenie, a nie zdania, w którym zadaje się pytanie.",
     "openSource": "Otwórz źródło oryginalne",
     "retry": "Spróbuj ponownie",
+    "searchStopped": "Wyszukiwanie zatrzymało się przed ukończeniem, więc mogą istnieć wyniki, do których nie dotarło. Spróbuj zawęzić wyszukiwanie.",
     "share": "Udostępnij",
     "textLeftCorpus": "To orzeczenie nie jest już tutaj dostępne",
     "textPending": "Tekst orzeczenia jest wciąż pobierany",
@@ -992,6 +997,59 @@
   },
   "network": {
     "offline": "Offline · zmiany zsynchronizują się po połączeniu"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-mail",
+        "inApp": "W aplikacji",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Gdy Twoja organizacja opublikuje ogłoszenie.",
+          "title": "Ogłoszenia"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Gdy przepływ pracy czeka na Twoje zatwierdzenie.",
+          "title": "Zatwierdzenia"
+        },
+        "flowRunCompleted": {
+          "description": "Gdy uruchomiony przez Ciebie przepływ pracy się zakończy.",
+          "title": "Zakończone przepływy pracy"
+        },
+        "flowRunFailed": {
+          "description": "Gdy uruchomiony przez Ciebie przepływ pracy się nie powiedzie.",
+          "title": "Nieudane przepływy pracy"
+        },
+        "localRunLimitReset": {
+          "description": "Gdy agent programistyczny na Twoim komputerze może kontynuować czat, o który pytałeś.",
+          "title": "Agent może kontynuować"
+        },
+        "mention": {
+          "description": "Gdy ktoś wspomni o Tobie w komentarzu.",
+          "title": "Wzmianki"
+        },
+        "reportExportFailed": {
+          "description": "Gdy uruchomiony przez Ciebie eksport raportu się nie powiedzie.",
+          "title": "Nieudane eksporty raportów"
+        },
+        "reportExportSucceeded": {
+          "description": "Gdy uruchomiony przez Ciebie eksport raportu jest gotowy.",
+          "title": "Gotowe eksporty raportów"
+        },
+        "taskAssigned": {
+          "description": "Gdy ktoś przypisze Ci zadanie.",
+          "title": "Przypisane zadania"
+        }
+      },
+      "loadFailed": "Nie udało się wczytać Twoich ustawień powiadomień.",
+      "pushNotAllowed": "Powiadomienia push dla aplikacji stella nie są włączone na tym telefonie. Zezwól na powiadomienia w Ustawieniach, a potem wróć tutaj.",
+      "pushUnsupported": "Ta wersja aplikacji nie może odbierać powiadomień push.",
+      "saveFailed": "Nie udało się zapisać tego ustawienia. Spróbuj ponownie.",
+      "saveUnconfirmed": "Serwer nie odpowiedział, więc to ustawienie mogło nie zostać zapisane. Wczytaj ponownie, aby zobaczyć, co zostało zapisane."
+    },
+    "title": "Powiadomienia"
   },
   "palette": {
     "noResults": "Nic nie pasuje do „{query}”",

@@ -1,4 +1,11 @@
 import type { Block, HeadingBlock } from "@stll/legal-ast/document-ast";
+import { flattenInlineText } from "@stll/legal-ast/inline";
+import {
+  printRaisedIndices,
+  PROVISION_NUMBER_SOURCE,
+  provisionNumberText,
+} from "@stll/legal-ast/provision-numbering";
+import type { ProvisionNumbering } from "@stll/legal-ast/provision-numbering";
 import type { ProvisionUnit } from "@stll/legal-ast/provision-reference";
 import type { OutlineItem } from "@stll/ui/outline-rail";
 
@@ -39,8 +46,15 @@ type HeadingLines = {
  * A heading's lines as the publisher broke them, unfiltered: an index here
  * is the number of breaks the renderer counts to reach the same line.
  */
-const headingTextLines = (block: HeadingBlock): string[] =>
-  inlinesToPlainText(block.inlines).split("\n");
+const headingTextLines = (
+  block: HeadingBlock,
+  numbering: ProvisionNumbering,
+): string[] =>
+  (numbering === "raised"
+    ? // The search text keeps a raised index apart from the number before it.
+      printRaisedIndices(flattenInlineText(block.inlines, "search"))
+    : inlinesToPlainText(block.inlines)
+  ).split("\n");
 
 const ROMAN_NUMERAL_RE = /^[IVXLCDM]+$/u;
 
@@ -72,8 +86,11 @@ export const headingCase = (text: string): string => {
     .join(" ");
 };
 
-const headingLines = (block: HeadingBlock): HeadingLines | null => {
-  const raw = headingTextLines(block);
+const headingLines = (
+  block: HeadingBlock,
+  numbering: ProvisionNumbering,
+): HeadingLines | null => {
+  const raw = headingTextLines(block, numbering);
   const designationIndex = provisionHeadingLine(block)?.index ?? -1;
   const designation = raw[designationIndex];
   const ordered =
@@ -99,6 +116,7 @@ const headingLines = (block: HeadingBlock): HeadingLines | null => {
 
 export const outlineFromHeadings = (
   blocks: readonly Block[],
+  numbering: ProvisionNumbering = "plain",
 ): OutlineItem[] => {
   const headings = blocks.filter((block) => block.type === "heading");
   const depthByLevel = new Map(
@@ -109,7 +127,7 @@ export const outlineFromHeadings = (
   const items: OutlineItem[] = [];
 
   for (const heading of headings) {
-    const lines = headingLines(heading);
+    const lines = headingLines(heading, numbering);
     const depth = depthByLevel.get(heading.level);
 
     if (lines === null || depth === undefined) {
@@ -143,7 +161,7 @@ const PROVISION_UNITS = {
 export type ProvisionDesignation = {
   /** The designation as the document prints it (`§`, `Čl.`, `Art.`). */
   marker: string;
-  /** Digits plus any letter suffix, as printed: `265b`, `1a`. */
+  /** Digits plus any raised index and letter suffix, as printed: `265b`, `385¹`. */
   number: string;
   unit: ProvisionUnit;
 };
@@ -152,9 +170,19 @@ export type ProvisionDesignation = {
  * A provision designation opening a heading: `§ 265b`, `§265b`, `Čl. 10`,
  * `Art. 5a`, `par. 3`. Anchored at the start because that is where a
  * publisher puts it; whatever follows (a title on the same line) is not
- * part of the designation.
+ * part of the designation. Whether a raised index is part of it depends on
+ * how the publisher numbers provisions.
  */
-const PROVISION_DESIGNATION_RE = /^(§|[cč]l|art|par)\.?\s*(\d+[a-z]*)/iu;
+const designationPattern = (numbering: ProvisionNumbering): RegExp =>
+  new RegExp(
+    String.raw`^(§|[cč]l|art|par)\.?\s*(${PROVISION_NUMBER_SOURCE[numbering]})`,
+    "iu",
+  );
+
+const PROVISION_DESIGNATION_RE = {
+  plain: designationPattern("plain"),
+  raised: designationPattern("raised"),
+} as const satisfies Record<ProvisionNumbering, RegExp>;
 
 /** `par.` is the section sign spelled out, not an article. */
 const isSectionMarker = (marker: string): boolean =>
@@ -166,9 +194,10 @@ const isSectionMarker = (marker: string): boolean =>
  */
 export const parseProvisionDesignation = (
   label: string,
+  numbering: ProvisionNumbering,
 ): ProvisionDesignation | null => {
-  const trimmed = label.trim();
-  const match = PROVISION_DESIGNATION_RE.exec(trimmed);
+  const trimmed = provisionNumberText(label.trim(), numbering);
+  const match = PROVISION_DESIGNATION_RE[numbering].exec(trimmed);
   const designation = match?.[0];
   const number = match?.[2];
 
@@ -188,9 +217,8 @@ export const parseProvisionDesignation = (
   };
 };
 
-/** The designation a heading opens a provision with, and where it is stated. */
+/** The line a heading opens a provision with, and where it is stated. */
 export type ProvisionHeadingLine = {
-  designation: ProvisionDesignation;
   /** Index of the line among the heading's lines, in document order. */
   index: number;
   /** The line as printed: what the provision is named by. */
@@ -209,11 +237,10 @@ export type ProvisionHeadingLine = {
 export const provisionHeadingLine = (
   block: HeadingBlock,
 ): ProvisionHeadingLine | null => {
-  for (const [index, line] of headingTextLines(block).entries()) {
-    const designation = parseProvisionDesignation(line);
-
-    if (designation !== null) {
-      return { designation, index, text: line.trim() };
+  for (const [index, line] of headingTextLines(block, "plain").entries()) {
+    // Only whether the line opens a provision is read, which no numbering changes.
+    if (parseProvisionDesignation(line, "plain") !== null) {
+      return { index, text: line.trim() };
     }
   }
 
@@ -260,14 +287,17 @@ const descendantsOf = (
  */
 export const withProvisionRanges = (
   items: readonly OutlineItem[],
+  numbering: ProvisionNumbering,
 ): OutlineItem[] =>
   items.map((item, index) => {
-    if (parseProvisionDesignation(item.label) !== null) {
+    if (parseProvisionDesignation(item.label, numbering) !== null) {
       return item;
     }
 
     const provisions = descendantsOf(items, index)
-      .map((descendant) => parseProvisionDesignation(descendant.label))
+      .map((descendant) =>
+        parseProvisionDesignation(descendant.label, numbering),
+      )
       .filter((designation) => designation !== null);
 
     const first = provisions.at(0);
@@ -288,10 +318,12 @@ export const withProvisionRanges = (
  */
 export const statuteOutlineFromHeadings = (
   blocks: readonly Block[],
+  numbering: ProvisionNumbering,
 ): OutlineItem[] =>
-  withProvisionRanges(outlineFromHeadings(blocks)).filter(
+  withProvisionRanges(outlineFromHeadings(blocks, numbering), numbering).filter(
     (item) =>
-      parseProvisionDesignation(item.label) !== null || item.meta !== undefined,
+      parseProvisionDesignation(item.label, numbering) !== null ||
+      item.meta !== undefined,
   );
 
 /**

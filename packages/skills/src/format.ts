@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { pushEach } from "@stll/collections";
 import { createSha256 } from "@stll/sha256/bun";
 import { normalizeUnicode } from "@stll/text-normalize";
 
@@ -214,10 +215,24 @@ export const isOsMetadataPath = (path: string): boolean => {
 };
 
 /**
+ * Whether an import drops `path` (relative to the skill folder) without
+ * reporting it. A skill never stores a file there: its own export would lose
+ * the file on the way back in.
+ */
+export const isIgnoredSkillPackagePath = (path: string): boolean =>
+  isOsMetadataPath(path) || isReservedSkillPackagePath(path);
+
+/** Whether a skill may store a file at `path` and read it back from a package. */
+export const isStorableSkillResourcePath = (path: string): boolean =>
+  path.length <= SKILL_PACKAGE_LIMITS.resourcePathMaxChars &&
+  SKILL_PACKAGE_RESOURCE_PATH_PATTERN.test(path) &&
+  !isIgnoredSkillPackagePath(path);
+
+/**
  * Key two paths collide under: case-insensitive file systems (macOS, Windows)
  * and Unicode normalization would unpack them onto the same file.
  */
-const resourcePathCollisionKey = (path: string): string =>
+export const resourcePathCollisionKey = (path: string): string =>
   normalizeUnicode(path, "NFC").toLowerCase();
 
 export const SKILL_METADATA_REGISTRY = {
@@ -438,7 +453,7 @@ const collectPackageResources = ({
       "NFC",
     );
     // The manifest is read by the package reader; it is no file of the skill.
-    if (isOsMetadataPath(path) || isReservedSkillPackagePath(path)) {
+    if (isIgnoredSkillPackagePath(path)) {
       continue;
     }
     const skipReason = binarySkipReason({ content: file.content, path });
@@ -671,8 +686,9 @@ export const validateSkillPackage = ({
     });
   }
   if (!entrypointOnly) {
-    diagnostics.push(
-      ...missingReferenceDiagnostics({
+    pushEach(
+      diagnostics,
+      missingReferenceDiagnostics({
         body,
         paths,
         skippedPaths: [...skipped.map(({ path }) => path), ...skippedPaths],

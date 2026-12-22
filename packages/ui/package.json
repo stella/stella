@@ -1,6 +1,6 @@
 {
   "name": "@stll/ui",
-  "version": "0.124.6",
+  "version": "0.126.0",
   "description": "Stella's design system: bidi-aware React primitives built on Base UI, the dockable inspector pane, and the Tailwind v4 theme they are styled with.",
   "keywords": [
     "base-ui",
@@ -338,6 +338,7 @@
     "./hooks/use-mobile": "./src/hooks/use-mobile.ts",
     "./hooks/use-prefers-reduced-motion": "./src/hooks/use-prefers-reduced-motion.ts",
     "./hooks/use-viewport-width": "./src/hooks/use-viewport-width.ts",
+    "./editable-target": "./src/lib/editable-target.ts",
     "./file-picker": "./src/lib/file-picker.ts",
     "./lib/overlay-layer": "./src/lib/overlay-layer.ts",
     "./lib/utils": "./src/lib/utils.ts",
@@ -381,7 +382,7 @@
     "@stll/property-testing": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "@tailwindcss/postcss": "catalog:",
-    "@tanstack/react-virtual": "^3.15.0",
+    "@tanstack/react-virtual": "^3.15.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@types/react": "catalog:react19",

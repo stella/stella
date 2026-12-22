@@ -1,4 +1,5 @@
 // parser-output-unchanged: [pl-ncourt] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [pl-ncourt] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -63,6 +64,10 @@ import type {
   StoredRawReparseOutcome,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
@@ -2112,7 +2117,7 @@ const positionAliasOf = (
 
 type Built = {
   decisions: IngestionResult[];
-  itemBuildFailures: number;
+  itemBuildFailures: ItemBuildFailure[];
   supplements: DecisionSupplement[];
   read: number;
   aborted: boolean;
@@ -2126,7 +2131,7 @@ const buildRows = async (
   signal?: AbortSignal,
 ): Promise<Result<Built, AdapterFetchError>> => {
   const decisions: IngestionResult[] = [];
-  let itemBuildFailures = 0;
+  const itemBuildFailures: ItemBuildFailure[] = [];
   const supplements: DecisionSupplement[] = [];
   for (const [index, row] of rows.entries()) {
     if (signal?.aborted) {
@@ -2189,7 +2194,10 @@ const buildRows = async (
     }
     const captured = capturedResult.value;
     if (captured.type === "item_build_failed") {
-      itemBuildFailures += 1;
+      itemBuildFailures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        reference: captured.decision.sourceDocumentId ?? null,
+      });
       decisions.push(captured.decision);
       continue;
     }
@@ -2461,14 +2469,7 @@ const plNcourtFetchPage = async (
   const { decisions, itemBuildFailures, supplements, read } = built.value;
   return Result.ok({
     decisions,
-    ...(itemBuildFailures === 0
-      ? {}
-      : {
-          itemBuildFailures: {
-            type: "item_build_failed" as const,
-            count: itemBuildFailures,
-          },
-        }),
+    ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
     ...(supplements.length === 0 ? {} : { supplements }),
     sourceUrl: url,
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,

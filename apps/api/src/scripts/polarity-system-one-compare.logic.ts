@@ -16,6 +16,8 @@
 
 import { panic, Result, TaggedError } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 import type { POLARITY_READINGS } from "@/api/handlers/case-law/polarity/model-readings";
 import type { DecisionModelProvider } from "@/api/lib/ai-config";
 import {
@@ -891,7 +893,7 @@ export const renderComparisonReport = ({
   ];
 
   if (summary.llm !== null) {
-    lines.push(
+    pushEach(lines, [
       "## Generative tier",
       "",
       `- read: ${summary.llm.read}, failed: ${summary.llm.failed}`,
@@ -906,7 +908,7 @@ export const renderComparisonReport = ({
           `| ${row.label} | ${row.compared} | ${row.agreed} | ${rate(row.rate)} |`,
       ),
       "",
-    );
+    ]);
   }
 
   const examples = disagreements(rows, DISAGREEMENT_EXAMPLES);
@@ -919,7 +921,7 @@ export const renderComparisonReport = ({
     "",
   );
   if (examples.length > 0) {
-    lines.push(
+    pushEach(lines, [
       "| case | stored | decision model | confidence | citation | excerpt |",
       "| --- | --- | --- | ---: | --- | --- |",
       ...examples.map((row) => {
@@ -931,7 +933,7 @@ export const renderComparisonReport = ({
         return `| ${cell(row.caseNumber)} | ${row.stored} | ${read.polarity} | ${read.confidence.toFixed(2)} | ${cell(row.citationText)} | ${cell(row.excerpt)} |`;
       }),
       "",
-    );
+    ]);
   }
 
   return lines.join("\n");

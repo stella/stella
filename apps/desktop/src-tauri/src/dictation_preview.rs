@@ -16,7 +16,10 @@
   allow(dead_code, reason = "only builds with the speech engine show previews")
 )]
 
-use std::sync::Mutex;
+use std::sync::{
+  Mutex,
+  atomic::{AtomicBool, Ordering},
+};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, LogicalPosition, Manager, State};
@@ -310,8 +313,13 @@ pub fn start(app: &AppHandle) {
   apply(app, Preview::start);
 }
 
-pub fn text(app: &AppHandle, text: &str) {
-  apply(app, |preview| preview.text(text));
+/// Shows `text` unless its dictation was cancelled. Checked under the lock
+/// that ends one dictation's panel and starts the next, so a cancelled
+/// dictation still winding down never writes into the next one's.
+pub fn text(app: &AppHandle, text: &str, cancelled: &AtomicBool) {
+  apply(app, |preview| {
+    !cancelled.load(Ordering::SeqCst) && preview.text(text)
+  });
 }
 
 pub fn release(app: &AppHandle) {
@@ -344,6 +352,14 @@ pub fn cleaned_up(app: &AppHandle) {
 
 pub fn block(app: &AppHandle) {
   apply(app, Preview::block);
+}
+
+/// [`block`] from a dictation's transcription, under the same check as
+/// [`text`].
+pub fn block_unless(app: &AppHandle, cancelled: &AtomicBool) {
+  apply(app, |preview| {
+    !cancelled.load(Ordering::SeqCst) && preview.block()
+  });
 }
 
 pub fn end(app: &AppHandle) {
@@ -452,10 +468,15 @@ fn clamped(value: f64, low: f64, high: f64) -> f64 {
   value.min(high).max(low)
 }
 
-fn position(app: &AppHandle) -> Option<(LogicalPosition<f64>, Anchor)> {
-  crate::tray::status_icon_placement(app)
-    .map(|icon| placement(icon.frame, icon.screen))
-    .or_else(|| crate::window_placement::target_work_area(app).map(corner_placement))
+fn position(app: &AppHandle) -> Option<(WorkArea, LogicalPosition<f64>, Anchor)> {
+  let (screen, (origin, anchor)) = match crate::tray::status_icon_placement(app) {
+    Some(icon) => (icon.screen, placement(icon.frame, icon.screen)),
+    None => {
+      let area = crate::window_placement::target_work_area(app)?;
+      (area, corner_placement(area))
+    }
+  };
+  Some((screen, origin, anchor))
 }
 
 /// Creates the panel the first time it is needed; it is hidden, not closed,
@@ -497,16 +518,22 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
 /// the page reads it with the text.
 fn place(app: &AppHandle) {
   let placement = position(app);
-  if let (Some((_, anchor)), Some(state)) = (placement, app.try_state::<PreviewState>())
+  if let (Some((_, _, anchor)), Some(state)) =
+    (placement, app.try_state::<PreviewState>())
   {
     state.update(|preview| preview.set_anchor(anchor));
   }
   let Some(window) = window(app) else {
     return;
   };
-  if let Some((origin, _)) = placement {
+  if let Some((screen, origin, _)) = placement {
     crate::logging::best_effort(
-      window.set_position(origin),
+      crate::window_placement::place_window(
+        &window,
+        screen,
+        origin,
+        tauri::LogicalSize::new(WIDTH, HEIGHT),
+      ),
       "dictation preview could not be placed",
     );
   }
@@ -565,6 +592,7 @@ mod tests {
       y,
       width,
       height,
+      scale_factor: 1.0,
     }
   }
 

@@ -9,9 +9,13 @@ import {
 } from "@stll/api-contract";
 import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 import type { Money } from "@stll/api-contract/billing-money";
+import {
+  type SafeErrorBody,
+  safeHandlerErrorResponseSchema,
+  safeHandlerErrorResponseSchemas,
+} from "@stll/api-contract/handler-refusal";
 import type { ACCOUNT_EXPORT_SCOPES } from "@stll/api-contract/mcp";
 import type { ORGANIZATION_CREATE_SCOPE } from "@stll/api-contract/organization-create";
-import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 import { resourceMutationDigest } from "@stll/api-contract/realtime-mutation-digest";
 import type { FailureGrade } from "@stll/errors";
 import type { CentsAmount } from "@stll/money";
@@ -81,14 +85,8 @@ import {
   HandlerError,
 } from "@/api/lib/errors/tagged-errors";
 import type {
-  HandlerErrorAttachment,
-  HandlerErrorClaim,
   HandlerErrorCode,
-  HandlerErrorConfirmationDetail,
-  HandlerErrorMatter,
-  HandlerErrorMissingRequiredField,
   HandlerErrorStatusCode,
-  HandlerErrorValidationIssue,
 } from "@/api/lib/errors/tagged-errors";
 import { errorTag, unredactedErrorFields } from "@/api/lib/errors/utils";
 import {
@@ -106,6 +104,7 @@ import {
   fingerprintHttpRequest,
   runWithRequestReceipt,
 } from "@/api/lib/idempotency/request-receipts";
+import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import {
   publicReadTimeoutError,
   runPublicReadRequest,
@@ -330,6 +329,8 @@ type BaseHandlerContext<TConfig extends HandlerConfig = HandlerConfig> =
       actionSignal?: AbortSignal;
       /** Proof a model dispatch needs; set only for admitted finite work. */
       modelAdmission?: ModelDispatchAdmission;
+      /** Set for a keyed request whose handler commits its own receipt. */
+      requestReceipt?: HandlerRequestReceipt;
     };
 
 type RootHandlerContext<TConfig extends HandlerConfig = HandlerConfig> =
@@ -345,98 +346,10 @@ type SafeHandlerError =
   | HandlerError
   | UnhandledException;
 
-type SafeErrorBody = {
-  providerDiagnostic?: ProviderDiagnostic;
-  code?: HandlerErrorCode;
-  message: string;
-  /** Corrective next step for programmatic clients. */
-  hint?: string;
-  clause?: HandlerError["clause"];
-  contactUrl?: string;
-  retryable?: boolean;
-  /** Advised wait before retrying, in milliseconds. */
-  retryAfterMs?: number;
-  /** Field-scoped reasons the request was rejected. */
-  issues?: HandlerErrorValidationIssue[];
-  /** Matter destination for a scope correction the caller may follow. */
-  workspaceId?: string;
-  /**
-   * Structured fields surfaced on specific error responses. Today
-   * only the 402 UsageLimitExceeded path uses them so the
-   * frontend can render an "x of y units left" modal without
-   * parsing the human-readable message. Optional everywhere so
-   * other handlers don't have to populate them.
-   */
-  reason?: string;
-  required?: number;
-  available?: number;
-  /**
-   * Structured 409 detail when a queued run's estimated consumption
-   * needs an explicit go-ahead (see HandlerErrorConfirmationDetail).
-   */
-  confirmation?: HandlerErrorConfirmationDetail;
-  /**
-   * OAuth-style machine-readable error identifier surfaced on the
-   * agent-auth ID-JAG path (e.g. `login_required`,
-   * `interaction_required`, `issuer_not_enabled`). Optional everywhere.
-   */
-  error?: string;
-  /**
-   * Step-up ceremony fields on an ID-JAG `interaction_required`. Per the
-   * pinned guide `claim` carries ceremony fields only; the registration
-   * handles below ride at the top level (spread from the error's `stepUp`),
-   * mirroring the `service_auth` registration envelope. Optional everywhere.
-   */
-  claim?: HandlerErrorClaim;
-  registration_id?: string;
-  registration_type?: string;
-  claim_url?: string;
-  claim_token?: string;
-  claim_token_expires?: string;
-  post_claim_scopes?: string[];
-  /** Every required field a rejected fill was missing, in full (see
-   *  HandlerErrorMissingRequiredField). Optional everywhere. */
-  requiredFields?: HandlerErrorMissingRequiredField[];
-  /** The matters a refusal is about, by id and name (see HandlerErrorMatter).
-   *  Optional everywhere. */
-  matters?: HandlerErrorMatter[];
-  /** The files a request must choose between (see HandlerErrorAttachment).
-   *  Optional everywhere. */
-  attachments?: HandlerErrorAttachment[];
-};
-
-const safeHandlerErrorResponseSchema = v.looseObject({
-  message: v.string(),
-  code: v.optional(v.string()),
-});
-
 const safeHandlerErrorOrStatusTextResponseSchema = v.union([
   safeHandlerErrorResponseSchema,
   v.string(),
 ]);
-
-type SafeHandlerErrorResponseSchemas<TErrorSchema extends AnySchema> = Readonly<
-  Record<HandlerErrorStatusCode, TErrorSchema>
->;
-
-const safeHandlerErrorResponseSchemas = <TErrorSchema extends AnySchema>(
-  errorSchema: TErrorSchema,
-): SafeHandlerErrorResponseSchemas<TErrorSchema> => ({
-  400: errorSchema,
-  401: errorSchema,
-  402: errorSchema,
-  403: errorSchema,
-  404: errorSchema,
-  409: errorSchema,
-  413: errorSchema,
-  422: errorSchema,
-  426: errorSchema,
-  428: errorSchema,
-  429: errorSchema,
-  500: errorSchema,
-  502: errorSchema,
-  503: errorSchema,
-});
 
 const SAFE_HANDLER_ERROR_RESPONSE_SCHEMAS = safeHandlerErrorResponseSchemas(
   safeHandlerErrorResponseSchema,
@@ -1360,11 +1273,13 @@ export const runCheckedScopedHandler = async <
                 params: ctx.params,
                 query: ctx.query,
               }),
-              run: async (scopedDb) =>
+              commit: config.idempotency?.commit ?? "receipt",
+              run: async (scopedDb, requestReceipt) =>
                 await run({
                   ...ctx,
                   scopedDb,
                   safeDb: safeDbFromScoped(scopedDb),
+                  ...(requestReceipt === undefined ? {} : { requestReceipt }),
                 }),
               responseStatus: () => responseSet.status ?? 200,
             }),

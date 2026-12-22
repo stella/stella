@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -34,7 +35,8 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
-import { useResourceQuery } from "@/lib/workspace-realtime";
+import { resourceMutation, useResourceQuery } from "@/lib/workspace-realtime";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
@@ -186,6 +188,7 @@ const useBillingDraftsQueries = ({
 export const BillingDraftsCard = () => {
   const t = useTranslations();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
+  const queryClient = useQueryClient();
   const canEdit = usePermissions({ organizationSettings: ["update"] });
   const [client, setClient] = useState<{
     id: NonNullable<BillingConfigurationUpdate["clientId"]>;
@@ -209,11 +212,10 @@ export const BillingDraftsCard = () => {
     editingId: editing?.id,
     editingRevision,
   });
-  const mutation = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "organization-settings.billing-drafts.update",
-    },
+  const saveBillingDrafts = resourceMutation({
+    mutation: "updateBillingDraftSettings",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (body: BillingConfigurationUpdate) =>
       await invokeCapability(
         "organization-settings.billing-drafts.update",
@@ -230,7 +232,14 @@ export const BillingDraftsCard = () => {
             ),
           ),
       ),
-    invalidate: billingDraftKeys.all(),
+  });
+  const mutation = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "organization-settings.billing-drafts.update",
+    },
+    mutationFn: saveBillingDrafts,
+    saveOrder: SETTINGS_SAVE_ORDER.billingDrafts,
     errorToast: { title: t("errors.actionFailed") },
   });
   const card = (controls: ReactNode) => (
@@ -490,18 +499,25 @@ const BillingKnowledgeEditor = ({
   const t = useTranslations();
   const flight = useSingleFlight();
   const [editorRevision, setEditorRevision] = useState(0);
-  const save = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "skills.resources.update",
-    },
+  const queryClient = useQueryClient();
+  const saveFile = resourceMutation({
+    mutation: "updateSkillResource",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async ({ skillId, ...body }: KnowledgeSave) =>
       await invokeCapability("skills.resources.update", async (request) =>
         unwrapApiResponse(
           await api.skills({ skillId }).resources.patch(body, request),
         ),
       ),
-    invalidate: billingDraftKeys.all(),
+  });
+  const save = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "skills.resources.update",
+    },
+    mutationFn: saveFile,
+    saveOrder: SETTINGS_SAVE_ORDER.billingDrafts,
     errorToast: { title: t("errors.actionFailed") },
     onSuccess: onClose,
     onError: () => setEditorRevision((revision) => revision + 1),

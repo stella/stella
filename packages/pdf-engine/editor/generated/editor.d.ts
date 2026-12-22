@@ -6,6 +6,9 @@
 export class DocumentEditor {
   free(): void;
   [Symbol.dispose](): void;
+  annotationsAllowed(): boolean;
+  appendEvidence(): Uint8Array;
+  appendMarks(): Uint8Array;
   append(): Uint8Array;
   /**
    * The attachment writer supplies the name tree, MIME name and relationship.
@@ -19,6 +22,9 @@ export class DocumentEditor {
     relationship: string,
     date: string,
   ): void;
+  canAppend(): boolean;
+  certification(): number | undefined;
+  evidence(key: string, bytes: Uint8Array | number[]): void;
   invoice(
     title: string,
     lang: string,
@@ -44,9 +50,13 @@ export class DocumentEditor {
     contents?: string | null,
     author?: string | null,
   ): void;
+  needsAppearances(): boolean;
   constructor(bytes: Uint8Array | number[], pages?: number | null);
+  prepareForm(): void;
   save(): Uint8Array;
   scrub(date: string): Uint8Array;
+  signingId(id: Uint8Array | number[]): void;
+  stampPage(index: number): Float64Array | undefined;
   /**
    * The caller also checks the raw source for signatures in older revisions.
    */
@@ -172,6 +182,37 @@ export class RasterPdf {
   constructor();
 }
 
+export class SignatureField {
+  free(): void;
+  [Symbol.dispose](): void;
+  font(
+    editor: DocumentEditor,
+    resource: string,
+    name: string,
+    file: Uint8Array | number[],
+    cmap: Uint8Array | number[],
+    metrics: Float64Array | number[],
+    widths: Uint32Array | number[],
+  ): void;
+  constructor();
+  offset(): number;
+  reserve(
+    editor: DocumentEditor,
+    capacity: number,
+    date: string,
+    reason: string,
+    location: string,
+  ): Uint8Array;
+  stamp(
+    editor: DocumentEditor,
+    page: number,
+    bounds: Float64Array | number[],
+    size: Float64Array | number[],
+    matrix: Float64Array | number[],
+    commands: Uint8Array | number[],
+  ): void;
+}
+
 /**
  * Text and CSV previews use the application's existing shaping and subsetting.
  * Only generated text commands and trusted subset fonts cross this boundary.
@@ -289,8 +330,12 @@ export interface InitOutput {
     b: number,
     c: number,
   ) => void;
+  readonly __wbg_signaturefield_free: (a: number, b: number) => void;
   readonly __wbg_textpdf_free: (a: number, b: number) => void;
+  readonly documenteditor_annotationsAllowed: (a: number) => number;
   readonly documenteditor_append: (a: number, b: number) => void;
+  readonly documenteditor_appendEvidence: (a: number, b: number) => void;
+  readonly documenteditor_appendMarks: (a: number, b: number) => void;
   readonly documenteditor_attach: (
     a: number,
     b: number,
@@ -306,6 +351,16 @@ export interface InitOutput {
     l: number,
     m: number,
     n: number,
+  ) => void;
+  readonly documenteditor_canAppend: (a: number) => number;
+  readonly documenteditor_certification: (a: number) => number;
+  readonly documenteditor_evidence: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
   ) => void;
   readonly documenteditor_invoice: (
     a: number,
@@ -349,12 +404,14 @@ export interface InitOutput {
     l: number,
     m: number,
   ) => void;
+  readonly documenteditor_needsAppearances: (a: number) => number;
   readonly documenteditor_new: (
     a: number,
     b: number,
     c: number,
     d: number,
   ) => void;
+  readonly documenteditor_prepareForm: (a: number, b: number) => void;
   readonly documenteditor_protected: (a: number) => number;
   readonly documenteditor_save: (a: number, b: number) => void;
   readonly documenteditor_scrub: (
@@ -363,6 +420,13 @@ export interface InitOutput {
     c: number,
     d: number,
   ) => void;
+  readonly documenteditor_signingId: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+  ) => void;
+  readonly documenteditor_stampPage: (a: number, b: number, c: number) => void;
   readonly encodedCopy: (
     a: number,
     b: number,
@@ -450,6 +514,51 @@ export interface InitOutput {
   ) => void;
   readonly rasterpdf_finish: (a: number, b: number) => void;
   readonly rasterpdf_new: (a: number) => void;
+  readonly signaturefield_font: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+    k: number,
+    l: number,
+    m: number,
+    n: number,
+    o: number,
+  ) => void;
+  readonly signaturefield_new: () => number;
+  readonly signaturefield_offset: (a: number) => number;
+  readonly signaturefield_reserve: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+  ) => void;
+  readonly signaturefield_stamp: (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+    g: number,
+    h: number,
+    i: number,
+    j: number,
+    k: number,
+    l: number,
+  ) => void;
   readonly textpdf_beginRun: (a: number) => void;
   readonly textpdf_font: (
     a: number,

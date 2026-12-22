@@ -1,5 +1,13 @@
 # @stll/ai-catalog
 
+## 0.30.0
+
+### Minor Changes
+
+- [#11989](https://github.com/stella/stella/pull/11989) [`e99d459`](https://github.com/stella/stella/commit/e99d4593f9c334ef5c14898ab98ae5aba6e37041) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Derive Gemini thinking levels from the supported efforts of the offered Google models, including XHIGH.
+
+- [#12016](https://github.com/stella/stella/pull/12016) [`e3ad295`](https://github.com/stella/stella/commit/e3ad2951d940dd1748154db41c6b4187af426143) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh Text Arena ratings, rank, vote counts and confidence bounds for the published model catalog.
+
 ## 0.29.0
 
 ### Minor Changes

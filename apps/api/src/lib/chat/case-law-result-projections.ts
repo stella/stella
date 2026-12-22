@@ -20,7 +20,7 @@ import type { SearchTotal } from "@stll/api-contract/search";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import { AGENT_CASE_LAW_SEARCH_WARNING_CODES } from "../case-law/search-warnings";
-import { SEARCH_PAGINATION_OUTCOME_SCHEMA } from "../search/pagination-outcome-projection";
+import { SEARCH_PAGINATION_OUTCOME_PROJECTION_SCHEMA } from "../search/pagination-outcome-projection";
 import { CASE_LAW_COURT_PROJECTION } from "./case-law-court-projection";
 import {
   contentText,
@@ -113,6 +113,8 @@ const caseLawSearchIdentityFields = {
   url: v.nullable(publicUrl()),
   source_url: v.optional(publicUrl()),
   ...DECISION_REFERENCE.entries,
+  // The released numeric field uses 0 for an unknown count. The agent
+  // receives citation_counts_unread for the affected countries.
   citationCount: v.number(),
   // `ln(1 + weighted citations)`, the score the ranking blends in.
   citationAuthority: v.number(),
@@ -216,7 +218,9 @@ export const SEARCH_CASE_LAW_PROJECTION = v.union([
       // memory of what earlier pages emitted, so the deduplication `results`
       // carries is within the page; a caller paging keys on `decisionId`.
       nextCursor: v.nullable(passthroughId()),
-      paginationOutcome: v.optional(SEARCH_PAGINATION_OUTCOME_SCHEMA),
+      paginationOutcome: v.optional(
+        SEARCH_PAGINATION_OUTCOME_PROJECTION_SCHEMA,
+      ),
       // One entry per `queries[]` entry, in the same order. Per query rather than
       // per call because each phrasing is interpreted on its own: one may carry
       // function words and another none.
@@ -228,7 +232,9 @@ export const SEARCH_CASE_LAW_PROJECTION = v.union([
           // The words this phrasing actually required, itself a valid query:
           // send it back as a `queries` entry to repeat the same search.
           queryUsed: v.string(),
-          paginationOutcome: v.optional(SEARCH_PAGINATION_OUTCOME_SCHEMA),
+          paginationOutcome: v.optional(
+            SEARCH_PAGINATION_OUTCOME_PROJECTION_SCHEMA,
+          ),
           // When few decisions hold every word: decisions holding each word
           // alone (estimates) and all of them, so the rare word shows.
           termDecisionCounts: v.optional(

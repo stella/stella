@@ -19,6 +19,7 @@ import {
   beforeAll,
   describe,
   expect,
+  onTestFinished,
   test,
 } from "bun:test";
 import {
@@ -37,6 +38,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { createDetached } from "@stll/errors";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import {
   FAKE_CODEX_VERSION,
@@ -99,6 +101,9 @@ const MCP_TOKEN = "run-token-123";
 /** The computer's package cache; the turn never creates it. */
 const CACHE_DIR = path.join(tmpdir(), "stella-agent-package-cache");
 
+/** A member's global git config. */
+const HOME_IDENTITY = "[user]\n\tname = Home\n\temail = home@example.test\n";
+
 const cleanups: (() => void)[] = [];
 const backgroundErrors: unknown[] = [];
 afterEach(() => {
@@ -142,6 +147,7 @@ const harnessFor = (
     protocolLog: PROTOCOL_LOG_OFF,
     codexHome,
     environment: {
+      HOME: root,
       ...environment,
       FAKE_HARNESS_LOG: logPath,
       PATH: process.env["PATH"] ?? "",
@@ -185,6 +191,8 @@ const harnessFor = (
       .filter((line) => line.startsWith('{"startup":')).length;
   return {
     adapter,
+    /** The member's home, as the harness is given it. */
+    home: environment["HOME"] ?? root,
     codexHome,
     workspaceDir,
     logPath,
@@ -199,6 +207,12 @@ const transcript: ModelMessage[] = [
   { role: "assistant", content: "There are two folders." },
   { role: "user", content: "Search both." },
 ];
+
+/** The key Codex finds a folder by: on Windows, ASCII letters in lower case. */
+const projectKey = (folder: string) =>
+  process.platform === "win32"
+    ? folder.replaceAll(/[A-Z]+/gu, (letters) => letters.toLowerCase())
+    : folder;
 
 const turnInput = (
   workspaceDir: string,
@@ -231,8 +245,9 @@ const turnInput = (
 const start = async (
   scenario: FakeScenario,
   overrides: Partial<HarnessTurnInput> = {},
+  environment: Readonly<Record<string, string>> = {},
 ) => {
-  const harness = harnessFor(scenario);
+  const harness = harnessFor(scenario, FAST_CAPACITY_RETRY, environment);
   const started = await harness.adapter.startTurn(
     turnInput(harness.workspaceDir, overrides),
   );
@@ -360,6 +375,12 @@ describe("Codex adapter over a stdio app-server", () => {
       approvalPolicy: "untrusted",
       sandbox: "workspace-write",
       config: {
+        projects: {
+          [projectKey(workspaceDir)]: { trust_level: "untrusted" },
+          [projectKey(realpathSync(workspaceDir))]: {
+            trust_level: "untrusted",
+          },
+        },
         // At Ask Codex cannot pause a search for approval, so its web
         // search is off.
         web_search: "disabled",
@@ -387,6 +408,43 @@ describe("Codex adapter over a stdio app-server", () => {
       boundary: harnessBoundary("turn-1"),
     });
   });
+
+  test.each([
+    ["starts", "tool_calls", { type: "fresh" }],
+    [
+      "resumes",
+      "resume_ok",
+      { type: "resume", sessionId: harnessSessionId(FAKE_RESUMED_THREAD_ID) },
+    ],
+  ] as const)(
+    "a thread that %s takes no settings from the run's folder or any folder above it",
+    async (_how, scenario, continuation) => {
+      const { received, workspaceDir } = await run(scenario, {
+        overrides: { continuation },
+      });
+      const opened = received().find(
+        ({ method }) => method === "thread/start" || method === "thread/resume",
+      );
+      const { config } = v.parse(
+        v.object({
+          config: v.object({ projects: v.record(v.string(), v.unknown()) }),
+        }),
+        opened?.params,
+      );
+      for (const spelling of [workspaceDir, realpathSync(workspaceDir)]) {
+        let folder = spelling;
+        while (folder !== path.dirname(folder)) {
+          expect(config.projects[projectKey(folder)]).toEqual({
+            trust_level: "untrusted",
+          });
+          folder = path.dirname(folder);
+        }
+        expect(config.projects[projectKey(folder)]).toEqual({
+          trust_level: "untrusted",
+        });
+      }
+    },
+  );
 
   test("registers the browser steps that may wait on the member as plain calls only, outside code mode, and the rest where scripts reach them", async () => {
     const browser = {
@@ -581,6 +639,118 @@ describe("Codex adapter over a stdio app-server", () => {
     expect(harness.received().map(({ method }) => method)).not.toContain(
       "thread/start",
     );
+  });
+
+  /** The git config each thread was started with. */
+  const gitConfigs = (received: readonly { params?: unknown }[]) =>
+    received.flatMap(({ params }) => {
+      const parsed = v.safeParse(
+        v.object({
+          config: v.object({
+            "shell_environment_policy.set.GIT_CONFIG_GLOBAL": v.string(),
+          }),
+        }),
+        params,
+      );
+      return parsed.success
+        ? [
+            parsed.output.config[
+              "shell_environment_policy.set.GIT_CONFIG_GLOBAL"
+            ],
+          ]
+        : [];
+    });
+  const removed = async (file: string) => {
+    await waitForExternalState({
+      description: "the run's git config folder is removed",
+      read: () => (existsSync(path.dirname(file)) ? null : true),
+    });
+  };
+
+  test.each(["text", "crash"] as const)(
+    "a protected run's git config goes once its server has (%s)",
+    async (scenario) => {
+      const harness = harnessFor(scenario);
+      writeFileSync(path.join(harness.home, ".gitconfig"), HOME_IDENTITY);
+      const started = await harness.adapter.startTurn(
+        turnInput(harness.workspaceDir, {
+          unreadablePaths: [harness.codexHome],
+        }),
+      );
+      const turn = started.unwrap();
+      await collect(turn).done;
+      await turn.dispose();
+      const [file = panic("no git config"), ...others] = gitConfigs(
+        harness.received(),
+      );
+      expect(others).toEqual([]);
+      expect(path.basename(path.dirname(file))).toStartWith("stella-git-");
+      await removed(file);
+    },
+  );
+
+  test("a protected run's git config stays while its server runs, the chat's next turn included", async () => {
+    const { adapter, codexHome, home, received, workspaceDir } = harnessFor(
+      "background_terminal_next_waits",
+    );
+    writeFileSync(path.join(home, ".gitconfig"), HOME_IDENTITY);
+    const protectedRun = { unreadablePaths: [codexHome] };
+    const first = await adapter.startTurn(
+      turnInput(workspaceDir, protectedRun),
+    );
+    const turn = first.unwrap();
+    await collect(turn).done;
+    const live = (await turn.release()) ?? panic("no live session");
+    const started = await adapter.startTurn(
+      turnInput(workspaceDir, {
+        ...protectedRun,
+        continuation: { type: "live", session: live },
+      }),
+    );
+    const next = started.unwrap();
+    const [file = panic("no git config"), ...others] = gitConfigs(received());
+    expect(others).toEqual([]);
+    // The next turn waits for its interrupt, so the server still runs.
+    expect(readFileSync(file, "utf-8")).toBe(
+      '[user]\n\tname = "Home"\n\temail = "home@example.test"\n',
+    );
+    const collected = collect(next);
+    await next.interrupt();
+    await collected.done;
+    expect(terminal(collected.events)?.type).toBe("turn.interrupted");
+    await next.dispose();
+    await removed(file);
+  });
+
+  test("a protected run that does not start leaves no git config behind", async () => {
+    const harness = harnessFor("text", FAST_CAPACITY_RETRY, {
+      FAKE_CODEX_PROFILE: "missing",
+    });
+    writeFileSync(path.join(harness.home, ".gitconfig"), HOME_IDENTITY);
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir, { unreadablePaths: [harness.codexHome] }),
+    );
+    expect(Result.isError(started)).toBe(true);
+    const [file = panic("no git config")] = gitConfigs(harness.received());
+    expect(file).not.toBe("/dev/null");
+    await removed(file);
+  });
+
+  test("a git that fails is reported, and the run goes on without an identity", async () => {
+    const harness = harnessFor("text");
+    writeFileSync(path.join(harness.home, ".gitconfig"), "[user\n");
+    const started = await harness.adapter.startTurn(
+      turnInput(harness.workspaceDir, { unreadablePaths: [harness.codexHome] }),
+    );
+    const turn = started.unwrap();
+    const { events, done } = collect(turn);
+    await done;
+    await turn.dispose();
+    expect(terminal(events)?.type).toBe("turn.completed");
+    expect(gitConfigs(harness.received())).toEqual(["/dev/null"]);
+    expect(backgroundErrors.splice(0)).toMatchObject([
+      { _tag: "GitIdentityError" },
+    ]);
   });
 
   test("asks the model for the run's reasoning effort on turn/start, and for none when the run leaves it to the harness", async () => {
@@ -2284,6 +2454,11 @@ describe("Codex items as chat parts", () => {
           changes: [
             { path: "drafts/lease.md", kind: "update" },
             { path: "drafts/notice.md", kind: "add" },
+            {
+              path: "drafts/annex.md",
+              kind: "move",
+              movedTo: "final/annex.md",
+            },
           ],
         },
       },
@@ -2876,6 +3051,16 @@ const ThreadItemTypes = v.object({
   }),
 });
 
+const PatchChangeKinds = v.object({
+  definitions: v.object({
+    PatchChangeKind: v.object({
+      oneOf: v.array(
+        v.object({ properties: v.record(v.string(), v.unknown()) }),
+      ),
+    }),
+  }),
+});
+
 const UserInputVariants = v.object({
   definitions: v.object({
     UserInput: v.object({ oneOf: v.array(v.looseObject({})) }),
@@ -2921,6 +3106,226 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   describe.skipIf(process.platform !== "darwin")("macOS file access", () => {
+    /**
+     * Runs commands in the installed CLI's sandbox, under the profile and the
+     * shell environment the adapter starts a thread with. The turn stays open
+     * until the test ends, as what the adapter keeps for it goes with it.
+     */
+    const sandboxedCommand = async ({
+      codexHome,
+      home = codexHome,
+      overrides,
+    }: {
+      codexHome: string;
+      /** The member's home, as the commands see it. */
+      home?: string;
+      overrides: Partial<HarnessTurnInput> &
+        Pick<HarnessTurnInput, "cacheDir" | "workspaceDir">;
+    }) => {
+      const { received, turn } = await start("interrupt_queued", overrides, {
+        HOME: home,
+      });
+      onTestFinished(async () => await turn.dispose());
+      const { permissions, config } = v.parse(
+        v.object({
+          permissions: v.string(),
+          config: v.record(v.string(), v.unknown()),
+        }),
+        received().find(({ method }) => method === "thread/start")?.params,
+      );
+      const profile = v.parse(
+        v.object({
+          filesystem: v.record(v.string(), v.string()),
+          network: v.object({ enabled: v.boolean() }),
+        }),
+        config[`permissions.${permissions}`],
+      );
+      writeFileSync(
+        path.join(codexHome, "config.toml"),
+        [
+          `default_permissions = "${permissions}"`,
+          `[permissions.${permissions}.filesystem]`,
+          ...Object.entries(profile.filesystem).map(
+            ([key, mode]) => `${JSON.stringify(key)} = "${mode}"`,
+          ),
+          `[permissions.${permissions}.network]`,
+          `enabled = ${String(profile.network.enabled)}`,
+          // What Codex makes of it for a command the member approved: every
+          // path opens but the denied ones, and nothing reopens inside those.
+          "[permissions.approved.filesystem]",
+          '":root" = "write"',
+          ...Object.entries(profile.filesystem).flatMap(([key, mode]) =>
+            mode === "deny" ? [`${JSON.stringify(key)} = "deny"`] : [],
+          ),
+          "[permissions.approved.network]",
+          `enabled = ${String(profile.network.enabled)}`,
+        ].join("\n"),
+      );
+      const setPrefix = "shell_environment_policy.set.";
+      const shellEnvironment = Object.fromEntries(
+        Object.entries(config).flatMap(([key, value]) =>
+          key.startsWith(setPrefix)
+            ? [[key.slice(setPrefix.length), v.parse(v.string(), value)]]
+            : [],
+        ),
+      );
+      expect(shellEnvironment["TMPDIR"]).toBe(overrides.cacheDir);
+      const runIn = (profileName: string, args: string[]) =>
+        Bun.spawnSync(
+          [
+            codex ?? "",
+            "sandbox",
+            "--permission-profile",
+            profileName,
+            "--",
+            ...args,
+          ],
+          {
+            cwd: overrides.workspaceDir,
+            env: {
+              HOME: home,
+              CODEX_HOME: codexHome,
+              PATH: "/usr/bin:/bin",
+              ...shellEnvironment,
+            },
+            timeout: 5000,
+          },
+        );
+      return {
+        shellEnvironment,
+        command: (...args: string[]) => runIn(permissions, args),
+        approvedCommand: (...args: string[]) => runIn("approved", args),
+      };
+    };
+
+    // timeout: Each git command starts its own native sandbox process.
+    test.each([".gitconfig", ".config/git/config", null])(
+      "git knows the member's identity and nothing else of their config (%s)",
+      async (globalConfig) => {
+        const parent = mkdtempSync(path.join(realpathSync(root), "git-"));
+        const folderNamed = (name: string) => {
+          const folder = path.join(parent, name);
+          mkdirSync(folder);
+          return folder;
+        };
+        const workspaceDir = folderNamed("workspace");
+        const chats = folderNamed("runs");
+        const cacheDir = folderNamed("runs/cache");
+        const codexHome = folderNamed("codex-home");
+        const home = folderNamed("home");
+        if (globalConfig !== null) {
+          const file = path.join(home, globalConfig);
+          mkdirSync(path.dirname(file), { recursive: true });
+          writeFileSync(
+            file,
+            `${HOME_IDENTITY}[commit]\n\tgpgsign = true\n[alias]\n\tst = status\n`,
+          );
+        }
+        // `/usr/bin/git` only launches the installed git, after a slow lookup.
+        const git = Bun.spawnSync(["/usr/bin/xcrun", "--find", "git"])
+          .stdout.toString()
+          .trim();
+        const prepare = (...args: string[]) => {
+          const { exitCode, stderr } = Bun.spawnSync(
+            [
+              git,
+              "-c",
+              "user.name=Setup",
+              "-c",
+              "user.email=setup@example.test",
+              ...args,
+            ],
+            { cwd: workspaceDir, env: { GIT_CONFIG_GLOBAL: "/dev/null" } },
+          );
+          if (exitCode !== 0) {
+            panic(stderr.toString());
+          }
+        };
+        const file = path.join(workspaceDir, "letter.txt");
+        writeFileSync(file, "30 days\n");
+        prepare("init", "-q");
+        prepare("add", "letter.txt");
+        prepare("commit", "-qm", "First letter");
+        writeFileSync(file, "45 days\n");
+
+        // The workspace is a linked folder; the cache is among the chats'.
+        const { command, approvedCommand, shellEnvironment } =
+          await sandboxedCommand({
+            codexHome,
+            home,
+            overrides: {
+              workspaceDir,
+              cacheDir,
+              unreadablePaths: [chats, codexHome],
+            },
+          });
+        for (const [args, shown] of [
+          [["--version"], "git version"],
+          [["status", "--short"], " M letter.txt"],
+          [["log", "--format=%s"], "First letter"],
+          [["diff"], "+45 days"],
+        ] as const) {
+          for (const inSandbox of [command, approvedCommand]) {
+            const result = inSandbox(git, ...args);
+            expect(result.stderr.toString()).toBe("");
+            expect(result.exitCode).toBe(0);
+            expect(result.stdout.toString()).toContain(shown);
+          }
+        }
+        const commit = ["commit", "-qam", "Second letter"];
+        if (globalConfig === null) {
+          // It names no author the member did not give.
+          const refused = approvedCommand(git, ...commit);
+          expect(refused.exitCode).not.toBe(0);
+          expect(refused.stderr.toString()).toContain(
+            "auto-detection is disabled",
+          );
+          return;
+        }
+        const author = command(git, "var", "GIT_AUTHOR_IDENT");
+        expect(author.stdout.toString()).toStartWith(
+          "Home <home@example.test>",
+        );
+        const committed = approvedCommand(git, ...commit);
+        expect(committed.stderr.toString()).toBe("");
+        const shown = approvedCommand(
+          git,
+          "log",
+          "-1",
+          "--format=%s|%an|%ae|%G?",
+        );
+        expect(shown.stdout.toString().trim()).toBe(
+          "Second letter|Home|home@example.test|N",
+        );
+        // Commands the member did not approve cannot change what git reads.
+        const config = shellEnvironment["GIT_CONFIG_GLOBAL"] ?? "";
+        const before = readFileSync(config, "utf-8");
+        for (const change of [
+          'echo "[alias]" >> "$1/config"',
+          'mv "$1/config" "$1/moved"',
+          'touch "$1/new"',
+          'mv "$1" "$1-moved"',
+        ]) {
+          const result = command(
+            "/bin/sh",
+            "-c",
+            change,
+            "sh",
+            path.dirname(config),
+          );
+          expect(result.exitCode).not.toBe(0);
+        }
+        expect(readFileSync(config, "utf-8")).toBe(before);
+        // A repository's own identity comes first.
+        prepare("config", "user.name", "Repository");
+        const own = command(git, "var", "GIT_AUTHOR_IDENT");
+        expect(own.stdout.toString()).toStartWith(
+          "Repository <home@example.test>",
+        );
+      },
+      20_000,
+    );
+
     // timeout: Each of the document and file checks starts its own native sandbox process.
     test.each(["linked", "managed"] as const)(
       "the macOS sandbox enforces the adapter's protected thread profile in a %s folder",
@@ -2946,7 +3351,8 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
           "---\nname: letter\ndescription: Draft letters.\n---\nLetter template",
         );
         const tool = realpathSync(process.execPath);
-        const { received } = await run("text", {
+        const { command } = await sandboxedCommand({
+          codexHome,
           overrides: {
             workspaceDir,
             cacheDir,
@@ -2955,58 +3361,6 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
             toolPath: [path.dirname(tool)],
           },
         });
-        const { permissions, config } = v.parse(
-          v.object({
-            permissions: v.string(),
-            config: v.record(v.string(), v.unknown()),
-          }),
-          received().find(({ method }) => method === "thread/start")?.params,
-        );
-        const profile = v.parse(
-          v.object({
-            filesystem: v.record(v.string(), v.string()),
-            network: v.object({ enabled: v.boolean() }),
-          }),
-          config[`permissions.${permissions}`],
-        );
-        writeFileSync(
-          path.join(codexHome, "config.toml"),
-          [
-            `default_permissions = "${permissions}"`,
-            `[permissions.${permissions}.filesystem]`,
-            ...Object.entries(profile.filesystem).map(
-              ([key, mode]) => `${JSON.stringify(key)} = "${mode}"`,
-            ),
-            `[permissions.${permissions}.network]`,
-            `enabled = ${String(profile.network.enabled)}`,
-          ].join("\n"),
-        );
-        const scratch = v.parse(
-          v.string(),
-          config["shell_environment_policy.set.TMPDIR"],
-        );
-        expect(scratch).toBe(cacheDir);
-        const command = (...args: string[]) =>
-          Bun.spawnSync(
-            [
-              codex ?? "",
-              "sandbox",
-              "--permission-profile",
-              permissions,
-              "--",
-              ...args,
-            ],
-            {
-              cwd: workspaceDir,
-              env: {
-                TMPDIR: scratch,
-                HOME: codexHome,
-                CODEX_HOME: codexHome,
-                PATH: "/usr/bin:/bin",
-              },
-              timeout: 5000,
-            },
-          );
         for (const dir of [workspaceDir, cacheDir]) {
           const result = command("/bin/cat", path.join(dir, "fixture.txt"));
           expect(result.exitCode).toBe(0);
@@ -3037,7 +3391,20 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
           ].join("\n"),
         );
         invoke(tool, "draft.ts", path.join(skill, "SKILL.md"));
-        invoke("/usr/bin/textutil", "-convert", "docx", "letter.txt");
+        // textutil saves a file it names itself through the user's own temp
+        // folder, which the profile leaves out. Its fallback, saving beside
+        // the target, needs more than file reads: under `:minimal` it fails
+        // even with every file readable. So its output goes to a file here.
+        const saveWord = (source: string, target: string) =>
+          invoke(
+            "/bin/sh",
+            "-ec",
+            '/usr/bin/textutil -convert docx -stdout "$1" > "$2"',
+            "sh",
+            source,
+            target,
+          );
+        saveWord("letter.txt", "letter.docx");
         const readWord = (file: string) =>
           invoke(
             "/usr/bin/textutil",
@@ -3052,7 +3419,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
           "-ec",
           "/usr/bin/textutil -convert txt -stdout letter.docx | /usr/bin/sed 's/30 days/45 days/' > revision.txt",
         );
-        invoke("/usr/bin/textutil", "-convert", "docx", "revision.txt");
+        saveWord("revision.txt", "revision.docx");
         expect(readWord("revision.docx")).toBe("Letter template: 45 days");
         invoke(
           "/bin/sh",
@@ -3181,6 +3548,20 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         ({ properties }) => properties.type.enum[0],
       );
     expect(new Set(itemTypes)).toEqual(new Set(CODEX_ITEM_TYPES));
+
+    // A file change is one of these, and only an update may name a new path.
+    const changeKinds = v.parse(
+      PatchChangeKinds,
+      await readJson(out, "codex_app_server_protocol.v2.schemas.json"),
+    ).definitions.PatchChangeKind.oneOf;
+    expect(changeKinds.map(({ properties }) => properties)).toEqual([
+      { type: expect.objectContaining({ enum: ["add"] }) },
+      { type: expect.objectContaining({ enum: ["delete"] }) },
+      {
+        type: expect.objectContaining({ enum: ["update"] }),
+        move_path: { type: ["string", "null"] },
+      },
+    ]);
 
     // `turn/start` takes an image as a URL, which a data URL is.
     const userInputs = v.parse(
@@ -3362,7 +3743,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
           token: MCP_TOKEN,
         },
       });
-      const opened = await openThread(client, input);
+      const opened = await openThread(client, input, null);
       if (Result.isError(opened)) {
         throw opened.error;
       }
@@ -3436,13 +3817,17 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         });
         expect(Result.isOk(ready)).toBe(true);
         next.notify("initialized");
-        const resumed = await openThread(observe(next), {
-          ...input,
-          continuation: {
-            type: "resume",
-            sessionId: harnessSessionId(threadId),
+        const resumed = await openThread(
+          observe(next),
+          {
+            ...input,
+            continuation: {
+              type: "resume",
+              sessionId: harnessSessionId(threadId),
+            },
           },
-        });
+          null,
+        );
         if (Result.isError(resumed)) {
           throw resumed.error;
         }
@@ -3526,6 +3911,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         approvalPolicy: "never",
         approvalsReviewer: "user",
         sandbox: "read-only",
+        config: { projects: {} },
       });
       const threadId = v.parse(
         v.object({ thread: v.object({ id: v.string() }) }),

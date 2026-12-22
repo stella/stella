@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { numberFromString } from "@stll/api-contract/http-input";
 
 import { member, user as authUser } from "@/api/db/auth-schema";
+import { allOf } from "@/api/db/predicates";
 import { invoiceSends } from "@/api/db/schema";
 import type { ContactEmail } from "@/api/db/schema-validators";
 import { projectInvoiceSend } from "@/api/handlers/invoices/sends/projection";
@@ -197,7 +198,7 @@ const listInvoiceSends = createSafeHandler(
             ),
           )
           .leftJoin(authUser, eq(authUser.id, member.userId))
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(desc(invoiceSends.createdAt), desc(invoiceSends.id))
           .limit(limit + 1);
         return {

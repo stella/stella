@@ -22,7 +22,6 @@ import {
   draggable,
   dropTargetForElements,
 } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
-import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { preserveOffsetOnSource } from "@atlaskit/pragmatic-drag-and-drop/utils/preserve-offset-on-source";
 import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview";
 import { invoke } from "@tauri-apps/api/core";
@@ -153,8 +152,10 @@ import {
   clipboardByteSize,
   clipboardCardRenderFormat,
   clipboardControlsKeyAction,
+  clipboardCursorIndex,
   clipboardDraggedGroupId,
   clipboardDraggedItemId,
+  clipboardHeldCursor,
   clipboardItemLink,
   clipboardLongClipByteSize,
   clipboardPastePreview,
@@ -186,6 +187,7 @@ import {
   shouldReturnToTimelineFromInput,
 } from "./clipboard-logic";
 import type {
+  ClipboardCursor,
   ClipboardPastePreview,
   ClipboardPointerPosition,
   ClipboardSearchOptions,
@@ -1835,7 +1837,8 @@ const ClipboardApp = () => {
   const [searchSource, setSearchSource] =
     useState<ClipboardSearchScope>("clips");
   const [searchComposing, setSearchComposing] = useState(false);
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [cursor, setCursor] = useState<ClipboardCursor>({ id: null, index: 0 });
+  const setSelectedIndex = (index: number) => setCursor({ id: null, index });
   const [{ snapshot, selection, read: historyRead }, dispatchClipboard] =
     useReducer(clipboardHistory, {
       read: "reading",
@@ -1868,6 +1871,56 @@ const ClipboardApp = () => {
     markClipboardSnapshotApplied(snapshot);
   }, [historyRead, snapshot]);
 
+  const activeGroup =
+    snapshot.groups.find((group) => group.id === selectedGroupId) ?? null;
+  const activeGroupId = activeGroup?.id ?? null;
+  // The window's group tint fades out on opacity, so its colour outlives the
+  // filter: `--clipboard-window-tint` keeps the last group's colour while
+  // `--clipboard-group-accent` follows the active group only.
+  const activeGroupColor = activeGroup?.color ?? null;
+  const [prevActiveGroupColor, setPrevActiveGroupColor] = useState<
+    string | null
+  >(activeGroupColor);
+  const [lastGroupAccent, setLastGroupAccent] = useState<string | null>(
+    activeGroupColor,
+  );
+  if (prevActiveGroupColor !== activeGroupColor) {
+    setPrevActiveGroupColor(activeGroupColor);
+    if (activeGroupColor !== null) {
+      setLastGroupAccent(activeGroupColor);
+    }
+  }
+  const windowTint = activeGroupColor ?? lastGroupAccent;
+  // Typing must never wait on filtering and card re-render: the rail catches
+  // up in a deferred render that further keystrokes interrupt. Clearing stays
+  // synchronous (the empty filter is free) so the reopen reset can focus the
+  // newest card in the same flushSync commit.
+  const deferredQuery = useDeferredValue(query);
+  const filterQuery = query === "" ? query : deferredQuery;
+  // A search inside a group lists the group's matches, then every other
+  // match after a divider.
+  const railItems = clipboardRailItems(
+    snapshot.items,
+    filterQuery,
+    activeGroupId,
+    searchOptions,
+  );
+  const filteredItems = railItems.items;
+
+  const holdCursor = useLatestCallback(() => {
+    // Results still on their way start from the first one.
+    if (query !== filterQuery) {
+      return;
+    }
+    setCursor(
+      clipboardHeldCursor({
+        cursor,
+        items: filteredItems,
+        searching: filterQuery.trim() !== "",
+      }),
+    );
+  });
+
   useExternalSyncEffect(() => {
     markClipboardShellCommit();
     const stopObservingReopens = observeClipboardReopens();
@@ -1897,6 +1950,7 @@ const ClipboardApp = () => {
             setError({ message: errorReadHistory, source: "read" });
             return undefined;
           }
+          holdCursor();
           dispatchClipboard({ type: "snapshotReceived", snapshot: value });
           snapshotAppliedRef.current = true;
           appliedRevisionRef.current = Math.max(
@@ -1915,6 +1969,7 @@ const ClipboardApp = () => {
               refreshRequired = true;
               continue;
             }
+            holdCursor();
             dispatchClipboard({ type: "captureReceived", update });
             appliedRevisionRef.current = update.revision;
           }
@@ -2015,6 +2070,7 @@ const ClipboardApp = () => {
               captureUpdatesRef.current.push(update);
               return undefined;
             }
+            holdCursor();
             dispatchClipboard({ type: "captureReceived", update });
             appliedRevisionRef.current = update.revision;
             return undefined;
@@ -2052,43 +2108,8 @@ const ClipboardApp = () => {
       disposed = true;
       stopListening();
     };
-  }, [errorReadHistory]);
+  }, [errorReadHistory, holdCursor]);
 
-  const activeGroup =
-    snapshot.groups.find((group) => group.id === selectedGroupId) ?? null;
-  const activeGroupId = activeGroup?.id ?? null;
-  // The window's group tint fades out on opacity, so its colour outlives the
-  // filter: `--clipboard-window-tint` keeps the last group's colour while
-  // `--clipboard-group-accent` follows the active group only.
-  const activeGroupColor = activeGroup?.color ?? null;
-  const [prevActiveGroupColor, setPrevActiveGroupColor] = useState<
-    string | null
-  >(activeGroupColor);
-  const [lastGroupAccent, setLastGroupAccent] = useState<string | null>(
-    activeGroupColor,
-  );
-  if (prevActiveGroupColor !== activeGroupColor) {
-    setPrevActiveGroupColor(activeGroupColor);
-    if (activeGroupColor !== null) {
-      setLastGroupAccent(activeGroupColor);
-    }
-  }
-  const windowTint = activeGroupColor ?? lastGroupAccent;
-  // Typing must never wait on filtering and card re-render: the rail catches
-  // up in a deferred render that further keystrokes interrupt. Clearing stays
-  // synchronous (the empty filter is free) so the reopen reset can focus the
-  // newest card in the same flushSync commit.
-  const deferredQuery = useDeferredValue(query);
-  const filterQuery = query === "" ? query : deferredQuery;
-  // A search inside a group lists the group's matches, then every other
-  // match after a divider.
-  const railItems = clipboardRailItems(
-    snapshot.items,
-    filterQuery,
-    activeGroupId,
-    searchOptions,
-  );
-  const filteredItems = railItems.items;
   const railDivider = clipboardRailDivider(
     railItems.dividerIndex,
     CLIPBOARD_CARD_GAP,
@@ -2097,10 +2118,7 @@ const ClipboardApp = () => {
   const sourceAppVisuals = new Map(
     snapshot.sourceAppVisuals.map((visual) => [visual.key, visual]),
   );
-  const activeIndex = Math.min(
-    selectedIndex,
-    Math.max(0, filteredItems.length - 1),
-  );
+  const activeIndex = clipboardCursorIndex(cursor, filteredItems);
   const activeItem = filteredItems.at(activeIndex);
   const activeItemId = activeItem?.id;
   // Copy and delete act on the list the current query produces: while the
@@ -2123,7 +2141,7 @@ const ClipboardApp = () => {
     );
   const resolveActionItem = () => {
     const items = resolveActionItems();
-    return items.at(Math.min(selectedIndex, Math.max(0, items.length - 1)));
+    return items.at(clipboardCursorIndex(cursor, items));
   };
   const railWindow = clipboardRailWindow({
     activeIndex,
@@ -2282,6 +2300,7 @@ const ClipboardApp = () => {
               appliedRevisionRef.current,
               value.revision,
             );
+            holdCursor();
             dispatchClipboard({ type: "snapshotReceived", snapshot: value });
             snapshotAppliedRef.current = true;
             onSuccess?.();
@@ -2311,7 +2330,7 @@ const ClipboardApp = () => {
           });
         });
     },
-    [t],
+    [holdCursor, t],
   );
 
   /** Applies the settings a settings command answers with; the change event
@@ -2746,7 +2765,11 @@ const ClipboardApp = () => {
       );
     }
 
-    return combine(...cleanups);
+    return () => {
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
+    };
   }, [
     activeGroupId,
     applySettingsCommand,

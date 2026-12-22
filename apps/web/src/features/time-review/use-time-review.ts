@@ -13,6 +13,7 @@ import { detached } from "@/lib/detached";
 import { APIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import {
+  type TimeEntryReviewTarget,
   useApproveTimeEntries,
   useReturnTimeEntries,
 } from "@/lib/workspaces/mutations/time-entries";
@@ -41,9 +42,6 @@ const RETURN_REFUSAL_KEYS = {
 
 const isRefusal = (code: string | undefined): code is TimeApprovalRefusal =>
   code !== undefined && Object.hasOwn(REFUSAL_KEYS, code);
-
-/** An entry under review: its id and the matter it belongs to, if any. */
-export type ReviewTarget = { id: string; workspaceId: string | null };
 
 /**
  * The rows with a request in flight. Each row action awaits its own request
@@ -90,11 +88,6 @@ export const useItemErrors = () => {
       })),
   };
 };
-
-const matterIdsOf = (targets: readonly ReviewTarget[]) =>
-  targets.flatMap(({ workspaceId }) =>
-    workspaceId === null ? [] : [workspaceId],
-  );
 
 /** A review call's answer: one outcome per entry, refused ones with why. */
 type ReviewBatch<TRefusal extends string> = {
@@ -159,8 +152,10 @@ export const useTimeReview = () => {
   // The API takes a bounded batch; a larger selection goes out in batches,
   // each settling its own entries. One request per batch.
   const inBatches = <TRefusal extends string>(
-    targets: readonly ReviewTarget[],
-    send: (batch: readonly ReviewTarget[]) => Promise<ReviewBatch<TRefusal>>,
+    targets: readonly TimeEntryReviewTarget[],
+    send: (
+      batch: readonly TimeEntryReviewTarget[],
+    ) => Promise<ReviewBatch<TRefusal>>,
     refusalText: (reason: TRefusal) => string,
   ) => {
     const requests: Promise<void>[] = [];
@@ -169,10 +164,9 @@ export const useTimeReview = () => {
       start < targets.length;
       start += TIME_ENTRIES_APPROVAL_BATCH_MAX
     ) {
-      const batch = targets.slice(
-        start,
-        start + TIME_ENTRIES_APPROVAL_BATCH_MAX,
-      );
+      const batch = targets
+        .slice(start, start + TIME_ENTRIES_APPROVAL_BATCH_MAX)
+        .map(({ id, workspaceId }) => ({ id, workspaceId }));
       const ids = batch.map(({ id }) => id);
       requests.push(pending.track(ids, settle(ids, send(batch), refusalText)));
     }
@@ -194,15 +188,14 @@ export const useTimeReview = () => {
         return next;
       }),
     /** The checked entries still on screen, in the order given. */
-    selectedOf: <T extends ReviewTarget>(rows: readonly T[]) =>
+    selectedOf: <T extends TimeEntryReviewTarget>(rows: readonly T[]) =>
       rows.filter(({ id }) => checked.has(id)),
-    approve: (targets: readonly ReviewTarget[]) => {
+    approve: (targets: readonly TimeEntryReviewTarget[]) => {
       const requests = inBatches(
         targets,
         async (batch) =>
           await approve.mutateAsync({
-            workspaceIds: matterIdsOf(batch),
-            ids: batch.map(({ id }) => id),
+            targets: batch,
           }),
         itemErrors.refusalText,
       );
@@ -211,13 +204,15 @@ export const useTimeReview = () => {
       }
     },
     /** Returns the entries to their owners with one reason. */
-    returnToDraft: (targets: readonly ReviewTarget[], comment: string) => {
+    returnToDraft: (
+      targets: readonly TimeEntryReviewTarget[],
+      comment: string,
+    ) => {
       const requests = inBatches(
         targets,
         async (batch) =>
           await returnEntries.mutateAsync({
-            workspaceIds: matterIdsOf(batch),
-            ids: batch.map(({ id }) => id),
+            targets: batch,
             comment: comment.trim(),
           }),
         itemErrors.returnRefusalText,

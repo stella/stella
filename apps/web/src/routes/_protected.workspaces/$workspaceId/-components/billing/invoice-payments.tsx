@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -134,7 +134,8 @@ export const InvoicePaymentsSection = ({
             .void.post({}, request),
         ),
       ),
-    onSuccess: invalidate,
+    // A void can commit even if the response never reaches the browser.
+    onSettled: invalidate,
     onError: (error) => notifyUserError(error, t("common.somethingWentWrong")),
   });
 
@@ -334,6 +335,9 @@ const RecordPaymentForm = ({
   const refund = kind === "refund";
   const paidOnLabelId = useId();
   const isMounted = useIsMounted();
+  // An unconfirmed request may already be recorded and counted in the refreshed
+  // limit. Sending the same amount again replays it; the server has the last word.
+  const [unconfirmedAmount, setUnconfirmedAmount] = useState(0);
 
   const schema = v.pipe(
     v.strictObject({
@@ -353,6 +357,7 @@ const RecordPaymentForm = ({
         input: amountInputValue,
         currency,
         outstandingAmount,
+        unconfirmedAmount,
         locale,
       });
       if (check.type !== "ok") {
@@ -396,6 +401,7 @@ const RecordPaymentForm = ({
         reference: "",
       },
       onSubmit: async ({ value }) => {
+        setUnconfirmedAmount(value.amount);
         const response = await submit.run({
           operation: `invoices.${workspaceId}.${invoiceId}.payments.create`,
           body: {

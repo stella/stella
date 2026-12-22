@@ -182,6 +182,7 @@
       "commandExited": "{command} (išėjimo kodas {code})",
       "desktopSettingsSteps": "Savo kompiuteryje programoje stella desktop atidarykite skiltį Nustatymai › Bendra › DI prenumeratos.",
       "errorLimitResetsAt": "Programavimo agentas jūsų kompiuteryje pasiekė naudojimo limitą. Bandyti dar kartą galėsite po {time}.",
+      "fileMoved": "{from} → {to}",
       "limitReminderCancel": "Atšaukti",
       "limitReminderNotify": "Pranešti, kai atsinaujins",
       "limitReminderScheduled": "Pranešime jums po {time}.",
@@ -489,6 +490,7 @@
       "resolve_comment": "Išsprendžiamas komentaras",
       "review_folder_consistency": "Tikrinamas aplanko nuoseklumas",
       "run-stella-query": "Skaitomi bylos duomenys",
+      "run_document_review": "Pradėti dokumento peržiūrą",
       "run_playbook": "Vykdyti peržiūros vadovą",
       "save_clause": "Išsaugoti sąlygą",
       "save_contact": "Išsaugoti kontaktą",
@@ -505,12 +507,14 @@
       "search-chat-history": "Ieškoma pokalbio istorijoje",
       "search-memory": "Ieškoma atmintyje",
       "search-past-chats": "Ieškoma ankstesniuose pokalbiuose",
+      "search_library": "Ieškoti bibliotekoje",
       "set_field_value": "Nustatyti lauko reikšmę",
       "set_practice_jurisdictions": "Nustatyti praktikos jurisdikcijas",
       "show_app": "Rodomas interaktyvus vaizdas",
       "show_in_document": "Rodoma dokumente",
       "show_visual": "Sugeneruotas vaizdas",
       "skill-edit": "Redaguoti",
+      "skill_build": "Atnaujinamas įgūdžio kūrimas",
       "spawn_subagents": "Deleguojama subagentams",
       "suggest_changes": "Ruošiami dokumento pakeitimai",
       "suggest_template_fields": "Siūlomi šablono laukai",
@@ -807,6 +811,7 @@
     "noResultsHint": "Pabandykite mažiau arba kitų žodžių: terminų, kuriuos vartotų teismo sprendimas, o ne sakinio, kuriuo užduodamas klausimas.",
     "openSource": "Atverti pirminį šaltinį",
     "retry": "Bandyti dar kartą",
+    "searchStopped": "Paieška sustojo nebaigta, todėl gali būti rezultatų, kurių ji nepasiekė. Pabandykite siauresnę paiešką.",
     "share": "Bendrinti",
     "textLeftCorpus": "Šis sprendimas čia nebepasiekiamas",
     "textPending": "Sprendimo tekstas dar gaunamas",
@@ -992,6 +997,59 @@
   },
   "network": {
     "offline": "Neprisijungus · pakeitimai sinchronizuojami prisijungus"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "El. paštas",
+        "inApp": "Programoje",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Kai jūsų organizacija paskelbia skelbimą.",
+          "title": "Skelbimai"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Kai darbo eiga laukia jūsų patvirtinimo.",
+          "title": "Patvirtinimai"
+        },
+        "flowRunCompleted": {
+          "description": "Kai jūsų paleista darbo eiga baigiasi.",
+          "title": "Baigtos darbo eigos"
+        },
+        "flowRunFailed": {
+          "description": "Kai jūsų paleista darbo eiga nepavyksta.",
+          "title": "Nepavykusios darbo eigos"
+        },
+        "localRunLimitReset": {
+          "description": "Kai programavimo agentas jūsų kompiuteryje gali tęsti pokalbį, apie kurį klausėte.",
+          "title": "Agentas gali tęsti"
+        },
+        "mention": {
+          "description": "Kai kas nors jus pamini komentare.",
+          "title": "Paminėjimai"
+        },
+        "reportExportFailed": {
+          "description": "Kai jūsų pradėtas ataskaitos eksportas nepavyksta.",
+          "title": "Nepavykę ataskaitų eksportai"
+        },
+        "reportExportSucceeded": {
+          "description": "Kai jūsų pradėtas ataskaitos eksportas paruoštas.",
+          "title": "Paruošti ataskaitų eksportai"
+        },
+        "taskAssigned": {
+          "description": "Kai kas nors jums priskiria užduotį.",
+          "title": "Priskirtos užduotys"
+        }
+      },
+      "loadFailed": "Nepavyko įkelti jūsų pranešimų nustatymų.",
+      "pushNotAllowed": "Push pranešimai šiame telefone programai stella neįjungti. Leiskite pranešimus nustatymuose ir grįžkite čia.",
+      "pushUnsupported": "Ši programos versija negali gauti push pranešimų.",
+      "saveFailed": "Šio nustatymo išsaugoti nepavyko. Bandykite dar kartą.",
+      "saveUnconfirmed": "Jūsų serveris neatsakė, todėl šis nustatymas galėjo būti neišsaugotas. Įkelkite iš naujo ir pamatysite, kas išsaugota."
+    },
+    "title": "Pranešimai"
   },
   "palette": {
     "noResults": "Niekas neatitinka „{query}“",

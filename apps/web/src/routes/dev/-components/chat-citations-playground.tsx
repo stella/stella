@@ -170,12 +170,13 @@ export function ChatCitationsPlayground({
             data-testid="cassette-thread"
           >
             <ChatThreadMessages
+              threadAnonymization={{ status: "unknown" }}
               activitySession={activitySession}
               textDensity={density}
               isGenerating={frame.isGenerating}
               key={`run-${run}`}
               messages={frame.messages}
-              onAskUserSubmit={noop}
+              onAskUserSubmit={() => undefined}
               onCreateDocumentResolve={noop}
               onOpenCreatedDocument={noop}
               onResend={noop}

@@ -1,4 +1,5 @@
 // parser-output-unchanged: [hu-bhgy] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: the MIME type constants moved to their shared owner with the same values; parsed output is unchanged.
 // parser-output-unchanged: [hu-bhgy] overlapping listing pages and header labels the parser already reads, declared in the source field inventory; parsed output is unchanged.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
@@ -77,6 +78,8 @@ import type {
   UnreadListedItem,
   UnreadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { ITEM_BUILD_FAILURE_KIND } from "@stll/case-law-ingestion-core/item-build-failure";
+import type { ItemBuildFailure } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import {
@@ -1739,7 +1742,7 @@ type CollectOptions = {
 
 type Collected = {
   decisions: IngestionResult[];
-  itemBuildFailures: number;
+  itemBuildFailures: readonly ItemBuildFailure[];
   unreadItems: UnreadListedItem[];
   aborted: boolean;
 };
@@ -1754,14 +1757,7 @@ const collectedPage = ({
   "decisions" | "itemBuildFailures" | "unreadItems"
 > => ({
   decisions,
-  ...(itemBuildFailures === 0
-    ? {}
-    : {
-        itemBuildFailures: {
-          type: "item_build_failed" as const,
-          count: itemBuildFailures,
-        },
-      }),
+  ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
   ...(unreadItems.length === 0 ? {} : { unreadItems }),
 });
 
@@ -1772,7 +1768,7 @@ const collectDecisions = async ({
 }: CollectOptions): Promise<Result<Collected, AdapterFetchError>> => {
   const decisions: IngestionResult[] = [];
   const unreadItems: UnreadListedItem[] = [];
-  let itemBuildFailures = 0;
+  const itemBuildFailures: ItemBuildFailure[] = [];
   for (const row of rows) {
     if (signal?.aborted) {
       return Result.ok({
@@ -1804,7 +1800,10 @@ const collectDecisions = async ({
       build: async () => await buildHuBhgyDecision({ cursor, row, signal }),
     });
     if (captured.type === "item_build_failed") {
-      itemBuildFailures += 1;
+      itemBuildFailures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        reference: normalizeHuBhgyRow(row).IndexId ?? null,
+      });
       decisions.push(captured.decision);
       continue;
     }

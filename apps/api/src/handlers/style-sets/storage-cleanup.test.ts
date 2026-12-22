@@ -3,8 +3,7 @@
  * everything between the two writes is a window where a crash strands the
  * object. What is asserted here is that the window is covered by a durable
  * record rather than by the request surviving: the cleanup is claimed before
- * the write, and a failed inline delete no longer takes the caller's error
- * (or the process) with it.
+ * the write, and a save that did not answer leaves the package to that job.
  */
 
 import { panic, Result } from "better-result";
@@ -80,22 +79,18 @@ describe("style set package cleanup durability", () => {
     expect(writtenKeys()).toHaveLength(1);
     expect(claims.map(({ s3Key }) => s3Key)).toEqual(writtenKeys());
     expect(claims.at(0)?.delayMs).toBe(STYLE_SET_PACKAGE_ABANDON_DELAY_MS);
-    // The inline cleanup ran: nothing the claim would have to collect later.
-    expect(storedKeys()).toEqual([]);
   });
 
-  test("survives an inline delete that fails, leaving the claim to run", async () => {
-    fake.failNext({ method: "DELETE", code: "InternalError", status: 500 });
-
+  test("leaves a package whose save did not answer to the claimed cleanup", async () => {
     const result = await createRejectedStyleSet();
 
-    // The caller still sees the failure that rejected the style set, not the
-    // storage error the cleanup hit, and the queued claim still owns the key
-    // the store is still holding.
+    // An unanswered save may have committed, so the request deletes nothing
+    // and the queued claim still owns the key the store is holding.
     expect(Result.isError(result)).toBe(true);
+    expect(fake.requests.some(({ method }) => method === "DELETE")).toBe(false);
     expect(claims.map(({ s3Key }) => s3Key)).toEqual(writtenKeys());
     expect(storedKeys()).toEqual(writtenKeys());
-    // The stranded object is the package itself, so the claim collects the
+    // The remaining object is the package itself, so the claim collects the
     // bytes the caller uploaded rather than an empty placeholder.
     const writtenKey = writtenKeys().at(0) ?? panic("no key was written");
     expect(fake.objects.get(`${bucket}/${writtenKey}`)?.bytes).toEqual(

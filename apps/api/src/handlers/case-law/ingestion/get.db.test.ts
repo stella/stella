@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
@@ -159,7 +159,11 @@ const decision = (sourceId: SafeId<"caseLawSource">, ordinal: number) => ({
 beforeAll(async () => {
   client = await createTestPglite();
   db = connect(client);
+}, 120_000);
 
+// Fleet totals and table estimates include every source, even query-plan fixtures.
+beforeEach(async () => {
+  await client.exec("TRUNCATE TABLE case_law_sources CASCADE");
   await db.insert(caseLawSources).values([
     {
       id: busyId,
@@ -310,7 +314,7 @@ beforeAll(async () => {
       status: RECONCILIATION_ITEM_STATUS.TERMINAL,
     },
   ]);
-}, 120_000);
+});
 
 afterAll(async () => {
   await client.close();
@@ -606,7 +610,7 @@ test("a surveyed slice whose later walk is unfinished stays surveyed and keeps i
     // Twice: the second unfinished walk finds the first one's stamp.
     for (const _walk of ["first", "second"]) {
       // db-await-in-loop: one unfinished walk after another
-      await recordSliceUnfinished(scopedDb, { sourceId, slice });
+      await recordSliceUnfinished(scopedDb, { sourceId, slices: [slice] });
       // db-await-in-loop: the status after each of them
       expect(await reconciliation()).toMatchObject({
         slices: 1,
@@ -867,10 +871,7 @@ test("a failure that shares its finish time with the success before it still sta
   });
 });
 
-/**
- * One source with these events, oldest first, a minute apart. Sources stay
- * between tests, so each test seeds its own adapter key.
- */
+/** One source with these events, oldest first, a minute apart. */
 const seedEvents = async (
   adapterKey: AdapterKey,
   events: readonly SeededEvent[],
@@ -1160,6 +1161,7 @@ const notCompletedTail = (events: readonly SeededEvent[]) => {
 };
 
 const FRESH_COUNTS = {
+  reconciliation: { type: "whole", missing: 0 },
   publisherTotal: {
     type: "count",
     basis: "publisher-stated",

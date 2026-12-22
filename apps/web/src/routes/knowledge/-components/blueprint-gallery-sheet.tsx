@@ -54,7 +54,7 @@ type BlueprintId =
   "check-against-rules" | "intake-to-draft" | "answer-from-sources" | "blank";
 type BlueprintCardId = Exclude<BlueprintId, "blank">;
 
-export type BlueprintCreatedSkill = {
+type BlueprintCreatedSkill = {
   id: string;
 };
 

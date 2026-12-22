@@ -10,10 +10,15 @@ import {
 } from "@stll/folio-core";
 import type { FolioAIEditOperation } from "@stll/folio-react";
 
+import { describeOperationSummary } from "@/components/ai-suggestions/review-operation-labels";
 import type {
   ReviewSuggestion,
   ReviewSuggestionPreview,
 } from "@/components/ai-suggestions/review-store";
+import {
+  folioOperationBlockId,
+  folioOperationComment,
+} from "@/components/ai-suggestions/review-suggestion-builder";
 
 /**
  * An `insertSignatureTable` persisted before a party carried a `signatories`
@@ -87,6 +92,43 @@ export const parsePersistedDocxOperation = (
 ): FolioAIEditOperation | null =>
   parseOperations([upgradeLegacyPayload(payload)])?.at(0) ?? null;
 
+// Remove once no pending docx_suggestions contain precondition.blockTextHash.
+// A text-only guard cannot establish content identity. Parse the remaining
+// fields solely to recover display data, never an executable operation.
+const legacyTextGuard = v.looseObject({
+  precondition: v.strictObject({
+    blockTextHash: v.pipe(v.string(), v.regex(/^h[0-9a-z]+$/u)),
+  }),
+});
+
+const readUnverifiedEdit = (payload: unknown) => {
+  const legacy = v.safeParse(legacyTextGuard, payload);
+  if (!legacy.success) {
+    return null;
+  }
+  const { precondition: _guard, ...display } = legacy.output;
+  const operation = parsePersistedDocxOperation(display);
+  if (!operation) {
+    return null;
+  }
+  const text = "text" in operation ? operation.text : "";
+  return {
+    pendingOperation: null,
+    unverified: {
+      type: operation.type,
+      blockId: folioOperationBlockId(operation),
+      comment: folioOperationComment(operation)?.text,
+      summary: describeOperationSummary(operation),
+      // Do not attribute any current paragraph text to the old proposal.
+      preview: {
+        type: "unverified",
+        before: operation.type === "replaceInBlock" ? operation.find : "",
+        after: "replace" in operation ? operation.replace : text,
+      } satisfies ReviewSuggestionPreview,
+    },
+  };
+};
+
 export const parsePersistedDocxEdit = (
   payload: unknown,
   origin: ReviewSuggestion["origin"],
@@ -95,7 +137,9 @@ export const parsePersistedDocxEdit = (
     origin === "review" ? readReviewReplacements(payload) : null;
   if (replacements === null) {
     const pendingOperation = parsePersistedDocxOperation(payload);
-    return pendingOperation === null ? null : { pendingOperation };
+    return pendingOperation === null
+      ? readUnverifiedEdit(payload)
+      : { pendingOperation };
   }
 
   const reviewBatch = parseOperations(replacements);

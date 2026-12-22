@@ -10,6 +10,7 @@ import type { ProvisionLinkCapability } from "@stll/api-contract/provision-link-
 import { PROVISION_LINK_STATUS_TYPES } from "@stll/api-contract/provision-link-status";
 import type { ProvisionLinkStatus } from "@stll/api-contract/provision-link-status";
 
+import { allOf } from "@/api/db/predicates";
 import {
   caseLawProvisionCitations,
   caseLawProvisionExtractionRevisions,
@@ -395,7 +396,7 @@ export const listDecisionProvisionsHandler = async ({
         eq(registry.revision, extraction.publishedRevision),
       ),
     )
-    .leftJoin(caseLawProvisionCitations, and(...pageConditions))
+    .leftJoin(caseLawProvisionCitations, allOf(pageConditions))
     .where(eq(decision.id, decisionId))
     .orderBy(
       asc(caseLawProvisionCitations.spanStart),

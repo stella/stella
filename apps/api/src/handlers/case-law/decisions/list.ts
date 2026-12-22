@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, not, sql } from "drizzle-orm";
+import { eq, not, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { alias, unionAll } from "drizzle-orm/pg-core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
@@ -26,7 +26,9 @@ import {
   DEFAULT_DECISION_LIST_SORT,
 } from "@stll/api-contract/search";
 import { readDecisionHeadnote } from "@stll/case-law-ingestion-core/decision-text";
+import { pushEach } from "@stll/collections";
 
+import { allOf } from "@/api/db/predicates";
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import { status } from "@/api/http/status";
 import type {
@@ -38,6 +40,7 @@ import {
   readCourtRegistry,
 } from "@/api/lib/case-law/court-presentation";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
+import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import {
   DECISION_DATE_DIRECTIONS,
   type DecisionDateBand,
@@ -298,7 +301,7 @@ const decisionBandWalk = ({
     .from(sibling)
     .innerJoin(siblingSource, eq(siblingSource.id, sibling.sourceId))
     .where(
-      and(
+      allOf([
         eq(
           sibling.languageGroupKey,
           publishedCaseLawDecisions.languageGroupKey,
@@ -312,18 +315,18 @@ const decisionBandWalk = ({
         ),
         redistributableCaseLawSourceFor(siblingSource.descriptor),
         ...decisionFilterConditions(query, sibling),
-      ),
+      ]),
     )
     .limit(1);
   const hasEarlierSibling = sql`exists (${earlierSibling} offset 0)`;
 
   return {
-    where: and(
+    where: allOf([
       ...conditions,
       // Only a preferred version eligible for this request hides a row.
       // A null group key matches no sibling, so ungrouped rows remain.
       not(hasEarlierSibling),
-    ),
+    ]),
     orderBy: decisionDateBandOrderBySql(sort, columns),
   };
 };
@@ -377,7 +380,7 @@ const decisionTypeRangeIds = ({
           eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
         )
         .where(where)
-        .orderBy(...rangeOrder)
+        .orderBy(() => [...rangeOrder])
         .limit(take);
     },
   );
@@ -385,18 +388,20 @@ const decisionTypeRangeIds = ({
   if (first === undefined) {
     return panic("A typed walk has no range");
   }
-  const merged = (
-    second === undefined ? first : unionAll(first, second, ...rest)
-  ).as("typed_walk");
+  let mergedQuery = second === undefined ? first : unionAll(first, second);
+  for (const range of rest) {
+    mergedQuery = unionAll(first, range);
+  }
+  const merged = mergedQuery.as("typed_walk");
   return walkOptions.tx
     .select({ id: merged.id })
     .from(merged)
-    .orderBy(
+    .orderBy(() => [
       ...decisionDateBandOrderBySql(walkOptions.sort, {
         decisionDate: merged.decisionDate,
         id: merged.id,
       }),
-    )
+    ])
     .limit(take);
 };
 
@@ -450,7 +455,7 @@ const cappedDecisionTypeWalkIds = ({
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(where)
-    .orderBy(...orderBy)
+    .orderBy(() => [...orderBy])
     .limit(take * DECISION_TYPE_CAPPED_WALK_PAGES)
     .as("capped_walk");
   const direction = DECISION_DATE_DIRECTIONS[walkOptions.sort];
@@ -526,7 +531,7 @@ export const listDecisionsPageQuery = ({
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(where)
-    .orderBy(...orderBy)
+    .orderBy(() => [...orderBy])
     .limit(take)
     .offset(offset);
 };
@@ -560,7 +565,7 @@ const countDecisionBandRowsAhead = ({
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(where)
-    .orderBy(...orderBy)
+    .orderBy(() => [...orderBy])
     .limit(offset)
     .as("ahead");
   return walkOptions.tx
@@ -634,7 +639,7 @@ const readListDecisionsPage = async ({
   offset,
   tx,
 }: ListDecisionsPageOptions) => {
-  const rows = [];
+  const rows: Awaited<ReturnType<typeof readDecisionBandPage>> = [];
   let skip = offset;
   for (const band of decisionDateBandsFrom(position)) {
     if (rows.length > limit) {
@@ -656,7 +661,7 @@ const readListDecisionsPage = async ({
       take: limit + 1 - rows.length,
       offset: skip,
     });
-    rows.push(...bandRows);
+    pushEach(rows, bandRows);
     if (skip === 0) {
       continue;
     }
@@ -794,9 +799,10 @@ export const listDecisionsHandler = async (
         courtTier: presentation.courtTier,
         country: decision.country,
         language: decision.language,
-        languageAlternates: alternatesByGroupKey.alternatesFor(
-          decision.languageGroupKey,
-        ),
+        languageAlternates: alternatesByGroupKey.alternatesFor({
+          id: decision.id,
+          languageGroupKey: decision.languageGroupKey,
+        }),
         decisionDate: decision.decisionDate,
         decisionType: decision.decisionType,
         decisionTypeKind: classifiedDecisionTypeKind(
@@ -808,7 +814,10 @@ export const listDecisionsHandler = async (
           headnote: decision.headnote,
           keywords: decision.keywords,
         }),
-        citationCount: decision.citationCount,
+        citationCount: servedCitationCount({
+          country: decision.country,
+          count: decision.citationCount,
+        }),
         createdAt: decision.createdAt,
       };
     }),

@@ -182,6 +182,7 @@
       "commandExited": "{command} (izejas kods {code})",
       "desktopSettingsSteps": "Savā datorā lietotnē stella desktop atveriet sadaļu Iestatījumi › Vispārīgi › AI abonementi.",
       "errorLimitResetsAt": "Programmēšanas aģents jūsu datorā ir sasniedzis lietojuma limitu. Vēlreiz mēģināt varēsiet pēc {time}.",
+      "fileMoved": "{from} → {to}",
       "limitReminderCancel": "Atcelt",
       "limitReminderNotify": "Paziņot, kad tiks atjaunots",
       "limitReminderScheduled": "Mēs jums paziņosim pēc {time}.",
@@ -489,6 +490,7 @@
       "resolve_comment": "Komentāra atrisināšana",
       "review_folder_consistency": "Mapes konsekvences pārbaude",
       "run-stella-query": "Lietas datu lasīšana",
+      "run_document_review": "Sākt dokumenta pārbaudi",
       "run_playbook": "Palaist pārbaudes ceļvedi",
       "save_clause": "Saglabāt klauzulu",
       "save_contact": "Saglabāt kontaktu",
@@ -505,12 +507,14 @@
       "search-chat-history": "Meklē tērzēšanas vēsturē",
       "search-memory": "Meklē atmiņā",
       "search-past-chats": "Meklē iepriekšējās tērzēšanās",
+      "search_library": "Meklēt bibliotēkā",
       "set_field_value": "Iestatīt lauka vērtību",
       "set_practice_jurisdictions": "Iestatīt prakses jurisdikcijas",
       "show_app": "Rāda interaktīvu skatu",
       "show_in_document": "Rādīšana dokumentā",
       "show_visual": "Ģenerēts skats",
       "skill-edit": "Rediģēt",
+      "skill_build": "Atjaunina prasmes izveidi",
       "spawn_subagents": "Deleģēšana apakšaģentiem",
       "suggest_changes": "Dokumenta izmaiņu sagatavošana",
       "suggest_template_fields": "Iesaka veidnes laukus",
@@ -807,6 +811,7 @@
     "noResultsHint": "Mēģiniet mazāk vai citus vārdus: jēdzienus, ko lietotu nolēmums, nevis teikumu, kādā tiek uzdots jautājums.",
     "openSource": "Atvērt sākotnējo avotu",
     "retry": "Mēģināt vēlreiz",
+    "searchStopped": "Meklēšana apstājās, pirms tā bija pabeigta, tāpēc var būt rezultāti, līdz kuriem tā nenonāca. Mēģiniet šaurāku meklēšanu.",
     "share": "Kopīgot",
     "textLeftCorpus": "Šis nolēmums šeit vairs nav pieejams",
     "textPending": "Nolēmuma teksts vēl tiek saņemts",
@@ -992,6 +997,59 @@
   },
   "network": {
     "offline": "Bezsaistē · izmaiņas sinhronizēsies, kad būs savienojums"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-pasts",
+        "inApp": "Lietotnē",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Kad jūsu organizācija publicē paziņojumu.",
+          "title": "Paziņojumi organizācijai"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Kad darbplūsma gaida jūsu apstiprinājumu.",
+          "title": "Apstiprinājumi"
+        },
+        "flowRunCompleted": {
+          "description": "Kad jūsu palaista darbplūsma tiek pabeigta.",
+          "title": "Pabeigtās darbplūsmas"
+        },
+        "flowRunFailed": {
+          "description": "Kad jūsu palaista darbplūsma neizdodas.",
+          "title": "Neizdevušās darbplūsmas"
+        },
+        "localRunLimitReset": {
+          "description": "Kad programmēšanas aģents jūsu datorā var turpināt tērzēšanu, par kuru jautājāt.",
+          "title": "Aģents var turpināt"
+        },
+        "mention": {
+          "description": "Kad kāds jūs piemin komentārā.",
+          "title": "Pieminējumi"
+        },
+        "reportExportFailed": {
+          "description": "Kad jūsu sāktais pārskata eksports neizdodas.",
+          "title": "Neizdevušies pārskatu eksporti"
+        },
+        "reportExportSucceeded": {
+          "description": "Kad jūsu sāktais pārskata eksports ir gatavs.",
+          "title": "Gatavie pārskatu eksporti"
+        },
+        "taskAssigned": {
+          "description": "Kad kāds jums piešķir uzdevumu.",
+          "title": "Piešķirtie uzdevumi"
+        }
+      },
+      "loadFailed": "Jūsu paziņojumu iestatījumus neizdevās ielādēt.",
+      "pushNotAllowed": "Push paziņojumi šajā tālrunī lietotnei stella nav ieslēgti. Atļaujiet paziņojumus iestatījumos un pēc tam atgriezieties šeit.",
+      "pushUnsupported": "Šī lietotnes versija nevar saņemt push paziņojumus.",
+      "saveFailed": "Šo iestatījumu neizdevās saglabāt. Mēģiniet vēlreiz.",
+      "saveUnconfirmed": "Jūsu serveris neatbildēja, tāpēc šis iestatījums, iespējams, nav saglabāts. Ielādējiet no jauna, lai redzētu, kas ir saglabāts."
+    },
+    "title": "Paziņojumi"
   },
   "palette": {
     "noResults": "Nekas neatbilst “{query}”",

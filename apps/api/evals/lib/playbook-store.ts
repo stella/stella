@@ -8,6 +8,8 @@
 
 import { panic } from "better-result";
 
+import { maxOf } from "@stll/collections";
+
 import { agentSkills, entities, playbookDefinitions } from "@/api/db/schema";
 import {
   ORG_AI_CONFIG_STATUS,
@@ -90,10 +92,10 @@ export const createPlaybookStore = ({
   );
   const rows = new Map(seed.map((row) => [row.id, structuredClone(row)]));
   // Strictly increasing, so two writes in one millisecond still differ.
-  let clock = Math.max(
+  let clock = maxOf([
     STORE_EPOCH.getTime(),
     ...seed.map((row) => row.updatedAt.getTime()),
-  );
+  ]);
   const tick = () => {
     clock += 1000;
     return new Date(clock);

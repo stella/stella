@@ -931,15 +931,17 @@ impl<T: Transcribe + Send + 'static> Live<T> {
       .is_some_and(|taken| taken == self.next)
   }
 
-  /// Waits for every queued stretch, then how the transcription ended and
-  /// the transcriber back; `None` if the thread did not survive.
+  /// [`Self::finish_tallied`] without the tally.
+  #[cfg(test)]
   pub fn finish(self) -> Option<(Ended, T)> {
     self
       .finish_tallied()
       .map(|(ended, transcriber, _tally)| (ended, transcriber))
   }
 
-  /// [`Self::finish`], with what the transcription did.
+  /// Waits for every queued stretch, then how the transcription ended, the
+  /// transcriber back and what the transcription did; `None` if the thread
+  /// did not survive.
   pub fn finish_tallied(self) -> Option<(Ended, T, Tally)> {
     drop(self.inputs);
     self.thread.join().ok()
@@ -950,11 +952,27 @@ impl<T: Transcribe + Send + 'static> Live<T> {
     self.next
   }
 
-  /// Discards the dictation: queued stretches are dropped, the one in
-  /// progress ends unused, and the transcriber comes back.
-  pub fn cancel(self) -> Option<T> {
+  /// Discards the dictation: queued stretches are dropped and the one in
+  /// progress ends unused. Returns at once, whatever the thread waits on; it
+  /// gives the transcriber back through [`CancelledRun`].
+  pub fn cancel(self) -> CancelledRun<T> {
     self.cancelled.store(true, Ordering::SeqCst);
-    self.finish().map(|(_, transcriber)| transcriber)
+    CancelledRun(self.thread)
+  }
+}
+
+/// A cancelled dictation's thread, until it is done with its last request.
+/// Dropped, the thread ends by itself and drops the transcriber.
+pub struct CancelledRun<T>(JoinHandle<(Ended, T, Tally)>);
+
+impl<T> CancelledRun<T> {
+  pub fn is_finished(&self) -> bool {
+    self.0.is_finished()
+  }
+
+  /// Waits for the transcriber; `None` if the thread did not survive.
+  pub fn wait(self) -> Option<T> {
+    self.0.join().ok().map(|(_, transcriber, _)| transcriber)
   }
 }
 
@@ -1573,7 +1591,7 @@ mod tests {
     let mut live =
       Live::start(transcription, MODEL_SAMPLE_RATE, Arc::default()).unwrap();
     live.send(stretch(1));
-    let fake = live.cancel().unwrap();
+    let fake = live.cancel().wait().unwrap();
     assert!(fake.cloud_calls.is_empty());
   }
 
@@ -1581,7 +1599,7 @@ mod tests {
   fn cancel_returns_the_transcriber_for_the_next_dictation() {
     let transcription = Transcription::new(Fake::default(), Destination::Local, true);
     let live = Live::start(transcription, MODEL_SAMPLE_RATE, Arc::default()).unwrap();
-    assert!(live.cancel().is_some());
+    assert!(live.cancel().wait().is_some());
   }
 
   #[test]

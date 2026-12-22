@@ -18,6 +18,7 @@ import {
   ADAPTER_KEYS,
   CASE_LAW_SOURCE_ROWS_BOUND,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { maxOf, minOf } from "@stll/collections";
 import { classifyFailure } from "@stll/errors";
 
 import { caseLawSources } from "@/api/db/schema";
@@ -43,6 +44,7 @@ import {
 import {
   type CaseLawKnownGaps,
   readCaseLawCoverageYearsQuery,
+  sourceReconciliationOf,
 } from "@/api/handlers/case-law/decisions/coverage-years";
 import {
   type CaseLawCourtStatusRow,
@@ -777,8 +779,8 @@ const decisionYearRange = (
   return bounded.length === 0
     ? { from: null, to: null }
     : {
-        from: Math.min(...bounded.map(({ from }) => from)),
-        to: Math.max(...bounded.map(({ to }) => to)),
+        from: minOf(bounded.map(({ from }) => from)),
+        to: maxOf(bounded.map(({ to }) => to)),
       };
 };
 
@@ -825,8 +827,7 @@ const coverageSourceVerdicts = ({
       publishedTotalRead: caseLawPublishedTotalReadOf(source),
       storedTotal: source.storedTotal,
       storedTotalAsOf: source.storedTotalAsOf,
-      knownMissing:
-        knownGaps.type === "reconciled" ? knownGaps.summary.missing : 0,
+      reconciliation: sourceReconciliationOf(knownGaps),
       now,
     }),
   };

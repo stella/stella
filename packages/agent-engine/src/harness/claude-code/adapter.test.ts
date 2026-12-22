@@ -1987,6 +1987,10 @@ describe("Claude Code completions", () => {
     scenario: FakeScenarioName,
     outputSchema: Readonly<Record<string, unknown>> | null,
     inputFiles: HarnessTurnInput["inputFiles"] = [],
+    onEvent: (
+      event: HarnessEvent,
+      turn: HarnessTurn,
+    ) => Promise<void> | void = () => undefined,
   ) => {
     const harness = harnessFor(scenario);
     const startCompletion =
@@ -2010,6 +2014,7 @@ describe("Claude Code completions", () => {
     const events: HarnessEvent[] = [];
     for await (const event of started.value.events) {
       events.push(event);
+      await onEvent(event, started.value);
     }
     await started.value.dispose();
     return { ...harness, events };
@@ -2046,6 +2051,52 @@ describe("Claude Code completions", () => {
     ]);
     expect(terminal(events)?.type).toBe("turn.completed");
   });
+
+  test("fails when the CLI reports success without the structured answer", async () => {
+    const { events } = await complete(
+      "structured_answer_missing",
+      OUTPUT_SCHEMA,
+    );
+    expect(terminal(events)).toMatchObject({
+      type: "turn.failed",
+      failure: { type: "provider_error", code: "structured_answer_missing" },
+    });
+  });
+
+  test.each([
+    ["structured_answer_steer_dropped", "turn.completed", 1],
+    ["structured_answer_missing_steer_dropped", "turn.failed", 0],
+  ] as const)(
+    "a result held for a steer ends the turn by the same rule: %s",
+    async (scenario, ending, answers) => {
+      let steered = false;
+      const { events } = await complete(
+        scenario,
+        OUTPUT_SCHEMA,
+        [],
+        async (event, turn) => {
+          if (event.type === "tool.started") {
+            steered = true;
+            await turn.steer({
+              inputId: crypto.randomUUID(),
+              text: "Keep it short.",
+            });
+          }
+        },
+      );
+      expect(steered).toBe(true);
+      expect(
+        events.filter(
+          (event) =>
+            event.type === "text.completed" &&
+            event.messageId === "structured-output",
+        ),
+      ).toHaveLength(answers);
+      expect(
+        events.findLast(({ type }) => type.startsWith("turn."))?.type,
+      ).toBe(ending);
+    },
+  );
 
   test("hands its images and PDFs to the model as blocks of its one user message", async () => {
     const { events, received } = await complete(

@@ -9,6 +9,7 @@ import {
 import { chatLocalRunOfCall } from "@stll/api-contract/chat-local-run-step-output";
 import { memberWaitsOf } from "@stll/api-contract/chat-member-wait";
 import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -41,7 +42,7 @@ import {
 } from "@/api/handlers/chat/chat-turn-settlement";
 import type { ChatMessagePrefixRow } from "@/api/handlers/chat/history-window";
 import { loadChatMessagePrefixOnTx } from "@/api/handlers/chat/history-window";
-import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
+import { readerMetadata } from "@/api/handlers/chat/thread-shares/reader-view";
 import type {
   ChatPart,
   PersistableChatMessage,
@@ -61,6 +62,11 @@ import {
   copyThreadArtefactTitle,
   THREAD_ARTEFACT_PROVENANCE_SELECTION,
 } from "@/api/lib/chat/artefact-provenance";
+import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
+import {
+  readThreadStoredContentSendModeOnTx,
+  THREAD_STORED_CONTENT_SEND_MODE,
+} from "@/api/lib/chat/thread-stored-content-send-mode";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
@@ -144,7 +150,6 @@ const FORKED_THREAD_COLUMNS = {
   titleSource: chatThreads.titleSource,
   ...THREAD_ARTEFACT_PROVENANCE_SELECTION,
   subjectDecisionId: chatThreads.subjectDecisionId,
-  usedAnonymization: chatThreads.usedAnonymization,
   webSearchEnabled: chatThreads.webSearchEnabled,
   workspaceId: chatThreads.workspaceId,
 } as const;
@@ -327,6 +332,23 @@ const settleForkedPendingInteractions = (
 };
 
 /**
+ * A message as the forking member's copy keeps it: whole when they wrote it
+ * (or asked for it), else with the metadata a reader of the thread sees. The
+ * copy is theirs, so nothing would pick it for them on a later read.
+ */
+const forkedMessage = (
+  row: ChatMessagePrefixRow,
+  callerId: SafeId<"user">,
+): PersistableChatMessage => {
+  const message = settleForkedPendingInteractions(
+    chatMessageFromPersisted(row),
+  );
+  return row.userId === callerId || message.metadata === undefined
+    ? message
+    : { ...message, metadata: readerMetadata(message.metadata) };
+};
+
+/**
  * What copying one attachment's storage produced. A source object the store
  * confirms is gone is not a failure of the fork: the source thread already
  * lacks those bytes, so the fork skips the file (or, for a thumbnail alone,
@@ -451,6 +473,32 @@ type CopiedUserFiles = {
   outcomes: UserFileCopyOutcome[];
 };
 
+const attachmentCopyFailure = (
+  error: S3ObjectMissingError | S3PresignError | OrganizationFileUsageError,
+) =>
+  error instanceof OrganizationFileUsageError
+    ? error
+    : new HandlerError({
+        status: 500,
+        message: "Failed to copy chat attachment storage object",
+        cause: error.cause,
+      });
+
+const prepareUserFileCopies = async (
+  staged: ReturnType<typeof stageUserFileCopies>,
+) => {
+  const prepared: Awaited<ReturnType<typeof prepareUserFileCopy>>[] = [];
+  for (const itemBatch of chunkItems(staged, FORK_COPY_CONCURRENCY)) {
+    pushEach(
+      prepared,
+      await Promise.all(
+        itemBatch.map(async (copy) => await prepareUserFileCopy(copy)),
+      ),
+    );
+  }
+  return Result.all(prepared);
+};
+
 const copyUserFiles = async ({
   copiedS3Keys,
   files,
@@ -464,15 +512,7 @@ const copyUserFiles = async ({
 > => {
   const staged = stageUserFileCopies(files, organizationId);
   const cleanupIntentIds: SafeId<"pendingUpload">[] = [];
-  const prepared: Awaited<ReturnType<typeof prepareUserFileCopy>>[] = [];
-  for (const itemBatch of chunkItems(staged, FORK_COPY_CONCURRENCY)) {
-    prepared.push(
-      ...(await Promise.all(
-        itemBatch.map(async (copy) => await prepareUserFileCopy(copy)),
-      )),
-    );
-  }
-  const ready = Result.all(prepared);
+  const ready = await prepareUserFileCopies(staged);
   if (Result.isError(ready)) {
     return Result.err(ready.error);
   }
@@ -517,8 +557,9 @@ const copyUserFiles = async ({
       db: fileUsageDb,
     });
     return copied.map(({ copies, publicationIntents }) => {
-      cleanupIntentIds.push(
-        ...publicationIntents.flatMap(({ cleanupIntentIds: ids }) => ids),
+      pushEach(
+        cleanupIntentIds,
+        publicationIntents.flatMap(({ cleanupIntentIds: ids }) => ids),
       );
       return new Map(
         inputs.map((input, index) => {
@@ -531,16 +572,6 @@ const copyUserFiles = async ({
       );
     });
   };
-  const copyFailure = (
-    error: S3ObjectMissingError | S3PresignError | OrganizationFileUsageError,
-  ) =>
-    error instanceof OrganizationFileUsageError
-      ? error
-      : new HandlerError({
-          status: 500,
-          message: "Failed to copy chat attachment storage object",
-          cause: error.cause,
-        });
   // A confirmed-missing main is a skipped attachment. Its thumbnail must not
   // open a reservation or stop later rounds with an otherwise ignored error.
   const mains = await copyObjects(mainObjects);
@@ -576,18 +607,19 @@ const copyUserFiles = async ({
         });
         continue;
       }
-      return Result.err(copyFailure(main.error));
+      return Result.err(attachmentCopyFailure(main.error));
     }
     successful.push(copy);
   }
   const inspected: Awaited<ReturnType<typeof prepareUserFileThumbnail>>[] = [];
   for (const itemBatch of chunkItems(successful, FORK_COPY_CONCURRENCY)) {
-    inspected.push(
-      ...(await Promise.all(
+    pushEach(
+      inspected,
+      await Promise.all(
         itemBatch.map(
           async (copy) => await prepareUserFileThumbnail(copy, organizationId),
         ),
-      )),
+      ),
     );
   }
   const thumbnailObjects: typeof mainObjects = [];
@@ -602,7 +634,7 @@ const copyUserFiles = async ({
         !S3ObjectMissingError.is(head.error) &&
         !isMissingS3ObjectError(head.error.cause)
       ) {
-        return Result.err(copyFailure(head.error));
+        return Result.err(attachmentCopyFailure(head.error));
       }
       missingThumbnails.add(copy.thumbnailKey);
       continue;
@@ -629,7 +661,7 @@ const copyUserFiles = async ({
         (!S3ObjectMissingError.is(thumbnail.error) &&
           !isMissingS3ObjectError(thumbnail.error.cause))
       ) {
-        return Result.err(copyFailure(thumbnail.error));
+        return Result.err(attachmentCopyFailure(thumbnail.error));
       }
       if (copy.thumbnailKey !== null) {
         missingThumbnails.add(copy.thumbnailKey);
@@ -954,6 +986,12 @@ export const createForkThread = ({
           if (prefixRows === null) {
             return { kind: "boundary-missing" as const };
           }
+          // Read after the messages, never with the source: a turn accepted
+          // between the two would be copied under a flag that misses it.
+          const sendMode = await readThreadStoredContentSendModeOnTx({
+            threadId: params.threadId,
+            tx,
+          });
           // A fork branches off an answer: the boundary is the last row of the
           // copied prefix, and ending on an ask would hand the fork a thread
           // whose final turn is an unanswered question.
@@ -961,9 +999,7 @@ export const createForkThread = ({
             return { kind: "boundary-not-assistant" as const };
           }
           const prefix: PrefixMessage[] = prefixRows.map((row) => ({
-            message: settleForkedPendingInteractions(
-              chatMessageFromPersisted(row),
-            ),
+            message: forkedMessage(row, user.id),
             newMessageId: createSafeId<"chatMessage">(),
             row,
           }));
@@ -1045,6 +1081,8 @@ export const createForkThread = ({
             unresolvedFileIds: sourceFileIds.filter(
               (fileId) => !resolvedFileIds.has(fileId),
             ),
+            usedAnonymization:
+              sendMode === THREAD_STORED_CONTENT_SEND_MODE.anonymized,
           };
         }),
       );
@@ -1105,9 +1143,10 @@ export const createForkThread = ({
         sourceFiles,
         steps,
         unresolvedFileIds,
+        usedAnonymization,
       } = reads;
-      // A copy of a thread shared with the caller: its messages are another
-      // member's, so they never feed the caller's personal memory.
+      // Only what the caller wrote in a thread of their own feeds their
+      // personal memory.
       const copiesSharedThread = source.ownerUserId !== user.id;
       const projection = yield* Result.await(
         Result.tryPromise(async () =>
@@ -1211,7 +1250,7 @@ export const createForkThread = ({
           parentThreadId: params.threadId,
           ...copyThreadArtefactTitle(source),
           subjectDecisionId: source.subjectDecisionId,
-          usedAnonymization: source.usedAnonymization,
+          usedAnonymization,
           userId: user.id,
           webSearchEnabled: source.webSearchEnabled,
           workspaceId: forkWorkspaceId,
@@ -1267,7 +1306,9 @@ export const createForkThread = ({
                 ),
                 id: newMessageId,
                 memoryExtractionEligible:
-                  !copiesSharedThread && row.memoryExtractionEligible,
+                  !copiesSharedThread &&
+                  row.userId === user.id &&
+                  row.memoryExtractionEligible,
                 role: row.role,
                 threadId: newThreadId,
                 userId: user.id,

@@ -1,3 +1,4 @@
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 /**
  * A `DocumentAst` from a publisher's HTML page, for any guidance source.
@@ -20,6 +21,7 @@ import {
   ownTableRows,
   walkInlines,
 } from "@stll/case-law-parsers/shared-inlines";
+import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
@@ -331,7 +333,7 @@ const resolveFragments = (
             break;
           }
           case "unresolved": {
-            out.push(...resolveFragments(inline.children, options));
+            pushEach(out, resolveFragments(inline.children, options));
             break;
           }
           default: {

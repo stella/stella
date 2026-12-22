@@ -1,3 +1,5 @@
+// parser-output-unchanged: report the existing table boundary to retention without changing which lines build blocks.
+// parser-output-unchanged: segments and inlines are appended through pushEach instead of spread into push; same elements, same order.
 /**
  * Slovak Courts PDF parser.
  *
@@ -49,6 +51,7 @@ import type {
   PdfSegment,
   PdfSpan,
 } from "@stll/case-law-parsers/court-pdf-text";
+import { pushEach } from "@stll/collections";
 import { createBlockAnchorAllocator } from "@stll/legal-ast/block-anchors";
 import type {
   Block,
@@ -99,6 +102,7 @@ type ParseSkDecisionInput = {
   court: string;
   decisionDate: string | undefined;
   decisionType: string | undefined;
+  onOmittedMetadataRows?: (rows: readonly string[]) => void;
   /** Override for source.system in the AST. */
   sourceSystem?: string;
 };
@@ -132,7 +136,11 @@ export const parseSkDecisionPdf = async (
 ): Promise<ParseSkDecisionOutput> => {
   const lines = await extractLines(input.pdfBytes);
   const blocks = courtParagraphNumbers(
-    buildSkDecisionPdfBlocks({ lines, metadata: input }),
+    buildSkDecisionPdfBlocks({
+      lines,
+      metadata: input,
+      onOmittedMetadataRows: input.onOmittedMetadataRows,
+    }),
     { parser: "sk-courts", caseNumber: input.caseNumber },
   );
 
@@ -603,7 +611,7 @@ const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
       // Continuation: append text and segments.
       // Keep latest pageIndex for page boundary detection.
       prev.text += ` ${line.text}`;
-      prev.segments.push(...line.segments);
+      pushEach(prev.segments, line.segments);
       prev.pageIndex = line.pageIndex;
     }
   }
@@ -616,12 +624,14 @@ const mergeWrappedLines = (lines: readonly PdfLine[]): PdfLine[] => {
 type BuildSkDecisionPdfBlocksOptions = {
   lines: readonly PdfLine[];
   metadata: Pick<ParseSkDecisionInput, "court" | "caseNumber" | "ecli">;
+  onOmittedMetadataRows?: ParseSkDecisionInput["onOmittedMetadataRows"];
 };
 
 /** Match a whole extracted line against metadata before merging can append body text. */
 export const buildSkDecisionPdfBlocks = ({
   lines,
   metadata,
+  onOmittedMetadataRows,
 }: BuildSkDecisionPdfBlocksOptions): Block[] => {
   const repeatedHeaders = new Set([
     `Súd: ${metadata.court}`,
@@ -654,6 +664,7 @@ export const buildSkDecisionPdfBlocks = ({
     )
   ) {
     firstBodyLine = table.length;
+    onOmittedMetadataRows?.(table.map((line) => line.text.trim()));
   }
   while (
     firstBodyLine < lines.length &&
@@ -700,7 +711,8 @@ const appendDecisionTitle = ({
   const previous = blocks.at(-1);
   if (previous?.type === "heading" && previous.role === "decision-title") {
     previous.plainText += ` ${line.text}`;
-    previous.inlines.push({ type: "text", text: " " }, ...line.inlines);
+    previous.inlines.push({ type: "text", text: " " });
+    pushEach(previous.inlines, line.inlines);
     return;
   }
   blocks.push({

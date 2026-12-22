@@ -21,6 +21,8 @@
  */
 import * as v from "valibot";
 
+import { ANTHROPIC_THINKING_FORMS } from "./anthropic-thinking";
+import type { AnthropicThinkingSupport } from "./anthropic-thinking";
 import {
   MODEL_DEFAULT_REASONING_EFFORTS,
   MODEL_DOCUMENT_INPUT_OPTIONS,
@@ -447,11 +449,13 @@ export const BYOK_MODEL_OPTIONS = {
     "gemini-3.1-pro-preview",
   ],
   anthropic: [
+    "claude-sonnet-5-6",
     "claude-sonnet-5-5",
     "claude-sonnet-5",
     "claude-fable-5-2",
     "claude-fable-5-1",
     "claude-fable-5",
+    "claude-opus-5-6",
     "claude-opus-5-5",
     "claude-opus-5",
     "claude-opus-4-8",
@@ -487,6 +491,8 @@ export const BYOK_MODEL_OPTIONS = {
     "google/gemini-3.5-flash-lite",
     "google/gemini-3.1-pro-preview",
     "anthropic/claude-haiku-5.5",
+    "anthropic/claude-opus-5.6",
+    "anthropic/claude-sonnet-5.6",
     "anthropic/claude-sonnet-5.5",
     "anthropic/claude-sonnet-5",
     "anthropic/claude-opus-5",
@@ -674,7 +680,7 @@ export type ModelDisplayMetadata = {
  * must not be superseded (model-lineage.test.ts).
  */
 export const RECOMMENDED_CHAT_MODELS = [
-  "claude-opus-5-5",
+  "claude-opus-5-6",
   GPT_63_ASTRA_MODEL_IDS.openai,
   GPT_62_MODEL_IDS.sol.openai,
   // GPT-6.1 has no fast tier yet; GPT-6 Luna is the newest one.
@@ -722,14 +728,19 @@ export const MODEL_DISPLAY_METADATA = {
     displayName: "Gemini 3.1 Pro Preview",
     iconProvider: "google",
   },
+  "claude-sonnet-5-6": {
+    displayName: "Claude Sonnet 5.6",
+    iconProvider: "anthropic",
+  },
   "claude-sonnet-5-5": {
     displayName: "Claude Sonnet 5.5",
     iconProvider: "anthropic",
+    supersededBy: "claude-sonnet-5-6",
   },
   "claude-sonnet-5": {
     displayName: "Claude Sonnet 5",
     iconProvider: "anthropic",
-    supersededBy: "claude-sonnet-5-5",
+    supersededBy: "claude-sonnet-5-6",
   },
   "claude-fable-5-2": {
     displayName: "Claude Fable 5.2",
@@ -745,34 +756,39 @@ export const MODEL_DISPLAY_METADATA = {
     iconProvider: "anthropic",
     supersededBy: "claude-fable-5-2",
   },
+  "claude-opus-5-6": {
+    displayName: "Claude Opus 5.6",
+    iconProvider: "anthropic",
+  },
   "claude-opus-5-5": {
     displayName: "Claude Opus 5.5",
     iconProvider: "anthropic",
+    supersededBy: "claude-opus-5-6",
   },
   "claude-opus-5": {
     displayName: "Claude Opus 5",
     iconProvider: "anthropic",
-    supersededBy: "claude-opus-5-5",
+    supersededBy: "claude-opus-5-6",
   },
   "claude-opus-4-8": {
     displayName: "Claude Opus 4.8",
     iconProvider: "anthropic",
-    supersededBy: "claude-opus-5-5",
+    supersededBy: "claude-opus-5-6",
   },
   "claude-opus-4-7": {
     displayName: "Claude Opus 4.7",
     iconProvider: "anthropic",
-    supersededBy: "claude-opus-5-5",
+    supersededBy: "claude-opus-5-6",
   },
   "claude-sonnet-4-6": {
     displayName: "Claude Sonnet 4.6",
     iconProvider: "anthropic",
-    supersededBy: "claude-sonnet-5-5",
+    supersededBy: "claude-sonnet-5-6",
   },
   "claude-opus-4-6": {
     displayName: "Claude Opus 4.6",
     iconProvider: "anthropic",
-    supersededBy: "claude-opus-5-5",
+    supersededBy: "claude-opus-5-6",
   },
   "claude-haiku-5-5": {
     displayName: "Claude Haiku 5.5",
@@ -939,29 +955,38 @@ export const MODEL_DISPLAY_METADATA = {
     displayName: "Claude Haiku 5.5",
     iconProvider: "anthropic",
   },
+  "anthropic/claude-opus-5.6": {
+    displayName: "Claude Opus 5.6",
+    iconProvider: "anthropic",
+  },
+  "anthropic/claude-sonnet-5.6": {
+    displayName: "Claude Sonnet 5.6",
+    iconProvider: "anthropic",
+  },
   "anthropic/claude-sonnet-5.5": {
     displayName: "Claude Sonnet 5.5",
     iconProvider: "anthropic",
+    supersededBy: "anthropic/claude-sonnet-5.6",
   },
   "anthropic/claude-sonnet-5": {
     displayName: "Claude Sonnet 5",
     iconProvider: "anthropic",
-    supersededBy: "anthropic/claude-sonnet-5.5",
+    supersededBy: "anthropic/claude-sonnet-5.6",
   },
   "anthropic/claude-opus-5": {
     displayName: "Claude Opus 5",
     iconProvider: "anthropic",
-    supersededBy: "claude-opus-5-5",
+    supersededBy: "anthropic/claude-opus-5.6",
   },
   "anthropic/claude-opus-4.8": {
     displayName: "Claude Opus 4.8",
     iconProvider: "anthropic",
-    supersededBy: "claude-opus-5-5",
+    supersededBy: "anthropic/claude-opus-5.6",
   },
   "anthropic/claude-sonnet-4.6": {
     displayName: "Claude Sonnet 4.6",
     iconProvider: "anthropic",
-    supersededBy: "anthropic/claude-sonnet-5.5",
+    supersededBy: "anthropic/claude-sonnet-5.6",
   },
   "openai/gpt-5.5": { displayName: "GPT-5.5", iconProvider: "openai" },
   "openai/gpt-5.4-mini": {
@@ -971,7 +996,7 @@ export const MODEL_DISPLAY_METADATA = {
   "us.anthropic.claude-sonnet-4-5-20250929-v1:0": {
     displayName: "Claude Sonnet 4.5",
     iconProvider: "anthropic",
-    supersededBy: "claude-sonnet-5-5",
+    supersededBy: "claude-sonnet-5-6",
   },
   "us.anthropic.claude-haiku-5-5": {
     displayName: "Claude Haiku 5.5",
@@ -1179,13 +1204,6 @@ export const resolveWorkingBYOKModelForTask = ({
   return fallback?.modelId ?? null;
 };
 
-/** Native Anthropic adaptive-thinking models, derived from replay capabilities. */
-export const ANTHROPIC_ADAPTIVE_THINKING_MODELS =
-  BYOK_MODEL_OPTIONS.anthropic.filter(
-    (model) =>
-      MODEL_REASONING_CAPABILITIES[model].anthropicThinking === "adaptive",
-  );
-
 /**
  * Canonical reasoning-effort ladder, ordered weakest to strongest.
  * Union of every effort keyword the offered providers accept; no
@@ -1296,6 +1314,8 @@ export const MODEL_CATALOG_ID_ALIASES = {
   // canonical ids are the dashed API forms.
   "claude-opus-4.8": "claude-opus-4-8",
   "claude-haiku-5.5": "claude-haiku-5-5",
+  "claude-opus-5.6": "claude-opus-5-6",
+  "claude-sonnet-5.6": "claude-sonnet-5-6",
   "claude-sonnet-5.5": "claude-sonnet-5-5",
   "claude-sonnet-4.6": "claude-sonnet-4-6",
 } as const satisfies Readonly<Record<string, OfferedFirstPartyModelId>>;
@@ -1401,6 +1421,8 @@ export const MODEL_STREAMING_TOOL_USE = {
   "google/gemini-3.6-flash": "supported",
   "google/gemini-3.5-flash-lite": "supported",
   "google/gemini-3.1-pro-preview": "supported",
+  "anthropic/claude-opus-5.6": "supported",
+  "anthropic/claude-sonnet-5.6": "supported",
   "anthropic/claude-sonnet-5.5": "supported",
   "anthropic/claude-sonnet-5": "supported",
   "anthropic/claude-opus-5": "supported",
@@ -1423,11 +1445,13 @@ export const MODEL_STREAMING_TOOL_USE = {
   "gpt-5.4": "supported",
   "gpt-5.4-mini": "supported",
   "gpt-5.2": "supported",
+  "claude-sonnet-5-6": "supported",
   "claude-sonnet-5-5": "supported",
   "claude-sonnet-5": "supported",
   "claude-fable-5-2": "supported",
   "claude-fable-5-1": "supported",
   "claude-fable-5": "supported",
+  "claude-opus-5-6": "supported",
   "claude-opus-5-5": "supported",
   "claude-opus-5": "supported",
   "claude-opus-4-8": "supported",
@@ -1497,6 +1521,30 @@ export const getModelReasoningEfforts = (
   modelId: string,
 ): readonly ReasoningEffort[] | null =>
   MODEL_REASONING_EFFORTS_BY_ID[normalizeModelCatalogId(modelId)] ?? null;
+
+const ANTHROPIC_THINKING_FORMS_BY_ID: Readonly<
+  Record<string, AnthropicThinkingSupport["form"]>
+> = ANTHROPIC_THINKING_FORMS;
+
+/** How a Claude model takes thinking, or null for any other model. */
+export const getAnthropicThinkingSupport = (
+  modelId: string,
+): AnthropicThinkingSupport | null => {
+  const normalized = normalizeModelCatalogId(modelId);
+  const form = Object.hasOwn(ANTHROPIC_THINKING_FORMS_BY_ID, normalized)
+    ? ANTHROPIC_THINKING_FORMS_BY_ID[normalized]
+    : undefined;
+  if (form === undefined) {
+    return null;
+  }
+  return form === "budget"
+    ? { form, canTurnOff: true }
+    : {
+        form,
+        canTurnOff:
+          getModelReasoningEfforts(normalized)?.includes("none") === true,
+      };
+};
 
 const MODEL_DEFAULT_REASONING_EFFORTS_BY_ID: Readonly<
   Record<string, ReasoningEffort | null>
@@ -1718,11 +1766,13 @@ export const CONTEXT_WINDOW_TOKENS = {
   "claude-haiku-4-5-20251001": 200_000,
   "claude-sonnet-4-6": 200_000,
   "claude-sonnet-5": 1_000_000,
+  "claude-sonnet-5-6": 1_000_000,
   "claude-sonnet-5-5": 1_000_000,
   "claude-opus-4-6": 200_000,
   "claude-opus-4-7": 200_000,
   "claude-opus-4-8": 200_000,
   "claude-opus-5": 1_000_000,
+  "claude-opus-5-6": 1_000_000,
   "claude-opus-5-5": 1_000_000,
   "claude-fable-5": 200_000,
   "claude-fable-5-1": 1_000_000,
@@ -1746,6 +1796,8 @@ export const CONTEXT_WINDOW_TOKENS = {
   "google/gemini-3.1-pro-preview": 1_048_576,
   "mistralai/mistral-5-flash": 1_048_576,
   "mistralai/mistral-5-nano": 1_048_576,
+  "anthropic/claude-opus-5.6": 1_000_000,
+  "anthropic/claude-sonnet-5.6": 1_000_000,
   "anthropic/claude-sonnet-5.5": 1_000_000,
   "anthropic/claude-sonnet-5": 1_000_000,
   "anthropic/claude-opus-5": 1_000_000,
@@ -1830,6 +1882,7 @@ export {
   MODEL_REASONING_CAPABILITIES,
   REASONING_REPLAY_FORMATS,
 } from "./reasoning-capabilities";
+export type { AnthropicThinkingSupport } from "./anthropic-thinking";
 export type {
   ModelReasoningCapabilities,
   ReasoningProvenance,

@@ -1,5 +1,8 @@
+import { normalizeForExclusion } from "@stll/anonymize-chat/normalization";
 import type { FolioAnonymizationTerm } from "@stll/folio-react";
 
+import { activeFileVocabulary } from "@/lib/anonymize/file-anonymization-policy.logic";
+import type { FileAnonymizationVocabulary } from "@/lib/anonymize/file-anonymization-policy.logic";
 import { detached } from "@/lib/detached";
 
 export type AutosaveStatus = "synced" | "pending" | "syncing" | "failed";
@@ -141,7 +144,9 @@ export const buildAnonymizationDetectionKey = ({
   text,
   excludedCanonicals,
 }: BuildAnonymizationDetectionKeyOptions): string =>
-  `${[...excludedCanonicals].toSorted().join("|")}~${text}`;
+  // Encode only the list so punctuation cannot change its boundaries,
+  // without escaping a potentially large document on every check.
+  `${JSON.stringify([...excludedCanonicals].toSorted())}${text}`;
 
 type DecideAnonymizationDetectionRunOptions = {
   text: string;
@@ -234,27 +239,18 @@ export const buildExcludedCanonicalsSet = (
 ): Set<string> => {
   const set = new Set<string>();
   for (const entry of entries) {
-    set.add(entry.canonical.toLowerCase());
+    set.add(normalizeForExclusion(entry.canonical));
   }
   return set;
 };
 
 type MergeAnonymizationTermsOptions = {
   isAnonymizationActive: boolean;
-  workspaceTerms: readonly FolioAnonymizationTerm[];
+  workspaceTerms: FileAnonymizationVocabulary;
   detectedTerms: readonly FolioAnonymizationTerm[];
   excludedCanonicals: ReadonlySet<string>;
 };
 
-/**
- * The live term list dispatched into the Folio decoration plugin:
- * catalog vocabulary minus allowlisted canonicals, plus
- * worker-detected entities. Empty while the facet is off-screen.
- *
- * Catalog terms go straight to Folio without passing through the
- * worker, so they must be filtered here; worker-detected terms are
- * already allowlist-filtered upstream.
- */
 export const mergeAnonymizationTerms = ({
   isAnonymizationActive,
   workspaceTerms,
@@ -265,13 +261,14 @@ export const mergeAnonymizationTerms = ({
     return [];
   }
 
-  const filteredWorkspace =
-    excludedCanonicals.size === 0
-      ? workspaceTerms
-      : workspaceTerms.filter(
-          (term) => !excludedCanonicals.has(term.canonical.toLowerCase()),
-        );
-  return [...filteredWorkspace, ...detectedTerms];
+  // The previous worker result can still be visible during a rescan.
+  return [
+    ...activeFileVocabulary(workspaceTerms, excludedCanonicals),
+    ...detectedTerms.filter(
+      ({ canonical }) =>
+        !excludedCanonicals.has(normalizeForExclusion(canonical)),
+    ),
+  ];
 };
 
 type AnonymizationMatch = {

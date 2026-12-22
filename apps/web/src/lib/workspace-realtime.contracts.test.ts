@@ -43,6 +43,7 @@ import { linkIconOptions } from "@/features/chat/link-icons";
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
+import { APIError } from "@/lib/errors/api";
 import { fileMetadataOptions } from "@/lib/files/file-metadata-query";
 import { fileMetadataByFieldQueryRoot } from "@/lib/files/file-metadata-query.logic";
 import { fileOptions, textFileOptions } from "@/lib/files/queries";
@@ -161,7 +162,7 @@ const previousInvalidationFor = (factory: string): PreviousInvalidation => {
     case "timeEntriesKeys.all": {
       const target = timeEntriesKeys.all(WORKSPACE_ID);
       const { queryKey, meta } = timeEntriesOptions(WORKSPACE_ID, USER_ID);
-      return { target, readers: [{ queryKey, ...(meta ? { meta } : {}) }] };
+      return { target, readers: [{ queryKey, meta }] };
     }
     case "taskKeys.all": {
       const target = taskKeys.all(WORKSPACE_ID);
@@ -369,11 +370,13 @@ test("each migrated mutation still invalidates every prior cache target", async 
         queryClient,
         mutationFn: async ({
           workspaceId,
+          entityId,
         }: {
           workspaceId: string;
           entityId: string;
         }) => ({
           workspaceId,
+          changedEntities: { type: "named" as const, entityIds: [entityId] },
         }),
       });
       await write({ workspaceId: WORKSPACE_ID, entityId: ENTITY_ID });
@@ -394,6 +397,50 @@ test("each migrated mutation still invalidates every prior cache target", async 
     }
   }
 });
+
+test.each([
+  { answer: "confirmed", readAgain: false },
+  { answer: "lost", readAgain: true },
+])(
+  "a reader a write keeps current is read again: $readAgain, with its answer $answer",
+  async ({ answer, readAgain }) => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(sessionOptions.queryKey, CONTRACT_SESSION);
+    const { queryKey, meta } = resourceQueryOptions(
+      queryOptions({ queryKey: ["kept-current"], queryFn: async () => null }),
+      {
+        resources: [RESOURCE_TYPE.CLAUSE],
+        scope: { type: "organization", organizationId: ORGANIZATION_ID },
+        keptCurrentBy: ["deleteClause"],
+      },
+    );
+    queryClient.getQueryCache().build(queryClient, { queryKey, meta });
+    const remove = resourceMutation({
+      mutation: "deleteClause",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async () => {
+        if (answer === "lost") {
+          throw new APIError({
+            status: 0,
+            transportKind: "network",
+            message: "Answer lost",
+          });
+        }
+        return await Promise.resolve(null);
+      },
+    });
+    try {
+      const outcome = await Promise.allSettled([remove()]);
+      expect(outcome[0].status).toBe(readAgain ? "rejected" : "fulfilled");
+      expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(
+        readAgain,
+      );
+    } finally {
+      queryClient.clear();
+    }
+  },
+);
 
 test("organization mutations invalidate organization readers without touching workspace readers", async () => {
   const queryClient = new QueryClient({
@@ -557,7 +604,11 @@ test("cache invalidation failures preserve every registered mutation's committed
       "invalidateQueries",
     ).mockRejectedValue(failure);
     const capture = spyOn(getAnalytics(), "captureError");
-    const committed = { workspaceId: WORKSPACE_ID, name: "confirmed" };
+    const committed = {
+      workspaceId: WORKSPACE_ID,
+      name: "confirmed",
+      changedEntities: { type: "named" as const, entityIds: [ENTITY_ID] },
+    };
     const write =
       mutation === "updateUser"
         ? resourceMutation({
@@ -1255,6 +1306,67 @@ export default routeHandler(undefined);`,
   );
 });
 
+/** Handlers named directly in a `mount([routes({ … })], { prefix })` table. */
+const mountedRouteHandlers = (source: ParsedSource) => {
+  const mounted: { key: string; handler: string }[] = [];
+  walk(source.program, (node) => {
+    if (
+      node.type !== "CallExpression" ||
+      textOf(source, node.callee) !== "mount"
+    ) {
+      return;
+    }
+    const [tables, options] = node.arguments;
+    if (!tables || options?.type !== "ObjectExpression") {
+      return;
+    }
+    const prefixProperty = options.properties.find(
+      (property) => propertyKeyText(source, property) === "prefix",
+    );
+    const prefix =
+      prefixProperty?.type === "Property"
+        ? stringValue(prefixProperty.value)
+        : undefined;
+    if (prefix === undefined) {
+      return;
+    }
+    walk(tables, (table) => {
+      const paths =
+        table.type === "CallExpression" &&
+        textOf(source, table.callee) === "routes"
+          ? table.arguments.at(0)
+          : undefined;
+      if (paths?.type !== "ObjectExpression") {
+        return;
+      }
+      for (const entry of paths.properties) {
+        if (
+          entry.type !== "Property" ||
+          entry.value.type !== "ObjectExpression"
+        ) {
+          continue;
+        }
+        const suffix = stringValue(entry.key);
+        for (const method of entry.value.properties) {
+          const verb = propertyKeyText(source, method);
+          if (
+            suffix !== undefined &&
+            verb !== undefined &&
+            method.type === "Property" &&
+            method.value.type === "Identifier"
+          ) {
+            mounted.push({
+              key: `${verb} ${`${prefix}${suffix}`.replace(/\/$/u, "")}`,
+              handler: method.value.name,
+            });
+          }
+        }
+      }
+    });
+  });
+  return mounted;
+};
+
 test("every mutation resource declaration agrees with its registered backend route and realtime metadata", () => {
   const apiSourceRoot = path.resolve(
     import.meta.dir,
@@ -1283,6 +1395,19 @@ test("every mutation resource declaration agrees with its registered backend rou
       ),
     ),
   );
+  // A contract served only by route tables is skipped below. One that also
+  // writes through the auth server is checked whole, so its tables are read.
+  const expectedTableRoutes = new Set(
+    Object.values(RESOURCE_MUTATION_WRITES).flatMap((writes) =>
+      writes.some((write) => write.type !== "handler-route")
+        ? writes.flatMap((write) =>
+            write.type === "handler-route"
+              ? [`${write.method} ${write.route}`]
+              : [],
+          )
+        : [],
+    ),
+  );
   const routeFiles = [
     ...new Bun.Glob("handlers/**/routes.ts").scanSync({ cwd: apiSourceRoot }),
   ].toSorted();
@@ -1290,6 +1415,21 @@ test("every mutation resource declaration agrees with its registered backend rou
   for (const file of routeFiles) {
     const source = readSource(file);
     const bindings = imports(source);
+    for (const { key, handler } of mountedRouteHandlers(source)) {
+      const imported = bindings.get(handler);
+      if (!expectedTableRoutes.has(key) || !imported) {
+        continue;
+      }
+      if (imported.name !== "default") {
+        throw new TypeError(
+          `Registered handler must have an explicit default import: ${key}`,
+        );
+      }
+      registeredRoutes.set(key, [
+        ...(registeredRoutes.get(key) ?? []),
+        localImportFile(imported.module, file),
+      ]);
+    }
     walk(source.program, (node) => {
       if (node.type !== "CallExpression") {
         return;
@@ -1666,6 +1806,57 @@ test("a committed entity rename marks actual file, text and metadata readers sta
     queryClient.clear();
   }
 });
+
+test.each([
+  { transportKind: "network", status: 0, committed: true, refresh: true },
+  { transportKind: "network", status: 0, committed: false, refresh: true },
+  { transportKind: "timeout", status: 0, committed: true, refresh: true },
+  { transportKind: "aborted", status: 0, committed: false, refresh: false },
+  { transportKind: undefined, status: 409, committed: false, refresh: false },
+] as const)(
+  "a failed rename ($transportKind, $status, committed $committed) preserves the failure and reconciles only uncertain results in its own matter",
+  async ({ transportKind, status, committed, refresh }) => {
+    const fixture = await fileReaderFixture();
+    const { queryClient, readers, otherReaders } = fixture;
+    const failure = new APIError({
+      status,
+      transportKind,
+      message: "Rename not confirmed",
+    });
+    try {
+      const rename = resourceMutation({
+        mutation: "renameEntity",
+        queryClient,
+        mutationFn: async () => {
+          if (committed) {
+            fixture.rename("Renamed.pdf");
+          }
+          throw failure;
+        },
+      });
+      const rejected = await rejectionOf(
+        rename({ workspaceId: WORKSPACE_ID, entityId: ENTITY_ID }),
+      );
+      expect(rejected).toBe(failure);
+      for (const { queryKey } of readers) {
+        expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(
+          refresh,
+        );
+      }
+      for (const { queryKey } of otherReaders) {
+        expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
+      }
+      await queryClient.refetchQueries({ stale: true });
+      for (const { queryKey } of readers) {
+        expect(queryClient.getQueryData(queryKey)?.fileName).toBe(
+          committed ? "Renamed.pdf" : "Original.pdf",
+        );
+      }
+    } finally {
+      queryClient.clear();
+    }
+  },
+);
 
 test("a rejected rename leaves every actual file reader fresh", async () => {
   const { queryClient, readers, otherReaders } = await fileReaderFixture();

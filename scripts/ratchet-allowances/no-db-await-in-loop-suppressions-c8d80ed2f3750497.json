@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/case-law/sk-court-index-held.ts",
+  "delta": 1,
+  "reason": "Keyset pages of one read: each page starts after the last id of the page before, so the pages cannot be one query without holding the whole set in memory."
+}

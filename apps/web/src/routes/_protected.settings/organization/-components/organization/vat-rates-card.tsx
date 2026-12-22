@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -23,7 +23,6 @@ import { detached } from "@/lib/detached";
 import { localISODate } from "@/lib/local-iso-date";
 import {
   sendVatRateCommand,
-  vatRatesKeys,
   vatRatesOptions,
 } from "@/lib/organization/vat-rates";
 import type {
@@ -31,6 +30,7 @@ import type {
   VatRateCommand,
   VatRateInput,
 } from "@/lib/organization/vat-rates";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   VAT_RATE_COLUMNS,
   VatRatesCardShell,
@@ -42,7 +42,9 @@ import {
   vatRateStatus,
 } from "@/routes/_protected.settings/organization/-components/organization/vat-rate-display";
 import { VatRateForm } from "@/routes/_protected.settings/organization/-components/organization/vat-rate-form";
+import { vatRatePatch } from "@/routes/_protected.settings/organization/-components/organization/vat-rate-form.logic";
 import { presetResultWhenCommandStarts } from "@/routes/_protected.settings/organization/-components/organization/vat-rates-card.logic";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
@@ -79,13 +81,20 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
     added: number;
     skipped: number;
   } | null>(null);
+  const queryClient = useQueryClient();
+  const saveVatRate = resourceMutation({
+    mutation: "changeVatRates",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: sendVatRateCommand,
+  });
   const mutation = useSettingsMutation({
     exceptionScope: (command) => ({
       type: "handler",
       handlerId: `settings.vat-rate.${command.type}`,
     }),
-    mutationFn: sendVatRateCommand,
-    invalidate: vatRatesKeys.all(organizationId),
+    mutationFn: saveVatRate,
+    saveOrder: SETTINGS_SAVE_ORDER.vatRates(organizationId),
   });
   const rates =
     query.data === undefined
@@ -127,7 +136,11 @@ const VatRatesCardBody = ({ organizationId }: { organizationId: string }) => {
         await run({ type: "create", values });
         return;
       case "edit":
-        await run({ type: "update", id: dialog.rate.id, values });
+        await run({
+          type: "update",
+          id: dialog.rate.id,
+          values: vatRatePatch({ original: dialog.rate, next: values }),
+        });
         return;
       case "closed":
       case "archive":

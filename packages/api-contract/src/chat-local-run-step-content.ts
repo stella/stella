@@ -8,6 +8,13 @@ import {
 import { chatLocalRunFileSchema } from "./chat-run-target";
 import { DESKTOP_RUNNER_LIMITS } from "./desktop-runner-stored";
 
+export {
+  CHAT_LOCAL_RUN_STEP_CONTENT_INVALID_CODE,
+  CHAT_LOCAL_RUN_STEP_CONTENT_CONFLICT_CODE,
+  CHAT_LOCAL_RUN_AWAITED_STEP_REFUSAL,
+  type ChatLocalRunAwaitedStepRefusal,
+} from "./chat-local-run-step-content-codes";
+
 /**
  * What a coding agent's step produced on the member's computer (a command's
  * output, a change's diff, a subagent's own conversation, an image it
@@ -114,20 +121,6 @@ export const chatLocalRunStepContentUploadPath = (
   `${STELLA_API_VERSION_PREFIX}/chat/local-runs/${encodeURIComponent(runId)}/steps/${encodeURIComponent(stepKey)}/content` as const;
 
 const byteCountSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
-
-/**
- * The code of a refusal of content the computer must not send again: text
- * that is not UTF-8, bytes that are no image, more than a kind keeps.
- */
-export const CHAT_LOCAL_RUN_STEP_CONTENT_INVALID_CODE = "step_content_invalid";
-
-/**
- * The code of a refusal to write a step that already settled: a step is
- * stored once, by the run that produced it, and nothing rewrites it. The
- * computer must not send the step again.
- */
-export const CHAT_LOCAL_RUN_STEP_CONTENT_CONFLICT_CODE =
-  "step_content_conflict";
 
 /** What the API answers once it settled a step's content. */
 export const chatLocalRunStepContentUploadedSchema = v.strictObject({
@@ -296,19 +289,3 @@ export const chatLocalRunAwaitedStepContentPath = (
   stepKey: string,
 ) =>
   `${STELLA_API_VERSION_PREFIX}/desktop/runner/runs/${encodeURIComponent(runId)}/steps/${encodeURIComponent(stepKey)}/content` as const;
-
-/**
- * Why a step sent after its run's end is refused for good:
- *
- * - `step_not_awaited`: the run never announced the step, or it is settled.
- * - `step_window_closed`: the step was awaited, and its time has passed.
- * - `run_on_another_computer`: the run ran on another installation or under
- *   another device key (a computer linked again is another computer).
- */
-export const CHAT_LOCAL_RUN_AWAITED_STEP_REFUSAL = {
-  notAwaited: "step_not_awaited",
-  windowClosed: "step_window_closed",
-  otherComputer: "run_on_another_computer",
-} as const;
-export type ChatLocalRunAwaitedStepRefusal =
-  (typeof CHAT_LOCAL_RUN_AWAITED_STEP_REFUSAL)[keyof typeof CHAT_LOCAL_RUN_AWAITED_STEP_REFUSAL];

@@ -15,6 +15,7 @@ import {
   decisionCourtStandingSql,
   decisionInstanceSql,
 } from "@/api/lib/case-law/court-weights";
+import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
 import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import { decisionTypeFilterSql } from "@/api/lib/case-law/decision-type-filter-sql";
@@ -327,7 +328,10 @@ const searchResult = async (
     // document, not from an anchored block.
     anchorId: null,
     matchingPassages: 1,
-    citationCount: Number(row["citation_count"]) || 0,
+    citationCount: servedCitationCount({
+      country: String(row["country"]),
+      count: Number(row["citation_count"]) || 0,
+    }),
     citationAuthority: Number(row["citation_authority"]) || 0,
     score: Number(row["score"]) || 0,
     createdAt:

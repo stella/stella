@@ -1,0 +1,9 @@
+{
+  "name": "delete_time_entry",
+  "nameChars": 17,
+  "descriptionChars": 258,
+  "inputSchemaChars": 356,
+  "totalChars": 631,
+  "estimatedTokens": 240,
+  "modelVisibleTokens": 240
+}

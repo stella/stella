@@ -29,6 +29,7 @@ import {
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { logErrorOutput, printError } from "@stll/errors";
 import type { PersistedDecisionAnalysis } from "@stll/legal-ast/analysis";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
@@ -316,15 +317,19 @@ const seedFixtures = async ({
   const fixtures = await loadRecordedFixtures();
   if (profile === "development") {
     const italian = ADAPTER_MANIFESTS[ADAPTER_KEYS.IT_CONSTITUTIONAL];
-    fixtures.push(...syntheticCaseLawFixtures(), planet49CaseLawFixture(), {
-      source: {
-        adapter_key: italian.key,
-        name: italian.name,
-        enabled: false,
-        config: {},
+    pushEach(fixtures, [
+      ...syntheticCaseLawFixtures(),
+      planet49CaseLawFixture(),
+      {
+        source: {
+          adapter_key: italian.key,
+          name: italian.name,
+          enabled: false,
+          config: {},
+        },
+        decisions: [],
       },
-      decisions: [],
-    });
+    ]);
   }
   validateFixtureDecisionIdentities(fixtures);
   console.log(`Found ${fixtures.length} fixtures.`);
@@ -444,13 +449,11 @@ const seedFixtures = async ({
       ).andThen((indexResult) => indexResult);
       if (Result.isError(indexed)) {
         const indexError = indexed.error;
-        logErrorOutput({
-          level: "warn",
-          values: [
-            `  search-index skipped for ${adapterKey} ${d.case_number} (${d.language}):`,
-            indexError,
-          ],
-        });
+        logErrorOutput(
+          "warn",
+          `  search-index skipped for ${adapterKey} ${d.case_number} (${d.language}):`,
+          indexError,
+        );
       }
 
       if (result.length > 0) {

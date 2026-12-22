@@ -58,10 +58,15 @@ import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import {
+  deletedOrGone,
+  isUnconfirmedWriteError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { fieldIssueOrToast, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
+import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import { localISODate } from "@/lib/local-iso-date";
 import { roleTranslationKeys } from "@/lib/organization/consts";
 import { organizationOptions } from "@/lib/organization/queries";
@@ -101,7 +106,6 @@ type RateTableLabels = {
   empty: TranslationKey;
   firstIsDefault: TranslationKey;
   onlyDefaultApplies: TranslationKey;
-  noLongerAvailable: TranslationKey;
 };
 
 const CARD_LABELS = {
@@ -110,7 +114,6 @@ const CARD_LABELS = {
   empty: "billing.rates.noRateCards",
   firstIsDefault: "billing.rates.firstCardIsDefault",
   onlyDefaultApplies: "billing.rates.onlyDefaultCardApplies",
-  noLongerAvailable: "billing.rates.rateCardNoLongerAvailable",
 } as const satisfies RateTableLabels;
 
 /** A matter keeps rate tables; the team and each client keep rate cards. */
@@ -121,7 +124,6 @@ const RATE_TABLE_LABELS = {
     empty: "billing.rates.noRateTables",
     firstIsDefault: "billing.rates.firstTableIsDefault",
     onlyDefaultApplies: "billing.rates.onlyDefaultApplies",
-    noLongerAvailable: "billing.rates.rateTableNoLongerAvailable",
   },
   organization: CARD_LABELS,
   client: CARD_LABELS,
@@ -183,11 +185,16 @@ type RateEntryBody = {
 
 type RateEntryVars = { rateTableId: string } & RateEntryBody;
 
+/** A matter's own write names the matter whose readers it refreshes. */
+type InMatter<TValues> = TValues & { workspaceId: string };
+
 /** The owner's own writes; both editors render the same tables and lines. */
 type RateWrites = {
   /** Settles once the table exists; rejects with the server's refusal. */
   createTable: (values: RateTableBody) => Promise<unknown>;
   setDefaultTable: (id: string) => void;
+  /** The default just chosen, until the list shows it. */
+  chosenDefaultId: string | null;
   deleteTable: (id: string) => void;
   createEntry: (values: RateEntryVars) => Promise<unknown>;
   deleteEntry: (values: { rateTableId: string; id: string }) => void;
@@ -209,48 +216,100 @@ type EditorDialogProps = {
   onOpenChange: (open: boolean) => void;
 };
 
+/**
+ * Keeps a chosen default pending until the owner's tables are read back; the
+ * write already started that read.
+ */
+const useReadTablesBack = (owner: RateOwner) => {
+  const queryClient = useQueryClient();
+  return async (_saved: unknown, error: Error | null) => {
+    if (error === null || isUnconfirmedWriteError(error)) {
+      await queryClient.invalidateQueries(
+        { queryKey: rateTablesOptions(owner).queryKey },
+        { cancelRefetch: false },
+      );
+    }
+  };
+};
+
+/** The default being saved; it outlives a dialog closed during the save. */
+const useChosenDefaultId = (mutationKey: readonly string[]) => {
+  const chosen = useObservedMutationState({
+    filters: { mutationKey, exact: true, status: "pending" },
+    select: ({ variables }) => variables,
+  }).at(-1);
+  return typeof chosen === "string" ? chosen : null;
+};
+
 const MatterRateManagementDialog = ({
   workspaceId,
   ...dialog
 }: EditorDialogProps & { workspaceId: string }) => {
   const t = useTranslations();
   const analytics = useAnalytics();
+  const queryClient = useQueryClient();
   const capture = (handlerId: `${string}:${string}`) => (error: Error) => {
     analytics.captureError(error, {
       fingerprintKey: handlerId,
       scope: { type: "handler", handlerId },
     });
   };
+  const readTablesBack = useReadTablesBack({
+    scope: RATE_OWNER_SCOPE.MATTER,
+    workspaceId,
+  });
   const matterRates = api.rates({
     workspaceId: toSafeId<"workspace">(workspaceId),
   });
 
+  // A new table can be the default too, so everything that can change which
+  // table applies is sent in the order it was chosen.
+  const tableEditScope = { id: `rate-tables:${workspaceId}` };
   const createTable = useIdempotentMutation({
-    mutationFn: async (body: RateTableBody, replay: IdempotentRequest) =>
-      await invokeCapability("rates.create", async (request) =>
-        unwrapApiResponse(
-          await matterRates.put(body, {
-            ...request,
-            headers: {
-              "Idempotency-Key": replay.headers["Idempotency-Key"],
-              ...request.headers,
-            },
-          }),
+    scope: tableEditScope,
+    mutationFn: resourceMutation({
+      mutation: "createRateTable",
+      queryClient,
+      mutationFn: async (
+        { workspaceId: _workspaceId, ...body }: InMatter<RateTableBody>,
+        replay: IdempotentRequest,
+      ) =>
+        await invokeCapability("rates.create", async (request) =>
+          unwrapApiResponse(
+            await matterRates.put(body, {
+              ...request,
+              headers: {
+                "Idempotency-Key": replay.headers["Idempotency-Key"],
+                ...request.headers,
+              },
+            }),
+          ),
         ),
-      ),
+    }),
     onError: capture("RateTablesView:failure"),
   });
-  const deleteTable = useMutation({
-    mutationFn: async (id: string) =>
-      await invokeCapability("rates.delete", async (request) =>
-        unwrapApiResponse(
-          await matterRates.delete({ id: toSafeId<"rateTable">(id) }, request),
-        ),
+  const deleteTable = useResourceMutation({
+    resource: { mutation: "deleteRateTable" },
+    scope: tableEditScope,
+    mutationFn: async ({ id }: InMatter<{ id: string }>) =>
+      await deletedOrGone(
+        "rate_table_not_found",
+        async () =>
+          await invokeCapability("rates.delete", async (request) =>
+            unwrapApiResponse(
+              await matterRates.delete(
+                { id: toSafeId<"rateTable">(id) },
+                request,
+              ),
+            ),
+          ),
       ),
     onError: capture("RateTablesView:failure-2"),
   });
-  const updateTable = useMutation({
-    mutationFn: async (id: string) =>
+  const saveDefaultTable = resourceMutation({
+    mutation: "updateRateTable",
+    queryClient,
+    mutationFn: async ({ id }: InMatter<{ id: string }>) =>
       await invokeCapability("rates.update", async (request) =>
         unwrapApiResponse(
           await matterRates.patch(
@@ -259,42 +318,61 @@ const MatterRateManagementDialog = ({
           ),
         ),
       ),
+  });
+  const defaultTableKey = ["rate-table-default", tableEditScope.id];
+  const updateTable = useMutation({
+    mutationKey: defaultTableKey,
+    scope: tableEditScope,
+    mutationFn: async (id: string) =>
+      await saveDefaultTable({ id, workspaceId }),
+    onSettled: readTablesBack,
     onError: capture("RateTablesView:failure-3"),
   });
+  const chosenDefaultId = useChosenDefaultId(defaultTableKey);
   const createEntry = useIdempotentMutation({
-    mutationFn: async (
-      { rateTableId, ...body }: RateEntryVars,
-      replay: IdempotentRequest,
-    ) =>
-      await invokeCapability("rates.entries.create", async (request) =>
-        unwrapApiResponse(
-          await matterRates({
-            rateTableId: toSafeId<"rateTable">(rateTableId),
-          }).entries.put(rateEntryBody(body), {
-            ...request,
-            headers: {
-              "Idempotency-Key": replay.headers["Idempotency-Key"],
-              ...request.headers,
-            },
-          }),
+    mutationFn: resourceMutation({
+      mutation: "createRateEntry",
+      queryClient,
+      mutationFn: async (
+        {
+          workspaceId: _workspaceId,
+          rateTableId,
+          ...body
+        }: InMatter<RateEntryVars>,
+        replay: IdempotentRequest,
+      ) =>
+        await invokeCapability("rates.entries.create", async (request) =>
+          unwrapApiResponse(
+            await matterRates({
+              rateTableId: toSafeId<"rateTable">(rateTableId),
+            }).entries.put(rateEntryBody(body), {
+              ...request,
+              headers: {
+                "Idempotency-Key": replay.headers["Idempotency-Key"],
+                ...request.headers,
+              },
+            }),
+          ),
         ),
-      ),
+    }),
     onError: capture("RateEntriesView:failure"),
   });
-  const deleteEntry = useMutation({
+  const deleteEntry = useResourceMutation({
+    resource: { mutation: "deleteRateEntry" },
     mutationFn: async ({
       rateTableId,
       id,
-    }: {
-      rateTableId: string;
-      id: string;
-    }) =>
-      await invokeCapability("rates.entries.delete", async (request) =>
-        unwrapApiResponse(
-          await matterRates({
-            rateTableId: toSafeId<"rateTable">(rateTableId),
-          }).entries.delete({ id: toSafeId<"rateEntry">(id) }, request),
-        ),
+    }: InMatter<{ rateTableId: string; id: string }>) =>
+      await deletedOrGone(
+        "rate_entry_not_found",
+        async () =>
+          await invokeCapability("rates.entries.delete", async (request) =>
+            unwrapApiResponse(
+              await matterRates({
+                rateTableId: toSafeId<"rateTable">(rateTableId),
+              }).entries.delete({ id: toSafeId<"rateEntry">(id) }, request),
+            ),
+          ),
       ),
     onError: capture("RateEntriesView:failure-2"),
   });
@@ -307,11 +385,16 @@ const MatterRateManagementDialog = ({
       {...dialog}
       owner={{ scope: RATE_OWNER_SCOPE.MATTER, workspaceId }}
       writes={{
-        createTable: async (values) => await createTable.mutateAsync(values),
+        createTable: async (values) =>
+          await createTable.mutateAsync({ ...values, workspaceId }),
         setDefaultTable: (id) => updateTable.mutate(id, { onError }),
-        deleteTable: (id) => deleteTable.mutate(id, { onError }),
-        createEntry: async (values) => await createEntry.mutateAsync(values),
-        deleteEntry: (values) => deleteEntry.mutate(values, { onError }),
+        chosenDefaultId,
+        deleteTable: (id) =>
+          deleteTable.mutate({ id, workspaceId }, { onError }),
+        createEntry: async (values) =>
+          await createEntry.mutateAsync({ ...values, workspaceId }),
+        deleteEntry: (values) =>
+          deleteEntry.mutate({ ...values, workspaceId }, { onError }),
       }}
     />
   );
@@ -330,12 +413,18 @@ const RateCardManagementDialog = ({
       scope: { type: "handler", handlerId: "RateCardManagementDialog:failure" },
     });
   };
+  const readTablesBack = useReadTablesBack(owner);
   const cardOwner =
     owner.scope === RATE_OWNER_SCOPE.CLIENT
       ? { scope: owner.scope, clientId: owner.clientId }
       : { scope: owner.scope };
 
+  // The same order as a matter's tables: a new card can be the default too.
+  const cardEditScope = {
+    id: `rate-cards:${JSON.stringify([owner.organizationId, cardOwner])}`,
+  };
   const createTable = useIdempotentMutation({
+    scope: cardEditScope,
     mutationFn: resourceMutation({
       mutation: "createRateCard",
       queryClient,
@@ -360,19 +449,28 @@ const RateCardManagementDialog = ({
   });
   const deleteTable = useResourceMutation({
     resource: { mutation: "deleteRateCard", scope: { type: "organization" } },
+    scope: cardEditScope,
     mutationFn: async (id: string) =>
-      await invokeCapability("rates.cards.delete", async (request) =>
-        unwrapApiResponse(
-          await api["rate-cards"].delete(
-            { id: toSafeId<"rateTable">(id) },
-            request,
+      await deletedOrGone(
+        "rate_table_not_found",
+        async () =>
+          await invokeCapability("rates.cards.delete", async (request) =>
+            unwrapApiResponse(
+              await api["rate-cards"].delete(
+                { id: toSafeId<"rateTable">(id) },
+                request,
+              ),
+            ),
           ),
-        ),
       ),
     onError: capture,
   });
+  const defaultCardKey = ["rate-table-default", cardEditScope.id];
+  const chosenDefaultId = useChosenDefaultId(defaultCardKey);
   const updateTable = useResourceMutation({
     resource: { mutation: "updateRateCard", scope: { type: "organization" } },
+    mutationKey: defaultCardKey,
+    scope: cardEditScope,
     mutationFn: async (id: string) =>
       await invokeCapability("rates.cards.update", async (request) =>
         unwrapApiResponse(
@@ -382,6 +480,7 @@ const RateCardManagementDialog = ({
           ),
         ),
       ),
+    onSettled: readTablesBack,
     onError: capture,
   });
   const createEntry = useIdempotentMutation({
@@ -421,12 +520,18 @@ const RateCardManagementDialog = ({
       rateTableId: string;
       id: string;
     }) =>
-      await invokeCapability("rates.cards.entries.delete", async (request) =>
-        unwrapApiResponse(
-          await api["rate-cards"]({
-            rateTableId: toSafeId<"rateTable">(rateTableId),
-          }).entries.delete({ id: toSafeId<"rateEntry">(id) }, request),
-        ),
+      await deletedOrGone(
+        "rate_entry_not_found",
+        async () =>
+          await invokeCapability(
+            "rates.cards.entries.delete",
+            async (request) =>
+              unwrapApiResponse(
+                await api["rate-cards"]({
+                  rateTableId: toSafeId<"rateTable">(rateTableId),
+                }).entries.delete({ id: toSafeId<"rateEntry">(id) }, request),
+              ),
+          ),
       ),
     onError: capture,
   });
@@ -441,6 +546,7 @@ const RateCardManagementDialog = ({
       writes={{
         createTable: async (values) => await createTable.mutateAsync(values),
         setDefaultTable: (id) => updateTable.mutate(id, { onError }),
+        chosenDefaultId,
         deleteTable: (id) => deleteTable.mutate(id, { onError }),
         createEntry: async (values) => await createEntry.mutateAsync(values),
         deleteEntry: (values) => deleteEntry.mutate(values, { onError }),
@@ -470,24 +576,49 @@ const RateEditorDialog = ({
       <DialogPopup className="max-w-lg">
         <BlockingSubmissionGroup>
           <div className="p-4">
-            {selectedTableId ? (
-              <RateEntriesView
-                onBack={() => setSelectedTableId(null)}
-                owner={owner}
-                rateTableId={selectedTableId}
-                writes={writes}
-              />
-            ) : (
-              <RateTablesView
-                onSelectTable={setSelectedTableId}
-                owner={owner}
-                writes={writes}
-              />
-            )}
+            <RateTablesEditor
+              onSelectTable={setSelectedTableId}
+              owner={owner}
+              selectedTableId={selectedTableId}
+              writes={writes}
+            />
           </div>
         </BlockingSubmissionGroup>
       </DialogPopup>
     </Dialog>
+  );
+};
+
+/** The open table, or the list when none is open or the open one is gone. */
+const RateTablesEditor = ({
+  owner,
+  writes,
+  selectedTableId,
+  onSelectTable,
+}: {
+  owner: RateOwner;
+  writes: RateWrites;
+  selectedTableId: string | null;
+  onSelectTable: (id: string | null) => void;
+}) => {
+  const { data: tables } = useSuspenseQuery(rateTablesOptions(owner));
+  const table = tables.find(({ id }) => id === selectedTableId);
+  if (table === undefined) {
+    return (
+      <RateTablesView
+        onSelectTable={onSelectTable}
+        owner={owner}
+        writes={writes}
+      />
+    );
+  }
+  return (
+    <RateEntriesView
+      onBack={() => onSelectTable(null)}
+      owner={owner}
+      table={table}
+      writes={writes}
+    />
   );
 };
 
@@ -507,7 +638,15 @@ const RateTablesView = ({
   const [showForm, setShowForm] = useState(false);
   const isFormOpen = useLatestCallback(() => showForm);
 
-  const { data: tables } = useSuspenseQuery(rateTablesOptions(owner));
+  const { data: savedTables } = useSuspenseQuery(rateTablesOptions(owner));
+  const { chosenDefaultId } = writes;
+  const tables =
+    chosenDefaultId === null
+      ? savedTables
+      : savedTables.map((table) => ({
+          ...table,
+          isDefault: table.id === chosenDefaultId,
+        }));
 
   // The form awaits the outcome: undefined closes it, a message marks the name
   // field. A named handler rather than an inline async callback, so the form
@@ -929,20 +1068,19 @@ export const CreateRateTableForm = ({
 const RateEntriesView = ({
   owner,
   writes,
-  rateTableId,
+  table,
   onBack,
 }: {
   owner: RateOwner;
   writes: RateWrites;
-  rateTableId: string;
+  table: { id: string; name: string; currency: string };
   onBack: () => void;
 }) => {
   const t = useTranslations();
-  const labels = RATE_TABLE_LABELS[owner.scope];
+  const rateTableId = table.id;
   const [showForm, setShowForm] = useState(false);
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
 
-  const { data: tables } = useSuspenseQuery(rateTablesOptions(owner));
   const entriesQuery = useQuery(rateEntriesOptions({ owner, rateTableId }));
   const entriesView = queryView(entriesQuery);
   const entries = entriesView.type === "items" ? entriesView.items : undefined;
@@ -950,7 +1088,6 @@ const RateEntriesView = ({
     organizationOptions(activeOrganizationId),
   );
 
-  const table = tables.find((tbl) => tbl.id === rateTableId);
   const members = org.members;
 
   const submitRateEntry = async (values: RateEntryBody) => {
@@ -981,18 +1118,12 @@ const RateEntriesView = ({
         >
           <DirectionalIcon className="size-4" icon={ArrowLeftIcon} />
         </Button>
-        <h3 className="text-sm font-medium">
-          {table?.name ?? t("billing.rates.rateEntries")}
-        </h3>
-        {table && (
-          <span className="text-muted-foreground text-xs">{`(${table.currency})`}</span>
-        )}
+        <h3 className="text-sm font-medium">{table.name}</h3>
+        <span className="text-muted-foreground text-xs">{`(${table.currency})`}</span>
       </div>
 
       <Button
         className="self-end"
-        disabled={!table}
-        disabledReason={t(labels.noLongerAvailable)}
         onClick={() => setShowForm(!showForm)}
         size="sm"
         variant="outline"
@@ -1001,7 +1132,7 @@ const RateEntriesView = ({
         {t("billing.rates.addRate")}
       </Button>
 
-      {showForm && table && (
+      {showForm && (
         <CreateRateEntryForm
           currency={table.currency}
           owner={owner}
@@ -1012,7 +1143,7 @@ const RateEntriesView = ({
         />
       )}
 
-      {entries && table && entries.length > 0 ? (
+      {entries && entries.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           {entries.map((entry) => (
             <div

@@ -9,6 +9,7 @@ import * as caseLawResponses from "@/api/handlers/case-law/public-response-schem
 import * as statuteCatalogResponses from "@/api/handlers/legislation/catalog-response";
 import * as statuteReaderResponses from "@/api/handlers/legislation/reader-response";
 import * as statuteSearchResponses from "@/api/handlers/legislation/search-schema";
+import type { AGENT_CASE_LAW_SEARCH_WARNING_CODES } from "@/api/lib/case-law/search-warnings";
 import * as citationProjections from "@/api/lib/chat/case-law-citation-projection";
 import * as caseLawProjections from "@/api/lib/chat/case-law-result-projections";
 import * as verificationProjections from "@/api/lib/chat/legal-verification-projections";
@@ -229,18 +230,7 @@ const legalSchemas = (): Record<string, unknown> =>
  * Claims still served without a basis, each with the fix that removes it. The
  * list only shrinks: an entry the schemas no longer produce fails the test.
  */
-const KNOWN_UNBASED_CLAIMS: Readonly<Record<string, string>> = {
-  "READ_CASE_LAW_CITATIONS_PROJECTION citations[].citedPart / citations[].citedPart: never says not-checked":
-    "cited part not checked",
-  "READ_CASE_LAW_CITATIONS_PROJECTION citations[].textIncompleteReason / citations[].textIncompleteReason: not_published has no basis":
-    "a missing stored row named as unpublished",
-  "citationsResponseSchema items[].citedPart / items[].citedPart: never says not-checked":
-    "cited part not checked",
-  "citationsResponseSchema items[].textIncompleteReason / items[].textIncompleteReason: not_published has no basis":
-    "a missing stored row named as unpublished",
-  "readDecisionSuccessResponseSchema readDecisionSuccessResponseSchema.textIncompleteReason / readDecisionSuccessResponseSchema.textIncompleteReason: not_published has no basis":
-    "a missing stored row named as unpublished",
-};
+const KNOWN_UNBASED_CLAIMS: Readonly<Record<string, string>> = {};
 
 test("every public claim of absence or completeness names its basis", () => {
   const { problems, used } = unbasedClaims(legalSchemas());
@@ -284,20 +274,18 @@ test("a new claim without a basis is reported", () => {
   ]);
 });
 
-/** Counts of citing decisions, which are zero only where those were read. */
+/** Counts of citing decisions can be unknown even on a successful read. */
 const CITATION_COUNTS = new Set(["citationCount", "citationCaseCount"]);
 
-/** Counts still served as a bare number, each with the fix that removes it. */
-const KNOWN_BARE_COUNTS: Readonly<Record<string, string>> = Object.fromEntries(
-  [
-    "SEARCH_CASE_LAW_PROJECTION.results.citationCount",
-    "decisionSummaryResponseSchema.citationCount",
-    "latestDecisionsResponseSchema.courts.decisions.citationCount",
-    "listDecisionsResponseSchema.items.citationCount",
-    "readDecisionSuccessResponseSchema.citationCount",
-    "searchDecisionsSuccessResponseSchema.hits.citationCount",
-  ].map((path) => [path, "citation count where citing decisions are not read"]),
-);
+/**
+ * Plain counts in an answer whose warnings say where a count of 0 is unknown,
+ * each with the code that says it.
+ */
+const COUNTS_STATED_BY_WARNING: Readonly<
+  Record<string, (typeof AGENT_CASE_LAW_SEARCH_WARNING_CODES)[number]>
+> = {
+  "SEARCH_CASE_LAW_PROJECTION.results.citationCount": "citation_counts_unread",
+};
 
 test("a citation count can always say that it is not known", () => {
   const bare: string[] = [];
@@ -331,9 +319,7 @@ test("a citation count can always say that it is not known", () => {
   for (const [name, schema] of Object.entries(legalSchemas())) {
     visit(schema, name, new Set());
   }
-  const counted = [...new Set(bare)].toSorted();
-  expect(counted.filter((path) => !(path in KNOWN_BARE_COUNTS))).toEqual([]);
-  expect(
-    Object.keys(KNOWN_BARE_COUNTS).filter((path) => !counted.includes(path)),
-  ).toEqual([]);
+  expect([...new Set(bare)].toSorted()).toEqual(
+    Object.keys(COUNTS_STATED_BY_WARNING).toSorted(),
+  );
 });

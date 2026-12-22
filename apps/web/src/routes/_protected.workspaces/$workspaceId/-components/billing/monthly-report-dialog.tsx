@@ -132,7 +132,7 @@ const MonthlyReport = ({
         gcTime: 0,
       }),
       {
-        resources: [RESOURCE_TYPE.INVOICE],
+        resources: [RESOURCE_TYPE.INVOICE, RESOURCE_TYPE.WORKSPACE],
         scope: { type: "organization", organizationId, userId },
       },
     ),

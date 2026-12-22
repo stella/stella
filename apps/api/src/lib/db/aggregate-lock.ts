@@ -33,6 +33,7 @@ import {
   WORKSPACE_STATUSES,
 } from "@stll/api-contract/workspace-status";
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { sleep as sleepFor } from "@stll/concurrency/sleep";
 import { declareFingerprintFields } from "@stll/errors";
 import { Temporal } from "@stll/time";
@@ -51,6 +52,7 @@ import type {
   OnlineMigrationConnection,
   OnlineMigrationParam,
 } from "@/api/db/online-migration-connection";
+import { allOf, anyOf } from "@/api/db/predicates";
 import type {
   AgentSkillScope,
   caseLawCorpusUploadIntents,
@@ -76,6 +78,7 @@ import {
   caseLawSources,
   chatRunLogs,
   chatThreads,
+  clauses,
   clauseVariants,
   contacts,
   correspondenceAllowedSenders,
@@ -904,7 +907,7 @@ const transactionHasAggregateLocks = (history: LockHistory): boolean => {
     if (level.reservations.size > 0 || level.status === "acquiring") {
       return true;
     }
-    levels.push(...level.children);
+    pushEach(levels, level.children);
   }
   return false;
 };
@@ -921,7 +924,7 @@ const allHeldLocks = (history: LockHistory): HeldLock[] => {
     level !== undefined;
     level = level.parent
   ) {
-    held.push(...level.held.values());
+    pushEach(held, level.held.values());
   }
   return held;
 };
@@ -934,7 +937,7 @@ const allOrderingReservations = (
     level !== undefined;
     level = level.parent
   ) {
-    reservations.push(...level.reservations.values());
+    pushEach(reservations, level.reservations.values());
   }
   return reservations;
 };
@@ -1444,7 +1447,8 @@ type AuxiliaryRowIdentityOptions = Extract<
       | "searchHistory"
       | "agentSkill"
       | "agentSkillProposal"
-      | "savedSearch";
+      | "savedSearch"
+      | "skillBuild";
   }
 >;
 
@@ -1470,6 +1474,14 @@ const auxiliaryRowResource = (
     case "savedSearch":
       return {
         table: "saved_searches",
+        columns: ["id"],
+        values: [options.id.id],
+        scopeColumns: ["organization_id", "user_id"],
+        scopeValues: [options.id.organizationId, options.id.userId],
+      };
+    case "skillBuild":
+      return {
+        table: "skill_builds",
         columns: ["id"],
         values: [options.id.id],
         scopeColumns: ["organization_id", "user_id"],
@@ -1582,6 +1594,7 @@ const rowResource = (options: RowIdentityOptions): RowResource => {
     case "agentSkill":
     case "agentSkillProposal":
     case "savedSearch":
+    case "skillBuild":
     case "searchHistory":
       return auxiliaryRowResource(options);
     case "desktopCredential":
@@ -2066,8 +2079,8 @@ export const withAggregateEntityBatch = async ({
         .where(
           and(
             eligibility,
-            or(
-              ...ordered.map((id) =>
+            anyOf(
+              ordered.map((id) =>
                 and(
                   eq(entities.id, id.id),
                   eq(entities.workspaceId, id.workspaceId),
@@ -2115,8 +2128,8 @@ export const withAggregateFolioCollabRoomBatch = async ({
         })
         .from(folioCollabRooms)
         .where(
-          or(
-            ...ordered.map((id) =>
+          anyOf(
+            ordered.map((id) =>
               and(
                 eq(folioCollabRooms.id, id.id),
                 eq(folioCollabRooms.workspaceId, id.workspaceId),
@@ -3448,7 +3461,7 @@ export async function withAggregateRowQuery<Row>(
   const children = options.children;
   const identities: RowIdentityOptions[] = [options];
   if (children !== undefined) {
-    identities.push(...children);
+    pushEach(identities, children);
   }
   const requests = identities.map((identity) =>
     rowLock(identity, options.mode),
@@ -3527,7 +3540,7 @@ export async function withAggregateRowQuery<Row>(
       registeredProjection(selection, resource),
     );
     const predicate =
-      and(
+      allOf([
         ...resources.flatMap((resource) => {
           const columns = [...resource.columns, ...resource.scopeColumns];
           const values = [...resource.values, ...resource.scopeValues];
@@ -3537,7 +3550,7 @@ export async function withAggregateRowQuery<Row>(
           );
         }),
         options.where,
-      ) ?? panic("Missing registered aggregate predicate");
+      ]) ?? panic("Missing registered aggregate predicate");
     const scopedQuery = query.where(predicate);
     aggregateSelectTarget(scopedQuery.toSQL().sql);
     assertAggregateLevelAvailable(queryHistory);
@@ -4688,7 +4701,7 @@ export const buildCaseLawReplayPendingBatchQuery = ({
         ),
       ),
     )
-    .orderBy(
+    .orderBy(() => [
       ...(cursor === null
         ? []
         : [
@@ -4696,7 +4709,7 @@ export const buildCaseLawReplayPendingBatchQuery = ({
           ]),
       asc(caseLawReplayBatches.firstDecisionId),
       asc(caseLawReplayBatches.id),
-    )
+    ])
     .limit(1);
 
 type ReplayCompactionQueryOptions = { cutoff: Date; limit: number };
@@ -5476,6 +5489,56 @@ export const lockClauseVariantForEdit = async ({
       ),
   });
 
+/**
+ * Locks the clause, then its variants in the order they are listed. The
+ * clause lock comes first, as when variants are inserted, so inserts and moves
+ * of one clause's variants take turns and the listed order holds until commit.
+ */
+export const lockClauseVariantsForMove = async ({
+  tx,
+  organizationId,
+  clauseId,
+  limit,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  clauseId: SafeId<"clause">;
+  limit: number;
+}) => {
+  await tx
+    .select({ id: clauses.id })
+    .from(clauses)
+    .where(
+      and(eq(clauses.id, clauseId), eq(clauses.organizationId, organizationId)),
+    )
+    .limit(1)
+    .for("no key update");
+  return await lockRowsForWrite({
+    table: clauseVariants,
+    mode: "no key update",
+    query: tx
+      .select({
+        id: clauseVariants.id,
+        label: clauseVariants.label,
+        body: clauseVariants.body,
+        sortOrder: clauseVariants.sortOrder,
+      })
+      .from(clauseVariants)
+      .where(
+        and(
+          eq(clauseVariants.clauseId, clauseId),
+          eq(clauseVariants.organizationId, organizationId),
+        ),
+      )
+      .orderBy(
+        clauseVariants.sortOrder,
+        clauseVariants.createdAt,
+        clauseVariants.id,
+      )
+      .limit(limit),
+  });
+};
+
 type MatterAccessRowsLockOptions = MemberAccessRowLockOptions & {
   workspaceIds: readonly SafeId<"workspace">[];
   /** Narrows the locked rows; `and(...)` may yield undefined (no filter). */
@@ -6204,7 +6267,7 @@ export const claimCaseLawSourceRow = async ({
       .select({ id: caseLawSources.id })
       .from(caseLawSources)
       .where(where)
-      .orderBy(...orderBy)
+      .orderBy(() => [...orderBy])
       .limit(1)
       .for("update", { skipLocked: true })
   ).at(0)?.id;
@@ -7273,11 +7336,11 @@ export const lockCaseLawBootstrapCandidateSources = async (
         }),
       ),
     )
-    .orderBy(
+    .orderBy(() => [
       ...(order.type === "id"
         ? [asc(decisions.id)]
         : [asc(orderDate), asc(decisions.id)]),
-    )
+    ])
     .limit(limit)
     .for("key share", { of: caseLawSources });
   recordCaseLawSourceLocks(

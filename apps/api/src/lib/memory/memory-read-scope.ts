@@ -3,6 +3,7 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 
 import type { ChatThreadContextMode } from "@stll/api-contract/chat-thread-shares";
 
+import { anyOf } from "@/api/db/predicates";
 import { aiMemories } from "@/api/db/schema";
 import type { AiMemoryScope } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -22,6 +23,15 @@ export const MEMORY_CHAT_READABLE_STATUSES = [
 
 export type MemoryChatReadableStatus =
   (typeof MEMORY_CHAT_READABLE_STATUSES)[number];
+
+/**
+ * Statuses of a memory in use. `stale` is a leftover of an earlier release that
+ * aged memories by disuse; `memory.curator` returns those rows to `active`.
+ */
+export const MEMORY_CURRENT_STATUSES = [
+  "active",
+  "stale",
+] as const satisfies readonly MemoryChatReadableStatus[];
 
 type ResolveEffectiveMatterIdsOptions = {
   contextMatterIds: readonly SafeId<"workspace">[];
@@ -163,7 +173,7 @@ const buildMemoryScopePredicate = ({
 
   return branches.length === 1
     ? (branches.at(0) ?? null)
-    : (or(...branches) ?? null);
+    : (anyOf(branches) ?? null);
 };
 
 type BuildMemoryReadPredicateOptions = BuildMemoryBaseReadPredicateOptions &

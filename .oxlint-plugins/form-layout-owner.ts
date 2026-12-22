@@ -221,7 +221,9 @@ const classStringReader = (isComposer: (callee: unknown) => boolean) => {
         if (read === null) {
           return null;
         }
-        strings.push(...read);
+        for (const item of read) {
+          strings.push(item);
+        }
       }
       return strings;
     };

@@ -6,6 +6,7 @@
 import { panic } from "better-result";
 
 import { parseRomanNumeral } from "@stll/api-contract/magyar-kozlony-designation";
+import { pushEach } from "@stll/collections";
 
 import {
   ABBREVIATION_AT,
@@ -184,7 +185,7 @@ const readSegment = (
       return;
     }
     const attached = readAttached(text, cursor);
-    tokens.push(...attached);
+    pushEach(tokens, attached);
     cursor = attached.at(-1)?.end ?? cursor;
   };
   attachFrom(first);

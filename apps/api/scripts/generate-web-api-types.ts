@@ -79,6 +79,7 @@ import {
 import compilerPackage from "tsrs/package.json" with { type: "json" };
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
 import { printError } from "@stll/errors";
 import { repoRelativePath } from "@stll/portable-path";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -1472,7 +1473,7 @@ export const printContract = async ({
           compiler.properties(type),
           compiler.indexInfos(type),
         ]);
-        properties.push(...own);
+        pushEach(properties, own);
         for (const info of infos) {
           reachAll([info.keyType, info.valueType]);
         }

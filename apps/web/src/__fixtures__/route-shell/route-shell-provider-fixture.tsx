@@ -13,6 +13,7 @@ import * as v from "valibot";
 import { runInRequest } from "@stll/start-runtime/test-request";
 import { parseTimeZoneId } from "@stll/time";
 
+import { EMPTY_CHAT_CONTEXT } from "@/__fixtures__/chat-context";
 import { routeSearchRefusals } from "@/__fixtures__/route-shell/route-search-totality";
 import {
   authFixtureBeforeLoadData,
@@ -420,20 +421,7 @@ const installFixtureNetwork = () => {
             activeTurnId: null,
             activeTurnSteering: "not_steerable",
             attachedFiles: { fileCount: 0, files: [] },
-            context: {
-              source: "estimate",
-              estimatedTokens: 0,
-              triggerTokens: 0,
-              cacheStableTokens: 0,
-              summarizedMessageCount: 0,
-              breakdown: {
-                promptTokens: 0,
-                toolTokens: 0,
-                summaryTokens: 0,
-                attachmentTokens: 0,
-                conversationTokens: 0,
-              },
-            },
+            context: EMPTY_CHAT_CONTEXT,
             contextMatterIds: [],
             forkProvenance: { type: "none" },
             lastActivityAt: null,
@@ -459,6 +447,13 @@ const installFixtureNetwork = () => {
           limit: 100,
           nextCursor: null,
         } satisfies WebApiRoutes["skills"]["get"]["response"][200]);
+      }
+      if (/^\/v1\/skill-builds\/threads\/[0-9a-f-]{36}$/u.test(pathname)) {
+        return Response.json({
+          build: null,
+          chat: "missing",
+          defaults: { country: null, language: null },
+        } satisfies WebApiRoutes["skill-builds"]["threads"][":threadId"]["get"]["response"][200]);
       }
       // The composer's where chip: this member runs no turns on a computer.
       if (pathname === "/v1/chat/local-runners") {
@@ -1044,6 +1039,9 @@ const declareLeafCases = (fixture: FixtureRuntime) => {
         const { router, queryClient, routeErrorLifecycle, caughtErrors } =
           createFixtureRouter(path);
         const original = { ...route.options };
+        const { useInspectorTabsStore } =
+          await import("@/components/inspector/inspector-tabs-store");
+        const originalTabs = useInspectorTabsStore.getState();
         const MemberProbe = () => {
           const member = useAuthenticatedUser();
           const gate = useAIKeyGate();
@@ -1183,6 +1181,8 @@ const declareLeafCases = (fixture: FixtureRuntime) => {
           exercised.add(caseId);
         } finally {
           route.update(original);
+          // A page may open a tab; the next route starts from none.
+          useInspectorTabsStore.setState(originalTabs, true);
           await act(async () => {
             await queryClient.cancelQueries();
             queryClient.clear();

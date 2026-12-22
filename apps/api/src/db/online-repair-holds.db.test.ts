@@ -42,6 +42,7 @@ import {
   caseLawCitationArrivals,
   caseLawCitationHostReopens,
   caseLawCitations,
+  caseLawDecisionAliases,
   caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawSources,
@@ -175,11 +176,15 @@ const createFixture = async (client: SQL, kind: "date" | "receipt") => {
     // The repair writes through the resolution owner, which reads every
     // input resolution reads about a decision, requeues and reopens the
     // citations it answers differently, and queues arrivals: the decision,
-    // identifier, citation and arrival tables carry all their columns. The
+    // alias, identifier, citation and arrival tables carry all their columns. The
     // sources table carries what the snapshot's retype read joins on.
     await createTable(
       getTableName(caseLawDecisions),
       getTableConfig(caseLawDecisions).columns,
+    );
+    await createTable(
+      getTableName(caseLawDecisionAliases),
+      getTableConfig(caseLawDecisionAliases).columns,
     );
     await createTable(
       getTableName(caseLawDecisionIdentifiers),
@@ -204,7 +209,7 @@ const createFixture = async (client: SQL, kind: "date" | "receipt") => {
       `CREATE UNIQUE INDEX ON "${hostReopens}" ("${caseLawCitationHostReopens.hostDecisionId.name}")`,
     );
     await client.unsafe(
-      `GRANT SELECT, INSERT, UPDATE, DELETE ON case_law_sources, case_law_decisions, case_law_citations, "${hostReopens}", "${getTableName(caseLawDecisionIdentifiers)}", "${getTableName(caseLawCitationArrivals)}" TO "${INGESTION_ROLE_NAME}"`,
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON case_law_sources, case_law_decisions, case_law_citations, "${hostReopens}", "${getTableName(caseLawDecisionAliases)}", "${getTableName(caseLawDecisionIdentifiers)}", "${getTableName(caseLawCitationArrivals)}" TO "${INGESTION_ROLE_NAME}"`,
     );
     await client.unsafe(
       "INSERT INTO case_law_sources (id, adapter_key) VALUES ('00000000-0000-0000-0000-000000000001', 'cz-regional')",

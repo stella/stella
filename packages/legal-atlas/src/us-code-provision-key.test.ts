@@ -53,7 +53,7 @@ describe("US provision keys", () => {
       ]);
       const decoded = parseProvisionKey(frame);
       expect(
-        decoded === null
+        decoded?.type !== "section"
           ? null
           : [decoded.jurisdiction, decoded.workIdentifier, decoded.anchor],
       ).toEqual([
@@ -61,6 +61,48 @@ describe("US provision keys", () => {
         provision.workIdentifier,
         provision.anchor,
       ]);
+    }
+  });
+
+  test("whole works require canonical inner bytes and cannot acquire a section anchor", () => {
+    const workIdentifier = JSON.stringify([
+      12,
+      "1026",
+      "Supplement I to Part 1026",
+    ]);
+    const { provision } = keyOf("42 U.S.C. § 1983");
+    expect(
+      provisionRefOf({
+        jurisdiction: "USA",
+        workIdentifier,
+        reference: provision.reference,
+      }),
+    ).toEqual({ status: "invalid_work_identifier" });
+    for (const frame of [
+      ["USA", workIdentifier, provision.anchor],
+      ["USA", provision.workIdentifier],
+      ["CZE", workIdentifier],
+      ["USA", workIdentifier.replace(",", ", ")],
+      ["USA", JSON.stringify([12, null, "Supplement I to Part 1026"])],
+      ["USA", JSON.stringify([12, "1026", "Supplement I to Part 1026", null])],
+      [
+        "USA",
+        JSON.stringify([
+          51,
+          "91",
+          "Special Federal Aviation Regulation No. 108",
+        ]),
+      ],
+      [
+        "USA",
+        JSON.stringify([
+          14,
+          "9\n1",
+          "Special Federal Aviation Regulation No. 108",
+        ]),
+      ],
+    ]) {
+      expect(parseProvisionKey(JSON.stringify(frame))).toBeNull();
     }
   });
 

@@ -58,7 +58,8 @@ let scopedPendingLockReads = 0;
 let scopedInsertedRows: Row[] = [];
 let scopedDeleteCalls = 0;
 let scopedFailure: Error | null = null;
-let scopedFailureAfterCalls = 0;
+/** The one scoped transaction, counted from 1, that `scopedFailure` breaks. */
+let scopedFailureCall = 0;
 let scopedCalls = 0;
 
 const createQueryBuilder = ({
@@ -190,7 +191,7 @@ const scopedTransaction: QueryApi = {
 const createScopedDbTestDouble =
   () => async (callback: (tx: QueryApi) => Promise<unknown>) => {
     scopedCalls += 1;
-    if (scopedFailure !== null && scopedCalls > scopedFailureAfterCalls) {
+    if (scopedFailure !== null && scopedCalls === scopedFailureCall) {
       throw new Error(scopedFailure.message, { cause: scopedFailure });
     }
     // Each scoped call is its own transaction, with its own lock history.
@@ -241,7 +242,7 @@ beforeEach(() => {
 afterEach(() => {
   fake.stop();
   scopedFailure = null;
-  scopedFailureAfterCalls = 0;
+  scopedFailureCall = 0;
   scopedCalls = 0;
   scopedRows = [];
   scopedLockRows = [];
@@ -704,8 +705,9 @@ describe("folio collaboration room snapshot generation", () => {
     }
 
     scopedFailure = new Error("snapshot transaction failed");
-    scopedFailureAfterCalls = 1;
-    scopedLockRows = [[{ status: "active" }]];
+    scopedFailureCall = 2;
+    scopedLockRows = [[{ status: "active" }], [{ id: "intent" }]];
+    scopedRows = [[{ id: "intent" }], [{ id: "intent" }]];
 
     const result = await storeFolioCollabSnapshot({
       authority: { type: "participant", userId: firstUserId },
@@ -734,8 +736,10 @@ describe("folio collaboration room snapshot generation", () => {
         .filter(({ method }) => method === "DELETE")
         .map(({ key }) => key),
     ).toEqual(written.map(({ key }) => key));
-    // The room pointer never published, so the store must hold nothing.
+    // The room pointer never published, so the store must hold nothing and
+    // the intent is settled.
     expect([...fake.objects.keys()]).toEqual([]);
+    expect(scopedDeleteCalls).toBe(1);
   });
 
   test("returns a file-write failure after keeping its cleanup intent recoverable", async () => {
@@ -746,6 +750,8 @@ describe("folio collaboration room snapshot generation", () => {
       return;
     }
 
+    scopedLockRows.push([{ id: "intent" }]);
+    scopedRows = [[{ id: "intent" }], [{ id: "intent" }]];
     testState.setConfig("FEATURE_FILE_USAGE_LIMITS", true);
     workerState.setConfig("FEATURE_FILE_USAGE_LIMITS", false);
     fake.failNext({ method: "PUT", code: "AccessDenied", status: 403 });

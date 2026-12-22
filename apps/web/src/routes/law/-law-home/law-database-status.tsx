@@ -156,7 +156,7 @@ export const LawDatabaseStatus = ({ country }: { country: string }) => {
             </DetailsItem>
           )}
           {sources.tracked > 0 && (
-            <DetailsItem label={t("caseLaw.coverage.sourcesCurrent")}>
+            <DetailsItem label={t("caseLaw.freshness.regularSourcesCurrent")}>
               <span className="tabular-nums">
                 {t("common.stepProgress", {
                   current: format.number(sources.current),

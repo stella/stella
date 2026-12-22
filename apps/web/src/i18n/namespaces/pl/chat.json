@@ -210,7 +210,8 @@
       "noOptionsSelected": "Nie wybrano żadnych opcji do wyczyszczenia.",
       "placeholder": "Twoja odpowiedź",
       "rerun": "Uruchom ponownie od tego miejsca",
-      "submit": "Wyślij odpowiedzi"
+      "submit": "Wyślij odpowiedzi",
+      "waitsForOthers": "Czeka na pozostałe odpowiedzi"
     },
     "attachFile": "Załącz plik",
     "attachedImage": "Załączony obraz",
@@ -376,6 +377,7 @@
     "credentialSendDescription": "Wyślij ją tylko wtedy, gdy chcesz udostępnić tę wartość w rozmowie.",
     "credentialSendTitle": "Ta wiadomość może zawierać dane dostępowe",
     "deleteThread": "Usuń rozmowę",
+    "describeWork": "Opisz zadanie",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop na Twoim komputerze pyta na każdej stronie, także na tych, na które zawsze zezwalasz, dopóki go nie zaktualizujesz."
     },
@@ -636,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Zapomnij",
       "referenced": "Użyto",
-      "title": "Pamięć użyta w tej odpowiedzi",
+      "title": "Pamięć wyszukana lub zapisana na potrzeby tej odpowiedzi",
       "trigger": "Pamięć ({count})",
       "unavailable": "Ta pamięć nie jest już dostępna."
     },
@@ -1103,6 +1105,7 @@
       "resolve_comment": "Rozwiązywanie komentarza",
       "review_folder_consistency": "Sprawdzanie spójności folderu",
       "run-stella-query": "Odczytywanie danych sprawy",
+      "run_document_review": "Rozpocznij przegląd dokumentu",
       "run_playbook": "Uruchom playbook",
       "save_clause": "Zapisz klauzulę",
       "save_contact": "Zapisz kontakt",
@@ -1123,6 +1126,7 @@
       "set_practice_jurisdictions": "Ustaw jurysdykcje praktyki",
       "show_app": "Wyświetlanie widoku interaktywnego",
       "show_in_document": "Pokazywanie w dokumencie",
+      "skill_build": "Aktualizowanie tworzenia umiejętności",
       "spawn_subagents": "Delegowanie do subagentów",
       "suggestChangesApplied": "Zastosowano {applied, plural, one {# zmianę} few {# zmiany} many {# zmian} other {# zmiany}}",
       "suggestChangesAppliedWithSkipped": "Zastosowano {applied, plural, one {# zmianę} few {# zmiany} many {# zmian} other {# zmiany}} (pominięto {skipped, plural, one {#} few {#} many {#} other {#}})",
@@ -1154,6 +1158,7 @@
       "exactCall": "Dokładne wywołanie",
       "failed": "Ten krok się nie powiódł.",
       "field": "Pole",
+      "fileMoved": "{from} → {to}",
       "input": "Dane wejściowe",
       "interrupted": "Przerwano przed ukończeniem",
       "localOutput": {
@@ -1266,7 +1271,7 @@
       "mine": "Moje notatki"
     },
     "useInAnswers": "Używaj pamięci w odpowiedziach",
-    "useInAnswersDescription": "Asystent korzysta z zapisanej pamięci i może zapisywać lub proponować nowe wpisy. Po wyłączeniu nie robi ani jednego, ani drugiego.",
+    "useInAnswersDescription": "Asystent korzysta z zapisanej pamięci i może zapisywać lub proponować nowe wpisy. Po wyłączeniu nie robi ani jednego, ani drugiego, ale nadal stosuje się do instrukcji kancelarii.",
     "views": {
       "archived": "Zarchiwizowane"
     }

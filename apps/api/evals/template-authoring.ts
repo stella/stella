@@ -254,16 +254,16 @@ const P = (text: string): string =>
 const TC = (text: string): string =>
   `<w:tc>${text.split("\n").map(P).join("")}</w:tc>`;
 
-const TR = (...cells: readonly string[]): string =>
+const TR = (cells: readonly string[]): string =>
   `<w:tr>${cells.join("")}</w:tr>`;
 
-const TBL = (...rows: readonly string[]): string =>
+const TBL = (rows: readonly string[]): string =>
   `<w:tbl>${rows.join("")}</w:tbl>`;
 
 const blockXml = (block: AuthoredBlock): string =>
   block.type === "paragraph"
     ? P(block.text)
-    : TBL(...block.rows.map((row) => TR(...row.map(TC))));
+    : TBL(block.rows.map((row) => TR(row.map(TC))));
 
 // Mirrors `makeDocx` in `apps/api/src/lib/docx/docx-integration.test.ts`: the
 // minimal OPC package discovery and the fill service need (document part,

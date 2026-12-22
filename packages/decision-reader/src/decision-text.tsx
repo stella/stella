@@ -4,6 +4,7 @@ import type { ReactElement, ReactNode, Ref } from "react";
 import { panic } from "better-result";
 
 import type { ProvisionPlacementFailure } from "@stll/api-contract/provision-placement";
+import { pushEach } from "@stll/collections";
 import {
   firstDissentBlock,
   visibleDecisionParts,
@@ -775,7 +776,7 @@ const sourceLinkRanges = (
     ) {
       ranges.push({ start: cursor, end: cursor + length });
     } else if ("children" in node) {
-      ranges.push(...sourceLinkRanges(node.children, cursor));
+      pushEach(ranges, sourceLinkRanges(node.children, cursor));
     }
     cursor += length;
   }
@@ -1150,8 +1151,9 @@ const buildAnchorsByPieceId = ({
     // an unresolved peek over the same words (a longer docket such as
     // `4 Tdo 1323/2020-906` around a resolved `4 Tdo 1323/2020`) would have
     // nothing to open, so the link keeps them.
-    anchors.push(
-      ...unresolvedCitationTextAnchors({
+    pushEach(
+      anchors,
+      unresolvedCitationTextAnchors({
         annotations: blockAnnotations,
         spans: outsideLinkedSpans(unresolvedCitationSpans[blockId], [
           citationSpans[blockId],
@@ -1272,8 +1274,8 @@ const buildAnchorsByPieceId = ({
     // citation can never cut a white hole through a highlighted passage.
     const disposition = resolveDecisionLinkOverlaps(anchors);
     const { links } = disposition;
-    failures.push(...disposition.failures);
-    failures.push(...instrumentOverlapFailures(instrumentGroups, links));
+    pushEach(failures, disposition.failures);
+    pushEach(failures, instrumentOverlapFailures(instrumentGroups, links));
     const marks = runs.flatMap((mark) => splitAroundLinks(mark, links));
     anchorsByPiece.set(
       blockId,

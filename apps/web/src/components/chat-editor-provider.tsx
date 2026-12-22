@@ -34,6 +34,7 @@ import {
 } from "@stll/api-contract/chat-send-intent";
 import { CHAT_CONTEXT_FILE_MAX_BYTES } from "@stll/chat-limits";
 import { ChatComposerLinks } from "@stll/chat/link-editor";
+import { pushEach } from "@stll/collections";
 import {
   useDebouncedCallback,
   useExternalSyncEffect,
@@ -79,6 +80,7 @@ import type {
 } from "@/components/chat-pasted-text-extension";
 import { containsCredentialCandidate } from "@/components/chat-secret-candidate.logic";
 import { ChatAnonDecorations } from "@/components/chat/chat-anon-decorations-extension";
+import { chatDraftTextContent } from "@/components/chat/chat-draft-text";
 import {
   mountedEditorFor,
   mountEditor,
@@ -256,7 +258,7 @@ const readMentionSources = async (
       failures.push(error);
       continue;
     }
-    items.push(...result.value);
+    pushEach(items, result.value);
   }
   return { items, failures };
 };
@@ -549,7 +551,7 @@ export const ChatEditorProvider = ({ children }: React.PropsWithChildren) => {
         continue;
       }
 
-      plugins.push(...registration.plugins);
+      pushEach(plugins, registration.plugins);
     }
 
     return plugins;
@@ -1587,16 +1589,16 @@ export const useChatEditor = ({
       }
 
       markDraftStarted();
-      const textNode = { type: "text", text };
+      const content = chatDraftTextContent(text);
       const { doc } = editor.state;
       // An empty composer is one empty paragraph: write inside it.
       if (editor.isEmpty && doc.firstChild?.type.name === "paragraph") {
-        editor.commands.insertContentAt(1, textNode);
+        editor.commands.insertContentAt(1, content);
         return;
       }
       editor.commands.insertContentAt(doc.content.size, {
         type: "paragraph",
-        content: [textNode],
+        content,
       });
     },
     [editor, markDraftStarted],

@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { PermissionInput } from "@stll/permissions";
@@ -7,6 +7,7 @@ import type { PermissionInput } from "@stll/permissions";
 import { aiMemories } from "@/api/db/schema";
 import type { AiMemoryScope } from "@/api/db/schema";
 import { canManageMemory } from "@/api/handlers/memories/authorization";
+import { eraseMemory } from "@/api/handlers/memories/erase";
 import { MEMORY_RESOURCE_SET_UPDATES } from "@/api/handlers/memories/realtime";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -17,10 +18,6 @@ import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { defineLifecycle, transitionLifecycle } from "@/api/lib/db/transitions";
 import { AI_MEMORY_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { holdCurrentMemoryWriteAuthority } from "@/api/lib/memory/persist-explicit-memory";
-import {
-  lockLegalHoldOrganization,
-  requireNoHold,
-} from "@/api/lib/workspaces/legal-holds/holds";
 
 export const BULK_MEMORY_MAX_IDS = 100;
 
@@ -101,6 +98,18 @@ const bulkMutateMemories = createSafeRootHandler(
       // lock ordering intact and isolate per-item authorization outcomes.
       const outcome = yield* Result.await(
         safeDb(async (tx): Promise<BulkMemoryItemOutcome> => {
+          if (action === "delete") {
+            const erased = await eraseMemory({
+              accessibleWorkspaces,
+              memberRole,
+              memoryId,
+              organizationId: session.activeOrganizationId,
+              recordAuditEvent,
+              tx,
+              userId: user.id,
+            });
+            return erased.type;
+          }
           const target = (
             await tx
               .select({
@@ -119,15 +128,6 @@ const bulkMutateMemories = createSafeRootHandler(
           ).at(0);
           if (!target) {
             return "not_found";
-          }
-          if (action === "delete") {
-            // The hold fence comes before the memory row, in the order a
-            // matter deletion takes them.
-            await lockLegalHoldOrganization({
-              tx,
-              organizationId: target.organizationId,
-              mode: "share",
-            });
           }
           if (
             !(await holdCurrentMemoryWriteAuthority({
@@ -182,71 +182,31 @@ const bulkMutateMemories = createSafeRootHandler(
             return "forbidden";
           }
 
-          if (action === "archive") {
-            // Keep suggestion dismissal separate from bulk archive so unapproved
-            // suggestions are never silently deleted or exposed in archived lists.
-            if (row.status === "suggested") {
-              return "skipped";
-            }
-            if (row.status === "archived") {
-              return "updated";
-            }
-            const transitioned = await transitionLifecycle({
-              tx,
-              spec: AI_MEMORY_BULK_LIFECYCLE,
-              id: memoryId,
-              moves: { status: { from: ["active", "stale"], to: "archived" } },
-              set: { archivedAt: new Date() },
-              recordTransitionAuditEvent: async (auditTx) => {
-                await recordAuditEvent(auditTx, {
-                  action: AUDIT_ACTION.UPDATE,
-                  resourceType: AUDIT_RESOURCE_TYPE.AI_MEMORY,
-                  resourceId: memoryId,
-                  workspaceId: row.workspaceId,
-                  changes: { status: { old: row.status, new: "archived" } },
-                });
-              },
-            });
-            return transitioned.type === "transitioned"
-              ? "updated"
-              : "not_found";
+          // Keep suggestion dismissal separate from bulk archive so unapproved
+          // suggestions are never silently deleted or exposed in archived lists.
+          if (row.status === "suggested") {
+            return "skipped";
           }
-
-          const hold = await requireNoHold({
+          if (row.status === "archived") {
+            return "updated";
+          }
+          const transitioned = await transitionLifecycle({
             tx,
-            organizationId: row.organizationId,
-            target: { type: "memory", memoryId },
+            spec: AI_MEMORY_BULK_LIFECYCLE,
+            id: memoryId,
+            moves: { status: { from: ["active", "stale"], to: "archived" } },
+            set: { archivedAt: new Date() },
+            recordTransitionAuditEvent: async (auditTx) => {
+              await recordAuditEvent(auditTx, {
+                action: AUDIT_ACTION.UPDATE,
+                resourceType: AUDIT_RESOURCE_TYPE.AI_MEMORY,
+                resourceId: memoryId,
+                workspaceId: row.workspaceId,
+                changes: { status: { old: row.status, new: "archived" } },
+              });
+            },
           });
-          if (hold.isErr()) {
-            return "held";
-          }
-          const [deleted] = await tx
-            .delete(aiMemories)
-            .where(
-              and(
-                eq(aiMemories.id, memoryId),
-                eq(aiMemories.organizationId, session.activeOrganizationId),
-                eq(aiMemories.scope, row.scope),
-                row.userId === null
-                  ? isNull(aiMemories.userId)
-                  : eq(aiMemories.userId, row.userId),
-                row.workspaceId === null
-                  ? isNull(aiMemories.workspaceId)
-                  : eq(aiMemories.workspaceId, row.workspaceId),
-              ),
-            )
-            .returning({ id: aiMemories.id });
-          if (!deleted) {
-            return "not_found";
-          }
-          await recordAuditEvent(tx, {
-            action: AUDIT_ACTION.DELETE,
-            resourceType: AUDIT_RESOURCE_TYPE.AI_MEMORY,
-            resourceId: deleted.id,
-            workspaceId: row.workspaceId,
-            changes: { deleted: { old: null, new: null } },
-          });
-          return "deleted";
+          return transitioned.type === "transitioned" ? "updated" : "not_found";
         }),
       );
       results.push({ id: memoryId, outcome });

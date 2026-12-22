@@ -89,7 +89,7 @@ const ecliDecision = {
 
 const statute = {
   amendmentCount: 0,
-  citationCaseCount: null,
+  citedBy: { status: "counting" as const },
   country: "CZE",
   documentType: "zákon",
   documentUrl: null,

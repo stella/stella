@@ -47,6 +47,7 @@ import {
   structureMiss,
   wordingBasis,
 } from "@/api/lib/legal-search/legal-answer-basis";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import { buildProvisionPreview } from "@/api/lib/legal-search/legislation-provision-preview";
 import { buildLegislationDocumentAppUrl } from "@/api/lib/legal-search/public-law-app-urls";
 import { parseAuthProviderId } from "@/api/lib/safe-id-boundaries";
@@ -105,8 +106,13 @@ const documentFor = (
       documentAst: null,
       fulltext: null,
       documentWindow: WHOLE_DOCUMENT_WINDOW,
-      citationCaseCount: 0,
+      citedBy: {
+        status: "counted" as const,
+        count: 0,
+        tracking: "partly_tracked" as const,
+      },
       allowsDerivedAi: true,
+      pendingChanges: AMENDMENTS_NOT_TRACKED,
       createdAt: new Date(0),
       updatedAt: new Date(0),
       sections: null,

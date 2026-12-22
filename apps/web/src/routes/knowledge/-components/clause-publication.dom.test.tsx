@@ -42,8 +42,16 @@ const { useClauseNavStore } =
   await import("@/stores/knowledge/clause-nav-store");
 const { stellaToast } = await import("@stll/ui/toast");
 const { toAPIError } = await import("@/lib/errors/api");
-const { knowledgeKeys, clauseDetailOptions } =
-  await import("@/lib/knowledge/queries");
+const {
+  knowledgeKeys,
+  clauseDetailOptions,
+  templateClausesOptions,
+  templateFillDiscoverOptions,
+  templateRecipesOptions,
+} = await import("@/lib/knowledge/queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
 const { DetailContent } = await import("./clause-detail");
 const { clauseBodyToTipTap } = await import("./clause-editor-tiptap");
 const A = [{ text: "Initial clause" }];
@@ -143,6 +151,10 @@ const mountDetail = (locale: "en" | "ar" = "en") => {
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
   });
+  queryClient.setQueryData(sessionOptions.queryKey, {
+    ...MEMBER_SESSION,
+    session: { ...MEMBER_SESSION.session, activeOrganizationId: "org_1" },
+  });
   const key = knowledgeKeys.clauses.detail("org_1", DETAIL.id);
   queryClient.setQueryData(key, DETAIL);
   let head: ClauseHead = {
@@ -196,7 +208,6 @@ const mountDetail = (locale: "en" | "ar" = "en") => {
               departures += 1;
             }}
             onDeleted={() => {}}
-            onRefresh={() => {}}
             transport={transport}
           />
         </FormattingProvider>
@@ -324,21 +335,40 @@ const mountDetail = (locale: "en" | "ar" = "en") => {
 };
 
 describe("clause detail with the real editor", () => {
-  test("publishing the real editor invalidates mounted template discovery", async () => {
+  test("publishing refreshes what templates insert, and an autosave does not", async () => {
     restoreRealTimers();
     const save = mountDetail();
     let reads = 0;
+    let recipeReads = 0;
+    let linkReads = 0;
     const schema = renderHook(
-      () =>
+      () => {
         useQuery({
-          queryKey: knowledgeKeys.templates.fillDiscover(
-            "org_1",
-            "template_1",
-            "version_1",
-          ),
+          meta: templateRecipesOptions("org_1").meta,
+          queryKey: ["recipes"],
+          queryFn: async () => ({ revision: ++recipeReads }),
+          staleTime: Infinity,
+        });
+        useQuery({
+          meta: templateClausesOptions("org_1", "template_1").meta,
+          queryKey: ["links"],
+          queryFn: async () => ({ revision: ++linkReads }),
+          staleTime: Infinity,
+        });
+        return useQuery({
+          meta: templateFillDiscoverOptions({
+            key: {
+              organizationId: "org_1",
+              templateId: "template_1",
+              sourceStamp: "version_1",
+            },
+            context: { presignedUrl: "blob:lease", fileName: "Lease.docx" },
+          }).meta,
+          queryKey: ["discovered"],
           queryFn: async () => ({ revision: ++reads }),
           staleTime: Infinity,
-        }),
+        });
+      },
       {
         wrapper: ({ children }) => (
           <QueryClientProvider client={save.queryClient}>
@@ -350,12 +380,26 @@ describe("clause detail with the real editor", () => {
     await waitFor(() =>
       expect(schema.result.current.data).toEqual({ revision: 1 }),
     );
+    await save.edit(C);
+    await act(async () => {
+      fireEvent.blur(save.editor().view.dom);
+    });
+    await save.settle(0, C);
+    await waitFor(() =>
+      expect(save.queryClient.getQueryData(save.key)).toMatchObject({
+        body: C,
+      }),
+    );
+    expect(reads).toBe(1);
+    expect(linkReads).toBe(1);
     await save.edit(B);
     await save.click(save.saveButton());
-    await save.settle(0, B);
+    await save.settle(1, B);
     await waitFor(() =>
       expect(schema.result.current.data).toEqual({ revision: 2 }),
     );
+    expect(recipeReads).toBe(1);
+    expect(linkReads).toBe(2);
     schema.unmount();
   });
   test.each(["en", "ar"])(

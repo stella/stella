@@ -20,12 +20,23 @@ import {
   MAINTAIN_DATA_EXPORTS_TASK,
 } from "@/api/lib/scheduler/tasks/data-export-maintenance";
 import { SWEEP_REQUEST_RECEIPTS_TASK } from "@/api/lib/scheduler/tasks/request-receipt-retention";
-import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import {
+  type GatedTestDb,
+  withGatedTestClients,
+} from "@/api/tests/gated-test-database";
 import { flowReviewGateFixture } from "@/api/tests/helpers/flow-review-gate";
 
 import { seedDataExportScenario } from "./data-export-seed";
 import { withQueryPerfFixture } from "./fixture";
-import { scaleViolations, scheduledJobBudgetProblems } from "./measurement";
+import {
+  explainCapturedStatement,
+  type MeasurementSessionKind,
+  scaleViolations,
+  scheduledJobBudgetProblems,
+  withDedicatedMeasurementSession,
+} from "./measurement";
+import { seedRequestReceiptScenario } from "./request-receipt-seed";
+import { withQueryPerfRollback } from "./rollback";
 import { measureScheduledJobRun } from "./scheduled-run";
 import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
 
@@ -385,4 +396,165 @@ describe.skipIf(!enabled)("scheduled export measurement (postgres)", () => {
       await measureExport(planCacheMode, cohort, heapState);
     });
   }
+});
+
+describe.skipIf(!enabled)("measurement session locks (postgres)", () => {
+  const takeText =
+    "SELECT pg_try_advisory_lock(hashtext('query-perf sampled session lock'), 1) AS granted";
+  const take = sql.raw(takeText);
+  const leave = sql`SELECT pg_advisory_unlock(hashtext('query-perf sampled session lock'), 1)`;
+  const leaveAll = sql`SELECT pg_catalog.pg_advisory_unlock_all()`;
+
+  test("a session lock rolled-back samples took ends only with their session", async () => {
+    await withGatedTestClients(
+      process.env["DATABASE_URL"] ?? panic("Missing PostgreSQL test URL"),
+      async ({ openClient }) => {
+        const { db: other } = openClient();
+        const { db: pooled } = openClient();
+        const grantedToOther = async () =>
+          executedRows(await other.execute(take)).at(0);
+        const sample = async (
+          database: Pick<GatedTestDb, "transaction">,
+          session: MeasurementSessionKind,
+        ) =>
+          await withQueryPerfRollback(
+            database,
+            async (tx) =>
+              await explainCapturedStatement(tx, take, takeText, session),
+          );
+
+        // The defect: two samples roll back and the run leaves its lock once,
+        // yet the session still holds it, so the next run's session cannot
+        // take it.
+        for (let index = 0; index < 2; index += 1) {
+          // db-await-in-loop: the samples run one after another on one session.
+          await withQueryPerfRollback(
+            pooled,
+            async (tx) => await tx.execute(sql`EXPLAIN (ANALYZE) ${take}`),
+          );
+        }
+        await pooled.execute(leave);
+        expect(await grantedToOther()).toEqual({ granted: false });
+        await pooled.execute(leaveAll);
+        expect(await grantedToOther()).toEqual({ granted: true });
+        await other.execute(leaveAll);
+
+        // A session that outlives the measurement may not take one.
+        expect(await rejectionOf(sample(pooled, "shared"))).toMatchObject({
+          message: expect.stringContaining(
+            "session advisory locks on a session that outlives the measurement: pg_try_advisory_lock",
+          ),
+        });
+
+        // A dedicated session may: it holds what its samples took until it
+        // ends, and ending it leaves every lock.
+        await withDedicatedMeasurementSession(openClient, async (session) => {
+          for (let index = 0; index < 2; index += 1) {
+            // db-await-in-loop: the samples run one after another on one session.
+            await sample(session.database, session.kind);
+          }
+          expect(await grantedToOther()).toEqual({ granted: false });
+        });
+        expect(await grantedToOther()).toEqual({ granted: true });
+        await other.execute(leaveAll);
+      },
+    );
+  });
+
+  test("a measured statement calling an unplaced volatile function is refused before it runs", async () => {
+    await withGatedTestClients(
+      process.env["DATABASE_URL"] ?? panic("Missing PostgreSQL test URL"),
+      async ({ openClient }) => {
+        const { db } = openClient();
+        await withQueryPerfRollback(db, async (tx) => {
+          await tx.execute(
+            sql`CREATE TEMP TABLE hidden_writer_rows (id integer NOT NULL)`,
+          );
+          // Its plan is a Result node: nothing in it shows the insert.
+          await tx.execute(sql`CREATE FUNCTION pg_temp.query_perf_hidden_writer() RETURNS integer
+            LANGUAGE plpgsql AS $body$ BEGIN
+              INSERT INTO hidden_writer_rows VALUES (1); RETURN 1;
+            END $body$`);
+          for (const text of [
+            "SELECT pg_temp.query_perf_hidden_writer()",
+            'SELECT pg_temp."query_perf_hidden_writer"()',
+          ]) {
+            // db-await-in-loop: each spelling is refused on the same transaction.
+            expect(
+              await rejectionOf(
+                explainCapturedStatement(tx, sql.raw(text), text),
+              ),
+            ).toMatchObject({
+              message: expect.stringContaining(
+                "volatile functions the measurement cannot place: query_perf_hidden_writer",
+              ),
+            });
+          }
+          expect(
+            executedRows(
+              await tx.execute(
+                sql`SELECT count(*)::int AS rows FROM hidden_writer_rows`,
+              ),
+            ),
+          ).toEqual([{ rows: 0 }]);
+        });
+      },
+    );
+  });
+});
+
+describe.skipIf(!enabled)("receipt scenario seed (postgres)", () => {
+  // timeout: a database clone, a 1 s refusal and the seed after its release.
+  test("an open snapshot refuses the seed instead of leaving it partly visible", async () => {
+    await withQueryPerfFixture({
+      databaseUrl:
+        process.env["STELLA_POSTGRES_TEST_TEMPLATE_URL"] ??
+        process.env["DATABASE_URL"] ??
+        panic("Missing PostgreSQL test URL"),
+      profileId: "corpus",
+      run: async (_database, _deadline, openClient) => {
+        const connection = QUERY_PERF_CONNECTION_SETTINGS;
+        const { db } = openClient({ max: 1, connection });
+        const holder = openClient({ max: 1, connection });
+        const scenario = {
+          type: "request-receipts",
+          rows: 6000,
+          cohort: "expired",
+        } as const;
+        const held = Promise.withResolvers<undefined>();
+        const release = Promise.withResolvers<undefined>();
+        const holding = holder.sql.begin(
+          "isolation level repeatable read",
+          async (tx) => {
+            await tx`SELECT 1`;
+            held.resolve(undefined);
+            await release.promise;
+          },
+        );
+        try {
+          // A holder that fails to open rejects here instead of hanging.
+          await Promise.race([held.promise, holding]);
+          const refusal = await rejectionOf(
+            seedRequestReceiptScenario(db, scenario, {
+              timeoutMs: 1000, // timeout under test
+            }),
+          );
+          expect(refusal instanceof Error ? refusal.message : "").toMatch(
+            /^Visibility precondition: request_idempotency_receipts has \d+ of [1-9]\d* pages all-visible/u,
+          );
+        } finally {
+          release.resolve(undefined);
+          await holding;
+        }
+        await seedRequestReceiptScenario(db, scenario);
+        expect(
+          executedRows(
+            await db.execute(sql`SELECT relallvisible = relpages AS all_visible
+              FROM pg_class
+              WHERE oid = 'public.request_idempotency_receipts'::regclass`),
+          ),
+        ).toEqual([{ all_visible: true }]);
+      },
+    });
+  }, 60_000);
 });

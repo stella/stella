@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -20,7 +20,6 @@ import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import {
-  sellerProfilesKeys,
   sellerProfilesOptions,
   sendSellerProfileCommand,
 } from "@/lib/organization/seller-profiles";
@@ -29,13 +28,16 @@ import type {
   SellerProfileCommand,
   SellerProfileInput,
 } from "@/lib/organization/seller-profiles";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   SELLER_PROFILE_COLUMNS,
   SellerProfilesCardShell,
 } from "@/routes/_protected.settings/-organization.billing.pending";
 import { SellerLogoRow } from "@/routes/_protected.settings/organization/-components/organization/seller-logo-row";
 import { SellerProfileForm } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-form";
+import { sellerProfilePatch } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-form.logic";
 import { SellerProfileRefusal } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-refusal";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
@@ -72,13 +74,20 @@ const SellerProfilesCardBody = ({
   const t = useTranslations();
   const query = useInfiniteQuery(sellerProfilesOptions(organizationId));
   const [dialog, setDialog] = useState<ProfileDialog>({ type: "closed" });
+  const queryClient = useQueryClient();
+  const saveProfile = resourceMutation({
+    mutation: "changeSellerProfile",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: sendSellerProfileCommand,
+  });
   const mutation = useSettingsMutation({
     exceptionScope: (command) => ({
       type: "handler",
       handlerId: `settings.seller-profile.${command.type}`,
     }),
-    mutationFn: sendSellerProfileCommand,
-    invalidate: sellerProfilesKeys.all(organizationId),
+    mutationFn: saveProfile,
+    saveOrder: SETTINGS_SAVE_ORDER.sellerProfiles(organizationId),
   });
   const profiles =
     query.data === undefined
@@ -112,7 +121,14 @@ const SellerProfilesCardBody = ({
         await run({ type: "create", values });
         return;
       case "edit":
-        await run({ type: "update", id: dialog.profile.id, values });
+        await run({
+          type: "update",
+          id: dialog.profile.id,
+          values: sellerProfilePatch({
+            original: dialog.profile,
+            next: values,
+          }),
+        });
         return;
       case "closed":
       case "archive":

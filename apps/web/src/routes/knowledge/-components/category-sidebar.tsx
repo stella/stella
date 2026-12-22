@@ -1,6 +1,8 @@
 import type { DragEvent, ReactNode } from "react";
 import { useState } from "react";
 
+import { Result } from "better-result";
+import type { UnhandledException } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
@@ -51,9 +53,7 @@ import {
   CategorySidebarNav,
 } from "@/features/knowledge/views/category-sidebar.pending";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
-import type { ToAPIErrorProps } from "@/lib/errors/api";
-import { userErrorMessage } from "@/lib/errors/user-safe";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
@@ -72,19 +72,13 @@ export type CategoryOps = {
   remove: (id: string) => Promise<boolean>;
 };
 
-/** One category endpoint's answer: its data, or the error to report. */
-type CategoryApiResponse<Data> = {
-  data: Data | null;
-  error: ToAPIErrorProps | null;
-};
+type CategoryRename = { id: string; name: string };
 
 type CategoryApiOptions = {
-  create: (
-    name: string,
-    request: IdempotentRequest,
-  ) => Promise<CategoryApiResponse<CategoryEntity>>;
-  rename: (id: string, name: string) => Promise<CategoryApiResponse<unknown>>;
-  remove: (id: string) => Promise<CategoryApiResponse<unknown>>;
+  /** Declared writes: each refreshes its own readers and rejects a refusal. */
+  create: (name: string, request: IdempotentRequest) => Promise<CategoryEntity>;
+  rename: (rename: CategoryRename) => Promise<unknown>;
+  remove: (id: string) => Promise<unknown>;
   /** Toast title when a create or rename fails. */
   saveFailedTitle: string;
   /** Toast title when a delete fails. */
@@ -102,39 +96,42 @@ export const useCategoryOps = ({
 }: CategoryApiOptions): CategoryOps => {
   const idempotentSubmit = useIdempotentSubmit();
   const t = useTranslations();
-  const reportFailure = (title: string, error: ToAPIErrorProps) => {
-    notifyUserError(toAPIError(error), title, {
-      description: userErrorMessage(error, t("common.unexpectedError")),
+  const reportFailure = (title: string, error: UnhandledException) => {
+    notifyUserError(error.cause, title, {
+      description: userErrorFromThrown(error, t("common.unexpectedError")),
     });
   };
 
   return {
     create: async (name) => {
-      const response = await idempotentSubmit.run({
-        body: name,
-        operation: "category.create",
-        send: create,
-      });
-      if (response.error) {
-        reportFailure(saveFailedTitle, response.error);
+      const created = await Result.tryPromise(
+        async () =>
+          await idempotentSubmit.run({
+            body: name,
+            operation: "category.create",
+            send: create,
+          }),
+      );
+      if (created.isErr()) {
+        reportFailure(saveFailedTitle, created.error);
         return null;
       }
-      return response.data === null
-        ? null
-        : { id: response.data.id, name: response.data.name };
+      return { id: created.value.id, name: created.value.name };
     },
     rename: async (id, name) => {
-      const response = await rename(id, name);
-      if (response.error) {
-        reportFailure(saveFailedTitle, response.error);
+      const renamed = await Result.tryPromise(
+        async () => await rename({ id, name }),
+      );
+      if (renamed.isErr()) {
+        reportFailure(saveFailedTitle, renamed.error);
         return false;
       }
       return true;
     },
     remove: async (id) => {
-      const response = await remove(id);
-      if (response.error) {
-        reportFailure(deleteFailedTitle, response.error);
+      const removed = await Result.tryPromise(async () => await remove(id));
+      if (removed.isErr()) {
+        reportFailure(deleteFailedTitle, removed.error);
         return false;
       }
       return true;
@@ -187,7 +184,6 @@ type CategorySidebarProps = {
   categories: CategoryEntity[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  onChanged: () => void;
   permissions: CategoryPermissions;
   labels: CategoryLabels;
   ops: CategoryOps;
@@ -204,7 +200,6 @@ export const CategorySidebar = ({
   categories,
   selectedId,
   onSelect,
-  onChanged,
   permissions,
   labels,
   ops,
@@ -253,7 +248,6 @@ export const CategorySidebar = ({
               isSelected={selectedId === cat.id}
               key={cat.id}
               labels={labels}
-              onChanged={onChanged}
               onSelect={() => onSelect(cat.id)}
               ops={ops}
               permissions={permissions}
@@ -280,7 +274,6 @@ export const CategorySidebar = ({
 
       <CategoryFormDialog
         labels={labels}
-        onChanged={onChanged}
         onCreated={onCategoryCreated}
         onOpenChange={setCreateOpen}
         open={createOpen}
@@ -538,7 +531,6 @@ type CategoryRowProps = {
   labels: CategoryLabels;
   ops: CategoryOps;
   onSelect: () => void;
-  onChanged: () => void;
   dragAndDrop: CategoryDragAndDrop | undefined;
 };
 
@@ -549,7 +541,6 @@ const CategoryRow = ({
   labels,
   ops,
   onSelect,
-  onChanged,
   dragAndDrop,
 }: CategoryRowProps) => {
   const t = useTranslations();
@@ -568,7 +559,6 @@ const CategoryRow = ({
     }
 
     setDeleteOpen(false);
-    onChanged();
   };
 
   return (
@@ -659,7 +649,6 @@ const CategoryRow = ({
       <CategoryFormDialog
         initial={category}
         labels={labels}
-        onChanged={onChanged}
         onOpenChange={setEditOpen}
         open={editOpen}
         ops={ops}
@@ -673,7 +662,6 @@ const CategoryRow = ({
 type CategoryFormDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onChanged: () => void;
   labels: CategoryLabels;
   ops: CategoryOps;
   /** Fires after a successful create (not edit) with the new category, so
@@ -685,7 +673,6 @@ type CategoryFormDialogProps = {
 export const CategoryFormDialog = ({
   open,
   onOpenChange,
-  onChanged,
   labels,
   ops,
   onCreated,
@@ -701,7 +688,6 @@ export const CategoryFormDialog = ({
       <CategoryFormDialogBody
         initial={initial}
         labels={labels}
-        onChanged={onChanged}
         onCreated={onCreated}
         onOpenChange={onOpenChange}
         ops={ops}
@@ -712,7 +698,6 @@ export const CategoryFormDialog = ({
 
 type CategoryFormDialogBodyProps = {
   onOpenChange: (open: boolean) => void;
-  onChanged: () => void;
   labels: CategoryLabels;
   ops: CategoryOps;
   onCreated?: ((category: CategoryEntity) => void) | undefined;
@@ -721,7 +706,6 @@ type CategoryFormDialogBodyProps = {
 
 const CategoryFormDialogBody = ({
   onOpenChange,
-  onChanged,
   labels,
   ops,
   onCreated,
@@ -756,7 +740,6 @@ const CategoryFormDialogBody = ({
     }
 
     onOpenChange(false);
-    onChanged();
   };
 
   return (

@@ -2366,12 +2366,12 @@ jobs:
             packages/cli/src/generated/document-version-upload-transport.ts \
             packages/cli/src/generated/mcp-contract.ts \
             packages/cli/src/generated/registry-snapshot.json \
-            apps/api/mcp-connect-tool-weights.json \
             packages/cli/src/generated/resource-tree.ts \
             packages/cli/src/generated/resources-snapshot.json \
             packages/cli/skills \
             packages/api-contract/src/mcp-chat-tool-policy.gen.ts \
             packages/api-contract/src/mcp-tool-names.gen.ts
+          bun scripts/check-connect-weight-files.ts
           bun scripts/check-cli-runtime-generation.ts
 
       - name: MCP app derived outputs guard
@@ -3399,7 +3399,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload API test timings
-        if: always() && startsWith(matrix.shard, 'api-')
+        if: github.ref == 'refs/heads/main' && startsWith(matrix.shard, 'api-')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-test-timings-${{ matrix.shard }}
@@ -3440,7 +3440,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload test diagnostics
-        if: always()
+        if: ${{ !success() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: api-test-diagnostics-${{ matrix.shard }}
@@ -3690,6 +3690,7 @@ jobs:
             .github/actions/setup-playwright \
             .github/workflows/ci.yml \
             apps/extension \
+            packages/api-contract/src/browser-control-codes.ts \
             packages/api-contract/src/browser-control.ts \
             bun.lock \
             package.json; then
@@ -4404,7 +4405,7 @@ jobs:
           bun scripts/ci-postgres-selector-miss.ts
 
       - name: Upload Postgres test timings
-        if: ${{ !cancelled() && steps.postgres-tests.outcome == 'success' }}
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: postgres-test-timings-${{ strategy.job-index }}

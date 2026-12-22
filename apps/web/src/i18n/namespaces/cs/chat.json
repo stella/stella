@@ -210,7 +210,8 @@
       "noOptionsSelected": "Nejsou vybrané žádné možnosti, které lze zrušit.",
       "placeholder": "Vaše odpověď",
       "rerun": "Spustit znovu odsud",
-      "submit": "Odeslat odpovědi"
+      "submit": "Odeslat odpovědi",
+      "waitsForOthers": "Čeká na vaše další odpovědi"
     },
     "attachFile": "Připojit soubor",
     "attachedImage": "Přiložený obrázek",
@@ -376,6 +377,7 @@
     "credentialSendDescription": "Odešlete ji pouze tehdy, pokud chcete tuto hodnotu sdílet v konverzaci.",
     "credentialSendTitle": "Tato zpráva může obsahovat přístupový údaj",
     "deleteThread": "Smazat konverzaci",
+    "describeWork": "Popište práci",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop ve vašem počítači se ptá na každém webu, i na těch, které máte vždy povolené. Po aktualizaci se ptát přestane."
     },
@@ -636,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Zapomenout",
       "referenced": "Použito",
-      "title": "Paměť použitá v této odpovědi",
+      "title": "Paměť vyhledaná nebo uložená pro tuto odpověď",
       "trigger": "Paměť ({count})",
       "unavailable": "Tato paměť již není dostupná."
     },
@@ -1103,6 +1105,7 @@
       "resolve_comment": "Řešení komentáře",
       "review_folder_consistency": "Kontrola konzistence složky",
       "run-stella-query": "Čtu data spisu",
+      "run_document_review": "Spustit kontrolu dokumentu",
       "run_playbook": "Spustit playbook",
       "save_clause": "Uložit ustanovení",
       "save_contact": "Uložit kontakt",
@@ -1123,6 +1126,7 @@
       "set_practice_jurisdictions": "Nastavit jurisdikce",
       "show_app": "Zobrazení interaktivního přehledu",
       "show_in_document": "Zobrazení v dokumentu",
+      "skill_build": "Aktualizace tvorby dovednosti",
       "spawn_subagents": "Delegování na dílčí agenty",
       "suggestChangesApplied": "{applied, plural, one {Použita # úprava} few {Použity # úpravy} other {Použito # úprav} many {Použito # úpravy}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {Použita # úprava} few {Použity # úpravy} other {Použito # úprav} many {Použito # úpravy}} ({skipped, plural, one {přeskočena # úprava} few {přeskočeny # úpravy} other {přeskočeno # úprav} many {přeskočeno # úpravy}})",
@@ -1154,6 +1158,7 @@
       "exactCall": "Přesné volání",
       "failed": "Tento krok selhal.",
       "field": "Pole",
+      "fileMoved": "{from} → {to}",
       "input": "Vstup",
       "interrupted": "Přerušeno před dokončením",
       "localOutput": {
@@ -1266,7 +1271,7 @@
       "mine": "Moje poznámky"
     },
     "useInAnswers": "Používat paměť v odpovědích",
-    "useInAnswersDescription": "Asistent vychází z uložené paměti a může ukládat nebo navrhovat nové položky. Po vypnutí nedělá ani jedno.",
+    "useInAnswersDescription": "Asistent vychází z uložené paměti a může ukládat nebo navrhovat nové položky. Po vypnutí nedělá ani jedno, pokyny vaší kanceláře ale dodržuje dál.",
     "views": {
       "archived": "Archivované"
     }

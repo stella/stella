@@ -12,6 +12,7 @@ import {
   MCP_CAPABILITY_EXECUTORS,
   type McpCapabilityExecutor,
 } from "@stll/api-contract/mcp-capability-executors";
+import { pushEach } from "@stll/collections";
 import { loadOnce } from "@stll/concurrency/load-once";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -110,6 +111,7 @@ import {
   PUBLIC_FIELD_NAME,
   withPublicFieldNames,
 } from "@/api/mcp/public-field-names";
+import { recordMcpToolCallCapability } from "@/api/mcp/tool-call-capability";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
 import { defineMcpToolSet } from "@/api/mcp/tool-types";
 import type {
@@ -372,6 +374,18 @@ export const loadCapabilityCatalog = getCatalog;
 const getCatalogById = loadOnce(
   async () => new Map((await getCatalog()).map((entry) => [entry.id, entry])),
 );
+
+/** The entry an executor call names, recorded as what the call is spent on. */
+const resolveCalledCapability = async (
+  id: string,
+): Promise<CatalogEntry | undefined> => {
+  const entry = (await getCatalogById()).get(id);
+  if (entry !== undefined) {
+    recordMcpToolCallCapability(entry);
+  }
+  return entry;
+};
+
 const getDispatchById = loadOnce(async () => {
   const generated = await import("./generated/capability-dispatch");
   return new Map<string, CapabilityDispatchEntry>(
@@ -2036,7 +2050,7 @@ const withInternalFieldNames = ({
         value: entry,
       });
       if (!result.ok) {
-        issues.push(...result.issues);
+        pushEach(issues, result.issues);
         return entry;
       }
       return result.value;
@@ -2069,7 +2083,7 @@ const withInternalFieldNames = ({
       value: entry,
     });
     if (!child.ok) {
-      issues.push(...child.issues);
+      pushEach(issues, child.issues);
       continue;
     }
     projected.set(internalName, child.value);
@@ -2230,7 +2244,7 @@ export const invokedCapabilityConsumesServices = async ({
     // Invalid calls reach canonical validation without executing work.
     return Result.ok(false);
   }
-  const entry = (await getCatalogById()).get(parsed.output.capability);
+  const entry = await resolveCalledCapability(parsed.output.capability);
   if (
     entry === undefined ||
     entry.access !== access ||
@@ -2297,7 +2311,7 @@ const invokeCapabilityHandler = async ({
     return catalogRefusal;
   }
 
-  const entry = (await getCatalogById()).get(id);
+  const entry = await resolveCalledCapability(id);
 
   // 1. Unknown id -> not_found with a closest-id hint.
   if (!entry) {

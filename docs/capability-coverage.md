@@ -521,7 +521,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `organization-settings.letterhead.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings letterhead-get` |
 | `organization-settings.letterhead.update` | write | stella:admin_write | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. No JSON-transport alternative: Letterhead setup requires the source DOCX with its embedded images and page settings. |
 | `organization-settings.members.billing-access.update` | write | stella:admin_write | FEATURE_TIME_BILLING | generic invoke → `stella capability organization-settings members-billing-access-update` |
-| `organization-settings.practice-jurisdictions.update` | write | stella:admin_write | — | curated tool `set_practice_jurisdictions` |
+| `organization-settings.practice-jurisdictions.update` | write | stella:admin_write | — | covered by `set_practice_jurisdictions` |
 | `organization-settings.preview` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings preview` |
 | `organization-settings.sanctions-monitoring.update` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings sanctions-monitoring-update` |
 | `organization-settings.update` | write | stella:admin_write | — | curated tool `update_organization_settings` |
@@ -923,12 +923,12 @@ mechanics, and similar), not gaps in coverage.
 
 | Reason | Count |
 | --- | --- |
-| account_lifecycle | 7 |
+| account_lifecycle | 8 |
 | agent_autonomy_ceiling | 4 |
 | assistant_chat | 30 |
 | auth_plumbing | 69 |
 | billing_ui | 1 |
-| chat_thread_ui | 43 |
+| chat_thread_ui | 47 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
 | document_processing | 30 |
@@ -945,5 +945,5 @@ mechanics, and similar), not gaps in coverage.
 | search_ui | 27 |
 | session_token_exchange | 26 |
 | ui_navigation_state | 14 |
-| upload_mechanics | 39 |
+| upload_mechanics | 40 |
 | url_preview | 2 |

@@ -18,6 +18,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { announceTimerChange } from "@/api/lib/billing/timer-changes";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { lockTimerOwner } from "@/api/lib/db/aggregate-lock";
@@ -27,7 +28,6 @@ import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
 } from "@/api/lib/projection-totality";
-import { scheduleTimerActivityUpdates } from "@/api/lib/push/timer-activity-queue";
 import { hasCurrentTimerMatterAccess } from "@/api/lib/time-entry-timer-access";
 
 export const timerParams = v.object({ id: resourceIdSchema("timeTimer") });
@@ -58,6 +58,7 @@ export const ownedTimers = ({ organizationId, userId }: TimerOwner) =>
 export const timerNotFound = (caller: "owner" | "admin" = "owner") =>
   new HandlerError({
     status: 404,
+    code: "time_timer_not_found",
     message: "Timer not found",
     hint:
       caller === "admin"
@@ -305,7 +306,7 @@ export const deleteLegacyTimerDraft = async ({
   ) {
     return;
   }
-  await tx
+  const [deleted] = await tx
     .delete(timeEntries)
     .where(
       and(
@@ -315,12 +316,16 @@ export const deleteLegacyTimerDraft = async ({
         eq(timeEntries.status, BILLING_STATUS.DRAFT),
         eq(timeEntries.source, TIME_ENTRY_SOURCE.TIMER),
       ),
-    );
+    )
+    .returning({ id: timeEntries.id, workspaceId: timeEntries.workspaceId });
+  if (!deleted) {
+    panic("Locked timer draft was not deleted");
+  }
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.DELETE,
     resourceType: AUDIT_RESOURCE_TYPE.TIME_ENTRY,
-    resourceId: entry.id,
-    workspaceId: entry.workspaceId,
+    resourceId: deleted.id,
+    workspaceId: deleted.workspaceId,
     changes: { migratedTimerId: { old: timerId, new: null } },
   });
 };
@@ -449,7 +454,7 @@ export async function* quickOwnedTimer({
     }),
   );
   if (outcome.isOk()) {
-    scheduleTimerActivityUpdates([owner]);
+    announceTimerChange(owner);
   }
   return Result.ok(yield* outcome);
 }
@@ -498,7 +503,7 @@ export async function* startOwnedTimer({
     }),
   );
   if (outcome.isOk()) {
-    scheduleTimerActivityUpdates([owner]);
+    announceTimerChange(owner);
   }
   return Result.ok(yield* outcome);
 }
@@ -528,7 +533,7 @@ export const timerStateTransition = (state: "running" | "paused") =>
       }),
     );
     if (outcome.isOk()) {
-      scheduleTimerActivityUpdates([owner]);
+      announceTimerChange(owner);
     }
     return Result.ok(yield* outcome);
   };

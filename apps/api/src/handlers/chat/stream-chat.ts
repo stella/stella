@@ -1,5 +1,6 @@
 import {
   convertMessagesToModelMessages,
+  convertSchemaToJsonSchema,
   EventType,
   uiMessagesToWire,
 } from "@tanstack/ai";
@@ -16,7 +17,7 @@ import type {
 } from "@tanstack/ai";
 import { tanstackMetadata } from "@tanstack/ai/adapter-internals";
 import { panic, Result } from "better-result";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -77,6 +78,7 @@ import type { ChatTurnBudget } from "@stll/chat-limits";
 import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
+import { anyOf } from "@/api/db/predicates";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { userFiles } from "@/api/db/schema";
 import type { UsageEventLane } from "@/api/db/schema";
@@ -126,6 +128,7 @@ import {
   CHAT_RUN_MODE,
   type ChatRunMode,
 } from "@/api/handlers/chat/chat-schema";
+import { createChatToolCallMetrics } from "@/api/handlers/chat/chat-tool-call-metrics";
 import {
   CHAT_TURN_LOOP_STRATEGY,
   createChatTurnBudget,
@@ -271,6 +274,7 @@ import {
   providerStatusFields,
 } from "@/api/lib/ai-error";
 import type { AIErrorKind } from "@/api/lib/ai-error";
+import { estimateTextTokens } from "@/api/lib/ai-generation/token-estimate";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
@@ -286,6 +290,7 @@ import {
   type ChatToolMap,
   chatToolMapToArray,
 } from "@/api/lib/chat/chat-tool-types";
+import { compactionBudgetForRun } from "@/api/lib/chat/compaction-budget";
 import {
   type ContextNoticeStamp,
   createContextNoticeStamp,
@@ -2776,6 +2781,29 @@ type RunChatAttemptProps = {
   workspaceId: SafeId<"workspace"> | null;
 };
 
+/** Attaches what the provider said to each error chunk of its stream. */
+const withProviderDiagnostics = async function* (
+  stream: AsyncIterable<PublicStreamChunk>,
+  model: ResolvedTanStackTextModel,
+): AsyncIterable<PublicStreamChunk> {
+  for await (const chunk of stream) {
+    if (chunk.type !== EventType.RUN_ERROR) {
+      yield chunk;
+      continue;
+    }
+    const diagnostic = createProviderDiagnostic({
+      model,
+      evidence: providerDetailFromRunErrorChunk(chunk),
+    });
+    yield diagnostic === undefined
+      ? chunk
+      : {
+          ...chunk,
+          metadata: { ...chunk.metadata, providerDiagnostic: diagnostic },
+        };
+  }
+};
+
 const runChatAttempt = async function* (
   props: RunChatAttemptProps,
 ): AsyncIterable<PublicStreamChunk> {
@@ -2860,6 +2888,7 @@ const runChatAttempt = async function* (
     userId,
     workspaceId,
   });
+  const toolCallMetrics = createChatToolCallMetrics(props);
   // Each run of the turn, the harness's or a provider send, gets its own.
   const runtimeMiddleware = () =>
     createChatRuntimeMiddleware({
@@ -2868,6 +2897,11 @@ const runChatAttempt = async function* (
       caching,
       compactionAnalytics,
       compactionFeature,
+      // The sandbox's Codex harness runs its own OpenAI model, while the
+      // turn's model still writes the summaries.
+      compactionModels: sandboxRun
+        ? [model, { modelId: sandboxRun.harnessModel, provider: "openai" }]
+        : [model],
       onHistoryTrimmed,
       model,
       modelId,
@@ -2924,6 +2958,7 @@ const runChatAttempt = async function* (
             runtimeMiddleware(),
             sandboxMiddleware,
             turnBudget.middleware,
+            toolCallMetrics,
           ],
         });
       },
@@ -2979,28 +3014,14 @@ const runChatAttempt = async function* (
           analytics.middlewareFor(run.attempt),
           runtimeMiddleware(),
           turnBudget.middleware,
+          toolCallMetrics,
           retryGuard,
         ],
       });
     },
   });
 
-  for await (const chunk of stream) {
-    if (chunk.type !== EventType.RUN_ERROR) {
-      yield chunk;
-      continue;
-    }
-    const diagnostic = createProviderDiagnostic({
-      model,
-      evidence: providerDetailFromRunErrorChunk(chunk),
-    });
-    yield diagnostic === undefined
-      ? chunk
-      : {
-          ...chunk,
-          metadata: { ...chunk.metadata, providerDiagnostic: diagnostic },
-        };
-  }
+  yield* withProviderDiagnostics(stream, model);
 };
 
 /**
@@ -3055,6 +3076,8 @@ type ChatRuntimeMiddlewareProps = {
   caching: CachingDecision;
   compactionAnalytics: TanStackAIAnalyticsCallbacks;
   compactionFeature: ChatCompactionFeature;
+  /** The models whose windows the run's history has to fit. */
+  compactionModels: Parameters<typeof compactionBudgetForRun>[0]["models"];
   onHistoryTrimmed: (notice: ChatContextNotice) => void;
   model: ResolvedTanStackTextModel;
   modelId: string | undefined;
@@ -3069,12 +3092,28 @@ type ChatRuntimeMiddlewareProps = {
   threadId: SafeId<"chatThread">;
 };
 
+/** What a request carries besides its messages. */
+const estimatePromptTokens = (
+  config: Pick<ChatMiddlewareConfig, "systemPrompts" | "tools">,
+): number =>
+  estimateTextTokens(
+    JSON.stringify([
+      config.systemPrompts,
+      config.tools.map(({ description, inputSchema, name }) => ({
+        description,
+        inputSchema: convertSchemaToJsonSchema(inputSchema),
+        name,
+      })),
+    ]),
+  );
+
 const createChatRuntimeMiddleware = ({
   abortSignal,
   baseSystem,
   caching,
   compactionAnalytics,
   compactionFeature,
+  compactionModels,
   onHistoryTrimmed,
   model,
   modelId,
@@ -3156,6 +3195,12 @@ const createChatRuntimeMiddleware = ({
         retainToolResultsForModel(config.messages),
       );
       const compactedMessages = await compactModelMessagesForModel({
+        // Per step: a discovered tool joins the prompt mid-run.
+        ...compactionBudgetForRun({
+          models: compactionModels,
+          orgAIConfig,
+          promptTokens: estimatePromptTokens(config),
+        }),
         abortSignal,
         aiAnalytics: compactionAnalytics,
         messages: projectedMessages,
@@ -6781,8 +6826,8 @@ const persistAttachmentTextCacheWrites = async ({
     cacheWrites.map(({ file, text }) => sql`WHEN ${file.id} THEN ${text}`),
     sql` `,
   );
-  const fileOwnership = or(
-    ...cacheWrites.map(({ file }) =>
+  const fileOwnership = anyOf(
+    cacheWrites.map(({ file }) =>
       and(eq(userFiles.id, file.id), eq(userFiles.threadId, file.threadId)),
     ),
   );

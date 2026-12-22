@@ -539,6 +539,7 @@
       "labelPickerEmpty": "Sobivat silti ei leitud.",
       "labelPickerPlaceholder": "Silt",
       "matchCount": "Selles dokumendis on esile tõstetud {count, plural, one {# vaste} other {# vastet}}.",
+      "matchedOrganizationTermsHeading": "Organisatsiooni terminid selles dokumendis ({count})",
       "matchedWorkspaceTermsHeading": "Sobivad tööruumi terminid ({count})",
       "noMatchesInDocument": "Ühtegi tööruumi terminit selles dokumendis ei esine.",
       "noText": "Selles dokumendis pole anonüümitavat teksti. Kui see on skannitud, käivitage esmalt teksti tuvastamine.",

@@ -539,6 +539,7 @@
       "labelPickerEmpty": "Žiadne zodpovedajúce označenie.",
       "labelPickerPlaceholder": "Označenie",
       "matchCount": "{count, plural, one {V tomto dokumente je zvýraznený # údaj.} few {V tomto dokumente sú zvýraznené # údaje.} many {V tomto dokumente je zvýraznených # údajov.} other {V tomto dokumente je zvýraznených # údajov.}}",
+      "matchedOrganizationTermsHeading": "Výrazy organizácie v tomto dokumente ({count})",
       "matchedWorkspaceTermsHeading": "Zodpovedajúce výrazy pracovného priestoru ({count})",
       "noMatchesInDocument": "Žiadny z výrazov vášho pracovného priestoru sa v tomto dokumente nevyskytuje.",
       "noText": "V tomto dokumente nie je text na anonymizáciu. Ak ide o sken, najprv na ňom spustite rozpoznávanie textu.",

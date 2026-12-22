@@ -14,25 +14,29 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
-import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { type EntityAction, EntityActions } from "@stll/ui/entity-actions";
 import { openFilePicker } from "@stll/ui/file-picker";
-import { DownloadIcon, UploadIcon } from "@stll/ui/icons";
+import {
+  DownloadIcon,
+  FolderInputIcon,
+  PencilIcon,
+  Trash2Icon,
+  UploadIcon,
+} from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import type { FileTreeNode } from "@/components/file-tree/file-tree";
+import { fileTreeDropFolder } from "@/components/file-tree/file-tree-drop.logic";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import type { WebApiRoutes } from "@/lib/api-contract";
 import { apiUrl } from "@/lib/api-url";
 import { detached } from "@/lib/detached";
-import {
-  draggable,
-  dropTargetForElements,
-} from "@/lib/drag-and-drop/element-registration";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { getExportFileName } from "@/lib/export-download";
 import { fetchAuthenticatedDownload } from "@/lib/files/storage-fetch";
 import { downloadFile } from "@/lib/utils";
+
+import type { SkillPathMove } from "./skill-tree-paths.logic";
 
 export const downloadSkillArchive = async (
   skillId: string,
@@ -57,7 +61,7 @@ export type ResourceOperations = {
   skillId: string;
   upload: (files: readonly File[], folder: string) => void;
   replace: (path: string, file: File) => void;
-  move: (path: string, destination: string) => void;
+  move: (files: SkillPathMove[], folders: SkillPathMove[]) => void;
   replacing: boolean;
   downloading: boolean;
   archive: (
@@ -79,6 +83,9 @@ type Props = {
   editable: boolean;
   hasOriginal: boolean;
   operations: ResourceOperations;
+  onMove: () => void;
+  onRename: () => void;
+  onDelete: () => void;
   children: ReactNode;
 };
 
@@ -88,15 +95,17 @@ export function SkillResourceRow({
   editable,
   hasOriginal,
   operations,
+  onMove,
+  onRename,
+  onDelete,
   children,
 }: Props) {
   const t = useTranslations();
-  const { skillId, move, replace, upload, replacing } = operations;
+  const { skillId, replace, upload, replacing } = operations;
   const folder = node.kind === "folder";
   const canReplace =
     !folder && editable && !hasOriginal && !isKnownBinaryResourcePath(path);
   const [candidate, setCandidate] = useState<File | null>(null);
-  const [moving, setMoving] = useState(false);
   const { ref, isDropTarget } = useExternalFileDrop({
     enabled: editable,
     exceptionScope: {
@@ -121,44 +130,17 @@ export function SkillResourceRow({
       const others =
         match !== undefined ? files.filter((file) => file !== match) : files;
       if (others.length) {
-        upload(others, folder ? path : path.split("/").slice(0, -1).join("/"));
+        upload(
+          others,
+          fileTreeDropFolder({
+            isFolder: folder,
+            id: path,
+            parentId: path.split("/").slice(0, -1).join("/"),
+          }) ?? "",
+        );
       }
     },
   });
-  const moveHere = useLatestCallback((source: string) => {
-    const name = source.split("/").at(-1) ?? source;
-    move(source, `${path}/${name}`);
-  });
-  useExternalSyncEffect(() => {
-    const element = ref.current;
-    if (!editable || !element) {
-      return undefined;
-    }
-    if (!folder) {
-      return draggable({
-        element,
-        getInitialData: () => ({ skillId, skillResourcePath: path }),
-      });
-    }
-    return dropTargetForElements({
-      element,
-      canDrop: ({ source }) =>
-        source.data["skillId"] === skillId &&
-        typeof source.data["skillResourcePath"] === "string" &&
-        source.data["skillResourcePath"].split("/").slice(0, -1).join("/") !==
-          path,
-      onDragEnter: () => setMoving(true),
-      onDragLeave: () => setMoving(false),
-      onDrop: ({ source }) => {
-        setMoving(false);
-        const sourcePath = source.data["skillResourcePath"];
-        if (typeof sourcePath === "string") {
-          moveHere(sourcePath);
-        }
-      },
-    });
-  }, [ref, editable, folder, skillId, path, moveHere]);
-
   const selecting = !folder && operations.selected !== null;
   const row = (
     <div
@@ -166,7 +148,7 @@ export function SkillResourceRow({
       className={cn(
         "rounded-sm",
         selecting && "flex items-center gap-1",
-        (moving || isDropTarget) && "bg-accent ring-primary ring-2 ring-inset",
+        isDropTarget && "bg-accent ring-primary ring-2 ring-inset",
       )}
     >
       {selecting ? (
@@ -183,7 +165,7 @@ export function SkillResourceRow({
       )}
     </div>
   );
-  if (!containsSkillFile(node)) {
+  if (!editable && !containsSkillFile(node)) {
     return row;
   }
 
@@ -206,8 +188,9 @@ export function SkillResourceRow({
       getExportFileName(result.value.contentDisposition) ?? node.name,
     );
   };
-  const actions: EntityAction[] = [
-    {
+  const actions: EntityAction[] = [];
+  if (containsSkillFile(node)) {
+    actions.push({
       label: t("common.download"),
       disabled: folder && operations.downloading,
       icon: <DownloadIcon />,
@@ -215,8 +198,18 @@ export function SkillResourceRow({
         folder
           ? operations.archive({ folder: path })
           : detached(download(), "skill-editor.download"),
-    },
-  ];
+    });
+  }
+  if (editable) {
+    actions.push(
+      { label: t("common.moveTo"), icon: <FolderInputIcon />, onClick: onMove },
+      {
+        label: t("knowledge.agentSkills.renameFile"),
+        icon: <PencilIcon />,
+        onClick: onRename,
+      },
+    );
+  }
   if (canReplace) {
     actions.push({
       label: t("fileDetail.uploadNewVersion"),
@@ -227,6 +220,14 @@ export function SkillResourceRow({
           accept: extensionOf(node.name),
           onPick: ([file]) => replace(path, file),
         }),
+    });
+  }
+  if (editable) {
+    actions.push({
+      label: t("common.delete"),
+      icon: <Trash2Icon />,
+      variant: "destructive",
+      onClick: onDelete,
     });
   }
   return (

@@ -128,6 +128,10 @@ export const TABLE_RETENTION = {
   agent_skills: {
     boundedBy: "Organization-owned skill configuration and deletion.",
   },
+  skill_builds: {
+    boundedBy:
+      "One row per build chat or saved skill of a user, removed with the unsaved chat, the skill, the organization or the user.",
+  },
   audit_logs: {
     boundedBy: "Organization-owned audit history and organization deletion.",
   },
@@ -241,6 +245,10 @@ export const TABLE_RETENTION = {
   hosted_checkout_claims: {
     boundedBy:
       "At most one claim per organization, taken over in place once expired and deleted with its owner.",
+  },
+  agent_skill_grants: {
+    boundedBy:
+      "One tier per organization, skill scope and grantee. Deleting the organization, skill, group or target membership removes its grants.",
   },
   organization_groups: {
     boundedBy:

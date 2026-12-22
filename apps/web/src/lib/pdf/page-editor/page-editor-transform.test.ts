@@ -1,57 +1,44 @@
-import {
-  PDF,
-  PdfArray,
-  PdfDict,
-  PdfName,
-  PdfNumber,
-  PdfRef,
-  PdfStream,
-  rgb,
-} from "@libpdf/core";
 import { beforeAll, describe, expect, test } from "bun:test";
 
+import initReader, { PdfDocument } from "@stll/pdf-engine";
+import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
 import init from "@stll/pdf-engine/editor";
 import editorPath from "@stll/pdf-engine/editor.wasm" with { type: "file" };
+import { PdfFixture, pdfObjects } from "@stll/pdf-engine/test-fixture";
 
+import { pageGeometry } from "../page-geometry.fixture";
+import { scanImage } from "../scan-image.fixture";
 import type { PageCleanScan } from "./clean-scan-placement";
 import { isPageTransformRequest } from "./page-editor-protocol";
 import type { PagePlanEntry } from "./page-editor-protocol";
 import { transformPagePlan } from "./page-editor-transform";
 
 beforeAll(async () => {
+  await initReader({
+    module_or_path: await Bun.file(enginePath).arrayBuffer(),
+  });
   await init({ module_or_path: await Bun.file(editorPath).arrayBuffer() });
 });
 
-const sourceBytes = async (): Promise<Uint8Array> => {
-  const pdf = PDF.create();
+const sourceBytes = () => {
+  const pdf = new PdfFixture();
   for (const label of ["one", "two", "three"]) {
     const page = pdf.addPage({ width: 200, height: 300 });
-    page.drawText(label, { x: 20, y: 260, size: 12, color: rgb(0, 0, 0) });
+    page.drawText(label, { x: 20, y: 260, size: 12 });
   }
-  return pdf.save();
+  return pdf.bytes();
 };
 
 /**
  * One page whose MediaBox and offset CropBox sit on its /Parent node, as a
  * page tree may share them, instead of on the page itself.
  */
-const inheritedBoxSourceBytes = async (): Promise<Uint8Array> => {
-  const pdf = PDF.create();
-  const page = pdf.addPage({ width: 400, height: 600 });
-  page.dict.delete("MediaBox");
-  const parentRef = page.dict.get("Parent");
-  const parent =
-    parentRef instanceof PdfRef ? pdf.getObject(parentRef) : parentRef;
-  if (!(parent instanceof PdfDict)) {
-    throw new TypeError("a created page always has a /Parent node");
-  }
-  const box = (values: readonly number[]) =>
-    new PdfArray(values.map((value) => PdfNumber.of(value)));
-  parent.set("MediaBox", box([0, 0, 400, 600]));
-  parent.set("CropBox", box([100, 100, 300, 400]));
-  return pdf.save();
-};
-
+const inheritedBoxSourceBytes = () =>
+  pdfObjects([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 400 600] /CropBox [100 100 300 400] >>",
+    "<< /Type /Page /Parent 2 0 R /Resources <<>> >>",
+  ]);
 const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => {
   const buffer = new ArrayBuffer(bytes.byteLength);
   new Uint8Array(buffer).set(bytes);
@@ -70,8 +57,8 @@ describe("page transformation plans", () => {
     ).toBe(false);
   });
 
-  test("reorders, removes, duplicates, rotates, and splits without mutating sources", async () => {
-    const bytes = await sourceBytes();
+  test("reorders, removes, duplicates, rotates, and splits without mutating sources", () => {
+    const bytes = sourceBytes();
     const snapshot = bytes.slice();
     const outputs = transformPagePlan({
       sources: [{ id: "source", bytes: toArrayBuffer(bytes) }],
@@ -90,19 +77,19 @@ describe("page transformation plans", () => {
     if (!firstOutput || !secondOutput) {
       throw new Error("Expected two transformed outputs");
     }
-    const first = await PDF.load(firstOutput);
-    const second = await PDF.load(secondOutput);
-    expect(first.getPageCount()).toBe(3);
-    expect(second.getPageCount()).toBe(1);
-    expect(first.getPage(1)?.rotation).toBe(90);
-    const labels = (pdf: PDF) =>
-      pdf.getPages().map((page) => page.extractText().text.trim());
+    using first = new PdfDocument(firstOutput);
+    using second = new PdfDocument(secondOutput);
+    expect(first.pageCount).toBe(3);
+    expect(second.pageCount).toBe(1);
+    expect(pageGeometry(first, 1).rotation).toBe(90);
+    const labels = (pdf: PdfDocument) =>
+      Array.from({ length: pdf.pageCount }, (_, i) => pdf.text(i).trim());
     expect(labels(first)).toEqual(["three", "two", "two"]);
     expect(labels(second)).toEqual(["one"]);
   });
 
-  test("applies normalized crop to a copied page", async () => {
-    const bytes = await sourceBytes();
+  test("applies normalized crop to a copied page", () => {
+    const bytes = sourceBytes();
     const [output] = transformPagePlan({
       sources: [{ id: "source", bytes: toArrayBuffer(bytes) }],
       pages: [
@@ -119,20 +106,20 @@ describe("page transformation plans", () => {
     if (!output) {
       throw new Error("Expected one transformed output");
     }
-    const pdf = await PDF.load(output);
-    const crop = pdf.getPage(0)?.getCropBox();
-    expect(crop?.x).toBeCloseTo(20);
-    expect(crop?.y).toBeCloseTo(60);
-    expect(crop?.width).toBeCloseTo(100);
-    expect(crop?.height).toBeCloseTo(180);
+    using pdf = new PdfDocument(output);
+    const crop = pageGeometry(pdf, 0);
+    expect(crop.x).toBeCloseTo(20);
+    expect(crop.y).toBeCloseTo(60);
+    expect(crop.width).toBeCloseTo(100);
+    expect(crop.height).toBeCloseTo(180);
   });
 
-  test("crops relative to a CropBox the page inherits", async () => {
+  test("crops relative to a CropBox the page inherits", () => {
     const [output] = transformPagePlan({
       sources: [
         {
           id: "source",
-          bytes: toArrayBuffer(await inheritedBoxSourceBytes()),
+          bytes: toArrayBuffer(inheritedBoxSourceBytes()),
         },
       ],
       pages: [
@@ -149,11 +136,12 @@ describe("page transformation plans", () => {
     if (!output) {
       throw new Error("Expected one transformed output");
     }
-    const crop = (await PDF.load(output)).getPage(0)?.getCropBox();
-    expect(crop?.x).toBeCloseTo(200);
-    expect(crop?.y).toBeCloseTo(250);
-    expect(crop?.width).toBeCloseTo(100);
-    expect(crop?.height).toBeCloseTo(150);
+    using pdf = new PdfDocument(output);
+    const crop = pageGeometry(pdf, 0);
+    expect(crop.x).toBeCloseTo(200);
+    expect(crop.y).toBeCloseTo(250);
+    expect(crop.width).toBeCloseTo(100);
+    expect(crop.height).toBeCloseTo(150);
   });
 
   test.each([
@@ -162,8 +150,8 @@ describe("page transformation plans", () => {
     { rotation: 270 as const, x: 0.2, y: 0.2, width: 0.6, height: 0.7 },
   ])(
     "maps a visual left-edge crop through a $rotation-degree rotation",
-    async ({ height, rotation, width, x, y }) => {
-      const bytes = await sourceBytes();
+    ({ height, rotation, width, x, y }) => {
+      const bytes = sourceBytes();
       const [output] = transformPagePlan({
         sources: [{ id: "source", bytes: toArrayBuffer(bytes) }],
         pages: [
@@ -180,12 +168,12 @@ describe("page transformation plans", () => {
       if (!output) {
         throw new Error("Expected one transformed output");
       }
-      const pdf = await PDF.load(output);
-      const crop = pdf.getPage(0)?.getCropBox();
-      expect(crop?.x).toBeCloseTo(200 * x);
-      expect(crop?.y).toBeCloseTo(300 * y);
-      expect(crop?.width).toBeCloseTo(200 * width);
-      expect(crop?.height).toBeCloseTo(300 * height);
+      using pdf = new PdfDocument(output);
+      const crop = pageGeometry(pdf, 0);
+      expect(crop.x).toBeCloseTo(200 * x);
+      expect(crop.y).toBeCloseTo(300 * y);
+      expect(crop.width).toBeCloseTo(200 * width);
+      expect(crop.height).toBeCloseTo(300 * height);
     },
   );
 });
@@ -211,12 +199,8 @@ describe("cleaned scan pages", () => {
     scan: PageCleanScan;
   };
 
-  const cleanedOutput = async ({
-    crop,
-    rotation,
-    scan,
-  }: CleanedOutputOptions) => {
-    const bytes = await sourceBytes();
+  const cleanedOutput = ({ crop, rotation, scan }: CleanedOutputOptions) => {
+    const bytes = sourceBytes();
     const page = {
       id: "cleaned",
       sourceId: "source",
@@ -236,96 +220,58 @@ describe("cleaned scan pages", () => {
     if (!output) {
       throw new Error("Expected one transformed output");
     }
-    const pdf = await PDF.load(output);
-    const emitted = pdf.getPage(0);
-    if (!emitted) {
-      throw new Error("Expected one emitted page");
-    }
-    return { pdf, page: emitted };
-  };
-
-  const embeddedImage = (
-    pdf: PDF,
-    page: NonNullable<ReturnType<PDF["getPage"]>>,
-  ) => {
-    const resolve = (value: unknown) =>
-      value instanceof PdfRef ? pdf.getObject(value) : value;
-    const xObjects = resolve(page.getResources().get("XObject"));
-    if (!(xObjects instanceof PdfDict)) {
-      throw new TypeError("Expected an XObject resource dictionary");
-    }
-    const images = [...xObjects.keys()].map((key) =>
-      resolve(xObjects.get(key)),
-    );
-    expect(images).toHaveLength(1);
-    const [image] = images;
-    if (!(image instanceof PdfStream)) {
-      throw new TypeError("Expected an image stream");
-    }
-    const number = (key: string) => {
-      const value = image.get(key);
-      return value instanceof PdfNumber ? value.value : null;
-    };
-    const name = (key: string) => {
-      const value = image.get(key);
-      return value instanceof PdfName ? value.value : null;
-    };
+    using pdf = new PdfDocument(output);
+    expect(pdf.pageCount).toBe(1);
     return {
-      bitsPerComponent: number("BitsPerComponent"),
-      colorSpace: name("ColorSpace"),
-      height: number("Height"),
-      subtype: name("Subtype"),
-      width: number("Width"),
-      decodedBytes: image.getDecodedData().byteLength,
+      box: pageGeometry(pdf, 0),
+      text: pdf.text(0),
+      image: scanImage(output),
     };
   };
 
   test.each([0, 90, 180, 270] as const)(
     "emits the applied page on the source page box at %i degrees",
-    async (rotation) => {
-      const { pdf, page } = await cleanedOutput({
+    (rotation) => {
+      const { box, text, image } = cleanedOutput({
         rotation,
         scan: cleanScan("grayscale"),
       });
-      const box = page.getMediaBox();
 
-      expect(page.rotation).toBe(rotation);
-      expect(page.extractText().text.trim()).toBe("");
-      expect(box.x).toBe(0);
-      expect(box.y).toBe(0);
+      expect(box.rotation).toBe(rotation);
+      expect(text.trim()).toBe("");
+      expect(box.x).toBeCloseTo(0);
+      expect(box.y).toBeCloseTo(0);
       expect(box.width).toBeCloseTo(200);
       expect(box.height).toBeCloseTo(300);
-      expect(embeddedImage(pdf, page)).toEqual({
+      expect(image.pixels.byteLength).toBe(120 * 180);
+      expect(image).toMatchObject({
         bitsPerComponent: 8,
         colorSpace: "DeviceGray",
         height: 180,
-        subtype: "Image",
         width: 120,
-        decodedBytes: 120 * 180,
       });
     },
   );
 
-  test("packs a binary scan to one bit per pixel", async () => {
-    const { pdf, page } = await cleanedOutput({
+  test("packs a binary scan to one bit per pixel", () => {
+    const { image } = cleanedOutput({
       rotation: 0,
       scan: cleanScan("binary"),
     });
 
-    expect(embeddedImage(pdf, page)).toMatchObject({
+    expect(image.pixels.byteLength).toBe((120 / 8) * 180);
+    expect(image).toMatchObject({
       bitsPerComponent: 1,
       colorSpace: "DeviceGray",
-      decodedBytes: (120 / 8) * 180,
     });
   });
 
-  test("still applies the page crop to a cleaned page", async () => {
-    const { page } = await cleanedOutput({
+  test("still applies the page crop to a cleaned page", () => {
+    const { box: crop } = cleanedOutput({
       crop: { x: 0.1, y: 0.2, width: 0.5, height: 0.6 },
       rotation: 0,
       scan: cleanScan("grayscale"),
     });
-    const crop = page.getCropBox();
 
     expect(crop.x).toBeCloseTo(20);
     expect(crop.y).toBeCloseTo(60);
@@ -333,8 +279,8 @@ describe("cleaned scan pages", () => {
     expect(crop.height).toBeCloseTo(180);
   });
 
-  test("thousands of repeated cleaned pages retain placement and share one embedded image", async () => {
-    const bytes = await sourceBytes();
+  test("thousands of repeated cleaned pages retain placement and share one embedded image", () => {
+    const bytes = sourceBytes();
     const pageCount = 16_384;
     const [output] = transformPagePlan({
       sources: [{ id: "source", bytes: toArrayBuffer(bytes) }],
@@ -362,32 +308,24 @@ describe("cleaned scan pages", () => {
     if (!output) {
       throw new Error("Expected one transformed output");
     }
-    const pdf = await PDF.load(output);
-    expect(pdf.getPageCount()).toBe(pageCount);
-    const imageRefs = new Set<string>();
-    for (const page of pdf.getPages()) {
-      expect(page.rotation).toBe(90);
-      const crop = page.getCropBox();
+    using pdf = new PdfDocument(output);
+    expect(pdf.pageCount).toBe(pageCount);
+    for (let index = 0; index < pdf.pageCount; index++) {
+      const crop = pageGeometry(pdf, index);
+      expect(crop.rotation).toBe(90);
       expect(crop.x).toBeCloseTo(40);
       expect(crop.y).toBeCloseTo(30);
       expect(crop.width).toBeCloseTo(120);
       expect(crop.height).toBeCloseTo(150);
-      const resource = page.getResources().get("XObject");
-      const images =
-        resource instanceof PdfRef ? pdf.getObject(resource) : resource;
-      if (!(images instanceof PdfDict)) {
-        throw new TypeError("Expected an image resource dictionary");
-      }
-      expect([...images.keys()]).toHaveLength(1);
-      for (const key of images.keys()) {
-        const image = images.get(key);
-        if (!(image instanceof PdfRef)) {
-          throw new TypeError("Expected a shared image reference");
-        }
-        imageRefs.add(image.toString());
-      }
     }
-    expect(imageRefs.size).toBe(1);
+    const refs = Array.from(
+      Buffer.from(output)
+        .toString("latin1")
+        .matchAll(/\/Scan\s+(\d+ \d+ R)/gu),
+      (match) => match[1],
+    );
+    expect(refs).toHaveLength(pageCount);
+    expect(new Set(refs).size).toBe(1);
   });
 
   test("rejects a cleaned image whose pixels do not match its size", () => {

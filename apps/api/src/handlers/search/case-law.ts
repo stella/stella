@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { SEARCH_PAGE_END, toolPageEnd } from "@stll/api-contract/search";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { status } from "@/api/http/status";
@@ -39,7 +40,7 @@ import {
  * per-country case-law search behind `search_case_law` and
  * `POST /v1/case/decisions/search`. This route asks that engine once per
  * country the organization practises in (every admitted country when it has
- * recorded none) and answers in the global-search hit shape, so the palette
+ * recorded none), retaining admitted countries from prior pages. The palette
  * lists, previews and opens a decision exactly as it does any other hit.
  */
 
@@ -127,6 +128,7 @@ export const searchCaseLawSectionHandler = async ({
     practisedCorpusCountries(
       await loadJurisdictions({ scopedDb, organizationId }),
     ),
+    cursors,
   );
   const outcome = await searchCaseLawCountries({
     query: body.query,
@@ -157,6 +159,15 @@ export const searchCaseLawSectionHandler = async ({
     nextCursor: hasMoreCountryPages(outcome.cursors)
       ? encodeCaseLawCountriesCursor(outcome.cursors)
       : null,
+    // A retryable stop clears on recovery. Countries without a continuation
+    // keep their stop on every later page.
+    stoppedCountries: outcome.countries.flatMap(
+      ({ country, paginationOutcome }) =>
+        toolPageEnd({ paginationOutcome, nextCursor: null }) ===
+        SEARCH_PAGE_END.COMPLETE
+          ? []
+          : [country],
+    ),
   };
 };
 

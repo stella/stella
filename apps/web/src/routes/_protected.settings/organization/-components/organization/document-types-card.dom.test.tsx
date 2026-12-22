@@ -90,7 +90,6 @@ test("a document type keeps the failed edit for retry and the next draft through
               type={{ ...type, label }}
               canMoveUp={false}
               canMoveDown={false}
-              isReordering={false}
               onMoveUp={unexpectedAction}
               onMoveDown={unexpectedAction}
               onRequestDelete={unexpectedAction}

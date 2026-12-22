@@ -2,7 +2,10 @@
 // the session: features that hold work for the person (a dictation being
 // recorded) finish it while they still know whose it is.
 
-import type { StoredSession } from "./session";
+import type { Result } from "better-result";
+
+import type { TokenError } from "./errors";
+import type { AccessTokenSource, StoredSession } from "./session";
 
 /** `signed-out`: the person chose to; `ended`: the server refused the session. */
 type SessionEndReason = "signed-out" | "ended";
@@ -72,6 +75,45 @@ export const createSessionEndBoundary = (
           async (handler) => await bounded(handler, reason, session),
         ),
       );
+    },
+  };
+};
+
+type SessionEnding = Promise<Result<void, TokenError>>;
+
+/**
+ * One ending per session: a second caller joins the one under way, so
+ * nothing resumes for a session that another caller is still ending. The
+ * session stays ended until `kept` says it outlived the attempt.
+ */
+export const createSessionEndings = () => {
+  const endings = new WeakMap<AccessTokenSource, SessionEnding>();
+  return {
+    has: (source: AccessTokenSource): boolean => endings.has(source),
+    run: async (
+      source: AccessTokenSource,
+      end: () => SessionEnding,
+    ): SessionEnding => {
+      const joined = endings.get(source);
+      if (joined !== undefined) {
+        return await joined;
+      }
+      const ending = end();
+      endings.set(source, ending);
+      let finished = false;
+      try {
+        const outcome = await ending;
+        finished = true;
+        return outcome;
+      } finally {
+        // One that broke off has not ended the session; the next may.
+        if (!finished) {
+          endings.delete(source);
+        }
+      }
+    },
+    kept: (source: AccessTokenSource): void => {
+      endings.delete(source);
     },
   };
 };

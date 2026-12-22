@@ -1,0 +1,9 @@
+{
+  "name": "open_case_law_decision",
+  "nameChars": 22,
+  "descriptionChars": 186,
+  "inputSchemaChars": 470,
+  "totalChars": 678,
+  "estimatedTokens": 266,
+  "modelVisibleTokens": null
+}

@@ -9,6 +9,7 @@ import type {
 } from "@stll/api-contract/ai-execution";
 import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
 import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
+import { pushEach } from "@stll/collections";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -356,7 +357,10 @@ const storedMessages = async (
     if (page.isErr()) {
       return Result.err(page.error);
     }
-    messages.push(...page.value.items.map(({ message }) => message));
+    pushEach(
+      messages,
+      page.value.items.map(({ message }) => message),
+    );
     if (page.value.nextAfterSeq === null) {
       return Result.ok(messages);
     }

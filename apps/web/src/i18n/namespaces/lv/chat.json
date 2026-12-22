@@ -210,7 +210,8 @@
       "noOptionsSelected": "Nav atlasītu opciju, kuru atlasi varētu atcelt.",
       "placeholder": "Jūsu atbilde",
       "rerun": "Palaist no šejienes vēlreiz",
-      "submit": "Iesniegt atbildes"
+      "submit": "Iesniegt atbildes",
+      "waitsForOthers": "Gaida pārējās jūsu atbildes"
     },
     "attachFile": "Pievienot failu",
     "attachedImage": "Pievienots attēls",
@@ -376,6 +377,7 @@
     "credentialSendDescription": "Sūtiet tikai tad, ja vēlaties šo vērtību kopīgot sarunā.",
     "credentialSendTitle": "Šajā ziņojumā var būt piekļuves informācija",
     "deleteThread": "Dzēst sarunu",
+    "describeWork": "Aprakstiet darbu",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop jūsu datorā jautā katrā vietnē, arī tajās, kuras vienmēr atļaujat, līdz to atjaunināsiet."
     },
@@ -636,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Aizmirst",
       "referenced": "Izmantota",
-      "title": "Šajā atbildē izmantotā atmiņa",
+      "title": "Šai atbildei sameklētā vai saglabātā atmiņa",
       "trigger": "Atmiņa ({count})",
       "unavailable": "Šī atmiņa vairs nav pieejama."
     },
@@ -1103,6 +1105,7 @@
       "resolve_comment": "Komentāra atrisināšana",
       "review_folder_consistency": "Mapes konsekvences pārbaude",
       "run-stella-query": "Lietas datu lasīšana",
+      "run_document_review": "Sākt dokumenta pārbaudi",
       "run_playbook": "Palaist pārbaudes ceļvedi",
       "save_clause": "Saglabāt klauzulu",
       "save_contact": "Saglabāt kontaktu",
@@ -1123,6 +1126,7 @@
       "set_practice_jurisdictions": "Iestatīt prakses jurisdikcijas",
       "show_app": "Rāda interaktīvu skatu",
       "show_in_document": "Rādīšana dokumentā",
+      "skill_build": "Atjaunina prasmes izveidi",
       "spawn_subagents": "Deleģēšana apakšaģentiem",
       "suggestChangesApplied": "{applied, plural, zero {Nav lietots neviens labojums} one {Lietots # labojums} other {Lietoti # labojumi}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, zero {Nav lietots neviens labojums} one {Lietots # labojums} other {Lietoti # labojumi}} ({skipped, plural, zero {neviens nav izlaists} one {izlaists #} other {izlaisti #}})",
@@ -1154,6 +1158,7 @@
       "exactCall": "Precīzs izsaukums",
       "failed": "Šis solis neizdevās.",
       "field": "Lauks",
+      "fileMoved": "{from} → {to}",
       "input": "Ievade",
       "interrupted": "Pārtraukts pirms pabeigšanas",
       "localOutput": {
@@ -1266,7 +1271,7 @@
       "mine": "Manas piezīmes"
     },
     "useInAnswers": "Izmantot atmiņu atbildēs",
-    "useInAnswersDescription": "Asistents balstās uz saglabāto atmiņu un var saglabāt vai ieteikt jaunus ierakstus. Izslēgts, tas nedara ne vienu, ne otru.",
+    "useInAnswersDescription": "Asistents balstās uz saglabāto atmiņu un var saglabāt vai ieteikt jaunus ierakstus. Izslēgts, tas nedara ne vienu, ne otru, bet joprojām ievēro jūsu biroja norādījumus.",
     "views": {
       "archived": "Arhivēta"
     }

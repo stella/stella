@@ -2,6 +2,8 @@
 // aggregation and the Markdown report. Kept free of Playwright so the unit
 // suite covers them without a browser.
 
+import { maxOf, minOf } from "@stll/collections";
+
 import type { NetworkCapture } from "../helpers/network";
 
 const DRIVE_COMMANDS = ["snap", "run", "measure", "census"] as const;
@@ -284,7 +286,7 @@ const spreadOrNull = (values: readonly (number | null)[]) => {
   const present = values.filter((value) => value !== null);
   return present.length === 0
     ? null
-    : Math.round(Math.max(...present) - Math.min(...present));
+    : Math.round(maxOf(present) - minOf(present));
 };
 
 // Timings take the median: dev-server compile jitter is one-sided. Counts
@@ -304,7 +306,7 @@ export const summarizeSamples = (
     samples.map((sample) => sample.largestContentfulPaintMs),
   ),
   apiRequests: median(samples.map((sample) => sample.apiRequests)),
-  waterfallDepth: Math.max(...samples.map((sample) => sample.waterfallDepth)),
+  waterfallDepth: maxOf(samples.map((sample) => sample.waterfallDepth)),
   dbQueries: median(samples.map((sample) => sample.dbQueries)),
   responseKiB: Math.round(
     median(samples.map((sample) => sample.responseBytes)) / 1024,
@@ -380,7 +382,7 @@ const noiseFor = (
   const spreads = summaries.map((summary) => summary.spreadMs[metric]);
   return spreads.some((spread) => spread === null)
     ? null
-    : Math.max(...spreads.map((spread) => spread ?? 0));
+    : maxOf(spreads.map((spread) => spread ?? 0));
 };
 
 export const formatSummaryTable = (

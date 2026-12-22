@@ -1,5 +1,6 @@
 // parser-output-unchanged: census checks affect listing scope only. Decisions retain the original date and identity.
 // parser-output-unchanged: a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Checked RIS listing envelopes use the same record parser and preserve the original document inputs.
 // parser-output-unchanged: [at-courts] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -52,6 +53,10 @@ import type {
   SourceAdapter,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   isReadRefusal,
@@ -1892,7 +1897,7 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
 
           const decisions: IngestionResult[] = [];
           const unreadItems: UnreadListedItem[] = [];
-          let refused = 0;
+          const itemBuildFailures: ItemBuildFailure[] = [];
           for (const item of page.items.filter(
             (candidate) => !isExcludedItem(source, candidate),
           )) {
@@ -1921,7 +1926,10 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
                 decisions.push(outcome.value);
                 break;
               case "item_build_failed":
-                refused += 1;
+                itemBuildFailures.push({
+                  kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+                  reference: outcome.decision.sourceDocumentId ?? null,
+                });
                 decisions.push(outcome.decision);
                 break;
               default:
@@ -1929,10 +1937,6 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
                 panic(`Unhandled RIS item outcome: ${String(outcome)}`);
             }
           }
-          const itemBuildFailures = {
-            type: "item_build_failed",
-            count: refused,
-          } as const;
           const collected =
             state.collected + decisions.length + unreadItems.length;
           const unread = unreadItems.length === 0 ? {} : { unreadItems };

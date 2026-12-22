@@ -150,6 +150,15 @@ export const LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION = {
 } as const satisfies PublicLawColumnGrantsByRelation;
 
 /**
+ * Expansion release: permit whether a legislation version's text is the
+ * binding one before a later release grants the column and its readers return
+ * it. This release neither grants the column nor reads it.
+ */
+export const LEGISLATION_BINDING_STATUS_COLUMN_GRANTS_BY_RELATION = {
+  legislation_documents: { binding_status: "permitted" },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
+/**
  * Expansion release: permit when a legislation source was last read before a
  * later release grants the column and its readers return it. This release
  * neither grants the column nor reads it.
@@ -276,6 +285,18 @@ export const CASE_LAW_MASSIME_COLUMN_GRANTS_BY_RELATION = {
     decision_id: "permitted",
     massima_id: "permitted",
     payload: "permitted",
+  },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
+/**
+ * Expansion release: permit the slugs a decision held before its current one,
+ * before a later release creates and grants the relation and the slug read
+ * requires it. This release neither grants the columns nor reads them.
+ */
+export const CASE_LAW_RETIRED_SLUG_COLUMN_GRANTS_BY_RELATION = {
+  case_law_decision_retired_slugs: {
+    slug: "permitted",
+    decision_id: "permitted",
   },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
@@ -618,6 +639,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     created_at: "required",
   },
   ...CASE_LAW_MASSIME_COLUMN_GRANTS_BY_RELATION,
+  ...CASE_LAW_RETIRED_SLUG_COLUMN_GRANTS_BY_RELATION,
   // The judges a decision names. `name_key` is the roster join and is not
   // read by the projection, which renders the printed name.
   case_law_decision_judges: {
@@ -943,6 +965,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     expected_document_count: "required",
   },
   legislation_documents: {
+    ...LEGISLATION_BINDING_STATUS_COLUMN_GRANTS_BY_RELATION.legislation_documents,
     ...LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION.legislation_documents,
     id: "required",
     source_id: "required",

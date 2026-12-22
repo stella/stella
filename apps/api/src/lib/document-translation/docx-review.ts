@@ -1,6 +1,7 @@
 import { Result, TaggedError } from "better-result";
 import * as slimdom from "slimdom";
 
+import { pushEach } from "@stll/collections";
 import {
   applyDocxXmlPatchProposal,
   FOLIO_DOCX_CONFORMANCE_PROFILE,
@@ -76,8 +77,9 @@ const flattenComments = (
   const units: DocxCommentTranslationUnit[] = [];
   for (const comment of reviewer.getComments()) {
     units.push({ id: comment.id, text: comment.text });
-    units.push(
-      ...comment.replies.map((reply) => ({ id: reply.id, text: reply.text })),
+    pushEach(
+      units,
+      comment.replies.map((reply) => ({ id: reply.id, text: reply.text })),
     );
   }
   return units;
@@ -349,7 +351,9 @@ const replaceCommentContent = (
   content: readonly slimdom.Element[],
 ): void => {
   comment.textContent = "";
-  comment.append(...content);
+  for (const paragraph of content) {
+    comment.append(paragraph);
+  }
 };
 
 type ApplyDocxCommentPolicyOptions = {
@@ -444,7 +448,9 @@ export const applyDocxCommentPolicy = async ({
         replaceCommentContent(comment, translatedContent);
         continue;
       }
-      comment.append(...translatedContent);
+      for (const paragraph of translatedContent) {
+        comment.append(paragraph);
+      }
     }
     const commentsXml =
       policy === "original"

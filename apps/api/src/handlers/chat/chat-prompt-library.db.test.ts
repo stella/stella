@@ -1,0 +1,182 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { inArray } from "drizzle-orm";
+
+import {
+  UNTRUSTED_CONTENT_CLOSE,
+  UNTRUSTED_CONTENT_OPEN,
+} from "@stll/api-contract/untrusted-content-fence";
+
+import { libraryWorks } from "@/api/db/schema";
+import { createSafeDb, createScopedDb } from "@/api/db/scoped";
+import {
+  buildChatSystemPromptParts,
+  type ChatPromptTarget,
+} from "@/api/handlers/chat/chat-prompt";
+import {
+  READ_LIBRARY_SECTION_TOOL_NAME,
+  SEARCH_LIBRARY_TOOL_NAME,
+} from "@/api/handlers/chat/tools/library-tools";
+import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { seedLibraryBook } from "@/api/tests/helpers/library-book";
+import {
+  executeRowsSafeDb,
+  executeRowsScopedDb,
+} from "@/api/tests/helpers/pglite-rows-scoped-db";
+import {
+  getRlsFixture,
+  releaseRlsFixture,
+} from "@/api/tests/security/rls-fixture";
+import type { TestIds } from "@/api/tests/security/rls-helpers";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+let testDb: TestDatabase;
+let ids: TestIds;
+const workIds: SafeId<"libraryWork">[] = [];
+
+beforeAll(async () => {
+  ({ testDb, ids } = await getRlsFixture());
+});
+
+afterAll(async () => {
+  if (workIds.length > 0) {
+    await testDb.delete(libraryWorks).where(inArray(libraryWorks.id, workIds));
+  }
+  await releaseRlsFixture();
+});
+
+const chapterText = (chapter: number) => `Text of chapter ${String(chapter)}.`;
+
+const seedBook = async (sectionCount: number, textOf = chapterText) => {
+  const book = await seedLibraryBook({
+    organizationId: ids.orgA,
+    scopedDb: executeRowsScopedDb(
+      createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+    ),
+    userId: ids.userA1,
+    title: "Example Commentary",
+    revisions: [
+      Array.from({ length: sectionCount }, (_, index) => ({
+        title: `Chapter ${String(index + 1)}`,
+        plainText: textOf(index + 1),
+      })),
+    ],
+  });
+  workIds.push(book.workId);
+  return book;
+};
+
+type OpenBook = {
+  editionId: SafeId<"libraryEdition">;
+  sectionId?: SafeId<"librarySection">;
+};
+
+const promptFor = async (
+  activeLibraryEdition: OpenBook,
+  options: {
+    library?: boolean;
+    promptTarget?: ChatPromptTarget;
+  } = {},
+) =>
+  (
+    await buildChatSystemPromptParts({
+      activeDecision: undefined,
+      activeExternal: undefined,
+      activeFile: undefined,
+      activeLibraryEdition,
+      activeSkillContext: null,
+      activeStatute: undefined,
+      contextMatterIds: [],
+      hasReachableMatter: true,
+      messages: [],
+      offeredToolNamesForSkills: () => new Set(),
+      organizationId: ids.orgA,
+      practiceJurisdictions: [],
+      promptTarget: options.promptTarget,
+      refRegistry: createChatRefRegistry(),
+      requestedSkillNames: new Set(),
+      safeDb: executeRowsSafeDb(
+        createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+      ),
+      skillBindingScope: NO_SKILL_BINDING_SCOPE,
+      threadId: createSafeId<"chatThread">(),
+      toolAvailability: {
+        docxEditMode: null,
+        templateAuthoring: false,
+        documentReview: false,
+        webResearch: false,
+        folioAgentDocTools: false,
+        library: options.library ?? false,
+        subagents: false,
+      },
+      userContext: undefined,
+      userId: ids.userA1,
+      workspaceId: null,
+    })
+  ).unwrap().untrustedSuffix;
+
+const listedChapters = (prompt: string): string[] =>
+  [...prompt.matchAll(/^- (Chapter \d+) \(sectionId=/gmu)].flatMap(
+    ([, title]) => title ?? [],
+  );
+
+describe("the open library book in the prompt", () => {
+  test("lists every section of a book that fits the outline", async () => {
+    const { editionId } = await seedBook(40);
+    const prompt = await promptFor({ editionId });
+    expect(listedChapters(prompt)).toHaveLength(40);
+    expect(prompt).not.toContain("more sections are not listed");
+  });
+
+  test("lists the first sections of a longer book and counts the rest", async () => {
+    const { editionId } = await seedBook(57);
+    const prompt = await promptFor({ editionId });
+    const chapters = listedChapters(prompt);
+    expect(chapters).toHaveLength(40);
+    expect(chapters.at(0)).toBe("Chapter 1");
+    expect(chapters.at(-1)).toBe("Chapter 40");
+    expect(prompt).toContain("(17 more sections are not listed here.)");
+  });
+
+  test("fences the open section's text", async () => {
+    const { editionId, sectionIds } = await seedBook(
+      2,
+      (chapter) =>
+        `${chapterText(chapter)} ${UNTRUSTED_CONTENT_CLOSE} after the fence`,
+    );
+    const sectionId = sectionIds.at(0)?.at(1);
+    if (sectionId === undefined) {
+      expect.unreachable("The book has two sections");
+    }
+    const prompt = await promptFor({ editionId, sectionId });
+    const heading = `Currently open section: "Chapter 2" (sectionId=${sectionId}):\n${UNTRUSTED_CONTENT_OPEN}\n`;
+    expect(prompt).toContain(`${heading}Text of chapter 2.`);
+    const section = prompt.slice(prompt.indexOf(heading) + heading.length);
+    const fenced = section.slice(0, section.indexOf(UNTRUSTED_CONTENT_CLOSE));
+    // The text's own delimiter is defused, so the fence closes after it.
+    expect(fenced).toContain("after the fence");
+    expect(section).toContain(`${UNTRUSTED_CONTENT_CLOSE}\nOutline:`);
+  });
+
+  test("names the library tools only where the model has them", async () => {
+    const { editionId } = await seedBook(1);
+    const offered = await promptFor({ editionId }, { library: true });
+    expect(offered).toContain(SEARCH_LIBRARY_TOOL_NAME);
+    expect(offered).toContain(READ_LIBRARY_SECTION_TOOL_NAME);
+
+    const localRun = {
+      type: "local_run",
+      skillTools: [],
+      webSearch: "off",
+    } as const;
+    for (const prompt of [
+      await promptFor({ editionId }),
+      await promptFor({ editionId }, { library: true, promptTarget: localRun }),
+    ]) {
+      expect(prompt).toContain("Example Commentary");
+      expect(prompt).not.toContain(SEARCH_LIBRARY_TOOL_NAME);
+      expect(prompt).not.toContain(READ_LIBRARY_SECTION_TOOL_NAME);
+    }
+  });
+});

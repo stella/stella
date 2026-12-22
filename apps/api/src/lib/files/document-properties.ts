@@ -382,7 +382,13 @@ const readPdfProperties = async (
   const out = collector();
   out.text("title", pdf.title);
   out.text("subject", pdf.subject);
-  out.text("keywords", pdf.keywords?.trim().split(/\s+/u).join(", "));
+  out.text(
+    "keywords",
+    pdf.keywords
+      ?.split(/[,\s]+/u)
+      .filter(Boolean)
+      .join(", "),
+  );
   out.text("author", pdf.author);
   out.text("application", pdf.creator);
   out.text("producer", pdf.producer);

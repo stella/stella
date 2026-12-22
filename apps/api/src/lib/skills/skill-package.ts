@@ -8,14 +8,13 @@ import type { ZipEntry } from "@stll/docx-core/zip";
 import { sha256Hex } from "@stll/sha256/bun";
 import {
   isKnownBinaryResourcePath,
-  isOsMetadataPath,
   normalizeResourcePath,
   validateSkillPackage,
 } from "@stll/skills";
 import type { SkillInvocation, SkillPackageDiagnostic } from "@stll/skills";
 import {
   hashSkillEntrypoint,
-  isReservedSkillPackagePath,
+  isIgnoredSkillPackagePath,
   SKILL_PACKAGE_LIMITS,
   SKILL_PACKAGE_RESOURCE_PATH_PATTERN,
 } from "@stll/skills/format";
@@ -570,10 +569,7 @@ const classifyPackageFilePath = ({
   }
   // Finder and archiver metadata is no part of any skill, and the reserved
   // folder holds only the manifest: both dropped unreported.
-  if (
-    isOsMetadataPath(relativePath) ||
-    isReservedSkillPackagePath(relativePath)
-  ) {
+  if (isIgnoredSkillPackagePath(relativePath)) {
     return { type: "ignored" };
   }
   // Any folder and file is part of the skill (Agent Skills spec); a file

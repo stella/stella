@@ -156,6 +156,27 @@ export const initialAskUserDrafts = (
   );
 
 /**
+ * The user's own words in a card that closed without sending, to keep in the
+ * composer: each question as it was asked, its words on the line below, and
+ * a blank line between questions. The question stays with them because the
+ * closed card no longer shows it. Words the card opened with (`opened`: a
+ * default, or an answer already sent) are not the user's unsent ones.
+ */
+export const unsentAskUserWords = (
+  questions: readonly AskUserQuestion[],
+  drafts: Readonly<Record<number, AskUserDraft>>,
+  opened: Readonly<Record<number, AskUserDraft>>,
+): string =>
+  questions
+    .flatMap(({ question }, index) => {
+      const words = askUserDraftOf(drafts, index).text.trim();
+      return words === "" || words === askUserDraftOf(opened, index).text.trim()
+        ? []
+        : [`${question.trim()}\n${words}`];
+    })
+    .join("\n\n");
+
+/**
  * The drafts "Edit answers" opens with: the stored answers again, the user's
  * own words in the text input, and a question without an answer at its
  * default.

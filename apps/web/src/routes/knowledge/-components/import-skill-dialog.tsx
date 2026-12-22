@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
@@ -39,6 +39,7 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 import {
   listSkippedImportFiles,
@@ -136,6 +137,7 @@ const ImportSkillDialogBody = ({
   const format = useFormatter();
   const t = useTranslations();
   const tSkills = useTranslations("knowledge.agentSkills");
+  const queryClient = useQueryClient();
   const [url, setUrl] = useState("");
   const [scope, setScope] = useState<SkillScope>("private");
   const [discovery, setDiscovery] = useState<SkillDiscovery | null>(null);
@@ -247,15 +249,22 @@ const ImportSkillDialogBody = ({
     },
   });
 
-  const uploadPack = useMutation({
-    onMutate: () => onBusyChange(true),
-    onSettled: () => onBusyChange(false),
+  const storePack = resourceMutation({
+    mutation: "uploadSkillPack",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (file: File) =>
       await invokeCapability("skills.upload", async (request) =>
         unwrapApiResponse(
           await api.skills.upload.post({ file, scope }, request),
         ),
       ),
+  });
+
+  const uploadPack = useMutation({
+    onMutate: () => onBusyChange(true),
+    onSettled: () => onBusyChange(false),
+    mutationFn: storePack,
     onSuccess: (result) => {
       onImported();
       stellaToast.add({

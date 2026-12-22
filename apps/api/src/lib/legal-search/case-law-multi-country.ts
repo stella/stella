@@ -1,3 +1,5 @@
+import * as v from "valibot";
+
 import { normalizeCountry } from "@stll/agent-input";
 import {
   PUBLIC_CASE_LAW_COUNTRIES,
@@ -7,7 +9,6 @@ import {
   type CaseLawSearchPaginationOutcome,
   mergedScanOutcome,
   SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
 } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -15,6 +16,14 @@ import { mapWithConcurrency } from "@stll/concurrency";
 import type { PracticeJurisdiction } from "@/api/db/schema";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { CORPUS_SEARCH_CURSOR_WITH_GROUPS_MAX_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
+import {
+  answeredSearchPart,
+  mergedSearchContinues,
+  mergedSearchPartFromWire,
+  type MergedSearchPartWire,
+  mergedSearchPartWire,
+  mergedSearchPartWireSchema,
+} from "@/api/lib/legal-search/merged-search-part";
 import type { LegalSearchProjection } from "@/api/lib/legal-search/search-projection";
 import {
   decodePaginationCursor,
@@ -40,18 +49,16 @@ import {
  */
 
 /**
- * One country's position, keyed by country. A key absent means that country
- * has not been asked yet (its first page); a key holding `null` means its
- * pages ended on an earlier call and it is not asked again.
+ * One country's position (`MergedSearchPart`), keyed by country. A key absent
+ * means that country has not been asked yet (its first page).
  *
- * Keyed by country rather than by position in a list, so neither the order
- * the countries are asked in nor a change to the practice jurisdictions
- * between pages moves any country's place. A cursor minted before a country
- * was asked resumes each country it names where it stopped and starts the
- * others at their first page: nothing already returned repeats and nothing is
- * skipped.
+ * Each later page keeps every still-admitted country named by the cursor,
+ * even after a practice change. Its key preserves its position or budget
+ * stop while newly selected countries start at their first page.
  */
-export type CorpusSubCursors = Readonly<Record<string, string | null>>;
+export type CorpusSubCursors = Readonly<Record<string, MergedSearchPartWire>>;
+
+const corpusSubCursorsSchema = v.record(v.string(), mergedSearchPartWireSchema);
 
 /** A practice jurisdiction in the corpus's alpha-3 spelling. */
 export type PractisedCountry = { alpha3: string; isPrimary: boolean };
@@ -109,21 +116,41 @@ export const rankCorpusCountries = <TCountry extends string>(
     .map(({ country }) => country);
 };
 
+/** Keep prior countries behind the current first tier, in ranked order. */
+export const askedCorpusCountries = <TCountry extends string>(
+  { first, rest }: CorpusCountryTiers<TCountry>,
+  cursors: CorpusSubCursors,
+): readonly TCountry[] => [
+  ...first,
+  ...rest.filter((country) => Object.hasOwn(cursors, country)),
+];
+
 /**
  * The admitted case-law countries an organization practises in, primary
- * first. When it has recorded none the corpus admits, every admitted country
+ * first, followed by any other admitted countries seen on earlier pages.
+ * When it has recorded none the corpus admits, every admitted country
  * in admitted order: an organization that has not said where it practises (or
  * practises only where the corpus holds nothing yet) still gets case law,
  * rather than an empty section with no way to change it from the search box.
  */
 export const practisedCaseLawCountries = (
   practised: readonly PractisedCountry[],
+  cursors: CorpusSubCursors,
   admitted: readonly PublicCaseLawCountry[] = PUBLIC_CASE_LAW_COUNTRIES,
 ): readonly PublicCaseLawCountry[] => {
   const practisedSet = new Set(practised.map(({ alpha3 }) => alpha3));
   const ranked = rankCorpusCountries(admitted, practised);
   const selected = ranked.filter((country) => practisedSet.has(country));
-  return selected.length > 0 ? selected : ranked;
+  if (selected.length === 0) {
+    return ranked;
+  }
+  return askedCorpusCountries(
+    {
+      first: selected,
+      rest: ranked.filter((country) => !practisedSet.has(country)),
+    },
+    cursors,
+  );
 };
 
 /** EU law binds every member state, so a practised country's search asks it too. */
@@ -183,47 +210,12 @@ export const corpusCountryQuotas = <TCountry>(
   }));
 };
 
-/**
- * A country whose first page runs again: its partial matches were due and
- * unread. Carried explicitly, since an absent entry beside ended ones would
- * read as a finished search.
- */
-const COUNTRY_FIRST_PAGE_PENDING = "";
-
-/**
- * Four states, as in `search_case_law`: a string continues this country, an
- * absent entry or `COUNTRY_FIRST_PAGE_PENDING` is its first page, and `null`
- * means it ended on an earlier one.
- */
-export const subCursorArgument = (
-  cursors: CorpusSubCursors,
-  country: string,
-): { exhausted: true } | { exhausted: false; cursor?: string } => {
-  const cursor = cursors[country];
-  if (cursor === null) {
-    return { exhausted: true };
-  }
-  return cursor === undefined || cursor === COUNTRY_FIRST_PAGE_PENDING
-    ? { exhausted: false }
-    : { exhausted: false, cursor };
-};
-
 /** A sub-cursor record read back from untrusted JSON, or null. */
 export const readCorpusSubCursors = (
   value: unknown,
 ): CorpusSubCursors | null => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  const entries: [string, unknown][] = Object.entries(value);
-  const cursors: [string, string | null][] = [];
-  for (const [country, cursor] of entries) {
-    if (cursor !== null && typeof cursor !== "string") {
-      return null;
-    }
-    cursors.push([country, cursor]);
-  }
-  return Object.fromEntries(cursors);
+  const read = v.safeParse(corpusSubCursorsSchema, value);
+  return read.success ? read.output : null;
 };
 
 /**
@@ -263,7 +255,7 @@ export const CASE_LAW_COUNTRIES_CURSOR_MAX_LENGTH =
 
 /** Whether any country can still answer a further page. */
 export const hasMoreCountryPages = (cursors: CorpusSubCursors): boolean =>
-  Object.values(cursors).some((cursor) => cursor !== null);
+  mergedSearchContinues(Object.values(cursors).map(mergedSearchPartFromWire));
 
 export type CaseLawCountrySearch = typeof defaultSearchDecisionsHandler;
 
@@ -274,17 +266,21 @@ export type CaseLawCountrySearch = typeof defaultSearchDecisionsHandler;
 export type CaseLawProjectedHit<Projection extends LegalSearchProjection> =
   SearchCaseLawHit<Projection>;
 
+type CountryPage<Projection extends LegalSearchProjection> = {
+  country: PublicCaseLawCountry;
+  hits: readonly CaseLawProjectedHit<Projection>[];
+  /** A truncated scan can still have a continuation in the merged cursor. */
+  paginationOutcome: CaseLawSearchPaginationOutcome;
+};
+
 export type CaseLawMultiCountryOutcome<
   Projection extends LegalSearchProjection = LegalSearchProjection,
 > =
   | {
       type: "page";
       /** Each asked country's hits, in the order the countries were given. */
-      countries: readonly {
-        country: PublicCaseLawCountry;
-        hits: readonly CaseLawProjectedHit<Projection>[];
-      }[];
-      cursors: Record<string, string | null>;
+      countries: readonly CountryPage<Projection>[];
+      cursors: CorpusSubCursors;
       paginationOutcome: CaseLawSearchPaginationOutcome;
     }
   | {
@@ -357,11 +353,12 @@ export const searchCaseLawCountries = async <
       country: PublicCaseLawCountry;
       limit: number;
     }) => {
-      const position = subCursorArgument(cursors, country);
-      if (position.exhausted) {
-        return { country, result: null } as const;
+      const part = mergedSearchPartFromWire(cursors[country]);
+      if (part.type === "ended" || part.type === "stopped") {
+        return { type: "settled", country, part } as const;
       }
       return {
+        type: "asked",
         country,
         result: await search({
           body: {
@@ -369,9 +366,7 @@ export const searchCaseLawCountries = async <
             limit,
             country,
             projection,
-            ...(position.cursor === undefined
-              ? {}
-              : { cursor: position.cursor }),
+            ...(part.type === "continues" ? { cursor: part.cursor } : {}),
           },
           caseLawDb: caseLawPublicReadDb,
           observer,
@@ -381,37 +376,38 @@ export const searchCaseLawCountries = async <
     },
   });
 
-  const answered: {
-    country: PublicCaseLawCountry;
-    hits: CaseLawProjectedHit<Projection>[];
-  }[] = [];
-  const nextCursors: [PublicCaseLawCountry, string | null][] = [];
-  const ends: CaseLawSearchPaginationOutcome[] = [];
-  for (const { country, result } of outcomes) {
-    if (result === null) {
-      nextCursors.push([country, null]);
+  const answered: CountryPage<Projection>[] = [];
+  const nextCursors: [PublicCaseLawCountry, MergedSearchPartWire][] = [];
+  for (const outcome of outcomes) {
+    const { country } = outcome;
+    if (outcome.type === "settled") {
+      const { part } = outcome;
+      nextCursors.push([country, mergedSearchPartWire(part)]);
+      // A country a budget stopped on an earlier page is not asked again,
+      // and every later page still says its results may go on.
+      if (part.type === "stopped") {
+        answered.push({ country, hits: [], paginationOutcome: part.outcome });
+      }
       continue;
     }
+    const { result } = outcome;
     if (!isSearchCaseLawSuccess(result)) {
       return { type: "failed", country, answer: result };
     }
-    // The partial phase runs on a first page only, so running the page again
-    // is what reads it.
-    const firstPagePending =
-      result.paginationOutcome.type === "truncated" &&
-      result.paginationOutcome.reason ===
-        SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason;
-    nextCursors.push([
+    const { outcome: answeredOutcome, next } = answeredSearchPart(result);
+    nextCursors.push([country, mergedSearchPartWire(next)]);
+    answered.push({
       country,
-      firstPagePending ? COUNTRY_FIRST_PAGE_PENDING : result.nextCursor,
-    ]);
-    ends.push(result.paginationOutcome);
-    answered.push({ country, hits: result.hits });
+      hits: result.hits,
+      paginationOutcome: answeredOutcome,
+    });
   }
   return {
     type: "page",
     countries: answered,
     cursors: Object.fromEntries(nextCursors),
-    paginationOutcome: mergedScanOutcome(ends),
+    paginationOutcome: mergedScanOutcome(
+      answered.map((page) => page.paginationOutcome),
+    ),
   };
 };

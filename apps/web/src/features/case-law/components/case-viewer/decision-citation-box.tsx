@@ -10,12 +10,13 @@ import { LibraryDecisionBacklinksSection } from "@/components/legal-reader/libra
 import type { CitedDecisionAddress } from "@/features/case-law/citation-treatment";
 import {
   citationSummaryIsCapped,
-  totalCitations,
+  knownTotalCitations,
 } from "@/features/case-law/citation-treatment";
 import { CitationHeader } from "@/features/case-law/components/case-viewer/citation-header";
 import { DecisionCitationList } from "@/features/case-law/components/case-viewer/decision-citations";
 import { ProvisionsCited } from "@/features/case-law/components/case-viewer/provisions-cited";
 import { decisionCitationSummaryOptions } from "@/features/case-law/queries/citations";
+import type { CitationDirection } from "@/features/case-law/queries/citations";
 import { decisionProvisionsInfiniteOptions } from "@/features/case-law/queries/provisions";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -31,6 +32,9 @@ type DecisionCitationBoxProps = {
   decisionId: SafeId<"caseLawDecision">;
 };
 
+/** `null` is still loading; `unstated` has no number the reader may be told. */
+type CitationBoxCount = number | "unstated" | null;
+
 const CountLabel = ({
   capped,
   count,
@@ -38,13 +42,14 @@ const CountLabel = ({
   label,
 }: {
   capped: boolean;
-  count: number | null;
+  count: CitationBoxCount;
   format: (value: number) => string;
   label: string;
 }) => (
   <span className="tabular-nums">
-    {label} {count === null ? "…" : format(count)}
-    {capped ? "+" : ""}
+    {label}
+    {count === "unstated" ? "" : ` ${count === null ? "…" : format(count)}`}
+    {capped && count !== "unstated" ? "+" : ""}
   </span>
 );
 
@@ -98,6 +103,9 @@ export const DecisionCitationBox = ({
     );
   }
 
+  const knownCount = (direction: CitationDirection) =>
+    knownTotalCitations(summary, direction) ?? "unstated";
+
   const provisionCount =
     provisions === undefined || provisionsError
       ? null
@@ -130,7 +138,7 @@ export const DecisionCitationBox = ({
             >
               <CountLabel
                 capped={citationSummaryIsCapped(summary, "incoming")}
-                count={totalCitations(summary.incoming)}
+                count={knownCount("incoming")}
                 format={format.number}
                 label={t("caseLaw.viewer.citedBy")}
               />
@@ -141,7 +149,7 @@ export const DecisionCitationBox = ({
             >
               <CountLabel
                 capped={citationSummaryIsCapped(summary, "outgoing")}
-                count={totalCitations(summary.outgoing)}
+                count={knownCount("outgoing")}
                 format={format.number}
                 label={t("caseLaw.viewer.cites")}
               />
@@ -152,7 +160,7 @@ export const DecisionCitationBox = ({
             >
               <CountLabel
                 capped={provisionCount !== null && provisionCapped}
-                count={provisionCount}
+                count={provisionCount === 0 ? "unstated" : provisionCount}
                 format={format.number}
                 label={t("caseLaw.viewer.provisionsCited")}
               />

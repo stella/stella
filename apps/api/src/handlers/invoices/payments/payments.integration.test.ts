@@ -187,6 +187,7 @@ const run = async (
   handler: AnyHandler,
   {
     params,
+    query = {},
     body = {},
     route,
     auditEvents = [],
@@ -195,6 +196,7 @@ const run = async (
     userId = ids.userA1,
   }: {
     params: Record<string, string>;
+    query?: Record<string, string>;
     body?: unknown;
     route: ApiRoutePath;
     auditEvents?: AuditEvent[];
@@ -217,7 +219,7 @@ const run = async (
       ],
       getWorkspaceAccess: async () => ({ id: workspaceId, status: "active" }),
       body,
-      query: {},
+      query,
       createAuditRecorder: () => recordAuditEvent,
       memberRole: sessionMemberRole("owner"),
       getOrgAISettings: createTestOrgAISettingsGetter(),
@@ -1057,6 +1059,29 @@ describe("invoice payments", () => {
     });
   });
 
+  test("a refund entered late keeps the receipts of later refunds", async () => {
+    const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
+    const receiptDays = ["2026-06-24", "2026-06-26", "2026-06-28"];
+    for (const paidOn of receiptDays) {
+      paymentIdOf(await record(invoiceId, { amount: 3000, paidOn }));
+    }
+    const creditNoteId = await seedInvoice({
+      status: INVOICE_STATUS.SENT,
+      documentType: "credit_note",
+      originalInvoiceId: invoiceId,
+      totalAmount: -10_000,
+    });
+    const refund = async (paidOn: string, amount: number) =>
+      await record(creditNoteId, { amount, paidOn });
+    paymentIdOf(await refund("2026-06-27", 4000));
+    // 3000 is free on the 25th and 5000 today, but only 2000 on the 27th.
+    expect(await refund("2026-06-25", 2001)).toMatchObject({ code: 409 });
+    paymentIdOf(await refund("2026-06-25", 2000));
+    expect(await refund("2026-06-25", 1)).toMatchObject({ code: 409 });
+    paymentIdOf(await refund("2026-06-28", 3000));
+    expect(await readDetail(creditNoteId)).toMatchObject({ refundLimit: 0 });
+  });
+
   test("refunds follow the original receipt through partial, full and voided payouts", async () => {
     const invoiceId = await seedInvoice({ status: INVOICE_STATUS.SENT });
     const paymentId = paymentIdOf(await record(invoiceId, { amount: 6000 }));
@@ -1116,14 +1141,23 @@ describe("invoice payments", () => {
     await record(invoiceId, { amount: 500 });
     await voidPayment(invoiceId, paymentId);
 
-    const listed = await run(readInvoices, {
-      params: {},
-      route: "/v1/invoices/:workspaceId",
-    });
+    // Oldest first and paged: the other tests' invoices come before this one.
+    const items: unknown[] = [];
+    let cursor: string | undefined;
+    do {
+      const listed = await run(readInvoices, {
+        params: {},
+        query: cursor === undefined ? {} : { cursor },
+        route: "/v1/invoices/:workspaceId",
+      });
+      items.push(...listedItems(listed));
+      cursor =
+        isRecord(listed) && typeof listed["nextCursor"] === "string"
+          ? listed["nextCursor"]
+          : undefined;
+    } while (cursor !== undefined);
     expect(
-      listedItems(listed).find(
-        (item) => isRecord(item) && item["id"] === invoiceId,
-      ),
+      items.find((item) => isRecord(item) && item["id"] === invoiceId),
     ).toMatchObject({
       status: INVOICE_STATUS.SENT,
       totalAmount: 10_000,

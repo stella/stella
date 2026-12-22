@@ -6,10 +6,14 @@ import {
   CONTACT_IMPORT_SCHEMA_VERSION,
 } from "@stll/api-contract";
 import {
+  CONTACT_EXPORT_HEADER,
   CONTACT_EXPORT_MEDIA_TYPES,
   contactExport,
   type ContactExportFormat,
+  matchesContactExportVariant,
+  resolveContactExportVariant,
 } from "@stll/api-contract/contact-export";
+import { classifyFailure } from "@stll/errors";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import { contacts } from "@/api/db/schema";
@@ -74,7 +78,7 @@ const serializeContactExport = (
     };
   }
 
-  const csvRows = [CONTACT_IMPORT_FIELDS.join(",")];
+  const csvRows = [CONTACT_EXPORT_HEADER];
   for (const contact of portable) {
     csvRows.push(
       CONTACT_IMPORT_FIELDS.map((field) => escapeCSV(contact[field])).join(","),
@@ -200,22 +204,33 @@ export async function* exportContacts({
 export default createSafeRootHandler(
   config,
   async function* ({ safeDb, session, query, recordAuditEvent }) {
+    const variant = resolveContactExportVariant(query);
     const result = yield* exportContacts({
       safeDb,
       organizationId: session.activeOrganizationId,
       recordAuditEvent,
-      scope: { type: "directory", format: query.format ?? "csv" },
+      scope: { type: "directory", format: variant.format },
     });
     if (result.status === "error") {
       return result;
     }
-    return Result.ok(
-      secureDocumentResponse({
-        body: result.value.body,
-        contentType: result.value.contentType,
-        disposition: "attachment",
-        fileName: sanitizeFilename(result.value.fileName),
-      }),
-    );
+    const response = secureDocumentResponse({
+      body: result.value.body,
+      contentType: result.value.contentType,
+      disposition: "attachment",
+      fileName: sanitizeFilename(result.value.fileName),
+    });
+    if (!matchesContactExportVariant(variant, response)) {
+      return Result.err(
+        classifyFailure(
+          new HandlerError({
+            status: 500,
+            message: "Contact export did not match the requested format",
+          }),
+          "response_invalid",
+        ),
+      );
+    }
+    return Result.ok(response);
   },
 );

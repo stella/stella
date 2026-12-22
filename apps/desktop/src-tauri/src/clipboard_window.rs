@@ -25,8 +25,37 @@ const CLIPBOARD_WINDOW_HEIGHT: f64 = 326.0;
 const CLIPBOARD_WINDOW_INSET: f64 = 18.0;
 #[cfg(target_os = "macos")]
 const CLIPBOARD_WINDOW_RADIUS: f64 = 28.0;
-const CLIPBOARD_EDITOR_WIDTH: f64 = 700.0;
-const CLIPBOARD_EDITOR_HEIGHT: f64 = 520.0;
+const TEXT_EDITOR_SIZE: LogicalSize<f64> = LogicalSize::new(700.0, 520.0);
+const IMAGE_EDITOR_SIZE: LogicalSize<f64> = LogicalSize::new(1000.0, 720.0);
+const MIN_EDITOR_SIZE: LogicalSize<f64> = LogicalSize::new(560.0, 420.0);
+/// Kept free around the editor on a small screen, title bar included.
+const EDITOR_MARGIN: f64 = 64.0;
+
+/// What the editor opens on, which decides how large it opens.
+#[derive(Clone, Copy)]
+pub enum EditorContent {
+  Text,
+  Image,
+}
+
+/// An image gets more room, to draw on; either fits the screen it opens on,
+/// down to the smallest size the window can take.
+fn editor_size(
+  content: EditorContent,
+  work_area: Option<window_placement::WorkArea>,
+) -> LogicalSize<f64> {
+  let size = match content {
+    EditorContent::Text => TEXT_EDITOR_SIZE,
+    EditorContent::Image => IMAGE_EDITOR_SIZE,
+  };
+  let Some(work_area) = work_area else {
+    return size;
+  };
+  LogicalSize::new(
+    (work_area.width - EDITOR_MARGIN).clamp(MIN_EDITOR_SIZE.width, size.width),
+    (work_area.height - EDITOR_MARGIN).clamp(MIN_EDITOR_SIZE.height, size.height),
+  )
+}
 
 /// Timing anchor for the clipboard window's creation. Page load and frontend
 /// spans are measured against it, and the first snapshot read after creation
@@ -238,12 +267,13 @@ fn position_window(app: &AppHandle, window: &WebviewWindow) {
   };
   let frame = docked_frame(work_area);
   best_effort(
-    window.set_size(LogicalSize::new(frame.width, frame.height)),
-    "clipboard window size was not applied",
-  );
-  best_effort(
-    window.set_position(LogicalPosition::new(frame.x, frame.y)),
-    "clipboard window position was not applied",
+    window_placement::place_window(
+      window,
+      work_area,
+      LogicalPosition::new(frame.x, frame.y),
+      LogicalSize::new(frame.width, frame.height),
+    ),
+    "clipboard window was not placed",
   );
 }
 
@@ -842,18 +872,22 @@ impl ClipboardEditorSessions {
 
 /// Opens the editor on `item_id`, reusing the window when it exists. A new
 /// window shows itself once its page has loaded.
-pub fn open_editor(app: &AppHandle, item_id: String) -> Result<(), String> {
+pub fn open_editor(
+  app: &AppHandle,
+  item_id: String,
+  content: EditorContent,
+) -> Result<(), String> {
   // The editor takes key status from the panel; that hand-off is the user's
   // own action, not an outside click.
   end_window_session(app, HideReason::Requested);
   let sessions = app.state::<ClipboardEditorSessions>();
   let Some(window) = app.get_webview_window(CLIPBOARD_EDITOR_WINDOW_LABEL) else {
     sessions.begin(item_id, ClipboardOpenKind::FirstOpen)?;
-    return build_editor(app);
+    return build_editor(app, content);
   };
   let session = sessions.begin(item_id, ClipboardOpenKind::Reopen)?;
   announce_session(app, &EditorSessionEvent::Open { session });
-  place_editor(app, &window);
+  place_editor(app, &window, content);
   present_editor(&window).map_err(|error| {
     capture_window_error(
       app,
@@ -901,7 +935,7 @@ fn prewarm_editor(app: &AppHandle) {
     {
       return;
     }
-    if build_editor(&app).is_err() {
+    if build_editor(&app, EditorContent::Text).is_err() {
       tracing::warn!("clipboard editor could not be prewarmed");
     }
   });
@@ -909,7 +943,8 @@ fn prewarm_editor(app: &AppHandle) {
 
 const EDITOR_PREWARM_DELAY: Duration = Duration::from_secs(2);
 
-fn build_editor(app: &AppHandle) -> Result<(), String> {
+fn build_editor(app: &AppHandle, content: EditorContent) -> Result<(), String> {
+  let size = editor_size(content, window_placement::target_work_area(app));
   let builder = crate::app_window::builder(
     app,
     CLIPBOARD_EDITOR_WINDOW_LABEL,
@@ -917,17 +952,16 @@ fn build_editor(app: &AppHandle) -> Result<(), String> {
     crate::app_window::WindowKind::Panel,
   )
   .title("Stella")
-  .inner_size(CLIPBOARD_EDITOR_WIDTH, CLIPBOARD_EDITOR_HEIGHT)
-  .min_inner_size(560.0, 420.0)
+  .inner_size(size.width, size.height)
+  .min_inner_size(MIN_EDITOR_SIZE.width, MIN_EDITOR_SIZE.height)
   .always_on_top(true)
   .content_protected(content_protected(app))
   .resizable(true)
+  // A panel over another app's work: closing already hides it and keeps the
+  // WebView, so a minimise button only adds a second way to lose it.
+  .minimizable(false)
   .visible(false);
-  let builder = window_placement::centered_on_target_screen(
-    app,
-    builder,
-    LogicalSize::new(CLIPBOARD_EDITOR_WIDTH, CLIPBOARD_EDITOR_HEIGHT),
-  );
+  let builder = window_placement::centered_on_target_screen(app, builder, size);
   // A prewarmed window stays hidden until an open request arrives.
   let builder = builder.on_page_load(|window, payload| {
     if payload.event() != PageLoadEvent::Finished
@@ -977,20 +1011,52 @@ fn build_editor(app: &AppHandle) -> Result<(), String> {
 }
 
 /// Default size, centred on the target screen: where a new window opens.
-fn place_editor(app: &AppHandle, window: &WebviewWindow) {
-  let size = LogicalSize::new(CLIPBOARD_EDITOR_WIDTH, CLIPBOARD_EDITOR_HEIGHT);
-  crate::logging::best_effort(window.set_size(size), "resize clipboard window");
-  if let Some(work_area) = window_placement::target_work_area(app) {
-    crate::logging::best_effort(
-      window.set_position(window_placement::centered_origin(work_area, size)),
-      "center clipboard window",
-    );
-  }
+fn place_editor(app: &AppHandle, window: &WebviewWindow, content: EditorContent) {
+  let work_area = window_placement::target_work_area(app);
+  let size = editor_size(content, work_area);
+  let placed = match work_area {
+    Some(work_area) => window_placement::place_window(
+      window,
+      work_area,
+      window_placement::centered_origin(work_area, size),
+      size,
+    ),
+    None => window.set_size(size),
+  };
+  crate::logging::best_effort(placed, "place clipboard editor");
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn an_image_opens_larger_and_every_editor_fits_a_small_screen() {
+    let screen = |width, height| {
+      Some(window_placement::WorkArea {
+        x: 0.0,
+        y: 0.0,
+        width,
+        height,
+        scale_factor: 1.0,
+      })
+    };
+    let large = screen(1920.0, 1040.0);
+    assert_eq!(editor_size(EditorContent::Text, large), TEXT_EDITOR_SIZE);
+    assert_eq!(editor_size(EditorContent::Image, large), IMAGE_EDITOR_SIZE);
+    assert_eq!(editor_size(EditorContent::Image, None), IMAGE_EDITOR_SIZE);
+    assert_eq!(
+      editor_size(EditorContent::Image, screen(1280.0, 680.0)),
+      LogicalSize::new(1000.0, 616.0)
+    );
+    for content in [EditorContent::Text, EditorContent::Image] {
+      assert_eq!(
+        editor_size(content, screen(640.0, 500.0)),
+        LogicalSize::new(576.0, 436.0)
+      );
+      assert_eq!(editor_size(content, screen(500.0, 400.0)), MIN_EDITOR_SIZE);
+    }
+  }
 
   #[test]
   fn frontend_event_contract_matches_native_names() {
@@ -1121,6 +1187,7 @@ mod tests {
       y: -1415.0,
       width: 2560.0,
       height: 1415.0,
+      scale_factor: 1.0,
     });
 
     assert_eq!(
@@ -1142,6 +1209,7 @@ mod tests {
       y: 25.0,
       width: 1728.0,
       height: 1022.0,
+      scale_factor: 1.0,
     });
 
     assert_eq!(frame.x, 18.0);
@@ -1156,6 +1224,7 @@ mod tests {
       y: 0.0,
       width: 400.0,
       height: 200.0,
+      scale_factor: 1.0,
     });
 
     assert_eq!(frame.height, 200.0 - 36.0);

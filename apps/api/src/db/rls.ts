@@ -2164,12 +2164,32 @@ const managementWritePolicies = (readCheck: SQL) => [
 export const billingGuidelinePolicies = () =>
   managementWritePolicies(organizationCheck);
 
-export const organizationGroupPolicies = () =>
-  managementWritePolicies(sql`${organizationCheck} AND EXISTS (
+const organizationMemberCheck = sql`${organizationCheck} AND EXISTS (
     SELECT 1 FROM member m
     WHERE m.organization_id = (SELECT current_setting('${sql.raw(SETTING_ORGANIZATION_ID)}', true))
       AND m.user_id = (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))
-  )`);
+  )`;
+
+export const organizationGroupPolicies = () =>
+  managementWritePolicies(organizationMemberCheck);
+
+const skillGrantOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_grants'::regclass)`;
+
+// The owner runs the insert trigger and the online backfill. Application
+// readers never need to look back through a skill's own policies.
+export const agentSkillGrantPolicies = () => [
+  p.pgPolicy("skill_grant_owner", {
+    for: "all",
+    to: "public",
+    using: skillGrantOwner,
+    withCheck: skillGrantOwner,
+  }),
+  p.pgPolicy("skill_grant_select", {
+    for: "select",
+    to: stella,
+    using: organizationMemberCheck,
+  }),
+];
 
 // Internal work is visible to its owner and approvers, never every org member.
 const internalTimeEntryAccessCheck = sql`(
@@ -2306,6 +2326,59 @@ export const agentSkillCitationPolicies = () => [
     for: "delete",
     to: stella,
     using: agentSkillChildWriteCheck("agent_skill_citations"),
+  }),
+];
+
+const skillBuildOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.skill_builds'::regclass)`;
+const skillBuildCheck = sql`(${organizationCheck} AND ${userCheck})`;
+/** A build joins only its author's own chat, and a skill `skillRule` allows. */
+// sql-perf-allow: bounded by one build row; the probes seek its chat by chat_threads_pkey and its skill by agent_skills_pkey
+const skillBuildWriteCheck = (skillRule: SQL) => sql`(
+  ${organizationCheck} AND ${userCheck}
+  AND (thread_id IS NULL OR EXISTS (
+    SELECT 1 FROM chat_threads ct
+    WHERE ct.id = skill_builds.thread_id
+      AND ct.organization_id = skill_builds.organization_id
+      AND ct.user_id = skill_builds.user_id
+  ))
+  AND (skill_id IS NULL OR EXISTS (
+    SELECT 1 FROM agent_skills s
+    WHERE s.id = skill_builds.skill_id
+      AND s.organization_id = skill_builds.organization_id
+      ${skillRule}
+  ))
+)`;
+
+export const skillBuildPolicies = () => [
+  // The cleanup trigger and the aggregate check state run as the owner.
+  p.pgPolicy("skill_build_owner", {
+    for: "all",
+    to: "public",
+    using: skillBuildOwner,
+    withCheck: skillBuildOwner,
+  }),
+  p.pgPolicy("skill_build_select", {
+    for: "select",
+    to: stella,
+    using: skillBuildCheck,
+  }),
+  p.pgPolicy("skill_build_insert", {
+    for: "insert",
+    to: stella,
+    // A build counts in the skill's check state, so its editors add one.
+    withCheck: skillBuildWriteCheck(sql`AND ${agentSkillWriteRule("s")}`),
+  }),
+  p.pgPolicy("skill_build_update", {
+    for: "update",
+    to: stella,
+    using: skillBuildCheck,
+    // An author who may no longer edit the skill still keeps the record.
+    withCheck: skillBuildWriteCheck(sql``),
+  }),
+  p.pgPolicy("skill_build_delete", {
+    for: "delete",
+    to: stella,
+    using: skillBuildCheck,
   }),
 ];
 

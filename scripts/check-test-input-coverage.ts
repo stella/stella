@@ -25,6 +25,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { API, ModuleKind, ModuleResolutionKind } from "tsrs/async";
 
+import { pushEach } from "@stll/collections";
 import { isPathInside, repoRelativePath } from "@stll/portable-path";
 
 import { failCheck } from "../packages/scripts/src/check-failure";
@@ -435,7 +436,7 @@ const dependencyClosure = (
       continue;
     }
     closure.add(dependency.dir);
-    queue.push(...dependency.dependencies);
+    pushEach(queue, dependency.dependencies);
   }
   return closure;
 };

@@ -5,6 +5,7 @@ import { visitorKeys } from "oxc-parser";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
 import {
   type ArrowFunctionExpression,
@@ -42,7 +43,6 @@ const MUTATION_HELPER = "resourceMutation";
 const MUTATION_HOOK_HELPER = "useResourceMutation";
 const READER_HELPER = "resourceQueryOptions";
 const READER_HOOK_HELPER = "useResourceQuery";
-const MUTATION_PRIMITIVES = new Set(["useMutation", "mutationOptions"]);
 const READER_PRIMITIVES = new Set(["queryOptions", "infiniteQueryOptions"]);
 const READER_EXECUTORS = new Set([
   ...READER_PRIMITIVES,
@@ -79,16 +79,6 @@ const READER_SPREAD_OVERRIDES = new Set([
   "throwOnError",
   "notifyOnChangeProps",
   "subscribed",
-]);
-const MUTATION_SPREAD_OVERRIDES = new Set([
-  "onMutate",
-  "onSuccess",
-  "onError",
-  "onSettled",
-  "retry",
-  "retryDelay",
-  "throwOnError",
-  "scope",
 ]);
 
 const entriesSchema = v.record(v.string(), v.pipe(v.string(), v.regex(/\S/u)));
@@ -253,14 +243,6 @@ const forEachChild = (node: Node, visit: (child: Node) => void): void => {
     }
   }
 };
-const childrenOf = (node: Node): Node[] => {
-  const children: Node[] = [];
-  forEachChild(node, (child) => {
-    children.push(child);
-  });
-  return children;
-};
-
 const SIGNATURES: ReadonlySet<string> = new Set([
   "TSMethodSignature",
   "TSCallSignatureDeclaration",
@@ -301,10 +283,6 @@ const parameterName = (parameter: Node) => {
   }
   return name.type === "Identifier" ? name : undefined;
 };
-const hasParameterInitializer = (parameter: Node): boolean =>
-  (parameter.type === "TSParameterProperty" ? parameter.parameter : parameter)
-    .type === "AssignmentPattern";
-
 const isStringLiteral = (node: Node | undefined): node is StringLiteral =>
   node?.type === "Literal" && typeof node.value === "string";
 const isNumericLiteral = (node: Node): boolean =>
@@ -315,11 +293,6 @@ const isBigIntLiteral = (node: Node): boolean =>
 const isKeywordLiteral = (node: Node): boolean =>
   node.type === "Literal" &&
   (typeof node.value === "boolean" || node.raw === "null");
-const isLiteralExpression = (node: Node): boolean =>
-  (node.type === "Literal" && !isKeywordLiteral(node)) ||
-  (node.type === "TemplateLiteral" && node.expressions.length === 0) ||
-  node.type === "JSXText";
-
 const isPropertyAccess = (node: Node): boolean =>
   node.type === "MemberExpression" && !node.computed;
 const isElementAccess = (node: Node): boolean =>
@@ -1141,13 +1114,11 @@ const mutationContracts = (
   return result;
 };
 
+type DeclaredMutation = MutationQueryCensus["declaredMutations"][number];
+
 type MutationContractErrorArgs = {
   call: CallExpression;
-  mutationFn: Node;
-  entry: Pick<
-    MutationQueryCensus["mutations"][number],
-    "writes" | "unresolved"
-  >;
+  entry: DeclaredMutation;
   contracts: ReadonlyMap<string, MutationContract>;
 };
 
@@ -1177,7 +1148,6 @@ const scopeKind = (scope: Node | undefined) => {
 
 const mutationContractError = ({
   call,
-  mutationFn,
   entry,
   contracts,
 }: MutationContractErrorArgs): string | undefined => {
@@ -1220,23 +1190,7 @@ const mutationContractError = ({
       ? "A public token resourceMutation must name a contract whose writes are all public routes."
       : "A contract whose writes are public routes must use the public token scope.";
   }
-  const normalizedHelperCall = textOf(call).replace(/\s+/gu, " ").trim();
-  const normalizedMutationFn = textOf(mutationFn).replace(/\s+/gu, " ").trim();
-  const unresolved = entry.unresolved.filter(
-    ({ reason, file, expression }) =>
-      !(
-        reason === "dynamic-options-spread" &&
-        file === CONTRACT_MODULE &&
-        expression === "options"
-      ),
-  );
-  const unresolvedIsOnlyHelperReturn =
-    unresolved.length === 1 &&
-    unresolved[0]?.reason === "dynamic-operation-function" &&
-    [normalizedHelperCall, normalizedMutationFn].includes(
-      unresolved[0].expression.replace(/\s+/gu, " ").trim(),
-    );
-  if (unresolved.length > 0 && !unresolvedIsOnlyHelperReturn) {
+  if (entry.unresolved.length > 0) {
     return "resourceMutation write analysis has unresolved operations.";
   }
   const observedWrites = entry.writes
@@ -1384,7 +1338,6 @@ type TaggedSpreadValidationArgs = {
   module: ModuleIndex;
   expression: Node;
   reference: Node;
-  allowedOverrides: ReadonlySet<string>;
   isTaggedSpread: (expression: Node, reference: Node) => boolean;
   seen?: Set<Binding>;
 };
@@ -1415,7 +1368,6 @@ const validateTaggedSpreadOverrides = ({
   module,
   expression,
   reference,
-  allowedOverrides,
   isTaggedSpread,
   seen = new Set<Binding>(),
 }: TaggedSpreadValidationArgs): TaggedSpreadStatus => {
@@ -1433,7 +1385,6 @@ const validateTaggedSpreadOverrides = ({
       module,
       expression: resolved.expression,
       reference: resolved.reference,
-      allowedOverrides,
       isTaggedSpread,
       seen: new Set(seen).add(resolved.binding),
     });
@@ -1446,10 +1397,7 @@ const validateTaggedSpreadOverrides = ({
     if (isSpreadMember(property)) {
       const spread = spreadArgument(property);
       if (tagged) {
-        if (
-          allowedOverrides === READER_SPREAD_OVERRIDES &&
-          isReaderOverrideSpread(spread)
-        ) {
+        if (isReaderOverrideSpread(spread)) {
           continue;
         }
         return "invalid";
@@ -1458,7 +1406,6 @@ const validateTaggedSpreadOverrides = ({
         module,
         expression: spread,
         reference: property,
-        allowedOverrides,
         isTaggedSpread,
         seen: new Set(seen),
       });
@@ -1471,7 +1418,7 @@ const validateTaggedSpreadOverrides = ({
     if (
       tagged &&
       (isComputedMember(property) ||
-        !allowedOverrides.has(memberName(property) ?? ""))
+        !READER_SPREAD_OVERRIDES.has(memberName(property) ?? ""))
     ) {
       return "invalid";
     }
@@ -1519,7 +1466,7 @@ const mutationOptionsShape = ({
       if (!spread) {
         return undefined;
       }
-      properties.push(...spread.properties);
+      pushEach(properties, spread.properties);
       continue;
     }
     if (isPropertyAssignment(property) || isShorthandMember(property)) {
@@ -1533,246 +1480,6 @@ const mutationOptionsShape = ({
     return undefined;
   }
   return { properties };
-};
-
-const isBoundMutationArgument = (value: Node): boolean => {
-  const node = unwrap(value);
-  if (node.type === "Identifier" || isLiteralExpression(node)) {
-    return true;
-  }
-  if (isPropertyAccess(node)) {
-    return isBoundMutationArgument(accessObject(node));
-  }
-  return (
-    node.type === "ObjectExpression" &&
-    node.properties.every(
-      (property) =>
-        isShorthandMember(property) ||
-        (isPropertyAssignment(property) &&
-          !property.computed &&
-          isBoundMutationArgument(memberValue(property))),
-    )
-  );
-};
-
-/** A scope adapter must return the owned promise, with no other executed work. */
-const boundMutationCall = (expression: Node): CallExpression | undefined => {
-  if (
-    !isFunctionValue(expression) ||
-    expression.generator ||
-    expression.params.some(
-      (parameter) =>
-        parameterName(parameter) === undefined ||
-        hasParameterInitializer(parameter),
-    )
-  ) {
-    return undefined;
-  }
-  const body = functionBody(expression);
-  let returned: Node | undefined;
-  if (body?.type === "BlockStatement") {
-    const statement = body.body.length === 1 ? body.body[0] : undefined;
-    if (statement?.type === "ReturnStatement") {
-      returned = statement.argument ? bare(statement.argument) : undefined;
-    }
-  } else {
-    returned = body;
-  }
-  if (!returned) {
-    return undefined;
-  }
-  const value = unwrap(returned);
-  const call =
-    value.type === "AwaitExpression" ? unwrap(value.argument) : value;
-  return call.type === "CallExpression" &&
-    argumentsOf(call).every(isBoundMutationArgument)
-    ? call
-    : undefined;
-};
-
-const isPureMutationFactoryValue = (expression: Node): boolean => {
-  const value = unwrap(expression);
-  if (
-    value.type === "Identifier" ||
-    isLiteralExpression(value) ||
-    isKeywordLiteral(value)
-  ) {
-    return true;
-  }
-  if (isPropertyAccess(value)) {
-    return isPureMutationFactoryValue(accessObject(value));
-  }
-  if (
-    (value.type === "LogicalExpression" && value.operator === "??") ||
-    (value.type === "BinaryExpression" &&
-      (value.operator === "===" || value.operator === "!=="))
-  ) {
-    return (
-      isPureMutationFactoryValue(bare(value.left)) &&
-      isPureMutationFactoryValue(bare(value.right))
-    );
-  }
-  if (value.type === "ConditionalExpression") {
-    return (
-      isPureMutationFactoryValue(bare(value.test)) &&
-      isPureMutationFactoryValue(bare(value.consequent)) &&
-      isPureMutationFactoryValue(bare(value.alternate))
-    );
-  }
-  return (
-    value.type === "ObjectExpression" &&
-    value.properties.every(
-      (property) =>
-        isShorthandMember(property) ||
-        (isPropertyAssignment(property) &&
-          !property.computed &&
-          (unwrap(memberValue(property)).type === "ArrowFunctionExpression" ||
-            isPureMutationFactoryValue(memberValue(property)))),
-    )
-  );
-};
-
-/** A destructuring default or a rest element anywhere in a parameter. */
-const hasParameterDefault = (node: Node): boolean =>
-  node.type === "AssignmentPattern" ||
-  node.type === "RestElement" ||
-  (node.type === "TSParameterProperty" &&
-    node.parameter.type === "AssignmentPattern") ||
-  childrenOf(node).some(hasParameterDefault);
-
-/** Imported factories qualify only when evaluating them directly returns the
- * canonical owner, without eager work or an opaque returned function. */
-const resolvedMutationHelper = (
-  module: ModuleIndex,
-  expression: Node,
-  modules: ReadonlyMap<string, ModuleIndex>,
-): CallExpression | undefined => {
-  const resolved = resolveLocal(module, expression, expression);
-  if (!resolved) {
-    return undefined;
-  }
-  if (resolved.type !== "CallExpression") {
-    const invocation = boundMutationCall(resolved);
-    const owner =
-      invocation && resolveLocal(module, calleeOf(invocation), invocation);
-    return owner?.type === "CallExpression" &&
-      canonicalCall(module, owner, MUTATION_HELPER)
-      ? owner
-      : undefined;
-  }
-  if (canonicalCall(module, resolved, MUTATION_HELPER)) {
-    return resolved;
-  }
-  if (!argumentsOf(resolved).every(isPureMutationFactoryValue)) {
-    return undefined;
-  }
-  const target = factoryFunction({
-    module,
-    expression: calleeOf(resolved),
-    reference: resolved,
-    modules,
-    seen: new Set(),
-  });
-  if (!target || target.functionLike.generator || target.functionLike.async) {
-    return undefined;
-  }
-  if (target.functionLike.params.some(hasParameterDefault)) {
-    return undefined;
-  }
-  const body = functionBody(target.functionLike);
-  const statement =
-    body?.type === "BlockStatement" && body.body.length === 1
-      ? body.body[0]
-      : undefined;
-  const returned = body?.type === "BlockStatement" ? undefined : body;
-  const returnExpression =
-    statement?.type === "ReturnStatement"
-      ? (statement.argument ?? undefined)
-      : returned;
-  const owner = returnExpression ? unwrap(returnExpression) : undefined;
-  if (
-    owner?.type !== "CallExpression" ||
-    !canonicalCall(target.module, owner, MUTATION_HELPER)
-  ) {
-    return undefined;
-  }
-  const options = argumentsOf(owner).at(0);
-  return options && isPureMutationFactoryValue(options) ? owner : undefined;
-};
-
-const isTaggedMutationSpread = ({
-  module,
-  expression,
-  reference,
-  modules,
-}: {
-  module: ModuleIndex;
-  expression: Node;
-  reference: Node;
-  modules: ReadonlyMap<string, ModuleIndex>;
-}) => {
-  const shape = mutationOptionsShape({ module, expression, reference });
-  const mutationFunctions =
-    shape?.properties.filter(([key]) => key === "mutationFn") ?? [];
-  const finalMutationFunction = mutationFunctions.at(-1)?.[1];
-  return (
-    finalMutationFunction !== undefined &&
-    resolvedMutationHelper(module, finalMutationFunction, modules) !== undefined
-  );
-};
-
-type MutationExecutionResult =
-  | { status: "valid" }
-  | { status: "invalid"; reason: string }
-  | { status: "unwrapped" };
-
-type MutationExecutionArgs = {
-  module: ModuleIndex;
-  modules: ReadonlyMap<string, ModuleIndex>;
-  call: CallExpression;
-  entry: MutationQueryCensus["mutations"][number];
-  contracts: ReadonlyMap<string, MutationContract>;
-};
-
-/** Nested writes earn coverage only from an executed canonical owner with its
- * own route evidence. The enclosing auth/UI mutation keeps its legacy status. */
-const nestedResourceMutationError = ({
-  entry,
-  modules,
-  contracts,
-}: MutationExecutionArgs): string | undefined => {
-  if (
-    (entry.resourceMutations?.length ?? 0) > 0 &&
-    entry.ownUnresolved.some(
-      ({ reason }) => reason === "dynamic-operation-function",
-    )
-  ) {
-    return "Nested resource mutations require a resolved enclosing operation function.";
-  }
-  for (const boundary of entry.resourceMutations ?? []) {
-    const module = modules.get(boundary.file);
-    const call = module && findCall(module, boundary);
-    const options = call ? argumentsOf(call).at(0) : undefined;
-    const mutationFn = options && objectProperty(options, "mutationFn");
-    if (
-      !module ||
-      !call ||
-      !canonicalCall(module, call, MUTATION_HELPER) ||
-      !mutationFn
-    ) {
-      return "Nested resource mutation execution could not be resolved to its canonical owner.";
-    }
-    const error = mutationContractError({
-      call,
-      mutationFn,
-      entry: boundary,
-      contracts,
-    });
-    if (error !== undefined) {
-      return error;
-    }
-  }
-  return undefined;
 };
 
 const hasNestedMutationHelper = (
@@ -1799,9 +1506,9 @@ const validateResourceMutationOptOut = ({
   contracts,
 }: {
   resource: Node;
-  entry: MutationQueryCensus["mutations"][number];
+  entry: DeclaredMutation;
   contracts: ReadonlyMap<string, MutationContract>;
-}): MutationExecutionResult => {
+}): string | undefined => {
   const typeProperty = objectProperty(resource, "type");
   const typeValue = typeProperty && unwrap(typeProperty);
   const reasonProperty = objectProperty(resource, "reason");
@@ -1815,18 +1522,10 @@ const validateResourceMutationOptOut = ({
     !isStringLiteral(reasonValue) ||
     !/\S/u.test(reasonValue.value)
   ) {
-    return {
-      status: "invalid",
-      reason:
-        'useResourceMutation opt-out resource must be { type: "none", reason: "..." } with a non-empty string literal reason.',
-    };
+    return 'useResourceMutation opt-out resource must be { type: "none", reason: "..." } with a non-empty string literal reason.';
   }
   if (entry.unresolved.length > 0) {
-    return {
-      status: "invalid",
-      reason:
-        'useResourceMutation with resource { type: "none" } has unresolved operations.',
-    };
+    return 'useResourceMutation with resource { type: "none" } has unresolved operations.';
   }
   const observedWrites = new Set(
     entry.writes.map(({ method, route }) => `${method.toUpperCase()} ${route}`),
@@ -1836,13 +1535,9 @@ const validateResourceMutationOptOut = ({
       writes.some((write) => observedWrites.has(write)),
     )
   ) {
-    return {
-      status: "invalid",
-      reason:
-        'useResourceMutation with resource { type: "none" } cannot write to a registered resource contract route.',
-    };
+    return 'useResourceMutation with resource { type: "none" } cannot write to a registered resource contract route.';
   }
-  return { status: "valid" };
+  return undefined;
 };
 
 const validateResourceMutationContract = ({
@@ -1851,76 +1546,44 @@ const validateResourceMutationContract = ({
   contracts,
 }: {
   resource: Node;
-  entry: MutationQueryCensus["mutations"][number];
+  entry: DeclaredMutation;
   contracts: ReadonlyMap<string, MutationContract>;
-}): MutationExecutionResult => {
+}): string | undefined => {
   if (!(
     hasExactProperties(resource, ["mutation"]) ||
     hasExactProperties(resource, ["mutation", "scope"])
   )) {
-    return {
-      status: "invalid",
-      reason:
-        'useResourceMutation resource must contain mutation and optionally scope, or { type: "none", reason }.',
-    };
+    return 'useResourceMutation resource must contain mutation and optionally scope, or { type: "none", reason }.';
   }
   const scope = scopeKind(objectProperty(resource, "scope"));
   if (scope === "invalid") {
-    return {
-      status: "invalid",
-      reason:
-        "useResourceMutation scope must name a closed primary scope, an explicit organization projection identity, or a public token.",
-    };
+    return "useResourceMutation scope must name a closed primary scope, an explicit organization projection identity, or a public token.";
   }
   const publicToken = scope === PUBLIC_TOKEN_SCOPE;
   const mutation = objectProperty(resource, "mutation");
   const mutationValue = mutation && unwrap(mutation);
   if (!mutationValue || !isStringLiteral(mutationValue)) {
-    return {
-      status: "invalid",
-      reason: "useResourceMutation mutation key must be a string literal.",
-    };
+    return "useResourceMutation mutation key must be a string literal.";
   }
   const contract = contracts.get(mutationValue.value);
   if (!contract) {
-    return {
-      status: "invalid",
-      reason: `useResourceMutation names unknown contract ${mutationValue.value}.`,
-    };
+    return `useResourceMutation names unknown contract ${mutationValue.value}.`;
   }
   if (publicToken !== isPublicTokenContract(contract)) {
-    return {
-      status: "invalid",
-      reason: publicToken
-        ? "A public token useResourceMutation must name a contract whose writes are all public routes."
-        : "A contract whose writes are public routes must use the public token scope.",
-    };
+    return publicToken
+      ? "A public token useResourceMutation must name a contract whose writes are all public routes."
+      : "A contract whose writes are public routes must use the public token scope.";
   }
-  const unresolved = entry.unresolved.filter(
-    ({ reason, file, expression }) =>
-      !(
-        reason === "dynamic-options-spread" &&
-        file === CONTRACT_MODULE &&
-        expression === "options"
-      ),
-  );
-  if (unresolved.length > 0) {
-    return {
-      status: "invalid",
-      reason: "useResourceMutation write analysis has unresolved operations.",
-    };
+  if (entry.unresolved.length > 0) {
+    return "useResourceMutation write analysis has unresolved operations.";
   }
   const observedWrites = entry.writes
     .map(({ method, route }) => `${method.toUpperCase()} ${route}`)
     .toSorted(compareCodeUnit);
   if (JSON.stringify(observedWrites) !== JSON.stringify(contract.writes)) {
-    return {
-      status: "invalid",
-      reason:
-        "useResourceMutation route does not match its registered contract.",
-    };
+    return "useResourceMutation route does not match its registered contract.";
   }
-  return { status: "valid" };
+  return undefined;
 };
 
 const validateResourceMutationHook = ({
@@ -1928,30 +1591,15 @@ const validateResourceMutationHook = ({
   call,
   entry,
   contracts,
-}: Omit<MutationExecutionArgs, "modules">): MutationExecutionResult => {
+}: {
+  module: ModuleIndex;
+  call: CallExpression;
+  entry: DeclaredMutation;
+  contracts: ReadonlyMap<string, MutationContract>;
+}): string | undefined => {
   const options = argumentsOf(call).at(0);
-  const spreadValidation = options
-    ? validateTaggedSpreadOverrides({
-        module,
-        expression: options,
-        reference: call,
-        allowedOverrides: MUTATION_SPREAD_OVERRIDES,
-        isTaggedSpread: () => false,
-      })
-    : "unresolved";
-  if (spreadValidation === "invalid") {
-    return {
-      status: "invalid",
-      reason:
-        "useResourceMutation option spread overrides must use an explicit allowed option key.",
-    };
-  }
   if (hasNestedMutationHelper(module, call)) {
-    return {
-      status: "invalid",
-      reason:
-        "useResourceMutation wraps mutationFn automatically and must not nest resourceMutation.",
-    };
+    return "useResourceMutation wraps mutationFn automatically and must not nest resourceMutation.";
   }
   const shape = options
     ? mutationOptionsShape({ module, expression: options, reference: call })
@@ -1967,140 +1615,15 @@ const validateResourceMutationHook = ({
       ? orderedMutationFunctions[0]
       : undefined;
   if (!resourceEntry || !mutationFnEntry) {
-    return {
-      status: "invalid",
-      reason:
-        "useResourceMutation requires a single explicit resource declaration and mutationFn.",
-    };
+    return "useResourceMutation requires a single explicit resource declaration and mutationFn.";
   }
   const resource = resolveLocal(module, resourceEntry[1]);
   if (!resource) {
-    return {
-      status: "invalid",
-      reason:
-        "useResourceMutation resource declaration must be statically resolvable.",
-    };
+    return "useResourceMutation resource declaration must be statically resolvable.";
   }
   return objectProperty(resource, "type") !== undefined
     ? validateResourceMutationOptOut({ resource, entry, contracts })
     : validateResourceMutationContract({ resource, entry, contracts });
-};
-
-const inspectMutationExecution = ({
-  module,
-  modules,
-  call,
-  entry,
-  contracts,
-}: MutationExecutionArgs): MutationExecutionResult => {
-  if (canonicalCall(module, call, MUTATION_HOOK_HELPER)) {
-    return validateResourceMutationHook({
-      module,
-      call,
-      entry,
-      contracts,
-    });
-  }
-  const options = argumentsOf(call).at(0);
-  const spreadValidation = options
-    ? validateTaggedSpreadOverrides({
-        module,
-        expression: options,
-        reference: call,
-        allowedOverrides: MUTATION_SPREAD_OVERRIDES,
-        isTaggedSpread: (spread, reference) =>
-          isTaggedMutationSpread({
-            module,
-            expression: spread,
-            reference,
-            modules,
-          }),
-      })
-    : "unresolved";
-  if (spreadValidation === "invalid") {
-    return {
-      status: "invalid",
-      reason:
-        "Mutation option spread overrides must use an explicit allowed option key.",
-    };
-  }
-  const shape = options
-    ? mutationOptionsShape({ module, expression: options, reference: call })
-    : undefined;
-  const orderedMutationFunctions =
-    shape?.properties.filter(([key]) => key === "mutationFn") ?? [];
-  const finalMutationFunction = orderedMutationFunctions.at(-1)?.[1];
-  const helperCalls = new Set<CallExpression>();
-  for (const [, expression] of orderedMutationFunctions) {
-    const helper = resolvedMutationHelper(module, expression, modules);
-    if (helper) {
-      helperCalls.add(helper);
-    }
-  }
-  const visit = (node: Node) => {
-    if (
-      node.type === "CallExpression" &&
-      canonicalCall(module, node, MUTATION_HELPER)
-    ) {
-      helperCalls.add(node);
-    }
-    forEachChild(node, visit);
-  };
-  visit(call);
-  const selectedHelper = finalMutationFunction
-    ? resolvedMutationHelper(module, finalMutationFunction, modules)
-    : undefined;
-  if (selectedHelper) {
-    helperCalls.add(selectedHelper);
-  }
-  if (helperCalls.size > 0 || selectedHelper !== undefined) {
-    if (!selectedHelper || !finalMutationFunction || helperCalls.size !== 1) {
-      return {
-        status: "invalid",
-        reason:
-          "resourceMutation must be the effective mutationFn and cannot be discarded or overridden.",
-      };
-    }
-    const error = mutationContractError({
-      call: selectedHelper,
-      mutationFn: finalMutationFunction,
-      entry,
-      contracts,
-    });
-    return error === undefined
-      ? { status: "valid" }
-      : { status: "invalid", reason: error };
-  }
-
-  const nestedError = nestedResourceMutationError({
-    module,
-    modules,
-    call,
-    entry,
-    contracts,
-  });
-  if (nestedError !== undefined) {
-    return { status: "invalid", reason: nestedError };
-  }
-  const ownWrites =
-    entry.kind === "wrapper" || (entry.resourceMutations?.length ?? 0) > 0
-      ? entry.ownWrites
-      : entry.writes;
-  const observedWrites = new Set(
-    ownWrites.map(({ method, route }) => `${method.toUpperCase()} ${route}`),
-  );
-  if (
-    [...contracts.values()].some(({ writes }) =>
-      writes.some((write) => observedWrites.has(write)),
-    )
-  ) {
-    return {
-      status: "invalid",
-      reason:
-        "A mutation on a registered resource route must execute resourceMutation as its mutationFn.",
-    };
-  }
-  return { status: "unwrapped" };
 };
 
 const findCall = (
@@ -2145,6 +1668,34 @@ const findCall = (
   visit(module.source);
   return result;
 };
+
+const declaredMutationFindings = (
+  entries: readonly DeclaredMutation[],
+  indexed: ReadonlyMap<string, ModuleIndex>,
+  contracts: ReadonlyMap<string, MutationContract>,
+): Finding[] =>
+  entries.flatMap((entry) => {
+    const module = indexed.get(entry.file);
+    const call = module && findCall(module, entry);
+    let reason: string | undefined;
+    if (!module || !call) {
+      reason = "Mutation call location could not be resolved from its census.";
+    } else if (entry.owner === MUTATION_HOOK_HELPER) {
+      reason = validateResourceMutationHook({ module, call, entry, contracts });
+    } else {
+      reason = mutationContractError({ call, entry, contracts });
+    }
+    return reason === undefined
+      ? []
+      : [
+          {
+            id: `${entry.id}:mutation`,
+            file: entry.file,
+            reason,
+            disposition: "invalid-declaration",
+          },
+        ];
+  });
 
 const enclosingFunctionName = (node: Node): string | undefined => {
   for (
@@ -2509,7 +2060,6 @@ const forwardsReaderOptions = ({
       module,
       expression: value,
       reference,
-      allowedOverrides: READER_SPREAD_OVERRIDES,
       isTaggedSpread: (spread, spreadReference) =>
         forwardsReaderOptions({
           module,
@@ -2765,7 +2315,6 @@ const isTaggedReaderValue = ({
       module,
       expression: value,
       reference,
-      allowedOverrides: READER_SPREAD_OVERRIDES,
       isTaggedSpread: (spread, spreadReference) =>
         isTaggedReaderValue({
           module,
@@ -3210,99 +2759,11 @@ export const inspectMutationQueryInvalidation = (
     }
     return call;
   };
-  const findings: Finding[] = [];
-  const validMutationIds = new Set<string>();
-  const invalidMutationReasons = new Map<string, string>();
-  const invalidMutationIds = new Set<string>();
-  const mutationReason = () =>
-    `Existing mutation pending migration to ${MUTATION_HELPER} with its resource declaration.`;
-
-  for (const entry of census.mutations) {
-    const module = indexed.get(entry.file);
-    const call = find(entry);
-    if (!module || !call) {
-      invalidMutationIds.add(entry.id);
-      invalidMutationReasons.set(
-        entry.id,
-        "Mutation call location could not be resolved from its census.",
-      );
-      continue;
-    }
-    const name = callName(call) ?? "";
-    const isPrimitive = MUTATION_PRIMITIVES.has(name);
-    const inOwner =
-      entry.file === REALTIME_MODULE &&
-      (enclosingFunctionName(call) === MUTATION_HELPER ||
-        enclosingFunctionName(call) === MUTATION_HOOK_HELPER);
-    if (inOwner && isPrimitive) {
-      validMutationIds.add(entry.id);
-      continue;
-    }
-    const execution = inspectMutationExecution({
-      module,
-      modules: indexed,
-      call,
-      entry,
-      contracts,
-    });
-    switch (execution.status) {
-      case "valid":
-        validMutationIds.add(entry.id);
-        break;
-      case "invalid":
-        invalidMutationIds.add(entry.id);
-        invalidMutationReasons.set(entry.id, execution.reason);
-        break;
-      case "unwrapped":
-        break;
-      default:
-        execution satisfies never;
-        return panic("Unknown mutation execution status");
-    }
-  }
-
-  // A caller of a hook is covered only when every mutation definition it
-  // reaches is itself routed through the canonical declaration helper.
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const entry of census.mutations) {
-      if (
-        validMutationIds.has(entry.id) ||
-        invalidMutationIds.has(entry.id) ||
-        entry.kind !== "wrapper" ||
-        entry.ownUnresolved.length > 0 ||
-        entry.wrapperOf.length === 0
-      ) {
-        continue;
-      }
-      if (entry.wrapperOf.every((id) => validMutationIds.has(id))) {
-        if (entry.ownWrites.length > 0) {
-          invalidMutationIds.add(entry.id);
-          invalidMutationReasons.set(
-            entry.id,
-            "Mutation wrapper contains writes outside its nested mutation primitives.",
-          );
-        } else {
-          validMutationIds.add(entry.id);
-        }
-        changed = true;
-      }
-    }
-  }
-  for (const entry of census.mutations) {
-    if (!validMutationIds.has(entry.id)) {
-      findings.push({
-        id: `${entry.id}:mutation`,
-        file: entry.file,
-        reason: invalidMutationReasons.get(entry.id) ?? mutationReason(),
-        disposition: invalidMutationIds.has(entry.id)
-          ? "invalid-declaration"
-          : "legacy",
-      });
-    }
-  }
-
+  const findings = declaredMutationFindings(
+    census.declaredMutations,
+    indexed,
+    contracts,
+  );
   const contractNames = new Set(contracts.keys());
   const readerStates = createReaderStates({
     entries: census.readers,
@@ -3311,17 +2772,19 @@ export const inspectMutationQueryInvalidation = (
     contracts: contractNames,
     find,
   });
-  findings.push(...collectReaderFindings(readerStates));
-  findings.push(...invalidReaderHelperFindings(indexed, names, contractNames));
+  pushEach(findings, collectReaderFindings(readerStates));
+  pushEach(
+    findings,
+    invalidReaderHelperFindings(indexed, names, contractNames),
+  );
   return findings.toSorted((left, right) => compareCodeUnit(left.id, right.id));
 };
 
 /**
- * What a finding's hook reads or writes, independent of the module and the
- * function it sits in: a reader by its primitive and query key (the key's
- * factory, else its static prefix, else its expression) and the routes it
- * reads; a mutation by its hook and the routes it writes. Code moved to
- * another module or renamed keeps this identity.
+ * What a reader reads, independent of the module and the function it sits in:
+ * its primitive, its query key (the key's factory, else its static prefix,
+ * else its expression) and the routes it reads. Code moved to another module
+ * or renamed keeps this identity.
  */
 export type HookIdentities = ReadonlyMap<string, string>;
 
@@ -3332,12 +2795,6 @@ const routeList = (routes: readonly { method: string; route: string }[]) =>
 
 export const hookIdentities = (census: MutationQueryCensus): HookIdentities => {
   const identities = new Map<string, string>();
-  for (const entry of census.mutations) {
-    identities.set(
-      `${entry.id}:mutation`,
-      ["mutation", entry.callee, routeList(entry.writes)].join("\u0000"),
-    );
-  }
   for (const entry of census.readers) {
     const key =
       entry.key === null
@@ -3596,7 +3053,7 @@ const main = () => {
     );
   }
   process.stdout.write(
-    `Mutation/query invalidation: ${String(census.mutations.length)} mutations, ${String(census.readers.length)} readers, ${String(observed.length)} legacy requirements.\n`,
+    `Mutation/query invalidation: ${String(census.declaredMutations.length)} declared mutations, ${String(census.readers.length)} readers, ${String(observed.length)} legacy requirements.\n`,
   );
 };
 

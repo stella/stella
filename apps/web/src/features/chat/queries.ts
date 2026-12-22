@@ -6,6 +6,7 @@ import type {
   QueryKey,
 } from "@tanstack/react-query";
 import { panic } from "better-result";
+import * as v from "valibot";
 
 import type { ReasoningEffort } from "@stll/ai-catalog";
 import { RESOURCE_TYPE } from "@stll/api-contract";
@@ -13,7 +14,11 @@ import {
   DOCX_SUGGESTION_SURFACE,
   type DocxSuggestionSurface,
 } from "@stll/api-contract/chat-docx-suggestions";
-import type { ChatRunTarget } from "@stll/api-contract/chat-run-target";
+import {
+  type ChatContextUsage,
+  chatContextUsageSchema,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING,
   type ChatTurnSteering,
@@ -25,11 +30,10 @@ import {
   type ChatThreadAuthorship,
 } from "@stll/api-contract/chat-thread-shares";
 
-import type { ChatContextUsage } from "@/components/chat/chat-context-meter";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { sanitizeRunningToolCalls } from "@/components/chat/chat-ui-tools";
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
-import { getAnalytics } from "@/lib/analytics/provider";
+import { finishPaidRead } from "@/lib/ai-execution/paid-read";
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api";
 import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
@@ -38,6 +42,8 @@ import { STALE_TIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { parseDeterministicDate } from "@/lib/deterministic-date";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { captureQueryError } from "@/lib/errors/query-result";
+import { ClientTelemetryError } from "@/lib/errors/telemetry";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
 import { invalidateWorkspaceActivity } from "@/lib/workspaces/queries";
@@ -223,7 +229,40 @@ type ThreadFetch = {
   runTarget?: ChatRunTarget | undefined;
   /** Model-context estimate for the next send; null for a missing or empty
    *  thread (nothing to meter yet). */
-  context: ChatContextUsage | null;
+  context: ValidatedChatContext | null;
+};
+
+// A browser can read a different API release. Only validated meter data may
+// enter a thread cache or the composer, independently of the conversation.
+const validatedChatContext = v.pipe(
+  chatContextUsageSchema,
+  v.brand("ValidatedChatContext"),
+);
+export type ValidatedChatContext = v.InferOutput<typeof validatedChatContext>;
+
+const readChatContext = (context: ChatContextUsage | null) => {
+  if (context === null) {
+    return null;
+  }
+  const parsed = v.safeParse(validatedChatContext, context);
+  if (parsed.success) {
+    return parsed.output;
+  }
+  // Neither the payload nor validation issues belong in telemetry.
+  captureQueryError(
+    new ClientTelemetryError({
+      area: "chat-context-meter",
+      message: "The context meter response did not match the client contract.",
+    }),
+    {
+      fingerprintKey: "chat-context-meter:invalid-response",
+      scope: {
+        type: "handler",
+        handlerId: "chat-context-meter:invalid-response",
+      },
+    },
+  );
+  return null;
 };
 
 type FetchChatMessageOptions = {
@@ -250,9 +289,11 @@ const fetchThreadMessages = async (
   key: ChatThreadKey,
   {
     allowMissingThread = false,
+    signal,
   }: {
     allowMissingThread?: boolean | undefined;
-  } = {},
+    signal: AbortSignal;
+  },
 ): Promise<ThreadFetch> => {
   const response = await api.chat
     .threads({ threadId: key.threadId })
@@ -263,6 +304,7 @@ const fetchThreadMessages = async (
           ? { workspaceId: toSafeId<"workspace">(key.workspaceId) }
           : {}),
       },
+      fetch: { signal },
     });
 
   if (response.error && allowMissingThread && response.error.status === 404) {
@@ -310,7 +352,7 @@ const fetchThreadMessages = async (
     model: data.model,
     reasoningEffort: data.reasoningEffort,
     runTarget: data.runTarget,
-    context: data.context,
+    context: readChatContext(data.context),
   };
 };
 
@@ -386,17 +428,16 @@ type FileChatThreadFetchResult = {
   webSearchEnabled: boolean;
   model: string | null;
   reasoningEffort: ReasoningEffort | null;
-  context: ChatContextUsage | null;
+  context: ValidatedChatContext | null;
 };
 
 /** Read-only lookup a document open issues: never creates threads, mapping
  *  rows, or audit records (that write path runs once, in
  *  `materializeFileChatThread` below, when the first message is sent). */
-const fetchFileChatThread = async ({
-  entityId,
-  fieldId,
-  workspaceId,
-}: FileChatThreadKey): Promise<FileChatThreadFetchResult> => {
+const fetchFileChatThread = async (
+  { entityId, fieldId, workspaceId }: FileChatThreadKey,
+  signal: AbortSignal,
+): Promise<FileChatThreadFetchResult> => {
   const readAt = nextChatThreadTick();
   const workspaceApi = api.chat.workspaces({
     workspaceId: toSafeId<"workspace">(workspaceId),
@@ -407,6 +448,7 @@ const fetchFileChatThread = async ({
       entityId: toSafeId<"entity">(entityId),
       fieldId: toSafeId<"field">(fieldId),
     },
+    fetch: { signal },
   });
 
   const data = unwrapApiResponse(response);
@@ -427,16 +469,18 @@ const fetchFileChatThread = async ({
     webSearchEnabled: data.webSearchEnabled,
     model: data.model,
     reasoningEffort: data.reasoningEffort,
-    context: data.context,
+    context: readChatContext(data.context),
   };
 };
 
-const fetchTemplateChatThread = async ({
-  templateId,
-}: TemplateChatThreadKey): Promise<ChatThreadId> => {
-  const response = await api.chat["template-thread"].post({
-    templateId: toSafeId<"template">(templateId),
-  });
+const fetchTemplateChatThread = async (
+  { templateId }: TemplateChatThreadKey,
+  signal: AbortSignal,
+): Promise<ChatThreadId> => {
+  const response = await api.chat["template-thread"].post(
+    { templateId: toSafeId<"template">(templateId) },
+    { fetch: { signal } },
+  );
 
   return toChatThreadId(unwrapApiResponse(response).threadId);
 };
@@ -653,7 +697,7 @@ export type ChatThreadFetched = {
    * Model-context estimate for the next send, driving the composer
    * meter. Null for a missing or empty thread (nothing to meter yet).
    */
-  context: ChatContextUsage | null;
+  context: ValidatedChatContext | null;
 };
 
 type FileChatThreadOptionsArgs = {
@@ -766,8 +810,8 @@ export const fileChatThreadOptions = ({
       staleTime: STALE_TIME.FIVETEEN.MINUTES,
       gcTime: STALE_TIME.FIVETEEN.MINUTES,
       queryKey: chatKeys.fileThread(activeOrganizationId, key),
-      queryFn: async ({ client }): Promise<FileChatThreadBinding> => {
-        const fetched = await fetchFileChatThread(key);
+      queryFn: async ({ client, signal }): Promise<FileChatThreadBinding> => {
+        const fetched = await fetchFileChatThread(key, signal);
 
         // No thread yet: mount the overlay on a local draft id (same pattern
         // as a fresh /chat/new thread). Nothing is persisted until the first
@@ -890,7 +934,7 @@ export const materializeFileChatThread = async ({
         webSearchEnabled: data.webSearchEnabled,
         model: data.model,
         reasoningEffort: data.reasoningEffort,
-        context: data.context,
+        context: readChatContext(data.context),
       },
       hasDocxEditSurface,
       threadId,
@@ -914,7 +958,7 @@ export const templateChatThreadOptions = ({
     staleTime: STALE_TIME.FIVETEEN.MINUTES,
     gcTime: STALE_TIME.FIVETEEN.MINUTES,
     queryKey: chatKeys.templateThread(activeOrganizationId, key),
-    queryFn: async () => await fetchTemplateChatThread(key),
+    queryFn: async ({ signal }) => await fetchTemplateChatThread(key, signal),
   });
 
 /**
@@ -1074,9 +1118,10 @@ export const chatThreadOptions = ({
     // costs nothing since nothing here is expensive to diff.
     structuralSharing: false,
     queryKey: chatThreadCacheKey({ activeOrganizationId, context, key }),
-    queryFn: async ({ client }): Promise<ChatThreadFetched> => {
+    queryFn: async ({ client, signal }): Promise<ChatThreadFetched> => {
       const readAt = nextChatThreadTick();
       const fetched = await fetchThreadMessages(key, {
+        signal,
         allowMissingThread: context.allowMissingThread,
       });
       // A chat the reader read through a share and can no longer find was
@@ -1126,7 +1171,7 @@ const fetchThreadRecap = async (
   if (response.error) {
     // A recap is a non-critical nicety: surface nothing on failure,
     // but keep the error in telemetry.
-    getAnalytics().captureError(toAPIError(response.error), {
+    captureQueryError(toAPIError(response.error), {
       fingerprintKey: "fetchThreadRecap:failure",
       scope: { type: "handler", handlerId: "fetchThreadRecap:failure" },
     });
@@ -1156,7 +1201,7 @@ export const chatThreadRecapOptions = ({
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: STALE_TIME.FIVETEEN.MINUTES,
     queryKey: chatKeys.recap(activeOrganizationId, threadRef, lastMessageId),
-    queryFn: async () => await fetchThreadRecap(threadRef),
+    queryFn: finishPaidRead(async () => await fetchThreadRecap(threadRef)),
   });
 
 type ChatThreadSuggestedPromptsFetched = {
@@ -1178,7 +1223,7 @@ const fetchThreadSuggestedPrompts = async (
   });
 
   if (response.error) {
-    getAnalytics().captureError(toAPIError(response.error), {
+    captureQueryError(toAPIError(response.error), {
       fingerprintKey: "fetchThreadSuggestedPrompts:failure",
       scope: {
         type: "handler",
@@ -1213,11 +1258,13 @@ export const chatThreadSuggestedPromptsOptions = ({
       threadRef,
       lastMessageId,
     ),
-    queryFn: async () => await fetchThreadSuggestedPrompts(threadRef),
+    queryFn: finishPaidRead(
+      async () => await fetchThreadSuggestedPrompts(threadRef),
+    ),
   });
 
-const fetchChatModelOptions = async () => {
-  const response = await api.chat["model-options"].get();
+const fetchChatModelOptions = async (signal: AbortSignal) => {
+  const response = await api.chat["model-options"].get({ fetch: { signal } });
 
   return unwrapApiResponse(response);
 };
@@ -1234,7 +1281,7 @@ export const modelOptionsOptions = (activeOrganizationId: string) =>
     queryOptions({
       queryKey: chatKeys.modelOptions(activeOrganizationId),
       staleTime: STALE_TIME.FIVE.MINUTES,
-      queryFn: async () => await fetchChatModelOptions(),
+      queryFn: async ({ signal }) => await fetchChatModelOptions(signal),
     }),
     {
       resources: [RESOURCE_TYPE.ORGANIZATION],
@@ -1260,21 +1307,23 @@ export const localRunnersOptions = (activeOrganizationId: string) =>
       queryFn: async ({ signal }) => await fetchChatLocalRunners(signal),
     }),
     {
-      resources: [RESOURCE_TYPE.USER],
+      // The answer also carries the organization's approval ceiling.
+      resources: [RESOURCE_TYPE.USER, RESOURCE_TYPE.ORGANIZATION],
       scope: { type: "organization", organizationId: activeOrganizationId },
     },
   );
 
-const fetchChatThreadTitle = async ({
-  threadId,
-  workspaceId,
-}: ChatThreadTitleKey): Promise<string> => {
+const fetchChatThreadTitle = async (
+  { threadId, workspaceId }: ChatThreadTitleKey,
+  signal: AbortSignal,
+): Promise<string> => {
   const response = await api.chat
     .threads({ threadId: toSafeId<"chatThread">(threadId) })
     .title.get({
       query: workspaceId
         ? { workspaceId: toSafeId<"workspace">(workspaceId) }
         : {},
+      fetch: { signal },
     });
 
   return unwrapApiResponse(response).title;
@@ -1317,7 +1366,7 @@ export const chatDraftMetaOptions = ({
         threadExists: data.threadExists,
         // The draft's cache-stable context floor (system prompt + tools), so
         // the hero meter shows the honest baseline instead of 0% before send.
-        context: data.context,
+        context: readChatContext(data.context),
       };
     },
   });
@@ -1356,7 +1405,7 @@ export const chatThreadTitleOptions = ({
       staleTime: STALE_TIME.FIVETEEN.MINUTES,
       gcTime: STALE_TIME.FIVETEEN.MINUTES,
       queryKey: chatKeys.threadTitle(activeOrganizationId, key),
-      queryFn: async () => await fetchChatThreadTitle(key),
+      queryFn: async ({ signal }) => await fetchChatThreadTitle(key, signal),
     }),
     // The thread's title, in the matter it belongs to or in the
     // organization for a thread outside any matter.

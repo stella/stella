@@ -1,0 +1,9 @@
+{
+  "name": "list_case_law_courts",
+  "nameChars": 20,
+  "descriptionChars": 82,
+  "inputSchemaChars": 730,
+  "totalChars": 832,
+  "estimatedTokens": 339,
+  "modelVisibleTokens": null
+}

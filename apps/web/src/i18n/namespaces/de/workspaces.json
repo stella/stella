@@ -9,6 +9,11 @@
       "unknown": "Nicht ermittelt"
     },
     "backToList": "Zurück zur Korrespondenz",
+    "courtPortal": {
+      "details": "Fügen Sie die Angaben zu einer Zustellung ein. Sie werden als Textdatei mit dem ausgewählten EPOK-Beleg und den Anlagen gespeichert.",
+      "invalid": "Geben Sie Identyfikator und Sygnatura jeweils einmal in separaten Zeilen ein, insgesamt höchstens {limit, number} Zeichen.",
+      "upload": "Dateien auswählen und hochladen"
+    },
     "createAddress": "Adresse erstellen",
     "dataBox": {
       "acceptedAt": "Zugegangen",
@@ -55,6 +60,7 @@
     "forwardedBy": "Weitergeleitet von <address>{sender}</address>",
     "forwardedByAuthenticated": "Weitergeleitet von <address>{sender}</address> · authentifiziert",
     "inboundNotConfigured": "Der E-Mail-Empfang ist nicht eingerichtet. Bitten Sie Ihre Administration, die Domain für eingehende E-Mails einzurichten.",
+    "invalidDeliveryArchive": "Wählen Sie ein lesbares ZIP-Archiv aus e-Doręczenia mit einem Nachrichten-PDF (PPSA-E), maximal {size, number} MB und {entries, number} Einträgen.",
     "markHandled": "Als erledigt markieren",
     "markNew": "Als neu markieren",
     "noAddress": "Es ist keine E-Mail-Adresse aktiv.",
@@ -342,11 +348,10 @@
         "warn": "Fragen, wenn andere die Akte öffnen können"
       },
       "description": "Mitglieder verbinden ihr eigenes Microsoft-Konto und importieren Dateien in Akten. stella liest nur, was das jeweilige Mitglied in Microsoft 365 öffnen kann.",
-      "disableConfirm": "Ausschalten",
-      "disableDescription": "Die Microsoft-Verbindung aller Mitglieder wird entfernt und ihre gespeicherte Anmeldung gelöscht. Bereits importierte Dokumente bleiben in ihren Akten. Mitglieder müssen sich erneut verbinden, wenn Sie die Funktion wieder einschalten.",
-      "disableInputLabel": "Geben Sie {confirmation} ein, um die Funktion auszuschalten",
-      "disableTitle": "SharePoint und OneDrive ausschalten?",
-      "disabledToast": "SharePoint und OneDrive wurden für Ihre Organisation ausgeschaltet.",
+      "disableDescription": "Die Microsoft-Verbindung aller Mitglieder wird entfernt und ihre gespeicherte Anmeldung gelöscht. Bereits importierte Dokumente bleiben in ihren Akten. Mitglieder müssen sich erneut verbinden, wenn Sie die Funktion wieder aktivieren.",
+      "disableInputLabel": "Geben Sie {confirmation} ein, um die Funktion zu deaktivieren",
+      "disableTitle": "SharePoint und OneDrive deaktivieren?",
+      "disabledToast": "SharePoint und OneDrive wurden für Ihre Organisation deaktiviert.",
       "enabledToast": "SharePoint und OneDrive wurden für Ihre Organisation eingeschaltet.",
       "fileWrite": {
         "description": "Mitglieder können Dokumente in SharePoint und OneDrive speichern, und Änderungen an aktuell gehaltenen Dateien werden dorthin zurückgespeichert. Jedes Mitglied verbindet danach sein Microsoft-Konto einmal erneut.",
@@ -710,9 +715,11 @@
     "duplicateMatter": "Akte duplizieren",
     "duplicateMatterDescription": "Sie duplizieren die Akte, ihren Namen, Mandanten, Teammitglieder, Beteiligte und Ansichten.",
     "duplicateMatterWithContentDescription": "Sie duplizieren die Akte, ihren Namen, Mandanten, Teammitglieder, Beteiligte, Ansichten und Inhalt.",
+    "duplicateUnconfirmed": "Die Akte wird möglicherweise noch kopiert. Sehen Sie in einigen Minuten in Ihrer Aktenliste nach, bevor Sie sie erneut duplizieren.",
     "duplicateWithContent": "Mit Inhalt duplizieren",
     "duplicatingRow": "Zeile wird dupliziert…",
     "duplicatingWorkspace": "Akte wird dupliziert",
+    "duplicatingWorkspaceDescription": "Bei einer Akte mit vielen Dateien kann das einige Minuten dauern. Sie können weiterarbeiten.",
     "emptyArchivedMatters": "Keine archivierten Akten",
     "emptyDocuments": {
       "description": "Laden Sie Dokumente hoch, um Tabellenextraktion, Dokumentorganisation, Bearbeitung im Browser und Suche in dieser Akte zu ermöglichen.",
@@ -980,6 +987,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# leerer Ordner zum Löschen} other {# leere Ordner zum Löschen}}",
       "expandFolder": "Ordner ausklappen",
       "failed": "Organisieren fehlgeschlagen",
+      "foldersKept": "Ordner, die nicht mehr leer sind, wurden beibehalten: {folders}",
       "generateAi": "KI-Vorschläge generieren",
       "generating": "KI-Vorschläge werden generiert…",
       "instructionsEmpty": "Keine eigenen Hinweise",

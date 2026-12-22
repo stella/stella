@@ -1,19 +1,9 @@
 import { lazy, Suspense, useRef, useState } from "react";
-/**
- * Inspector facet — workspace-scoped anonymization vocabulary.
- *
- * Lists every term the workspace has marked as PII (joined with
- * the firm's org-wide catalog, server-side). Lets the user add a
- * new term inline and delete an existing one. Terms added here
- * are immediately consulted by the chat anonymizer, the PDF
- * inspector, and any other surface that loads the workspace
- * gazetteer.
- *
- * Downloads scan the saved file and apply the vocabulary and exclusions.
- */
+// The matter vocabulary is editable. Organization entries are read-only
+// matches for the current document, never a copy of the firm catalog.
 import { useFormStatus } from "react-dom";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -67,6 +57,7 @@ import { env } from "@/env";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
+import { useDocumentMaskPolicy } from "@/lib/anonymize/use-document-mask-policy";
 import { api } from "@/lib/api";
 import { keysOf, normalizeOptionalArray } from "@/lib/arrays";
 import { minimumVersions } from "@/lib/browser-support/browser-update";
@@ -82,11 +73,7 @@ import {
   type BlockedExportPages,
   UnsupportedAnonymizedExportError,
 } from "@/lib/pdf/anonymized-export-errors";
-import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
-import { useQueryViewError } from "@/lib/use-query-view";
-import { anonymizationAllowlistOptions } from "@/lib/workspaces/queries/anonymization-allowlist";
-import { anonymizationTermsOptions } from "@/lib/workspaces/queries/anonymization-terms";
 
 const ManualRedactionSection = lazy(async () => {
   const m =
@@ -438,6 +425,73 @@ const useTermDraft = ({
   return [draft, setDraft] as const;
 };
 
+const useAnonymizationPolicy = ({
+  workspaceId,
+  entityId,
+  activeFieldId,
+}: Pick<
+  AnonymizationFacetProps,
+  "workspaceId" | "entityId" | "activeFieldId"
+>) => {
+  const {
+    policy,
+    policyError,
+    termsQuery,
+    termsQueryView,
+    allowlistQuery,
+    allowlistQueryView,
+    documentMaskQuery,
+    documentMaskView,
+  } = useDocumentMaskPolicy({
+    workspaceId,
+    fieldId: activeFieldId,
+    entityId,
+    enabled: true,
+  });
+  const allEntries = termsQuery.data?.entries;
+  const allowlistEntries = allowlistQuery.data?.entries;
+  const organizationMatches =
+    policy?.organization.matches ?? EMPTY_ANONYMIZATION_ENTRIES;
+  const matchSnapshot = useAnonymizationMatches(activeFieldId);
+  const pipelineStatus = useAnonymizationPipelineStatus(activeFieldId);
+  const matchesReady = policy !== null && pipelineStatus === "ready";
+  const retryPolicy = (fieldId: string) => {
+    detached(
+      Promise.all([
+        termsQuery.refetch(),
+        allowlistQuery.refetch(),
+        documentMaskQuery.refetch(),
+      ]).then(([terms, allowlist, mask]) => {
+        if (
+          terms.status !== "success" ||
+          allowlist.status !== "success" ||
+          mask.status !== "success"
+        ) {
+          return undefined;
+        }
+        return useInspectorAnonymizationStore
+          .getState()
+          .retryAnonymizationPipeline(fieldId);
+      }),
+      "anonymization.retry-policy",
+    );
+  };
+  return {
+    termsQuery,
+    termsQueryView,
+    allowlistQueryView,
+    documentMaskView,
+    organizationMatches,
+    pipelineStatus,
+    matchesReady,
+    allowlistEntries,
+    allEntries,
+    matchSnapshot,
+    retryPolicy,
+    policyError,
+  };
+};
+
 export const AnonymizationFacet = ({
   pdfTabId,
   workspaceId,
@@ -447,7 +501,6 @@ export const AnonymizationFacet = ({
   onOpenFullView,
 }: AnonymizationFacetProps) => {
   const t = useTranslations();
-  const queryClient = useQueryClient();
   const format = useFormatter();
   const locale = useFormattingLocale();
   const analytics = useAnalytics();
@@ -456,9 +509,6 @@ export const AnonymizationFacet = ({
     const key = label === "other" ? "misc" : label;
     return isLabelOption(key) ? t(LABEL_TRANSLATION_KEYS[key]) : label;
   };
-  const termsQuery = useQuery(anonymizationTermsOptions(workspaceId));
-  const termsQueryView = queryView(termsQuery);
-  useQueryViewError(termsQueryView, "AnonymizationFacet:query");
   const createMutation = useIdempotentMutation({
     mutationFn: async (
       vars: {
@@ -619,20 +669,20 @@ export const AnonymizationFacet = ({
     await addTerm(draft.value);
   };
 
-  const allEntries = termsQuery.data?.entries;
-  const matchSnapshot = useAnonymizationMatches(activeFieldId);
-  const pipelineStatus = useAnonymizationPipelineStatus(activeFieldId);
-  const allowlistQuery = useQuery({
-    ...anonymizationAllowlistOptions({ workspaceId, entityId }),
-    enabled: activeFieldId !== null,
-  });
-  const allowlistQueryView = queryView(allowlistQuery);
-  useQueryViewError(allowlistQueryView, "AnonymizationFacet:query-2");
-  const allowlistEntries = allowlistQuery.data?.entries;
-  const matchesReady =
-    pipelineStatus === "ready" &&
-    termsQuery.status === "success" &&
-    allowlistQuery.status === "success";
+  const {
+    termsQuery,
+    termsQueryView,
+    allowlistQueryView,
+    documentMaskView,
+    organizationMatches,
+    pipelineStatus,
+    matchesReady,
+    allowlistEntries,
+    allEntries,
+    matchSnapshot,
+    retryPolicy,
+    policyError,
+  } = useAnonymizationPolicy({ workspaceId, entityId, activeFieldId });
   const createAllowlistMutation = useIdempotentMutation({
     mutationFn: async (
       vars: {
@@ -751,7 +801,6 @@ export const AnonymizationFacet = ({
         entityId,
         fieldId: activeFieldId,
         manualRedaction,
-        queryClient,
         workspaceId,
       });
     }).then((result) => (result.isErr() ? result : result.value));
@@ -837,7 +886,10 @@ export const AnonymizationFacet = ({
       exceptions: AllowlistRow[];
     };
     const groups = new Map<string, Row[]>();
-    const seen = new Set<string>();
+    // Neither live detections nor saved exceptions can override organization terms.
+    const seen = new Set(
+      organizationMatches.map(({ surface }) => normalizeForExclusion(surface)),
+    );
     const push = (label: string, canonical: string, count: number) => {
       const key = normalizeForExclusion(canonical);
       const exceptions = normalizeOptionalArray(allowlistByCanonical.get(key));
@@ -895,7 +947,10 @@ export const AnonymizationFacet = ({
     >
       <QueryViewFeedback view={termsQueryView} />
       {activeFieldId !== null && (
-        <QueryViewFeedback view={allowlistQueryView} />
+        <>
+          <QueryViewFeedback view={allowlistQueryView} />
+          <QueryViewFeedback view={documentMaskView} />
+        </>
       )}
       <h3 className="text-foreground text-sm font-medium">
         {t("inspector.anonymization.title")}
@@ -941,36 +996,21 @@ export const AnonymizationFacet = ({
           <ManualRedactionSection fieldId={activeFieldId} />
         </Suspense>
       )}
-      {pipelineStatus === "error" && activeFieldId !== null && (
-        <Button
-          aria-label={t("common.retry")}
-          className="w-full justify-start"
-          onClick={() => {
-            detached(
-              Promise.all([
-                termsQuery.refetch(),
-                allowlistQuery.refetch(),
-              ]).then(([terms, allowlist]) => {
-                if (
-                  terms.status !== "success" ||
-                  allowlist.status !== "success"
-                ) {
-                  return undefined;
-                }
-                return useInspectorAnonymizationStore
-                  .getState()
-                  .retryAnonymizationPipeline(activeFieldId);
-              }),
-              "anonymization.retry-policy",
-            );
-          }}
-          size="sm"
-          variant="outline"
-        >
-          <RotateCcw />
-          {t("common.retry")}
-        </Button>
-      )}
+      {(pipelineStatus === "error" || policyError) &&
+        activeFieldId !== null && (
+          <Button
+            aria-label={t("common.retry")}
+            className="w-full justify-start"
+            onClick={() => {
+              retryPolicy(activeFieldId);
+            }}
+            size="sm"
+            variant="outline"
+          >
+            <RotateCcw />
+            {t("common.retry")}
+          </Button>
+        )}
 
       <Form action={submitTerm}>
         <div className="flex flex-col gap-2 rounded-md border p-3">
@@ -1149,6 +1189,27 @@ export const AnonymizationFacet = ({
           );
         })}
       </div>
+      {organizationMatches.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <h4 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+            {t("inspector.anonymization.matchedOrganizationTermsHeading", {
+              count: String(organizationMatches.length),
+            })}
+          </h4>
+          <ul className="flex flex-col gap-1">
+            {organizationMatches.map(({ surface, label }) => (
+              <li className="flex min-w-0 flex-col" key={surface}>
+                <TruncatedText className="text-sm font-medium">
+                  {surface}
+                </TruncatedText>
+                <span className="text-muted-foreground text-xs">
+                  {formatLabel(label)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {!noOpenDocument && matchesReady && detectedGroups.length > 0 && (
         <div className="flex flex-col gap-1">
           <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">

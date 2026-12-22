@@ -3,6 +3,7 @@ import { memo, useRef, useState } from "react";
 import { panic, Result } from "better-result";
 
 import { NEUTRAL_COLORS } from "@stll/brand";
+import { pushEach } from "@stll/collections";
 import init, { PdfDocument } from "@stll/pdf-engine";
 import { readPageLines } from "@stll/pdf-engine/lines";
 import {
@@ -67,8 +68,9 @@ const usePdfFind = (
     let page = 0;
     const scan = () => {
       const result = Result.try(() => {
-        hits.push(
-          ...pageMatches({
+        pushEach(
+          hits,
+          pageMatches({
             page,
             pageWidth: pdf.width(page),
             lines: readPageLines(pdf, page),

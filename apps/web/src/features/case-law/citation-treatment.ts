@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { trackedCitationCount } from "@stll/api-contract/citation-tracking";
+
 import type {
   CitationDirection,
   decisionCitationSummaryOptions,
@@ -133,13 +135,12 @@ export const totalCitations = (counts: CitationTreatmentCounts): number =>
     0,
   );
 
-/**
- * Whether any later decision cites this one. A capped count is a lower bound
- * that already passed zero. Everything that speaks of later citing decisions
- * (the citation strip, the later-treatment note) asks this one question.
- */
+export const knownTotalCitations = (
+  summary: DecisionCitationSummary,
+  direction: CitationDirection,
+): number | null => trackedCitationCount(totalCitations(summary[direction]));
+
+/** A capped scan can consist entirely of procedural references. */
 export const hasIncomingCitations = (
   summary: DecisionCitationSummary,
-): boolean =>
-  totalCitations(summary.incoming) > 0 ||
-  citationSummaryIsCapped(summary, "incoming");
+): boolean => knownTotalCitations(summary, "incoming") !== null;

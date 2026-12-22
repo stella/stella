@@ -16,7 +16,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
 import { member } from "@/api/db/auth-schema";
-import type { workspaceViews } from "@/api/db/schema";
+import type { clauseCategories, workspaceViews } from "@/api/db/schema";
 import {
   auditLogs,
   legalReaderAnnotations,
@@ -50,7 +50,17 @@ import {
   LOCAL_CLIENT_IDENTITY_HEADER,
   LOCAL_CLIENT_SUPPORT,
 } from "@/api/lib/mcp-connectors/local-client-support";
+import {
+  type LogRecord,
+  resetLogSinkForTesting,
+  sanitizeLogAttributes,
+  setLogSinkForTesting,
+} from "@/api/lib/observability/logger";
 import { runWithRequestId } from "@/api/lib/observability/request-context";
+import {
+  resetMetricLineSinkForTesting,
+  setMetricLineSinkForTesting,
+} from "@/api/lib/observability/request-metrics";
 import { encodePaginationCursor } from "@/api/lib/pagination";
 import {
   ACTION_KINDS,
@@ -61,6 +71,10 @@ import type { AdvertisedSchemas } from "@/api/mcp/advertised-schema";
 import type { LoadCapabilityEndpoint } from "@/api/mcp/capability-endpoint-types";
 import { MCP_OAUTH_SCOPES } from "@/api/mcp/constants";
 import { MCP_ERROR_CODES, projectMcpRefusal } from "@/api/mcp/error-codes";
+import {
+  observeMcpRequest,
+  setMcpMetricRequestBytes,
+} from "@/api/mcp/request-metrics";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
 import type { InternalToolStructuredError } from "@/api/mcp/tool-types";
 import { MAX_LIST_LIMIT } from "@/api/mcp/tool-utils";
@@ -2782,7 +2796,8 @@ describe("handlerCtx capability authorization lifetime", () => {
     for (const entry of capabilityCatalog) {
       const endpoint = await loadCapabilityEndpoint(entry.id);
       expect(endpoint).not.toBeNull();
-      expect(entry.idempotency).toEqual(endpoint?.config.idempotency);
+      // The catalog tells callers that a repeat is safe, not who commits it.
+      expect(entry.idempotency?.type).toBe(endpoint?.config.idempotency?.type);
     }
   });
 
@@ -2994,19 +3009,27 @@ describe("capability executor execution", () => {
   });
 
   test("destructive write dispatch requires confirmation", async () => {
-    const categoryId = "a1111111-1111-4111-8111-111111111111";
-    const deleteRow = mock(async () => undefined);
-    const updateRow = mock(async () => undefined);
-    const auditRows = mock(async () => undefined);
-    const findCategory = mock(async () => ({
+    const categoryId = toSafeId<"clauseCategory">(
+      "a1111111-1111-4111-8111-111111111111",
+    );
+    const deleted = {
       id: categoryId,
       name: "Synthetic Category",
       parentId: null,
-    }));
+    } satisfies Pick<
+      typeof clauseCategories.$inferSelect,
+      "id" | "name" | "parentId"
+    >;
+    const deleteRow = mock(async () => [deleted]);
+    const updateRow = mock(async () => undefined);
+    const auditRows = mock(
+      async (_rows: readonly (typeof auditLogs.$inferInsert)[]) => undefined,
+    );
+    const findCategory = mock(async () => ({ parentId: deleted.parentId }));
     const { safeDb, scopedDb } = createScopedDbMock({
       query: { clauseCategories: { findFirst: findCategory } },
       update: () => ({ set: () => ({ where: updateRow }) }),
-      delete: () => ({ where: deleteRow }),
+      delete: () => ({ where: () => ({ returning: deleteRow }) }),
       insert: () => ({ values: auditRows }),
     });
     const context = createContext({ safeDb, scopedDb });
@@ -3038,6 +3061,15 @@ describe("capability executor execution", () => {
     expect(updateRow).toHaveBeenCalledTimes(1);
     expect(deleteRow).toHaveBeenCalledTimes(1);
     expect(auditRows).toHaveBeenCalledTimes(1);
+    expect(auditRows.mock.calls.at(0)?.[0]).toMatchObject([
+      {
+        userId: context.userId,
+        organizationId: context.organizationId,
+        action: AUDIT_ACTION.DELETE,
+        resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_CATEGORY,
+        resourceId: categoryId,
+      },
+    ]);
     expect(analytics.exceptions()).toEqual([]);
   });
 
@@ -3050,6 +3082,107 @@ describe("capability executor execution", () => {
       context: createContext({ memberRole: "intern" }),
     });
     expect(errorEnvelope(result).code).toBe("permission_denied");
+  });
+});
+
+describe("capability executor call attribution", () => {
+  const PRIVATE_MARKER = "PRIVATE_CAPABILITY_MARKER_6e1f";
+  const REQUEST_BYTES = 4321;
+
+  /** One write executor call inside an observed request, and what it emitted. */
+  const observedWrite = async (args: Record<string, unknown>) => {
+    const records: LogRecord[] = [];
+    const lines: string[] = [];
+    setLogSinkForTesting((record) => {
+      records.push(record);
+    });
+    setMetricLineSinkForTesting((line) => {
+      lines.push(line);
+    });
+    try {
+      const result = await observeMcpRequest({
+        method: "tools/call",
+        mode: "advanced",
+        run: async () => {
+          setMcpMetricRequestBytes(REQUEST_BYTES);
+          return await handleCapabilityCall({
+            args,
+            context: createContext({ memberRole: "intern" }),
+          });
+        },
+      });
+      const calls = records.filter(
+        ({ message }) => message === "mcp.tool_call.completed",
+      );
+      const phases = lines
+        .map((line): unknown => JSON.parse(line))
+        .filter(isRecord)
+        .filter((record) => record["event"] === "mcp.request.phases");
+      expect(calls).toHaveLength(1);
+      expect(phases).toHaveLength(1);
+      return {
+        result,
+        call: calls.at(0)?.attributes,
+        phase: phases.at(0),
+        emitted: JSON.stringify([records, lines]),
+      };
+    } finally {
+      resetLogSinkForTesting();
+      resetMetricLineSinkForTesting();
+    }
+  };
+
+  test("both records name the resolved capability and the request size, never the input", async () => {
+    const {
+      result,
+      call: logged,
+      phase,
+      emitted,
+    } = await observedWrite({
+      capability: "clauses.categories.create",
+      input: { body: { name: PRIVATE_MARKER } },
+    });
+    expect(errorEnvelope(result).code).toBe("permission_denied");
+    expect(logged).toMatchObject({
+      tool: "write_capability",
+      capability_id: "clauses.categories.create",
+      request_bytes: REQUEST_BYTES,
+    });
+    expect(phase).toMatchObject({
+      capabilityId: "clauses.categories.create",
+      requestBytes: REQUEST_BYTES,
+    });
+    expect(emitted).not.toContain(PRIVATE_MARKER);
+  });
+
+  test("an id the catalog does not hold is caller text and is never recorded", async () => {
+    const {
+      result,
+      call: logged,
+      phase,
+      emitted,
+    } = await observedWrite({
+      capability: `clauses.${PRIVATE_MARKER}`,
+    });
+    expect(errorEnvelope(result).code).toBe("not_found");
+    expect(logged).toMatchObject({ request_bytes: REQUEST_BYTES });
+    expect(logged).not.toHaveProperty("capability_id");
+    expect(phase).not.toHaveProperty("capabilityId");
+    expect(emitted).not.toContain(PRIVATE_MARKER);
+  });
+
+  test("every catalog id reaches the log line as written", () => {
+    // The log sanitizer rewrites values that read as query text.
+    expect(capabilityCatalog.length).toBeGreaterThan(0);
+    expect(
+      capabilityCatalog
+        .map(({ id }) => id)
+        .filter(
+          (id) =>
+            sanitizeLogAttributes({ capability_id: id })?.["capability_id"] !==
+            id,
+        ),
+    ).toEqual([]);
   });
 });
 

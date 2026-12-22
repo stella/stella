@@ -26,6 +26,7 @@ import {
   savedSearches,
   savedTimeNarratives,
   searchHistoryEntries,
+  skillBuilds,
   templateLookupFormatUserDefaults,
   userFiles,
   userProfessionalUseAcceptances,
@@ -38,7 +39,10 @@ import { readAccountExportAnnotationPage } from "@/api/lib/account-export/owner-
 import type { AccountExportProjections } from "@/api/lib/account-export/projections";
 import type { ExportedAccountTableName } from "@/api/lib/account-export/registry";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
+import {
+  type ReadWithdrawnCopies,
+  readWithdrawnCopyProjection,
+} from "@/api/lib/case-law/withdrawn-copy-read";
 import {
   listAccountMembershipPage,
   readAccountProfileForExport,
@@ -418,6 +422,39 @@ const readSavedSearchesPage = async ({
     }));
   });
 
+export const readSkillBuildsPage = async ({
+  projections,
+  narrowScopedDb,
+  organizationId,
+  userId,
+  cursor,
+  readWithdrawnCopies = readWithdrawnCopyProjection,
+}: OrganizationPageQueryOptions & {
+  readWithdrawnCopies?: ReadWithdrawnCopies | undefined;
+}) =>
+  await narrowScopedDb(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(skillBuilds)
+      .where(
+        and(
+          eq(skillBuilds.organizationId, organizationId),
+          eq(skillBuilds.userId, userId),
+          stillMember(organizationId, userId),
+          after(skillBuilds.id, cursor),
+        ),
+      )
+      .orderBy(asc(skillBuilds.id))
+      .limit(ACCOUNT_EXPORT_PAGE_SIZE);
+    const withdrawal = await readWithdrawnCopies({
+      values: rows.map(({ sources }) => sources),
+    });
+    return projectRows(
+      rows.map((row) => withdrawal.skillBuild(row)),
+      projections.skill_builds,
+    );
+  });
+
 const readSearchHistoryPage = async ({
   projections,
   narrowScopedDb,
@@ -703,6 +740,8 @@ const readOrganizationPage = async ({
       return await readAgentSkillRevisionsPage(options);
     case "saved_searches":
       return await readSavedSearchesPage(options);
+    case "skill_builds":
+      return await readSkillBuildsPage(options);
     case "search_history_entries":
       return await readSearchHistoryPage(options);
     case "legal_reader_annotations":

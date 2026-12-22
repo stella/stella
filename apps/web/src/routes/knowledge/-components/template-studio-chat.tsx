@@ -35,15 +35,7 @@ import type {
   FolioAgentToolOptions,
 } from "@stll/folio-agents";
 import type { FolioToolCallResultFor } from "@stll/folio-agents/tool-contract";
-import {
-  getFolioDocumentOperationIssues,
-  getFolioDocumentOperationReceipts,
-} from "@stll/folio-core";
-import type {
-  FolioAIEditSkippedOperation,
-  FolioDocumentOperationBatch,
-  FolioDocumentOperationResult,
-} from "@stll/folio-core";
+import type { FolioAIEditSkippedOperation } from "@stll/folio-core";
 import {
   setAISuggestionsMeta,
   setFocusedSuggestionMeta,
@@ -73,8 +65,9 @@ import {
   SuggestionStepper,
 } from "@/components/ai-suggestions/host";
 import type { PromptBarPresetScope } from "@/components/ai-suggestions/host";
+import { reviewQueueBridge } from "@/components/ai-suggestions/review-queue-bridge";
 import { scrollEditorToPos } from "@/components/ai-suggestions/scroll-editor-to-pos";
-import { withBlockTextHashes } from "@/components/ai-suggestions/snapshot-blocks";
+import { withBlockContentHashes } from "@/components/ai-suggestions/snapshot-blocks";
 import {
   CHAT_SEND_KEPT,
   useChatEditor,
@@ -102,6 +95,7 @@ import { useAIKeyGate } from "@/components/require-ai-key";
 import { isInputType } from "@/components/templates/template-field-manifest";
 import { SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE } from "@/features/chat/chat-query-contract";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
+import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -395,7 +389,7 @@ const TemplateStudioChatInner = ({
       fileName,
       ...(snapshot === null
         ? {}
-        : { docxEditSnapshot: { blocks: withBlockTextHashes(snapshot) } }),
+        : { docxEditSnapshot: { blocks: withBlockContentHashes(snapshot) } }),
     };
   });
 
@@ -765,6 +759,7 @@ const TemplateStudioChatInner = ({
     data,
     key: threadRef,
   });
+  const threadAnonymization = useChatThreadAnonymization(chat, data);
 
   useLayoutSyncEffect(() => {
     const turn = studioTurns.get(chat) ?? { sent: null };
@@ -778,6 +773,7 @@ const TemplateStudioChatInner = ({
     messages,
     refreshAnswers,
     approvalIdsAwaitedAtOpen,
+    questionAnswers,
     browserGate,
     continuePausedTurn,
     resendLatestMessage,
@@ -1035,25 +1031,11 @@ const TemplateStudioChatInner = ({
     staged: StagedStudioBatch;
   }): FolioAgentBridge => ({
     snapshot: () => sent ?? EMPTY_EDIT_SNAPSHOT,
-    applyDocumentOperations: (
-      batch: FolioDocumentOperationBatch,
-    ): FolioDocumentOperationResult => {
-      const queued: { id: string }[] = [];
-      const skipped: FolioAIEditSkippedOperation[] = [];
+    applyDocumentOperations: reviewQueueBridge((batch) => {
       if (!view || view.isDestroyed) {
-        for (const { id } of batch.operations) {
-          skipped.push({ id, reason: "documentNotEditable" });
-        }
-        return {
-          version: batch.version,
-          status: "rejected",
-          applied: [],
-          skipped,
-          issues: getFolioDocumentOperationIssues(batch.operations, skipped),
-          receipts: [],
-          undoHandle: null,
-        };
+        return null;
       }
+      const skipped: FolioAIEditSkippedOperation[] = [];
       const operations: DocxEditOperation[] = [];
       for (const parsed of batch.operations) {
         const operation = toTemplateEditOperation(parsed);
@@ -1080,19 +1062,11 @@ const TemplateStudioChatInner = ({
           }),
       });
       staged.suggestions = placed.suggestions;
-      queued.push(...placed.queued);
-      skipped.push(...placed.skipped);
       return {
-        version: batch.version,
-        status: "queued",
-        applied: [],
-        queued,
-        skipped,
-        issues: getFolioDocumentOperationIssues(batch.operations, skipped),
-        receipts: getFolioDocumentOperationReceipts(batch.operations, queued),
-        undoHandle: null,
+        queued: placed.queued,
+        skipped: [...skipped, ...placed.skipped],
       };
-    },
+    }),
     getComments: () => [],
     getChanges: () => [],
     replyToComment: () => false,
@@ -1403,7 +1377,9 @@ const TemplateStudioChatInner = ({
   const chatApproval = useMemo(
     () => ({
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,
@@ -1422,7 +1398,9 @@ const TemplateStudioChatInner = ({
     }),
     [
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,
@@ -1456,6 +1434,7 @@ const TemplateStudioChatInner = ({
               answerRewriteAvailability={
                 data.usedAnonymization ? "anonymized" : "available"
               }
+              threadAnonymization={threadAnonymization}
               error={error}
               isGenerating={isGenerating}
               messages={messages}

@@ -4,6 +4,7 @@ import { Result } from "better-result";
 import { View } from "react-native";
 import { useTranslations } from "use-intl";
 
+import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 import { Input } from "@stll/ui/input";
 import { Text } from "@stll/ui/text";
 
@@ -39,14 +40,13 @@ export const MatterPicker = ({
   if (Result.isError(result)) {
     return <Text variant="error">{t("mattersFailed")}</Text>;
   }
-  const needle = search.trim().toLocaleLowerCase();
+  const matches = createSearchQueryMatcher(search);
   const shown = result.value
     .filter(
       (matter) =>
         matter.id === selected ||
-        needle === "" ||
         [matter.name, matter.reference, matter.client?.displayName].some(
-          (field) => field?.toLocaleLowerCase().includes(needle) === true,
+          matches,
         ),
     )
     .slice(0, MATTERS_SHOWN);

@@ -13,6 +13,7 @@ import type {
   legalReaderAnnotations,
   legalReaderAnswerMessages,
   legalReaderAnswers,
+  skillBuilds,
 } from "@/api/db/schema";
 import { readArtefactOrigin } from "@/api/lib/chat/artefact-provenance";
 import { proveTextOnlyPersistedChatMessageContent } from "@/api/lib/chat/persisted-message-content";
@@ -159,6 +160,21 @@ export class WithdrawnCopyProjection {
     }
     const marker = this.marker(row, decisionId);
     return marker === null ? row : { ...row, content: marker, citations: [] };
+  }
+
+  /** Each source that names a withdrawn decision keeps only its reference. */
+  skillBuild<T extends Pick<typeof skillBuilds.$inferSelect, "sources">>(
+    row: T,
+  ): T {
+    return {
+      ...row,
+      sources: row.sources.map((source) => {
+        const marker = this.marker(source);
+        return marker === null
+          ? source
+          : { ...source, title: marker, note: marker };
+      }),
+    };
   }
 
   threadTitleMarker(row: {

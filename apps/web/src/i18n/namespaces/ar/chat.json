@@ -210,7 +210,8 @@
       "noOptionsSelected": "لا توجد خيارات محددة لإلغاء تحديدها.",
       "placeholder": "إجابتك",
       "rerun": "إعادة التشغيل من هنا",
-      "submit": "إرسال الإجابات"
+      "submit": "إرسال الإجابات",
+      "waitsForOthers": "بانتظار إجاباتك الأخرى"
     },
     "attachFile": "إرفاق ملف",
     "attachedImage": "صورة مرفقة",
@@ -376,6 +377,7 @@
     "credentialSendDescription": "أرسلها فقط إذا كنت تريد مشاركة هذه القيمة في المحادثة.",
     "credentialSendTitle": "قد تحتوي هذه الرسالة على بيانات اعتماد",
     "deleteThread": "حذف المحادثة",
+    "describeWork": "صِف العمل",
     "desktopUpdate": {
       "browserSiteApprovals": "يطلب stella desktop على حاسوبك الإذن على كل موقع، حتى المواقع التي تسمح بها دائمًا، إلى أن يُحدَّث."
     },
@@ -636,7 +638,7 @@
     "memoryAttribution": {
       "forget": "نسيان",
       "referenced": "مُشار إليها",
-      "title": "الذاكرة المستخدمة في هذه الإجابة",
+      "title": "الذاكرة التي جرى البحث عنها أو حفظها لهذه الإجابة",
       "trigger": "الذاكرة ({count})",
       "unavailable": "لم تعد هذه الذاكرة متاحة."
     },
@@ -1103,6 +1105,7 @@
       "resolve_comment": "حل التعليق",
       "review_folder_consistency": "مراجعة اتساق المجلد",
       "run-stella-query": "قراءة بيانات الملف",
+      "run_document_review": "بدء مراجعة المستند",
       "run_playbook": "تشغيل دليل المراجعة",
       "save_clause": "حفظ البند",
       "save_contact": "حفظ جهة الاتصال",
@@ -1123,6 +1126,7 @@
       "set_practice_jurisdictions": "ضبط الولايات القضائية للممارسة",
       "show_app": "عرض طريقة عرض تفاعلية",
       "show_in_document": "العرض في المستند",
+      "skill_build": "تحديث إنشاء المهارة",
       "spawn_subagents": "تفويض المهام إلى وكلاء فرعيين",
       "suggestChangesApplied": "{applied, plural, zero {لم يتم تطبيق أي تعديلات} one {تم تطبيق تعديل واحد} two {تم تطبيق تعديلين} few {تم تطبيق # تعديلات} many {تم تطبيق # تعديلًا} other {تم تطبيق # تعديل}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, zero {لم يتم تطبيق أي تعديلات} one {تم تطبيق تعديل واحد} two {تم تطبيق تعديلين} few {تم تطبيق # تعديلات} many {تم تطبيق # تعديلًا} other {تم تطبيق # تعديل}} ({skipped, plural, zero {لم يتم تخطي أي تعديل} one {تم تخطي تعديل واحد} two {تم تخطي تعديلين} few {تم تخطي # تعديلات} many {تم تخطي # تعديلًا} other {تم تخطي # تعديل}})",
@@ -1154,6 +1158,7 @@
       "exactCall": "الاستدعاء الدقيق",
       "failed": "فشلت هذه الخطوة.",
       "field": "الحقل",
+      "fileMoved": "{from} ← {to}",
       "input": "المدخلات",
       "interrupted": "توقّف قبل الاكتمال",
       "localOutput": {
@@ -1266,7 +1271,7 @@
       "mine": "ملاحظاتي"
     },
     "useInAnswers": "استخدام الذاكرة في الإجابات",
-    "useInAnswersDescription": "يعتمد المساعد على الذاكرة المحفوظة وقد يحفظ ذكريات جديدة أو يقترحها. عند الإيقاف لا يفعل أيًّا من ذلك.",
+    "useInAnswersDescription": "يعتمد المساعد على الذاكرة المحفوظة وقد يحفظ ذكريات جديدة أو يقترحها. عند الإيقاف لا يفعل أيًّا من ذلك، لكنه يواصل اتباع تعليمات مكتبك.",
     "views": {
       "archived": "مؤرشفة"
     }

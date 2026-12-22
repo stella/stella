@@ -19,6 +19,10 @@ import {
 } from "@/api/env-apple-sign-in";
 import { envBaseServerSchema, featureFlagSchema } from "@/api/env-base-schema";
 import { providerKeySchema } from "@/api/env-provider-key";
+import {
+  type WebSessionEnvironment,
+  webSessionSchema,
+} from "@/api/env-session";
 import { softLawFullTextPermittedSourcesSchema } from "@/api/env-soft-law";
 import {
   AUTH_CLIENT_ADDRESS_HEADER,
@@ -329,6 +333,7 @@ export const envApiServerSchema = {
   DEV_PUBLIC_LAW_CONNECT_COMMAND: v.optional(
     v.pipe(v.string(), v.minLength(1)),
   ),
+  ...webSessionSchema.entries,
   BETTER_AUTH_SECRET: v.pipe(v.string(), v.minLength(32)),
   BETTER_AUTH_URL: v.pipe(v.string(), v.url()),
   BETTER_AUTH_COOKIE_PREFIX: v.optional(
@@ -906,8 +911,8 @@ export const envApiServerSchema = {
   /** Dark-launch internal conflict-of-interest checks until intake review. */
   FEATURE_CONFLICT_CHECK: featureFlagSchema,
   /**
-   * Dark-launch the editor's citation check: one decision-model request per
-   * checked sentence. Organizations also need the `citation-check` grant.
+   * Dark-launch the citation check in documents and chat answers: one
+   * decision-model request per checked sentence. Organizations also need the `citation-check` grant.
    */
   FEATURE_CITATION_CHECK: featureFlagSchema,
   /** Dark-launch statutory deadlines on matters until their wording is reviewed. */
@@ -1141,7 +1146,8 @@ export const envApiServerSchema = {
   ),
 };
 
-type EnvApiInvariantInput = InboundMailReceivingInput &
+type EnvApiInvariantInput = WebSessionEnvironment &
+  InboundMailReceivingInput &
   EmailEventsInput &
   AppleSignInInput & {
     APP_REVIEW_ACCOUNT_EMAIL?: string | undefined;
@@ -1400,11 +1406,15 @@ const delegatedInvariantViolation = (
     AppleSignInInput &
     ApnsInvariantInput &
     SmokeSessionInvariantInput &
+    WebSessionEnvironment &
     Pick<EnvApiInvariantInput, "runtimeMode">,
 ): string | null => {
   const privateOriginsViolation = privateModelOriginsInvariantViolation(input);
   if (privateOriginsViolation !== null) {
     return privateOriginsViolation;
+  }
+  if (input.SESSION_UPDATE_AGE_SECONDS >= input.SESSION_LIFETIME_SECONDS) {
+    return "SESSION_UPDATE_AGE_SECONDS must be shorter than SESSION_LIFETIME_SECONDS.";
   }
   const smokeSessionViolation = smokeSessionInvariantViolation(input);
   if (smokeSessionViolation !== null) {
@@ -1439,6 +1449,8 @@ const delegatedInvariantViolation = (
 };
 
 export const envApiInvariantViolation = ({
+  SESSION_LIFETIME_SECONDS,
+  SESSION_UPDATE_AGE_SECONDS,
   DEPLOY_ENVIRONMENT,
   SMOKE_SESSION_SECRET,
   APP_REVIEW_ACCOUNT_EMAIL,
@@ -1511,6 +1523,8 @@ export const envApiInvariantViolation = ({
     return "FEATURE_CONFIGURED_ACCESS requires FEATURE_ORG_ACCESS_STATE, FEATURE_ORG_SERVICE_BUDGETS, FEATURE_USAGE and PAYMENT_RETRY_WINDOW_MS.";
   }
   const delegatedViolation = delegatedInvariantViolation({
+    SESSION_UPDATE_AGE_SECONDS,
+    SESSION_LIFETIME_SECONDS,
     HOSTED_USAGE_PROVIDER,
     OPENAI_COMPATIBLE_PRIVATE_ORIGINS,
     DEPLOY_ENVIRONMENT,

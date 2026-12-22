@@ -18,9 +18,7 @@ import { LIMITS } from "@/api/lib/limits";
  * `LIMITS`, so the caps have to hold under concurrency, which a plain
  * count-then-insert does not. Two admins adding terms at the same
  * moment both read the pre-insert count, both find room, and both
- * insert; the same interleaving on the org-wide replace lets each
- * transaction delete only the rows its own snapshot saw and keep its
- * own, leaving the union of two full sets behind.
+ * insert, leaving the set above its cap.
  *
  * Every cap-checked write therefore reads its set through one of the
  * helpers below, each of which takes a per-scope advisory transaction
@@ -54,22 +52,21 @@ const lockAnonymizationScope = async (
 /**
  * Headroom over the cap for the write path's own reads.
  *
- * The cap bounds what a replacement may WRITE. It does not bound what a
- * replacement may FIND: before the advisory lock above, two replacements of the
- * same scope could interleave and commit the union of two capped sets, so a set
- * persisted by an older deployment can sit above the cap today.
+ * The cap bounds what a change may ADD. It does not bound what a change may
+ * FIND: before the advisory lock above, two writers of the same scope could
+ * interleave and commit the union of two capped sets, so a set persisted by an
+ * older deployment can sit above the cap today.
  *
  * Reading those at exactly the cap would make the panic unrecoverable in the
- * one place that can fix it. The replacement handler is the only API path that
- * deletes these rows, and it has to see every row to delete it, so a bound of
- * `max` would panic on read and leave the set stuck above the cap with no way
- * down short of editing the database by hand.
+ * one place that can fix it. A removal has to see a row to delete it, so a
+ * bound of `max` would panic on read and leave the set stuck above the cap
+ * with no way down short of editing the database by hand.
  *
  * Two capped sets is the worst case that race could leave, so the write path
- * reads at twice the cap: an over-cap set is visible, one successful
- * replacement converges it to at most the cap, and every read after that is
- * inside the steady-state bound. Beyond twice the cap the panic still fires,
- * because no sequence of serialized replacements can produce it.
+ * reads at twice the cap: an over-cap set is visible, removals bring it down,
+ * and nothing is added until it is back under the cap. Beyond twice the cap
+ * the panic still fires, because no sequence of serialized writes can produce
+ * it.
  */
 const WRITE_PATH_RECOVERY_FACTOR = 2;
 
@@ -107,9 +104,8 @@ export const loadWorkspaceAnonymizationTermsForWrite = async (
 
 /**
  * Org-wide blacklist terms (`workspace_id IS NULL`), serialized against
- * concurrent replacements of the same organization's set. The caller
- * replaces the set wholesale, so it needs every row it is about to
- * delete or update.
+ * concurrent changes of the same organization's set. The caller matches
+ * terms without regard to case and checks the cap, so it needs every row.
  */
 export const loadOrganizationAnonymizationTermsForWrite = async (
   tx: Transaction,
@@ -119,7 +115,7 @@ export const loadOrganizationAnonymizationTermsForWrite = async (
 
   return await boundedAll({
     invariant:
-      "LIMITS.anonymizationBlacklistEntriesPerOrganization, enforced by the org-wide replace body schema, doubled so a set left over the cap by the pre-lock replacement race stays repairable",
+      "LIMITS.anonymizationBlacklistEntriesPerOrganization, enforced by this read's caller, doubled so a set left over the cap by the pre-lock race stays repairable",
     max:
       LIMITS.anonymizationBlacklistEntriesPerOrganization *
       WRITE_PATH_RECOVERY_FACTOR,

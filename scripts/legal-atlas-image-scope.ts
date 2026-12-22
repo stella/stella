@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   commandEntries,
@@ -93,8 +95,9 @@ export const legalAtlasApiSourceClosure = ({
       if (origin === undefined || !MODULE.test(file)) {
         continue;
       }
-      problems.push(
-        ...unresolvedRuntimeImports(
+      pushEach(
+        problems,
+        unresolvedRuntimeImports(
           origin,
           readFileSync(path.join(root, origin), "utf-8"),
         ),

@@ -14,6 +14,7 @@ import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-run-target";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
@@ -33,12 +34,15 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
-const { act, createRef, useImperativeHandle } = await import("react");
+const { act, createRef, useImperativeHandle, useSyncExternalStore } =
+  await import("react");
 const { cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { default: messages } = await import("@/i18n/langs/en.json");
+const { createShownQuestionAnswers } =
+  await import("@/components/chat/chat-question-answers.test-fixtures");
 const { LocalRunQuestionCard } =
   await import("@/components/chat/local-run-question-card");
 const { openChatThreadDomPage } =
@@ -123,7 +127,7 @@ const Composer = ({ ref }: { ref: Ref<ChatEditorController> }) => {
 };
 
 const mountCard = (
-  delivery: "sent" | "not_sent" = "sent",
+  delivery: ChatAnswerDelivery | Promise<ChatAnswerDelivery> = "sent",
   composer: "none" | "live" = "none",
 ) => {
   const answers: { interruptId: string; answers: unknown }[] = [];
@@ -131,23 +135,38 @@ const mountCard = (
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  const questionAnswers = createShownQuestionAnswers();
+  const Card = () => {
+    const shown = useSyncExternalStore(
+      questionAnswers.subscribe,
+      questionAnswers.read,
+    );
+    return (
+      <LocalRunQuestionCard
+        answer={shown.get(INTERRUPT_ID)}
+        threadRef={THREAD}
+        onAnswer={async (interruptId, given) =>
+          await questionAnswers.send({
+            content: JSON.stringify(given),
+            deliver: async () => {
+              answers.push({ interruptId, answers: given });
+              return await Promise.resolve(delivery);
+            },
+            questionId: interruptId,
+            reply: given === null ? "dismissal" : "answers",
+          })
+        }
+        pause={pause}
+      />
+    );
+  };
   const tree = (card: "shown" | "gone") => (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
           <ChatThreadTestRouter>
             <ChatEditorProvider>
-              {card === "shown" && (
-                <LocalRunQuestionCard
-                  threadRef={THREAD}
-                  onAnswer={async (interruptId, given) => {
-                    answers.push({ interruptId, answers: given });
-                    await Promise.resolve();
-                    return delivery;
-                  }}
-                  pause={pause}
-                />
-              )}
+              {card === "shown" && <Card />}
               {composer === "live" && <Composer ref={live} />}
             </ChatEditorProvider>
           </ChatThreadTestRouter>
@@ -161,7 +180,12 @@ const mountCard = (
       view.rerender(tree("gone"));
     });
   };
-  return { answers, view, live, closeCard };
+  const openCard = async () => {
+    await act(async () => {
+      view.rerender(tree("shown"));
+    });
+  };
+  return { answers, view, live, closeCard, openCard };
 };
 
 const button = (name: string) => screen.getByRole("button", { name });
@@ -276,6 +300,50 @@ describe("local run question card", () => {
     });
   });
 
+  test.each([
+    { told: "not_sent", asksAgain: true },
+    { told: "sent", asksAgain: false },
+  ] as const)(
+    "a member who left and came back waits for the answer on its way, told $told",
+    async ({ asksAgain, told }) => {
+      const delivery = Promise.withResolvers<ChatAnswerDelivery>();
+      const { answers, closeCard, openCard } = mountCard(delivery.promise);
+      const dismiss = () =>
+        screen.queryByRole("button", {
+          name: messages.chat.localRunQuestion.dismiss,
+        });
+      fireEvent.click(button(messages.chat.localRunQuestion.dismiss));
+      await closeCard();
+      await openCard();
+      // One answer is on its way; nothing offers a second.
+      expect(dismiss()).toBeNull();
+      await act(async () => delivery.resolve(told));
+      expect(dismiss() !== null).toBe(asksAgain);
+      expect(answers).toHaveLength(1);
+    },
+  );
+
+  test("a card whose question another answer closed shows no answer of its own", async () => {
+    const { view } = mountCard("closed");
+    fireEvent.click(button("Czech"));
+    fireEvent.click(button(messages.chat.askUser.custom));
+    fireEvent.change(screen.getByLabelText(signatories.prompt), {
+      target: { value: "The guarantor signs too" },
+    });
+    fireEvent.change(screen.getByLabelText(passphrase.prompt), {
+      target: { value: "open sesame" },
+    });
+    await act(async () => {
+      fireEvent.click(submitButton());
+    });
+    expect(view.container.textContent).toContain(governingLaw.prompt);
+    expect(view.container.textContent).not.toContain("Czech");
+    expect(view.container.textContent).not.toContain("The guarantor");
+    expect(view.container.textContent).not.toContain(
+      messages.chat.localRunQuestion.secretAnswer,
+    );
+  });
+
   test("own words left unsent go to the composer when the card closes; a secret's never do", async () => {
     useChatDraftStore.setState({ draftsByThreadKey: {} });
     const { view } = mountCard();
@@ -296,6 +364,37 @@ describe("local run question card", () => {
     expect(draft).toContain("The guarantor signs too");
     expect(draft).not.toContain("open sesame");
   });
+
+  test.each([{ told: "not_sent" }, { told: "closed" }] as const)(
+    "own words of an answer told $told after the card closed go to the composer",
+    async ({ told }) => {
+      useChatDraftStore.setState({ draftsByThreadKey: {} });
+      const refused = Promise.withResolvers<ChatAnswerDelivery>();
+      const { view } = mountCard(refused.promise);
+      fireEvent.click(button("Czech"));
+      fireEvent.click(button(messages.chat.askUser.custom));
+      fireEvent.change(screen.getByLabelText(signatories.prompt), {
+        target: { value: "The guarantor signs too" },
+      });
+      fireEvent.change(screen.getByLabelText(passphrase.prompt), {
+        target: { value: "open sesame" },
+      });
+      fireEvent.click(submitButton());
+      await act(async () => {
+        view.unmount();
+      });
+      expect(useChatDraftStore.getState().getDraft(DRAFT_KEY)).toBeNull();
+      await act(async () => {
+        refused.resolve(told);
+        await refused.promise;
+      });
+      const draft = JSON.stringify(
+        useChatDraftStore.getState().getDraft(DRAFT_KEY)?.doc ?? null,
+      );
+      expect(draft).toContain("The guarantor signs too");
+      expect(draft).not.toContain("open sesame");
+    },
+  );
 
   test("own words left unsent follow what the member just typed in the live composer", async () => {
     useChatDraftStore.setState({ draftsByThreadKey: {} });

@@ -12,8 +12,8 @@ import { runScriptWithErrorOutput } from "@stll/errors/script-error";
  * default and writes nothing; apply and reverse use resumable bounded batches.
  *
  *   bun run src/scripts/link-republished-decisions.ts --dry-run
- *   bun run src/scripts/link-republished-decisions.ts --apply --limit 5000 --until <iso-instant>
- *   bun run src/scripts/link-republished-decisions.ts --reverse --limit 5000
+ *   bun run src/scripts/link-republished-decisions.ts --apply --limit 200 --until <iso-instant>
+ *   bun run src/scripts/link-republished-decisions.ts --reverse --limit 200
  */
 
 import { CASE_LAW_DECISION_ALIAS_PAIR_KIND } from "@/api/db/schema";
@@ -42,7 +42,7 @@ await runScriptWithErrorOutput(async () => {
   if (Number(apply) + Number(reverse) + Number(dryRun) !== 1) {
     panic(USAGE);
   }
-  const limit = flagInteger({ fallback: 5000, name: "limit", usage: USAGE });
+  const limit = flagInteger({ fallback: 200, name: "limit", usage: USAGE });
   const untilIndex = Bun.argv.indexOf("--until");
   const untilValue =
     untilIndex === -1 ? undefined : Bun.argv.at(untilIndex + 1);

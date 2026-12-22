@@ -257,6 +257,23 @@ const propertyKeyText = (property: ObjectProperty): string => {
   return isStringLiteral(property.key) ? property.key.value : "";
 };
 
+/**
+ * What a `*Failures` field may hold and still carry its failures: a count
+ * object, a literal list of records, or the list a walk collected.
+ */
+const carriesFailures = (value: Node): boolean => {
+  if (value.type === "ArrayExpression") {
+    return value.elements.length > 0;
+  }
+  if (value.type === "Identifier") {
+    // A push of a typed failure signals the path at the call itself.
+    const init = declarationValue(value);
+    const list = init && unwrap(init);
+    return list?.type !== "ArrayExpression" || list.elements.length > 0;
+  }
+  return value.type === "ObjectExpression";
+};
+
 const isTypedRecord = (
   expression: Node,
   { failureCollection = false } = {},
@@ -276,7 +293,7 @@ const isTypedRecord = (
       (["type", "status", "kind", "code", "reason"].includes(name) &&
         (isStringLiteral(value) || memberName(value) !== undefined) &&
         (failureCollection || FAILURE_DISCRIMINANT.test(textOf(value)))) ||
-      (name.endsWith("Failures") && value.type === "ObjectExpression")
+      (name.endsWith("Failures") && carriesFailures(value))
     );
   });
 };
@@ -531,7 +548,9 @@ function flowSequence(
       flow(child, { ...options, signalled: state }),
     );
     live = unique(next.flatMap((item) => item.live));
-    switchExits.push(...next.flatMap((item) => item.switchExits));
+    for (const entry of next.flatMap((item) => item.switchExits)) {
+      switchExits.push(entry);
+    }
     unsignalledExit ||= next.some((item) => item.unsignalledExit);
   }
   return { live, unsignalledExit, switchExits: unique(switchExits) };

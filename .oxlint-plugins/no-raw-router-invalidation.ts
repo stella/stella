@@ -38,18 +38,21 @@ export default {
           rawInvalidation:
             "`router.invalidate()` reruns the active route and may remount " +
             "local UI. Keep it inside an owned session, locale, or exhaustive " +
-            "route-metadata refresh boundary; use query invalidation for data.",
+            "route-metadata refresh boundary, or the route error page's " +
+            "loader retry; use query invalidation for data.",
         },
       },
       createOnce(context) {
         const useRouterNames = new Set<string>();
         const routerObjectNames = new Set<string>();
         const invalidateFunctionNames = new Set<string>();
-        let isOwnedFile = false;
 
         return {
           before() {
-            isOwnedFile = isFileIn(context, OWNED_INVALIDATION_FILES);
+            useRouterNames.clear();
+            routerObjectNames.clear();
+            invalidateFunctionNames.clear();
+            return !isFileIn(context, OWNED_INVALIDATION_FILES);
           },
           ImportDeclaration(node) {
             if (
@@ -113,10 +116,7 @@ export default {
               isIdentifier(node.callee.object) &&
               routerObjectNames.has(node.callee.object.name) &&
               getPropertyName(node.callee.property) === "invalidate";
-            if (
-              isOwnedFile ||
-              (!callsDestructuredInvalidation && !callsRouterInvalidation)
-            ) {
+            if (!callsDestructuredInvalidation && !callsRouterInvalidation) {
               return;
             }
             context.report({ node, messageId: "rawInvalidation" });

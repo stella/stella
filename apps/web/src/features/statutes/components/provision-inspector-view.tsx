@@ -1,5 +1,4 @@
 import { useRef } from "react";
-import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
@@ -31,7 +30,10 @@ import { OpenOriginalButton } from "@/components/legal-reader/open-original-butt
 import { useWebReaderTextScale as useReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import Tooltip from "@/components/tooltip";
 import type { CitingDecisionRow } from "@/features/statutes/components/provision-citing-decisions";
-import { ProvisionCitingDecisions } from "@/features/statutes/components/provision-citing-decisions";
+import {
+  ProvisionCitingDecisions,
+  useProvisionCitations,
+} from "@/features/statutes/components/provision-citing-decisions";
 import {
   ProvisionHistory,
   useProvisionHistoryAnchor,
@@ -40,12 +42,9 @@ import type { ProvisionHistoryAnchor } from "@/features/statutes/components/prov
 import { ProvisionVersionContext } from "@/features/statutes/components/provision-version-context";
 import { ProvisionVersionMenu } from "@/features/statutes/components/provision-version-menu";
 import { ProvisionWording } from "@/features/statutes/components/provision-wording";
+import { StatuteIneligibleVersionNotice } from "@/features/statutes/components/statute-expression-notice";
 import { StatuteStatusDot } from "@/features/statutes/components/statute-validity-indicator";
 import type { ProvisionViewPayload } from "@/features/statutes/provision-inspector.logic";
-import {
-  statuteCitationCountsOptions,
-  topCitingDecisionsOptions,
-} from "@/features/statutes/queries/citing-decisions";
 import type { PublicStatuteVersion } from "@/features/statutes/queries/statutes";
 import {
   statuteOptions,
@@ -72,11 +71,13 @@ import {
 import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
 import { useQueryViewError } from "@/lib/use-query-view";
 
+import { ProvisionSection } from "./provision-section";
+
 const SUMMARIZE_PRESET_ID = "provision-summarize-case-law";
 
 /**
  * One provision of a statute, in the inspector: its wording first, landed on
- * the cited subdivision; every decision citing it, the leading ones first;
+ * the cited subdivision; recorded citations, the leading ones first;
  * and the wordings it has had. Questions go to the chat docked at the foot of
  * the pane, which offers a start from the leading decisions' passages.
  */
@@ -89,20 +90,6 @@ export const ProvisionInspectorView = ({
   const navigate = useNavigate();
   const search = useRouterState({ select: (state) => state.location.search });
   const citingFilters = readProvisionCitingSearch(search);
-  const countsView = queryView(
-    useQuery(
-      statuteCitationCountsOptions({
-        eli: payload.eli,
-        jurisdiction: payload.jurisdiction,
-      }),
-    ),
-  );
-  const citingCount =
-    countsView.type === "items" && countsView.items.status === "ready"
-      ? (countsView.items.provisions.find(
-          (row) => row.anchor === payload.anchorId,
-        )?.decisionCount ?? 0)
-      : null;
   const textScale = useReaderTextScale();
   const updateView = useInspectorTabsStore((state) => state.updateView);
   const versionsQuery = useQuery(statuteVersionsOptions(payload.documentId));
@@ -117,14 +104,15 @@ export const ProvisionInspectorView = ({
     versions === undefined ? payload.versionCount : availableVersions.length;
   const today = Temporal.Now.plainDateISO(Temporal.Now.timeZoneId()).toString();
   const currentVersion = pickVersionAt(
-    availableVersions.filter(
-      (version) =>
-        resolveStatuteDisplayStatus({
-          status: version.status,
-          validFrom: version.versionValidFrom,
-          today,
-        }) === "current",
-    ),
+    availableVersions.filter((version) => {
+      const displayStatus = resolveStatuteDisplayStatus({
+        status: version.status,
+        validFrom: version.versionValidFrom,
+        today,
+      });
+      // The newest wording stays reachable where its status is not proved.
+      return displayStatus === "current" || displayStatus === "unknown";
+    }),
     today,
   );
   const selectedVersion = availableVersions.find(
@@ -166,27 +154,15 @@ export const ProvisionInspectorView = ({
     );
   };
   const openWordingComparison = useOpenWordingComparison(payload.anchorId);
-  // The citing list shows this read's failure and its retry; here it only
-  // seeds the chat's start, which goes without passages until it lands.
-  const leadingView = queryView(
-    useQuery(
-      topCitingDecisionsOptions({
-        anchor: payload.anchorId,
-        eli: payload.eli,
-        jurisdiction: payload.jurisdiction,
-      }),
-    ),
-  );
-  const leadingDecisions =
-    leadingView.type === "items" ? leadingView.items : [];
-  const summarizePreset = useProvisionSummaryPreset({
-    passages: leadingDecisions,
-    payload,
-  });
-  // The heading the provision's history is filed under, for the menu.
   const { anchor: historyAnchor } = useProvisionHistoryAnchor({
     anchorId: payload.anchorId,
     documentId: payload.documentId,
+  });
+  const citations = useProvisionCitations(payload);
+  // The list owns retry. Ask can start without passages until that read succeeds.
+  const summarizePreset = useProvisionSummaryPreset({
+    passages: optionalArray(citations.leadingQuery.data),
+    payload,
   });
   const panelRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
@@ -307,60 +283,36 @@ export const ProvisionInspectorView = ({
                 />
               )}
 
+              {/* Read off the wording's own record, so the notice stands with
+                  the text whether or not the version list has arrived. */}
+              {statute?.expressionKind === "promulgated" && (
+                <StatuteIneligibleVersionNotice version={statute} />
+              )}
+
               <ProvisionWording
                 anchorId={payload.anchorId}
                 documentId={payload.documentId}
                 highlightAnchorId={payload.highlightAnchorId}
               />
 
-              <ProvisionSection
-                count={citingCount}
-                title={t("caseLaw.viewer.citedBy")}
-              >
-                {(countsView.type === "error" ||
-                  (countsView.type === "items" &&
-                    countsView.refetchError !== undefined)) && (
-                  <div
-                    role="alert"
-                    className="text-muted-foreground flex items-center gap-2 text-xs"
-                  >
-                    {t("errors.actionFailed")}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        detached(
-                          countsView.retry(),
-                          "statutes.citation-counts-retry",
-                        )
-                      }
-                    >
-                      {t("common.retry")}
-                    </Button>
-                  </div>
-                )}
-                <ProvisionCitingDecisions
-                  anchorId={payload.anchorId}
-                  currentVersionValidFrom={
-                    selectedVersion?.versionValidFrom ??
-                    payload.versionValidFrom
-                  }
-                  filters={citingFilters}
-                  onFiltersChange={(filters) => {
-                    detached(
-                      navigate({
-                        to: ".",
-                        search: (previous) =>
-                          updateProvisionCitingSearch(previous, filters),
-                        replace: true,
-                      }),
-                      "statutes.citing-decisions-filters",
-                    );
-                  }}
-                  eli={payload.eli}
-                  jurisdiction={payload.jurisdiction}
-                />
-              </ProvisionSection>
+              <ProvisionCitingDecisions
+                citations={citations}
+                currentVersionValidFrom={
+                  selectedVersion?.versionValidFrom ?? payload.versionValidFrom
+                }
+                filters={citingFilters}
+                onFiltersChange={(filters) => {
+                  detached(
+                    navigate({
+                      to: ".",
+                      search: (previous) =>
+                        updateProvisionCitingSearch(previous, filters),
+                      replace: true,
+                    }),
+                    "statutes.citing-decisions-filters",
+                  );
+                }}
+              />
 
               <LibraryProvisionBacklinksSection
                 anchor={payload.anchorId}
@@ -564,27 +516,4 @@ const useProvisionSummaryPreset = ({
     label: t("statutes.provisionAskSummarize"),
     prompt: `${t("statutes.provisionAskSummarizePrompt", { subject })}${context}`,
   };
-};
-
-const ProvisionSection = ({
-  children,
-  title,
-  count = null,
-}: {
-  children: ReactNode;
-  title: string;
-  count?: number | null;
-}) => {
-  const format = useFormatter();
-  return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-        {title}
-        {count === null ? null : (
-          <span className="ms-2 tabular-nums">{format.number(count)}</span>
-        )}
-      </h3>
-      {children}
-    </section>
-  );
 };

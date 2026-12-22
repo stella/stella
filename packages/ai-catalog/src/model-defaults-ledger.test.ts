@@ -132,7 +132,6 @@ const LEGACY_MODES = {
     chat: DEFAULT_OMIT,
     reasoning: {
       type: "anthropic-thinking",
-      thinking: { type: "adaptive" },
       temperaturePolicy: "omit",
     },
     pdf: DEFAULT_OMIT,
@@ -222,6 +221,11 @@ const GENERATION_UPGRADES: Partial<
     chat: "gpt-6.2-sol",
     reasoning: "gpt-6.2-sol",
     pdf: "gpt-6.2-sol",
+  },
+  anthropic: {
+    chat: "claude-opus-5-6",
+    reasoning: "claude-opus-5-6",
+    pdf: "claude-opus-5-6",
   },
   mistral: {
     chat: "mistral-large-4",

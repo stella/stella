@@ -1,8 +1,12 @@
-import { PDF, PdfDict, PdfName, PdfStream } from "@libpdf/core";
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  PdfFixture,
+  pdfObjects,
+  pdfStream,
+} from "@stll/pdf-engine/test-fixture";
 
 import {
   type DocumentOcrPage,
@@ -27,13 +31,13 @@ const emptyFile = testScannedFile({
 });
 
 test("secondary font decoding restores only missing glyphs on the selected physical page", async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf.addPage({ width: 600, height: 800 });
   pdf
     .addPage({ width: 600, height: 800 })
     .drawText(printed, { x: 50, y: 700, size: 12 });
   const file = testScannedFile({
-    bytes: new Uint8Array(await pdf.save()).buffer,
+    bytes: new Uint8Array(pdf.bytes()).buffer,
     mimeType: PDF_MIME_TYPE,
   });
   const native = sample(2, damaged.replace("give ", "give\n"));
@@ -185,13 +189,7 @@ test("reordered OCR responses are never paired by array position", async () => {
 });
 
 test("uses a simple font's encoding when its Unicode map masks the leader glyph", async () => {
-  const pdf = PDF.create();
-  const page = pdf.addPage({ width: 600, height: 800 });
-  const stream = (source: string) =>
-    pdf.context.registry.register(
-      new PdfStream(new PdfDict(), new TextEncoder().encode(source)),
-    );
-  const map = stream(`begincmap
+  const map = pdfStream(`begincmap
 1 begincodespacerange
 <00> <FF>
 endcodespacerange
@@ -199,18 +197,17 @@ endcodespacerange
 <2E> <FFFD>
 endbfchar
 endcmap`);
-  const font = PdfDict.of({
-    Type: PdfName.of("Font"),
-    Subtype: PdfName.of("Type1"),
-    BaseFont: PdfName.of("Helvetica"),
-    Encoding: PdfName.of("WinAnsiEncoding"),
-    ToUnicode: map,
-  });
-  page.dict.set("Resources", PdfDict.of({ Font: PdfDict.of({ F1: font }) }));
   const row = "Administrative procedure .... 110";
-  page.dict.set("Contents", stream(`BT /F1 12 Tf 50 700 Td (${row}) Tj ET`));
+  const bytes = pdfObjects([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /ToUnicode 5 0 R >>",
+    map,
+    pdfStream(`BT /F1 12 Tf 50 700 Td (${row}) Tj ET`),
+  ]);
   const file = testScannedFile({
-    bytes: new Uint8Array(await pdf.save()).buffer,
+    bytes: bytes.buffer,
     mimeType: PDF_MIME_TYPE,
   });
   const original = sample(1, row.replaceAll(".", "\uFFFD"));

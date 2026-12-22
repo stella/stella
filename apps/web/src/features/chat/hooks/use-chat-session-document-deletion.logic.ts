@@ -6,11 +6,9 @@ import {
 } from "@/components/chat/chat-ui-tools";
 import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
 import { filesQueryRoot } from "@/lib/files/file-metadata-query.logic";
+import { invalidateEveryEntity } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 type ReconcileDocumentDeletionToolCallsOptions = {
-  entityKeys: {
-    all: (workspaceId: string) => readonly unknown[];
-  };
   handledToolCallIds: Set<string>;
   messages: readonly DocumentDeletionMessage[];
   contextMatterIds: readonly string[];
@@ -24,7 +22,6 @@ type ReconcileDocumentDeletionToolCallsOptions = {
 
 export const reconcileDocumentDeletionToolCalls = async ({
   contextMatterIds,
-  entityKeys,
   handledToolCallIds,
   messages,
   queryClient,
@@ -49,10 +46,10 @@ export const reconcileDocumentDeletionToolCalls = async ({
   }
 
   for (const affectedWorkspaceId of affectedWorkspaceIds) {
+    // The tool call names the document by a chat reference only, so any entity
+    // of the matter may be the one it changed.
     invalidations.push(
-      queryClient.invalidateQueries({
-        queryKey: entityKeys.all(affectedWorkspaceId),
-      }),
+      invalidateEveryEntity({ queryClient, workspaceId: affectedWorkspaceId }),
     );
   }
 

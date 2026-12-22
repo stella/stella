@@ -23,6 +23,7 @@ const copyAt = (
   ),
   appliedGeneration: "case_law_v11",
   instance,
+  languageGroupKey: null,
 });
 
 test("an index hit ranks at the instance its servable copy states", () => {
@@ -44,4 +45,21 @@ test("a field on the passage never overrides the copy's instance", () => {
     decision_instance: DECISION_INSTANCE.SECOND,
   });
   expect(row?.instance).toBeNull();
+});
+
+test("the group lookup starts from the published key even when the passage has another", () => {
+  const stored = {
+    ...HIT,
+    [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupKey]: "src:docket-1",
+    [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupShared]: true,
+  };
+  expect(
+    indexedCaseLawCandidateRow(copyAt(null), stored)?.languageGroupKey,
+  ).toBeNull();
+  expect(
+    indexedCaseLawCandidateRow(
+      { ...copyAt(null), languageGroupKey: "ECLI:XX:TEST:1" },
+      stored,
+    )?.languageGroupKey,
+  ).toBe("ECLI:XX:TEST:1");
 });

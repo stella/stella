@@ -157,7 +157,7 @@ function readPackageEntry(
         importName: `${manifest.entryPrefix}${index}Resource${resourceIndex}`,
         path: resource.path,
         sourcePath: toImportPath(
-          path.join(packageDir, ...resource.path.split("/")),
+          path.join(packageDir, resource.path),
           manifest,
         ),
       };

@@ -131,10 +131,82 @@ pub fn starting(marker: &MarkerRead, build: &str) -> StartMarker {
 struct Session {
   backend: Backend,
   marker: DevicePreference,
+  start: Start,
 }
 
+/// The start on the graphics card this session waits for.
+enum Start {
+  Settled,
+  /// Its marker replaced this one.
+  Unanswered(MarkerRead),
+  /// stella quits: no start counts any more.
+  Quitting,
+}
+
+impl Session {
+  fn before_start(&mut self) {
+    if matches!(self.start, Start::Quitting) {
+      return;
+    }
+    let before = read(&self.marker);
+    // A marker that was not written leaves the one before in place.
+    self.start = match self.marker.write(&starting(&before, BUILD).render()) {
+      Ok(()) => Start::Unanswered(before),
+      Err(error) => {
+        tracing::warn!(%error, "dictation GPU start marker could not be written");
+        Start::Settled
+      }
+    };
+  }
+
+  /// Settles the start, if one is unanswered, as `next`.
+  fn settle_start(&mut self, next: Start) -> Option<MarkerRead> {
+    match std::mem::replace(&mut self.start, next) {
+      Start::Unanswered(before) => Some(before),
+      Start::Quitting => {
+        self.start = Start::Quitting;
+        None
+      }
+      Start::Settled => None,
+    }
+  }
+
+  fn started(&mut self) {
+    self.settle_start(Start::Settled);
+    if let Err(error) = self.marker.remove() {
+      tracing::warn!(%error, "dictation GPU start marker could not be removed");
+    }
+  }
+
+  fn failed_start(&mut self) {
+    self.settle_start(Start::Settled);
+    self.backend = Backend::CpuForThisSession;
+  }
+
+  /// Puts back the marker an unanswered start replaced, once.
+  fn interrupted_start(&mut self, next: Start) {
+    let restored = match self.settle_start(next) {
+      None => return,
+      Some(MarkerRead::Absent) => self.marker.remove(),
+      Some(MarkerRead::Present(marker)) => self.marker.write(&marker.render()),
+      // Its bytes were never read; this counts the same.
+      Some(MarkerRead::Unreadable) => self.marker.write(
+        &StartMarker {
+          build: BUILD.to_string(),
+          crashed_starts: crashed_starts(&MarkerRead::Unreadable, BUILD),
+        }
+        .render(),
+      ),
+    };
+    if let Err(error) = restored {
+      tracing::warn!(%error, "dictation GPU start marker could not be restored");
+    }
+  }
+}
+
+static SESSION: OnceLock<Mutex<Session>> = OnceLock::new();
+
 fn session() -> &'static Mutex<Session> {
-  static SESSION: OnceLock<Mutex<Session>> = OnceLock::new();
   SESSION.get_or_init(|| {
     let marker = DevicePreference::in_app_data(MARKER_FILE_NAME);
     let backend = choose(support(), &read(&marker), BUILD);
@@ -143,7 +215,11 @@ fn session() -> &'static Mutex<Session> {
         "dictation runs on the processor: the graphics card crashed starting"
       );
     }
-    Mutex::new(Session { backend, marker })
+    Mutex::new(Session {
+      backend,
+      marker,
+      start: Start::Settled,
+    })
   })
 }
 
@@ -257,19 +333,12 @@ pub fn backend() -> Backend {
 
 /// Before a worker's first request on the graphics card.
 pub fn before_start() {
-  let session = lock();
-  let marker = starting(&read(&session.marker), BUILD);
-  if let Err(error) = session.marker.write(&marker.render()) {
-    tracing::warn!(%error, "dictation GPU start marker could not be written");
-  }
+  lock().before_start();
 }
 
 /// The worker answered its first request on the graphics card with text.
 pub fn started() {
-  let removed = lock().marker.remove();
-  if let Err(error) = removed {
-    tracing::warn!(%error, "dictation GPU start marker could not be removed");
-  }
+  lock().started();
 }
 
 /// The worker died, or answered without text, on its first request on the
@@ -277,7 +346,24 @@ pub fn started() {
 /// the processor.
 pub fn failed_start() {
   tracing::warn!("dictation worker failed starting on the graphics card");
-  lock().backend = Backend::CpuForThisSession;
+  lock().failed_start();
+}
+
+/// stella ended the worker during its first request on the graphics card:
+/// the start says nothing about the card.
+pub fn interrupted_start() {
+  lock().interrupted_start(Start::Settled);
+}
+
+/// stella quits and ended its workers. The marker is put back before this
+/// returns, as nothing may run after it. Without a session no worker ran.
+pub fn quit() {
+  if let Some(session) = SESSION.get() {
+    session
+      .lock()
+      .unwrap_or_else(|error| error.into_inner())
+      .interrupted_start(Start::Quitting);
+  }
 }
 
 /// A warm worker died, or answered without text, on a later request on the
@@ -397,6 +483,77 @@ mod tests {
     assert_eq!(retried.crashed_starts, 2);
     // Answered: the marker is removed, so the next start counts from none.
     assert_eq!(starting(&MarkerRead::Absent, THIS).crashed_starts, 1);
+  }
+
+  /// A session whose marker file holds `stored`, in a directory of its own.
+  fn session_with(stored: Option<&str>) -> (Session, std::path::PathBuf) {
+    let directory =
+      std::env::temp_dir().join(format!("stella-gpu-start-{}", uuid::Uuid::new_v4()));
+    let marker = DevicePreference::at(directory.join("marker"));
+    if let Some(stored) = stored {
+      marker.write(stored).unwrap();
+    }
+    let session = Session {
+      backend: Backend::Gpu,
+      marker,
+      start: Start::Settled,
+    };
+    (session, directory)
+  }
+
+  #[test]
+  fn a_start_stella_ended_puts_back_the_marker_it_replaced_once() {
+    let crashed_once = format!("{BUILD} 1");
+    for stored in [None, Some(crashed_once.as_str()), Some("0.0.1-other 5")] {
+      for next in [Start::Settled, Start::Quitting] {
+        let (mut session, directory) = session_with(stored);
+        session.before_start();
+        assert_ne!(session.marker.read().as_deref(), stored);
+        session.interrupted_start(next);
+        assert_eq!(session.marker.read().as_deref(), stored);
+
+        // The thread that waited on it says so too, after quitting did.
+        session.marker.write("0.0.1-later 1").unwrap();
+        session.interrupted_start(Start::Settled);
+        assert_eq!(session.marker.read().as_deref(), Some("0.0.1-later 1"));
+        std::fs::remove_dir_all(directory).unwrap();
+      }
+    }
+  }
+
+  #[test]
+  fn a_start_after_quitting_is_not_counted() {
+    let (mut session, _directory) = session_with(None);
+    session.interrupted_start(Start::Quitting);
+    session.before_start();
+    assert_eq!(session.marker.read(), None);
+  }
+
+  #[test]
+  fn a_crashed_start_is_not_undone_by_quitting_after_it() {
+    let (mut session, directory) = session_with(None);
+    session.before_start();
+    session.failed_start();
+    session.interrupted_start(Start::Quitting);
+    assert_eq!(session.marker.read(), Some(format!("{BUILD} 1")));
+    std::fs::remove_dir_all(directory).unwrap();
+  }
+
+  #[test]
+  fn a_start_whose_marker_was_not_written_erases_no_earlier_crash() {
+    let crashed_once = format!("{BUILD} 1");
+    let (mut session, directory) = session_with(Some(&crashed_once));
+    // A directory in the marker's place refuses the write; the marker is
+    // back before the start ends.
+    let marker = directory.join("marker");
+    session.marker.remove().unwrap();
+    crate::local_store::create_private_dir(&marker).unwrap();
+    session.before_start();
+    std::fs::remove_dir(&marker).unwrap();
+    session.marker.write(&crashed_once).unwrap();
+    session.interrupted_start(Start::Settled);
+    assert_eq!(session.marker.read(), Some(crashed_once));
+    std::fs::remove_dir_all(directory).unwrap();
   }
 
   #[test]

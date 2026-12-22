@@ -102,6 +102,6 @@ test("a disappeared completion snapshot cannot return prepared text", () => {
     checkDecisionTextCompletion(prepared.textEligibilityFingerprint, undefined),
   ).toEqual({
     type: "incomplete",
-    reason: "not_published",
+    reason: "not_served",
   });
 });

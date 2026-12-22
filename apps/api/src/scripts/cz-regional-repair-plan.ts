@@ -110,7 +110,9 @@ export type CzRegionalHeldIdentities = {
 
 /**
  * Where every item on a listing page stands. The four buckets partition the
- * page: an item lands in exactly one, and their sizes sum to the page's.
+ * page: an item lands in exactly one, and their sizes sum to the page's. A
+ * record the source rule keeps out of the corpus is missing here: only its
+ * document says so, and the repair's build reads it.
  */
 export type CzRegionalListingDiff = {
   missing: unknown[];

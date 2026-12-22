@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { templateRecipeRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -21,6 +22,7 @@ const config = {
     "the organization holds its maximum number of recipes.",
   permissions: { template: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: templateRecipeRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",

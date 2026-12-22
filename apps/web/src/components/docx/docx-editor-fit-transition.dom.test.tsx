@@ -255,12 +255,12 @@ test("a narrow real editor starts with a collapsed outline, fits the page, and o
       expect(pageWidth * editor.getZoom()).toBeGreaterThan(scrollWidth() - 40);
     });
 
-    const expand = mounted.container.querySelector<HTMLButtonElement>(
-      '[data-testid="folio-outline-expand"], [data-testid="toolbar-outline-toggle"]',
+    // The layout can settle while the lazy outline still shows its fallback.
+    const expand = await mounted.findByTestId(
+      row.dataset["folioOutline"] === "rail"
+        ? "folio-outline-expand"
+        : "toolbar-outline-toggle",
     );
-    if (!expand) {
-      throw new Error("Collapsed outline has no expansion control");
-    }
     fireEvent.click(expand);
     await waitFor(() => expect(row.dataset["folioOutline"]).toBe("expanded"));
     await resize();
@@ -269,7 +269,7 @@ test("a narrow real editor starts with a collapsed outline, fits the page, and o
     );
     // The explicit open state survives measurement; dismiss it before testing
     // automatic tier selection at the shared wide threshold.
-    fireEvent.click(mounted.getByRole("button", { name: /^Close$/u }));
+    fireEvent.click(await mounted.findByRole("button", { name: /^Close$/u }));
     await waitFor(() =>
       expect(row.dataset["folioOutline"]).not.toBe("expanded"),
     );
@@ -286,7 +286,7 @@ test("a narrow real editor starts with a collapsed outline, fits the page, and o
       expect(pageWidth * editor.getZoom()).toBeLessThanOrEqual(scrollWidth());
     });
     expect(
-      mounted.getByRole("button", { name: /^First section$/u }),
+      await mounted.findByRole("button", { name: /^First section$/u }),
     ).toBeTruthy();
   } finally {
     await act(async () => {

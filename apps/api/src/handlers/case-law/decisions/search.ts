@@ -31,13 +31,10 @@ import {
   SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PHASE_NOT_DUE,
   SEARCH_TOTAL_NOT_COUNTED,
   SEARCH_TOTAL_TYPE,
   searchPageEnd,
-  searchPageOutcome,
-  type SearchPaginationOutcome,
   type SearchPhaseCompletion,
   type SearchTotal,
 } from "@stll/api-contract/search";
@@ -56,6 +53,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 import { isUuid } from "@stll/uuid-codec";
 
+import { allOf } from "@/api/db/predicates";
 import {
   caseLawDecisionIdentifiers,
   caseLawSources,
@@ -122,6 +120,7 @@ import {
 } from "@/api/lib/case-law/court-weights";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { rowsAbsorbedIntoSql } from "@/api/lib/case-law/decision-absorption";
+import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import {
   DECISION_DATE_DIRECTIONS,
   type DecisionDatePosition,
@@ -180,6 +179,7 @@ import {
   decisionTypeKindSql,
 } from "@/api/lib/case-law/decision-type-filter-sql";
 import { classifiedDecisionTypeKind } from "@/api/lib/case-law/decision-type-kind";
+import { isWorkVersionSql } from "@/api/lib/case-law/decision-work";
 import {
   CASE_LAW_FILTER_SCOPE_BASIS,
   readCaseLawFilterScope,
@@ -188,7 +188,12 @@ import {
   reportCaseLawIncompleteAnswer,
   reportCaseLawSearchStops,
 } from "@/api/lib/case-law/incomplete-answer-telemetry";
-import { readPublicDecisionLanguageAlternatesByGroup } from "@/api/lib/case-law/language-alternates";
+import {
+  type DecisionWorkGroups,
+  type ReadDecisionWorkGroupsTogether,
+  readPublicDecisionLanguageAlternatesByGroup,
+  resolveRankingWorkGroups,
+} from "@/api/lib/case-law/language-alternates";
 import { readCaseLawSourceRegistry } from "@/api/lib/case-law/non-redistributable-sources";
 import {
   type CaseLawProvisionFilter,
@@ -346,7 +351,10 @@ import {
 } from "@/api/lib/legal-search/expansion";
 import type { FtsSearchConfig } from "@/api/lib/legal-search/fts-config";
 import { isCorpusIndexJurisdiction } from "@/api/lib/legal-search/index-naming";
-import { collapseByLanguageGroup } from "@/api/lib/legal-search/language-group-collapse";
+import {
+  collapseByLanguageGroup,
+  workGroupToken,
+} from "@/api/lib/legal-search/language-group-collapse";
 import {
   type LegalAlternatives,
   legalAlternativesExpander,
@@ -439,6 +447,7 @@ import {
   readWordsAtCopies,
   type RelaxedExclusions,
   relaxedFetchLimit,
+  relaxedPhaseOutcome,
   type RelaxedTopUpOutcome,
   relaxedTopUpOutcome,
   shouldRelaxCaseLawSearch,
@@ -1200,6 +1209,21 @@ export const caseLawSearchPlan = ({
     ) cb
   `;
 
+  // Check membership only for a pair that competes for the same slot.
+  // Anchor the probes to the inner sibling so a lone hit needs neither.
+  const sameWork = sql`sibling.language_group_key = m.language_group_key
+    AND ${isWorkVersionSql(
+      {
+        id: sql.raw("sibling.decision_id"),
+        languageGroupKey: sql.raw("sibling.language_group_key"),
+        language: sql.raw("sibling.language"),
+      },
+      {
+        id: sql.raw("m.decision_id"),
+        language: sql.raw("m.language"),
+      },
+    )}`;
+
   // Every matched language version, scored once. The page and the total both
   // read this set, so the representative rule below sees exactly what the
   // page does. `citation_authority` is carried out of the lateral rather than
@@ -1210,7 +1234,7 @@ export const caseLawSearchPlan = ({
     matched AS (
       SELECT
         d.id AS decision_id,
-        d.language_group_key,
+        d.language_group_key, d.language,
         ${match === "any" ? ftsSearch.coverage : sql`0`} AS term_coverage,
         ${sortKeyExpr} AS sort_key,
         cb.cnt AS citation_count,
@@ -1230,7 +1254,7 @@ export const caseLawSearchPlan = ({
       NOT EXISTS (
         SELECT 1
         FROM matched sibling
-        WHERE sibling.language_group_key = m.language_group_key
+        WHERE ${sameWork}
           AND ${
             match === "any"
               ? sql`(sibling.term_coverage, sibling.sort_key, sibling.decision_id) > (m.term_coverage, m.sort_key, m.decision_id)`
@@ -1301,13 +1325,6 @@ export const caseLawSearchPlan = ({
     OFFSET ${offset}
   `;
 
-  // Facets count judgments, not language versions: a multilingual decision
-  // contributes one to its court however many versions matched. The language
-  // facet is per version by definition, and a version is itself a decision.
-  const judgmentCountSql = sql`
-    count(distinct coalesce(d.language_group_key, d.id::text))::int
-  `;
-
   // Every facet is cross-filtered: it applies the request's other filters and
   // omits its own, so narrowing inside one facet never empties it.
   const facetFrom = sql`
@@ -1315,37 +1332,50 @@ export const caseLawSearchPlan = ({
     ${publicCaseLawDecisionJoin}
   `;
 
-  // Count distinct matched judgments directly without recomputing citation
-  // authority or ranking across every matched version.
+  // One representative per judgment in each bucket. The total is a
+  // single bucket, including when there are no matches.
+  const judgments = (bucket: SQL, filters: SQL) => sql`
+    WITH bucket_matches AS (
+      SELECT d.id AS decision_id, d.language_group_key, d.language, ${bucket} AS value
+      ${facetFrom}
+      WHERE ${filters}
+    )
+    SELECT m.value
+    FROM bucket_matches m
+    LEFT JOIN bucket_matches sibling
+      ON sibling.value = m.value
+     AND sibling.decision_id < m.decision_id
+     AND ${sameWork}
+    WHERE sibling.decision_id IS NULL
+  `;
   const countQuery = sql`
-    SELECT ${judgmentCountSql} AS total
-    ${facetFrom}
-    WHERE ${matchedPredicate}
+    SELECT count(*)::int AS total
+    FROM (${judgments(sql`true`, matchedPredicate)}) counted
   `;
 
   const courtFacetQuery = sql`
-    SELECT d.court AS value, ${judgmentCountSql} AS count
-    ${facetFrom}
-    WHERE ${matchPredicate}
+    SELECT value, count(*)::int AS count
+    FROM (${judgments(
+      sql`d.court`,
+      sql`${matchPredicate}
       ${countryFilter}
       ${provisionFilter}
       ${dateFromFilter}
       ${dateToFilter}
       ${typeFilter}
       ${sourceFilter}
-      ${languageFilter}
-    GROUP BY d.court
+      ${languageFilter}`,
+    )}) counted
+    GROUP BY 1
     ORDER BY count DESC
     LIMIT ${LIMITS.caseLawFacetCandidateBuckets}
   `;
 
-  // The year facet's own filter is the date range, so this one drops it.
-  // Undated decisions have no year to offer and are left out of the buckets.
   const yearFacetQuery = sql`
-    SELECT extract(year FROM d.decision_date)::int AS value,
-           ${judgmentCountSql} AS count
-    ${facetFrom}
-    WHERE ${matchPredicate}
+    SELECT value, count(*)::int AS count
+    FROM (${judgments(
+      sql`extract(year FROM d.decision_date)::int`,
+      sql`${matchPredicate}
       ${courtFilter}
       ${courtListFilter}
       ${countryFilter}
@@ -1353,21 +1383,18 @@ export const caseLawSearchPlan = ({
       ${typeFilter}
       ${sourceFilter}
       ${languageFilter}
-      AND d.decision_date IS NOT NULL
+      AND d.decision_date IS NOT NULL`,
+    )}) counted
     GROUP BY 1
     ORDER BY 1 DESC
     LIMIT ${LIMITS.caseLawYearFacetLimit}
   `;
 
-  // Grouped by canonical kind rather than by spelling: one kind is stated in
-  // several spellings (an abbreviation, a casing), and counting judgments per
-  // kind here, not summing per spelling, keeps a judgment whose language
-  // versions state the kind differently from being counted twice.
   const decisionTypeFacetQuery = sql`
-    SELECT ${decisionTypeKindSql(sql`d.decision_type`, body.country)} AS value,
-           ${judgmentCountSql} AS count
-    ${facetFrom}
-    WHERE ${matchPredicate}
+    SELECT value, count(*)::int AS count
+    FROM (${judgments(
+      decisionTypeKindSql(sql`d.decision_type`, body.country),
+      sql`${matchPredicate}
       ${courtFilter}
       ${courtListFilter}
       ${countryFilter}
@@ -1376,7 +1403,8 @@ export const caseLawSearchPlan = ({
       ${dateToFilter}
       ${sourceFilter}
       ${languageFilter}
-      AND d.decision_type IS NOT NULL
+      AND d.decision_type IS NOT NULL`,
+    )}) counted
     GROUP BY 1
     ORDER BY count DESC, value
     LIMIT ${LIMITS.caseLawFacetLimit}
@@ -1384,7 +1412,7 @@ export const caseLawSearchPlan = ({
 
   const sourceFacetQuery = sql`
     WITH source_matches AS NOT MATERIALIZED (
-      SELECT d.id, d.source_id, d.language_group_key
+      SELECT d.id AS decision_id, d.source_id, d.language_group_key, d.language
       ${facetFrom}
       WHERE ${matchPredicate}
         ${courtFilter}
@@ -1402,14 +1430,14 @@ export const caseLawSearchPlan = ({
       SELECT count(*)::int AS count
       FROM (
         SELECT 1
-        FROM source_matches matched
-        WHERE matched.source_id = source.id
+        FROM source_matches m
+        WHERE m.source_id = source.id
           AND NOT EXISTS (
             SELECT 1
             FROM source_matches sibling
-            WHERE sibling.source_id = matched.source_id
-              AND sibling.language_group_key = matched.language_group_key
-              AND sibling.id < matched.id
+            WHERE sibling.source_id = m.source_id
+              AND sibling.decision_id < m.decision_id
+              AND ${sameWork}
             -- Preserve the indexed sibling probe instead of flattening it
             -- into an anti-join that reads the entire matching set.
             LIMIT 1 OFFSET 0
@@ -1423,7 +1451,7 @@ export const caseLawSearchPlan = ({
   `;
 
   const languageFacetQuery = sql`
-    SELECT d.language AS value, count(distinct sd.decision_id)::int AS count
+    SELECT d.language AS value, count(distinct d.id)::int AS count
     ${facetFrom}
     WHERE ${matchPredicate}
       ${courtFilter}
@@ -1613,7 +1641,10 @@ const presentPostgresSearchPage = async ({
       courtTier: presentation.courtTier,
       country: String(row["country"]),
       language: String(row["language"]),
-      languageAlternates: alternatesByGroupKey.alternatesFor(languageGroupKey),
+      languageAlternates: alternatesByGroupKey.alternatesFor({
+        id: String(row["decision_id"]),
+        languageGroupKey,
+      }),
       decisionDate: rawDecisionDate(row["decision_date"]),
       decisionType: toNullableString(row["decision_type"]),
       decisionTypeKind: classifiedDecisionTypeKind(
@@ -1638,7 +1669,10 @@ const presentPostgresSearchPage = async ({
       // the hit to. Kept on both paths so the response shape does not depend
       // on which provider served it.
       anchorId: null,
-      citationCount: Number(row["citation_count"]) || 0,
+      citationCount: servedCitationCount({
+        country: String(row["country"]),
+        count: Number(row["citation_count"]) || 0,
+      }),
       citationAuthority: Number(row["citation_authority"]) || 0,
       // Whole-decision scoring has no passages to count, so the breadth
       // signal is the one match the decision itself is.
@@ -1926,7 +1960,7 @@ export const searchPostgresDecisions = async (
     interpretation,
     hitCount: hits.length,
     partialHitCount: relaxed ? hits.length : 0,
-    countsResultSet: isFirstPage,
+    countsResultSet: isFirstPage && nextCursor === null,
   });
   return projectCaseLawSearchResponse(
     {
@@ -1934,17 +1968,13 @@ export const searchPostgresDecisions = async (
       facets,
       total,
       nextCursor,
-      // The partial statement pages no further than its first page, so a
-      // partial page with rows past it stopped short of its results.
       phases: {
         scan: SEARCH_PAGINATION_COMPLETE,
         partialMatches: relaxed
-          ? {
-              state: "finished",
-              outcome: hasMore
-                ? SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET
-                : SEARCH_PAGINATION_COMPLETE,
-            }
+          ? relaxedPhaseOutcome(
+              { provider: "postgres", rows: hitsResult.length, slots: limit },
+              SEARCH_PAGINATION_COMPLETE,
+            )
           : SEARCH_PHASE_NOT_DUE,
       },
       pageReach: SEARCH_PAGE_REACH.REACHED,
@@ -2457,7 +2487,7 @@ const partitionProvisionRecords = async <
  * What blending a candidate needs, and nothing else. A request reads this for
  * every candidate the scan reaches — a few hundred of them — so every column
  * here is paid for a couple of hundred times to serve a page of ten. The
- * authority and the deciding court drive the blend, the group key folds the
+ * authority and the deciding court drive the blend, the work key folds the
  * language versions of one judgment. SQL evaluates eligibility for every
  * candidate so rehydration can account for exclusions before ranking.
  *
@@ -2523,14 +2553,14 @@ export const unresolvedCandidateDecisionRowsStatement = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         inArray(publishedCaseLawDecisions.id, ids),
         ...caseLawNonProvisionRowFilters(
           withoutProvision(body),
           generation,
           admission,
         ),
-      ),
+      ]),
     )
     // Bounds the content branch and keeps its subplans behind eligibility.
     .limit(ids.length)
@@ -2614,6 +2644,7 @@ export const servableCandidateRevisionsStatement = (
         sql<ProvisionLinkReadOutcome | null>`${provisionOutcomeForRow(body, undefined)}`.as(
           "provision_outcome",
         ),
+      languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
     })
     .from(publishedCaseLawDecisions)
     .innerJoin(
@@ -2621,14 +2652,14 @@ export const servableCandidateRevisionsStatement = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         inArray(publishedCaseLawDecisions.id, [...ids]),
         ...caseLawNonProvisionRowFilters(
           withoutProvision(body),
           generation,
           "indexed",
         ),
-      ),
+      ]),
     )
     .limit(ids.length)
     .as("servable_candidates");
@@ -2662,6 +2693,7 @@ export const servableCandidateRevisionsQuery = async (
                 appliedGeneration: row.appliedGeneration,
                 instance: row.instance,
                 provisionOutcome: row.provisionOutcome,
+                languageGroupKey: row.languageGroupKey,
               },
       };
     }),
@@ -2960,14 +2992,14 @@ export const unresolvedPageDecisionRowsStatement = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         inArray(publishedCaseLawDecisions.id, ids),
         ...caseLawNonProvisionRowFilters(
           withoutProvision(body),
           generation,
           admission,
         ),
-      ),
+      ]),
     )
     // Bounds the content branch and keeps its subplans behind eligibility.
     .limit(ids.length)
@@ -3100,6 +3132,10 @@ type RehydrateCaseLawCandidatesOptions = CorpusCandidateRankingInput & {
   generation: string;
   /** The request's record of rows read so far; only ids absent from it are read. */
   hydrated?: HydratedDecisionRows | undefined;
+  groups?: DecisionWorkGroups;
+  readGroupsTogether?: ReadDecisionWorkGroupsTogether;
+  timeGroupsRead?: TimeDbRead;
+  carryGroups?: boolean;
   /**
    * A generation that stores the ranking signals on every passage: the
    * candidate rows are the keyed read of the copies PostgreSQL serves plus
@@ -3289,6 +3325,10 @@ const rehydrateAdmitting = async (
     courtWeights,
     generation,
     hydrated = new Map(),
+    groups = new Map(),
+    readGroupsTogether,
+    timeGroupsRead = untimedDbRead,
+    carryGroups = true,
     indexed,
     timeDbRead = untimedDbRead,
     hitDispositions = createCorpusHitDispositionCounter(),
@@ -3296,6 +3336,17 @@ const rehydrateAdmitting = async (
     readTogether = readUnbatched,
   }: RehydrateCaseLawCandidatesOptions,
 ) => {
+  const resolveGroups = async () =>
+    await resolveRankingWorkGroups({
+      caseLawDb,
+      hydrated,
+      groups,
+      excludedGroups,
+      readGroupsTogether,
+      timeGroupsRead,
+      carry: carryGroups ? admission : "none",
+    });
+
   /** The ranking of every candidate whose row is known. */
   const rankHydrated = () => {
     const byId = new Map<string, CandidateDecisionRow>();
@@ -3344,12 +3395,11 @@ const rehydrateAdmitting = async (
     });
     const { representatives, groupTokenById } = collapseByLanguageGroup(
       ranked,
-      (hitId) => byId.get(hitId)?.languageGroupKey ?? null,
+      (hitId) => resolvedWorkKey(hitId, byId, groups),
     );
 
-    // No context travels with the ranking: what a page displays is read once
-    // the page is decided, for its ids only, so nothing the blend read has to
-    // be carried through the scan.
+    // The page reuses versions already read here. Its card fields are read
+    // separately for the decisions it emits.
     return {
       context: null,
       revisionById,
@@ -3363,16 +3413,18 @@ const rehydrateAdmitting = async (
         }
         return !excludedGroups.has(token);
       }),
-      groups: representatives.flatMap((hit) => {
-        if (!byId.get(hit.id)?.canRecur) {
-          return [];
-        }
-        const token = groupTokenById.get(hit.id);
-        if (token === undefined) {
-          return panic("Missing language group token for representative");
-        }
-        return [token];
-      }),
+      groups: !carryGroups
+        ? []
+        : representatives.flatMap((hit) => {
+            if (!byId.get(hit.id)?.canRecur) {
+              return [];
+            }
+            const token = groupTokenById.get(hit.id);
+            if (token === undefined) {
+              return panic("Missing language group token for representative");
+            }
+            return [token];
+          }),
     };
   };
 
@@ -3416,6 +3468,7 @@ const rehydrateAdmitting = async (
     for (const row of read.rows) {
       hydrated.set(String(row.id), row);
     }
+    await resolveGroups();
   } else if (admission === "indexed") {
     const readCopies =
       indexed.readServableCopies ??
@@ -3435,6 +3488,7 @@ const rehydrateAdmitting = async (
         countShared: indexed.countShared ?? (() => undefined),
         timeDbRead,
       });
+      await resolveGroups();
     };
     const lazy = indexed.lazy;
     if (lazy === undefined) {
@@ -3558,9 +3612,15 @@ export const decisionIdsByIdentitiesQuery = ({
   const armOf = (entry: DecisionIdentityRead, read: number) =>
     decisionIdsByIdentityQuery({ ...entry, country, read, tx });
   const [second, ...others] = rest.map((read, index) => armOf(read, index + 1));
-  return second === undefined
-    ? armOf(first, 0)
-    : unionAll(armOf(first, 0), second, ...others);
+  const firstArm = armOf(first, 0);
+  if (second === undefined) {
+    return firstArm;
+  }
+  let merged = unionAll(firstArm, second);
+  for (const arm of others) {
+    merged = unionAll(firstArm, arm);
+  }
+  return merged;
 };
 
 /**
@@ -3673,6 +3733,29 @@ export const findDecisionIdsByIdentity = async ({
   }
 };
 
+const resolvedWorkKey = (
+  id: string,
+  rows: HydratedDecisionRows,
+  groups: DecisionWorkGroups,
+) => {
+  const row = rows.get(id) ?? panic("A ranked decision has no row");
+  const key = row.languageGroupKey;
+  if (key === null) {
+    return null;
+  }
+  return groups.get(key)?.some((version) => version.id === id) === true
+    ? key
+    : null;
+};
+
+/** The works pinned decisions belong to, which the text scan leaves out. */
+const pinnedWorkGroups = (
+  pinSet: readonly RankedHit[],
+  rows: HydratedDecisionRows,
+  groups: DecisionWorkGroups,
+): string[] =>
+  pinSet.map(({ id }) => workGroupToken(id, resolvedWorkKey(id, rows, groups)));
+
 /** The language groups a page spans, for the alternates read. */
 const languageGroupKeysOf = (
   pageRanked: readonly RankedHit[],
@@ -3772,9 +3855,10 @@ export const decisionHitsPage = ({
         courtTier: presentation.courtTier,
         country: row.country,
         language: row.language,
-        languageAlternates: alternatesByGroupKey.alternatesFor(
-          row.languageGroupKey,
-        ),
+        languageAlternates: alternatesByGroupKey.alternatesFor({
+          id: row.id,
+          languageGroupKey: row.languageGroupKey,
+        }),
         decisionDate: row.decisionDate,
         decisionType: row.decisionType,
         decisionTypeKind: classifiedDecisionTypeKind(
@@ -3798,7 +3882,10 @@ export const decisionHitsPage = ({
         // document-granular generation, on unanchored fallback passages, and
         // on a decision the entry named outright.
         anchorId: passageIsCurrent ? (anchorIdById.get(hit.id) ?? null) : null,
-        citationCount: row.citationCount,
+        citationCount: servedCitationCount({
+          country: row.country,
+          count: row.citationCount,
+        }),
         // The blend's own input, reported beside the result it ranked.
         citationAuthority: hit.citationAuthority,
         matchingPassages: passageCountById.get(hit.id) ?? 1,
@@ -4523,20 +4610,18 @@ const topUpSignal = (
  * is reported, and its state goes back to the caller, so a page short of its
  * partial matches does not read as a complete one.
  */
-const settledRelaxedTopUp = <Hits extends { outcome: SearchPaginationOutcome }>(
+const settledRelaxedTopUp = <
+  Hits extends { completion: SearchPhaseCompletion },
+>(
   outcome: RelaxedTopUpOutcome<Hits> | null,
-  none: Hits,
-): { value: Hits; completion: SearchPhaseCompletion } => {
+) => {
+  const none = { hits: [], scan: emptyCorpusIndexScan() };
   if (outcome === null) {
-    return { value: none, completion: SEARCH_PHASE_NOT_DUE };
+    return { ...none, completion: SEARCH_PHASE_NOT_DUE };
   }
   switch (outcome.type) {
     case "read":
-      // Its own scan's stop is the phase's: finished is not complete.
-      return {
-        value: outcome.value,
-        completion: { state: "finished", outcome: outcome.value.outcome },
-      };
+      return outcome.value;
     case "degraded":
       // Its budget ran out, as a bounded optional step may: an incomplete
       // answer, counted, and not an error.
@@ -4545,7 +4630,7 @@ const settledRelaxedTopUp = <Hits extends { outcome: SearchPaginationOutcome }>(
         reason: "relaxed_top_up_skipped",
         count: 1,
       });
-      return { value: none, completion: { state: "skipped" } };
+      return { ...none, completion: { state: "skipped" } as const };
     case "skipped":
       observeFailure(outcome.error, { sink: RELAXED_TOP_UP_SKIPPED_SINK });
       reportCaseLawIncompleteAnswer({
@@ -4553,7 +4638,7 @@ const settledRelaxedTopUp = <Hits extends { outcome: SearchPaginationOutcome }>(
         reason: "relaxed_top_up_skipped",
         count: 1,
       });
-      return { value: none, completion: { state: "skipped" } };
+      return { ...none, completion: { state: "skipped" } as const };
     default:
       outcome satisfies never;
       return panic("Unhandled relaxed top-up outcome");
@@ -4708,10 +4793,7 @@ export type CaseLawDecisionReads = {
     CandidateDecisionRowsRead
   >;
   pageRows: TurnBatchedRead<SafeId<"caseLawDecision">, PageDecisionRowsRead>;
-  alternates: TurnBatchedRead<
-    string,
-    Awaited<ReturnType<typeof readPublicDecisionLanguageAlternatesByGroup>>
-  >;
+  alternates: ReadDecisionWorkGroupsTogether;
 };
 
 const answerCorpusIndexSearch = async (
@@ -4779,6 +4861,7 @@ const answerCorpusIndexSearch = async (
   // whose index copy is not current. Together they count the candidates the
   // whole request read, once each.
   const hydrated: HydratedDecisionRows = new Map();
+  const groups: DecisionWorkGroups = new Map();
   const servable: ServableCaseLawCopies = new Map();
   // Candidates whose copy a sibling phrasing's read answered.
   let candidatesShared = 0;
@@ -5003,8 +5086,14 @@ const answerCorpusIndexSearch = async (
   const identityRole = searchIdentityRole(intent, {
     paging: parsedCursor !== null,
   });
+  // The pinned decisions are a page of what the reference names, the same
+  // set on the first page and on every offset page: the first shows them,
+  // and the text scan of each starts out leaving their works out, which a
+  // cursor then carries. A named decision past them stays a text result. A
+  // page that pins reads no cursor (`searchIdentityRole`), so the pinned
+  // works are all its scan starts out without.
   let pinned: readonly RankedHit[] = [];
-  let pinnedIds: ReadonlySet<string> = new Set();
+  let scanStartGroups: string[] | undefined;
   let namedCopies: KeyJudgedCopies = new Map();
   if (intent.type === "identifier" && identityRole !== "none") {
     trace.phase = "identity";
@@ -5075,12 +5164,7 @@ const answerCorpusIndexSearch = async (
       };
     }
     const ids = named.value;
-    if (identityRole === "pin") {
-      // Every page drops them from the text ranking, so a pinned decision
-      // never shows twice.
-      pinnedIds = new Set(ids.map(String));
-    }
-    if (ids.length > 0 && (identityRole === "answer" || isFirstPage)) {
+    if (ids.length > 0) {
       const identityRanking = await stages.time(
         CASE_LAW_SEARCH_STAGE.identity,
         async () =>
@@ -5095,6 +5179,11 @@ const answerCorpusIndexSearch = async (
             courtWeights,
             generation,
             hydrated: namedHydrated,
+            groups,
+            carryGroups: identityRole === "pin",
+            readGroupsTogether: callScope.rows.alternates,
+            timeGroupsRead: async (run) =>
+              await dbTimer.time(CASE_LAW_SEARCH_DB_READ.alternates, run),
             excludedGroups: new Set(parsedCursor?.excludedGroups),
             timeDbRead: async (run) =>
               await dbTimer.time(CASE_LAW_SEARCH_DB_READ.candidates, run),
@@ -5108,18 +5197,22 @@ const answerCorpusIndexSearch = async (
         offset,
         ranked: identityRanking.ranked,
       });
-      reportCaseLawIncompleteAnswer({
-        surface: "search",
-        reason: "identity_row_dropped",
-        count: countDroppedIdentityCandidates({
-          candidateCount: ids.length,
-          rehydratedCandidateCount: identityRanking.rehydratedCandidateCount,
-          offset,
-          limit,
-        }),
-      });
+      if (identityRole === "answer" || isFirstPage) {
+        reportCaseLawIncompleteAnswer({
+          surface: "search",
+          reason: "identity_row_dropped",
+          count: countDroppedIdentityCandidates({
+            candidateCount: ids.length,
+            rehydratedCandidateCount: identityRanking.rehydratedCandidateCount,
+            offset,
+            limit,
+          }),
+        });
+      }
       if (identityRole === "pin") {
-        pinned = identityRanking.ranked.slice(0, limit);
+        const pinSet = identityRanking.ranked.slice(0, limit);
+        scanStartGroups = pinnedWorkGroups(pinSet, namedHydrated, groups);
+        pinned = isFirstPage ? pinSet : [];
       } else if (identityAnswer.type === "answer") {
         const identityPage = identityAnswer.page;
         const identityRows = await stages.time(
@@ -5149,6 +5242,7 @@ const answerCorpusIndexSearch = async (
           await readPublicDecisionLanguageAlternatesByGroup({
             caseLawDb,
             languageGroupKeys: languageGroupKeysOf(identityPage, byId),
+            groups,
             readTogether: callScope.rows.alternates,
           });
         endIdentityAlternates();
@@ -5217,6 +5311,7 @@ const answerCorpusIndexSearch = async (
       };
     }
   }
+  const pinnedIds = new Set(pinned.map(({ id }) => id));
 
   // Scoped query → that country's index, plus a jurisdiction clause when that
   // index holds other countries; unscoped → every index of the generation a
@@ -5414,6 +5509,7 @@ const answerCorpusIndexSearch = async (
       limit: pageLimit,
       order: corpusSearchOrder(sort),
       parsedCursor,
+      excludedGroups: scanStartGroups,
       skip: offset,
       scanTransport: caseLawScanTransport(sort),
       rankingMode,
@@ -5450,6 +5546,7 @@ const answerCorpusIndexSearch = async (
         candidates,
         {
           excludedGroups,
+          carryGroups,
           selectAppliedCandidates,
           appliedProjections,
           scannedUpperScores,
@@ -5479,6 +5576,11 @@ const answerCorpusIndexSearch = async (
           courtWeights,
           generation,
           hydrated,
+          groups,
+          carryGroups,
+          readGroupsTogether: callScope.rows.alternates,
+          timeGroupsRead: async (run) =>
+            await dbTimer.time(CASE_LAW_SEARCH_DB_READ.alternates, run),
           indexed: indexRanking.fromIndex
             ? {
                 appliedProjections,
@@ -5501,8 +5603,8 @@ const answerCorpusIndexSearch = async (
               ranked: ranking.ranked.filter(
                 (hit) =>
                   !relaxed.omit.ids.has(hit.id) &&
-                  !relaxed.omit.languageGroupKeys.has(
-                    hydrated.get(hit.id)?.languageGroupKey ?? "",
+                  !relaxed.omit.workGroupKeys.has(
+                    resolvedWorkKey(hit.id, hydrated, groups) ?? "",
                   ),
               ),
             };
@@ -5623,7 +5725,6 @@ const answerCorpusIndexSearch = async (
   const facetsAndTotal = facetsRead(facetsOutcome);
   const pageRanked = withPinnedDecisions({
     pinned,
-    pinnedIds,
     ranked: searchPage.pageRanked,
   });
 
@@ -5770,6 +5871,7 @@ const answerCorpusIndexSearch = async (
     readPublicDecisionLanguageAlternatesByGroup({
       caseLawDb,
       languageGroupKeys: languageGroupKeysOf(pageRanked, byId),
+      groups,
       readTogether: callScope.rows.alternates,
     }),
     async (stopped) =>
@@ -5829,7 +5931,10 @@ const answerCorpusIndexSearch = async (
       return Result.ok({
         hits: [],
         scan: emptyCorpusIndexScan(),
-        outcome: SEARCH_PAGINATION_COMPLETE,
+        completion: {
+          state: "finished",
+          outcome: SEARCH_PAGINATION_COMPLETE,
+        } as const,
       });
     }
     const needed = limit - page.hits.length;
@@ -5840,10 +5945,14 @@ const answerCorpusIndexSearch = async (
         signal: stepSignal,
         omit: {
           ids: new Set(pageRanked.map((hit) => hit.id)),
-          languageGroupKeys: new Set(
+          workGroupKeys: new Set(
             pageRanked.flatMap((hit) => {
-              const key = hydrated.get(hit.id)?.languageGroupKey;
-              return key === null || key === undefined ? [] : [key];
+              const key = resolvedWorkKey(
+                hit.id,
+                pinnedIds.has(hit.id) ? namedHydrated : hydrated,
+                groups,
+              );
+              return key === null ? [] : [key];
             }),
           ),
         },
@@ -5922,6 +6031,7 @@ const answerCorpusIndexSearch = async (
       {
         caseLawDb,
         languageGroupKeys: languageGroupKeysOf(ranked, relaxedById),
+        groups,
         readTogether: callScope.rows.alternates,
       },
     );
@@ -5947,13 +6057,15 @@ const answerCorpusIndexSearch = async (
     return Result.ok({
       hits: relaxedHitsPage.hits,
       scan: sumCorpusIndexScans(relaxedPage.scan, coverageScan),
-      // The relaxed scan's own stop: a page cut at its exclusion budget, or
-      // one that read empty, is not the end of the partial matches.
-      outcome: searchPageOutcome({
-        hitCount: relaxedHitsPage.hits.length,
-        nextCursor: null,
-        outcome: relaxedPage.paginationOutcome,
-      }),
+      completion: relaxedPhaseOutcome(
+        {
+          provider: "index",
+          candidates: relaxedPage.pageRanked.length,
+          shown: ranked.length,
+          nextCursor: relaxedPage.nextCursor,
+        },
+        relaxedPage.paginationOutcome,
+      ),
     });
   };
   // Which word is the rare one, said whenever fewer decisions than the page
@@ -6084,14 +6196,8 @@ const answerCorpusIndexSearch = async (
         timedArm("countsMs", readCountsIfDue, earlyCounts?.startedAt),
       ]),
   );
-  const { value: relaxed, completion: partialMatches } = settledRelaxedTopUp(
-    relaxedOutcome,
-    {
-      hits: [],
-      scan: emptyCorpusIndexScan(),
-      outcome: SEARCH_PAGINATION_COMPLETE,
-    },
-  );
+  const relaxed = settledRelaxedTopUp(relaxedOutcome);
+  const partialMatches = relaxed.completion;
   const { counts: termDecisionCounts, parts: answerParts } = settleAnswerParts({
     counts: countsOutcome,
     facets: facetsOutcome,
@@ -6497,7 +6603,7 @@ const provisionDecisionPageQuery = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         inArray(publishedCaseLawDecisions.id, decisionIds),
         ...caseLawNonProvisionRowFilters(
           withoutProvision(body),
@@ -6505,9 +6611,9 @@ const provisionDecisionPageQuery = (
           "indexed",
         ),
         after,
-      ),
+      ]),
     )
-    .orderBy(...orderBy)
+    .orderBy(() => [...orderBy])
     .limit(limit);
 
 type BroadProvisionBody = SearchDecisionsBody & {
@@ -6579,7 +6685,7 @@ export const provisionDecisionWalkQuery = (
     })
     .from(publishedCaseLawDecisions)
     .where(and(eq(publishedCaseLawDecisions.country, body.country), after))
-    .orderBy(...orderBy)
+    .orderBy(() => [...orderBy])
     .limit(budget)
     .as("ranked");
   // One filter check per pulled row, and one link probe per row the filters
@@ -6601,10 +6707,10 @@ export const provisionDecisionWalkQuery = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         sql`${publishedCaseLawDecisions.id} = ${ranked.id}`,
         ...broadCandidateFilters(body, generation),
-      ),
+      ]),
     )
     .limit(1)
     .as("probe");
@@ -6622,9 +6728,9 @@ export const provisionDecisionWalkQuery = (
     .where(
       sql`(${probe.provisionOutcome} ->> 'type' <> 'noMatch' OR ${ranked.ordinal} = ${budget})`,
     )
-    .orderBy(
+    .orderBy(() => [
       ...provisionRankOrderBy({ ...rank, key: ranked.rankKey }, ranked.id),
-    )
+    ])
     .limit(stopAfter);
 };
 
@@ -6692,10 +6798,10 @@ export const provisionDecisionProbeQuery = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         ...broadCandidateFilters(body, generation),
         eq(publishedCaseLawDecisions.id, decisionId),
-      ),
+      ]),
     )
     .limit(1);
 

@@ -59,7 +59,7 @@ export const createDesktopMatterCandidatesEndpoint = (
                   eq(workspaces.status, WORKSPACE_STATUS.active),
                 ),
               )
-              .orderBy(...matterCandidateRanking(signals)),
+              .orderBy(() => [...matterCandidateRanking(signals)]),
             {
               limit: DESKTOP_ACTIVITY_REVIEW_LIMIT,
               cursorForItem: ({ id }) => String(id),

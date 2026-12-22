@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { pushEach } from "@stll/collections";
+
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import {
   trackedPaths,
@@ -19,6 +21,7 @@ import {
   matchesGeneratedGlob,
   orderGenerators,
 } from "./generated-files";
+import { submodulePaths } from "./submodule-paths.ts";
 
 const ROOT = new URL("..", import.meta.url);
 
@@ -271,8 +274,9 @@ const commandModules = (command: readonly string[], base = "."): string[] => {
     if (/\.[cm]?[jt]sx?$/u.test(target)) {
       modules.push(path.posix.join(directory, target));
     } else {
-      modules.push(
-        ...commandModules([packageScript(directory, target)], directory),
+      pushEach(
+        modules,
+        commandModules([packageScript(directory, target)], directory),
       );
     }
   }
@@ -291,8 +295,9 @@ const commandModules = (command: readonly string[], base = "."): string[] => {
     if (/\.[cm]?[jt]sx?$/u.test(name)) {
       modules.push(path.posix.normalize(path.posix.join(directory, name)));
     } else {
-      modules.push(
-        ...commandModules([packageScript(directory, name)], directory),
+      pushEach(
+        modules,
+        commandModules([packageScript(directory, name)], directory),
       );
     }
   }
@@ -338,8 +343,9 @@ const commandModules = (command: readonly string[], base = "."): string[] => {
         panic(`Census cannot resolve the command: ${joined}`);
       }
       const directory = workspaceDirectory(name);
-      modules.push(
-        ...commandModules([packageScript(directory, script)], directory),
+      pushEach(
+        modules,
+        commandModules([packageScript(directory, script)], directory),
       );
       continue;
     }
@@ -678,30 +684,6 @@ export const affectedCheckedGenerators = (
   );
 };
 
-/** The paths `.gitmodules` declares. */
-const submodulePaths = (root: string): readonly string[] => {
-  const config = path.join(root, ".gitmodules");
-  if (!existsSync(config)) {
-    return [];
-  }
-  const paths: string[] = [];
-  for (const rawLine of readFileSync(config, "utf-8").split("\n")) {
-    const line = rawLine.trim();
-    if (!line.startsWith("path")) {
-      continue;
-    }
-    const rest = line.slice("path".length).trimStart();
-    if (!rest.startsWith("=")) {
-      continue;
-    }
-    const value = rest.slice(1).trim();
-    if (value !== "") {
-      paths.push(value);
-    }
-  }
-  return paths;
-};
-
 /** What to do when a check runs a file of a submodule that is not there. */
 export const missingSubmodule = (
   { check }: Generator,
@@ -955,7 +937,7 @@ const guardB = async () => {
     }
     return result;
   });
-  failures.push(...unavailable);
+  pushEach(failures, unavailable);
   if (failures.length > 0) {
     panic(
       `Generator checks failed:\n${failures.map(({ id, failure }) => `${id}: ${failure}`).join("\n")}`,

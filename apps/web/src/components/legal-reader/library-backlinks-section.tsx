@@ -16,7 +16,7 @@ import { queryView } from "@/lib/query-view.logic";
 
 type BacklinkItem = {
   editionId: string;
-  editionLabel: string;
+  editionLabel: string | null;
   matchKind: string;
   occurrenceCount: number;
   sectionId: string;
@@ -69,9 +69,11 @@ const LibraryBacklinksList = ({
               <TruncatedText className="text-muted-foreground">
                 {item.sectionTitle}
               </TruncatedText>
-              <TruncatedText className="text-muted-foreground">
-                {item.editionLabel}
-              </TruncatedText>
+              {item.editionLabel ? (
+                <TruncatedText className="text-muted-foreground">
+                  {item.editionLabel}
+                </TruncatedText>
+              ) : null}
             </Link>
           </li>
         ))}

@@ -46,8 +46,9 @@ const setup = () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  const first = Promise.withResolvers<undefined>();
-  const second = Promise.withResolvers<undefined>();
+  // Resolved with a response to answer that save with it.
+  const first = Promise.withResolvers<Response | undefined>();
+  const second = Promise.withResolvers<Response | undefined>();
   const detail = Promise.withResolvers<Response>();
   const writes: unknown[] = [];
   globalThis.fetch = Object.assign(
@@ -70,8 +71,10 @@ const setup = () => {
         return new Response(null, { status: 404 });
       }
       writes.push(await request.json());
-      await (writes.length === 1 ? first.promise : second.promise);
-      return Response.json({});
+      const answer = await (writes.length === 1
+        ? first.promise
+        : second.promise);
+      return answer ?? Response.json({});
     },
     { preconnect: originalFetch.preconnect },
   );
@@ -218,6 +221,78 @@ for (const initial of [12, null]) {
     }
   });
 }
+for (const { type, typed, sent, stored } of [
+  {
+    type: "text",
+    typed: "Signed by both parties",
+    sent: { type: "text", version: 1, value: "Signed by both parties" },
+    stored: { type: "text", version: 1, value: "Unsigned" },
+  },
+  {
+    type: "int",
+    typed: "19",
+    sent: { type: "int", version: 1, value: 19, currency: null },
+    stored: { type: "int", version: 1, value: 12, currency: null },
+  },
+] as const) {
+  test(`a refused ${type} save reopens the cell with what was typed, also after a remount`, async () => {
+    const { cell, client, detail, first, second, writes } = setup();
+    const column = {
+      ...property,
+      content: { version: 1, type },
+    } satisfies WorkspaceProperty;
+    const other = {
+      ...property,
+      id: toSafeId<"property">(Bun.randomUUIDv7()),
+    } satisfies WorkspaceProperty;
+    const cells = (view: string) => (
+      <>
+        {cell(view, column, stored)}
+        {cell("other", other, {
+          type: "int",
+          version: 1,
+          value: 7,
+          currency: null,
+        })}
+      </>
+    );
+    detail.resolve(
+      Response.json({ fields: [{ propertyId: column.id, content: stored }] }),
+    );
+    const ui = render(cells("table"));
+    const storedText = String(stored.value);
+    try {
+      fireEvent.click(ui.getByRole("button", { name: storedText }));
+      const editor = await ui.findByDisplayValue(storedText);
+      fireEvent.change(editor, { target: { value: typed } });
+      fireEvent.blur(editor);
+      await waitFor(() => expect(writes).toHaveLength(1));
+
+      fireEvent.click(ui.getByRole("button", { name: "7" }));
+      const editedNow = ui.getByDisplayValue("7");
+      first.resolve(Response.json({ message: "Refused" }, { status: 409 }));
+      await ui.findByDisplayValue(typed);
+      expect(document.activeElement === editedNow).toBe(true);
+
+      ui.rerender(cells("inspector"));
+      const reopened = ui.getByDisplayValue(typed);
+      fireEvent.blur(reopened);
+      await waitFor(() => expect(writes).toHaveLength(2));
+      expect(writes.at(1)).toMatchObject({ content: sent });
+      second.resolve(Response.json({ message: "Refused" }, { status: 409 }));
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+
+      fireEvent.keyDown(await ui.findByDisplayValue(typed), { key: "Escape" });
+      await ui.findByRole("button", { name: storedText });
+      expect(ui.queryByDisplayValue(typed)).toBeNull();
+    } finally {
+      first.resolve(undefined);
+      second.resolve(undefined);
+      client.clear();
+    }
+  });
+}
+
 test("selecting a second tag before the first save settles keeps both selections", async () => {
   const { cell, client, first, second, writes, entityId } = setup();
   const column = {
@@ -254,20 +329,66 @@ test("selecting a second tag before the first save settles keeps both selections
     expect(writes).toHaveLength(1);
     first.resolve(undefined);
     await waitFor(() => expect(writes).toHaveLength(2));
-    const final = tags("Draft", "Review", "Urgent");
+    // Each save names only its own change, so an option another person added
+    // to the cell meanwhile is not in question.
     expect(writes).toEqual(
-      [tags("Draft", "Review"), final].map((content) => ({
+      ["Review", "Urgent"].map((option) => ({
         entityId,
         propertyId: property.id,
-        content,
+        content: {
+          type: "multi-select-change",
+          version: 1,
+          added: [option],
+          removed: [],
+        },
       })),
     );
-    ui.rerender(cell("table", column, final));
+    ui.rerender(cell("table", column, tags("Draft", "Review", "Urgent")));
     second.resolve(undefined);
     await waitFor(() => expect(client.isMutating()).toBe(0));
   } finally {
     first.resolve(undefined);
     second.resolve(undefined);
+    client.clear();
+  }
+});
+
+test("a saved edit refreshes the edited item and the lists, not other open items", async () => {
+  const { cell, client, first, writes, entityId } = setup();
+  const otherEntityId = Bun.randomUUIDv7();
+  const { workspaceId } = property;
+  const readers = {
+    edited: entitiesKeys.detail(workspaceId, entityId),
+    editedVersions: entitiesKeys.versions(workspaceId, entityId),
+    list: entitiesKeys.window({ workspaceId, filters: [], sorts: [] }),
+    unrelated: entitiesKeys.detail(workspaceId, otherEntityId),
+  };
+  for (const queryKey of Object.values(readers)) {
+    client.setQueryData(queryKey, { seeded: true });
+  }
+  const ui = render(
+    cell("table", property, {
+      type: "int",
+      version: 1,
+      value: 12,
+      currency: null,
+    }),
+  );
+  try {
+    fireEvent.click(ui.getByRole("button"));
+    const input = ui.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "19" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    first.resolve(undefined);
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(
+      Object.entries(readers).flatMap(([name, queryKey]) =>
+        client.getQueryState(queryKey)?.isInvalidated ? [name] : [],
+      ),
+    ).toEqual(["edited", "editedVersions", "list"]);
+  } finally {
+    first.resolve(undefined);
     client.clear();
   }
 });

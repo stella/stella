@@ -15,7 +15,10 @@ import {
 } from "@/lib/analytics/action-failure";
 import { telemetryErrorType } from "@/lib/analytics/error-diagnostics";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { resetReportedErrorsForTests } from "@/lib/analytics/reported-error";
+import {
+  isReportedError,
+  resetReportedErrorsForTests,
+} from "@/lib/analytics/reported-error";
 import { BoundedSet } from "@/lib/bounded-set";
 import type { DetachedOperationId } from "@/lib/detached";
 import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
@@ -23,6 +26,7 @@ import {
   APIError,
   apiFieldIssueMessage,
   isCancellation,
+  isUnconfirmedWriteError,
 } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { providerDiagnosticFromThrown } from "@/lib/errors/provider-diagnostic";
@@ -32,6 +36,16 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 
 import { notifySsoSignInRequired } from "./sso-sign-in-required";
 import { notifyTwoFactorSetupRequired } from "./two-factor-setup-required";
+
+/**
+ * Metadata of a mutation that reports each of its failures itself, with its
+ * own handler scope. The mutation cache leaves those failures to it.
+ */
+export const REPORTS_OWN_FAILURE = { failureReport: "mutation" } as const;
+
+export const reportsOwnFailure = (
+  meta: Readonly<Record<string, unknown>> | undefined,
+): boolean => meta?.["failureReport"] === REPORTS_OWN_FAILURE.failureReport;
 
 type UserErrorToastOptions = Omit<
   Parameters<typeof stellaToast.add>[0],
@@ -97,7 +111,7 @@ export const reportUserVisibleError = (
   routeTemplate: string | undefined,
   { notice, occurrence }: UserVisibleErrorReportOptions = {},
 ): void => {
-  if (error === undefined || error === null) {
+  if (error === undefined || error === null || isReportedError(error)) {
     return;
   }
   const reportable = error;
@@ -210,9 +224,7 @@ export const notifyUserError = <Cause>(
   // handlers; raw fetch and SDK errors also need to emit the same notice here.
   const refusal = actionAdmissionOutcome(error);
   const title =
-    unconfirmedWriteMessage !== undefined &&
-    APIError.is(error) &&
-    (error.transportKind === "network" || error.transportKind === "timeout")
+    unconfirmedWriteMessage !== undefined && isUnconfirmedWriteError(error)
       ? unconfirmedWriteMessage
       : userErrorFromThrown(error, fallback);
   reportUserVisibleError(error, feature, routeTemplate, {

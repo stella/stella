@@ -4,6 +4,7 @@ import { panic } from "better-result";
 import {
   DOCX_REVIEW_OPERATIONS_KEY,
   DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE,
+  DOCX_SUGGESTION_SURFACE,
   type DocxSuggestionSurface,
 } from "@stll/api-contract/chat-docx-suggestions";
 import {
@@ -180,6 +181,13 @@ export const createFolioAgentDocTools = () => {
 };
 
 /**
+ * The one operation rule Folio states only as a schema union, which the
+ * provider-safe projection leaves out.
+ */
+export const HARD_PAGE_BREAK_RULE =
+  'An insert with `hardPageBreak` still needs `text`, set to "".';
+
+/**
  * The `suggest_changes` tool shaped for one review surface. Queue-only on
  * both client surfaces (the bridge never writes), hence no approval gate:
  * the meaningful human gate is the per-suggestion Accept, not a chat-level
@@ -208,8 +216,8 @@ export const createSuggestChangesTools = (surface: DocxSuggestionSurface) => {
   return {
     [SUGGEST_CHANGES_TOOL_NAME]: toolDefinition({
       name: SUGGEST_CHANGES_TOOL_NAME,
-      description: `Propose edits to the document body only for human review. Copy block ids and precondition.blockTextHash from the latest document snapshot. Nothing is applied until accepted.
-${describeSuggestChangesCapabilities(DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[surface])}`,
+      description: `Propose edits to the document body only for human review. Copy block ids and precondition.blockContentHash from the latest document snapshot. Nothing is applied until accepted.
+${describeSuggestChangesCapabilities(DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[surface])}${surface === DOCX_SUGGESTION_SURFACE.fileOverlay ? `\n${HARD_PAGE_BREAK_RULE}` : ""}`,
       inputSchema: {
         ...inputSchema,
         properties: {

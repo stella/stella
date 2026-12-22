@@ -608,7 +608,9 @@ const chainFrom = (context: RuleContext, start: AstNode, depth = 0): Chain => {
         continue;
       }
       const continued = chainFrom(context, identifier, depth + 1);
-      calls.push(...continued.calls);
+      for (const item of continued.calls) {
+        calls.push(item);
+      }
       escapes ||= continued.escapes;
     }
     return { calls, escapes };

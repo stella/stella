@@ -1,0 +1,9 @@
+{
+  "name": "prepare_feedback",
+  "nameChars": 16,
+  "descriptionChars": 693,
+  "inputSchemaChars": 2079,
+  "totalChars": 2788,
+  "estimatedTokens": 1103,
+  "modelVisibleTokens": 1103
+}

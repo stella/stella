@@ -1,7 +1,11 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
+
+import { resultTx } from "@/api/db/safe-db";
 import { timeEntries, timeTimers } from "@/api/db/schema";
+import { timerRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import {
@@ -11,9 +15,10 @@ import {
   timerNotFound,
   timerParams,
 } from "@/api/lib/billing/time-timers";
+import { announceTimerChange } from "@/api/lib/billing/timer-changes";
 import { lockTimerOwner } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { scheduleTimerActivityUpdates } from "@/api/lib/push/timer-activity-queue";
+import { broadcastOrganizationResourceSetUpdated } from "@/api/lib/resource-realtime";
 
 const discardTimer = createSafeRootHandler(
   {
@@ -24,6 +29,7 @@ const discardTimer = createSafeRootHandler(
     permissions: { timeEntry: ["delete"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },
+    realtime: timerRealtimeUpdates,
     mcp: {
       type: "capability",
       reason: "billing_admin",
@@ -37,7 +43,7 @@ const discardTimer = createSafeRootHandler(
       userId: user.id,
     };
     const outcome = yield* Result.await(
-      safeDb(async (tx) => {
+      resultTx(safeDb, async (tx) => {
         await lockTimerOwner(tx, owner);
         const timer = await readOwnedTimer({ tx, owner, id: params.id });
         if (!timer) {
@@ -68,32 +74,48 @@ const discardTimer = createSafeRootHandler(
             }),
           );
         }
-        await tx
+        const [deleted] = await tx
           .delete(timeTimers)
-          .where(and(ownedTimers(owner), eq(timeTimers.id, timer.id)));
+          .where(and(ownedTimers(owner), eq(timeTimers.id, timer.id)))
+          .returning({
+            id: timeTimers.id,
+            workspaceId: timeTimers.workspaceId,
+            state: timeTimers.state,
+          });
+        if (!deleted) {
+          return Result.err(timerNotFound());
+        }
         if (legacy) {
           await deleteLegacyTimerDraft({
             tx,
             owner,
             entry: legacy,
-            timerId: timer.id,
+            timerId: deleted.id,
             recordAuditEvent,
           });
         }
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.DELETE,
           resourceType: AUDIT_RESOURCE_TYPE.TIME_TIMER,
-          resourceId: timer.id,
-          workspaceId: timer.workspaceId,
-          changes: { discarded: { old: timer.state, new: null } },
+          resourceId: deleted.id,
+          workspaceId: deleted.workspaceId,
+          changes: { discarded: { old: deleted.state, new: null } },
         });
-        return Result.ok({ id: timer.id });
+        return Result.ok({
+          id: deleted.id,
+          removedDraft: legacy !== undefined,
+        });
       }),
     );
-    if (outcome.isOk()) {
-      scheduleTimerActivityUpdates([owner]);
+    announceTimerChange(owner);
+    // Only a migrated timer has a draft entry, which its lists drop.
+    if (outcome.removedDraft) {
+      broadcastOrganizationResourceSetUpdated(
+        owner.organizationId,
+        RESOURCE_TYPE.TIME_ENTRY,
+      );
     }
-    return outcome;
+    return Result.ok({ id: outcome.id });
   },
 );
 export default discardTimer;

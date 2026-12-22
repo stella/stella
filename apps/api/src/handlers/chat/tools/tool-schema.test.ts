@@ -36,7 +36,11 @@ import {
   DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE,
   DOCX_SUGGESTION_SURFACE,
 } from "@stll/api-contract/chat-docx-suggestions";
-import { parseSuggestChangesInput } from "@stll/folio-agents";
+import { CHAT_THREAD_CONTEXT_MODE } from "@stll/api-contract/chat-thread-shares";
+import {
+  getFolioToolDefinitions,
+  parseSuggestChangesInput,
+} from "@stll/folio-agents";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
@@ -65,6 +69,7 @@ import {
   READ_SECTION_TOOL_NAME,
   READ_STORY_TOOL_NAME,
   REPLY_COMMENT_TOOL_NAME,
+  requireFolioToolDefinition,
   RESOLVE_COMMENT_TOOL_NAME,
   SHOW_IN_DOCUMENT_TOOL_NAME,
   SUGGEST_CHANGES_TOOL_NAME,
@@ -83,7 +88,10 @@ import {
   UNBOUND,
 } from "@/api/lib/agent-skills/binding";
 import { createSkillTools } from "@/api/lib/agent-skills/skill-tools";
-import { ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS } from "@/api/lib/agent-skills/skills";
+import {
+  ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS,
+  CHAT_SKILL_SOURCE,
+} from "@/api/lib/agent-skills/skills";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -294,16 +302,9 @@ const suggestChangesOperationTypeEnum = (
     "operations schema",
   );
   const items = requireRecord(operations["items"], "operations.items schema");
-  const variants = requireArray(items["anyOf"], "operation schema variants");
-  const operationTypes = variants.flatMap((variant) => {
-    const properties = requireRecord(
-      requireRecord(variant, "operation variant")["properties"],
-      "operation variant properties",
-    );
-    const type = requireRecord(properties["type"], "operation type");
-    return requireArray(type["enum"], "operation type enum");
-  });
-  return [...new Set(operationTypes)];
+  const properties = requireRecord(items["properties"], "operation properties");
+  const type = requireRecord(properties["type"], "operation type");
+  return requireArray(type["enum"], "operation type enum");
 };
 
 // Construct args so every conditional tool group registers: owner role
@@ -1375,6 +1376,75 @@ describe("chat tool schemas", () => {
     expect(unaudited["save_skill_package"]).toBeUndefined();
   });
 
+  test("offers the build record only in the author's own turn of a chat running the skill builder", () => {
+    const builder: ActiveChatSkillContext = {
+      binding: UNBOUND,
+      body: "Build a skill.",
+      description: "Builds skills.",
+      displayName: "Build skill",
+      documentedChatReads: [],
+      editable: false,
+      excludedChatTools: [],
+      id: null,
+      origin: CHAT_SKILL_SOURCE.builtIn,
+      requiredTools: [],
+      resources: [],
+      source: CHAT_SKILL_SOURCE.builtIn,
+      toolName: "skill-builder",
+      version: null,
+    };
+    const offered = (
+      props: Partial<Parameters<typeof getChatTools>[0]>,
+    ): boolean =>
+      getChatTools({
+        workspaceStatusById: new Map<string, AccessibleWorkspace["status"]>(),
+        orgAIConfig: null,
+        managedAIResidency: "eu" as const,
+        memberRole: sessionMemberRole("member"),
+        organizationId,
+        requestWorkspaceId: workspaceId,
+        thirdPartyBoundary: { type: "raw" },
+        refRegistry: createChatRefRegistry(),
+        toolDefectMemo: createChatToolDefectMemo(),
+        downloadSource: { kind: "background" as const, reason: "test" },
+        safeDb: unusedSafeDb,
+        scopedDb: unusedScopedDb,
+        threadId,
+        pastChatScope: { type: PAST_CHAT_SCOPE_TYPE.allChats },
+        workspaceId: null,
+        userId,
+        userEmail: "standard@example.test",
+        toolWorkspaceIds: resolveToolWorkspaceIds({
+          pinnedIds: [],
+          accessibleWorkspaceIds: [workspaceId],
+        }),
+        hasActiveDocxEditClient: false,
+        hasActiveDocxFileClient: false,
+        docxSuggestionSurface: "template-studio",
+        webSearchEnabled: false,
+        webSearchProviders: { webSearchProvider: null, urlFetcher: null },
+        recordAuditEvent: noopAuditRecorder,
+        resolveMemorySourceWorkspaceIds: () => [],
+        activeSkillContext: builder,
+        ...props,
+      })["skill_build"] !== undefined;
+
+    expect(offered({})).toBe(true);
+    expect(offered({ activeSkillContext: null })).toBe(false);
+    expect(
+      offered({
+        activeSkillContext: { ...builder, toolName: "playbook-builder" },
+      }),
+    ).toBe(false);
+    // The record is private to its author, so a shared chat has none.
+    expect(offered({ contextMode: CHAT_THREAD_CONTEXT_MODE.shared })).toBe(
+      false,
+    );
+    expect(offered({ delegationDepth: 1 })).toBe(false);
+    expect(offered({ memberRole: sessionMemberRole("intern") })).toBe(false);
+    expect(offered({ recordAuditEvent: undefined })).toBe(false);
+  });
+
   test("does not expose full body replacement for truncated active skill bodies", () => {
     const tools = getChatTools({
       workspaceStatusById: new Map<string, AccessibleWorkspace["status"]>(),
@@ -1720,10 +1790,6 @@ describe("chat tool schemas", () => {
         "Expected the DOCX suggest_changes tool to be registered",
       );
     }
-    const localInputSchema = convertSchemaToJsonSchema(
-      suggestChanges.inputSchema,
-    );
-
     // The local contract must continue to admit both deletion forms. The
     // provider projection only changes what is advertised to Google-like
     // providers; execution still uses the original Folio parser.
@@ -1731,49 +1797,50 @@ describe("chat tool schemas", () => {
       DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE[
         DOCX_SUGGESTION_SURFACE.fileOverlay
       ];
-    expect(
-      parseSuggestChangesInput(
-        {
-          operations: [
-            {
-              type: "deleteBlock",
-              blockId: "block-1",
-              severity: "high",
-              area: "privacy",
-            },
-          ],
-        },
-        options,
-      ).ok,
-    ).toBe(true);
-    expect(
-      parseSuggestChangesInput(
-        {
-          operations: [
-            {
-              type: "replaceBlock",
-              blockId: "block-1",
-              text: "",
-              severity: "high",
-              area: "privacy",
-            },
-          ],
-        },
-        options,
-      ).ok,
-    ).toBe(true);
+    for (const deletion of [
+      { type: "deleteBlock" },
+      { type: "replaceBlock", text: "" },
+    ]) {
+      const operation = {
+        ...deletion,
+        blockId: "block-1",
+        severity: "high",
+        area: "privacy",
+      };
+      expect(
+        parseSuggestChangesInput({ operations: [operation] }, options).ok,
+      ).toBe(false);
+      const precondition = { blockContentHash: "a".repeat(32) };
+      expect(
+        parseSuggestChangesInput(
+          { operations: [{ ...operation, precondition }] },
+          options,
+        ).ok,
+      ).toBe(true);
+    }
 
-    const localEmptyEnums = findEmptyEnumPaths(localInputSchema);
+    // Folio's own schema states the empty text of a page break as an enum.
+    const folioInputSchema = requireFolioToolDefinition(
+      getFolioToolDefinitions({ suggestChanges: options }),
+      SUGGEST_CHANGES_TOOL_NAME,
+    ).inputSchema;
     expect(
-      localEmptyEnums.some((path) => path.endsWith(".properties.text.enum")),
+      findEmptyEnumPaths(folioInputSchema).some((path) =>
+        path.endsWith(".properties.text.enum"),
+      ),
     ).toBe(true);
 
     for (const provider of ["google", "openrouter"] as const) {
-      const projectedInputSchema = projectSchemaInputJsonSchema(
-        localInputSchema,
-        providerSafeJsonSchemaOptionsForTanStackProvider(provider, "tool"),
-      );
-      expect(findEmptyEnumPaths(projectedInputSchema)).toEqual([]);
+      for (const inputSchema of [
+        folioInputSchema,
+        convertSchemaToJsonSchema(suggestChanges.inputSchema),
+      ]) {
+        const projectedInputSchema = projectSchemaInputJsonSchema(
+          inputSchema,
+          providerSafeJsonSchemaOptionsForTanStackProvider(provider, "tool"),
+        );
+        expect(findEmptyEnumPaths(projectedInputSchema)).toEqual([]);
+      }
     }
   });
 

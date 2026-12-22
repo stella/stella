@@ -35,6 +35,7 @@ import type { ExceptionScope } from "@stll/errors";
 import { unboundedCoordinationKey } from "@stll/redis-config/keys";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
+import { anyOf } from "@/api/db/predicates";
 import type { rootDb } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
@@ -3052,8 +3053,8 @@ const recoverRetryableOcrFailures = async (
     return { count: settledCount, hasMore };
   }
 
-  const capturedSchedules = or(
-    ...retryableRuns.map(({ attemptCount, id, nextAttemptAtToken }) =>
+  const capturedSchedules = anyOf(
+    retryableRuns.map(({ attemptCount, id, nextAttemptAtToken }) =>
       and(
         eq(documentProcessingRuns.id, id),
         eq(documentProcessingRuns.attemptCount, attemptCount),
@@ -3339,8 +3340,8 @@ const recoverFailedOcrSearchIndexes = async (
   if (candidates.length === 0) {
     return { count: 0, hasMore };
   }
-  const capturedSchedules = or(
-    ...candidates.map(({ attemptCount, id, nextAttemptAtToken }) =>
+  const capturedSchedules = anyOf(
+    candidates.map(({ attemptCount, id, nextAttemptAtToken }) =>
       and(
         eq(documentProcessingRuns.id, id),
         eq(documentProcessingRuns.attemptCount, attemptCount),

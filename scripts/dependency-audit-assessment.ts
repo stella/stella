@@ -1,6 +1,8 @@
-// One assessment per advisory, including every vulnerable lockfile resolution.
 import { panic, Result, TaggedError } from "better-result";
 import nodePath from "node:path";
+
+// One assessment per advisory, including every vulnerable lockfile resolution.
+import { pushEach } from "@stll/collections";
 
 import { bunPackagePath } from "./bun-package-path";
 import { readInstallPolicy } from "./check-stll-quarantine-excludes";
@@ -723,7 +725,7 @@ export const assessAdvisories = ({
       pins.size === 0 &&
       blockers.length === 0
     ) {
-      blockers.push(...selection.blockers);
+      pushEach(blockers, selection.blockers);
     }
     const selectableVersions = selection.versions;
     const disposition = selectDisposition({

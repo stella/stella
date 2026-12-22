@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
@@ -28,14 +29,16 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  APIError,
+  isUnconfirmedWriteError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { schemaFormOptions } from "@/lib/schema";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
-import {
-  organizationSettingsKeys,
-  organizationSettingsOptions,
-} from "@/queries/organization-settings";
+import { organizationSettingsOptions } from "@/queries/organization-settings";
 import { MonthLockPicker } from "@/routes/_protected.settings/organization/-components/organization/month-lock-picker";
 import {
   TIME_POLICY_MONTH_ROW_CLASS,
@@ -50,6 +53,7 @@ import {
   timePolicyPatch,
   type TimePolicySettings,
 } from "@/routes/_protected.settings/organization/-components/organization/time-policy.logic";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 export const TimePolicyCard = () => {
@@ -130,6 +134,19 @@ export const TimePolicySession = ({
   // original policy until acknowledged or explicitly discarded.
   const [base, setBase] = useState<TimePolicySettings | null>(null);
   const original = base ?? latest;
+  // A save whose reply was lost can still have applied. Reading back exactly
+  // what was submitted settles that draft instead of reporting a conflict.
+  const [unconfirmed, setUnconfirmed] = useState<TimePolicySettings | null>(
+    null,
+  );
+  const openBase =
+    unconfirmed !== null && policyKey(unconfirmed) === policyKey(latest)
+      ? null
+      : base;
+  if (base !== openBase) {
+    setBase(openBase);
+    setUnconfirmed(null);
+  }
   return (
     <TimePolicyForm
       key={policyKey(original)}
@@ -143,9 +160,19 @@ export const TimePolicySession = ({
           policy: { ...value, timeZone: original.timeZone },
         });
         setBase(null);
+        setUnconfirmed(null);
       }}
-      onEdit={() => setBase(original)}
-      release={() => setBase(null)}
+      onUnconfirmed={(value) =>
+        setUnconfirmed({ ...value, timeZone: original.timeZone })
+      }
+      onEdit={() => {
+        setBase(original);
+        setUnconfirmed(null);
+      }}
+      release={() => {
+        setBase(null);
+        setUnconfirmed(null);
+      }}
     />
   );
 };
@@ -153,6 +180,8 @@ export const TimePolicySession = ({
 type TimePolicyFormProps = TimePolicySessionProps & {
   conflict: boolean;
   onEdit: () => void;
+  /** The reply to a save was lost; it may have applied. */
+  onUnconfirmed: (value: TimePolicy) => void;
   onSaved: (value: TimePolicy) => void;
   release: () => void;
 };
@@ -172,11 +201,27 @@ const TimePolicyConflict = ({ onReload }: { onReload: () => void }) => {
   );
 };
 
+const refreshTimeEntries = (
+  queryClient: QueryClient,
+  organizationId: string,
+) => {
+  detached(
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: timeEntriesKeys.root() }),
+      queryClient.invalidateQueries({
+        queryKey: myTimeEntriesKeys.all(organizationId),
+      }),
+    ]),
+    "time-policy.invalidate-entries",
+  );
+};
+
 const TimePolicyForm = ({
   settings,
   canEdit,
   conflict,
   onEdit,
+  onUnconfirmed,
   onSaved,
   release,
 }: TimePolicyFormProps) => {
@@ -189,31 +234,32 @@ const TimePolicyForm = ({
   // picker and the form, at one instant.
   const at = Temporal.Now.instant();
   const today = todayFor(settings.timeZone, at);
-  const mutation = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "TimePolicyForm.mutation.useSettingsMutation",
-    },
+  const savePolicy = resourceMutation({
+    mutation: "updateOrganizationSettings",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (next: TimePolicy) =>
       unwrapApiResponse(
         await api["organization-settings"].post(
           timePolicyPatch({ original: settings, next }),
         ),
       ),
-    invalidate: organizationSettingsKeys.byOrganization(
-      user.activeOrganizationId,
-    ),
+  });
+  const mutation = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "TimePolicyForm.mutation.useSettingsMutation",
+    },
+    mutationFn: savePolicy,
+    onError: (error, next) => {
+      if (isUnconfirmedWriteError(error)) {
+        onUnconfirmed(next);
+      }
+    },
+    saveOrder: SETTINGS_SAVE_ORDER.timePolicy(user.activeOrganizationId),
     successToast: { title: t("common.saved") },
     onSuccess: () => {
-      detached(
-        Promise.all([
-          queryClient.invalidateQueries({ queryKey: timeEntriesKeys.root() }),
-          queryClient.invalidateQueries({
-            queryKey: myTimeEntriesKeys.all(user.activeOrganizationId),
-          }),
-        ]),
-        "time-policy.invalidate-entries",
-      );
+      refreshTimeEntries(queryClient, user.activeOrganizationId);
     },
   });
   const form = useForm(

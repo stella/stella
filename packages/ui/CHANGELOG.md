@@ -1,5 +1,35 @@
 # @stll/ui
 
+## 0.126.0
+
+### Minor Changes
+
+- [#12149](https://github.com/stella/stella/pull/12149) [`dd42370`](https://github.com/stella/stella/commit/dd4237017bbae9d13f3563da8e184202ed9f436c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ComboboxInput` selects the text of a chosen value when a single-select field gets focus, so typing replaces the choice.
+
+## 0.125.2
+
+### Patch Changes
+
+- [#12167](https://github.com/stella/stella/pull/12167) [`fb27972`](https://github.com/stella/stella/commit/fb2797272cbe0b3056a998e70c9a3ec50961cb6d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add the arrow and text tool icons.
+
+## 0.125.1
+
+### Patch Changes
+
+- [#12028](https://github.com/stella/stella/pull/12028) [`f6527a1`](https://github.com/stella/stella/commit/f6527a13f9c13a114f9f297cadb886a83bbfeeed) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `lucide-react` to `1.93.0`.
+
+## 0.125.0
+
+### Minor Changes
+
+- [#12120](https://github.com/stella/stella/pull/12120) [`5dded1a`](https://github.com/stella/stella/commit/5dded1a20594eaab95ad63eee2273f665ea36951) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SkillIcon` draws a graduation cap, separate from the case-law book. `@stll/ui/icons` no longer exports the plain `GraduationCapIcon` and `BookOpenCheckIcon`; use `SkillIcon`.
+
+## 0.124.7
+
+### Patch Changes
+
+- [#12084](https://github.com/stella/stella/pull/12084) [`f0923fc`](https://github.com/stella/stella/commit/f0923fc874f4d8dab9cd47dc694cbcb0f7e55e70) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open an empty date picker at the nearest calendar boundary when today falls outside the allowed range. Keep keyboard focus on the same day.
+
 ## 0.124.6
 
 ### Patch Changes

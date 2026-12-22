@@ -6,6 +6,7 @@ import * as v from "valibot";
 import { numberFromString } from "@stll/api-contract/http-input";
 import { withBillingRead } from "@stll/permissions";
 
+import { allOf } from "@/api/db/predicates";
 import { invoices } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { tInvoiceDocumentType } from "@/api/lib/billing/invoice-document-type";
@@ -145,7 +146,7 @@ const readInvoices = createSafeHandler(
               eq(originalInvoices.organizationId, invoices.organizationId),
             ),
           )
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(asc(invoices.createdAt), asc(invoices.id))
           .limit(limit + 1),
       ),

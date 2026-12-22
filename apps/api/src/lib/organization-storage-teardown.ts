@@ -488,7 +488,7 @@ const recordOcrDerivatives = async (
             ocrDerivativeCursorFilter(cursor),
           ),
         )
-        .orderBy(...ocrDerivativePageOrder())
+        .orderBy(() => [...ocrDerivativePageOrder()])
         .limit(limit),
     onPage: async (runs) =>
       await record(

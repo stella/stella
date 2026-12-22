@@ -210,7 +210,8 @@
       "noOptionsSelected": "Nincs kiválasztott lehetőség, amelyet törölni lehetne.",
       "placeholder": "Az Ön válasza",
       "rerun": "Újrafuttatás innen",
-      "submit": "Válaszok elküldése"
+      "submit": "Válaszok elküldése",
+      "waitsForOthers": "A többi válaszára vár"
     },
     "attachFile": "Fájl csatolása",
     "attachedImage": "Csatolt kép",
@@ -376,6 +377,7 @@
     "credentialSendDescription": "Csak akkor küldd el, ha meg szeretnéd osztani ezt az értéket a beszélgetésben.",
     "credentialSendTitle": "Ez az üzenet hitelesítő adatot tartalmazhat",
     "deleteThread": "Beszélgetés törlése",
+    "describeWork": "Írja le a munkát",
     "desktopUpdate": {
       "browserSiteApprovals": "A számítógépén lévő stella desktop minden webhelyen rákérdez, azokon is, amelyeket mindig engedélyez, amíg nem frissíti."
     },
@@ -636,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Elfelejtés",
       "referenced": "Hivatkozva",
-      "title": "A válaszban használt memória",
+      "title": "A válaszhoz megkeresett vagy mentett memória",
       "trigger": "Memória ({count})",
       "unavailable": "Ez a memória már nem érhető el."
     },
@@ -1103,6 +1105,7 @@
       "resolve_comment": "Megjegyzés megoldása",
       "review_folder_consistency": "Mappa konzisztenciájának ellenőrzése",
       "run-stella-query": "Ügyadatok olvasása",
+      "run_document_review": "Dokumentumellenőrzés indítása",
       "run_playbook": "Playbook futtatása",
       "save_clause": "Kikötés mentése",
       "save_contact": "Kapcsolat mentése",
@@ -1123,6 +1126,7 @@
       "set_practice_jurisdictions": "Joghatóságok beállítása",
       "show_app": "Interaktív nézet megjelenítése",
       "show_in_document": "Megjelenítés a dokumentumban",
+      "skill_build": "Készség készítésének frissítése",
       "spawn_subagents": "Delegálás alügynököknek",
       "suggestChangesApplied": "{applied, plural, one {# módosítás alkalmazva} other {# módosítás alkalmazva}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# módosítás alkalmazva} other {# módosítás alkalmazva}} ({skipped, plural, one {# kihagyva} other {# kihagyva}})",
@@ -1154,6 +1158,7 @@
       "exactCall": "Pontos hívás",
       "failed": "Ez a lépés nem sikerült.",
       "field": "Mező",
+      "fileMoved": "{from} → {to}",
       "input": "Bemenet",
       "interrupted": "Befejezés előtt megszakadt",
       "localOutput": {
@@ -1266,7 +1271,7 @@
       "mine": "Saját megjegyzések"
     },
     "useInAnswers": "Memória használata a válaszokban",
-    "useInAnswersDescription": "Az asszisztens a mentett memóriára támaszkodik, és új elemeket menthet vagy javasolhat. Kikapcsolva egyiket sem teszi.",
+    "useInAnswersDescription": "Az asszisztens a mentett memóriára támaszkodik, és új elemeket menthet vagy javasolhat. Kikapcsolva egyiket sem teszi, de az iroda utasításait továbbra is követi.",
     "views": {
       "archived": "Archivált"
     }

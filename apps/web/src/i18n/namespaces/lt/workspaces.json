@@ -9,6 +9,11 @@
       "unknown": "Nenustatyta"
     },
     "backToList": "Grįžti į korespondenciją",
+    "courtPortal": {
+      "details": "Įklijuokite vieno įteikimo duomenis. Jie bus įrašyti kaip teksto failas kartu su pasirinktu EPOK patvirtinimu ir priedais.",
+      "invalid": "Atskirose eilutėse pateikite po vieną Identyfikator ir Sygnatura, iš viso iki {limit, number} ženklų.",
+      "upload": "Pasirinkti ir įkelti failus"
+    },
     "createAddress": "Sukurti adresą",
     "dataBox": {
       "acceptedAt": "Įteikta",
@@ -55,6 +60,7 @@
     "forwardedBy": "Persiuntė <address>{sender}</address>",
     "forwardedByAuthenticated": "Persiuntė <address>{sender}</address> · autentiškumas patvirtintas",
     "inboundNotConfigured": "Gaunamas el. paštas nesukonfigūruotas. Paprašykite administratoriaus sukonfigūruoti gaunamo pašto domeną.",
+    "invalidDeliveryArchive": "Pasirinkite įskaitomą „e-Doręczenia“ ZIP archyvą su vienu PPSA-E pranešimu PDF formatu, iki {size, number} MB ir {entries, number} įrašų.",
     "markHandled": "Pažymėti kaip sutvarkytą",
     "markNew": "Pažymėti kaip naują",
     "noAddress": "Aktyvaus el. pašto adreso nėra.",
@@ -342,7 +348,6 @@
         "warn": "Klausti, kai bylą gali atidaryti ir kiti"
       },
       "description": "Nariai prijungia savo Microsoft paskyrą ir importuoja failus į bylas. stella skaito tik tai, ką kiekvienas narys gali atidaryti Microsoft 365.",
-      "disableConfirm": "Išjungti",
       "disableDescription": "Visų narių Microsoft ryšys bus pašalintas, o jų išsaugotas prisijungimas ištrintas. Jau importuoti dokumentai liks savo bylose. Jei vėl įjungsite šią funkciją, nariams reikės prisijungti iš naujo.",
       "disableInputLabel": "Įveskite {confirmation}, kad išjungtumėte",
       "disableTitle": "Išjungti SharePoint ir OneDrive?",
@@ -710,9 +715,11 @@
     "duplicateMatter": "Dubliuoti bylą",
     "duplicateMatterDescription": "Dubliuosite bylą, jos pavadinimą, klientą, komandos narius, šalis ir rodinius.",
     "duplicateMatterWithContentDescription": "Dubliuosite bylą, jos pavadinimą, klientą, komandos narius, šalis, rodinius ir turinį.",
+    "duplicateUnconfirmed": "Byla gali būti vis dar kopijuojama. Prieš dubliuodami dar kartą, po kelių minučių patikrinkite bylų sąrašą.",
     "duplicateWithContent": "Dubliuoti su turiniu",
     "duplicatingRow": "Dubliuojama eilutė…",
     "duplicatingWorkspace": "Byla dubliuojama",
+    "duplicatingWorkspaceDescription": "Jei byloje daug failų, tai gali užtrukti kelias minutes. Galite dirbti toliau.",
     "emptyArchivedMatters": "Archyvuotų bylų nėra",
     "emptyDocuments": {
       "description": "Įkelkite dokumentus, kad galėtumėte išgauti lenteles, tvarkyti dokumentus, redaguoti naršyklėje ir ieškoti šioje byloje.",
@@ -980,6 +987,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# tuščias aplankas pašalinimui} few {# tušti aplankai pašalinimui} other {# tuščių aplankų pašalinimui} many {# tuščių aplankų pašalinimui}}",
       "expandFolder": "Išskleisti aplanką",
       "failed": "Sutvarkyti nepavyko",
+      "foldersKept": "Aplankai, kurie nebėra tušti, palikti: {folders}",
       "generateAi": "Generuoti DI pasiūlymus",
       "generating": "Generuojami DI pasiūlymai…",
       "instructionsEmpty": "Nėra individualių nurodymų",

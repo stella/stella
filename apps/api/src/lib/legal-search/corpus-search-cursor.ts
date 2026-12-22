@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { maxOf } from "@stll/collections";
 import {
   type ExpansionDictionaryIdentity,
   parseExpansionDictionaryIdentity,
@@ -45,9 +46,8 @@ import { sha256Base64Url as hashSha256Base64Url } from "@stll/sha256/bun";
  *
  *     base64("<score>:<windowStart>:<dictionary>:<sort>[:<target>][:x<tokens>][:p<phase>][:r-<mode>]:<id>")
  *
- *   - `x<tokens>`: a continuation that moved past a capped scan window of a
- *     ranker that folds hits into groups carries the groups earlier windows
- *     showed (`SearchCursor.excludedGroups`) as fixed-width group tokens;
+ *   - `x<tokens>`: a continuation carries the groups a pin or an earlier
+ *     scan window showed (`SearchCursor.excludedGroups`) as fixed-width group tokens;
  *     absent when there are none.
  *   - `p<phase>`: legislation carries base64url JSON for its strict or relaxed
  *     phase, query fingerprint, serving generation and, for relaxed results,
@@ -136,7 +136,7 @@ const GROUPS_SEGMENT_PREFIX = "x";
 const RANKING_MODE_PREFIX = "r-";
 const RANKING_MODE_MAX_CHARS =
   RANKING_MODE_PREFIX.length +
-  Math.max(...CORPUS_INDEX_RANKING_MODES.map((mode) => mode.length));
+  maxOf(CORPUS_INDEX_RANKING_MODES.map((mode) => mode.length));
 const PHASE_SEGMENT_PREFIX = "p";
 const PHASE_FINGERPRINT_PATTERN = /^[0-9a-f]{64}$/u;
 
@@ -242,7 +242,7 @@ const SCORE_MAX_CHARS = 25;
 const WINDOW_RANK_MAX_CHARS = 10;
 const DICTIONARY_IDENTITY_MAX_CHARS = 64;
 const DECISION_ID_MAX_CHARS = 36;
-const SORT_MAX_CHARS = Math.max(...SEARCH_SORTS.map((sort) => sort.length));
+const SORT_MAX_CHARS = maxOf(SEARCH_SORTS.map((sort) => sort.length));
 /** Four base64 characters per three bytes, rounded up to a whole group. */
 const base64Length = (bytes: number): number => Math.ceil(bytes / 3) * 4;
 const PHASE_SEGMENT_MAX_CHARS =

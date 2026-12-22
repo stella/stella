@@ -53,6 +53,7 @@ import {
   buildScriptCallGuide,
   type ScriptCallCatalog,
 } from "@/api/handlers/chat/tools/execute/script-call-guide";
+import { SCRIPT_FUNCTION_PREFIX } from "@/api/handlers/chat/tools/execute/script-function-name";
 import {
   entityNameLookupOf,
   holdReadToMentionedEntities,
@@ -98,7 +99,7 @@ import {
 } from "@/api/mcp/feature-access-prose";
 import {
   DEFAULT_MCP_TOOL_DEFINITIONS,
-  getStaticMcpToolDefinition,
+  getChatRegistryToolDefinition,
 } from "@/api/mcp/static-tool-definitions";
 import { isMcpToolVisibleTo } from "@/api/mcp/tool-visibility";
 
@@ -150,7 +151,7 @@ export const chatScriptReadToolNames = (
       context: featureAccessContext,
       kind: "tools",
       id: name,
-      featureId: getStaticMcpToolDefinition(name)?.featureId,
+      featureId: getChatRegistryToolDefinition(name)?.featureId,
     }),
   );
 
@@ -194,7 +195,7 @@ const CODE_MODE_RUNTIME_CONFIG = {
  */
 const chatReadToolDescription = (toolName: RegistryReadToolName): string => {
   const definition =
-    getStaticMcpToolDefinition(toolName) ??
+    getChatRegistryToolDefinition(toolName) ??
     panic(`Chat read tool ${toolName} is missing from the static registry`);
   const entry = READ_TOOL_REF_FIELD_MAP[toolName];
   if (!entry.chatProjectable) {
@@ -236,7 +237,7 @@ const buildChatReadTools = ({
   ]);
   return chatScriptReadToolNames(featureAccessContext).map((toolName) => {
     const definition =
-      getStaticMcpToolDefinition(toolName) ??
+      getChatRegistryToolDefinition(toolName) ??
       panic(`Chat read tool ${toolName} is missing from the static registry`);
     const entry = READ_TOOL_REF_FIELD_MAP[toolName];
     if (!entry.chatProjectable) {
@@ -441,9 +442,6 @@ const withStepLedgerResult = (base: StandardSchemaV1): StandardSchemaV1 => ({
     },
   },
 });
-
-/** The prefix code mode gives every tool it exposes to a script. */
-const SCRIPT_FUNCTION_PREFIX = "external_";
 
 /**
  * Every chat read by its script name: registry `access: "read"` handlers,

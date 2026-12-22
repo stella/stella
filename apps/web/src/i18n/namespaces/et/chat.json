@@ -210,7 +210,8 @@
       "noOptionsSelected": "Ühtegi valikut ei ole märgitud.",
       "placeholder": "Teie vastus",
       "rerun": "Käivita siit uuesti",
-      "submit": "Esita vastused"
+      "submit": "Esita vastused",
+      "waitsForOthers": "Ootab teie ülejäänud vastuseid"
     },
     "attachFile": "Lisa fail",
     "attachedImage": "Manustatud pilt",
@@ -376,6 +377,7 @@
     "credentialSendDescription": "Saada see ainult siis, kui soovid seda väärtust vestluses jagada.",
     "credentialSendTitle": "See sõnum võib sisaldada mandaati",
     "deleteThread": "Kustuta vestlus",
+    "describeWork": "Kirjeldage tööd",
     "desktopUpdate": {
       "browserSiteApprovals": "Teie arvutis olev stella desktop küsib igal veebisaidil, ka nendel, mida alati lubate, kuni seda uuendatakse."
     },
@@ -636,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Unusta",
       "referenced": "Viidatud",
-      "title": "Selles vastuses kasutatud mälu",
+      "title": "Selle vastuse jaoks otsitud või salvestatud mälu",
       "trigger": "Mälu ({count})",
       "unavailable": "See mälu pole enam saadaval."
     },
@@ -1103,6 +1105,7 @@
       "resolve_comment": "Kommentaari lahendamine",
       "review_folder_consistency": "Kausta kooskõla kontrollimine",
       "run-stella-query": "Toimiku andmete lugemine",
+      "run_document_review": "Alusta dokumendi ülevaatust",
       "run_playbook": "Käivita playbook",
       "save_clause": "Salvesta klausel",
       "save_contact": "Salvesta kontakt",
@@ -1123,6 +1126,7 @@
       "set_practice_jurisdictions": "Määra praktikajurisdiktsioonid",
       "show_app": "Interaktiivse vaate kuvamine",
       "show_in_document": "Dokumendis kuvamine",
+      "skill_build": "Oskuse koostamise uuendamine",
       "spawn_subagents": "Delegeerimine alamagentidele",
       "suggestChangesApplied": "Rakendatud {applied, plural, one {# muudatus} other {# muudatust}}",
       "suggestChangesAppliedWithSkipped": "Rakendatud {applied, plural, one {# muudatus} other {# muudatust}} (vahele jäetud {skipped, plural, one {# muudatus} other {# muudatust}})",
@@ -1154,6 +1158,7 @@
       "exactCall": "Täpne kutse",
       "failed": "See samm ebaõnnestus.",
       "field": "Väli",
+      "fileMoved": "{from} → {to}",
       "input": "Sisend",
       "interrupted": "Katkes enne lõpetamist",
       "localOutput": {
@@ -1266,7 +1271,7 @@
       "mine": "Minu märkused"
     },
     "useInAnswers": "Kasuta vastustes mälu",
-    "useInAnswersDescription": "Assistent toetub salvestatud mälule ning võib uusi asju salvestada või soovitada. Välja lülitatuna ei tee ta kumbagi.",
+    "useInAnswersDescription": "Assistent toetub salvestatud mälule ning võib uusi asju salvestada või soovitada. Välja lülitatuna ei tee ta kumbagi, kuid järgib endiselt teie büroo juhiseid.",
     "views": {
       "archived": "Arhiveeritud"
     }

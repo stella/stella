@@ -1,3 +1,7 @@
+import { Result, TaggedError } from "better-result";
+import { decodeHTML } from "entities";
+
+import type { CzInsolvencyFileNumber } from "@stll/business-registries/entity-checks";
 /**
  * The insolvency register's public page of one proceeding, read as its docket:
  * the published filings with their documents, the incidental disputes
@@ -10,10 +14,7 @@
  * is an error and never a shorter docket: each section states how many filings
  * it holds, and the rows read must be exactly that many.
  */
-import { Result, TaggedError } from "better-result";
-import { decodeHTML } from "entities";
-
-import type { CzInsolvencyFileNumber } from "@stll/business-registries/entity-checks";
+import { pushEach } from "@stll/collections";
 import { declareFingerprintFields } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -680,7 +681,7 @@ export const readIsirDocketPage = async (
     if (filings.isErr()) {
       return Result.err(filings.error);
     }
-    rows.push(...filings.value);
+    pushEach(rows, filings.value);
   }
   return assembleDocket(rows).map((listed) => ({
     details: readDetails(details),

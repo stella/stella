@@ -1,9 +1,12 @@
 import { Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
+import fc from "fast-check";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
+
+import { assertProperty } from "@stll/property-testing";
 
 import { FULL_TEST_JOB_SHARDS } from "./api-test-shard-plan";
 import { digestFile, type FailureRecord } from "./ci-failure-digest";
@@ -244,155 +247,50 @@ describe("flake evidence", () => {
     expect(jobFamily("ci-tests (api-1)")).toBe("ci-tests");
   });
 
-  const branchFailure = (
-    commit: number,
-    branch: string,
-    daysAgo: number,
-    fullDepth = false,
-  ): Evidence["digests"][number] => ({
-    ...failure,
-    headSha: sha(commit),
-    headBranch: branch,
-    fullDepth,
-    createdAt: at(daysAgo),
-    url: `https://github.com/stella/stella/actions/runs/${commit}`,
-  });
-
-  test("cross-branch failures with an intervening main pass become evidence", () => {
-    const tests = buildHistory({
-      evidence: evidence({
-        digests: [
-          branchFailure(1, "feature-a", 3),
-          branchFailure(2, "feature-a", 2),
-          branchFailure(3, "feature-b", 1),
-        ],
-        runs: [
-          {
-            headSha: sha(9),
-            headBranch: "main",
-            fullDepth: true,
-            conclusion: "success",
-            startedAt: at(1.5),
-            successfulChecks: [
-              { job: "suites / ci-tests (rest-web-2)", step: "Test web" },
-            ],
-          },
-        ],
-      }),
-      exists,
-    });
-    const candidates = quarantineCandidates({
-      tests,
-      registry: empty,
-      now: NOW,
-      exists,
-    });
-    expect(candidates.at(0)).toMatchObject({
-      evidenceKind: "cross-branch-fail",
-      branches: 2,
-    });
-    expect(candidates.at(0)?.commits).toHaveLength(3);
-    const proposal = proposeQuarantine({
-      registry: empty,
-      candidates,
-      owners: new Map([[FILE, "octocat"]]),
-      now: NOW,
-    });
-    expect(proposal.added.at(0)?.reason).toBe(
-      "Cross-branch failure: failed on 3 commits across 2 branches while main passed it.",
+  test("a test is proposed only from commits it failed and later passed on", () => {
+    const commit = fc.integer({ min: 1, max: 9 });
+    assertProperty(
+      "a test is proposed only from commits it failed and later passed on",
+      fc.property(
+        fc.uniqueArray(commit),
+        // Commits that passed, before (3 days ago) or after the failure (1).
+        fc.uniqueArray(fc.tuple(commit, fc.constantFrom(1, 3)), {
+          selector: ([index]) => index,
+        }),
+        (failed, passed) => {
+          const candidates = quarantineCandidates({
+            tests: buildHistory({
+              evidence: evidence({
+                digests: failed.map((index) => ({
+                  ...failure,
+                  headSha: sha(index),
+                })),
+                runs: passed.map(([index, daysAgo]) => ({
+                  headSha: sha(index),
+                  conclusion: "success",
+                  startedAt: at(daysAgo),
+                  successfulChecks: failure.checks,
+                })),
+              }),
+              exists,
+            }),
+            registry: empty,
+            now: NOW,
+            exists,
+          });
+          const both = failed
+            .filter((index) =>
+              passed.some(
+                ([other, daysAgo]) => other === index && daysAgo === 1,
+              ),
+            )
+            .map(sha);
+          expect(candidates.map(({ commits }) => commits.toSorted())).toEqual(
+            both.length < PROPOSAL_THRESHOLD ? [] : [both.toSorted()],
+          );
+        },
+      ),
     );
-    expect(
-      quarantineCandidates({
-        tests,
-        registry: { entries: [entry()] },
-        now: NOW,
-        exists,
-      }),
-    ).toEqual([]);
-  });
-
-  test("cross-branch failures are rejected when main did not pass the step", () => {
-    const digests = [
-      branchFailure(1, "feature-a", 3),
-      branchFailure(2, "feature-a", 2),
-      branchFailure(3, "feature-b", 1),
-    ];
-    for (const successfulChecks of [
-      [],
-      [{ job: "suites / ci-tests (rest-web)", step: "Checkout" }],
-    ]) {
-      expect(
-        buildHistory({
-          evidence: evidence({
-            digests,
-            runs: [
-              {
-                headSha: sha(9),
-                headBranch: "main",
-                fullDepth: true,
-                conclusion: "failure",
-                startedAt: at(1.5),
-                successfulChecks,
-              },
-            ],
-          }),
-          exists,
-        })[ID],
-      ).toBeUndefined();
-    }
-  });
-
-  test("three failures on one branch are not cross-branch evidence", () => {
-    const tests = buildHistory({
-      evidence: evidence({
-        digests: [1, 2, 3].map((commit) =>
-          branchFailure(commit, "feature-a", 4 - commit),
-        ),
-        runs: [
-          {
-            headSha: sha(9),
-            headBranch: "main",
-            fullDepth: true,
-            conclusion: "success",
-            startedAt: at(1.5),
-            successfulChecks: [
-              { job: "suites / ci-tests (rest-web)", step: "Test web" },
-            ],
-          },
-        ],
-      }),
-      exists,
-    });
-    expect(tests[ID]).toBeUndefined();
-  });
-
-  test("a full-depth main fail/pass/fail becomes evidence, but fail/pass does not", () => {
-    const first = branchFailure(10, "main", 3, true);
-    const second = branchFailure(12, "main", 1, true);
-    const pass = {
-      headSha: sha(11),
-      headBranch: "main",
-      fullDepth: true,
-      conclusion: "success",
-      startedAt: at(2),
-      successfulChecks: [
-        { job: "suites / ci-tests (rest-web)", step: "Test web" },
-      ],
-    };
-    expect(
-      buildHistory({
-        evidence: evidence({ digests: [first], runs: [pass] }),
-        exists,
-      })[ID],
-    ).toBeUndefined();
-    const tests = buildHistory({
-      evidence: evidence({ digests: [first, second], runs: [pass] }),
-      exists,
-    });
-    expect(tests[ID]?.map(({ kind }) => kind)).toContain("main-flip");
-    expect(
-      quarantineCandidates({ tests, registry: empty, now: NOW, exists }).at(0),
-    ).toMatchObject({ evidenceKind: "main-flip" });
   });
 });
 
@@ -629,21 +527,18 @@ describe("evidence collection", () => {
                 {
                   id: 1,
                   head_sha: sha(1),
-                  head_branch: "feature-a",
                   conclusion: "success",
                   run_started_at: at(1),
                 },
                 {
                   id: 2,
                   head_sha: sha(2),
-                  head_branch: "feature-b",
                   conclusion: "success",
                   run_started_at: at(1),
                 },
                 {
                   id: 3,
                   head_sha: sha(3),
-                  head_branch: "feature-c",
                   conclusion: "failure",
                   run_started_at: at(1),
                 },
@@ -743,7 +638,6 @@ describe("evidence collection", () => {
               workflow_runs: [1, 2, 3].map((id) => ({
                 id,
                 head_sha: sha(id),
-                head_branch: "main",
                 conclusion: "failure",
                 run_started_at: createdAt(id),
               })),
@@ -831,7 +725,6 @@ describe("evidence collection", () => {
               workflow_runs: runIds.map((id) => ({
                 id,
                 head_sha: sha(id),
-                head_branch: `feature-${id}`,
                 conclusion: "failure",
                 run_started_at: at(1),
               })),
@@ -892,7 +785,6 @@ describe("evidence collection", () => {
               workflow_runs: runIds.map((id) => ({
                 id,
                 head_sha: sha(id),
-                head_branch: `feature-${id}`,
                 conclusion: "failure",
                 run_started_at: at(1),
               })),
@@ -949,50 +841,6 @@ describe("evidence collection", () => {
         ),
       ).toBe(true);
     }
-  });
-
-  test("counts workflow runs without a head branch", async () => {
-    const gh: Gh = async (args) => {
-      const url = args.at(-1) ?? "";
-      if (
-        url.includes("/workflows/ci.yml/runs?") &&
-        url.includes("created=2026-10-10")
-      ) {
-        return Result.ok(
-          JSON.stringify([
-            {
-              total_count: 1,
-              workflow_runs: [
-                {
-                  id: 1,
-                  head_sha: sha(1),
-                  head_branch: null,
-                  conclusion: "success",
-                  run_started_at: at(1),
-                },
-              ],
-            },
-          ]),
-        );
-      }
-      return Result.ok(
-        url.includes("/runs?")
-          ? JSON.stringify([{ total_count: 0, workflow_runs: [] }])
-          : artifacts([]),
-      );
-    };
-    const collected = await collectEvidence({
-      gh,
-      repository: "stella/stella",
-      now: NOW,
-      workdir: tmpdir(),
-    });
-    expect(collected.isOk()).toBe(true);
-    if (!collected.isOk()) {
-      return;
-    }
-    expect(collected.value.evidence.runs).toHaveLength(1);
-    expect(collected.value.evidence.runs.at(0)?.headBranch).toBeNull();
   });
 
   test("a failed GitHub call is returned, not thrown", async () => {
@@ -1055,7 +903,6 @@ describe("evidence collection", () => {
               ? index + 1
               : Math.ceil(combinedCount / 2) + index + 1,
             head_sha: "abc",
-            head_branch: "feature",
             conclusion: "success",
             run_started_at: firstHalf
               ? "2026-10-10T08:00:00Z"

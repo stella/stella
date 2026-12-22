@@ -67,6 +67,10 @@ import type { RegistrationQuery } from "@/api/lib/db/operator-registrations/inpu
 import { readAuditedRegistrationPage } from "@/api/lib/db/operator-registrations/read";
 import { createOrganizationWithEvaluation } from "@/api/lib/db/organization-creation";
 import type { OrganizationEvaluation } from "@/api/lib/db/organization-creation";
+import {
+  countOrganizationOwners,
+  findOrganizationMembership,
+} from "@/api/lib/db/organization-membership";
 import { recordOrganizationRefusalAudit } from "@/api/lib/db/organization-refusal-audit";
 import { runWithOrganizationSlugUpdate } from "@/api/lib/db/organization-slug-update-scope";
 import { PARTNER_CLIENT_TYPE } from "@/api/lib/db/partner-client-contract";
@@ -147,6 +151,7 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { fingerprintRequest } from "@/api/lib/idempotency/request-receipts";
 import { createSanctionsPublicReadDb } from "@/api/lib/lists/sanctions/read-db";
+import type { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import { isMemberRole } from "@/api/lib/member-roles";
 import { createRootPoolWindow } from "@/api/lib/observability/root-pool-window";
 import {
@@ -484,15 +489,45 @@ export const readOrgTwoFactorSettings = async (
 
 export const updateOrgTwoFactorRequirement = async (
   params: Parameters<typeof updateOrganizationTwoFactorRequirement>[1],
-) => await updateOrganizationTwoFactorRequirement(rootDb, params);
+) =>
+  await updateOrganizationTwoFactorRequirement(
+    rootDb,
+    params,
+    () => new Date(),
+  );
 
 export const resetOrgMemberTwoFactor = async (
   params: Parameters<typeof resetMemberTwoFactor>[1],
-) => await resetMemberTwoFactor(rootDb, params);
+) => await resetMemberTwoFactor(rootDb, params, () => new Date());
 
 export const recordOrgAccessRefusal = async (
   audit: Parameters<typeof recordOrganizationRefusalAudit>[1],
 ) => await recordOrganizationRefusalAudit(rootDb, audit);
+
+/** Membership rows are control-plane rows, read on the owner connection. */
+export const readOrgMembership = async (
+  params: Parameters<typeof findOrganizationMembership>[1],
+) => await findOrganizationMembership(rootDb, params);
+
+export const countOrgOwners = async (
+  organizationId: Parameters<typeof countOrganizationOwners>[1],
+) => await countOrganizationOwners(rootDb, organizationId);
+
+type RemoveOrgMemberOptions = {
+  removal: Parameters<typeof removeOrganizationMemberInTransaction>[1];
+  /** The offboarding owner, which this module cannot import at runtime. */
+  removeInTransaction: typeof removeOrganizationMemberInTransaction;
+};
+
+/** Ends one membership and everything it held in a single transaction. */
+export const removeOrgMember = async ({
+  removal,
+  removeInTransaction,
+}: RemoveOrgMemberOptions): Promise<void> => {
+  await withAggregateTransaction(rootDb, async (tx) => {
+    await removeInTransaction(tx, removal);
+  });
+};
 
 /** The auto-connect issuers: deny-stella control-plane rows, owner only. */
 export const readOrgAutoConnectSettings = async (

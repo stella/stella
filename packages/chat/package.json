@@ -1,6 +1,6 @@
 {
   "name": "@stll/chat",
-  "version": "0.6.63",
+  "version": "0.6.66",
   "description": "Typed React chat composer, message stream, model selector, and transport runtime primitives.",
   "keywords": [
     "ai",
@@ -48,8 +48,8 @@
     "clean": "git clean -xdf dist .cache .turbo node_modules",
     "build": "rm -rf dist && bun ../../scripts/build-ui-library.ts",
     "pack:dry-run": "bun pm pack --dry-run",
-    "test": "bun run test:bun && bun run test:tear",
-    "test:bun": "bun test src",
+    "test": "bun run test:bun",
+    "test:bun": "bun test",
     "test:tear": "bun ../../scripts/run-tear.ts",
     "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/chat",

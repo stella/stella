@@ -18,7 +18,8 @@ export const PendingStatuteChanges = ({
   const t = useTranslations();
   const formatter = useFormatter();
 
-  if (changes === null) {
+  // Where no amendment was read there is nothing to list and nothing to say.
+  if (changes.coverage.type === "not-tracked") {
     return null;
   }
   if (changes.items.length === 0 && changes.coverage.type === "complete") {

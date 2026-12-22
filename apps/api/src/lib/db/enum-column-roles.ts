@@ -36,6 +36,10 @@ export const ENUM_COLUMN_ROLES = {
   agent_skill_citations: {
     kind: ATTRIBUTE,
   },
+  agent_skill_grants: {
+    grantee_type: ATTRIBUTE,
+    tier: ATTRIBUTE,
+  },
   agent_skills: {
     invocation: ATTRIBUTE,
     origin: ATTRIBUTE,
@@ -847,6 +851,10 @@ export const ENUM_COLUMN_ROLES = {
     kind: ATTRIBUTE,
     origin: ATTRIBUTE,
     severity: ATTRIBUTE,
+  },
+  skill_builds: {
+    book_use: ATTRIBUTE,
+    mode: ATTRIBUTE,
   },
   soft_law_document_versions: {
     extraction_quality: ATTRIBUTE,

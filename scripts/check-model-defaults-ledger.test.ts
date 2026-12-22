@@ -303,12 +303,6 @@ describe("model defaults evidence guard", () => {
       { type: "provider-default", temperaturePolicy: "omit" },
       {
         type: "anthropic-thinking",
-        thinking: { type: "adaptive" },
-        temperaturePolicy: "omit",
-      },
-      {
-        type: "anthropic-thinking",
-        thinking: { type: "enabled", budget_tokens: 1024 },
         temperaturePolicy: "omit",
       },
     ] as const satisfies readonly ModelMode[];

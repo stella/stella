@@ -280,6 +280,9 @@ export const DIFF_SCOPED_STEPS = {
   "ci.yml:ci-checks-policy#Workflow evidence": diffComplete(
     "The obligation to supply workflow evidence belongs to the change that introduces the surface or edits the test.",
   ),
+  "ci.yml:ci-checks-policy#Search page-end readers": expands(
+    "Checks every reading project CI's affected-package selection picks for the change, dependents included, and every project when the check's own modules change.",
+  ),
   "ci.yml:ci-checks-policy#Deployment feature guard": fullTree(
     "Scans the whole tree against a shrink-only baseline.",
   ),

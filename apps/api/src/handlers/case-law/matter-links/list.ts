@@ -12,6 +12,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { capabilityRoute } from "@/api/lib/capability-route";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import { readPublicDecisionLanguageAlternatesByGroup } from "@/api/lib/case-law/language-alternates";
 import { readMatterLinkDecisions } from "@/api/lib/case-law/matter-link-decisions";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
@@ -111,12 +112,16 @@ export const listMatterLinksHandler = async ({
             court: row.court,
             country: row.country,
             language: row.language,
-            languageAlternates: alternatesByGroupKey.alternatesFor(
-              row.languageGroupKey,
-            ),
+            languageAlternates: alternatesByGroupKey.alternatesFor({
+              id: row.decisionId,
+              languageGroupKey: row.languageGroupKey,
+            }),
             decisionDate: row.decisionDate,
             decisionType: row.decisionType,
-            citationCount: row.citationCount,
+            citationCount: servedCitationCount({
+              country: row.country,
+              count: row.citationCount,
+            }),
           },
         };
         if (audience === "human") {

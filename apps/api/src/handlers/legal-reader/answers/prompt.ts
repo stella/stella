@@ -4,6 +4,7 @@ import type {
   ReaderAnswerCitation,
   ReaderAnswerSpans,
 } from "@stll/api-contract/reader-answers";
+import { maxOf, minOf } from "@stll/collections";
 import { readerAnswerParagraphNaming } from "@stll/decision-reader/reader-answer-paragraph-names";
 
 import type { ReaderAnswerDecision } from "@/api/lib/case-law/reader-answer-corpus";
@@ -56,8 +57,8 @@ export const buildReaderAnswerPrompt = ({
   );
   const sliceStartOf = (paragraphId: string) =>
     sliceStartByIndex.get(indexById.get(paragraphId) ?? -1) ?? 0;
-  const first = Math.min(...sliceStartByIndex.keys());
-  const last = Math.max(...sliceStartByIndex.keys());
+  const first = minOf(sliceStartByIndex.keys());
+  const last = maxOf(sliceStartByIndex.keys());
   const distance = (index: number) => Math.max(0, first - index, index - last);
   const byDistance = decision.paragraphs
     .map((paragraph, index) => {

@@ -75,9 +75,10 @@ import { MoveToSideButton } from "@/components/inspector/move-to-side-button";
 import { RenderStormRegion } from "@/components/render-storm-canary";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { UsageFallbackNotice } from "@/components/usage/usage-fallback-notice";
-import { UsageLimitModal } from "@/components/usage/usage-limit-modal";
+import { useHasHostedEntitlement } from "@/components/usage/use-has-hosted-entitlement";
 import { useUsageLimit } from "@/components/usage/use-usage-limit";
 import { env } from "@/env";
+import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
 import { ChatActiveSkillLabel } from "@/features/chat/components/chat-active-skill-label";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
@@ -145,7 +146,6 @@ import {
 import { queryView } from "@/lib/query-view.logic";
 import { runReservedChatCommand } from "@/lib/reserved-chat-commands";
 import { toSafeId } from "@/lib/safe-id";
-import { usageEntitlementOptions } from "@/lib/usage-queries";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { ChatBackgroundTasks } from "@/routes/_protected.chat/-components/chat-background-tasks";
 import { ChatThreadFilesButton } from "@/routes/_protected.chat/-components/chat-file-stack";
@@ -160,6 +160,7 @@ import {
 import { ChatTurnAnnouncer } from "@/routes/_protected.chat/-components/chat-turn-announcer";
 import { ChatTurnNavigator } from "@/routes/_protected.chat/-components/chat-turn-navigator";
 import { OrganizationSetupNudge } from "@/routes/_protected.chat/-components/organization-setup-nudge";
+import { UsageLimitModal } from "@/routes/_protected.chat/-components/usage-limit-modal";
 
 // The composer block publishes its live height on this element, the
 // transcript's nearest shared ancestor (see `observeComposerBlock`).
@@ -319,24 +320,16 @@ export const ChatThreadPage = ({
     data,
     key: threadRef,
   });
+  const threadAnonymization = useChatThreadAnonymization(chat, data);
   // Surface a 402 usage-limit response from the metered
   // chat handler as a usage-state modal instead of an inline
   // stack trace. `useQuery` (not Suspense) keeps the chat shell
   // rendering while the entitlement state loads.
-  const usageEntitlementDataQuery = useQuery({
-    ...usageEntitlementOptions({ organizationId: activeOrganizationId }),
-    enabled: env.VITE_FEATURE_USAGE && canManageOrganization,
-  });
-  const usageEntitlementDataView = queryView(usageEntitlementDataQuery);
-  useQueryViewError(usageEntitlementDataView, "ChatThreadPage:query-2");
-  const usageEntitlementData =
-    usageEntitlementDataView.type === "items"
-      ? usageEntitlementDataView.items
-      : undefined;
   const usageLimit = useUsageLimit({
-    hasHostedEntitlement:
-      canManageOrganization &&
-      usageEntitlementData?.entitlement?.source === "hosted",
+    hasHostedEntitlement: useHasHostedEntitlement({
+      canManageOrganization,
+      organizationId: activeOrganizationId,
+    }),
   });
 
   const {
@@ -350,6 +343,7 @@ export const ChatThreadPage = ({
     isLoadingOlder,
     loadOlderError,
     approvalIdsAwaitedAtOpen,
+    questionAnswers,
     browserGate,
     continuePausedTurn,
     resendLatestMessage,
@@ -782,7 +776,9 @@ export const ChatThreadPage = ({
         <ChatApprovalContext
           value={{
             activeOrganizationId,
+            threadRef,
             approvalIdsAwaitedAtOpen,
+            questionAnswers,
             browserGate,
             alwaysApprovedTools,
             conversationApprovedTools,
@@ -892,6 +888,7 @@ export const ChatThreadPage = ({
                                 ? "anonymized"
                                 : "available"
                             }
+                            threadAnonymization={threadAnonymization}
                             branchSource={ownerOnly({
                               contextMatterIds: selectedContextMatterIds,
                               threadRef,

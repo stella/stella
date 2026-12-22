@@ -15,6 +15,11 @@ import {
 import labels from "./withdrawn-decision-labels.gen.json";
 
 labels satisfies Record<UiLocale, string>;
+const markers: ReadonlySet<string> = new Set(Object.values(labels));
+
+/** Whether a text is what stands in for withdrawn words, in any language. */
+export const isWithdrawnMarker = (text: string | null): boolean =>
+  text !== null && markers.has(text);
 
 export class CaseLawWithdrawalReadError extends TaggedError(
   "CaseLawWithdrawalReadError",

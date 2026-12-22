@@ -107,12 +107,13 @@ write whose handler file or access classification changes, add or keep
 `<public-id>.postgres.test.ts`. Import the handler directly as the default
 from `@/api/handlers/…`. For destructive writes and IDs ending in `.update`,
 require the Postgres workflow on creation, handler edits or access changes. Keep Postgres
-coverage once enrolled. Register one
-unconditional top-level
-`testWriteWorkflow(handler, title, async verify => { … })` from
-`@/api/tests/helpers/write-workflow`. For Postgres use
-`testPostgresWriteWorkflow(handler, title, async (verify, databaseUrl) => { … },
-"STELLA_RUN_POSTGRES_TESTS")`. See
+coverage once enrolled. Register one unconditional top-level call.
+Use `testWriteWorkflow` from `@/api/tests/helpers/write-workflow` for
+ordinary fixtures. For shared PGlite data, use `testRlsWriteWorkflow`
+from `@/api/tests/helpers/rls-write-workflow`. It acquires and releases
+the fixture per suite and passes it after `verify`. For gated Postgres,
+use `testPostgresWriteWorkflow` from the ordinary verifier module with
+the literal gate `"STELLA_RUN_POSTGRES_TESTS"`. See
 `apps/api/src/tests/workflows/contacts.update.postgres.test.ts`.
 [check: bun scripts/workflow-evidence.ts]
 

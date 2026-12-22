@@ -182,6 +182,7 @@
       "commandExited": "{command} (codice di uscita {code})",
       "desktopSettingsSteps": "In stella desktop sul tuo computer, apri Impostazioni › Generale › Abbonamenti AI.",
       "errorLimitResetsAt": "L’agente di programmazione sul tuo computer ha raggiunto il limite di utilizzo. Puoi riprovare dopo le {time}.",
+      "fileMoved": "{from} → {to}",
       "limitReminderCancel": "Annulla",
       "limitReminderNotify": "Avvisami quando si azzera",
       "limitReminderScheduled": "Ti avviseremo dopo le {time}.",
@@ -489,6 +490,7 @@
       "resolve_comment": "Risoluzione del commento",
       "review_folder_consistency": "Verifica della coerenza della cartella",
       "run-stella-query": "Lettura dei dati della pratica",
+      "run_document_review": "Avvia revisione del documento",
       "run_playbook": "Esegui playbook",
       "save_clause": "Salva clausola",
       "save_contact": "Salva contatto",
@@ -505,12 +507,14 @@
       "search-chat-history": "Ricerca nella cronologia chat",
       "search-memory": "Ricerca nella memoria",
       "search-past-chats": "Ricerca nelle chat passate",
+      "search_library": "Cerca nella libreria",
       "set_field_value": "Imposta il valore del campo",
       "set_practice_jurisdictions": "Imposta le giurisdizioni dello studio",
       "show_app": "Visualizzazione di una vista interattiva",
       "show_in_document": "Individuazione nel documento",
       "show_visual": "Vista generata",
       "skill-edit": "Modifica",
+      "skill_build": "Aggiornamento della creazione della skill",
       "spawn_subagents": "Delega ai sottoagenti",
       "suggest_changes": "Preparazione delle modifiche al documento",
       "suggest_template_fields": "Suggerimento dei campi del modello",
@@ -807,6 +811,7 @@
     "noResultsHint": "Prova con meno parole o con parole diverse: i termini che userebbe una sentenza, non la frase con cui si formula una domanda.",
     "openSource": "Apri la fonte originale",
     "retry": "Riprova",
+    "searchStopped": "La ricerca si è interrotta prima di terminare, quindi potrebbero esserci risultati che non ha raggiunto. Prova con una ricerca più ristretta.",
     "share": "Condividi",
     "textLeftCorpus": "Questa decisione non è più disponibile qui",
     "textPending": "Il testo della decisione è ancora in fase di recupero",
@@ -992,6 +997,59 @@
   },
   "network": {
     "offline": "Offline · le modifiche si sincronizzeranno online"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "Email",
+        "inApp": "Nell’app",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Quando la tua organizzazione pubblica un annuncio.",
+          "title": "Annunci"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Quando un workflow attende la tua approvazione.",
+          "title": "Approvazioni"
+        },
+        "flowRunCompleted": {
+          "description": "Quando un workflow che hai avviato termina.",
+          "title": "Workflow completati"
+        },
+        "flowRunFailed": {
+          "description": "Quando un workflow che hai avviato non riesce.",
+          "title": "Workflow non riusciti"
+        },
+        "localRunLimitReset": {
+          "description": "Quando l’agente di programmazione sul tuo computer può continuare una chat che hai chiesto di seguire.",
+          "title": "L’agente può continuare"
+        },
+        "mention": {
+          "description": "Quando qualcuno ti menziona in un commento.",
+          "title": "Menzioni"
+        },
+        "reportExportFailed": {
+          "description": "Quando un’esportazione di report che hai avviato non riesce.",
+          "title": "Esportazioni di report non riuscite"
+        },
+        "reportExportSucceeded": {
+          "description": "Quando un’esportazione di report che hai avviato è pronta.",
+          "title": "Esportazioni di report pronte"
+        },
+        "taskAssigned": {
+          "description": "Quando qualcuno ti assegna un’attività.",
+          "title": "Attività assegnate"
+        }
+      },
+      "loadFailed": "Non è stato possibile caricare le tue impostazioni delle notifiche.",
+      "pushNotAllowed": "Le notifiche push non sono attive per stella su questo telefono. Consenti le notifiche in Impostazioni, poi torna qui.",
+      "pushUnsupported": "Questa versione dell’app non può ricevere notifiche push.",
+      "saveFailed": "Non è stato possibile salvare questa impostazione. Riprova.",
+      "saveUnconfirmed": "Il server non ha risposto, quindi questa impostazione potrebbe non essere stata salvata. Ricarica per vedere cosa è stato salvato."
+    },
+    "title": "Notifiche"
   },
   "palette": {
     "noResults": "Nessuna corrispondenza per «{query}»",

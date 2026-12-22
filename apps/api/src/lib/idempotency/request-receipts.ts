@@ -27,8 +27,10 @@ import {
 } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import { isHttpStatusResponse } from "@/api/http/status";
+import { detached } from "@/api/lib/analytics/capture";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   withAggregateLock,
   withAggregateSavepoint,
@@ -212,6 +214,27 @@ type CompleteRequestReceiptOptions = ReceiptIdentity & {
   body: unknown;
 };
 
+const completePendingReceipt = async (
+  tx: Transaction,
+  { id, status, body }: Omit<CompleteRequestReceiptOptions, "scopedDb">,
+) =>
+  await transitionScopedCount({
+    tx,
+    spec: REQUEST_IDEMPOTENCY_RECEIPT_TRANSITIONS,
+    where: eq(receipts.id, id),
+    options: {
+      from: ["pending"],
+      to: "completed",
+      set: {
+        responseCode: status,
+        responseBody: body,
+        completedAt: new Date(),
+      },
+    },
+    // audit: skip - Completion caches an already audited create response for replay.
+    recordTransitionAuditEvent: () => undefined,
+  });
+
 export const completeRequestReceipt = async ({
   scopedDb,
   id,
@@ -219,36 +242,124 @@ export const completeRequestReceipt = async ({
   body,
 }: CompleteRequestReceiptOptions): Promise<void> => {
   await scopedDb(async (tx) => {
-    const completed = await transitionScopedCount({
-      tx,
-      spec: REQUEST_IDEMPOTENCY_RECEIPT_TRANSITIONS,
-      where: eq(receipts.id, id),
-      options: {
-        from: ["pending"],
-        to: "completed",
-        set: {
-          responseCode: status,
-          responseBody: body,
-          completedAt: new Date(),
-        },
-      },
-      // audit: skip - Completion caches an already audited create response for replay.
-      recordTransitionAuditEvent: () => undefined,
-    });
+    const completed = await completePendingReceipt(tx, { id, status, body });
     if (completed !== 1) {
       panic("Receipt completion must update its owned pending row");
     }
   });
 };
 
+/**
+ * The receipt of a handler that commits its own work, for work too long for
+ * one transaction (copying a matter's files). The handler completes it as the
+ * last statement of the transaction that writes its result.
+ */
+export type HandlerRequestReceipt = {
+  /** An error means another request owns the key now: the write must not commit. */
+  complete: (
+    tx: Transaction,
+    body: unknown,
+  ) => Promise<Result<void, HandlerError>>;
+};
+
+/** Well inside the two minutes after which an unlocked claim counts as abandoned. */
+const CLAIM_RENEWAL_MS = 30 * 1000;
+
+const receiptInProgress = () =>
+  new HandlerError({
+    status: 409,
+    code: IDEMPOTENCY_IN_PROGRESS_CODE,
+    message: "This request is still in progress.",
+  });
+
+/** Keep a pending claim young, or give its key back. A finished one stays. */
+const changePendingClaim = async (
+  { scopedDb, id }: ReceiptIdentity,
+  change: "renew" | "release",
+) => {
+  await scopedDb(async (tx) => {
+    // audit: skip - A claim is request coordination; the handler audits its own write.
+    const pending = and(eq(receipts.id, id), eq(receipts.state, "pending"));
+    if (change === "release") {
+      await tx.delete(receipts).where(pending);
+      return;
+    }
+    const write = replayWrite(receipts, { claimedAt: new Date() });
+    await tx
+      .update(receipts)
+      .set(write.set)
+      .where(and(pending, write.setWhere));
+  });
+};
+
+type HandlerCommittedOptions<T> = ReceiptIdentity & {
+  claimRenewalMs: number;
+  run: (scopedDb: ScopedDb, receipt: HandlerRequestReceipt) => Promise<T>;
+  responseStatus: () => number;
+};
+
+type HandlerCommittedOutcome<T> = { result: T; body: unknown; stored: boolean };
+
+const runHandlerCommitted = async <T>({
+  scopedDb,
+  id,
+  claimRenewalMs,
+  run,
+  responseStatus,
+}: HandlerCommittedOptions<T>): Promise<HandlerCommittedOutcome<T>> => {
+  // The claim holds no row lock while the handler works, so its age is what
+  // keeps retention from taking it for abandoned.
+  const renewal = setInterval(() => {
+    detached(
+      async () => await changePendingClaim({ scopedDb, id }, "renew"),
+      "request-receipts.renew-claim",
+    );
+  }, claimRenewalMs);
+  const claim = { completed: false };
+  try {
+    const result = await run(scopedDb, {
+      complete: async (tx, body) => {
+        const count = await completePendingReceipt(tx, {
+          id,
+          status: 200,
+          body,
+        });
+        if (count !== 1) {
+          return Result.err(receiptInProgress());
+        }
+        claim.completed = true;
+        return Result.ok(undefined);
+      },
+    });
+    let body: unknown = result;
+    let status = responseStatus();
+    while (isHttpStatusResponse(body)) {
+      status = body.code;
+      body = body.response;
+    }
+    const stored = status >= 200 && status < 300;
+    if (stored && !claim.completed) {
+      panic("A handler that commits its own receipt must complete it");
+    }
+    return { result, body, stored };
+  } finally {
+    clearInterval(renewal);
+    // A no-op once the completing transaction has committed.
+    await changePendingClaim({ scopedDb, id }, "release");
+  }
+};
+
 type ReplayRequestOptions<T> = ClaimRequestReceiptOptions & {
+  /** Who commits: one transaction around the handler, or the handler itself. */
+  commit?: "receipt" | "handler";
+  claimRenewalMs?: number;
   authorize?: () => Promise<Result<void, HandlerError>>;
   /** Checked against the stored body before it is replayed. */
   authorizeReplay?: (body: unknown) => Promise<Result<void, HandlerError>>;
   /** Await idempotent convergence after commit and again on authorized retries. */
   reconcileReceipt?: (body: unknown) => Promise<void>;
   checkResponse?: (body: unknown) => Result<void, HandlerError>;
-  run: (scopedDb: ScopedDb) => Promise<T>;
+  run: (scopedDb: ScopedDb, receipt?: HandlerRequestReceipt) => Promise<T>;
   responseStatus: () => number;
 };
 
@@ -265,6 +376,8 @@ export async function runWithRequestReceipt<T>({
   checkResponse,
   run,
   responseStatus,
+  commit = "receipt",
+  claimRenewalMs = CLAIM_RENEWAL_MS,
   ...options
 }: ReplayRequestOptions<T>): Promise<Result<unknown, HandlerError>> {
   if (authorize !== undefined) {
@@ -310,13 +423,7 @@ export async function runWithRequestReceipt<T>({
         }),
       );
     case "in_progress":
-      return Result.err(
-        new HandlerError({
-          status: 409,
-          code: IDEMPOTENCY_IN_PROGRESS_CODE,
-          message: "This request is still in progress.",
-        }),
-      );
+      return Result.err(receiptInProgress());
     case "key_reused":
       return Result.err(
         new HandlerError({
@@ -326,6 +433,24 @@ export async function runWithRequestReceipt<T>({
         }),
       );
     case "claimed": {
+      if (commit === "handler") {
+        const { result, body, stored } = await runHandlerCommitted({
+          scopedDb: options.scopedDb,
+          id: claim.id,
+          claimRenewalMs,
+          run,
+          responseStatus,
+        });
+        if (!stored) {
+          return Result.ok(result);
+        }
+        const checked = checkResponse?.(body);
+        if (checked?.isErr()) {
+          return checked;
+        }
+        await reconcileReceipt?.(body);
+        return Result.ok(result);
+      }
       let refusal: Result<unknown, HandlerError> | undefined;
       let receiptState: "pending" | "completed" = "pending";
       try {
@@ -350,13 +475,7 @@ export async function runWithRequestReceipt<T>({
                   switch (lock.status) {
                     case "missing":
                     case "busy":
-                      return Result.err(
-                        new HandlerError({
-                          status: 409,
-                          code: IDEMPOTENCY_IN_PROGRESS_CODE,
-                          message: "This request is still in progress.",
-                        }),
-                      );
+                      return Result.err(receiptInProgress());
                     case "locked":
                       break;
                     default:
@@ -420,14 +539,10 @@ export async function runWithRequestReceipt<T>({
         return Result.ok(outcome.value.value.result);
       } finally {
         if (receiptState === "pending") {
-          await options.scopedDb(async (tx) => {
-            // audit: skip - Rollback leaves no resource; completed receipts remain replayable.
-            await tx
-              .delete(receipts)
-              .where(
-                and(eq(receipts.id, claim.id), eq(receipts.state, "pending")),
-              );
-          });
+          await changePendingClaim(
+            { scopedDb: options.scopedDb, id: claim.id },
+            "release",
+          );
         }
       }
     }

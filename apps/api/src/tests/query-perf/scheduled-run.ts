@@ -44,11 +44,14 @@ import { createLeasedSchedulerJobFixture } from "@/api/tests/helpers/leased-sche
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import {
-  explainOwnerStatement,
+  calledFunctions,
+  type DedicatedMeasurementSession,
+  explainCapturedStatement,
   indexSearchesOf,
   metricsFromPlan,
   type QueryPerfMetrics,
   sumMetrics,
+  withDedicatedMeasurementSession,
 } from "./measurement";
 import { QUERY_PERF_OWNER_DEADLINES } from "./owner-deadlines";
 import {
@@ -165,11 +168,6 @@ const writtenRowsFromNode = (node: PlanNode) => {
     ? rows * loops
     : panic("Row-changing plan has no numeric input row count");
 };
-
-const calledFunctions = (statement: string) =>
-  [...statement.matchAll(/\b([a-z_][a-z0-9_]*)\s*\(/giu)].map(
-    (match) => match.at(1)?.toLowerCase() ?? "",
-  );
 
 /** One classifier owns direct writes and SELECT-callable writing routines. */
 export const classifyMeasuredStatement = ({
@@ -457,12 +455,16 @@ export const sampledStatementFindings = ({
 });
 
 export const measureScheduledStatementsInOrder = async ({
-  database,
+  session,
   jobId,
   readBudgetId,
   captured,
 }: {
-  database: GatedTestDb;
+  /**
+   * Replayed statements may take session locks, and a rolled-back sample
+   * keeps what it took, so the replay ends its session after the run.
+   */
+  session: DedicatedMeasurementSession;
   jobId: string;
   readBudgetId: keyof typeof QUERY_PERF_OWNER_DEADLINES;
   captured: readonly CapturedStatement[];
@@ -472,7 +474,7 @@ export const measureScheduledStatementsInOrder = async ({
     return panic(`${jobId} issued no statement to measure`);
   }
   let statements: MeasuredStatement[] = [];
-  await database
+  await session.database
     .transaction(async (tx) => {
       await applyPlannerSettings(tx);
       const measured: MeasuredStatement[] = [];
@@ -482,7 +484,12 @@ export const measureScheduledStatementsInOrder = async ({
       for (const statement of reads) {
         const query = asQuery(statement);
         const explain = async (owner: TransactionOf<GatedTestDb>) =>
-          await explainOwnerStatement(owner, query);
+          await explainCapturedStatement(
+            owner,
+            query,
+            statement.text,
+            session.kind,
+          );
         const timeOf = (document: ExplainPlanDocument) =>
           metricsFromPlan(document).executionTimeMs;
         // db-await-in-loop: replay preserves the job's statement order and state transitions.
@@ -599,12 +606,10 @@ const summarizeScheduledRun = (
  * Both passes roll back once complete, so the fixture remains unchanged.
  */
 const measureBackfillJobRun = async ({
-  database,
   openClient,
   jobId,
   task: taskName,
 }: {
-  database: GatedTestDb;
   openClient: GatedTestClientScope["openClient"];
   jobId: string;
   task: string;
@@ -704,12 +709,16 @@ const measureBackfillJobRun = async ({
   if (committed) {
     panic(`${jobId} capture transaction committed`);
   }
-  const statements = await measureScheduledStatementsInOrder({
-    database,
-    jobId,
-    readBudgetId,
-    captured,
-  });
+  const statements = await withDedicatedMeasurementSession(
+    openClient,
+    async (session) =>
+      await measureScheduledStatementsInOrder({
+        session,
+        jobId,
+        readBudgetId,
+        captured,
+      }),
+  );
   return summarizeScheduledRun(statements);
 };
 
@@ -771,7 +780,6 @@ export const measureScheduledJobRun = async ({
       return panic(`${jobId} measurement requires its dedicated connection`);
     }
     return await measureBackfillJobRun({
-      database,
       openClient,
       jobId,
       task: taskName,

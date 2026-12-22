@@ -6,12 +6,14 @@ import * as v from "valibot";
 import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import { apiDelete, apiGet, apiUploadTemplate } from "../helpers/api";
-import { plainDocumentText, readDocumentXml } from "../helpers/docx";
-import type { ApiOk } from "../helpers/route-mock";
+import { apiDelete, apiUploadTemplate } from "../helpers/api";
+import {
+  plainDocumentText,
+  readDocumentXml,
+  readSavedTemplate,
+} from "../helpers/docx";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../helpers/wait-budgets";
-import { readDownload } from "./evidence";
 import { CORE_WORKFLOW } from "./workflows";
 
 const templateSend = v.object({
@@ -24,7 +26,7 @@ const templateSend = v.object({
         blocks: v.array(
           v.object({
             text: v.string(),
-            blockTextHash: v.optional(v.string()),
+            blockContentHash: v.optional(v.string()),
           }),
         ),
       }),
@@ -88,7 +90,7 @@ test(
       expect(
         activeTemplate.docxEditSnapshot.blocks.find(
           ({ text }) => text === source,
-        )?.blockTextHash,
+        )?.blockContentHash,
       ).toBeTruthy();
 
       // The breadcrumb replaces the history entry. A hard navigation here
@@ -120,20 +122,8 @@ test(
         page.getByRole("heading", { name: "Template saved", exact: true }),
       ).toBeVisible(ready);
 
-      const bytes = await readDownload(async () => {
-        const saved = await apiGet<ApiOk<"v1/templates/:templateId", "get">>(
-          request,
-          `/templates/${template.id}`,
-        );
-        expect(saved.id).toBe(template.id);
-        const download = await request.get(saved.download.downloadUrl, ready);
-        expect(download.ok()).toBe(true);
-        return download;
-      });
-      const xml = await readDocumentXml(bytes);
-      expect(plainDocumentText(xml)).toBe(
-        original.replace(source, () => replacement),
-      );
+      const saved = await readSavedTemplate(request, template.id);
+      expect(saved.text).toBe(original.replace(source, () => replacement));
 
       await page.reload({ waitUntil: "domcontentloaded" });
       await expect(page).toHaveURL(studio, ready);

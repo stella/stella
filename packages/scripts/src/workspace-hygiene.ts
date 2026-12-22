@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import {
@@ -452,7 +453,7 @@ const findResolvedPackageJson = (
     const candidate = path.join(
       cursor,
       "node_modules",
-      ...dependencyName.split("/"),
+      dependencyName,
       "package.json",
     );
     if (existsSync(candidate)) {
@@ -808,7 +809,7 @@ const findCssFiles = (directoryPath: string): string[] => {
         continue;
       }
 
-      cssFiles.push(...findCssFiles(path.join(directoryPath, entry.name)));
+      pushEach(cssFiles, findCssFiles(path.join(directoryPath, entry.name)));
       continue;
     }
 
@@ -873,8 +874,9 @@ const findFiles = (
         continue;
       }
 
-      files.push(
-        ...findFiles(path.join(directoryPath, entry.name), shouldInclude),
+      pushEach(
+        files,
+        findFiles(path.join(directoryPath, entry.name), shouldInclude),
       );
       continue;
     }
@@ -1119,7 +1121,7 @@ export const validateWorkspaceRoot = async (
         });
       }
 
-      issues.push(
+      pushEach(issues, [
         ...validateDeniedNpmDependencies(
           `${relativePath}/package.json`,
           readPackageJson(packageJsonPath),
@@ -1144,7 +1146,7 @@ export const validateWorkspaceRoot = async (
           `${relativePath}/package.json`,
           readPackageJson(packageJsonPath),
         ),
-      );
+      ]);
     }
   }
 

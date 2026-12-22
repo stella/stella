@@ -182,6 +182,7 @@
       "commandExited": "{command} (code de sortie {code})",
       "desktopSettingsSteps": "Dans stella desktop sur votre ordinateur, ouvrez Paramètres › Général › Abonnements IA.",
       "errorLimitResetsAt": "L’agent de code de votre ordinateur a atteint sa limite d’utilisation. Vous pourrez réessayer à partir du {time}.",
+      "fileMoved": "{from} → {to}",
       "limitReminderCancel": "Annuler",
       "limitReminderNotify": "Me prévenir une fois réinitialisée",
       "limitReminderScheduled": "Nous vous préviendrons à partir du {time}.",
@@ -489,6 +490,7 @@
       "resolve_comment": "Résolution du commentaire",
       "review_folder_consistency": "Vérification de la cohérence du dossier",
       "run-stella-query": "Lecture des données du dossier",
+      "run_document_review": "Lancer la révision du document",
       "run_playbook": "Exécuter le playbook",
       "save_clause": "Enregistrer la clause",
       "save_contact": "Enregistrer le contact",
@@ -505,12 +507,14 @@
       "search-chat-history": "Recherche dans l’historique des conversations",
       "search-memory": "Recherche dans la mémoire",
       "search-past-chats": "Recherche dans les conversations précédentes",
+      "search_library": "Rechercher dans la bibliothèque",
       "set_field_value": "Définir la valeur du champ",
       "set_practice_jurisdictions": "Définir les juridictions d’exercice",
       "show_app": "Affichage de la vue interactive",
       "show_in_document": "Affichage dans le document",
       "show_visual": "Vue générée",
       "skill-edit": "Modifier",
+      "skill_build": "Mise à jour de la création de la compétence",
       "spawn_subagents": "Délégation à des sous-agents",
       "suggest_changes": "Préparation des modifications",
       "suggest_template_fields": "Suggestion des champs du modèle",
@@ -807,6 +811,7 @@
     "noResultsHint": "Essayez moins de mots ou d’autres mots : les termes qu’emploierait une décision, et non la phrase dans laquelle une question est posée.",
     "openSource": "Ouvrir la source d’origine",
     "retry": "Réessayer",
+    "searchStopped": "La recherche s’est arrêtée avant la fin : il peut donc exister des résultats qu’elle n’a pas atteints. Essayez une recherche plus ciblée.",
     "share": "Partager",
     "textLeftCorpus": "Cette décision n'est plus disponible ici",
     "textPending": "Le texte de la décision est en cours de récupération",
@@ -992,6 +997,59 @@
   },
   "network": {
     "offline": "Hors ligne · synchronisation dès le retour en ligne"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-mail",
+        "inApp": "Dans l’app",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Quand votre organisation publie une annonce.",
+          "title": "Annonces"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Quand un workflow attend votre approbation.",
+          "title": "Approbations"
+        },
+        "flowRunCompleted": {
+          "description": "Quand un workflow que vous avez lancé se termine.",
+          "title": "Workflows terminés"
+        },
+        "flowRunFailed": {
+          "description": "Quand un workflow que vous avez lancé échoue.",
+          "title": "Workflows échoués"
+        },
+        "localRunLimitReset": {
+          "description": "Quand l’agent de programmation de votre ordinateur peut reprendre une conversation que vous avez suivie.",
+          "title": "L’agent peut reprendre"
+        },
+        "mention": {
+          "description": "Quand quelqu’un vous mentionne dans un commentaire.",
+          "title": "Mentions"
+        },
+        "reportExportFailed": {
+          "description": "Quand un export de rapport que vous avez lancé échoue.",
+          "title": "Exports de rapports échoués"
+        },
+        "reportExportSucceeded": {
+          "description": "Quand un export de rapport que vous avez lancé est prêt.",
+          "title": "Exports de rapports prêts"
+        },
+        "taskAssigned": {
+          "description": "Quand quelqu’un vous attribue une tâche.",
+          "title": "Tâches attribuées"
+        }
+      },
+      "loadFailed": "Vos réglages de notifications n’ont pas pu être chargés.",
+      "pushNotAllowed": "Le push n’est pas activé pour stella sur ce téléphone. Autorisez les notifications dans Réglages, puis revenez ici.",
+      "pushUnsupported": "Cette version de l’app ne peut pas recevoir de notifications push.",
+      "saveFailed": "Ce réglage n’a pas pu être enregistré. Réessayez.",
+      "saveUnconfirmed": "Votre serveur n’a pas répondu : ce réglage n’est peut-être pas enregistré. Rechargez pour voir ce qui a été enregistré."
+    },
+    "title": "Vos notifications"
   },
   "palette": {
     "noResults": "Aucun résultat pour « {query} »",

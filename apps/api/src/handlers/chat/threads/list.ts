@@ -16,6 +16,7 @@ import {
 import { numberFromString } from "@stll/api-contract/http-input";
 import { classifyFailure } from "@stll/errors";
 
+import { allOf } from "@/api/db/predicates";
 import {
   chatThreadReaderStates,
   chatThreads,
@@ -26,11 +27,6 @@ import {
   chatThreadListCursorCodec,
   encodeChatThreadListCursor,
 } from "@/api/handlers/chat/thread-list-pagination";
-import {
-  chatThreadAccessColumns,
-  chatThreadAccessOf,
-  sharedWithReaderPredicate,
-} from "@/api/handlers/chat/thread-shares/access";
 import {
   CHAT_THREAD_CONTEXT_MATTER_SCAN_LIMIT,
   CHAT_THREAD_CONTEXT_PREVIEW_LIMIT,
@@ -52,6 +48,11 @@ import { readPublicDecisionBadges } from "@/api/lib/case-law/decision-badges";
 import type { PublicDecisionBadge } from "@/api/lib/case-law/decision-badges";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
 import { THREAD_ARTEFACT_PROVENANCE_SELECTION } from "@/api/lib/chat/artefact-provenance";
+import {
+  chatThreadAccessColumns,
+  chatThreadAccessOf,
+  sharedWithReaderPredicate,
+} from "@/api/lib/chat/thread-access";
 import {
   paginationCursorSchema,
   resourceIdSchema,
@@ -562,12 +563,12 @@ export const createGetThreads = ({
                   });
             return await listQuery
               .where(
-                and(
+                allOf([
                   ...conditions,
                   streamConditions[stream],
                   searchCondition,
                   keyset,
-                ),
+                ]),
               )
               .orderBy(desc(chatThreads.updatedAt), desc(chatThreads.id))
               .limit(limit + 1);

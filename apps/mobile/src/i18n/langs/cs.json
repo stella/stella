@@ -182,6 +182,7 @@
       "commandExited": "{command} (návratový kód {code})",
       "desktopSettingsSteps": "V aplikaci stella desktop ve svém počítači otevřete Nastavení › Obecné › Předplatné AI.",
       "errorLimitResetsAt": "Programovací agent ve vašem počítači vyčerpal svůj limit využití. Znovu to můžete zkusit po {time}.",
+      "fileMoved": "{from} → {to}",
       "limitReminderCancel": "Zrušit",
       "limitReminderNotify": "Upozornit mě, až se obnoví",
       "limitReminderScheduled": "Upozorníme vás po {time}.",
@@ -489,6 +490,7 @@
       "resolve_comment": "Řešení komentáře",
       "review_folder_consistency": "Kontrola konzistence složky",
       "run-stella-query": "Čtu data spisu",
+      "run_document_review": "Spustit kontrolu dokumentu",
       "run_playbook": "Spustit playbook",
       "save_clause": "Uložit ustanovení",
       "save_contact": "Uložit kontakt",
@@ -505,12 +507,14 @@
       "search-chat-history": "Prohledávání historie chatu",
       "search-memory": "Prohledávání paměti",
       "search-past-chats": "Prohledávání předchozích chatů",
+      "search_library": "Hledat v knihovně",
       "set_field_value": "Nastavit hodnotu pole",
       "set_practice_jurisdictions": "Nastavit jurisdikce",
       "show_app": "Zobrazení interaktivního přehledu",
       "show_in_document": "Zobrazení v dokumentu",
       "show_visual": "Vygenerovaný přehled",
       "skill-edit": "Upravit",
+      "skill_build": "Aktualizace tvorby dovednosti",
       "spawn_subagents": "Delegování na dílčí agenty",
       "suggest_changes": "Příprava úprav dokumentu",
       "suggest_template_fields": "Navrhuji pole vzoru",
@@ -807,6 +811,7 @@
     "noResultsHint": "Zkuste méně slov nebo jiná: výrazy, které by použilo rozhodnutí, ne větu, kterou se otázka pokládá.",
     "openSource": "Otevřít originál",
     "retry": "Zkusit znovu",
+    "searchStopped": "Hledání se zastavilo dřív, než skončilo, takže mohou existovat výsledky, ke kterým se nedostalo. Zkuste užší hledání.",
     "share": "Sdílet",
     "textLeftCorpus": "Toto rozhodnutí zde již není k dispozici",
     "textPending": "Text rozhodnutí se stále načítá",
@@ -992,6 +997,59 @@
   },
   "network": {
     "offline": "Offline · změny se synchronizují po připojení"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-mail",
+        "inApp": "V aplikaci",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Když vaše organizace zveřejní oznámení.",
+          "title": "Oznámení organizace"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Když workflow čeká na vaše schválení.",
+          "title": "Schvalování"
+        },
+        "flowRunCompleted": {
+          "description": "Když workflow, které jste spustili, skončí.",
+          "title": "Dokončená workflow"
+        },
+        "flowRunFailed": {
+          "description": "Když workflow, které jste spustili, selže.",
+          "title": "Neúspěšná workflow"
+        },
+        "localRunLimitReset": {
+          "description": "Když agent pro programování ve vašem počítači může pokračovat v chatu, na který jste se ptali.",
+          "title": "Agent může pokračovat"
+        },
+        "mention": {
+          "description": "Když vás někdo zmíní v komentáři.",
+          "title": "Zmínky"
+        },
+        "reportExportFailed": {
+          "description": "Když export reportu, který jste spustili, selže.",
+          "title": "Neúspěšné exporty reportů"
+        },
+        "reportExportSucceeded": {
+          "description": "Když je export reportu, který jste spustili, připravený.",
+          "title": "Hotové exporty reportů"
+        },
+        "taskAssigned": {
+          "description": "Když vám někdo přidělí úkol.",
+          "title": "Přidělené úkoly"
+        }
+      },
+      "loadFailed": "Nastavení oznámení se nepodařilo načíst.",
+      "pushNotAllowed": "Push oznámení nejsou pro aplikaci stella v tomto telefonu zapnutá. Povolte oznámení v Nastavení a pak se vraťte sem.",
+      "pushUnsupported": "Tato verze aplikace neumí přijímat push oznámení.",
+      "saveFailed": "Toto nastavení se nepodařilo uložit. Zkuste to znovu.",
+      "saveUnconfirmed": "Server neodpověděl, takže toto nastavení možná není uložené. Načtěte znovu a uvidíte, co se uložilo."
+    },
+    "title": "Oznámení"
   },
   "palette": {
     "noResults": "Nic neodpovídá „{query}“",

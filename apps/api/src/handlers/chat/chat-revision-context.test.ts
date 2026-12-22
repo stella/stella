@@ -51,8 +51,10 @@ const assemble = async (changes: ChatRevisionContextChange[]) =>
     toolAvailability: {
       docxEditMode: null,
       templateAuthoring: false,
+      documentReview: false,
       webResearch: false,
       folioAgentDocTools: false,
+      library: false,
       subagents: false,
     },
     userContext: undefined,

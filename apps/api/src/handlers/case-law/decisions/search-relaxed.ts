@@ -1,10 +1,15 @@
 import { panic, Result } from "better-result";
 
-import type {
-  FACET_COUNT_TYPE,
-  SearchPageEnd,
+import {
+  type FACET_COUNT_TYPE,
+  isEmptySearchPage,
+  mergedScanOutcome,
+  SEARCH_PAGE_END,
+  type SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  type SearchPageEnd,
+  type SearchPaginationOutcome,
 } from "@stll/api-contract/search";
-import { SEARCH_PAGE_END } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { classifyFailure } from "@stll/errors";
@@ -15,6 +20,7 @@ import type {
   CorpusIndexClient,
 } from "@/api/lib/legal-search/corpus-index-client";
 import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
+import type { SearchCursor } from "@/api/lib/legal-search/corpus-index-pagination";
 import {
   type CorpusProjectionRevision,
   type CorpusProjectionRevisionField,
@@ -44,8 +50,11 @@ import type { ReadSharedKeys } from "./search-shared-keyed-reads";
 /** Decisions the relaxed scan must leave out: everything the strict page showed. */
 export type RelaxedExclusions = {
   ids: ReadonlySet<string>;
-  /** A language sibling of a shown decision is the same judgment. */
-  languageGroupKeys: ReadonlySet<string>;
+  /**
+   * The works of the shown decisions (`workGroupKeySql`): another version of
+   * one is the same judgment. A decision that stands alone is left out by id.
+   */
+  workGroupKeys: ReadonlySet<string>;
 };
 
 type QueryTerm = { type: string; value: string };
@@ -114,6 +123,64 @@ const RELAXED_OVERFETCH = 3;
  */
 export const relaxedFetchLimit = (needed: number): number =>
   Math.min(needed * RELAXED_OVERFETCH, LIMITS.caseLawSearchPageSizeMax);
+
+/**
+ * What a search path read of the partial matches past the slots it filled.
+ * Postgres reads one row past the slots; the index scans past them, ranks the
+ * candidates by coverage and keeps the slots, and its scan may go on.
+ */
+export type RelaxedPhaseRead =
+  | { provider: "postgres"; rows: number; slots: number }
+  | {
+      provider: "index";
+      candidates: number;
+      shown: number;
+      nextCursor: SearchCursor | null;
+    };
+
+const partialMatchesLeft = (read: RelaxedPhaseRead): boolean => {
+  switch (read.provider) {
+    case "postgres":
+      return read.rows > read.slots;
+    case "index":
+      return read.nextCursor !== null || read.candidates > read.shown;
+    default:
+      read satisfies never;
+      return panic("Unhandled partial phase read");
+  }
+};
+
+type RelaxedPhaseCompletion =
+  | { state: "skipped" }
+  | {
+      state: "finished";
+      outcome: Exclude<
+        SearchPaginationOutcome,
+        typeof SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE
+      >;
+    };
+
+/**
+ * Only the strict cursor leaves the first page. An empty partial scan can
+ * run out of time before its next window, so retry the phase and never
+ * cache that answer. Extra candidates beyond the slots are a fixed cut.
+ */
+export const relaxedPhaseOutcome = (
+  read: RelaxedPhaseRead,
+  scan: SearchPaginationOutcome,
+): RelaxedPhaseCompletion => {
+  if (isEmptySearchPage(scan)) {
+    return read.provider === "index" && read.shown === 0
+      ? { state: "skipped" }
+      : { state: "finished", outcome: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET };
+  }
+  return {
+    state: "finished",
+    outcome: partialMatchesLeft(read)
+      ? mergedScanOutcome([scan, SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET])
+      : scan,
+  };
+};
 
 /**
  * The required terms, each once, in the query's order: what the partial phase

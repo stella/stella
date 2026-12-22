@@ -1,0 +1,5 @@
+{
+  "id": "web-write-coverage",
+  "type": "full",
+  "check": ["bun", "scripts/check-web-write-coverage.ts"]
+}

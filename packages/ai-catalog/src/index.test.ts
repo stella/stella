@@ -6,13 +6,13 @@ import {
 } from "./benchmarks";
 import type { ReasoningEffort } from "./index";
 import {
-  ANTHROPIC_ADAPTIVE_THINKING_MODELS,
   BYOK_DEFAULT_MODELS,
   BYOK_DOCUMENT_INPUT_MODEL_OPTIONS,
   BYOK_MODEL_OPTIONS,
   CHAT_PDF_ATTACHMENT_MODEL_OPTIONS,
   CONTEXT_WINDOW_TOKENS,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
+  getAnthropicThinkingSupport,
   getContextWindowTokens,
   getModelDisplayMetadata,
   getModelImageInputCapability,
@@ -163,7 +163,10 @@ describe("Claude Haiku 5.5 routes", () => {
   );
 
   test("uses adaptive thinking and normalizes the aggregator rate identity", () => {
-    expect(ANTHROPIC_ADAPTIVE_THINKING_MODELS).toContain("claude-haiku-5-5");
+    expect(getAnthropicThinkingSupport("claude-haiku-5-5")).toEqual({
+      form: "adaptive",
+      canTurnOff: true,
+    });
     expect(normalizeModelCatalogId("claude-haiku-5.5")).toBe(
       "claude-haiku-5-5",
     );
@@ -359,25 +362,17 @@ describe("BYOK provider role support", () => {
 });
 
 describe("anthropic adaptive thinking", () => {
-  // The reasoning role enables adaptive thinking; newer Claude models
-  // reject the legacy budget form, so the reasoning default — and any
-  // offered Claude model selected for reasoning — must be in the
-  // adaptive set or it 400s at call time.
-  const isAdaptive = (modelId: string): boolean =>
-    ANTHROPIC_ADAPTIVE_THINKING_MODELS.some((m) => modelId.includes(m));
-
-  test("the anthropic reasoning default supports adaptive thinking", () => {
-    expect(isAdaptive(BYOK_DEFAULT_MODELS.anthropic.reasoning.modelId)).toBe(
-      true,
-    );
+  test("the reasoning default sizes its own thinking", () => {
+    expect(
+      getAnthropicThinkingSupport(
+        BYOK_DEFAULT_MODELS.anthropic.reasoning.modelId,
+      )?.form,
+    ).toBe("adaptive");
   });
 
-  test("every adaptive model is actually offered to users", () => {
-    for (const model of ANTHROPIC_ADAPTIVE_THINKING_MODELS) {
-      expect(
-        BYOK_MODEL_OPTIONS.anthropic.some((offered) => offered.includes(model)),
-      ).toBe(true);
-    }
+  test("only Claude models have a thinking form", () => {
+    expect(getAnthropicThinkingSupport("gpt-6.2-sol")).toBeNull();
+    expect(getAnthropicThinkingSupport("toString")).toBeNull();
   });
 });
 

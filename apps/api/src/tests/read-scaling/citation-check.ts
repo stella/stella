@@ -124,7 +124,7 @@ const measureCitationCheck = async (
       const response = await endpoint.handler(
         asTestRaw<Parameters<typeof endpoint.handler>[0]>({
           body: {
-            citation: `sp. zn. ${CITED_DOCKET}`,
+            cited: { as: "reference", citation: `sp. zn. ${CITED_DOCKET}` },
             claim: "Lhůta běží znovu.",
           },
           getOrgAISettings: createTestOrgAISettingsGetter(),

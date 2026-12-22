@@ -8,7 +8,7 @@ import { TIME_ENTRY_RATE_REQUIRED_CODE } from "@stll/api-contract/time-entries";
 
 import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
-import { APIError } from "@/lib/errors/api";
+import { APIError, isUnconfirmedWriteError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
@@ -18,7 +18,6 @@ import {
   useResourceMutation,
 } from "@/lib/workspace-realtime";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
-import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeApprovalsKeys } from "@/lib/workspaces/queries/time-approvals";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 import {
@@ -30,30 +29,50 @@ import {
   updateTimeEntry,
 } from "@/lib/workspaces/time-entries-api";
 
-// A review decision changes the matters' time and what they can invoice, and
-// every approver's queue. A batch the API refused entirely changed nothing.
-const refreshReviewedTime = async (
-  queryClient: QueryClient,
-  workspaceIds: readonly string[],
-  batch: { results: readonly { status: string }[] },
-) => {
-  if (batch.results.every(({ status }) => status === "refused")) {
-    return;
-  }
-  await Promise.all([
-    ...[...new Set(workspaceIds)].flatMap((workspaceId) => [
-      queryClient.invalidateQueries({
-        queryKey: timeEntriesKeys.all(workspaceId),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: invoicesKeys.all(workspaceId),
-      }),
-    ]),
-    queryClient.invalidateQueries({ queryKey: timeApprovalsKeys.root }),
-    // A reviewed entry can be the reviewer's own, shown in their week.
-    queryClient.invalidateQueries({ queryKey: myTimeEntriesKeys.root() }),
-  ]);
-};
+/** The selection determines both the write and the readers affected by it. */
+export type TimeEntryReviewTarget = { id: string; workspaceId: string | null };
+type ReviewSelection = { targets: readonly TimeEntryReviewTarget[] };
+type ReviewBatch = Awaited<
+  ReturnType<typeof approveTimeEntries | typeof returnTimeEntries>
+>;
+
+const refreshReviewedTime =
+  (queryClient: QueryClient) =>
+  async (
+    batch: ReviewBatch | undefined,
+    error: unknown,
+    { targets }: ReviewSelection,
+  ) => {
+    // A lost response leaves the whole selection uncertain. A complete refusal
+    // changes neither the queue nor the matters' invoiceable time.
+    if (
+      batch === undefined
+        ? !isUnconfirmedWriteError(error)
+        : batch.results.every(({ status }) => status === "refused")
+    ) {
+      return;
+    }
+    const workspaceIds = targets.flatMap(({ workspaceId }) =>
+      workspaceId === null ? [] : [workspaceId],
+    );
+    // The resource mutation refreshes the approval queue and the reviewer's
+    // own week; a selection also spans matters, each with its own lists. The
+    // rows stay pending until both are read back.
+    await Promise.all([
+      ...[...new Set(workspaceIds)].flatMap((workspaceId) => [
+        queryClient.invalidateQueries({
+          queryKey: timeEntriesKeys.all(workspaceId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: invoicesKeys.all(workspaceId),
+        }),
+      ]),
+      queryClient.invalidateQueries(
+        { queryKey: timeApprovalsKeys.root },
+        { cancelRefetch: false },
+      ),
+    ]);
+  };
 
 /**
  * Approves a selection in one call. The API answers per entry, so a refusal
@@ -63,17 +82,16 @@ const refreshReviewedTime = async (
 export const useApproveTimeEntries = () => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
+  const approve = resourceMutation({
+    mutation: "approveTimeEntries",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async ({ targets }: ReviewSelection) =>
+      await approveTimeEntries(targets.map(({ id }) => id)),
+  });
   return useMutation({
-    mutationFn: async ({
-      ids,
-    }: {
-      /** The matters the entries belong to, whose time and invoices refresh. */
-      workspaceIds: readonly string[];
-      ids: readonly string[];
-    }) => await approveTimeEntries(ids),
-    onSuccess: async (batch, { workspaceIds }) => {
-      await refreshReviewedTime(queryClient, workspaceIds, batch);
-    },
+    mutationFn: async (selection: ReviewSelection) => await approve(selection),
+    onSettled: refreshReviewedTime(queryClient),
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "useApproveTimeEntries:failure",
@@ -91,19 +109,20 @@ export const useApproveTimeEntries = () => {
 export const useReturnTimeEntries = () => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  return useMutation({
+  const returnToDraft = resourceMutation({
+    mutation: "returnTimeEntries",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async ({
-      ids,
+      targets,
       comment,
-    }: {
-      /** The matters the entries belong to, whose time and invoices refresh. */
-      workspaceIds: readonly string[];
-      ids: readonly string[];
-      comment: string;
-    }) => await returnTimeEntries({ ids, comment }),
-    onSuccess: async (batch, { workspaceIds }) => {
-      await refreshReviewedTime(queryClient, workspaceIds, batch);
-    },
+    }: ReviewSelection & { comment: string }) =>
+      await returnTimeEntries({ ids: targets.map(({ id }) => id), comment }),
+  });
+  return useMutation({
+    mutationFn: async (selection: ReviewSelection & { comment: string }) =>
+      await returnToDraft(selection),
+    onSettled: refreshReviewedTime(queryClient),
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "useReturnTimeEntries:failure",
@@ -180,11 +199,16 @@ type UpdateTimeEntryVars = {
   activityCode: string | null;
 }>;
 
-export const useUpdateTimeEntry = () => {
+/**
+ * Saves of one entry reach the server in the order they were made. The id is
+ * null while no entry is open, when nothing can be saved.
+ */
+export const useUpdateTimeEntry = (editedId: string | null) => {
   const analytics = useAnalytics();
 
   return useResourceMutation({
     resource: { mutation: "updateTimeEntry" },
+    scope: { id: `time-entry:${editedId ?? "none"}` },
     mutationFn: async ({ workspaceId, ...body }: UpdateTimeEntryVars) => {
       const { id, workItemId, moveTo, ...restBody } = body;
       await updateTimeEntry(workspaceId, {

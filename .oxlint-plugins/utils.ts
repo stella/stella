@@ -225,7 +225,7 @@ export const isPerIterationLoopPosition = (
   return fields?.some((field) => loop[field] === child) ?? false;
 };
 
-const FUNCTION_NODE_TYPES: ReadonlySet<string> = new Set([
+export const FUNCTION_NODE_TYPES: ReadonlySet<string> = new Set([
   "ArrowFunctionExpression",
   "FunctionDeclaration",
   "FunctionExpression",
@@ -478,7 +478,9 @@ export const everyNode = (root: unknown): AstNode[] => {
   while (pending.length > 0) {
     const current = pending.pop();
     if (Array.isArray(current)) {
-      pending.push(...current);
+      for (const item of current) {
+        pending.push(item);
+      }
       continue;
     }
     if (!isAstNode(current) || seen.has(current)) {
@@ -599,6 +601,46 @@ export const stableInitializer = (variable: Variable): AstNode | null => {
     return null;
   }
   return isAstNode(definition.node.init) ? definition.node.init : null;
+};
+
+// The function a value is, or names through this file's function declarations
+// and `const` bindings, `const read = load` included. Null for an import, a
+// mutable binding, or any other value.
+export const resolveLocalFunction = (
+  context: ScopeContext,
+  value: unknown,
+  seen = new Set<Variable>(),
+): AstNode | null => {
+  const node = unwrapExpression(value);
+  if (node === null || FUNCTION_NODE_TYPES.has(node.type)) {
+    return node;
+  }
+  const variable = isIdentifierReference(node)
+    ? resolveVariable(context, node)
+    : null;
+  if (variable === null || seen.has(variable)) {
+    return null;
+  }
+  seen.add(variable);
+  const definition = variable.defs.at(0);
+  if (definition?.type === "FunctionName") {
+    return variable.defs.length === 1 &&
+      isSingleAssignment(variable) &&
+      isAstNode(definition.node) &&
+      FUNCTION_NODE_TYPES.has(definition.node.type)
+      ? definition.node
+      : null;
+  }
+  // A destructured name holds a part of its initializer, not the function.
+  if (
+    !isAstNode(definition?.node) ||
+    !isIdentifier(definition.node.id) ||
+    !isAstNode(definition.parent) ||
+    definition.parent.kind !== "const"
+  ) {
+    return null;
+  }
+  return resolveLocalFunction(context, stableInitializer(variable), seen);
 };
 
 // --- Import resolution ------------------------------------------------------
