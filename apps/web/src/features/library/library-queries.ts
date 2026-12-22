@@ -1,8 +1,10 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { collectAnnotationPages } from "@/components/legal-reader/annotations/reader-annotations-query";
+import type { StatedLinkFile } from "@/features/library/components/stated-links-report";
 import type { WebRoutes } from "@/generated/api-routes.gen";
 import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
@@ -13,6 +15,11 @@ type SectionRoutes =
 export type LibrarySection = SectionRoutes["get"]["response"][200];
 export type LibrarySectionCitations =
   SectionRoutes["citations"]["get"]["response"][200];
+
+/** The edition files are about to be imported into. */
+export type LibraryImportTarget =
+  | { type: "existing_edition"; editionId: string }
+  | { type: "new_edition"; editorialCutoffDate: string | null };
 
 export const libraryKeys = {
   all: (organizationId: string) => ["library", organizationId] as const,
@@ -79,6 +86,17 @@ export const libraryKeys = {
       eli,
       anchor,
     ] as const,
+  importLinks: (
+    organizationId: string,
+    files: readonly string[],
+    target: LibraryImportTarget,
+  ) =>
+    [
+      ...libraryKeys.all(organizationId),
+      "import-links",
+      files,
+      target,
+    ] as const,
   decisionBacklinks: (organizationId: string, decisionId: string) =>
     [
       ...libraryKeys.all(organizationId),
@@ -96,6 +114,69 @@ export const libraryCollectionsOptions = (organizationId: string) =>
         unwrapApiResponse(
           await api.library.collections.get({ fetch: { signal } }),
         ),
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    { type: "independent" },
+  );
+
+type InspectedFile =
+  WebRoutes["v1"]["library"]["imports"]["inspect"]["post"]["response"][200]["files"][number];
+
+/** What an inspection says of the links of the files that can state them. */
+export const statedLinkFiles = (
+  files: readonly InspectedFile[],
+): StatedLinkFile[] =>
+  files.flatMap(({ filename, frontMatterProblems, statedLinks }, fileIndex) =>
+    statedLinks === null
+      ? []
+      : [
+          {
+            fileIndex,
+            filename,
+            problems: frontMatterProblems,
+            report: statedLinks,
+          },
+        ],
+  );
+
+type LibraryImportLinksArgs = {
+  organizationId: string;
+  files: readonly File[];
+  target: LibraryImportTarget;
+  enabled: boolean;
+};
+
+/** The links of files about to be imported, checked for one edition's day. */
+export const libraryImportLinksOptions = ({
+  organizationId,
+  files,
+  target,
+  enabled,
+}: LibraryImportLinksArgs) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: libraryKeys.importLinks(
+        organizationId,
+        files.map(
+          ({ name, size, lastModified }) =>
+            `${name}:${String(size)}:${String(lastModified)}`,
+        ),
+        target,
+      ),
+      queryFn: async ({ signal }) => {
+        const inspected = await invokeCapability(
+          "library.imports.previews.create",
+          async (request) =>
+            unwrapApiResponse(
+              await api.library.imports.inspect.post(
+                { files: [...files], targetJson: JSON.stringify(target) },
+                { ...request, fetch: { signal } },
+              ),
+            ),
+        );
+        return statedLinkFiles(inspected.files);
+      },
+      enabled: enabled && files.length > 0,
       staleTime: STALE_TIME.FIVE.MINUTES,
     }),
     { type: "independent" },

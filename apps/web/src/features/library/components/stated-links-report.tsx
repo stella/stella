@@ -15,8 +15,13 @@ type UnconfirmedLink = {
   reason: LibraryCitationResolutionReason;
 };
 
+type FrontMatterProblem = { field: string; line: number };
+
 export type StatedLinkFile = {
+  /** The file's place among the files of the import. */
+  fileIndex: number;
   filename: string;
+  problems: readonly FrontMatterProblem[];
   report:
     | {
         type: "checked";
@@ -41,12 +46,27 @@ const REASON_LABELS = {
   not_checked: "internalLibrary.statedLinkNotChecked",
 } as const satisfies Record<LibraryCitationResolutionReason, TranslationKey>;
 
-const FileReport = ({ filename, report }: StatedLinkFile) => {
+const problemMessage = (field: string): TranslationKey => {
+  switch (field) {
+    case "block":
+      return "internalLibrary.frontMatterBlockUnread";
+    case "law-as-of":
+      return "internalLibrary.frontMatterLawAsOfUnread";
+    case "comments-on":
+      return "internalLibrary.frontMatterCommentsOnUnread";
+    default:
+      return "internalLibrary.frontMatterFieldUnread";
+  }
+};
+
+type FileReportProps = Pick<StatedLinkFile, "filename" | "report">;
+
+const FileReport = ({ filename, report }: FileReportProps) => {
   const t = useTranslations();
   const format = useFormatter();
   switch (report.type) {
     case "unreadable":
-      return <p>{report.message}</p>;
+      return <p>{t("internalLibrary.bookUnreadable")}</p>;
     case "unavailable":
       return <p>{t("internalLibrary.statedLinksUnavailable")}</p>;
     case "checked":
@@ -101,15 +121,22 @@ const FileReport = ({ filename, report }: StatedLinkFile) => {
   }
 };
 
+type StatedLinksReportProps = {
+  files: readonly StatedLinkFile[];
+  /** `checking` while the files are read again for another edition or day. */
+  status: "checked" | "checking";
+};
+
 /** Told before the import: which links to the law a book states were found. */
 export const StatedLinksReport = ({
   files,
-}: {
-  files: readonly StatedLinkFile[];
-}) => {
+  status,
+}: StatedLinksReportProps) => {
   const t = useTranslations();
+  const format = useFormatter();
   const telling = files.filter(
-    ({ report }) => report.type !== "checked" || report.stated > 0,
+    ({ problems, report }) =>
+      problems.length > 0 || report.type !== "checked" || report.stated > 0,
   );
   if (telling.length === 0) {
     return null;
@@ -118,18 +145,34 @@ export const StatedLinksReport = ({
     <section className="flex flex-col gap-2 rounded-md border px-3 py-2 text-xs">
       <h3 className="font-medium">{t("internalLibrary.statedLinksHeading")}</h3>
       {telling.map((file) => (
-        <div className="flex flex-col gap-1" key={file.filename}>
+        <div className="flex flex-col gap-1" key={file.fileIndex}>
           {files.length > 1 ? (
             <TruncatedText className="font-medium">
               {file.filename}
             </TruncatedText>
           ) : null}
-          <FileReport {...file} />
+          {file.problems.map(({ field, line }) => (
+            <p key={`${field}:${String(line)}`}>
+              {t(problemMessage(field), {
+                field,
+                line: format.number(line),
+              })}
+            </p>
+          ))}
+          {status === "checking" ? (
+            <p className="text-muted-foreground" role="status">
+              {t("internalLibrary.statedLinksChecking")}
+            </p>
+          ) : (
+            <FileReport filename={file.filename} report={file.report} />
+          )}
         </div>
       ))}
-      <p className="text-muted-foreground">
-        {t("internalLibrary.statedLinksImportHint")}
-      </p>
+      {telling.some(({ report }) => report.type === "unreadable") ? null : (
+        <p className="text-muted-foreground">
+          {t("internalLibrary.statedLinksImportHint")}
+        </p>
+      )}
     </section>
   );
 };

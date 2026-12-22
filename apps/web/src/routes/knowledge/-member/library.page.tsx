@@ -119,6 +119,7 @@ import {
   libraryCollectionsOptions,
   libraryKeys,
   libraryWorksOptions,
+  statedLinkFiles,
 } from "@/features/library/library-queries";
 import {
   type EditionUploadInput,
@@ -1451,9 +1452,7 @@ const useLibraryCatalogMutations = ({
       return {
         files: books,
         skippedNames,
-        statedLinks: result.files.flatMap(({ filename, statedLinks }) =>
-          statedLinks === null ? [] : [{ filename, report: statedLinks }],
-        ),
+        statedLinks: statedLinkFiles(result.files),
         plan: result.plan,
       };
     },
@@ -1851,6 +1850,7 @@ const MemberLibraryPage = () => {
             : "empty"
         }
         existingWorks={allWorks}
+        organizationId={organizationId}
         onClose={() => {
           setStagedImport(null);
           setDropTargetCollectionId(null);

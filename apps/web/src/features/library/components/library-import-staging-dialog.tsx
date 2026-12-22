@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -54,8 +55,13 @@ import {
   formatMetadataSourceLabel,
   formatStatuteEliChip,
 } from "@/features/library/library-presentation";
+import {
+  libraryImportLinksOptions,
+  type LibraryImportTarget,
+} from "@/features/library/library-queries";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
+import { optionalArray } from "@/lib/arrays";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -124,6 +130,7 @@ type ExistingWorkSummary = {
 };
 
 type LibraryImportStagingDialogProps = {
+  organizationId: string;
   preview: StagedImportPreview | null;
   existingWorks: readonly ExistingWorkSummary[];
   targetCollectionId?: string | null;
@@ -763,7 +770,78 @@ const buildInitialStagingState = (
   };
 };
 
+const importTargetOf = ({
+  mode,
+  targetEditionId,
+  lawAsOf,
+}: Pick<
+  InitialStagingState,
+  "lawAsOf" | "mode" | "targetEditionId"
+>): LibraryImportTarget =>
+  mode === "append_parts"
+    ? { type: "existing_edition", editionId: targetEditionId }
+    : { type: "new_edition", editorialCutoffDate: lawAsOf };
+
+const isSameTarget = (
+  left: LibraryImportTarget,
+  right: LibraryImportTarget,
+): boolean => JSON.stringify(left) === JSON.stringify(right);
+
+type ImportLinksArgs = {
+  organizationId: string;
+  preview: StagedImportPreview | null;
+  initialTarget: LibraryImportTarget;
+  target: LibraryImportTarget;
+  parts: readonly StagedPartItem[];
+};
+
+/** The links of the files that stay in the import, checked for its edition. */
+const useImportLinks = ({
+  organizationId,
+  preview,
+  initialTarget,
+  target,
+  parts,
+}: ImportLinksArgs) => {
+  const inspected = optionalArray(preview?.statedLinks);
+  const isInspected = isSameTarget(target, initialTarget);
+  const query = useQuery(
+    libraryImportLinksOptions({
+      organizationId,
+      files: inspected.flatMap(({ fileIndex }) => {
+        const file = preview?.files[fileIndex];
+        return file === undefined ? [] : [file];
+      }),
+      target,
+      enabled: !isInspected,
+    }),
+  );
+  const remaining = new Set(parts.map(({ fileIndex }) => fileIndex));
+  // Only the links are read again; which file is which stays as inspected.
+  const files = inspected
+    .map((file, index): StatedLinkFile => {
+      if (isInspected) {
+        return file;
+      }
+      return {
+        ...file,
+        report: query.isError
+          ? { type: "unavailable" }
+          : (query.data?.at(index)?.report ?? file.report),
+      };
+    })
+    .filter(({ fileIndex }) => remaining.has(fileIndex));
+  return {
+    files,
+    status:
+      !isInspected && query.isPending
+        ? ("checking" as const)
+        : ("checked" as const),
+  };
+};
+
 export const LibraryImportStagingDialog = ({
+  organizationId,
   preview,
   existingWorks,
   targetCollectionId = null,
@@ -791,6 +869,14 @@ export const LibraryImportStagingDialog = ({
     initial.targetEditionId,
   );
   const [parts, setParts] = useState(initial.parts);
+
+  const importLinks = useImportLinks({
+    organizationId,
+    preview,
+    initialTarget: importTargetOf(initial),
+    target: importTargetOf({ mode, targetEditionId, lawAsOf }),
+    parts,
+  });
 
   const commitMutation = useResourceMutation({
     resource: {
@@ -880,6 +966,8 @@ export const LibraryImportStagingDialog = ({
           new Error(parseError ?? t("common.unexpectedError")),
           t("common.unexpectedError"),
         );
+      } else if (result.statedLinks.type === "not_stored") {
+        stellaToast.warning(t("internalLibrary.statedLinksNotStored"));
       } else if (parseStatus === "incomplete") {
         stellaToast.warning(title.trim() || t("internalLibrary.title"));
       } else {
@@ -922,9 +1010,15 @@ export const LibraryImportStagingDialog = ({
   const yearInvalid =
     mode !== "append_parts" &&
     readPublicationYear(publicationYear).type === "invalid";
+  const hasUnreadableBook = importLinks.files.some(
+    ({ report }) => report.type === "unreadable",
+  );
   const commitDisabledReason = () => {
     if (commitMutation.isPending) {
       return t("internalLibrary.importing");
+    }
+    if (hasUnreadableBook) {
+      return t("internalLibrary.bookUnreadable");
     }
     return yearInvalid
       ? t("internalLibrary.yearLabel")
@@ -956,7 +1050,10 @@ export const LibraryImportStagingDialog = ({
         <DialogPanel>
           <div className="flex flex-col gap-5">
             <StagingSkippedFiles names={preview.skippedNames} />
-            <StatedLinksReport files={preview.statedLinks} />
+            <StatedLinksReport
+              files={importLinks.files}
+              status={importLinks.status}
+            />
             <StagingDestinationSection
               existingWorks={existingWorks}
               mode={mode}
@@ -1022,6 +1119,7 @@ export const LibraryImportStagingDialog = ({
               commitMutation.isPending ||
               parts.length === 0 ||
               yearInvalid ||
+              hasUnreadableBook ||
               (mode === "new_work" && title.trim().length === 0)
             }
             disabledReason={commitDisabledReason()}
