@@ -28,7 +28,7 @@ globalThis.fetch = Object.assign(
 );
 
 const { act, cleanup, render } = await import("@testing-library/react");
-const { notifyManager, QueryClient, QueryClientProvider } =
+const { defaultScheduler, notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const {
   createMemoryHistory,
@@ -73,6 +73,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  notifyManager.setScheduler(defaultScheduler);
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
 });
@@ -165,4 +166,14 @@ test("a member's page holds one sidebar while the session answers and the sideba
   );
   // The page did move on to the member, so the check above saw the swap.
   expect(waiting.contains(header)).toBe(false);
+
+  // The real sidebar takes over, and its requests stay within the test.
+  await act(async () => {
+    await import("@/components/app-sidebar");
+    await import("@/components/sidebar-user-menu");
+  });
+  expect(
+    container.querySelectorAll('[data-audience="member-loading"]'),
+  ).toHaveLength(0);
+  only(container.querySelectorAll('[data-slot="sidebar-header"]'));
 });
