@@ -64,6 +64,7 @@ import {
 } from "@/lib/organization/ai-config-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { PROVIDER_SCOPE } from "@/routes/-app-frame-scope";
 
 type AIAvailabilityStatus = "pending" | "available" | "unavailable";
@@ -557,39 +558,32 @@ export const AIKeyRequiredDialog = ({
   };
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
-      const serialized = serializeRoleOverrides({
-        providers,
-        overrides: roleModels,
-      });
-      if (serialized.kind === "invalid") {
-        // The Configure button is disabled when `canSave` is false, which
-        // checks the same serialization invariant.
-        // The inline message at the field below renders the translated text.
-        panic("ai-config save fired with no valid override models");
-      }
+    mutationFn: resourceMutation({
+      mutation: "updateOrganizationAIConfig",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async () => {
+        const serialized = serializeRoleOverrides({
+          providers,
+          overrides: roleModels,
+        });
+        if (serialized.kind === "invalid") {
+          // The Configure button is disabled when `canSave` is false, which
+          // checks the same serialization invariant.
+          // The inline message at the field below renders the translated text.
+          panic("ai-config save fired with no valid override models");
+        }
 
-      const response = await api["organization-settings"]["ai-config"].post({
-        providers: serializeProviderDrafts(providers),
-        overrideModels: serialized.overrides,
-      });
+        const response = await api["organization-settings"]["ai-config"].post({
+          providers: serializeProviderDrafts(providers),
+          overrideModels: serialized.overrides,
+        });
 
-      return unwrapApiResponse(response);
-    },
+        return unwrapApiResponse(response);
+      },
+    }),
     onSuccess: async (data) => {
       const savedProviders = providerDraftsFromStoredProviders(data.providers);
-      queryClient.setQueryData(
-        aiDefaultsPreviewOptions({
-          organizationId: activeOrganizationId,
-          providers: getProviderValues(savedProviders),
-        }).queryKey,
-        {
-          defaultModels: projectDefaultRoleModels(data.defaultModels),
-          providerDefaultModels: projectProviderDefaultRoleModels(
-            data.providerDefaultModels,
-          ),
-        },
-      );
       setProviders(savedProviders);
       queryClient.setQueryData(
         aiAvailabilityOptions({ organizationId: activeOrganizationId })

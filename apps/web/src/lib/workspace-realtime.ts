@@ -517,6 +517,8 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updatePracticeJurisdictions: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateLocalRunApprovalCeiling: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateBillingDraftSettings: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  updateOrganizationAIConfig: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  changeOrganizationAIConfig: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   changeOrganizationServiceKey: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateDocumentDesigns: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateOrganizationLetterhead: {
