@@ -55,7 +55,10 @@ type WorldOptions = {
   /** How far the store's clock runs ahead of this process's. */
   storeAheadMs?: number;
   /** The store's answer to one script instead of its own. */
-  intercept?: (args: string[]) => Promise<unknown> | undefined;
+  intercept?: {
+    matches: (args: string[]) => boolean;
+    reply: () => Promise<unknown>;
+  };
 };
 
 const createWorld = (
@@ -66,7 +69,9 @@ const createWorld = (
   const store = publisherGateRedisFixture(() => clock.now() + storeAheadMs);
   const redis: PublisherGateClient = {
     send: (command, args) =>
-      intercept?.(args) ?? store.redis.send(command, args),
+      intercept?.matches(args) === true
+        ? intercept.reply()
+        : store.redis.send(command, args),
   };
   const sleep = async (durationMs: number, signal?: AbortSignal) => {
     if (durationMs > 0) {
@@ -90,7 +95,7 @@ const read = async (
   await fetchPublisher(url, {
     adapterKey: ADAPTER_KEYS.AT_COURTS,
     fetchStage: "listing",
-    timeoutMs: 1000,
+    timeoutMs: HAPPY_PATH_TIMEOUT_MS,
     ...options,
   });
 
@@ -131,7 +136,7 @@ const expectFree = async ({
 describe("an exclusive publisher's connection", () => {
   test("requests never overlap and start two seconds apart", async () => {
     await assertProperty(
-      "an exclusive publisher serves one spaced request at a time",
+      "requests never overlap and start two seconds apart",
       fc.asyncProperty(
         fc.array(fc.integer({ min: 0, max: 15_000 }), {
           minLength: 2,
@@ -242,7 +247,7 @@ describe("an exclusive publisher's connection", () => {
           fetchPublisher(RIS_URL, {
             adapterKey: ADAPTER_KEYS.AT_VWGH,
             fetchStage: "document",
-            timeoutMs: 1000,
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
           }),
         );
         expect(blocked).toMatchObject({
@@ -337,10 +342,11 @@ describe("an exclusive publisher's connection", () => {
   ] as const)("a store that fails %s stops the request", async (_, fails) => {
     const requested = stubFetch(() => new Response("<x/>"));
     const world = createWorld(NIGHT, {
-      intercept: (args) =>
-        fails(args)
-          ? Promise.reject(new TypeError("store unreachable"))
-          : undefined,
+      intercept: {
+        matches: fails,
+        reply: async () =>
+          await Promise.reject(new TypeError("store unreachable")),
+      },
     });
     const error = await withPublisherGateFixture(
       world.dependencies,
@@ -353,7 +359,7 @@ describe("an exclusive publisher's connection", () => {
   test("an abort that crosses the store's answer leaves no connection held", async () => {
     const stop = new AbortController();
     const world = createWorld(NIGHT);
-    const send = (await world.dependencies.redis()).send;
+    const { send } = world.dependencies.redis();
     const crossed = {
       ...world.dependencies,
       redis: () => ({
@@ -415,12 +421,12 @@ describe("an exclusive publisher's connection", () => {
   test("an abort ends a pause read the store never answers", async () => {
     const asked = deferred<true>();
     const world = createWorld(NIGHT, {
-      intercept: (args) => {
-        if (!readsPause(args)) {
-          return undefined;
-        }
-        asked.resolve(true);
-        return deferred<unknown>().promise;
+      intercept: {
+        matches: readsPause,
+        reply: async () => {
+          asked.resolve(true);
+          return await deferred<unknown>().promise;
+        },
       },
     });
     const stop = new AbortController();

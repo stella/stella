@@ -220,7 +220,7 @@ export type PublisherConnection = {
 
 export type PublisherRequestSlot = ((signal?: AbortSignal) => Promise<void>) & {
   tryReserve: (signal?: AbortSignal) => Promise<boolean>;
-  readCooldown: (signal?: AbortSignal) => Promise<number | null>;
+  readCooldown: () => Promise<number | null>;
   defer: (durationMs: number, signal?: AbortSignal) => Promise<number | null>;
   /** Null when the gate does not pace adaptively. */
   observe: (

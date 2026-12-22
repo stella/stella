@@ -23,7 +23,7 @@ const runConnectionScript = (
   lease: ConnectionLease | undefined,
   now: number,
 ): { reply: 0 | 1; lease: ConnectionLease | undefined } | undefined => {
-  const [script] = args;
+  const script = args.at(0) ?? "";
   const token = args.at(3) ?? "";
   const leaseMs = args.at(4);
   const live = lease !== undefined && lease.expiresAt > now ? lease : undefined;
@@ -92,7 +92,8 @@ export const publisherGateRedisFixture = (
       if (key.endsWith(":cooldown")) {
         const previous = cooldowns.get(key) ?? 0;
         if (!script.includes("PSETEX")) {
-          return previous - now > integer(args[3]) ? previous : 0;
+          const toleratedMs = args[3] === undefined ? 0 : integer(args[3]);
+          return previous - now > toleratedMs ? previous : 0;
         }
         beforeCooldown?.();
         const deadline = Math.max(previous, now + integer(args[3]));

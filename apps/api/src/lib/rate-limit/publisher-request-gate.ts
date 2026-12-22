@@ -47,6 +47,7 @@ import {
   type PublisherPaceStep,
   type PublisherRequestGateConfig,
   type PublisherRequestGateDependencies,
+  type PublisherRequestSlot,
   registerPublisherRequestGate,
   stepPublisherPace,
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
@@ -232,12 +233,20 @@ return untilAt
 `;
 
 // Deadline and expiry are evaluated on the same Redis TIME clock as reservations.
-// ARGV[1] ignores a cooldown with no more than that many milliseconds left.
 const READ_COOLDOWN_SCRIPT = `
 local clock = redis.call("TIME")
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
 local untilAt = tonumber(redis.call("GET", KEYS[1])) or now
-return untilAt - now > (tonumber(ARGV[1]) or 0) and untilAt or 0
+return untilAt > now and untilAt or 0
+`;
+
+// The cooldown's end, unless at most ARGV[1] milliseconds of it are left. A
+// script of its own, so the read every other gate sends stays as it is.
+const READ_LONG_COOLDOWN_SCRIPT = `
+local clock = redis.call("TIME")
+local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+local untilAt = tonumber(redis.call("GET", KEYS[1])) or now
+return untilAt - now > tonumber(ARGV[1]) and untilAt or 0
 `;
 
 // The store's copy of `stepPublisherPace`; the Valkey suite holds the two to
@@ -842,19 +851,24 @@ const createGateSlot = (
       })) === 1,
   );
   /** The stored deadline, unless at most `toleratedMs` of it are left. */
-  const readCooldownBeyond = async (
+  reserve.readCooldownBeyond = async (
     toleratedMs: number,
     signal?: AbortSignal,
   ): Promise<number | null> => {
     const deadline = await commandWait(
-      [READ_COOLDOWN_SCRIPT, "1", cooldownKey, String(toleratedMs)],
+      [READ_LONG_COOLDOWN_SCRIPT, "1", cooldownKey, String(toleratedMs)],
       { signal },
     );
     return deadline === 0 ? null : deadline;
   };
-  reserve.readCooldownBeyond = readCooldownBeyond;
-  reserve.readCooldown = async (signal?: AbortSignal) =>
-    await readCooldownBeyond(0, signal);
+  reserve.readCooldown = async (): Promise<number | null> => {
+    const deadline = await commandWait([
+      READ_COOLDOWN_SCRIPT,
+      "1",
+      cooldownKey,
+    ]);
+    return deadline === 0 ? null : deadline;
+  };
   reserve.defer = async (
     durationMs: number,
     signal?: AbortSignal,

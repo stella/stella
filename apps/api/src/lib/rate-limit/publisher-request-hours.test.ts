@@ -76,7 +76,7 @@ const oracleOpen = (epochMs: number): boolean => {
   return (
     weekday === 0 ||
     weekday === 6 ||
-    FIXED_HOLIDAYS.includes(`${parts["month"]}-${parts["day"]}`) ||
+    FIXED_HOLIDAYS.includes([parts["month"], parts["day"]].join("-")) ||
     MOVABLE_AFTER_EASTER.some(
       (offset) => easterSunday(year) + offset * DAY_MS === day,
     )
@@ -99,7 +99,7 @@ const instantMs = fc.oneof(
 describe("a gate's request hours", () => {
   test("the state matches an independent calculation and ends exactly at its boundary", () => {
     assertProperty(
-      "publisher request hours follow the publisher's wall clock",
+      "the state matches an independent calculation and ends exactly at its boundary",
       fc.property(instantMs, (epochMs) => {
         const state = publisherHoursAt(
           hours,
@@ -122,7 +122,7 @@ describe("a gate's request hours", () => {
 
   test("a request that may leave also finishes inside the hours", () => {
     assertProperty(
-      "publisher requests finish within the hours they start in",
+      "a request that may leave also finishes inside the hours",
       fc.property(
         instantMs,
         fc.integer({ min: 1, max: 600_000 }),

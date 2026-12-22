@@ -1,5 +1,6 @@
 // parser-output-unchanged: test fixture lifecycle signal only; parsed output is unchanged.
 // parser-output-unchanged: The test-runner mark only tells bun test processes apart from others; parsed output is unchanged.
+// parser-output-unchanged: the store an exclusive gate uses in a test; parsed output is unchanged.
 
 import type { PublisherRequestGateDependencies } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 

@@ -606,8 +606,7 @@ const fetchOnPublisherConnection = async ({
               const response = await request(target, {
                 ...requestInit,
                 signal:
-                  requestInit.signal === undefined ||
-                  requestInit.signal === null
+                  requestInit.signal === undefined
                     ? deadline
                     : AbortSignal.any([requestInit.signal, deadline]),
               });

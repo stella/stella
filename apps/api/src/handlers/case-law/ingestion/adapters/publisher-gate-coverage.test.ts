@@ -115,12 +115,16 @@ const EXCLUSIVE_HOSTS = Object.values(PUBLISHER_GATES).flatMap((gate) =>
   "exclusiveAccess" in gate ? [...gate.hosts] : [],
 );
 
-/** Every product module that names one of those hosts, wherever it lives. */
+/** The trees a publisher request is written in. */
+const PUBLISHER_REQUEST_SOURCES =
+  "{apps/api,packages/case-law-adapters,packages/case-law-ingestion-core}/src/**/*.ts";
+
+/** Every module of those trees that names one of those hosts. */
 const exclusiveHostModules = async (): Promise<
   { entry: string; code: string }[]
 > => {
   const named: { entry: string; code: string }[] = [];
-  const sources = new Bun.Glob("{apps,packages}/*/src/**/*.ts");
+  const sources = new Bun.Glob(PUBLISHER_REQUEST_SOURCES);
   for await (const entry of sources.scan({ cwd: repoRoot })) {
     if (
       /\.test\.ts$|(?:^|[\\/])tests[\\/]|\.gen(?:erated)?\.ts$/u.test(entry)
