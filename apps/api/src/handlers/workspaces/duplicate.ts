@@ -8,6 +8,7 @@ import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import { member } from "@/api/db/auth-schema";
 import { resultTx } from "@/api/db/safe-db";
+import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
   type fields,
   properties,
@@ -572,6 +573,59 @@ const completeReceipt = async (
     ? Result.ok(undefined)
     : await requestReceipt.complete(tx, { workspaceId });
 
+type WrittenCopy = {
+  workspaceId: SafeId<"workspace">;
+  entityIds: Record<SearchIndexOwner, SafeId<"entity">[]>;
+  nativeExtractionRunIds: SafeId<"documentProcessingRun">[];
+};
+
+type CopyCommit =
+  | { status: "committed"; copy: WrittenCopy }
+  | {
+      status: "rolled-back" | "unknown";
+      error: HandlerError | SafeDbError;
+    };
+
+/**
+ * Run the transaction that writes the copy, and say whether it committed. A
+ * failure after the callback has finished can be a commit whose answer was
+ * lost; the new matter, read in a fresh transaction, proves that it was not.
+ * Not finding it proves nothing, because the commit may still be under way.
+ */
+const commitCopy = async (
+  safeDb: SafeDb,
+  write: (tx: Transaction) => Promise<Result<WrittenCopy, HandlerError>>,
+): Promise<CopyCommit> => {
+  const finished: WrittenCopy[] = [];
+  const result = await resultTx(safeDb, async (tx) => {
+    // A retried callback starts afresh.
+    finished.length = 0;
+    const written = await write(tx);
+    if (written.isOk()) {
+      finished.push(written.value);
+    }
+    return written;
+  });
+  if (result.isOk()) {
+    return { status: "committed", copy: result.value };
+  }
+  const copy = finished.at(0);
+  if (copy === undefined) {
+    return { status: "rolled-back", error: result.error };
+  }
+  const stored = await safeDb(
+    async (tx) =>
+      await tx
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(eq(workspaces.id, copy.workspaceId))
+        .limit(1),
+  );
+  return stored.isOk() && stored.value.length > 0
+    ? { status: "committed", copy }
+    : { status: "unknown", error: result.error };
+};
+
 export const createDuplicateWorkspace = (
   dependencies: DuplicateWorkspaceDependencies = defaultDuplicateWorkspaceDependencies,
 ) =>
@@ -752,10 +806,10 @@ export const createDuplicateWorkspace = (
         copyCleanupIntentIds = copyResult.value;
       }
 
-      // Every rejection below is an err, which `resultTx` rolls back: a
+      // Every rejection below is an err, which `commitCopy` rolls back: a
       // committed partial matter would leave rows pointing at the objects the
       // caller deletes on failure.
-      const txResult = await resultTx(safeDb, async (tx) => {
+      const commit = await commitCopy(safeDb, async (tx) => {
         abortCopyPublicationTransaction(
           await lockCopyPublicationIntentsInTransaction({
             intentIds: copyCleanupIntentIds,
@@ -1189,15 +1243,26 @@ export const createDuplicateWorkspace = (
         }));
       });
 
-      // An aborted duplicate leaves no target matter, so every object copied
-      // for it is an orphan and the whole set goes back.
-      if (Result.isError(txResult)) {
-        await (dependencies.cleanupCopiedS3Keys ?? cleanupCopiedS3Keys)({
-          copiedS3Keys,
-          targetWorkspaceId,
-        });
-        return Result.err(txResult.error);
+      switch (commit.status) {
+        case "committed":
+          break;
+        case "rolled-back":
+          // No target matter exists, so every object copied for it is an
+          // orphan and the whole set goes back.
+          await (dependencies.cleanupCopiedS3Keys ?? cleanupCopiedS3Keys)({
+            copiedS3Keys,
+            targetWorkspaceId,
+          });
+          return Result.err(commit.error);
+        case "unknown":
+          // The objects stay for their cleanup intents, which a committed
+          // copy has retired and a rolled back one has not.
+          return Result.err(commit.error);
+        default:
+          commit satisfies never;
+          return panic("Unknown matter copy commit");
       }
+      const { copy: writtenCopy } = commit;
 
       // These post-commit calls only accelerate work the transaction already
       // made durable: projection marks and immutable-source extraction runs.
@@ -1205,7 +1270,7 @@ export const createDuplicateWorkspace = (
         detached(
           async () =>
             dependencies
-              .flushWorkspaceSearchRepairs([txResult.value.workspaceId])
+              .flushWorkspaceSearchRepairs([writtenCopy.workspaceId])
               .catch(
                 createErrorCapture(
                   handlerErrorContext("matterDuplicate.flushMatterSearch"),
@@ -1219,10 +1284,8 @@ export const createDuplicateWorkspace = (
           async () =>
             dependencies
               .flushEntitySearchRepairs([
-                ...txResult.value.entityIds[SEARCH_INDEX_OWNER.searchMark],
-                ...txResult.value.entityIds[
-                  SEARCH_INDEX_OWNER.durableExtraction
-                ],
+                ...writtenCopy.entityIds[SEARCH_INDEX_OWNER.searchMark],
+                ...writtenCopy.entityIds[SEARCH_INDEX_OWNER.durableExtraction],
               ])
               .catch(
                 createErrorCapture(
@@ -1237,7 +1300,7 @@ export const createDuplicateWorkspace = (
         async () =>
           handoffCommittedDocumentProcessingRuns({
             enqueue: dependencies.enqueueDocumentProcessingRun,
-            runIds: txResult.value.nativeExtractionRunIds,
+            runIds: writtenCopy.nativeExtractionRunIds,
           }).catch(
             createErrorCapture(
               handlerErrorContext(
@@ -1248,7 +1311,7 @@ export const createDuplicateWorkspace = (
         "workspaces-duplicate.handoff-committed-document-processing-runs",
       );
 
-      return Result.ok({ workspaceId: txResult.value.workspaceId });
+      return Result.ok({ workspaceId: writtenCopy.workspaceId });
     },
   );
 
