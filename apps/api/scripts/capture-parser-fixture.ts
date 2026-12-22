@@ -26,6 +26,9 @@ import path from "node:path";
  * asked for: without the query, a recapture of the same URL is a different
  * document.
  *
+ * A URL on a known publisher's host waits for that publisher's shared request
+ * slot first.
+ *
  * The eu-ecj decision corpus is not captured with this script: those
  * fixtures are paired with their Formex oracle, which only the adapter's
  * own query path can resolve. Re-record them with
@@ -35,10 +38,13 @@ import path from "node:path";
  * convention.
  */
 
+import { reservePublisherGateSlot } from "@stll/case-law-adapters/publisher-policy";
+import { publisherGateForUrl } from "@stll/case-law-ingestion-core/publisher-gates";
 import { isPathInside } from "@stll/portable-path";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 
 import {
   CAPTURED_FIXTURE_ROOTS,
@@ -132,6 +138,11 @@ export const captureParserFixture = async ({
   const body =
     bodyPath === undefined ? undefined : await Bun.file(bodyPath).text();
 
+  // A plain request, not the publisher client: the fixture is the bytes served.
+  const gateId = publisherGateForUrl(url);
+  if (gateId !== undefined) {
+    await reservePublisherGateSlot(gateId);
+  }
   const response = await fetchPage(url, {
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     headers: {
@@ -178,5 +189,6 @@ export const captureParserFixture = async ({
 };
 
 if (import.meta.main) {
+  registerSharedPublisherGate();
   await captureParserFixture({ argv: process.argv.slice(2) });
 }

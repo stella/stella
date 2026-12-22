@@ -34,6 +34,8 @@ import {
 import { isoCalendarDay } from "@/api/lib/dates";
 import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 
+registerSharedPublisherGate();
+
 /**
  * Read and set the total each case-law publisher reports holding.
  *
@@ -182,8 +184,6 @@ if (poll && asOfFlag !== undefined) {
   console.error(USAGE);
   process.exit(1);
 }
-
-registerSharedPublisherGate();
 
 // --list and a census dry run only read, so they take no lane; everything
 // else records a figure and serializes with every other writing pass.

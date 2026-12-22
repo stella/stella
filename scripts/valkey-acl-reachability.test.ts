@@ -3,7 +3,8 @@
 // and every entry granted to an identity is used somewhere in that closure.
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -23,6 +24,7 @@ import { bullMqQueueAclGrants } from "../apps/api/src/bullmq-queue-identities.ts
 import { parseSource, walk } from "../packages/scripts/src/syntax-tree.ts";
 import { buildImportGraph } from "./api-test-impact.ts";
 import { GENERATORS, matchesGeneratedGlob } from "./generated-files.ts";
+import { findPublisherGateScripts } from "./publisher-gate-scripts.ts";
 import { identityCommands } from "./valkey-commands.ts";
 import {
   IDENTITY_ENTRYPOINTS,
@@ -68,6 +70,22 @@ const UNPACED_PUBLISHER_ENTRYPOINTS = {
     "Changes completion control rows. It reaches the publisher page module only through the completion store, the reconciliation store and the ordered document hold, which imports the page's error classes.",
   "apps/api/src/scripts/load-bulk-case-law-part.ts":
     "Loads stored transform output into the corpus. It reaches the publisher page module only through the settled decision writer's pipeline and the ordered document hold, which imports the page's error classes.",
+} as const satisfies Record<string, string>;
+
+/**
+ * Scripts whose own code names something that can read the gate, but that
+ * need no registration of their own. One that sends a request all the same
+ * stops before it: there is no default gate.
+ */
+const UNREGISTERED_GATE_SCRIPTS = {
+  "apps/api/scripts/reparse-case-law-fixtures.ts":
+    "Takes the parsers from the adapters and parses stored payloads.",
+  "apps/api/scripts/update-structure-fidelity-baseline.ts":
+    "Collects recorded fixtures through collectParserOutputs, which registers their gate.",
+  "apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/pl-kio-memory-child.ts":
+    "Takes the parser from the adapter and parses a synthetic document.",
+  "apps/api/src/scripts/fold-pl-courts-reasons.ts":
+    "Rewrites stored rows; its backfill is declared to send no publisher request.",
 } as const satisfies Record<string, string>;
 
 /**
@@ -856,6 +874,126 @@ test("bundles that can send a publisher request register the gate", () => {
     "apps/legal-atlas-runner/src/index.ts",
   ]);
   expect(analysis.unregisteredPublisherGates).toEqual([]);
+});
+
+// timeout: parses every script source of the API, the runner and packages.
+test("every script that can send a publisher request registers the gate first", () => {
+  const { registrationIn, scripts, unresolved } = findPublisherGateScripts({
+    root: ROOT,
+  });
+  expect(
+    [...unresolved].flatMap((file) =>
+      unresolvedSpecifiers(file)
+        .filter((target) => !isDerivedOutput(target.replace(/\.js$/u, "")))
+        .map((target) => `${file} -> ${target}`),
+    ),
+  ).toEqual([]);
+  const registrations = scripts.map(({ file, registration, through }) => {
+    const registrar = PUBLISHER_GATE_REGISTRARS.get(file);
+    return {
+      file,
+      through,
+      registration:
+        registrar === undefined ? registration : registrationIn(registrar),
+    };
+  });
+  expect(
+    registrations.filter(
+      ({ file, registration }) =>
+        registration.type !== "first" &&
+        !Object.hasOwn(UNREGISTERED_GATE_SCRIPTS, file),
+    ),
+  ).toEqual([]);
+  // An entry that registers, or no longer reaches the gate, leaves the list.
+  expect(
+    registrations
+      .filter(({ registration }) => registration.type === "none")
+      .map(({ file }) => file)
+      .toSorted(compareCodeUnit),
+  ).toEqual(Object.keys(UNREGISTERED_GATE_SCRIPTS).toSorted(compareCodeUnit));
+}, 120_000);
+
+const GATE_SCRIPT_MODULES = {
+  [PUBLISHER_GATE_HOOK]: `export const getPublisherRequestGate = () => gate;
+export const registerPublisherRequestGate = () => {};`,
+  "client.ts": `import { getPublisherRequestGate } from "./${PUBLISHER_GATE_HOOK}";
+export class ReadError extends Error {}
+export const readPage = async () => getPublisherRequestGate();`,
+  "registry.ts": `import { readPage } from "./client.ts";
+const readers = new Map();
+readers.set("page", readPage);
+export { readers };
+export * from "./client.ts";`,
+};
+
+const registrationOfScript = async (source: string) => {
+  const root = mkdtempSync(path.join(tmpdir(), "publisher-gate-scripts-"));
+  try {
+    const files = {
+      ...GATE_SCRIPT_MODULES,
+      "script.ts": `import { registerPublisherRequestGate } from "./${PUBLISHER_GATE_HOOK}";
+import { ReadError, readPage } from "./client.ts";
+import { readers } from "./registry.ts";
+${source}`,
+    };
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      await Bun.write(path.join(root, file), text);
+    }
+    const { scripts } = findPublisherGateScripts({
+      root,
+      files: ["script.ts"],
+    });
+    const registration = scripts.at(0)?.registration;
+    return registration?.type === "misplaced"
+      ? registration.reason
+      : (registration?.type ?? "not a gate script");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+};
+
+test.each([
+  ["await readPage();", "none"],
+  ['await readers.get("page")();', "none"],
+  ['const { readPage: read } = await import("./registry.ts"); read();', "none"],
+  ["registerPublisherRequestGate(); await readPage();", "first"],
+  [
+    "const main = async () => { registerPublisherRequestGate(); await readPage(); }; if (import.meta.main) { await main(); }",
+    "first",
+  ],
+  [
+    "export const run = async () => await readPage(); if (import.meta.main) { registerPublisherRequestGate(); await run(); }",
+    "first",
+  ],
+  [
+    "export const run = async () => await readPage(); registerPublisherRequestGate(); if (import.meta.main) { await run(); }",
+    "registers in every process that imports it",
+  ],
+  [
+    'if (process.argv[2] === "a") { registerPublisherRequestGate(); await readPage(); } else { await readPage(); }',
+    "registers only in a branch",
+  ],
+  [
+    'const a = async () => { registerPublisherRequestGate(); await readPage(); }; if (process.argv[2] === "a") { await a(); } else { await readPage(); }',
+    "registers only in a branch",
+  ],
+  [
+    'const main = async () => { if (process.argv[2] === "a") { await readPage(); return; } registerPublisherRequestGate(); await readPage(); }; await main();',
+    `registers after client.ts: export readPage`,
+  ],
+  [
+    "const main = async () => { registerPublisherRequestGate(); await main(); }; readPage();",
+    "registers only when it calls itself",
+  ],
+  ["console.log(new ReadError().message);", "not a gate script"],
+  [
+    'const { ReadError: Failure } = await import("./client.ts"); new Failure();',
+    "not a gate script",
+  ],
+  ["export const read = readPage;", "not a gate script"],
+])("the script check reads %s as: %s", async (source, expected) => {
+  expect(await registrationOfScript(source)).toBe(expected);
 });
 
 test("no module reads the publisher gate while it loads", () => {

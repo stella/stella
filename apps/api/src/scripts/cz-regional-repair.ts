@@ -43,6 +43,8 @@ import {
 } from "@/api/scripts/cz-regional-repair-plan";
 import { operatorFlags } from "@/api/scripts/operator-flags";
 
+registerSharedPublisherGate();
+
 /**
  * Reconcile the cz-regional source against the publisher's own day listings.
  *
@@ -185,8 +187,6 @@ if (itemsFilePath !== null && !apply) {
 
 const isCzRegionalItemArray = (value: unknown): value is unknown[] =>
   Array.isArray(value);
-
-registerSharedPublisherGate();
 
 // Keep raw members: the adapter reads their identity independently of metadata
 // shape and retains identifiable members for a later document retry.

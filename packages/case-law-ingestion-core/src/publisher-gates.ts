@@ -14,6 +14,7 @@
 // parser-output-unchanged: the Companies House gate adds a pacing entry for a separate publisher; existing adapters still use their own entries.
 // parser-output-unchanged: the GLEIF and FDIC gates add pacing entries for separate publishers; existing adapters still use their own entries.
 // parser-output-unchanged: the EUREKA gate interval changes request timing only; other adapters still use their own entries, and parsed output is unchanged.
+// parser-output-unchanged: a lookup from a URL to its gate for the capture script; adapters read their own entries as before, so parsed output is unchanged.
 import { DAY_IN_MS } from "@stll/time";
 
 type PublisherGate = {
@@ -384,3 +385,17 @@ export const publisherGatePaceLimit = (
   const gate: PublisherGate = PUBLISHER_GATES[gateId];
   return gate.adaptivePace;
 };
+
+const isPublisherGateId = (value: string): value is PublisherGateId =>
+  Object.hasOwn(PUBLISHER_GATES, value);
+
+/** The gate of the publisher that serves a URL; undefined for any other host. */
+export const publisherGateForUrl = ({
+  host,
+}: URL): PublisherGateId | undefined =>
+  Object.keys(PUBLISHER_GATES)
+    .filter(isPublisherGateId)
+    .find((gateId) => {
+      const { hosts }: PublisherGate = PUBLISHER_GATES[gateId];
+      return hosts.includes(host);
+    });

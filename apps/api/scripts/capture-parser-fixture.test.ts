@@ -3,6 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import {
+  type PublisherRequestGateConfig,
+  registerPublisherRequestGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import { UNPACED_PUBLISHER_GATE } from "@stll/case-law-ingestion-core/test-fixtures/unpaced-publisher-gate";
 import { sha256Hex as nodeSha256Hex } from "@stll/sha256/node";
 
 import { hashAdapterFixtureBytes } from "../src/tests/case-law/update-adapter-fixtures";
@@ -69,3 +74,36 @@ for (const content of [
     });
   }
 }
+
+test.each([
+  {
+    url: "https://publications.europa.eu/resource/x",
+    sent: ["cellar-eu", "fetch"],
+  },
+  { url: "https://fixture.example/decision", sent: ["fetch"] },
+])("a capture of $url sends $sent", async ({ url, sent }) => {
+  const apiRoot = mkdtempSync(path.join(tmpdir(), "parser-capture-gate-"));
+  const events: string[] = [];
+  registerPublisherRequestGate({
+    createPublisherRequestSlot: ({ key }: PublisherRequestGateConfig) =>
+      Object.assign(async () => {
+        events.push(key);
+        await Promise.resolve();
+      }, UNPACED_PUBLISHER_GATE.createPublisherRequestSlot()),
+    publisherGateReserves: () => true,
+  });
+  try {
+    await captureParserFixture({
+      apiRoot,
+      argv: [url, "--name", "capture.html"],
+      fetchPage: async () => {
+        events.push("fetch");
+        return await Promise.resolve(new Response("served"));
+      },
+    });
+    expect(events).toEqual([...sent]);
+  } finally {
+    registerPublisherRequestGate(UNPACED_PUBLISHER_GATE);
+    rmSync(apiRoot, { recursive: true, force: true });
+  }
+});

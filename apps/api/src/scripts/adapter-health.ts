@@ -44,7 +44,10 @@ import {
   stuckSyncIssue,
 } from "@/api/scripts/adapter-stuck";
 
-registerSharedPublisherGate();
+// An importer keeps the gate its own process registered.
+if (import.meta.main) {
+  registerSharedPublisherGate();
+}
 
 // This tool only reads; the read-only session makes that a property of every
 // transaction rather than a promise, and takes no maintenance lane.
