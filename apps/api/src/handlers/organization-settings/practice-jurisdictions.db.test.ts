@@ -205,7 +205,10 @@ test("an unknown country is refused whole, as an addition and as the primary one
   expect(await auditedChanges()).toEqual(audited);
 });
 
-type ListedCountry = { country_code: string; is_primary: boolean };
+type ListedCountry = {
+  country_code: PracticeJurisdiction["countryCode"];
+  is_primary: boolean;
+};
 
 const toolDb: AuthorizedMcpRequestContext["scopedDb"] = async (run) =>
   await testDb.transaction(async (tx) => {
