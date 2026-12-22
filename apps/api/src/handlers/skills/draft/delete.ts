@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import type { Transaction } from "@/api/db/types";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   loadManagedSkill,
@@ -8,6 +9,7 @@ import {
 } from "@/api/handlers/skills/managed-skill";
 import { lockSkillFolder } from "@/api/lib/agent-skills/edit-skill";
 import { emptySkillDraft } from "@/api/lib/agent-skills/publish-draft";
+import type { WorkingSkillFolder } from "@/api/lib/agent-skills/skill-folder-write";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -58,6 +60,25 @@ const discardSkillDraft = createSafeRootHandler(
         action: "edit",
       }),
     );
+    const discard = async (tx: Transaction, folder: WorkingSkillFolder) => {
+      const manager = requireSkillManager({
+        skill: folder.published,
+        memberRole,
+        userId: user.id,
+        action: "edit",
+      });
+      if (Result.isError(manager)) {
+        return manager;
+      }
+      return Result.ok(
+        folder.draft === null
+          ? folder.version
+          : await emptySkillDraft(tx, folder, {
+              event: "draft_discarded",
+              recordAuditEvent,
+            }),
+      );
+    };
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
         const locked = await lockSkillFolder(tx, {
@@ -80,23 +101,7 @@ const discardSkillDraft = createSafeRootHandler(
         if (conflict) {
           return Result.err(conflict);
         }
-        const manager = requireSkillManager({
-          skill: folder.published,
-          memberRole,
-          userId: user.id,
-          action: "edit",
-        });
-        if (Result.isError(manager)) {
-          return manager;
-        }
-        return Result.ok(
-          folder.draft === null
-            ? folder.version
-            : await emptySkillDraft(tx, folder, {
-                event: "draft_discarded",
-                recordAuditEvent,
-              }),
-        );
+        return await discard(tx, folder);
       }),
     );
     return Result.ok({ id: skillId, updatedAt: yield* outcome });

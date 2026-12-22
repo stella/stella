@@ -137,6 +137,7 @@ import {
 import { skillExportScalingScenarios } from "./skill-export";
 import { skillMonitorScalingScenarios } from "./skill-monitor";
 import { skillProposalBaseScenario } from "./skill-proposal-base";
+import { skillPublicationScalingScenarios } from "./skill-publication";
 import {
   softLawReadScalingScenario,
   softLawSearchScalingScenario,
@@ -173,6 +174,7 @@ const measuredApiScenarios = [
   ...skillExportScalingScenarios,
   ...skillMonitorScalingScenarios,
   skillProposalBaseScenario,
+  ...skillPublicationScalingScenarios,
   organizationCreateScalingScenario,
   ...organizationGroupScalingScenarios,
   matterVocabularyScalingScenario,

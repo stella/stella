@@ -16,6 +16,7 @@ import {
   skillNameTaken,
 } from "@/api/lib/agent-skills/publish-draft";
 import { readSkillFolder } from "@/api/lib/agent-skills/skill-folder";
+import type { WorkingSkillFolder } from "@/api/lib/agent-skills/skill-folder-write";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -91,6 +92,36 @@ const publishSkill = createSafeRootHandler(
     const prepared =
       draftBody === null ? undefined : await prepareSkillCitations(draftBody);
 
+    const publish = async (tx: Transaction, folder: WorkingSkillFolder) => {
+      const manager = requireSkillManager({
+        skill: folder.published,
+        memberRole,
+        userId: user.id,
+        action: "edit",
+      });
+      if (Result.isError(manager)) {
+        return manager;
+      }
+      const written = await Result.tryPromise(async () =>
+        transactionResult(
+          async (run) => await withAggregateSavepoint(tx, run),
+          async (innerTx: Transaction) =>
+            await publishSkillFolder(innerTx, folder, {
+              editorId: user.id,
+              onConflict: body.conflict,
+              prepared,
+              recordAuditEvent,
+            }),
+        ),
+      );
+      if (written.isOk()) {
+        return written.value;
+      }
+      if (!isPgError(written.error.cause, PG_ERROR.UNIQUE_VIOLATION)) {
+        abortTransaction(written.error.cause);
+      }
+      return Result.err(skillNameTaken(folder.skill.command));
+    };
     const outcome = yield* Result.await(
       safeDb(async (tx) => {
         const locked = await lockSkillFolder(tx, {
@@ -113,34 +144,7 @@ const publishSkill = createSafeRootHandler(
         if (conflict) {
           return Result.err(conflict);
         }
-        const manager = requireSkillManager({
-          skill: folder.published,
-          memberRole,
-          userId: user.id,
-          action: "edit",
-        });
-        if (Result.isError(manager)) {
-          return manager;
-        }
-        const written = await Result.tryPromise(async () =>
-          transactionResult(
-            async (run) => await withAggregateSavepoint(tx, run),
-            async (innerTx: Transaction) =>
-              await publishSkillFolder(innerTx, folder, {
-                editorId: user.id,
-                onConflict: body.conflict,
-                prepared,
-                recordAuditEvent,
-              }),
-          ),
-        );
-        if (written.isOk()) {
-          return written.value;
-        }
-        if (!isPgError(written.error.cause, PG_ERROR.UNIQUE_VIOLATION)) {
-          abortTransaction(written.error.cause);
-        }
-        return Result.err(skillNameTaken(folder.skill.command));
+        return await publish(tx, folder);
       }),
     );
     return Result.ok({ id: skillId, updatedAt: yield* outcome });
