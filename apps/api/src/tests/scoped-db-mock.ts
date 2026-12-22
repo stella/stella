@@ -13,6 +13,7 @@ import {
   featureEnrolments,
   fields,
   legalHolds,
+  libraryEditions,
   organizationSettings,
 } from "@/api/db/schema";
 import { advisoryExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
@@ -248,10 +249,11 @@ const fixtureSelect =
       !("select" in tx) ||
       typeof tx.select !== "function"
     ) {
-      // The double holds no legal holds, so a hold check needs no fixture.
+      // The double holds no legal holds and no library, so neither check
+      // needs a fixture.
       return {
         from: (table: unknown) =>
-          table === legalHolds
+          table === legalHolds || table === libraryEditions
             ? createSelectQueryMock([]).from()
             : panic("Missing fixture select"),
       };
@@ -271,7 +273,10 @@ const fixtureSelect =
             table === legalHolds ||
             (table === organization &&
               columns.length === 1 &&
-              columns.at(0) === organization.id)
+              columns.at(0) === organization.id) ||
+            (table === libraryEditions &&
+              columns.length === 1 &&
+              columns.at(0) === libraryEditions.id)
           ) {
             return createSelectQueryMock([]).from();
           }

@@ -1,7 +1,6 @@
-import { eq, exists, sql } from "drizzle-orm";
+import { exists, sql } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { organizationSettings } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   hasReadableLibraryEdition,
@@ -23,15 +22,14 @@ export const loadTurnOrganization = async ({
   safeDb,
 }: LoadTurnOrganizationOptions) =>
   await safeDb(async (tx) => {
-    const [settings] = await tx
-      .select({
-        practiceJurisdictions: organizationSettings.practiceJurisdictions,
-        nativeToolOverrides: organizationSettings.nativeToolOverrides,
-        libraryReadable: sql<boolean>`${exists(readableLibraryEdition(tx, organizationId))}`,
-      })
-      .from(organizationSettings)
-      .where(eq(organizationSettings.organizationId, organizationId))
-      .limit(1);
+    const settings = await tx.query.organizationSettings.findFirst({
+      where: { organizationId: { eq: organizationId } },
+      columns: { practiceJurisdictions: true, nativeToolOverrides: true },
+      extras: {
+        libraryReadable: () =>
+          sql<boolean>`${exists(readableLibraryEdition(tx, organizationId))}`,
+      },
+    });
     return (
       settings ?? {
         practiceJurisdictions: [],
