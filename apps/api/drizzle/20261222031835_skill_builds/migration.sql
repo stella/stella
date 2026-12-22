@@ -2,7 +2,7 @@ SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 
 CREATE TABLE "skill_builds" (
-  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+  "id" uuid PRIMARY KEY NOT NULL,
   "organization_id" varchar(128) NOT NULL,
   "user_id" text NOT NULL,
   "thread_id" uuid,
