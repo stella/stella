@@ -108,7 +108,9 @@ import {
 } from "@/api/lib/legal-search/corpus-index-flip-parity";
 import { corpusIndexGenerationFlipReceiptDigest } from "@/api/lib/legal-search/corpus-index-generation-flip-receipt";
 import {
+  CorpusOrphanErasesPendingError,
   lockCorpusIndexGenerationActivationTx,
+  requireRemovedDocumentsErasedTx,
   setServingCorpusIndexGenerationTx,
 } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
@@ -175,6 +177,7 @@ export type CorpusIndexFlipRefusal =
       reason: CorpusIndexFlipGiveUpRefusedError["reason"] | "country_indexed";
     }
   | { class: "parity"; reason: "regressions" }
+  | { class: "registry"; reason: "orphan_erases_pending"; pending: number }
   | { class: "route_proofs"; reason: "not_current" | "proof_changed" }
   | { class: "seeding"; reason: "candidate_unseeded" | "serving_unseeded" }
   | { class: "engine"; reason: "index_replaced" | "documents_missing" }
@@ -1430,6 +1433,10 @@ const commitCorpusIndexGenerationFlipTx = async (
   };
   switch (receipt.mode) {
     case "dry_run":
+      await requireRemovedDocumentsErasedTx(tx, {
+        family,
+        generation: candidate,
+      });
       return Result.ok({ type: "checked", evidence });
     case "apply": {
       const recorded = await recordFlipTx(tx, {
@@ -1481,6 +1488,16 @@ export const runCorpusIndexGenerationFlip = async (
   }
   if (ran.isOk()) {
     return ran.value;
+  }
+  if (ran.error instanceof CorpusOrphanErasesPendingError) {
+    return refuse(
+      {
+        class: "registry",
+        reason: "orphan_erases_pending",
+        pending: ran.error.pending,
+      },
+      ran.error.message,
+    );
   }
   const busy = flipBusyOf(ran.error, PHASES.commit);
   return busy === null

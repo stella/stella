@@ -55,6 +55,7 @@ describe.skipIf(!enabled)("active email storage boundaries", () => {
           templateAuthoring: false,
           webResearch: false,
           folioAgentDocTools: false,
+          library: false,
           subagents: false,
         },
         userContext: undefined,

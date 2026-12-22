@@ -180,6 +180,7 @@ export const TAGGED_FAILURE_REASON = {
   CorpusMemberDigestMismatchError: "tagged_failure",
   CorpusMemberTombstonedError: "tagged_failure",
   CorpusObjectNotDeletedError: "tagged_failure",
+  CorpusOrphanErasesPendingError: "conflict",
   CorpusPackError: "tagged_failure",
   CorpusRemovalUnfinishedError: "corpus_removal_unfinished",
   CorpusProjectionServedCopyHold: "conflict",
