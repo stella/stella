@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
 
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { Temporal } from "@stll/time";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
@@ -158,6 +159,7 @@ test("a book's reference is linked only to a provision the act has that day", as
       await extractLibraryRevisionCitations({
         ...bookOf([text]),
         editorialCutoffDate,
+        extractedAt: Temporal.Now.instant(),
         readActProvisions: actProvisionsReaderFor(legislationDb),
       })
     )
@@ -187,6 +189,7 @@ test("an act whose text cannot be read leaves the other acts' links in place", a
         "Viz § 1 zákona č. 34/2090 Sb.",
       ]),
       editorialCutoffDate: "2094-06-01",
+      extractedAt: Temporal.Now.instant(),
       readActProvisions: actProvisionsReaderFor(legislationDb),
     })
   ).unwrap();

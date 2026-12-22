@@ -9,6 +9,7 @@ import fc from "fast-check";
 import type { LibraryCitationEvidence } from "@stll/api-contract/library";
 import { ADMITTED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
 import { assertProperty } from "@stll/property-testing";
+import { Temporal } from "@stll/time";
 
 import { createSafeId } from "@/api/lib/branded-types";
 
@@ -279,6 +280,7 @@ const extract = async ({
       jurisdiction,
       language,
       editorialCutoffDate: "2025-01-01",
+      extractedAt: Temporal.Now.instant(),
       readActProvisions: async (act) =>
         await Promise.resolve(
           Result.ok(
@@ -529,6 +531,7 @@ describe("the act a bare provision reference is linked to", () => {
       jurisdiction: "CZE",
       language: null,
       editorialCutoffDate: null,
+      extractedAt: Temporal.Now.instant(),
       readActProvisions: async () =>
         await Promise.resolve(Result.err("connection lost")),
     });

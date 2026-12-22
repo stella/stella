@@ -39,13 +39,27 @@ class OpeningTextError extends TaggedError("OpeningTextError")<{
 /** Title page, its verso and the contents: what a book states about itself. */
 const OPENING_PDF_PAGES = 8;
 const OPENING_EPUB_CHAPTERS = 8;
-const OPENING_EPUB_CHAPTER_BYTES = 1024 * 1024;
 const OPENING_PDF_TIMEOUT_MS = 10_000;
-/** Enough of a compressed body for its first pages, whatever the book's length. */
-const OPENING_DOCX_COMPRESSED_BYTES = 64 * 1024;
+/** Enough of a stored part for its first pages, whatever the part's length. */
+const OPENING_PART_STORED_BYTES = 64 * 1024;
+/** Markup read of one part, so an extremely compressible one costs no more. */
+const OPENING_PART_MARKUP_BYTES = 1024 * 1024;
 const DOCX_BODY_PATH = "word/document.xml";
 /** Each PDF opens a worker process. */
 const OPENING_READ_CONCURRENCY = 4;
+
+const reportUnreadableOpening = (
+  cause: unknown,
+  source: LibrarySourceFormat,
+): void => {
+  observeFailure(
+    new OpeningTextError({
+      message: "A library file's opening pages could not be read",
+      cause,
+    }),
+    { sink: OPENING_TEXT_UNREADABLE_SINK, ctx: { source } },
+  );
+};
 
 const DOCX_TEXT_PATTERN =
   /<w:t(?:\s[^>]*)?>(?<text>[^<]*)<\/w:t>|<w:tab\b[^>]*>|(?<lineEnd><w:(?:br|cr)\b[^>]*>|<\/w:p>)/gu;
@@ -79,8 +93,8 @@ const openingDocxText = async (
       new OpeningTextError({ message: "The document has no body part" }),
     );
   }
-  return readArchiveEntryStart(body, OPENING_DOCX_COMPRESSED_BYTES).map(
-    (start) => docxBodyText(new TextDecoder().decode(start)),
+  return readArchiveEntryStart(body, OPENING_PART_STORED_BYTES).map((start) =>
+    docxBodyText(new TextDecoder().decode(start)),
   );
 };
 
@@ -93,14 +107,18 @@ const openingEpubText = async (
   }
   const chapters: EpubChapterInput[] = [];
   for (const path of contents.value.chapters.slice(0, OPENING_EPUB_CHAPTERS)) {
-    const chapter = contents.value.readBytes(path, OPENING_EPUB_CHAPTER_BYTES);
-    if (Result.isError(chapter) || chapter.value === null) {
-      // A chapter past the limit is the book's text, not its opening pages.
-      break;
-    }
-    const html = decodeEpubChapter(chapter.value);
+    const html = contents.value
+      .readStart(path, OPENING_PART_STORED_BYTES)
+      .andThen((start) =>
+        decodeEpubChapter(
+          start.subarray(0, OPENING_PART_MARKUP_BYTES),
+          "start",
+        ),
+      );
     if (Result.isError(html)) {
-      return html;
+      // The chapters before it still say what they say of the book.
+      reportUnreadableOpening(html.error, "epub");
+      break;
     }
     chapters.push({ path, html: html.value });
   }
@@ -148,13 +166,7 @@ export const readScannedMetadata = async (
       const bytes = new Uint8Array(scanned.file.bytes);
       const opening = await readOpeningText(bytes, format);
       if (Result.isError(opening)) {
-        observeFailure(
-          new OpeningTextError({
-            message: "A library file's opening pages could not be read",
-            cause: opening.error,
-          }),
-          { sink: OPENING_TEXT_UNREADABLE_SINK, ctx: { source: format } },
-        );
+        reportUnreadableOpening(opening.error, format);
       }
       return deriveLibraryFileMetadata({
         filename: scanned.fileName,

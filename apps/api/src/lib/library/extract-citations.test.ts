@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { Temporal } from "@stll/time";
+
 import {
   extractCitations,
   normalizeDecisionIdentifierValueIn,
@@ -100,6 +102,7 @@ describe("extractLibraryRevisionCitations", () => {
       jurisdiction: "CZE",
       language: "cs",
       editorialCutoffDate: "2025-01-01",
+      extractedAt: Temporal.Now.instant(),
       caseLawExtractor: {
         extractCitations,
         normalizeDecisionIdentifierValueIn,
@@ -206,6 +209,7 @@ describe("extractLibraryRevisionCitations", () => {
       jurisdiction: "CZ",
       language: "cs",
       editorialCutoffDate: null,
+      extractedAt: Temporal.Now.instant(),
       resolveDecisionIds: () => Result.ok(new Map()),
       caseLawExtractor: {
         extractCitations: () => [
@@ -282,6 +286,7 @@ test.each([
           jurisdiction: "EU",
           language: "en",
           editorialCutoffDate: "2020-01-01",
+          extractedAt: Temporal.Now.instant(),
         })
       ).unwrap();
     const hits = await extract(scoped);

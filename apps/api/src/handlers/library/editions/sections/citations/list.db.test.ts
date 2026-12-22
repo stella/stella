@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -165,6 +165,7 @@ const scopedDb = () => createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1);
 const importBook = async (
   texts: readonly string[],
   editorialCutoffDate: string | null,
+  readActProvisions = actProvisionsReaderFor(legislationDb),
 ) => {
   const workId = createSafeId<"libraryWork">();
   const editionId = createSafeId<"libraryEdition">();
@@ -245,7 +246,7 @@ const importBook = async (
         scopeActEli: null,
       },
     ],
-    readActProvisions: actProvisionsReaderFor(legislationDb),
+    readActProvisions,
     recordAuditEvent: async () => undefined,
   });
   return { editionId, sectionId };
@@ -354,6 +355,31 @@ test("a provision the act does not have keeps its meaning and opens nothing", as
       opens: null,
     },
   });
+});
+
+test("a reading that runs past midnight opens the wording it was read against", async () => {
+  const read = actProvisionsReaderFor(legislationDb);
+  // The first wording of the act ends as the day turns in Prague.
+  setSystemTime(new Date("2091-12-31T22:59:59Z"));
+  try {
+    const book = await importBook(
+      ["Viz § 1 zákona č. 12/2090 Sb."],
+      null,
+      async (act) => {
+        setSystemTime(new Date("2091-12-31T23:00:01Z"));
+        return await read(act);
+      },
+    );
+    expect(await listCitations(book)).toEqual({
+      "§ 1 zákona č. 12/2090 Sb.": {
+        resolutionStatus: "resolved",
+        sourceUrl: null,
+        opens: [CZECH_ACT, "2090-01-01"],
+      },
+    });
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("a day no wording covers opens the newest one", async () => {

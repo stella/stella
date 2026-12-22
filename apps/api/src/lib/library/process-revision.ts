@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
 import { EPUB_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { Temporal } from "@stll/time";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
@@ -206,6 +207,9 @@ export const extractAndPersistCitations = async ({
   }
 
   const meta = editionMeta.value;
+  // Stored with the citations, so a reader opens the wording they were read
+  // against however long the extraction took.
+  const extractedAt = Temporal.Now.instant();
   const extracted = await extractLibraryRevisionCitations({
     sections,
     workKind: meta.workKind,
@@ -214,6 +218,7 @@ export const extractAndPersistCitations = async ({
     jurisdiction: meta.jurisdiction,
     language: meta.language,
     editorialCutoffDate: meta.editorialCutoffDate,
+    extractedAt,
     resolveDecisionIds: resolvePublishedDecisionIdsByKeys,
     readActProvisions,
     ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
@@ -255,6 +260,7 @@ export const extractAndPersistCitations = async ({
           targetReferenceLabel: occ.targetReferenceLabel,
           actContextBasis: occ.actContextBasis,
           temporalBasis: occ.temporalBasis,
+          createdAt: new Date(extractedAt.epochMilliseconds),
         })),
       );
     }

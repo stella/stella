@@ -36,7 +36,7 @@ import {
   type AdmittedProfile,
 } from "@stll/legal-atlas/provision-citation-profiles";
 import { resolveProvisionCitation } from "@stll/legal-atlas/provision-citation-resolve";
-import { Temporal, todayFor } from "@stll/time";
+import { type Temporal, todayFor } from "@stll/time";
 
 import type { LibraryShardNote } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -127,6 +127,7 @@ type ExtractLibraryRevisionCitationsOptions = {
   jurisdiction: string | null;
   language: string | null;
   editorialCutoffDate: string | null;
+  extractedAt: Temporal.Instant;
   resolveDecisionIds?: DecisionIdResolver;
   readActProvisions?: ActProvisionsReader;
   caseLawExtractor?: LibraryCaseLawCitationExtractor;
@@ -773,6 +774,7 @@ export const extractLibraryRevisionCitations = async ({
   jurisdiction,
   language,
   editorialCutoffDate,
+  extractedAt,
   resolveDecisionIds = emptyDecisionIdResolver,
   readActProvisions = noActProvisions,
   caseLawExtractor,
@@ -781,7 +783,7 @@ export const extractLibraryRevisionCitations = async ({
 > => {
   const editionPrimaryActEli =
     editionPrimaryActEliOverride ?? workPrimaryActEli;
-  const citedOn = citationDay(editorialCutoffDate, Temporal.Now.instant());
+  const citedOn = citationDay(editorialCutoffDate, extractedAt);
   const temporalBasis: LibraryTemporalBasis =
     editorialCutoffDate !== null ? "editorial_cutoff" : "unknown";
   const effectiveLanguage = language ?? "cs";

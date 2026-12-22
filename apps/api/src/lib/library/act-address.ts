@@ -37,7 +37,8 @@ export const nationalActFromEli = (eli: string): NationalAct | null => {
     return null;
   }
   const work = { number: Number(number), year: Number(year) };
-  // Works stored before the Slovak segment was settled carry `zb`.
+  // The publisher files the older Zbierka under `zz` too; `zb` is what a
+  // person types from the act's printed abbreviation.
   const abbreviation = statuteGazetteAbbreviation(
     collection === "zb" ? "zz" : collection,
     work.year,
