@@ -3,7 +3,7 @@
     "activeTurnId": null,
     "messages": [],
     "olderCursor": null,
-    "shared": false,
+    "writers": "owner",
     "lastActivityAt": null
   },
   "scenario": "approval-connection-lost",
@@ -242,7 +242,7 @@
               }
             ],
             "olderCursor": null,
-            "shared": false,
+            "writers": "owner",
             "lastActivityAt": "2026-01-01T00:00:10.000Z"
           }
         }
@@ -502,7 +502,7 @@
               }
             ],
             "olderCursor": null,
-            "shared": false,
+            "writers": "owner",
             "lastActivityAt": "2026-01-01T00:00:15.000Z"
           }
         },
@@ -753,7 +753,7 @@
               }
             ],
             "olderCursor": null,
-            "shared": false,
+            "writers": "owner",
             "lastActivityAt": "2026-01-01T00:00:20.000Z"
           }
         }
@@ -963,7 +963,7 @@
               }
             ],
             "olderCursor": null,
-            "shared": false,
+            "writers": "owner",
             "lastActivityAt": "2026-01-01T00:00:29.000Z"
           }
         }
