@@ -149,12 +149,18 @@ const detailPlan = async (
       return [
         [
           NOTIFICATION_DETAIL_FIELD.ITEM,
-          await pointedName(
+          (await pointedName(
             tx,
             source,
             NOTIFICATION_ENTITY_TYPE.ENTITY,
             entityName,
-          ),
+          )) ??
+            (await pointedName(
+              tx,
+              source,
+              NOTIFICATION_ENTITY_TYPE.DOCUMENT,
+              entityName,
+            )),
         ],
         [
           NOTIFICATION_DETAIL_FIELD.MENTIONED_BY,

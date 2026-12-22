@@ -180,18 +180,16 @@ export const checkPackageChanges = (
 ): ChangedPackage => {
   const written = new Set(changes.resources.map(({ path }) => path));
   const deleting = new Set(changes.deletePaths);
-  const moving = new Set(changes.moves?.map((move) => move.from));
+  const moved = new Map(changes.moves?.map(({ from, to }) => [from, to]));
   const kept: SkillPackageEntry[] = saved.resources
-    .filter(
-      ({ path }) =>
-        !written.has(path) && !deleting.has(path) && !moving.has(path),
-    )
+    .filter(({ path }) => !deleting.has(path))
     .map(({ chars, path, sizeBytes }) => ({
       chars,
-      path,
+      path: moved.get(path) ?? path,
       sizeBytes,
-      type: "stored",
-    }));
+      type: "stored" as const,
+    }))
+    .filter(({ path }) => !written.has(path));
   return {
     check: checkSkillPackage({
       resources: [

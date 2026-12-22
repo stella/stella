@@ -202,10 +202,13 @@ const baselineSchema = v.strictObject({
   stablePrefixTokens: v.record(v.string(), v.array(ratchetEntrySchema)),
   /** The size one tool may add to the prefix without a written reason. */
   toolTokenBudget: v.pipe(v.number(), v.integer(), v.minValue(1)),
-  /** Why each tool over the budget needs its size. */
+  /** Each tool over the budget: the most it may take, and why it needs it. */
   toolsOverBudget: v.record(
     v.string(),
-    v.pipe(v.string(), v.trim(), v.minLength(1)),
+    v.strictObject({
+      maxTokens: v.pipe(v.number(), v.integer(), v.minValue(1)),
+      reason: v.pipe(v.string(), v.trim(), v.minLength(1)),
+    }),
   ),
 });
 
@@ -213,6 +216,35 @@ type ChatPromptBaseline = v.InferOutput<typeof baselineSchema>;
 
 export const readChatPromptBaseline = (): ChatPromptBaseline =>
   v.parse(baselineSchema, JSON.parse(readFileSync(BASELINE_FILE, "utf-8")));
+
+/** Tools in `sizes` above their limit. */
+export const findToolsOverLimit = (
+  { toolsOverBudget, toolTokenBudget }: ChatPromptBaseline,
+  sizes: ReadonlyMap<string, number>,
+): string[] =>
+  [...sizes].flatMap(([name, tokens]) => {
+    const limit = toolsOverBudget[name]?.maxTokens ?? toolTokenBudget;
+    return tokens > limit
+      ? [
+          `${name}: ${String(tokens)} estimated tokens, over its limit of ${String(limit)}; every chat step that offers the tool sends all of them, so trim it`,
+        ]
+      : [];
+  });
+
+/** Listed tools whose largest size fits the shared budget. `largestSizes` must
+ *  cover every surface: one request may offer a smaller variant of a tool. */
+export const findUnneededToolLimits = (
+  { toolsOverBudget, toolTokenBudget }: ChatPromptBaseline,
+  largestSizes: ReadonlyMap<string, number>,
+): string[] =>
+  Object.keys(toolsOverBudget).flatMap((name) => {
+    const tokens = largestSizes.get(name);
+    return tokens !== undefined && tokens <= toolTokenBudget
+      ? [
+          `${name}: listed over budget but ${String(tokens)} estimated tokens fit it; remove the entry`,
+        ]
+      : [];
+  });
 
 /** The reason an update run records, or null when this run only checks. */
 export const chatPromptBaselineUpdateReason = (): string | null => {

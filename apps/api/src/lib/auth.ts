@@ -26,7 +26,7 @@ import {
   twoFactor,
 } from "better-auth/plugins";
 import { panic, Result } from "better-result";
-import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import {
   AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
@@ -40,6 +40,7 @@ import {
   PROFESSIONAL_USE_STATUS,
 } from "@stll/api-contract/professional-use";
 import { canonicalRedirectPath } from "@stll/api-contract/redirect-path";
+import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import { SSO_SIGN_IN_REQUIRED_CODE } from "@stll/api-contract/sso";
 import {
   TWO_FACTOR_ACCESS_STATUS,
@@ -247,6 +248,10 @@ import {
   TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
 } from "@/api/lib/auth/organization-grant-guard";
 import { requireOrganizationLogo } from "@/api/lib/auth/organization-logo-hooks";
+import {
+  completeMembershipEnd,
+  refuseLastOwnerChange,
+} from "@/api/lib/auth/organization-member-removal";
 import { withBatchedOrganizationMemberships } from "@/api/lib/auth/organization-membership-adapter";
 import {
   recordAiClientRefusal,
@@ -457,10 +462,7 @@ import { extractLangFromRequest } from "@/api/lib/locale";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import { isMemberRole } from "@/api/lib/member-roles";
 import type { MemberRole } from "@/api/lib/member-roles";
-import {
-  mapMembershipInvariantError,
-  ownerRequiredError,
-} from "@/api/lib/membership-role-invariants";
+import { mapMembershipInvariantError } from "@/api/lib/membership-role-invariants";
 import { recordOAuthGrantingSession } from "@/api/lib/oauth-connections";
 import { resolveLoopbackClientRegistrationOverride } from "@/api/lib/oauth-loopback-registration";
 import {
@@ -515,7 +517,7 @@ import {
 } from "@/api/lib/rate-limit/otp-account-budget";
 import { RedisRateLimitContext } from "@/api/lib/rate-limit/redis-context";
 import { memoizePerRequest } from "@/api/lib/request-memo";
-import { announceContactSetChanged } from "@/api/lib/resource-realtime";
+import { broadcastOrganizationResourceSetUpdated } from "@/api/lib/resource-realtime";
 import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
@@ -532,7 +534,6 @@ import {
   evaluateNewAccountOtpPolicy,
   isDisposableEmailAddress,
 } from "@/api/lib/signup-abuse";
-import { revokeUserSseAccess } from "@/api/lib/sse";
 import type { SseStreamBinding, UserConnectionAudience } from "@/api/lib/sse";
 import { createSyntheticPrincipalAuthHooks } from "@/api/lib/synthetic-principal/auth-hooks";
 import {
@@ -2002,24 +2003,14 @@ export const createAuth = (
     }
   };
 
-  const refuseLastOwnerChange = async (
+  /** The organization plugin's hooks refuse by throwing. */
+  const requireRemainingOwner = async (
     organizationId: SafeId<"organization">,
     role: string,
   ) => {
-    if (role !== "owner") {
-      return;
-    }
-    const [owners] = await rootDb
-      .select({ count: count() })
-      .from(member)
-      .where(
-        and(
-          eq(member.organizationId, organizationId),
-          eq(member.role, "owner"),
-        ),
-      );
-    if (!owners || owners.count <= 1) {
-      throw ownerRequiredError();
+    const ownerChange = await refuseLastOwnerChange(organizationId, role);
+    if (Result.isError(ownerChange)) {
+      throw ownerChange.error;
     }
   };
 
@@ -2497,7 +2488,7 @@ export const createAuth = (
           newRole,
         );
         if (newRole !== "owner") {
-          await refuseLastOwnerChange(
+          await requireRemainingOwner(
             brandPersistedOrganizationId(org.id),
             updatedMember.role,
           );
@@ -2550,23 +2541,13 @@ export const createAuth = (
           await pendingDelivery;
         }
       },
-      async afterRemoveMember({ member: removedMember, organization: org }) {
-        const organizationId = brandPersistedOrganizationId(org.id);
-        const userId = brandPersistedUserId(removedMember.userId);
-        // Membership, credentials and correspondence were removed together in
-        // `beforeRemoveMember`'s transaction.
-        // Their notification stream for this organization outlives the
-        // membership otherwise: it is authorized once at connect time and
-        // only re-checked on the next event.
-        await revokeUserSseAccess(userId, organizationId);
-      },
       async beforeRemoveMember({ member: removedMember, organization: org }) {
         // Branded here, at the boundary: both ids are read off persisted
         // rows by the plugin, not supplied by the caller, so these become ownership
         // ids for the tenant predicates the helper applies.
         const organizationId = brandPersistedOrganizationId(org.id);
         const userId = brandPersistedUserId(removedMember.userId);
-        await refuseLastOwnerChange(organizationId, removedMember.role);
+        await requireRemainingOwner(organizationId, removedMember.role);
         const endpoint = tryGetCurrentAuthEndpointContext();
         const headers =
           endpoint?.headers instanceof Headers
@@ -2636,8 +2617,11 @@ export const createAuth = (
           }
           throw removal.error;
         }
-        // The removal cleared the member's attorney assignments on contacts.
-        announceContactSetChanged(organizationId);
+        await completeMembershipEnd({ organizationId, userId });
+        broadcastOrganizationResourceSetUpdated(
+          organizationId,
+          RESOURCE_TYPE.ORGANIZATION,
+        );
       },
     },
     async sendInvitationEmail(data, request) {

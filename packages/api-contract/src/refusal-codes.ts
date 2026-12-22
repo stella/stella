@@ -80,6 +80,7 @@ import type {
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
   MEMBER_REMOVAL_BUSY_CODE,
+  OrganizationLeaveRefusalCode,
   PREVIEW_UNAVAILABLE_ERROR_CODE,
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
 } from "./error";
@@ -267,6 +268,7 @@ export type DomainApiRefusalCode =
   | typeof MATTER_STEWARD_HANDOVER_REQUIRED_CODE
   | typeof MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE
   | typeof MEMBER_REMOVAL_BUSY_CODE
+  | OrganizationLeaveRefusalCode
   | typeof ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE
   | typeof PREVIEW_UNAVAILABLE_ERROR_CODE
   | typeof PROFESSIONAL_USE_REQUIRED_CODE
@@ -455,6 +457,7 @@ export type StructuralApiRefusalCode =
   | "invoice_removal_reason_required"
   | "invoice_seller_unavailable"
   | "invoice_send_limit"
+  | "invoice_send_outcome_unknown"
   | "invoice_send_state_changed"
   | "invoice_total_changed"
   | "last_provider_while_required"
@@ -547,6 +550,7 @@ export type StructuralApiRefusalCode =
   | "rate_entry_activity_code_not_found"
   | "rate_entry_invalid_range"
   | "rate_entry_limit_reached"
+  | "rate_entry_not_found"
   | "rate_entry_overlap"
   | "rate_entry_selector_conflict"
   | "rate_entry_user_not_member"

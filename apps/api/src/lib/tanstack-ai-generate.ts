@@ -52,14 +52,15 @@ import {
   providerErrorBody,
   providerStatusCode,
 } from "@/api/lib/ai-error";
+import {
+  anthropicOutputCeiling,
+  anthropicThinkingBudget,
+} from "@/api/lib/ai-generation/anthropic-thinking";
+import { ceilingWithin } from "@/api/lib/ai-generation/reasoning-ceiling";
 import type {
   ChatRunAnalytics,
   TanStackAIAnalyticsCallbacks,
 } from "@/api/lib/analytics/tanstack-ai";
-import {
-  anthropicOutputCeiling,
-  anthropicThinkingBudget,
-} from "@/api/lib/anthropic-thinking";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { AIRequestPolicy } from "@/api/lib/chat/ai-data-policy";
 import {
@@ -143,7 +144,6 @@ import {
   assertModelDispatchScope,
   type ModelDispatchScope,
 } from "@/api/lib/rate-limit/model-dispatch-admission";
-import { ceilingWithin } from "@/api/lib/reasoning-ceiling";
 import { checkStructuredOutputBudget } from "@/api/lib/structured-output-budget";
 import {
   joinLayeredSystemPrompt,

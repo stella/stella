@@ -10,7 +10,7 @@ import type {
   TanStackDeploymentAIProvider,
 } from "@stll/ai-catalog";
 
-import { anthropicContinuationThinking } from "@/api/lib/anthropic-thinking";
+import { anthropicContinuationThinking } from "@/api/lib/ai-generation/anthropic-thinking";
 import {
   withoutThinking,
   withResponsesReasoningPairedToCalls,
