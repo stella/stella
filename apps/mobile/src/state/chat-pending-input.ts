@@ -757,7 +757,7 @@ export type RequestAnswerDelivery =
  * Why the run did not take the answer a message gave it, or `null` when it
  * did.
  */
-export const liveReplyRefusalOf = (
+const liveReplyRefusalOf = (
   outcome: RequestAnswerDelivery,
 ): SendRefusal | null => {
   switch (outcome.type) {

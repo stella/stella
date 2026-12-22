@@ -31,7 +31,7 @@ import type { TranslationKey } from "@/i18n/types";
 import { createUuid } from "@/lib/uuid";
 
 /** An open question a message answers. */
-export type AskedQuestion = Extract<
+type AskedQuestion = Extract<
   OpenSendWait,
   {
     wait: typeof CHAT_SEND_WAIT.question | typeof CHAT_SEND_WAIT.questionSet;
@@ -126,7 +126,7 @@ export const chatSendDestination = (
  * What a message that answers no question does in the thread as it is now. A
  * question open by then came after the message, which waits behind it.
  */
-export const threadMessageIntent = (
+const threadMessageIntent = (
   state: ChatThreadSendState,
   action: ChatMemberSendAction,
 ): Exclude<
@@ -173,7 +173,7 @@ export type QuestionReplyRefusal =
  * What became of a message sent to a question. Words the question did not
  * take stay with the member: they were written for it, never as a message.
  */
-export type QuestionReplyOutcome =
+type QuestionReplyOutcome =
   | { readonly type: "sent" }
   | { readonly type: "kept"; readonly reason: QuestionReplyRefusal };
 
@@ -265,7 +265,7 @@ type ReplyToQuestionOptions = {
  * a local run take the options picked as their answer and the words as a
  * message to the run right after.
  */
-export const replyToQuestion = async ({
+const replyToQuestion = async ({
   asked,
   html,
   openWait,
