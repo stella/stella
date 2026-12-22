@@ -1865,10 +1865,9 @@ describe("cz-nss fetchPage", () => {
       expect(
         short.decisions.map(({ sourceDocumentId }) => sourceDocumentId),
       ).toEqual([MUNICIPAL_ROW.documentId]);
-      expect(short.itemBuildFailures).toEqual({
-        type: "item_build_failed",
-        count: 1,
-      });
+      expect(short.itemBuildFailures).toEqual([
+        { kind: "listing_invalid", reference: null },
+      ]);
       expect(short.nextCursor).toBe("2026-06-11:0");
 
       installStub({
@@ -1881,17 +1880,18 @@ describe("cz-nss fetchPage", () => {
         ],
       });
       const first = (await czNssAdapter.fetchPage(`${SLICE}:0`, {})).unwrap();
-      expect(first.itemBuildFailures?.count).toBe(39);
+      expect(first.itemBuildFailures?.length).toBe(39);
+      expect(first.itemBuildFailures?.at(0)?.kind).toBe("listing_invalid");
       expect(first.nextCursor).toBe(`${SLICE}:1`);
       const second = (
         await czNssAdapter.fetchPage(first.nextCursor, {})
       ).unwrap();
-      expect(second.itemBuildFailures?.count).toBe(19);
+      expect(second.itemBuildFailures?.length).toBe(19);
       expect(second.nextCursor).toBe(`${SLICE}:2`);
       const third = (
         await czNssAdapter.fetchPage(second.nextCursor, {})
       ).unwrap();
-      expect(third.itemBuildFailures?.count).toBe(0);
+      expect(third.itemBuildFailures?.length).toBe(0);
       expect(third.nextCursor).toBe("2026-06-11:0");
       expect(
         recording.records.filter(

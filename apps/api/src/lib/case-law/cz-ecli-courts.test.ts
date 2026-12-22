@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  czCourtFromCode,
   czCourtFromEcli,
+  czCourtOfCode,
   czDecisionCourt,
 } from "@stll/case-law-ingestion-core/cz-ecli-courts";
 import { CZ_ECLI_COURTS } from "@stll/case-law-ingestion-core/ecli-court-codes";
 
 import { COURT_WEIGHT_SEED } from "@/api/handlers/case-law/court-weight-seed";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 /** An ECLI in the shape the Czech portals publish, for an arbitrary court. */
 const ecliOf = (code: string): string => `ECLI:CZ:${code}:2011:75.CO.19.2011.1`;
@@ -40,6 +43,49 @@ describe("czCourtFromEcli", () => {
       "unstated",
     );
     expect(czCourtFromEcli("not an ecli").type).toBe("unstated");
+  });
+});
+
+describe("a court code stated on its own", () => {
+  test("reads as the court the same code names inside an ECLI", () => {
+    for (const code of [
+      ...declared.map(([declaredCode]) => declaredCode),
+      "XXXX",
+    ]) {
+      expect(czCourtFromEcli(ecliOf(code))).toEqual(czCourtFromCode(code));
+    }
+  });
+
+  test("reports a code the list does not know, and names no court for it", () => {
+    const logs = installRecordingLogger();
+    try {
+      expect(
+        czCourtOfCode({
+          adapterKey: "cz-regional",
+          code: "XXXX",
+          sourceDocumentId: "doc-1",
+        }),
+      ).toEqual({ type: "unknown-code", code: "XXXX" });
+      expect(
+        czCourtOfCode({
+          adapterKey: "cz-regional",
+          code: "KSHK",
+          sourceDocumentId: "doc-2",
+        }),
+      ).toEqual({ type: "named", code: "KSHK", court: CZ_ECLI_COURTS.KSHK });
+      expect(
+        logs
+          .at("ERROR")
+          .filter(
+            (record) =>
+              record.message ===
+              "case_law.ingestion.cz_ecli_court_code_unknown",
+          )
+          .map((record) => record.attributes?.["code"]),
+      ).toEqual(["XXXX"]);
+    } finally {
+      logs.restore();
+    }
   });
 });
 

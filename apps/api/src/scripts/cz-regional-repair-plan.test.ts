@@ -179,6 +179,22 @@ describe("czRegionalListingIdentity", () => {
       });
     }
   });
+
+  test("a row naming no court is keyed on the document that decides it", () => {
+    const ministry = listingItem({
+      soud: "(nezadán)",
+      jednaciCislo: "0 OSZT 1/2024",
+      ecli: "MSP-1/2024-OSZT-SRZT/2",
+    });
+    expect(czRegionalListingIdentity(ministry)).toEqual({
+      type: "document",
+      sourceDocumentId: "2f0a1d6c-9c7f-4a58-bd4a-6c1e0f7a1b23",
+    });
+    // Without a document id there is nothing to key it on.
+    expect(czRegionalListingIdentity({ ...ministry, odkaz: null })).toEqual({
+      type: "unidentifiable",
+    });
+  });
 });
 
 describe("czRegionalListingKeys", () => {
@@ -277,6 +293,13 @@ describe("diffCzRegionalListing", () => {
       listingItem({ jednaciCislo: "31 Cm 8/2024-102", odkaz: null }),
       listingItem({ jednaciCislo: "44 Co 91/2023-7", odkaz: null }),
       listingItem({ soud: null }),
+      listingItem({
+        soud: "(nezadán)",
+        jednaciCislo: "0 OSZT 1/2024",
+        ecli: "MSP-1/2024-OSZT-SRZT/2",
+        odkaz:
+          "https://rozhodnuti.justice.cz/api/finaldoc/5d2e7a10-3b4c-4e8f-9a1b-2c3d4e5f6a7b",
+      }),
     ];
     const diff = diffCzRegionalListing({ items, held });
     expect(
@@ -285,7 +308,8 @@ describe("diffCzRegionalListing", () => {
         diff.duplicate.length +
         diff.unidentifiable.length,
     ).toBe(items.length);
-    expect(diff.missing.length).toBe(2);
+    // The row naming no court is missing: only its document decides it.
+    expect(diff.missing.length).toBe(3);
     expect(diff.held.length).toBe(2);
     expect(diff.duplicate.length).toBe(1);
     expect(diff.unidentifiable.length).toBe(1);
