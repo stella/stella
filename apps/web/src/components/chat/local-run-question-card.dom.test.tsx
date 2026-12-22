@@ -1187,7 +1187,7 @@ describe("a local run's question beside its running turn", () => {
   /** The run asking `questions`, on a server that also keeps a queue. */
   const openAsking = async (
     questions: AskedQuestions,
-    outcome?: Record<string, unknown> | "lost",
+    outcome?: Record<string, unknown> | "lost" | Promise<{ type: string }>,
     /** What the turn makes of a message handed to it mid-turn; without it
      *  the turn takes none. */
     steer?: "steered" | "refused",
@@ -1228,7 +1228,7 @@ describe("a local run's question beside its running turn", () => {
           if (outcome === "lost") {
             throw new TypeError("Failed to fetch");
           }
-          return Response.json({ outcome });
+          return Response.json({ outcome: await outcome });
         }
         if (pathname === STEER_PATH && steer !== undefined) {
           const { inputId, ...message } = await body();
@@ -1308,6 +1308,23 @@ describe("a local run's question beside its running turn", () => {
     expect(queued).toEqual([]);
     expect(server.posted).toEqual([]);
     expect(server.unexpected).toEqual([]);
+  });
+
+  test("a message that answers the question reads as sent only once the run took it", async () => {
+    const taken = Promise.withResolvers<{ type: string }>();
+    const { handed, live, send } = await openAsking([openLaw], taken.promise);
+    const answerStatus = () =>
+      live.session().questionAnswers.get(INTERRUPT_ID)?.status;
+    const sent = send("send", "<p>Czech law</p>");
+    await waitFor(() => {
+      expect(handed).toHaveLength(1);
+    });
+    expect(answerStatus()).toBe("sending");
+    taken.resolve({ type: "answered" });
+    expect(await sent).toEqual({ kind: "sent" });
+    await waitFor(() => {
+      expect(answerStatus()).toBe("sent");
+    });
   });
 
   const KEPT = messages.chat.replyKept;
