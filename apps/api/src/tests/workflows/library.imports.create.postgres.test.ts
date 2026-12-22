@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -30,7 +30,8 @@ testPostgresWriteWorkflow(
       const { scope, context, organizationId, actorUserId } = actors;
       const { workId, editionId, siblingId } =
         await seedLibraryEditions(actors);
-      const introduction = "Uzavření smlouvy předchází jednání stran.";
+      const introduction =
+        "Vzorový komentář, 3. vydání. Uzavření smlouvy předchází jednání stran.";
       const decision =
         "Rozsudek Nejvyššího soudu sp. zn. 25 Cdo 1234/2020 se vztahuje i na tento případ.";
       const chapter = async (text: string) =>
@@ -113,6 +114,9 @@ testPostgresWriteWorkflow(
                     part: libraryRevisionParts.logicalPartId,
                     ordinal: libraryRevisionParts.ordinal,
                     name: librarySourceFiles.filename,
+                    statedEdition: sql<
+                      string | null
+                    >`${librarySourceFiles.derivedMetadata} ->> 'editionLabel'`,
                   })
                   .from(libraryRevisionParts)
                   .innerJoin(
@@ -210,8 +214,20 @@ testPostgresWriteWorkflow(
             ],
             objects: 2,
             parts: [
-              { revisionId, part: "intro", ordinal: 0, name: "intro.docx" },
-              { revisionId, part: "cases", ordinal: 1, name: "cases.docx" },
+              {
+                revisionId,
+                part: "intro",
+                ordinal: 0,
+                name: "intro.docx",
+                statedEdition: "3. vydání",
+              },
+              {
+                revisionId,
+                part: "cases",
+                ordinal: 1,
+                name: "cases.docx",
+                statedEdition: null,
+              },
             ],
             sections: [
               {

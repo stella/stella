@@ -3426,8 +3426,12 @@ const buildActiveLibraryEditionSection = async ({
       metadataParts.push(`Primary statute: ${row.primaryActEli}`);
     }
 
+    const editionPart =
+      row.editionLabel === null
+        ? ""
+        : `${sanitizePromptLine({ maxLength: LIBRARY_EDITION_LABEL_MAX_LENGTH, text: row.editionLabel })}, `;
     const lines = [
-      `The user is currently reading the internal library book "${sanitizePromptLine({ maxLength: LIBRARY_WORK_TITLE_MAX_LENGTH, text: row.title })}" (${sanitizePromptLine({ maxLength: LIBRARY_EDITION_LABEL_MAX_LENGTH, text: row.editionLabel })}, editionId=${row.editionId}).`,
+      `The user is currently reading the internal library book "${sanitizePromptLine({ maxLength: LIBRARY_WORK_TITLE_MAX_LENGTH, text: row.title })}" (${editionPart}editionId=${row.editionId}).`,
       `${sanitizePromptLine({ maxLength: ACTIVE_LIBRARY_METADATA_MAX_CHARS, text: metadataParts.join("; ") })}.`,
     ];
     if (libraryToolsOffered) {
