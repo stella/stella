@@ -54,23 +54,9 @@ final class TimerActionsObserver {
   }
 
   private func send(action: String, timerId: String) {
-    guard
-      let configuration = TimerActionsStore.load(),
-      let server = URL(string: configuration.serverUrl),
-      let deviceId = UUID(uuidString: configuration.deviceId)
-    else {
+    guard let request = TimerActionsStore.load()?.request(action: action, timerId: timerId) else {
       return
     }
-    let url = server.appendingPathComponent(
-      "v1/me/timer-activity-devices/\(deviceId.uuidString.lowercased())/actions"
-    )
-    var request = URLRequest(url: url, timeoutInterval: 20)
-    request.httpMethod = "POST"
-    request.setValue("Bearer \(configuration.key)", forHTTPHeaderField: "Authorization")
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try? JSONSerialization.data(
-      withJSONObject: ["timerId": timerId, "action": action]
-    )
 
     // iOS may suspend the app as soon as the intent returns; the background
     // task keeps it running until the server has answered.
@@ -86,7 +72,7 @@ final class TimerActionsObserver {
         withName: "stella-timer-action",
         expirationHandler: finish
       )
-      URLSession.shared.dataTask(with: request) { _, _, _ in
+      TimerActionTransport.session.dataTask(with: request) { _, _, _ in
         // The server's update to the activity carries the outcome; a refused
         // key leaves the activity as it was until the app opens.
         DispatchQueue.main.async(execute: finish)

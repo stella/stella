@@ -8,6 +8,10 @@ import {
   spawnSubagentsInputSchema,
   spawnSubagentsOutputSchema,
 } from "@stll/api-contract/spawn-subagents";
+import {
+  UNTRUSTED_CONTENT_CLOSE,
+  UNTRUSTED_CONTENT_OPEN,
+} from "@stll/api-contract/untrusted-content-fence";
 import { UI_LOCALES } from "@stll/locales";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -312,5 +316,55 @@ test.each(TEST_LOCALES)(
     expect(view.container.textContent).toBe(catalog.chat.tool.spawn_subagents);
     expect(view.queryAllByRole("button")).toHaveLength(0);
     expect(view.container.textContent).not.toContain(title);
+  },
+);
+
+const runId = "019e7000-0000-7000-8000-0000000000a1";
+const question = "Which party does the firm act for?";
+/** The question as the parent model reads it: fenced as untrusted data. */
+const fencedQuestion = `The subagent's question.\n${UNTRUSTED_CONTENT_OPEN}\n${question}\n${UNTRUSTED_CONTENT_CLOSE}`;
+
+test.each(TEST_LOCALES)(
+  "%s a stored question, a spent budget and a continuation read as they streamed",
+  async (locale) => {
+    const catalog = locale === "ar" ? arabic : english;
+    const storedPart = {
+      ...part,
+      input: {
+        subagents: [
+          { title: "Parties", task, effort: "deep" },
+          {
+            action: "continue",
+            runId,
+            title: "Lease",
+            instruction: "Use the signed version.",
+          },
+        ],
+      },
+      output: {
+        results: [
+          { index: 0, status: "needs_input", runId, question: fencedQuestion },
+          {
+            index: 1,
+            status: "budget_exhausted",
+            runId,
+            error: "Out of steps.",
+          },
+        ],
+      },
+    } satisfies PersistedSpawnSubagentsPart;
+    const view = mountCard(locale, storedPart);
+    const text = () => view.container.textContent;
+
+    expect(text()).toContain(catalog.chat.subagentTask.effort.deep);
+    expect(text()).toContain(catalog.chat.subagentTask.continued);
+    expect(text()).toContain(catalog.chat.subagentTask.status.needsInput);
+    expect(text()).toContain(catalog.chat.subagentTask.status.budgetExhausted);
+
+    const row = view.getByRole("button", { name: /Parties/u });
+    fireEvent.click(row);
+    await waitFor(() => expect(text()).toContain(question));
+    expect(text()).toContain(catalog.chat.subagentTask.question);
+    expect(text()).not.toContain(UNTRUSTED_CONTENT_OPEN);
   },
 );

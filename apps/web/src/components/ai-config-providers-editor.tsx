@@ -16,15 +16,17 @@ import {
   createProviderCredentialDraft,
   getAvailableProviderKeys,
   getNextAvailableProvider,
+  isProviderDraftReadyToCheck,
   isProviderValue,
   PROVIDER_KEYS,
-  PROVIDER_LABELS,
 } from "@/components/ai-config-role-models.logic";
 import type {
   ProviderCredentialDraft,
   ProviderValue,
 } from "@/components/ai-config-role-models.logic";
+import { OpenAICompatibleFields } from "@/components/ai-provider-openai-compatible-fields";
 import { SecretInput } from "@/components/secret-input";
+import { useProviderLabel } from "@/components/use-provider-label";
 
 const API_KEY_PLACEHOLDER = {
   google: "AIza...",
@@ -34,14 +36,16 @@ const API_KEY_PLACEHOLDER = {
   mistral: "...",
   bedrock: "...",
   azure_foundry: "...",
+  openai_compatible: "...",
 } as const satisfies Record<ProviderValue, string>;
 
 /*
- * The editor offers the catalog providers only. An Azure AI Foundry row needs
- * an endpoint and its deployment list, which the organization's AI settings
- * page edits; a stored Azure row still shows here under its own name.
+ * The editor offers the catalog providers and an OpenAI-compatible server,
+ * whose base URL and models it edits beside the key. An Azure AI Foundry row
+ * needs its deployment families, which the organization's AI settings page
+ * edits; a stored Azure row still shows here under its own name.
  */
-const OFFERED_PROVIDERS = PROVIDER_KEYS;
+const OFFERED_PROVIDERS = [...PROVIDER_KEYS, "openai_compatible"] as const;
 
 export type ProviderRowStatus =
   "idle" | "checking" | "valid" | "invalid" | "saved";
@@ -68,6 +72,7 @@ export const AIConfigProvidersEditor = ({
 }: AIConfigProvidersEditorProps) => {
   const t = useTranslations("organization");
   const tCommon = useTranslations("common");
+  const providerLabel = useProviderLabel();
   const addableProvider = getNextAvailableProvider({
     offered: OFFERED_PROVIDERS,
     providers,
@@ -141,12 +146,9 @@ export const AIConfigProvidersEditor = ({
 
           if (compact) {
             const rowStatus: ProviderRowStatus = rowStatuses?.[index] ?? "idle";
-            const hasUsableKey =
-              providerDraft.apiKey.trim().length > 0 ||
-              (hasSavedKey && !providerDraft.replacingKey);
             const showSaveButton =
               onSaveRow !== undefined &&
-              hasUsableKey &&
+              isProviderDraftReadyToCheck(providerDraft) &&
               rowStatus !== "saved" &&
               rowStatus !== "valid";
             return (
@@ -180,7 +182,7 @@ export const AIConfigProvidersEditor = ({
                   <SelectPopup alignItemWithTrigger={false}>
                     {providerOptions.map((provider) => (
                       <SelectItem key={provider} value={provider}>
-                        {PROVIDER_LABELS[provider]}
+                        {providerLabel(provider)}
                       </SelectItem>
                     ))}
                   </SelectPopup>
@@ -270,6 +272,15 @@ export const AIConfigProvidersEditor = ({
                     <Trash2Icon className="size-4" />
                   </Button>
                 )}
+                {providerDraft.provider === "openai_compatible" && (
+                  <div className="col-span-full pt-1">
+                    <OpenAICompatibleFields
+                      draft={providerDraft}
+                      disabled={disabled}
+                      onChange={(next) => updateProvider(index, next)}
+                    />
+                  </div>
+                )}
               </div>
             );
           }
@@ -305,7 +316,7 @@ export const AIConfigProvidersEditor = ({
                     <SelectPopup alignItemWithTrigger={false}>
                       {providerOptions.map((provider) => (
                         <SelectItem key={provider} value={provider}>
-                          {PROVIDER_LABELS[provider]}
+                          {providerLabel(provider)}
                         </SelectItem>
                       ))}
                     </SelectPopup>
@@ -406,6 +417,13 @@ export const AIConfigProvidersEditor = ({
                   </Field>
                 )}
               </div>
+              {providerDraft.provider === "openai_compatible" && (
+                <OpenAICompatibleFields
+                  draft={providerDraft}
+                  disabled={disabled}
+                  onChange={(next) => updateProvider(index, next)}
+                />
+              )}
             </div>
           );
         })}

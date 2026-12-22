@@ -105,8 +105,13 @@ import { organizationGroupScalingScenarios } from "./organization-groups";
 import { organizationSlugScalingScenario } from "./organization-slug";
 import { outboundActionScalingScenarios } from "./outbound-actions";
 import { outlookClientMetadataScalingScenario } from "./outlook-client-metadata";
+import { pinSyncScalingScenario } from "./pin-sync";
 import { rateCardScalingScenarios } from "./rate-cards";
 import { recordingTranscriptionsScalingScenarios } from "./recording-transcriptions";
+import {
+  recoveryDraftDownloadScalingScenario,
+  recoveryDraftListScalingScenario,
+} from "./recovery-drafts";
 import { savedSearchReadScalingScenario } from "./saved-searches";
 import {
   type HandlerOwner,
@@ -127,6 +132,7 @@ import { signedDossierPreviewScalingScenario } from "./signed-dossier";
 import { similarDocumentsScalingScenarios } from "./similar-documents";
 import { skillExportScalingScenarios } from "./skill-export";
 import { skillMonitorScalingScenarios } from "./skill-monitor";
+import { skillProposalBaseScenario } from "./skill-proposal-base";
 import {
   softLawReadScalingScenario,
   softLawSearchScalingScenario,
@@ -160,6 +166,7 @@ const measuredApiScenarios = [
   ...dataExportReadScalingScenarios,
   ...skillExportScalingScenarios,
   ...skillMonitorScalingScenarios,
+  skillProposalBaseScenario,
   organizationCreateScalingScenario,
   ...organizationGroupScalingScenarios,
   matterVocabularyScalingScenario,
@@ -222,11 +229,14 @@ const measuredApiScenarios = [
   outlookClientMetadataScalingScenario,
   ...documentAnnotationScalingScenarios,
   ...recordingTranscriptionsScalingScenarios,
+  recoveryDraftListScalingScenario,
+  recoveryDraftDownloadScalingScenario,
   ...similarDocumentsScalingScenarios,
   markedPdfDownloadScalingScenario,
   myOpenTasksScalingScenario,
   memberCandidatesScalingScenario,
   mobileUpdateScalingScenario,
+  pinSyncScalingScenario,
   ...invoicePaymentScalingScenarios,
   sharepointCapabilitiesScalingScenario,
   ...invoiceSendScalingScenarios,

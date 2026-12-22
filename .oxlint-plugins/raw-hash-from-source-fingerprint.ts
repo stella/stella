@@ -19,7 +19,7 @@
 // `scripts/source-fingerprint-baseline.ts`. `census: true` ignores that list,
 // which is how the generator enumerates every current member.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -52,7 +52,7 @@ const isSanctionedValue = (value: unknown): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "raw-hash-from-source-fingerprint" },
   rules: {
     "raw-hash-from-source-fingerprint": {
@@ -115,4 +115,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

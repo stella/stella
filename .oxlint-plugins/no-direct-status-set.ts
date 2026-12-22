@@ -1,4 +1,4 @@
-import { eslintCompatPlugin, type Node } from "@oxlint/plugins";
+import type { Node, Plugin } from "@oxlint/plugins";
 
 import {
   type StatusColumns,
@@ -19,7 +19,7 @@ const columnsFrom = (value: unknown): StatusColumns => {
   return columns;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-direct-status-set" },
   rules: {
     "no-direct-status-set": {
@@ -97,4 +97,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -33,7 +33,7 @@ type SourceMetadata = {
   allowedRedirectHosts: readonly string[];
   licence?: Licence;
   editionMarker: EditionMarker;
-  access?: { kind: "query-token"; parameter: "token" };
+  access?: { kind: "query-token"; parameter: "token"; feedUrl: string };
 };
 
 const EU_XML =
@@ -65,7 +65,11 @@ export const SANCTIONS_SOURCES = {
       url: "https://eur-lex.europa.eu/eli/dec/2011/833/oj/eng",
     },
     editionMarker: { kind: "publisher-checksum", url: EU_CHECKSUM },
-    access: { kind: "query-token", parameter: "token" },
+    access: {
+      kind: "query-token",
+      parameter: "token",
+      feedUrl: "https://webgate.ec.europa.eu/fsd/fsf/public/rss",
+    },
   },
   un: {
     id: "un",

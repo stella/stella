@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import {
+  commitFiles,
+  createOrigin,
+  fixtureGit,
+} from "./blobless-clone.test-support";
 import {
   compareField,
   deltaDiffs,
@@ -11,48 +15,42 @@ import {
   readBaselineAge,
 } from "./typecheck-baseline";
 
+// timeout: Real Git commits alone took over six seconds on CI before the shallow clone and fetch.
 test("baseline age is unavailable for shallow history and accurate for full history", () => {
   const fixture = mkdtempSync(path.join(os.tmpdir(), "typecheck-age-git-"));
-  const source = path.join(fixture, "source");
-  const bare = path.join(fixture, "source.git");
-  const full = path.join(fixture, "full");
-  const shallow = path.join(fixture, "shallow");
-  const git = (cwd: string, ...args: string[]): string =>
-    execFileSync("git", args, {
-      maxBuffer: 2 ** 30,
-      cwd,
-      encoding: "utf-8",
-    }).trim();
-
   try {
-    mkdirSync(source);
-    git(source, "init", "--quiet");
-    git(source, "config", "user.name", "Typecheck Test");
-    git(source, "config", "user.email", "typecheck-test@example.invalid");
-    git(source, "config", "commit.gpgsign", "false");
-    mkdirSync(path.join(source, "scripts"));
-    writeFileSync(path.join(source, "scripts/typecheck-baseline.json"), "{}\n");
-    git(source, "add", "scripts/typecheck-baseline.json");
-    git(source, "commit", "--quiet", "-m", "write baseline");
-    const baselineSha = git(source, "rev-parse", "HEAD");
-    writeFileSync(path.join(source, "unrelated.txt"), "next commit\n");
-    git(source, "add", "unrelated.txt");
-    git(source, "commit", "--quiet", "-m", "advance history");
-    git(fixture, "clone", "--quiet", "--bare", source, bare);
-    git(fixture, "clone", "--quiet", `file://${bare}`, full);
-    git(fixture, "clone", "--quiet", "--depth=1", `file://${bare}`, shallow);
+    const source = createOrigin(fixture);
+    const baselineSha = commitFiles(
+      source,
+      {
+        "scripts/typecheck-baseline.json": "{}\n",
+      },
+      Date.UTC(2025, 0, 15) / 1000,
+    );
+    commitFiles(source, { "unrelated.txt": "next commit\n" });
+    const clone = path.join(fixture, "checkout");
+    fixtureGit(fixture, [
+      "clone",
+      "--quiet",
+      "--depth=1",
+      `file://${source}`,
+      clone,
+    ]);
+    expect(fixtureGit(clone, ["rev-parse", "--is-shallow-repository"])).toBe(
+      "true",
+    );
+    expect(readBaselineAge(clone)).toBeNull();
 
-    expect(readBaselineAge(full)).toEqual({
+    fixtureGit(clone, ["fetch", "--quiet", "--unshallow"]);
+    expect(readBaselineAge(clone)).toEqual({
       sha: baselineSha.slice(0, 10),
-      date: git(full, "show", "-s", "--format=%cs", baselineSha),
+      date: "2025-01-15",
       commits: 1,
     });
-    expect(git(shallow, "rev-parse", "--is-shallow-repository")).toBe("true");
-    expect(readBaselineAge(shallow)).toBeNull();
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }
-});
+}, 20_000);
 
 test("a change is compared with its merge base even when main has used the committed budget", () => {
   const committed = {

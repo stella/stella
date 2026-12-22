@@ -82,14 +82,22 @@ const connectorRequests: URL[] = [];
 const unexpected: string[] = [];
 const clients: InstanceType<typeof QueryClient>[] = [];
 
-/** Serves the contacts list (search on the display name) and the catalog. */
-const serve = (contacts: readonly ContactItem[]) => {
+type ContactRequests = {
+  create?: (body: unknown) => Promise<Response>;
+  lookup?: (ico: string | null) => Promise<Response>;
+  refresh?: () => Promise<void>;
+};
+const serve = (
+  contacts: readonly ContactItem[],
+  requests: ContactRequests = {},
+) => {
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init);
       const url = new URL(request.url);
       if (url.pathname.endsWith("/contacts") && request.method === "GET") {
         listRequests.push(url);
+        await requests.refresh?.();
         const term = url.searchParams.get("q")?.toLowerCase() ?? "";
         const type = url.searchParams.get("type");
         const items = contacts
@@ -104,6 +112,19 @@ const serve = (contacts: readonly ContactItem[]) => {
         exportsRequested.push(await request.json());
         return Response.json({ csv: "displayName\nSample" });
       }
+      if (
+        requests.create &&
+        url.pathname.endsWith("/contacts") &&
+        request.method === "PUT"
+      ) {
+        return await requests.create(await request.json());
+      }
+      if (
+        requests.lookup &&
+        url.pathname.endsWith("/contacts/business-registries")
+      ) {
+        return await requests.lookup(url.searchParams.get("q"));
+      }
       // The new-contact dialog reads the connector catalog for its registry
       // lookup.
       if (url.pathname.endsWith("/mcp/connectors")) {
@@ -111,7 +132,7 @@ const serve = (contacts: readonly ContactItem[]) => {
         return Response.json({
           canManageCustomConnectors: false,
           connectors: [],
-          nativeTools: [],
+          nativeTools: requests.lookup ? [{ slug: "ares", enabled: true }] : [],
         });
       }
       if (url.pathname.endsWith("/search/hits") && request.method === "POST") {
@@ -461,4 +482,250 @@ describe("contacts page empty states", () => {
     expect(sentQueries().length > 0).toBe(true);
     expect(unexpected).toEqual([]);
   });
+});
+
+const clickButton = async (label: string) => {
+  await testing.act(async () => {
+    testing.fireEvent.click(
+      testing.screen.getByRole("button", { name: label }),
+    );
+  });
+};
+const editField = async (input: HTMLElement, value: string) => {
+  await testing.act(async () => {
+    testing.fireEvent.change(input, { target: { value } });
+  });
+};
+const openCreation = async (requests: ContactRequests) => {
+  serve(BOTH, requests);
+  const ui = await openContacts();
+  await testing.waitFor(() => expect(contactNames(ui).length).toBe(2));
+  await clickButton(messages.contacts.newContact);
+};
+const submitWith = (field: HTMLElement) => {
+  const form = field.closest("form");
+  if (!form) {
+    throw new TypeError("Contact form missing");
+  }
+  testing.fireEvent.submit(form);
+};
+const textField = (name: string) =>
+  testing.screen.getByRole("textbox", { name });
+const company = () => textField(messages.common.organizationName);
+const display = () => textField(messages.common.displayName);
+const registration = () =>
+  testing.screen.getByPlaceholderText(messages.contacts.create.icoPlaceholder);
+const startLookup = async () => {
+  await clickButton(messages.contacts.type.organization);
+  await testing.screen.findByPlaceholderText(
+    messages.contacts.create.icoPlaceholder,
+  );
+  await editField(registration(), "12345678");
+  await clickButton(messages.contacts.create.aresLookup);
+};
+const hit = (name: string, id: string) =>
+  Response.json({
+    type: "lookup",
+    hit: { id, name, address: { line1: `${name} Avenue` } },
+  });
+
+test("creating a contact holds the draft and portaled choices through refusal, corrected retry and list refresh", async () => {
+  const first = Promise.withResolvers<Response>();
+  const second = Promise.withResolvers<Response>();
+  const refresh = Promise.withResolvers<undefined>();
+  const sent: unknown[] = [];
+  let refreshing = false;
+  let reads = 0;
+  await openCreation({
+    create: async (body) => {
+      sent.push(body);
+      return await (sent.length === 1 ? first.promise : second.promise);
+    },
+    refresh: async () => {
+      if (refreshing) {
+        reads++;
+        await refresh.promise;
+      }
+    },
+  });
+  const firstName = textField(messages.contacts.fields.firstName);
+  await editField(firstName, "Nina");
+  const picker = testing.screen.getByRole("combobox", {
+    name: messages.contacts.fields.nationalities,
+  });
+  await testing.act(async () => {
+    picker.focus();
+  });
+  expect(testing.screen.queryByRole("listbox") !== null).toBe(true);
+  await testing.act(async () => {
+    submitWith(firstName);
+    submitWith(firstName);
+  });
+  await testing.waitFor(() =>
+    expect(sent).toEqual([
+      { type: "person", firstName: "Nina", displayName: "Nina" },
+    ]),
+  );
+  expect(firstName.closest("fieldset")?.disabled).toBe(true);
+  expect(firstName.closest("fieldset")?.hasAttribute("inert")).toBe(true);
+  expect(picker.getAttribute("aria-expanded")).toBe("false");
+  await editField(firstName, "Later");
+  expect(inputValue(firstName)).toBe("Nina");
+  await clickButton(messages.common.cancel);
+  await clickButton(messages.common.cancel);
+  expect(firstName.isConnected).toBe(true);
+  first.resolve(Response.json({ message: "Refused" }, { status: 400 }));
+  await testing.waitFor(() =>
+    expect(firstName.closest("fieldset")?.disabled).toBe(false),
+  );
+  expect(inputValue(firstName)).toBe("Nina");
+  expect(picker.getAttribute("aria-expanded")).toBe("false");
+  await editField(firstName, "Marta");
+  await testing.act(async () => {
+    submitWith(firstName);
+  });
+  await testing.waitFor(() =>
+    expect(sent.at(1)).toEqual({
+      type: "person",
+      firstName: "Marta",
+      displayName: "Marta",
+    }),
+  );
+  refreshing = true;
+  second.resolve(Response.json(DVORAK));
+  await testing.waitFor(() => expect(reads).toBeGreaterThan(0));
+  expect(firstName.closest("fieldset")?.disabled).toBe(true);
+  await editField(firstName, "Another");
+  expect(inputValue(firstName)).toBe("Marta");
+  refresh.resolve(undefined);
+  await testing.waitFor(() => expect(firstName.isConnected).toBe(false));
+  expect(sent).toHaveLength(2);
+  expect(unexpected).toEqual([]);
+});
+
+test("an older registry lookup cannot replace edited company fields or attach a stale billing address", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const sent: unknown[] = [];
+  const requests: (string | null)[] = [];
+  await openCreation({
+    lookup: async (ico) => {
+      requests.push(ico);
+      return await pending.promise;
+    },
+    create: async (body) => {
+      sent.push(body);
+      return Response.json(KROUPA);
+    },
+  });
+  await startLookup();
+  await testing.waitFor(() => expect(requests).toEqual(["12345678"]));
+  await editField(company(), "Firm");
+  await editField(display(), "Firm alias");
+  await testing.act(async () => {
+    pending.resolve(hit("Old firm", "12345678"));
+    await pending.promise;
+  });
+  expect(inputValue(company())).toBe("Firm");
+  expect(inputValue(display())).toBe("Firm alias");
+  await testing.act(async () => {
+    submitWith(company());
+  });
+  await testing.waitFor(() =>
+    expect(sent).toEqual([
+      {
+        type: "organization",
+        organizationName: "Firm",
+        displayName: "Firm alias",
+        registrationNumber: "12345678",
+      },
+    ]),
+  );
+  expect(unexpected).toEqual([]);
+});
+
+test("discarding a registry lookup allows the same registration in a new draft and only the new result applies", async () => {
+  const old = Promise.withResolvers<Response>();
+  const fresh = Promise.withResolvers<Response>();
+  let calls = 0;
+  const sent: unknown[] = [];
+  await openCreation({
+    lookup: async () => await (++calls === 1 ? old.promise : fresh.promise),
+    create: async (body) => {
+      sent.push(body);
+      return Response.json(KROUPA);
+    },
+  });
+  await startLookup();
+  await testing.waitFor(() => expect(calls).toBe(1));
+  const previous = registration();
+  await clickButton(messages.common.cancel);
+  await clickButton(messages.common.cancel);
+  await testing.waitFor(() => expect(previous.isConnected).toBe(false));
+  await clickButton(messages.contacts.newContact);
+  await startLookup();
+  await testing.waitFor(() => expect(calls).toBe(2));
+  fresh.resolve(hit("Fresh firm", "12345678"));
+  await testing.waitFor(() => expect(inputValue(company())).toBe("Fresh firm"));
+  await testing.act(async () => {
+    old.resolve(hit("Old firm", "12345678"));
+    await old.promise;
+  });
+  expect(inputValue(company())).toBe("Fresh firm");
+  await testing.act(async () => {
+    submitWith(company());
+  });
+  await testing.waitFor(() =>
+    expect(sent).toEqual([
+      {
+        type: "organization",
+        organizationName: "Fresh firm",
+        displayName: "Fresh firm",
+        registrationNumber: "12345678",
+        billingAddress: { line1: "Fresh firm Avenue" },
+      },
+    ]),
+  );
+  expect(unexpected).toEqual([]);
+});
+
+test("returning to a registration and starting a save retires both pending lookups", async () => {
+  const first = Promise.withResolvers<Response>();
+  const second = Promise.withResolvers<Response>();
+  const saved = Promise.withResolvers<Response>();
+  const sent: unknown[] = [];
+  let calls = 0;
+  await openCreation({
+    lookup: async () => await (++calls === 1 ? first.promise : second.promise),
+    create: async (body) => {
+      sent.push(body);
+      return await saved.promise;
+    },
+  });
+  await startLookup();
+  await testing.waitFor(() => expect(calls).toBe(1));
+  await editField(registration(), "12345679");
+  await editField(registration(), "12345678");
+  await testing.act(async () => {
+    first.resolve(hit("Earlier firm", "12345678"));
+    await first.promise;
+  });
+  expect(inputValue(company())).toBe("");
+  await editField(company(), "Manual firm");
+  await clickButton(messages.contacts.create.aresLookup);
+  await testing.waitFor(() => expect(calls).toBe(2));
+  await testing.act(async () => {
+    submitWith(company());
+  });
+  await testing.waitFor(() => expect(sent).toHaveLength(1));
+  await testing.act(async () => {
+    second.resolve(hit("Late firm", "12345678"));
+    await second.promise;
+  });
+  expect(inputValue(company())).toBe("Manual firm");
+  expect(inputValue(display())).toBe("Manual firm");
+  saved.resolve(Response.json(KROUPA));
+  await testing.waitFor(() =>
+    expect(testing.screen.queryByRole("dialog") === null).toBe(true),
+  );
+  expect(unexpected).toEqual([]);
 });

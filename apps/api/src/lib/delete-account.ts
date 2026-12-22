@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { and, eq, inArray, ne } from "drizzle-orm";
 
+import { pushEach } from "@stll/collections";
+
 import { member, organization, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import { workspaceMembers, workspaces } from "@/api/db/schema";
@@ -45,6 +47,7 @@ import {
   lockAccountRow,
   readAccountEmail,
 } from "@/api/lib/db/account-row";
+import { lockAccountDirectoryRows } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { LIMITS } from "@/api/lib/limits";
@@ -300,6 +303,8 @@ export const verifyAndDeleteUser = async (
           },
         },
         beforeConsume: async (tx) => {
+          // Directory rows, the account, then its organizations' hold fences.
+          await lockAccountDirectoryRows(tx, currentUserId);
           await lockAccountRow(tx, currentUserId);
           const { organizationIds } =
             await collectUserOrganizationAndWorkspaceIds(tx, currentUserId);
@@ -316,7 +321,7 @@ export const verifyAndDeleteUser = async (
         afterConsume: async (tx) => {
           const { organizationIds, workspaceIds } =
             await collectUserOrganizationAndWorkspaceIds(tx, currentUserId);
-          memberOfOrganizationIds.push(...organizationIds);
+          pushEach(memberOfOrganizationIds, organizationIds);
 
           // The user row is retained for historical attribution in collaborative
           // records. Account deletion revokes access and clears private profile
@@ -351,11 +356,7 @@ export const verifyAndDeleteUser = async (
             s3KeysToDelete,
             retainedWorkspaceIds,
           });
-          await deletePdfSigningSessions({
-            tx,
-            currentUserId,
-            retainedWorkspaceIds,
-          });
+          await deletePdfSigningSessions({ tx, currentUserId });
           await deletePendingUploads({
             tx,
             currentUserId,
@@ -379,11 +380,7 @@ export const verifyAndDeleteUser = async (
             retainedWorkspaceIds,
           });
           await deletePrivateLegalReaderAnswers(tx, currentUserId);
-          await deletePersonalAiMemories({
-            tx,
-            currentUserId,
-            retainedWorkspaceIds,
-          });
+          await deletePersonalAiMemories(tx, currentUserId);
           await deletePersonalWorkspaceViewTemplatesAndAgentSkills(
             tx,
             currentUserId,

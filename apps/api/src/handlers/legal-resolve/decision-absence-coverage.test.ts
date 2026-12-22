@@ -47,6 +47,17 @@ const reconciled = (
 const yearsFrom = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, index) => ({ year: from + index }));
 
+/** Every stored entry for the identifier was read, and none matched. */
+const NOT_HELD = {
+  basis: {
+    read: "decision_index",
+    scope: "CZE",
+    asOf: null,
+    completeness: "complete",
+  },
+  reason: "no_exact_identity",
+} as const;
+
 const SUPREME: AbsenceCoverageSource = {
   adapterKey: "cz-ns",
   name: "Nejvyšší soud",
@@ -185,7 +196,9 @@ describe("the absence of a cited decision", () => {
         years: { from: 2025, to: 2026 },
       },
     ]);
-    expect(decisionAbsenceHint(coverage)).toContain("Check the identifier");
+    expect(decisionAbsenceHint(coverage, NOT_HELD)).toContain(
+      "Check the identifier",
+    );
   });
 
   test("under a register one court keeps names that court's open years", () => {
@@ -210,7 +223,7 @@ describe("the absence of a cited decision", () => {
         unreconciledYears: [{ from: 2009, to: 2009 }],
       },
     ]);
-    expect(decisionAbsenceHint(coverage)).toContain(
+    expect(decisionAbsenceHint(coverage, NOT_HELD)).toContain(
       "cz-ns 2009–2026 (open years: 2016, 2019, 2023, 2009)",
     );
   });
@@ -264,7 +277,7 @@ describe("a 1970 Supreme Court docket", () => {
     expect(coverage.sources).toMatchObject([
       { verdict: "not_reconciled", reason: "First decision year unknown." },
     ]);
-    expect(decisionAbsenceHint(coverage)).toContain(
+    expect(decisionAbsenceHint(coverage, NOT_HELD)).toContain(
       "First decision year unknown",
     );
   });
@@ -303,7 +316,7 @@ describe("a 1970 Supreme Court docket", () => {
       gapYears: [],
       unreconciledYears: [{ from: declaredFrom, to: 2026 }],
     });
-    expect(decisionAbsenceHint(coverage)).toContain(
+    expect(decisionAbsenceHint(coverage, NOT_HELD)).toContain(
       `cz-ns-sbirka ${String(declaredFrom)}–2026`,
     );
   });

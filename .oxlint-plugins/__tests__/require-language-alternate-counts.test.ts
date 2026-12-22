@@ -6,7 +6,7 @@ test("requires every public search implementation to invoke alternate reads", as
   expect(
     await lintSingleRule(
       "require-language-alternate-counts",
-      "function searchPostgresDecisions() { return []; }\nconst searchCorpusIndexDecisions = () => [];\nconst listCaseLawProvisionDecisions = () => [];",
+      "function searchPostgresDecisions() { return []; }\nconst answerCorpusIndexSearch = () => [];\nconst listCaseLawProvisionDecisions = () => [];",
       { plugin: "public-law-read-boundary" },
     ),
   ).toEqual([1, 2, 3]);
@@ -16,7 +16,7 @@ test("rejects references and deferred callbacks instead of direct search-path re
   expect(
     await lintSingleRule(
       "require-language-alternate-counts",
-      "function searchPostgresDecisions() { return readPublicDecisionLanguageAlternatesByGroup; }\nconst searchCorpusIndexDecisions = () => { const later = () => readPublicDecisionLanguageAlternatesByGroup(); return later; };\nconst listCaseLawProvisionDecisions = () => readPublicDecisionLanguageAlternatesByGroup;",
+      "function searchPostgresDecisions() { return readPublicDecisionLanguageAlternatesByGroup; }\nconst answerCorpusIndexSearch = () => { const later = () => readPublicDecisionLanguageAlternatesByGroup(); return later; };\nconst listCaseLawProvisionDecisions = () => readPublicDecisionLanguageAlternatesByGroup;",
       { plugin: "public-law-read-boundary" },
     ),
   ).toEqual([1, 2, 3]);
@@ -26,7 +26,7 @@ test("accepts direct calls in declaration arrow and function-expression implemen
   expect(
     await lintSingleRule(
       "require-language-alternate-counts",
-      'import { readPublicDecisionLanguageAlternatesByGroup } from "@/api/lib/case-law/language-alternates";\nfunction searchPostgresDecisions() { return readPublicDecisionLanguageAlternatesByGroup(); }\nconst searchCorpusIndexDecisions = function() { return readPublicDecisionLanguageAlternatesByGroup(); };\nconst listCaseLawProvisionDecisions = async () => readPublicDecisionLanguageAlternatesByGroup();',
+      'import { readPublicDecisionLanguageAlternatesByGroup } from "@/api/lib/case-law/language-alternates";\nfunction searchPostgresDecisions() { return readPublicDecisionLanguageAlternatesByGroup(); }\nconst answerCorpusIndexSearch = function() { return readPublicDecisionLanguageAlternatesByGroup(); };\nconst listCaseLawProvisionDecisions = async () => readPublicDecisionLanguageAlternatesByGroup();',
       { plugin: "public-law-read-boundary" },
     ),
   ).toEqual([]);
@@ -54,7 +54,7 @@ test("requires the canonical reader binding rather than a local spelling", async
         label: `case ${index + 1}: ${JSON.stringify(lintCase)}`,
         result: await lintSingleRule(
           "require-language-alternate-counts",
-          `${setup}\nfunction searchPostgresDecisions() { return readPublicDecisionLanguageAlternatesByGroup(); }\nconst searchCorpusIndexDecisions = () => readPublicDecisionLanguageAlternatesByGroup();\nconst listCaseLawProvisionDecisions = () => readPublicDecisionLanguageAlternatesByGroup();`,
+          `${setup}\nfunction searchPostgresDecisions() { return readPublicDecisionLanguageAlternatesByGroup(); }\nconst answerCorpusIndexSearch = () => readPublicDecisionLanguageAlternatesByGroup();\nconst listCaseLawProvisionDecisions = () => readPublicDecisionLanguageAlternatesByGroup();`,
           { plugin: "public-law-read-boundary" },
         ),
         expected: [2, 3, 4],
@@ -70,7 +70,7 @@ test("resolves canonical reader aliases and lexical shadowing", async () => {
   expect(
     await lintSingleRule(
       "require-language-alternate-counts",
-      'import { readPublicDecisionLanguageAlternatesByGroup as read } from "@/api/lib/case-law/language-alternates";\nfunction searchPostgresDecisions() { return read(); }\nconst searchCorpusIndexDecisions = read => read();\nconst listCaseLawProvisionDecisions = () => read();',
+      'import { readPublicDecisionLanguageAlternatesByGroup as read } from "@/api/lib/case-law/language-alternates";\nfunction searchPostgresDecisions() { return read(); }\nconst answerCorpusIndexSearch = read => read();\nconst listCaseLawProvisionDecisions = () => read();',
       { plugin: "public-law-read-boundary" },
     ),
   ).toEqual([3]);

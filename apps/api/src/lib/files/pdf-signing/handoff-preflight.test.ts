@@ -1,7 +1,9 @@
-import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
+
+import { openSigningEditor } from "@/api/lib/files/darkline-page-editor";
 import {
   drawableStamp,
   resolveStampRequest,
@@ -10,9 +12,9 @@ import type { StampRequest } from "@/api/lib/files/pdf-signing/handoff-preflight
 import { ENGLISH_STAMP_LABELS } from "@/api/lib/files/pdf-signing/stamp-text";
 
 const onePage = async () => {
-  const created = PDF.create();
+  const created = new PdfFixture();
   created.addPage({ width: 595, height: 842 });
-  return await PDF.load(await created.save());
+  return await openSigningEditor(created.bytes());
 };
 
 const request = (overrides: Partial<StampRequest> = {}): StampRequest => ({
@@ -34,8 +36,9 @@ const codeOf = (result: ReturnType<typeof resolveStampRequest>) =>
 
 describe("resolving a requested stamp", () => {
   test("stores the placement in user space with sanitized labels", async () => {
+    using pdf = await onePage();
     const resolved = resolveStampRequest(
-      await onePage(),
+      pdf,
       request({
         labels: {
           date: "Date\n/Evil (x)",
@@ -61,7 +64,7 @@ describe("resolving a requested stamp", () => {
   });
 
   test("refuses an unknown time zone and a misplaced box with stable codes", async () => {
-    const pdf = await onePage();
+    using pdf = await onePage();
 
     expect(
       codeOf(resolveStampRequest(pdf, request({ timeZone: "Mars/Olympus" }))),
@@ -82,8 +85,9 @@ describe("resolving a requested stamp", () => {
 
 describe("text a stamp can draw", () => {
   const placedStamp = async (labels: StampRequest["labels"]) => {
+    using pdf = await onePage();
     const resolved = resolveStampRequest(
-      await onePage(),
+      pdf,
       request({ direction: "rtl", labels }),
     );
     if (!Result.isOk(resolved)) {

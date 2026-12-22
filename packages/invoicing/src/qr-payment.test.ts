@@ -7,6 +7,26 @@ import { buildCzechQrPaymentPayload } from "./qr-payment";
 const iban = "CZ33 0100 0000 0000 0297 0297";
 
 describe("Czech payment payload", () => {
+  test("normalizes the recipient and keeps whole escapes within 35 characters", () => {
+    const payment = {
+      documentType: "invoice",
+      iban,
+      amountMinor: cents(100),
+      currency: "CZK",
+    } as const;
+    const prefix = "SPD*1.0*ACC:CZ3301000000000002970297*AM:1.00*CC:CZK";
+    for (const [beneficiaryName, expected] of [
+      ["   ", ""],
+      ["  Černý   *  5% ", "*RN:Černý %2A 5%25"],
+      ["Ž".repeat(36), `*RN:${"Ž".repeat(35)}`],
+      [`${"Ž".repeat(33)}*X`, `*RN:${"Ž".repeat(33)}`],
+    ] as const) {
+      expect(
+        buildCzechQrPaymentPayload({ ...payment, beneficiaryName }).unwrap(),
+      ).toEqual({ status: "payable", payload: prefix + expected });
+    }
+  });
+
   test("uses the QR Platba example account and encodes payment fields", () => {
     expect(
       buildCzechQrPaymentPayload({

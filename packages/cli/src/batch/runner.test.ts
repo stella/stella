@@ -160,7 +160,7 @@ describe("batch runner", () => {
       resolve: resolveCommand(async (item) => {
         calls.push({ time, item });
         return calls.length === 1
-          ? { status: "rate_limited", retryAfter: "2" }
+          ? { status: "retry_later", code: "rate_limited", retryAfter: "2" }
           : { status: "ok", result: item.line };
       }),
     });
@@ -186,7 +186,8 @@ describe("batch runner", () => {
       resolve: resolveCommand(async () => {
         calls += 1;
         return {
-          status: "rate_limited",
+          status: "retry_later",
+          code: "rate_limited",
           retryAfter: new Date(time + 3000).toUTCString(),
         };
       }),
@@ -194,6 +195,34 @@ describe("batch runner", () => {
     expect(calls).toBe(6);
     expect(waits).toEqual([3000, 3000, 3000, 3000, 3000]);
     expect(outcome.unwrap().at(0)?.status).toBe("error");
+  });
+
+  test("a busy server is waited out like a rate limit and keeps its code when it stays busy", async () => {
+    let time = 0;
+    const waits: number[] = [];
+    let calls = 0;
+    const outcome = await runBatch({
+      source: sourceFor(1),
+      now: () => time,
+      sleep: async (milliseconds) => {
+        waits.push(milliseconds);
+        time += milliseconds;
+      },
+      resolve: resolveCommand(async () => {
+        calls += 1;
+        return {
+          status: "retry_later",
+          code: "action_concurrency_busy",
+          retryAfter: "5",
+        };
+      }),
+    });
+    expect(calls).toBe(6);
+    expect(waits).toEqual([5000, 5000, 5000, 5000, 5000]);
+    expect(outcome.unwrap().at(0)).toMatchObject({
+      status: "error",
+      error: { code: "action_concurrency_busy" },
+    });
   });
 
   test("resume skips completed items and preserves keys for failed items", async () => {
@@ -465,7 +494,7 @@ describe("batch runner", () => {
           requests.push(items.map(({ idempotencyKey }) => idempotencyKey));
           return items.map(({ line }) =>
             requests.length === 2
-              ? { status: "rate_limited", retryAfter: "0" }
+              ? { status: "retry_later", code: "rate_limited", retryAfter: "0" }
               : { status: "ok", result: line },
           );
         },
@@ -508,7 +537,7 @@ describe("batch runner", () => {
           bulkCalls.push(items);
           return items.map(({ line }) =>
             line === 2
-              ? { status: "rate_limited", retryAfter: "0" }
+              ? { status: "retry_later", code: "rate_limited", retryAfter: "0" }
               : { status: "ok", result: line },
           );
         },

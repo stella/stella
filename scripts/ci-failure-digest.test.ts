@@ -59,7 +59,6 @@ import {
   runIdOf,
   segmentForStep,
   splitSteps,
-  stripAnsi,
   summaryMarkdown,
   TAIL_SUMMARY_MAX_BYTES,
   tailSummaryMarkdown,
@@ -121,9 +120,15 @@ const RATCHET_FAILURE = [
 ];
 
 test("ANSI escapes and long lines are removed and bounded", () => {
-  expect(stripAnsi("\u001B[31merror\u001B[0m: \u001B[1mboom\u001B[22m")).toBe(
-    "error: boom",
-  );
+  const plain = failureLines(["##[error]error: boom"]);
+  expect(plain).toHaveLength(1);
+  for (const message of [
+    "\u001B[31merror\u001B[0m: \u001B[1mboom\u001B[22m",
+    "error: \u001B]8;;https://example.com\u0007boom\u001B]8;;\u0007",
+    "error: \u001B]8;;https://example.com\u001B\\boom\u001B]8;;\u001B\\",
+  ]) {
+    expect(failureLines([`##[error]${message}`])).toEqual(plain);
+  }
   const [line] = failureLines([`##[error]${"x".repeat(500)}`]);
   expect(line?.message.length).toBe(MAX_LINE_WIDTH);
   expect(line?.message.endsWith("...")).toBe(true);

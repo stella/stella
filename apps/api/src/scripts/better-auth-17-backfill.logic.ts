@@ -5,6 +5,7 @@ import type { SQL } from "drizzle-orm";
 import { createSha256 } from "@stll/sha256/bun";
 
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { transactionResult } from "@/api/lib/db/transaction-abort";
 import { isRecord } from "@/api/lib/type-guards";
 import { isEveryClientOAuthResource } from "@/api/mcp/resource-policy-contract";
 import { readOAuthApplicationType } from "@/api/scripts/better-auth-migration-audit.logic";
@@ -107,31 +108,6 @@ const invalidSourceState = () =>
       message: "Better Auth backfill source state is not trusted",
     }),
   );
-
-const runBackfillTransaction = async <T>(
-  database: BetterAuthBackfillDatabase,
-  operation: (
-    transaction: BetterAuthBackfillTransaction,
-  ) => Promise<Result<T, BetterAuthBackfillError>>,
-): Promise<Result<T, BetterAuthBackfillError>> =>
-  await Result.tryPromise({
-    try: async () =>
-      await database.transaction(async (transaction) => {
-        const result = await operation(transaction);
-        if (Result.isError(result)) {
-          throw result.error;
-        }
-        return result.value;
-      }),
-    catch: (cause) =>
-      cause instanceof BetterAuthBackfillError
-        ? cause
-        : new BetterAuthBackfillError({
-            cause,
-            code: "database-query-failed",
-            message: "Better Auth backfill transaction failed",
-          }),
-  });
 
 /**
  * Fence every table whose identity or OAuth policy this command mutates.
@@ -652,16 +628,33 @@ export const runBetterAuth17Backfill = async ({
   ) {
     return invalidSourceState();
   }
-  return await runBackfillTransaction(database, async (transaction) => {
-    const locked = await lockBetterAuth17BackfillTables(transaction);
-    if (Result.isError(locked)) {
-      return Result.err(locked.error);
-    }
-    return await runBetterAuth17BackfillInTransaction({
-      batchSize,
-      expectedOAuthResources,
-      transaction,
-      trustedIdentityMap,
-    });
+  const ran = await Result.tryPromise({
+    try: async () =>
+      await transactionResult(
+        async (body) => await database.transaction(body),
+        // The runner is a lambda, so the transaction type cannot flow from it.
+        async (transaction: BetterAuthBackfillTransaction) => {
+          const locked = await lockBetterAuth17BackfillTables(transaction);
+          if (Result.isError(locked)) {
+            return Result.err(locked.error);
+          }
+          return await runBetterAuth17BackfillInTransaction({
+            batchSize,
+            expectedOAuthResources,
+            transaction,
+            trustedIdentityMap,
+          });
+        },
+      ),
+    catch: (cause) =>
+      new BetterAuthBackfillError({
+        cause,
+        code: "database-query-failed",
+        message: "Better Auth backfill transaction failed",
+      }),
   });
+  if (Result.isError(ran)) {
+    return Result.err(ran.error);
+  }
+  return ran.value;
 };

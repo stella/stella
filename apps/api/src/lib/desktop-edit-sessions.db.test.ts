@@ -6,8 +6,11 @@
  * the answer inside that bound.
  */
 
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, TransactionRollbackError } from "drizzle-orm";
+
+import { createTestClock } from "@stll/test-kit";
 
 import { member, user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
@@ -24,9 +27,13 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   authorizeDesktopEditSessionWithDb,
+  authorizeExpiredDocxDraft,
+  BROWSER_EDIT_LEASE_MS,
   hashDesktopEditSessionToken,
   readDesktopEditSessionEventState,
   refreshDesktopEditSessionLiveness,
+  resolveEditVersionConflict,
+  SESSION_TOKEN_TTL_MS,
 } from "@/api/lib/desktop-edit-sessions";
 import {
   mintAuthProviderId,
@@ -356,7 +363,93 @@ describe("desktop edit session event state", () => {
   });
 });
 
+const withRolledBackSession = async (
+  check: (tx: Transaction) => Promise<void>,
+) => {
+  const result = await Result.tryPromise({
+    try: async () =>
+      await transactionScopedDb(testDb)(async (tx) => {
+        await check(tx);
+        tx.rollback();
+      }),
+    catch: (error: unknown) => error,
+  });
+  if (
+    Result.isError(result) &&
+    !(result.error instanceof TransactionRollbackError)
+  ) {
+    throw result.error;
+  }
+  expect(Result.isError(result)).toBe(true);
+};
+
 describe("desktop edit session authorization", () => {
+  test("only the expiry worker may recover an opted-in stale DOCX checkpoint with continuing write access", async () => {
+    await withRolledBackSession(async (tx) => {
+      const cutoff = new Date(createTestClock().now());
+      const session = sessions.expired;
+      const recover = async (target: SeededSession) =>
+        await authorizeExpiredDocxDraft(
+          {
+            sessionId: target.id,
+            tokenHash: hashDesktopEditSessionToken(target.token),
+            type: "expiry",
+            cutoff,
+          },
+          tx,
+        );
+      const update = async (
+        values: Partial<typeof desktopEditSessions.$inferInsert>,
+      ) => {
+        await tx
+          .update(desktopEditSessions)
+          .set(values)
+          .where(eq(desktopEditSessions.id, session.id));
+      };
+      await update({
+        checkpointUpdatedAt: cutoff,
+        tokenExpiresAt: new Date(0),
+      });
+      expect((await recover(session)).status).toBe("missing");
+      await update({ onExpiry: "finalize" });
+      expect((await recover(session)).status).toBe("authorized");
+      expect(
+        (
+          await authorizeDesktopEditSessionWithDb(
+            { sessionId: session.id, sessionToken: session.token },
+            tx,
+          )
+        ).status,
+      ).toBe("token-expired");
+      await update({
+        sessionTokenHash: hashDesktopEditSessionToken("rotated"),
+      });
+      expect((await recover(session)).status).toBe("token-mismatch");
+      await update({
+        sessionTokenHash: hashDesktopEditSessionToken(session.token),
+        fileType: "xlsx",
+      });
+      expect((await recover(session)).status).toBe("missing");
+      await update({ fileType: "docx", checkpointUpdatedAt: null });
+      expect((await recover(session)).status).toBe("missing");
+      await update({ onExpiry: "expire" });
+      for (const [target, expected] of [
+        [sessions.revoked, "permission-revoked"],
+        [sessions.closed, "missing"],
+      ] as const) {
+        await tx
+          .update(desktopEditSessions)
+          .set({
+            onExpiry: "finalize",
+            checkpointUpdatedAt: cutoff,
+            tokenExpiresAt: new Date(0),
+          })
+          .where(eq(desktopEditSessions.id, target.id));
+        expect((await recover(target)).status).toBe(expected);
+      }
+    });
+  });
+
   test("authorizes an owner without a matter membership on a client matter", async () => {
     const session = sessions.ownerOnClientMatter;
     const result = await transactionScopedDb(testDb)(
@@ -385,6 +478,36 @@ describe("desktop edit session authorization", () => {
 });
 
 describe("desktop edit session liveness", () => {
+  test("refresh uses the current row's browser or native lease", async () => {
+    await withRolledBackSession(async (tx) => {
+      const session = sessions.withFormerRequest;
+      const renew = async (onExpiry: "finalize" | "expire") => {
+        await tx
+          .update(desktopEditSessions)
+          .set({ onExpiry })
+          .where(eq(desktopEditSessions.id, session.id));
+        expect(
+          await refreshDesktopEditSessionLiveness(tx, {
+            sessionId: session.id,
+            sessionToken: session.token,
+            userId: session.createdBy,
+          }),
+        ).toBe(true);
+        const [row] = await tx
+          .select({ expires: desktopEditSessions.tokenExpiresAt })
+          .from(desktopEditSessions)
+          .where(eq(desktopEditSessions.id, session.id));
+        return row?.expires.getTime() ?? panic("Session missing after refresh");
+      };
+      const browser = await renew("finalize");
+      const native = await renew("expire");
+      expect(
+        Math.abs(
+          native - browser - (SESSION_TOKEN_TTL_MS - BROWSER_EDIT_LEASE_MS),
+        ),
+      ).toBeLessThan(5000);
+    });
+  });
   test("extends a live session for its creator and token", async () => {
     const session = sessions.withMemberRequest;
     const before = await readTokenExpiry(session.id);
@@ -469,5 +592,26 @@ describe("desktop edit session liveness", () => {
 
     expect(refreshed).toBe(false);
     expect(await readTokenExpiry(foreign.id)).toEqual(before);
+  });
+});
+
+describe("version conflict decisions", () => {
+  test("only explicit discard can cancel a browser draft, and only while the base differs", () => {
+    const baseVersionId = createSafeId<"entityVersion">();
+    const newer = createSafeId<"entityVersion">();
+    for (const onExpiry of ["finalize", "expire"] as const) {
+      const session = { onExpiry, fileType: "docx", baseVersionId } as const;
+      const decide = (
+        currentVersionId: typeof baseVersionId,
+        onConflict?: "discard",
+      ) =>
+        resolveEditVersionConflict({ session, currentVersionId, onConflict });
+      expect(decide(baseVersionId)).toBe("continue");
+      expect(decide(baseVersionId, "discard")).toBe("stale");
+      expect(decide(newer)).toBe(onExpiry === "finalize" ? "retain" : "cancel");
+      expect(decide(newer, "discard")).toBe(
+        onExpiry === "finalize" ? "discard" : "stale",
+      );
+    }
   });
 });

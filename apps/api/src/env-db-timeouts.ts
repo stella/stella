@@ -1,9 +1,9 @@
-import { createEnv } from "@t3-oss/env-core";
+import { createServerEnv } from "@stll/env";
 
 import { envBaseServerSchema } from "./env-base-schema";
 
 // Migration and repair entrypoints need only database timeout settings.
-export const envDbTimeouts = createEnv({
+export const envDbTimeouts = createServerEnv({
   server: {
     DATABASE_POOL_IDLE_TIMEOUT_S:
       envBaseServerSchema.DATABASE_POOL_IDLE_TIMEOUT_S,

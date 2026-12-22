@@ -19,8 +19,12 @@ import {
 } from "@stll/api-contract/desktop-runner";
 
 import {
+  MAX_FOLDER_DEPTH,
   MAX_REPORTED_UNSHARED_OUTPUTS,
   MAX_RUN_OUTPUT_FILES,
+  MAX_SCANNED_ENTRIES,
+  outputReader,
+  type OutputSnapshot,
   OutputUploadFailed,
   runOutputUploader,
   shareOutputs,
@@ -326,6 +330,257 @@ describe("sharing what a turn wrote to its outputs folder", () => {
     expect(uploaded).toEqual(["a.txt"]);
     expect(reports.at(-1)).toEqual({ status: "failed", fileName: "b.txt" });
   });
+
+  test("a missing baseline folder allows new outputs", async () => {
+    await rm(outputs, { recursive: true });
+    const before = await snapshotOutputs(workspace);
+    await mkdir(outputs);
+    await writeFile(path.join(outputs, "new.txt"), "new");
+    const { uploaded, upload } = recording();
+    await collect(
+      shareOutputs({ workspaceDir: workspace, before, upload, signal }),
+    );
+    expect(uploaded).toEqual([{ name: "new.txt", text: "new" }]);
+  });
+
+  test.each(["before", "after"])(
+    "an unreadable %s scan blocks sharing and the next turn starts fresh",
+    async (phase) => {
+      const nested = path.join(outputs, "nested");
+      const kept = path.join(nested, "kept.txt");
+      await mkdir(nested);
+      await writeFile(kept, "previous turn");
+      const readers: (typeof outputReader)[] = [
+        {
+          ...outputReader,
+          async names(folder) {
+            if (folder === nested) {
+              throw Object.assign(new Error("readdir failed"), {
+                code: "EACCES",
+              });
+            }
+            return await outputReader.names(folder);
+          },
+        },
+        ...[outputs, kept].map((unreadable) => ({
+          ...outputReader,
+          entryAt(target: string) {
+            if (target === unreadable) {
+              throw Object.assign(new Error("lstat failed"), {
+                code: "EACCES",
+              });
+            }
+            return outputReader.entryAt(target);
+          },
+        })),
+      ];
+      for (const [index, reader] of readers.entries()) {
+        const before = await snapshotOutputs(
+          workspace,
+          phase === "before" ? reader : outputReader,
+        );
+        await writeFile(path.join(outputs, `a-${index}.txt`), "new");
+        const { uploaded, upload } = recording();
+        const failures: string[] = [];
+        const reports = await collect(
+          shareOutputs({
+            workspaceDir: workspace,
+            before,
+            reader: phase === "after" ? reader : outputReader,
+            upload,
+            signal,
+            onIncomplete: (when, reason) => {
+              failures.push(`${when}:${reason}`);
+            },
+          }),
+        );
+        expect(uploaded).toEqual([]);
+        expect(failures).toEqual([`${phase}:unreadable`]);
+        expect(reports).toEqual([{ status: "failed", fileName: "outputs" }]);
+      }
+      const before = await snapshotOutputs(workspace);
+      await writeFile(path.join(outputs, "later.txt"), "next turn");
+      const { uploaded, upload } = recording();
+      await collect(
+        shareOutputs({ workspaceDir: workspace, before, upload, signal }),
+      );
+      expect(uploaded).toEqual([{ name: "later.txt", text: "next turn" }]);
+    },
+  );
+
+  test.each(["before", "after"])(
+    "a directory removed during the %s scan does not hide other changes",
+    async (phase) => {
+      const temporary = path.join(outputs, "temporary");
+      await mkdir(temporary);
+      await writeFile(path.join(outputs, "kept.txt"), "earlier turn");
+      const reader = {
+        ...outputReader,
+        async names(folder: string) {
+          if (folder === temporary) {
+            await rm(temporary, { recursive: true });
+          }
+          return await outputReader.names(folder);
+        },
+      };
+      const before = await snapshotOutputs(
+        workspace,
+        phase === "before" ? reader : outputReader,
+      );
+      await writeFile(path.join(outputs, "new.txt"), "new");
+      const { uploaded, upload } = recording();
+      const reports = await collect(
+        shareOutputs({
+          workspaceDir: workspace,
+          before,
+          reader: phase === "after" ? reader : outputReader,
+          upload,
+          signal,
+        }),
+      );
+      expect(uploaded).toEqual([{ name: "new.txt", text: "new" }]);
+      expect(reports).toEqual([
+        { status: "uploaded", fileId: FILE_ID, fileName: "new.txt" },
+      ]);
+    },
+  );
+
+  test("ENOENT with a present folder cannot re-share its old files", async () => {
+    const nested = path.join(outputs, "drafts");
+    await mkdir(nested);
+    await writeFile(path.join(nested, "kept.txt"), "earlier turn");
+    const before = await snapshotOutputs(workspace, {
+      ...outputReader,
+      async names(folder) {
+        if (folder === nested) {
+          throw Object.assign(new Error("readdir failed"), { code: "ENOENT" });
+        }
+        return await outputReader.names(folder);
+      },
+    });
+    const { uploaded, upload } = recording();
+    const reports = await collect(
+      shareOutputs({ workspaceDir: workspace, before, upload, signal }),
+    );
+    expect(uploaded).toEqual([]);
+    expect(reports).toEqual([{ status: "failed", fileName: "outputs" }]);
+  });
+
+  test("a regular file at the folder path is not a deliverable", async () => {
+    const before = await snapshotOutputs(workspace);
+    await rm(outputs, { recursive: true });
+    await writeFile(outputs, "ordinary file");
+    const { uploaded, upload } = recording();
+    const reports = await collect(
+      shareOutputs({ workspaceDir: workspace, before, upload, signal }),
+    );
+    expect(uploaded).toEqual([]);
+    expect(reports).toEqual([]);
+  });
+
+  test("a listed file that vanished does not prevent sharing", async () => {
+    const reader = {
+      ...outputReader,
+      names: async (folder: string) => [
+        ...(await outputReader.names(folder)),
+        "gone.tmp",
+      ],
+    };
+    const before = await snapshotOutputs(workspace, reader);
+    await writeFile(path.join(outputs, "new.txt"), "new");
+    const { uploaded, upload } = recording();
+    await collect(
+      shareOutputs({ workspaceDir: workspace, before, reader, upload, signal }),
+    );
+    expect(uploaded).toEqual([{ name: "new.txt", text: "new" }]);
+  });
+
+  test("a truncated scan distinguishes its entry and nesting limits", async () => {
+    const deep = path.join(
+      outputs,
+      ...Array.from({ length: MAX_FOLDER_DEPTH }, (_, index) => String(index)),
+    );
+    await mkdir(deep, { recursive: true });
+    expect((await snapshotOutputs(workspace)).status).toBe("complete");
+    await mkdir(path.join(deep, "extra"));
+    expect(await snapshotOutputs(workspace)).toEqual({
+      status: "incomplete",
+      reason: "depth-limit",
+    });
+    const names = Array.from({ length: MAX_SCANNED_ENTRIES }, (_, index) =>
+      String(index),
+    );
+    const reader = {
+      ...outputReader,
+      names: async (folder: string) =>
+        folder === outputs ? await outputReader.names(folder) : names,
+      entryAt: (target: string) =>
+        path.dirname(target) === path.join(outputs, "0")
+          ? undefined
+          : outputReader.entryAt(target),
+    };
+    expect(await snapshotOutputs(workspace, reader)).toEqual({
+      status: "incomplete",
+      reason: "entry-limit",
+    });
+    names.pop();
+    expect((await snapshotOutputs(workspace, reader)).status).toBe("complete");
+  });
+
+  test.each(["entry-limit", "depth-limit"] as const)(
+    "%s blocks sharing in both phases until a complete baseline is available",
+    async (reason) => {
+      await writeFile(path.join(outputs, "kept.txt"), "earlier turn");
+      const complete = await snapshotOutputs(workspace);
+      const directory = path.join(outputs, "large");
+      const reader = {
+        ...outputReader,
+        async names(folder: string) {
+          if (reason === "entry-limit" && folder === directory) {
+            return Array.from({ length: MAX_SCANNED_ENTRIES }, (_, index) =>
+              String(index),
+            );
+          }
+          return await outputReader.names(folder);
+        },
+      };
+      const nested =
+        reason === "depth-limit"
+          ? Array.from({ length: MAX_FOLDER_DEPTH }, () => "child")
+          : [];
+      await mkdir(path.join(directory, ...nested), { recursive: true });
+      const { uploaded, upload } = recording();
+      const failures: string[] = [];
+      const share = async (before: OutputSnapshot) =>
+        await collect(
+          shareOutputs({
+            workspaceDir: workspace,
+            before,
+            reader,
+            upload,
+            signal,
+            onIncomplete: (phase, cause) => {
+              failures.push(`${phase}:${cause}`);
+            },
+          }),
+        );
+      expect(await share(complete)).toEqual([
+        { status: "failed", fileName: "outputs" },
+      ]);
+      const overLimit = await snapshotOutputs(workspace, reader);
+      await rm(directory, { recursive: true });
+      await writeFile(path.join(outputs, "skipped.txt"), "not shared");
+      expect(await share(overLimit)).toEqual([
+        { status: "failed", fileName: "outputs" },
+      ]);
+      expect(uploaded).toEqual([]);
+      const recovered = await snapshotOutputs(workspace, reader);
+      await writeFile(path.join(outputs, "new.txt"), "new");
+      await share(recovered);
+      expect(failures).toEqual([`after:${reason}`, `before:${reason}`]);
+      expect(uploaded).toEqual([{ name: "new.txt", text: "new" }]);
+    },
+  );
 
   test("a run that wrote no outputs folder shares nothing", async () => {
     await rm(outputs, { recursive: true });

@@ -35,4 +35,16 @@ describe("require-stable-snapshot", () => {
       ),
     ).toEqual([]);
   });
+  test("reports conditional and nullish-coalescing fresh snapshots", async () => {
+    expect(
+      await lintSingleRule(
+        "require-stable-snapshot",
+        [
+          'import { useSyncExternalStore } from "react";',
+          "useSyncExternalStore(subscribe, () => store.items ?? []);",
+          "useSyncExternalStore(subscribe, () => (store.ready ? { a: 1 } : null));",
+        ].join("\n"),
+      ),
+    ).toEqual([2, 3]);
+  });
 });

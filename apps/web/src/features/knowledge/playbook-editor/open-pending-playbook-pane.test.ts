@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { createStore } from "zustand";
-import { immer } from "zustand/middleware/immer";
 
 import type { InspectorTabsStore } from "@/components/inspector/inspector-store-types";
 import { createInspectorTabsSlice } from "@/components/inspector/inspector-tabs-slice";
@@ -13,8 +12,8 @@ import {
 import { openPendingPlaybookPane } from "./open-pending-playbook-pane";
 
 const makeStore = () =>
-  createStore<InspectorTabsStore>()(
-    immer((set, get) => createInspectorTabsSlice(set, get)),
+  createStore<InspectorTabsStore>()((set, get) =>
+    createInspectorTabsSlice(set, get),
   );
 
 const playbookPanes = (store: ReturnType<typeof makeStore>) =>

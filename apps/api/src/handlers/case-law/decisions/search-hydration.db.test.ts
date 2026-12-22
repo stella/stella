@@ -1,9 +1,10 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
+import fc from "fast-check";
 
 import {
   DEFAULT_CASE_LAW_SEARCH_FACETS,
@@ -12,10 +13,12 @@ import {
   SEARCH_PAGE_END,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   SEARCH_TOTAL_NOT_COUNTED,
   searchPageEnd,
   type SearchPageReach,
 } from "@stll/api-contract/search";
+import { assertProperty } from "@stll/property-testing";
 
 import {
   caseLawDecisions,
@@ -43,6 +46,8 @@ import {
   rehydrateNamedCaseLawDecisions,
   searchCorpusIndexDecisions,
   searchPostgresDecisions,
+  servableCandidateRevisionsQuery,
+  servableCandidateRevisionsStatement,
   unresolvedCandidateDecisionRowsStatement,
   unresolvedPageDecisionRowsStatement,
 } from "@/api/handlers/case-law/decisions/search";
@@ -59,6 +64,7 @@ import { CASE_LAW_PROVISION_SEARCH_INDEX } from "@/api/lib/case-law/provision-se
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
 import { createCorpusHitDispositionCounter } from "@/api/lib/legal-search/corpus-hit-telemetry";
 import {
+  type CorpusIndexBatchedAggregation,
   type CorpusIndexClient,
   CorpusIndexError,
   getCorpusIndexClient,
@@ -1456,6 +1462,266 @@ test.each([
   },
 );
 
+/**
+ * Decisions that each hold the first of two query words and not the second:
+ * partial matches only, so the strict search finds none and the partial
+ * phase answers alone. Each is stored for both providers, as Postgres search
+ * text and as a copy the index serves.
+ */
+const PARTIAL_QUERY = "qzvprvni qzvdruhe";
+const PARTIAL_WORD = "qzvprvni";
+
+const withPartialMatches = async (
+  count: number,
+  run: (ids: readonly SafeId<"caseLawDecision">[]) => Promise<void>,
+) => {
+  const db = drizzle({ client });
+  const manifest = CORPUS_INDEX_MANIFESTS.case_law_v7;
+  const indexId = corpusIndexId(manifest.generation, "CZE");
+  const ids = Array.from({ length: count }, () =>
+    createSafeId<"caseLawDecision">(),
+  );
+  const held = ids.map((entityId) =>
+    heldProjection({
+      entityId,
+      generation: manifest.generation,
+      indexId,
+      intentId: createSafeId<"corpusIndexProjectionIntent">(),
+    }),
+  );
+  await db
+    .insert(corpusIndexGenerations)
+    .values({
+      family: "case_law",
+      generation: manifest.generation,
+      cluster: manifest.cluster,
+      manifestDigest: corpusIndexManifestDigest(manifest),
+      status: "building",
+    })
+    .onConflictDoNothing();
+  try {
+    if (count > 0) {
+      await db.insert(caseLawDecisions).values(
+        ids.map((id, index) => ({
+          id,
+          sourceId,
+          caseNumber: `partial/${String(index)}`,
+          court: "Nejvyšší soud",
+          country: "CZE",
+          language: "cs",
+          contentHash: `hash-partial-${String(id)}`,
+          fulltext: PARTIAL_WORD,
+        })),
+      );
+      await db.insert(caseLawSearchDocuments).values(
+        ids.map((id) => ({
+          decisionId: id,
+          language: "cs",
+          regconfig: "simple",
+          searchableText: PARTIAL_WORD,
+          tsv: sql`to_tsvector('simple', unaccent(${PARTIAL_WORD}))`,
+        })),
+      );
+      await db
+        .insert(corpusIndexProjectionIntents)
+        .values(held.map(({ intent }) => intent));
+      await db
+        .insert(corpusIndexProjectionStates)
+        .values(held.map(({ state }) => state));
+    }
+    await run(ids);
+  } finally {
+    if (count > 0) {
+      await db
+        .delete(corpusIndexProjectionStates)
+        .where(inArray(corpusIndexProjectionStates.entityId, ids));
+      await db.delete(corpusIndexProjectionIntents).where(
+        inArray(
+          corpusIndexProjectionIntents.id,
+          held.map(({ intent }) => intent.id),
+        ),
+      );
+      await db
+        .delete(caseLawSearchDocuments)
+        .where(inArray(caseLawSearchDocuments.decisionId, ids));
+      await db
+        .delete(caseLawDecisions)
+        .where(inArray(caseLawDecisions.id, ids));
+    }
+  }
+};
+
+/**
+ * The index path over the given decisions with an engine stand-in: the strict
+ * scan finds nothing, the relaxed scan pages through every decision in a
+ * stable score order, and each decision holds the first word only.
+ */
+const indexPartialSearch = async (
+  ids: readonly SafeId<"caseLawDecision">[],
+  limit: number,
+) => {
+  const manifest = CORPUS_INDEX_MANIFESTS.case_law_v7;
+  const resolution = corpusIndexReadTarget({
+    manifest,
+    jurisdiction: "CZE",
+    attestedGroups: new Set(),
+    enrolledGroups: new Set(),
+  });
+  if (resolution.type !== "ready") {
+    return panic("Expected the Czech corpus group to be ready");
+  }
+  const ordered = ids.map(String).toSorted();
+  let scans = 0;
+  const engine = getCorpusIndexClient(manifest.cluster);
+  const scoredSpy = spyOn(engine, "scoredSearch").mockImplementation(
+    async ({ from, size }) => {
+      scans += 1;
+      // The first scan is the strict one, which no decision satisfies.
+      const window = scans === 1 ? [] : ordered.slice(from, from + size);
+      return await Promise.resolve(
+        Result.ok({
+          numHits: scans === 1 ? 0 : ordered.length,
+          hits: window.map((id) => ({
+            fields: { document_id: id, anchor_id: `${id}-p` },
+            score: ordered.length - ordered.indexOf(id),
+          })),
+        }),
+      );
+    },
+  );
+  const searchSpy = spyOn(engine, "search").mockImplementation(
+    async (options) => {
+      const named = ordered.filter((id) => options.query.includes(id));
+      return await Promise.resolve(
+        Result.ok({
+          numHits: named.length,
+          hits: named.map((id) => ({ document_id: id, anchor_id: `${id}-p` })),
+          snippets: named.map(() => ({ text: [`<b>${PARTIAL_WORD}</b>`] })),
+        }),
+      );
+    },
+  );
+  const answerAggregation = ({
+    aggs,
+    query,
+  }: CorpusIndexBatchedAggregation) => {
+    if ("term_coverage" in aggs) {
+      const holders = query.includes(PARTIAL_WORD)
+        ? ordered.filter((id) => query.includes(id))
+        : [];
+      return Result.ok({
+        term_coverage: {
+          buckets: holders.map((key) => ({ key, doc_count: 1 })),
+          sum_other_doc_count: 0,
+          doc_count_error_upper_bound: 0,
+        },
+      });
+    }
+    const answered: Record<string, unknown> = {};
+    for (const name of Object.keys(aggs)) {
+      answered[name] =
+        name === "total" || name === "decisions"
+          ? { value: 0 }
+          : { buckets: [] };
+    }
+    return Result.ok(answered);
+  };
+  const aggregateSpy = spyOn(engine, "aggregate").mockImplementation(
+    async (input) => await Promise.resolve(answerAggregation(input)),
+  );
+  const aggregateBatchSpy = spyOn(engine, "aggregateBatch").mockImplementation(
+    async ({ aggregations }) =>
+      await Promise.resolve(
+        aggregations.map((aggregation) => ({
+          aggregation,
+          answer: answerAggregation(aggregation),
+        })),
+      ),
+  );
+  try {
+    const result = await searchCorpusIndexDecisions({
+      body: { country: "CZE", query: PARTIAL_QUERY, limit },
+      caseLawDb,
+      observer: "unobserved",
+      dependencies: {
+        configuredVariant: "off",
+        loadCourtWeights: async () => await Promise.resolve(courtWeights),
+        readSourceRegistry: async () =>
+          await Promise.resolve(
+            Result.ok({ excludedSourceIds: [], nameById: new Map() }),
+          ),
+        readServingTarget: async () =>
+          await Promise.resolve(
+            Result.ok({
+              ...resolution.target,
+              manifest,
+              serving: {
+                family: "case_law",
+                generation: manifest.generation,
+                cluster: manifest.cluster,
+              },
+            }),
+          ),
+      },
+    });
+    return "hits" in result
+      ? result
+      : panic("Expected a successful indexed search page");
+  } finally {
+    scoredSpy.mockRestore();
+    searchSpy.mockRestore();
+    aggregateSpy.mockRestore();
+    aggregateBatchSpy.mockRestore();
+  }
+};
+
+test("both search paths end the partial phase the same way for every set of matches", async () => {
+  resetPublicCaseLawConfigForTesting(caseLawDb);
+  try {
+    await assertProperty(
+      "both search paths end the partial phase the same way for every set of matches",
+      fc.asyncProperty(
+        fc.integer({ min: 0, max: 8 }),
+        fc.integer({ min: 1, max: 3 }),
+        async (count, limit) => {
+          await withPartialMatches(count, async (ids) => {
+            const postgres = await searchPostgresDecisions(
+              { country: "CZE", query: PARTIAL_QUERY, limit },
+              caseLawDb,
+            );
+            if (!("hits" in postgres)) {
+              panic("Expected a successful Postgres search");
+            }
+            const index = await indexPartialSearch(ids, limit);
+            const read = (page: typeof postgres) => ({
+              outcome: page.paginationOutcome,
+              shown: page.hits.length,
+              partial: page.hits.every(
+                ({ decisionId, match }) =>
+                  match === "some_terms" &&
+                  ids.some((id) => String(id) === decisionId),
+              ),
+            });
+            expect(read(index)).toEqual(read(postgres));
+            // Partial matches past the slots are ones no cursor reaches.
+            expect(read(postgres)).toEqual({
+              outcome:
+                count > limit
+                  ? SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET
+                  : SEARCH_PAGINATION_COMPLETE,
+              shown: Math.min(count, limit),
+              partial: true,
+            });
+          });
+        },
+      ),
+      { numRuns: 12 },
+    );
+  } finally {
+    resetPublicCaseLawConfigForTesting();
+  }
+});
+
 test("Postgres relaxes an empty six-term question using whole-document term coverage", async () => {
   const db = drizzle({ client });
   const query = "promlčení nároku náhrada škody smlouva odpovědnost";
@@ -2688,6 +2954,7 @@ test("the unresolved row statements leave provision membership to their query fo
     for (const statement of [
       unresolvedCandidateDecisionRowsStatement(tx, options),
       unresolvedPageDecisionRowsStatement(tx, options),
+      servableCandidateRevisionsStatement(tx, options),
     ]) {
       const outcomes = new Map(
         (await statement).map(({ id, row }) => [
@@ -2705,6 +2972,8 @@ test("the unresolved row statements leave provision membership to their query fo
     for (const read of [
       await candidateDecisionRowsQuery(tx, options),
       await pageDecisionRowsQuery(tx, options),
+      // The keyed read an index-ranked search admits its candidates by.
+      await servableCandidateRevisionsQuery(tx, options),
     ]) {
       expect(read.rows.map(({ id }) => String(id))).toEqual([String(czechId)]);
       expect(read.dispositions).toEqual([{ id: slovakId, type: "excluded" }]);
@@ -3019,10 +3288,13 @@ test("the Postgres search plan and the engine page read agree on a citation past
         };
         const candidates = await candidateDecisionRowsQuery(tx, options);
         const page = await pageDecisionRowsQuery(tx, options);
+        const servable = await servableCandidateRevisionsQuery(tx, options);
         const candidateIds = candidates.rows.map(({ id }) => String(id));
-        expect(page.rows.map(({ id }) => String(id)).toSorted()).toEqual(
-          candidateIds.toSorted(),
-        );
+        for (const read of [page, servable]) {
+          expect(read.rows.map(({ id }) => String(id)).toSorted()).toEqual(
+            candidateIds.toSorted(),
+          );
+        }
         return candidateIds.toSorted();
       });
     // Both decisions are in both reads before the provision narrows them.

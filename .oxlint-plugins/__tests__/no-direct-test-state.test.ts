@@ -19,7 +19,7 @@ import { lintSingleRule } from "./lint-single-rule.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const CONFIG_MODULE_SOURCE =
-  'import { createEnv } from "@t3-oss/env-core";\nexport const settings = createEnv({});\nexport const read = () => settings;\n';
+  'import { createServerEnv } from "@stll/env";\nexport const settings = createServerEnv({});\nexport const read = () => settings;\n';
 
 /** Runs `body` with a scratch directory under `parent`, removed afterwards. */
 const withDirectory = async (
@@ -273,7 +273,7 @@ describe(RULE, () => {
       const broken = path.join(directory, "broken.ts");
       writeFileSync(
         broken,
-        'import { createEnv } from "@t3-oss/env-core";\nexport const = ;\n',
+        'import { createServerEnv } from "@stll/env";\nexport const = ;\n',
       );
       // The source is written to a scratch directory directly under the
       // temporary root, so this specifier reaches the broken module.

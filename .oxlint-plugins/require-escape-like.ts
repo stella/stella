@@ -31,7 +31,7 @@
 //   // oxlint-disable-next-line require-escape-like/require-escape-like -- <why>
 //   when the interpolation is provably wildcard-free.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -41,6 +41,7 @@ import {
   isIdentifierReference,
   isImportedFrom,
   isStringLiteral,
+  memberPropertyName,
   resolveVariable,
   stableInitializer,
   unwrapExpression,
@@ -64,14 +65,26 @@ const ESCAPE_LIKE_MODULE = "apps/api/src/lib/escape-like";
 const isDrizzleModule = (moduleId: string): boolean =>
   moduleId === "drizzle-orm" || moduleId.startsWith("drizzle-orm/");
 
-// Static SQL text ending in `LIKE` / `NOT ILIKE`: the next interpolation is
+// Static SQL text ending in `LIKE` / `NOT ILIKE` (optionally followed by SQL
+// function wrappers such as `lower(` or `unaccent(`): the next interpolation is
 // the whole pattern.
-const LIKE_OPERAND_TAIL = /\b(?:NOT\s+)?I?LIKE\s*$/iu;
+const LIKE_OPERAND_TAIL =
+  /\b(?:NOT\s+)?I?LIKE\s+(?:[a-z_][a-z0-9_]*\s*\(\s*)*$/iu;
 // Static SQL text ending in `LIKE '<literal>' ||`: the next interpolation is
 // concatenated into the pattern verbatim.
 const LIKE_CONCAT_TAIL =
-  /\b(?:NOT\s+)?I?LIKE\s+(?:'(?:[^']|'')*'\s*\|\|\s*)+$/iu;
+  /\b(?:NOT\s+)?I?LIKE\s+(?:[a-z_][a-z0-9_]*\s*\(\s*)*(?:'(?:[^']|'')*'\s*\|\|\s*)+$/iu;
 const CONCAT_HEAD = /^\s*\|\|/u;
+
+const SAFE_POST_ESCAPE_METHODS: ReadonlySet<string> = new Set([
+  "toLocaleLowerCase",
+  "toLocaleUpperCase",
+  "toLowerCase",
+  "toUpperCase",
+  "trim",
+  "trimEnd",
+  "trimStart",
+]);
 
 // Guards the identifier-to-initializer walk against self-referential consts.
 const MAX_RESOLVE_DEPTH = 4;
@@ -110,8 +123,12 @@ const isEscaped = (context: RuleContext, node: unknown, depth = 0): boolean => {
       return true;
     }
     const callee = unwrapExpression(expression.callee);
+    const method =
+      callee?.type === "MemberExpression" ? memberPropertyName(callee) : null;
     return (
       callee?.type === "MemberExpression" &&
+      method !== null &&
+      SAFE_POST_ESCAPE_METHODS.has(method) &&
       isEscaped(context, callee.object, depth + 1)
     );
   }
@@ -166,6 +183,13 @@ const hasUnescapedPart = (
       leaves.some((leaf) => !isStaticString(leaf) && !isEscaped(context, leaf))
     );
   }
+  if (pattern.type === "CallExpression") {
+    const callee = unwrapExpression(pattern.callee);
+    return (
+      callee?.type === "MemberExpression" &&
+      hasUnescapedPart(context, callee.object, depth + 1)
+    );
+  }
   const init = constInitializer(context, pattern);
   return init !== null && hasUnescapedPart(context, init, depth + 1);
 };
@@ -180,7 +204,7 @@ const quasiText = (quasi: unknown): string => {
     : "";
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-escape-like" },
   rules: {
     "require-escape-like": {
@@ -257,4 +281,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

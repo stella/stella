@@ -187,6 +187,7 @@ export const canStartDocumentTranslation = ({
   !isRunning;
 
 type OpenDocumentTranslationOutputOptions = {
+  isCurrent: () => boolean;
   closeDialog: () => void;
   navigate: () => Promise<unknown>;
   prepareDestination: () => Promise<unknown>;
@@ -194,11 +195,15 @@ type OpenDocumentTranslationOutputOptions = {
 
 /** Keep route pending UI out from behind the completion dialog. */
 export const openDocumentTranslationOutput = async ({
+  isCurrent,
   closeDialog,
   navigate,
   prepareDestination,
 }: OpenDocumentTranslationOutputOptions) => {
   await prepareDestination();
+  if (!isCurrent()) {
+    return;
+  }
   closeDialog();
   await navigate();
 };

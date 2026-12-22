@@ -1,4 +1,3 @@
-import { lintCommand } from "./lint-command";
 import { isChangedLintPath } from "./lint-paths";
 
 export const isRootScriptLintPath = (file: string): boolean =>
@@ -9,5 +8,6 @@ export const isRootScriptLintPath = (file: string): boolean =>
 export const rootScriptLintPaths = (files: readonly string[]): string[] =>
   [...new Set(files.filter(isRootScriptLintPath))].toSorted();
 
-export const rootTypeAwareLintCommand = (files: readonly string[]): string[] =>
-  lintCommand({}, files);
+export const rootTypeAwareLintCommand = (
+  files: readonly string[],
+): string[] => ["bun", "scripts/lint.ts", ...files];

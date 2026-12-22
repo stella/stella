@@ -234,7 +234,7 @@ const askSystemOne = async ({
     return Result.ok(fallbackAll);
   }
 
-  const prepared = await Result.tryPromise({
+  const preparation = await Result.tryPromise({
     try: async () => await sourcesFromPreparedFiles(files, textInputs),
     catch: (cause) =>
       new WorkflowIntegrationError({
@@ -242,6 +242,9 @@ const askSystemOne = async ({
         cause,
       }),
   });
+  const prepared = preparation.isErr()
+    ? Result.err(preparation.error)
+    : preparation.value;
   if (Result.isError(prepared)) {
     captureError(
       prepared.error,

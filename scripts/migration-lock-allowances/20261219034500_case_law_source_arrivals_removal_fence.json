@@ -1,0 +1,3 @@
+{
+  "add-column": "The nullable arrivals_removed_in column has no default, so no stored source row is rewritten. ACCESS EXCLUSIVE covers the catalog change only, under 1s lock_timeout and 5s statement_timeout."
+}

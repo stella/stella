@@ -301,7 +301,7 @@ describe.skipIf(!runEngineTests)("the United States index", () => {
         usCopyOf({ decisionDate: "2023-05-04", word: "juniper", cites });
       const employment = citing("42 U.S.C. § 2000e-2(a)(1)");
       const definitions = citing("42 U.S.C. § 2000e(b)");
-      const regulation = citing("26 C.F.R. § 1.401(k)-1(a)");
+      const regulation = citing("26 C.F.R. § 1.61-2(a)");
       const copies = [employment, definitions, regulation, citing(null)];
       await createEngineIndex(config);
       await ingestUsCopies(config.index_id, copies);
@@ -331,13 +331,13 @@ describe.skipIf(!runEngineTests)("the United States index", () => {
         { copy: definitions, work: "42 U.S.C. 2000e", anchor: "s2000e/b" },
         {
           copy: regulation,
-          work: "26 C.F.R. 1.401(k)-1",
-          anchor: "s1.401(k)-1",
+          work: "26 C.F.R. 1.61-2",
+          anchor: "s1.61-2",
         },
         {
           copy: regulation,
-          work: "26 C.F.R. 1.401(k)-1",
-          anchor: "s1.401(k)-1/a",
+          work: "26 C.F.R. 1.61-2",
+          anchor: "s1.61-2/a",
         },
       ];
       for (const { copy, work, anchor } of cited) {

@@ -1078,7 +1078,9 @@ export const onSuppliedSlot = <Options extends { slotPriority?: unknown }>(
   return { ...rest, slot };
 };
 
-export const createScriptBackfillRuntime = (options: ScriptRuntimeOptions) => {
+export const createScriptBackfillRuntime = (
+  options: ScriptRuntimeOptions,
+): ReturnType<typeof createRuntime<Transaction>> => {
   const clock =
     options.clock ?? (() => Temporal.Now.instant().epochMilliseconds);
   const slot: InjectedSlot =

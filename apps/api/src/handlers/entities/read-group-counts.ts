@@ -6,6 +6,7 @@ import * as v from "valibot";
 import { TASK_STATUSES } from "@stll/api-contract";
 
 import { assertIdentifierLiteral } from "@/api/db/json-utils";
+import { allOf } from "@/api/db/predicates";
 import { entities, properties } from "@/api/db/schema";
 import type { EntityKind } from "@/api/db/schema-validators";
 import type { Transaction } from "@/api/db/types";
@@ -80,7 +81,7 @@ const readGroupCounts = createSafeHandler(
     // and the same find condition, compiled by the same builder. Matching this
     // exactly is what keeps the group-header counts in sync with the rows the
     // table actually renders.
-    const baseConditions = and(
+    const baseConditions = allOf([
       eq(entities.workspaceId, workspaceId),
       isNotNull(entities.currentVersionId),
       ...buildFilterConditions(arrayOrEmpty(body.filters)),
@@ -88,7 +89,7 @@ const readGroupCounts = createSafeHandler(
         find: body.find,
         scope: { type: "matter", workspaceId },
       }),
-    );
+    ]);
     // The grouped table is a document table: it never renders folders or tasks
     // (the flat window query excludes them too), so the counts must exclude them
     // to stay in sync with the rows. The status branch is task-only and keeps

@@ -2,14 +2,16 @@
  * Sandboxed PDF worker.
  *
  * Runs as a standalone Bun subprocess. Inspects a PDF's encryption, extracts
- * every text line of a PDF, renders a PDF's first page as a PNG, or renders a
- * file stella lays out itself (an image, plain text, CSV) as a PDF.
+ * every page of PDF text in reading order, renders a PDF's first page as a
+ * PNG, or renders a file stella lays out itself (an image, plain text, CSV) as
+ * a PDF.
  *
- * Usage:  bun run pdf-worker.ts encryption|text-lines|thumbnail|render
+ * Usage:  bun run pdf-worker.ts encryption|text-pages|layout-pages|verification-pages|mark-pages|glyph-pages|pages|thumbnail|render
  *         [type budget]
  *   (`render` takes the file's type and a `PdfRenderBudget` as JSON)
  *   stdin  → raw PDF bytes; for `render`, the file of the given type
  *   stdout → "true"/"false" for encryption, a JSON string array for text,
+ *            printed page details for pages,
  *            PNG bytes for thumbnail, the PDF bytes for render
  *   stderr → error messages (captured by parent)
  *   exit 0 = success, exit 65 (EX_DATAERR) = the parser or decoder refused
@@ -19,14 +21,22 @@
  *   1) is a worker failure, not a verdict on the file.
  */
 
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import { Console } from "node:console";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { sanitizeErrorForOutput } from "@stll/errors";
 
+import {
+  DARKLINE_ENCRYPTED,
+  openDarklineDocument,
+} from "@/api/lib/files/darkline-document";
 import { renderPdfFirstPagePng } from "@/api/lib/files/pdf-first-page";
+import {
+  readPdfGlyphPages,
+  verificationPage,
+} from "@/api/lib/files/pdf-page-text";
 import { renderPdf } from "@/api/lib/files/pdf-render";
 import { pdfRenderBudgetSchema } from "@/api/lib/files/pdf-render-budget";
 import { LIMITS } from "@/api/lib/limits";
@@ -37,6 +47,7 @@ import {
   PDF_WORKER_OVER_BUDGET_EXIT_CODE,
   PDF_WORKER_PARSE_ERROR_EXIT_CODE,
   PDF_WORKER_TOO_LARGE_EXIT_CODE,
+  pdfGlyphSelectionSchema,
   pdfWorkerOperationSchema,
 } from "./pdf-worker-protocol";
 
@@ -59,7 +70,7 @@ globalThis.console.log = (...values: unknown[]) => {
 const operation = v.safeParse(pdfWorkerOperationSchema, process.argv.at(2));
 if (!operation.success) {
   process.stderr.write(
-    "pdf-worker: expected encryption, text-lines, thumbnail or render\n",
+    "pdf-worker: expected encryption, text-pages, layout-pages, verification-pages, mark-pages, glyph-pages, pages, thumbnail or render\n",
   );
   process.exit(64);
 }
@@ -111,7 +122,7 @@ if (operationName === PDF_WORKER_OPERATION.render) {
 }
 
 if (operationName === PDF_WORKER_OPERATION.thumbnail) {
-  // PDFium's refusal (or a page with nothing to draw) is the verdict on the
+  // Darkline's refusal (or a page with nothing to draw) is the verdict on the
   // file; anything that throws is a defect here and exits as Bun does (1).
   const png = await renderPdfFirstPagePng(
     new Uint8Array(await Bun.stdin.arrayBuffer()),
@@ -123,29 +134,130 @@ if (operationName === PDF_WORKER_OPERATION.thumbnail) {
   process.exit(0);
 }
 
+if (
+  operationName === PDF_WORKER_OPERATION.pages ||
+  operationName === PDF_WORKER_OPERATION.glyphPages
+) {
+  const selection =
+    operationName === PDF_WORKER_OPERATION.glyphPages
+      ? v.safeParse(
+          pdfGlyphSelectionSchema,
+          Result.try((): unknown =>
+            JSON.parse(process.argv.at(3) ?? ""),
+          ).unwrapOr(null),
+        )
+      : null;
+  if (selection && !selection.success) {
+    process.exit(64);
+  }
+  try {
+    const { readPdfPages } = await import("@/api/lib/files/pdf-pages");
+    const source = new Uint8Array(await Bun.stdin.arrayBuffer());
+    const pages = selection
+      ? await readPdfGlyphPages(source, new Set(selection.output))
+      : await readPdfPages(source);
+    await writeWorkerStdout(JSON.stringify(pages));
+    process.exit(0);
+  } catch (error) {
+    refuse(error);
+  }
+}
+
+const opened = await openDarklineDocument(
+  new Uint8Array(await Bun.stdin.arrayBuffer()),
+);
+if (opened.isErr()) {
+  if (
+    operationName === PDF_WORKER_OPERATION.encryption &&
+    opened.error.code === DARKLINE_ENCRYPTED
+  ) {
+    await writeWorkerStdout("true");
+    process.exit(0);
+  }
+  refuse(opened.error);
+}
+const pdf = opened.value;
 try {
-  const fileBytes = new Uint8Array(await Bun.stdin.arrayBuffer());
-  const pdf = await PDF.load(fileBytes);
   switch (operationName) {
     case PDF_WORKER_OPERATION.encryption:
-      await writeWorkerStdout(String(pdf.isEncrypted));
+      await writeWorkerStdout(String(pdf.encrypted));
       break;
-    case PDF_WORKER_OPERATION.textLines:
-      await writeWorkerStdout(
-        JSON.stringify(
-          pdf
-            .getPages()
-            .flatMap((page) =>
-              page.extractText().lines.map(({ text }) => text),
-            ),
-        ),
-      );
+    case PDF_WORKER_OPERATION.markPages: {
+      await writeWorkerStdout("[");
+      let separator = "";
+      for (const pageArgument of process.argv.slice(3)) {
+        const pageNumber = parseIntegerToken(pageArgument, {
+          sign: "unsigned",
+        }).unwrapOr(0);
+        if (
+          !Number.isSafeInteger(pageNumber) ||
+          pageNumber < 1 ||
+          pageNumber > pdf.pageCount
+        ) {
+          continue;
+        }
+        const glyphs = pdf.glyphs(pageNumber - 1);
+        if (glyphs.isErr()) {
+          refuse(glyphs.error);
+        }
+        await writeWorkerStdout(
+          separator + JSON.stringify({ pageNumber, ...glyphs.value }),
+        );
+        separator = ",";
+      }
+      await writeWorkerStdout("]");
       break;
+    }
+    case PDF_WORKER_OPERATION.verificationPages:
+    case PDF_WORKER_OPERATION.layoutPages: {
+      // Stream one page at a time so the bounded pipe also limits large books.
+      await writeWorkerStdout("[");
+      for (let index = 0; index < pdf.pageCount; index += 1) {
+        const size = pdf.pageSize(index);
+        if (size.isErr()) {
+          refuse(size.error);
+        }
+        const { pointHeight } = size.value;
+        const content =
+          operationName === PDF_WORKER_OPERATION.verificationPages
+            ? pdf.glyphs(index).map(verificationPage)
+            : pdf.lines(index).map((lines) => ({
+                text: lines.map((line) => line.text).join("\n"),
+                // Darkline measures from the top left. The reader uses PDF user space.
+                lineBoxes: lines.map(({ x, y, width, height }) => ({
+                  x,
+                  y: pointHeight - y - height,
+                  width,
+                  height,
+                })),
+              }));
+        if (content.isErr()) {
+          refuse(content.error);
+        }
+        const page = { pointHeight, ...content.value };
+        await writeWorkerStdout(
+          (index === 0 ? "" : ",") + JSON.stringify(page),
+        );
+      }
+      await writeWorkerStdout("]");
+      break;
+    }
+    case PDF_WORKER_OPERATION.textPages: {
+      const pages: string[] = [];
+      for (let index = 0; index < pdf.pageCount; index += 1) {
+        const text = pdf.text(index);
+        if (text.isErr()) {
+          refuse(text.error);
+        }
+        pages.push(text.value);
+      }
+      await writeWorkerStdout(JSON.stringify(pages));
+      break;
+    }
     default:
       operationName satisfies never;
       panic("Unhandled PDF worker operation");
   }
-  process.exit(0);
-} catch (error) {
-  refuse(error);
+} finally {
+  pdf.close();
 }

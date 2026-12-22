@@ -1,12 +1,13 @@
 import { useId, useState } from "react";
 
 import {
+  infiniteQueryOptions,
   useInfiniteQuery,
-  useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -29,11 +30,18 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import { stringCursorSeed } from "@/lib/infinite-query";
+import {
+  resourceMutation,
+  useResourceMutation,
+} from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import {
   narrativeOneLine,
@@ -49,6 +57,34 @@ export const savedTimeNarrativesKeys = {
     userId,
   ],
 };
+
+type SavedTimeNarrativesOwner = { organizationId: string; userId: string };
+
+const savedTimeNarrativesOptions = ({
+  organizationId,
+  userId,
+}: SavedTimeNarrativesOwner) =>
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: savedTimeNarrativesKeys.list(organizationId, userId),
+      queryFn: async ({ pageParam, signal }) =>
+        unwrapApiResponse(
+          await api["saved-time-narratives"].get({
+            query: {
+              limit: PAGE_SIZE,
+              ...(pageParam !== undefined && { cursor: pageParam }),
+            },
+            fetch: { signal },
+          }),
+        ),
+      initialPageParam: stringCursorSeed(),
+      getNextPageParam: (page) => page.nextCursor ?? undefined,
+    }),
+    {
+      resources: [RESOURCE_TYPE.SAVED_TIME_NARRATIVE],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
 
 // The save popover opens on a suggested name, selected so the first keystroke
 // replaces it the way a rename field does. `autoFocus` only places the caret.
@@ -78,25 +114,14 @@ export const SavedTimeNarratives = ({
   const t = useTranslations();
   const analytics = useAnalytics();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
-  const queryClient = useQueryClient();
   const [isOpen, setIsOpen] = useState(false);
   const [deleting, setDeleting] = useState<SavedNarrative | null>(null);
-  const queryKey = savedTimeNarrativesKeys.list(activeOrganizationId, userId);
 
   const savedQuery = useInfiniteQuery({
-    queryKey,
-    queryFn: async ({ pageParam, signal }) =>
-      unwrapApiResponse(
-        await api["saved-time-narratives"].get({
-          query: {
-            limit: PAGE_SIZE,
-            ...(pageParam !== undefined && { cursor: pageParam }),
-          },
-          fetch: { signal },
-        }),
-      ),
-    initialPageParam: stringCursorSeed(),
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    ...savedTimeNarrativesOptions({
+      organizationId: activeOrganizationId,
+      userId,
+    }),
     enabled: isOpen,
   });
 
@@ -110,13 +135,18 @@ export const SavedTimeNarratives = ({
     });
     notifyUserError(error, t("common.somethingWentWrong"));
   };
-  const remove = useMutation({
-    mutationFn: async (id: SavedNarrative["id"]) =>
-      unwrapApiResponse(await api["saved-time-narratives"]({ id }).delete()),
-    onSuccess: async () => {
-      setDeleting(null);
-      await queryClient.invalidateQueries({ queryKey });
+  const remove = useResourceMutation({
+    resource: {
+      mutation: "deleteSavedTimeNarrative",
+      scope: { type: "organization" },
     },
+    mutationFn: async (id: SavedNarrative["id"]) =>
+      await invokeCapability("saved-time-narratives.delete", async (request) =>
+        unwrapApiResponse(
+          await api["saved-time-narratives"]({ id }).delete(undefined, request),
+        ),
+      ),
+    onSuccess: () => setDeleting(null),
     onError: reportError,
   });
 
@@ -222,7 +252,6 @@ export const SavedTimeNarratives = ({
         narrative={narrative}
         narrativeLanguage={narrativeLanguage}
         onError={reportError}
-        queryKey={queryKey}
       />
 
       <AlertDialog
@@ -269,11 +298,16 @@ export const SavedTimeNarratives = ({
   );
 };
 
+type SavedNarrativeInput = {
+  name: string;
+  narrative: string;
+  narrativeLanguage: string | null;
+};
+
 type SaveNarrativePopoverProps = {
   narrative: string;
   narrativeLanguage: string | null;
   onError: (error: Error) => void;
-  queryKey: ReturnType<typeof savedTimeNarrativesKeys.list>;
 };
 
 /** Keeps the current narrative for reuse under a name, from a popover on the
@@ -282,7 +316,6 @@ const SaveNarrativePopover = ({
   narrative,
   narrativeLanguage,
   onError,
-  queryKey,
 }: SaveNarrativePopoverProps) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
@@ -290,24 +323,30 @@ const SaveNarrativePopover = ({
   const [name, setName] = useState("");
   const nameInputId = useId();
   const previewId = useId();
-  const submitIntent = useIdempotentSubmit();
-  const create = useMutation({
-    mutationFn: async (savedName: string) =>
-      unwrapApiResponse(
-        await submitIntent.run({
-          operation: "saved-time-narratives.create",
-          body: {
-            name: savedName,
-            narrative,
-            narrativeLanguage,
-          },
-          send: api["saved-time-narratives"].post,
-        }),
-      ),
-    onSuccess: async () => {
-      setIsSaveOpen(false);
-      await queryClient.invalidateQueries({ queryKey });
-    },
+  const create = useIdempotentMutation({
+    mutationFn: resourceMutation({
+      mutation: "createSavedTimeNarrative",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async (
+        saved: SavedNarrativeInput,
+        replay: IdempotentRequest,
+      ) =>
+        await invokeCapability(
+          "saved-time-narratives.create",
+          async (request) =>
+            unwrapApiResponse(
+              await api["saved-time-narratives"].post(saved, {
+                ...request,
+                headers: {
+                  "Idempotency-Key": replay.headers["Idempotency-Key"],
+                  ...request.headers,
+                },
+              }),
+            ),
+        ),
+    }),
+    onSuccess: () => setIsSaveOpen(false),
     onError,
   });
   const narrativeText = narrativeOneLine(narrative);
@@ -368,7 +407,11 @@ const SaveNarrativePopover = ({
             event.stopPropagation();
             const trimmedName = name.trim();
             if (trimmedName !== "" && !create.isPending) {
-              create.mutate(trimmedName);
+              create.mutate({
+                name: trimmedName,
+                narrative,
+                narrativeLanguage,
+              });
             }
           }}
         >

@@ -1,7 +1,10 @@
 import { convertSchemaToJsonSchema } from "@tanstack/ai";
 import { describe, expect, test } from "bun:test";
 
-import { DOCX_SUGGESTION_SURFACE } from "@stll/api-contract/chat-docx-suggestions";
+import {
+  DOCX_SUGGESTION_SURFACE,
+  docxReviewScopeError,
+} from "@stll/api-contract/chat-docx-suggestions";
 
 import {
   ADD_COMMENT_TOOL_NAME,
@@ -153,6 +156,46 @@ const readOperationItemSchema = (
 };
 
 describe("createSuggestChangesTools", () => {
+  test("review exposes and accepts only body operations on both surfaces", () => {
+    for (const surface of Object.values(DOCX_SUGGESTION_SURFACE)) {
+      const tool =
+        createSuggestChangesTools(surface)[SUGGEST_CHANGES_TOOL_NAME];
+      expect(tool.execute).toBeUndefined();
+      expect(tool.needsApproval).not.toBe(true);
+      const schema = convertSchemaToJsonSchema(tool.inputSchema);
+      if (!isRecord(schema) || !isRecord(schema.properties)) {
+        throw new Error("Missing review tool properties");
+      }
+      expect(Object.keys(schema.properties)).toEqual(["operations"]);
+      expect(schema.required).toEqual(["operations"]);
+      expect(schema.additionalProperties).toBe(false);
+      expect(tool.description).toContain("document body only");
+      expect(tool.description).not.toContain("list_stories");
+      expect(tool.description).not.toContain("existingRevisions");
+    }
+    const input = {
+      operations: [
+        { type: "deleteBlock", blockId: "B1", severity: "low", area: "Terms" },
+      ],
+    };
+    for (const invalid of [[], "[]", [input], null, "{"]) {
+      expect(docxReviewScopeError(invalid)?.ok).toBe(false);
+    }
+    expect(docxReviewScopeError(input)).toBeNull();
+    expect(docxReviewScopeError(JSON.stringify(input))).toBeNull();
+    for (const policy of [
+      { story: { type: "header", relationshipId: "rId1" } },
+      { story: { type: "footer", relationshipId: "rId2" } },
+      { existingRevisions: "refuse-cross-author" },
+      { existingRevisions: "allow" },
+      { documentVersion: "v2" },
+    ]) {
+      const batch = { ...input, ...policy };
+      expect(docxReviewScopeError(batch)?.ok).toBe(false);
+      expect(docxReviewScopeError(JSON.stringify(batch))?.ok).toBe(false);
+    }
+  });
+
   test("file-overlay surface exposes the 15-type operation enum, no formatRange", () => {
     const tools = createSuggestChangesTools(
       DOCX_SUGGESTION_SURFACE.fileOverlay,

@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import { isAstNode, isIdentifier } from "./utils.ts";
@@ -166,7 +166,7 @@ const classNameReferences = (element: AstNode, name: string): boolean => {
   return alwaysReferencesIdentifier(value.expression, name);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-in-flow-viewport-popup" },
   rules: {
     "require-in-flow-viewport-popup": {
@@ -230,4 +230,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

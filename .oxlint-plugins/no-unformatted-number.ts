@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 // Numbers rendered without the locale formatter show Latin digits even when
 // the user has Eastern-Arabic (or other) numerals enabled — e.g. a matter
@@ -93,7 +93,7 @@ const inNonDisplayAttr = (node) =>
   node.parent.name?.type === "JSXIdentifier" &&
   NON_DISPLAY_ATTRS.has(node.parent.name.name);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-unformatted-number" },
   rules: {
     "no-unformatted-number": {
@@ -132,4 +132,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

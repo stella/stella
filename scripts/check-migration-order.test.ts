@@ -1056,10 +1056,13 @@ test("the migration CLI rejects bad new dependencies and accepts an aliased base
   // rows do not belong in the host job's summary.
   const { GITHUB_STEP_SUMMARY: _hostSummary, ...localEnv } =
     withoutCiEventContext();
-  const runGate = () =>
+  const runGate = (judged: "commit" | "tree" = "commit") =>
     Bun.spawnSync([process.execPath, scriptPath, "main"], {
       cwd,
-      env: localEnv,
+      env: {
+        ...localEnv,
+        STELLA_VERIFY_LOCAL: judged === "tree" ? "true" : undefined,
+      },
       stdout: "pipe",
       stderr: "pipe",
     });
@@ -1074,6 +1077,12 @@ test("the migration CLI rejects bad new dependencies and accepts an aliased base
       scriptPath,
     );
     copyFileSync(path.join(import.meta.dir, "migration-stamps.ts"), stampsPath);
+    const inventory = "packages/scripts/src/git-tracked-paths.ts";
+    mkdirSync(path.dirname(path.join(cwd, inventory)), { recursive: true });
+    copyFileSync(
+      path.resolve(import.meta.dir, "..", inventory),
+      path.join(cwd, inventory),
+    );
     copyFileSync(
       path.join(import.meta.dir, "migration-stamp-order.ts"),
       path.join(cwd, "scripts/migration-stamp-order.ts"),
@@ -1162,7 +1171,33 @@ test("the migration CLI rejects bad new dependencies and accepts an aliased base
       "Malformed migration dependency",
     );
 
+    // A fix that is not committed leaves the committed copy malformed.
+    writeFileSync(path.join(cwd, added, "migration.sql"), "SELECT 2;\n");
+    const uncommittedFix = runGate();
+    expect(uncommittedFix.exitCode).not.toBe(0);
+    expect(uncommittedFix.stderr.toString()).toContain(
+      "Malformed migration dependency",
+    );
+    runGit("checkout", "--", "apps/api/drizzle");
+
+    // A migration that is not committed yet is held to the same rule.
     runGit("switch", "main");
+    mkdirSync(path.join(cwd, added), { recursive: true });
+    writeFileSync(path.join(cwd, added, "migration.sql"), "SELECT 2;\n");
+    const uncommitted = runGate();
+    expect(uncommitted.stderr.toString()).toBe("");
+    expect(uncommitted.exitCode).toBe(0);
+    writeFileSync(
+      path.join(cwd, added, "migration.sql"),
+      "  -- requires: 2026080112000_missing\nSELECT 2;\n",
+    );
+    const uncommittedMalformed = runGate();
+    expect(uncommittedMalformed.exitCode).not.toBe(0);
+    expect(uncommittedMalformed.stderr.toString()).toContain(
+      "Malformed migration dependency",
+    );
+    rmSync(path.join(cwd, added), { recursive: true });
+
     runGit("switch", "-c", "missing");
     mkdirSync(path.join(cwd, added), { recursive: true });
     writeFileSync(
@@ -1191,6 +1226,24 @@ test("the migration CLI rejects bad new dependencies and accepts an aliased base
     const aliased = runGate();
     expect(aliased.stderr.toString()).toBe("");
     expect(aliased.exitCode).toBe(0);
+
+    // A later edit that is not committed: local verification judges the tree,
+    // any other run the commit.
+    const uncommittedSql = "SELECT 5;\n";
+    writeFileSync(path.join(cwd, FILE), uncommittedSql);
+    expect(runGate().exitCode).toBe(0);
+    const uncommittedEdit = runGate("tree");
+    expect(uncommittedEdit.exitCode).not.toBe(0);
+    expect(uncommittedEdit.stderr.toString()).toContain(
+      "Migration immutability violation",
+    );
+    writeFileSync(
+      inventoryPath,
+      `${JSON.stringify([{ ...alias, priorHash: hash(originalSql), newHash: hash(uncommittedSql) }])}\n`,
+    );
+    const uncommittedAlias = runGate("tree");
+    expect(uncommittedAlias.stderr.toString()).toBe("");
+    expect(uncommittedAlias.exitCode).toBe(0);
 
     const malformedAliasedSql =
       "  -- requires: 2026080111000_missing\nSELECT 4;\n";
@@ -1244,6 +1297,12 @@ test("the migration CLI rejects bad new dependencies and accepts an aliased base
     const committedCanonical = runGate();
     expect(committedCanonical.stderr.toString()).toBe("");
     expect(committedCanonical.exitCode).toBe(0);
+    // Local verification judges the tree, so the uncommitted edit fails it.
+    const uncommittedSnapshot = runGate("tree");
+    expect(uncommittedSnapshot.exitCode).not.toBe(0);
+    expect(uncommittedSnapshot.stderr.toString()).toContain(
+      "edited-non-sql-in-base-folder",
+    );
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

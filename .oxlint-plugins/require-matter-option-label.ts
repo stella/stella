@@ -22,7 +22,7 @@
 //
 // Scope: apps/web. The primitive's own file is exempt.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isAstNode, isFileIn, jsxName } from "./utils.ts";
 
@@ -111,7 +111,7 @@ const inspect = (node: unknown, finding: Finding): void => {
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-matter-option-label" },
   rules: {
     "require-matter-option-label": {
@@ -152,4 +152,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -1,9 +1,6 @@
 import * as v from "valibot";
 
-import {
-  SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-  searchPageOutcome,
-} from "@stll/api-contract/search";
+import { searchPageOutcome } from "@stll/api-contract/search";
 
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -22,6 +19,7 @@ import {
   decodeCompatCorpusId,
 } from "@/api/mcp/compat-ids";
 import {
+  COMPAT_CORPUS_SCOPE_DESCRIPTION,
   COMPAT_PAIR_HOST_META,
   compatCorpusFetchResponse,
   compatSearchCursorError,
@@ -29,10 +27,10 @@ import {
   decodeCompatSearchCursor,
   encodeCompatSearchCursor,
   invalidCompatIdResult,
+  jurisdictionsNotSearchedField,
   LAW_COMPAT_SEARCH_CURSOR_MAX_LENGTH,
 } from "@/api/mcp/compat-shared";
 import { cursorInput, nullAsAbsent } from "@/api/mcp/input-schemas";
-import { markMcpToolCallStillRunning } from "@/api/mcp/tool-call-outcome";
 import type { McpToolDefinition, McpToolHandler } from "@/api/mcp/tool-types";
 import { defineMcpToolSet } from "@/api/mcp/tool-types";
 import { validationErrorResult } from "@/api/mcp/tool-utils";
@@ -95,8 +93,8 @@ const LAW_COMPAT_TOOL_DEFINITIONS = [
     anonymized: { exposure: "passthrough" },
     description:
       "Search the public legal corpus (case-law decisions and statutes) using " +
-      "the OpenAI-compatible search tool shape, over every jurisdiction the corpus holds, " +
-      `the organization's practice jurisdictions first. ${COMPAT_CORPUS_ID_VOCABULARY} Pass an id back to fetch verbatim. No ` +
+      `the OpenAI-compatible search tool shape, ${COMPAT_CORPUS_SCOPE_DESCRIPTION}. ` +
+      `${COMPAT_CORPUS_ID_VOCABULARY} Pass an id back to fetch verbatim. No ` +
       "matter, document, contact or billing data is reachable here. " +
       "Use `url` for the reader and `source_url` for the publisher.",
     feature: "FEATURE_PUBLIC_LAW",
@@ -155,30 +153,15 @@ const handleLawCompatSearchTool: McpToolHandler<
     ...(await resolveCompatCorpusScope(context)),
     cursors: position.corpus,
     query,
-    retryNonce: position.retryNonce,
   });
   if (corpus.type === "failed") {
     return corpus.result;
-  }
-  if (corpus.type === "deadline") {
-    // No hits yet and a cursor that retries the same page: an answer to ask
-    // again, logged as still running rather than as a result.
-    return markMcpToolCallStillRunning({
-      egress: "compatSearch",
-      paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-      nextCursor: encodeCompatSearchCursor({
-        matter: null,
-        corpus: position.corpus,
-        retryNonce: corpus.retryNonce,
-      }),
-      results: [],
-    });
   }
 
   // The corpus results are public law, so the egress pipeline passes them
   // through as written; the plan still runs through it so both audiences
   // serialize the same way.
-  const nextCursor = hasMoreCorpusPages(corpus.cursors)
+  const nextCursor = hasMoreCorpusPages(corpus)
     ? encodeCompatSearchCursor({ matter: null, corpus: corpus.cursors })
     : null;
   return {
@@ -190,6 +173,7 @@ const handleLawCompatSearchTool: McpToolHandler<
     }),
     nextCursor,
     results: corpus.results,
+    ...jurisdictionsNotSearchedField(corpus.notSearched),
   };
 };
 

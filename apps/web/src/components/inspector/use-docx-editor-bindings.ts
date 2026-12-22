@@ -33,8 +33,6 @@ export const useDocxEditorBindings = ({
   setScaleOffsets,
   tabId,
 }: UseDocxEditorBindingsOptions) => {
-  const [isCollaborationPublishable, setIsCollaborationPublishable] =
-    useState(false);
   // The hosted editor has loaded its document (it reports compatibility once
   // parsed) or failed: what a restored viewer waits for before settling.
   const [isDocumentReady, setIsDocumentReady] = useState(false);
@@ -57,7 +55,7 @@ export const useDocxEditorBindings = ({
     // Don't touch docxActionsRef here. The editor stays mounted across
     // error -> idle transitions; only its own cleanup should release the
     // slot, otherwise the next unlock finds no entry and silently no-ops.
-    setEditingDocxTabId(null);
+    setEditingDocxTabId((current) => (current === tabId ? null : current));
   });
   const handleCompatibilityChange = useLatestCallback(
     (compatibility: DocxCompatibility) => {
@@ -97,9 +95,13 @@ export const useDocxEditorBindings = ({
     useInspectorTabsStore.getState().replaceFileFieldId(tabId, savedFieldId);
   });
   const handleScrollTop = useLatestCallback(handleScrollTopChange);
-  const handleCollaborationPublishableChange = useLatestCallback(
-    setIsCollaborationPublishable,
-  );
+  const handleUnlockedChange = useLatestCallback((unlocked: boolean) => {
+    if (unlocked) {
+      setEditingDocxTabId(tabId);
+    } else {
+      handleClose();
+    }
+  });
   const handleError = useLatestCallback((error: unknown) => {
     setIsDocumentReady(true);
     onError(error);
@@ -108,7 +110,7 @@ export const useDocxEditorBindings = ({
     actionsKey: tabId,
     actionsMapRef: docxActionsRef,
     onClose: handleClose,
-    onCollaborationPublishableChange: handleCollaborationPublishableChange,
+    onUnlockedChange: handleUnlockedChange,
     onCompatibilityChange: handleCompatibilityChange,
     onError: handleError,
     onSaved: handleSaved,
@@ -118,7 +120,6 @@ export const useDocxEditorBindings = ({
   return {
     bindings,
     handleScrollTopChange,
-    isCollaborationPublishable,
     isDocumentReady,
   };
 };

@@ -18,6 +18,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import messages from "@/i18n/langs/en.json";
 import { browserStorage } from "@/lib/account/browser-storage";
+import { PDFViewerError, ViewerWorkerError } from "@/lib/pdf/pdf-errors";
 
 const sessionArea = () =>
   browserStorage("session") ?? panic("Test requires session browser storage");
@@ -217,6 +218,25 @@ describe("RecoverableViewerBoundary", () => {
     expect(screen.getByRole("alert").textContent).toContain(
       messages.fileDetail.displayFailed,
     );
+  });
+
+  test("a PDF worker startup failure checks the deployed version", async () => {
+    const fetchVersion = spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ commit: __APP_COMMIT_SHA__ })),
+    );
+    mount({
+      source: flakySource(
+        1,
+        () =>
+          new PDFViewerError({
+            code: "LOAD_FAILED",
+            message: "Failed to load PDF",
+            cause: new ViewerWorkerError({ message: "", startup: true }),
+          }),
+      ),
+    });
+    await settleAttempts(1);
+    expect(fetchVersion).toHaveBeenCalledTimes(1);
   });
 
   test("a same-build first chunk failure shows Retry, which renders the viewer", async () => {

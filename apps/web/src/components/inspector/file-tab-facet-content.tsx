@@ -3,6 +3,8 @@ import { Suspense } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+
 import { AnonymizationFacet } from "@/components/inspector/anonymization-facet";
 import { EmailAttachmentsFacet } from "@/components/inspector/email-attachments-facet";
 import {
@@ -165,6 +167,7 @@ const FileTabAnonymizationFacet = ({
       return (
         <AnonymizationFacet
           activeFieldId={tab.id}
+          pdfTabId={tab.mimeType === PDF_MIME_TYPE ? tab.id : null}
           entityId={tab.entityId}
           isVisible={persona.isActive}
           workspaceId={tab.workspaceId}

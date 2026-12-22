@@ -1,3 +1,4 @@
+// parser-output-unchanged: a refusal of one document is scoped to that document; a served body reads as before.
 // parser-output-unchanged: Page bodies decode the same bytes as before and add their wire byte count for failure evidence only.
 // parser-output-unchanged: Count the existing capped reader's chunks for failure evidence without altering its accepted bytes.
 // parser-output-unchanged: Checked body reads preserve successful response bytes and add HTTP evidence for the page owner.
@@ -93,7 +94,10 @@ export { PUBLISHER_BODY_MAX_BYTES } from "./publisher-response-limit";
 export type PublisherReadInit = PublisherFetchInit & {
   /** "stop-refusal" for a session workflow; a 429 ends the cycle either way. */
   refusalMode?: "stop-refusal" | "session-refusal" | undefined;
-  /** What a 401, 403 or 451 answer withholds; "document" when omitted. */
+  /**
+   * What a 401, 403 or 451 answer withholds; "document" when omitted. A
+   * request for one document never withholds the source.
+   */
   refusalScope?: ReadRefusalScope | undefined;
   /**
    * When true (with `redirect: "manual"`), 301/302/303/307/308 answers are
@@ -304,7 +308,10 @@ const sharedGateRead = (
       refusalMode: refusalMode ?? "stop-rate-limit",
     }),
   signal: init.signal ?? undefined,
-  refusalScope,
+  refusalScope:
+    init.fetchStage === "document" && refusalScope === "source"
+      ? "document"
+      : refusalScope,
   acceptRedirect,
 });
 

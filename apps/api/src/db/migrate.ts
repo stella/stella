@@ -11,15 +11,19 @@ import {
   requireEbsConfiguration,
   resolveEbsConfiguration,
 } from "../lib/db/ebs-signal-reader";
+import { moveBetterAuthOAuthOrigin } from "./better-auth-oauth-resource-repair";
 import { parseMigrateArguments } from "./migrate-arguments";
-import { runMigrationsUntilSettled } from "./migration-runner";
+import {
+  createOnlineSession,
+  runMigrationsUntilSettled,
+} from "./migration-runner";
 import { assertOnlineRepairRehearsalCoverage } from "./online-migration-rehearsal-guard";
 import type { OnlineRepairRehearsalRecord } from "./online-migration-rehearsal-guard";
 import { prepareOnlineRepairRehearsalReport } from "./online-migration-rehearsal-report";
 import { ONLINE_MIGRATION_REPAIRS } from "./online-migrations";
 import { createSqlClient } from "./sql-client";
 
-const { reportPath, onlineScope } = parseMigrateArguments(
+const { reportPath, onlineScope, moveOAuthOrigin } = parseMigrateArguments(
   process.argv.slice(2),
 );
 
@@ -48,6 +52,14 @@ await runScriptWithErrorOutput(async () => {
   const migrationsFolder = nodePath.resolve(import.meta.dir, "../../drizzle");
   const connection = await client.reserve();
   try {
+    if (moveOAuthOrigin) {
+      await moveBetterAuthOAuthOrigin(
+        createOnlineSession(connection, { state: "open" }),
+        moveOAuthOrigin,
+      );
+      process.stdout.write("[migrate] OAuth resource origin verified\n");
+      return;
+    }
     const result = await runMigrationsUntilSettled({
       connection,
       databaseUrl: url,

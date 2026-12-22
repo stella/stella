@@ -233,14 +233,28 @@ for (const controlled of [true, false]) {
   }
 }
 
-type AITranslationOutput = Extract<
-  WebRoutes["v1"]["workspaces"][":workspaceId"]["document-translations"]["runs"]["post"]["body"],
-  { engine: "ai" }
->;
+type TranslationStart =
+  WebRoutes["v1"]["workspaces"][":workspaceId"]["document-translations"]["runs"]["post"]["body"];
 
-const testAITranslationOutput = (output: AITranslationOutput["output"]) =>
-  test(`AI ${output} translation submits successfully without an idempotency header`, async () => {
+const testTranslationOutput = (
+  output: TranslationStart["output"],
+  transition:
+    | "stay"
+    | "dismiss"
+    | "return"
+    | "version"
+    | "complete"
+    | "replace"
+    | "running-version"
+    | "lost-reply"
+    | "reopen",
+  engine: TranslationStart["engine"] = "ai",
+) =>
+  test(`${engine} ${output} translation settles on its source after ${transition}`, async () => {
+    const response = Promise.withResolvers<Response>();
     const runRequests: Request[] = [];
+    const runReads: string[] = [];
+    const receipts = new Map<string | null, string>();
     globalThis.fetch = Object.assign(
       async (input: string | URL | Request, init?: RequestInit) => {
         const request = new Request(input, init);
@@ -256,12 +270,42 @@ const testAITranslationOutput = (output: AITranslationOutput["output"]) =>
           request.method === "POST"
         ) {
           runRequests.push(request);
-          return Response.json({ type: "commentPolicyRequired" });
+          if (transition === "lost-reply") {
+            const key = request.headers.get("Idempotency-Key");
+            const runId = receipts.get(key) ?? `run-${receipts.size + 1}`;
+            receipts.set(key, runId);
+            if (runRequests.length === 1) {
+              throw new TypeError("Connection lost after starting translation");
+            }
+            response.resolve(Response.json({ type: "started", runId }));
+          }
+          return response.promise;
+        }
+        if (pathname.endsWith("/document-translations/runs/run-1")) {
+          runReads.push(pathname);
+          return Response.json({
+            run: {
+              id: "run-1",
+              status: "completed",
+              errorCode: null,
+              output,
+              engine,
+              completed: 1,
+              total: 1,
+              warnings: [],
+              outputEntityId: "output",
+              outputFieldId: "file",
+              outputFileName: "Output.docx",
+              createdAt: new Date(0),
+              startedAt: new Date(1),
+              finishedAt: new Date(2),
+            },
+          });
         }
         if (pathname.startsWith("/api/auth/")) {
           return Response.json(null);
         }
-        return Response.json({ configured: false });
+        return Response.json({ configured: engine === "deepl" });
       },
       { preconnect: () => undefined },
     );
@@ -270,19 +314,41 @@ const testAITranslationOutput = (output: AITranslationOutput["output"]) =>
       defaultOptions: { queries: { retry: false, refetchInterval: false } },
     });
     clients.push(client);
-    const Page = () => (
-      <TranslateDocumentDialog
-        workspaceId="matter"
-        viewId="view"
-        entityId="entity"
-        fieldId="field"
-        entityVersionKey="version"
-        isDocx
-        mode="controlled"
-        open
-        onOpenChange={() => undefined}
-      />
-    );
+    const Page = () => {
+      const [open, setOpen] = useState(true);
+      const [entityId, setEntityId] = useState("entity");
+      const [version, setVersion] = useState("version");
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(false)}>
+            {messages.common.dismiss}
+          </button>
+          <button type="button" onClick={() => setOpen(true)}>
+            {messages.common.open}
+          </button>
+          <button type="button" onClick={() => setEntityId("other")}>
+            {messages.common.next}
+          </button>
+          <button type="button" onClick={() => setEntityId("entity")}>
+            {messages.common.previous}
+          </button>
+          <button type="button" onClick={() => setVersion("next")}>
+            {messages.common.refresh}
+          </button>
+          <TranslateDocumentDialog
+            workspaceId="matter"
+            viewId="view"
+            entityId={entityId}
+            fieldId="field"
+            entityVersionKey={version}
+            isDocx
+            mode="controlled"
+            open={open}
+            onOpenChange={setOpen}
+          />
+        </>
+      );
+    };
     const root = router.createRootRoute({ component: router.Outlet });
     const protectedRoute = router.createRoute({
       getParentRoute: () => root,
@@ -307,8 +373,8 @@ const testAITranslationOutput = (output: AITranslationOutput["output"]) =>
           <ActionCapabilitiesProvider
             value={resolveActionCapabilities({
               role: "member",
-              ai: true,
-              deepl: false,
+              ai: engine === "ai",
+              deepl: engine === "deepl",
               ocr: DOCUMENT_OCR_AVAILABILITY.live,
               desktop: "current",
               settings: undefined,
@@ -341,12 +407,104 @@ const testAITranslationOutput = (output: AITranslationOutput["output"]) =>
 
     await waitFor(() => expect(runRequests).toHaveLength(1));
     const request = runRequests[0];
-    expect(request?.headers.has("Idempotency-Key")).toBe(false);
-    expect(await request?.json()).toMatchObject({ output, engine: "ai" });
-    await waitFor(() => {
-      expect(screen.getByText(messages.folio.comments.visibility)).toBeTruthy();
+    const key = request?.headers.get("Idempotency-Key");
+    expect(key).toBeTruthy();
+    const submitted = await request?.json();
+    expect(submitted).toMatchObject({
+      output,
+      engine,
+      entityId: "entity",
+      fieldId: "field",
+      ...(engine === "ai" ? { entityVersionId: "version" } : {}),
     });
+    switch (transition) {
+      case "lost-reply": {
+        await waitFor(() => expect(client.isMutating()).toBe(0));
+        expect(runReads).toHaveLength(0);
+        await waitFor(() =>
+          expect(startButton.getAttribute("aria-disabled")).not.toBe("true"),
+        );
+        await act(async () => {
+          fireEvent.click(startButton);
+          await response.promise;
+        });
+        expect(runRequests).toHaveLength(2);
+        const retry = runRequests.at(1);
+        expect(retry?.headers.get("Idempotency-Key")).toBe(key);
+        expect(await retry?.json()).toEqual(submitted);
+        expect([...receipts.values()]).toEqual(["run-1"]);
+        break;
+      }
+      case "complete":
+      case "stay":
+        break;
+      case "replace":
+        fireEvent.click(screen.getByText(messages.common.next));
+        break;
+      case "dismiss":
+        fireEvent.click(screen.getByText(messages.common.dismiss));
+        break;
+      case "return":
+        fireEvent.click(screen.getByText(messages.common.next));
+        fireEvent.click(screen.getByText(messages.common.previous));
+        break;
+      case "reopen":
+        fireEvent.click(screen.getByText(messages.common.dismiss));
+        fireEvent.click(screen.getByText(messages.common.open));
+        break;
+      case "running-version":
+      case "version":
+        fireEvent.click(screen.getByText(messages.common.refresh));
+        break;
+    }
+    const complete =
+      transition === "complete" ||
+      transition === "running-version" ||
+      transition === "lost-reply";
+    if (transition !== "lost-reply") {
+      const started = complete || transition === "replace";
+      await act(async () => {
+        response.resolve(
+          Response.json(
+            started
+              ? { type: "started", runId: "run-1" }
+              : { type: "commentPolicyRequired" },
+          ),
+        );
+        await response.promise;
+      });
+    }
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    if (complete) {
+      await waitFor(() =>
+        expect(
+          screen.getByText(messages.translate.dialog.completed),
+        ).toBeTruthy(),
+      );
+      expect(runReads).toHaveLength(1);
+      return;
+    }
+    expect(runReads).toHaveLength(0);
+    const policy = screen.queryByText(messages.folio.comments.visibility);
+    if (transition === "stay") {
+      expect(policy).toBeTruthy();
+    } else {
+      expect(policy === null).toBeTrue();
+      expect(screen.queryByRole("dialog") !== null).toBe(
+        transition !== "dismiss",
+      );
+    }
   });
 
-testAITranslationOutput("translated");
-testAITranslationOutput("bilingual");
+testTranslationOutput("translated", "stay");
+testTranslationOutput("bilingual", "stay");
+testTranslationOutput("translated", "dismiss");
+testTranslationOutput("translated", "return");
+testTranslationOutput("translated", "version");
+testTranslationOutput("translated", "complete");
+testTranslationOutput("translated", "replace");
+testTranslationOutput("translated", "running-version");
+testTranslationOutput("translated", "reopen");
+testTranslationOutput("translated", "lost-reply");
+testTranslationOutput("bilingual", "lost-reply");
+testTranslationOutput("translated", "lost-reply", "deepl");

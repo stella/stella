@@ -40,9 +40,7 @@ type ReplayHarnessOptions = {
 };
 
 const replayHarness = ({ rows, resolveResults }: ReplayHarnessOptions) => {
-  const session = new Map<string, ReviewSuggestion>(
-    rows.map((row) => [row.id, row]),
-  );
+  const session = new Map<string, ReviewSuggestion>();
   const undone: unknown[] = [];
   const reverted: string[] = [];
   const editor: ReviewChangeUndoEditor = {
@@ -52,10 +50,15 @@ const replayHarness = ({ rows, resolveResults }: ReplayHarnessOptions) => {
       return { status: "undone", undoHandle };
     },
   };
+  for (const row of rows) {
+    session.set(row.id, {
+      ...row,
+      readAppliedEditor: row.readAppliedEditor ?? (() => editor),
+    });
+  }
   const replay = async () =>
     await replayResolvedSuggestions({
       rows,
-      readEditor: () => editor,
       resolve: async (row) =>
         await Promise.resolve(resolveResults[row.id] ?? "synced"),
       revert: async (row) => {
@@ -92,6 +95,22 @@ describe("replaying resolutions made before the rows were persisted", () => {
     expect(harness.statusOf("heading")).toBe("pending");
     expect(harness.statusOf("body")).toBe("pending");
     expect(harness.reverted).toEqual(["heading"]);
+  });
+
+  test("server compensation survives replacement of the applying view", async () => {
+    const harness = replayHarness({
+      rows: ["heading", "body"].map((id) => ({
+        ...acceptedDeletion(id, ACCEPT_BATCH),
+        readAppliedEditor: () => null,
+      })),
+      resolveResults: { body: "failed" },
+    });
+
+    await harness.replay();
+    expect(harness.undone).toEqual([]);
+    expect(harness.reverted).toEqual(["heading"]);
+    expect(harness.statusOf("heading")).toBe("pending");
+    expect(harness.statusOf("body")).toBe("pending");
   });
 
   test("a separate accept batch keeps its resolution", async () => {

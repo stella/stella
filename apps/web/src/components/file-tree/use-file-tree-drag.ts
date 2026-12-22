@@ -2,10 +2,10 @@ import type { RefObject } from "react";
 
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import {
+  useDebouncedCallback,
   useExternalSyncEffect,
   useKeyedState,
   useLatestCallback,
@@ -124,47 +124,43 @@ export const useFileTreeDrag = ({
       scheduleExpand.cancel();
     };
     return combine(
-      ...(canDrag
-        ? [
-            draggable({
-              element,
-              getInitialData: initialData,
-              onGenerateDragPreview: ({ nativeSetDragImage }) => {
-                setCustomNativeDragPreview({
-                  nativeSetDragImage,
-                  render: ({ container }) => preview(container),
-                });
-              },
-            }),
-          ]
-        : []),
-      ...(isTarget
-        ? [
-            dropTargetForElements({
-              element,
-              canDrop: ({ source }) => canDrop(source.data),
-              getData: () =>
-                withDropAnnouncementData(
-                  { entityId },
-                  { type: "container", name },
-                ),
-              onDragEnter: () => {
-                setActive(true);
-                if (!isExpanded()) {
-                  scheduleExpand();
-                }
-              },
-              onDragLeave: finish,
-              onDrop: ({ source }) => {
-                finish();
-                const ids = fileTreeDragIds(source.data);
-                if (ids && canDrop(source.data)) {
-                  move(ids);
-                }
-              },
-            }),
-          ]
-        : []),
+      canDrag
+        ? draggable({
+            element,
+            getInitialData: initialData,
+            onGenerateDragPreview: ({ nativeSetDragImage }) => {
+              setCustomNativeDragPreview({
+                nativeSetDragImage,
+                render: ({ container }) => preview(container),
+              });
+            },
+          })
+        : () => undefined,
+      isTarget
+        ? dropTargetForElements({
+            element,
+            canDrop: ({ source }) => canDrop(source.data),
+            getData: () =>
+              withDropAnnouncementData(
+                { entityId },
+                { type: "container", name },
+              ),
+            onDragEnter: () => {
+              setActive(true);
+              if (!isExpanded()) {
+                scheduleExpand();
+              }
+            },
+            onDragLeave: finish,
+            onDrop: ({ source }) => {
+              finish();
+              const ids = fileTreeDragIds(source.data);
+              if (ids && canDrop(source.data)) {
+                move(ids);
+              }
+            },
+          })
+        : () => undefined,
       () => scheduleExpand.cancel(),
     );
   }, [

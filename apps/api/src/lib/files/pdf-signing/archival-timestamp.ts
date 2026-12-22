@@ -7,7 +7,7 @@
  * ETSI.RFC3161, ISO 32000-2 12.8.5) whose byte range covers everything
  * before it: the signature, its timestamp and the Document Security Store.
  * A later validator can then rely on that data even after the certificates
- * it vouches for have expired or their algorithms weakened. LibPDF places
+ * it vouches for have expired or their algorithms weakened. Darkline places
  * the timestamp; its own validation-data gathering stays off for the same
  * reason as for the signature (see `validation-data.ts`), and the
  * timestamp's chain and revocation data go through the guarded fetchers
@@ -21,10 +21,14 @@
  * way a warning says why.
  */
 
-import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import {
+  createSignatureField,
+  openSigningEditor,
+} from "@/api/lib/files/darkline-page-editor";
+import { reservedRevision } from "@/api/lib/files/pdf-signing/detached-signature";
 import type { TrackedRevocationProvider } from "@/api/lib/files/pdf-signing/revocation";
 import { assessTimestamp } from "@/api/lib/files/pdf-signing/timestamp-assessment";
 import { createFallbackTimestampAuthority } from "@/api/lib/files/pdf-signing/timestamp-authority";
@@ -110,17 +114,18 @@ const archive = async ({
   // the signature's.
   const authority = createFallbackTimestampAuthority(timestampAuthorities);
   const placed = await Result.tryPromise(async () => {
-    const pdf = await PDF.load(bytes);
-    const { bytes: timestamped } = await pdf.addTimestamp({
-      timestampAuthority: authority,
-      digestAlgorithm: "SHA-256",
-      estimatedSize: archivalTimestampSize(signatureTokenBytes),
-      longTermValidation: false,
-    });
-    return { pdf, timestamped };
+    using pdf = await openSigningEditor(bytes);
+    using field = await createSignatureField();
+    const capacity = archivalTimestampSize(signatureTokenBytes);
+    const revision = reservedRevision(
+      field.reserve(pdf, capacity, "", "", ""),
+      field.offset(),
+      capacity,
+    );
+    return revision.fill(await authority.timestamp(revision.digest, "SHA-256"));
   });
   const token = authority.used();
-  if (Result.isError(placed) || token === null) {
+  if (placed.isErr() || placed.value === null || token === null) {
     return notArchived(
       bytes,
       "ARCHIVE_TIMESTAMP_UNAVAILABLE",
@@ -129,7 +134,7 @@ const archive = async ({
         : "No timestamp authority issued the archival timestamp.",
     );
   }
-  const { pdf, timestamped } = placed.value;
+  const timestamped = placed.value;
 
   const assessed = await assessTimestamp({ permit, timestamp: token, trust });
   // As for the signature's timestamp, trust is reported, not required.
@@ -168,9 +173,7 @@ const archive = async ({
   if (!hasValidationMaterial(validation.material)) {
     return { status: "archived", bytes: timestamped, warnings };
   }
-  // `addTimestamp` reloaded `pdf` with the timestamped bytes, so the store
-  // lands in one more update after them.
-  const embedded = await embedValidationData(pdf, validation.material);
+  const embedded = await embedValidationData(timestamped, validation.material);
   return Result.isError(embedded)
     ? fellShort("ARCHIVE_REVOCATION_UNAVAILABLE", embedded.error.message)
     : { status: "archived", bytes: embedded.value, warnings };

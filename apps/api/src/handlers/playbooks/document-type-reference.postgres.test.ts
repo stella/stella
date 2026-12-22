@@ -345,6 +345,97 @@ if (!databaseUrl || !runPostgresTests) {
   });
 } else {
   describe("playbook document type references on Postgres", () => {
+    test.each(["delete", "rename"] as const)(
+      "a concurrent %s after the playbook check leaves one audit of the actual deleted row",
+      async (operation) => {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const db = openClient().db;
+          const contender = openClient().db;
+          const fixture = await seedFixture(db);
+          const { organizationId, userId, documentTypeId, key } = fixture;
+          const barrier = createBarrier();
+          const remove = async (safeDb: ReturnType<typeof createSafeTestDb>) =>
+            await deleteDocumentType.handler(
+              createTestHandlerContext<
+                Parameters<typeof deleteDocumentType.handler>[0]
+              >({
+                scopedDb: NO_DB,
+                session: { activeOrganizationId: organizationId },
+                user: { id: userId },
+                params: { documentTypeId },
+                safeDb,
+                audit: createAuditRecorder({
+                  organizationId,
+                  workspaceId: null,
+                  userId,
+                  request: new Request(
+                    `https://example.test/v1/document-types/${documentTypeId}`,
+                    { method: "DELETE" },
+                  ),
+                  server: null,
+                }),
+              }),
+            );
+          const pending = remove(
+            createSafeTestDb(contender, (tx) =>
+              holdDeleteReferenceCheck(tx, barrier),
+            ),
+          );
+          try {
+            await Promise.race([
+              barrier.reached,
+              pending.then(() =>
+                panic("Delete finished before the reference check"),
+              ),
+            ]);
+            const label =
+              operation === "delete" ? fixture.label : "Updated agreement";
+            if (operation === "delete") {
+              expect(await remove(createSafeTestDb(db))).toEqual({});
+            } else {
+              await db
+                .update(documentTypes)
+                .set({ label })
+                .where(eq(documentTypes.id, documentTypeId));
+            }
+            barrier.release();
+            if (operation === "delete") {
+              expect(await pending).toMatchObject({
+                code: 404,
+                response: { message: "Document type not found" },
+              });
+            } else {
+              expect(await pending).toEqual({});
+            }
+            expect(
+              await db.$count(
+                documentTypes,
+                eq(documentTypes.id, documentTypeId),
+              ),
+            ).toBe(0);
+            await expectWinnerAudit({
+              db,
+              fixture,
+              event: {
+                action: AUDIT_ACTION.DELETE,
+                resourceType: AUDIT_RESOURCE_TYPE.DOCUMENT_TYPE,
+                resourceId: documentTypeId,
+                changes: { deleted: { old: { key, label }, new: null } },
+              },
+            });
+          } finally {
+            barrier.release();
+            try {
+              await pending;
+            } finally {
+              await deleteOrganizationsForTest(db, [organizationId]);
+              await db.delete(user).where(eq(user.id, userId));
+            }
+          }
+        });
+      },
+    );
+
     for (const operation of ["create", "update"] as const) {
       for (const firstCommit of ["save", "delete"] as const) {
         test(`${operation} and delete preserve a resolvable scope when ${firstCommit} commits first`, async () => {

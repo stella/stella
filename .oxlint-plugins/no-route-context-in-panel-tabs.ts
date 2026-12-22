@@ -1,9 +1,10 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
   memberPropertyName,
   resolveImportedExpressionForEnforcement,
+  unwrapExpression,
 } from "./utils.ts";
 
 export const GLOBALLY_MOUNTED_UI = [
@@ -30,7 +31,7 @@ const ROUTE_METHODS = new Set([
 // and any statically named useRouteContext member or destructured method;
 // route API objects can originate outside this module. Dynamic property names
 // and context reads hidden inside another module are outside this detector.
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-route-context-in-panel-tabs" },
   rules: {
     "no-route-context-in-panel-tabs": {
@@ -44,31 +45,47 @@ export default eslintCompatPlugin({
       createOnce(context) {
         return {
           CallExpression(node) {
-            // Member reads are reported below, including aliases captured
-            // before the call and APIs returned directly by getRouteApi.
-            if (node.callee.type === "MemberExpression") {
-              return;
-            }
             const hook = resolveImportedExpressionForEnforcement(
               context,
               node.callee,
             );
+            // Non-useMatch member reads are reported by MemberExpression below,
+            // including aliases captured before the call and getRouteApi().*
+            if (
+              node.callee.type === "MemberExpression" &&
+              hook?.imported !== "useMatch"
+            ) {
+              return;
+            }
             if (
               hook?.source === "@tanstack/react-router" &&
               (ROUTE_METHODS.has(hook.imported) || hook.imported === "useMatch")
             ) {
               if (hook.imported === "useMatch") {
-                const options = node.arguments[0];
+                const options = unwrapExpression(node.arguments[0]);
                 // A spread may set `strict` back to true, so only a literal
                 // object without one is known to be non-strict.
                 const nonStrict =
                   options?.type === "ObjectExpression" &&
+                  Array.isArray(options.properties) &&
                   options.properties.every(
-                    (property) => property.type === "Property",
+                    (property) =>
+                      typeof property === "object" &&
+                      property !== null &&
+                      "type" in property &&
+                      property.type === "Property",
                   ) &&
                   options.properties.some(
                     (property) =>
+                      typeof property === "object" &&
+                      property !== null &&
+                      "key" in property &&
+                      "value" in property &&
                       getPropertyName(property.key) === "strict" &&
+                      typeof property.value === "object" &&
+                      property.value !== null &&
+                      "type" in property.value &&
+                      "value" in property.value &&
                       property.value.type === "Literal" &&
                       property.value.value === false,
                   );
@@ -102,4 +119,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -2228,6 +2228,9 @@ export class SidecarHost {
       const reports = shareOutputs({
         workspaceDir: message.workspaceDir,
         before: run.outputs,
+        onIncomplete: (phase, reason) => {
+          this.options.log(`output scan incomplete (${phase}): ${reason}`);
+        },
         upload: runOutputUploader({
           apiOrigin: config.apiOrigin,
           runId,

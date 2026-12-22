@@ -12,7 +12,7 @@
  * Static detection does not guarantee runtime liveness; reacquire the live
  * editor after an asynchronous boundary.
  */
-import { eslintCompatPlugin, type Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -196,7 +196,7 @@ const createResolver = (context: ScopeContext & FilenameContext) => {
   return resolve;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-unsafe-controller-editor-access" },
   rules: {
     "no-unsafe-controller-editor-access": {
@@ -256,4 +256,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

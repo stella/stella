@@ -53,11 +53,7 @@ export const createOnlineIndexHold = (): OnlineIndexHoldRef => ({
 export type OnlineIndexEbsSource =
   ConfiguredEbsConfiguration | { type: "reader"; read: () => Promise<Signal> };
 
-// Observer deadline for one concurrent maintenance statement.
-const PROJECTION_MAINTENANCE_BUDGET_MS = 45 * 60_000;
-
 export type OnlineIndexGateOptions = {
-  projectionMaintenanceBudgetMs?: number | undefined;
   lockTelemetry?: MigrationLockTelemetry;
   ebs: OnlineIndexEbsSource;
   config?: OnlineIndexConfig;
@@ -141,7 +137,6 @@ type ObservedIndexWorkOptions = {
   wait: NonNullable<OnlineIndexGateOptions["wait"]>;
   emit: (record: unknown) => void;
   cancelBackend: (pid: number) => Promise<boolean>;
-  projectionMaintenanceBudgetMs?: number | undefined;
 };
 
 const runObservedIndexWork = async ({
@@ -157,12 +152,7 @@ const runObservedIndexWork = async ({
   wait,
   emit,
   cancelBackend,
-  projectionMaintenanceBudgetMs,
 }: ObservedIndexWorkOptions) => {
-  const deadline =
-    projectionMaintenanceBudgetMs === undefined
-      ? undefined
-      : performance.now() + projectionMaintenanceBudgetMs;
   const completed = new AbortController();
   const cancellation = new AbortController();
   const assertActive = () => {
@@ -205,32 +195,13 @@ const runObservedIndexWork = async ({
   });
   const history: Signal[] = [];
   let waiting: { phase: string; since: number } | undefined;
-  let healthPollAt = deadline === undefined ? 0 : clock() + config.pollMs;
   const hasCompleted = () => completed.signal.aborted;
   const monitoring = await Result.tryPromise({
     try: async () => {
       while (!hasCompleted()) {
-        await wait(
-          deadline === undefined ? config.pollMs : Math.min(config.pollMs, 250),
-          completed.signal,
-        );
+        await wait(config.pollMs, completed.signal);
         if (hasCompleted()) {
           break;
-        }
-        if (deadline !== undefined) {
-          if (performance.now() >= deadline) {
-            cancellation.abort();
-            emit({
-              decision: "cancel",
-              reason: "Projection maintenance wall-clock budget exhausted",
-            });
-            await cancelIndexBackend(observer, pid);
-            break;
-          }
-          if (clock() < healthPollAt) {
-            continue;
-          }
-          healthPollAt = clock() + config.pollMs;
         }
         const progress = parseProgress(
           (
@@ -319,11 +290,7 @@ const runObservedIndexWork = async ({
   if (outcome.isErr()) {
     if (
       (cancellation.signal.aborted &&
-        getPgErrorCode(outcome.error) === PG_ERROR.QUERY_CANCELED &&
-        (deadline === undefined ||
-          (outcome.error instanceof Error &&
-            outcome.error.message ===
-              "canceling statement due to user request"))) ||
+        getPgErrorCode(outcome.error) === PG_ERROR.QUERY_CANCELED) ||
       outcome.error instanceof OnlineIndexCancelledError
     ) {
       return { type: "retry" as const, history };
@@ -518,7 +485,6 @@ type CreateOnlineIndexGateOptions = OnlineIndexGateOptions & {
   alsoLocks?: readonly string[] | undefined;
   name: string;
   kind: "index_build" | "index_repair";
-  boundedMaintenance?: boolean | undefined;
 };
 
 /** The observer must be a different physical session: CIC monopolizes its session. */
@@ -560,8 +526,6 @@ export const createOnlineIndexGate = ({
   alsoLocks = [],
   name,
   kind,
-  boundedMaintenance,
-  projectionMaintenanceBudgetMs = PROJECTION_MAINTENANCE_BUDGET_MS,
   config = readOnlineIndexConfig(),
   hold = createOnlineIndexHold(),
   clock = () => Temporal.Now.instant().epochMilliseconds,
@@ -717,9 +681,6 @@ export const createOnlineIndexGate = ({
         wait,
         emit,
         cancelBackend,
-        projectionMaintenanceBudgetMs: boundedMaintenance
-          ? projectionMaintenanceBudgetMs
-          : undefined,
       });
       if (outcome.type === "retry") {
         return "retry";

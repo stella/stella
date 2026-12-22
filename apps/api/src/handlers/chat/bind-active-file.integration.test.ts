@@ -22,6 +22,8 @@ import { executeRowsSafeDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
   currentDocumentFile,
   importSharepointDocument,
+  openCollabRoom,
+  openDesktopEditSession,
 } from "@/api/tests/helpers/sharepoint-documents";
 import {
   getRlsFixture,
@@ -182,6 +184,28 @@ describe("binding an automatic edit of the active file", () => {
       currentVersionId: document.versionId,
     });
   });
+
+  test.each([
+    { session: "desktop", open: openDesktopEditSession },
+    { session: "collaboration", open: openCollabRoom },
+  ])(
+    "an open $session session prevents an automatic edit offer but keeps manual review",
+    async ({ open }) => {
+      const document = await seedDocument();
+      await open(fixture, document.entityId);
+      const active = opened(document);
+      expect(await bind(active)).toEqual({
+        ...active,
+        supportsDocxEdits: false,
+        automaticEditBlock: "edit-session-open",
+      });
+      expect(await bind(active, CHAT_EDIT_APPLY_MODE.manual)).toEqual(active);
+      const other = await seedDocument();
+      expect(await bind(opened(other))).toMatchObject({
+        currentVersionId: other.versionId,
+      });
+    },
+  );
 
   test("a version written since the client read offers no automatic edit on the client's snapshot", async () => {
     const document = await seedDocument();

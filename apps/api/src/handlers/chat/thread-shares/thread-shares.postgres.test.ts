@@ -1585,6 +1585,7 @@ const rewriteTests = () => {
         "colleague",
       )(async (tx) => {
         await keepChatMessageRewriteOnTx({
+          keeping: { type: "edit-history", held: false },
           editorUserId: fixture.people.colleague,
           kind: "edit",
           recordAuditEvent: async (_tx, event) => {
@@ -1696,6 +1697,7 @@ const rewriteTests = () => {
         "owner",
       )(async (tx) => {
         await keepChatMessageRewriteOnTx({
+          keeping: { type: "edit-history", held: false },
           editorUserId: fixture.people.owner,
           kind: "regenerate",
           recordAuditEvent: async () => {
@@ -1762,6 +1764,7 @@ const rewriteTests = () => {
         )(async (tx) => {
           if (keepFirst) {
             await keepChatMessageRewriteOnTx({
+              keeping: { type: "edit-history", held: false },
               editorUserId: fixture.people.colleague,
               kind: "edit",
               recordAuditEvent: async () => {

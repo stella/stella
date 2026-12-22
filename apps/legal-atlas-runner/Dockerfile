@@ -1,5 +1,5 @@
-# Pin to digest for supply-chain integrity (oven/bun:1.4.5-slim)
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS base
+# Pin to digest for supply-chain integrity (oven/bun:1.5.0-slim)
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS base
 WORKDIR /app
 
 FROM base AS install-inputs
@@ -44,10 +44,10 @@ RUN bun build \
       --minify \
       --keep-names \
       --target bun \
-      --outdir apps/legal-atlas-runner/dist/workers \
+      --public-path /app/dist/workers/ --outdir dist/workers \
       --entry-naming pdf-worker.js \
       apps/api/src/lib/files/pdf-worker.ts
-RUN status=0; printf 'not a pdf' | bun apps/legal-atlas-runner/dist/workers/pdf-worker.js text-lines >/dev/null 2>&1 || status=$?; [ "$status" -eq 65 ] || { echo "ERROR: pdf worker smoke exited $status, expected 65" >&2; exit 1; }
+RUN status=0; printf 'not a pdf' | bun dist/workers/pdf-worker.js text-pages >/dev/null 2>&1 || status=$?; [ "$status" -eq 65 ] || { echo "ERROR: pdf worker smoke exited $status, expected 65" >&2; exit 1; }
 RUN DATABASE_URL=postgres://smoke:smoke@localhost:5432/smoke \
     S3_ENDPOINT=http://localhost \
     S3_BUCKET=smoke \
@@ -70,9 +70,9 @@ COPY --chown=stella:stella --from=builder /app/apps/legal-atlas-runner/dist/inde
 COPY --chown=stella:stella --from=builder /app/apps/legal-atlas-runner/dist/index.js.map /app/legal-atlas.js.map
 COPY --chown=stella:stella --from=builder /app/apps/legal-atlas-runner/dist/eu-ecj-refetch.js /app/eu-ecj-refetch.js
 COPY --chown=stella:stella --from=builder /app/apps/legal-atlas-runner/dist/eu-ecj-refetch.js.map /app/eu-ecj-refetch.js.map
-COPY --chown=stella:stella --from=builder /app/apps/legal-atlas-runner/dist/workers/pdf-worker.js /app/workers/pdf-worker.js
+COPY --chown=stella:stella --from=builder /app/dist/workers/ /app/dist/workers/
 # Where stella resolves its subprocess workers (see the pdf worker above).
-ENV STELLA_WORKER_DIR=/app/workers
+ENV STELLA_WORKER_DIR=/app/dist/workers
 WORKDIR /app
 USER stella
 ENTRYPOINT ["bun", "/app/legal-atlas.js"]

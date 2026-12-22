@@ -1,5 +1,6 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { requireOptionalNativeModule } from "expo";
+import { Platform } from "react-native";
 
 /** A document's file on this phone, for as long as its viewer is open. */
 export type OpenedFile = {
@@ -15,12 +16,14 @@ type DocumentFilesModule = {
     length: number,
   ) => Promise<string>;
   /** Settles when the person closes the preview. */
-  readonly preview: (uri: string) => Promise<void>;
+  readonly preview?: (uri: string) => Promise<void>;
   readonly discard: (uri: string) => void;
 };
 
-// Absent on Android, the web and a client built before the viewer.
+// Quick Look is an iOS-only capability.
 const files = requireOptionalNativeModule<DocumentFilesModule>("DocumentFiles");
+const preview = Platform.OS === "ios" ? files?.preview?.bind(files) : undefined;
+export const canPreviewFiles = () => preview !== undefined;
 
 export class DocumentDownloadError extends TaggedError(
   "DocumentDownloadError",
@@ -67,7 +70,9 @@ export const readOpenedFile = async (
   offset: number,
   length: number,
 ): Promise<string> =>
-  files === null ? "" : await files.readBase64(file.uri, offset, length);
+  files === null
+    ? panic("Missing document module")
+    : await files.readBase64(file.uri, offset, length);
 
 export class DocumentPreviewError extends TaggedError("DocumentPreviewError")<{
   message: string;
@@ -80,11 +85,16 @@ export class DocumentPreviewError extends TaggedError("DocumentPreviewError")<{
 export const previewOpenedFile = async (
   file: OpenedFile,
 ): Promise<Result<void, DocumentPreviewError>> =>
-  files === null
-    ? Result.ok(undefined)
+  preview === undefined
+    ? Result.err(
+        new DocumentPreviewError({
+          message: "System preview unavailable",
+          busy: false,
+        }),
+      )
     : await Result.tryPromise({
         try: async () => {
-          await files.preview(file.uri);
+          await preview(file.uri);
         },
         catch: (cause) =>
           new DocumentPreviewError({

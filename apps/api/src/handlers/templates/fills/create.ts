@@ -68,6 +68,7 @@ const fillToWorkspaceParamsSchema = workspaceParams({
 
 const fillToWorkspaceBodySchema = v.object({
   values: jsonObjectSchema,
+  applyLetterhead: v.exactOptional(v.boolean()),
   clauseOverrides: v.optional(
     v.pipe(v.record(v.string(), clauseBodySchema), v.maxEntries(200)),
   ),
@@ -266,6 +267,7 @@ const fillTemplateToWorkspace = createSafeHandler(
           await fillTemplateDocx({
             source,
             values: body.values,
+            applyLetterhead: body.applyLetterhead,
             scopedDb,
             organizationId,
             thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),

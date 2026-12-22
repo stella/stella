@@ -25,7 +25,8 @@ export const LEGAL_HOLD_REASON_ISSUE_CODE = "legal_hold_reason";
 export type LegalHoldView = {
   id: string;
   scope: "matter" | "entity";
-  workspaceId: string;
+  /** The held matter; null when the member cannot read the held document. */
+  workspaceId: string | null;
   entityId: string | null;
   placedAt: string;
 } & (

@@ -96,6 +96,7 @@ type DecisionPayloadTable =
   | "chatThreadCompactions"
   | "chatMessages"
   | "chatMessageRevisions"
+  | "chatSubagentRuns"
   | "chatRunLogs"
   | "chatRunLogEntries"
   | "chatMessageSearchDocuments"
@@ -139,6 +140,7 @@ export const WITHDRAWN_COPY_REGISTRY = {
       "librarySectionId",
       "entityId",
       "pageTextSha256",
+      "pdfOffsetVersion",
       "groupId",
       "kind",
       "visibility",
@@ -325,6 +327,29 @@ export const WITHDRAWN_COPY_REGISTRY = {
       content: { kind: "snapshot", projection: "chat" },
       edit: { kind: "user-text", projection: "chat" },
     },
+  },
+  chatSubagentRuns: {
+    metadata: [
+      "id",
+      "organizationId",
+      "userId",
+      "threadId",
+      "workspaceId",
+      "effort",
+      "modelId",
+      "status",
+      "leaseToken",
+      "documentScope",
+      "documentIds",
+      "refBindings",
+      "readDocumentIds",
+      "readWorkspaceIds",
+      "readAttribution",
+      "createdAt",
+      "updatedAt",
+    ],
+    decision: "transcript;threadId->chatThreads.subjectDecisionId",
+    fields: { transcript: { kind: "snapshot", projection: "chat" } },
   },
   chatRunLogs: {
     metadata: [

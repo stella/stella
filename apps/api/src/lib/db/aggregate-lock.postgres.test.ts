@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
@@ -14,6 +14,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -32,6 +33,11 @@ import {
 import type { AGGREGATE_LOCKS, AggregateName } from "./aggregate-lock";
 
 const databaseUrl = process.env["DATABASE_URL"];
+
+class SavepointFixtureRefusal extends TaggedError("SavepointFixtureRefusal")<{
+  message: string;
+}> {}
+
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
 type LockTransaction = Pick<Transaction, "execute">;
@@ -797,6 +803,64 @@ if (!databaseUrl || !enabled) {
             "objects",
           );
           expect(rows.map((row) => row["id"])).toEqual([1, 4]);
+        });
+      });
+    });
+
+    test("a typed savepoint refusal of any error type keeps the refusal, drops its effects and restores the lock history", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        await withPublicRowFixture({
+          db,
+          workspace: "present",
+          run: async ({ organizationId, workspaceId }) => {
+            const ran: string[] = [];
+            await db.transaction(async (tx) => {
+              await tx.execute(
+                sql`CREATE TEMPORARY TABLE typed_savepoint_refusal (id integer PRIMARY KEY) ON COMMIT DROP`,
+              );
+              const refusal = new SavepointFixtureRefusal({
+                message: "Fixture refused",
+              });
+              const refused = await withResultSavepoint(tx, async (child) => {
+                await child.execute(
+                  sql`INSERT INTO typed_savepoint_refusal VALUES (1)`,
+                );
+                expect(
+                  await withAggregateLock({
+                    aggregate: "workspace",
+                    mode: "update",
+                    id: { id: workspaceId, organizationId },
+                    tx: child,
+                  }),
+                ).toEqual({ status: "locked" });
+                afterCommit(() => {
+                  ran.push("refused effect");
+                });
+                return Result.err(refusal);
+              });
+              expect(refused.isErr() && refused.error).toBe(refusal);
+              // The rolled-back savepoint's workspace lock left the history,
+              // so the lower-ranked organization lock is in order again.
+              expect(
+                await withAggregateLock({
+                  aggregate: "organization",
+                  mode: "update",
+                  id: organizationId,
+                  tx,
+                }),
+              ).toEqual({ status: "locked" });
+              afterCommit(() => {
+                ran.push("committed effect");
+              });
+              const rows = await tx.execute(
+                sql`SELECT id FROM typed_savepoint_refusal`,
+                "objects",
+              );
+              expect(rows).toEqual([]);
+            });
+            expect(ran).toEqual(["committed effect"]);
+          },
         });
       });
     });

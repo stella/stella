@@ -9,6 +9,7 @@ import { sql } from "drizzle-orm";
 import { open, rename, rm } from "node:fs/promises";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
 import { Temporal } from "@stll/time";
 
 import { reviewTextEligibleSql } from "@/api/handlers/case-law/polarity/reviews";
@@ -850,7 +851,7 @@ const planReviewedLabels = (
     current.map(({ label, state }) => [label.index, state]),
   );
   const settled = settleDuplicateLabels(current.map(({ label }) => label));
-  refused.push(...settled.settled);
+  pushEach(refused, settled.settled);
   for (const label of settled.labels) {
     const state = stateByIndex.get(label.index);
     if (state === undefined) {
@@ -1066,8 +1067,8 @@ const decideReviewedLabels = async ({
         await tx.execute(reviewedLabelStateStatement(labels, currentDomain)),
       ),
     );
-    planned.accepted.push(...current.accepted);
-    planned.refused.push(...current.refused);
+    pushEach(planned.accepted, current.accepted);
+    pushEach(planned.refused, current.refused);
   }
   return {
     settled: [...parsed.invalid, ...resolved.invalid],

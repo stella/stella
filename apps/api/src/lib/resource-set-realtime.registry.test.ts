@@ -43,7 +43,6 @@ const UNCLASSIFIED_WRITE_CAPABILITIES: readonly string[] = [
   "contacts.delete",
   "contacts.import",
   "contacts.update",
-  "document-translations.runs.create",
   "document-types.create",
   "document-types.delete",
   "document-types.reorder",

@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { pushEach } from "@stll/collections";
 import type {
   BlockContent,
   Endnote,
@@ -102,7 +103,18 @@ const IMPLICIT_DIVISION_HEADING_PATTERN =
   /^(?:chapter|part|title|subtitle|book|division|subdivision|subchapter|schedule|appendix|annex|volume|vol\.|kapitel|teil|buch|abschnitt|unterabschnitt|anhang|chapitre|partie|titre|sous-titre|livre|annexe|libro|título|capítulo|sección|parte|anexo|titolo|capo|sezione|allegato|seção|boek|afdeling|hoofdstuk|avdelning|kapittel|afsnit|kapitola|část|hlava|díl|oddíl|pododdíl|kniha|příloha|część|księga|tytuł|dział|rozdział|załącznik|rész|könyv|cím|fejezet|melléklet|osa|peatükk|jagu|skyrius|skirsnis|nodaļa|sadaļa|الباب|الفصل|القسم|الكتاب|الفرع|الملحق)\s+(?:\p{Nd}+|[ivxlcdm]+|\p{L}+)/iu;
 
 const IMPLICIT_PROVISION_HEADING_PATTERN =
-  /^(?:§§?\s*\p{Nd}+[a-z]?|art\.?\s*\p{Nd}+[a-z]?|article\s+\p{Nd}+[a-z]?|artikel\s+\p{Nd}+[a-z]?|articolo\s+\p{Nd}+[a-z]?|artículo\s+\p{Nd}+[a-z]?|artigo\s+\p{Nd}+[a-z]?|artykuł\s+\p{Nd}+[a-z]?|čl\.?\s*\p{Nd}+[a-z]?|článek\s+\p{Nd}+[a-z]?|článok\s+\p{Nd}+[a-z]?|section\s+\p{Nd}+[a-z]?|sec\.?\s*\p{Nd}+[a-z]?|ss?\.\s*\p{Nd}+[a-z]?|rule\s+\p{Nd}+[a-z]?|order\s+\p{Nd}+[a-z]?|regulation\s+\p{Nd}+[a-z]?|reg\.?\s*\p{Nd}+[a-z]?|clause\s+\p{Nd}+[a-z]?|المادة\s+\p{Nd}+)(?:\b|\s|$|(?=\p{P}))/iu;
+  /^(?:§§?\s*\p{Nd}+[a-z]{0,3}|art\.?\s*\p{Nd}+[a-z]?|article\s+\p{Nd}+[a-z]?|artikel\s+\p{Nd}+[a-z]?|articolo\s+\p{Nd}+[a-z]?|artículo\s+\p{Nd}+[a-z]?|artigo\s+\p{Nd}+[a-z]?|artykuł\s+\p{Nd}+[a-z]?|čl\.?\s*\p{Nd}+[a-z]?|článek\s+\p{Nd}+[a-z]?|článok\s+\p{Nd}+[a-z]?|section\s+\p{Nd}+[a-z]?|sec\.?\s*\p{Nd}+[a-z]?|ss?\.\s*\p{Nd}+[a-z]?|rule\s+\p{Nd}+[a-z]?|order\s+\p{Nd}+[a-z]?|regulation\s+\p{Nd}+[a-z]?|reg\.?\s*\p{Nd}+[a-z]?|clause\s+\p{Nd}+[a-z]?|المادة\s+\p{Nd}+)(?:\b|\s|$|(?=\p{P}))/iu;
+
+export const isLegalDivisionHeadingText = (text: string): boolean =>
+  IMPLICIT_DIVISION_HEADING_PATTERN.test(text);
+
+/** Standalone labels can be followed by a separate title at the same outline level. */
+export const isDocxHeadingLabel = (text: string): boolean =>
+  /^(?:\p{Nd}+(?:\.\p{Nd}+)*\.?|[IVXLCDM]+\.|\p{Nd}+\/\p{Nd}{4}\s+\p{L}+\.)$/u.test(
+    text,
+  ) ||
+  IMPLICIT_PROVISION_HEADING_PATTERN.exec(text)?.[0].trim() === text ||
+  IMPLICIT_DIVISION_HEADING_PATTERN.exec(text)?.[0] === text;
 
 const clampHeadingLevel = (raw: number): HeadingLevel => {
   if (raw <= 1) {
@@ -317,35 +329,29 @@ export const extractDocxParagraphInlines = (
 ): Inline[] => {
   const inlines: Inline[] = [];
 
-  const visit = (items: readonly InlineContent[]): void => {
+  const visit = (items: readonly InlineContent[], target: Inline[]): void => {
     for (const item of items) {
       switch (item.type) {
         case "run":
-          inlines.push(...extractRunInlines(item, noteRefs, noteLabels));
+          pushEach(target, extractRunInlines(item, noteRefs, noteLabels));
           break;
         case "hyperlink": {
           const childInlines: Inline[] = [];
-          for (const child of item.children) {
-            if (child.type === "run") {
-              childInlines.push(
-                ...extractRunInlines(child, noteRefs, noteLabels),
-              );
-            }
-          }
+          visit(item.children, childInlines);
           if (childInlines.length > 0 && item.href) {
-            inlines.push({
+            target.push({
               type: "link",
               href: item.href,
               children: childInlines,
             });
           } else {
-            inlines.push(...childInlines);
+            pushEach(target, childInlines);
           }
           break;
         }
         case "complexField":
           for (const run of item.fieldResult) {
-            inlines.push(...extractRunInlines(run, noteRefs, noteLabels));
+            pushEach(target, extractRunInlines(run, noteRefs, noteLabels));
           }
           break;
         case "simpleField":
@@ -353,16 +359,16 @@ export const extractDocxParagraphInlines = (
         case "inlineWrapper":
         case "insertion":
         case "moveTo":
-          visit(item.content);
+          visit(item.content, target);
           break;
         case "mathEquation":
           if (item.plainText) {
-            inlines.push({ type: "text", text: item.plainText });
+            target.push({ type: "text", text: item.plainText });
           }
           break;
         case "preservedInline":
           if (item.text) {
-            inlines.push({ type: "text", text: item.text });
+            target.push({ type: "text", text: item.text });
           }
           break;
         case "deletion":
@@ -384,7 +390,7 @@ export const extractDocxParagraphInlines = (
     }
   };
 
-  visit(paragraph.content);
+  visit(paragraph.content, inlines);
   return inlines;
 };
 
@@ -400,7 +406,7 @@ export const flattenDocxBlockContent = (
         break;
       case "blockSdt":
       case "blockCustomXml":
-        result.push(...flattenDocxBlockContent(item.content));
+        pushEach(result, flattenDocxBlockContent(item.content));
         break;
       case "preservedBlock":
       case "bookmarkStart":
@@ -504,7 +510,7 @@ export const convertDocxTableToBlock = ({
         if (pIndex > 0 && cellInlines.length > 0) {
           cellInlines.push({ type: "line-break" });
         }
-        cellInlines.push(...part);
+        pushEach(cellInlines, part);
       }
       cells.push({
         inlines: cellInlines,
@@ -612,7 +618,7 @@ export const inferImplicitLegalHeadingLevel = (
   ) {
     return null;
   }
-  if (IMPLICIT_DIVISION_HEADING_PATTERN.test(plainText)) {
+  if (isLegalDivisionHeadingText(plainText)) {
     return 1;
   }
   if (isLegalProvisionHeadingText(plainText)) {

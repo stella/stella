@@ -1,6 +1,6 @@
 {
   "name": "@stll/workspace-ui",
-  "version": "0.27.17",
+  "version": "0.27.24",
   "description": "Reusable workspace presentation components and view helpers for Stella.",
   "keywords": [
     "calculations",
@@ -58,10 +58,10 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "bun --bun tsdown",
+    "build": "rm -rf dist && bun ../../scripts/build-ui-library.ts",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/workspace-ui",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/workspace-ui",
     "prepack": "bun run build",
@@ -77,7 +77,7 @@
     "use-intl": "catalog:"
   },
   "devDependencies": {
-    "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",
+    "@atlaskit/pragmatic-drag-and-drop": "^4.0.1",
     "@atlaskit/pragmatic-drag-and-drop-hitbox": "^3.0.0",
     "@base-ui/react": "catalog:",
     "@stll/property-testing": "workspace:*",
@@ -89,12 +89,10 @@
     "fast-check": "catalog:",
     "react": "catalog:react19",
     "react-dom": "catalog:react19",
-    "tailwindcss": "catalog:",
-    "tsdown": "catalog:",
-    "tsrs": "catalog:"
+    "tailwindcss": "catalog:"
   },
   "peerDependencies": {
-    "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",
+    "@atlaskit/pragmatic-drag-and-drop": "^4.0.1",
     "@atlaskit/pragmatic-drag-and-drop-hitbox": "^3.0.0",
     "@base-ui/react": "^1.7.0",
     "@tanstack/react-table": "^9.1.2",

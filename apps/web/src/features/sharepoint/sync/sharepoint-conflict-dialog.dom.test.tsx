@@ -550,11 +550,28 @@ test("a conflict settled elsewhere leaves nothing to decide", async () => {
 
 const EDITOR_ENTITY_ID = "019a0000-0000-7000-8000-000000000003";
 
+const { holdSharepointSave } = await import("./sharepoint-save-underway");
+const { sharepointLinkOptions } = await import("../sharepoint-queries");
+
 const mountEditorNotice = (status: string) => {
+  let syncedVersionId = "version-before";
+  const reads: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       const { pathname } = new URL(request.url);
+      if (
+        pathname.endsWith(
+          `/entities/${WORKSPACE_ID}/entity/${EDITOR_ENTITY_ID}/versions`,
+        )
+      ) {
+        reads.push(pathname);
+        return Response.json({
+          versions: [],
+          currentVersionId: "version-after",
+          olderCursor: null,
+        });
+      }
       if (pathname.endsWith("/sharepoint/connection")) {
         return Response.json({
           connection: {
@@ -582,6 +599,7 @@ const mountEditorNotice = (status: string) => {
             webUrl: "https://contoso.sharepoint.com/Engagement%20letter.docx",
             mode: SHAREPOINT_FILE_LINK_MODE.synced,
             syncUserId: "user",
+            syncedVersionId,
             status,
             seenAt: "2026-12-01T09:00:00Z",
             observedAt: "2026-12-07T09:00:00Z",
@@ -634,11 +652,40 @@ const mountEditorNotice = (status: string) => {
       </IntlProvider>
     </QueryClientProvider>,
   );
+  return {
+    reads,
+    confirmDelivery: async () => {
+      syncedVersionId = "version-after";
+      await queryClient.invalidateQueries({
+        queryKey: sharepointLinkOptions({
+          workspaceId: WORKSPACE_ID,
+          entityId: EDITOR_ENTITY_ID,
+        }).queryKey,
+      });
+    },
+  };
 };
 
 test("a linked file changed in SharePoint is announced while no conflict is open", async () => {
-  mountEditorNotice(SHAREPOINT_FILE_LINK_STATUS.remoteAhead);
+  const server = mountEditorNotice(SHAREPOINT_FILE_LINK_STATUS.remoteAhead);
 
   expect(await screen.findByText(copy.changedInSharepoint)).toBeDefined();
   expect(screen.queryByText(copy.notice)).toBeNull();
+  expect(server.reads).toEqual([]);
+});
+
+test("reopening a linked document shows an unsent version until SharePoint confirms it", async () => {
+  const server = mountEditorNotice(SHAREPOINT_FILE_LINK_STATUS.inSync);
+  const warning = messages.sharepoint.link.status.notInSharepoint;
+  expect(await screen.findByText(warning)).toBeDefined();
+  const release = await act(() => holdSharepointSave(EDITOR_ENTITY_ID));
+  try {
+    await waitFor(() => expect(screen.queryAllByText(warning).length).toBe(0));
+  } finally {
+    act(release);
+  }
+  expect(await screen.findByText(warning)).toBeDefined();
+  await act(server.confirmDelivery);
+  await waitFor(() => expect(screen.queryAllByText(warning).length).toBe(0));
+  expect(server.reads).toHaveLength(1);
 });

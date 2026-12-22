@@ -6,6 +6,8 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
 
+import type { ProposedDocxInput } from "./tool-approval-card.logic";
+
 GlobalRegistrator.register({ url: "https://app.example.test" });
 const { act, cleanup, render, waitFor } =
   await import("@testing-library/react");
@@ -314,7 +316,7 @@ test("an approved call its turn ended before it started shows as stopped, as its
 
 const renderDocxEditApproval = (
   locale: "en" | "cs",
-  input: { operations: unknown[] },
+  input: ProposedDocxInput,
 ) => {
   const catalog = locale === "cs" ? czech : messages;
   installReadyTranslators(locale, catalog);
@@ -345,6 +347,7 @@ const renderDocxEditApproval = (
 
 test("a document edit approval is worded in the reader's language", () => {
   const { queryClient, view } = renderDocxEditApproval("cs", {
+    documentVersion: "v1",
     operations: [
       { type: "replaceBlock", blockId: "707C9911", text: "Nové znění." },
       { type: "deleteBlock", blockId: "707C9911" },
@@ -363,6 +366,7 @@ test("a document edit approval is worded in the reader's language", () => {
 test("a document edit approval says what changes, never a block id", () => {
   const blockId = "707C9911";
   const input = {
+    documentVersion: "v1",
     operations: [
       {
         type: "replaceBlock",

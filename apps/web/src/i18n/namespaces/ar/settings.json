@@ -227,6 +227,35 @@
       "newApiKeyDescription": "سيحل هذا محل المفتاح المحفوظ عند حفظ التغييرات.",
       "noModelResults": "لا توجد نماذج معروضة مطابقة",
       "noProviders": "لم تُضف أي مفاتيح مزوّدين بعد.",
+      "openAICompatible": {
+        "addModel": "إضافة نموذج",
+        "checkFailed": "لم يجتز الخادم الفحص. راجع عنوان URL الأساسي والمفتاح والنماذج.",
+        "contextWindowFor": "نافذة السياق لـ {model} بالرموز المميزة",
+        "contextWindowInvalid": "أدخل نافذة السياق لـ {model} من {min} إلى {max} رمزًا مميزًا.",
+        "endpointHint": "جذر واجهة API للخادم، وينتهي بـ /v1. لا يمكن الوصول إلى خادم على شبكة خاصة إلا في نسخة مستضافة ذاتيًا يسمح مشغّلها بعنوانه.",
+        "keyOptional": "مفتاح API اختياري. اتركه فارغًا إذا كان الخادم لا يتطلب مفتاحًا.",
+        "keyRemovedOnSave": "يؤدي الحفظ مع ترك حقل المفتاح فارغًا إلى إزالة المفتاح المحفوظ.",
+        "modelDuplicate": "{model} موجود في القائمة بالفعل.",
+        "modelIdPlaceholder": "معرّف النموذج",
+        "modelInvalid": "يبدأ معرّف النموذج بحرف أو رقم، ولا يحتوي إلا على أحرف وأرقام والرموز . _ : / @ + -، بحد أقصى 256 حرفًا.",
+        "modelLimit": "القائمة ممتلئة. أزل نموذجًا لإضافة آخر.",
+        "models": "النماذج على هذا الخادم",
+        "modelsHint": "أدخل معرّف كل نموذج تمامًا كما يدرجه الخادم.",
+        "needsValidation": "لم يعد عنوان هذا الخادم مسموحًا به. أدخل عنوان URL أساسيًا مسموحًا به واحفظ للتحقق منه. حتى ذلك الحين، تفشل طلبات الذكاء الاصطناعي إلى هذا الخادم.",
+        "noModels": "لم تُضف أي نماذج بعد.",
+        "provider": "خادم متوافق مع OpenAI",
+        "replyStart": {
+          "answer": "يبدأ بالإجابة",
+          "reasoning": "يبدأ بالاستدلال"
+        },
+        "replyStartFor": "أين يبدأ {model} ردّه",
+        "replyStartHint": "تفتح بعض نماذج الاستدلال كتلة الاستدلال داخل الموجّه نفسه، لذا تبدأ ردودها بالاستدلال.",
+        "toolCalling": {
+          "supported": "يستدعي الأدوات",
+          "unsupported": "لا يستدعي الأدوات"
+        },
+        "toolCallingFor": "استدعاء الأدوات في {model}"
+      },
       "openaiInsufficientQuota": "تحقق من ميزانية مشروع OpenAI وفوترة API. أضف رصيدًا أو ارفع الحد المعني، ثم حاول مرة أخرى.",
       "openaiProjectOrganizationMismatch": "استخدم مفتاح API من مشروع OpenAI والمؤسسة المطلوبين. تحقق من إعدادات الوصول إليهما، ثم حاول مرة أخرى.",
       "openrouterNoCredits": "أضف رصيدًا في قسم الفوترة في OpenRouter، ثم حاول مرة أخرى.",
@@ -614,7 +643,12 @@
       "privateCredentialOnly": "بيانات اعتماد خاصة فقط",
       "searchPlaceholder": "ابحث في الاتصالات",
       "title": "الاتصالات",
-      "turnedOff": "متوقف"
+      "turnedOff": "متوقف",
+      "writePolicyAllowWrites": "السماح بالكتابة",
+      "writePolicyAskBeforeWriting": "السؤال قبل الكتابة",
+      "writePolicyLabel": "صلاحية الكتابة لـ {name}",
+      "writePolicyReadOnly": "للقراءة فقط",
+      "writePolicyUpdateError": "تعذر تحديث صلاحية الكتابة"
     },
     "organization": {
       "activeMembers": "الأعضاء النشطون",
@@ -987,7 +1021,6 @@
           "certificateLoaded": "تم الاستيراد",
           "clientIdLabel": "معرف العميل (Client ID)",
           "clientSecretLabel": "سر العميل (Client Secret)",
-          "importPhotos": "استيراد صور الملف الشخصي عند تسجيل الدخول لأول مرة (User.Read)",
           "connectionCheck": "يجب أن تكون لدى موفر الهوية هذه القيم تمامًا. فهي تتضمن معرّف هذا الاتصال، الذي يحتفظ به الإعداد المتابَع من رابط مسؤول آخر.",
           "connectionIdLabel": "معرّف الاتصال",
           "discoveryEndpointLabel": "نقطة نهاية الاكتشاف (اختياري)",
@@ -1002,6 +1035,7 @@
           "idpCertLabel": "شهادة توقيع X.509 (PEM)",
           "idpEntityIdLabel": "Entity ID لموفر الهوية",
           "idpSignInUrlLabel": "رابط تسجيل الدخول لدى موفر الهوية",
+          "importPhotos": "استيراد صور الملف الشخصي عند تسجيل الدخول لأول مرة (User.Read)",
           "issuerLabel": "رابط المُصدر (Issuer URL)",
           "keepPrevious": "الاحتفاظ بالبيانات السابقة",
           "load": "استيراد",

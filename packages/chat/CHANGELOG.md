@@ -1,5 +1,98 @@
 # @stll/chat
 
+## 0.6.65
+
+### Patch Changes
+
+- Updated dependencies [[`5dded1a`](https://github.com/stella/stella/commit/5dded1a20594eaab95ad63eee2273f665ea36951)]:
+  - @stll/ui@0.125.0
+
+## 0.6.64
+
+### Patch Changes
+
+- Updated dependencies [[`e99d459`](https://github.com/stella/stella/commit/e99d4593f9c334ef5c14898ab98ae5aba6e37041), [`e3ad295`](https://github.com/stella/stella/commit/e3ad2951d940dd1748154db41c6b4187af426143)]:
+  - @stll/ai-catalog@0.30.0
+
+## 0.6.63
+
+### Patch Changes
+
+- [#11930](https://github.com/stella/stella/pull/11930) [`0dddcf5`](https://github.com/stella/stella/commit/0dddcf53dcfa86de14f0aea7669f355abf361ff0) Thanks [@dependabot](https://github.com/apps/dependabot)! - Refresh Lucide icons, drag autoscroll, and chat link parsing dependencies.
+- Updated dependencies [[`0dddcf5`](https://github.com/stella/stella/commit/0dddcf53dcfa86de14f0aea7669f355abf361ff0)]:
+  - @stll/ui@0.124.6
+
+## 0.6.62
+
+### Patch Changes
+
+- Updated dependencies [[`7047de6`](https://github.com/stella/stella/commit/7047de6e58a32461f731aaf2fe6f5b9abd31da7a)]:
+  - @stll/ai-catalog@0.29.0
+
+## 0.6.61
+
+### Patch Changes
+
+- Updated dependencies [[`599cbc5`](https://github.com/stella/stella/commit/599cbc5f0be826fe540e2878d84b16c0db2c4d04), [`9d6ff6a`](https://github.com/stella/stella/commit/9d6ff6aa6544315a0761a2123c57bb3d90f61bad)]:
+  - @stll/ai-catalog@0.28.0
+  - @stll/html@0.3.0
+
+## 0.6.60
+
+### Patch Changes
+
+- [#11766](https://github.com/stella/stella/pull/11766) [`83d0310`](https://github.com/stella/stella/commit/83d0310b6b026430c8736c5ead149bf1469f2dca) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update the chat link parser to `linkify-it` 6.1.2.
+
+## 0.6.59
+
+### Patch Changes
+
+- [#11725](https://github.com/stella/stella/pull/11725) [`c28a4f0`](https://github.com/stella/stella/commit/c28a4f067429c28194b718def0f480ac9b369f2a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh fuzzy search, DOCX processing, link detection and icon dependencies. The UI packages now require @atlaskit/pragmatic-drag-and-drop 4.0.1 or later within version 4.
+- Updated dependencies [[`c28a4f0`](https://github.com/stella/stella/commit/c28a4f067429c28194b718def0f480ac9b369f2a)]:
+  - @stll/ui@0.124.2
+
+## 0.6.58
+
+### Patch Changes
+
+- [#11654](https://github.com/stella/stella/pull/11654) [`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build the ESM entry points and their TypeScript declarations with Bun 1.5.
+- Updated dependencies [[`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999)]:
+  - @stll/html@0.2.1
+  - @stll/ai-catalog@0.27.1
+  - @stll/ui@0.124.1
+
+## 0.6.57
+
+### Patch Changes
+
+- Updated dependencies [[`52f2ea8`](https://github.com/stella/stella/commit/52f2ea8d2efd5209055d3e49955dac263f42713d), [`c0a6c8f`](https://github.com/stella/stella/commit/c0a6c8fdb9e0c79c9e611c5ae083920ae4b6f186)]:
+  - @stll/ui@0.124.0
+
+## 0.6.56
+
+### Patch Changes
+
+- Updated dependencies [[`0f4b9ab`](https://github.com/stella/stella/commit/0f4b9ab16bc7e2e439f369d1fa8b129280f2aa8b)]:
+  - @stll/ui@0.123.0
+
+## 0.6.55
+
+### Patch Changes
+
+- Updated dependencies [[`d8a0864`](https://github.com/stella/stella/commit/d8a0864df63f12f1a86cae01eb4e73408519b372), [`27c7b0b`](https://github.com/stella/stella/commit/27c7b0b615b8f0f5be7ff7550a727e91d607faab), [`fa7eb50`](https://github.com/stella/stella/commit/fa7eb5011643dd0117d4362038a11367e7264d1d)]:
+  - @stll/ui@0.122.0
+  - @stll/ai-catalog@0.27.0
+
+## 0.6.54
+
+### Patch Changes
+
+- [#11556](https://github.com/stella/stella/pull/11556) [`d77bdd3`](https://github.com/stella/stella/commit/d77bdd35b71bb6e0eb0fb3fe072c4ceb8547d087) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `htmlToMarkdown` numbers an ordered list from its `start` attribute and keeps the lettered or Roman labels its `type` attribute asks for.
+- Updated dependencies [[`d77bdd3`](https://github.com/stella/stella/commit/d77bdd35b71bb6e0eb0fb3fe072c4ceb8547d087), [`333b930`](https://github.com/stella/stella/commit/333b930fb4044d8ac9c49c16648ce66c1da384d9), [`9e06b02`](https://github.com/stella/stella/commit/9e06b02a691876feac9ebb16caeaa3f9d0136c15)]:
+  - @stll/html@0.2.0
+  - @stll/ui@0.121.0
+  - @stll/ai-catalog@0.26.0
+
 ## 0.6.53
 
 ### Patch Changes

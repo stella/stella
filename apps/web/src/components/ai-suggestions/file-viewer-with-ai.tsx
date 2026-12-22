@@ -9,13 +9,16 @@ import { DockedComposerPending } from "@/components/chat/docked-composer";
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
 
 import { FileChatOverlayBoundary } from "./file-chat-overlay-boundary";
-import { FILE_CHAT_OVERLAY_ACTIVATION } from "./file-viewer-with-ai-config";
+import {
+  FILE_CHAT_OVERLAY_ACTIVATION,
+  FileReviewBarEntity,
+} from "./file-viewer-with-ai-config";
 import type { FileChatOverlayActivation } from "./file-viewer-with-ai-config";
 import type { FileViewerWithAIProps } from "./file-viewer-with-ai.impl";
 
 // The actual implementation pulls in `host.tsx`, `file-chat-overlay.tsx`,
-// and ultimately `@stll/folio-react`'s AI-suggestion helpers (applySuggestions,
-// resolveSuggestionAnchor, citation/decoration meta setters). Keeping
+// and ultimately `@stll/folio-react`'s AI-suggestion helpers
+// (resolveSuggestionAnchor, citation/decoration meta setters). Keeping
 // it behind `lazy()` is what stops the Folio editor + Yjs + utif2 graph
 // (~490 KB gz) from being preloaded on the homepage. The wrapper just
 // keeps the file viewer mounted while the AI overlay chunk is in flight,
@@ -50,6 +53,7 @@ const ACTIVATION_FLOATS_COMPOSER = {
 } as const satisfies Record<FileChatOverlayActivation, boolean>;
 
 export const FileViewerWithAI = ({
+  activeSkillFile,
   overlayActivation = FILE_CHAT_OVERLAY_ACTIVATION.active,
   workspaceId,
   chatThreadId,
@@ -68,11 +72,14 @@ export const FileViewerWithAI = ({
   presets,
   requestDocxEditMode,
   children,
+  fileReviewBar,
 }: FileViewerWithAIProps) => {
   const overlayIsActive =
     overlayActivation === FILE_CHAT_OVERLAY_ACTIVATION.active;
   const overlayKey = [
     chatThreadId ?? "mapped-file-chat",
+    activeSkillFile?.skillId ?? "",
+    activeSkillFile?.path ?? "",
     workspaceId ?? "",
     activeFile?.entityId ?? "",
     activeFile?.fileFieldId ?? "",
@@ -107,6 +114,7 @@ export const FileViewerWithAI = ({
         data-file-viewer-root="true"
       >
         {children}
+        {fileReviewBar}
         {overlayActivation === FILE_CHAT_OVERLAY_ACTIVATION.gated && (
           // Its own boundary, not the active overlay's: a rejected chunk here
           // would otherwise climb to whichever ancestor catches first and take
@@ -144,27 +152,30 @@ export const FileViewerWithAI = ({
             overlayKey={overlayKey}
             pending={<DockedComposerPending surface="chat" />}
           >
-            <LazyFileChatOverlayHost
-              activeExternal={activeExternal}
-              activeDraft={activeDraft}
-              activeFile={activeFile}
-              activeLegal={activeLegal}
-              chatThreadId={activeChatThreadId}
-              docxComments={docxComments}
-              docxEditable={docxEditable}
-              docxEditSafety={docxEditSafety}
-              docxEditorRef={docxEditorRef}
-              key={overlayKey}
-              onChatThreadIdChange={(threadId) => {
-                setOverlayThread({ overlayKey, threadId });
-                onChatThreadIdChange?.(threadId);
-              }}
-              onActiveDraftChatBound={onActiveDraftChatBound}
-              onDocxCommentsChange={onDocxCommentsChange}
-              presets={presets}
-              requestDocxEditMode={requestDocxEditMode}
-              workspaceId={workspaceId}
-            />
+            <FileReviewBarEntity value={fileReviewBar?.props.entityId ?? null}>
+              <LazyFileChatOverlayHost
+                activeSkillFile={activeSkillFile}
+                activeExternal={activeExternal}
+                activeDraft={activeDraft}
+                activeFile={activeFile}
+                activeLegal={activeLegal}
+                chatThreadId={activeChatThreadId}
+                docxComments={docxComments}
+                docxEditable={docxEditable}
+                docxEditSafety={docxEditSafety}
+                docxEditorRef={docxEditorRef}
+                key={overlayKey}
+                onChatThreadIdChange={(threadId) => {
+                  setOverlayThread({ overlayKey, threadId });
+                  onChatThreadIdChange?.(threadId);
+                }}
+                onActiveDraftChatBound={onActiveDraftChatBound}
+                onDocxCommentsChange={onDocxCommentsChange}
+                presets={presets}
+                requestDocxEditMode={requestDocxEditMode}
+                workspaceId={workspaceId}
+              />
+            </FileReviewBarEntity>
           </FileChatOverlayBoundary>
         )}
         {docxEditorRef !== undefined && <DocxHorizontalScrollbar />}

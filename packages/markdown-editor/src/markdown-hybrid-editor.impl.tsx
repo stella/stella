@@ -15,9 +15,8 @@ import { panic } from "better-result";
 // Gecko do not ship yet. The polyfill installs itself only when the API is
 // missing, so Chromium keeps the native path.
 import "@neftaly/editcontext-polyfill";
-import { useDebouncedCallback } from "use-debounce";
 
-import { useExternalSyncEffect } from "@stll/ui/effects";
+import { useDebouncedCallback, useExternalSyncEffect } from "@stll/ui/effects";
 import { COMMENT_MARK, textMarkBoxClass } from "@stll/ui/text-mark";
 import { useLatest } from "@stll/ui/use-latest";
 import { cn } from "@stll/ui/utils";
@@ -53,6 +52,8 @@ export type MarkdownSelection = {
 };
 
 export type MarkdownHybridEditorHandle = {
+  /** Inspect pending edits without flushing or locking the editor. */
+  currentMarkdown: () => string;
   /** Flush the current source and lock input before publication begins. */
   captureForSave: () => string;
   /** Replace the source without allowing a pending edit to reappear later. */
@@ -159,6 +160,7 @@ export const MarkdownHybridEditor = ({
   const openLink = useLatest(onOpenLink);
   const [mountChoices] = useState(() => ({ allowsImageSource }));
   useImperativeHandle(ref, () => ({
+    currentMarkdown: () => model.sourceText.get().value,
     captureForSave: () => {
       hostReadOnly.set(true, undefined);
       model.readonlyMode.set(true, undefined);
@@ -337,21 +339,21 @@ export const MarkdownHybridEditor = ({
       .filter(({ start, end }) => start >= 0 && start < end && end <= length)
       .map(({ start, end }) => view.rangeRects(OffsetRange.fromTo(start, end)));
     const paint = createEffect((reader) => {
-      layer.replaceChildren(
-        ...ranges.flatMap((range) =>
-          range.read(reader).map((rect) => {
-            const mark = layer.ownerDocument.createElement("span");
-            mark.className = cn("absolute", textMarkBoxClass(COMMENT_MARK));
-            Object.assign(mark.style, {
-              left: `${String(rect.x)}px`,
-              top: `${String(rect.y)}px`,
-              width: `${String(rect.width)}px`,
-              height: `${String(rect.height)}px`,
-            });
-            return mark;
-          }),
-        ),
-      );
+      const marks = layer.ownerDocument.createDocumentFragment();
+      for (const range of ranges) {
+        for (const rect of range.read(reader)) {
+          const mark = layer.ownerDocument.createElement("span");
+          mark.className = cn("absolute", textMarkBoxClass(COMMENT_MARK));
+          Object.assign(mark.style, {
+            left: `${String(rect.x)}px`,
+            top: `${String(rect.y)}px`,
+            width: `${String(rect.width)}px`,
+            height: `${String(rect.height)}px`,
+          });
+          marks.append(mark);
+        }
+      }
+      layer.replaceChildren(marks);
     });
     return () => {
       paint.dispose();

@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-import { PDF, PdfArray, PdfName, PdfNumber } from "@libpdf/core";
 import { Result } from "better-result";
 
 import { Button } from "@stll/ui/button";
@@ -16,6 +15,9 @@ import { detached } from "@/lib/detached";
 import { destroyPDFDocument } from "@/lib/pdf/pdf-cleanup";
 import { loadPDF } from "@/lib/pdf/pdf-loader";
 import type { PDFDocument } from "@/lib/pdf/pdf-loader";
+
+import cropUrl from "./page-crop.pdf?url&inline";
+import { pdfFixtureBytes } from "./pdf-fixture";
 
 const POINTS_PER_MM = 72 / 25.4;
 const PREFILL = { top: 10, right: 15, bottom: 20, left: 25 };
@@ -38,44 +40,15 @@ export const PageCropPlayground = () => {
     detached(
       (async () => {
         const result = await Result.tryPromise(async () => {
-          const pdf = PDF.create();
-          for (const [index, scale] of [1, 0.5].entries()) {
-            const width = 210 * scale * POINTS_PER_MM;
-            const height = 297 * scale * POINTS_PER_MM;
-            const page = pdf.addPage({
-              width: width + 40,
-              height: height + 40,
-            });
-            // The visible source starts away from the MediaBox origin, while
-            // its physical dimensions remain exactly A4 and half-sized A4.
-            page.dict.set(
-              PdfName.of("CropBox"),
-              PdfArray.of(
-                ...[20, 20, 20 + width, 20 + height].map((value) =>
-                  PdfNumber.of(value),
-                ),
-              ),
-            );
-            page.setRotation(index === 0 ? 0 : 90);
-            page.drawText(`Crop fixture ${index + 1}`, {
-              x: 45,
-              y: height - 35,
-              size: 14,
-            });
-            page.drawText("Visible source content", {
-              x: 45,
-              y: height / 2,
-              size: 12,
-            });
-          }
-          const bytes = await pdf.save();
+          // A4 and half A4 with inset CropBoxes. The second page turns 90 degrees.
+          const bytes = pdfFixtureBytes(cropUrl);
           const loaded = (
             await loadPDF({
               fileId: "page-crop-fixture",
               pageSource: "portfolio",
-              buffer: new Uint8Array(bytes).buffer,
+              buffer: bytes,
             })
-          ).unwrap("The generated crop fixture PDF must load");
+          ).unwrap("The crop fixture PDF must load");
           document = loaded;
           if (isDisposed()) {
             await destroyPDFDocument(loaded);
@@ -90,7 +63,7 @@ export const PageCropPlayground = () => {
             await destroyPDFDocument(loaded);
           }
           const pageInfos = pagesResult.unwrap(
-            "The generated crop fixture pages must load",
+            "The crop fixture pages must load",
           );
           const pages = [...pageInfos.values()].map((pageInfo, index) => {
             const viewport = pageInfo.proxy.getViewport({

@@ -1,9 +1,3 @@
-/**
- * The ranks a court can hold, and the rank a directory court holds by its
- * directory tier. The seed renders its name rows from these
- * (`court-weight-seed.ts`) and stores the directory's id ranks. TypeScript
- * reads the directory; SQL reads the seeded rank table.
- */
 import { panic } from "better-result";
 import { type SQL, sql } from "drizzle-orm";
 
@@ -14,6 +8,14 @@ import {
   type UsCourt,
   type UsCourtTier,
 } from "@stll/api-contract/us-courts";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+/**
+ * The ranks a court can hold, and the rank a directory court holds by its
+ * directory tier. The seed renders its name rows from these
+ * (`court-weight-seed.ts`) and stores the directory's id ranks. TypeScript
+ * reads the directory; SQL reads the seeded rank table.
+ */
+import { maxOf, minOf } from "@stll/collections";
 
 import {
   HIGHEST_COURT_TIER,
@@ -100,8 +102,8 @@ export const UNRANKED_COURT_RANK = {
 } as const;
 
 /** The weight of the highest rank: the top of the standing scale. */
-export const HIGHEST_COURT_WEIGHT = Math.max(
-  ...Object.values(RANK).map(({ weight }) => weight),
+export const HIGHEST_COURT_WEIGHT = maxOf(
+  Object.values(RANK).map(({ weight }) => weight),
 );
 
 /**
@@ -121,8 +123,8 @@ export const COURT_TIER_WEIGHT_BANDS: readonly {
 ]
   .map(([tier, ranks]) => ({
     tier,
-    lowest: Math.min(...ranks.map(({ weight }) => weight)),
-    highest: Math.max(...ranks.map(({ weight }) => weight)),
+    lowest: minOf(ranks.map(({ weight }) => weight)),
+    highest: maxOf(ranks.map(({ weight }) => weight)),
   }))
   .toSorted((left, right) => right.tier - left.tier);
 

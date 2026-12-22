@@ -5,7 +5,7 @@
 // and the boot gate (apps/web/scripts/browser-gate.ts, inlined first in every
 // document) shows the update page in a browser below it.
 //
-// - PDF_REQUIRED_BROWSER_FEATURES: what PDF.js needs. loadPdfjs loads it
+// - PDF_REQUIRED_BROWSER_FEATURES: what the viewer needs. loadViewer loads it
 //   through loadGatedFeature (gated-feature-loader.ts), which checks them first,
 //   and the PDF viewer shows its update state in a browser without them.
 //
@@ -26,42 +26,14 @@ export type RequiredBrowserFeature = {
   readonly neededBy: string;
 };
 
-export const PDF_REQUIRED_BROWSER_FEATURES = [
-  { api: "Promise.try", neededBy: "pdfjs-dist (viewer message handler)" },
-  { api: "Math.sumPrecise", neededBy: "pdfjs-dist (layout and font sizes)" },
-  {
-    // PDF.js calls `.getOrInsertComputed()` by name, so a Map cannot be told
-    // from a WeakMap: both are required.
-    api: "Map.prototype.getOrInsertComputed",
-    neededBy: "pdfjs-dist (viewer callbacks, annotation storage)",
-  },
-  {
-    api: "WeakMap.prototype.getOrInsertComputed",
-    neededBy:
-      "pdfjs-dist (called by name, see Map.prototype.getOrInsertComputed)",
-  },
-  { api: "Map.prototype.getOrInsert", neededBy: "pdfjs-dist (worker catalog)" },
-  {
-    api: "WeakMap.prototype.getOrInsert",
-    neededBy: "pdfjs-dist (called by name, see Map.prototype.getOrInsert)",
-  },
-  {
-    api: "Uint8Array.fromBase64",
-    neededBy: "pdfjs-dist (signature and font data)",
-  },
-  {
-    api: "Uint8Array.prototype.toBase64",
-    neededBy: "pdfjs-dist (embedded fonts, signatures)",
-  },
-  {
-    api: "Uint8Array.prototype.toHex",
-    neededBy: "pdfjs-dist (worker document fingerprints)",
-  },
-  {
-    api: "Set.prototype.intersection",
-    neededBy: "pdfjs-dist (worker named destinations)",
-  },
-] as const satisfies readonly RequiredBrowserFeature[];
+export const PDF_REQUIRED_BROWSER_FEATURES: readonly RequiredBrowserFeature[] =
+  [];
+
+// WebAssembly is already within the app's browser floor, but can be disabled.
+export const PDF_RUNTIME_FEATURES = [
+  ...PDF_REQUIRED_BROWSER_FEATURES,
+  { api: "WebAssembly.instantiate", neededBy: "Darkline" },
+];
 
 /** `Global`, `Owner.member`, `Owner.prototype.member` or `singleton.member`. */
 export const BROWSER_API_PATH =

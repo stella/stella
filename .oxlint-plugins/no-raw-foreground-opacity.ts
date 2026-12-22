@@ -1,5 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Context, Ranged } from "@oxlint/plugins";
+import type { Context, Plugin, Ranged } from "@oxlint/plugins";
 
 // Detect foreground opacity utilities that should use named attenuation
 // tokens instead.
@@ -124,7 +123,7 @@ function checkValue(context: ReportContext, node: Ranged, value: string) {
   }
 }
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-foreground-opacity" },
   rules: {
     "no-raw-foreground-opacity": {
@@ -161,4 +160,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

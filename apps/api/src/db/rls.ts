@@ -2164,12 +2164,32 @@ const managementWritePolicies = (readCheck: SQL) => [
 export const billingGuidelinePolicies = () =>
   managementWritePolicies(organizationCheck);
 
-export const organizationGroupPolicies = () =>
-  managementWritePolicies(sql`${organizationCheck} AND EXISTS (
+const organizationMemberCheck = sql`${organizationCheck} AND EXISTS (
     SELECT 1 FROM member m
     WHERE m.organization_id = (SELECT current_setting('${sql.raw(SETTING_ORGANIZATION_ID)}', true))
       AND m.user_id = (SELECT current_setting('${sql.raw(SETTING_USER_ID)}', true))
-  )`);
+  )`;
+
+export const organizationGroupPolicies = () =>
+  managementWritePolicies(organizationMemberCheck);
+
+const skillGrantOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_grants'::regclass)`;
+
+// The owner runs the insert trigger and the online backfill. Application
+// readers never need to look back through a skill's own policies.
+export const agentSkillGrantPolicies = () => [
+  p.pgPolicy("skill_grant_owner", {
+    for: "all",
+    to: "public",
+    using: skillGrantOwner,
+    withCheck: skillGrantOwner,
+  }),
+  p.pgPolicy("skill_grant_select", {
+    for: "select",
+    to: stella,
+    using: organizationMemberCheck,
+  }),
+];
 
 // Internal work is visible to its owner and approvers, never every org member.
 const internalTimeEntryAccessCheck = sql`(
@@ -2715,6 +2735,49 @@ export const chatSecretPolicies = () => [
     for: "delete",
     to: stella,
     using: chatSecretScopeCheck,
+  }),
+];
+
+// A subagent run is its starter's own, in a thread they may write and still
+// read under the thread's matter and data scope: another member of a shared
+// thread, or the starter after losing the matter, neither sees nor continues it.
+const chatSubagentRunScopeCheck = sql`(
+  ${userCheck} AND ${organizationCheck} AND
+  (workspace_id IS NULL OR ${workspaceCheck}) AND
+  ${chatDerivedThreadWriteCheck(sql`chat_subagent_runs.thread_id`)}
+)`;
+
+const chatSubagentRunOwnerCheck = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_subagent_runs'::regclass)`;
+
+export const chatSubagentRunPolicies = () => [
+  // Row security is forced on this table, so its owner role (the retention
+  // sweep, cascades) needs its own policy.
+  p.pgPolicy("chat_subagent_runs_owner_access", {
+    for: "all",
+    to: "public",
+    using: chatSubagentRunOwnerCheck,
+    withCheck: chatSubagentRunOwnerCheck,
+  }),
+  p.pgPolicy("chat_subagent_run_select", {
+    for: "select",
+    to: stella,
+    using: chatSubagentRunScopeCheck,
+  }),
+  p.pgPolicy("chat_subagent_run_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: chatSubagentRunScopeCheck,
+  }),
+  p.pgPolicy("chat_subagent_run_update", {
+    for: "update",
+    to: stella,
+    using: chatSubagentRunScopeCheck,
+    withCheck: chatSubagentRunScopeCheck,
+  }),
+  p.pgPolicy("chat_subagent_run_delete", {
+    for: "delete",
+    to: stella,
+    using: chatSubagentRunScopeCheck,
   }),
 ];
 

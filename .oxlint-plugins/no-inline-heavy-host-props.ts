@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { jsxName } from "./utils.ts";
 
@@ -11,7 +11,7 @@ const HEAVY_HOSTS = new Set([
   "PeekPdfViewer",
 ]);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-inline-heavy-host-props" },
   rules: {
     "no-inline-heavy-host-props": {
@@ -59,4 +59,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

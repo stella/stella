@@ -347,8 +347,9 @@ test("the pre-commit autofix preserves includes checks", () => {
     const result = Bun.spawnSync(
       [
         process.execPath,
-        "--bun",
-        "oxlint",
+        "lint",
+        "--no-script",
+        "--flavor=oxlint",
         "-c",
         "oxlint.config.ts",
         "--fix",

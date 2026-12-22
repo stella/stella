@@ -25,6 +25,7 @@ status_field() { jq -er ".$1 // empty" "$event"; }
 # The proof workflows render this run-name (scripts/proof-run-titles.test.ts).
 title_pattern='^(Staging release proof (v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*)|Main heavy suites|Main PR-depth checks) ([0-9a-f]{40})$'
 named_rc=""
+candidate_tag='^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$'
 if jq -e 'has("workflow_run")' "$event" > /dev/null; then
   [[ "$(field head_repository.full_name || true)" == "$repo" ]] ||
     refuse foreign-repository "the proof run did not come from $repo"
@@ -64,12 +65,16 @@ else
 fi
 
 rc=""
-while IFS= read -r tag; do
-  if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]]; then
+# Lists every candidate tag and compares here, so a commit this checkout lacks
+# is untagged while a failed listing fails the run.
+tag_fields='%(refname:strip=2) %(objectname) %(*objectname)'
+tags=$(git for-each-ref --sort=-v:refname --format="$tag_fields" 'refs/tags/v*-rc.*')
+while read -r tag object commit; do
+  if [[ "${commit:-$object}" == "$sha" && "$tag" =~ $candidate_tag ]]; then
     rc="$tag"
     break
   fi
-done < <(git tag --points-at "$sha" --list 'v*-rc.*' --sort=-v:refname)
+done <<< "$tags"
 [[ -n "$rc" ]] || refuse untagged-commit "no release candidate tag targets $sha"
 [[ -z "$named_rc" || "$named_rc" == "$rc" ]] ||
   refuse candidate-mismatch "the run names $named_rc but $sha carries $rc"
@@ -77,5 +82,16 @@ final="${rc%-rc.*}"
 if git show-ref --verify --quiet "refs/tags/$final"; then
   refuse already-final "$final already exists"
 fi
+# Tags are listed newest first, so the first candidate of this version is the
+# latest one; only that candidate can still be the release PR head.
+latest=""
+while read -r tag _; do
+  if [[ "$tag" == "$final"-rc.* && "$tag" =~ $candidate_tag ]]; then
+    latest="$tag"
+    break
+  fi
+done <<< "$tags"
+[[ "$latest" == "$rc" ]] ||
+  refuse superseded-candidate "$rc is superseded by $latest"
 
 echo "sha=$sha"

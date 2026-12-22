@@ -282,8 +282,20 @@ export const decisionDocketFilingYearFunctionSql = (
         `\\${(character.codePointAt(0) ?? panic("Missing whitespace code point")).toString(16).padStart(4, "0")}`,
     )
     .join("");
+  // Preserve the migration's ASCII spelling independently of how the
+  // TypeScript loader serializes non-ASCII characters in raw templates.
+  const dashClass = DECISION_DASH_CLASS_SOURCE.replace(
+    /\P{ASCII}/gu,
+    (character) => {
+      const code = character.codePointAt(0) ?? panic("Missing dash code point");
+      const hex = code.toString(16);
+      return hex.length <= 4
+        ? `\\u${hex.padStart(4, "0")}`
+        : `\\U${hex.padStart(8, "0")}`;
+    },
+  );
   const fold = `folded := regexp_replace(btrim(regexp_replace(
-        regexp_replace(normalize(coalesce(case_number, ''), NFKC), ${quoteLiteral(`[${DECISION_DASH_CLASS_SOURCE}]`)}, '-', 'g'),
+        regexp_replace(normalize(coalesce(case_number, ''), NFKC), ${quoteLiteral(`[${dashClass}]`)}, '-', 'g'),
         U&'[${whitespace}]+', ' ', 'g')), '-[0-9]{1,4}$', '');`;
   const branches = Object.values(DECISION_DOCKET_GRAMMARS).map(
     ({ jurisdiction, filingYearRule }) => {

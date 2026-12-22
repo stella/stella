@@ -210,7 +210,9 @@ export const collectMainHeavyFailures = async ({
           per_page: 100,
           request: { timeout: 30_000 },
         });
-        annotations.push(...data);
+        for (const item of data) {
+          annotations.push(item);
+        }
         if (data.length < 100) {
           break;
         }
@@ -255,7 +257,9 @@ export const collectMainHeavyFailures = async ({
             per_page: 100,
           },
         );
-        queueJobs.push(...matchingJobs);
+        for (const item of matchingJobs) {
+          queueJobs.push(item);
+        }
       }
     } catch {
       warn(

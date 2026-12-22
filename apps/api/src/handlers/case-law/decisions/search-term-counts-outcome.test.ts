@@ -1,11 +1,27 @@
 import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { FACET_COUNT_TYPE } from "@stll/api-contract/search";
+import {
+  caseLawPageOutcome,
+  FACET_COUNT_TYPE,
+  SEARCH_PAGE_REACH,
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  SEARCH_TOTAL_NOT_COUNTED,
+} from "@stll/api-contract/search";
 
-import { settledTermDecisionCounts } from "@/api/handlers/case-law/decisions/search";
-import { rankedCountsOutcome } from "@/api/handlers/case-law/decisions/search-ranked";
-import type { TermDecisionCounts } from "@/api/handlers/case-law/decisions/search-relaxed";
+import {
+  answerCaseLawSearch,
+  type CaseLawAnswerParts,
+  createCaseLawSearchAnswers,
+  everyAnswerPartRead,
+  settledTermDecisionCounts,
+} from "@/api/handlers/case-law/decisions/search";
+import {
+  relaxedPhaseOutcome,
+  relaxedTopUpOutcome,
+  type TermDecisionCounts,
+} from "@/api/handlers/case-law/decisions/search-relaxed";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
@@ -48,7 +64,7 @@ describe("per-word decision counts that did not finish", () => {
         type: "degraded",
         reason: "budget_exhausted",
       }),
-    ).toBeNull();
+    ).toEqual({ state: "not_counted", reason: "budget_exhausted" });
     expect(incomplete()).toEqual([
       { surface: "search", reason: "term_decision_counts_skipped", count: 1 },
     ]);
@@ -64,7 +80,7 @@ describe("per-word decision counts that did not finish", () => {
     const failed = new Error("engine answered without aggregations");
     expect(
       settledTermDecisionCounts({ type: "skipped", error: failed }),
-    ).toBeNull();
+    ).toEqual({ state: "not_counted", reason: "failed" });
     expect(messages()).toContain(
       "case_law.search_term_decision_counts.skipped",
     );
@@ -74,37 +90,187 @@ describe("per-word decision counts that did not finish", () => {
   });
 
   test("counts that were read are returned and report nothing", () => {
-    expect(settledTermDecisionCounts({ type: "read", value: counts })).toEqual(
+    expect(settledTermDecisionCounts({ type: "read", value: counts })).toEqual({
+      state: "complete",
       counts,
-    );
+    });
     expect(recording.records).toEqual([]);
   });
 });
 
+test.each([
+  {
+    name: "every part read or not due",
+    parts: {
+      termDecisionCounts: { state: "complete" },
+      facets: { state: "not_due" },
+      queryExpansion: { state: "complete" },
+    },
+    kept: true,
+  },
+  {
+    name: "counts their budget cut",
+    parts: {
+      termDecisionCounts: { state: "not_counted", reason: "budget_exhausted" },
+      facets: { state: "complete" },
+      queryExpansion: { state: "complete" },
+    },
+    kept: false,
+  },
+  {
+    name: "facets that could not be read",
+    parts: {
+      termDecisionCounts: { state: "not_due" },
+      facets: { state: "not_counted", reason: "unavailable" },
+      queryExpansion: { state: "complete" },
+    },
+    kept: false,
+  },
+  {
+    name: "a query run before its expansion dictionary loaded",
+    parts: {
+      termDecisionCounts: { state: "complete" },
+      facets: { state: "complete" },
+      queryExpansion: { state: "not_counted", reason: "dictionary_warming" },
+    },
+    kept: false,
+  },
+] as const satisfies readonly {
+  name: string;
+  parts: CaseLawAnswerParts;
+  kept: boolean;
+}[])("an answer with $name is kept: $kept", ({ parts, kept }) => {
+  expect(everyAnswerPartRead(parts)).toBe(kept);
+});
+
 describe("the ranked path's counts under their budget", () => {
-  test("enough decisions holding every word needs no counts", () => {
-    expect(
-      rankedCountsOutcome({ status: "complete", value: Result.ok(null) }),
-    ).toBeNull();
+  let recording: RecordingLogger;
+
+  beforeEach(() => {
+    recording = installRecordingLogger();
   });
 
-  test("read counts are read", () => {
-    expect(
-      rankedCountsOutcome({ status: "complete", value: Result.ok(counts) }),
-    ).toEqual({ type: "read", value: counts });
+  afterEach(() => {
+    recording.restore();
   });
 
-  test("a budget cut is degraded, a failure is skipped", () => {
+  test("enough decisions holding every word are due no counts", () => {
     expect(
-      rankedCountsOutcome({
-        status: "degraded",
-        reason: "budget_exhausted",
-        budgetMs: 4000,
-        error: budgetCut,
+      settledTermDecisionCounts(
+        relaxedTopUpOutcome({ status: "complete", value: Result.ok(null) }),
+      ),
+    ).toEqual({ state: "not_due" });
+    expect(recording.records).toEqual([]);
+  });
+
+  test("read counts are complete", () => {
+    expect(
+      settledTermDecisionCounts(
+        relaxedTopUpOutcome({ status: "complete", value: Result.ok(counts) }),
+      ),
+    ).toEqual({ state: "complete", counts });
+  });
+
+  test("a budget cut and a failure are not counted, each with its reason", () => {
+    expect(
+      settledTermDecisionCounts(
+        relaxedTopUpOutcome({
+          status: "degraded",
+          reason: "budget_exhausted",
+          budgetMs: 4000,
+          error: budgetCut,
+        }),
+      ),
+    ).toEqual({ state: "not_counted", reason: "budget_exhausted" });
+    expect(
+      settledTermDecisionCounts(
+        relaxedTopUpOutcome({
+          status: "complete",
+          value: Result.err(budgetCut),
+        }),
+      ),
+    ).toEqual({ state: "not_counted", reason: "failed" });
+  });
+});
+
+describe("a search answer kept for the next caller", () => {
+  const page = {
+    hits: [],
+    facets: null,
+    total: SEARCH_TOTAL_NOT_COUNTED,
+    nextCursor: null,
+    paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+    pageReach: SEARCH_PAGE_REACH.REACHED,
+    queryUsed: "smlouva",
+    warnings: [],
+    hitOrder: "all_words_first" as const,
+    relaxedHitCount: 0,
+    termDecisionCounts: null,
+  };
+  const countsNotCounted = {
+    termDecisionCounts: { state: "not_counted", reason: "budget_exhausted" },
+    facets: { state: "not_due" },
+    queryExpansion: { state: "complete" },
+  } as const satisfies CaseLawAnswerParts;
+  const everyPartRead = {
+    termDecisionCounts: { state: "complete" },
+    facets: { state: "not_due" },
+    queryExpansion: { state: "complete" },
+  } as const satisfies CaseLawAnswerParts;
+
+  test.each([
+    {
+      name: "requested counts not counted are read again",
+      parts: countsNotCounted,
+      runs: 2,
+      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+    },
+    {
+      name: "every requested part read is kept",
+      parts: everyPartRead,
+      runs: 1,
+      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+    },
+    {
+      name: "a partial scan that read empty is retried for the next caller",
+      parts: everyPartRead,
+      runs: 2,
+      paginationOutcome: caseLawPageOutcome({
+        scan: SEARCH_PAGINATION_COMPLETE,
+        partialMatches: relaxedPhaseOutcome(
+          {
+            provider: "index",
+            candidates: 0,
+            shown: 0,
+            nextCursor: {
+              score: 0,
+              id: "boundary",
+              sort: "relevance",
+              windowStart: 100,
+            },
+          },
+          SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+        ),
       }),
-    ).toEqual({ type: "degraded", reason: "budget_exhausted" });
-    expect(
-      rankedCountsOutcome({ status: "complete", value: Result.err(budgetCut) }),
-    ).toEqual({ type: "skipped", error: budgetCut });
+    },
+  ])("$name", async ({ parts, runs, paginationOutcome }) => {
+    const answer = { ...page, paginationOutcome };
+    const answers = createCaseLawSearchAnswers(() => 0);
+    let ran = 0;
+    const search = async () =>
+      await answerCaseLawSearch({
+        answers,
+        key: "CZE:smlouva",
+        signal: undefined,
+        run: async (reportAnswerParts) => {
+          ran += 1;
+          reportAnswerParts(parts);
+          return await Promise.resolve(structuredClone(answer));
+        },
+      });
+
+    expect(await search()).toEqual(answer);
+    expect(await search()).toEqual(answer);
+    expect(ran).toBe(runs);
   });
 });

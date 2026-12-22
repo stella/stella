@@ -16,6 +16,7 @@ import { repoRelativePath } from "@stll/portable-path";
 
 import { valueImportClosure } from "../.oxlint-plugins/case-law-replay-imports.ts";
 import { guardEnforcesLine } from "./guard-rollouts";
+import { sourceLineNumber } from "./source-line-number.ts";
 
 const GUARD = "document-worker-storage-boundary";
 const ROOT = path.resolve(import.meta.dir, "..");
@@ -66,7 +67,7 @@ const importedNames = (file: string, source: string): ImportedName[] => {
   const names: ImportedName[] = [];
   const record = (start: number, specifier: string, name: string) => {
     names.push({
-      line: source.slice(0, start).split("\n").length,
+      line: sourceLineNumber(source, start),
       name,
       specifier,
     });

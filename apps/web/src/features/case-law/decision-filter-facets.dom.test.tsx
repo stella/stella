@@ -16,8 +16,11 @@ const { QueryClient, QueryClientProvider, useQuery, keepPreviousData } =
   await import("@tanstack/react-query");
 const { prefetchDecisionFacetsAfterSearch, useDecisionBrowseFacets } =
   await import("./decision-filter-facets");
-const { decisionFacetsOptions, decisionsPageOptions } =
-  await import("./queries/decisions");
+const {
+  decisionFacetsOptions,
+  decisionFilterValidationOptions,
+  decisionsPageOptions,
+} = await import("./queries/decisions");
 const { APIError, shouldRetryAPIRequest } = await import("@/lib/errors/api");
 const { shouldRetrySearch } =
   await import("@/features/case-law/search-busy.logic");
@@ -344,6 +347,22 @@ test("a new country never offers the previous country’s facets while waiting f
       JSON.stringify({ country: [], court: [], year: [] }),
     ),
   );
+});
+
+test("browser filter validation recovers after a transient refusal", async () => {
+  const validated = { filters: { lang: "cs" }, removed: [] };
+  let attempts = 0;
+  const requests = installTransport(() => {
+    attempts += 1;
+    return attempts === 1
+      ? Response.json({ message: "Busy" }, { status: 429 })
+      : Response.json(validated);
+  });
+  const result = await makeClient().query(
+    decisionFilterValidationOptions({ country: "CZE", lang: "cs" }),
+  );
+  expect(result).toEqual(validated);
+  expect(requests).toHaveLength(2);
 });
 
 test("the shared 429 retry policy recovers the facet GET instead of caching rate limit as failure", async () => {

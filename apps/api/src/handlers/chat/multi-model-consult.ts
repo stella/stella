@@ -23,6 +23,7 @@ import {
   type ChatConsultWorkerTarget,
 } from "@stll/api-contract/chat-consult";
 import type { SafeId } from "@stll/api-contract/safe-id";
+import { pushEach } from "@stll/collections";
 import { Temporal } from "@stll/time";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -813,7 +814,7 @@ export const buildConsultSynthesisInstructions = (
   ];
 
   if (failed.length > 0) {
-    sections.push("", "Unavailable participants:", ...failed);
+    pushEach(sections, ["", "Unavailable participants:", ...failed]);
   }
 
   return sections.join("\n");
@@ -862,6 +863,9 @@ const classifySubagentFailureCode = ({
     case "run-error":
     case "tool_calls":
       return CHAT_CONSULT_ERROR_CODE.providerError;
+    // Only a run given a step allowance ends for usage; a consult has none.
+    case "usage_exhausted":
+      return panic(`Consult run ended for usage: ${result.reason}`);
     default: {
       result.reason satisfies never;
       return panic(

@@ -13,6 +13,7 @@
     "heldAsOtherKind": "Databáza judikatúry obsahuje {citation} iba ako:",
     "noPassage": "Žiadna jednotlivá pasáž rozhodnutia tento záver nenesie.",
     "notFound": "Rozhodnutie zodpovedajúce {citation} nie je v databáze judikatúry",
+    "notFullyChecked": "Odkaz {citation} nebol v databáze judikatúry úplne overený.",
     "probability": "pravdepodobnosť {probability, number, percent}",
     "showPassage": "Zobraziť pasáž",
     "supports": "Podporuje",

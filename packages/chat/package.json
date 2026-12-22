@@ -1,6 +1,6 @@
 {
   "name": "@stll/chat",
-  "version": "0.6.53",
+  "version": "0.6.65",
   "description": "Typed React chat composer, message stream, model selector, and transport runtime primitives.",
   "keywords": [
     "ai",
@@ -46,12 +46,12 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "bun --bun tsdown",
+    "build": "rm -rf dist && bun ../../scripts/build-ui-library.ts",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun run test:bun && bun run test:tear",
     "test:bun": "bun test src",
     "test:tear": "bun ../../scripts/run-tear.ts",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/chat",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/chat",
     "prepack": "bun run build",
@@ -65,8 +65,8 @@
     "@tanstack/ai-client": "catalog:",
     "@types/hast": "^3.0.5",
     "better-result": "catalog:",
-    "linkify-it": "6.1.0",
-    "tldts": "7.6.6",
+    "linkify-it": "6.1.2",
+    "tldts": "7.6.9",
     "valibot": "catalog:",
     "zod": "^4.6.6"
   },
@@ -79,9 +79,7 @@
     "@types/react": "catalog:react19",
     "bun-types": "catalog:",
     "fast-check": "catalog:",
-    "react": "catalog:react19",
-    "tsdown": "catalog:",
-    "tsrs": "catalog:"
+    "react": "catalog:react19"
   },
   "peerDependencies": {
     "@base-ui/react": "^1.7.0",

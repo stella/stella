@@ -20,6 +20,7 @@ import {
 } from "@stll/ui/select";
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { versionDisplayLabel } from "@/components/versions/version-label";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -537,39 +538,45 @@ const VersionSelect = ({
   onChange,
   selectedId,
   versions,
-}: VersionSelectProps) => (
-  <Field>
-    <FieldLabel htmlFor={id}>{label}</FieldLabel>
-    <Select
-      disabled={disabled}
-      onValueChange={(value) => {
-        if (typeof value === "string") {
-          onChange(value);
-        }
-      }}
-      value={selectedId}
-    >
-      <SelectTrigger id={id}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectPopup>
-        {versions.map((version) => {
-          const versionOptionLabel = versionLabel(version);
-          return (
-            <SelectItem
-              disabled={version.id === disabledId}
-              key={version.id}
-              label={versionOptionLabel}
-              value={version.id}
-            >
-              {versionOptionLabel}
-            </SelectItem>
-          );
-        })}
-      </SelectPopup>
-    </Select>
-  </Field>
-);
+}: VersionSelectProps) => {
+  const t = useTranslations();
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Select
+        disabled={disabled}
+        onValueChange={(value) => {
+          if (typeof value === "string") {
+            onChange(value);
+          }
+        }}
+        value={selectedId}
+      >
+        <SelectTrigger id={id}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup>
+          {versions.map((version) => {
+            const labelText = versionDisplayLabel(version, t);
+            const number = `v${String(version.versionNumber)}`;
+            const versionOptionLabel =
+              labelText === null ? number : `${number} · ${labelText}`;
+            return (
+              <SelectItem
+                disabled={version.id === disabledId}
+                key={version.id}
+                label={versionOptionLabel}
+                value={version.id}
+              >
+                {versionOptionLabel}
+              </SelectItem>
+            );
+          })}
+        </SelectPopup>
+      </Select>
+    </Field>
+  );
+};
 
 type DispositionSelectProps = {
   disabled: boolean;
@@ -621,14 +628,6 @@ const DispositionSelect = ({
       </Select>
     </Field>
   );
-};
-
-const versionLabel = (version: {
-  label: string | null;
-  versionNumber: number;
-}) => {
-  const number = `v${String(version.versionNumber)}`;
-  return version.label === null ? number : `${number} · ${version.label}`;
 };
 
 const CompareResultView = ({

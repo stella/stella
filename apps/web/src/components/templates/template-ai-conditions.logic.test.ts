@@ -135,7 +135,11 @@ describe("conditionRequestValues", () => {
   const visibleFields = [
     field({ path: "landlord.name", kind: "string", inputType: "text" }),
     field({ path: "rent", kind: "string", inputType: "number" }),
-    field({ path: "parties", kind: "array", inputType: undefined }),
+    {
+      path: "parties",
+      kind: "array",
+      count: 0,
+    } as const satisfies ResolvedField,
   ];
   const visibleArrayIndexPaths = ["__array_parties"];
 

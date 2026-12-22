@@ -13,6 +13,7 @@ import { deliverTemplateFill } from "@/api/lib/templates/fill-delivery";
 
 const fillByIdBodySchema = v.object({
   values: jsonObjectSchema,
+  applyLetterhead: v.exactOptional(v.boolean()),
   clauseOverrides: v.exactOptional(
     v.pipe(v.record(v.string(), clauseBodySchema), v.maxEntries(200)),
   ),

@@ -66,6 +66,20 @@ type MistralFinishReason =
   | "model_length";
 type OpenRouterFinishReason =
   (typeof OpenRouterFinishReasons)[keyof typeof OpenRouterFinishReasons];
+type ChatCompletionsFinishReason = NonNullable<
+  OpenAI.Chat.Completions.ChatCompletionChunk.Choice["finish_reason"]
+>;
+
+/**
+ * OpenAI Chat Completions: the API an organization's OpenAI-compatible
+ * server speaks, decided by its own finish reasons rather than a catalog
+ * provider's.
+ */
+export const CHAT_COMPLETIONS_STOP_REASONS = "chat_completions";
+
+/** Whose stop reasons decide a stream: a catalog provider's, or an API's. */
+export type StopReasonSource =
+  TanStackAIProvider | typeof CHAT_COMPLETIONS_STOP_REASONS;
 
 const ANTHROPIC = {
   end_turn: "ended",
@@ -148,6 +162,7 @@ const OPENAI = {
   // ceiling. WebSocket steering's automatic successor is not this SSE run.
   max_messages: "unfinished",
   steered: "unfinished",
+  reasoning_deadline_exceeded: "unfinished",
   content_filter: "content_filter",
   incomplete: "unfinished",
   cancelled: "unfinished",
@@ -165,6 +180,15 @@ const OPENROUTER = {
   error: "unfinished",
 } as const satisfies Record<OpenRouterFinishReason, StopOutcome>;
 
+const CHAT_COMPLETIONS = {
+  stop: "ended",
+  tool_calls: "ended",
+  // The legacy name of a tool call.
+  function_call: "ended",
+  length: "length",
+  content_filter: "content_filter",
+} as const satisfies Record<ChatCompletionsFinishReason, StopOutcome>;
+
 export const PROVIDER_STOP_REASONS = {
   anthropic: ANTHROPIC,
   bedrock: BEDROCK,
@@ -172,15 +196,16 @@ export const PROVIDER_STOP_REASONS = {
   mistral: MISTRAL,
   openai: OPENAI,
   openrouter: OPENROUTER,
+  [CHAT_COMPLETIONS_STOP_REASONS]: CHAT_COMPLETIONS,
 } as const satisfies Record<
-  TanStackAIProvider,
+  StopReasonSource,
   Readonly<Record<string, StopOutcome>>
 >;
 
 /** The outcome of `reason` from `provider`: `null` is a stream that ended
  *  without one, and a reason the SDK does not know is `unrecognized`. */
 const stopOutcomeOf = (
-  provider: TanStackAIProvider,
+  provider: StopReasonSource,
   reason: string | null,
 ): StopOutcome => {
   if (reason === null) {
@@ -236,7 +261,7 @@ const UNRECOGNIZED_STOP_REASON_SINK = failureSink({
 
 /** Report a stop reason no table lists, so the table gets it. */
 const reportUnrecognizedStopReason = (
-  provider: TanStackAIProvider,
+  provider: StopReasonSource,
   reason: string,
 ): void => {
   observeFailure(
@@ -357,7 +382,8 @@ type RunFinishedChunk = Extract<StreamChunk, { type: EventType.RUN_FINISHED }>;
 type RunErrorChunk = Extract<StreamChunk, { type: EventType.RUN_ERROR }>;
 type TerminalChunk = RunErrorChunk | RunFinishedChunk;
 
-const STOP_REASON_KEY = "providerStopReason";
+/** Where an adapter reports its provider's stop reason on the run's end. */
+export const PROVIDER_STOP_REASON_KEY = "providerStopReason";
 
 /** The stop reason an adapter put on `chunk`: absent (`undefined`) when it
  *  reported none, `null` when the stream ended without one. */
@@ -365,10 +391,13 @@ const reportedStopReason = (
   chunk: TerminalChunk,
 ): string | null | undefined => {
   const metadata: unknown = chunk.metadata;
-  if (!isRecord(metadata) || !Object.hasOwn(metadata, STOP_REASON_KEY)) {
+  if (
+    !isRecord(metadata) ||
+    !Object.hasOwn(metadata, PROVIDER_STOP_REASON_KEY)
+  ) {
     return undefined;
   }
-  const reason = metadata[STOP_REASON_KEY];
+  const reason = metadata[PROVIDER_STOP_REASON_KEY];
   return typeof reason === "string" ? reason : null;
 };
 
@@ -377,7 +406,7 @@ const metadataWithoutStopReason = (
   chunk: TerminalChunk,
 ): Pick<TerminalChunk, "metadata"> => {
   const rest = Object.entries(chunk.metadata ?? {}).filter(
-    ([key]) => key !== STOP_REASON_KEY,
+    ([key]) => key !== PROVIDER_STOP_REASON_KEY,
   );
   return rest.length === 0 ? {} : { metadata: Object.fromEntries(rest) };
 };
@@ -517,7 +546,7 @@ export const withDecidedStopReasons = async function* (
   {
     provider,
     unfinishedCode,
-  }: { provider: TanStackAIProvider; unfinishedCode: string },
+  }: { provider: StopReasonSource; unfinishedCode: string },
 ): AsyncIterable<StreamChunk> {
   let run: { runId: string; threadId: string } | undefined;
   let answered = false;

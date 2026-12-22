@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import type { RefObject } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
@@ -26,6 +26,7 @@ import type {
 type PendingCollaborationPublication = {
   collaboration: FolioCollaborationRoom["collaboration"];
   documentMutationRevision: number;
+  localMutationRevision: number;
   downloadUrl: string;
   generation: number;
   roomId: string;
@@ -93,6 +94,7 @@ const prepareCollaborationPublication = async ({
   return {
     collaboration: room.collaboration,
     documentMutationRevision: flushResult.value.documentMutationRevision,
+    localMutationRevision: flushResult.value.localMutationRevision,
     downloadUrl: checkpoint.downloadUrl,
     generation: checkpoint.generation,
     roomId: room.roomId,
@@ -129,27 +131,26 @@ export const useCollaborationVersionPublisher = ({
   const pendingCollaborationPublicationRef =
     useRef<PendingCollaborationPublication | null>(null);
   const isPublishingCollaborationVersionRef = useRef(false);
-  const [
-    isPublishingCollaborationVersion,
-    setIsPublishingCollaborationVersion,
-  ] = useState(false);
-
   const publishCollaborationVersion = async () => {
     if (
       userId === null ||
       collaborationSession === null ||
       collaborationStatus !== "synced" ||
-      isPublishingCollaborationVersion ||
       isPublishingCollaborationVersionRef.current
     ) {
+      notifyUserProblem(
+        "docx-collaboration",
+        t("folio.createVersionFailedTitle"),
+        {
+          description: t("folio.createVersionFailedDescription"),
+        },
+      );
       return false;
     }
 
     isPublishingCollaborationVersionRef.current = true;
-    setIsPublishingCollaborationVersion(true);
     const finishPublishing = () => {
       isPublishingCollaborationVersionRef.current = false;
-      setIsPublishingCollaborationVersion(false);
     };
     // Publication itself can replace the file field before its response arrives.
     // Mutation revisions belong to the live document, not that field.
@@ -263,24 +264,30 @@ export const useCollaborationVersionPublisher = ({
     }
 
     clearPublication();
-    hasSessionChangesRef.current = false;
+    // A final controller transaction can land while the snapshot is in
+    // flight. Keep that session open until the newer changes are saved.
+    hasSessionChangesRef.current =
+      pendingPublication.localMutationRevision !==
+      collaborationSession.getLocalMutationRevision();
     await queryClient.invalidateQueries({
       queryKey: entitiesKeys.all(workspaceId),
     });
-    stellaToast.add({
-      description: t("folio.versionCreatedDescription", {
-        versionNumber: format.number(publishResult.value.data.versionNumber),
-      }),
-      title: t("folio.versionCreatedTitle"),
-      type: "success",
-    });
+    if (!publishResult.value.data.idempotent) {
+      stellaToast.add({
+        description: t("folio.versionCreatedDescription", {
+          versionNumber: format.number(publishResult.value.data.versionNumber),
+        }),
+        title: t("folio.versionCreatedTitle"),
+        type: "success",
+      });
+    }
+    if (hasSessionChangesRef.current) {
+      notifyUserProblem("docx-collaboration", t("folio.syncing"));
+      return false;
+    }
     onPublished();
     return true;
   };
 
-  return {
-    canPublishCollaborationVersion:
-      collaborationStatus === "synced" && !isPublishingCollaborationVersion,
-    publishCollaborationVersion,
-  };
+  return publishCollaborationVersion;
 };

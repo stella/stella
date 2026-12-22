@@ -20,6 +20,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { attachTestProcessShutdown } from "../packages/scripts/src/process-shutdown";
+import { borrowDependencies } from "./borrowed-dependencies";
 import { waiverKey } from "./dated-waiver-core";
 import {
   createPrivateTaskSink,
@@ -690,8 +691,15 @@ const sourceFingerprint = (
   return probeSourceFingerprint(inputs);
 };
 
-/** Installed or generated inputs a probe command reads and git ignores. */
-const SHARED_INPUTS = ["node_modules", ".tailwind-cache"] as const;
+/** Workspace CSS must resolve inside this checkout. Otherwise Tailwind
+ * hashes the installed package version instead of the local stylesheet. */
+export const prepareProbeInputs = (source: string, checkout: string) => {
+  borrowDependencies(source, checkout);
+  const cache = path.join(source, ".tailwind-cache");
+  if (existsSync(cache)) {
+    symlinkSync(cache, path.join(checkout, ".tailwind-cache"), "dir");
+  }
+};
 
 type ProbeBudget = ReturnType<typeof createProbeBudget>;
 
@@ -717,16 +725,7 @@ const probeEntry = async ({
   }
   try {
     if (isolated) {
-      // Ignored inputs are read-only and shared; every source edit is isolated.
-      for (const shared of SHARED_INPUTS) {
-        if (existsSync(path.join(root, shared))) {
-          symlinkSync(
-            path.join(root, shared),
-            path.join(checkout, shared),
-            "dir",
-          );
-        }
-      }
+      prepareProbeInputs(root, checkout);
     }
     const prepared = Result.try(() =>
       removeWaiver(entry, (source) =>
@@ -761,7 +760,7 @@ const probeEntry = async ({
     const baseFiles = Object.fromEntries(
       changes.map(({ source, before }) => [source, before]),
     );
-    await validateRemovalModules(files);
+    validateRemovalModules(files);
     if (isolated) {
       for (const { source, after } of changes) {
         writeFileSync(path.join(checkout, source), after);

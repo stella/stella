@@ -1,5 +1,6 @@
 import { useDeferredValue, useMemo, useRef, useState } from "react";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -32,6 +33,11 @@ import { DraftVerificationNote } from "@/components/chat/draft-verification-note
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { DocumentIcon } from "@/components/document-icon";
+import {
+  createDraftLetterhead,
+  type DraftLetterhead,
+} from "@/components/letterhead/draft-letterhead";
+import { useDocumentLetterhead } from "@/components/letterhead/use-document-letterhead";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { filterMatterPickerItems } from "@/components/matter-picker-search.logic";
 import { detached } from "@/lib/detached";
@@ -50,7 +56,8 @@ type CreateDocumentMatterSuccess = Extract<
 >;
 
 export type CreateDocumentDestination =
-  { type: "matter"; matterId: string } | { type: "download" };
+  | { type: "matter"; matterId: string; letterhead: DraftLetterhead }
+  | { type: "download"; letterhead: DraftLetterhead };
 
 export type NeedsMatterMatter = {
   id: string;
@@ -151,7 +158,10 @@ export const NeedsMatterCard = ({
     return <CreatedFailureCard message={failedOutput.message} />;
   }
 
-  const handleMatterContinue = async (matterId: string) => {
+  const handleMatterContinue = async (
+    matterId: string,
+    letterhead: DraftLetterhead,
+  ) => {
     if (!partialInput?.source || onResolve === undefined) {
       return;
     }
@@ -159,10 +169,14 @@ export const NeedsMatterCard = ({
       name: partialInput.name ?? "Untitled",
       source: partialInput.source,
     };
-    await onResolve(part.id, { type: "matter", matterId }, fullInput);
+    await onResolve(
+      part.id,
+      { type: "matter", matterId, letterhead },
+      fullInput,
+    );
   };
 
-  const handleDownload = async () => {
+  const handleDownload = async (letterhead: DraftLetterhead) => {
     if (!partialInput?.source || onResolve === undefined) {
       return;
     }
@@ -170,7 +184,7 @@ export const NeedsMatterCard = ({
       name: partialInput.name ?? "Untitled",
       source: partialInput.source,
     };
-    await onResolve(part.id, { type: "download" }, fullInput);
+    await onResolve(part.id, { type: "download", letterhead }, fullInput);
   };
 
   return (
@@ -210,6 +224,7 @@ export const NeedsMatterCard = ({
 
       {isAwaitingMatter && (
         <MatterPickerSection
+          key={part.id}
           view={createDocumentMattersView}
           onDownload={handleDownload}
           onContinue={handleMatterContinue}
@@ -330,8 +345,11 @@ const MatterReadError = ({ retry }: MatterReadErrorProps) => {
 
 type MatterPickerSectionProps = {
   view: QueryView<readonly NeedsMatterMatter[], unknown>;
-  onContinue: (matterId: string) => Promise<void> | void;
-  onDownload: () => Promise<void> | void;
+  onContinue: (
+    matterId: string,
+    letterhead: DraftLetterhead,
+  ) => Promise<void> | void;
+  onDownload: (letterhead: DraftLetterhead) => Promise<void> | void;
 };
 
 type MatterAssignmentDisabledReasonOptions = {
@@ -369,6 +387,14 @@ const MatterPickerSection = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
 
+  const queryClient = useQueryClient();
+  const { control, disabledReason, organizationId, userId, revision } =
+    useDocumentLetterhead(isSubmitting || isDownloading);
+  const letterhead = useMemo(
+    () =>
+      createDraftLetterhead({ queryClient, organizationId, userId, revision }),
+    [queryClient, organizationId, userId, revision],
+  );
   const matters = view.type === "items" ? view.items : [];
   const selectedMatter = matters.find(
     (matter) => matter.id === selectedMatterId,
@@ -386,7 +412,7 @@ const MatterPickerSection = ({
     }
     setIsSubmitting(true);
     try {
-      await onContinue(selectedMatter.id);
+      await onContinue(selectedMatter.id, letterhead);
     } finally {
       setIsSubmitting(false);
     }
@@ -398,7 +424,7 @@ const MatterPickerSection = ({
     }
     setIsDownloading(true);
     try {
-      await onDownload();
+      await onDownload(letterhead);
     } finally {
       setIsDownloading(false);
     }
@@ -517,11 +543,13 @@ const MatterPickerSection = ({
         })()}
       </div>
 
+      {control}
       <div className="border-border/50 flex items-center justify-end gap-2 border-t px-3 py-2">
         <Button
-          disabled={isSubmitting || isDownloading}
+          disabled={disabledReason !== null || isSubmitting || isDownloading}
           disabledReason={
-            isDownloading ? t("common.downloading") : t("common.saving")
+            disabledReason ??
+            (isDownloading ? t("common.downloading") : t("common.saving"))
           }
           onClick={() => {
             detached(handleDownload(), "needs-matter-card.download");
@@ -535,13 +563,19 @@ const MatterPickerSection = ({
         </Button>
         <Button
           disabled={
-            selectedMatter === undefined || isSubmitting || isDownloading
+            disabledReason !== null ||
+            selectedMatter === undefined ||
+            isSubmitting ||
+            isDownloading
           }
-          disabledReason={matterAssignmentDisabledReason({
-            isDownloading,
-            isSubmitting,
-            t,
-          })}
+          disabledReason={
+            disabledReason ??
+            matterAssignmentDisabledReason({
+              isDownloading,
+              isSubmitting,
+              t,
+            })
+          }
           onClick={() => {
             detached(handleContinue(), "needs-matter-card.continue");
           }}

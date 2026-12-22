@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 /**
  * Sandboxed searchable-PDF worker.
  *
@@ -14,12 +13,14 @@ import { normalizeUnicode } from "@stll/text-normalize";
 
 import type {
   DocumentOcrLine,
+  DocumentOcrPage,
   DocumentOcrPayload,
 } from "@/api/lib/document-processing-contract";
 import {
-  findPdfRewriteBlocker,
-  savePdfRewrite,
-} from "@/api/lib/files/pdf-signatures";
+  DARKLINE_ENCRYPTED,
+  openDarklineDocument,
+} from "@/api/lib/files/darkline-document";
+import { openPdfEditor } from "@/api/lib/files/darkline-page-editor";
 import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
@@ -129,78 +130,77 @@ const parseInput = (
   return { payload: parsed, source: input.subarray(payloadEnd) };
 };
 
-const pageHasNativeText = (page: ReturnType<PDF["getPages"]>[number]) =>
-  page.extractText().lines.some((line) => line.text.trim().length > 0);
-
 const addTextLayer = async ({
-  fontPath,
   payload,
-  pdf,
   source,
 }: {
-  fontPath: string;
   payload: DocumentOcrPayload;
-  pdf: PDF;
   source: Uint8Array;
 }): Promise<Uint8Array> => {
-  const pages = pdf.getPages();
-  const font = pdf.embedFont(await Bun.file(fontPath).bytes());
-
-  for (let pageIndex = 0; pageIndex < pages.length; pageIndex += 1) {
-    const page = pages[pageIndex];
-    const ocrPage = payload.pages[pageIndex];
-    if (!page || !ocrPage || pageHasNativeText(page)) {
-      continue;
-    }
-    const scaleX = page.width / ocrPage.width;
-    const scaleY = page.height / ocrPage.height;
-    for (const line of ocrPage.lines) {
-      const text = normalizeUnicode(line.text, "NFC");
-      if (!font.canEncode(text)) {
-        continue;
-      }
-      const [xMin, yMin, xMax, yMax] = line.box;
-      const targetWidth = (xMax - xMin) * scaleX;
-      const targetHeight = (yMax - yMin) * scaleY;
-      const size = Math.min(
-        font.sizeAtHeight(targetHeight),
-        font.sizeAtWidth(text, targetWidth),
-      );
-      if (!Number.isFinite(size) || size <= 0) {
-        continue;
-      }
-      page.drawText(text, {
-        font,
-        opacity: 0,
-        size,
-        x: xMin * scaleX,
-        y: page.height - yMax * scaleY,
-      });
-    }
+  const opened = await openDarklineDocument(source);
+  if (opened.isErr()) {
+    return opened.error.code === DARKLINE_ENCRYPTED
+      ? source
+      : fail("Cannot open PDF for OCR");
   }
-
-  const saved = await savePdfRewrite({
-    pdf,
-    source,
-    options: { subsetFonts: true },
-  });
-  return saved.status === "saved" ? saved.bytes : source;
+  const pdf = opened.value;
+  const pages: { index: number; page: DocumentOcrPage }[] = [];
+  try {
+    if (pdf.encrypted) {
+      return source;
+    }
+    if (pdf.pageCount !== payload.pages.length) {
+      return fail("OCR page count does not match source PDF");
+    }
+    for (const [index, page] of payload.pages.entries()) {
+      if (!page.lines.some((line) => line.text.trim().length > 0)) {
+        continue;
+      }
+      const native = pdf.pageHasText(index);
+      if (native.isErr()) {
+        return fail("Cannot check native text for OCR");
+      }
+      if (!native.value) {
+        pages.push({ index, page });
+      }
+    }
+  } finally {
+    pdf.close();
+  }
+  if (pages.length === 0) {
+    return source;
+  }
+  const writable = await openPdfEditor(source, payload.pages.length);
+  if (writable.isErr()) {
+    return writable.error === "signed" || writable.error === "encrypted"
+      ? source
+      : fail("Cannot open PDF for OCR editing");
+  }
+  using editor = writable.value;
+  for (const { index, page } of pages) {
+    const boxes = new Float64Array(page.lines.length * 4);
+    const lines = page.lines.map(
+      ({ text, box: [left, top, right, bottom] }, i) => {
+        boxes.set(
+          [
+            left / page.width,
+            top / page.height,
+            right / page.width,
+            bottom / page.height,
+          ],
+          i * 4,
+        );
+        return normalizeUnicode(text, "NFC");
+      },
+    );
+    editor.layer(index, lines, boxes);
+  }
+  return editor.save();
 };
 
 try {
-  const fontPath =
-    process.argv.at(2) ?? fail("Searchable-PDF font is not configured");
-  const { payload, source } = parseInput(
-    new Uint8Array(await Bun.stdin.arrayBuffer()),
-  );
-  const pdf = await PDF.load(source);
-  if (pdf.getPageCount() !== payload.pages.length) {
-    fail("OCR page count does not match source PDF");
-  }
-  const outputBytes =
-    findPdfRewriteBlocker({ pdf, source }) === null
-      ? await addTextLayer({ fontPath, payload, pdf, source })
-      : source;
+  const input = parseInput(new Uint8Array(await Bun.stdin.arrayBuffer()));
+  const outputBytes = await addTextLayer(input);
   const output = Buffer.from(outputBytes);
   await new Promise<void>((resolve, reject) => {
     process.stdout.write(output, (error) => {

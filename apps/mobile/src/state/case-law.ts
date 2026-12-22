@@ -1,5 +1,4 @@
-import { panic } from "better-result";
-import type { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import {
@@ -19,6 +18,16 @@ import type {
   ReadDecisionTextFields,
 } from "@stll/api-contract/case-law-text-field";
 import {
+  SEARCH_PAGE_END,
+  SEARCH_PAGE_END_UNRECOGNIZED,
+  searchPageEnd,
+} from "@stll/api-contract/search";
+import type { SearchPageEnd } from "@stll/api-contract/search";
+import {
+  CASE_LAW_SEARCH_PAGINATION_OUTCOME_SCHEMA,
+  SEARCH_PAGE_REACH_SCHEMA,
+} from "@stll/api-contract/search-schemas";
+import {
   DECISION_IDENTIFIER_TYPES,
   DECISION_PRIMARY_REFERENCE_TYPES,
 } from "@stll/legal-ast/decision-identifier";
@@ -28,8 +37,7 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { UiLocale } from "@stll/locales";
 
 import type { Fetch } from "@/connection/http";
-import { requestPublicApi } from "@/state/api-request";
-import type { ApiRequestError } from "@/state/api-request";
+import { ApiRequestError, requestPublicApi } from "@/state/api-request";
 
 /** The public corpus routes the web's case-law pages read. */
 const DECISIONS_PATH = "/v1/case/decisions";
@@ -84,6 +92,24 @@ const listResponseSchema = v.object({
   nextCursor: v.nullish(v.string()),
 });
 
+// A kind, reason or reach a newer server states and this build does not
+// know reads as an incomplete answer instead of failing the page.
+const paginationOutcomeSchema = v.union([
+  CASE_LAW_SEARCH_PAGINATION_OUTCOME_SCHEMA,
+  v.pipe(
+    v.object({ type: v.string(), reason: v.optional(v.string()) }),
+    v.transform(() => SEARCH_PAGE_END_UNRECOGNIZED),
+  ),
+]);
+
+const pageReachSchema = v.union([
+  SEARCH_PAGE_REACH_SCHEMA,
+  v.pipe(
+    v.string(),
+    v.transform(() => SEARCH_PAGE_END_UNRECOGNIZED),
+  ),
+]);
+
 const searchResponseSchema = v.object({
   hits: v.array(
     v.object({
@@ -92,6 +118,10 @@ const searchResponseSchema = v.object({
     }),
   ),
   nextCursor: v.nullish(v.string()),
+  // What follows the page: a search that stopped on a budget ends without a
+  // cursor too, and must not read as the end of the results.
+  paginationOutcome: paginationOutcomeSchema,
+  pageReach: pageReachSchema,
 });
 
 export type DecisionSummary = {
@@ -107,6 +137,8 @@ export type DecisionSummary = {
 export type DecisionsPage = {
   readonly decisions: readonly DecisionSummary[];
   readonly nextCursor: string | null;
+  /** What follows the page; `stopped` when a search ended before its results did. */
+  readonly end: SearchPageEnd;
 };
 
 /**
@@ -140,9 +172,14 @@ export const listDecisions = async ({
       schema: listResponseSchema,
       serverUrl,
     });
+    // The newest decisions page through every one: no budget stops them.
     return listed.map(({ items, nextCursor }) => ({
       decisions: items.map((item) => summarize(item.id, item)),
       nextCursor: nextCursor ?? null,
+      end:
+        nextCursor === null || nextCursor === undefined
+          ? SEARCH_PAGE_END.COMPLETE
+          : SEARCH_PAGE_END.MORE,
     }));
   }
   const found = await requestPublicApi({
@@ -152,9 +189,14 @@ export const listDecisions = async ({
     schema: searchResponseSchema,
     serverUrl,
   });
-  return found.map(({ hits, nextCursor }) => ({
+  return found.map(({ hits, nextCursor, pageReach, paginationOutcome }) => ({
     decisions: hits.map((hit) => summarize(hit.decisionId, hit)),
     nextCursor: nextCursor ?? null,
+    end: searchPageEnd({
+      nextCursor: nextCursor ?? null,
+      paginationOutcome,
+      reach: pageReach,
+    }),
   }));
 };
 
@@ -165,6 +207,38 @@ export const appendDecisionsPage = (
 ): DecisionSummary[] => {
   const seen = new Set(loaded.map((decision) => decision.id));
   return [...loaded, ...next.filter((decision) => !seen.has(decision.id))];
+};
+
+/**
+ * The next page from `cursor`, read on past pages that hold no decision but
+ * continue: an empty page with a cursor is not the end of the list. Stops at
+ * a page with decisions, the last page or an error. A cursor read before
+ * would read the same pages forever, so it fails the read rather than end
+ * the list as empty.
+ */
+export const readNextDecisions = async (
+  cursor: string,
+  read: (cursor: string) => Promise<Result<DecisionsPage, ApiRequestError>>,
+): Promise<Result<DecisionsPage, ApiRequestError>> => {
+  const visited = new Set([cursor]);
+  let next = await read(cursor);
+  while (
+    Result.isOk(next) &&
+    next.value.decisions.length === 0 &&
+    next.value.nextCursor !== null
+  ) {
+    const at = next.value.nextCursor;
+    if (visited.has(at)) {
+      return Result.err(
+        new ApiRequestError({
+          message: "The next page of decisions repeats one already read",
+        }),
+      );
+    }
+    visited.add(at);
+    next = await read(at);
+  }
+  return next;
 };
 
 const headnoteSchema = v.variant("type", [

@@ -9,9 +9,18 @@
 // ai-output-schema.ts) is the same conversion with the marker pinned
 // on every object node.
 
-import { eslintCompatPlugin, type Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 
-import { isIdentifier, isMemberAccess } from "./utils.ts";
+import {
+  type ImportedFromOptions,
+  isIdentifier,
+  isIdentifierReference,
+  isMemberAccess,
+  resolveVariable,
+  stableInitializer,
+} from "./utils.ts";
+
+type RuleContext = ImportedFromOptions["context"];
 
 type CallExpressionNode = Ranged;
 
@@ -29,14 +38,38 @@ const isRangedAstValue = (
 // Depth-first scan for `valibotSchema(...)` calls inside an argument
 // subtree. Oxlint AST nodes carry parent back-references, so the walk
 // skips `parent` and keeps a visited set to stay cycle-safe.
+const isNonValueIdentifier = (node: Record<string, unknown>): boolean => {
+  const parent = node.parent;
+  if (!isAstValue(parent)) {
+    return false;
+  }
+  if (
+    parent.type === "Property" &&
+    parent.key === node &&
+    parent.computed !== true &&
+    parent.shorthand !== true
+  ) {
+    return true;
+  }
+  if (
+    parent.type === "MemberExpression" &&
+    parent.property === node &&
+    parent.computed !== true
+  ) {
+    return true;
+  }
+  return false;
+};
+
 const findValibotSchemaCalls = (
+  context: RuleContext,
   node: unknown,
   found: CallExpressionNode[],
   visited: WeakSet<object>,
 ): void => {
   if (Array.isArray(node)) {
     for (const item of node) {
-      findValibotSchemaCalls(item, found, visited);
+      findValibotSchemaCalls(context, item, found, visited);
     }
     return;
   }
@@ -51,15 +84,22 @@ const findValibotSchemaCalls = (
   ) {
     found.push(node);
   }
+  if (isIdentifierReference(node) && !isNonValueIdentifier(node)) {
+    const variable = resolveVariable(context, node);
+    const init = variable === null ? null : stableInitializer(variable);
+    if (init !== null) {
+      findValibotSchemaCalls(context, init, found, visited);
+    }
+  }
   for (const [key, value] of Object.entries(node)) {
     if (key === "parent") {
       continue;
     }
-    findValibotSchemaCalls(value, found, visited);
+    findValibotSchemaCalls(context, value, found, visited);
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "ai-output-strict-schema" },
   rules: {
     "ai-output-strict-schema": {
@@ -82,7 +122,12 @@ export default eslintCompatPlugin({
               return;
             }
             const found: CallExpressionNode[] = [];
-            findValibotSchemaCalls(node.arguments, found, new WeakSet());
+            findValibotSchemaCalls(
+              context,
+              node.arguments,
+              found,
+              new WeakSet(),
+            );
             for (const call of found) {
               context.report({ node: call, messageId: "looseOutputSchema" });
             }
@@ -91,4 +136,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

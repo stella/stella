@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { minOf } from "@stll/collections";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import type {
@@ -291,7 +292,7 @@ export const nameBeforeAmendingClause = (
         .some((word) => amendedActStems.some((stem) => word.startsWith(stem)));
     return namesAct ? [at] : [];
   });
-  const before = collapsed.slice(0, Math.min(...starts)).trim();
+  const before = collapsed.slice(0, minOf(starts)).trim();
   return starts.length === 0 || before === "" ? null : before;
 };
 

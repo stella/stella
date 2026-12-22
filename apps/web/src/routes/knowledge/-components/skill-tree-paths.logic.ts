@@ -1,9 +1,20 @@
-import { SKILL_RESOURCE_PATH_PATTERN } from "@stll/api-contract";
-import { resourcePathCollisionKey, SKILL_FILE_NAME } from "@stll/skills/format";
+import {
+  isIgnoredSkillPackagePath,
+  isStorableSkillResourcePath,
+  resourcePathCollisionKey,
+  SKILL_FILE_NAME,
+} from "@stll/skills/format";
 
 import type { FileTreeNode } from "@/components/file-tree/file-tree";
 
 export type SkillPathMove = { oldPath: string; newPath: string };
+
+export const fileTreeFolderIds = (nodes: readonly FileTreeNode[]): string[] =>
+  nodes.flatMap((node) =>
+    node.kind === "folder"
+      ? [node.id, ...fileTreeFolderIds(node.children ?? [])]
+      : [],
+  );
 
 type TreePath = { path: string; node: FileTreeNode };
 
@@ -57,7 +68,7 @@ export const skillTreePaths = (nodes: FileTreeNode[], ids: string[]) => {
         continue;
       }
       if (
-        !SKILL_RESOURCE_PATH_PATTERN.test(next) ||
+        !isStorableSkillResourcePath(next) ||
         next.toLowerCase() === SKILL_FILE_NAME.toLowerCase() ||
         ("rename" in target &&
           (!target.rename || target.rename.includes("/"))) ||
@@ -90,6 +101,16 @@ export const skillTreePaths = (nodes: FileTreeNode[], ids: string[]) => {
           moves.push({ oldPath, newPath: next + oldPath.slice(path.length) });
         }
       }
+    }
+    // A folder's new name also decides where each file below it lands. An
+    // empty folder is checked by the files it is for.
+    if (
+      moves.some(({ newPath }) => !isStorableSkillResourcePath(newPath)) ||
+      directories.some(({ newPath }) =>
+        isIgnoredSkillPackagePath(`${newPath}/`),
+      )
+    ) {
+      return { type: "invalidPath" } as const;
     }
     return { type: "ok", moves, directories } as const;
   };

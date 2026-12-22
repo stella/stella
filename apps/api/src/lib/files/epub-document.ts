@@ -39,6 +39,7 @@ const MAX_PACKAGE_XML_BYTES = 4 * 1024 * 1024;
 const MAX_CHAPTERS = 1000;
 /** Decompressed bytes all of a book's parts may take together. */
 const MAX_READ_BYTES = 96 * 1024 * 1024;
+const MAX_LIBRARY_READ_BYTES = 256 * 1024 * 1024;
 const CHAPTER_TYPES: ReadonlySet<string> = new Set([
   "application/xhtml+xml",
   "text/html",
@@ -65,7 +66,10 @@ const descendants = function* (
  * References that leave the package (a scheme, `//`, or `..` above its root)
  * resolve to nothing.
  */
-const packagePath = (owner: string, reference: string): string | null => {
+export const epubPackagePath = (
+  owner: string,
+  reference: string,
+): string | null => {
   const [withoutFragment = ""] = reference.split("#", 1);
   const decoded = Result.try(() => decodeURIComponent(withoutFragment.trim()));
   if (
@@ -95,21 +99,22 @@ const packagePath = (owner: string, reference: string): string | null => {
 };
 
 /** The package document's path, from the container's first root file. */
-export const epubPackageDocumentPath = (
-  container: DocumentXmlNode,
-): string | null => {
+const epubPackageDocumentPath = (container: DocumentXmlNode): string | null => {
   for (const rootFile of descendants(container, CONTAINER_NS, "rootfile")) {
     const path = rootFile.attributes.get("full-path");
     if (path !== undefined && path.trim() !== "") {
-      return packagePath("", path);
+      return epubPackagePath("", path);
     }
   }
   return null;
 };
 
+export type EpubNavigationReference = { path: string; kind: "nav" | "ncx" };
+
 type PackageContents = {
   /** The chapters in reading order, as package paths. */
   readonly chapters: readonly string[];
+  readonly navigation: readonly EpubNavigationReference[];
   /** Each manifest item's declared media type, by package path. */
   readonly typeByPath: ReadonlyMap<string, string>;
 };
@@ -118,7 +123,7 @@ type PackageContents = {
  * The package's manifest and reading order. A linear spine entry that names
  * no manifest item is a broken book, not a chapter to leave out.
  */
-export const epubPackageContents = (
+const epubPackageContents = (
   opf: DocumentXmlNode,
   opfPath: string,
 ): Result<PackageContents, EbookError> => {
@@ -126,7 +131,7 @@ export const epubPackageContents = (
     [...descendants(opf, OPF_NS, "item")].flatMap((item) => {
       const id = item.attributes.get("id");
       const href = item.attributes.get("href");
-      const path = href === undefined ? null : packagePath(opfPath, href);
+      const path = href === undefined ? null : epubPackagePath(opfPath, href);
       return id === undefined || path === null
         ? []
         : [
@@ -134,13 +139,32 @@ export const epubPackageContents = (
               id,
               {
                 path,
+                nav:
+                  item.attributes
+                    .get("properties")
+                    ?.split(/\s+/u)
+                    .includes("nav") === true,
                 type: (item.attributes.get("media-type") ?? "").toLowerCase(),
               },
             ] as const,
           ];
     }),
   );
-  const chapters: string[] = [];
+  const navigation: EpubNavigationReference[] = [];
+  const nav = [...items.values()].find(
+    (item) => item.nav && CHAPTER_TYPES.has(item.type),
+  );
+  if (nav) {
+    navigation.push({ path: nav.path, kind: "nav" });
+  }
+  const tocId = [...descendants(opf, OPF_NS, "spine")]
+    .at(0)
+    ?.attributes.get("toc");
+  const ncx = tocId === undefined ? undefined : items.get(tocId);
+  if (ncx?.type === "application/x-dtbncx+xml") {
+    navigation.push({ path: ncx.path, kind: "ncx" });
+  }
+  const chapters = new Set<string>();
   for (const itemref of descendants(opf, OPF_NS, "itemref")) {
     if (itemref.attributes.get("linear") === "no") {
       continue;
@@ -151,12 +175,13 @@ export const epubPackageContents = (
         ebookError("The e-book's reading order names a missing chapter"),
       );
     }
-    if (CHAPTER_TYPES.has(item.type) && chapters.length < MAX_CHAPTERS) {
-      chapters.push(item.path);
+    if (CHAPTER_TYPES.has(item.type)) {
+      chapters.add(item.path);
     }
   }
   return Result.ok({
-    chapters,
+    chapters: [...chapters],
+    navigation,
     typeByPath: new Map(
       [...items.values()].map(({ path, type }) => [path, type] as const),
     ),
@@ -169,7 +194,9 @@ export const epubPackageContents = (
  * or whose bytes are not valid in its encoding, fails rather than being read
  * as corrupted text.
  */
-const decodeChapter = (bytes: Uint8Array): Result<string, EbookError> => {
+export const decodeEpubChapter = (
+  bytes: Uint8Array,
+): Result<string, EbookError> => {
   const declared = /^<\?xml[^>]*\bencoding\s*=\s*["']([\w.:-]{1,40})["']/u
     .exec(
       Buffer.from(
@@ -197,10 +224,12 @@ const decodeChapter = (bytes: Uint8Array): Result<string, EbookError> => {
     : Result.err(ebookError("An e-book chapter is not readable text"));
 };
 
-/** An e-book's chapters as one self-contained, sanitized HTML document. */
-export const ebookToHtml = async (
+/** Preview and library imports resolve the same package and reading order.
+ * Only previews revisit image parts and need to retain their decoded bytes. */
+export const openEpubPackage = async (
   bytes: Uint8Array,
-): Promise<Result<Uint8Array, EbookError>> => {
+  mode: "library" | "preview",
+) => {
   const archive = await openDocumentArchive(bytes);
   if (Result.isError(archive)) {
     return Result.err(
@@ -208,11 +237,12 @@ export const ebookToHtml = async (
     );
   }
   const entries = archive.value;
-  // Every part is decompressed at most once, and all reads together within
-  // one budget, however often the package refers to a part.
   const reads = new Map<string, Result<Uint8Array | null, EbookError>>();
-  let readBudget = MAX_READ_BYTES;
-  const readBytes = (path: string): Result<Uint8Array | null, EbookError> => {
+  let readBudget = mode === "preview" ? MAX_READ_BYTES : MAX_LIBRARY_READ_BYTES;
+  const readBytes = (
+    path: string,
+    maxBytes = MAX_READ_BYTES,
+  ): Result<Uint8Array | null, EbookError> => {
     const cached = reads.get(path);
     if (cached !== undefined) {
       return cached;
@@ -221,7 +251,7 @@ export const ebookToHtml = async (
     let read: Result<Uint8Array | null, EbookError>;
     if (entry === undefined) {
       read = Result.ok(null);
-    } else if (entry.uncompressedSize > readBudget) {
+    } else if (entry.uncompressedSize > Math.min(readBudget, maxBytes)) {
       read = Result.err(ebookError("The e-book exceeds the reading limits"));
     } else {
       readBudget -= entry.uncompressedSize;
@@ -232,31 +262,52 @@ export const ebookToHtml = async (
             ebookError("An e-book part could not be read", data.error),
           );
     }
-    reads.set(path, read);
+    if (mode === "preview") {
+      reads.set(path, read);
+    }
     return read;
   };
-  const readXml = (path: string): DocumentXmlNode | null => {
-    const part = readBytes(path);
-    if (Result.isError(part) || part.value === null) {
-      return null;
+  const readXml = (path: string) => {
+    const part = readBytes(path, MAX_PACKAGE_XML_BYTES);
+    if (part.isErr()) {
+      return part;
     }
-    const parsed = parseStandaloneXml(part.value, MAX_PACKAGE_XML_BYTES);
-    return Result.isOk(parsed) ? parsed.value : null;
+    if (part.value === null) {
+      return Result.err(ebookError("An e-book package part is missing"));
+    }
+    return parseStandaloneXml(part.value, MAX_PACKAGE_XML_BYTES).mapError(
+      (cause) => ebookError("An e-book package part is unreadable", cause),
+    );
   };
-
   const container = readXml(CONTAINER_PATH);
-  const opfPath =
-    container === null ? null : epubPackageDocumentPath(container);
-  const opf = opfPath === null ? null : readXml(opfPath);
-  if (opfPath === null || opf === null) {
+  if (container.isErr()) {
+    return container;
+  }
+  const opfPath = epubPackageDocumentPath(container.value);
+  if (opfPath === null) {
     return Result.err(ebookError("The e-book has no readable package"));
   }
-  const contents = epubPackageContents(opf, opfPath);
-  if (Result.isError(contents)) {
+  const opf = readXml(opfPath);
+  if (opf.isErr()) {
+    return opf;
+  }
+  const contents = epubPackageContents(opf.value, opfPath);
+  if (contents.isErr()) {
     return contents;
   }
-  // A chapter the spine lists twice renders once.
-  const chapters = [...new Set(contents.value.chapters)];
+  return Result.ok({ ...contents.value, readBytes });
+};
+
+/** An e-book's chapters as one self-contained, sanitized HTML document. */
+export const ebookToHtml = async (
+  bytes: Uint8Array,
+): Promise<Result<Uint8Array, EbookError>> => {
+  const contents = await openEpubPackage(bytes, "preview");
+  if (contents.isErr()) {
+    return contents;
+  }
+  const { readBytes } = contents.value;
+  const chapters = contents.value.chapters.slice(0, MAX_CHAPTERS);
   if (chapters.length === 0) {
     return Result.err(ebookError("The e-book lists no chapters"));
   }
@@ -277,7 +328,7 @@ export const ebookToHtml = async (
     if (length > RENDERED_HTML_MAX_CHARS) {
       return Result.err(ebookError("The e-book exceeds the reading limits"));
     }
-    const text = decodeChapter(source.value);
+    const text = decodeEpubChapter(source.value);
     if (Result.isError(text)) {
       return text;
     }
@@ -292,7 +343,7 @@ export const ebookToHtml = async (
     // Written by the image callback; the first failed read ends the render.
     const imageRead: { failure: EbookError | null } = { failure: null };
     embedImages($, (reference) => {
-      const path = packagePath(chapter, reference);
+      const path = epubPackagePath(chapter, reference);
       const type =
         path === null
           ? null

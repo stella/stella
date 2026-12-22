@@ -109,6 +109,7 @@ describe("case-law search coalescing key", () => {
       { limit: 20 },
       { cursor: "abc" },
       { court: "Nejvyšší soud" },
+      { provisionKey: "42 U.S.C. 1983|s1983" },
       { language: "cs" },
       { dateFrom: "2020-01-01" },
       { sort: "newest" },

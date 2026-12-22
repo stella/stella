@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -10,6 +11,10 @@ import { CorpusMemberTombstonedError } from "@/api/lib/errors/tagged-errors";
 import { createCorpusAstCache } from "@/api/lib/legal-search/corpus-ast-cache";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import type { SizedCorpusAst } from "@/api/lib/legal-search/corpus-storage";
+import {
+  remainingRequestBudgetMs,
+  runWithinRequestLatencyBudget,
+} from "@/api/lib/load/request-latency-budget";
 import { currentReadWork } from "@/api/lib/observability/request-work";
 
 const astFor = (storedKey: string): DocumentAst => ({
@@ -59,6 +64,13 @@ const fakeStore = ({ lengths = {}, failing = new Set() }: FakeStoreOptions) => {
   return { read, readsOf: (storedKey: string) => reads.get(storedKey) ?? 0 };
 };
 
+/** One request's call, with its own budget. */
+const inScope = async <T>(budgetMs: number, fn: () => Promise<T>) =>
+  await runWithinRequestLatencyBudget(
+    { label: "read_case_law_decision", budgetMs },
+    fn,
+  );
+
 const OBJECT_KEY =
   "legal-corpus/documents/jurisdiction=CZE/doc/0000000000000000000000000000000000000000000000000000000000000001/ast.json.zst";
 
@@ -78,18 +90,34 @@ describe("a consolidation read through the AST cache", () => {
     expect(store.readsOf(OBJECT_KEY)).toBe(1);
   });
 
-  test("is fetched once for concurrent readers", async () => {
+  test("is read by each concurrent miss within its own deadline, and held once", async () => {
+    const gate = Promise.withResolvers<undefined>();
     const store = fakeStore({});
+    const budgets: number[] = [];
     const cache = createCorpusAstCache({
       maxHeapBytes: 1024 * 1024,
-      read: store.read,
+      read: async (storedKey: string) => {
+        budgets.push(
+          remainingRequestBudgetMs() ?? panic("read ran outside a request"),
+        );
+        await gate.promise;
+        return await store.read(storedKey);
+      },
     });
 
-    await Promise.all(
-      Array.from({ length: 6 }, async () => await cache.read(OBJECT_KEY)),
-    );
+    const first = inScope(60_000, async () => await cache.read(OBJECT_KEY));
+    const second = inScope(30_000, async () => await cache.read(OBJECT_KEY));
+    gate.resolve(undefined);
 
-    expect(store.readsOf(OBJECT_KEY)).toBe(1);
+    expect(await first).toEqual(astFor(OBJECT_KEY));
+    expect(await second).toEqual(astFor(OBJECT_KEY));
+    expect(store.readsOf(OBJECT_KEY)).toBe(2);
+    expect(budgets[0]).toBeGreaterThan(30_000);
+    expect(budgets[1]).toBeLessThanOrEqual(30_000);
+    // The second store replaced the first: one payload's bytes, not two.
+    expect(cache.heapBytes()).toBe(1000 * 3);
+    await cache.read(OBJECT_KEY);
+    expect(store.readsOf(OBJECT_KEY)).toBe(2);
   });
 
   test("is frozen, so no request can change what the next one reads", async () => {

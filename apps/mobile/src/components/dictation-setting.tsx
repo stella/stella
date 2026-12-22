@@ -15,16 +15,19 @@ import type {
 import type { DesktopDictationModels } from "@stll/api-contract/desktop-dictation-transcription";
 import { displayLanguageName } from "@stll/locales";
 import type { DictationCitationForm } from "@stll/transcript/citations";
-import { Button } from "@stll/ui/button";
 import { Switch } from "@stll/ui/switch";
 import { Text } from "@stll/ui/text";
 
 import { DictationLearnedSetting } from "@/components/dictation-learned-setting";
+import { PickerRow } from "@/components/picker-row";
 import type { AccessTokenSource, StoredSession } from "@/connection/session";
 import { CheckIcon } from "@/icons.gen";
 import { deviceAccountStore } from "@/native/account-store";
 import { DICTATION_ROUTE_AVAILABLE } from "@/native/dictation-device";
-import { setKeyboardMicrophone } from "@/native/keyboard-dictation";
+import {
+  setKeyboardCloudModels,
+  setKeyboardMicrophone,
+} from "@/native/keyboard-dictation";
 import type { ApiError } from "@/state/api-request";
 import { readDictationModels } from "@/state/dictation";
 import { classOf } from "@/state/dictation-fallback";
@@ -122,6 +125,18 @@ export const DictationSetting = ({
             save((current) => ({ ...current, microphone }));
           }}
           onModel={(modelId, modelClass) => {
+            void (async () => {
+              const offered = await models;
+              if (offered.isOk()) {
+                setKeyboardCloudModels(
+                  offered.value.models.map(({ displayName, id }) => ({
+                    id,
+                    label: displayName,
+                  })),
+                  modelId,
+                );
+              }
+            })();
             save((current) => ({ ...current, modelId, modelClass }));
           }}
           onStyle={(style) => {
@@ -176,7 +191,7 @@ const ChoiceRows = <T extends string | null>({
   return (
     <View className="border-border bg-card rounded-xl border px-3">
       {rows.map((row, index) => (
-        <Button
+        <PickerRow
           accessibilityRole="radio"
           accessibilityState={{ selected: row.id === selected, disabled }}
           disabled={disabled}
@@ -184,27 +199,20 @@ const ChoiceRows = <T extends string | null>({
           onPress={() => {
             onPick(row.id);
           }}
-          size="row"
-          variant="ghost"
+          last={index === rows.length - 1}
         >
-          <View
-            className={`flex-1 flex-row items-center gap-3 ${
-              index === rows.length - 1 ? "" : "border-border border-b"
-            }`}
-          >
-            <View className="flex-1 gap-0.5">
-              <Text numberOfLines={1} variant="rowTitle">
-                {row.title}
-              </Text>
-              {row.notes.length === 0 ? null : (
-                <Text variant="caption">{row.notes.join(" · ")}</Text>
-              )}
-            </View>
-            {row.id === selected ? (
-              <CheckIcon color={ui.foreground} size={18} />
-            ) : null}
+          <View className="flex-1 gap-0.5">
+            <Text numberOfLines={1} variant="rowTitle">
+              {row.title}
+            </Text>
+            {row.notes.length === 0 ? null : (
+              <Text variant="caption">{row.notes.join(" · ")}</Text>
+            )}
           </View>
-        </Button>
+          {row.id === selected ? (
+            <CheckIcon color={ui.foreground} size={18} />
+          ) : null}
+        </PickerRow>
       ))}
     </View>
   );
@@ -319,7 +327,7 @@ const DictationChoices = ({
         <>
           <View className="border-border bg-card rounded-xl border px-3">
             {rows.map((row, index) => (
-              <Button
+              <PickerRow
                 accessibilityRole="radio"
                 accessibilityState={{ selected: row.id === selected, disabled }}
                 disabled={disabled}
@@ -327,27 +335,20 @@ const DictationChoices = ({
                 onPress={() => {
                   onModel(row.id, row.modelClass);
                 }}
-                size="row"
-                variant="ghost"
+                last={index === rows.length - 1}
               >
-                <View
-                  className={`flex-1 flex-row items-center gap-3 ${
-                    index === rows.length - 1 ? "" : "border-border border-b"
-                  }`}
-                >
-                  <View className="flex-1 gap-0.5">
-                    <Text numberOfLines={1} variant="rowTitle">
-                      {row.title}
-                    </Text>
-                    {row.notes.length === 0 ? null : (
-                      <Text variant="caption">{row.notes.join(" · ")}</Text>
-                    )}
-                  </View>
-                  {row.id === selected ? (
-                    <CheckIcon color={ui.foreground} size={18} />
-                  ) : null}
+                <View className="flex-1 gap-0.5">
+                  <Text numberOfLines={1} variant="rowTitle">
+                    {row.title}
+                  </Text>
+                  {row.notes.length === 0 ? null : (
+                    <Text variant="caption">{row.notes.join(" · ")}</Text>
+                  )}
                 </View>
-              </Button>
+                {row.id === selected ? (
+                  <CheckIcon color={ui.foreground} size={18} />
+                ) : null}
+              </PickerRow>
             ))}
           </View>
           <View className="px-1">

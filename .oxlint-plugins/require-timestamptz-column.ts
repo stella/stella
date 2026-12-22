@@ -21,8 +21,7 @@
 //   at: timestamptz("at")
 //   apps/api/src/db/columns.ts                        // defines the helper
 
-import type { ESTree } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import {
@@ -126,7 +125,7 @@ const hasNaiveTimestampDataType = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-timestamptz-column" },
   rules: {
     "require-timestamptz-column": {
@@ -216,4 +215,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

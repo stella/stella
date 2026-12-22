@@ -70,4 +70,19 @@ describe("reserveIsirLookup", () => {
     );
     expect(slots).toEqual([]);
   });
+
+  test("a counter that does not answer holds no one who stops waiting", async () => {
+    const { slots, dependencies } = ledger();
+    const waiting = new AbortController();
+    const reserving = reserveIsirLookup(waiting.signal, {
+      ...dependencies,
+      takeFromDay: async () => await Promise.withResolvers<never>().promise,
+    });
+    waiting.abort();
+    const refused = await reserving;
+    expect(Result.isError(refused) && refused.error.reason).toBe(
+      ISIR_LOOKUP_REFUSAL.UNAVAILABLE,
+    );
+    expect(slots).toEqual([]);
+  });
 });

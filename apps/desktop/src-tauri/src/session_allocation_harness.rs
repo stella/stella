@@ -91,6 +91,7 @@ impl Fixture {
         changed_during_remote_save: false,
         checkpoint_in_flight: false,
         finalize_in_flight: false,
+        pending_remote_close: None,
         local_open_seen: false,
         closed_recheck_count: 0,
         retry_notice_shown: false,

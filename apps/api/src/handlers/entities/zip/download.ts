@@ -376,7 +376,7 @@ const config = {
   access: "read",
   transport: {
     type: "file-response",
-    response: { mediaTypes: ["application/zip"] },
+    response: { mediaTypes: ["application/zip"] as const },
     alternative: {
       type: "none",
       reason:

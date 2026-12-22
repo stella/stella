@@ -8,9 +8,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { deriveManifest } from "@/api/lib/docx/derived-manifest";
-import { discoverClauseSlots } from "@/api/lib/docx/discover-clause-slots";
-import { discoverTemplate } from "@/api/lib/docx/discover-template";
-import { extractDocxDocument } from "@/api/lib/docx/extract-text";
+import { inspectTemplateDocument } from "@/api/lib/docx/render-template-preview";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { listTemplateClausesHandler } from "@/api/lib/template-clause-links";
 import {
@@ -62,11 +60,8 @@ const checkTemplateHandler = async function* ({
     }),
   );
 
-  const [discovered, clauseSlots, extracted] = await Promise.all([
-    discoverTemplate(file),
-    discoverClauseSlots(file),
-    extractDocxDocument(file),
-  ]);
+  const { discovered, clauseSlots, paragraphs } =
+    await inspectTemplateDocument(file);
   const manifest = deriveManifest(discovered);
 
   const linksResult = yield* Result.await(
@@ -99,7 +94,7 @@ const checkTemplateHandler = async function* ({
     manifest,
     clauseSlots,
     clauseLinks: linksResult.links,
-    paragraphs: extracted.paragraphs.map((p) => p.text),
+    paragraphs: paragraphs.map((p) => p.text),
   });
 
   return Result.ok({ findings });

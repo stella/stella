@@ -16,3 +16,44 @@ android {
     versionName "1.0.0"
   }
 }
+
+// The IME can be visible without a running JS host. Let Android resolve the
+// same localized timer labels even when the app is signed out or stopped.
+abstract class KeyboardTimerResources extends DefaultTask {
+  @InputDirectory abstract DirectoryProperty getCatalogs()
+  @OutputDirectory abstract DirectoryProperty getResourcesDir()
+
+  @TaskAction
+  void generate() {
+    def output = resourcesDir.get().asFile
+    output.deleteDir()
+    catalogs.get().asFile.eachFileMatch(~/.*\.json/) { file ->
+      def locale = file.name - '.json'
+      def values = locale == 'en' ? 'values' : 'values-b+' + locale.replace('-', '+')
+      def directory = new File(output, values)
+      directory.mkdirs()
+      def catalog = new groovy.json.JsonSlurper().parse(file, 'UTF-8')
+      def labels = catalog.keyboard.findAll { key, value -> key.startsWith('timer') }
+      labels.timers = catalog.timers.title
+      labels.pauseTimer = catalog.matter.pauseTimer
+      labels.resumeTimer = catalog.matter.resumeTimer
+      labels.openFailed = catalog.link.openFailed
+      new File(directory, 'keyboard_timer.xml').withWriter('UTF-8') { writer ->
+        writer.write('<resources>\n')
+        labels.each { key, value ->
+          def name = key.replaceAll(/([A-Z])/, '_$1').toLowerCase(Locale.ROOT)
+          def text = value.replace('&', '&amp;').replace('<', '&lt;').replace('"', '\\"')
+          writer.write("  <string name=\"keyboard_${name}\" formatted=\"false\">\"${text}\"</string>\n")
+        }
+        writer.write('</resources>\n')
+      }
+    }
+  }
+}
+
+def timerResources = tasks.register('generateKeyboardTimerResources', KeyboardTimerResources) {
+  catalogs.set(layout.projectDirectory.dir('../../../src/i18n/langs'))
+  resourcesDir.set(layout.buildDirectory.dir('generated/res/keyboardTimer'))
+}
+android.sourceSets.main.res.srcDir(timerResources.flatMap { it.resourcesDir })
+tasks.named('preBuild').configure { dependsOn(timerResources) }

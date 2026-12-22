@@ -7,6 +7,7 @@ import {
   isHarnessChatToolCall,
   isServerChatToolCall,
 } from "@stll/api-contract/chat";
+import { pushEach } from "@stll/collections";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
@@ -26,7 +27,7 @@ import {
 } from "@/api/handlers/chat/chat-schema";
 import {
   type ChatTurnExecution,
-  isChatTurnNotOwned,
+  ChatTurnNotOwnedError,
 } from "@/api/handlers/chat/chat-turn-persistence";
 import type { ChatTurnStoredSettlement } from "@/api/handlers/chat/chat-turn-run";
 import {
@@ -181,7 +182,7 @@ const persistedTurnSettlement = ({
 }): StreamedTurnPersistence => {
   if (
     Result.isError(persistResult) &&
-    isChatTurnNotOwned(persistResult.error)
+    ChatTurnNotOwnedError.is(persistResult.error)
   ) {
     // Another execution or the reaper settled the turn first: its outcome
     // stands, and this run has nothing left to store or count.
@@ -238,13 +239,6 @@ const applyAssistantPersistencePlan = ({
           ? persistencePlan.message
           : message,
       );
-    case "replace-last-assistant":
-      return [
-        ...messages.filter(
-          (message) => message.id !== persistencePlan.deleteMessageId,
-        ),
-        persistencePlan.insertMessage,
-      ];
     default: {
       persistencePlan satisfies never;
       return panic(`Unhandled persistence plan: ${String(persistencePlan)}`);
@@ -375,7 +369,7 @@ const resolveAssistantMessageRefs = ({
     const shownRefBindings = refRegistry.collectRefBindings(
       chatRefsWrittenIn({ isServerTool, parts: message.parts }),
     );
-    refBindings.push(...shownRefBindings);
+    pushEach(refBindings, shownRefBindings);
     const refContext = {
       version: 2,
       refs: shownRefBindings,

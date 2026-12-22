@@ -76,6 +76,8 @@ type ApiCall = {
   body: unknown;
 };
 
+const decisionCases = [{ reply: "received" }, { reply: "lost" }] as const;
+
 /** The approval queue, approve and return endpoints over in-memory rows. */
 const serveQueue = (
   initial: TimeApprovalItem[],
@@ -83,7 +85,9 @@ const serveQueue = (
     pageSize = 200,
     failLaterPages = false,
     returnRefusals = new Map(),
+    reply,
   }: {
+    reply?: (typeof decisionCases)[number]["reply"];
     pageSize?: number;
     failLaterPages?: boolean;
     /** Entries the API refuses to return, with its reason. */
@@ -96,6 +100,12 @@ const serveQueue = (
     new Response(JSON.stringify(value), {
       headers: { "content-type": "application/json" },
     });
+  const decisionReply = (body: unknown) => {
+    if (reply === "lost") {
+      throw new TypeError("Connection lost after review");
+    }
+    return json(body);
+  };
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request =
@@ -138,7 +148,7 @@ const serveQueue = (
       if (request.method === "POST" && path === "/time-entries/approve") {
         const { ids } = v.parse(v.object({ ids: v.array(v.string()) }), body);
         queue = queue.filter((item) => !ids.includes(item.id));
-        return json({
+        return decisionReply({
           results: ids.map((id) => ({ id, status: "approved" })),
         });
       }
@@ -153,7 +163,7 @@ const serveQueue = (
         queue = queue.filter(
           (item) => !ids.includes(item.id) || returnRefusals.has(item.id),
         );
-        return json({
+        return decisionReply({
           results: ids.map((id) => {
             const reason = returnRefusals.get(id);
             return reason === undefined
@@ -232,33 +242,54 @@ describe("approving time by person", () => {
     ).toHaveLength(1);
   });
 
-  test("approving one person's week sends only their entries and clears them", async () => {
-    const calls = serveQueue([
-      submitted("adam-1"),
-      submitted("adam-2"),
-      submitted("beata-1", {
-        userId: "user-beata",
-        timekeeperName: "Beata Kral",
-      }),
-    ]);
-    mount();
+  test.each(decisionCases)(
+    "approving one person's week sends only their entries and clears them (%j)",
+    async ({ reply }) => {
+      const toasts = spyOn(stellaToast, "add");
+      try {
+        const calls = serveQueue(
+          [
+            submitted("adam-1"),
+            submitted("adam-2"),
+            submitted("beata-1", {
+              userId: "user-beata",
+              timekeeperName: "Beata Kral",
+            }),
+          ],
+          { reply },
+        );
+        mount();
 
-    const adam = await personSection("Adam Novak");
-    await act(async () => {
-      fireEvent.click(
-        within(adam).getByRole("button", { name: "Approve all 2 entries" }),
-      );
-    });
+        const adam = await personSection("Adam Novak");
+        await act(async () => {
+          fireEvent.click(
+            within(adam).getByRole("button", { name: "Approve all 2 entries" }),
+          );
+        });
 
-    await waitFor(() => {
-      expect(
-        screen.queryByRole("region", { name: "Adam Novak" }) === null,
-      ).toBe(true);
-    });
-    const approval = calls.find(({ path }) => path === "/time-entries/approve");
-    expect(approval?.body).toEqual({ ids: ["adam-1", "adam-2"] });
-    expect(await personSection("Beata Kral")).toBeTruthy();
-  });
+        await waitFor(() => {
+          expect(
+            screen.queryByRole("region", { name: "Adam Novak" }) === null,
+          ).toBe(true);
+        });
+        const approval = calls.find(
+          ({ path }) => path === "/time-entries/approve",
+        );
+        expect(approval?.body).toEqual({ ids: ["adam-1", "adam-2"] });
+        expect(await personSection("Beata Kral")).toBeTruthy();
+        expect(calls.filter(({ method }) => method === "POST")).toHaveLength(1);
+        if (reply === "lost") {
+          await waitFor(() =>
+            expect(
+              toasts.mock.calls.some(([toast]) => toast.type === "error"),
+            ).toBe(true),
+          );
+        }
+      } finally {
+        toasts.mockRestore();
+      }
+    },
+  );
 
   test("checking entries narrows a person's approval to them", async () => {
     const calls = serveQueue([submitted("adam-1"), submitted("adam-2")]);
@@ -361,48 +392,67 @@ describe("approving time by person", () => {
     ).toBeTruthy();
   });
 
-  test("returning an entry sends the reason and takes it off the page", async () => {
-    const calls = serveQueue([submitted("adam-1"), submitted("adam-2")]);
-    const client = mount();
-    // The reviewer's own week, cached from My week: a returned entry of
-    // theirs must come back editable there.
-    const ownWeek = myTimeEntriesKeys.all("organization-1");
-    client.setQueryData(ownWeek, { pages: [], pageParams: [] });
+  test.each(decisionCases)(
+    "returning an entry sends the reason and takes it off the page (%j)",
+    async ({ reply }) => {
+      const toasts = spyOn(stellaToast, "add");
+      try {
+        const calls = serveQueue([submitted("adam-1"), submitted("adam-2")], {
+          reply,
+        });
+        const client = mount();
+        // The reviewer's own week, cached from My week: a returned entry of
+        // theirs must come back editable there.
+        const ownWeek = myTimeEntriesKeys.all("organization-1");
+        client.setQueryData(ownWeek, { pages: [], pageParams: [] });
 
-    const row = (await screen.findByText("Narrative adam-1")).closest("li");
-    if (!(row instanceof HTMLElement)) {
-      throw new TypeError("no row for adam-1");
-    }
-    const send = () =>
-      within(row).getByRole("button", {
-        name: messages.billing.revertToDraft,
-      });
-    expect(send().getAttribute("aria-disabled")).toBe("true");
-    await act(async () => {
-      fireEvent.change(
-        within(row).getByRole("textbox", {
-          name: messages.billing.approval.returnComment,
-        }),
-        { target: { value: "  Split the call from the drafting " } },
-      );
-    });
-    await act(async () => {
-      fireEvent.click(send());
-    });
+        const row = (await screen.findByText("Narrative adam-1")).closest("li");
+        if (!(row instanceof HTMLElement)) {
+          throw new TypeError("no row for adam-1");
+        }
+        const send = () =>
+          within(row).getByRole("button", {
+            name: messages.billing.revertToDraft,
+          });
+        expect(send().getAttribute("aria-disabled")).toBe("true");
+        await act(async () => {
+          fireEvent.change(
+            within(row).getByRole("textbox", {
+              name: messages.billing.approval.returnComment,
+            }),
+            { target: { value: "  Split the call from the drafting " } },
+          );
+        });
+        await act(async () => {
+          fireEvent.click(send());
+        });
 
-    await waitFor(() => {
-      expect(screen.queryByText("Narrative adam-1") === null).toBe(true);
-    });
-    expect(
-      calls.find(({ path }) => path === "/time-entries/approval-queue/return")
-        ?.body,
-    ).toEqual({
-      ids: ["adam-1"],
-      comment: "Split the call from the drafting",
-    });
-    expect(screen.getByText("Narrative adam-2")).toBeTruthy();
-    expect(client.getQueryState(ownWeek)?.isInvalidated).toBe(true);
-  });
+        await waitFor(() => {
+          expect(screen.queryByText("Narrative adam-1") === null).toBe(true);
+        });
+        expect(
+          calls.find(
+            ({ path }) => path === "/time-entries/approval-queue/return",
+          )?.body,
+        ).toEqual({
+          ids: ["adam-1"],
+          comment: "Split the call from the drafting",
+        });
+        expect(screen.getByText("Narrative adam-2")).toBeTruthy();
+        expect(client.getQueryState(ownWeek)?.isInvalidated).toBe(true);
+        expect(calls.filter(({ method }) => method === "POST")).toHaveLength(1);
+        if (reply === "lost") {
+          await waitFor(() =>
+            expect(
+              toasts.mock.calls.some(([toast]) => toast.type === "error"),
+            ).toBe(true),
+          );
+        }
+      } finally {
+        toasts.mockRestore();
+      }
+    },
+  );
 
   test("checked entries are returned together with one reason in one request", async () => {
     const calls = serveQueue([

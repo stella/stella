@@ -46,6 +46,7 @@ import {
   startDatabaseLoginProbe,
 } from "@/api/lib/health/database-login-probe";
 import { markScheduledJobsReady } from "@/api/lib/health/readiness";
+import { startExpansionWarmup } from "@/api/lib/legal-search/expansion";
 import { sanctionsStartupWarmup } from "@/api/lib/lists/sanctions/public-read-owner";
 import { readWorkPoolMetrics } from "@/api/lib/load/work-admission";
 import { createMemoryPressureHandler } from "@/api/lib/memory-pressure";
@@ -65,6 +66,10 @@ import {
   startMcpReadFenceRedis,
 } from "@/api/lib/rate-limit/mcp-read-fence";
 import { closeRateLimitContexts } from "@/api/lib/rate-limit/rate-limit";
+import {
+  closeRateLimitStore,
+  connectRateLimitStore,
+} from "@/api/lib/rate-limit/redis-context";
 import {
   refreshCorpusS3,
   refreshS3,
@@ -223,6 +228,8 @@ const startServer = async (): Promise<void> => {
       settings: envBase,
     }).unwrap("Redis connection configuration must be valid.");
     logger.info("redis.connection.mode", { mode });
+    // Requests never wait for a limiter connection: open them before serving.
+    connectRateLimitStore();
     if (isDeploymentFeatureEnabled("FEATURE_ACTION_ADMISSION")) {
       detached(
         async () => startActionAdmissionRedis(),
@@ -290,6 +297,7 @@ const startServer = async (): Promise<void> => {
 
   // The listener stays available for liveness while /started holds traffic.
   sanctionsStartupWarmup.start();
+  startExpansionWarmup(envBase.QUERY_EXPANSION_MODE);
 
   // From here the loop serves requests; boot work before this point delays
   // none, so it stays out of the stall signal.
@@ -379,6 +387,7 @@ const startServer = async (): Promise<void> => {
     closeActionAdmissionRedis();
     closeMcpReadFenceRedis();
     await closeRateLimitContexts();
+    closeRateLimitStore();
     switch (outcome) {
       case API_SHUTDOWN_OUTCOME.drained:
         logger.info("api.shutdown_complete", { signal });

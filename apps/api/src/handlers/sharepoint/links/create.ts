@@ -12,6 +12,7 @@ import { SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE } from "@stll/api-contract/s
 import {
   checkSharepointFileName,
   SHAREPOINT_FILE_NAME_MAX_LENGTH,
+  splitSharepointFileName,
 } from "@stll/api-contract/sharepoint-file-name";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
@@ -96,7 +97,7 @@ const requestBody = v.strictObject({
       allowEmpty: true,
     }),
     v.description(
-      "The new file's name in the folder, extension included; SharePoint's " +
+      "The new file's name in the folder, with the current file extension; SharePoint's " +
         "naming rules apply and an existing name is refused",
     ),
   ),
@@ -177,6 +178,14 @@ const nothingToSaveError = () =>
     message:
       "The document's current version holds no file content to save to SharePoint",
     hint: "Save a file to the document, then save it to SharePoint.",
+  });
+
+const extensionChangedError = () =>
+  new HandlerError({
+    status: 400,
+    code: SHAREPOINT_REFUSAL_CODE.invalidFileName,
+    message: "The new name must keep the document's file extension",
+    hint: "Keep the original file extension when naming the new file and retry sharepoint.links.create.",
   });
 
 const createSharepointLink = createSafeHandler(
@@ -275,6 +284,13 @@ const createSharepointLink = createSafeHandler(
         allowReadOnly: true,
       }),
     );
+    const { extension } = splitSharepointFileName(file.fileName);
+    if (
+      splitSharepointFileName(name.name).extension.toLowerCase() !==
+      extension.toLowerCase()
+    ) {
+      return Result.err(extensionChangedError());
+    }
     const scanned = yield* Result.await(
       readEntityVersionFile(file, organizationId, request.signal),
     );

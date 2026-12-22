@@ -43,6 +43,7 @@ export type MemberInvitation = {
 };
 
 type MembersInvitationsProps = {
+  manageableRoles: readonly Role[];
   invitations: MemberInvitation[];
   now: Date;
   onResend: (invitation: MemberInvitation) => void;
@@ -106,6 +107,7 @@ export function MembersInvitations(props: MembersInvitationsProps) {
 }
 
 function InvitationsTable({
+  manageableRoles,
   invitations,
   now,
   onResend,
@@ -177,7 +179,9 @@ function InvitationsTable({
           {
             label: t("organization.invitations.resendInvitation"),
             disabled:
-              !["expired", "rejected"].includes(status) || resendPending,
+              !manageableRoles.includes(invitation.role) ||
+              !["expired", "rejected"].includes(status) ||
+              resendPending,
             onClick: () => onResend(invitation),
           },
           {

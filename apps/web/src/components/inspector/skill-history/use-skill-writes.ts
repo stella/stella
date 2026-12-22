@@ -42,16 +42,20 @@ const skillWrites = (id: string, initial: string | undefined) => {
   };
   const run = async <T extends { updatedAt: string } | null>(
     send: (expectedUpdatedAt: string) => Promise<T>,
+    expectedUpdatedAt?: string,
   ) => {
     const previous = tail;
     const turn = Promise.withResolvers<undefined>();
     tail = turn.promise;
     await previous;
     try {
-      const result = await send(
-        base ?? panic("Skill write before initial read"),
-      );
-      if (result !== null) {
+      const expected =
+        expectedUpdatedAt ?? base ?? panic("Skill write before initial read");
+      const result = await send(expected);
+      if (
+        result !== null &&
+        (expectedUpdatedAt === undefined || expectedUpdatedAt === base)
+      ) {
         base = result.updatedAt;
         applyAcknowledgements();
       }

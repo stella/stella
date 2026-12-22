@@ -1,4 +1,3 @@
-import { PDF, StandardFonts } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -6,6 +5,7 @@ import {
   XADES_FILE_FORMAT,
 } from "@stll/api-contract/legal-file-formats";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { readSignatureWorkerReply } from "@/api/lib/files/signature-preview";
 import { extractFileTextResult } from "@/api/lib/search/extract-content";
@@ -26,14 +26,14 @@ const stored = (bytes: Uint8Array, fileName: string, mimeType: string) =>
   });
 
 const signedPdf = async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf.addPage({ width: 300, height: 200 }).drawText("Petition to the court", {
     x: 20,
     y: 60,
     size: 14,
-    font: StandardFonts.Helvetica,
+    font: "Helvetica",
   });
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 describe("signature file reading", () => {

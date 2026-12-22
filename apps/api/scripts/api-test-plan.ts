@@ -9,6 +9,7 @@ import {
   type ModuleMockTest,
   readModuleMockMetadata,
 } from "../src/tests/module-mock-batching";
+import { PGLITE_TEST_DATABASE_MODULES } from "./pglite-test-modules";
 import {
   classifyTestBatch,
   composeTestBatches,
@@ -53,7 +54,8 @@ const MODULE_MOCK_TEST_BATCH_SIZE = 3;
 // A test connects iff it VALUE-imports one of the connection entry modules
 // (type-only imports are erased and connect nothing; handlers receive their
 // db via context, and module-level singletons are lazy per the side-effect
-// conventions). The path fallback catches integration suites that reach the
+// conventions). The helper index follows runtime imports through shared fixtures.
+// The path fallback catches integration suites that reach the
 // db through their own local setup.
 // Declare this comment at the start of a line in DB tests that retain a
 // full-size corpus. Keeping the decision beside the fixture avoids a second,
@@ -109,43 +111,63 @@ export const listApiTestPaths = (apiRoot: string): string[] =>
     }),
   ].toSorted();
 
-// A `mock.module(...)` call runs at import time and, because bun's module-mock
-// registry is process-wide, leaks to every other file sharing that process,
-// even with `--isolate`. The batcher therefore keeps a mocked module away from
-// both the other files that mock it and the other files that merely import it
-// (see src/tests/module-mock-batching.ts). It only sees `mock.module` when
-// written in the test's OWN source, though. A helper module (e.g.
-// tests/helpers/mock-root-db) that calls `mock.module` at import hides the call
-// from that text scan, so a test importing it would otherwise land in the
-// shared-process batch and clobber a module (e.g. rootDb) that concurrent tests
-// depend on. Detect those helpers by their import path so any importer is
-// isolated too, and fold the helper's own mock targets and imports into every
-// importing test. Keyed by the path suffix as it appears in an import specifier
-// (`@/api/<suffix>` or a relative path ending in `<suffix>`).
-const readModuleMockHelpers = (apiRoot: string) =>
-  [
+const readTestHelpers = (apiRoot: string) => {
+  const helpers = [
     ...new Bun.Glob(TEST_HELPER_GLOB).scanSync({
       cwd: apiRoot,
       onlyFiles: true,
     }),
   ]
     .filter((helperPath) => !/\.test\.tsx?$/u.test(helperPath))
-    .map((helperPath) => ({
-      helperPath,
-      source: readFileSync(path.join(apiRoot, helperPath), "utf-8"),
-      suffix: helperPath.replace(/^src\//u, "").replace(/\.tsx?$/u, ""),
-    }))
-    .filter(({ source }) => MODULE_MOCK_PATTERN.test(source))
-    .map(({ helperPath, source, suffix }) => {
-      const metadata = readModuleMockMetadata(source, helperPath);
+    .map((helperPath) => {
+      const source = readFileSync(path.join(apiRoot, helperPath), "utf-8");
+      const id = helperPath.replace(/\.tsx?$/u, "");
       return {
-        hasUnknownImport: metadata.hasUnknownImport,
-        hasUnknownMock: metadata.hasUnknownMock,
-        importedModules: metadata.importedModules,
-        mockedModules: metadata.mockedModules,
-        suffix,
+        id,
+        installsModuleMock: MODULE_MOCK_PATTERN.test(source),
+        metadata: readModuleMockMetadata(source, helperPath),
       };
     });
+
+  // Only propagate PGlite bootstrap imports. Shared handler doubles use
+  // scoped database adapters without opening a database.
+  const dbHelpers = new Set(
+    PGLITE_TEST_DATABASE_MODULES.map((module) => `src/${module}`),
+  );
+  let previousSize: number;
+  do {
+    previousSize = dbHelpers.size;
+    for (const { id, metadata } of helpers) {
+      if (
+        !dbHelpers.has(id) &&
+        !metadata.importedModules.isDisjointFrom(dbHelpers)
+      ) {
+        dbHelpers.add(id);
+      }
+    }
+  } while (dbHelpers.size !== previousSize);
+
+  // A `mock.module(...)` call runs at import time and, because bun's module-mock
+  // registry is process-wide, leaks to every other file sharing that process,
+  // even with `--isolate`. The batcher therefore keeps a mocked module away from
+  // both the other files that mock it and the other files that merely import it
+  // (see src/tests/module-mock-batching.ts). It only sees `mock.module` when
+  // written in the test's OWN source, though. A helper module (e.g.
+  // tests/helpers/mock-root-db) that calls `mock.module` at import hides the call
+  // from that text scan, so a test importing it would otherwise land in the
+  // shared-process batch and clobber a module (e.g. rootDb) that concurrent tests
+  // depend on. Detect those helpers by their import path so any importer is
+  // isolated too, and fold the helper's own mock targets and imports into every
+  // importing test. Keyed by the path suffix as it appears in an import specifier
+  // (`@/api/<suffix>` or a relative path ending in `<suffix>`).
+  const moduleMockHelpers = helpers
+    .filter(({ installsModuleMock }) => installsModuleMock)
+    .map(({ metadata, id }) => ({
+      ...metadata,
+      suffix: id.replace(/^src\//u, ""),
+    }));
+  return { dbHelpers, moduleMockHelpers };
+};
 
 /** One execution class's batches, before labelling and path selection. */
 export type ComposedTestBatches = {
@@ -187,7 +209,7 @@ type ReadApiTestSourceIndexOptions = {
 const indexTestSource = (
   testPath: string,
   source: string,
-  moduleMockHelpers: ReturnType<typeof readModuleMockHelpers>,
+  { dbHelpers, moduleMockHelpers }: ReturnType<typeof readTestHelpers>,
 ): Readonly<ApiTestSourceFacts> => {
   const installsModuleMock =
     MODULE_MOCK_PATTERN.test(source) ||
@@ -210,7 +232,9 @@ const indexTestSource = (
       mockedModules.add(mockedModule);
     }
   }
-  const dbBacked = isDbTest(testPath, source);
+  const dbBacked =
+    isDbTest(testPath, source) ||
+    !directMetadata.importedModules.isDisjointFrom(dbHelpers);
   return Object.freeze({
     dbBacked,
     hasPropertyTest: PROPERTY_TEST_MARKERS.some((marker) =>
@@ -235,7 +259,7 @@ export const readApiTestSourceIndex = async (
   additionalTestPaths: readonly string[] = [],
   { discovery = "all" }: ReadApiTestSourceIndexOptions = {},
 ): Promise<ApiTestSourceIndex> => {
-  const moduleMockHelpers = readModuleMockHelpers(apiRoot);
+  const helpers = readTestHelpers(apiRoot);
   const testPaths = [
     ...new Set([
       ...(discovery === "all" ? listApiTestPaths(apiRoot) : []),
@@ -250,7 +274,7 @@ export const readApiTestSourceIndex = async (
           indexTestSource(
             testPath,
             await Bun.file(path.join(apiRoot, testPath)).text(),
-            moduleMockHelpers,
+            helpers,
           ),
         ] as const,
     ),

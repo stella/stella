@@ -112,6 +112,9 @@ const brokenBody = (error: unknown): ReadableStream<Uint8Array> =>
 const isPublisherWideStatus = (status: number): boolean =>
   status >= 500 || [401, 403, 407, 408, 429].includes(status);
 
+/** Statuses a publisher refuses with: typed, for the caller to hold on. */
+const REFUSAL_STATUSES: ReadonlySet<number> = new Set([401, 403, 451]);
+
 describe("one document's download", () => {
   test("no status is the document's own failure unless it is a client error about the request", async () => {
     // A throw backs the whole walk off; a `failed` result costs only this
@@ -129,6 +132,18 @@ describe("one document's download", () => {
         expect({ status, outcome }).toEqual({
           status,
           outcome: { resolved: { type: "absent" } },
+        });
+        continue;
+      }
+      if (REFUSAL_STATUSES.has(status)) {
+        expect({ status, outcome }).toEqual({
+          status,
+          outcome: {
+            resolved: {
+              type: "refused",
+              refusal: expect.any(AdapterFetchError),
+            },
+          },
         });
         continue;
       }

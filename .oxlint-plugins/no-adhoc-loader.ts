@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // One loading vocabulary from `@stll/ui/loader`: `Loader` (a plain spinner for
 // a busy control or row) and `LoaderState` (the Stella mark breathing over an
 // empty region), or a `Skeleton` where the content's shape is known. The
@@ -107,7 +107,7 @@ const staticStrings = (node: unknown, out: string[]): void => {
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-adhoc-loader" },
   rules: {
     "no-adhoc-loader": {
@@ -173,4 +173,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -11,10 +11,15 @@ import {
   withNullOptionalsOmitted,
 } from "@stll/agent-input";
 import { OPAQUE_CURSOR_KEYWORD } from "@stll/api-contract/opaque-cursor";
+import { pushEach } from "@stll/collections";
 import { MCP_AGENT_INPUT_READERS } from "@stll/legal-atlas/agent-input-readers";
 
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
-import type { McpValidationIssue } from "@/api/mcp/error-codes";
+import { refusalIssues } from "@/api/mcp/error-codes";
+import type {
+  McpValidationIssue,
+  McpValidationIssues,
+} from "@/api/mcp/error-codes";
 import {
   boundaryInputSchema,
   type BoundaryTool,
@@ -25,7 +30,7 @@ import { structuredErrorResult } from "@/api/mcp/tool-utils";
 
 type BoundaryNormalizationResult<TValue> =
   | { ok: true; value: TValue; notes: readonly string[] }
-  | { ok: false; issues: readonly McpValidationIssue[]; hint: string };
+  | { ok: false; issues: McpValidationIssues; hint: string };
 
 export { withNullOptionalsOmitted };
 
@@ -38,12 +43,12 @@ export const toBoundaryNormalizationFailure = (
   issues: readonly AgentInputNormalizationIssue[],
 ): BoundaryNormalizationFailure => ({
   ok: false,
-  issues: issues.map(
-    ({ path, reason, received, expected }): McpValidationIssue => ({
+  issues: refusalIssues(
+    issues.map(({ path, reason, received, expected }): McpValidationIssue => ({
       path,
       message: `${received} is not ${expected}.`,
       reason,
-    }),
+    })),
   ),
   hint: issues
     .map(({ path, hint }) => (path.length === 0 ? hint : `${path}: ${hint}`))
@@ -60,7 +65,7 @@ export const agentInputValidationError = ({
   structuredErrorResult({
     code: "validation_error",
     message: `${subject} need clarification`,
-    issues: [...failure.issues],
+    issues: failure.issues,
     hint: failure.hint,
   });
 
@@ -108,8 +113,9 @@ export const findRemovedInputIssues = ({
       });
       continue;
     }
-    issues.push(
-      ...findRemovedInputIssues({
+    pushEach(
+      issues,
+      findRemovedInputIssues({
         allowedRemovedPaths,
         before: value,
         after: after[key],

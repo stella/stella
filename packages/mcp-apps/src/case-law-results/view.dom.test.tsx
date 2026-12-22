@@ -1,12 +1,19 @@
 import { fireEvent, render } from "@testing-library/react";
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
 import { APP_SEARCH_FIXTURE } from "@stll/api-contract/mcp-app.fixtures";
-import { DECISION_SEARCH_MATCHES } from "@stll/api-contract/search";
+import {
+  DECISION_SEARCH_MATCHES,
+  SEARCH_PAGE_END,
+} from "@stll/api-contract/search";
 
+import { CASE_LAW_RESULTS_APP } from "../manifest";
 import { appFailure, formatAppFailure } from "../shared/app-error";
+import { createPresentationBridge } from "../shared/bridge";
 import { appLocale } from "../shared/locale";
 import { searchView } from "./model";
+import { createCaseLawParser } from "./parse";
 import { CaseLawApp } from "./view";
 import type { CaseLawBridge } from "./view";
 
@@ -70,6 +77,7 @@ test("invalid agent filter input displays a translated hint", () => {
         results: [],
         facets: null,
         nextCursor: null,
+        end: SEARCH_PAGE_END.COMPLETE,
         searches: [],
       },
     },
@@ -96,6 +104,7 @@ test.each(["cs-CZ", "en", "ar"])(
           results: [],
           facets: null,
           nextCursor: null,
+          end: SEARCH_PAGE_END.COMPLETE,
           searches: messages.map((message) => ({
             warnings: [{ audience: "agent", message }],
           })),
@@ -153,6 +162,7 @@ test("search dates expose localized labels and calendar controls", async () => {
         results: [],
         facets: null,
         nextCursor: null,
+        end: SEARCH_PAGE_END.COMPLETE,
         searches: [],
       },
     },
@@ -238,6 +248,7 @@ test.each([
           results: [],
           facets: null,
           nextCursor: null,
+          end: SEARCH_PAGE_END.COMPLETE,
           searches: [],
         },
       },
@@ -249,6 +260,76 @@ test.each([
     ).toEqual(["Nejvyšší soud", "Ústavní soud"]);
   },
 );
+const STOPPED_SCAN = {
+  type: "truncated",
+  reason: "scan_budget",
+  hint: "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.",
+} as const;
+const STOPPED_MESSAGE =
+  "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.";
+// The disabled next-page control gives the same reason, so the notice is the
+// copy announced as a status.
+const stoppedNotice = (ui: ReturnType<typeof render>) =>
+  ui
+    .queryAllByText(STOPPED_MESSAGE)
+    .find((element) => element.getAttribute("role") === "status");
+
+test.each([
+  {
+    name: "more follows",
+    page: { nextCursor: "page-2" },
+    noResults: false,
+    stopped: false,
+  },
+  {
+    name: "the scan read everything",
+    page: { nextCursor: null, paginationOutcome: { type: "complete" } },
+    noResults: true,
+    stopped: false,
+  },
+  {
+    name: "the scan stopped",
+    page: { nextCursor: null, paginationOutcome: STOPPED_SCAN },
+    noResults: false,
+    stopped: true,
+  },
+] as const)(
+  "an empty search page says no results only when none follow: $name",
+  ({ page, noResults, stopped }) => {
+    const host = fakeBridge({
+      ...baseSnapshot,
+      context: { locale: "en" },
+      input: { country: "CZE" },
+      result: {
+        status: "ready",
+        view: searchView({ ...APP_SEARCH_FIXTURE, results: [], ...page }),
+      },
+    });
+    const ui = render(<CaseLawApp bridge={host.bridge} />);
+    expect(ui.queryByText("No results") !== null).toBe(noResults);
+    expect(stoppedNotice(ui) !== undefined).toBe(stopped);
+  },
+);
+
+test("hits of a search that stopped are followed by the stop", () => {
+  const host = fakeBridge({
+    ...baseSnapshot,
+    context: { locale: "en" },
+    input: { country: "CZE" },
+    result: {
+      status: "ready",
+      view: searchView({
+        ...APP_SEARCH_FIXTURE,
+        nextCursor: null,
+        paginationOutcome: STOPPED_SCAN,
+      }),
+    },
+  });
+  const ui = render(<CaseLawApp bridge={host.bridge} />);
+  expect(ui.getByRole("button", { name: "I. ÚS 123/24" })).toBeDefined();
+  expect(stoppedNotice(ui)).toBeDefined();
+  expect(ui.queryByText("No results")).toBeNull();
+});
 test("metadata-only search hits visibly distinguish summaries from decision text", () => {
   const host = fakeBridge({
     ...baseSnapshot,
@@ -265,4 +346,157 @@ test("metadata-only search hits visibly distinguish summaries from decision text
   });
   const ui = render(<CaseLawApp bridge={host.bridge} />);
   expect(ui.getByText("Rozhodnutí nemá text")).toBeDefined();
+});
+
+const panelDecisions = Array.from({ length: 12 }, (_, index) => ({
+  decisionId: `fixture-${index}`,
+  court: "Ústavní soud",
+  courtAbbreviation: "ÚS",
+  caseNumber: `Fixture ${index}`,
+  decisionDate: "2025-01-02",
+  ecli: null,
+  url: null,
+  source_url: null,
+  headnote:
+    index === 11
+      ? { type: "present", text: "Výpovědní doba", truncated: true }
+      : null,
+}));
+
+const panelGroups = [
+  {
+    label: "Termination",
+    decisionIds: panelDecisions
+      .slice(0, 11)
+      .map(({ decisionId }) => decisionId),
+  },
+  { label: "Notice", decisionIds: ["fixture-11", "fixture-0"] },
+];
+
+const renderPanel = (locale: string, groups = panelGroups) => {
+  const view = createCaseLawParser()(
+    {
+      groups,
+      results: panelDecisions,
+      unavailableCount: 1,
+    },
+    {},
+  );
+  if (view?.type !== "panel") {
+    panic("Expected grouped decisions");
+  }
+  const host = fakeBridge({
+    ...baseSnapshot,
+    context: { locale },
+    tool: CASE_LAW_RESULTS_APP.linkedTools[0],
+    result: { status: "ready", view },
+  });
+  const calls: unknown[] = [];
+  const bridge = {
+    ...host.bridge,
+    supportsTools: () => true,
+    requestTool: async (request) => {
+      calls.push(request);
+      return { content: [], isError: true };
+    },
+  } satisfies CaseLawBridge;
+  return { ui: render(<CaseLawApp bridge={bridge} />), calls };
+};
+
+test.each(["en", "ar"])(
+  "a single %s panel groups overlapping decisions and filters them locally",
+  async (locale) => {
+    const { ui, calls } = renderPanel(locale);
+    const { messages, direction } = appLocale(locale);
+    expect(ui.getByRole("main").getAttribute("dir")).toBe(direction);
+    const format = new Intl.NumberFormat(locale);
+    expect(ui.getByRole("tab", { selected: true }).textContent).toContain(
+      messages.all,
+    );
+    expect(ui.getByRole("tab", { selected: true }).textContent).toContain(
+      format.format(12),
+    );
+    fireEvent.click(ui.getByRole("button", { name: messages.next }));
+    expect(ui.getByRole("button", { name: "Fixture 11" })).toBeDefined();
+    fireEvent.click(ui.getByRole("button", { name: messages.previous }));
+    expect(ui.getByRole("button", { name: "Fixture 0" })).toBeDefined();
+    fireEvent.click(ui.getByRole("tab", { name: /Notice/u }));
+    await ui.findByRole("tabpanel");
+    expect(ui.getByRole("tab", { selected: true }).textContent).toContain(
+      format.format(2),
+    );
+    expect(ui.queryByRole("button", { name: "Fixture 1" })).toBeNull();
+    expect(ui.getByRole("button", { name: "Fixture 0" })).toBeDefined();
+    fireEvent.change(
+      ui.getByRole("searchbox", { name: messages.filterResults }),
+      { target: { value: "vypovedni" } },
+    );
+    expect(ui.queryByRole("button", { name: "Fixture 0" })).toBeNull();
+    expect(ui.getByRole("button", { name: "Fixture 11" })).toBeDefined();
+    expect(calls).toEqual([]);
+  },
+);
+
+test("returning from the embedded reader preserves the active question and page", async () => {
+  const { ui, calls } = renderPanel("en");
+  fireEvent.click(ui.getByRole("tab", { name: /Termination/u }));
+  await ui.findByRole("tabpanel");
+  fireEvent.click(ui.getByRole("button", { name: "Next" }));
+  fireEvent.click(ui.getByRole("button", { name: "Fixture 10" }));
+  expect(calls).toEqual([
+    {
+      name: "open_case_law_decision",
+      arguments: { decision_id: "fixture-10" },
+    },
+  ]);
+  fireEvent.click(await ui.findByRole("button", { name: "Back" }));
+  expect(ui.getByRole("tab", { selected: true }).textContent).toContain(
+    "Termination",
+  );
+  expect(ui.getByRole("button", { name: "Fixture 10" })).toBeDefined();
+});
+
+test("a single question needs no redundant tab strip", () => {
+  const { ui } = renderPanel("en", [
+    {
+      label: "Notice",
+      decisionIds: panelDecisions.map(({ decisionId }) => decisionId),
+    },
+  ]);
+  expect(ui.queryByRole("tablist")).toBeNull();
+  expect(ui.getByRole("heading", { name: /Notice/u })).toBeDefined();
+  expect(ui.getByRole("status").textContent).toContain("Unavailable decisions");
+});
+
+test("only native searches can be replayed from the initial case-law view", async () => {
+  for (const name of [
+    "search_case_law",
+    "preview_case_law_results",
+    "open_case_law_decision",
+  ]) {
+    const sent: string[] = [];
+    const bridge = createPresentationBridge({
+      manifest: CASE_LAW_RESULTS_APP,
+      parse: () => ({ results: [] }),
+      host: {
+        callServerTool: async (request) => {
+          sent.push(request.name);
+          return { content: [], structuredContent: {} };
+        },
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        getHostContext: () => ({
+          toolInfo: { tool: { name, inputSchema: { type: "object" } } },
+        }),
+        getHostCapabilities: () => undefined,
+        connect: async () => {},
+        openLink: async () => ({}),
+        requestDisplayMode: async () => ({ mode: "inline" }),
+        onteardown: undefined,
+      },
+    });
+    await bridge.connect();
+    await bridge.retry();
+    expect(sent).toEqual(name === "search_case_law" ? [name] : []);
+  }
 });

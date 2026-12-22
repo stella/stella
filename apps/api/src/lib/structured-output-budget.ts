@@ -5,7 +5,7 @@ import {
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
 import type { TanStackAIProvider } from "@stll/ai-catalog";
-import { AZURE_FOUNDRY_FAMILIES } from "@stll/ai-catalog/deployment-capabilities";
+import { deploymentWireProvider } from "@stll/ai-catalog/deployment-capabilities";
 import type { ModelRuntimeTarget } from "@stll/ai-catalog/deployment-capabilities";
 
 /**
@@ -126,13 +126,13 @@ export const resolveStructuredOutputBudget = (
 
 /**
  * A deployment's ids are the organization's own names and name no upstream:
- * its family's API compiles the schema (`AZURE_FOUNDRY_FAMILIES`).
+ * the API it speaks compiles the schema (`deploymentWireProvider`).
  */
 const structuredOutputCompiler = (
   target: StructuredOutputTarget,
 ): TanStackAIProvider => {
   if (target.deployment !== undefined) {
-    return AZURE_FOUNDRY_FAMILIES[target.deployment.family].catalogProvider;
+    return deploymentWireProvider(target.deployment);
   }
   const { provider, modelId } = target;
   return MODEL_CATALOG_PROVIDER_KIND[provider] === "first-party"

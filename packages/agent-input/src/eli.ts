@@ -28,6 +28,9 @@ export type EliOptions = {
   /** The caller's gazette-citation reader, for an input that is not an ELI at
    *  all (`89/2012 Sb.`): the ELI that citation names, or undefined. */
   readCitation?: ((text: string) => string | undefined) | undefined;
+  /** The caller's reader of work addresses that are neither an ELI nor a URN
+   *  (`/us/usc/t42/s1983`): the stored address the text spells, or undefined. */
+  readAddress?: ((text: string) => string | undefined) | undefined;
   /** The corrective call when the input is not an ELI. */
   hint?: string | undefined;
   /** Prefixes of the URNs that name works of publishers without ELIs
@@ -161,6 +164,10 @@ export const normalizeEli = (
     return notAnEli();
   }
   const trimmed = input.trim();
+  const address = options.readAddress?.(trimmed);
+  if (address !== undefined) {
+    return readValueAs(input, address);
+  }
   const lowered = trimmed.toLowerCase();
   const urnPrefix = options.urnPrefixes?.find((prefix) =>
     lowered.startsWith(prefix.toLowerCase()),

@@ -17,6 +17,7 @@ import {
 import { measureCourtCatalogTool } from "./case-law-courts";
 import { measureInfoSoudLookup } from "./infosoud";
 import { measureCompareDocumentsDownload } from "./mcp-compare-download";
+import { measureDocumentReview } from "./mcp-document-review";
 import { measureReadFileDeliveryText } from "./mcp-file-delivery-text";
 import { measureReformatDownloadTool } from "./mcp-reformat-download";
 import { measureCreateOrganizationTool } from "./organization-create";
@@ -27,6 +28,18 @@ import { measureVerifyQuote } from "./verify-quote";
 type ReadFixture = Awaited<ReturnType<typeof seedEntityReadScaling>>;
 
 export const mcpScalingScenarios = [
+  {
+    name: "run_document_review" as const satisfies McpToolName,
+    kind: "document-review" as const,
+    budget: { maxStatements: 12, maxTransactionRoundTrips: 6 },
+    measure: measureDocumentReview,
+  },
+  {
+    name: "read_document_review" as const satisfies McpToolName,
+    kind: "document-review" as const,
+    budget: { maxStatements: 6, maxTransactionRoundTrips: 6 },
+    measure: measureDocumentReview,
+  },
   {
     name: "lookup_court_proceeding" satisfies McpToolName,
     kind: "external-read" as const,

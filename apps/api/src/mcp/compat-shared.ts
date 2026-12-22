@@ -1,8 +1,14 @@
 import { panic } from "better-result";
 
 import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
-import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
-import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
+import {
+  PUBLIC_CASE_LAW_COUNTRIES,
+  type PublicCaseLawCountry,
+} from "@stll/api-contract/case-law-launch-readiness";
+import {
+  PUBLIC_LEGISLATION_COUNTRIES,
+  type PublicLegislationCountry,
+} from "@stll/api-contract/legislation-publication";
 
 import { readCorpusSubCursors } from "@/api/lib/legal-search/case-law-multi-country";
 import {
@@ -13,7 +19,6 @@ import { LIMITS } from "@/api/lib/limits";
 import {
   decodePaginationCursor,
   encodePaginationCursor,
-  isUuidPaginationCursorPart,
 } from "@/api/lib/pagination";
 import {
   getTenantActionSizePolicy,
@@ -22,6 +27,7 @@ import {
 import { encodeCursor } from "@/api/lib/search/cursor";
 import {
   type CompatCorpusCursors,
+  type CompatCorpusNotSearched,
   EMPTY_CORPUS_CURSORS,
   readCompatDecision,
   readCompatStatute,
@@ -53,15 +59,44 @@ import {
  */
 export const COMPAT_PAIR_HOST_META = { "anthropic/alwaysLoad": true } as const;
 
+/** Where both audiences' `search` looks in the corpus, as their descriptions say it. */
+export const COMPAT_CORPUS_SCOPE_DESCRIPTION =
+  "from practice jurisdictions and the EU first, the rest if those answer " +
+  "thin (all if none set); jurisdictionsNotSearched lists any skipped";
+
+/**
+ * The answer's typed record of the countries this search has not asked, or
+ * nothing when it asked every admitted one.
+ */
+export const jurisdictionsNotSearchedField = (
+  notSearched: CompatCorpusNotSearched,
+):
+  | Record<string, never>
+  | {
+      jurisdictionsNotSearched: {
+        caseLaw: PublicCaseLawCountry[];
+        legislation: PublicLegislationCountry[];
+        hint: string;
+      };
+    } =>
+  notSearched.caseLaw.length === 0 && notSearched.legislation.length === 0
+    ? {}
+    : {
+        jurisdictionsNotSearched: {
+          caseLaw: [...notSearched.caseLaw],
+          legislation: [...notSearched.legislation],
+          hint: "Searched the organization's practice jurisdictions and the EU first; these were not searched. To search one, use search_case_law or search_legislation with its country.",
+        },
+      };
+
 export type CompatSearchPosition = {
   /**
-   * Three states, as in the corpus sub-cursors: a string continues the
+   * Three states: a string continues the
    * matter-knowledge provider, `undefined` is its first page, and `null` means
    * its pages ended on an earlier call.
    */
   matter: string | null | undefined;
   corpus: CompatCorpusCursors;
-  retryNonce?: string;
 };
 
 /**
@@ -73,17 +108,11 @@ export type CompatSearchPosition = {
 export const encodeCompatSearchCursor = ({
   corpus,
   matter,
-  retryNonce,
 }: {
   corpus: CompatCorpusCursors;
   matter: string | null;
-  retryNonce?: string | undefined;
 }): string =>
-  encodePaginationCursor(
-    retryNonce === undefined
-      ? [matter, corpus.decisions, corpus.statutes]
-      : [matter, corpus.decisions, corpus.statutes, retryNonce],
-  );
+  encodePaginationCursor([matter, corpus.decisions, corpus.statutes]);
 
 // Base64 sub-cursors need no JSON escaping. Running the actual wrapper over
 // their bounds includes country keys, separators and base64url framing exactly.
@@ -107,14 +136,12 @@ const MAXIMUM_CURSOR_UUID = "ffffffff-ffff-ffff-ffff-ffffffffffff";
 export const LAW_COMPAT_SEARCH_CURSOR_MAX_LENGTH = encodeCompatSearchCursor({
   matter: null,
   corpus: maximumCorpusCursors,
-  retryNonce: MAXIMUM_CURSOR_UUID,
 }).length;
 
 export const COMPAT_SEARCH_CURSOR_MAX_LENGTH = encodeCompatSearchCursor({
   // The knowledge provider emits a finite score and an entity UUID.
   matter: encodeCursor(-0.0000012345678901234567, MAXIMUM_CURSOR_UUID),
   corpus: maximumCorpusCursors,
-  retryNonce: MAXIMUM_CURSOR_UUID,
 }).length;
 
 /** The position a cursor names, or null when it is not one this pair issued. */
@@ -125,10 +152,10 @@ export const decodeCompatSearchCursor = (
     return { matter: undefined, corpus: EMPTY_CORPUS_CURSORS };
   }
   const parts = decodePaginationCursor(cursor);
-  if (!parts || (parts.length !== 3 && parts.length !== 4)) {
+  if (!parts || parts.length !== 3) {
     return null;
   }
-  const [matter, decisions, statutes, retryNonce] = parts;
+  const [matter, decisions, statutes] = parts;
   if (matter !== null && typeof matter !== "string") {
     return null;
   }
@@ -137,13 +164,9 @@ export const decodeCompatSearchCursor = (
   if (decisionCursors === null || statuteCursors === null) {
     return null;
   }
-  if (retryNonce !== undefined && !isUuidPaginationCursorPart(retryNonce)) {
-    return null;
-  }
   return {
     matter,
     corpus: { decisions: decisionCursors, statutes: statuteCursors },
-    ...(retryNonce === undefined ? {} : { retryNonce }),
   };
 };
 
@@ -247,10 +270,14 @@ export const compatSearchPageLimitResult = (audience: "tenant" | "law") => {
   if (combinedLimit <= policy.pageSize) {
     return null;
   }
+  const message =
+    "The configured page limit cannot include the combined search page";
   return structuredErrorResult({
     code: "validation_error",
-    message:
-      "The configured page limit cannot include the combined search page",
+    message,
     hint: "Use search_case_law or search_legislation with an explicit smaller limit; search matters separately with search_across_matters.",
+    issues: [
+      { path: "", message, reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted },
+    ],
   });
 };

@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import type { NumberFormatOptions } from "use-intl";
 
+import { pushEach } from "@stll/collections";
 import type { TextDirection } from "@stll/locales";
 import {
   findSearchMatchRanges,
@@ -466,7 +467,7 @@ export const highlightClipboardText = (
   const foldedText = foldSearchMatchTextWithOffsetsAndOptions(text, options);
   const ranges: SearchMatchRange[] = [];
   for (const term of terms) {
-    ranges.push(...findSearchMatchRanges(foldedText, term, options));
+    pushEach(ranges, findSearchMatchRanges(foldedText, term, options));
   }
   // Same start prefers the longer term; a range starting inside an already
   // highlighted one is dropped.
@@ -641,12 +642,16 @@ export const clipboardSearchPreviewText = (
   if (matchIndex === -1) {
     return { text: cap(text), truncated: false };
   }
-  const prefixLines = text.slice(0, matchIndex).split("\n").length - 1;
-  if (
-    matchIndex <= SEARCH_PREVIEW_PREFIX_CHARACTERS &&
-    prefixLines < SEARCH_PREVIEW_PREFIX_LINES
-  ) {
-    return { text: cap(text), truncated: false };
+  if (matchIndex <= SEARCH_PREVIEW_PREFIX_CHARACTERS) {
+    let prefixLines = 0;
+    for (let index = 0; index < matchIndex; index += 1) {
+      if (text[index] === "\n") {
+        prefixLines += 1;
+      }
+    }
+    if (prefixLines < SEARCH_PREVIEW_PREFIX_LINES) {
+      return { text: cap(text), truncated: false };
+    }
   }
   // Start at the match's line when it is short enough, otherwise at the first
   // word boundary inside the lead window; without one the fragment of a long

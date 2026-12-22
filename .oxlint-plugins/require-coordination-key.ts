@@ -17,7 +17,7 @@
 // commands except `get`, `set` and `del`, which take a `CoordinationKey`,
 // and its `publish` and `subscribe` take a `ValkeyChannel`.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import { filenameForContext, isAstNode, isStringLiteral } from "./utils.ts";
@@ -144,7 +144,7 @@ const keyArgumentCount = (command: string, argumentCount: number): number => {
   return 0;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-coordination-key" },
   rules: {
     "require-coordination-key": {
@@ -236,4 +236,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

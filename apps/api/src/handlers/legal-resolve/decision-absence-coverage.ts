@@ -6,6 +6,7 @@ import type { DecisionIdentifierIntent } from "@stll/api-contract/decision-query
 import type {
   DecisionAbsenceCoverage,
   DecisionAbsenceSourceVerdict,
+  LegalResolveResponse,
 } from "@stll/api-contract/legal-resolve";
 import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
@@ -83,6 +84,7 @@ export const EXCLUSIVE_DOCKET_REGISTERS = {
   [ADAPTER_KEYS.PL_COURTS]: [],
   [ADAPTER_KEYS.PL_SN]: [],
   [ADAPTER_KEYS.PL_KIO]: [],
+  [ADAPTER_KEYS.ES_TC_BOE]: [],
   [ADAPTER_KEYS.PL_TK]: [],
   [ADAPTER_KEYS.PL_NSA]: [],
   [ADAPTER_KEYS.PL_NCOURT]: [],
@@ -90,6 +92,7 @@ export const EXCLUSIVE_DOCKET_REGISTERS = {
   [ADAPTER_KEYS.PL_UODO]: [],
   [ADAPTER_KEYS.PL_UOKIK]: [],
   [ADAPTER_KEYS.AT_COURTS]: [],
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: [],
   [ADAPTER_KEYS.AT_VFGH]: [],
   [ADAPTER_KEYS.AT_VWGH]: [],
   [ADAPTER_KEYS.AT_BVWG]: [],
@@ -360,8 +363,45 @@ export const decisionAbsenceCoverage = ({
 const yearsText = ({ from, to }: YearRange) =>
   from === to ? String(from) : `${String(from)}–${String(to)}`;
 
+type DecisionAbsence = Pick<
+  Extract<LegalResolveResponse, { status: "not_found" }>,
+  "basis" | "reason"
+>;
+
+/** What was looked for and not found, as far as the lookup read. */
+const absenceText = ({ basis, reason }: DecisionAbsence): string => {
+  if (basis.completeness !== "complete") {
+    return "The lookup stopped at its limit before it read every stored entry for this identifier.";
+  }
+  switch (reason) {
+    case "not_at_this_court":
+      return "No stored entry at the court named matched this identifier.";
+    case "court_unrecognized":
+      return "The court named was not recognized, so no stored entry could be matched to it.";
+    case "other_kind_held":
+      return "The stored entries for this identifier are of another kind.";
+    case "no_exact_identity":
+      return "No stored entry matched this identifier.";
+    case "after_last_wording":
+    case "before_first_wording":
+    case "document_unavailable":
+    case "no_stored_wording":
+    case "promulgated_only":
+    case "publisher_window_inconsistent":
+    case "unknown_document":
+    case "unknown_section":
+    case "unparsed_section":
+    case "wording_gap":
+      return panic(`A decision absence carries a statute reason: ${reason}`);
+    default:
+      reason satisfies never;
+      return panic("Unhandled decision absence reason");
+  }
+};
+
 export const decisionAbsenceHint = (
   coverage: DecisionAbsenceCoverage,
+  absence: DecisionAbsence,
 ): string | undefined => {
   if (coverage.status !== "read" || coverage.sources.length === 0) {
     return undefined;
@@ -382,5 +422,5 @@ export const decisionAbsenceHint = (
         return panic("Unhandled listing verdict");
     }
   });
-  return `No stored entry matched this identifier. Publisher listing reconciliation with the corpus as of ${coverage.asOf}: ${listings.join("; ")}. Check the identifier, alternate references and the publisher's records.`;
+  return `${absenceText(absence)} Publisher listing reconciliation with the corpus as of ${coverage.asOf}: ${listings.join("; ")}. Check the identifier, alternate references and the publisher's records.`;
 };

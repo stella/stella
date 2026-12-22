@@ -443,6 +443,21 @@ const projectAnthropic = (body: unknown): Projection => {
       ),
     );
   }
+  // Anthropic wraps tool results in user messages too. Only user content
+  // beyond those results starts a fresh prompt on the wire.
+  const lastPrompt = entries.findLastIndex((entry) => entry.role === "other");
+  for (const [index, entry] of entries.entries()) {
+    if (
+      index < lastPrompt &&
+      entry.role === "assistant" &&
+      entry.blocks.includes("thinking")
+    ) {
+      findings.push({
+        message: entry.at,
+        problem: "thinking from an earlier Anthropic turn was replayed",
+      });
+    }
+  }
   return { entries, findings };
 };
 

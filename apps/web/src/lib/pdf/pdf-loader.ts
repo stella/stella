@@ -1,30 +1,27 @@
 import { panic, Result } from "better-result";
-import type * as PDFJS from "pdfjs-dist";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 
-import { getAnalytics } from "@/lib/analytics/provider";
 import { DEFAULT_PDF_WIDTH } from "@/lib/pdf/consts";
-import { parseAttachments } from "@/lib/pdf/parse-attachments";
 import type { PDFAttachment } from "@/lib/pdf/parse-attachments";
 import { destroyPDFDocument } from "@/lib/pdf/pdf-cleanup";
 import type { PageInfo } from "@/lib/pdf/pdf-context";
 import {
   browserUnsupportedViewerError,
-  parsePasswordException,
   PDFViewerError,
 } from "@/lib/pdf/pdf-errors";
-import type { PasswordResponses } from "@/lib/pdf/pdf-errors";
 import { resolvePDFPageSource } from "@/lib/pdf/pdf-page-source";
 import type { PDFPageSource } from "@/lib/pdf/pdf-page-source";
-import { loadPdfjs } from "@/lib/pdf/pdfjs-loader";
+import { getPageId, getPDFPageIdByNumber } from "@/lib/pdf/utils";
+import { loadViewer } from "@/lib/pdf/viewer-loader";
 import type {
   PDFDocumentLoadingTask,
   PDFDocumentProxy,
   PDFPageProxy,
-} from "@/lib/pdf/pdfjs-loader";
-import { getPageId, getPDFPageIdByNumber } from "@/lib/pdf/utils";
+} from "@/lib/pdf/viewer-loader";
+
+import type { createReader } from "./darkline-viewer";
 
 export type PDFDocument = {
   fileId: string;
@@ -57,7 +54,7 @@ type LoadPortfolioOptions = {
   fileId: string;
   pdfAttachments: PDFAttachment[];
   attachmentLoadingTasks: PDFDocumentLoadingTask[];
-  getDocument: typeof PDFJS.getDocument;
+  getDocument: ReturnType<typeof createReader>;
 };
 
 const loadPortfolio = async ({
@@ -76,7 +73,6 @@ const loadPortfolio = async ({
   for (const [index, attachment] of pdfAttachments.entries()) {
     const attLoadingTask = getDocument({
       data: attachment.content,
-      enableXfa: true,
     });
     // The caller must be able to destroy every started task after a failure.
     attachmentLoadingTasks.push(attLoadingTask);
@@ -117,19 +113,16 @@ export const loadPDF = async ({
   password,
   pageSource,
 }: LoadPDFProps): Promise<Result<PDFDocument, PDFViewerError>> => {
-  let passwordResponses: PasswordResponses | null = null;
-
   const documentResult = await Result.tryPromise({
     try: async () => {
-      const pdfjs = await loadPdfjs();
-      if (pdfjs.isErr()) {
-        return Result.err(browserUnsupportedViewerError(pdfjs.error));
+      const viewer = await loadViewer();
+      if (viewer.isErr()) {
+        return Result.err(browserUnsupportedViewerError(viewer.error));
       }
-      const { getDocument, PasswordResponses } = pdfjs.value;
-      passwordResponses = PasswordResponses;
+      const getDocument = viewer.value.createReader();
       const loadingTask = getDocument({
         data: buffer.slice(0),
-        enableXfa: true,
+
         ...(password && { password }),
       });
 
@@ -137,19 +130,13 @@ export const loadPDF = async ({
       return Result.ok({ getDocument, loadingTask, document });
     },
     catch: (error) => {
-      const passwordException = parsePasswordException(
-        error,
-        passwordResponses,
-      );
-
-      if (passwordException) {
+      if (error instanceof Error && error.message === "encrypted") {
         return new PDFViewerError({
-          code: passwordException.code,
-          message: passwordException.message,
+          code: password ? "INCORRECT_PASSWORD" : "PASSWORD_REQUIRED",
+          message: "This document requires a password",
           cause: error,
         });
       }
-
       return new PDFViewerError({
         code: "LOAD_FAILED",
         message: "Failed to load PDF",
@@ -167,9 +154,8 @@ export const loadPDF = async ({
 
   return Result.tryPromise({
     try: async () => {
-      const attachments: unknown =
-        pageSource === "portfolio" ? await document.getAttachments() : null;
-      const pdfAttachments = parseAttachments(attachments);
+      const pdfAttachments =
+        pageSource === "portfolio" ? await document.getAttachments() : [];
 
       const resolvedPageSource = resolvePDFPageSource({
         pageSource,
@@ -208,23 +194,12 @@ export const loadPDF = async ({
         const owner = source?.document ?? document;
         return await withTimeout(
           async () => await owner.getPage(source?.localNumber ?? pageNumber),
-          { label: "PDF.js getPage", timeoutMs: 30_000 },
+          { label: "PDF getPage", timeoutMs: 30_000 },
         );
       };
 
       const firstPage = await getPage(1);
-      let isXfa = false;
-      if (!isPortfolio) {
-        const xfaHtml = await firstPage.getXfa().catch((error: unknown) => {
-          getAnalytics().captureError(error, {
-            fingerprintKey: "loadPDF:failure",
-            scope: { type: "handler", handlerId: "loadPDF:failure" },
-          });
-          return null;
-        });
-        isXfa = xfaHtml !== null;
-      }
-
+      const isXfa = !isPortfolio && document.isXfa;
       const cache = createPageCache({
         fileId,
         pageCount,

@@ -25,6 +25,7 @@ import {
   caseLawPageEvidence,
   caseLawPageNumber,
   caseLawPageRest,
+  caseLawSearchStopped,
 } from "./case-law-pages.logic";
 
 const PAGE_SIZE: PublicLawPageSize = 50;
@@ -229,6 +230,15 @@ describe("what follows the page on screen", () => {
         rows: "rows",
       }),
     ).toBe(PUBLIC_LAW_PAGE_REST.unknown);
+  });
+
+  test("a search reads as stopped only from its own settled page", () => {
+    const stopped = { end: STOPPED };
+    expect(caseLawSearchStopped({ page: stopped, rows: "rows" })).toBe(true);
+    expect(caseLawSearchStopped({ page: stopped, rows: "stale" })).toBe(false);
+    for (const end of [COMPLETE, MORE]) {
+      expect(caseLawSearchStopped({ page: { end }, rows: "rows" })).toBe(false);
+    }
   });
 
   test("a page the search stopped short of placing is not drawn as the last page", () => {

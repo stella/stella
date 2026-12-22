@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import { OCTET_STREAM_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { pushEach } from "@stll/collections";
 
 import type { PackedCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import {
@@ -166,7 +167,7 @@ const packGroups = (
       current = [];
       currentBytes = 0;
     }
-    current.push(...document);
+    pushEach(current, document);
     currentBytes += weight;
   }
   if (current.length > 0) {

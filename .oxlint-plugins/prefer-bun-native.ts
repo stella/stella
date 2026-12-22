@@ -4,11 +4,7 @@
 // Optional or computed calls are reported without an automatic replacement.
 // Headers records stay report-only because toJSON retains set-cookie as an array.
 
-import {
-  type Context,
-  eslintCompatPlugin,
-  type Variable,
-} from "@oxlint/plugins";
+import type { Context, Plugin, Variable } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -332,7 +328,7 @@ const encodingCall = (value: unknown): AstNode | null => {
   return node;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "prefer-bun-native" },
   rules: {
     "no-buffer-string-encoding": {
@@ -417,4 +413,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

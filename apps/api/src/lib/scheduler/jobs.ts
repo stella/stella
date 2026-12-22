@@ -76,6 +76,7 @@ import { SWEEP_CHAT_COMMAND_RECEIPTS_TASK } from "@/api/lib/scheduler/tasks/chat
 import { SEND_CHAT_LIMIT_REMINDERS_TASK } from "@/api/lib/scheduler/tasks/chat-limit-reminders";
 import { SWEEP_CHAT_RUN_LOGS_TASK } from "@/api/lib/scheduler/tasks/chat-run-log-retention";
 import { PURGE_CHAT_SECRETS_TASK } from "@/api/lib/scheduler/tasks/chat-secret-retention";
+import { SWEEP_CHAT_SUBAGENT_RUNS_TASK } from "@/api/lib/scheduler/tasks/chat-subagent-run-retention";
 import { CHAT_THREAD_COMPACTOR_TASK } from "@/api/lib/scheduler/tasks/chat-thread-compactor";
 import { REAP_OWNERLESS_CHAT_TURNS_TASK } from "@/api/lib/scheduler/tasks/chat-turn-reaper";
 import { PRUNE_CORPUS_CHANGE_LOG_TASK } from "@/api/lib/scheduler/tasks/corpus-change-log-prune";
@@ -102,6 +103,7 @@ import { BACKFILL_LEGISLATION_EXPRESSION_IDS_TASK } from "@/api/lib/scheduler/ta
 import { REFRESH_LEGISLATION_FACETS_TASK } from "@/api/lib/scheduler/tasks/legislation-facet-refresh";
 import { RECOUNT_LIBRARY_USAGE_TASK } from "@/api/lib/scheduler/tasks/library-usage-recount";
 import { RECONCILE_LIST_VERIFICATION_RUNS_TASK } from "@/api/lib/scheduler/tasks/list-verification-run-reconcile";
+import { FINISH_MATTER_DELETIONS_TASK } from "@/api/lib/scheduler/tasks/matter-deletion-finish";
 import { MEMORY_CURATOR_TASK } from "@/api/lib/scheduler/tasks/memory-curator";
 import { MEMORY_EXTRACTOR_TASK } from "@/api/lib/scheduler/tasks/memory-extractor";
 import { RECORD_MISSING_ORGANIZATION_ACCESS_STATES_TASK } from "@/api/lib/scheduler/tasks/organization-access-state-reconcile";
@@ -997,6 +999,23 @@ export const DECLARED_SCHEDULER_JOBS = [
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: SWEEP_CHAT_RUN_LOGS_TASK,
     reads: "unmeasured",
+  },
+  {
+    description:
+      "Delete the records of deleted matters that no legal hold retains any more",
+    id: "legalHolds.finishMatterDeletions.hourly",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 60 * 1000 },
+    task: FINISH_MATTER_DELETIONS_TASK,
+    reads: { budget: "scheduled.legalHolds.finishMatterDeletions" },
+  },
+  {
+    description: "Delete chat subagent runs past their retention",
+    id: "chat.sweepSubagentRuns.tenMinute",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 10 * 60 * 1000 },
+    task: SWEEP_CHAT_SUBAGENT_RUNS_TASK,
+    reads: { budget: "scheduled.chat.sweepSubagentRuns" },
   },
   {
     description: "Clear expired chat secret payloads",

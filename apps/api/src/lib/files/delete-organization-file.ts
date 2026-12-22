@@ -1,6 +1,7 @@
 import { Result, TaggedError } from "better-result";
 import { eq, sql } from "drizzle-orm";
 
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { declareFingerprintFields } from "@stll/errors";
 
@@ -55,7 +56,7 @@ export const deleteOrganizationFilesWithSignal = async (
     if (settled.isErr()) {
       return Result.err(settled.error);
     }
-    failures.push(...settled.value.failures);
+    pushEach(failures, settled.value.failures);
   }
   if (failures.length > 0) {
     return Result.err(

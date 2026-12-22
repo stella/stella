@@ -61,6 +61,20 @@ describe("Input", () => {
     );
   });
 
+  test("grouped search reserves space for the icon independently of query direction", () => {
+    for (const value of ["legal matter", "قانون"]) {
+      const markup = renderToStaticMarkup(
+        <Input type="search" unstyled value={value} />,
+      );
+      expect(markup).toContain("<label");
+      const [, icon = "", element = ""] = classLists(markup);
+      expect(icon.split(" ")).not.toContain("pointer-events-none");
+      expect(icon.split(" ")).toContain("shrink-0");
+      expect(icon.split(" ")).not.toContain("absolute");
+      expect(element.split(" ")).not.toContain("ps-8");
+    }
+  });
+
   test("search affordances follow the resolved content direction", () => {
     const markup = renderToStaticMarkup(
       <Input type="search" value="legal matter" />,

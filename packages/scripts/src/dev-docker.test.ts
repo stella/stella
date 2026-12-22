@@ -6,9 +6,13 @@ import path from "node:path";
 
 import {
   dockerCommand,
+  dockerCompose,
   DockerEndpointError,
   resolveDevDockerKeeper,
   resolveDockerTarget,
+  type RunnerDockerCommand,
+  runnerDockerCommand,
+  SHARED_DOCKER_SERVICES,
 } from "./dev-docker";
 
 const dockerInspection = (host: string, context = "default") =>
@@ -33,8 +37,8 @@ test("endpoint resolution preserves the supplied selectors, then pins a captured
   env.DOCKER_CONTEXT = "changed";
   env.DOCKER_HOST = "unix:///tmp/changed.sock";
   env.PATH = "/changed";
-  expect(dockerCommand(target, ["compose", "down"])).toEqual({
-    cmd: ["docker", "--host", "unix:///tmp/chosen.sock", "compose", "down"],
+  expect(runnerDockerCommand(target, "engine")).toEqual({
+    cmd: ["docker", "--host", "unix:///tmp/chosen.sock", "ps"],
     env: { PATH: "/tools", DOCKER_CONFIG: "/configuration" },
   });
 });
@@ -386,19 +390,6 @@ test.each([
   { args: ["ps", "--format", "--host"] },
   { args: ["ps", "-f", "label=context"] },
   { args: ["ps", "-flabel=context"] },
-  {
-    args: [
-      "compose",
-      "--project-name",
-      "dev",
-      "--file",
-      "/tmp/compose file.yml",
-      "--profile",
-      "dev",
-      "ps",
-    ],
-  },
-  { args: ["compose", "down", "--volumes"] },
   { args: ["volume", "ls", "--format", "{{.Name}}"] },
 ] as const)(
   "the closed Docker domain preserves safe actions and argument values: %j",
@@ -413,3 +404,122 @@ test.each([
     });
   },
 );
+
+const runnerOptions = () => ({
+  dockerTarget: resolveDockerTarget({
+    env: { PATH: "/tools" },
+    inspect: () => Result.ok(dockerInspection("unix:///tmp/dev.sock")),
+  }).unwrap(),
+  dockerProject: "stella-dev-10-abcdef123456",
+  composeFile: path.resolve("/tmp/work tree/docker-compose.yml"),
+});
+
+test("every runner Docker command passes the pinned command policy", () => {
+  const { dockerTarget } = runnerOptions();
+  const commands = {
+    engine: ["engine", "ps"],
+    info: ["info", "info"],
+    portOwners: ["portOwners", "ps", "--format"],
+    projectOwners: ["projectOwners", "ps", "--all", "--format"],
+    volumeProjects: ["volumeProjects", "volume", "ls", "--format"],
+  } satisfies { [Name in RunnerDockerCommand]: [Name, ...string[]] };
+  for (const [name, ...args] of Object.values(commands)) {
+    const { cmd, env } = runnerDockerCommand(dockerTarget, name);
+    expect(cmd.slice(0, 3 + args.length)).toEqual([
+      "docker",
+      "--host",
+      dockerTarget.host,
+      ...args,
+    ]);
+    expect(env).toBe(dockerTarget.env);
+  }
+});
+
+test("every runner Compose path passes the policy with exactly the expected flags", () => {
+  const options = runnerOptions();
+  const { dockerTarget, dockerProject, composeFile } = options;
+  const check = (
+    command: ReturnType<typeof dockerCompose.up>,
+    action: string[],
+  ) => {
+    expect(command).toEqual({
+      cmd: [
+        "docker",
+        "--host",
+        dockerTarget.host,
+        "compose",
+        "--project-name",
+        dockerProject,
+        "--file",
+        composeFile,
+        "--profile",
+        "dev",
+        ...action,
+      ],
+      env: dockerTarget.env,
+    });
+  };
+  const views = {
+    services: () =>
+      check(dockerCompose.ps(options, "services"), [
+        "ps",
+        "--all",
+        "--format",
+        "json",
+      ]),
+    postgres: () =>
+      check(dockerCompose.ps(options, "postgres"), ["ps", "-q", "postgres"]),
+  } satisfies Record<Parameters<typeof dockerCompose.ps>[1], () => void>;
+  const cases = {
+    up: () => check(dockerCompose.up(options), ["up", "-d", "--build"]),
+    down: () =>
+      check(dockerCompose.down(options), ["down", "--remove-orphans"]),
+    ps: () => {
+      for (const run of Object.values(views)) {
+        run();
+      }
+    },
+    logs: () => {
+      for (const service of SHARED_DOCKER_SERVICES) {
+        check(dockerCompose.logs(options, service), [
+          "logs",
+          "--no-color",
+          "--timestamps",
+          "--tail",
+          "1",
+          service,
+        ]);
+      }
+    },
+  } satisfies Record<keyof typeof dockerCompose, () => void>;
+  for (const run of Object.values(cases)) {
+    run();
+  }
+});
+
+test("the Compose log policy rejects a different tail size and names the service", () => {
+  const options = runnerOptions();
+  const args = dockerCompose.logs(options, "rustfs-setup").cmd.slice(3);
+  args.splice(-2, 1, "2");
+  expect(() =>
+    Reflect.apply(dockerCommand, undefined, [options.dockerTarget, args]),
+  ).toThrow("service: rustfs-setup");
+  expect(() =>
+    Reflect.apply(dockerCompose.logs, undefined, [options, "unmanaged"]),
+  ).toThrow("service: unmanaged");
+});
+
+test("the Compose policy requires the dev profile, project, absolute file and exact cleanup flags", () => {
+  const options = runnerOptions();
+  const args = dockerCompose.down(options).cmd.slice(3);
+  for (const changed of [
+    args.with(6, "other"),
+    args.with(2, ""),
+    args.with(4, "docker-compose.yml"),
+    [...args, "--volumes"],
+  ]) {
+    expect(() =>
+      Reflect.apply(dockerCommand, undefined, [options.dockerTarget, changed]),
+    ).toThrow("outside the pinned, mount-safe command policy");
+  }
+});

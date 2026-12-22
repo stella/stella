@@ -19,7 +19,7 @@ import type { LegislationV2ProjectionInput } from "@/api/lib/legal-search/corpus
  *
  * PostgreSQL decides which version applies (`legislation-validity-window.ts`).
  * The index only has to return every version PostgreSQL would accept, so both
- * halves here may admit more than `inForceOn` and never less. The fields are
+ * halves here may admit more than `windowAppliesOn` and never less. The fields are
  * always written, because the engine refuses a document without its timestamp
  * field, so "no start" and "no end" are days of their own.
  */

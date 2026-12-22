@@ -41,8 +41,10 @@ import type {
   ResolvedExternalMcpTool,
 } from "@/api/mcp/gateway/external-tools";
 import {
+  EXTERNAL_MCP_SCOPE,
   modeAllowsGatewayTools,
   modeAllowsSkillTools,
+  SKILL_TOOL_SCOPE,
 } from "@/api/mcp/gateway/mode-policy";
 import {
   loadServedSkillTools,
@@ -199,8 +201,9 @@ export const listGatewayMcpToolDefinitions = async ({
     return definitions;
   }
 
-  if (allowsConnectors && hasGrantedScope(scopes, "stella:external_mcps")) {
+  if (allowsConnectors && hasGrantedScope(scopes, EXTERNAL_MCP_SCOPE)) {
     for (const tool of await listGatewayExternalMcpTools({
+      mode,
       context,
       ...(externalGatewayDependencies === undefined
         ? {}
@@ -272,13 +275,8 @@ export const getGatewayMcpToolDefinition = async ({
   }
 
   if (isExternalMcpToolName(toolName)) {
-    if (
-      !modeAllowsGatewayTools(mode) ||
-      !hasGrantedScope(context.grantedScopes, "stella:external_mcps")
-    ) {
-      return undefined;
-    }
     const externalTool = await resolveGatewayExternalMcpTool({
+      mode,
       context,
       toolName,
       ...(externalGatewayDependencies === undefined
@@ -336,7 +334,7 @@ export const externalToolDefinition = ({
   }),
   inputSchema: cachedTool.inputSchema,
   name: cachedTool.exposedName,
-  scope: "stella:external_mcps",
+  scope: EXTERNAL_MCP_SCOPE,
 });
 
 /**
@@ -365,7 +363,7 @@ export const skillToolDefinition = (
   description: skill.description,
   inputSchema: SKILL_TOOL_INPUT.inputSchema,
   name: skill.exposedName,
-  scope: "stella:skills",
+  scope: SKILL_TOOL_SCOPE,
 });
 
 /**

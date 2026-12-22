@@ -39,8 +39,6 @@ const CLIENT_PAYMENT_RENDERERS = {
   "src/handlers/invoices/pdf/export.ts": "renders the member's PDF export",
   "src/handlers/invoices/sends/create.ts":
     "states the amount due in the invoice email",
-  "src/lib/billing/invoice-payment-amounts.ts":
-    "decides the payment state a document states from its ledger",
   "src/lib/billing/invoice-pdf/document.ts": "maps a document to render input",
   "src/lib/billing/invoice-pdf/render-helpers.ts":
     "builds the QR payment payload",
@@ -71,7 +69,7 @@ const REVIEWED_EXEMPTIONS = {
 } as const;
 
 const RENDERER_CALL =
-  /\b(?:renderInvoiceDocumentPdf|invoiceDocumentRenderOptions|buildInvoiceTemplateData|buildInvoicePaymentPayload|buildPayBySquarePayload|buildCzechQrPaymentPayload|buildPolishQrPaymentPayload|buildEpcQrPaymentPayload|requestsPayment|invoiceAmountDue|renderInvoiceWithTypst|buildInvoiceExportFile|toExportRecords)\(|@stll\/invoicing\/pay-by-square|\(\s*(?:[\w.]+\.)?outstandingAmount\s*[,)]/u;
+  /\b(?:renderInvoiceDocumentPdf|invoiceDocumentRenderOptions|buildInvoiceTemplateData|buildInvoicePaymentPayload|buildPayBySquarePayload|buildCzechQrPaymentPayload|buildPolishQrPaymentPayload|buildEpcQrPaymentPayload|requestsPayment|invoiceAmountDue|invoicePaymentState|renderInvoiceWithTypst|buildInvoiceExportFile|toExportRecords)\(|@stll\/invoicing\/pay-by-square|\(\s*(?:[\w.]+\.)?outstandingAmount\s*[,)]/u;
 const NOT_PRODUCT_SOURCE =
   /(?:\.test\.tsx?$|\.test-helpers\.ts$|type-test\.ts$|\/fixtures\.ts$|^src\/tests\/)/u;
 

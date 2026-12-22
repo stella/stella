@@ -1,26 +1,31 @@
-import type { CreateOnceRule } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { CreateOnceRule, Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
   getPropertyName,
   isAstNode,
   isIdentifier,
+  memberPropertyName,
+  unwrapExpression,
 } from "./utils.ts";
 
 // Require a filter on the mutation's own fluent chain. An unrelated `.where`
 // before the mutation or on an enclosing call cannot filter its rows. This
 // checks configured receiver names; aliases and separately stored builders are
 // outside the analysis boundary.
-const receiverName = (node) => {
-  if (node.type === "Identifier") {
-    return node.name;
+const receiverName = (node: unknown): string | null => {
+  const unwrapped = unwrapExpression(node);
+  if (!unwrapped) {
+    return null;
   }
-  if (node.type === "MemberExpression") {
-    return getPropertyName(node.property);
+  if (unwrapped.type === "Identifier" && typeof unwrapped.name === "string") {
+    return unwrapped.name;
   }
-  if (node.type === "CallExpression") {
-    return receiverName(node.callee);
+  if (unwrapped.type === "MemberExpression") {
+    return memberPropertyName(unwrapped);
+  }
+  if (unwrapped.type === "CallExpression") {
+    return receiverName(unwrapped.callee);
   }
   return null;
 };
@@ -29,8 +34,16 @@ const hasWhere = (node) => {
   let currentMember = node;
   let call = node.parent;
   while (call?.type === "CallExpression" && call.callee === currentMember) {
-    const member = call.parent;
-    if (member?.type !== "MemberExpression" || member.object !== call) {
+    let wrappedCall = call;
+    let member = call.parent;
+    while (
+      isAstNode(member) &&
+      unwrapExpression(member) === unwrapExpression(wrappedCall)
+    ) {
+      wrappedCall = member;
+      member = member.parent;
+    }
+    if (member?.type !== "MemberExpression" || member.object !== wrappedCall) {
       return false;
     }
     const nextCall = member.parent;
@@ -95,9 +108,10 @@ const rule = (mutation: "delete" | "update"): CreateOnceRule => ({
         const names = configuredReceiverNames(context.options.at(0));
         const name = receiverName(node.object);
         if (
-          typeof names === "string"
+          name === null ||
+          (typeof names === "string"
             ? name !== names
-            : names.length > 0 && !names.includes(name)
+            : names.length > 0 && !names.includes(name))
         ) {
           return;
         }
@@ -121,7 +135,7 @@ const rule = (mutation: "delete" | "update"): CreateOnceRule => ({
   },
 });
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "drizzle" },
   rules: {
     "no-direct-entity-reparent": {
@@ -144,26 +158,37 @@ export default eslintCompatPlugin({
             ) {
               return;
             }
-            const callee = node.callee;
+            const callee = unwrapExpression(node.callee);
             if (
-              callee.type !== "MemberExpression" ||
-              getPropertyName(callee.property) !== "set"
+              callee?.type !== "MemberExpression" ||
+              memberPropertyName(callee) !== "set"
             ) {
               return;
             }
-            const update = callee.object;
+            const update = unwrapExpression(callee.object);
+            const updateCallee =
+              update?.type === "CallExpression"
+                ? unwrapExpression(update.callee)
+                : null;
+            const tableArg =
+              update?.type === "CallExpression" &&
+              Array.isArray(update.arguments)
+                ? unwrapExpression(update.arguments.at(0))
+                : null;
+            const isEntitiesTable =
+              isIdentifier(tableArg, "entities") ||
+              (tableArg?.type === "MemberExpression" &&
+                memberPropertyName(tableArg) === "entities");
             if (
-              update.type !== "CallExpression" ||
-              update.callee.type !== "MemberExpression" ||
-              getPropertyName(update.callee.property) !== "update" ||
-              !isIdentifier(update.arguments.at(0), "entities")
+              updateCallee?.type !== "MemberExpression" ||
+              memberPropertyName(updateCallee) !== "update" ||
+              !isEntitiesTable
             ) {
               return;
             }
-            const values = node.arguments.at(0);
+            const values = unwrapExpression(node.arguments.at(0));
             if (
-              !isAstNode(values) ||
-              values.type !== "ObjectExpression" ||
+              values?.type !== "ObjectExpression" ||
               !Array.isArray(values.properties)
             ) {
               return;
@@ -189,4 +214,4 @@ export default eslintCompatPlugin({
       ...rule("update"),
     },
   },
-});
+} satisfies Plugin;

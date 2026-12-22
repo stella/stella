@@ -1,3 +1,4 @@
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 import { panic } from "better-result";
 import { and, asc, desc, eq, gt, or, sql, type SQLWrapper } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
@@ -134,7 +135,7 @@ export const newestFailureEvidence = async (
           eq(evidence.recordIdentity, recordIdentity),
         ),
       )
-      .orderBy(...newestFailureEvidenceOrder(evidence))
+      .orderBy(() => [...newestFailureEvidenceOrder(evidence)])
       .limit(1)
   ).at(0);
 

@@ -175,6 +175,13 @@ const assertSourceLocations = (error: Error): void => {
   expect(lines.at(0)).toBe(`${stackName}: ${error.message}`);
   expect(lines.length).toBeGreaterThan(1);
   for (const frame of lines.slice(1)) {
+    // Bun can retain the async callee name when it has no source location.
+    if (
+      frame === "    at decryptAIConfig (unknown)" ||
+      frame === "    at decryptOrgAIConfigRow (unknown)"
+    ) {
+      continue;
+    }
     expect(frame === "    at unknown" || STACK_FRAME.test(frame)).toBe(true);
   }
   for (const key of ["line", "column", "originalLine", "originalColumn"]) {

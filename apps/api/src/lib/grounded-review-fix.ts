@@ -11,6 +11,8 @@
 
 import { panic } from "better-result";
 
+import type { ReviewReplacement } from "@stll/api-contract/review-replacements";
+
 import type {
   DocxFolioCitation,
   GroundedReviewFix,
@@ -30,8 +32,8 @@ type BuildGroundedReviewFixArgs = {
    *  verified passage, resolved ideal language). An ungrounded conclusion
    *  never becomes an executable edit. */
   supportingEvidenceVerified: boolean;
-  /** Verified target citations, in the order the engine cited them. The first
-   *  is the semantic anchor; this boundary never invents one from position. */
+  /** Verified target citations, in the order the engine cited them. Only
+   *  insertions use the first citation as their semantic anchor. */
   targetAnchors: readonly DocxFolioCitation[];
   /** The language the document is written in, resolved once per review. An
    *  edit in another language is a translation, not an edit, and this
@@ -93,6 +95,90 @@ const buildParameterFix = ({
   };
 };
 
+const paragraphLabel = (text: string) =>
+  /^(?:\p{Nd}+(?:\.\p{Nd}+)+\.?|\p{Nd}+[.)]|\([\p{L}\p{Nd}]+\))(?=\s)/u
+    .exec(text)
+    ?.at(0);
+
+/** Citation order is not document order. Only a unique shared label
+ * identifies a changed paragraph. Unnumbered context must match verbatim. */
+const paragraphReplacements = (
+  blocks: ReadonlyMap<string, string>,
+  paragraphs: readonly string[],
+  targetLanguage: ReviewTargetLanguage,
+) => {
+  const unmatched = new Set(paragraphs);
+  if (unmatched.size !== blocks.size) {
+    return null;
+  }
+  // An unchanged paragraph still reserves its label. Two local "(a)"
+  // paragraphs must never make either one a candidate for the other's edit.
+  const sources = new Map<string, { blockId: string; find: string } | null>();
+  for (const [blockId, find] of blocks) {
+    const label = paragraphLabel(find);
+    const unchanged = unmatched.delete(find);
+    if (label) {
+      sources.set(
+        label,
+        unchanged || sources.has(label) ? null : { blockId, find },
+      );
+    } else if (!unchanged) {
+      return null;
+    }
+  }
+  const replacements: ReviewReplacement[] = [];
+  for (const replace of unmatched) {
+    const label = paragraphLabel(replace);
+    if (!label) {
+      return null;
+    }
+    const source = sources.get(label);
+    if (!source || foreignLanguageOf(replace, targetLanguage) !== null) {
+      return null;
+    }
+    sources.delete(label);
+    replacements.push({ blockId: source.blockId, find: source.find, replace });
+  }
+  return replacements;
+};
+
+const buildLanguageFix = (
+  anchors: readonly DocxFolioCitation[],
+  text: string,
+  targetLanguage: ReviewTargetLanguage,
+): GroundedReviewFix | null => {
+  const blocks = new Map<string, string>();
+  for (const { blockId, text: original } of anchors) {
+    const find = original.trim();
+    if (blocks.has(blockId) && blocks.get(blockId) !== find) {
+      return null;
+    }
+    blocks.set(blockId, find);
+  }
+  const paragraphs = text
+    .split(/[\r\n\u2028\u2029]+/u)
+    .map((line) => line.trim());
+  if (paragraphs.length !== blocks.size) {
+    return null;
+  }
+  const first = anchors.at(0);
+  if (blocks.size === 1 && first) {
+    return { kind: "replaceBlock", blockId: first.blockId, text };
+  }
+  const replacements = paragraphReplacements(
+    blocks,
+    paragraphs,
+    targetLanguage,
+  );
+  const only = replacements?.at(0);
+  if (!replacements || !only) {
+    return null;
+  }
+  return replacements.length === 1
+    ? { kind: "replaceInBlock", ...only }
+    : { kind: "replaceParagraphs", replacements };
+};
+
 /**
  * Build an executable document edit from verified evidence and a verified
  * target anchor, with the operation fixed by the delta's kind.
@@ -127,7 +213,7 @@ export const buildGroundedReviewFix = ({
     case "presence":
       return { kind: "insertAfterBlock", blockId, text };
     case "language":
-      return { kind: "replaceBlock", blockId, text };
+      return buildLanguageFix(targetAnchors, text, targetLanguage);
     default:
       delta satisfies never;
       return panic(`Unhandled delta: ${String(delta)}`);

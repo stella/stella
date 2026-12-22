@@ -1,3 +1,33 @@
+import { Result } from "better-result";
+import * as v from "valibot";
+
+export const DOCX_REVIEW_OPERATIONS_KEY = "operations";
+
+// The review queues preserve individual body operations only. Never let a
+// header target become body text or silently weaken a batch revision policy.
+export const docxReviewScopeError = (input: unknown) => {
+  // Folio accepts a JSON string envelope too. Keep the original value for
+  // its decoder so it can still report normalizations to the model.
+  const parsed =
+    typeof input === "string"
+      ? Result.try((): unknown => JSON.parse(input))
+      : Result.ok(input);
+  if (
+    parsed.isErr() ||
+    typeof parsed.value !== "object" ||
+    parsed.value === null ||
+    Array.isArray(parsed.value) ||
+    Object.keys(parsed.value).some((key) => key !== DOCX_REVIEW_OPERATIONS_KEY)
+  ) {
+    return {
+      ok: false,
+      error:
+        "Review supports only an operations array targeting the document body. Header and footer edits and batch policies are unavailable. Do not retry an unsupported edit against the body.",
+    } as const;
+  }
+  return null;
+};
+
 /**
  * Per-surface shape of the folio-agents `suggest_changes` tool. The API
  * registers the tool and builds the prompt from these options; the web
@@ -91,3 +121,33 @@ export const DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS = {
   reviewMeta: "optional",
   maxOperations: 200,
 } as const;
+
+export const createDocxEditSnapshotSchema = ({
+  chatDocxSnapshotBlockTextMaxChars,
+  chatDocxSnapshotBlocksMax,
+}: {
+  chatDocxSnapshotBlockTextMaxChars: number;
+  chatDocxSnapshotBlocksMax: number;
+}) => {
+  const boundedText = (limit: number) => v.pipe(v.string(), v.maxLength(limit));
+  return v.object({
+    canApplyEdits: v.exactOptional(v.boolean()),
+    blocks: v.pipe(
+      v.array(
+        v.object({
+          id: boundedText(128),
+          kind: v.picklist(["heading", "listItem", "paragraph"]),
+          text: boundedText(chatDocxSnapshotBlockTextMaxChars),
+          displayLabel: v.exactOptional(boundedText(256)),
+          styleId: v.exactOptional(boundedText(256)),
+          blockContentHash: v.exactOptional(boundedText(128)),
+        }),
+      ),
+      v.maxLength(chatDocxSnapshotBlocksMax),
+    ),
+  });
+};
+
+export type DocxEditSnapshot = v.InferOutput<
+  ReturnType<typeof createDocxEditSnapshotSchema>
+>;

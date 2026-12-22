@@ -52,7 +52,7 @@
 // Both guards recognize Promise-like method syntax without type information;
 // unrelated APIs named `catch` or `then` need a narrow explained suppression.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode, ScopeContext } from "./utils.ts";
 import {
@@ -350,7 +350,7 @@ const rejectionHandlerArgument = (node: unknown): AstNode | null => {
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-swallowed-rejection" },
   rules: {
     "no-swallowed-rejection": {
@@ -362,24 +362,19 @@ export default eslintCompatPlugin({
         },
       },
       createOnce(context) {
+        const { resolveHandler } = createHandlerResolver(context);
         return {
           CallExpression(node) {
             const callee = unwrap(node.callee);
-            if (
-              callee?.type !== "MemberExpression" ||
-              memberPropertyName(callee) !== "catch"
-            ) {
+            if (callee?.type !== "MemberExpression") {
               return;
             }
-
-            const [handler] = Array.isArray(node.arguments)
-              ? node.arguments
-              : [];
-            if (
-              !isAstNode(handler) ||
-              !FUNCTION_NODE_TYPES.has(handler.type) ||
-              !swallowsRejection(handler)
-            ) {
+            const handlerArg = rejectionHandlerArgument(node);
+            if (handlerArg === null) {
+              return;
+            }
+            const resolved = resolveHandler(handlerArg);
+            if (resolved === null || !swallowsRejection(resolved)) {
               return;
             }
 
@@ -388,7 +383,10 @@ export default eslintCompatPlugin({
               return;
             }
 
-            context.report({ node: handler, messageId: "swallowedRejection" });
+            context.report({
+              node: handlerArg,
+              messageId: "swallowedRejection",
+            });
           },
         };
       },
@@ -489,4 +487,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

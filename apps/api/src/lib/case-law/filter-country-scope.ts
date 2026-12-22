@@ -414,6 +414,7 @@ export const readCaseLawFilterScope = async ({
  */
 export const callScopedCaseLawFilterScopeReader =
   (): typeof readCaseLawFilterScope => {
+    // oxlint-disable-next-line no-retained-promise/no-retained-promise -- created per call: one call's phrasings share a read under its deadline
     const reads = new Map<string, Promise<CaseLawFilterScopeRead>>();
     return async (options) => {
       const key = JSON.stringify([

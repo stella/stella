@@ -6,10 +6,12 @@ import {
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
+import { ZipArchive } from "@stll/docx-core/zip";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
 import type { WebApiRoutes } from "@/lib/api-contract";
+import { observeDownloads } from "@/testing/browser-download.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 Object.defineProperties(document, {
@@ -28,6 +30,7 @@ Object.defineProperties(document, {
   queryCommandValue: { value: () => "", configurable: true, writable: true },
 });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
+const { useImperativeHandle, useState } = await import("react");
 const { contentDir } = await import("@stll/ui/use-content-dir");
 const { stellaToast } = await import("@stll/ui/toast");
 const { act, cleanup, fireEvent, render, renderHook, screen, waitFor } =
@@ -53,6 +56,8 @@ const { acknowledgeSkillFile, useSkillWrites } =
   await import("@/components/inspector/skill-history/use-skill-writes");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
+const { SkillResourcePanel } =
+  await import("@/components/inspector/skill-resource-panel");
 const { SkillEditor } = await import("./skill-editor");
 
 const SKILL_ID = "019a0000-0000-7000-8000-000000000101";
@@ -156,7 +161,31 @@ const second = {
   id: toSafeId<"agentSkillResource">("019a0000-0000-7000-8000-000000000103"),
   path: "references/pravidla.md",
 };
+const reviewBase = "2026-01-01T00:00:00.000Z";
+const moved = "references/notice.md";
+const reviewed = [
+  {
+    path: resource.path,
+    to: moved,
+    content: "Merged notes",
+    expectedUpdatedAt: reviewBase,
+  },
+  {
+    path: "references/other.md",
+    to: null,
+    content: null,
+    expectedUpdatedAt: reviewBase,
+  },
+  {
+    path: "SKILL.md",
+    to: "SKILL.md",
+    content: "See [notes](references/notice.md)",
+    expectedUpdatedAt: reviewBase,
+  },
+];
 type MountOptions = {
+  resourcePanel?: boolean;
+  tabVersion?: string;
   withFile?: boolean;
   withPair?: boolean;
   withOriginal?: boolean;
@@ -165,19 +194,34 @@ type MountOptions = {
   ownerUserId?: string;
   /** HTTP status the PATCH answers with. */
   patchStatus?: number;
+  holdDescription?: Promise<undefined>;
+  holdDetailRead?: Promise<undefined>;
+  descriptionResponse?: "lost";
   resourceConflict?: boolean;
+  /** SKILL.md as a move saves it, with the links rewritten. */
+  movedBody?: string;
+  holdMove?: Promise<undefined>;
+  body?: string;
   /** What the skill is bound to. */
   binding?: Binding;
   aiAvailability?: OrganizationAIAvailability;
 };
 
 const mount = ({
+  resourcePanel = false,
+  tabVersion = reviewBase,
   withFile = false,
   withPair = false,
   withOriginal = false,
   ownerUserId = user.id,
   patchStatus = 200,
+  holdDescription,
+  holdDetailRead,
+  descriptionResponse,
   resourceConflict = false,
+  movedBody,
+  holdMove,
+  body: storedBody = "Instructions",
   binding = UNBOUND,
   aiAvailability = AI_AVAILABLE,
 }: MountOptions = {}) => {
@@ -218,10 +262,21 @@ const mount = ({
   );
   let current: SkillDetail = {
     ...skillDetail(ownerUserId, "auto", binding),
+    body: storedBody,
     resources: withFile ? [resource] : [],
   };
   if (withPair) {
     current.resources = [resource, second];
+  }
+  if (resourcePanel) {
+    current.resources.push({
+      ...resource,
+      id: toSafeId<"agentSkillResource">(
+        "019a0000-0000-7000-8000-000000000104",
+      ),
+      path: "references/other.md",
+      content: "Other",
+    });
   }
   if (withOriginal) {
     current.resources = [{ ...resource, originalMediaType: PDF_MIME_TYPE }];
@@ -269,17 +324,27 @@ const mount = ({
         if (pathname === `/v1/skills/${SKILL_ID}/resources/archive`) {
           const body: unknown = await request.json();
           requests.push({ method: request.method, pathname, body });
-          return new Response("PK", {
-            headers: {
-              "content-type": "application/zip",
-              "content-disposition": "attachment; filename=metody.zip",
+          const archive = new ZipArchive();
+          archive.set(resource.path, resource.content);
+          if (body && typeof body === "object" && "resourceIds" in body) {
+            archive.set(second.path, "Článek 2");
+          }
+          return new Response(
+            await archive.generate({ compression: "store" }),
+            {
+              headers: {
+                "content-type": "application/zip",
+                "content-disposition": "attachment; filename=metody.zip",
+              },
             },
-          });
+          );
         }
         if (pathname === `/v1/skills/${SKILL_ID}/export`) {
           downloads.push(new URL(request.url).searchParams.get("format") ?? "");
           return Response.json({
-            download: { downloadUrl: "/v1/exports/package.zip" },
+            download: {
+              downloadUrl: "http://localhost:3001/v1/exports/package.zip",
+            },
           });
         }
         if (pathname === `/v1/skills/${SKILL_ID}/resources/download`) {
@@ -305,6 +370,12 @@ const mount = ({
               }
             : await request.json();
           requests.push({ method: request.method, pathname, body });
+          if (pathname.endsWith("/rewrite")) {
+            return Response.json({
+              updatedAt: reviewBase,
+              changes: resourcePanel ? reviewed : reviewed.slice(2),
+            });
+          }
           if (resourceConflict) {
             return Response.json(
               { message: "Refused", code: "version_conflict" },
@@ -328,8 +399,10 @@ const mount = ({
             "newPath" in body &&
             typeof body.newPath === "string"
           ) {
+            await holdMove;
             current = {
               ...current,
+              body: movedBody ?? current.body,
               resources: [
                 {
                   ...(current.resources.at(0) ?? resource),
@@ -348,6 +421,9 @@ const mount = ({
             ...current.resources[0],
             skillId: SKILL_ID,
             updatedAt: current.updatedAt,
+            ...(movedBody !== undefined && pathname.endsWith("/rename")
+              ? { rewrites: { body: movedBody, resources: [] } }
+              : {}),
           });
         }
         if (pathname === `/v1/skills/${SKILL_ID}`) {
@@ -371,9 +447,37 @@ const mount = ({
             ) {
               current = { ...current, invocation: body.invocation };
             }
+            if (
+              typeof body === "object" &&
+              body !== null &&
+              "description" in body &&
+              typeof body.description === "string"
+            ) {
+              current = {
+                ...current,
+                description: body.description,
+                updatedAt: new Date(
+                  Date.parse(current.updatedAt) + 1000,
+                ).toISOString(),
+              };
+              const saved = current;
+              if (holdDescription !== undefined) {
+                await holdDescription;
+              }
+              if (descriptionResponse === "lost") {
+                return Response.json(
+                  { message: "Gateway timeout" },
+                  { status: 504 },
+                );
+              }
+              return Response.json(saved);
+            }
             return Response.json(current);
           }
           if (request.method === "GET") {
+            if (holdDetailRead !== undefined) {
+              await holdDetailRead;
+            }
             return Response.json(current);
           }
         }
@@ -390,14 +494,36 @@ const mount = ({
         <AuthenticatedUserProvider user={user}>
           <QueryClientProvider client={client}>
             <AIAvailabilityProvider>
-              <SkillEditor skillId={SKILL_ID} />
+              {resourcePanel ? (
+                <SkillResourcePanel
+                  onClose={() => undefined}
+                  tab={{
+                    type: "skill-resource",
+                    id: "skill-resource:notes",
+                    label: "příloha.md",
+                    skillName: "Clause review",
+                    origin: "authored",
+                    skillId: SKILL_ID,
+                    target: "resource",
+                    resourcePath: resource.path,
+                    mimeType: "text/markdown",
+                    content: resource.content,
+                    updatedAt: tabVersion,
+                  }}
+                />
+              ) : (
+                <SkillEditor skillId={SKILL_ID} />
+              )}
             </AIAvailabilityProvider>
           </QueryClientProvider>
         </AuthenticatedUserProvider>
       </FormattingProvider>
     </IntlProvider>,
   );
-  return { patches, posts, requests, downloads, client };
+  const editRemotely = (changes: Partial<SkillDetail>) => {
+    current = { ...current, ...changes };
+  };
+  return { patches, posts, requests, downloads, client, editRemotely };
 };
 
 const openViewSelect = async () => {
@@ -667,17 +793,22 @@ const openFileMenu = async () => {
   return await screen.findByRole("menuitem", { name: uploadLabel });
 };
 
-const watchDownloads = () => {
-  const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
-    () => undefined,
+const archiveContents = async (blob: Blob) => {
+  const zip = await ZipArchive.read(await blob.arrayBuffer());
+  return await Promise.all(
+    zip
+      .paths()
+      .toSorted()
+      .map(async (path) => ({
+        path,
+        content: await zip.entry(path)?.text(),
+      })),
   );
-  spies.push(click);
-  return click;
 };
 
 test("readers download a folder from its keyboard menu", async () => {
   const { requests } = mount({ withPair: true, ownerUserId: "other" });
-  const click = watchDownloads();
+  using saved = observeDownloads();
   fireEvent.keyDown(screen.getByRole("button", { name: "metody" }), {
     key: "F10",
     shiftKey: true,
@@ -685,7 +816,10 @@ test("readers download a folder from its keyboard menu", async () => {
   fireEvent.click(
     await screen.findByRole("menuitem", { name: messages.common.download }),
   );
-  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  const file = await waitFor(() => saved.singleBlob("metody.zip"));
+  expect(await archiveContents(file)).toEqual([
+    { path: resource.path, content: resource.content },
+  ]);
   expect(requests).toEqual([
     {
       method: "POST",
@@ -697,7 +831,7 @@ test("readers download a folder from its keyboard menu", async () => {
 
 test("readers select files across folders and download a single archive", async () => {
   const { requests } = mount({ withPair: true, ownerUserId: "other" });
-  const click = watchDownloads();
+  using saved = observeDownloads();
   fireEvent.click(
     screen.getByRole("button", { name: messages.common.download }),
   );
@@ -708,13 +842,21 @@ test("readers select files across folders and download a single archive", async 
   );
   for (const file of [second, resource]) {
     fireEvent.click(await screen.findByRole("checkbox", { name: file.path }));
+    // Opening and closing folders on the way leaves the picks alone.
+    const folder = screen.getByRole("button", { name: "metody" });
+    fireEvent.click(folder);
+    fireEvent.click(folder);
   }
   fireEvent.click(
     screen.getByRole("button", {
       name: `${messages.knowledge.agentSkills.downloadSelected} (2)`,
     }),
   );
-  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  const file = await waitFor(() => saved.singleBlob("metody.zip"));
+  expect(await archiveContents(file)).toEqual([
+    { path: resource.path, content: resource.content },
+    { path: second.path, content: "Článek 2" },
+  ]);
   expect(requests).toEqual([
     {
       method: "POST",
@@ -726,33 +868,35 @@ test("readers select files across folders and download a single archive", async 
 
 test("the Context menu exports the entire skill using the package endpoint", async () => {
   const { downloads } = mount({ withFile: true });
-  const click = watchDownloads();
-  fireEvent.click(
-    screen.getByRole("button", { name: messages.common.download }),
+  using saved = observeDownloads();
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: messages.common.download }),
+    );
+  });
+  const action = await screen.findByRole("menuitem", {
+    name: messages.knowledge.agentSkills.downloadWholeSkill,
+  });
+  await act(async () => {
+    fireEvent.click(action);
+  });
+  await waitFor(() =>
+    expect(saved.clicks.map(({ href }) => href)).toEqual([
+      "http://localhost:3001/v1/exports/package.zip",
+    ]),
   );
-  fireEvent.click(
-    await screen.findByRole("menuitem", {
-      name: messages.knowledge.agentSkills.downloadWholeSkill,
-    }),
-  );
-  await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
   expect(downloads).toEqual(["zip"]);
 });
 
 test("right-click downloads the addressed resource under its UTF-8 name", async () => {
   const { downloads } = mount({ withFile: true });
-  const names: string[] = [];
-  const click = spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
-    function (this: HTMLAnchorElement) {
-      names.push(this.download);
-    },
-  );
-  spies.push(click);
+  using saved = observeDownloads();
   await openFileMenu();
   fireEvent.click(
     screen.getByRole("menuitem", { name: messages.common.download }),
   );
-  await waitFor(() => expect(names).toEqual(["příloha.md"]));
+  const file = await waitFor(() => saved.singleBlob("příloha.md"));
+  expect(await file.text()).toBe(resource.content);
   expect(downloads).toEqual([resource.id]);
 });
 
@@ -1053,6 +1197,104 @@ test("dragging an existing file to a folder moves it with rename", async () => {
   );
 });
 
+/** Reads its text once per mount, as the real editor does. */
+const mockEditor = () => {
+  const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
+    ({ ref, markdown: value, label, onMarkdownChange }) => {
+      const [text, setText] = useState(value);
+      useImperativeHandle(ref, () => ({
+        currentMarkdown: () => text,
+        captureForSave: () => text,
+        resetMarkdown: setText,
+      }));
+      return (
+        <textarea
+          dir={contentDir(text)}
+          aria-label={label}
+          value={text}
+          onChange={(event) => {
+            setText(event.currentTarget.value);
+            onMarkdownChange(event.currentTarget.value);
+          }}
+        />
+      );
+    },
+  );
+  spies.push(editor);
+};
+const linkedBody = `Read [notes](${resource.path}).`;
+const relinkedBody = "Read [notes](references/příloha.md).";
+
+test("an edit after a move keeps the links the move rewrote in SKILL.md", async () => {
+  mockEditor();
+  const { patches } = mount({
+    withFile: true,
+    body: linkedBody,
+    movedBody: relinkedBody,
+  });
+  drag(screen.getByRole("button", { name: "references" }))();
+  const input = await screen.findByDisplayValue(relinkedBody);
+  fireEvent.change(input, { target: { value: `${relinkedBody} Then sign.` } });
+  await waitFor(() =>
+    expect(patches).toMatchObject([
+      {
+        body: {
+          body: `${relinkedBody} Then sign.`,
+          expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+        },
+      },
+    ]),
+  );
+});
+
+test("text typed while a move runs stays and cannot replace the new links", async () => {
+  mockEditor();
+  const move = Promise.withResolvers<undefined>();
+  const { patches, requests } = mount({
+    withFile: true,
+    body: linkedBody,
+    movedBody: relinkedBody,
+    holdMove: move.promise,
+  });
+  drag(screen.getByRole("button", { name: "references" }))();
+  await waitFor(() => expect(requests).toHaveLength(1));
+  const draft = `${linkedBody} Then sign.`;
+  fireEvent.change(screen.getByDisplayValue(linkedBody), {
+    target: { value: draft },
+  });
+  move.resolve(undefined);
+  // The save names the version before the move, so the server refuses it.
+  await waitFor(() =>
+    expect(patches).toMatchObject([
+      { body: { body: draft, expectedUpdatedAt: reviewBase } },
+    ]),
+  );
+  expect(screen.getByDisplayValue(draft)).toBeTruthy();
+});
+
+test("Collapse all leaves no hidden file in the selection", async () => {
+  const { requests } = mount({ withPair: true });
+  const top = screen.getByRole("button", { name: "references" });
+  fireEvent.click(fileButton(), { metaKey: true });
+  fireEvent.click(screen.getByRole("button", { name: "pravidla.md" }), {
+    metaKey: true,
+  });
+  expect(fileButton().getAttribute("aria-pressed")).toBe("true");
+  const collapse = screen.getByRole("button", {
+    name: messages.workspaces.filesystem.collapseAll,
+  });
+  fireEvent.click(collapse);
+  expect(screen.queryByRole("button", { name: "pravidla.md" })).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.workspaces.filesystem.expandAll,
+    }),
+  );
+  expect(top.getAttribute("aria-expanded")).toBe("true");
+  expect(fileButton().getAttribute("aria-pressed")).toBe("false");
+  expect(requests).toEqual([]);
+});
+
 test("a stored document under a Markdown path cannot be replaced with plain text", async () => {
   const { requests } = mount({ withOriginal: true });
   const toast = spyOn(stellaToast, "add").mockReturnValue("original");
@@ -1074,6 +1316,232 @@ test("dropping a file in its own folder does not offer a move", () => {
   drop();
   expect(requests).toEqual([]);
 });
+
+test("a refused edit can be reverted without resubmitting or pinning later reads", async () => {
+  const { patches, client } = mount({ patchStatus: 400 });
+  const input = screen.getByRole("textbox", {
+    name: messages.common.description,
+  });
+  const original = skillDetail(user.id, "auto").description;
+  fireEvent.change(input, { target: { value: "Refused edit" } });
+  fireEvent.blur(input);
+  await waitFor(() => {
+    expect(patches).toHaveLength(1);
+    expect(client.isMutating() + client.isFetching()).toBe(0);
+  });
+  fireEvent.change(input, { target: { value: original } });
+  fireEvent.blur(input);
+  const remote = "Changed by another editor";
+  client.setQueryData(
+    skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID).queryKey,
+    (current) =>
+      current && {
+        ...current,
+        description: remote,
+        updatedAt: "2026-01-01T00:00:02.000Z",
+      },
+  );
+  expect(await screen.findByDisplayValue(remote)).toBe(input);
+  expect(patches).toHaveLength(1);
+});
+
+test.each([false, true])(
+  "a later server edit arrives before the save response (new local edit: %s)",
+  async (editedAgain) => {
+    const hold = Promise.withResolvers<undefined>();
+    const { client, patches, editRemotely } = mount({
+      holdDescription: hold.promise,
+    });
+    const input = screen.getByRole("textbox", {
+      name: messages.common.description,
+    });
+    const queryKey = skillDetailOptions(
+      user.activeOrganizationId,
+      user.id,
+      SKILL_ID,
+    ).queryKey;
+    const remote = "Updated remotely";
+    const local = "Still editing";
+    try {
+      fireEvent.change(input, { target: { value: "Submitted" } });
+      fireEvent.blur(input);
+      await waitFor(() => expect(patches).toHaveLength(1));
+      await client.refetchQueries({ queryKey });
+      expect(client.getQueryData(queryKey)?.description).toBe("Submitted");
+      if (editedAgain) {
+        fireEvent.change(input, { target: { value: local } });
+      }
+      editRemotely({
+        name: "Remote title",
+        description: remote,
+        updatedAt: "2026-01-01T00:00:02.000Z",
+      });
+      await client.refetchQueries({ queryKey });
+      await screen.findByDisplayValue("Remote title");
+      expect(screen.getByDisplayValue(editedAgain ? local : "Submitted")).toBe(
+        input,
+      );
+    } finally {
+      hold.resolve(undefined);
+    }
+    await waitFor(() =>
+      expect(client.isMutating() + client.isFetching()).toBe(0),
+    );
+    expect(await screen.findByDisplayValue(editedAgain ? local : remote)).toBe(
+      input,
+    );
+  },
+);
+
+test("a read before a lost response cannot release a revert while another field saves", async () => {
+  const write = Promise.withResolvers<undefined>();
+  const read = Promise.withResolvers<undefined>();
+  const { client, patches, editRemotely } = mount({
+    descriptionResponse: "lost",
+    holdDescription: write.promise,
+    holdDetailRead: read.promise,
+  });
+  const input = screen.getByRole("textbox", {
+    name: messages.common.description,
+  });
+  const name = screen.getByRole("textbox", { name: messages.common.name });
+  const original = skillDetail(user.id, "auto").description;
+  const key = skillDetailOptions(
+    user.activeOrganizationId,
+    user.id,
+    SKILL_ID,
+  ).queryKey;
+  try {
+    fireEvent.change(input, { target: { value: "Committed remotely" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(patches).toHaveLength(1));
+    fireEvent.change(name, { target: { value: "New title" } });
+    fireEvent.blur(name);
+    await waitFor(() => expect(client.isMutating()).toBe(2));
+    // A background read still has the old description. The first mutation
+    // no longer receives the observer's updated callbacks.
+    client.setQueryData(key, (current) => current);
+    write.resolve(undefined);
+    await waitFor(() => {
+      expect(client.isFetching({ queryKey: key })).toBe(1);
+      expect(client.isMutating()).toBe(2);
+      expect(patches).toHaveLength(1);
+    });
+    // A cache-only update must not release the pending revert.
+    client.setQueryData(
+      key,
+      (current) => current && { ...current, enabled: false },
+    );
+    await screen.findByRole("button", {
+      name: messages.knowledge.agentSkills.enableSkill,
+    });
+    fireEvent.change(input, { target: { value: original } });
+    editRemotely({
+      body: "Another author's instructions",
+      updatedAt: "2026-01-01T00:00:02.000Z",
+    });
+  } finally {
+    write.resolve(undefined);
+    read.resolve(undefined);
+  }
+  await waitFor(() => {
+    expect(client.getQueryData(key)?.description).toBe("Committed remotely");
+    expect(client.isFetching()).toBe(0);
+  });
+  await waitFor(() => expect(patches).toHaveLength(2));
+  expect(patches.at(1)?.body).toEqual({
+    name: "New title",
+    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+  });
+  expect(screen.getByDisplayValue(original)).toBe(input);
+});
+
+test("a lost response rereads the applied edit without replacing a newer revert", async () => {
+  const hold = Promise.withResolvers<undefined>();
+  const { client, patches } = mount({
+    holdDescription: hold.promise,
+    descriptionResponse: "lost",
+  });
+  const input = screen.getByRole("textbox", {
+    name: messages.common.description,
+  });
+  const original = skillDetail(user.id, "auto").description;
+  const key = skillDetailOptions(
+    user.activeOrganizationId,
+    user.id,
+    SKILL_ID,
+  ).queryKey;
+  try {
+    fireEvent.change(input, { target: { value: "Committed remotely" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(patches).toHaveLength(1));
+    fireEvent.change(input, { target: { value: original } });
+  } finally {
+    hold.resolve(undefined);
+  }
+  await waitFor(() =>
+    expect(client.getQueryData(key)?.description).toBe("Committed remotely"),
+  );
+  expect(screen.getByDisplayValue(original)).toBe(input);
+  fireEvent.blur(input);
+  await waitFor(() => expect(patches).toHaveLength(2));
+  expect(patches.at(1)?.body).toEqual({
+    description: original,
+    expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+  });
+  await waitFor(() =>
+    expect(client.getQueryData(key)?.description).toBe(original),
+  );
+});
+
+test.each([true, false])(
+  "reverting the description persists (blur before acknowledgement: %s)",
+  async (beforeAck) => {
+    const hold = Promise.withResolvers<undefined>();
+    const { patches, client } = mount({ holdDescription: hold.promise });
+    const input = screen.getByRole("textbox", {
+      name: messages.common.description,
+    });
+    const original = skillDetail(user.id, "auto").description;
+    const changed = "Review the notice period.";
+    const key = skillDetailOptions(
+      user.activeOrganizationId,
+      user.id,
+      SKILL_ID,
+    ).queryKey;
+    try {
+      fireEvent.change(input, { target: { value: changed } });
+      fireEvent.blur(input);
+      await waitFor(() => expect(patches).toHaveLength(1));
+      fireEvent.change(input, { target: { value: original } });
+      if (beforeAck) {
+        fireEvent.blur(input);
+        expect(patches).toHaveLength(1);
+      }
+    } finally {
+      hold.resolve(undefined);
+    }
+    if (!beforeAck) {
+      await waitFor(() =>
+        expect(client.getQueryData(key)?.description).toBe(changed),
+      );
+      expect(screen.getByDisplayValue(original)).toBe(input);
+      fireEvent.blur(input);
+    }
+    await waitFor(() => {
+      expect(patches).toHaveLength(2);
+      expect(client.getQueryData(key)?.updatedAt).toBe(
+        "2026-01-01T00:00:02.000Z",
+      );
+    });
+    expect(patches.at(1)?.body).toEqual({
+      description: original,
+      expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+    });
+    expect(client.getQueryData(key)?.description).toBe(original);
+    expect(screen.getByDisplayValue(original)).toBe(input);
+  },
+);
 
 test("a stale save leaves the typed description available for reconciliation", async () => {
   const { patches } = mount({ patchStatus: 409 });
@@ -1130,4 +1598,144 @@ test("an autosave conflict keeps the local instructions through a remount", asyn
   } finally {
     editor.mockRestore();
   }
+});
+
+const instruct = async (options: MountOptions) => {
+  // Load the real lazy chat host before the DOM wait starts on a cold process.
+  await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
+  const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
+    ({ baseline, markdown: value }) => (
+      <div data-before={baseline}>{value}</div>
+    ),
+  );
+  spies.push(editor);
+  const state = mount({ ...options, withFile: true });
+  const path = options.resourcePanel ? resource.path : "SKILL.md";
+  const input = await screen.findByPlaceholderText(
+    messages.knowledge.agentSkills.fileInstruction.replace(
+      "{name}",
+      () => path,
+    ),
+  );
+  fireEvent.change(input, { target: { value: "Merge notes" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await screen.findByText(messages.knowledge.agentSkills.reviewFiles);
+  expect(state.requests.map(({ body }) => body)).toEqual([
+    { path, prompt: "Merge notes", preview: { expectedUpdatedAt: reviewBase } },
+  ]);
+  expect(
+    screen.getByText("See [notes](references/notice.md)").dataset["before"],
+  ).toBe("Instructions");
+  return state;
+};
+test("file instructions on SKILL.md show the redline and reject without a write", async () => {
+  const { requests } = await instruct({});
+  fireEvent.click(screen.getByText(messages.skillHistory.reject));
+  await waitFor(() =>
+    expect(Boolean(screen.queryByRole("dialog"))).toBe(false),
+  );
+  expect(requests).toHaveLength(1);
+});
+test("file instructions on Markdown preview a move and merge and save all reviewed versions once", async () => {
+  const { requests } = await instruct({ resourcePanel: true });
+  expect(screen.getByText(moved)).toBeDefined();
+  expect(screen.getByText("references/other.md")).toBeDefined();
+  expect(screen.getByText("Merged notes").dataset["before"]).toBe("old");
+  fireEvent.click(screen.getByText(messages.common.accept));
+  await waitFor(() =>
+    expect(Boolean(screen.queryByRole("dialog"))).toBe(false),
+  );
+  expect(requests.slice(1)).toEqual([
+    {
+      method: "POST",
+      pathname: `/v1/skills/${SKILL_ID}/resources/changes`,
+      body: { expectedUpdatedAt: reviewBase, changes: reviewed },
+    },
+  ]);
+});
+test("file instructions keep the whole preview on conflict", async () => {
+  const { requests, client } = await instruct({
+    resourcePanel: true,
+    resourceConflict: true,
+  });
+  fireEvent.click(screen.getByText(messages.common.accept));
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    messages.errors.apiCodes.versionConflict,
+  );
+  expect(screen.getByText("Merged notes")).toBeDefined();
+  expect(
+    client.getQueryData(
+      skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID).queryKey,
+    )?.resources[0],
+  ).toEqual(resource);
+  expect(requests).toHaveLength(2);
+});
+test("file instructions leave package submission disabled for readers", async () => {
+  const { requests } = await instruct({ ownerUserId: "other" });
+  fireEvent.click(screen.getByText(messages.knowledge.agentSkills.submitFiles));
+  expect(
+    screen.getByText(messages.knowledge.agentSkills.packageUnavailable, {
+      selector: "p",
+    }),
+  ).toBeDefined();
+  expect(requests).toHaveLength(1);
+});
+
+test("file instructions respect mounted drafts and release them when the editor closes", async () => {
+  const { useSkillFileBuffer, matchesSkillBuffers, adoptReviewedBody } =
+    await import("@/components/inspector/skill-history/skill-file-buffers");
+  const adopted = mock((_text: string, _updatedAt: string) => undefined);
+  const hook = renderHook(() =>
+    useSkillFileBuffer(SKILL_ID, "SKILL.md", "Draft", adopted),
+  );
+  const before = new Map([["SKILL.md", "Stored"]]);
+  const paths = new Set(["SKILL.md"]);
+  expect(matchesSkillBuffers(SKILL_ID, before, paths)).toBe(false);
+  expect(matchesSkillBuffers("other", before, paths)).toBe(true);
+  expect(matchesSkillBuffers(SKILL_ID, before, new Set([resource.path]))).toBe(
+    true,
+  );
+  adoptReviewedBody("other", "Changed", "t1");
+  expect(adopted).not.toHaveBeenCalled();
+  adoptReviewedBody(SKILL_ID, "Changed", "t2");
+  expect(adopted).toHaveBeenCalledWith("Changed", "t2");
+  hook.unmount();
+  adoptReviewedBody(SKILL_ID, "Later", "t3");
+  expect(adopted).toHaveBeenCalledTimes(1);
+  expect(matchesSkillBuffers(SKILL_ID, before, paths)).toBe(true);
+});
+
+test("file instructions reject a newer tab paired with stale sibling detail before sending", async () => {
+  await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
+  const { requests } = mount({
+    resourcePanel: true,
+    withFile: true,
+    tabVersion: "2026-01-02T00:00:00.000Z",
+  });
+  const input = await screen.findByPlaceholderText(
+    messages.knowledge.agentSkills.fileInstruction.replace(
+      "{name}",
+      () => resource.path,
+    ),
+  );
+  fireEvent.change(input, { target: { value: "Merge notes" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await screen.findByText(messages.errors.apiCodes.versionConflict);
+  expect(requests).toEqual([]);
+});
+
+test("file instructions compare raw drafts including frontmatter", async () => {
+  const { useSkillFileBuffer, matchesSkillBuffers } =
+    await import("@/components/inspector/skill-history/skill-file-buffers");
+  const path = "references/config.txt";
+  const stored = "---\nkey: value\n---\n\nbody";
+  const before = new Map([[path, stored]]);
+  const hook = renderHook(
+    (source: string) => useSkillFileBuffer(SKILL_ID, path, source),
+    { initialProps: stored },
+  );
+  expect(matchesSkillBuffers(SKILL_ID, before, new Set([path]))).toBe(true);
+  hook.rerender("body");
+  expect(matchesSkillBuffers(SKILL_ID, before, new Set([path]))).toBe(false);
+  hook.unmount();
 });

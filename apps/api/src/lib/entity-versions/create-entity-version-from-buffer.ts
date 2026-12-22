@@ -157,7 +157,7 @@ const ENTITY_VERSION_TARGET_MESSAGES = {
     "The document changed while edits were being applied; retry against the current version",
   "document-too-large": `Document exceeds the ${FILE_SIZE_LIMIT_BYTES.document}-byte size limit`,
   "edit-session-open":
-    "The document has an active edit session; close it before automatic edits",
+    "The document has an active edit session. Close it where it is open and retry, or review the change in the open editor.",
   "missing-file-field": "Entity has no file field",
   "source-version-not-found": "Source version not found",
   "target-file-not-found": "The document file changed while edits were applied",

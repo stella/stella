@@ -1110,7 +1110,7 @@ export const decisionCitationSummaryQuery = ({
           canonical,
         ),
       )
-      .groupBy(...Object.values(columns))
+      .groupBy(() => [...Object.values(columns)])
       .orderBy(
         desc(citingDecision.citationAuthority),
         sql`${citingDecision.decisionDate} DESC NULLS LAST`,

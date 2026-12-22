@@ -612,6 +612,71 @@ describe("a replacement reaches the owner's enforcement", () => {
     ).toContainEqual(missing);
   });
 
+  test("a projected lock reads the compared value directly from its own table", () => {
+    const projected = resultHandler
+      .replace("{savedSearches}", "{savedSearches as records, otherTable}")
+      .replace("from(savedSearches)", "from(records)")
+      .replace(
+        "readTx.select()",
+        "readTx.select({updatedAt:records.updatedAt})",
+      );
+    expect(enforcementOf(projected)).toEqual([]);
+    for (const fields of [
+      "id:records.id",
+      "updatedAt:records.createdAt",
+      "updatedAt:otherTable.updatedAt",
+      "updatedAt:body.updatedAt",
+      "updatedAt:records[body.field]",
+      "updatedAt:records.updatedAt,other:tx.execute(body)",
+      "updatedAt:records.updatedAt,...body",
+      "updatedAt:records.updatedAt,updatedAt:records.updatedAt",
+    ]) {
+      expect(
+        enforcementOf(
+          projected.replace("updatedAt:records.updatedAt", () => fields),
+        ),
+      ).toContainEqual(missing);
+    }
+    expect(
+      enforcementOf(projected.replace("stored.updatedAt", "body.updatedAt")),
+    ).toContainEqual(missing);
+  });
+
+  test("a revision field may compare a differently named projected column", () => {
+    const source = resultHandler
+      .replaceAll("savedSearches", "organizationSettings")
+      .replace("aggregate:'savedSearch'", "aggregate:'organizationSettings'")
+      .replace(
+        "id:{id:body.id,organizationId:body.organizationId,userId:body.userId}",
+        "id:body.organizationId",
+      )
+      .replace(
+        "readTx.select()",
+        "readTx.select({organizationId:organizationSettings.organizationId,letterheadRevision:organizationSettings.letterheadRevision})",
+      )
+      .replace(
+        "type:'updatedAt',field:'expectedUpdatedAt',storedUpdatedAt:stored.updatedAt,expectedUpdatedAt:body.expectedUpdatedAt",
+        "type:'revision',field:'revision',storedRevision:stored.letterheadRevision,expectedRevision:body.revision",
+      );
+    const run = (text: string) =>
+      check({
+        routes: [
+          route({
+            contract: "replace",
+            precondition: { type: "revision", fields: ["revision"] },
+          }),
+        ],
+        sources: new Map([
+          [handler, text],
+          [owner, "const REVISION_PRECONDITIONS = {letterhead: ['revision']};"],
+        ]),
+      });
+    expect(run(source)).toEqual([]);
+    expect(
+      run(source.replace("stored.letterheadRevision", "stored.revision")),
+    ).toContainEqual(missing);
+  });
+
   test("a returned Result refusal cannot credit writes or opaque effects before the comparison", () => {
     for (const statement of [
       "await tx.insert(savedSearches).values(body);",

@@ -26,8 +26,7 @@
 // Those colours come from the typed helpers in
 // apps/api/src/lib/files/pdf-color.ts instead.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Context, ESTree, Ranged } from "@oxlint/plugins";
+import type { Context, ESTree, Plugin, Ranged } from "@oxlint/plugins";
 
 import {
   isAstNode,
@@ -275,7 +274,7 @@ const reportPdfOperator = (
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-color-literals" },
   rules: {
     "no-raw-color-literals": {
@@ -375,4 +374,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

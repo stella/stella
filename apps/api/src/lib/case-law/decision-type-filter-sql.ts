@@ -8,8 +8,7 @@ import {
   decisionTypeFilter,
   decisionTypeKeysOf,
   decisionTypeKindsByKey,
-  HUDOC_DECISION_TYPE_JURISDICTION,
-  HUDOC_STATED_DECISION_TYPE_KINDS,
+  JURISDICTION_DECISION_TYPE_KINDS,
 } from "@/api/lib/case-law/decision-type-kind";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
@@ -49,9 +48,13 @@ export const decisionTypeFilterSql = (
         country === undefined || typeof country === "string"
           ? decisionTypeKindSql(column, country)
           : sqlCaseFragment({
-              branches: Object.entries(HUDOC_STATED_DECISION_TYPE_KINDS).map(
-                ([key, value]) =>
-                  sql`WHEN ${country} = ${HUDOC_DECISION_TYPE_JURISDICTION} AND lower(${column}) = ${key}::text THEN ${value}::text`,
+              branches: Object.entries(
+                JURISDICTION_DECISION_TYPE_KINDS,
+              ).flatMap(([jurisdiction, kinds]) =>
+                Object.entries(kinds).map(
+                  ([key, value]) =>
+                    sql`WHEN ${country} = ${jurisdiction} AND lower(${column}) = ${key}::text THEN ${value}::text`,
+                ),
               ),
               fallback: decisionTypeKindSql(column),
             });

@@ -1,3 +1,4 @@
+// parser-output-unchanged: [sk-courts] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: [sk-courts] the tip window revisit cadence is a listing setting; parsed output is unchanged.
 // parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
 // parser-output-unchanged: [sk-courts] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
@@ -2479,10 +2480,19 @@ export const skCourtsAdapter = defineSourceAdapter({
     ) {
       return sourceTotalProbeFailed(
         SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+        null,
       );
     }
     if (read.type !== "present") {
-      return sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS);
+      return sourceTotalProbeFailed(
+        SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+        unreadPublisherError({
+          outcome: read,
+          message: "Total request failed",
+          adapterKey: ADAPTER_KEYS.SK_COURTS,
+          cursor: null,
+        }),
+      );
     }
     const context = {
       adapterKey: ADAPTER_KEYS.SK_COURTS,
@@ -2503,7 +2513,10 @@ export const skCourtsAdapter = defineSourceAdapter({
     const settled = await settleCheckedPublisherPage(checked, context);
     return settled.isOk()
       ? sourceTotalRead(settled.value)
-      : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD);
+      : sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          settled.error,
+        );
   },
 
   /**

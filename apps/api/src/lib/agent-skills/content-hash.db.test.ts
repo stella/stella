@@ -358,7 +358,8 @@ const MUTATION_PATHS = {
       baseRevisionId: await latestTestSkillRevisionId(testDb, skillId),
       body: REPLACEMENT,
       status: "proposed",
-      authorId: ids.userA1,
+      // Its author cannot accept it, so someone else wrote it.
+      authorId: ids.userA2,
     });
     expectOk(
       await reviewSkillProposal.handler(
@@ -785,12 +786,18 @@ test("resource batches move linked files under one base and refuse partial moves
       ]),
     ),
   ).toMatchObject({ code: 404 });
+  // An import ignores these paths, so the exported skill would lose the file.
+  for (const newPath of ["__MACOSX/a.md", "docs/._a.md", "docs/Thumbs.db"]) {
+    expect(
+      handlerFailure(await move([{ oldPath: "src/a.md", newPath }])),
+    ).toMatchObject({ code: 400 });
+  }
   expect(await snapshot()).toEqual(original);
   expect(auditEvents).toHaveLength(0);
 
   const result = await move(moves);
   expectOk(result);
-  const nextBody = "Read `nested/docs/a.md` and [terms](terms.md).\n";
+  const nextBody = "Read `nested/docs/a.md` and [terms](terms.md).";
   expect(result).toMatchObject({ rewrites: { body: nextBody } });
   expect(
     await testDb
@@ -819,17 +826,20 @@ test("resource batches move linked files under one base and refuse partial moves
       content: "Terms.",
     },
   ]);
-  expect(auditEvents).toHaveLength(1);
-  expect(auditEvents[0]).toMatchObject({
-    resourceId: skillId,
-    changes: { package: { new: { moved: moves } } },
-  });
+  expect(auditEvents).toHaveLength(3);
+  expect(auditEvents.slice(1)).toMatchObject(
+    moves.map(({ oldPath, newPath }) => ({
+      resourceId: skillId,
+      changes: { resource: { old: { path: oldPath }, new: { path: newPath } } },
+      metadata: { oldPath, newPath },
+    })),
+  );
   await expectFreshHash(skillId);
   expect(handlerFailure(await move(moves))).toMatchObject({
     code: 409,
     refusal: "version_conflict",
   });
-  expect(auditEvents).toHaveLength(1);
+  expect(auditEvents).toHaveLength(3);
 
   const current = await skillBase(testDb, skillId);
   const remove = async (
@@ -865,9 +875,14 @@ test("resource batches move linked files under one base and refuse partial moves
     handlerFailure(await remove(["nested/docs/a.md", "missing.md"])),
   ).toMatchObject({ code: 404 });
   expect(await snapshot()).toEqual(after);
-  expect(auditEvents).toHaveLength(1);
+  expect(auditEvents).toHaveLength(3);
   expectOk(await remove(deleting));
-  expect(auditEvents).toHaveLength(2);
+  expect(
+    auditEvents
+      .slice(3)
+      .map((event) => event.metadata?.["path"])
+      .toSorted(),
+  ).toEqual(deleting);
   expect(await snapshot()).toEqual(after.slice(0, 1));
   await expectFreshHash(skillId);
 });

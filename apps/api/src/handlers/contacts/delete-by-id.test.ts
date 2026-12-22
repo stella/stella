@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import { contacts } from "@/api/db/schema";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -129,38 +131,55 @@ describe("deleteContactById", () => {
     expect(deleteCalled).toBe(false);
   });
 
-  test("returns 404 when the contact does not exist", async () => {
-    const { getCallCount, safeDb, scopedDb } = createScopedDbMock({
-      execute: async () => [{ key1: 1, key2: 2 }],
-      select: () => ({
-        from: () => ({
-          where: () => ({
-            for: () => ({
-              limit: async () => [],
-            }),
+  test.each(["lock", "delete"])(
+    "declines without auditing when the %s returns no contact",
+    async (step) => {
+      const contactId = Bun.randomUUIDv7();
+      let audited = false;
+      let attempted = false;
+      const { getCallCount, safeDb, scopedDb } = createScopedDbMock({
+        execute: async () => [{ key1: 1, key2: 2 }],
+        select: () => ({
+          from: (table: unknown) => ({
+            where: () =>
+              table === contacts
+                ? {
+                    for: () => ({
+                      limit: async () =>
+                        step === "lock" ? [] : [{ id: contactId }],
+                    }),
+                  }
+                : [],
           }),
         }),
-      }),
-      $count: async () => 0,
-      delete: () => ({
-        where: async () => [],
-      }),
-    });
+        $count: async () => 0,
+        delete: () => ({
+          where: () => ({
+            returning: async () => {
+              attempted = true;
+              return [];
+            },
+          }),
+        }),
+      });
+      const result = await deleteContactById.handler({
+        ...createContext({ contactId, safeDb, scopedDb }),
+        recordAuditEvent: auditRecorderDouble(() => {
+          audited = true;
+        }),
+      });
 
-    const result = await deleteContactById.handler(
-      createContext({
-        contactId: Bun.randomUUIDv7(),
-        safeDb,
-        scopedDb,
-      }),
-    );
-
-    expect(result).toEqual({
-      code: 404,
-      response: {
-        message: "Contact not found",
-      },
-    });
-    expect(getCallCount()).toBe(1);
-  });
+      if (step === "lock") {
+        expect(result).toEqual({
+          code: 404,
+          response: { message: "Contact not found" },
+        });
+      } else {
+        expect(result).toMatchObject({ code: 500 });
+      }
+      expect(getCallCount()).toBe(1);
+      expect(attempted).toBe(step === "delete");
+      expect(audited).toBe(false);
+    },
+  );
 });

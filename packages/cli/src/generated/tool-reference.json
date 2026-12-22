@@ -23,7 +23,7 @@
   {
     "access": "read",
     "command": ["matter", "lookup-court-proceeding"],
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for a specific insolvency proceeding. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for insolvency: status, trustee, claims deadline, filings, disputes and, by document_url, filing text. For published decisions use search_case_law. To screen a party use check_counterparty.",
     "name": "lookup_court_proceeding",
     "title": "Look up a Czech court proceeding"
   },
@@ -58,14 +58,14 @@
   {
     "access": "read",
     "command": ["case-law", "search"],
-    "description": "Search case law. `queries` merges phrasings; matchedQueries names each hit's phrasings. `limit` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Under load it may answer status \"running\": not a failure. After retryAfterMs, repeat the call with continuation_token; \"partial\" is never the full answer. Reader: `url`; publisher: `source_url`.",
+    "description": "Search case law. `queries` merges phrasings; matchedQueries names each hit's phrasings. `limit` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Reader: `url`; publisher: `source_url`. In Apps, finish with preview_case_law_results once.",
     "name": "search_case_law",
     "title": "Search case law"
   },
   {
     "access": "read",
     "command": ["case-law", "coverage"],
-    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
+    "description": "Check case-law years, sync, pending text, courts and reconciled knownGaps before flagging gaps. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
     "name": "case_law_coverage",
     "title": "Read case-law coverage"
   },
@@ -93,14 +93,14 @@
   {
     "access": "read",
     "command": ["case-law", "open"],
-    "description": "Open a decision the user asks to read/open: metadata, outline, small target window. paragraphs uses court-printed numbers (48 or 48-53); url opens that range in the web reader. Once per answer at most.",
+    "description": "Open a selected decision in the embedded reader. Returns metadata, outline and a text window. paragraphs uses court-printed numbers (48 or 48-53); url opens that range in the web reader.",
     "name": "open_case_law_decision",
     "title": "Open case-law decision"
   },
   {
     "access": "read",
     "command": ["case-law", "resolve"],
-    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court constrains lookup. otherCourtCandidates are distinct decisions. Ask which court. Only elsewhere: not_found/not_at_this_court. Unknown court: not_found/court_unrecognized. resolved: identity and appealReviews (not_read means check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court narrows lookup; otherCourtCandidates: distinct decisions, ask which court. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, identityMatch (only_held: case's sole stored decision; sheet_unchecked: stored sheet unknown), appealReviews (not_read: check court records). Text: read_case_law_decision. ambiguous: add court/ECLI. incomplete_identifier: missing parts. Missing stella:read needs OAuth consent.",
     "name": "resolve_case_law_decision",
     "title": "Resolve a decision by docket or ECLI"
   },
@@ -189,6 +189,20 @@
     "title": "Set field value"
   },
   {
+    "access": "write",
+    "command": ["document", "start-review"],
+    "description": "Review one DOCX against a playbook, as in the document review panel. Uses enabled positions from the latest approval, or the draft if never approved. Does not edit the file or create matter columns. Pass matter_id, document_id and playbook_id. Poll read_document_review using the returned runId and the same matter and document.",
+    "name": "run_document_review",
+    "title": "Start document review"
+  },
+  {
+    "access": "read",
+    "command": ["document", "read-review"],
+    "description": "Read status and findings of a single-document review by matter_id, document_id and run_id. Findings are ordered by severity. While queued or running they are incomplete. Only completed indicates a finished review. Fixes are suggestions.",
+    "name": "read_document_review",
+    "title": "Read document review"
+  },
+  {
     "access": "read",
     "command": ["contact", "read"],
     "description": "Read a contact by ID. Use this after matter overview or entity metadata surfaces a contact the user wants to inspect more closely.",
@@ -254,7 +268,7 @@
   {
     "access": "read",
     "command": ["legislation", "search"],
-    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; `total` is not counted, so page with nextCursor. A hit is metadata only: pass its `eli` to read_statute for the text, the outline of anchors and the consolidated versions. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source. Under load it may answer status \"running\": not a failure. After retryAfterMs, repeat the call with continuation_token.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; `total` is not counted, so page with nextCursor. A hit is metadata only: pass its `eli` to read_statute for the text, the outline of anchors and the consolidated versions. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
     "name": "search_legislation",
     "title": "Search legislation"
   },
@@ -282,7 +296,7 @@
   {
     "access": "read",
     "command": ["legislation", "resolve"],
-    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; unrecognized or unsupported countries return country_unavailable. Omit as_of for today. Returns the legal resolve API envelope: resolved carries a provision, readerUrl, dates, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
+    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
     "name": "resolve_law_citation",
     "title": "Resolve a statute provision"
   },
@@ -359,14 +373,14 @@
   {
     "access": "read",
     "command": ["template", "reformat-download"],
-    "description": "Apply an organisation template's house style to a stored DOCX. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused. Returns a DOCX download and a formatting note. Use read_file_delivery_text for more text pages. Use fill_template to populate a template from field values. To file the reformatted DOCX into a matter, pass download.downloadUrl as download_url to save_document.",
+    "description": "Apply the house style, numbering, headers and footers to a stored DOCX. Preserve text, link definite cross-references and refuse text changes. Ask about tracked_changes. Returns a DOCX download and formatting notes. Use read_file_delivery_text for more pages. To file in a matter pass download.downloadUrl as download_url to save_document. Use fill_template for field values.",
     "name": "reformat_into_template_download",
     "title": "Download reformatted document"
   },
   {
     "access": "write",
     "command": ["template", "reformat"],
-    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings. Deprecated. Use reformat_into_template_download then save_document.",
+    "description": "Apply the house style, numbering, headers and footers to a stored DOCX. Save a separate document and return it with formatting notes. Preserves source and text, links definite cross-references and refuses text changes. Ask about tracked_changes. Deprecated. Use reformat_into_template_download then save_document.",
     "name": "reformat_into_template",
     "title": "Reformat into template"
   },
@@ -415,21 +429,21 @@
   {
     "access": "read",
     "command": ["playbook", "list"],
-    "description": "List the review playbooks in this organization (newest first). detail \"full\" adds the playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language) and scope.",
+    "description": "List review playbooks before reviewing a contract, even if the request does not mention a playbook. detail \"full\" adds the playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language) and scope.",
     "name": "list_playbooks",
     "title": "List playbooks"
   },
   {
     "access": "destructive",
     "command": ["playbook", "save"],
-    "description": "Create a review playbook or change its positions. Omit playbook_id to create (name required); to update, pass it with expected_updated_at. positions is a patch: source_id replaces one position, while no source_id adds one. Invalid entries return in issues; valid entries are saved. The result is a draft for human approval and returns the id, updatedAt for the next update, and written sourceIds.",
+    "description": "Draft a playbook for approval. Create with name; update with playbook_id and expected_updated_at. Entry issues allow partial saves; invalid links block all. Returns id, updatedAt and sourceIds. Use the editor for deterministic checks, manual graded questions and answer types, single-select options, mode changes, reference standards or conversion to rules, reordering and clearing document type or perspective.",
     "name": "save_playbook",
     "title": "Save playbook"
   },
   {
     "access": "destructive",
     "command": ["playbook", "run"],
-    "description": "Run a review playbook over a matter's documents. Materializes the playbook's extraction and verdict columns onto the matter's table and starts the AI review; findings populate asynchronously. Pass matter_id and playbook_id. Returns the number of columns queued for review.",
+    "description": "Run a matter-wide playbook review. For one document use run_document_review. Adds columns to the matter table and starts asynchronous reviews. Returns counts of matched documents (including active and over-limit), reviews started and skips by reason.",
     "name": "run_playbook",
     "title": "Run playbook"
   },
@@ -975,7 +989,7 @@
   {
     "access": "destructive",
     "command": ["capability", "contacts", "bulk-delete"],
-    "description": "Permanently delete up to 500 contacts from the organization address book in one transaction. Contacts used as matter clients are skipped.",
+    "description": "Permanently delete up to 500 contacts from the organization address book in one transaction. Contacts that are clients of matters or invoices are skipped.",
     "name": "capability:contacts.bulk.delete",
     "title": "contacts.bulk.delete"
   },
@@ -1105,7 +1119,7 @@
   {
     "access": "read",
     "command": ["capability", "data-exports", "get"],
-    "description": "Read one data export: status (queued, running, ready, failed or expired), progress in matters and bytes, the finished parts with size and SHA-256, how many files could not be included, and when the files expire. Organization owners and admins only, and only while they can see every matter in the export.",
+    "description": "Read one data export: status (queued, running, ready, failed or expired), progress in matters and bytes, the finished parts with size, SHA-256 and the SHA-256 of each part's SHA256SUMS file (also in the audit log), how many files could not be included, and when the files expire. Organization owners and admins only, and only while they can see every matter in the export.",
     "name": "capability:data-exports.get",
     "title": "data-exports.get"
   },
@@ -1210,7 +1224,7 @@
   {
     "access": "write",
     "command": ["capability", "entities", "blank-document-create"],
-    "description": "Create a document in a matter whose file is a fresh empty DOCX built from the stella template, optionally inside a parent folder. Returns the entity, its file field, and the file name, so it can be opened in the editor straight away. Use entities.create for a document with no file at all.",
+    "description": "Create a document in a matter whose file is a fresh DOCX built from the stella template, optionally with a starter, stationery or parent folder. Returns the entity, its file field, and the file name, so it can be opened in the editor straight away. Use entities.create for a document with no file at all.",
     "name": "capability:entities.blank-document.create",
     "title": "entities.blank-document.create"
   },
@@ -1497,7 +1511,7 @@
   {
     "access": "write",
     "command": ["capability", "fields", "column-flag-update"],
-    "description": "Set or clear the verified or locked flag on one column's cells across every document a filter selects in a matter, working in batches until the whole selection is covered. Folders and tasks are never touched. Returns how many cells changed plus an addedAt stamp: pass that stamp back as onlyAddedAt with set false to undo exactly this mark and leave flags from other marks alone. Pass groupByPropertyId and groupValue to restrict the batch to one group of a grouped view.",
+    "description": "Set or clear the verified or locked flag on one column's cells across every editable document a filter selects in a matter, in batches until the whole selection is covered. Folders and tasks are never touched. Returns how many cells changed plus an addedAt stamp: pass that stamp back as onlyAddedAt with set false to undo exactly this mark and leave flags from other marks alone. Pass groupByPropertyId and groupValue to restrict the batch to one group of a grouped view.",
     "name": "capability:fields.column-flag.update",
     "title": "fields.column-flag.update"
   },
@@ -2930,6 +2944,20 @@
     "title": "organization-settings.groups.update"
   },
   {
+    "access": "destructive",
+    "command": ["capability", "organization-settings", "letterhead-delete"],
+    "description": "Remove the default letterhead from future documents. Existing documents stay unchanged. Pass revision from organization-settings.letterhead.get. On version_conflict reload and check the current setting.",
+    "name": "capability:organization-settings.letterhead.delete",
+    "title": "organization-settings.letterhead.delete"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "organization-settings", "letterhead-get"],
+    "description": "Check whether this organization has a letterhead. Pass revision to organization-settings.letterhead.delete to remove it. To replace it, upload a DOCX in organization settings.",
+    "name": "capability:organization-settings.letterhead.get",
+    "title": "organization-settings.letterhead.get"
+  },
+  {
     "access": "write",
     "command": [
       "capability",
@@ -3154,7 +3182,7 @@
   {
     "access": "write",
     "command": ["capability", "rates", "arrangement-update"],
-    "description": "Set the matter's current billing arrangement in integer minor currency units. Hourly supports optional positive amount and minute caps with an alert threshold in basis points; flat fee supplies one amount. Refused for mixed-currency existing charged work or a cap below reserved invoice time. Changes do not change invoice snapshots.",
+    "description": "Set the matter's current billing arrangement in integer minor currency units. Hourly supports optional positive amount and minute caps with an alert threshold in basis points; flat fee supplies one amount. Refused for mixed-currency existing charged work or a cap below reserved invoice time. Pass the revision from rates.arrangement.get or 0 when arrangement is null to prevent replacing concurrent changes. Issued invoices retain their snapshots.",
     "name": "capability:rates.arrangement.update",
     "title": "rates.arrangement.update"
   },
@@ -3497,7 +3525,7 @@
   {
     "access": "read",
     "command": ["capability", "sharepoint", "links-get"],
-    "description": "Read the SharePoint link of a document imported with sharepoint.imports.create: the file it came from, its mode (snapshot or synced), who keeps a synced file up to date, and what the last check found (in_sync, remote_ahead, remote_unavailable, access_lost, pull_failed with its failureCode).",
+    "description": "Read the SharePoint link of a document imported with sharepoint.imports.create: the file it came from, its mode (snapshot or synced), who keeps a synced file up to date, and what the last check found (in_sync, remote_ahead, remote_unavailable, access_lost, pull_failed with its failureCode). Returns link: null for a document without a link.",
     "name": "capability:sharepoint.links.get",
     "title": "sharepoint.links.get"
   },
@@ -3699,6 +3727,13 @@
   },
   {
     "access": "write",
+    "command": ["capability", "skills", "proposals-base-update"],
+    "description": "Pass updatedAt from skills.proposals.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Move an open change proposal for an agent skill onto the skill's newest revision. Law change proposals stay on their original revision. The proposed body is untouched; its diff is then taken against the current skill, so an edit made to the skill after the proposal was written that the proposal would undo shows as a deletion. A proposal branched from an older revision cannot be accepted until this is done. Only the author or someone who may edit the skill can, and only until the proposal is decided. Already current is a no-op.",
+    "name": "capability:skills.proposals.base.update",
+    "title": "skills.proposals.base.update"
+  },
+  {
+    "access": "write",
     "command": ["capability", "skills", "proposals-create"],
     "description": "Create a proposal against the newest skill revision. For a draft, supply body or omit it to copy that revision. To send a rule for review immediately, supply submitRule and a nonempty summary without body. The rule is appended to the revision in the proposal only. Bundled skills are read-only.",
     "name": "capability:skills.proposals.create",
@@ -3735,7 +3770,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "proposals-review"],
-    "description": "Accept, schedule or reject a change proposal for an agent skill that its author has submitted for review (status proposed); a draft is a 409. Accepting writes the proposed body to the skill and records the revision it produced; scheduling publishes a current law proposal on its future effective date. Rejecting leaves the skill untouched. Requires the rights to edit the skill itself.",
+    "description": "Accept, schedule or reject a change proposal for an agent skill that its author has submitted for review (status proposed); a draft is a 409. Accepting writes the proposed body to the skill and records the revision it produced; scheduling publishes a current law proposal on its future effective date. Rejecting leaves the skill untouched. Requires the rights to edit the skill itself. Authors cannot approve their own proposals. For an outdated ordinary proposal, call skills.proposals.base.update and review the new diff before accepting.",
     "name": "capability:skills.proposals.review",
     "title": "skills.proposals.review"
   },
@@ -3756,6 +3791,13 @@
     "description": "Pass updatedAt from skills.proposals.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Edit a change proposal for an agent skill: its proposed body, its summary, or whether it is still a draft or now up for review. Only the author or someone who may edit the skill can, and only until the proposal is decided.",
     "name": "capability:skills.proposals.update",
     "title": "skills.proposals.update"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "skills", "resources-changes-create"],
+    "description": "Apply one reviewed set of text file changes to a skill. Pass the updatedAt returned by skills.resources.rewrite as expectedUpdatedAt on the package and each change. On version_conflict, reload the skill and review a new preview.",
+    "name": "capability:skills.resources.changes.create",
+    "title": "skills.resources.changes.create"
   },
   {
     "access": "write",
@@ -3781,7 +3823,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "resources-rewrite"],
-    "description": "Rewrite one file of an agent skill with the model, from a free-text instruction and the file's current content. Returns the proposed content without saving it: persist it with skills.resources.update, passing the returned updatedAt as expectedUpdatedAt. Consumes AI usage.",
+    "description": "Rewrite one file of an agent skill with the model, from a free-text instruction and the file's current content. Returns the proposed content without saving it: persist it with skills.resources.update, passing the returned updatedAt as expectedUpdatedAt. For a file change set including moves and splits, pass preview.expectedUpdatedAt from skills.get. Review all returned changes before skills.resources.changes.create. Consumes AI usage.",
     "name": "capability:skills.resources.rewrite",
     "title": "skills.resources.rewrite"
   },

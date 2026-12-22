@@ -21,7 +21,8 @@ import type {
   SortingState,
   Updater,
 } from "@tanstack/react-table";
-import { useDebouncedCallback } from "use-debounce";
+
+import { useDebouncedCallback } from "@stll/ui/effects";
 
 import {
   createColumnOrderState,

@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "id": "draft-retyped-revision",
+      "fix": "#11861",
+      "behaviour": "A save that finishes after the submitted text is retyped must preserve the newer draft.",
+      "status": "active",
+      "file": "../web/src/hooks/use-text-submission.ts",
+      "search": "current.current === submitted",
+      "replace": "current.current.text === submitted.text",
+      "scenario": {
+        "file": "../web/src/routes/_protected.settings/organization/-components/sso/editable-settings.dom.test.tsx",
+        "test": "domain preserves edits through refresh even when the submitted text is retyped"
+      },
+      "oracle": "draft.submitted-revision"
+    }
+  ]
+}

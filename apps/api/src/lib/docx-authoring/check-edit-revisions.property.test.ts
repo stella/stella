@@ -117,6 +117,7 @@ const withHeader = async (body: Uint8Array) => {
   return await zip.generate({ compression: "store" });
 };
 
+const SOURCE_VERSION = "fixture-version";
 const SOURCE = await withHeader(
   await minimalDocx(Object.values(PARAGRAPHS).join("") + HEADER_SECTION),
 );
@@ -153,9 +154,18 @@ const applyEdit = async (
   );
   const executed = executeFolioToolCall(
     SUGGEST_CHANGES_TOOL_NAME,
-    { operations },
-    createReviewerBridge(reviewer, { mode, revisionStamp: ACTING_STAMP }),
-    { suggestChanges: DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS },
+    { operations, documentVersion: SOURCE_VERSION },
+    createReviewerBridge(reviewer, {
+      mode,
+      revisionStamp: ACTING_STAMP,
+      getDocumentVersion: () => SOURCE_VERSION,
+    }),
+    {
+      suggestChanges: {
+        ...DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS,
+        documentVersion: { current: SOURCE_VERSION },
+      },
+    },
   );
   if (!executed.ok) {
     return panic(`The edit batch was rejected: ${executed.error}`);

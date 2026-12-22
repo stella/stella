@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
-import { View } from "react-native";
+import { Link } from "expo-router";
+import { Alert, Platform, View } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 
 import { TASK_STATUS } from "@stll/api-contract/entity-options";
@@ -11,6 +12,7 @@ import { TaskName } from "@stll/ui/task-name";
 import { Text } from "@stll/ui/text";
 
 import { EntityKindIcon } from "@/components/entity-kind-icon";
+import type { FileAction } from "@/components/file-action-sheet";
 import { ChevronDownIcon, ChevronRightIcon } from "@/icons.gen";
 import { isKnownEntityKind } from "@/state/matter-entities";
 import type { MatterEntity } from "@/state/matter-entities";
@@ -37,6 +39,7 @@ export const EntityRow = ({
   entity,
   folder,
   leadingIcon,
+  fileActions,
   onPress,
 }: {
   /** The matter the row sits in, where the list spans matters. */
@@ -45,9 +48,12 @@ export const EntityRow = ({
   entity: MatterEntity;
   folder: { open: boolean } | null;
   leadingIcon?: ReactNode;
+  fileActions?:
+    { workspaceId: string; show: (action: FileAction) => void } | undefined;
   onPress: () => void;
 }) => {
   const t = useTranslations("matter");
+  const tabs = useTranslations("tabs");
   const ui = useUiColors();
   const format = useFormatter();
   const changedAt = entity.updatedAt ?? entity.createdAt;
@@ -73,12 +79,41 @@ export const EntityRow = ({
     }),
   ].filter((detail): detail is string => detail !== undefined);
 
-  return (
+  const rename = () => fileActions?.show({ type: "rename", file: entity });
+  const move = () => fileActions?.show({ type: "move", file: entity });
+  const nativeMenu = Platform.OS === "ios" && fileActions !== undefined;
+  const row = (
     <Button
+      accessibilityActions={
+        fileActions
+          ? [
+              { name: "rename", label: t("fileActions.rename") },
+              { name: "move", label: t("fileActions.move") },
+            ]
+          : undefined
+      }
+      onAccessibilityAction={({ nativeEvent }) => {
+        if (nativeEvent.actionName === "rename") {
+          rename();
+        }
+        if (nativeEvent.actionName === "move") {
+          move();
+        }
+      }}
+      onLongPress={
+        !fileActions || nativeMenu
+          ? undefined
+          : () =>
+              Alert.alert(entity.name || t("untitled"), undefined, [
+                { text: t("fileActions.rename"), onPress: rename },
+                { text: t("fileActions.move"), onPress: move },
+                { text: tabs("close"), style: "cancel" },
+              ])
+      }
       accessibilityState={
         folder === null ? undefined : { expanded: folder.open }
       }
-      onPress={onPress}
+      {...(nativeMenu ? {} : { onPress })}
       size="row"
       variant="ghost"
     >
@@ -121,5 +156,31 @@ export const EntityRow = ({
         )}
       </View>
     </Button>
+  );
+  if (!nativeMenu) {
+    return row;
+  }
+  return (
+    <Link
+      asChild
+      href={{
+        pathname: "/document/[workspaceId]/[entityId]",
+        params: {
+          workspaceId: fileActions.workspaceId,
+          entityId: entity.entityId,
+          ...(entity.name === null ? {} : { name: entity.name }),
+        },
+      }}
+    >
+      <Link.Trigger>{row}</Link.Trigger>
+      <Link.Menu>
+        <Link.MenuAction icon="pencil" onPress={rename}>
+          {t("fileActions.rename")}
+        </Link.MenuAction>
+        <Link.MenuAction icon="folder" onPress={move}>
+          {t("fileActions.move")}
+        </Link.MenuAction>
+      </Link.Menu>
+    </Link>
   );
 };

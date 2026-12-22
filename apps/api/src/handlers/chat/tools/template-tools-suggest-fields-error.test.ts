@@ -12,7 +12,6 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import type { SafeDb } from "@/api/db/safe-db";
 import {
   createTemplateAuthoringTools,
   SUGGEST_TEMPLATE_FIELDS_TOOL_NAME,
@@ -46,13 +45,9 @@ afterEach(() => {
 
 const organizationId = toSafeId<"organization">("org-test");
 const userId = toSafeId<"user">("user-test");
-// SAFETY: test double — usage metering only touches `safeDb` on a real
-// model step, which never runs here (`suggestTemplateFields` is mocked to
-// reject before any metering call).
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double; see SAFETY above
-const stubSafeDb = (() => {
+const stubSafeDb = () => {
   throw new Error("safeDb stub must not be called");
-}) as unknown as SafeDb;
+};
 
 type SuggestFieldsExecute = (
   input: { text: string; instructions: string | null },

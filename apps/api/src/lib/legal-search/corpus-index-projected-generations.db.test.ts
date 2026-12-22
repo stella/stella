@@ -58,6 +58,7 @@ import {
   CORPUS_PROJECTION_LEASE_MAX_MS,
   reserveCorpusProjectionIntentsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
+import { advanceCorpusIndexRouteDateWalkTx } from "@/api/lib/legal-search/corpus-index-route-date-walk";
 import {
   advanceCorpusIndexGenerationSeedingTx,
   readCorpusIndexRouteSeedingsTx,
@@ -929,6 +930,20 @@ test("seeding one generation refuses a row of its erase-only route", async () =>
 
 test("the building-target rewalk counts no row of an erase-only route, dry run as apply", async () => {
   await register(PARTIAL, "building");
+  // Complete the date walk on the empty route so the id-ordered rewalk gate
+  // admits the test's predating rows below.
+  await inTx(
+    async (tx) =>
+      await advanceCorpusIndexRouteDateWalkTx(
+        tx,
+        {
+          family: "case_law",
+          generation: PARTIAL,
+          indexId: "case_law_v13_usa",
+        },
+        { limit: 10 },
+      ),
+  );
   await insertPredating([
     [1, "USA"],
     [2, "USA"],

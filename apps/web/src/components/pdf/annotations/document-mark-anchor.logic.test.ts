@@ -29,6 +29,7 @@ const pageOf = (text: string, sha256 = `sha:${text}`): MarkPageText => ({
   ),
   sha256,
   text,
+  lineOrder: null,
 });
 
 const PAGE =
@@ -303,5 +304,25 @@ describe("a selection becoming an anchor", () => {
       reason: SELECTION_REFUSAL.tooLong,
       pageNumber: 3,
     });
+  });
+});
+
+test("a repeated quote uses its page position across extraction orders", () => {
+  const page = pageOf("word word");
+  const located = locateSelection({
+    pages: new Map([[1, page]]),
+    layers: [
+      {
+        text: "word",
+        before: 0,
+        total: 9,
+        pageNumber: 1,
+        point: { x: 52, y: 706 },
+      },
+    ],
+  });
+  expect(located).toMatchObject({
+    type: "located",
+    spans: [{ startOffset: 5, endOffset: 9 }],
   });
 });

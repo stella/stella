@@ -8,9 +8,52 @@ use std::{
 use reqwest::Url;
 
 use crate::config::APP_DATA_DIR_NAME;
+use crate::desktop_telemetry::DesktopTelemetryErrorCode;
 
 const EXPORT_SLOTS: [&str; 2] = ["0", "1"];
 const EXPORT_FILENAME: &str = "image.png";
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ExportReconcileError {
+  Changed,
+  Read(&'static str),
+  Cleanup(String),
+}
+
+impl ExportReconcileError {
+  pub(crate) fn watcher_code(&self) -> Option<DesktopTelemetryErrorCode> {
+    match self {
+      Self::Changed => None,
+      Self::Read(_) => Some(DesktopTelemetryErrorCode::FormatReadFailed),
+      Self::Cleanup(_) => Some(DesktopTelemetryErrorCode::PersistenceFailed),
+    }
+  }
+}
+
+impl std::fmt::Display for ExportReconcileError {
+  fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    match self {
+      Self::Changed => f.write_str("clipboard changed while reading its file URL"),
+      Self::Read(message) => f.write_str(message),
+      Self::Cleanup(message) => f.write_str(message),
+    }
+  }
+}
+
+// A concurrent replacement can itself make a promised file URL unavailable.
+// Check the generation even after a failed read and never treat uncertainty
+// as an empty pasteboard: an explicit copy must not overwrite the live slot.
+pub(crate) fn stable_clipboard_file(
+  generation: impl Fn() -> isize,
+  read: impl FnOnce() -> Result<Option<PathBuf>, &'static str>,
+) -> Result<Option<PathBuf>, ExportReconcileError> {
+  let before = generation();
+  let file = read();
+  if generation() != before {
+    return Err(ExportReconcileError::Changed);
+  }
+  file.map_err(ExportReconcileError::Read)
+}
 
 /// Only explicit copies materialize an image. Two fixed slots let a failed
 /// replacement preserve the current clipboard file without growing a cache.
@@ -80,16 +123,17 @@ impl ClipboardImageExports {
   /// including across restarts; never adopt or remove a path outside our slots.
   pub(crate) fn reconcile(
     &mut self,
-    clipboard_file: Option<&Path>,
-  ) -> Result<(), String> {
+    read: impl FnOnce() -> Result<Option<PathBuf>, ExportReconcileError>,
+  ) -> Result<(), ExportReconcileError> {
     let Some(root) = &self.directory else {
       return Ok(());
     };
-    if !private_directory_exists(root)? {
+    if !private_directory_exists(root).map_err(ExportReconcileError::Cleanup)? {
       return Ok(());
     }
+    let clipboard_file = read()?;
     self.active = EXPORT_SLOTS.iter().position(|slot| {
-      clipboard_file == Some(root.join(slot).join(EXPORT_FILENAME).as_path())
+      clipboard_file.as_deref() == Some(root.join(slot).join(EXPORT_FILENAME).as_path())
     });
     let mut result = Ok(());
     for (index, slot) in EXPORT_SLOTS.iter().enumerate() {
@@ -104,7 +148,7 @@ impl ClipboardImageExports {
         Ok(())
       });
       if let Err(error) = cleanup {
-        result = Err(error);
+        result = Err(ExportReconcileError::Cleanup(error));
       }
     }
     result
@@ -357,6 +401,59 @@ mod tests {
   }
 
   #[test]
+  fn no_export_directory_needs_no_pasteboard_read() {
+    let sandbox = TestDirectory::new();
+    for mut exports in [
+      exports_at(&sandbox.export_root()),
+      ClipboardImageExports::from_cache_dir(None),
+    ] {
+      exports
+        .reconcile(|| panic!("unexpected pasteboard read"))
+        .unwrap();
+    }
+    assert!(!sandbox.export_root().exists());
+  }
+
+  #[test]
+  fn uncertain_reads_preserve_the_live_slot_until_a_stable_replacement() {
+    let sandbox = TestDirectory::new();
+    let root = sandbox.export_root();
+    let mut exports = exports_at(&root);
+    exports.publish(b"live", |_| Ok(())).unwrap();
+    for reply in [Ok(None), Err("unavailable")] {
+      let generation = std::cell::Cell::new(1);
+      let result = exports.reconcile(|| {
+        stable_clipboard_file(
+          || generation.get(),
+          || {
+            generation.set(2);
+            reply
+          },
+        )
+      });
+      assert_eq!(result, Err(ExportReconcileError::Changed));
+      assert_eq!(result.unwrap_err().watcher_code(), None);
+      assert_eq!(exports.active, Some(0));
+      assert_eq!(fs::read(export_path(&root, 0)).unwrap(), b"live");
+    }
+    let failure = exports
+      .reconcile(|| stable_clipboard_file(|| 1, || Err("unavailable")))
+      .unwrap_err();
+    assert_eq!(
+      failure.watcher_code(),
+      Some(DesktopTelemetryErrorCode::FormatReadFailed)
+    );
+    assert_eq!(exports.active, Some(0));
+    assert_eq!(fs::read(export_path(&root, 0)).unwrap(), b"live");
+
+    exports
+      .reconcile(|| stable_clipboard_file(|| 2, || Ok(None)))
+      .unwrap();
+    assert_eq!(exports.active, None);
+    assert!(existing_export_paths(&root).is_empty());
+  }
+
+  #[test]
   fn startup_cleanup_removes_both_fixed_slots_without_active_state() {
     let sandbox = TestDirectory::new();
     let root = sandbox.export_root();
@@ -367,7 +464,7 @@ mod tests {
     }
     let mut exports = exports_at(&root);
 
-    exports.reconcile(None).unwrap();
+    exports.reconcile(|| Ok(None)).unwrap();
 
     assert!(existing_export_paths(&root).is_empty());
     assert_eq!(exports.active, None);
@@ -406,14 +503,14 @@ mod tests {
 
       for _ in 0..3 {
         let mut restarted = exports_at(&root);
-        restarted.reconcile(Some(&live_path)).unwrap();
+        restarted.reconcile(|| Ok(Some(live_path.clone()))).unwrap();
         assert_eq!(restarted.active, Some(live_slot));
         assert_eq!(existing_export_paths(&root), vec![live_path.clone()]);
         assert_eq!(fs::read(&live_path).unwrap(), b"live");
       }
 
       let mut restarted = exports_at(&root);
-      restarted.reconcile(Some(&live_path)).unwrap();
+      restarted.reconcile(|| Ok(Some(live_path.clone()))).unwrap();
       assert_eq!(
         restarted.publish(b"failed replacement", |_| Err("rejected".into())),
         Err("rejected".to_string())
@@ -427,7 +524,7 @@ mod tests {
         })
         .unwrap();
       assert!(!live_path.exists());
-      restarted.reconcile(None).unwrap();
+      restarted.reconcile(|| Ok(None)).unwrap();
       assert!(existing_export_paths(&root).is_empty());
     }
   }
@@ -441,7 +538,7 @@ mod tests {
     let mut exports = exports_at(&root);
     exports.publish(b"previous", |_| Ok(())).unwrap();
 
-    exports.reconcile(Some(&external)).unwrap();
+    exports.reconcile(|| Ok(Some(external.clone()))).unwrap();
 
     assert_eq!(exports.active, None);
     assert!(existing_export_paths(&root).is_empty());
@@ -515,9 +612,16 @@ mod tests {
       active: Some(1),
     };
 
+    let error = exports.reconcile(|| Ok(None)).unwrap_err();
     assert_eq!(
-      exports.reconcile(None),
-      Err("clipboard export directory is not private".to_string())
+      error.watcher_code(),
+      Some(DesktopTelemetryErrorCode::PersistenceFailed)
+    );
+    assert_eq!(
+      error,
+      ExportReconcileError::Cleanup(
+        "clipboard export directory is not private".to_string()
+      )
     );
 
     assert!(!active_path.exists());

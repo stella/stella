@@ -4,6 +4,7 @@ import {
   describe,
   expect,
   setDefaultTimeout,
+  setSystemTime,
   test,
 } from "bun:test";
 import { eq } from "drizzle-orm";
@@ -240,12 +241,24 @@ describe("POST /playbooks/:playbookId/approve", () => {
       afterFirst.updatedAt.toISOString(),
     );
 
-    const secondApproval = await approvePlaybook(context, playbookId);
-    expect(getStatusCode(secondApproval)).toBeNull();
-    if (!isRecord(secondApproval)) {
-      throw new Error("Expected a second approve payload");
+    setSystemTime(afterFirst.updatedAt);
+    try {
+      const secondApproval = await approvePlaybook(context, playbookId);
+      expect(getStatusCode(secondApproval)).toBeNull();
+      expect(secondApproval).toMatchObject({
+        version: 2,
+        approvedAt: afterFirst.updatedAt.toISOString(),
+      });
+      const saved = await readStoredPlaybook(playbookId);
+      expect(saved.updatedAt.getTime()).toBeGreaterThan(
+        afterFirst.updatedAt.getTime(),
+      );
+      expect(expectUpdatedAt(secondApproval)).toBe(
+        saved.updatedAt.toISOString(),
+      );
+    } finally {
+      setSystemTime();
     }
-    expect(secondApproval["version"]).toBe(2);
   });
 
   test("approving an unknown playbook 404s", async () => {

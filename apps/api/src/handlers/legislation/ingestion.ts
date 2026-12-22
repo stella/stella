@@ -14,7 +14,10 @@ import {
   MAX_CYCLE_MS,
   MAX_SYNC_PAGES,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
-import type { SliceCoverage } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  PUBLISHER_REQUEST,
+  type SliceCoverage,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import { Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/root";
@@ -53,6 +56,8 @@ import {
   advanceCorpusIngestionCheckpoint,
   CORPUS_SOURCE_TYPE,
   INGESTION_CHECKPOINT_STATUS,
+  type LegislationPublisherCheck,
+  PUBLISHER_CHECK,
 } from "@/api/lib/corpus-ingestion-checkpoint";
 import {
   lockLegislationVersionRows,
@@ -1687,6 +1692,8 @@ export const runLegislationIngestion = async ({
   let skipped = 0;
   let urlsRefused = 0;
   let countryRefreshRefused = 0;
+  let publisherCheck: LegislationPublisherCheck =
+    PUBLISHER_CHECK.NOT_ASKED_OR_FAILED;
   const coverage: SliceCoverage[] = [];
 
   const pageLimit = maxPages ?? adapter.maxSyncPages ?? MAX_SYNC_PAGES;
@@ -1742,7 +1749,15 @@ export const runLegislationIngestion = async ({
       break;
     }
 
-    const { documents, nextCursor, coverage: pageCoverage } = pageResult.value;
+    const {
+      documents,
+      nextCursor,
+      coverage: pageCoverage,
+      publisherRequest,
+    } = pageResult.value;
+    if (publisherRequest === PUBLISHER_REQUEST.ANSWERED) {
+      publisherCheck = PUBLISHER_CHECK.ANSWERED;
+    }
     let uploadFailed = false;
     for (const document of documents) {
       const checked = restrictLegislationDocumentUrls({
@@ -1826,7 +1841,11 @@ export const runLegislationIngestion = async ({
     expectedCursor: source.syncCursor,
     nextCursor: cursor,
     scopedDb,
-    source: { id: source.id, type: CORPUS_SOURCE_TYPE.LEGISLATION },
+    source: {
+      id: source.id,
+      publisherCheck,
+      type: CORPUS_SOURCE_TYPE.LEGISLATION,
+    },
   });
   if (checkpoint.status === INGESTION_CHECKPOINT_STATUS.MISSING) {
     return panic("Legislation ingestion source disappeared before checkpoint");

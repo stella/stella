@@ -1,17 +1,15 @@
-# Cloud agent-sandbox image. Ships the codex harness CLI so the
-# TanStack sandbox can spawn `codex app-server` inside an
-# isolated container. The model credential (CODEX_API_KEY) and the scoped
-# stella MCP token are injected at run time by the engine — never baked here.
+# The TanStack adapter runs `codex exec --experimental-json` in the sandbox.
+# The engine supplies provider credentials and the scoped MCP token at run time.
 #
 # Build:
 #   docker build -f packages/agent-engine/docker/sandbox.Dockerfile \
 #     -t stella/agent-sandbox:dev packages/agent-engine/docker
 #
-FROM node:26.15.0-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
+FROM node:26.15.1-slim@sha256:733cc443cf6497f7bbaa3e522c0367f36a806b53713eae68cbc28bfbc5e8849b
 
 # Pin the harness CLI. Bump deliberately; the pinned-content CI check and the
 # engine both assume a known codex surface.
-ARG CODEX_VERSION=0.167.0
+ARG CODEX_VERSION=0.177.4
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates git \

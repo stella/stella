@@ -148,7 +148,7 @@ export const OWN_PRIVATE_ACCESS: ChatThreadAccess = {
 };
 
 const threadPath = (threadId: string) =>
-  `/v1/chat/threads/${encodeURIComponent(threadId)}`;
+  `/v1/chat/threads/${encodeURIComponent(threadId)}` as const;
 
 const scopeQuery = (matterId: string | undefined) =>
   matterId === undefined ? "" : `?workspaceId=${encodeURIComponent(matterId)}`;
@@ -268,7 +268,7 @@ const shareChangeRequest = (
 ): {
   readonly body: unknown;
   readonly method: "POST" | "PATCH" | "PUT" | "DELETE";
-  readonly path: string;
+  readonly path: `/shares${string}`;
 } => {
   switch (change.type) {
     case "addMember":
@@ -322,7 +322,7 @@ export const changeChatThreadShares = async ({
         body,
         fetch,
         method,
-        path: `${threadPath(threadId)}${path}${scopeQuery(matterId)}`,
+        path: `${threadPath(threadId)}${path}${scopeQuery(matterId)}` as const,
         // Only whether it took matters; the sheet reads the shares again.
         schema: v.unknown(),
         source,

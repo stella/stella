@@ -24,6 +24,21 @@ const expectLines = async (
 };
 
 describe.serial(RULE, () => {
+  test("the same mutation is scoped to the replay graph per file", async () => {
+    const source = "await tx.update(rows).set({ value });";
+    expect(
+      await Promise.all([
+        lint(source),
+        lintSingleRule(RULE, source, {
+          sourcePath: "packages/unrelated/src/write.ts",
+        }),
+        lintSingleRule(RULE, source, {
+          sourcePath: "apps/api/src/lib/case-law/replay-write.ts",
+        }),
+        lint(source),
+      ]),
+    ).toEqual([[1], [], [], [1]]);
+  });
   test("a mutation without the owner's predicate is rejected", async () => {
     await expectLines([
       ["await tx.update(rows).set({ value });", [1]],

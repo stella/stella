@@ -29,6 +29,7 @@ import {
 } from "@/api/lib/files/organization-file-usage";
 import { createFileKey } from "@/api/lib/files/utils";
 import { logger } from "@/api/lib/observability/logger";
+import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
@@ -176,16 +177,16 @@ if (!databaseUrl || !runPostgresTests) {
             },
           );
 
-          expect(
-            await db.query.desktopEditSessions.findFirst({
-              columns: {
-                checkpointSizeBytes: true,
-                checkpointUpdatedAt: true,
-                status: true,
-              },
-              where: { id: { eq: sessionId } },
-            }),
-          ).toMatchObject({
+          const expiredSession = await db.query.desktopEditSessions.findFirst({
+            columns: {
+              checkpointSizeBytes: true,
+              checkpointUpdatedAt: true,
+              closedAt: true,
+              status: true,
+            },
+            where: { id: { eq: sessionId } },
+          });
+          expect(expiredSession).toMatchObject({
             checkpointSizeBytes: null,
             checkpointUpdatedAt: null,
             status: "expired",
@@ -194,6 +195,7 @@ if (!databaseUrl || !runPostgresTests) {
             await db
               .select({
                 id: bufferObjectCleanupIntents.id,
+                nextAttemptAt: bufferObjectCleanupIntents.nextAttemptAt,
                 objectKey: bufferObjectCleanupIntents.objectKey,
               })
               .from(bufferObjectCleanupIntents)
@@ -201,6 +203,14 @@ if (!databaseUrl || !runPostgresTests) {
               .limit(1)
           ).at(0);
           expect(intent?.objectKey).toBe(objectKey);
+          expect(
+            (intent?.nextAttemptAt.getTime() ?? 0) -
+              (expiredSession?.closedAt?.getTime() ?? 0),
+          ).toBe(UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS);
+          await db
+            .update(bufferObjectCleanupIntents)
+            .set({ nextAttemptAt: new Date(0) })
+            .where(eq(bufferObjectCleanupIntents.objectKey, objectKey));
 
           expect(
             await reconcileBufferObjectCleanupIntents({
@@ -260,13 +270,6 @@ if (!databaseUrl || !runPostgresTests) {
               bufferObjectCleanupIntents,
               eq(bufferObjectCleanupIntents.objectKey, objectKey),
             ),
-          ).toBe(0);
-          expect(
-            await reconcileBufferObjectCleanupIntents({
-              deleteObject: async () => Result.ok(undefined),
-              limit: 1,
-              safeDb,
-            }),
           ).toBe(0);
         } finally {
           await deleteOrganizationsForTest(db, [organizationId]);

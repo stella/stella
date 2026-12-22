@@ -289,6 +289,7 @@
         "refundDue": "Visszatérítendő",
         "summary": "Kifizetve {paid}, hátralék {outstanding}",
         "title": "Kifizetések",
+        "unconfirmed": "Lehet, hogy a fizetést már rögzítettük. Újabb próbálkozás előtt ellenőrizze a számlához tartozó fizetéseket.",
         "void": "Kifizetés sztornózása",
         "voided": "Sztornózva"
       },
@@ -656,7 +657,7 @@
       "value": "Mező értéke"
     },
     "datePrecision": "Dátum pontossága",
-    "deleteBlockedByMattersCount": "Ez a kapcsolat még ügyfélként szerepel ügyekben. A kapcsolat törlése előtt rendelje át vagy törölje ezeket az ügyeket.",
+    "deleteBlockedByMattersCount": "Az ügyekben vagy számlákon ügyfélként szereplő kapcsolatok nem törölhetők. Előbb rendelje át vagy törölje ezeket az ügyeket, és törölje ezeket a számlákat. Ha egy számla nem törölhető, az ügyfele is megmarad.",
     "deleteBlockedCount": "El nem távolított névjegyek: {count}",
     "deleteContact": "Kapcsolat törlése",
     "deleteContactBlockedByMatters": "Ez a kapcsolat még ügyfélként szerepel ügyekben. A kapcsolat törlése előtt rendelje át vagy törölje ezeket az ügyeket.",

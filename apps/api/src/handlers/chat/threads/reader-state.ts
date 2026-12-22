@@ -53,7 +53,7 @@ const latestAnswer = new QueryBuilder()
       )})`,
     ),
   )
-  .orderBy(...NEWEST_CHAT_TURN_FIRST)
+  .orderBy(() => [...NEWEST_CHAT_TURN_FIRST])
   .limit(1);
 
 /** The latest answer as a lateral join, for a read over many threads. */

@@ -122,7 +122,11 @@ const deleteSkillResource = createSafeRootHandler(
               .delete(agentSkillResources)
               .where(
                 and(
-                  eq(agentSkillResources.skillId, params.skillId),
+                  eq(
+                    agentSkillResources.organizationId,
+                    session.activeOrganizationId,
+                  ),
+                  eq(agentSkillResources.skillId, lockedSkill.skillId),
                   inArray(agentSkillResources.path, paths),
                 ),
               )
@@ -144,23 +148,16 @@ const deleteSkillResource = createSafeRootHandler(
               user.id,
             );
 
-            await recordAuditEvent(innerTx, {
-              action: AUDIT_ACTION.DELETE,
-              resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-              resourceId: params.skillId,
-              changes: {
-                resource: {
-                  old: deleted.length === 1 ? deleted[0] : deleted,
-                  new: null,
-                },
-              },
-              metadata: {
-                slug: skill.slug,
-                ...(deleted.length === 1
-                  ? { path: deleted[0]?.path }
-                  : { paths }),
-              },
-            });
+            await recordAuditEvent(
+              innerTx,
+              deleted.map((file) => ({
+                action: AUDIT_ACTION.DELETE,
+                resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+                resourceId: params.skillId,
+                changes: { resource: { old: file, new: null } },
+                metadata: { slug: skill.slug, path: file.path },
+              })),
+            );
             return nextBase;
           }),
       ),

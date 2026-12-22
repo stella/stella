@@ -18,6 +18,7 @@ import {
   caseLawSitemapShardFiles,
   caseLawSitemapShards,
   caseLawSources,
+  schedulerJobs,
 } from "@/api/db/schema";
 import {
   setSharedLockTimeout,
@@ -54,6 +55,10 @@ import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionScopedBatch } from "@/api/lib/db/transitions";
 import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
+import {
+  CASE_LAW_LISTING_ONLY_BACKFILL_JOB_ID,
+  listingOnlyBackfillComplete,
+} from "@/api/lib/scheduler/tasks/case-law-listing-only-backfill-job";
 
 /** Discovery rows and retirement candidates allowed across one tick. */
 const DEFAULT_CHANGE_ROW_BUDGET = 500;
@@ -264,43 +269,51 @@ export const sitemapMonthCountSql = (target: SitemapMonth): SQL =>
  * the next month's start, one descent per month, plus one probe for the
  * undated decisions.
  */
-const sitemapCountryMonthsSql = (country: string): SQL => sql`
+export const sitemapCountryMonthsSql = (
+  country: string,
+  publication: "typed" | "legacy",
+): SQL => {
+  const published =
+    publication === "typed"
+      ? sql`${caseLawDecisions.published}`
+      : publishedCaseLawDecisionFor(caseLawDecisions);
+  return sql`
   WITH RECURSIVE dated AS (
     (
       SELECT ${caseLawDecisions.decisionDate} AS decision_date
       FROM ${caseLawDecisions}
-      WHERE ${publishedCaseLawDecisionFor(caseLawDecisions)}
+      WHERE ${published}
         AND ${caseLawDecisions.country} = ${country}
         AND ${caseLawDecisions.decisionDate} IS NOT NULL
       ORDER BY ${caseLawDecisions.decisionDate}
       LIMIT 1
     )
     UNION ALL
-    SELECT (
-      SELECT ${caseLawDecisions.decisionDate}
+    SELECT following_month.decision_date
+    FROM dated
+    CROSS JOIN LATERAL (
+      SELECT ${caseLawDecisions.decisionDate} AS decision_date
       FROM ${caseLawDecisions}
-      WHERE ${publishedCaseLawDecisionFor(caseLawDecisions)}
+      WHERE ${published}
         AND ${caseLawDecisions.country} = ${country}
         AND ${caseLawDecisions.decisionDate} >= (date_trunc('month', dated.decision_date) + interval '1 month')::date
       ORDER BY ${caseLawDecisions.decisionDate}
       LIMIT 1
-    )
-    FROM dated
-    WHERE dated.decision_date IS NOT NULL
+    ) AS following_month
   )
   SELECT to_char(dated.decision_date, 'YYYY') AS year, to_char(dated.decision_date, 'MM') AS month
   FROM dated
-  WHERE dated.decision_date IS NOT NULL
   UNION ALL
-  SELECT ${SITEMAP_UNDATED_YEAR} AS year, ${SITEMAP_UNDATED_MONTH} AS month
-  WHERE EXISTS (
-    SELECT 1
+  (
+    SELECT ${SITEMAP_UNDATED_YEAR} AS year, ${SITEMAP_UNDATED_MONTH} AS month
     FROM ${caseLawDecisions}
-    WHERE ${publishedCaseLawDecisionFor(caseLawDecisions)}
+    WHERE ${published}
       AND ${caseLawDecisions.country} = ${country}
       AND ${caseLawDecisions.decisionDate} IS NULL
+    LIMIT 1
   )
 `;
+};
 
 /**
  * The countries holding a published decision: a loose index scan, one
@@ -499,8 +512,23 @@ const expandCountry = async (
   tx: RefreshTransaction,
   country: string,
 ): Promise<void> => {
+  // Older decisions can still have NULL publication flags until the one-shot
+  // job finishes. Later writes derive the flag in the decision transaction.
+  const [job] = await tx
+    .select({
+      enabled: schedulerJobs.enabled,
+      completed: sql<boolean>`coalesce(${schedulerJobs.payload}->'completed' = 'true'::jsonb, false)`,
+    })
+    .from(schedulerJobs)
+    .where(eq(schedulerJobs.id, CASE_LAW_LISTING_ONLY_BACKFILL_JOB_ID))
+    .limit(1);
   const held = executedRows(
-    await tx.execute(sitemapCountryMonthsSql(country)),
+    await tx.execute(
+      sitemapCountryMonthsSql(
+        country,
+        listingOnlyBackfillComplete(job) ? "typed" : "legacy",
+      ),
+    ),
   ).map((row) => v.parse(monthRowSchema, row));
   const listed = await tx
     .selectDistinct({

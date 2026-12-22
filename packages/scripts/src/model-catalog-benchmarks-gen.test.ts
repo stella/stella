@@ -121,6 +121,30 @@ describe("benchmark snapshot", () => {
     }
   });
 
+  test("ignores a repeated row for an unreferenced model", () => {
+    const ids = referencedSourceModelIds();
+    const snapshot = buildBenchmarkSnapshot([
+      arenaRow("unreferenced-model"),
+      arenaRow("unreferenced-model", 1300),
+      ...ids.map((modelName) => arenaRow(modelName)),
+    ]);
+
+    expect(Result.isOk(snapshot)).toBe(true);
+  });
+
+  test("rejects a repeated row for a referenced model", () => {
+    const ids = referencedSourceModelIds();
+    const repeated = ids[0] ?? "";
+    const snapshot = buildBenchmarkSnapshot([
+      ...ids.map((modelName) => arenaRow(modelName)),
+      arenaRow(repeated, 1300),
+    ]);
+
+    expect(Result.isError(snapshot) ? snapshot.error.message : null).toBe(
+      `Arena ranks ${repeated} twice in overall`,
+    );
+  });
+
   test("describes rating changes field by field", () => {
     const rating = {
       rank: 3,

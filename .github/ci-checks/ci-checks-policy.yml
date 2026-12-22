@@ -82,6 +82,16 @@ checks:
       bun scripts/test-subject-reachability.ts --self-test
       bun scripts/test-subject-reachability.ts --base "$RATCHET_BASE_REF"
 
+  - name: Workflow evidence
+    env:
+      CI_CHECK_KIND: CONTEXTUAL
+      CI_CHECK_CONTEXT: "Checks new product surfaces and their regression tests against the target base."
+      STELLA_VERIFY: check
+    if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
+    run: |
+      bun test scripts/workflow-evidence.test.ts
+      bun scripts/workflow-evidence.ts --base "$RATCHET_BASE_REF"
+
   - name: Deployment feature guard
     env:
       CI_CHECK_KIND: CONTEXTUAL
@@ -97,6 +107,18 @@ checks:
     run: |
       bun apps/api/scripts/deployment-feature-guard.ts --self-test
       bun apps/api/scripts/deployment-feature-guard.ts --base "$RATCHET_BASE_REF"
+
+  - name: Search page-end readers
+    env:
+      CI_CHECK_KIND: CONTEXTUAL
+      CI_CHECK_CONTEXT: "Uses event target or Git base/merge-base rather than only the current input tree."
+    if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-policy/Search page-end readers')) }}
+    # Only the contract's owners decide whether a search page ended; the
+    # check resolves the reads on the type checker of each reading project,
+    # and runs only the projects the change since the base can move.
+    run: |
+      bun test scripts/search-page-end-readers.test.ts
+      bun run check:search-page-end-readers --base "$RATCHET_BASE_REF"
 
   - name: Processed-field backlog guard
     env:

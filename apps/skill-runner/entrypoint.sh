@@ -9,4 +9,4 @@ exec env \
   -u AWS_SESSION_TOKEN \
   -u AWS_CONTAINER_CREDENTIALS_FULL_URI \
   -u AWS_CONTAINER_AUTHORIZATION_TOKEN \
-  /lambda-entrypoint.sh "$@"
+  /usr/local/bin/bun /var/task/bootstrap.ts

@@ -10,6 +10,13 @@ type VisualLoader = {
 };
 
 const visualLoaders = {
+  "anonymized-export": {
+    load: async () => {
+      const { AnonymizedExportPlayground } =
+        await import("./-components/anonymized-export-playground");
+      return { default: AnonymizedExportPlayground };
+    },
+  },
   "browser-extension-chip": {
     load: async () => {
       const { BrowserExtensionChipPlayground } =
@@ -29,6 +36,13 @@ const visualLoaders = {
       const { McpReconnectPlayground } =
         await import("./-components/mcp-reconnect-playground");
       return { default: McpReconnectPlayground };
+    },
+  },
+  "organization-letterhead": {
+    load: async () => {
+      const { OrganizationLetterheadPlayground } =
+        await import("./-components/organization-letterhead-playground");
+      return { default: OrganizationLetterheadPlayground };
     },
   },
   "notification-panel": {

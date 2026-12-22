@@ -219,6 +219,7 @@ const BASE_SOURCE_AGE_KEYS = [
   "cz-regional",
   "cz-uohs",
   "cz-us",
+  "es-tc-boe",
   "eu-ecj",
   "hu-bhgy",
   "pl-courts",
@@ -237,6 +238,10 @@ const BASE_SOURCE_AGE_KEYS = [
 
 test("source-age bindings and rows omit inactive opt-in sources and retain legacy disabled keys", async () => {
   const optInKey = ADAPTER_KEYS.COE_ECHR;
+  const withOptIn = new Set<string>([...BASE_SOURCE_AGE_KEYS, optInKey]);
+  const activeKeys = Object.values(ADAPTER_KEYS).filter((key) =>
+    withOptIn.has(key),
+  );
   await db.insert(caseLawSources).values({
     adapterKey: optInKey,
     name: "European Court of Human Rights",
@@ -275,10 +280,7 @@ test("source-age bindings and rows omit inactive opt-in sources and retain legac
           ),
       );
       expect(bindings).toEqual([
-        [
-          true,
-          ...(active ? Object.values(ADAPTER_KEYS) : BASE_SOURCE_AGE_KEYS),
-        ],
+        [true, ...(active ? activeKeys : BASE_SOURCE_AGE_KEYS)],
       ]);
       expect(
         report.sourceAges.map(({ source }) => source).includes(optInKey),

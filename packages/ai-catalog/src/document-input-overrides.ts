@@ -15,6 +15,18 @@ export type DocumentInputOverride = {
 export const DOCUMENT_INPUT_OVERRIDES: Partial<
   Record<OfferedBYOKModelId, DocumentInputOverride>
 > = {
+  "mistral-5-flash": {
+    supported: false,
+    reason:
+      "2026-12-18: the TanStack Mistral adapter does not support PDF content " +
+      "parts; models.dev currently reports the pdf modality",
+  },
+  "mistral-5-nano": {
+    supported: false,
+    reason:
+      "2026-12-18: the TanStack Mistral adapter does not support PDF content " +
+      "parts; models.dev currently reports the pdf modality",
+  },
   "mistral-large-4": {
     supported: false,
     reason:

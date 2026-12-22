@@ -519,6 +519,16 @@ describe("putting dictated text where the cursor is", () => {
     ).toBe("Pošli smlouvu klientovi.");
   });
 
+  test("a selection of the whole text is kept, with the text after it", () => {
+    expect(
+      insert("Pošli návrh klientovi.", "Děkuji.", { at: 0, to: 22 }),
+    ).toEqual({
+      text: "Pošli návrh klientovi. Děkuji.",
+      start: 23,
+      caret: 30,
+    });
+  });
+
   test("before a new sentence the full stop stays", () => {
     expect(insert("Hotovo. Díky.", "Pošlu to.", { at: 8 }).text).toBe(
       "Hotovo. Pošlu to. Díky.",

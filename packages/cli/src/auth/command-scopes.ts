@@ -77,7 +77,9 @@ export const scopePreflightFailure = ({
     requiredScopes.push(scope);
   }
   if (additionalScopes !== undefined) {
-    requiredScopes.push(...additionalScopes);
+    for (const additionalScope of additionalScopes) {
+      requiredScopes.push(additionalScope);
+    }
   }
 
   const grantedScopeSet = new Set(grantedScopes);

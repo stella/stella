@@ -168,7 +168,7 @@ const ThreadTimeline = ({
     searching: search.trim() !== "",
     threads,
     timeZone,
-  });
+  }).map((section, index) => ({ ...section, first: index === 0 }));
 
   return (
     <SectionList
@@ -218,10 +218,18 @@ const ThreadTimeline = ({
           tintColor={colors.muted}
         />
       }
-      renderItem={({ item }) => <ChatThreadRow row={item} source={source} />}
+      renderItem={({ index, item, section }) => (
+        <ChatThreadRow
+          last={index === section.data.length - 1}
+          row={item}
+          source={source}
+        />
+      )}
       renderSectionHeader={({ section }) => (
-        <View className="pt-4 pb-1">
-          <Text variant="section">{t(`sections.${section.key}`)}</Text>
+        <View className={`${section.first ? "pt-1" : "pt-6"} pb-1.5`}>
+          <Text accessibilityRole="header" variant="section">
+            {t(`sections.${section.key}`)}
+          </Text>
         </View>
       )}
       sections={sections}

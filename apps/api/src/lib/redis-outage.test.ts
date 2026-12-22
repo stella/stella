@@ -17,7 +17,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
-import { settledWithin } from "@stll/test-kit";
+import { settledWithin, waitFor } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
 import { envBase } from "@/api/env-base";
@@ -180,6 +180,7 @@ describe("rate limiting during a Valkey outage", () => {
   test("one client lasts the outage, so later commands stop waiting for a connection", async () => {
     const clients: ReturnType<typeof createRedisClient>[] = [];
     const errors: unknown[] = [];
+    const connectErrors: unknown[] = [];
     const context = new RedisRateLimitContext({
       createRedis: () => {
         const client = createRedisClient({
@@ -190,11 +191,17 @@ describe("rate limiting during a Valkey outage", () => {
         return client;
       },
       failurePolicy: "fail_open_local",
-      onRedisError: (error) => {
-        errors.push(error);
+      onRedisError: (error, operation) => {
+        (operation === "connect" ? connectErrors : errors).push(error);
       },
     });
     context.init(RATE_LIMIT_OPTIONS);
+    context.connect();
+    await waitFor(
+      () => (context.storeStatus() === "connecting" ? undefined : true),
+      { description: "the startup connect gives up" },
+    );
+    expect(connectErrors).toHaveLength(1);
 
     for (let request = 0; request < 6; request += 1) {
       const result = await settle(
@@ -229,6 +236,11 @@ describe("rate limiting during a Valkey outage", () => {
   test("the eager connect neither throws at construction nor leaks past kill", async () => {
     const operations: string[] = [];
     const context = new RedisRateLimitContext({
+      createRedis: () =>
+        createRedisClient({
+          storeClass: "durable-coordination",
+          overrides: { connectionTimeout: 500, enableOfflineQueue: false },
+        }),
       failurePolicy: "fail_open_local",
       onRedisError: (_error, operation) => {
         operations.push(operation);
@@ -237,7 +249,7 @@ describe("rate limiting during a Valkey outage", () => {
     context.init(RATE_LIMIT_OPTIONS);
 
     // Requests issued while the client is still trying to connect take the
-    // same fail-open path as any other outage.
+    // same fail-open path as any other outage, at once.
     const first = await settle(
       context.increment("outage-cold", RATE_LIMIT_WINDOW_MS),
     );
@@ -342,6 +354,33 @@ describe("workflow run state during a Valkey outage", () => {
 });
 
 describe("security alerting during a Valkey outage", () => {
+  test("matter observations report lost coverage without changing admission", async () => {
+    const { createAccessObservations } =
+      await import("@/api/lib/auth/access-observation");
+    const observations = createAccessObservations();
+    try {
+      const miss = {
+        userId: toSafeId<"user">("test-user"),
+        organizationId: toSafeId<"organization">("test-org"),
+        workspaceId: toSafeId<"workspace">(Bun.randomUUIDv7()),
+        surface: "http",
+      } as const;
+      for (const [at, status] of [
+        [0, "unavailable"],
+        [1, "backoff"],
+        [29_999, "backoff"],
+        [30_000, "unavailable"],
+      ] as const) {
+        expect(await settle(observations.record(miss, at))).toMatchObject({
+          status: "ok",
+          value: { status },
+        });
+      }
+    } finally {
+      observations.close();
+    }
+  });
+
   test("a canary hit is emitted rather than suppressed", async () => {
     const claimAlert = createSecurityCanaryAlertDeduplicator();
     const decision = await settle(claimAlert());
@@ -414,25 +453,3 @@ test(
   },
   SETTLE_BUDGET_MS,
 );
-
-describe("public-read continuation during a Valkey outage", () => {
-  test("every store command reports unavailable rather than throwing", async () => {
-    const { createContinuationStore } =
-      await import("@/api/lib/legal-search/public-read-continuation-store");
-    const store = createContinuationStore();
-
-    const first = await settle(store.readFinished("outage-work"));
-    expect(first.status).toBe("ok");
-    if (first.status === "ok") {
-      expect(Result.isError(first.value)).toBe(true);
-    }
-
-    const second = await settle(
-      store.acquireLease("outage-work", "owner", 1000),
-    );
-    expect(second.status).toBe("ok");
-    if (second.status === "ok") {
-      expect(Result.isError(second.value)).toBe(true);
-    }
-  });
-});

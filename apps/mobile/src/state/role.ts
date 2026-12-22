@@ -9,21 +9,51 @@ import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 
-const roleSchema = v.object({ role: v.pipe(v.string(), v.minLength(1)) });
+const userProfileSchema = v.object({
+  email: v.nullish(v.string()),
+  image: v.nullish(v.string()),
+  name: v.nullish(v.string()),
+});
 
-/** The person's role in their organization, such as member or intern. */
+const roleSchema = v.object({
+  role: v.pipe(v.string(), v.minLength(1)),
+  user: v.optional(userProfileSchema),
+});
+
+export type CurrentUserProfile = {
+  readonly email: string | null;
+  readonly image: string | null;
+  readonly name: string | null;
+};
+
+export type MemberIdentity = {
+  readonly role: string;
+  readonly user: CurrentUserProfile | null;
+};
+
+/** The person's role and profile in their organization, read from `/v1/me/role`. */
 export const readMyRole = async ({
   fetch,
   source,
 }: {
   readonly fetch: Fetch;
   readonly source: AccessTokenSource;
-}): Promise<Result<string, ApiError>> =>
+}): Promise<Result<MemberIdentity, ApiError>> =>
   await Result.gen(async function* () {
-    const { role } = yield* Result.await(
+    const response = yield* Result.await(
       requestApi({ fetch, path: "/v1/me/role", schema: roleSchema, source }),
     );
-    return Result.ok(role);
+    return Result.ok({
+      role: response.role,
+      user:
+        response.user === undefined
+          ? null
+          : {
+              email: response.user.email ?? null,
+              image: response.user.image ?? null,
+              name: response.user.name ?? null,
+            },
+    });
   });
 
 /**

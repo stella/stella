@@ -182,7 +182,18 @@ const affectedLines = ({
   const cited =
     locateLawCitations(provision).at(0)?.target?.provision ?? provision;
   const lines = body.split("\n");
-  const metadataLines = extractFrontmatterBlock(body)?.split("\n").length ?? 0;
+  const metadata = extractFrontmatterBlock(body);
+  let metadataLines = 0;
+  if (metadata !== undefined) {
+    metadataLines = 1;
+    for (
+      let lf = metadata.indexOf("\n");
+      lf !== -1;
+      lf = metadata.indexOf("\n", lf + 1)
+    ) {
+      metadataLines += 1;
+    }
+  }
   const selected = new Map<number, ReturnType<typeof locateLawCitations>>();
   for (const passage of passages) {
     const match = PASSAGE.exec(passage);

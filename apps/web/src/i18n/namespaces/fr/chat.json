@@ -968,7 +968,6 @@
       "notRecorded": "Cette étape a eu lieu avant que stella n’enregistre ce que chaque étape consulte.",
       "nothingFound": "Aucun résultat.",
       "passagesMatched": "{count, plural, one {# passage correspondant} many {# passages correspondants} other {# passages correspondants}}",
-      "stillRunning": "Toujours en cours. Une recherche ultérieure en récupère les résultats.",
       "technicalDetails": "Détails techniques",
       "usedInAnswer": "Utilisée dans la réponse",
       "versionFrom": "Version en vigueur depuis le {date}"
@@ -980,6 +979,19 @@
     "subagentRun": {
       "browseWeb": "Navigation sur le web",
       "generic": "Traitement d'une sous-tâche"
+    },
+    "subagentTask": {
+      "continued": "Reprise",
+      "effort": {
+        "deep": "Approfondi",
+        "quick": "Rapide",
+        "standard": "Normal"
+      },
+      "question": "Question pour l’assistant",
+      "status": {
+        "budgetExhausted": "Inachevé",
+        "needsInput": "A une question"
+      }
     },
     "suggestTitle": "Suggérer un titre",
     "suggestTitleUnavailableAnonymized": "Les suggestions de titre ne sont pas disponibles pour les conversations anonymisées.",
@@ -1112,6 +1124,7 @@
       "show_app": "Affichage de la vue interactive",
       "show_in_document": "Affichage dans le document",
       "spawn_subagents": "Délégation à des sous-agents",
+      "run_document_review": "Lancer la révision du document",
       "suggestChangesApplied": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# modification appliquée} other {# modifications appliquées} many {# modifications appliquées}} ({skipped, plural, one {# ignorée} other {# ignorées} many {# ignorées}})",
       "suggestChangesAuthorNameDialogDescription": "Les modifications automatiques du document vous sont attribuées en tant qu’auteur des modifications suivies. Définissez un nom préféré pour continuer.",
@@ -1260,7 +1273,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Accepter et écraser les modifications récentes",
     "backToCurrent": "Revenir à la version actuelle",
     "basedOnCurrent": "Basée sur la révision actuelle",
     "clearComparison": "Annuler la comparaison",
@@ -1284,7 +1296,7 @@
     "reviewAlreadyDecided": "Quelqu’un d’autre a déjà statué sur cette proposition",
     "reviewAlreadyDecidedDescription": "Son statut actuel est maintenant affiché.",
     "reviewBaseChanged": "La compétence a été modifiée pendant que vous examiniez cette proposition",
-    "reviewBaseChangedDescription": "Vérifiez les modifications récentes, puis acceptez-la à nouveau pour les écraser.",
+    "reviewBaseChangedDescription": "Mettez la proposition à jour vers la version actuelle et vérifiez les modifications récentes avant de l'accepter.",
     "reviewNotSubmitted": "L’auteur a repris cette proposition pour la modifier",
     "reviewNotSubmittedDescription": "Vous pourrez l’examiner une fois qu’elle aura été soumise à nouveau.",
     "revisionLabel": "Révision {number} · {author} · {date}",
@@ -1300,7 +1312,8 @@
     "suggestImprovements": "Suggérer des améliorations",
     "suggestingImprovements": "Suggestion en cours…",
     "summaryLabel": "Résumé",
-    "summaryPlaceholder": "Qu'est-ce qui change ?"
+    "summaryPlaceholder": "Qu'est-ce qui change ?",
+    "updateToCurrent": "Mettre à jour vers la version actuelle"
   },
   "webSearch": {
     "settings": {

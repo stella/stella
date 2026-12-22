@@ -11,6 +11,7 @@ export type QueryPerfProfileId =
   | "redaction"
   | "request"
   | "search_score"
+  | "seed_statistics"
   | "search_timing"
   | "work_meter";
 

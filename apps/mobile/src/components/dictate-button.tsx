@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { useRouter } from "expo-router";
-import { Alert, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -13,6 +13,7 @@ import type {
   DictationWaiting,
 } from "@/components/use-dictation";
 import { CheckIcon, DictateIcon, XIcon } from "@/icons.gen";
+import { DictationMeter } from "@/native/dictation-meter";
 import type { Dictated } from "@/state/dictation";
 import { DICTATION_TOTAL_MAX_MS } from "@/state/dictation-chunks";
 import type { DictationField } from "@/state/dictation-kept";
@@ -21,7 +22,7 @@ import { useUiColors } from "@/theme";
 /**
  * A microphone beside a text field: tap to dictate, done to transcribe,
  * the cross to drop the recording; or hold it to dictate while it is held.
- * While recording a bar shows how loud it hears the person. The text goes to `onText`, which adds it
+ * While recording a meter shows how loud it hears the person. The text goes to `onText`, which adds it
  * to the field; while recording it says how long it has listened, and when
  * a dictation gives no text it says why. A dictation not transcribed yet
  * says so, with a retry and a discard; a text recovered from a closed field
@@ -217,20 +218,22 @@ const useConfirmDiscard = (discard: () => void) => {
   };
 };
 
-/**
- * How loud the microphone hears the person, as a short bar beside the
- * clock, from the level the recorder meters.
- */
 export const DictationLevel = ({ level }: { level: number }) => (
   <View
     accessibilityElementsHidden
-    className="bg-secondary h-1.5 w-10 overflow-hidden rounded-full"
+    className="h-6 w-16 overflow-hidden rounded-full"
     importantForAccessibility="no-hide-descendants"
   >
-    <View
-      className="bg-foreground h-full rounded-full"
-      style={{ width: `${Math.round(level * 100)}%` }}
-    />
+    {DictationMeter === null ? (
+      <View className="bg-secondary my-auto h-1.5 overflow-hidden rounded-full">
+        <View
+          className="bg-foreground h-full"
+          style={{ width: `${Math.round(level * 100)}%` }}
+        />
+      </View>
+    ) : (
+      <DictationMeter level={level} style={StyleSheet.absoluteFill} />
+    )}
   </View>
 );
 

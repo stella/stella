@@ -13,7 +13,6 @@
 // CLI wrappers, the stand-ins' logs and the `offline` switch.
 
 import { Result } from "better-result";
-import { spawn } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -361,30 +360,36 @@ export const startLocalRunner = async ({
     }
     const logPath = devStatePath(root, LOG_FILE);
     const log = openSync(logPath, "a");
-    const child = spawn(built.value, [], {
-      cwd: root,
-      detached: true,
-      stdio: ["ignore", log, log],
-      env: {
-        ...process.env,
-        STELLA_STAND_IN_API: apiUrl,
-        STELLA_STAND_IN_WEB: webUrl,
-        STELLA_STAND_IN_COOKIE: cookie,
-        STELLA_STAND_IN_USER_ID: identity.output.user.id,
-        STELLA_STAND_IN_ORGANIZATION_ID:
-          identity.output.session.activeOrganizationId,
-        STELLA_STAND_IN_STATE: state,
-        STELLA_STAND_IN_BUN: process.execPath,
-        STELLA_STAND_IN_CODEX: codex,
-        STELLA_STAND_IN_CLAUDE_CODE: claudeCode,
-      },
-    });
+    const started = Result.try(() =>
+      Bun.spawn([built.value], {
+        cwd: root,
+        detached: true,
+        stdin: "ignore",
+        stdout: log,
+        stderr: log,
+        env: {
+          ...process.env,
+          STELLA_STAND_IN_API: apiUrl,
+          STELLA_STAND_IN_WEB: webUrl,
+          STELLA_STAND_IN_COOKIE: cookie,
+          STELLA_STAND_IN_USER_ID: identity.output.user.id,
+          STELLA_STAND_IN_ORGANIZATION_ID:
+            identity.output.session.activeOrganizationId,
+          STELLA_STAND_IN_STATE: state,
+          STELLA_STAND_IN_BUN: process.execPath,
+          STELLA_STAND_IN_CODEX: codex,
+          STELLA_STAND_IN_CLAUDE_CODE: claudeCode,
+        },
+      }),
+    );
     closeSync(log);
-    const pid = child.pid;
-    if (pid === undefined) {
-      return Result.err("The stand-in computer did not start");
+    if (started.isErr()) {
+      return Result.err(
+        `The stand-in computer did not start: ${started.error.message}`,
+      );
     }
-    child.unref();
+    const { pid } = started.value;
+    started.value.unref();
     writeFileSync(
       devStatePath(root, RECORD_FILE),
       `${JSON.stringify({ pid, executable: built.value, startedAt: Temporal.Now.instant().toString() })}\n`,

@@ -2,7 +2,7 @@ import { panic } from "better-result";
 
 type DrainSlot = {
   readonly ticket: { readonly completion: Promise<void> };
-  readonly finish: ReturnType<typeof Promise.withResolvers<undefined>>;
+  readonly finish: { resolve: () => void; reject: (error: unknown) => void };
 };
 
 type DrainState =
@@ -23,8 +23,15 @@ const rethrowSettlementFailure = (error: unknown) => {
 };
 
 const createSlot = (): DrainSlot => {
-  const finish = Promise.withResolvers<undefined>();
-  return { ticket: { completion: finish.promise }, finish };
+  // The minimum desktop WebView requires the constructor form.
+  let finish: DrainSlot["finish"] | undefined;
+  const completion = new Promise<void>((resolve, reject) => {
+    finish = { resolve, reject };
+  });
+  return {
+    ticket: { completion },
+    finish: finish ?? panic("Promise executor did not run synchronously"),
+  };
 };
 
 /**
@@ -55,7 +62,7 @@ export const createCoalescedDrain = (
           : { type: "running", current: next, pending: null };
       switch (outcome.type) {
         case "fulfilled":
-          slot.finish.resolve(undefined);
+          slot.finish.resolve();
           break;
         case "rejected":
           slot.finish.reject(outcome.error);

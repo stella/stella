@@ -3,16 +3,17 @@ import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { stellaPublicLawReader } from "@/api/db/rls";
+import { stella, stellaPublicLawReader } from "@/api/db/rls";
 import { rootDb } from "@/api/db/root";
 import { toSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { runWithPublicReadScope } from "@/api/lib/legal-search/public-read-timeout-context";
+import { getPgErrorCode } from "@/api/lib/pg-error";
 import {
   configureReadTransaction,
-  EXTERNAL_PUBLIC_LAW_READ_GUARDS,
+  PUBLIC_LAW_READER_ROLE_GUARD,
   publicLawReadDb,
-  setSharedPublicLawReaderRole,
+  SHARED_PUBLIC_LAW_READ_GUARDS,
 } from "@/api/lib/public-law-read-db";
 import { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -70,11 +71,10 @@ describe.skipIf(!enabled)("public-law reader transaction role", () => {
           ),
         );
         const during = await db.transaction(async (tx) => {
-          await setSharedPublicLawReaderRole(tx);
           await configureReadTransaction(
             tx,
             isolation,
-            EXTERNAL_PUBLIC_LAW_READ_GUARDS,
+            SHARED_PUBLIC_LAW_READ_GUARDS,
           );
           return sessionRows(
             await tx.execute(
@@ -92,6 +92,68 @@ describe.skipIf(!enabled)("public-law reader transaction role", () => {
         expect(during).toEqual([
           { role: stellaPublicLawReader.name, pid: before[0].pid },
         ]);
+        expect(after).toEqual(before);
+      });
+    },
+  );
+
+  test.each([
+    {
+      case: "a role that does not exist",
+      role: "stella_public_law_reader_absent",
+      sessionAs: null,
+      // invalid_parameter_value
+      sqlState: "22023",
+    },
+    {
+      case: "a role the session is not a member of",
+      role: stella.name,
+      sessionAs: stellaPublicLawReader.name,
+      // insufficient_privilege
+      sqlState: "42501",
+    },
+  ])(
+    "a guard statement naming $case fails the read before it runs",
+    async ({ role, sessionAs, sqlState }) => {
+      const url =
+        process.env["DATABASE_URL"] ?? panic("PostgreSQL URL required");
+      await withGatedTestClients(url, async ({ openClient }) => {
+        const { db } = openClient({ max: 1 });
+        const before = sessionRows(
+          await db.execute(
+            sql`SELECT current_user AS role, pg_backend_pid() AS pid`,
+          ),
+        );
+        let readRan = false;
+        const read = await db
+          .transaction(async (tx) => {
+            if (sessionAs !== null) {
+              // The membership check is the session user's, so the session
+              // becomes a login without the role for this transaction only.
+              await tx.execute(
+                sql`SET LOCAL SESSION AUTHORIZATION ${sql.identifier(sessionAs)}`,
+              );
+            }
+            await configureReadTransaction(tx, "read-committed", [
+              ["role", role],
+              ...SHARED_PUBLIC_LAW_READ_GUARDS.filter(
+                ([setting]) => setting !== PUBLIC_LAW_READER_ROLE_GUARD[0],
+              ),
+            ]);
+            readRan = true;
+          })
+          .then(() => Result.ok(undefined))
+          .catch((error: unknown) => Result.err(error));
+        const after = sessionRows(
+          await db.execute(
+            sql`SELECT current_user AS role, pg_backend_pid() AS pid`,
+          ),
+        );
+        if (Result.isOk(read)) {
+          panic("The guard statement must refuse the role");
+        }
+        expect(getPgErrorCode(read.error)).toBe(sqlState);
+        expect(readRan).toBe(false);
         expect(after).toEqual(before);
       });
     },

@@ -32,6 +32,7 @@ import type {
   BilingualAIDocumentContext,
   TranslationContextRow,
 } from "@/api/lib/bilingual/ai";
+import { applyBilingualEdits } from "@/api/lib/bilingual/apply-edits";
 import {
   BILINGUAL_LIMITS,
   BILINGUAL_ROW_DISPOSITION,
@@ -40,7 +41,6 @@ import type {
   BilingualGlossaryEntry,
   BilingualRunErrorCode,
 } from "@/api/lib/bilingual/contract";
-import { buildOperations } from "@/api/lib/bilingual/operations";
 import type { StoredRow } from "@/api/lib/bilingual/operations";
 import { checkTranslationConsistency } from "@/api/lib/bilingual/rows";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -53,7 +53,6 @@ import {
   hasCurrentActiveWorkspaceMemberPermission,
   requireCurrentActiveWorkspaceMemberPermission,
 } from "@/api/lib/db/member-authority";
-import { applyAiEditsToDocx } from "@/api/lib/docx-authoring/apply-ai-edits";
 import type { BufferWriteAuthority } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import {
@@ -767,8 +766,10 @@ const executeRun = async ({
     return "translation_failed";
   }
 
-  const operations = buildOperations(rows, translated);
-  const applied = await applyAiEditsToDocx(loaded.value.scanned, operations);
+  const applied = await applyBilingualEdits(loaded.value.scanned, rows, {
+    type: "plain",
+    translated,
+  });
   if (Result.isError(applied)) {
     captureError(
       applied.error,

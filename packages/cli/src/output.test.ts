@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { SEARCH_PAGE_END } from "./generated/mcp-contract.js";
 import { generatedToolAnnotations as TOOL_ANNOTATIONS } from "./generated/tool-annotations.js";
 import type { CallToolResult } from "./mcp-client.js";
 import { EXIT_CODES } from "./mcp-constants.js";
@@ -12,7 +13,40 @@ import {
   TEXT_UNAVAILABLE_REASONS,
   type Writers,
 } from "./output.js";
+import { withLastPageEnd } from "./page-end.js";
 import { parsePayload } from "./run-leaf-command.js";
+
+test("merging search metadata is associative across settled, answered and retry pages", () => {
+  const complete = { type: "complete" };
+  const timeout = { type: "truncated", reason: "time_budget" };
+  const partial = { type: "truncated", reason: "partial_matches_budget" };
+  const note = { code: "many_required_terms", message: "Narrow the query" };
+  const pages = [
+    { paginationOutcome: complete, warnings: [] },
+    {
+      paginationOutcome: complete,
+      warnings: [note],
+      termDecisionCounts: { allTerms: 1 },
+    },
+    { paginationOutcome: timeout, warnings: [{ code: "phrasing_timed_out" }] },
+    {
+      paginationOutcome: partial,
+      warnings: [{ code: "partial_matches_unread" }, note],
+    },
+  ].map((entry) => ({
+    paginationOutcome: entry.paginationOutcome,
+    searches: [{ query: "smlouva", ...entry }],
+  }));
+  for (const first of pages) {
+    for (const middle of pages) {
+      for (const last of pages) {
+        expect(withLastPageEnd(withLastPageEnd(first, middle), last)).toEqual(
+          withLastPageEnd(first, withLastPageEnd(middle, last)),
+        );
+      }
+    }
+  }
+});
 
 const capture = () => {
   const out: string[] = [];
@@ -59,6 +93,53 @@ test("case-law body absence remains explicit in CLI JSON and readable output", (
     renderResult({ plan, format, writers, allActive: false });
     expect(out.join("")).toContain("emptyPayload");
     expect(out.join("")).toContain("publisher top matter");
+  }
+});
+
+test("a continuing scan offers the cursor without a stop notice", () => {
+  const plan = buildRenderPlan({
+    payload: {
+      searches: [
+        { query: "contract", paginationOutcome: { type: "complete" } },
+      ],
+      results: [{ decisionId: "award" }],
+      paginationOutcome: { type: "truncated", reason: "scan_budget" },
+      nextCursor: "contract-2",
+    },
+    itemsKey: TOOL_ANNOTATIONS["search_case_law"]?.itemsKey,
+    textPath: undefined,
+    singleReadActive: false,
+    columns: undefined,
+  });
+  const { err, writers } = capture();
+  renderResult({ plan, format: "table", writers, allActive: false });
+  expect(err.join("")).toContain("more: --cursor contract-2");
+  expect(err.join("")).not.toContain("stopped:");
+});
+
+test("a stopped phrasing and another phrasing's cursor both reach the reader", () => {
+  const stopped = { type: "truncated", reason: "scan_budget" };
+  const plan = buildRenderPlan({
+    payload: {
+      searches: [
+        { query: "contract", paginationOutcome: stopped },
+        { query: "damages", paginationOutcome: { type: "complete" } },
+      ],
+      results: [{ decisionId: "award" }],
+      paginationOutcome: stopped,
+      nextCursor: "damages-2",
+    },
+    itemsKey: TOOL_ANNOTATIONS["search_case_law"]?.itemsKey,
+    textPath: undefined,
+    singleReadActive: false,
+    columns: undefined,
+  });
+  for (const format of ["table", "jsonl", "json"] as const) {
+    const { out, err, writers } = capture();
+    renderResult({ plan, format, writers, allActive: false });
+    expect(out.join("")).toContain("award");
+    expect(err.join("")).toContain("more: --cursor damages-2");
+    expect(err.join("")).toContain("stopped:");
   }
 });
 
@@ -128,7 +209,7 @@ describe("a full read of one listed record", () => {
   });
 
   test("a record carrying detail is a full read however the call asked for it", () => {
-    expect(plan(fullPage, false).kind).toBe("single");
+    expect(plan(fullPage, false).kind).toBe("full-read");
   });
 
   test("a full read without a detail key renders the record whole", () => {
@@ -344,6 +425,7 @@ describe("renderResult (S4)", () => {
         items: [{ id: "m1", name: "Acme" }],
         payload: {},
         nextCursor: "c9",
+        end: SEARCH_PAGE_END.MORE,
         columns: undefined,
       },
       format: "table",
@@ -364,6 +446,7 @@ describe("renderResult (S4)", () => {
         items: [{ id: "m1" }],
         payload: { matters: [{ id: "m1" }], nextCursor: null },
         nextCursor: null,
+        end: SEARCH_PAGE_END.COMPLETE,
         columns: undefined,
       },
       format: "json",

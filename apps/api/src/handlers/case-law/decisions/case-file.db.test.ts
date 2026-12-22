@@ -244,6 +244,32 @@ test("case file collapses languages and pages every document without crossing co
   ]);
 });
 
+test("an ungrouped file uses the exact court without a source-wide court lookup", async () => {
+  const reads: unknown[][] = [];
+  const db = drizzle({
+    client,
+    logger: {
+      logQuery(_query, params) {
+        reads.push(params);
+      },
+    },
+  });
+  const decision = { ...subject, languageGroupKey: null };
+  const page = await withPublicLawReaderRole(
+    db,
+    async (tx) => await listCaseFileDocuments({ tx, decision, cursor: null }),
+  );
+  if (page === false) {
+    throw new TypeError("Valid first page was rejected");
+  }
+  expect(page.items).toHaveLength(LIMITS.caseLawCaseFilePageSize);
+  expect(page.items.every((item) => item.court === decision.court)).toBe(true);
+  expect(reads.some((params) => params.includes(decision.court))).toBe(true);
+  expect(reads.some((params) => params.includes(decision.sourceId))).toBe(
+    false,
+  );
+});
+
 test("an EU decision's file is its own case under each of its spellings, never another court's", async () => {
   const groupsOf = async (decision: ReturnType<typeof euDecision>) => {
     const page = await withPublicLawReaderRole(

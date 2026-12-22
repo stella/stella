@@ -82,18 +82,30 @@ pub enum EditorState {
   Closed,
 }
 
+/// Whether the bytes of a session's last checkpoint are stored in a version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckpointLanding {
+  InVersion,
+  Unconfirmed,
+}
+
+/// `landed_sha` is the hash of bytes a version is known to hold; only a copy
+/// with that hash may be removed. It stays in memory: a record read from a
+/// store has no proof, so its copy is kept.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
 pub enum CopyRetirement {
   Pending {
     source: PathBuf,
     destination: PathBuf,
-    synced_sha: Option<String>,
+    #[serde(skip)]
+    landed_sha: Option<String>,
   },
   Quarantined {
     source: PathBuf,
     path: PathBuf,
-    synced_sha: Option<String>,
+    #[serde(skip)]
+    landed_sha: Option<String>,
   },
   Removed,
 }
@@ -120,8 +132,16 @@ pub struct RetiredSession {
 impl RetiredSession {
   pub fn plan(
     session: PersistedDesktopSession,
+    landing: CheckpointLanding,
     quarantine: &Path,
   ) -> Result<Self, String> {
+    let landed_sha = match (landing, session.last_checkpoint_sha) {
+      (CheckpointLanding::InVersion, checkpoint) => checkpoint,
+      // A session resumed from a checkpoint starts with one, so a download
+      // without any came from a version.
+      (CheckpointLanding::Unconfirmed, None) => session.download_sha,
+      (CheckpointLanding::Unconfirmed, Some(_)) => None,
+    };
     let source = PathBuf::from(session.file_path);
     let name = source.file_name().ok_or("invalid document copy name")?;
     let id = uuid::Uuid::new_v4().to_string();
@@ -140,7 +160,7 @@ impl RetiredSession {
       copy: CopyRetirement::Pending {
         source,
         destination,
-        synced_sha: session.last_checkpoint_sha.or(session.download_sha),
+        landed_sha,
       },
     })
   }
@@ -195,11 +215,11 @@ fn retire_copy(
   edit_root: &Path,
   io: &impl RetirementIo,
 ) -> Result<CopyRetirement, String> {
-  let (source, destination, synced_sha) = match copy {
+  let (source, destination, landed_sha) = match copy {
     CopyRetirement::Pending {
       source,
       destination,
-      synced_sha,
+      landed_sha,
     } => {
       if !source.starts_with(edit_root) {
         return Err("document copy is outside the editing directory".into());
@@ -224,12 +244,12 @@ fn retire_copy(
         }
         Err(error) => return Err(error.to_string()),
       }
-      (source, destination, synced_sha)
+      (source, destination, landed_sha)
     }
     CopyRetirement::Quarantined {
       source,
       path,
-      synced_sha,
+      landed_sha,
     } => {
       // The reader moved or deleted the set-aside copy: nothing is left to recover.
       if editor_state == EditorState::Closed {
@@ -241,11 +261,11 @@ fn retire_copy(
           Err(error) => return Err(error.to_string()),
         }
       }
-      (source, path, synced_sha)
+      (source, path, landed_sha)
     }
     CopyRetirement::Removed => return Ok(CopyRetirement::Removed),
   };
-  if let Some(expected) = synced_sha {
+  if let Some(expected) = landed_sha {
     match io.copy_hash(destination) {
       Ok(actual) if actual == *expected && editor_state == EditorState::Closed => {
         local_store::remove_private(destination).map_err(|error| error.to_string())?;
@@ -258,7 +278,7 @@ fn retire_copy(
   Ok(CopyRetirement::Quarantined {
     source: source.clone(),
     path: destination.clone(),
-    synced_sha: synced_sha.clone(),
+    landed_sha: landed_sha.clone(),
   })
 }
 
@@ -409,7 +429,7 @@ mod tests {
       let mut current = Some(owners[0].clone());
       let mut active = Vec::<PersistedDesktopSession>::new();
       let mut retired = Vec::<RetiredSession>::new();
-      let mut unsynced = HashMap::<String, Vec<u8>>::new();
+      let mut unlanded = HashMap::<String, Vec<u8>>::new();
       let mut io = Io {
         tokens: RefCell::new(HashSet::new()),
         fault: Fault::None,
@@ -436,14 +456,13 @@ mod tests {
               let bytes = format!("edited {} {step}", item.id).into_bytes();
               local_store::write_private_atomic(Path::new(&item.file_path), &bytes)
                 .unwrap();
-              unsynced.insert(item.id.clone(), bytes);
+              unlanded.insert(item.id.clone(), bytes);
             }
           }
           2 => {
             if let Some(item) = active.last_mut() {
               item.last_checkpoint_sha =
                 Some(hash_file(Path::new(&item.file_path)).unwrap());
-              unsynced.remove(&item.id);
             }
           }
           3 => current = None,
@@ -470,7 +489,10 @@ mod tests {
           })
           .collect();
         for item in partition.retired {
-          retired.push(RetiredSession::plan(item, &quarantine).unwrap());
+          retired.push(
+            RetiredSession::plan(item, CheckpointLanding::Unconfirmed, &quarantine)
+              .unwrap(),
+          );
         }
         // Persist before cleanup, then replay the journal as on restart.
         let payload = crate::session_store::SessionStorePayload {
@@ -500,7 +522,7 @@ mod tests {
             assert!(!io.tokens.borrow().contains(&record.session_id));
           }
         }
-        for (id, expected) in &unsynced {
+        for (id, expected) in &unlanded {
           let path = active
             .iter()
             .find(|item| &item.id == id)
@@ -523,7 +545,7 @@ mod tests {
                   }
                   CopyRetirement::Quarantined { path, .. } => path.clone(),
                   CopyRetirement::Removed => {
-                    panic!("unsynced edit must remain recoverable")
+                    panic!("unlanded edit must remain recoverable")
                   }
                 })
             })
@@ -562,7 +584,12 @@ mod tests {
       Path::new(&item.file_path),
     )
     .unwrap();
-    let mut record = RetiredSession::plan(item, &sandbox.join("recovery")).unwrap();
+    let mut record = RetiredSession::plan(
+      item,
+      CheckpointLanding::Unconfirmed,
+      &sandbox.join("recovery"),
+    )
+    .unwrap();
     let boundary = Io {
       tokens: RefCell::new(HashSet::from(["1".into()])),
       fault: Fault::None,
@@ -586,12 +613,17 @@ mod tests {
   }
 
   #[test]
-  fn recovery_removes_synced_copies_after_editor_close() {
+  fn recovery_removes_landed_copies_after_editor_close() {
     let sandbox =
       std::env::temp_dir().join(format!("desktop-editor-{}", uuid::Uuid::new_v4()));
     let root = sandbox.join("editing");
     let item = session(&root, Some(AccountOwner::fixture("account")), 1);
-    let mut record = RetiredSession::plan(item, &sandbox.join("recovery")).unwrap();
+    let mut record = RetiredSession::plan(
+      item,
+      CheckpointLanding::Unconfirmed,
+      &sandbox.join("recovery"),
+    )
+    .unwrap();
     let boundary = Io {
       tokens: RefCell::new(HashSet::from(["1".into()])),
       fault: Fault::None,
@@ -608,13 +640,41 @@ mod tests {
     std::fs::remove_dir_all(sandbox).unwrap();
   }
 
+  #[test]
+  fn a_stored_record_carries_no_landing_proof() {
+    for (status, location) in [("pending", "destination"), ("quarantined", "path")] {
+      let stored = serde_json::json!({
+        "status": status,
+        "source": "/editing/document.docx",
+        location: "/recovery/document.docx",
+        "synced_sha": "a hash written by an earlier build",
+      });
+      let copy: CopyRetirement = serde_json::from_value(stored).unwrap();
+      assert!(matches!(
+        &copy,
+        CopyRetirement::Pending {
+          landed_sha: None,
+          ..
+        } | CopyRetirement::Quarantined {
+          landed_sha: None,
+          ..
+        }
+      ));
+    }
+  }
+
   fn recovery_uses_rename_save_after_editor_closes(editor_state: EditorState) {
     let sandbox = std::env::temp_dir()
       .join(format!("desktop-rename-save-{}", uuid::Uuid::new_v4()));
     let root = sandbox.join("editing");
     let item = session(&root, Some(AccountOwner::fixture("account")), 1);
     let source = PathBuf::from(&item.file_path);
-    let mut record = RetiredSession::plan(item, &sandbox.join("recovery")).unwrap();
+    let mut record = RetiredSession::plan(
+      item,
+      CheckpointLanding::Unconfirmed,
+      &sandbox.join("recovery"),
+    )
+    .unwrap();
     record.editor_state = editor_state;
     let boundary = Io {
       tokens: RefCell::new(HashSet::from(["1".into()])),
@@ -668,6 +728,7 @@ mod tests {
     assert!(partition.active.is_empty());
     let mut record = RetiredSession::plan(
       partition.retired.into_iter().next().unwrap(),
+      CheckpointLanding::Unconfirmed,
       &sandbox.join("recovery"),
     )
     .unwrap();

@@ -44,6 +44,16 @@ const fixtures = [
     row: { ...empty, sections: "[{}]" },
     expected: true,
   },
+  {
+    name: "inline sections with incomplete pointers",
+    row: { ...complete, astKey: null, sections: "[{}]" },
+    expected: true,
+  },
+  ...EMPTY_CORPUS_CONTENT_HASHES.map((hash) => ({
+    name: `inline AST with canonical empty hash ${hash}`,
+    row: { ...complete, hash, ast: '{"blocks":[{}]}' },
+    expected: true,
+  })),
   { name: "trimmed complete corpus", row: complete, expected: true },
   ...EMPTY_CORPUS_CONTENT_HASHES.map((hash) => ({
     name: `canonical empty ${hash}`,
@@ -84,3 +94,19 @@ for (const { name, row, expected } of fixtures) {
     expect(result.rows.at(0)).toEqual({ full: expected, public: expected });
   });
 }
+
+test("confirmed public corpus pointers skip inline payload evaluation", async () => {
+  const table = alias(caseLawDecisions, "case_law_decisions");
+  // A row-dependent invalid cast fails only if the projection touches the AST.
+  const query = new PgDialect().sqlToQuery(sql`
+    select ${publicRowHoldsDocumentFor(table)} as present
+    from (
+      select null::text as fulltext, ('unread-' || i)::jsonb as document_ast,
+             null::jsonb as sections, ${complete.hash}::text as content_hash,
+             ${complete.textKey}::text as text_s3_key, ${complete.astKey}::text as ast_s3_key
+      from generate_series(1, 2) i
+    ) as case_law_decisions
+  `);
+  const result = await client.query(query.sql, query.params);
+  expect(result.rows).toEqual([{ present: true }, { present: true }]);
+});

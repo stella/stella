@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import { Temporal } from "temporal-polyfill/full";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
+import type { AgentInputRefusalReason } from "@stll/agent-input";
 import { validate as validateCzDic } from "@stll/stdnum/cz/dic";
 import { validate as validateCzIco } from "@stll/stdnum/cz/ico";
 import { validate as validatePlNip } from "@stll/stdnum/pl/nip";
@@ -21,6 +23,7 @@ import { EntityCheckInputError, nowInstant } from "./result.js";
 import type {
   CheckedEntityCheckSubject,
   EntityCheckCancelledError,
+  EntityCheckInput,
   EntityCheckOutcome,
   EntityCheckSource,
   EntityCheckSourceError,
@@ -93,21 +96,39 @@ const ENTITY_CHECKS = {
 
 type InputResult<T> = Result<T, EntityCheckInputError>;
 
-const invalidInput = (message: string) =>
-  Result.err(new EntityCheckInputError({ message }));
+const invalidInput = (
+  message: string,
+  input: EntityCheckInput,
+  reason: AgentInputRefusalReason,
+) => Result.err(new EntityCheckInputError({ message, input, reason }));
 
 // The insolvency service rejects name fragments shorter than two characters.
 const MIN_NAME_LENGTH = 2;
 const MAX_NAME_LENGTH = 100;
 
-const normalizeName = (value: string, label: string): InputResult<string> => {
+const NAME_LABELS = {
+  firstName: "First name",
+  lastName: "Last name",
+} as const;
+
+const normalizeName = (
+  value: string,
+  input: "firstName" | "lastName",
+): InputResult<string> => {
   const collapsed = value.trim().replaceAll(/\s+/gu, " ");
-  return collapsed.length < MIN_NAME_LENGTH ||
+  if (
+    collapsed.length >= MIN_NAME_LENGTH &&
+    collapsed.length <= MAX_NAME_LENGTH
+  ) {
+    return Result.ok(collapsed);
+  }
+  return invalidInput(
+    `${NAME_LABELS[input]} must be ${MIN_NAME_LENGTH} to ${MAX_NAME_LENGTH} characters`,
+    input,
     collapsed.length > MAX_NAME_LENGTH
-    ? invalidInput(
-        `${label} must be ${MIN_NAME_LENGTH} to ${MAX_NAME_LENGTH} characters`,
-      )
-    : Result.ok(collapsed);
+      ? AGENT_INPUT_REFUSAL_REASON.tooLong
+      : AGENT_INPUT_REFUSAL_REASON.outOfRange,
+  );
 };
 
 const normalizeBirthDate = (value: string): InputResult<string> => {
@@ -117,10 +138,18 @@ const normalizeBirthDate = (value: string): InputResult<string> => {
       ).unwrapOr(null)
     : null;
   if (parsed === null) {
-    return invalidInput("Birth date must be an ISO date (YYYY-MM-DD)");
+    return invalidInput(
+      "Birth date must be an ISO date (YYYY-MM-DD)",
+      "birthDate",
+      AGENT_INPUT_REFUSAL_REASON.unrecognized,
+    );
   }
   if (Temporal.PlainDate.compare(parsed, Temporal.Now.plainDateISO()) > 0) {
-    return invalidInput("Birth date cannot be in the future");
+    return invalidInput(
+      "Birth date cannot be in the future",
+      "birthDate",
+      AGENT_INPUT_REFUSAL_REASON.outOfRange,
+    );
   }
   return Result.ok(parsed.toString());
 };
@@ -132,7 +161,11 @@ const COMPANY_ID_NORMALIZERS = {
     const result = validateCzIco(value);
     return result.valid
       ? Result.ok(result.compact)
-      : invalidInput("Company ID must be a valid Czech IČO (8 digits)");
+      : invalidInput(
+          "Company ID must be a valid Czech IČO (8 digits)",
+          "value",
+          AGENT_INPUT_REFUSAL_REASON.unrecognized,
+        );
   },
 } as const satisfies Record<"CZ", (value: string) => InputResult<string>>;
 
@@ -142,7 +175,11 @@ const normalizeCompanyId = (
 ): InputResult<string> =>
   country === "CZ"
     ? COMPANY_ID_NORMALIZERS[country](value)
-    : invalidInput("The Polish VAT status check requires a NIP");
+    : invalidInput(
+        "The Polish VAT status check requires a NIP",
+        "value",
+        AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+      );
 
 // A tax ID in its prefixed form, e.g. CZ89644255. One entry per country, as
 // for company IDs.
@@ -153,13 +190,19 @@ const TAX_ID_NORMALIZERS = {
       ? Result.ok(`CZ${result.compact}`)
       : invalidInput(
           "Tax ID must be a valid Czech DIČ (CZ followed by 8 to 10 digits)",
+          "value",
+          AGENT_INPUT_REFUSAL_REASON.unrecognized,
         );
   },
   PL: (value) => {
     const result = validatePlNip(value.trim().replace(/^PL/iu, ""));
     return result.valid
       ? Result.ok(result.compact)
-      : invalidInput("Tax ID must be a valid Polish NIP (10 digits)");
+      : invalidInput(
+          "Tax ID must be a valid Polish NIP (10 digits)",
+          "value",
+          AGENT_INPUT_REFUSAL_REASON.unrecognized,
+        );
   },
 } as const satisfies Record<
   EntityCheckDescriptor["country"],
@@ -212,8 +255,8 @@ const checkedSubject = (
       case "person": {
         return Result.ok({
           type: "person",
-          firstName: yield* normalizeName(subject.firstName, "First name"),
-          lastName: yield* normalizeName(subject.lastName, "Last name"),
+          firstName: yield* normalizeName(subject.firstName, "firstName"),
+          lastName: yield* normalizeName(subject.lastName, "lastName"),
           birthDate: yield* normalizeBirthDate(subject.birthDate),
         } satisfies CheckedEntityCheckSubject);
       }
@@ -436,7 +479,11 @@ export const runEntityCheck = async ({
 > => {
   if (asOf !== undefined) {
     if (kind !== "pl-vat-status") {
-      return invalidInput("An as-of date is supported only by pl-vat-status");
+      return invalidInput(
+        "An as-of date is supported only by pl-vat-status",
+        "asOf",
+        AGENT_INPUT_REFUSAL_REASON.conflict,
+      );
     }
     const date = /^\d{4}-\d{2}-\d{2}$/u.test(asOf)
       ? Result.try(() => Temporal.PlainDate.from(asOf)).unwrapOr(null)
@@ -450,6 +497,10 @@ export const runEntityCheck = async ({
     ) {
       return invalidInput(
         "Use a valid as-of date (YYYY-MM-DD) through today in Poland",
+        "asOf",
+        date === null
+          ? AGENT_INPUT_REFUSAL_REASON.unrecognized
+          : AGENT_INPUT_REFUSAL_REASON.outOfRange,
       );
     }
   }

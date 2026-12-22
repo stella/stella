@@ -23,14 +23,22 @@ git -C "$repo" worktree add --quiet --detach "$checkout" HEAD
 
 # A fork clone has its submodules; reuse this checkout's copies instead of
 # fetching them again.
-while read -r name path; do
+submodules=""
+if [[ -f "$checkout/.gitmodules" ]]; then
+  # Exit 1 means no submodule is configured; any other failure stops the run.
+  submodules="$(git config --file "$checkout/.gitmodules" --get-regexp '^submodule\..*\.path$')" || {
+    status=$?
+    ((status == 1)) || exit "$status"
+  }
+fi
+while read -r key path; do
+  [[ -n "$key" ]] || continue
+  name="${key#submodule.}"
+  name="${name%.path}"
   if [[ -e "$repo/$path/.git" ]]; then
     git -C "$checkout" config "submodule.$name.url" "$repo/$path"
   fi
-done < <(
-  git -C "$checkout" config --file .gitmodules --get-regexp '^submodule\..*\.path$' |
-    sed -E 's/^submodule\.(.*)\.path (.*)$/\1 \2/'
-)
+done <<< "$submodules"
 git -C "$checkout" -c protocol.file.allow=always submodule update --init --quiet
 
 cd "$checkout"

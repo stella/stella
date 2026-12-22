@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -11,7 +11,6 @@ import {
 } from "@stll/api-contract/sharepoint";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
-import { useKeyedState } from "@stll/ui/effects";
 import { ListItemStatus } from "@stll/ui/list";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -46,7 +45,6 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceMutation } from "@/lib/workspace-realtime";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 import { workspaceMembersOptions } from "@/lib/workspaces/queries/workspace-members";
 
 import {
@@ -60,18 +58,16 @@ import {
 import {
   SHAREPOINT_LINK_ACTION,
   SHAREPOINT_LINK_KEEPING,
-  sharepointCurrentVersion,
   type SharepointLinkAction,
   type SharepointLinkKeeping,
   sharepointLinkSummary,
-  sharepointShownCurrentVersion,
 } from "./sharepoint-link-status.logic";
 import { SharepointSaveDialog } from "./sharepoint-save-dialog";
-import { useSharepointSaveUnderway } from "./sharepoint-save-underway";
 import {
   SHAREPOINT_SAVE_OFFER,
   sharepointSaveOffer,
 } from "./sharepoint-save.logic";
+import { useSettledCurrentVersion } from "./use-settled-current-version";
 import { useSharepointPushAfterPublish } from "./use-sharepoint-push-after-publish";
 
 type SharepointLinkStatusProps = SharepointDocumentRef & {
@@ -154,43 +150,6 @@ const SharepointLinkRead = ({
       view.items satisfies never;
       return panic("Unhandled SharePoint link read");
   }
-};
-
-const READING = "reading";
-
-type SettledCurrentVersionArgs = SharepointDocumentRef & {
-  syncedVersionId: string | null;
-  currentVersionId: string | null;
-};
-
-/**
- * Where the current version stands, as the page may say it. The version
- * history and the link are read separately, so while either is read again
- * one may be newer than the other: a new "not sent" waits for both.
- */
-const useSettledCurrentVersion = ({
-  workspaceId,
-  entityId,
-  syncedVersionId,
-  currentVersionId,
-}: SettledCurrentVersionArgs) => {
-  const saveUnderway = useSharepointSaveUnderway(entityId);
-  const linkReads = useIsFetching({
-    queryKey: sharepointLinkOptions({ workspaceId, entityId }).queryKey,
-  });
-  const versionReads = useIsFetching({
-    queryKey: entitiesKeys.versions(workspaceId, entityId),
-  });
-  const verdict = sharepointCurrentVersion({
-    syncedVersionId,
-    currentVersionId,
-    saveUnderway,
-  });
-  const reading = linkReads + versionReads > 0;
-  // A read starts before its answer changes either side, so the verdict
-  // taken when the key turns to "reading" is the one from before.
-  const [beforeReads] = useKeyedState(reading ? READING : verdict, verdict);
-  return sharepointShownCurrentVersion({ verdict, beforeReads, reading });
 };
 
 /** Saving a document without a link as a new SharePoint or OneDrive file. */

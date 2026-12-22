@@ -62,6 +62,7 @@ const CONSUMERS = {
   "apps/web/src/routes/law/-case-detail.logic.ts": "pages",
   "apps/web/src/components/chat/case-law-open.ts": "pages",
   "apps/web/src/components/chat/chat-decision-citation.tsx": "pages",
+  "apps/web/src/components/chat/source-chips.logic.ts": "pages",
   "apps/web/src/features/statutes/statute-route-resolution.ts": "pages",
   // The iOS app opens decisions as the web's decision pages do.
   "apps/mobile/src/state/case-law.ts": "pages",
@@ -148,6 +149,7 @@ const CONSUMERS = {
   "apps/api/src/mcp/case-law-search-guidance.ts": "mcp",
   "apps/api/src/mcp/case-law-search-input.ts": "mcp",
   "apps/api/src/mcp/case-law-court-catalog-input.ts": "mcp",
+  "apps/api/src/mcp/compat-contract.ts": "mcp",
   "apps/api/src/mcp/compat-corpus.ts": "mcp",
   "apps/api/src/mcp/compat-shared.ts": "mcp",
   "packages/mcp-apps/src/case-law-results/view.tsx": "mcp",

@@ -11,7 +11,7 @@ import { type ReactNode, useState } from "react";
  */
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
@@ -37,11 +37,16 @@ import { FieldValueSelect } from "@/components/workspaces/field-value-select";
 import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workflow";
 import { commitIntFieldDraft } from "@/components/workspaces/int-field-draft.logic";
 import { HighlightedText } from "@/components/workspaces/table/find-highlight";
+import {
+  isCurrentStorageOwner,
+  storageOwner,
+} from "@/lib/account/user-scoped-storage";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { keepKeyPressLocal } from "@/lib/hotkeys";
+import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import { toSafeId } from "@/lib/safe-id";
 import type {
   EntityKind,
@@ -135,6 +140,7 @@ export const EditableField = ({
 
   return (
     <InlineEditor
+      key={`${workspaceId}:${entityId}:${propertyId}`}
       content={content}
       displayVariant={resolvedDisplayVariant}
       entityId={entityId}
@@ -168,13 +174,24 @@ type InlineEditorProps = {
   onManualSave: InlineEditorOnManualSave;
 };
 
+// Mutation-cache variables are unknown. A nominal write keeps null (clear)
+// distinct from no pending write, without trusting arbitrary cached data.
+class FieldWrite {
+  readonly owner = storageOwner();
+  readonly content: EditableFieldContent | null;
+
+  constructor(content: EditableFieldContent | null) {
+    this.content = content;
+  }
+}
+
 const InlineEditor = ({
   workspaceId,
   entityId,
   entityKind,
   propertyId,
   property,
-  content,
+  content: stored,
   type,
   displayVariant,
   showDateIcon,
@@ -185,8 +202,28 @@ const InlineEditor = ({
   const queryClient = useQueryClient();
   const startWorkflow = useStartWorkflow(workspaceId);
 
+  const key = `field:${workspaceId}:${entityId}:${propertyId}`;
+  const mutationKey = [key];
+  // A virtualized row may remount or the same field may open in a second
+  // view. Compare the next edit with the latest submitted replacement.
+  const pending = useObservedMutationState({
+    filters: { mutationKey, status: "pending" },
+    select: ({ variables }) => {
+      if (!(variables instanceof FieldWrite)) {
+        return panic("Unexpected inline field write");
+      }
+      return isCurrentStorageOwner(variables.owner) ? variables : undefined;
+    },
+  }).findLast((write) => write !== undefined);
+  const content = pending ? (pending.content ?? undefined) : stored;
+
   const upsertField = useMutation({
-    mutationFn: async (newContent: EditableFieldContent | null) => {
+    mutationKey,
+    scope: { id: key },
+    mutationFn: async ({ owner, content: newContent }: FieldWrite) => {
+      if (!isCurrentStorageOwner(owner)) {
+        return;
+      }
       const response = await api
         .fields({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .post({
@@ -194,15 +231,25 @@ const InlineEditor = ({
           entityId: toSafeId<"entity">(entityId),
           content: newContent,
         });
-      return unwrapApiResponse(response);
+      unwrapApiResponse(response);
     },
-    onSuccess: () => {
-      detached(
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
-        }),
-        "editable-field.invalidate",
-      );
+    onSettled: async (_data, _error, write) => {
+      if (
+        !isCurrentStorageOwner(write.owner) ||
+        queryClient.isMutating({ mutationKey }) > 1
+      ) {
+        return;
+      }
+      // A refused or lost response can follow an earlier successful edit.
+      // Keep the latest write pending until active readers refresh.
+      await queryClient.invalidateQueries({
+        queryKey: entitiesKeys.all(workspaceId),
+      });
+    },
+    onSuccess: (_data, { owner }) => {
+      if (!isCurrentStorageOwner(owner)) {
+        return;
+      }
       // Manual edit on an AI-extraction cell should latch the
       // cell so the next workflow sweep doesn't overwrite what
       // the user just wrote. Manual-input cells pass no callback
@@ -219,13 +266,15 @@ const InlineEditor = ({
         "editable-field.start-workflow",
       );
     },
-    onError: (error) => {
-      notifyUserError(error, t("errors.actionFailed"));
+    onError: (error, { owner }) => {
+      if (isCurrentStorageOwner(owner)) {
+        notifyUserError(error, t("errors.actionFailed"));
+      }
     },
   });
 
   const save = (newContent: EditableFieldContent | null) => {
-    upsertField.mutate(newContent);
+    upsertField.mutate(new FieldWrite(newContent));
   };
 
   if (type === "text") {
@@ -233,6 +282,11 @@ const InlineEditor = ({
       <InlineTextEditor
         displayVariant={displayVariant}
         loadValue={async () => {
+          if (pending) {
+            return pending.content?.type === "text"
+              ? pending.content.value
+              : "";
+          }
           const entity = await queryClient.query(
             entityOptions(workspaceId, entityId),
           );
@@ -534,25 +588,40 @@ const InlineTextEditor = ({
         data-open-expanded-cell
         disabled={state.status === "loading"}
         disabledReason={t("common.loading")}
+        onBlur={() => {
+          setState((current) =>
+            current.status === "loading" ? { status: "display" } : current,
+          );
+        }}
         onClick={(event) => {
           if (stopPropagation) {
             event.stopPropagation();
           }
-          setState({ status: "loading" });
-          detached(
-            Result.tryPromise(loadValue).then((result) => {
-              if (result.isErr()) {
-                onLoadError(result.error);
-                return setState({ status: "display" });
+          // Pointer clicks do not focus buttons in every browser. Leaving
+          // this trigger must retire its request before autofocus can commit
+          // a different cell's unfinished draft.
+          event.currentTarget.focus({ preventScroll: true });
+          const loading = { status: "loading" } as const;
+          setState(loading);
+          const open = async () => {
+            const result = await Result.tryPromise(loadValue);
+            if (result.isErr()) {
+              onLoadError(result.error);
+            }
+            setState((current) => {
+              if (current !== loading) {
+                return current;
               }
-              return setState({
-                status: "editing",
-                draft: result.value,
-                originalValue: result.value,
-              });
-            }),
-            "editable-field.load-text",
-          );
+              return result.isErr()
+                ? { status: "display" }
+                : {
+                    status: "editing",
+                    draft: result.value,
+                    originalValue: result.value,
+                  };
+            });
+          };
+          detached(open(), "editable-field.load-text");
         }}
         onKeyDown={(event) => {
           if (stopPropagation) {

@@ -2,7 +2,6 @@ import { Fragment, type ReactNode, useRef, useState } from "react";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import {
@@ -15,6 +14,7 @@ import {
 import { Button } from "@stll/ui/button";
 import { DialogPanel } from "@stll/ui/dialog";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { useDebouncedCallback } from "@stll/ui/effects";
 import {
   ChevronRightIcon,
   GlobeIcon,

@@ -29,11 +29,13 @@ const config = {
 
 const renameEntity = createSafeHandler(
   config,
-  async function* ({ safeDb, workspaceId, body, recordAuditEvent }) {
+  async function* ({ safeDb, workspaceId, body, recordAuditEvent, session }) {
     return yield* renameEntityHandler({
       safeDb,
       workspaceId,
       recordAuditEvent,
+      requiredKind:
+        session.grantedScopes === undefined ? undefined : "document",
       body,
     });
   },

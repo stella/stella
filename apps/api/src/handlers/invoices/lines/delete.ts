@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import { pushEach } from "@stll/collections";
 import type { InvoiceTotals } from "@stll/invoicing";
 import { withBillingRead } from "@stll/permissions";
 
@@ -168,8 +169,9 @@ const deleteInvoiceLine = createSafeHandler(
                 ),
               )
               .returning({ id: timeEntries.id });
-            events.push(
-              ...released.map((row) => ({
+            pushEach(
+              events,
+              released.map((row) => ({
                 action: AUDIT_ACTION.UPDATE,
                 resourceType: AUDIT_RESOURCE_TYPE.TIME_ENTRY,
                 resourceId: row.id,
@@ -199,8 +201,9 @@ const deleteInvoiceLine = createSafeHandler(
                 ),
               )
               .returning({ id: expenses.id });
-            events.push(
-              ...released.map((row) => ({
+            pushEach(
+              events,
+              released.map((row) => ({
                 action: AUDIT_ACTION.UPDATE,
                 resourceType: AUDIT_RESOURCE_TYPE.EXPENSE,
                 resourceId: row.id,

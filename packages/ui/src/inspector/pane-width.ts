@@ -101,15 +101,11 @@ export const resolveInspectorPaneMaxWidth = ({
     return INSPECTOR_PANE_MIN_WIDTH;
   }
 
-  return Math.max(
-    INSPECTOR_PANE_MIN_WIDTH,
-    Math.min(
-      INSPECTOR_PANE_MAX_WIDTH,
-      ...paneCeilingOffsets(sidebarWidth).map(
-        (offset) => viewportWidth - offset,
-      ),
-    ),
-  );
+  let ceiling = INSPECTOR_PANE_MAX_WIDTH;
+  for (const offset of paneCeilingOffsets(sidebarWidth)) {
+    ceiling = Math.min(ceiling, viewportWidth - offset);
+  }
+  return Math.max(INSPECTOR_PANE_MIN_WIDTH, ceiling);
 };
 
 /**

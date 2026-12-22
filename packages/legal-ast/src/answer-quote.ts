@@ -121,8 +121,15 @@ export const locateQuoteInBlocks = (
   for (const piece of pieces) {
     let match:
       { block: Block | undefined; end: number; runIndex: number } | undefined;
-    for (const [offset, candidate] of runs.slice(runIndex).entries()) {
-      const candidateIndex = runIndex + offset;
+    for (
+      let candidateIndex = runIndex;
+      candidateIndex < runs.length;
+      candidateIndex += 1
+    ) {
+      const candidate = runs[candidateIndex];
+      if (candidate === undefined) {
+        continue;
+      }
       const candidateFrom = candidateIndex === runIndex ? from : 0;
       const span = locateQuote(candidate.text, piece, candidateFrom);
       // `locateQuote` only prefers an occurrence after `from` and falls back

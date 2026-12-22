@@ -4,9 +4,30 @@ import { panic, Result, TaggedError } from "better-result";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import ts from "typescript6";
+import * as ts from "tsrs/ast";
+import * as factory from "tsrs/ast/factory";
+import {
+  API,
+  type Checker,
+  type Diagnostic,
+  EmitFlags,
+  formatDiagnostics as formatTsDiagnostics,
+  formatDiagnosticsWithColorAndContext,
+  JsxEmit,
+  ModuleKind,
+  ModuleResolutionKind,
+  type Program,
+  type RawCompilerOptions,
+  ScriptTarget,
+  SignatureKind,
+  type Symbol as CompilerSymbol,
+  SymbolFlags,
+  type Type,
+  TypeFlags,
+} from "tsrs/async";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import { parseChangesetEntry, parseChangesetReleases } from "./changeset-entry";
@@ -22,7 +43,10 @@ import {
   withGenericTypeProbes,
 } from "./package-api-compatibility";
 import { hasRuntimeExport } from "./package-api-export-space";
-import { createSignatureInputComparison } from "./package-api-signature-comparison";
+import {
+  createSignatureInputComparison,
+  type OpenedDeclarationProgram,
+} from "./package-api-signature-comparison";
 import { ALL_PACKAGE_ORDER } from "./publish-packages";
 
 // This module is the check under the offline network preload: it spawns
@@ -67,63 +91,36 @@ const declarationPath = (file: string): string => {
     .replace(/\.tsx?$/u, ".d.ts");
 };
 
-const compilerOptions: ts.CompilerOptions = {
-  target: ts.ScriptTarget.ESNext,
-  module: ts.ModuleKind.ESNext,
-  moduleResolution: ts.ModuleResolutionKind.Bundler,
-  jsx: ts.JsxEmit.ReactJSX,
+const compilerOptions: RawCompilerOptions = {
+  target: ScriptTarget.ESNext,
+  module: ModuleKind.ESNext,
+  moduleResolution: ModuleResolutionKind.Bundler,
+  jsx: JsxEmit.ReactJSX,
   strict: true,
   skipLibCheck: true,
-  esModuleInterop: true,
   resolveJsonModule: true,
   preserveSymlinks: true,
   declaration: true,
   emitDeclarationOnly: true,
+  removeComments: true,
   noEmitOnError: false,
   types: ["bun-types"],
 };
 
-/**
- * Installed declarations parsed once per process. Every report and declaration
- * program reads the same TypeScript libraries and dependency types, which do
- * not change while a check runs, under the one `compilerOptions`; package
- * sources outside `node_modules` are always read fresh.
- */
-const installedSourceFiles = new Map<string, ts.SourceFile>();
 const INSTALLED_PATH = `${path.sep}node_modules${path.sep}`;
 
-const compilerHost = (): ts.CompilerHost => {
-  const host = ts.createCompilerHost(compilerOptions);
-  const parse = host.getSourceFile.bind(host);
-  host.getSourceFile = (fileName, languageVersion, onError, shouldCreate) => {
-    if (!fileName.includes(INSTALLED_PATH)) {
-      return parse(fileName, languageVersion, onError, shouldCreate);
-    }
-    const cached = installedSourceFiles.get(fileName);
-    if (cached !== undefined) {
-      return cached;
-    }
-    const parsed = parse(fileName, languageVersion, onError, shouldCreate);
-    if (parsed !== undefined) {
-      installedSourceFiles.set(fileName, parsed);
-    }
-    return parsed;
-  };
-  return host;
-};
-
-const hasSymbolFlag = (symbol: ts.Symbol, flag: ts.SymbolFlags): boolean =>
+const hasSymbolFlag = (symbol: CompilerSymbol, flag: SymbolFlags): boolean =>
   hasTypeScriptFlag(symbol.flags, flag);
 
-const symbolKind = (symbol: ts.Symbol): string => {
+const symbolKind = (symbol: CompilerSymbol): string => {
   const kinds = [
-    [ts.SymbolFlags.Function, "function"],
-    [ts.SymbolFlags.Class, "class"],
-    [ts.SymbolFlags.Interface, "interface"],
-    [ts.SymbolFlags.TypeAlias, "type"],
-    [ts.SymbolFlags.Enum, "enum"],
-    [ts.SymbolFlags.Module, "namespace"],
-    [ts.SymbolFlags.Variable, "variable"],
+    [SymbolFlags.Function, "function"],
+    [SymbolFlags.Class, "class"],
+    [SymbolFlags.Interface, "interface"],
+    [SymbolFlags.TypeAlias, "type"],
+    [SymbolFlags.Enum, "enum"],
+    [SymbolFlags.Module, "namespace"],
+    [SymbolFlags.Variable, "variable"],
   ] as const;
   const matched = kinds
     .filter(([flag]) => hasSymbolFlag(symbol, flag))
@@ -134,8 +131,8 @@ const symbolKind = (symbol: ts.Symbol): string => {
   return matched.join("+");
 };
 
-const formatDiagnostics = (diagnostics: readonly ts.Diagnostic[]): string =>
-  ts.formatDiagnostics(diagnostics, {
+const formatDiagnostics = (diagnostics: readonly Diagnostic[]): string =>
+  formatTsDiagnostics(diagnostics, {
     getCanonicalFileName: (file) => file,
     getCurrentDirectory: () => ROOT,
     getNewLine: () => "\n",
@@ -147,67 +144,65 @@ const formatDiagnostics = (diagnostics: readonly ts.Diagnostic[]): string =>
  * JSX props). They are the environment its declarations type-check in, so
  * every declaration program loads them from the package.
  */
-const ambientDeclarationFiles = (packageDir: string): string[] => {
+const ambientDeclarationFiles = async (
+  api: API,
+  packageDir: string,
+): Promise<string[]> => {
   const configFile = path.join(packageDir, "tsconfig.json");
   if (!existsSync(configFile)) {
     return [];
   }
-  const parsed = ts.getParsedCommandLineOfConfigFile(
-    configFile,
-    {},
-    {
-      ...ts.sys,
-      onUnRecoverableConfigFileDiagnostic: (diagnostic) =>
-        fail(formatDiagnostics([diagnostic])),
-    },
-  );
-  return (parsed?.fileNames ?? [])
-    .filter(
-      (file) =>
-        /\.d\.[cm]?ts$/u.test(file) &&
-        !file.includes(INSTALLED_PATH) &&
-        !ts.isExternalModule(
-          ts.createSourceFile(
-            file,
-            readFileSync(file, "utf-8"),
-            ts.ScriptTarget.Latest,
-          ),
-        ),
-    )
-    .toSorted(compareCodeUnit);
+  const parsed = await api.parseConfigFile(configFile);
+  if (parsed.errors.length > 0) {
+    fail(formatDiagnostics(parsed.errors));
+  }
+  const ambient: string[] = [];
+  for (const file of parsed.fileNames) {
+    if (!/\.d\.[cm]?ts$/u.test(file) || file.includes(INSTALLED_PATH)) {
+      continue;
+    }
+    const retained = await api.createSourceFile(
+      file,
+      readFileSync(file, "utf-8"),
+    );
+    try {
+      if (!ts.isExternalModule(retained.sourceFile)) {
+        ambient.push(file);
+      }
+    } finally {
+      await retained.dispose();
+    }
+  }
+  return ambient.toSorted(compareCodeUnit);
 };
 
-const declarationProgram = (
+const declarationProgram = async (
+  api: API,
   files: Map<string, string>,
   rootNames: string[],
   packageDir: string,
-): ts.Program => {
-  const host = compilerHost();
-  const originalRead = host.readFile.bind(host);
-  const originalExists = host.fileExists.bind(host);
-  const originalDirectoryExists = host.directoryExists?.bind(host);
-  const directories = new Set<string>();
-  for (const file of files.keys()) {
-    let directory = path.dirname(file);
-    while (!directories.has(directory)) {
-      directories.add(directory);
-      const parent = path.dirname(directory);
-      if (parent === directory) {
-        break;
-      }
-      directory = parent;
-    }
-  }
-  host.readFile = (file) => files.get(file) ?? originalRead(file);
-  host.fileExists = (file) => files.has(file) || originalExists(file);
-  host.directoryExists = (directory) =>
-    directories.has(directory) ||
-    (originalDirectoryExists?.(directory) ?? false);
-  return ts.createProgram({
-    rootNames: [...rootNames, ...ambientDeclarationFiles(packageDir)],
-    options: { ...compilerOptions, skipLibCheck: false },
-    host,
+): Promise<OpenedDeclarationProgram> => {
+  const snapshot = await api.createSnapshot({
+    fileSystem: { kind: "layer", files: Object.fromEntries(files) },
+    createPrograms: [
+      {
+        rootFiles: [
+          ...rootNames,
+          ...(await ambientDeclarationFiles(api, packageDir)),
+        ],
+        compilerOptions: { ...compilerOptions, skipLibCheck: false },
+      },
+    ],
   });
+  const program = snapshot.operation.createdPrograms[0];
+  const { checker } = program.getProject();
+  return {
+    program,
+    checker,
+    dispose: async () => {
+      await snapshot.dispose();
+    },
+  };
 };
 
 /**
@@ -215,11 +210,11 @@ const declarationProgram = (
  * unresolvable reference its error type, which is assignable both ways and has
  * no members, so a break behind it would compare as compatible.
  */
-const assertResolvableDeclarations = (
-  program: ts.Program,
-  source: ts.SourceFile,
-): void => {
-  const diagnostics = program.getSemanticDiagnostics(source);
+const assertResolvableDeclarations = async (
+  program: Program,
+  fileName: string,
+): Promise<void> => {
+  const diagnostics = await program.getSemanticDiagnostics(fileName);
   if (diagnostics.length > 0) {
     fail(formatDiagnostics(diagnostics));
   }
@@ -227,26 +222,32 @@ const assertResolvableDeclarations = (
 
 // A declaration file without explicit exports exports every declaration,
 // including the generic type probes the comparison adds.
-const publicExports = (symbols: readonly ts.Symbol[]): ts.Symbol[] =>
+const publicExports = (symbols: readonly CompilerSymbol[]): CompilerSymbol[] =>
   symbols.filter(({ name }) => !isGenericTypeProbeName(name));
 
-const exportedSymbols = (program: ts.Program, file: string): ts.Symbol[] => {
-  const source = program.getSourceFile(file);
+const exportedSymbols = async (
+  program: Program,
+  checker: Checker,
+  file: string,
+): Promise<CompilerSymbol[]> => {
+  const source = await program.getSourceFile(file);
   if (source === undefined) {
     return fail(`Public entrypoint not found: ${file}`);
   }
-  const checker = program.getTypeChecker();
-  const module = checker.getSymbolAtLocation(source);
+  const module = await checker.getSymbolAtLocation(source);
   if (module === undefined) {
     return fail(`Public entrypoint is not a module: ${file}`);
   }
-  return publicExports(checker.getExportsOfModule(module)).toSorted((a, b) =>
-    compareCodeUnit(a.name, b.name),
+  return publicExports(await checker.getExportsOfModule(module)).toSorted(
+    (a, b) => compareCodeUnit(a.name, b.name),
   );
 };
 
-const unalias = (checker: ts.TypeChecker, symbol: ts.Symbol): ts.Symbol =>
-  hasSymbolFlag(symbol, ts.SymbolFlags.Alias)
+const unalias = async (
+  checker: Checker,
+  symbol: CompilerSymbol,
+): Promise<CompilerSymbol> =>
+  hasSymbolFlag(symbol, SymbolFlags.Alias)
     ? checker.getAliasedSymbol(symbol)
     : symbol;
 
@@ -310,11 +311,6 @@ export const resolvingExportKey = (
   return best;
 };
 
-const declarationPrinter = ts.createPrinter({
-  removeComments: true,
-  newLine: ts.NewLineKind.LineFeed,
-});
-
 /**
  * Prints a declaration file with every union's members sorted by their
  * printed text, and every type literal's property signatures sorted by name.
@@ -326,37 +322,46 @@ const declarationPrinter = ts.createPrinter({
  * members keep their order: TypeScript preserves their source order, and it
  * decides which signature a call resolves to.
  */
-export const printCanonicalDeclaration = (
+export const printCanonicalDeclaration = async (
   fileName: string,
   contents: string,
-): string => {
-  const source = ts.createSourceFile(
-    fileName,
-    contents,
-    ts.ScriptTarget.Latest,
-    true,
-  );
-  const printed = (node: ts.Node): string =>
-    declarationPrinter.printNode(ts.EmitHint.Unspecified, node, source);
-  // Each node is printed once, not once per comparison.
-  const sortedByText = <T extends ts.Node>(
-    nodes: readonly T[],
-    key: (node: T) => ts.Node,
-  ): T[] =>
-    nodes
-      .map((node) => ({ node, text: printed(key(node)) }))
-      .toSorted((a, b) => compareCodeUnit(a.text, b.text))
-      .map(({ node }) => node);
-  const transformed = ts.transform(source, [
-    (context) => {
-      const visit: ts.Visitor = (node) => {
-        const visited = ts.visitEachChild(node, visit, context);
+  client?: API,
+): Promise<string> => {
+  const run = async (api: API): Promise<string> => {
+    const retained = await api.createSourceFile(fileName, contents);
+    try {
+      const source = retained.sourceFile;
+      const rewrite = async (current: ts.Node): Promise<ts.Node> => {
+        const replacements = new Map<ts.Node, ts.Node>();
+        const children: ts.Node[] = [];
+        current.forEachChild((child) => {
+          children.push(child);
+        });
+        for (const child of children) {
+          const next = await rewrite(child);
+          if (next !== child) {
+            replacements.set(child, next);
+          }
+        }
+        const visited =
+          replacements.size === 0
+            ? current
+            : ts.visitEachChild(
+                current,
+                (child) => replacements.get(child) ?? child,
+              );
         if (ts.isUnionTypeNode(visited)) {
-          return ts.factory.updateUnionTypeNode(
+          const keyed = await Promise.all(
+            visited.types.map(async (type) => ({
+              node: type,
+              text: await api.printer.printNode(type),
+            })),
+          );
+          return factory.updateUnionTypeNode(
             visited,
-            ts.factory.createNodeArray(
-              sortedByText(visited.types, (type) => type),
-            ),
+            keyed
+              .toSorted((a, b) => compareCodeUnit(a.text, b.text))
+              .map(({ node: item }) => item),
           );
         }
         if (!ts.isTypeLiteralNode(visited)) {
@@ -364,36 +369,110 @@ export const printCanonicalDeclaration = (
         }
         // Properties fill the positions properties held; call, construct,
         // index and method signatures stay where they were.
-        const properties = sortedByText(
-          visited.members.filter(ts.isPropertySignature),
-          ({ name }) => name,
-        ).values();
-        return ts.factory.updateTypeLiteralNode(
+        const properties = (
+          await Promise.all(
+            visited.members
+              .filter(ts.isPropertySignatureDeclaration)
+              .map(async (property) => ({
+                node: property,
+                text: await api.printer.printNode(property.name),
+              })),
+          )
+        )
+          .toSorted((a, b) => compareCodeUnit(a.text, b.text))
+          .map(({ node: property }) => property)
+          .values();
+        return factory.updateTypeLiteralNode(
           visited,
-          ts.factory.createNodeArray(
-            visited.members.map((member) =>
-              ts.isPropertySignature(member)
-                ? (properties.next().value ??
-                  panic("Type literal properties changed while sorting"))
-                : member,
-            ),
+          visited.members.map((member) =>
+            ts.isPropertySignatureDeclaration(member)
+              ? (properties.next().value ??
+                panic("Type literal properties changed while sorting"))
+              : member,
           ),
         );
       };
-      return (node) =>
-        ts.visitNode(node, visit, ts.isSourceFile) ??
+      const result = await rewrite(source);
+      if (!ts.isSourceFile(result)) {
         panic("Declaration canonicalisation lost its source");
-    },
-  ]);
-  const result =
-    transformed.transformed.at(0) ??
-    panic("Declaration canonicalisation produced no source");
-  const text = declarationPrinter.printFile(result);
-  transformed.dispose();
-  return text;
+      }
+      const emitContext = api.printer.createEmitContext();
+      emitContext.setEmitFlags(result, EmitFlags.NoNestedComments);
+      emitContext.suppressLeadingAndTrailingComments(result);
+      return await api.printer.printFile(result, { emitContext });
+    } finally {
+      await retained.dispose();
+    }
+  };
+  if (client !== undefined) {
+    return run(client);
+  }
+  const owned = new API();
+  try {
+    return await run(owned);
+  } finally {
+    await owned.close();
+  }
 };
 
-export const generateApiReport = (packageDir: string): ApiReport => {
+const emitPackageDeclarations = async (
+  api: API,
+  program: Program,
+  packageDir: string,
+): Promise<Map<string, string>> => {
+  const declarations = new Map<string, string>();
+  for (const fileName of (await program.getSourceFileNames()).toSorted(
+    compareCodeUnit,
+  )) {
+    const relative = repoRelativePath(packageDir, fileName);
+    if (relative.startsWith("..") || relative.includes("node_modules")) {
+      continue;
+    }
+    const source = await program.getSourceFile(fileName);
+    if (source === undefined) {
+      continue;
+    }
+    if (source.isDeclarationFile) {
+      declarations.set(
+        `./${relative}`,
+        await printCanonicalDeclaration(source.fileName, source.text, api),
+      );
+      continue;
+    }
+    if (relative.endsWith(".json")) {
+      declarations.set(
+        `./${relative}`,
+        `${JSON.stringify(JSON.parse(source.text))}\n`,
+      );
+      continue;
+    }
+    const result = await program.getDeclarationEmit([fileName]);
+    if (result.emitSkipped || result.diagnostics.length > 0) {
+      return fail(
+        formatDiagnosticsWithColorAndContext(result.diagnostics, {
+          getCanonicalFileName: (file) => file,
+          getCurrentDirectory: () => packageDir,
+          getNewLine: () => "\n",
+        }),
+      );
+    }
+    for (const [emittedFile, output] of result.outputFiles) {
+      if (!/\.d\.[cm]?ts$/u.test(emittedFile)) {
+        continue;
+      }
+      declarations.set(
+        `./${declarationPath(relative)}`,
+        await printCanonicalDeclaration(emittedFile, output.text, api),
+      );
+    }
+  }
+  return declarations;
+};
+
+export const generateApiReport = async (
+  packageDir: string,
+  client?: API,
+): Promise<ApiReport> => {
   const manifest: unknown = JSON.parse(
     readFileSync(path.join(packageDir, "package.json"), "utf-8"),
   );
@@ -457,136 +536,128 @@ export const generateApiReport = (packageDir: string): ApiReport => {
   const moduleTargets = expanded.filter(({ target }) =>
     /\.(?:tsx?|mts|cts)$/u.test(target),
   );
-  const program = ts.createProgram({
-    rootNames: moduleTargets.map(({ target }) =>
-      path.resolve(packageDir, target),
-    ),
-    options: compilerOptions,
-    host: compilerHost(),
-  });
-  const checker = program.getTypeChecker();
-  const entrypoints = new Map<string, ApiEntrypoint>();
-  for (const { key, target } of expanded.toSorted((a, b) =>
-    compareCodeUnit(a.key, b.key),
-  )) {
-    if (target.includes("*")) {
-      entrypoints.set(key, {
-        type: "asset",
-        target,
-        files: patternMatches(key, target).map(({ file }) => file),
-      });
-      continue;
-    }
-    if (!existsSync(path.resolve(packageDir, target))) {
-      return fail(`Public export ${key} does not exist: ${target}`);
-    }
-    if (/\.(?:[cm]?js|jsx)$/u.test(target)) {
-      return fail(
-        `Code export ${key} must target TypeScript declarations: ${target}`,
-      );
-    }
-    if (!/\.(?:tsx?|mts|cts)$/u.test(target)) {
-      entrypoints.set(key, { type: "asset", target, files: [target] });
-      continue;
-    }
-    entrypoints.set(key, {
-      type: "module",
-      file: declarationPath(target),
-      exports: exportedSymbols(program, path.resolve(packageDir, target)).map(
-        (symbol) => {
-          const resolved = unalias(checker, symbol);
+  const owned = client === undefined ? new API({ cwd: packageDir }) : undefined;
+  const api = client ?? owned;
+  if (api === undefined) {
+    return panic("Missing API client");
+  }
+  try {
+    const programSnapshot = await api.createSnapshot({
+      createPrograms: [
+        {
+          rootFiles: moduleTargets.map(({ target }) =>
+            path.resolve(packageDir, target),
+          ),
+          compilerOptions,
+        },
+      ],
+    });
+    try {
+      const program = programSnapshot.operation.createdPrograms[0];
+      const { checker } = program.getProject();
+      const entrypoints = new Map<string, ApiEntrypoint>();
+      for (const { key, target } of expanded.toSorted((a, b) =>
+        compareCodeUnit(a.key, b.key),
+      )) {
+        if (target.includes("*")) {
+          entrypoints.set(key, {
+            type: "asset",
+            target,
+            files: patternMatches(key, target).map(({ file }) => file),
+          });
+          continue;
+        }
+        if (!existsSync(path.resolve(packageDir, target))) {
+          return fail(`Public export ${key} does not exist: ${target}`);
+        }
+        if (/\.(?:[cm]?js|jsx)$/u.test(target)) {
+          return fail(
+            `Code export ${key} must target TypeScript declarations: ${target}`,
+          );
+        }
+        if (!/\.(?:tsx?|mts|cts)$/u.test(target)) {
+          entrypoints.set(key, { type: "asset", target, files: [target] });
+          continue;
+        }
+        const exportedList: ExportedName[] = [];
+        for (const symbol of await exportedSymbols(
+          program,
+          checker,
+          path.resolve(packageDir, target),
+        )) {
+          const resolved = await unalias(checker, symbol);
           const value =
-            hasSymbolFlag(resolved, ts.SymbolFlags.Value) &&
-            hasRuntimeExport({
+            hasSymbolFlag(resolved, SymbolFlags.Value) &&
+            (await hasRuntimeExport({
               program,
+              checker,
               file: path.resolve(packageDir, target),
               name: symbol.name,
-            });
+            }));
           let space: ExportedName["space"] = "type";
           if (value) {
-            space = hasSymbolFlag(resolved, ts.SymbolFlags.Type)
+            space = hasSymbolFlag(resolved, SymbolFlags.Type)
               ? "type+value"
               : "value";
           }
-          return { name: symbol.name, kind: symbolKind(resolved), space };
-        },
-      ),
-    });
-  }
-  const declarations = new Map<string, string>();
-  for (const source of program
-    .getSourceFiles()
-    .toSorted((a, b) => compareCodeUnit(a.fileName, b.fileName))) {
-    const relative = repoRelativePath(packageDir, source.fileName);
-    if (relative.startsWith("..") || relative.includes("node_modules")) {
-      continue;
-    }
-    if (source.isDeclarationFile) {
-      declarations.set(
-        `./${relative}`,
-        printCanonicalDeclaration(source.fileName, source.text),
-      );
-      continue;
-    }
-    if (relative.endsWith(".json")) {
-      declarations.set(
-        `./${relative}`,
-        `${JSON.stringify(JSON.parse(source.text))}\n`,
-      );
-      continue;
-    }
-    const result = program.emit(
-      source,
-      (file, contents) => {
-        if (!/\.d\.[cm]?ts$/u.test(file)) {
-          return;
+          exportedList.push({
+            name: symbol.name,
+            kind: symbolKind(resolved),
+            space,
+          });
         }
-        declarations.set(
-          `./${declarationPath(relative)}`,
-          printCanonicalDeclaration(file, contents),
-        );
-      },
-      undefined,
-      true,
-    );
-    if (result.emitSkipped || result.diagnostics.length > 0) {
-      return fail(
-        ts.formatDiagnosticsWithColorAndContext(result.diagnostics, {
-          getCanonicalFileName: (file) => file,
-          getCurrentDirectory: () => packageDir,
-          getNewLine: () => "\n",
-        }),
+        entrypoints.set(key, {
+          type: "module",
+          file: declarationPath(target),
+          exports: exportedList,
+        });
+      }
+      const declarations = await emitPackageDeclarations(
+        api,
+        program,
+        packageDir,
       );
+      const snapshotRoot = path.join(packageDir, "__api_snapshot__");
+      const files = new Map(
+        [...declarations].map(([file, contents]) => [
+          path.resolve(snapshotRoot, file),
+          contents,
+        ]),
+      );
+      const roots = [...entrypoints.values()].flatMap((entry) =>
+        entry.type === "module" ? [path.resolve(snapshotRoot, entry.file)] : [],
+      );
+      const surface = await declarationProgram(api, files, roots, packageDir);
+      try {
+        const reachable = new Set<string>(
+          await surface.program.getSourceFileNames(),
+        );
+        const publicDeclarations = [...declarations].filter(([file]) =>
+          reachable.has(path.resolve(snapshotRoot, file)),
+        );
+        for (const [file] of publicDeclarations) {
+          const declarationPathResolved = path.resolve(snapshotRoot, file);
+          if (reachable.has(declarationPathResolved)) {
+            await assertResolvableDeclarations(
+              surface.program,
+              declarationPathResolved,
+            );
+          }
+        }
+        return {
+          package: manifest.name,
+          entrypoints: Object.fromEntries(entrypoints),
+          declarations: Object.fromEntries(publicDeclarations),
+        };
+      } finally {
+        await surface.dispose();
+      }
+    } finally {
+      await programSnapshot.dispose();
     }
+  } finally {
+    await owned?.close();
   }
-  const snapshotRoot = path.join(packageDir, "__api_snapshot__");
-  const files = new Map(
-    [...declarations].map(([file, contents]) => [
-      path.resolve(snapshotRoot, file),
-      contents,
-    ]),
-  );
-  const roots = [...entrypoints.values()].flatMap((entry) =>
-    entry.type === "module" ? [path.resolve(snapshotRoot, entry.file)] : [],
-  );
-  const surface = declarationProgram(files, roots, packageDir);
-  const reachable = new Set(
-    surface.getSourceFiles().map(({ fileName }) => fileName),
-  );
-  const publicDeclarations = [...declarations].filter(([file]) =>
-    reachable.has(path.resolve(snapshotRoot, file)),
-  );
-  for (const [file] of publicDeclarations) {
-    const declaration = surface.getSourceFile(path.resolve(snapshotRoot, file));
-    if (declaration !== undefined) {
-      assertResolvableDeclarations(surface, declaration);
-    }
-  }
-  return {
-    package: manifest.name,
-    entrypoints: Object.fromEntries(entrypoints),
-    declarations: Object.fromEntries(publicDeclarations),
-  };
 };
 
 const hasModifierFlag = (
@@ -594,17 +665,28 @@ const hasModifierFlag = (
   flag: ts.ModifierFlags,
 ): boolean => hasTypeScriptFlag(ts.getCombinedModifierFlags(declaration), flag);
 
-const isNonPublicMember = (member: ts.Symbol): boolean =>
+const resolvedDeclarations = async (
+  symbol: CompilerSymbol,
+): Promise<ts.Declaration[]> =>
+  (
+    await Promise.all(
+      symbol.declarations.map(async (handle) => handle.resolve()),
+    )
+  ).filter(
+    (declaration): declaration is ts.Declaration => declaration !== undefined,
+  );
+
+const isNonPublicMember = async (member: CompilerSymbol): Promise<boolean> =>
   member.name.startsWith("#") ||
   member.name.startsWith("__#") ||
-  (member.declarations ?? []).some(
+  (await resolvedDeclarations(member)).some(
     (declaration) =>
       hasModifierFlag(declaration, ts.ModifierFlags.Private) ||
       hasModifierFlag(declaration, ts.ModifierFlags.Protected),
   );
 
-const isReadonlyMember = (member: ts.Symbol): boolean => {
-  const declarations = member.declarations ?? [];
+const isReadonlyMember = async (member: CompilerSymbol): Promise<boolean> => {
+  const declarations = await resolvedDeclarations(member);
   return (
     declarations.some((declaration) =>
       hasModifierFlag(declaration, ts.ModifierFlags.Readonly),
@@ -615,10 +697,10 @@ const isReadonlyMember = (member: ts.Symbol): boolean => {
 };
 
 type NarrowingComparison = {
-  checker: ts.TypeChecker;
+  checker: Checker;
   callArity: ReturnType<typeof createCallArityComparison>;
   /** Old and new type pairs already compared, so recursive types end. */
-  compared: Map<ts.Type, Set<ts.Type>>;
+  compared: Map<Type, Set<Type>>;
   /** How many types deep below the exported symbol this comparison is. */
   depth: number;
 };
@@ -628,8 +710,8 @@ type NarrowingComparison = {
 const MAX_NESTED_DEPTH = 8;
 
 const signatureKinds = [
-  [ts.SignatureKind.Call, ""],
-  [ts.SignatureKind.Construct, "new "],
+  [SignatureKind.Call, ""],
+  [SignatureKind.Construct, "new "],
 ] as const;
 
 /**
@@ -639,18 +721,18 @@ const signatureKinds = [
  * every depth: in member types, and in the parameters and results of call
  * and construct signatures that keep their overload count.
  */
-const narrowedTypeMembers = (
+const narrowedTypeMembers = async (
   comparison: NarrowingComparison,
-  oldType: ts.Type,
-  nextType: ts.Type,
+  oldType: Type,
+  nextType: Type,
   label: string,
-): string[] => {
+): Promise<string[]> => {
   // One type object on both sides is one declaration (a library or
   // dependency type): nothing in it changed.
   if (oldType === nextType) {
     return [];
   }
-  const seen = comparison.compared.get(oldType) ?? new Set<ts.Type>();
+  const seen = comparison.compared.get(oldType) ?? new Set<Type>();
   if (seen.has(nextType)) {
     return [];
   }
@@ -660,32 +742,44 @@ const narrowedTypeMembers = (
   // Keyed on the escaped name: symbol-keyed members such as
   // `[Symbol.iterator]` have no string name a lookup by name would accept.
   const nextMembers = new Map(
-    checker
-      .getPropertiesOfType(nextType)
-      .map((member) => [member.escapedName, member]),
+    (await checker.getPropertiesOfType(nextType)).map((member) => [
+      member.escapedName,
+      member,
+    ]),
   );
-  const breaks = checker.getPropertiesOfType(oldType).flatMap((member) => {
-    if (isNonPublicMember(member)) {
-      return [];
+  const breaks: string[] = [];
+  for (const member of await checker.getPropertiesOfType(oldType)) {
+    if (await isNonPublicMember(member)) {
+      continue;
     }
     const nextMember = nextMembers.get(member.escapedName);
     if (nextMember === undefined) {
-      return [`${label}: removed member ${member.name}`];
+      breaks.push(`${label}: removed member ${member.name}`);
+      continue;
     }
-    if (isReadonlyMember(nextMember) && !isReadonlyMember(member)) {
-      return [`${label}: member ${member.name} became readonly`];
+    if (
+      (await isReadonlyMember(nextMember)) &&
+      !(await isReadonlyMember(member))
+    ) {
+      breaks.push(`${label}: member ${member.name} became readonly`);
+      continue;
     }
-    return nestedNarrowing(
-      comparison,
-      checker.getNonNullableType(checker.getTypeOfSymbol(member)),
-      checker.getNonNullableType(checker.getTypeOfSymbol(nextMember)),
-      `${label}.${member.name}`,
+    pushEach(
+      breaks,
+      await nestedNarrowing(
+        comparison,
+        await checker.getNonNullableType(await checker.getTypeOfSymbol(member)),
+        await checker.getNonNullableType(
+          await checker.getTypeOfSymbol(nextMember),
+        ),
+        `${label}.${member.name}`,
+      ),
     );
-  });
-  breaks.push(...comparison.callArity(oldType, nextType, label));
+  }
+  pushEach(breaks, await comparison.callArity(oldType, nextType, label));
   for (const [kind, prefix] of signatureKinds) {
-    const oldSignatures = checker.getSignaturesOfType(oldType, kind);
-    const nextSignatures = checker.getSignaturesOfType(nextType, kind);
+    const oldSignatures = await checker.getSignaturesOfType(oldType, kind);
+    const nextSignatures = await checker.getSignaturesOfType(nextType, kind);
     if (oldSignatures.length !== nextSignatures.length) {
       continue;
     }
@@ -693,28 +787,37 @@ const narrowedTypeMembers = (
       const nextSignature =
         nextSignatures[index] ?? panic("Signature counts differ");
       const signatureLabel = `${prefix}${label}${oldSignatures.length > 1 ? `#${index + 1}` : ""}`;
-      breaks.push(
-        ...nestedNarrowing(
+      pushEach(
+        breaks,
+        await nestedNarrowing(
           comparison,
-          checker.getNonNullableType(
-            checker.getReturnTypeOfSignature(oldSignature),
+          await checker.getNonNullableType(
+            await checker.getReturnTypeOfSignature(oldSignature),
           ),
-          checker.getNonNullableType(
-            checker.getReturnTypeOfSignature(nextSignature),
+          await checker.getNonNullableType(
+            await checker.getReturnTypeOfSignature(nextSignature),
           ),
           `${signatureLabel}()`,
         ),
       );
-      for (const [position, parameter] of oldSignature.parameters.entries()) {
-        const nextParameter = nextSignature.parameters[position];
+      const nextParameters = await nextSignature.getParameters();
+      for (const [position, parameter] of (
+        await oldSignature.getParameters()
+      ).entries()) {
+        const nextParameter = nextParameters[position];
         if (nextParameter === undefined) {
           continue;
         }
-        breaks.push(
-          ...nestedNarrowing(
+        pushEach(
+          breaks,
+          await nestedNarrowing(
             comparison,
-            checker.getNonNullableType(checker.getTypeOfSymbol(parameter)),
-            checker.getNonNullableType(checker.getTypeOfSymbol(nextParameter)),
+            await checker.getNonNullableType(
+              await checker.getTypeOfSymbol(parameter),
+            ),
+            await checker.getNonNullableType(
+              await checker.getTypeOfSymbol(nextParameter),
+            ),
             `${signatureLabel}(${parameter.name})`,
           ),
         );
@@ -731,10 +834,13 @@ const isComparedDeclaration = (declaration: ts.Declaration): boolean =>
   );
 
 /** A type the compared declarations declare, not one from a dependency or lib. */
-const isPackageDeclaredType = (type: ts.Type): boolean =>
-  (type.aliasSymbol ?? type.getSymbol())?.declarations?.some(
-    isComparedDeclaration,
-  ) ?? false;
+const isPackageDeclaredType = async (type: Type): Promise<boolean> => {
+  const symbol = (await type.getAliasSymbol()) ?? (await type.getSymbol());
+  return (
+    symbol !== undefined &&
+    (await resolvedDeclarations(symbol)).some(isComparedDeclaration)
+  );
+};
 
 /**
  * Below the exported symbol only object types the package itself declares
@@ -742,17 +848,17 @@ const isPackageDeclaredType = (type: ts.Type): boolean =>
  * constituents, which widening a type legitimately changes, and assignability
  * already guards them; a dependency's type is the same on both sides.
  */
-const nestedNarrowing = (
+const nestedNarrowing = async (
   comparison: NarrowingComparison,
-  oldType: ts.Type,
-  nextType: ts.Type,
+  oldType: Type,
+  nextType: Type,
   label: string,
-): string[] =>
+): Promise<string[]> =>
   comparison.depth < MAX_NESTED_DEPTH &&
-  hasTypeScriptFlag(oldType.flags, ts.TypeFlags.Object) &&
-  hasTypeScriptFlag(nextType.flags, ts.TypeFlags.Object) &&
-  isPackageDeclaredType(oldType) &&
-  isPackageDeclaredType(nextType)
+  hasTypeScriptFlag(oldType.flags, TypeFlags.Object) &&
+  hasTypeScriptFlag(nextType.flags, TypeFlags.Object) &&
+  (await isPackageDeclaredType(oldType)) &&
+  (await isPackageDeclaredType(nextType))
     ? narrowedTypeMembers(
         { ...comparison, depth: comparison.depth + 1 },
         oldType,
@@ -762,20 +868,20 @@ const nestedNarrowing = (
     : [];
 
 type NarrowedMembersOptions = {
-  checker: ts.TypeChecker;
-  oldType: ts.Type;
-  nextType: ts.Type;
+  checker: Checker;
+  oldType: Type;
+  nextType: Type;
   label: string;
   callArity: ReturnType<typeof createCallArityComparison>;
 };
 
-const narrowedMembers = ({
+const narrowedMembers = async ({
   checker,
   oldType,
   nextType,
   label,
   callArity,
-}: NarrowedMembersOptions): string[] =>
+}: NarrowedMembersOptions): Promise<string[]> =>
   narrowedTypeMembers(
     { checker, callArity, compared: new Map(), depth: 0 },
     oldType,
@@ -784,21 +890,24 @@ const narrowedMembers = ({
   );
 
 type SignatureComparisonOptions = {
-  checker: ts.TypeChecker;
+  api: API;
+  checker: Checker;
   files: Map<string, string>;
-  openProgram: (files: Map<string, string>) => ts.Program;
-  old: ts.Symbol;
-  next: ts.Symbol;
+  openProgram: (
+    files: Map<string, string>,
+  ) => Promise<OpenedDeclarationProgram>;
+  old: CompilerSymbol;
+  next: CompilerSymbol;
   label: string;
 };
 
-const mutuallyAssignable = (
-  checker: ts.TypeChecker,
-  oldType: ts.Type,
-  nextType: ts.Type,
-): boolean =>
-  checker.isTypeAssignableTo(oldType, nextType) &&
-  checker.isTypeAssignableTo(nextType, oldType);
+const mutuallyAssignable = async (
+  checker: Checker,
+  oldType: Type,
+  nextType: Type,
+): Promise<boolean> =>
+  (await checker.isTypeAssignableTo(oldType, nextType)) &&
+  (await checker.isTypeAssignableTo(nextType, oldType));
 
 /**
  * A generic type the package declares is compared through the probe declared
@@ -807,26 +916,27 @@ const mutuallyAssignable = (
  * dependency type has no probe; it is one declaration on both sides.
  */
 type GenericComparisonOptions = {
-  checker: ts.TypeChecker;
-  symbol: ts.Symbol;
+  checker: Checker;
+  symbol: CompilerSymbol;
   label: string;
   space?: "type" | "value";
 };
 
 type GenericComparison = {
   count: number;
-  probe: ts.Type | undefined;
-  defaults: ReadonlyMap<number, ts.Type>;
+  probe: Type | undefined;
+  defaults: ReadonlyMap<number, Type>;
 };
 
-const genericTypeComparison = ({
+const genericTypeComparison = async ({
   checker,
   symbol,
   label,
   space = "type",
-}: GenericComparisonOptions): GenericComparison | undefined => {
-  const declarations =
-    symbol.declarations?.filter(isGenericTypeDeclaration) ?? [];
+}: GenericComparisonOptions): Promise<GenericComparison | undefined> => {
+  const declarations = (await resolvedDeclarations(symbol)).filter(
+    isGenericTypeDeclaration,
+  );
   const declaration =
     space === "value"
       ? declarations.find(ts.isClassDeclaration)
@@ -835,7 +945,7 @@ const genericTypeComparison = ({
     return undefined;
   }
   const count = declaration.typeParameters.length;
-  const defaults = new Map<number, ts.Type>();
+  const defaults = new Map<number, Type>();
   if (!isComparedDeclaration(declaration)) {
     return { count, probe: undefined, defaults };
   }
@@ -852,11 +962,11 @@ const genericTypeComparison = ({
         if (omitted === undefined) {
           return fail(`${label}: generic default has no comparison probe`);
         }
-        defaults.set(provided, checker.getTypeFromTypeNode(omitted));
+        defaults.set(provided, await checker.getTypeFromTypeNode(omitted));
       }
     }
   }
-  return { count, probe: checker.getTypeFromTypeNode(probe), defaults };
+  return { count, probe: await checker.getTypeFromTypeNode(probe), defaults };
 };
 
 type TypeSignatureComparisonOptions = Pick<
@@ -866,28 +976,40 @@ type TypeSignatureComparisonOptions = Pick<
   callArity: ReturnType<typeof createCallArityComparison>;
 };
 
-const incompatibleTypeSignatures = ({
+const incompatibleTypeSignatures = async ({
   checker,
   old,
   next,
   label,
   callArity,
-}: TypeSignatureComparisonOptions): string[] => {
-  const oldType = checker.getDeclaredTypeOfSymbol(old);
-  const nextType = checker.getDeclaredTypeOfSymbol(next);
-  const oldGeneric = genericTypeComparison({ checker, symbol: old, label });
-  const nextGeneric = genericTypeComparison({ checker, symbol: next, label });
+}: TypeSignatureComparisonOptions): Promise<string[]> => {
+  const oldType = await checker.getDeclaredTypeOfSymbol(old);
+  const nextType = await checker.getDeclaredTypeOfSymbol(next);
+  const oldGeneric = await genericTypeComparison({
+    checker,
+    symbol: old,
+    label,
+  });
+  const nextGeneric = await genericTypeComparison({
+    checker,
+    symbol: next,
+    label,
+  });
   if ((oldGeneric?.count ?? 0) !== (nextGeneric?.count ?? 0)) {
     return [`${label}: changed type parameter count`];
   }
   if (
     oldGeneric?.probe !== undefined && nextGeneric?.probe !== undefined
-      ? !mutuallyAssignable(checker, oldGeneric.probe, nextGeneric.probe)
-      : !mutuallyAssignable(checker, oldType, nextType)
+      ? !(await mutuallyAssignable(
+          checker,
+          oldGeneric.probe,
+          nextGeneric.probe,
+        ))
+      : !(await mutuallyAssignable(checker, oldType, nextType))
   ) {
     return [`${label}: incompatible type signature`];
   }
-  const breaks = narrowedMembers({
+  const breaks = await narrowedMembers({
     checker,
     oldType,
     nextType,
@@ -901,13 +1023,16 @@ const incompatibleTypeSignatures = ({
         breaks.push(
           `${label}: removed default after ${provided} type arguments`,
         );
-      } else if (!mutuallyAssignable(checker, oldDefault, nextDefault)) {
+      } else if (
+        !(await mutuallyAssignable(checker, oldDefault, nextDefault))
+      ) {
         breaks.push(
           `${label}: incompatible default after ${provided} type arguments`,
         );
       } else {
-        breaks.push(
-          ...narrowedMembers({
+        pushEach(
+          breaks,
+          await narrowedMembers({
             checker,
             oldType: oldDefault,
             nextType: nextDefault,
@@ -921,21 +1046,27 @@ const incompatibleTypeSignatures = ({
   return breaks;
 };
 
-const incompatibleSymbolSignatures = ({
+const incompatibleSymbolSignatures = async ({
+  api,
   checker,
   files,
   openProgram,
   old,
   next,
   label,
-}: SignatureComparisonOptions): string[] => {
+}: SignatureComparisonOptions): Promise<string[]> => {
   const breaks: string[] = [];
-  const location = next.valueDeclaration ?? next.declarations?.at(0);
-  const oldLocation = old.valueDeclaration ?? old.declarations?.at(0);
+  const location = await (
+    next.valueDeclaration ?? next.declarations.at(0)
+  )?.resolve();
+  const oldLocation = await (
+    old.valueDeclaration ?? old.declarations.at(0)
+  )?.resolve();
   if (location === undefined || oldLocation === undefined) {
     return fail(`${label}: cannot resolve exported declaration`);
   }
   const accepts = createSignatureInputComparison({
+    api,
     checker,
     files,
     openProgram,
@@ -943,16 +1074,16 @@ const incompatibleSymbolSignatures = ({
     nextLocation: location,
   });
   const callArity = createCallArityComparison({ checker, accepts });
-  if (hasSymbolFlag(old, ts.SymbolFlags.Value)) {
-    const oldType = checker.getTypeOfSymbolAtLocation(old, oldLocation);
-    const nextType = checker.getTypeOfSymbolAtLocation(next, location);
-    const oldGeneric = genericTypeComparison({
+  if (hasSymbolFlag(old, SymbolFlags.Value)) {
+    const oldType = await checker.getTypeOfSymbolAtLocation(old, oldLocation);
+    const nextType = await checker.getTypeOfSymbolAtLocation(next, location);
+    const oldGeneric = await genericTypeComparison({
       checker,
       symbol: old,
       label,
       space: "value",
     });
-    const nextGeneric = genericTypeComparison({
+    const nextGeneric = await genericTypeComparison({
       checker,
       symbol: next,
       label,
@@ -962,8 +1093,8 @@ const incompatibleSymbolSignatures = ({
       oldGeneric?.probe !== undefined && nextGeneric?.probe !== undefined;
     const compatible =
       oldGeneric?.probe !== undefined && nextGeneric?.probe !== undefined
-        ? checker.isTypeAssignableTo(nextGeneric.probe, oldGeneric.probe)
-        : checker.isTypeAssignableTo(nextType, oldType);
+        ? await checker.isTypeAssignableTo(nextGeneric.probe, oldGeneric.probe)
+        : await checker.isTypeAssignableTo(nextType, oldType);
     if (!compatible) {
       breaks.push(`${label}: incompatible value signature`);
     } else {
@@ -971,37 +1102,54 @@ const incompatibleSymbolSignatures = ({
         // The value probe aligns the class's type parameters while preserving
         // its constructors, static members and prototype. Construct signatures
         // are bivariant, so also compare their input contracts as callables.
-        const nextConstructors = checker.getSignaturesOfType(
+        const nextConstructors = await checker.getSignaturesOfType(
           nextType,
-          ts.SignatureKind.Construct,
+          SignatureKind.Construct,
         );
-        for (const constructor of checker.getSignaturesOfType(
+        for (const constructor of await checker.getSignaturesOfType(
           oldType,
-          ts.SignatureKind.Construct,
+          SignatureKind.Construct,
         )) {
-          if (
-            !nextConstructors.some((candidate) =>
-              accepts(constructor, candidate),
-            )
-          ) {
+          let matched = false;
+          for (const candidate of nextConstructors) {
+            if (await accepts(constructor, candidate)) {
+              matched = true;
+              break;
+            }
+          }
+          if (!matched) {
             breaks.push(`${label}: incompatible constructor input signature`);
           }
         }
       }
       // A namespace's members are its exports, compared one by one below.
       if (
-        !hasSymbolFlag(old, ts.SymbolFlags.Module) ||
-        hasSymbolFlag(old, ts.SymbolFlags.Class)
+        !hasSymbolFlag(old, SymbolFlags.Module) ||
+        hasSymbolFlag(old, SymbolFlags.Class)
       ) {
-        breaks.push(
-          ...narrowedMembers({ checker, oldType, nextType, label, callArity }),
+        pushEach(
+          breaks,
+          await narrowedMembers({
+            checker,
+            oldType,
+            nextType,
+            label,
+            callArity,
+          }),
         );
       }
     }
   }
-  if (hasSymbolFlag(old, ts.SymbolFlags.Type)) {
-    breaks.push(
-      ...incompatibleTypeSignatures({ checker, old, next, label, callArity }),
+  if (hasSymbolFlag(old, SymbolFlags.Type)) {
+    pushEach(
+      breaks,
+      await incompatibleTypeSignatures({
+        checker,
+        old,
+        next,
+        label,
+        callArity,
+      }),
     );
   }
   return breaks;
@@ -1013,186 +1161,133 @@ type ApiBreak = {
   message: string;
 };
 
-const namespaceExports = (
-  checker: ts.TypeChecker,
-  symbol: ts.Symbol,
-): ts.Symbol[] => {
-  const exports = publicExports(checker.getExportsOfModule(symbol));
-  if (!hasSymbolFlag(symbol, ts.SymbolFlags.Class)) {
+const namespaceExports = async (
+  checker: Checker,
+  symbol: CompilerSymbol,
+): Promise<CompilerSymbol[]> => {
+  const exports = publicExports(await checker.getExportsOfModule(symbol));
+  if (!hasSymbolFlag(symbol, SymbolFlags.Class)) {
     return exports;
   }
   // A merged class's static members and synthetic prototype belong to its
   // value contract. Only namespace-owned exports need the namespace walk.
-  return exports.filter(
-    (member) =>
-      !hasSymbolFlag(member, ts.SymbolFlags.Prototype) &&
-      member.declarations?.every(
+  const kept: CompilerSymbol[] = [];
+  for (const member of exports) {
+    if (hasSymbolFlag(member, SymbolFlags.Prototype)) {
+      continue;
+    }
+    const declarations = await resolvedDeclarations(member);
+    if (
+      declarations.every(
         (declaration) =>
           ts.isClassDeclaration(declaration.parent) ||
           ts.isClassExpression(declaration.parent),
-      ) !== true,
-  );
+      )
+    ) {
+      continue;
+    }
+    kept.push(member);
+  }
+  return kept;
 };
 
-// Both declaration trees live in one checker so assignability uses TypeScript's
-// variance rules, overloads and structural types rather than signature strings.
-export const breakingApiChanges = ({
-  before,
-  after,
-  packageDir,
-}: {
-  before: ApiReport;
-  after: ApiReport;
+type ModuleEntrypointComparisonOptions = {
+  api: API;
+  program: Program;
+  checker: Checker;
+  files: Map<string, string>;
   packageDir: string;
-}): ApiBreak[] => {
-  if (JSON.stringify(before) === JSON.stringify(after)) {
-    return [];
-  }
-  const files = new Map<string, string>();
-  const virtualFile = (side: string, file: string): string =>
-    path.resolve(packageDir, `__api_${side}__`, file);
-  for (const [side, report] of [
-    ["before", before],
-    ["after", after],
-  ] as const) {
-    for (const [file, contents] of Object.entries(report.declarations)) {
-      files.set(
-        virtualFile(side, file),
-        file.endsWith(".json")
-          ? contents
-          : withGenericTypeProbes(
-              normalizeCompatibilityDeclarations(contents, file),
-              file,
-            ),
-      );
-    }
-  }
-  const program = declarationProgram(files, [...files.keys()], packageDir);
-  const baseRoot = `${virtualFile("before", "")}${path.sep}`;
-  const baseDiagnostics: ts.Diagnostic[] = [];
-  for (const source of program.getSourceFiles()) {
-    if (!files.has(source.fileName)) {
-      continue;
-    }
-    if (source.fileName.startsWith(baseRoot)) {
-      baseDiagnostics.push(...program.getSemanticDiagnostics(source));
-    } else {
-      assertResolvableDeclarations(program, source);
-    }
-  }
-  if (baseDiagnostics.length > 0) {
-    // The base API no longer type-checks against the installed dependencies
-    // (a dependency dropped a type it names), so no member can be compared
-    // reliably. The change is reported as a break that a breaking-release
-    // changeset authorizes instead of failing before authorization is read.
-    return [
-      {
-        type: "signature",
-        entrypoint: ".",
-        message: `base API no longer type-checks against the installed dependencies, so it cannot be compared:\n${formatDiagnostics(baseDiagnostics).trimEnd()}`,
-      },
-    ];
-  }
-  const checker = program.getTypeChecker();
+  entry: string;
+  previous: Extract<ApiEntrypoint, { type: "module" }>;
+  current: Extract<ApiEntrypoint, { type: "module" }>;
+  previousFile: string;
+  currentFile: string;
+};
+
+const compareModuleEntrypoint = async ({
+  api,
+  program,
+  checker,
+  files,
+  packageDir,
+  entry,
+  previous,
+  current,
+  previousFile,
+  currentFile,
+}: ModuleEntrypointComparisonOptions): Promise<ApiBreak[]> => {
   const breaks: ApiBreak[] = [];
-  for (const [entry, previous] of Object.entries(before.entrypoints)) {
-    const current = after.entrypoints[entry];
-    if (current === undefined || current.type !== previous.type) {
-      const names =
-        previous.type === "module"
-          ? previous.exports.map(({ name }) => name).join(", ")
-          : "asset";
-      breaks.push({
-        type: "removal",
-        entrypoint: entry,
-        message: `${entry}: removed entrypoint (${names})`,
-      });
-      continue;
-    }
-    if (previous.type === "asset" && current.type === "asset") {
-      for (const file of previous.files) {
-        if (!current.files.includes(file)) {
-          breaks.push({
-            type: "removal",
-            entrypoint: entry,
-            message: `${entry}: removed asset ${file}`,
-          });
-        }
+  const pending = [
+    {
+      oldSymbols: await exportedSymbols(program, checker, previousFile),
+      newSymbols: await exportedSymbols(program, checker, currentFile),
+      prefix: `${entry}#`,
+    },
+  ];
+  // Keyed on the old and new symbol pair: two aliases of one old namespace
+  // can resolve to different new namespaces, and each pair needs comparing.
+  const compared = new Map<CompilerSymbol, Set<CompilerSymbol>>();
+  for (const pair of pending) {
+    const newSymbols = new Map(
+      pair.newSymbols.map((symbol) => [symbol.name, symbol]),
+    );
+    for (const oldSymbol of pair.oldSymbols) {
+      const newSymbol = newSymbols.get(oldSymbol.name);
+      const label = `${pair.prefix}${oldSymbol.name}`;
+      if (newSymbol === undefined) {
+        breaks.push({
+          type: "removal",
+          entrypoint: entry,
+          message: `${label}: removed export`,
+        });
+        continue;
       }
-      continue;
-    }
-    if (previous.type !== "module" || current.type !== "module") {
-      continue;
-    }
-    const previousFile = virtualFile("before", previous.file);
-    const currentFile = virtualFile("after", current.file);
-    const pending = [
-      {
-        oldSymbols: exportedSymbols(program, previousFile),
-        newSymbols: exportedSymbols(program, currentFile),
-        prefix: `${entry}#`,
-      },
-    ];
-    // Keyed on the old and new symbol pair: two aliases of one old namespace
-    // can resolve to different new namespaces, and each pair needs comparing.
-    const compared = new Map<ts.Symbol, Set<ts.Symbol>>();
-    for (const pair of pending) {
-      const newSymbols = new Map(
-        pair.newSymbols.map((symbol) => [symbol.name, symbol]),
+      const oldExport = previous.exports.find(
+        ({ name }) => name === oldSymbol.name,
       );
-      for (const oldSymbol of pair.oldSymbols) {
-        const newSymbol = newSymbols.get(oldSymbol.name);
-        const label = `${pair.prefix}${oldSymbol.name}`;
-        if (newSymbol === undefined) {
-          breaks.push({
-            type: "removal",
-            entrypoint: entry,
-            message: `${label}: removed export`,
-          });
-          continue;
-        }
-        const oldExport = previous.exports.find(
-          ({ name }) => name === oldSymbol.name,
-        );
-        const newExport = current.exports.find(
-          ({ name }) => name === newSymbol.name,
-        );
-        if (oldExport?.space !== "type" && newExport?.space === "type") {
-          breaks.push({
-            type: "removal",
-            entrypoint: entry,
-            message: `${label}: removed runtime export`,
-          });
-        }
-        const old = unalias(checker, oldSymbol);
-        const next = unalias(checker, newSymbol);
-        if (symbolKind(old) !== symbolKind(next)) {
-          breaks.push({
-            type: "signature",
-            entrypoint: entry,
-            message: `${label}: changed export kind`,
-          });
-          continue;
-        }
-        const comparedTargets = compared.get(old) ?? new Set<ts.Symbol>();
-        if (
-          hasSymbolFlag(old, ts.SymbolFlags.Module) &&
-          !comparedTargets.has(next)
-        ) {
-          comparedTargets.add(next);
-          compared.set(old, comparedTargets);
-          pending.push({
-            oldSymbols: namespaceExports(checker, old),
-            newSymbols: namespaceExports(checker, next),
-            prefix: `${label}.`,
-          });
-        }
-        breaks.push(
-          ...incompatibleSymbolSignatures({
+      const newExport = current.exports.find(
+        ({ name }) => name === newSymbol.name,
+      );
+      if (oldExport?.space !== "type" && newExport?.space === "type") {
+        breaks.push({
+          type: "removal",
+          entrypoint: entry,
+          message: `${label}: removed runtime export`,
+        });
+      }
+      const old = await unalias(checker, oldSymbol);
+      const next = await unalias(checker, newSymbol);
+      if (symbolKind(old) !== symbolKind(next)) {
+        breaks.push({
+          type: "signature",
+          entrypoint: entry,
+          message: `${label}: changed export kind`,
+        });
+        continue;
+      }
+      const comparedTargets = compared.get(old) ?? new Set<CompilerSymbol>();
+      if (
+        hasSymbolFlag(old, SymbolFlags.Module) &&
+        !comparedTargets.has(next)
+      ) {
+        comparedTargets.add(next);
+        compared.set(old, comparedTargets);
+        pending.push({
+          oldSymbols: await namespaceExports(checker, old),
+          newSymbols: await namespaceExports(checker, next),
+          prefix: `${label}.`,
+        });
+      }
+      pushEach(
+        breaks,
+        (
+          await incompatibleSymbolSignatures({
+            api,
             checker,
             files,
-            openProgram: (declarations) =>
+            openProgram: async (declarations) =>
               declarationProgram(
+                api,
                 declarations,
                 [...declarations.keys()],
                 packageDir,
@@ -1200,15 +1295,148 @@ export const breakingApiChanges = ({
             old,
             next,
             label,
-          }).map(
-            (message) =>
-              ({ type: "signature", entrypoint: entry, message }) as const,
-          ),
-        );
-      }
+          })
+        ).map(
+          (message) =>
+            ({ type: "signature", entrypoint: entry, message }) as const,
+        ),
+      );
     }
   }
   return breaks;
+};
+
+// Both declaration trees live in one checker so assignability uses TypeScript's
+// variance rules, overloads and structural types rather than signature strings.
+export const breakingApiChanges = async ({
+  before,
+  after,
+  packageDir,
+  client,
+}: {
+  before: ApiReport;
+  after: ApiReport;
+  packageDir: string;
+  client?: API;
+}): Promise<ApiBreak[]> => {
+  if (JSON.stringify(before) === JSON.stringify(after)) {
+    return [];
+  }
+  const owned = client === undefined ? new API({ cwd: packageDir }) : undefined;
+  const api = client ?? owned;
+  if (api === undefined) {
+    return panic("Missing API client");
+  }
+  try {
+    const files = new Map<string, string>();
+    const virtualFile = (side: string, file: string): string =>
+      path.resolve(packageDir, `__api_${side}__`, file);
+    for (const [side, report] of [
+      ["before", before],
+      ["after", after],
+    ] as const) {
+      for (const [file, contents] of Object.entries(report.declarations)) {
+        files.set(
+          virtualFile(side, file),
+          file.endsWith(".json")
+            ? contents
+            : await withGenericTypeProbes(
+                await normalizeCompatibilityDeclarations(contents, file, api),
+                file,
+                api,
+              ),
+        );
+      }
+    }
+    const opened = await declarationProgram(
+      api,
+      files,
+      [...files.keys()],
+      packageDir,
+    );
+    try {
+      const { program, checker } = opened;
+      const baseRoot = `${virtualFile("before", "")}${path.sep}`;
+      const baseDiagnostics: Diagnostic[] = [];
+      for (const fileName of await program.getSourceFileNames()) {
+        if (!files.has(fileName)) {
+          continue;
+        }
+        if (fileName.startsWith(baseRoot)) {
+          pushEach(
+            baseDiagnostics,
+            await program.getSemanticDiagnostics(fileName),
+          );
+        } else {
+          await assertResolvableDeclarations(program, fileName);
+        }
+      }
+      if (baseDiagnostics.length > 0) {
+        // The base API no longer type-checks against the installed dependencies
+        // (a dependency dropped a type it names), so no member can be compared
+        // reliably. The change is reported as a break that a breaking-release
+        // changeset authorizes instead of failing before authorization is read.
+        return [
+          {
+            type: "signature",
+            entrypoint: ".",
+            message: `base API no longer type-checks against the installed dependencies, so it cannot be compared:\n${formatDiagnostics(baseDiagnostics).trimEnd()}`,
+          },
+        ];
+      }
+      const breaks: ApiBreak[] = [];
+      for (const [entry, previous] of Object.entries(before.entrypoints)) {
+        const current = after.entrypoints[entry];
+        if (current === undefined || current.type !== previous.type) {
+          const names =
+            previous.type === "module"
+              ? previous.exports.map(({ name }) => name).join(", ")
+              : "asset";
+          breaks.push({
+            type: "removal",
+            entrypoint: entry,
+            message: `${entry}: removed entrypoint (${names})`,
+          });
+          continue;
+        }
+        if (previous.type === "asset" && current.type === "asset") {
+          for (const file of previous.files) {
+            if (!current.files.includes(file)) {
+              breaks.push({
+                type: "removal",
+                entrypoint: entry,
+                message: `${entry}: removed asset ${file}`,
+              });
+            }
+          }
+          continue;
+        }
+        if (previous.type !== "module" || current.type !== "module") {
+          continue;
+        }
+        pushEach(
+          breaks,
+          await compareModuleEntrypoint({
+            api,
+            program,
+            checker,
+            files,
+            packageDir,
+            entry,
+            previous,
+            current,
+            previousFile: virtualFile("before", previous.file),
+            currentFile: virtualFile("after", current.file),
+          }),
+        );
+      }
+      return breaks;
+    } finally {
+      await opened.dispose();
+    }
+  } finally {
+    await owned?.close();
+  }
 };
 
 /**
@@ -1249,11 +1477,11 @@ const namesEntrypoint = (
   return names.has(qualified) || (entryPath !== "." && names.has(entryPath));
 };
 
-export const checkPackageApi = ({
+export const checkPackageApi = async ({
   root,
   baseDir,
   packageDirs,
-}: CheckPackageApiOptions): string[] => {
+}: CheckPackageApiOptions): Promise<string[]> => {
   const errors: string[] = [];
   const baseTree = path.join(baseDir, "tree");
   const baseText = (file: string): string | undefined =>
@@ -1335,32 +1563,40 @@ export const checkPackageApi = ({
           }
         }),
     );
-  for (const relative of packageDirs) {
-    const packageDir = path.join(root, relative);
-    const file = `${relative}/${REPORT_FILE}`;
-    const report = generateApiReport(packageDir);
-    if (
-      !isDeepStrictEqual(committedReportValue(path.join(root, file)), report)
-    ) {
-      errors.push(
-        `${report.package}: stale ${file}; regenerate and commit with ${REGENERATE}`,
-      );
+  const api = new API();
+  try {
+    for (const relative of packageDirs) {
+      const packageDir = path.join(root, relative);
+      const file = `${relative}/${REPORT_FILE}`;
+      const report = await generateApiReport(packageDir, api);
+      if (
+        !isDeepStrictEqual(committedReportValue(path.join(root, file)), report)
+      ) {
+        errors.push(
+          `${report.package}: stale ${file}; regenerate and commit with ${REGENERATE}`,
+        );
+      }
+      const baseReport = baseText(file);
+      if (baseReport === undefined) {
+        continue;
+      }
+      const before: ApiReport = JSON.parse(baseReport);
+      const breaks = (
+        await breakingApiChanges({
+          before,
+          after: report,
+          packageDir,
+          client: api,
+        })
+      ).filter((change) => !authorized(report.package, relative, change));
+      if (breaks.length > 0) {
+        errors.push(
+          `${report.package}: published packages have consumers outside this repository. A breaking-release changeset (minor for 0.x, major otherwise), naming removed entrypoints, and committed regenerated report are required:\n  ${breaks.map(({ message }) => message).join("\n  ")}`,
+        );
+      }
     }
-    const baseReport = baseText(file);
-    if (baseReport === undefined) {
-      continue;
-    }
-    const before: ApiReport = JSON.parse(baseReport);
-    const breaks = breakingApiChanges({
-      before,
-      after: report,
-      packageDir,
-    }).filter((change) => !authorized(report.package, relative, change));
-    if (breaks.length > 0) {
-      errors.push(
-        `${report.package}: published packages have consumers outside this repository. A breaking-release changeset (minor for 0.x, major otherwise), naming removed entrypoints, and committed regenerated report are required:\n  ${breaks.map(({ message }) => message).join("\n  ")}`,
-      );
-    }
+  } finally {
+    await api.close();
   }
   const basePackages = path.join(baseTree, "packages");
   const basePackageNames = existsSync(basePackages)
@@ -1443,7 +1679,7 @@ if (import.meta.main) {
   ) {
     throw new PackageApiError({ message: USAGE });
   }
-  const errors = checkPackageApi({
+  const errors = await checkPackageApi({
     root: ROOT,
     baseDir,
     packageDirs: publishedPackageDirs(),

@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
 
 import { createTestClock, deferred } from "@stll/test-kit";
@@ -12,12 +12,17 @@ import type {
   LegalBrowseFacets,
   LegalBrowseFacetsQuery,
 } from "@/api/lib/legal-search/types";
+import {
+  remainingRequestBudgetMs,
+  requestBudgetExpiry,
+  runWithinRequestLatencyBudget,
+} from "@/api/lib/load/request-latency-budget";
 
 /**
  * The cache is what keeps the browse page off a multi-million-row aggregation
  * on every request, so what it must not do is serve one jurisdiction's counts
- * for another, pin a failure for the whole window, or let a burst of cold
- * requests each fire their own provider call.
+ * for another, pin a failure for the whole window, or answer a caller with a
+ * load another caller ran under its own deadline.
  */
 
 const facets = (country: string): LegalBrowseFacets => ({
@@ -103,27 +108,70 @@ test("reads one source policy under either order it arrives in", async () => {
   expect(calls).toBe(1);
 });
 
-test("concurrent misses share one provider call", async () => {
-  let calls = 0;
-  let release = (): void => undefined;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+/** One request's call, with its own budget. */
+const inScope = async <T>(budgetMs: number, fn: () => Promise<T>) =>
+  await runWithinRequestLatencyBudget(
+    { label: "search_case_law", budgetMs },
+    fn,
+  );
+
+test("concurrent misses each load once within their own deadline, and one answer is kept", async () => {
+  const gate = deferred<undefined>();
+  const budgets: number[] = [];
   const browseFacets = cacheOf(async () => {
-    calls += 1;
-    await gate;
+    budgets.push(
+      remainingRequestBudgetMs() ?? panic("load ran outside a request"),
+    );
+    await gate.promise;
     return Result.ok(facets("CZE"));
   });
+  const query = { excludedSourceIds: [], limit: 20 };
 
-  const inFlight = [
-    browseFacets({ excludedSourceIds: [], limit: 20 }),
-    browseFacets({ excludedSourceIds: [], limit: 20 }),
-    browseFacets({ excludedSourceIds: [], limit: 20 }),
-  ];
-  release();
-  await Promise.all(inFlight);
+  const first = inScope(60_000, async () => await browseFacets(query));
+  const second = inScope(30_000, async () => await browseFacets(query));
+  gate.resolve(undefined);
 
-  expect(calls).toBe(1);
+  expect(await first).toEqual(Result.ok(facets("CZE")));
+  expect(await second).toEqual(Result.ok(facets("CZE")));
+  // Each load read its own caller's deadline, not the other's.
+  expect(budgets).toHaveLength(2);
+  expect(budgets[0]).toBeGreaterThan(30_000);
+  expect(budgets[1]).toBeLessThanOrEqual(30_000);
+  // Both stored one answer under one key: the next read is a hit.
+  expect(await browseFacets(query)).toEqual(Result.ok(facets("CZE")));
+  expect(budgets).toHaveLength(2);
+});
+
+test("a failure that was its caller's own deadline is not held for the next caller", async () => {
+  let calls = 0;
+  const read = createTtlResultCache({
+    load: async (query: string) => {
+      calls += 1;
+      return calls === 1
+        ? Result.err(
+            new LegalBrowseFacetsError({
+              message: `${query} out of time`,
+              cause:
+                requestBudgetExpiry(new Error("deadline"), {
+                  clampedTimeout: true,
+                }) ?? panic("A budget expiry needs a request scope"),
+            }),
+          )
+        : Result.ok(facets("CZE"));
+    },
+    key: (query: string) => query,
+    ttlMs: 60_000,
+    failureTtlMs: 60_000,
+    maxEntries: 3,
+  });
+
+  expect(Result.isError(await inScope(5, async () => await read("CZE")))).toBe(
+    true,
+  );
+  expect(await inScope(60_000, async () => await read("CZE"))).toEqual(
+    Result.ok(facets("CZE")),
+  );
+  expect(calls).toBe(2);
 });
 
 test("a failure is not cached, so the next request retries", async () => {

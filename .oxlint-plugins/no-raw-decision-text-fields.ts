@@ -17,7 +17,7 @@
 // Metadata aliases and spreads cross checkedDecisionMetadata before emission.
 // Non-literal textFields values remain enforced by the IngestionResult type.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   DECISION_TEXT_ABSENCE_METADATA_KEY,
@@ -208,7 +208,7 @@ const protectedMemberTarget = (
   return container === null ? null : { container, key };
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-decision-text-fields" },
   rules: {
     "no-raw-decision-text-fields": {
@@ -304,4 +304,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

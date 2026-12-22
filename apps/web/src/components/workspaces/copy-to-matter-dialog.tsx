@@ -16,6 +16,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { useExternalSyncEffect, useIsMounted } from "@stll/ui/effects";
 import { Label } from "@stll/ui/label";
 import { stellaToast } from "@stll/ui/toast";
 
@@ -29,11 +30,14 @@ import {
   getCopyToMatterErrorKey,
   getCopyToMatterRootEntities,
 } from "@/components/workspaces/copy-to-matter-dialog.logic";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import { toSafeId } from "@/lib/safe-id";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities";
 
 type CopyToMatterDialogProps = {
@@ -48,42 +52,65 @@ type CopyToMatterDialogProps = {
 
 type MoveMode = "copy" | "move";
 
+type TransferIntent = {
+  workspaceId: string;
+  entityIds: string[];
+  action: MoveMode;
+  destination: MatterTarget;
+};
+
 export const CopyToMatterDialog = ({
   open,
   onOpenChange,
   sourceWorkspaceId,
   entities,
   initialTargetWorkspaceId,
-}: CopyToMatterDialogProps) => {
-  // Held here, above the form, so a transfer still running after the dialog
-  // closes or its preset changes keeps the next form from starting another.
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  return (
-    <Dialog onOpenChange={() => onOpenChange(false)} open={open}>
-      <DialogPopup className="max-w-lg">
-        {/* The popup's content mounts each time the dialog opens, and is keyed
-            by the preset, so every drop starts from its own target matter. */}
+}: CopyToMatterDialogProps) => (
+  <Dialog onOpenChange={() => onOpenChange(false)} open={open}>
+    <DialogPopup className="max-w-lg">
+      {/* A replacement drop or controlled reopen owns a fresh form even
+            if the previous popup hasn't finished its exit animation. */}
+      {open && (
         <CopyToMatterForm
           entities={entities}
           initialTargetWorkspaceId={initialTargetWorkspaceId ?? null}
-          isSubmitting={isSubmitting}
-          key={initialTargetWorkspaceId ?? ""}
+          key={JSON.stringify([
+            sourceWorkspaceId,
+            initialTargetWorkspaceId,
+            entities.map(({ entityId }) => entityId),
+          ])}
           onOpenChange={onOpenChange}
-          onSubmittingChange={setIsSubmitting}
           sourceWorkspaceId={sourceWorkspaceId}
         />
-      </DialogPopup>
-    </Dialog>
-  );
-};
+      )}
+    </DialogPopup>
+  </Dialog>
+);
 
 type CopyToMatterFormProps = Omit<
   CopyToMatterDialogProps,
   "open" | "initialTargetWorkspaceId"
 > & {
   initialTargetWorkspaceId: string | null;
-  isSubmitting: boolean;
-  onSubmittingChange: (submitting: boolean) => void;
+};
+
+const TRANSFER_KEY = "copy-to-matter";
+const movedSelection = (
+  data: unknown,
+  transferEntities: readonly CopyToMatterEntity[],
+) => {
+  if (typeof data !== "object" || data === null || !("moved" in data)) {
+    return false;
+  }
+  const { moved } = data;
+  return (
+    Array.isArray(moved) &&
+    transferEntities.some(
+      ({ entityId, ancestorIds }) =>
+        moved.includes(entityId) ||
+        ancestorIds.some((id) => moved.includes(id)),
+    )
+  );
 };
 
 const CopyToMatterForm = ({
@@ -91,9 +118,12 @@ const CopyToMatterForm = ({
   sourceWorkspaceId,
   entities,
   initialTargetWorkspaceId,
-  isSubmitting,
-  onSubmittingChange: setIsSubmitting,
 }: CopyToMatterFormProps) => {
+  const isMounted = useIsMounted();
+  // Only the submitting form is frozen. A new opening may prepare a
+  // different destination while it waits for the shared submit slot.
+  const flight = useSingleFlight();
+  const submitting = flight.pending;
   const t = useTranslations();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -113,22 +143,50 @@ const CopyToMatterForm = ({
   const singleEntity =
     transferEntities.length === 1 ? transferEntities.at(0) : undefined;
 
-  const handleSubmit = async () => {
-    if (!target) {
-      return;
-    }
+  // Both the sidebar and row actions can unmount the entire dialog. Track
+  // work on the query client so a remount still sees the submitted move.
+  const mutationKey = [TRANSFER_KEY, sourceWorkspaceId] as const;
+  const transfers = useObservedMutationState({
+    filters: { mutationKey },
+    select: ({ status, data }) => ({ status, data }),
+  });
+  const busy =
+    submitting || transfers.some(({ status }) => status === "pending");
+  // Keep the open selection disabled even if the mutation is collected
+  // before the reviewer dismisses this replacement dialog.
+  const [movedBeforeEviction, setMovedBeforeEviction] = useState(false);
+  const sourceMoved =
+    movedBeforeEviction ||
+    transfers.some(({ data }) => movedSelection(data, transferEntities));
+  useExternalSyncEffect(() => {
+    const cache = queryClient.getMutationCache();
+    return cache.subscribe((event) => {
+      if (
+        event.type === "removed" &&
+        event.mutation.options.mutationKey?.[0] === TRANSFER_KEY &&
+        event.mutation.options.mutationKey[1] === sourceWorkspaceId &&
+        movedSelection(event.mutation.state.data, transferEntities)
+      ) {
+        setMovedBeforeEviction(true);
+      }
+    });
+  }, [queryClient, sourceWorkspaceId, transferEntities]);
 
-    setIsSubmitting(true);
-
-    const resolved = await resolveTarget(target);
+  const handleSubmit = async ({
+    workspaceId,
+    entityIds,
+    action,
+    destination,
+  }: TransferIntent) => {
+    const moved: string[] = [];
+    const resolved = await resolveTarget(destination);
     if (Result.isError(resolved)) {
-      setIsSubmitting(false);
       notifyUserError(resolved.error, t("errors.actionFailed"));
-      return;
+      return { outcome: "refused" as const, moved };
     }
     const { workspaceId: targetWorkspaceId, parentId: targetParentId } =
       resolved.value;
-    if (target.type === "pending") {
+    if (destination.type === "pending" && isMounted()) {
       // A staged folder now exists; keep it so a retry after a failed transfer
       // does not create a second one.
       setTarget({
@@ -141,10 +199,10 @@ const CopyToMatterForm = ({
     let failedCount = 0;
     let firstError: unknown;
     let firstErrorMessage: string | null = null;
-    for (const { entityId } of transferEntities) {
+    for (const entityId of entityIds) {
       const result = await Result.tryPromise(async () => {
         const entitiesApi = api.entities({
-          workspaceId: toSafeId<"workspace">(sourceWorkspaceId),
+          workspaceId: toSafeId<"workspace">(workspaceId),
         });
 
         // oxlint-disable-next-line no-network-await-in-loop/no-network-await-in-loop -- sequential bulk copy/move: a partial failure leaves a deterministic prefix transferred, and the run continues to report the first error and the count
@@ -154,7 +212,7 @@ const CopyToMatterForm = ({
           targetParentId: targetParentId
             ? toSafeId<"entity">(targetParentId)
             : null,
-          deleteSource: mode === "move",
+          deleteSource: action === "move",
         });
         return { data, error };
       });
@@ -174,31 +232,26 @@ const CopyToMatterForm = ({
           firstError = toAPIError(error);
           firstErrorMessage = t(getCopyToMatterErrorKey(error.value));
         }
+      } else if (action === "move") {
+        moved.push(entityId);
       }
     }
 
-    // Invalidate both workspaces even on partial failure; some
-    // entities may have transferred before the failing one.
-    await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: entitiesKeys.all(sourceWorkspaceId),
-      }),
-      queryClient.invalidateQueries({
-        queryKey: entitiesKeys.all(targetWorkspaceId),
-      }),
-    ]);
+    // The resource mutation refreshes the source. A partial batch can
+    // also have committed items in the other matter.
+    await queryClient.invalidateQueries({
+      queryKey: entitiesKeys.all(targetWorkspaceId),
+    });
 
-    setIsSubmitting(false);
-
-    if (failedCount === transferEntities.length) {
+    if (failedCount === entityIds.length) {
       notifyUserError(firstError, t("errors.actionFailed"), {
         description: firstErrorMessage ?? undefined,
       });
-      return;
+      return { outcome: "refused" as const, moved };
     }
 
     const successTitle =
-      mode === "copy"
+      action === "copy"
         ? t("workspaces.copyToMatter.copied")
         : t("workspaces.copyToMatter.moved");
     const goToMatterAction = {
@@ -230,12 +283,57 @@ const CopyToMatterForm = ({
       });
     }
 
-    onOpenChange(false);
+    return { outcome: "transferred" as const, moved };
   };
 
+  const transfer = useResourceMutation({
+    resource: { mutation: "transferEntities" },
+    mutationKey,
+    mutationFn: handleSubmit,
+    // Never replay a partially completed batch after a reconnect.
+    networkMode: "always",
+    retry: false,
+  });
+  const submit = async () => {
+    if (!target || sourceMoved || transferEntities.length === 0) {
+      return;
+    }
+    // A different form may have submitted or finished before its cache
+    // notification reaches this render.
+    const current = queryClient.getMutationCache().findAll({ mutationKey });
+    if (
+      current.some(
+        ({ state }) =>
+          state.status === "pending" ||
+          movedSelection(state.data, transferEntities),
+      )
+    ) {
+      return;
+    }
+    const intent = {
+      workspaceId: sourceWorkspaceId,
+      entityIds: transferEntities.map(({ entityId }) => entityId),
+      action: mode,
+      destination: target,
+    };
+    await flight.run(async () => {
+      const result = await transfer.mutateAsync(intent);
+      if (result.outcome === "transferred" && isMounted()) {
+        onOpenChange(false);
+      }
+    });
+  };
+
+  const disabledReason = () => {
+    if (sourceMoved) {
+      return t("workspaces.copyToMatter.sourceChanged");
+    }
+    return busy ? t("common.loading") : t("common.selectAMatter");
+  };
   return (
     <>
       <DialogFormState
+        submitting={submitting}
         dirty={
           mode !== "copy" ||
           (initialTargetWorkspaceId
@@ -270,12 +368,14 @@ const CopyToMatterForm = ({
         </DialogDescription>
       </DialogHeader>
 
-      <DialogPanel className="space-y-4">
+      <DialogPanel className="space-y-4" inert={submitting}>
         {/* Copy/Move toggle */}
         <div className="space-y-2">
           <Label>{t("workspaces.copyToMatter.operation")}</Label>
           <div className="flex gap-2">
             <Button
+              disabled={submitting}
+              disabledReason={t("common.loading")}
               onClick={() => setMode("copy")}
               size="sm"
               variant={mode === "copy" ? "default" : "outline"}
@@ -283,6 +383,8 @@ const CopyToMatterForm = ({
               {t("workspaces.copyToMatter.copyOption")}
             </Button>
             <Button
+              disabled={submitting}
+              disabledReason={t("common.loading")}
               onClick={() => setMode("move")}
               size="sm"
               variant={mode === "move" ? "default" : "outline"}
@@ -294,26 +396,35 @@ const CopyToMatterForm = ({
 
         <MatterTargetPicker
           excludeWorkspaceId={sourceWorkspaceId}
-          onChange={setTarget}
+          onChange={(next) => {
+            if (!submitting) {
+              setTarget(next);
+            }
+          }}
           value={target}
         />
       </DialogPanel>
 
       <DialogFooter>
-        <Button onClick={() => onOpenChange(false)} variant="ghost">
+        <Button
+          disabled={submitting}
+          disabledReason={t("common.loading")}
+          onClick={() => onOpenChange(false)}
+          variant="ghost"
+        >
           {t("common.cancel")}
         </Button>
         <Button
-          disabled={!target || isSubmitting}
-          disabledReason={
-            isSubmitting ? t("common.copying") : t("common.selectAMatter")
+          disabled={
+            !target || busy || sourceMoved || transferEntities.length === 0
           }
+          disabledReason={disabledReason()}
           onClick={() => {
-            detached(handleSubmit(), "copy-to-matter-dialog.submit");
+            detached(submit(), "copy-to-matter-dialog.submit");
           }}
         >
           {(() => {
-            if (isSubmitting) {
+            if (busy) {
               return t("common.loading");
             }
             if (mode === "copy") {

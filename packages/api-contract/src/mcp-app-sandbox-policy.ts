@@ -1,3 +1,5 @@
+export const MCP_APP_CHANNEL_HASH_PARAM = "channel";
+
 // Content directives are shared with the fixture host's browser smoke.
 export const MCP_APP_SANDBOX_CONTENT_DIRECTIVES = [
   "default-src 'none'",

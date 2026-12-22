@@ -329,4 +329,48 @@ describe("acceptance", () => {
       ),
     ).toBe("invalid");
   });
+
+  test("notes style accepts condensed bullet output", () => {
+    const condensed = {
+      instructions: ["V kopii Jana, ve skryté kopii my."],
+      markdown:
+        "- Odpověď Petru Novákovi k termínům jednání o nové smlouvě\n- Čtvrtek 3. 12. 2026 nemohu",
+    };
+    expect(refusal(acceptRecordingCleanup(condensed, CZECH_REPLY))).toBe(
+      "too-short",
+    );
+    expect(
+      refusal(
+        acceptRecordingCleanup(condensed, CZECH_REPLY, { style: "notes" }),
+      ),
+    ).toBe("accepted");
+  });
+
+  test("translating from a compact script into English allows natural expansion", () => {
+    const arabicTranscript =
+      "تم رفض طلب المدعي لعدم تقديم الأدلة اللازمة في الموعد المحدد.";
+    const englishTranslation =
+      "The claimant's application was rejected because the required evidence was not submitted by the specified deadline.";
+    expect(
+      refusal(
+        acceptRecordingCleanup(
+          { instructions: [], markdown: englishTranslation },
+          arabicTranscript,
+          { translateTo: "en" },
+        ),
+      ),
+    ).toBe("accepted");
+    expect(
+      refusal(
+        acceptRecordingCleanup(
+          {
+            instructions: [],
+            markdown: `${englishTranslation} ${englishTranslation} ${englishTranslation}`,
+          },
+          arabicTranscript,
+          { translateTo: "en" },
+        ),
+      ),
+    ).toBe("too-long");
+  });
 });

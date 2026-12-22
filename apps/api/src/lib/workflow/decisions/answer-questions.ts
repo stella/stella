@@ -21,6 +21,7 @@
 import { panic } from "better-result";
 
 import { normalizeDateValue, normalizeNumber } from "@stll/agent-input";
+import { minOf } from "@stll/collections";
 
 import type { AiExtractablePropertyContent } from "@/api/db/schema-validators";
 import type { Answer } from "@/api/lib/workflow/ai-answer-schema";
@@ -692,7 +693,7 @@ const decodeMultiSelect = (
   return {
     state: "answered",
     answer: chosen.map(([value]) => value),
-    probability: Math.min(...chosen.map(([, answer]) => answer.noul)),
+    probability: minOf(chosen.map(([, answer]) => answer.noul)),
     confidence,
     sourceId,
     rationale: `Selected ${listed}.`,

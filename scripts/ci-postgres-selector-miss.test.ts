@@ -71,7 +71,7 @@ test("full-run baselines use the explicitly tested SHA rather than workflow HEAD
   );
   expect(() =>
     readPostgresFailures(junit.replace("</testsuites>", "")),
-  ).toThrow("Postgres JUnit report is incomplete");
+  ).toThrow("JUnit report is incomplete or malformed");
 });
 
 test("absolute, traversing, and non-test failure paths are rejected", () => {

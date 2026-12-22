@@ -1,10 +1,18 @@
 import { queryOptions } from "@tanstack/react-query";
 
+import { collectAnnotationPages } from "@/components/legal-reader/annotations/reader-annotations-query";
+import type { WebRoutes } from "@/generated/api-routes.gen";
 import { api } from "@/lib/api";
 import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
+
+type SectionRoutes =
+  WebRoutes["v1"]["library"]["editions"][":editionId"]["sections"][":sectionId"];
+export type LibrarySection = SectionRoutes["get"]["response"][200];
+export type LibrarySectionCitations =
+  SectionRoutes["citations"]["get"]["response"][200];
 
 export const libraryKeys = {
   all: (organizationId: string) => ["library", organizationId] as const,
@@ -25,6 +33,17 @@ export const libraryKeys = {
     ] as const,
   editionSearch: (organizationId: string, editionId: string, q: string) =>
     [...libraryKeys.all(organizationId), "search", editionId, q] as const,
+  editionAnnotations: (
+    organizationId: string,
+    userId: string,
+    editionId: string,
+  ) =>
+    [
+      ...libraryKeys.all(organizationId),
+      "annotations",
+      userId,
+      editionId,
+    ] as const,
   sectionAnnotations: (
     organizationId: string,
     userId: string,
@@ -32,10 +51,7 @@ export const libraryKeys = {
     sectionId: string,
   ) =>
     [
-      ...libraryKeys.all(organizationId),
-      "annotations",
-      userId,
-      editionId,
+      ...libraryKeys.editionAnnotations(organizationId, userId, editionId),
       sectionId,
     ] as const,
   sectionCitations: (
@@ -189,11 +205,16 @@ export const librarySectionAnnotationsOptions = ({
         sectionId,
       ),
       queryFn: async ({ signal }) =>
-        unwrapApiResponse(
-          await api.library
-            .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
-            .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
-            .annotations.get({ query: {}, fetch: { signal } }),
+        collectAnnotationPages(async (cursor) =>
+          unwrapApiResponse(
+            await api.library
+              .editions({ editionId: toSafeId<"libraryEdition">(editionId) })
+              .sections({ sectionId: toSafeId<"librarySection">(sectionId) })
+              .annotations.get({
+                query: cursor === undefined ? {} : { cursor },
+                fetch: { signal },
+              }),
+          ),
         ),
       enabled,
       staleTime: STALE_TIME.ONE.MINUTE,

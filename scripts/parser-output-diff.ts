@@ -5,6 +5,12 @@ import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { deserialize } from "node:v8";
 
+import {
+  trackedPaths,
+  untrackedPaths,
+  workingTreePaths,
+} from "../packages/scripts/src/git-tracked-paths";
+
 export type ParserOutputs = Record<string, Record<string, unknown>>;
 export type OutputDifference = { field: string; base: unknown; head: unknown };
 
@@ -153,24 +159,26 @@ export const compareParserOutputs = ({
       return { adapter, status: "identical" } as const;
     });
 
+const commandEnvironment = () => ({
+  PATH: process.env["PATH"] ?? "",
+  TZ: "UTC",
+  LANG: "C.UTF-8",
+  GIT_NO_LAZY_FETCH: "1",
+  // Logger imports validate configuration; these endpoints are never used.
+  NODE_ENV: "test",
+  STELLA_LOCAL_DEV: "1",
+  DATABASE_URL: "postgres://parser:parser@127.0.0.1:1/parser",
+  S3_ENDPOINT: "http://127.0.0.1:1",
+  S3_BUCKET: "parser-fixtures",
+  S3_REGION: "fixture",
+});
+
 const command = async (cwd: string, args: string[]) => {
   const child = Bun.spawn(args, {
     cwd,
     stdout: "pipe",
     stderr: "pipe",
-    env: {
-      PATH: process.env["PATH"] ?? "",
-      TZ: "UTC",
-      LANG: "C.UTF-8",
-      GIT_NO_LAZY_FETCH: "1",
-      // Logger imports validate configuration; these endpoints are never used.
-      NODE_ENV: "test",
-      STELLA_LOCAL_DEV: "1",
-      DATABASE_URL: "postgres://parser:parser@127.0.0.1:1/parser",
-      S3_ENDPOINT: "http://127.0.0.1:1",
-      S3_BUCKET: "parser-fixtures",
-      S3_REGION: "fixture",
-    },
+    env: commandEnvironment(),
   });
   const [stdout, stderr, status] = await Promise.all([
     new Response(child.stdout).text(),
@@ -260,25 +268,34 @@ type CompareCheckoutsOptions = {
   adapters?: readonly string[];
 };
 
-type MatchingLockfilesOptions = { reference: string; candidates: string[] };
-const assertMatchingLockfiles = async ({
-  reference,
-  candidates,
-}: MatchingLockfilesOptions) => {
-  const lockfile = "bun.lock";
-  const referenceLock = Bun.file(path.join(reference, lockfile));
-  for (const candidate of candidates) {
-    const candidateLock = Bun.file(path.join(candidate, lockfile));
-    if (
-      (await candidateLock.exists()) !== (await referenceLock.exists()) ||
-      ((await candidateLock.exists()) &&
-        (await candidateLock.text()) !== (await referenceLock.text()))
-    ) {
-      panic(
-        "Dependency lockfiles differ; cannot prove output parity with shared installed dependencies",
-      );
-    }
+// A shared install can conceal changes in parser dependencies. A checkout
+// with its own resolution must never be linked to the installed head first.
+const prepareDependencies = async ({
+  source,
+  target,
+}: LinkDependenciesOptions) => {
+  const installed = Bun.file(path.join(source, "bun.lock"));
+  const checkout = Bun.file(path.join(target, "bun.lock"));
+  if ((await installed.exists()) !== (await checkout.exists())) {
+    panic("Missing dependency lockfile in parser comparison");
   }
+  if (
+    !(await checkout.exists()) ||
+    (await checkout.text()) === (await installed.text())
+  ) {
+    await linkDependencies({ source, target });
+    return;
+  }
+  await command(target, [
+    "env",
+    "RETRY_ATTEMPT_TIMEOUT_SECONDS=180",
+    "bash",
+    path.join(import.meta.dir, "retry.sh"),
+    process.execPath,
+    "--no-env-file",
+    "ci",
+    "--ignore-scripts",
+  ]);
 };
 
 type CompareRunsOptions = {
@@ -438,7 +455,6 @@ export const compareCheckouts = async ({
       commit.trim(),
     ]);
     trees.push(directory);
-    await linkDependencies({ source: root, target: directory });
     return directory;
   };
   try {
@@ -460,18 +476,7 @@ export const compareCheckouts = async ({
         await command(root, ["git", "diff", "--binary", "HEAD", "--"]),
       );
       await command(after, ["git", "apply", "--allow-empty", patch]);
-      const untracked = (
-        await command(root, [
-          "git",
-          "ls-files",
-          "--others",
-          "--exclude-standard",
-          "-z",
-        ])
-      )
-        .split("\0")
-        .filter(Boolean);
-      for (const file of untracked) {
+      for (const file of untrackedPaths(root, { env: commandEnvironment() })) {
         if (file.split("/").includes("node_modules")) {
           continue;
         }
@@ -481,17 +486,9 @@ export const compareCheckouts = async ({
     }
     // Fixture imports resolve relative to their module as well as fixtureRoot.
     // Overlay only test inputs, never parser/normalization implementation.
-    const candidates = (
-      await command(after, [
-        "git",
-        "ls-files",
-        "--cached",
-        "--others",
-        "--exclude-standard",
-      ])
-    )
-      .split("\n")
-      .filter(isFixtureInput);
+    const candidates = workingTreePaths(after, {
+      env: commandEnvironment(),
+    }).filter(isFixtureInput);
     const inputs = new Set<string>();
     for (const file of candidates) {
       if (await Bun.file(path.join(after, file)).exists()) {
@@ -524,13 +521,12 @@ export const compareCheckouts = async ({
       }
     };
     const before = await checkout({ ref: base, name: "base" });
-    await assertMatchingLockfiles({
-      reference: after,
-      candidates: [before, root],
-    });
-    const oldInputs = (await command(before, ["git", "ls-files", "-z"]))
-      .split("\0")
-      .filter(isFixtureInput);
+    for (const target of [before, after]) {
+      await prepareDependencies({ source: root, target });
+    }
+    const oldInputs = trackedPaths(before, {
+      env: commandEnvironment(),
+    }).filter(isFixtureInput);
     for (const file of oldInputs) {
       if (!inputs.has(file)) {
         await rm(path.join(before, file), { force: true });

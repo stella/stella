@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/lib/search/process-extraction.ts",
+    "from": "bafef3180a607f1e28266adf36a58a23fd8466b1f77c8cfeb2cafbd77dc31815",
+    "to": "31bbd98c5f73b097e86671c25021ae03dd3e50aa979258e0372c80b37c966840",
+    "reason": "The existing native extraction transaction normalizes driver results after both statements. Its SQL, lock order and transaction scope are unchanged."
+  }
+]

@@ -18,6 +18,7 @@ import { WriteFailureNotice } from "@/components/write-failure";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { XIcon } from "@/icons.gen";
+import { createPutIntent } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
 import type { ContactChoice } from "@/state/contacts";
 import {
@@ -87,9 +88,7 @@ const LoadedParties = ({
   const [addingContact, setAddingContact] = useState(false);
   const [contact, setContact] = useState<ContactChoice | null>(null);
   const [role, setRole] = useState<WorkspaceContactRole | null>(null);
-  // One id per contact and role being linked, so pressing Add again after a
-  // lost answer links the party once.
-  const [requestId, setRequestId] = useState(randomUUID);
+  const [intent] = useState(() => createPutIntent(randomUUID));
   const loaded = use(parties);
 
   if (Result.isError(loaded)) {
@@ -100,13 +99,13 @@ const LoadedParties = ({
     return <Text variant="error">{t("partiesFailed")}</Text>;
   }
   const listed = loaded.value;
-  const busy = disabled || saving;
+  const busy = disabled || saving || addingContact;
 
   const close = () => {
     setAdding(false);
     setContact(null);
     setRole(null);
-    setRequestId(randomUUID());
+    intent.reset();
   };
 
   const add = () => {
@@ -119,7 +118,7 @@ const LoadedParties = ({
           contactId: contact.id,
           fetch,
           matterId,
-          requestId,
+          intent,
           role,
           source,
         }),
@@ -205,7 +204,6 @@ const LoadedParties = ({
             onAddingChange={setAddingContact}
             onSelect={(picked) => {
               setContact(picked);
-              setRequestId(randomUUID());
             }}
             selected={contact}
             source={source}
@@ -218,7 +216,6 @@ const LoadedParties = ({
                 label={t(`role.${choice}`)}
                 onPress={() => {
                   setRole(choice);
-                  setRequestId(randomUUID());
                 }}
                 selected={role === choice}
               />
@@ -235,9 +232,7 @@ const LoadedParties = ({
             </Button>
             <Button
               className="flex-1"
-              disabled={
-                busy || addingContact || contact === null || role === null
-              }
+              disabled={busy || contact === null || role === null}
               loading={saving}
               onPress={add}
             >

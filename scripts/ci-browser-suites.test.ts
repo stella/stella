@@ -615,12 +615,15 @@ test("a run input, a fixture page or an unreadable closure selects every spec of
   const ui = changedSpecSuite("ui-components");
   const api = changedSpecSuite("api-browser");
   const extension = changedSpecSuite("extension");
-  expect(
-    changedBrowserSuiteSpecs(
-      ["packages/ui/src/components/fixtures/dialog.fixture.html"],
-      { root: ROOT },
-    )["ui-components"],
-  ).toEqual([...browserSuiteSpecs(ui, ROOT)]);
+  const fixtures = new Bun.Glob("packages/ui/src/**/*.fixture.html");
+  const pages = Array.from(fixtures.scanSync({ cwd: ROOT }));
+  expect(pages.length).toBeGreaterThan(0);
+  for (const file of ["packages/ui/fixtures/serve.ts", ...pages]) {
+    expect(
+      changedBrowserSuiteSpecs([file], { root: ROOT })["ui-components"],
+      file,
+    ).toEqual([...browserSuiteSpecs(ui, ROOT)]);
+  }
   expect(
     changedBrowserSuiteSpecs([browserSuiteConfig(extension, ROOT)], {
       root: ROOT,

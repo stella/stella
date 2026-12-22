@@ -108,16 +108,12 @@ class FakeBroadcastChannel {
       if (peer === this) {
         continue;
       }
-      peer.dispatch(message);
-    }
-  }
-
-  private dispatch(message: unknown) {
-    const event = new MessageEvent("message", {
-      data: structuredClone(message),
-    });
-    for (const listener of this.listeners) {
-      listener(event);
+      const event = new MessageEvent("message", {
+        data: structuredClone(message),
+      });
+      for (const listener of peer.listeners) {
+        listener(event);
+      }
     }
   }
 

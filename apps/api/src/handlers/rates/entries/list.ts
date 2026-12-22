@@ -6,6 +6,7 @@ import { numberFromString } from "@stll/api-contract/http-input";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
 import { member, user } from "@/api/db/auth-schema";
+import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db";
 import { billingCodes, rateEntries, rateTables } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -156,7 +157,7 @@ export const readRateEntriesForOwner = async function* ({
             ),
           ),
         )
-        .where(and(...conditions))
+        .where(allOf(conditions))
         .orderBy(asc(rateEntries.effectiveFrom), asc(rateEntries.id))
         .limit(limit + 1);
 

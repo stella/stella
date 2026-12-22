@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { maxOf } from "@stll/collections";
 import type { Temporal } from "@stll/time";
 
 import type { HarnessFailure } from "../events";
@@ -73,7 +74,7 @@ export const usageLimitResetsAt = (
   if (resets.length === 0) {
     return null;
   }
-  const resetsAt = new Date(Math.max(...resets) * 1000);
+  const resetsAt = new Date(maxOf(resets) * 1000);
   // A reset time past the representable range is as good as unknown.
   return Number.isNaN(resetsAt.getTime()) ? null : resetsAt.toISOString();
 };

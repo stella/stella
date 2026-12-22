@@ -1,9 +1,9 @@
 import { Result, TaggedError } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { declareFingerprintFields } from "@stll/errors";
 
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
 
@@ -50,7 +50,7 @@ type ActionCostScope = {
   recorder: ActionCostRecorder;
   status: "active" | "settled";
 };
-const actionCostScope = new AsyncLocalStorage<ActionCostScope>();
+const actionCostScope = contextStore<ActionCostScope>("usage.action-cost");
 
 export const currentActionCostIdentity = (
   organizationId: SafeId<"organization">,

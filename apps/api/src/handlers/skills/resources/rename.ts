@@ -1,25 +1,31 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
 import {
-  resourcePathCollisionKey,
+  isStorableSkillResourcePath,
   SKILL_FILE_NAME,
   SKILL_PACKAGE_LIMITS,
 } from "@stll/skills/format";
 
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { rewriteResourceLinks } from "@/api/lib/agent-skills/resource-links";
+import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
 import {
-  RESOURCE_PATH_MAX_CHARS,
-  RESOURCE_PATH_PATTERN,
-} from "@/api/lib/agent-skills/resource-path";
-import { renderSkillFile } from "@/api/lib/agent-skills/skill-file";
+  isSkillFileTree,
+  isSkillText,
+  moveSkillFiles,
+} from "@/api/lib/agent-skills/file-changes";
+import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import { RESOURCE_PATH_MAX_CHARS } from "@/api/lib/agent-skills/resource-path";
+import { writeSavedSkillPackage } from "@/api/lib/agent-skills/skill-package-store";
 import {
-  readSkillMoveSource,
-  writeSavedSkillPackage,
-} from "@/api/lib/agent-skills/skill-package-store";
+  buildPackage,
+  packageRefusal,
+  readSkillSnapshot,
+} from "@/api/lib/agent-skills/skill-snapshot";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
@@ -84,6 +90,25 @@ const renameSkillResource = createSafeRootHandler(
     user,
   }) {
     const requested = "moves" in body ? body.moves : [body];
+    const moves = new Map<string, string>();
+    for (const { oldPath, newPath } of requested) {
+      const path = newPath.trim();
+      if (
+        !isStorableSkillResourcePath(path) ||
+        path === oldPath ||
+        moves.has(oldPath)
+      ) {
+        return Result.err(
+          new HandlerError({
+            status: 400,
+            code: SKILL_RESOURCE_REFUSAL_CODE.pathInvalid,
+            message: "Invalid resource move",
+          }),
+        );
+      }
+      moves.set(oldPath, path);
+    }
+
     const access = {
       expectedUpdatedAt: body.expectedUpdatedAt,
       memberRole,
@@ -92,92 +117,86 @@ const renameSkillResource = createSafeRootHandler(
       skillId: params.skillId,
       userId: user.id,
     };
-    const firstPath = requested[0]?.oldPath ?? panic("Empty move request");
-    const snapshot = yield* Result.await(
-      readSkillMoveSource({ ...access, firstPath }),
+    const skill = yield* Result.await(
+      loadManagedSkill({ ...access, action: "edit" }),
     );
-    const { skill, resources } = yield* snapshot;
-    const files = new Map(resources.map((file) => [file.path, file]));
+    yield* requireEditableSkillOrigin(skill.origin);
+    const snapshot = yield* Result.await(readSkillSnapshot(safeDb, access));
+
+    const files = new Map(snapshot.files.map((file) => [file.path, file]));
     const moved = [];
-    const moves = new Map<string, string>();
-    for (const { oldPath, newPath } of requested) {
-      const file = files.get(oldPath);
-      if (!file) {
+    for (const [oldPath, path] of moves) {
+      const id = files.get(oldPath)?.id;
+      if (id === undefined) {
         return Result.err(
-          new HandlerError({ status: 404, message: "Resource not found" }),
-        );
-      }
-      const path = newPath.trim();
-      if (
-        !RESOURCE_PATH_PATTERN.test(path) ||
-        path === oldPath ||
-        moves.has(oldPath)
-      ) {
-        return Result.err(
-          new HandlerError({ status: 400, message: "Invalid resource move" }),
+          new HandlerError({
+            status: 404,
+            code: "not_found",
+            message: "Resource not found",
+          }),
         );
       }
       if (files.has(path)) {
         return Result.err(collision());
       }
-      moves.set(oldPath, path);
-      moved.push({ id: file.id, oldPath, path });
+      moved.push({ id, oldPath, path });
     }
-
-    // Package import skips binaries. Include them too when checking the
-    // unpacked tree, including file/folder and case-insensitive collisions.
-    const paths = new Map([[SKILL_FILE_NAME, SKILL_FILE_NAME]]);
-    for (const { path } of resources) {
-      paths.set(path, moves.get(path) ?? path);
-    }
-    const keys = new Set(Array.from(paths.values(), resourcePathCollisionKey));
-    if (keys.size !== paths.size) {
+    if (
+      !isSkillFileTree([...files.keys()].map((path) => moves.get(path) ?? path))
+    ) {
       return Result.err(collision());
     }
-    for (const key of keys) {
-      for (let i = key.indexOf("/"); i >= 0; i = key.indexOf("/", i + 1)) {
-        if (keys.has(key.slice(0, i))) {
-          return Result.err(collision());
-        }
-      }
-    }
 
-    const nextBody = rewriteResourceLinks(skill.body, SKILL_FILE_NAME, paths);
-    const changed = resources.flatMap(({ path, content, hasOriginal }) => {
-      if (hasOriginal) {
-        return [];
-      }
-      const next = rewriteResourceLinks(content, path, paths);
-      return next === content
-        ? []
-        : [{ path: moves.get(path) ?? path, content: next }];
+    const fileChanges = moveSkillFiles({
+      files: snapshot.files,
+      moves,
+      expectedUpdatedAt: body.expectedUpdatedAt,
     });
+    const changes = yield* buildPackage(snapshot, fileChanges);
     const result = yield* Result.await(
       writeSavedSkillPackage({
         ...access,
         changes: {
-          deletePaths: [],
-          resources: changed,
-          skillMd:
-            nextBody === skill.body
-              ? undefined
-              : renderSkillFile({ ...skill, body: nextBody }),
+          ...changes,
+          moves: moved.map(({ oldPath, path }) => ({
+            from: oldPath,
+            to: path,
+          })),
         },
-        moves,
-        rewrittenBody: nextBody === skill.body ? undefined : nextBody,
-        recordAuditEvent,
+        recordAuditEvent: async (tx, event) => {
+          await recordAuditEvent(tx, event);
+          await recordAuditEvent(
+            tx,
+            moved.map(({ oldPath, path }) => ({
+              action: AUDIT_ACTION.UPDATE,
+              resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
+              resourceId: params.skillId,
+              changes: {
+                resource: { old: { path: oldPath }, new: { path } },
+              },
+              metadata: { slug: skill.slug, oldPath, newPath: path },
+            })),
+          );
+        },
       }),
     );
     const outcome = yield* result;
     if (outcome.type === "rejected") {
-      return Result.err(
-        new HandlerError({ status: 400, message: "Invalid skill package" }),
-      );
+      return Result.err(packageRefusal(outcome.check));
     }
-    const first = moved[0] ?? panic("No moved resource");
-    const original = files.get(firstPath) ?? panic("Missing move source");
+
+    const rewritten = fileChanges.flatMap(({ path, to, content }) =>
+      path === SKILL_FILE_NAME ||
+      to === null ||
+      content === null ||
+      content === files.get(path)?.content
+        ? []
+        : [{ path: to, content }],
+    );
+    const first = moved.at(0) ?? panic("The body schema refuses an empty move");
+    const original = files.get(first.oldPath) ?? panic("Moved file is stored");
     const content =
-      changed.find(({ path }) => path === first.path)?.content ??
+      rewritten.find(({ path }) => path === first.path)?.content ??
       original.content;
     return Result.ok({
       updatedAt: outcome.updatedAt,
@@ -185,11 +204,14 @@ const renameSkillResource = createSafeRootHandler(
       skillId: params.skillId,
       path: first.path,
       content,
-      sizeBytes: Buffer.byteLength(content),
+      // An original keeps the size of its stored bytes, not of its text.
+      sizeBytes: isSkillText(original)
+        ? Buffer.byteLength(content)
+        : original.sizeBytes,
       moved,
       rewrites:
-        changed.length || outcome.body !== undefined
-          ? { resources: changed, body: outcome.body }
+        rewritten.length > 0 || outcome.body !== undefined
+          ? { resources: rewritten, body: outcome.body }
           : undefined,
     });
   },

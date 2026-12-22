@@ -490,7 +490,9 @@ test("a headings-less decision marks its analysis trail as AI-generated", async 
     );
     await act(async () => {
       fireEvent.click(trigger);
-      jest.advanceTimersByTime(50);
+    });
+    await act(async () => {
+      jest.advanceTimersToNextFrame();
     });
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
     // One Escape from the row the list focuses closes it: no row tooltip
@@ -501,7 +503,9 @@ test("a headings-less decision marks its analysis trail as AI-generated", async 
     expect(document.querySelector('[data-slot="tooltip-popup"]')).toBeNull();
     await act(async () => {
       fireEvent.keyDown(focused, { key: "Escape" });
-      jest.advanceTimersByTime(50);
+    });
+    await act(async () => {
+      jest.advanceTimersToNextFrame();
     });
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
   } finally {

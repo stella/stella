@@ -79,6 +79,7 @@ import {
   GetUsageResponseSchema,
   InitializeResponseSchema,
   McpSetServersResponseSchema,
+  permissionModeConfirmed,
   StartupResultSchema,
 } from "./protocol";
 import { confines, settingsNotInEffect } from "./settings-in-effect";
@@ -465,6 +466,9 @@ const FIXED_ENV = {
   // The managed release is replaced by the desktop, never by the CLI.
   DISABLE_AUTOUPDATER: "1",
   CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+  // Recover from a damaged `.claude.json` from its newest good backup instead
+  // of failing headless startup with `config_file_invalid`.
+  CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP: "1",
   // Connectors from the claude.ai account are not part of a stella turn.
   ENABLE_CLAUDEAI_MCP_SERVERS: "false",
 } as const;
@@ -1562,10 +1566,14 @@ const continueTurn = async (
   held.settings = wanted;
   // A kept process may have left the mode it started in (an approved plan
   // switches to Ask's mode): every turn starts in its own mode.
+  const wantedMode = PERMISSION_MODE[input.policy.approvals];
   const reset = await client.request("set_permission_mode", {
-    mode: PERMISSION_MODE[input.policy.approvals],
+    mode: wantedMode,
   });
-  if (Result.isError(reset)) {
+  if (
+    Result.isError(reset) ||
+    !permissionModeConfirmed(reset.value, wantedMode)
+  ) {
     return relaunch();
   }
   const session = turnSession(options, input, cli, held.skills);

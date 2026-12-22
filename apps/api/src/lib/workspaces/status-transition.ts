@@ -63,7 +63,7 @@ class MatterClosingLock {
     this.#workspaceIds = workspaceIds;
   }
 
-  get tx() {
+  get tx(): Transaction {
     return this.#tx;
   }
 

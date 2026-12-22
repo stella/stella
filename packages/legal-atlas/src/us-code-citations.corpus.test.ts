@@ -12,7 +12,9 @@ import * as v from "valibot";
 import { sha256Hex } from "@stll/sha256/node";
 
 import {
+  type LocatedUsCodeCitation,
   locateUsCodeCitations,
+  readUsCodeCitations,
   US_CODE_READER_REVISION,
   usCodeAnchor,
   usCodeReference,
@@ -65,6 +67,13 @@ const revisionCases = [
   "16 U.S.C. § 1a-10",
   "section 1915A of title 28, United States Code",
   "42 U.S.C. §§ 1981-1983",
+  "28 U.S.C. §§ 1331–32, 1441-46 and 1391(a)",
+  "28 U.S.C. § 2201-02",
+  "43 U.S.C. § 270-3",
+  "28 U.S.C. §§ 1915-15a; 42 U.S.C. §§ 1981(a) to 83(b), § 2201-02",
+  "42 U.S.C. §§ 5714-21-25; 42 U.S.C. § 2000e — 5(f)(1); 49 U.S.C. §§ 80101-80116",
+  "22 U.S.C. §§ 2291-4, 2291-5",
+  "section 2201-02 of title 28, United States Code",
   "24 Order\n25 Discussion\n26 28 U.S.C. §§ 1331,\n27 1332 and\n28 1391(a)\n1 Conclusion",
   "3 | Order\n4 | Facts\nA heading\n\n5 | Background\n6 | Analysis\nAnother heading\n7 | See 28 U.S.C. §\n8 | 1391(a)",
   "42 U.S.C. §§\n1981 (equal rights)\n1982 (property)\n1983 (civil action)\n1984 (omitted)\n1985 (conspiracy)\n1986 (neglect)",
@@ -132,6 +141,15 @@ const revisionCases = [
   "42 U.S.C. 2018 ed.",
   "28 U.S.C. 1331 (2018)",
   "FAR 52.212-5 and FAR § 31.204",
+  // Ranges, dashed sections, quantities and connectors.
+  "28 U.S.C. §§ 1331-32, 1441-1446; 28 U.S.C. §§ 1331-2; 28 U.S.C. § 1331-2",
+  "28 U.S.C. § 2201-02; 43 U.S.C. § 270-3; 41 U.S.C. §§ 601-13",
+  "42 U.S.C. § 2000e — 5(f)(1); 42 U.S.C. § 2000(e)-17; 15 U.S.C. § 78u-4",
+  "42 U.S.C. §§ 5714-21-25; 28 U.S.C. § 1331—1332; 28 U.S.C. §§ 1331-32-33",
+  "18 U.S.C. §§ 2 and 111(a) to 120 months in prison",
+  "18 U.S.C. §§ 1343, 1344 to 46 months; 18 U.S.C. § 1001 - 5 years",
+  "11 U.S.C. §§ 101through150; 11 U.S.C. §§ 101and 362, 365provides",
+  "section 2201-02 of title 28, United States Code",
   "HOW FAR 12.500 MILES, FAR § 91.103, FAR 4.5(c)",
 ];
 
@@ -157,30 +175,42 @@ const revisionFixture = {
 };
 
 const readerDigests = {
-  5: "ac1729cec97494dee89d208fea0c7523b02ce693f6fa6fe0906b95b4eeb2202d",
+  6: "4e4fc232821afb1021dff8b6e44b137c1caeee749e8ca906fa9239afd626e27d",
+  7: "8db480201572ebd53cd4cbddd293de0df1dbb81b88820f311efb3456e049134b",
+  8: "8db480201572ebd53cd4cbddd293de0df1dbb81b88820f311efb3456e049134b",
 };
 
+const targetsOf = (citations: readonly LocatedUsCodeCitation[]) =>
+  citations.map((citation) => {
+    const reference = usCodeReference(citation);
+    return {
+      citation,
+      identifier: usCodeWorkIdentifier(citation.work),
+      eli: usCodeWorkEli(citation.work),
+      reference,
+      anchor: reference === null ? null : usCodeAnchor(reference),
+    };
+  });
+
 test("the revision pins citation spans, targets and publisher identities", () => {
-  const citations = revisionFixture.texts.map((text) =>
-    locateUsCodeCitations(text).map((citation) => {
-      const reference = usCodeReference(citation);
-      return {
-        citation,
-        identifier: usCodeWorkIdentifier(citation.work),
-        eli: usCodeWorkEli(citation.work),
-        reference,
-        anchor: reference === null ? null : usCodeAnchor(reference),
-      };
-    }),
+  const linked = revisionFixture.texts.map((text) =>
+    targetsOf(locateUsCodeCitations(text)),
   );
+  const keyed = revisionFixture.texts.map((text) => {
+    const { citations, ...counts } = readUsCodeCitations(text);
+    return { ...counts, citations: targetsOf(citations) };
+  });
   const identities = revisionFixture.addresses.map(usSectionIdentity);
-  expect(sha256Hex(JSON.stringify({ citations, identities }))).toBe(
+  expect(sha256Hex(JSON.stringify({ linked, keyed, identities }))).toBe(
     readerDigests[US_CODE_READER_REVISION],
   );
 });
 
-const readSnippet = (text: string) =>
-  locateUsCodeCitations(text).map((citation) => [
+const readSnippet = (
+  text: string,
+  citations: readonly LocatedUsCodeCitation[],
+) =>
+  citations.map((citation) => [
     `${usCodeWorkIdentifier(citation.work)}${citation.path
       .map((label) => `(${label})`)
       .join("")}${citation.openEnded ? " et seq." : ""}`,
@@ -196,7 +226,10 @@ describe("US code citations in federal opinions", () => {
     for (const [index, snippet] of snippets.entries()) {
       expect({
         opinionId: snippet.opinionId,
-        citations: readSnippet(snippet.text),
+        citations: readSnippet(
+          snippet.text,
+          readUsCodeCitations(snippet.text).citations,
+        ),
       }).toEqual(golden[index] ?? { opinionId: -1, citations: [] });
     }
   });

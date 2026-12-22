@@ -83,8 +83,8 @@
   "located USA 12 C.F.R. § 1026.18(c)(1)(i)": [
     "https://www.ecfr.gov/current/title-12/section-1026.18 s1026.18/c/1/i"
   ],
-  "located USA Treas. Reg. § 1.401(k)-1(a)(4)": [
-    "https://www.ecfr.gov/current/title-26/section-1.401(k)-1 s1.401(k)-1/a/4"
+  "located USA Treas. Reg. § 1.61-2(a)(4)": [
+    "https://www.ecfr.gov/current/title-26/section-1.61-2 s1.61-2/a/4"
   ],
   "minted CZE 262/2006 Sb. § 316": {
     "anchor": "par_316",
@@ -328,7 +328,7 @@
   "lineage GBR section-5-1": ["section-5-1"],
   "heading GBR section-5-1": "section-5-1",
   "lineage POL art_5-ust_1": ["art_5-ust_1"],
-  "heading POL art_5-ust_1": "art_5-ust_1",
+  "heading POL art_5-ust_1": "art_5",
   "keys CZE": {
     "keys": [
       "262/2006 Sb.|cl_10",
@@ -350,6 +350,6 @@
     "262/2006 Sb.|par_316-odst_2-pism_a",
     "262/2006 Sb.|par_72a-odst_1-pism_a-bod_1",
     "2/1993 Sb.|cl_10-odst_1",
-    "262/2006 Sb.|par_52-pism_g"
+    "262/2006 Sb.|par_52"
   ]
 }

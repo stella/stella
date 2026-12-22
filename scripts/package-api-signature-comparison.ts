@@ -1,5 +1,15 @@
 import { panic } from "better-result";
-import ts from "typescript6";
+import * as ts from "tsrs/ast";
+import * as factory from "tsrs/ast/factory";
+import {
+  type API,
+  type Checker,
+  flattenDiagnosticMessage,
+  NodeBuilderFlags,
+  type Program,
+  type Signature,
+  type Type,
+} from "tsrs/async";
 
 import {
   genericTypeProbe,
@@ -26,7 +36,7 @@ const enclosingParameters = (node: ts.Node): ts.TypeParameterDeclaration[] => {
       ts.isFunctionDeclaration(current) ||
       ts.isFunctionTypeNode(current) ||
       ts.isMethodDeclaration(current) ||
-      ts.isMethodSignature(current)
+      ts.isMethodSignatureDeclaration(current)
     ) {
       for (const parameter of current.typeParameters ?? []) {
         if (!parameters.has(parameter.name.text)) {
@@ -41,38 +51,39 @@ const enclosingParameters = (node: ts.Node): ts.TypeParameterDeclaration[] => {
 
 type Probe = { file: string; position: number; name: string; text: string };
 type ProbeOptions = {
-  checker: ts.TypeChecker;
+  api: API;
+  checker: Checker;
   files: ReadonlyMap<string, string>;
-  signature: ts.Signature;
+  signature: Signature;
   root: ts.Declaration;
   name: string;
 };
 
-// Implicit class constructors have no declaration at runtime, despite the
-// TypeScript API's non-optional return type. Their owner supplies the scope.
-export const signatureDeclaration = (
-  signature: ts.Signature,
-): ts.SignatureDeclaration | undefined => signature.getDeclaration();
+// Implicit class constructors have no declaration at runtime; their owner supplies the scope.
+export const signatureDeclaration = async (
+  signature: Signature,
+): Promise<ts.Declaration | undefined> => signature.declaration?.resolve();
 
-const signatureProbe = ({
+const signatureProbe = async ({
+  api,
   checker,
   files,
   signature,
   root,
   name,
-}: ProbeOptions): Probe => {
-  const inherited = signatureDeclaration(signature);
+}: ProbeOptions): Promise<Probe> => {
+  const inherited = await signatureDeclaration(signature);
   const declaration =
     inherited !== undefined && files.has(inherited.getSourceFile().fileName)
       ? inherited
       : root;
   const scope = enclosingScope(declaration);
   const source = scope.getSourceFile();
-  const node = checker.signatureToSignatureDeclaration(
+  const node = await checker.signatureToSignatureDeclaration(
     signature,
     ts.SyntaxKind.CallSignature,
     scope,
-    ts.NodeBuilderFlags.NoTruncation,
+    NodeBuilderFlags.NoTruncation,
   );
   if (node === undefined || !ts.isCallSignatureDeclaration(node)) {
     panic("Could not represent API call signature");
@@ -95,41 +106,42 @@ const signatureProbe = ({
   // Keep parameter bindings and private types in their declaration scope.
   // Returns remain the original program's responsibility; a callable probe
   // compares constructor parameters strictly instead of using bivariance.
-  const alias = ts.factory.createTypeAliasDeclaration(
+  const alias = factory.createTypeAliasDeclaration(
     undefined,
-    name,
+    factory.createIdentifier(name),
     [...parameters.values()],
-    ts.factory.createTypeLiteralNode([
-      ts.factory.updateCallSignature(
+    factory.createTypeLiteralNode([
+      factory.updateCallSignatureDeclaration(
         node,
         node.typeParameters,
         node.parameters,
-        ts.factory.createKeywordTypeNode(ts.SyntaxKind.UnknownKeyword),
+        factory.createKeywordTypeNode(ts.SyntaxKind.UnknownKeyword),
       ),
     ]),
   );
-  const text = ts
-    .createPrinter({ removeComments: true })
-    .printNode(ts.EmitHint.Unspecified, alias, source);
+  const text = await api.printer.printNode(alias);
   return {
     file: source.fileName,
     position: ts.isSourceFile(scope) ? source.end : scope.end - 1,
     name,
-    text: withGenericTypeProbes(text, name),
+    text: await withGenericTypeProbes(text, name, api),
   };
 };
 
-const probeType = (program: ts.Program, probe: Probe): ts.Type => {
+const probeType = async (
+  program: Program,
+  checker: Checker,
+  probe: Probe,
+): Promise<Type> => {
   const source =
-    program.getSourceFile(probe.file) ??
+    (await program.getSourceFile(probe.file)) ??
     panic("Missing API signature probe source");
-  const checker = program.getTypeChecker();
   let found: ts.TypeAliasDeclaration | undefined;
   const visit = (node: ts.Node): void => {
     if (ts.isTypeAliasDeclaration(node) && node.name.text === probe.name) {
       found = node;
     } else {
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     }
   };
   visit(source);
@@ -142,16 +154,26 @@ const probeType = (program: ts.Program, probe: Probe): ts.Type => {
   return checker.getTypeFromTypeNode(generic ?? found.type);
 };
 
+export type OpenedDeclarationProgram = {
+  program: Program;
+  checker: Checker;
+  dispose: () => Promise<void>;
+};
+
 type SignatureComparisonOptions = {
-  checker: ts.TypeChecker;
+  api: API;
+  checker: Checker;
   files: ReadonlyMap<string, string>;
-  openProgram: (files: Map<string, string>) => ts.Program;
+  openProgram: (
+    files: Map<string, string>,
+  ) => Promise<OpenedDeclarationProgram>;
   oldLocation: ts.Declaration;
   nextLocation: ts.Declaration;
 };
 
 /** Compare inputs strictly without altering the declarations or their returns. */
 export const createSignatureInputComparison = ({
+  api,
   checker,
   files,
   openProgram,
@@ -159,16 +181,18 @@ export const createSignatureInputComparison = ({
   nextLocation,
 }: SignatureComparisonOptions) => {
   let sequence = 0;
-  const accepts = (old: ts.Signature, next: ts.Signature): boolean => {
+  const accepts = async (old: Signature, next: Signature): Promise<boolean> => {
     const id = sequence++;
-    const before = signatureProbe({
+    const before = await signatureProbe({
+      api,
       checker,
       files,
       signature: old,
       root: oldLocation,
       name: `__api_old_call_${id}`,
     });
-    const after = signatureProbe({
+    const after = await signatureProbe({
+      api,
       checker,
       files,
       signature: next,
@@ -187,26 +211,27 @@ export const createSignatureInputComparison = ({
         `${contents.slice(0, probe.position)}\n${probe.text}\n${contents.slice(probe.position)}`,
       );
     }
-    const program = openProgram(augmented);
-    for (const file of new Set([before.file, after.file])) {
-      const source =
-        program.getSourceFile(file) ?? panic("Missing API signature source");
-      const errors = [
-        ...program.getSyntacticDiagnostics(source),
-        ...program.getSemanticDiagnostics(source),
-      ];
-      if (errors.length > 0) {
-        panic(
-          `API signature probe does not type-check: ${errors.map((error) => ts.flattenDiagnosticMessageText(error.messageText, "\n")).join("\n")}`,
-        );
+    const opened = await openProgram(augmented);
+    try {
+      const { program, checker: probeChecker } = opened;
+      for (const file of new Set([before.file, after.file])) {
+        const errors = [
+          ...(await program.getSyntacticDiagnostics(file)),
+          ...(await program.getSemanticDiagnostics(file)),
+        ];
+        if (errors.length > 0) {
+          panic(
+            `API signature probe does not type-check: ${errors.map((error) => flattenDiagnosticMessage(error, "\n")).join("\n")}`,
+          );
+        }
       }
-    }
-    return program
-      .getTypeChecker()
-      .isTypeAssignableTo(
-        probeType(program, after),
-        probeType(program, before),
+      return await probeChecker.isTypeAssignableTo(
+        await probeType(program, probeChecker, after),
+        await probeType(program, probeChecker, before),
       );
+    } finally {
+      await opened.dispose();
+    }
   };
   return accepts;
 };

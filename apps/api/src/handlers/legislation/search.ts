@@ -1,14 +1,18 @@
 import { panic, Result } from "better-result";
-import { and, eq, getColumns, inArray, sql } from "drizzle-orm";
+import { eq, getColumns, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type * as v from "valibot";
 
 import { isPublicLegislationCountry } from "@stll/api-contract/legislation-publication";
 import {
   isRepeatableSearchOutcome,
+  SEARCH_PAGE_END,
+  SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_NOT_COUNTED,
+  searchPageEnd,
   searchPageOutcome,
+  type SearchPageReach,
   type SearchPaginationOutcome,
 } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
@@ -17,6 +21,7 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 import { isUuid } from "@stll/uuid-codec";
 
+import { allOf } from "@/api/db/predicates";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { projectLegislationSearchHit } from "@/api/handlers/legislation/search-response";
@@ -138,7 +143,8 @@ import type {
 } from "@/api/lib/legal-search/legislation-work-names";
 import { buildPgFtsSearchSql } from "@/api/lib/legal-search/pg-fts-query";
 import { publicLawCountryUnavailable } from "@/api/lib/legal-search/public-law-country";
-import { createPublicSearchCoalescer } from "@/api/lib/legal-search/public-search-coalescer";
+import { runPublicRead } from "@/api/lib/legal-search/public-read-timeout";
+import { createPublicSearchAnswers } from "@/api/lib/legal-search/public-search-answers";
 import {
   blendStableCitationAuthority,
   stableBlendUpperBound,
@@ -174,6 +180,7 @@ import {
   TS_HEADLINE_CONFIG,
 } from "@/api/lib/search/highlight";
 import { isRecord } from "@/api/lib/type-guards";
+import { PUBLIC_CORPUS_ROUTE_POLICY } from "@/api/public-corpus-policy";
 
 type LegislationHit = Parameters<typeof projectLegislationSearchHit>[0];
 
@@ -187,7 +194,7 @@ type CorpusLegislationReadDependencies = {
 
 type SearchLegislationDependencies = {
   provider?: typeof envBase.LEGAL_SEARCH_PROVIDER;
-  loadSearchConfigs: () => Promise<readonly FtsSearchConfig[]>;
+  loadSearchConfigs?: () => Promise<readonly FtsSearchConfig[]>;
   countryAdmission?: {
     unavailable: typeof publicLawCountryUnavailable;
     isAdmitted: typeof isPublicLegislationCountry;
@@ -197,6 +204,8 @@ type SearchLegislationDependencies = {
   servingGeneration?: Awaited<
     ReturnType<typeof readLegislationServingGeneration>
   >;
+  /** The call's cancellation, which its engine reads stop on. */
+  signal?: AbortSignal;
   now?: () => number;
   emitStage?: typeof emitRequestStage;
   stageTool?: string;
@@ -213,10 +222,6 @@ type ObserveLegislationStage = <T>(
     resultCount?: number;
   },
 ) => Promise<T>;
-
-const defaultSearchLegislationDependencies: SearchLegislationDependencies = {
-  loadSearchConfigs: loadPublicFtsSearchConfigs,
-};
 
 const toNullableString = (x: unknown): string | null => {
   if (x === null || x === undefined) {
@@ -241,10 +246,7 @@ const toNullableString = (x: unknown): string | null => {
 const headlineRegconfig = sql`'public.stella_unaccent'::regconfig`;
 
 /** `legislationStatusToday` for the `d` alias the Postgres search reads. */
-const statusTodayAtD = legislationStatusToday(
-  legislationVersionRefAt("d"),
-  sql.raw("d.status"),
-);
+const statusTodayAtD = legislationStatusToday(legislationVersionRefAt("d"));
 
 /** The engine query for this request, under this process's clock. */
 const corpusQueryNow = (
@@ -320,7 +322,8 @@ type RehydrateLegislationCandidatesOptions = CorpusCandidateRankingInput & {
 };
 
 /** Undated search keeps historical wording discoverable; an explicit date
- * restricts matches to the consolidation actually in force on that date. */
+ * restricts matches to the consolidation actually in force on that date, so a
+ * version whose publisher states no window status never matches one. */
 const legislationSearchWindow = (
   ref: LegislationVersionRef,
   asOf: string | undefined,
@@ -394,7 +397,7 @@ type LegislationWorkRepresentativesQueryOptions = {
 
 /**
  * Per Work, the version a hit shows: the current version when the Work has
- * one (in force today and `isCurrentVersionOfWork`, the definition the
+ * one (`inForceToday` and `isCurrentVersionOfWork`, the definition the
  * listing uses), else its latest eligible version, else its latest version.
  * Only versions the request filters admit are considered.
  *
@@ -456,7 +459,7 @@ export const legislationWorkRepresentativesQuery = ({
       WHERE ${legislationDocuments.sourceId} = work.source_id
         AND ${legislationDocuments.eli} = work.eli
         AND ${legislationDocuments.language} = work.language
-        AND ${and(...filters)}
+        AND ${allOf(filters)}
       ORDER BY is_current DESC, eligible DESC, sort_key DESC, id DESC
       LIMIT 1
     ) AS r
@@ -598,11 +601,11 @@ export const legislationCandidateRowsStatement = (
       eq(legislationSources.id, legislationDocuments.sourceId),
     )
     .where(
-      and(
+      allOf([
         inArray(legislationDocuments.id, ids),
         ...legislationRequestFilters(body),
         servedLegislationCorpusProjection(generation, ids),
-      ),
+      ]),
     )
     // Bounds the content branch and keeps its subplans behind eligibility.
     .limit(ids.length)
@@ -1213,11 +1216,14 @@ const pgSearch = async (
   hits: LegislationHit[];
   nextCursor: string | null;
   paginationOutcome: SearchPaginationOutcome;
+  reach: SearchPageReach;
 }> => {
   const limit = normalizeTenantPageLimit(
     body.limit ?? LIMITS.caseLawSearchPageSizeDefault,
   );
-  const configs = await dependencies.loadSearchConfigs();
+  const configs = await (
+    dependencies.loadSearchConfigs ?? loadPublicFtsSearchConfigs
+  )();
   const requestFilters = legislationRequestFilters(body);
   const read = await legislationDb(async (tx) => {
     const named = await readNamedLegislationWorks(tx, {
@@ -1346,7 +1352,12 @@ const pgSearch = async (
       score: row.score,
     };
   });
-  return { hits, nextCursor, paginationOutcome: SEARCH_PAGINATION_COMPLETE };
+  return {
+    hits,
+    nextCursor,
+    paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+    reach: SEARCH_PAGE_REACH.REACHED,
+  };
 };
 
 export const legislationQueryFingerprint = (
@@ -1421,13 +1432,23 @@ type CorpusLegislationSearchOptions = {
     outcome: RequestStageOutcome,
   ) => void;
   reads: CorpusLegislationReadDependencies;
+  signal: AbortSignal | undefined;
 };
 
 type CorpusLegislationSearchResult = {
   hits: LegislationHit[];
   nextCursor: string | null;
   paginationOutcome: SearchPaginationOutcome;
+  reach: SearchPageReach;
 };
+
+/** A query with no word to search for, which nothing can match. */
+const emptyCorpusSearchResult = (): CorpusLegislationSearchResult => ({
+  hits: [],
+  nextCursor: null,
+  paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+  reach: SEARCH_PAGE_REACH.REACHED,
+});
 
 type IndexScanTiming = {
   durationMs: number;
@@ -1561,6 +1582,7 @@ const corpusIndexSearch = async ({
   now,
   recordIndexScan,
   reads,
+  signal,
 }: CorpusLegislationSearchOptions): Promise<CorpusLegislationSearchResult> => {
   const limit = normalizeTenantPageLimit(
     body.limit ?? LIMITS.caseLawSearchPageSizeDefault,
@@ -1597,6 +1619,7 @@ const corpusIndexSearch = async ({
     const pending = reads.readPage({
       hitDispositions,
       observer,
+      signal,
       cluster,
       indexId,
       query,
@@ -1693,24 +1716,23 @@ const corpusIndexSearch = async ({
     cursor: parsedCursor,
   });
   if (page === null) {
-    return {
-      hits: [],
-      nextCursor: null,
-      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
-    };
+    return emptyCorpusSearchResult();
   }
   const hits = hitsOf(page, phase);
+  // Only a strict scan that read every match lets partial ones follow: after
+  // a stop, an act holding every word could be appended as a partial match,
+  // and the stop itself would be lost behind the second pass's own end.
   if (
     phase.type === "relaxed" ||
     parsedCursor !== null ||
     hits.length >= limit ||
-    page.nextCursor !== null ||
-    page.paginationOutcome.type === "truncated"
+    searchPageEnd(page) !== SEARCH_PAGE_END.COMPLETE
   ) {
     return {
       hits,
       nextCursor: cursorOf(page, phase),
       paginationOutcome: page.paginationOutcome,
+      reach: page.reach,
     };
   }
   const strictWorkTokens = [
@@ -1739,6 +1761,7 @@ const corpusIndexSearch = async ({
       hits,
       nextCursor: null,
       paginationOutcome: page.paginationOutcome,
+      reach: page.reach,
     };
   }
   const pageHits = [...hits, ...hitsOf(extra, relaxed)];
@@ -1751,6 +1774,7 @@ const corpusIndexSearch = async ({
       nextCursor,
       outcome: extra.paginationOutcome,
     }),
+    reach: extra.reach,
   };
 };
 
@@ -1910,16 +1934,16 @@ const createSearchStageAccumulator = (
 type LegislationSearchAnswer = Awaited<ReturnType<typeof runSearchLegislation>>;
 
 /** Answers kept per process; a burst's length, as for case-law search. */
-const LEGISLATION_SEARCH_COALESCER_TTL_MS = 30 * 1000;
-const LEGISLATION_SEARCH_COALESCER_MAX_ENTRIES = 256;
-const LEGISLATION_SEARCH_COALESCER_MAX_BYTES = 16 * 1024 * 1024;
+const LEGISLATION_SEARCH_ANSWERS_TTL_MS = 30 * 1000;
+const LEGISLATION_SEARCH_ANSWERS_MAX_ENTRIES = 256;
+const LEGISLATION_SEARCH_ANSWERS_MAX_BYTES = 16 * 1024 * 1024;
 
-const legislationSearchCoalescer =
-  createPublicSearchCoalescer<LegislationSearchAnswer>({
+const legislationSearchAnswers =
+  createPublicSearchAnswers<LegislationSearchAnswer>({
     limits: {
-      maxEntries: LEGISLATION_SEARCH_COALESCER_MAX_ENTRIES,
-      maxBytes: LEGISLATION_SEARCH_COALESCER_MAX_BYTES,
-      ttlMs: LEGISLATION_SEARCH_COALESCER_TTL_MS,
+      maxEntries: LEGISLATION_SEARCH_ANSWERS_MAX_ENTRIES,
+      maxBytes: LEGISLATION_SEARCH_ANSWERS_MAX_BYTES,
+      ttlMs: LEGISLATION_SEARCH_ANSWERS_TTL_MS,
     },
     now: () => Temporal.Now.instant().epochMilliseconds,
   });
@@ -2012,7 +2036,7 @@ export const searchLegislationHandler = async <
   body: SearchLegislationRequest & { projection?: Projection },
   legislationDb: LegislationReadDb,
   observer: RegistryRequestObservation,
-  dependencies = defaultSearchLegislationDependencies,
+  dependencies: SearchLegislationDependencies = {},
 ): Promise<LegislationSearchHandlerAnswer<Projection>> => {
   const answer = await answerLegislationSearch(
     body,
@@ -2072,8 +2096,9 @@ const answerLegislationSearch = async (
   if (Result.isError(servingRead) || servingRead.value === null) {
     return await run();
   }
-  return await legislationSearchCoalescer.search({
+  return await legislationSearchAnswers.search({
     key: legislationSearchCoalescingKey(body, servingRead.value),
+    signal: dependencies.signal,
     cacheable: (answer) =>
       "items" in answer && isRepeatableSearchOutcome(answer.paginationOutcome),
     run,
@@ -2237,6 +2262,7 @@ const runSearchLegislation = async (
       hits: items,
       nextCursor,
       paginationOutcome,
+      reach,
     } = serving !== null
       ? await runCorpusIndexSearch(
           {
@@ -2250,6 +2276,7 @@ const runSearchLegislation = async (
             now,
             recordIndexScan,
             reads: corpusLegislationReadsOf(dependencies),
+            signal: dependencies.signal,
           },
           dependencies,
         )
@@ -2263,6 +2290,7 @@ const runSearchLegislation = async (
       items: projectSearchHits(items, dependencies, body.asOf),
       nextCursor,
       paginationOutcome,
+      pageReach: reach,
       total: SEARCH_TOTAL_NOT_COUNTED,
     };
     finishStage(serializationTiming, { resultCount: response.items.length });
@@ -2297,21 +2325,27 @@ const config = {
   response: searchLegislationResponseSchema,
 } satisfies HandlerConfig;
 
-const searchLegislation = createSafeRootHandler(
-  config,
-  async function* ({ body }) {
+/** The member statute search; `search` is injectable for tests. */
+export const createCorpusStatuteSearch = (search = searchLegislationHandler) =>
+  createSafeRootHandler(config, async function* ({ body, request }) {
     const response = yield* Result.await(
       Result.tryPromise(
         async () =>
-          await searchLegislationHandler(
-            body,
-            legislationPublicReadDb,
-            "unobserved",
+          // The public statute search's work, under its budget.
+          await runPublicRead(
+            {
+              label: "POST /legislation/corpus/search",
+              corpusClass:
+                PUBLIC_CORPUS_ROUTE_POLICY["POST /law/statutes/search"],
+            },
+            async () =>
+              await search(body, legislationPublicReadDb, "unobserved", {
+                signal: request.signal,
+              }),
           ),
       ),
     );
     return Result.ok(response);
-  },
-);
+  });
 
-export default searchLegislation;
+export default createCorpusStatuteSearch();

@@ -510,6 +510,9 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `organization-settings.groups.members.add` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-members-add` |
 | `organization-settings.groups.members.remove` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-members-remove` |
 | `organization-settings.groups.update` | write | stella:admin_write | — | generic invoke → `stella capability organization-settings groups-update` |
+| `organization-settings.letterhead.delete` | write, destructive | stella:admin_write | — | generic invoke → `stella capability organization-settings letterhead-delete` |
+| `organization-settings.letterhead.get` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings letterhead-get` |
+| `organization-settings.letterhead.update` | write | stella:admin_write | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. No JSON-transport alternative: Letterhead setup requires the source DOCX with its embedded images and page settings. |
 | `organization-settings.members.billing-access.update` | write | stella:admin_write | FEATURE_TIME_BILLING | generic invoke → `stella capability organization-settings members-billing-access-update` |
 | `organization-settings.practice-jurisdictions.update` | write | stella:admin_write | — | curated tool `set_practice_jurisdictions` |
 | `organization-settings.preview` | read | stella:admin_read | — | generic invoke → `stella capability organization-settings preview` |
@@ -683,6 +686,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `skills.import` | write | stella:skills | — | generic invoke → `stella capability skills import` |
 | `skills.list` | read | stella:skills | — | generic invoke → `stella capability skills list` |
 | `skills.monitor.get` | read | stella:skills | — | generic invoke → `stella capability skills monitor-get` |
+| `skills.proposals.base.update` | write | stella:skills | — | generic invoke → `stella capability skills proposals-base-update` |
 | `skills.proposals.create` | write | stella:skills | — | generic invoke → `stella capability skills proposals-create` |
 | `skills.proposals.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills proposals-delete` |
 | `skills.proposals.from-comments.create` | write | stella:skills | — | generic invoke → `stella capability skills proposals-from-comments-create` |
@@ -692,6 +696,7 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `skills.proposals.suggest-improvements.create` | write | stella:skills | — | generic invoke → `stella capability skills proposals-suggest-improvements-create` |
 | `skills.proposals.update` | write | stella:skills | — | generic invoke → `stella capability skills proposals-update` |
 | `skills.resources.archive` | read | stella:skills | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. skills.get then skills.export covers part of this: Read the files as text or download the whole package to obtain their original bytes. |
+| `skills.resources.changes.create` | write | stella:skills | — | generic invoke → `stella capability skills resources-changes-create` |
 | `skills.resources.create` | write | stella:skills | — | generic invoke → `stella capability skills resources-create` |
 | `skills.resources.delete` | write, destructive | stella:skills | — | generic invoke → `stella capability skills resources-delete` |
 | `skills.resources.download` | read | stella:skills | — | not runnable over the generic transport: returns bytes, which the generic transport cannot serialize. skills.get then skills.export covers part of this: Read the file as text or download the whole package to obtain its original bytes. |
@@ -914,18 +919,18 @@ mechanics, and similar), not gaps in coverage.
 | account_lifecycle | 7 |
 | agent_autonomy_ceiling | 4 |
 | assistant_chat | 30 |
-| auth_plumbing | 68 |
+| auth_plumbing | 69 |
 | billing_ui | 1 |
 | chat_thread_ui | 43 |
 | compound_consent | 1 |
 | deploy_mechanics | 1 |
-| document_processing | 27 |
+| document_processing | 30 |
 | health_infra | 2 |
 | hosted_billing | 7 |
 | human_confirmation | 5 |
 | mcp_transport | 12 |
-| native_device | 5 |
-| native_tool_ui | 20 |
+| native_device | 6 |
+| native_tool_ui | 26 |
 | organization_export | 2 |
 | provider_secret | 49 |
 | public_indexing | 13 |
@@ -933,5 +938,5 @@ mechanics, and similar), not gaps in coverage.
 | search_ui | 27 |
 | session_token_exchange | 26 |
 | ui_navigation_state | 14 |
-| upload_mechanics | 39 |
+| upload_mechanics | 40 |
 | url_preview | 2 |

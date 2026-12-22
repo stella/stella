@@ -1795,6 +1795,7 @@ describe("2. Intra-org ethical wall & user privacy (memberA)", () => {
         toolAvailability: {
           docxEditMode: null,
           folioAgentDocTools: false,
+          library: false,
           subagents: false,
           templateAuthoring: false,
           webResearch: false,

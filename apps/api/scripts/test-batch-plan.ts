@@ -52,6 +52,9 @@ export const SOLO_TEST_PATHS: ReadonlySet<string> = new Set([
   // limits) once when it is built; this file sets the https public address,
   // so it owns its process.
   "src/lib/oauth-native-client-documents.db.test.ts",
+  // The citation arrival fixtures and work-obligation foreign key suite
+  // together peaked at 2584 MB on Linux, above the 2560 MB DB budget.
+  "src/handlers/case-law/citation-arrivals.db.test.ts",
   // Each slice of the body-resolution matrix replays its cells in a worker
   // process of its own; batching slices together would sum their wall time.
   "src/handlers/case-law/decisions/body-resolution-oracle-0.db.test.ts",

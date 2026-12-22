@@ -26,6 +26,7 @@ import {
   isOpenProposalStatus,
   isReviewableProposalStatus,
   PROPOSAL_STATUS_LABEL_KEY,
+  proposalBarActions,
 } from "./skill-history.logic";
 
 type ProposalMenuProps = {
@@ -168,9 +169,11 @@ type ProposalActionBarProps = {
   >;
   isAuthor: boolean;
   deciding: boolean;
+  updatingBase?: boolean;
   onSummaryChange: (summary: string) => void;
   onSubmitForReview: () => void;
   onDelete: () => void;
+  onUpdateToCurrent: () => void;
   onDecide: (decision: SkillProposalDecision) => void;
   onBack: () => void;
 };
@@ -183,9 +186,11 @@ export const ProposalActionBar = ({
   proposal,
   isAuthor,
   deciding,
+  updatingBase = false,
   onSummaryChange,
   onSubmitForReview,
   onDelete,
+  onUpdateToCurrent,
   onDecide,
   onBack,
 }: ProposalActionBarProps) => {
@@ -202,14 +207,21 @@ export const ProposalActionBar = ({
   const [summary, setSummary] = useState(proposal.summary);
   const isOpen = isOpenProposalStatus(status);
   const lawChange = lawSignalId !== null;
+  const actions = proposalBarActions({
+    status,
+    isAuthor,
+    canManage: canReview,
+    isStale: !baseIsCurrent,
+  });
   const blocked = lawChange && !baseIsCurrent;
   const scheduleDate =
-    canSchedule && !blocked ? formatValidityDate(publishAt, format) : null;
+    canSchedule && actions.accept
+      ? formatValidityDate(publishAt, format)
+      : null;
   const applyingReason = t("docxReview.applyingReviewDecision");
-  const acceptLabel = baseIsCurrent
-    ? t("common.accept")
-    : t("skillHistory.acceptStale");
-  const immediateLabel = lawChange ? t("skillHistory.publishNow") : acceptLabel;
+  const immediateLabel = lawChange
+    ? t("skillHistory.publishNow")
+    : t("common.accept");
 
   return (
     <div className="bg-muted/40 flex flex-wrap items-center gap-2 border-b px-3 py-2">
@@ -243,7 +255,17 @@ export const ProposalActionBar = ({
           {t("skillHistory.submitForReview")}
         </Button>
       ) : null}
-      {canReview && isReviewableProposalStatus(status) ? (
+      {actions.updateToCurrent && !lawChange ? (
+        <Button
+          loading={updatingBase}
+          onClick={onUpdateToCurrent}
+          size="xs"
+          variant="outline"
+        >
+          {t("skillHistory.updateToCurrent")}
+        </Button>
+      ) : null}
+      {actions.reject ? (
         <>
           {scheduleDate !== null && (
             <Button
@@ -264,7 +286,7 @@ export const ProposalActionBar = ({
             }
             applyingReason={applyingReason}
             onAccept={
-              blocked
+              !actions.accept
                 ? undefined
                 : () =>
                     onDecide(scheduleDate === null ? "accepted" : "scheduled")

@@ -48,6 +48,8 @@ previous_release=$(bun --no-env-file --config=/dev/null "$queue_history" --previ
 # ran on its whole tree, so only the commits after it need merge-group
 # validation. Without one since the previous release, that release anchors it.
 anchor="$previous_release"
+candidates=$(git rev-list --first-parent --max-count=50 "$previous_release..$sha^") \
+  || not_covered "the commits since $previous_release cannot be listed."
 while read -r candidate; do
   [[ -n "$candidate" ]] || continue
   states=$(bash "$gh_retry_script" api "repos/$repo/commits/$candidate/statuses?per_page=100" \
@@ -59,7 +61,7 @@ while read -r candidate; do
     anchor="$candidate"
     break
   fi
-done < <(git rev-list --first-parent --max-count=50 "$previous_release..$sha^" 2>/dev/null)
+done <<< "$candidates"
 GH_RETRY_SCRIPT="$gh_retry_script" bun --no-env-file --config=/dev/null "$queue_history" --require \
   --from "$anchor" --base "$sha" --repo-dir "$PWD" >&2 \
   || not_covered "history since $anchor is not validated through the merge queue."

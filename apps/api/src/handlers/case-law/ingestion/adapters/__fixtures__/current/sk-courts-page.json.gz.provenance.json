@@ -1,0 +1,6 @@
+{
+  "capture": "recorded",
+  "sha256": "70a99d6a47c9d9885297f0ddd61e284b39b0f1e6b5ebb24c1d35b7e32609641b",
+  "sourceUrl": "https://obcan.justice.sk/pilot/api/ress-isu-service/v1/rozhodnutie?page=1&size=100&sortProperty=datumVydania&sortDirection=ASC",
+  "capturedAt": "2026-12-19T03:26:41.768Z"
+}

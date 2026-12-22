@@ -1,3 +1,4 @@
+import { SSE_MEDIA_TYPE } from "@/api/http/cache";
 import { routes } from "@/api/http/route";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import type { WorkspaceEndpointContext } from "@/api/lib/endpoints";
@@ -12,12 +13,16 @@ import { sseResponse, subscribe } from "@/api/lib/sse";
  * lands in proxy logs, referrers and history.
  */
 const workspaceEvents = defineEndpoint.workspace(
-  { effect: "read" },
-  ({ request, session, user, workspaceId }: WorkspaceEndpointContext) => {
+  { effect: "read", responseMediaType: SSE_MEDIA_TYPE },
+  ({
+    request,
+    session,
+    status,
+    user,
+    workspaceId,
+  }: WorkspaceEndpointContext) => {
     if (new URL(request.url).searchParams.has("token")) {
-      return new Response("Token query parameter is not supported", {
-        status: 400,
-      });
+      return status(400, "Token query parameter is not supported");
     }
     // The request's abort signal ends the stream when the client disconnects.
     return sseResponse(

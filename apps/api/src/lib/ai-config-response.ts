@@ -17,15 +17,39 @@ import {
   azureFoundryDeploymentModel,
 } from "@/api/lib/azure-foundry";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { openAICompatibleConfigState } from "@/api/lib/openai-compatible/config";
+import type { OpenAICompatibleModel } from "@/api/lib/openai-compatible/config";
+import { openAICompatibleNetworkPolicy } from "@/api/lib/openai-compatible/transport";
 
 export type ProviderResponseExtras = {
   anthropicWorkspaceId?: string;
   endpoint?: string;
   deployments?: AzureFoundryDeploymentsResponse;
+  openAICompatibleModels?: OpenAICompatibleModelsResponse;
 };
 
+/**
+ * The models of an organization's OpenAI-compatible server as settings shows
+ * them, or a config to validate again (its stored endpoint is no longer
+ * allowed, for example a private origin the operator has since unlisted).
+ */
+export type OpenAICompatibleModelsResponse =
+  | { status: "validated"; models: readonly OpenAICompatibleModel[] }
+  | { status: "needs-validation"; models: readonly OpenAICompatibleModel[] };
+
+/** The masked key, absent for a provider configured without one. */
+export const providerKeyResponse = (
+  providerConfig: OrgAIProviderConfig,
+): { apiKeyMasked?: string } =>
+  providerConfig.apiKey === undefined
+    ? {}
+    : { apiKeyMasked: maskApiKey(providerConfig.apiKey) };
+
 /** A validated deployment as settings shows it. */
-type AzureFoundryDeploymentResponse = AzureFoundryDeploymentModel & {
+type AzureFoundryDeploymentResponse = Pick<
+  AzureFoundryDeploymentModel,
+  "family" | "catalogModelId"
+> & {
   name: string;
 };
 
@@ -49,10 +73,11 @@ const azureFoundryDeploymentsResponse = (
   return state.status === "validated"
     ? {
         status: "validated",
-        deployments: state.deployments.map((deployment) => ({
-          name: deployment.name,
-          ...azureFoundryDeploymentModel(deployment),
-        })),
+        deployments: state.deployments.map((deployment) => {
+          const { family, catalogModelId } =
+            azureFoundryDeploymentModel(deployment);
+          return { name: deployment.name, family, catalogModelId };
+        }),
       }
     : { status: "needs-validation" };
 };
@@ -138,6 +163,7 @@ export const providerResponseRegion = (
 ): DataRegion => {
   switch (providerConfig.provider) {
     case "azure_foundry":
+    case "openai_compatible":
     case "huggingface":
       return "global";
     case "google":
@@ -146,7 +172,6 @@ export const providerResponseRegion = (
     case "anthropic":
     case "bedrock":
     case "mistral":
-    case "openai_compatible":
       return normalizeProviderRegion(
         providerConfig.provider,
         providerConfig.region,
@@ -165,6 +190,17 @@ export const providerResponseExtras = (
         endpoint: providerConfig.baseURL,
         deployments: azureFoundryDeploymentsResponse(providerConfig),
       };
+    case "openai_compatible":
+      return {
+        endpoint: providerConfig.baseURL,
+        openAICompatibleModels: {
+          status: openAICompatibleConfigState(
+            providerConfig,
+            openAICompatibleNetworkPolicy(),
+          ).status,
+          models: providerConfig.models,
+        },
+      };
     case "huggingface":
       return { endpoint: providerConfig.baseURL };
     case "anthropic":
@@ -176,7 +212,6 @@ export const providerResponseExtras = (
     case "openai":
     case "bedrock":
     case "mistral":
-    case "openai_compatible":
       return {};
     default:
       return panic("Unsupported AI provider configuration");

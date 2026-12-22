@@ -24,6 +24,7 @@ import type {
 } from "@stll/api-contract/matter-activity";
 import { ownEntry } from "@stll/api-contract/own-key";
 
+import { allOf } from "@/api/db/predicates";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDbError } from "@/api/db/safe-db-types";
 import {
@@ -874,7 +875,7 @@ const readOverviewActivity = async ({
             userId: auditLogs.userId,
           })
           .from(auditLogs)
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id));
 
         const bounded =

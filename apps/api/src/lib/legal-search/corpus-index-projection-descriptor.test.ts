@@ -35,6 +35,7 @@ import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-stora
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { PARTIAL_OBSERVATION_KEY } from "@/api/lib/legal-search/partial-observation-sql";
 
+import additions from "./corpus-index-projection-title.additions.json";
 import {
   TITLE_PROJECTION_FIXTURES,
   TITLE_PROJECTION_MANIFESTS,
@@ -163,23 +164,21 @@ test("case-law title and fingerprint use the primary-first projection", () => {
   );
 });
 
-test("the main title golden covers every fixture", () => {
-  expect(goldenTitles.cases.map(({ name }) => name)).toEqual(
-    TITLE_PROJECTION_FIXTURES.map(({ name }) => name),
+test("each declared jurisdiction has exactly one title baseline per fixture", () => {
+  const cases = [...goldenTitles.cases, ...additions.cases];
+  expect(cases.map(({ name }) => name).toSorted()).toEqual(
+    TITLE_PROJECTION_FIXTURES.map(({ name }) => name).toSorted(),
   );
-});
-
-for (const { name, canonical } of TITLE_PROJECTION_FIXTURES) {
-  test(`${name} retains main's title and projection fingerprints`, () => {
-    const expected = goldenTitles.cases.find((entry) => entry.name === name);
+  for (const { name, canonical } of TITLE_PROJECTION_FIXTURES) {
+    const expected = cases.find((entry) => entry.name === name);
     if (expected === undefined) {
-      panic(`Missing main title golden for ${name}`);
+      panic(`Missing title baseline for ${name}`);
     }
     const input = {
       ...caseLawProjectionInputFromCanonical(canonical),
       redistributionEligible: true,
     };
-    expect(caseLawProjectionTitle(input)).toBe(expected.title);
+    expect(caseLawProjectionTitle(input), name).toBe(expected.title);
     for (const generation of TITLE_PROJECTION_MANIFESTS) {
       expect(
         deriveCorpusIndexProjectionDescriptor(
@@ -191,8 +190,8 @@ for (const { name, canonical } of TITLE_PROJECTION_FIXTURES) {
         fingerprint: expected.fingerprints[generation],
       });
     }
-  });
-}
+  }
+});
 
 test("a decision past the shown cap projects its first identifiers and counts the rest", () => {
   // Value order differs from canonical order, so the slice must sort first.
@@ -836,6 +835,7 @@ test("a United States decision's v13 fingerprint moves with its text, its reader
   if (contract?.type !== "provision_keys_v1") {
     throw new TypeError("v13 holds United States decisions with their keys");
   }
+  const { source } = contract.artifact.provisionKeys;
   const readAt = (readerRevision: number, keyBuilderDigest: string) => {
     const descriptor = deriveCorpusIndexProjectionDescriptor(v13, USA_INPUT, {
       ...target,
@@ -845,11 +845,7 @@ test("a United States decision's v13 fingerprint moves with its text, its reader
           ...contract.artifact,
           provisionKeys: {
             ...contract.artifact.provisionKeys,
-            source: {
-              type: "us_code_reader",
-              readerRevision,
-              keyBuilderDigest,
-            },
+            source: { ...source, readerRevision, keyBuilderDigest },
           },
         }),
       },

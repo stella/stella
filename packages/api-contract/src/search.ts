@@ -306,7 +306,9 @@ export const SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET = {
  * The request read what one page may read, found nothing it can show, and has
  * a cursor for the rest. The only outcome an empty page with a cursor reports
  * (`searchPageOutcome`): what was read held no hit, which says nothing about
- * what the cursor goes on to.
+ * what the cursor goes on to. A page merged from parts keeps it when one part
+ * read empty, even beside another part's hits: how far that part read
+ * depended on the time it had.
  */
 export const SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE = {
   type: "truncated",
@@ -325,10 +327,38 @@ export type SearchScanTruncation = Exclude<
   typeof SEARCH_PAGINATION_COMPLETE
 >;
 
-/** A case-law page: a scan outcome, or partial matches due and unread. */
+export const isEmptySearchPage = (
+  outcome:
+    | SearchScanTruncation
+    | (typeof SEARCH_PAGINATION_COMPLETE & { readonly reason?: never }),
+): outcome is typeof SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE =>
+  outcome.reason === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason;
+
+/**
+ * Every way a case-law page can end: a scan outcome, or partial matches due
+ * and unread. A named union, so the type keeps its name wherever it is read.
+ */
 export type CaseLawSearchPaginationOutcome =
   | SearchPaginationOutcome
   | typeof SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET;
+
+/** Every case-law outcome, so a reader that walks the list walks them all. */
+export const CASE_LAW_SEARCH_PAGINATION_OUTCOMES = [
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+] as const satisfies readonly CaseLawSearchPaginationOutcome[];
+
+true satisfies [
+  Exclude<
+    CaseLawSearchPaginationOutcome,
+    (typeof CASE_LAW_SEARCH_PAGINATION_OUTCOMES)[number]
+  >,
+] extends [never]
+  ? true
+  : false;
 
 /** Why any search surface may report a page that stopped early. */
 export type SearchStopReason =
@@ -366,6 +396,14 @@ export const isMomentarySearchStop = (reason: unknown): boolean =>
   MOMENTARY_STOP_REASONS.has(reason);
 
 /**
+ * Every way an agent tool's case-law answer can end: a page's outcome, or
+ * phrasings stopped on the time budget.
+ */
+export type ToolSearchPaginationOutcome =
+  | CaseLawSearchPaginationOutcome
+  | typeof SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET;
+
+/**
  * Whether an answer may be kept for the next caller: a search that read
  * everything, or one that stopped where the same search always stops. Any
  * other stop says something about the moment and must not outlive it.
@@ -376,8 +414,25 @@ export const isRepeatableSearchOutcome = (
   outcome.type === SEARCH_PAGINATION_COMPLETE.type ||
   !isMomentarySearchStop(outcome.reason);
 
+/** A page whose partial-match phase was due and did not finish. */
+export const partialMatchesUnread = (
+  outcome: ToolSearchPaginationOutcome,
+): boolean =>
+  outcome.type === SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.type &&
+  outcome.reason === SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason;
+
+/** A page a phrasing's time budget or its unread partial matches cut short. */
+export const stoppedOnTimeBudget = (
+  outcome: ToolSearchPaginationOutcome | undefined,
+): boolean =>
+  outcome !== undefined &&
+  ((outcome.type === SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.type &&
+    outcome.reason === SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.reason) ||
+    partialMatchesUnread(outcome));
+
 /**
- * Which stop a merged answer reports when its parts stopped differently, the
+ * Which stop a merged answer reports when its parts stopped differently and
+ * alike in whether they repeat (`isMomentarySearchStop` decides first), the
  * one that asks the most of the caller first: partial matches another call
  * reads, then a stop only a narrower search passes, then the end of a cursor
  * chain, then a part the next page reads on. Total over every stop, so no
@@ -402,22 +457,38 @@ const mergedStopRank = (outcome: CaseLawSearchPaginationOutcome): number =>
     : MERGED_STOP_PRECEDENCE[outcome.reason];
 
 /**
+ * Whether `outcome` is the stop a merge reports over `merged`: a stop of the
+ * moment over one that repeats, so the merged answer is kept for the next
+ * caller only when every part may be; between two alike, the higher
+ * precedence.
+ */
+const outranksInMerge = (
+  outcome: CaseLawSearchPaginationOutcome,
+  merged: CaseLawSearchPaginationOutcome,
+): boolean => {
+  const momentary = !isRepeatableSearchOutcome(outcome);
+  return momentary === isRepeatableSearchOutcome(merged)
+    ? momentary
+    : mergedStopRank(outcome) > mergedStopRank(merged);
+};
+
+/**
  * The outcome of an answer merged from several parts: complete only if every
- * part is, else the stop with the highest precedence, its reason kept.
+ * part is, else one part's stop, its reason kept: a stop of the moment when
+ * any part has one, so the merged answer repeats only if every part does.
  */
 export const mergedScanOutcome = <
   TOutcome extends CaseLawSearchPaginationOutcome,
 >(
   outcomes: readonly TOutcome[],
 ): TOutcome | typeof SEARCH_PAGINATION_COMPLETE => {
-  let merged: TOutcome | typeof SEARCH_PAGINATION_COMPLETE =
-    SEARCH_PAGINATION_COMPLETE;
+  let merged: TOutcome | undefined;
   for (const outcome of outcomes) {
-    if (mergedStopRank(outcome) > mergedStopRank(merged)) {
+    if (merged === undefined || outranksInMerge(outcome, merged)) {
       merged = outcome;
     }
   }
-  return merged;
+  return merged ?? SEARCH_PAGINATION_COMPLETE;
 };
 
 /**
@@ -460,7 +531,7 @@ export type CaseLawPagePhases = {
  * The outcome a case-law page reports, from every phase. `complete` only
  * when the scan completed and the partial-match pass either was not due or
  * finished complete; any phase's truncation, or a phase skipped, is the
- * page's.
+ * page's. Two phases' stops merge as parts of one answer do.
  */
 export const caseLawPageOutcome = ({
   scan,
@@ -472,10 +543,7 @@ export const caseLawPageOutcome = ({
     case "not_due":
       return scan;
     case "finished":
-      // The scan's own stop leads: it is the first one the page met.
-      return scan.type === SEARCH_PAGINATION_COMPLETE.type
-        ? partialMatches.outcome
-        : scan;
+      return mergedScanOutcome([scan, partialMatches.outcome]);
     default:
       partialMatches satisfies never;
       return panic("Unhandled search phase state");
@@ -492,9 +560,13 @@ type SearchPageOutcomeOptions<TOutcome> = {
 
 /**
  * The outcome of a page, read from the page itself: an empty page with a
- * cursor never reads as `complete`, and a page with hits is not called empty
- * because one of its parts was. Every producer of a page passes its outcome
- * through here last, so no path can hand out an unexplained empty page.
+ * cursor never reads as `complete`, and a stop the reads behind the page met
+ * stays the page's whatever hits its other parts found. A part that read
+ * empty for want of time makes the whole page one of the moment: with more
+ * time it would have read on, so the page is never kept for the next caller.
+ * Every producer of a page, merged ones included, passes its outcome through
+ * here last, so no path can hand out an unexplained empty page or upgrade a
+ * stop.
  */
 export const searchPageOutcome = <
   TOutcome extends { readonly type: string; readonly reason?: string },
@@ -505,20 +577,11 @@ export const searchPageOutcome = <
 }: SearchPageOutcomeOptions<TOutcome>):
   | TOutcome
   | typeof SEARCH_PAGINATION_COMPLETE
-  | typeof SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE
-  | typeof SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET => {
-  const readEmpty =
-    outcome.reason === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason;
-  if (!readEmpty && outcome.type !== SEARCH_PAGINATION_COMPLETE.type) {
+  | typeof SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE => {
+  if (outcome.type !== SEARCH_PAGINATION_COMPLETE.type) {
     return outcome;
   }
-  if (nextCursor === null) {
-    // Without the cursor nothing reaches what the empty read left.
-    return readEmpty
-      ? SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET
-      : SEARCH_PAGINATION_COMPLETE;
-  }
-  return hitCount === 0
+  return nextCursor !== null && hitCount === 0
     ? SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE
     : SEARCH_PAGINATION_COMPLETE;
 };
@@ -543,9 +606,17 @@ export const SEARCH_PAGE_END = {
 export type SearchPageEnd =
   (typeof SEARCH_PAGE_END)[keyof typeof SEARCH_PAGE_END];
 
+/**
+ * A page-end value a newer server states that an older client does not
+ * know. A shipped app outlives the server it was built against, so it reads
+ * such a value as this and the page as stopped: an incomplete answer, never
+ * a failed one and never the end of the results.
+ */
+export const SEARCH_PAGE_END_UNRECOGNIZED = { type: "unrecognized" } as const;
+
 type SearchPageAnswer = {
   nextCursor: unknown;
-  reach: SearchPageReach;
+  reach: SearchPageReach | typeof SEARCH_PAGE_END_UNRECOGNIZED;
   paginationOutcome: { readonly type: string; readonly reason?: string };
 };
 
@@ -567,6 +638,28 @@ export const searchPageEnd = ({
     ? SEARCH_PAGE_END.COMPLETE
     : SEARCH_PAGE_END.STOPPED;
 };
+
+type ToolPageAnswer = {
+  nextCursor: unknown;
+  paginationOutcome?: { readonly type: string } | undefined;
+  pageReach?: never;
+};
+
+/**
+ * What follows a page an agent tool answered. A tool states the page's
+ * reach in its outcome and answers no reach of its own; a paged answer
+ * with no outcome is a plain list, which ends at its last cursor. A page
+ * that states its reach is read by `searchPageEnd`, so it is refused here.
+ */
+export const toolPageEnd = ({
+  nextCursor,
+  paginationOutcome,
+}: ToolPageAnswer): SearchPageEnd =>
+  searchPageEnd({
+    nextCursor,
+    paginationOutcome: paginationOutcome ?? SEARCH_PAGINATION_COMPLETE,
+    reach: SEARCH_PAGE_REACH.REACHED,
+  });
 
 /**
  * Whether global search ranked all the chat text matching a query. `partial`

@@ -32,13 +32,19 @@ const config = {
   permissions: { workspace: ["read"] },
   mcp: { type: "internal", reason: "ui_navigation_state" },
   access: "read",
+  encodeJsonFile: (payload: {
+    version: 1;
+    exportedAt: string;
+    filters: MatterActivityFilters;
+    items: readonly MatterActivityItem[];
+  }) => JSON.stringify(payload),
   transport: {
     type: "file-response",
     response: {
       mediaTypes: [
         "text/csv; charset=utf-8",
         "application/json; charset=utf-8",
-      ],
+      ] as const,
     },
     alternative: {
       type: "none",
@@ -91,22 +97,6 @@ const matterActivityCsv = (items: readonly MatterActivityItem[]): string => {
 
   return `${rows.join("\r\n")}\r\n`;
 };
-
-const matterActivityJson = ({
-  exportedAt,
-  filters,
-  items,
-}: {
-  exportedAt: string;
-  filters: MatterActivityFilters;
-  items: readonly MatterActivityItem[];
-}): string =>
-  JSON.stringify({
-    version: 1,
-    exportedAt,
-    filters,
-    items,
-  });
 
 const exportOverviewActivity = createSafeHandler(
   config,
@@ -171,7 +161,7 @@ const matterActivityExportResponse = ({
     body:
       format === "csv"
         ? matterActivityCsv(items)
-        : matterActivityJson({ exportedAt, filters, items }),
+        : config.encodeJsonFile({ version: 1, exportedAt, filters, items }),
     contentType:
       format === "csv"
         ? "text/csv; charset=utf-8"

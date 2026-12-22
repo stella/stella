@@ -1,9 +1,12 @@
+// parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
+import { panic } from "better-result";
+
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: [case-law-citations] only publisher record references are kept out of exact matching; no existing decision carries one.
 // parser-output-unchanged: the USA docket prefix is stripped during exact read-side matching only.
 // parser-output-unchanged: [case-law-citations] a file is narrowed by kind only for hits that carry one or a citation that states one, and the ingestion read passes neither.
 // parser-output-unchanged: [case-law-citations] a kind outside the named ones leaves a hit open only while a citation is matched to decisions found; the ingestion read passes no kind.
-import { panic } from "better-result";
-
+import { minOf } from "@stll/collections";
 import { normalizeUsDocketKeys } from "@stll/legal-ast/decision-docket-list";
 import {
   DECISION_IDENTIFIER_TYPES,
@@ -385,7 +388,7 @@ const embeddedReadingOf = (
   if (distinct.size !== 1 || only === undefined) {
     return null;
   }
-  const first = Math.min(...outermost.map(({ start }) => start));
+  const first = minOf(outermost.map(({ start }) => start));
   const outside = (index: number): boolean =>
     !outermost.some(({ start, end }) => start <= index && index < end);
   return {
@@ -636,7 +639,79 @@ type DecisionHitIdentity = {
   /** The decision's kind, as its stated type reads; null for a type no kind is
    *  mapped for. */
   decisionTypeKind?: DecisionTypeKind | null | undefined;
+  /**
+   * The identity of each copy an alias retired into this decision, as the
+   * copy stored it. A copy is this decision, so a reference it answers to
+   * names this decision (`answeringIdentitiesOf`).
+   */
+  retiredCopies?: readonly DecisionCopyIdentity[] | undefined;
 };
+
+/**
+ * What a retired copy answers to, as far as the reader holds it: a published
+ * copy's columns (docket, ECLI, sheet) and identifier rows, or an unpublished
+ * copy's identifier rows alone.
+ */
+export type DecisionCopyIdentity =
+  | ({ readonly held: "published" } & Pick<
+      DecisionHitIdentity,
+      | "caseNumber"
+      | "caseNumberType"
+      | "ecli"
+      | "identifiers"
+      | "publishedCaseNumber"
+      | "sheetNumber"
+    >)
+  | ({ readonly held: "identifier-rows" } & Pick<
+      DecisionHitIdentity,
+      "identifiers"
+    >);
+
+// parser-output-unchanged: [case-law-citations] Citation extraction reads only this module's sheet constants; retired-copy identities change hit matching, which it never calls.
+/** A retired copy seen as the decision it was retired into. */
+const asDecision = (
+  hit: DecisionHitIdentity,
+  copy: DecisionCopyIdentity,
+): DecisionHitIdentity => {
+  switch (copy.held) {
+    case "published":
+      return {
+        ...hit,
+        caseNumber: copy.caseNumber,
+        caseNumberType: copy.caseNumberType,
+        ecli: copy.ecli,
+        identifiers: copy.identifiers,
+        publishedCaseNumber: copy.publishedCaseNumber,
+        sheetNumber: copy.sheetNumber,
+        retiredCopies: undefined,
+      };
+    case "identifier-rows":
+      // No column of the copy is held: its identifier rows stand beside the
+      // decision's own columns, which add nothing the decision lacks.
+      return {
+        ...hit,
+        identifiers: copy.identifiers,
+        retiredCopies: undefined,
+      };
+    default: {
+      copy satisfies never;
+      return panic(`Unhandled copy identity: ${JSON.stringify(copy)}`);
+    }
+  }
+};
+
+/**
+ * Every identity a decision answers to, each seen as the decision: its own,
+ * then each retired copy's. The one place a copy's references and sheet
+ * stand for the decision it was retired into: the match, the sheets a hit
+ * carries and its stored docket all read them from here.
+ */
+const answeringIdentitiesOf = (
+  hit: DecisionHitIdentity,
+): DecisionHitIdentity[] => [
+  hit,
+  ...(hit.retiredCopies ?? []).map((copy) => asDecision(hit, copy)),
+];
 
 const hasCitablePrimary = (hit: DecisionHitIdentity) =>
   hit.caseNumberType === undefined
@@ -661,8 +736,17 @@ const hasCitablePrimary = (hit: DecisionHitIdentity) =>
 export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
   identifier: DecisionIdentifierIntent,
   hits: readonly THit[],
-  { reporters }: ExactDecisionMatchesOptions = {},
+  options: ExactDecisionMatchesOptions = {},
 ): THit[] => {
+  const matches = identityMatcherOf(identifier, options);
+  return hits.filter((hit) => answeringIdentitiesOf(hit).some(matches));
+};
+
+/** Whether one identity answers to the reference, built once per reference. */
+const identityMatcherOf = (
+  identifier: DecisionIdentifierIntent,
+  { reporters }: ExactDecisionMatchesOptions,
+): ((hit: DecisionHitIdentity) => boolean) => {
   switch (identifier.kind) {
     case "docket":
     case "ecli":
@@ -705,7 +789,7 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
           identifier.kind === "docket" ? identifier.family : identifier.value,
         ).map(storedReferenceMatchKey),
       );
-      return hits.filter((hit) => {
+      return (hit) => {
         const matchesUsDocket = (value: string) =>
           normalizeUsDocketKeys(value).some((key) =>
             wantedUs.has(storedReferenceMatchKey(key)),
@@ -727,7 +811,7 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
               isCitableDecisionIdentifier(type) && matches(value),
           ) === true
         );
-      });
+      };
     }
     case "neutral":
     case "reporter": {
@@ -736,15 +820,11 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
         reporters,
       );
       const wanted = key(identifier.value);
-      return hits.filter(
-        (hit) =>
-          hit.identifiers?.some(
-            ({ type, value }) =>
-              wanted !== null &&
-              type === identifierType &&
-              key(value) === wanted,
-          ) === true,
-      );
+      return (hit) =>
+        hit.identifiers?.some(
+          ({ type, value }) =>
+            wanted !== null && type === identifierType && key(value) === wanted,
+        ) === true;
     }
     default: {
       identifier satisfies never;
@@ -796,9 +876,12 @@ export const exactDecisionMatches = <THit extends DecisionHitIdentity>(
  * decisions of one file can be issued on one day, so nothing here ever
  * prefers a candidate by its date or its court.
  */
+// parser-output-unchanged: [case-law-citations] Citation extraction reads only this module's sheet constants; identity resolution and family-read basis changes are never called by extraction.
 export const DECISION_IDENTITY_READ = {
   COMPLETE: "complete",
   TRUNCATED: "truncated",
+  /** Every holder of the exact key was read; the rest of the file was cut. */
+  FILE_TRUNCATED: "file_truncated",
 } as const;
 export type DecisionIdentityRead =
   (typeof DECISION_IDENTITY_READ)[keyof typeof DECISION_IDENTITY_READ];
@@ -808,7 +891,8 @@ export type DecisionIdentityResolution<THit> =
   | {
       readonly status: "unique";
       readonly decision: THit;
-      readonly basis: "identifier" | "selector" | "docket";
+      /** `kind`: the only one of the kind named, in a file holding others. */
+      readonly basis: "identifier" | "selector" | "docket" | "kind";
     }
   | {
       readonly status: "ambiguous";
@@ -820,6 +904,8 @@ export type DecisionIdentityResolution<THit> =
       readonly status: "incomplete_identifier";
       readonly decision: THit;
       readonly missing: readonly ["sheet"];
+      /** `kind`: the only one of the kind named, in a file holding others. */
+      readonly basis: "docket" | "kind";
     }
   | { readonly status: "other_kind_held"; readonly held: readonly THit[] };
 
@@ -1015,20 +1101,22 @@ const selectorsOfHit = (
     if (sources !== undefined && !sources.has(source)) {
       continue;
     }
-    for (const value of HIT_SHEET_SOURCE_VALUES[source](hit)) {
-      const selector = SHEET_READINGS[reading](value, context, hit);
-      switch (selector.kind) {
-        case "none":
-          break;
-        case "sheet":
-          sheets.add(selector.value);
-          break;
-        case "part":
-          parts.add(selector.value);
-          break;
-        default: {
-          selector satisfies never;
-          return panic(`Unhandled docket selector: ${String(selector)}`);
+    for (const identity of answeringIdentitiesOf(hit)) {
+      for (const value of HIT_SHEET_SOURCE_VALUES[source](identity)) {
+        const selector = SHEET_READINGS[reading](value, context, identity);
+        switch (selector.kind) {
+          case "none":
+            break;
+          case "sheet":
+            sheets.add(selector.value);
+            break;
+          case "part":
+            parts.add(selector.value);
+            break;
+          default: {
+            selector satisfies never;
+            return panic(`Unhandled docket selector: ${String(selector)}`);
+          }
         }
       }
     }
@@ -1038,7 +1126,7 @@ const selectorsOfHit = (
 
 const resolvedAmong = <THit>(
   matches: readonly THit[],
-  basis: "identifier" | "selector" | "docket",
+  basis: "identifier" | "selector" | "docket" | "kind",
 ): DecisionIdentityResolution<THit> => {
   const [only, ...rest] = matches;
   if (only === undefined) {
@@ -1121,7 +1209,16 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
 ): DecisionIdentityResolution<THit> => {
   const read = exactDecisionMatches(identifier, hits, options);
   const narrowed = familyOfNamedKind(identifier, read, options.statedKind);
-  if (options.exactIdentityRead === DECISION_IDENTITY_READ.TRUNCATED) {
+  // A bare docket names its whole file, so a file read cut past the exact
+  // holders is as cut for it as a cut exact read.
+  const fileCut =
+    options.exactIdentityRead === DECISION_IDENTITY_READ.FILE_TRUNCATED &&
+    identifier.kind === "docket" &&
+    identifier.selector.kind === "none";
+  if (
+    options.exactIdentityRead === DECISION_IDENTITY_READ.TRUNCATED ||
+    fileCut
+  ) {
     // A cut read cannot tell what else the file holds, so it offers what it
     // read of the kind named, or all of it when none was that kind.
     return {
@@ -1141,6 +1238,9 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
   if (family.length === 0) {
     return { status: "none" };
   }
+  // The kind named set other decisions of the file aside: the one left is
+  // the only one of that kind, not the only one held.
+  const fileBasis = family.length < read.length ? "kind" : undefined;
   if (selector.kind === "none") {
     // A number that leaves its court open names a case at each court: the
     // one held may be another court's case than the one meant, so even a
@@ -1164,23 +1264,30 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
       only !== undefined &&
       rest.length === 0 &&
       options.exactIdentityRead === DECISION_IDENTITY_READ.COMPLETE &&
-      only.identifiers?.some(({ type, value }) => {
-        if (type !== DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
-          return false;
-        }
-        const stored = readDecisionDocketReference(value, {
-          grammar: DECISION_DOCKET_GRAMMARS[identifier.jurisdiction],
-        });
-        return (
-          stored?.selector.kind === "none" &&
-          decisionIdentifierComparisonKeys(
-            identifier.family,
-            DECISION_DOCKET_GRAMMARS[identifier.jurisdiction],
-          ).has(stored.family.canonical)
-        );
-      }) === true
+      answeringIdentitiesOf(only).some(
+        ({ identifiers }) =>
+          identifiers?.some(({ type, value }) => {
+            if (type !== DECISION_IDENTIFIER_TYPES.CASE_NUMBER) {
+              return false;
+            }
+            const stored = readDecisionDocketReference(value, {
+              grammar: DECISION_DOCKET_GRAMMARS[identifier.jurisdiction],
+            });
+            return (
+              stored?.selector.kind === "none" &&
+              decisionIdentifierComparisonKeys(
+                identifier.family,
+                DECISION_DOCKET_GRAMMARS[identifier.jurisdiction],
+              ).has(stored.family.canonical)
+            );
+          }) === true,
+      )
     ) {
-      return { status: "unique", decision: only, basis: "identifier" };
+      return {
+        status: "unique",
+        decision: only,
+        basis: fileBasis ?? "identifier",
+      };
     }
     // Where a sibling can be stored under its sheet, the read may not have
     // reached it: one decision found is not one decision in the file.
@@ -1193,9 +1300,10 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
         status: "incomplete_identifier",
         decision: only,
         missing: ["sheet"],
+        basis: fileBasis ?? "docket",
       };
     }
-    return resolvedAmong(family, "docket");
+    return resolvedAmong(family, fileBasis ?? "docket");
   }
   const grammar = DECISION_DOCKET_GRAMMARS[identifier.jurisdiction];
   const familyCanonical = decisionIdentifierComparisonKey(
@@ -1237,6 +1345,22 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
   };
 };
 
+// parser-output-unchanged: [case-law-citations] only the resolver and the citation check call decisionIdentityAnswer; extraction reads neither it nor the match list.
+/**
+ * How far an identifier settles the one decision it was answered with.
+ * `exact`: it names that decision. `only_held`: it names a case, and this is
+ * the one decision of it stored here. `only_of_kind`: it names a case holding
+ * others, and this is the one of the kind named. `sheet_unchecked`: the sheet
+ * it prints is not recorded for the decision.
+ */
+export const DECISION_IDENTITY_MATCHES = [
+  "exact",
+  "only_held",
+  "only_of_kind",
+  "sheet_unchecked",
+] as const;
+export type DecisionIdentityMatch = (typeof DECISION_IDENTITY_MATCHES)[number];
+
 /**
  * What a reader is answered from a resolution: the decision, the candidates
  * to choose between, or nothing. Every surface that answers one reference
@@ -1244,7 +1368,11 @@ export const resolveDecisionIdentity = <THit extends DecisionHitIdentity>(
  * none of them guesses where another offers a choice.
  */
 export type DecisionIdentityAnswer<THit> =
-  | { readonly type: "decision"; readonly decision: THit }
+  | {
+      readonly type: "decision";
+      readonly decision: THit;
+      readonly match: DecisionIdentityMatch;
+    }
   | {
       readonly type: "candidates";
       readonly candidates: readonly THit[];
@@ -1253,7 +1381,8 @@ export type DecisionIdentityAnswer<THit> =
         { status: "ambiguous" }
       >["reason"];
     }
-  | { readonly type: "none" }
+  /** `read`: a truncated lookup stopped before it read every holder. */
+  | { readonly type: "none"; readonly read: DecisionIdentityRead }
   | { readonly type: "other_kind"; readonly held: readonly THit[] };
 
 /**
@@ -1279,37 +1408,54 @@ export const decisionIdentityAnswer = <THit>(
   resolution: DecisionIdentityResolution<THit>,
   {
     constrained,
-    printedSheet,
+    identifier,
   }: {
     /** Whether the reader named the court the number leaves open. */
     constrained: boolean;
-    /** Whether the reference printed a sheet. */
-    printedSheet: boolean;
+    identifier: DecisionIdentifierIntent;
   },
 ): DecisionIdentityAnswer<THit> => {
+  const selector =
+    identifier.kind === "docket" ? identifier.selector.kind : undefined;
+  // A docket without a sheet or part numbers a case, not one decision.
+  const match = selector === "none" ? "only_held" : "exact";
   switch (resolution.status) {
     case "none":
-      return { type: "none" };
+      return { type: "none", read: DECISION_IDENTITY_READ.COMPLETE };
     case "other_kind_held":
       return { type: "other_kind", held: resolution.held };
     case "unique":
     case "incomplete_identifier":
-      return { type: "decision", decision: resolution.decision };
+      return {
+        type: "decision",
+        decision: resolution.decision,
+        match: resolution.basis === "kind" ? "only_of_kind" : match,
+      };
     case "ambiguous": {
       const [only, ...rest] = resolution.candidates;
       // A read cut before any of it matched offers nothing to choose.
       if (only === undefined) {
-        return { type: "none" };
+        return {
+          type: "none",
+          read:
+            resolution.reason === "candidate_limit"
+              ? DECISION_IDENTITY_READ.TRUNCATED
+              : DECISION_IDENTITY_READ.COMPLETE,
+        };
       }
-      const admitted =
-        rest.length === 0 &&
-        ((resolution.reason === "selector_unmatched" && printedSheet) ||
-          (resolution.reason === "court_unnamed" && constrained));
-      if (admitted) {
-        return { type: "decision", decision: only };
+      if (rest.length === 0) {
+        if (
+          resolution.reason === "selector_unmatched" &&
+          selector === "sheet"
+        ) {
+          return { type: "decision", decision: only, match: "sheet_unchecked" };
+        }
+        if (resolution.reason === "court_unnamed" && constrained) {
+          return { type: "decision", decision: only, match };
+        }
       }
       return resolution.reason === "selector_unmatched"
-        ? { type: "none" }
+        ? { type: "none", read: DECISION_IDENTITY_READ.COMPLETE }
         : {
             type: "candidates",
             candidates: resolution.candidates,

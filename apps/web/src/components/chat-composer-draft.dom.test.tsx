@@ -13,6 +13,7 @@ import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import type {
   ChatEditorController,
   ChatInputDraft,
+  ChatSendOutcome,
 } from "./chat-editor-provider";
 
 GlobalRegistrator.register({ url: "https://app.example.test" });
@@ -88,12 +89,12 @@ const mount = async (threadRef: ChatThreadRef) => {
     defaultOptions: { queries: { retry: false } },
   });
   clients.push(client);
-  const tree = (target: ChatThreadRef) => (
+  const tree = (target: ChatThreadRef, key = "initial") => (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages}>
         <ChatThreadTestRouter>
           <ChatEditorProvider>
-            <ComposerHarness ref={ref} threadRef={target} />
+            <ComposerHarness key={key} ref={ref} threadRef={target} />
           </ChatEditorProvider>
         </ChatThreadTestRouter>
       </IntlProvider>
@@ -112,7 +113,10 @@ const mount = async (threadRef: ChatThreadRef) => {
       ui.rerender(tree(target));
     });
   };
-  return { ui, controller, switchTo };
+  const replace = () => {
+    act(() => ui.rerender(tree(threadRef, "replacement")));
+  };
+  return { ui, controller, switchTo, replace };
 };
 
 /** A keystroke burst: a real doc change that schedules the debounced mirror write. */
@@ -189,6 +193,111 @@ test("a draft typed just before the composer unmounts is there when it mounts ag
   expect(storedText(firstKey)).toBe("Keep this wording");
   const second = await mount(firstThread);
   expect(second.controller().editor?.getText()).toBe("Keep this wording");
+});
+
+// The editor is cleared synchronously. A later refusal belongs to the
+// submitted thread, even if a different composer now owns that thread.
+const beginPendingSend = (controller: ChatEditorController) => {
+  const result = Promise.withResolvers<ChatSendOutcome>();
+  let pending: Promise<void> | undefined;
+  act(() => {
+    pending = controller.submit(async () => await result.promise);
+  });
+  expect(controller.editor?.isEmpty).toBe(true);
+  return { result, finished: pending ?? panic("Send did not start") };
+};
+
+test.each([{ owner: "same" }, { owner: "replacement" }])(
+  "a refused send preserves both drafts in the $owner composer, including unflushed keys",
+  async ({ owner }) => {
+    const { ui, controller, switchTo, replace } = await mount(firstThread);
+    dropFile(
+      ui.getByRole("textbox"),
+      new File(["one"], "one.txt", { type: "text/plain" }),
+    );
+    type(controller(), "Compare these files");
+    const previous = controller().attachments;
+    expect(previous).toHaveLength(1);
+    const { result, finished } = beginPendingSend(controller());
+
+    if (owner === "replacement") {
+      replace();
+      await waitFor(() =>
+        expect(controller().editor?.isInitialized).toBe(true),
+      );
+    }
+    dropFile(
+      ui.getByRole("textbox"),
+      new File(["two"], "two.txt", { type: "text/plain" }),
+    );
+    const next = controller().attachments;
+    expect(next).toHaveLength(1);
+    expect(next.at(0)?.id).not.toBe(previous.at(0)?.id);
+    type(controller(), "Also check");
+    type(controller(), " the annex");
+    expect(storedText(firstKey)).not.toContain("the annex");
+
+    await act(async () => {
+      result.resolve(CHAT_SEND_KEPT);
+      await finished;
+    });
+
+    expect(controller().editor?.getText()).toContain("Compare these files");
+    expect(controller().editor?.getText()).toContain("Also check the annex");
+    expect(controller().attachments).toEqual([...previous, ...next]);
+    expect(storedText(firstKey)).toBe(
+      "Compare these filesAlso check the annex",
+    );
+
+    switchTo(secondThread);
+    switchTo(firstThread);
+    const retried: ChatInputDraft[] = [];
+    await act(async () =>
+      controller().submit((draft) => {
+        retried.push(draft);
+        return CHAT_SEND_SENT;
+      }),
+    );
+    expect(retried).toHaveLength(1);
+    expect(retried.at(0)?.html).toContain("Compare these files");
+    expect(retried.at(0)?.html).toContain("Also check the annex");
+    expect(retried.at(0)?.files).toEqual([...previous, ...next]);
+  },
+);
+
+test("a rejected send cannot put text or files into a different thread after navigation", async () => {
+  const { ui, controller, switchTo } = await mount(firstThread);
+  dropFile(
+    ui.getByRole("textbox"),
+    new File(["one"], "one.txt", { type: "text/plain" }),
+  );
+  type(controller(), "For the first matter");
+  const original = controller().attachments;
+  expect(original).toHaveLength(1);
+  const { result, finished } = beginPendingSend(controller());
+  type(controller(), "Additional context");
+  switchTo(secondThread);
+  dropFile(
+    ui.getByRole("textbox"),
+    new File(["two"], "two.txt", { type: "text/plain" }),
+  );
+  type(controller(), "Separate matter");
+  const unrelated = controller().attachments;
+  expect(unrelated).toHaveLength(1);
+  await act(async () => {
+    const error = new Error("Send unavailable");
+    result.reject(error);
+    expect(await rejectionOf(finished)).toBe(error);
+  });
+
+  expect(controller().editor?.getText()).toBe("Separate matter");
+  expect(controller().attachments).toEqual(unrelated);
+  switchTo(firstThread);
+  expect(storedText(secondKey)).toBe("Separate matter");
+  expect(storedText(firstKey)).toBe("For the first matterAdditional context");
+  expect(controller().editor?.getText()).toContain("For the first matter");
+  expect(controller().editor?.getText()).toContain("Additional context");
+  expect(controller().attachments).toEqual(original);
 });
 
 test("a failed send restores typed text and file attachments once, for an identical retry", async () => {
@@ -300,6 +409,7 @@ test("a draft kept for a materialized thread is restored under that thread only"
     secondKey,
   ]);
   expect(storedText(secondKey)).toBe("Start the review");
+  expect(controller().editor?.isEmpty).toBe(true);
 });
 
 const insertHardBreak = (controller: ChatEditorController) => {

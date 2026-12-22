@@ -1,5 +1,4 @@
 import { panic } from "better-result";
-import type { SQL } from "bun";
 import {
   afterEach,
   beforeEach,
@@ -15,7 +14,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { createTestClock } from "@stll/test-kit";
 import { normalizeUnicode } from "@stll/text-normalize";
 
-import { member, organization, user } from "@/api/db/auth-schema";
+import { member } from "@/api/db/auth-schema";
 import type { OnlineMigrationConnection } from "@/api/db/online-migration-connection";
 import {
   auditLogs,
@@ -24,30 +23,22 @@ import {
   searchHistoryOwners,
   searchHistoryTombstones,
 } from "@/api/db/schema";
-import type { RlsDatabaseMarker } from "@/api/db/scoped";
-import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import { HttpStatusResponse } from "@/api/http/status";
 import { deleteSearchHistory } from "@/api/lib/account-deletion-steps";
-import {
-  AUDIT_ACTION,
-  AUDIT_RESOURCE_TYPE,
-  createBackgroundAuditRecorder,
-} from "@/api/lib/audit-log";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
-import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { createSafeId } from "@/api/lib/branded-types";
 import { keyedContentLookupKey } from "@/api/lib/content-encryption";
 import { LIMITS } from "@/api/lib/limits";
 import { removeOrganizationMemberInTransaction } from "@/api/lib/member-assignment-offboarding";
 import { sweepReviewOrganization } from "@/api/lib/review-organization/reset-scope";
-import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
-import { withGatedTestClients } from "@/api/tests/gated-test-database";
-import type { GatedTestDb } from "@/api/tests/gated-test-database";
-import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import {
-  createTestHandlerContext,
-  NO_DB,
-} from "@/api/tests/helpers/handler-context";
-import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+  historyAuditRecorder,
+  type HistoryFixture,
+  historyIdentity as identity,
+  withHistory,
+} from "@/api/tests/helpers/search-history";
 
 import { createUngatedTableGateForTests } from "../../db/online-ddl";
 import { createSearchHistoryCountryRepair } from "../../db/search-history-country-repair";
@@ -67,133 +58,6 @@ const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const NOW = new Date();
 const testClock = createTestClock();
-const INITIAL_MEMBERSHIP_CREATED_AT = new Date("2000-01-01T00:00:00.000Z");
-
-type HistoryFixture = {
-  sql: SQL;
-  db: GatedTestDb;
-  rlsDb: GatedTestDb & RlsDatabaseMarker;
-  organizationId: SafeId<"organization">;
-  otherOrganizationId: SafeId<"organization">;
-  userId: SafeId<"user">;
-  otherUserId: SafeId<"user">;
-  ownerId: SafeId<"user">;
-  memberId: string;
-};
-
-const withHistory = async (
-  connectionUrl: string,
-  work: (fixture: HistoryFixture) => Promise<void>,
-) => {
-  await withGatedTestClients(connectionUrl, async ({ openClient }) => {
-    const { db, sql: client } = openClient({ max: 4 });
-    const organizationId = mintAuthProviderId<"organization">();
-    const otherOrganizationId = mintAuthProviderId<"organization">();
-    const userId = mintAuthProviderId<"user">();
-    const otherUserId = mintAuthProviderId<"user">();
-    const ownerId = mintAuthProviderId<"user">();
-    const memberId = Bun.randomUUIDv7();
-    const organizationIds = [organizationId, otherOrganizationId];
-    const userIds = [userId, otherUserId, ownerId];
-    await db.insert(user).values(
-      userIds.map((id) => ({
-        id,
-        name: "History member",
-        email: `${id}@example.test`,
-      })),
-    );
-    try {
-      await db.insert(organization).values(
-        organizationIds.map((id) => ({
-          id,
-          name: "History organization",
-          slug: id,
-          createdAt: new Date(),
-        })),
-      );
-      for (const id of organizationIds) {
-        await recordNewOrganizationAccessState(db, {
-          organizationId: id,
-          now: new Date(),
-        });
-      }
-      await db.insert(member).values([
-        {
-          id: memberId,
-          organizationId,
-          userId,
-          role: "member",
-          createdAt: new Date(INITIAL_MEMBERSHIP_CREATED_AT),
-        },
-        {
-          id: Bun.randomUUIDv7(),
-          organizationId,
-          userId: otherUserId,
-          role: "member",
-          createdAt: new Date(INITIAL_MEMBERSHIP_CREATED_AT),
-        },
-        {
-          id: Bun.randomUUIDv7(),
-          organizationId,
-          userId: ownerId,
-          role: "owner",
-          createdAt: new Date(INITIAL_MEMBERSHIP_CREATED_AT),
-        },
-        {
-          id: Bun.randomUUIDv7(),
-          organizationId: otherOrganizationId,
-          userId,
-          role: "owner",
-          createdAt: new Date(INITIAL_MEMBERSHIP_CREATED_AT),
-        },
-      ]);
-      const rlsDb = markRlsDatabase(db);
-      await work({
-        sql: client,
-        db,
-        rlsDb,
-        organizationId,
-        otherOrganizationId,
-        userId,
-        otherUserId,
-        ownerId,
-        memberId,
-      });
-    } finally {
-      await deleteOrganizationsForTest(db, organizationIds);
-      await db.delete(user).where(inArray(user.id, userIds));
-    }
-  });
-};
-
-const historyAuditRecorder = (fixture: HistoryFixture) =>
-  createBackgroundAuditRecorder({
-    organizationId: fixture.organizationId,
-    userId: fixture.userId,
-    workspaceId: null,
-    execution: {
-      performer: { type: "user", id: fixture.userId },
-      trigger: { type: "direct" },
-    },
-  });
-
-const identity = (fixture: HistoryFixture) => ({
-  query: {
-    expectedOrganizationId: fixture.organizationId,
-    expectedUserId: fixture.userId,
-  },
-  audit: historyAuditRecorder(fixture),
-  scopedDb: NO_DB,
-  safeDb: createSafeDb(
-    fixture.rlsDb,
-    [],
-    fixture.organizationId,
-    fixture.userId,
-  ),
-  session: { activeOrganizationId: fixture.organizationId },
-  user: { id: fixture.userId },
-});
-
 const getImportClockBody = async (fixture: HistoryFixture) => {
   const result = await importClock.handler(
     createTestHandlerContext<Parameters<typeof importClock.handler>[0]>(

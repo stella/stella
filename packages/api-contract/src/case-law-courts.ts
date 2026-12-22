@@ -1,3 +1,7 @@
+// parser-output-unchanged: [case-law-citations] Only the Spanish ECLI court registry gains a name.
+// parser-output-unchanged: Only the Spanish ECLI court registry gains a name.
+// parser-output-unchanged: [case-law-citations] Italian source registration adds no citation patterns or changes to existing court and docket keys.
+// parser-output-unchanged: The IT:COST entry is isolated to Italian ECLIs and preserves existing court records.
 // parser-output-unchanged: The CE ECLI court entry leaves all existing court tables unchanged.
 // parser-output-unchanged: Citation registries add short codes; existing ingestion court definitions and the derived ECLI court names are unchanged.
 /** Court names and citation short codes, shared by ingestion and readers. */
@@ -240,10 +244,14 @@ export const EU_ECLI_COURT_REGISTRY = {
 } as const satisfies Readonly<Record<string, RegisteredCourt>>;
 
 export const ECLI_COURT_REGISTRY = {
+  ES: { TC: { name: "Tribunal Constitucional", shortCode: "TC" } },
   CE: {
     ECHR: { name: "European Court of Human Rights", shortCode: "ECHR" },
   },
   CZ: CZ_ECLI_COURT_REGISTRY,
+  IT: {
+    COST: { name: "Corte costituzionale", shortCode: "Corte cost." },
+  },
   SK: SK_ECLI_COURT_REGISTRY,
   EU: EU_ECLI_COURT_REGISTRY,
 } as const;

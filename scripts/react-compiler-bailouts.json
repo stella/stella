@@ -19,10 +19,7 @@
   },
   "apps/web/src/components/ai-suggestions/file-chat-overlay.tsx::FileChatOverlayInner": {
     "memos": 5,
-    "reasons": [
-      "Cannot access refs during render",
-      "Logical assignment operators (||=, &&=, ??=) are not yet supported"
-    ]
+    "reasons": ["Cannot access refs during render"]
   },
   "apps/web/src/components/chat-editor-provider.tsx::useChatEditor": {
     "memos": 20,
@@ -52,12 +49,6 @@
   "apps/web/src/components/docx/use-docx-preview-file.ts::useDocxPreviewFile": {
     "memos": 0,
     "reasons": ["Cannot access refs during render"]
-  },
-  "apps/web/src/components/docx/use-edit-session.ts::useEditSession": {
-    "memos": 1,
-    "reasons": [
-      "Logical assignment operators (||=, &&=, ??=) are not yet supported"
-    ]
   },
   "apps/web/src/components/docx/use-retained-style-picker-label.ts::useRetainedStylePickerLabel": {
     "memos": 0,
@@ -107,28 +98,17 @@
     "memos": 12,
     "reasons": [
       "(BuildHIR::lowerAssignment) Handle computed properties in ObjectPattern",
-      "Cannot access refs during render",
-      "`try`/`finally` without `catch` is not supported by React Compiler"
+      "Cannot access refs during render"
     ]
   },
   "apps/web/src/components/workspaces/hooks/use-create-b-boxes.ts::useCreateBBoxes": {
     "memos": 1,
-    "reasons": [
-      "Cannot access refs during render",
-      "Logical assignment operators (||=, &&=, ??=) are not yet supported"
-    ]
-  },
-  "apps/web/src/components/workspaces/hooks/use-sync-justifications.ts::useSyncJustificationChunks": {
-    "memos": 3,
-    "reasons": [
-      "Logical assignment operators (||=, &&=, ??=) are not yet supported"
-    ]
+    "reasons": ["Cannot access refs during render"]
   },
   "apps/web/src/components/workspaces/row-actions.tsx::RowActions": {
     "memos": 0,
     "reasons": [
       "(BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause",
-      "Logical assignment operators (||=, &&=, ??=) are not yet supported",
       "`try`/`finally` without `catch` is not supported by React Compiler"
     ]
   },
@@ -137,7 +117,7 @@
     "reasons": ["This value cannot be modified"]
   },
   "apps/web/src/components/workspaces/table/workspace-table/workspace-table.tsx::WorkspaceTable": {
-    "memos": 7,
+    "memos": 8,
     "reasons": ["Use of incompatible library"]
   },
   "apps/web/src/components/workspaces/workflow-start-confirmation-prompt.tsx::WorkflowStartConfirmationPromptProvider": {
@@ -195,17 +175,11 @@
   },
   "apps/web/src/routes/_protected.chat/-components/chat-index.page.tsx::ChatIndexPage": {
     "memos": 4,
-    "reasons": [
-      "Cannot access refs during render",
-      "Logical assignment operators (||=, &&=, ??=) are not yet supported"
-    ]
+    "reasons": ["Cannot access refs during render"]
   },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-$viewId.document.page.tsx::RouteComponentInner": {
     "memos": 2,
-    "reasons": [
-      "Cannot access refs during render",
-      "Logical assignment operators (||=, &&=, ??=) are not yet supported"
-    ]
+    "reasons": ["Cannot access refs during render"]
   },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-$viewId.document.page.tsx::VersionDropZone": {
     "memos": 0,
@@ -217,12 +191,6 @@
     "memos": 1,
     "reasons": [
       "`try`/`finally` without `catch` is not supported by React Compiler"
-    ]
-  },
-  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-view.tsx::CalendarView": {
-    "memos": 0,
-    "reasons": [
-      "Logical assignment operators (||=, &&=, ??=) are not yet supported"
     ]
   },
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view.tsx::FilesystemView": {
@@ -262,14 +230,11 @@
     ]
   },
   "apps/web/src/routes/knowledge/-components/template-studio-chat.tsx::TemplateStudioChatInner": {
-    "memos": 3,
-    "reasons": [
-      "Cannot access refs during render",
-      "Logical assignment operators (||=, &&=, ??=) are not yet supported"
-    ]
+    "memos": 4,
+    "reasons": ["Cannot access refs during render"]
   },
   "apps/web/src/routes/knowledge/-components/template-studio.tsx::TemplateStudioPage": {
-    "memos": 6,
+    "memos": 7,
     "reasons": [
       "(BuildHIR::lowerStatement) Handle TryStatement with a finalizer ('finally') clause"
     ]

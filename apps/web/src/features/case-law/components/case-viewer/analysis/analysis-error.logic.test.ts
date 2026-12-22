@@ -9,7 +9,11 @@ import {
   CASE_LAW_ANALYSIS_UNAVAILABLE_CODES,
 } from "@stll/api-contract";
 
-import { ORGANIZATION_PROVIDER_KEYS } from "@/components/ai-config-role-models.logic";
+import {
+  ORGANIZATION_PROVIDER_KEYS,
+  providerLabel as organizationProviderLabel,
+} from "@/components/ai-config-role-models.logic";
+import type { ProviderValue } from "@/components/ai-config-role-models.logic";
 import ar from "@/i18n/langs/ar.json";
 import cs from "@/i18n/langs/cs.json";
 import de from "@/i18n/langs/de.json";
@@ -60,6 +64,14 @@ const catalogs: readonly { locale: string; messages: typeof en }[] = [
   { locale: "sk", messages: sk },
 ];
 
+const aiConfigEn = createTranslator({
+  locale: "en",
+  messages: en,
+  namespace: "organization.aiConfig",
+});
+const labelEn = (provider: ProviderValue) =>
+  organizationProviderLabel(provider, (key) => aiConfigEn(key));
+
 const keyedCodes = CASE_LAW_ANALYSIS_FAILURE_CODES.filter(
   (code) => code !== "failed",
 );
@@ -83,16 +95,18 @@ describe("analysis error messages", () => {
     test(`an organization's own key and the platform's read differently in ${locale}`, () => {
       const t = createTranslator({ locale, messages });
       for (const code of keyedCodes) {
-        const own = analysisErrorMessage({
-          kind: "failed",
-          code,
-          key: { source: "organization", provider: "google" },
-        });
-        const platform = analysisErrorMessage({
-          kind: "failed",
-          code,
-          key: { source: "platform" },
-        });
+        const own = analysisErrorMessage(
+          {
+            kind: "failed",
+            code,
+            key: { source: "organization", provider: "google" },
+          },
+          labelEn,
+        );
+        const platform = analysisErrorMessage(
+          { kind: "failed", code, key: { source: "platform" } },
+          labelEn,
+        );
         if (own.kind !== "keyed" || platform.kind !== "keyed") {
           throw new Error(`expected keyed messages for ${code}`);
         }
@@ -106,15 +120,18 @@ describe("analysis error messages", () => {
   }
 
   test("an incomplete answer on an organization's Google key says so", () => {
-    const message = analysisErrorMessage({
-      kind: "failed",
-      code: "answer_incomplete",
-      key: { source: "organization", provider: "google" },
-    });
+    const t = createTranslator({ locale: "en", messages: en });
+    const message = analysisErrorMessage(
+      {
+        kind: "failed",
+        code: "answer_incomplete",
+        key: { source: "organization", provider: "google" },
+      },
+      labelEn,
+    );
     if (message.kind !== "keyed") {
       throw new Error("expected a keyed message");
     }
-    const t = createTranslator({ locale: "en", messages: en });
     expect(t(message.key, message.values)).toBe(
       "Your organization's Google key returned an incomplete answer.",
     );
@@ -122,20 +139,22 @@ describe("analysis error messages", () => {
 
   test("a generic failure and an unreadable answer use the generic message", () => {
     expect(
-      analysisErrorMessage({
-        kind: "failed",
-        code: "failed",
-        key: { source: "platform" },
-      }),
+      analysisErrorMessage(
+        { kind: "failed", code: "failed", key: { source: "platform" } },
+        labelEn,
+      ),
     ).toEqual({ kind: "generic" });
-    expect(analysisErrorMessage({ kind: "unreadable" })).toEqual({
+    expect(analysisErrorMessage({ kind: "unreadable" }, labelEn)).toEqual({
       kind: "generic",
     });
   });
 
   test("each reason the server will never analyse a decision reads as its own sentence", () => {
     const keys = CASE_LAW_ANALYSIS_UNAVAILABLE_CODES.map((code) => {
-      const message = analysisErrorMessage({ kind: "unavailable", code });
+      const message = analysisErrorMessage(
+        { kind: "unavailable", code },
+        labelEn,
+      );
       if (message.kind !== "unavailable") {
         throw new Error(`expected an unavailable message for ${code}`);
       }
@@ -201,7 +220,10 @@ describe("analysis error messages", () => {
     test(`unavailable reasons remain distinct and readable in ${locale}`, () => {
       const t = createTranslator({ locale, messages });
       const rendered = CASE_LAW_ANALYSIS_UNAVAILABLE_CODES.map((code) => {
-        const message = analysisErrorMessage({ kind: "unavailable", code });
+        const message = analysisErrorMessage(
+          { kind: "unavailable", code },
+          labelEn,
+        );
         if (message.kind !== "unavailable") {
           return panic("Unavailable analysis must preserve its reason");
         }
@@ -249,9 +271,12 @@ describe("analysis error messages", () => {
 
   test("a provider is named as organization settings name it, and an unknown one as given", () => {
     for (const provider of ORGANIZATION_PROVIDER_KEYS) {
-      expect(providerLabel(provider)).not.toBe(provider);
+      expect(providerLabel(provider, labelEn)).not.toBe(provider);
     }
-    expect(providerLabel("google")).toBe("Google");
-    expect(providerLabel("some-gateway")).toBe("some-gateway");
+    expect(providerLabel("google", labelEn)).toBe("Google");
+    expect(providerLabel("openai_compatible", labelEn)).toBe(
+      "OpenAI-compatible server",
+    );
+    expect(providerLabel("some-gateway", labelEn)).toBe("some-gateway");
   });
 });

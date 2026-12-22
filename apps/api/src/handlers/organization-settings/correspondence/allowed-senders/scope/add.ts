@@ -2,14 +2,12 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import {
-  correspondenceAllowedSenderMatters,
-  correspondenceAllowedSenders,
-} from "@/api/db/schema";
+import { correspondenceAllowedSenderMatters } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockSharedMailboxSender } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const bodySchema = v.object({ matterId: resourceIdSchema("workspace") });
@@ -38,25 +36,10 @@ const addAllowedSenderMatter = createSafeRootHandler(
   async function* ({ body, params, safeDb, session, recordAuditEvent }) {
     const result = yield* Result.await(
       safeDb(async (tx) => {
-        const senderRows = await tx
-          .select({
-            id: correspondenceAllowedSenders.id,
-            scope: correspondenceAllowedSenders.scope,
-            revokedAt: correspondenceAllowedSenders.revokedAt,
-          })
-          .from(correspondenceAllowedSenders)
-          .where(
-            and(
-              eq(correspondenceAllowedSenders.id, params.senderId),
-              eq(
-                correspondenceAllowedSenders.organizationId,
-                session.activeOrganizationId,
-              ),
-              eq(correspondenceAllowedSenders.kind, "shared_mailbox"),
-            ),
-          )
-          .for("update");
-        const sender = senderRows.at(0);
+        const sender = await lockSharedMailboxSender(tx, {
+          organizationId: session.activeOrganizationId,
+          senderId: params.senderId,
+        });
         if (!sender) {
           return { kind: "missing_sender" as const };
         }

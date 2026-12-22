@@ -1,3 +1,10 @@
+/** `sha256sum` checksums of every other entry of a part, beside its manifest. */
+export const DATA_EXPORT_CHECKSUMS_FILE_NAME = "SHA256SUMS";
+
+/** Derived, not stored, so a plan stored before the file existed packs it. */
+export const dataExportChecksumsPath = (manifestPath: string): string =>
+  `${manifestPath.slice(0, manifestPath.lastIndexOf("/") + 1)}${DATA_EXPORT_CHECKSUMS_FILE_NAME}`;
+
 /** Record names are the shared contract for path planning and packing. */
 export const DATA_EXPORT_MATTER_RECORD_NAMES = {
   tasks: "tasks",

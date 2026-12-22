@@ -1,0 +1,5 @@
+{
+  "add-column": "One nullable UUID without a default on invoice_lines avoids a rewrite. A 1s lock timeout bounds the wait for the exclusive catalog change.",
+  "add-foreign-key": "A NOT VALID self-reference on the nullable invoice_lines column defers scanning until online validation. The lock timeout is 1s.",
+  "add-constraint": "A NOT VALID check on invoice_lines applies to new writes. The online phase validates existing rows under a writer-compatible lock. The lock timeout is 1s."
+}

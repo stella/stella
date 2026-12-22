@@ -14,6 +14,17 @@ export const useFileTreeSelection = (orderedIds: readonly string[]) => {
     anchorIdRef.current = null;
   };
 
+  /** Drop every other row, such as those a collapse hides. */
+  const keepOnly = (ids: readonly string[]) => {
+    const kept = new Set(ids);
+    setSelectedIds(
+      (current) => new Set([...current].filter((id) => kept.has(id))),
+    );
+    if (anchorIdRef.current !== null && !kept.has(anchorIdRef.current)) {
+      anchorIdRef.current = null;
+    }
+  };
+
   const onSelect = (id: string, mods: { meta: boolean; shift: boolean }) => {
     const next = applySelectionGesture({
       selection: { selectedIds, anchorId: anchorIdRef.current },
@@ -31,6 +42,7 @@ export const useFileTreeSelection = (orderedIds: readonly string[]) => {
   return {
     selectedIds,
     clearSelection,
+    keepOnly,
     onSelect,
     selectAll: (ids = new Set(orderedIds)) => setSelectedIds(ids),
   };

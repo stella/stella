@@ -1,0 +1,140 @@
+import { SKILL_FILE_NAME } from "@stll/skills/format";
+
+import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import {
+  adoptReviewedBody,
+  matchesSkillBuffers,
+} from "@/components/inspector/skill-history/skill-file-buffers";
+
+import type { SkillPathMove } from "./skill-tree-paths.logic";
+
+const openSkillTabs = (skillId: string) =>
+  useInspectorTabsStore
+    .getState()
+    .tabs.flatMap((tab) =>
+      tab.type === "skill-resource" && tab.skillId === skillId ? [tab] : [],
+    );
+
+const hasDraft = (skillId: string, path: string, saved: string) =>
+  !matchesSkillBuffers(skillId, new Map([[path, saved]]), new Set([path]));
+
+type SkillDraftsArgs = {
+  skillId: string;
+  /** SKILL.md as last read; an autosave can be newer. */
+  body: string;
+  /** Reads SKILL.md again, or null when the read fails. */
+  readBody: () => Promise<string | null>;
+  paths: readonly string[];
+};
+
+/**
+ * The saved SKILL.md once no open editor holds unsaved text a move would
+ * replace, or the files that do. Moved files are closed and opened again, and
+ * SKILL.md can come back with new links.
+ */
+export const readMoveDrafts = async ({
+  skillId,
+  body,
+  readBody,
+  paths,
+}: SkillDraftsArgs): Promise<
+  { type: "saved"; body: string } | { type: "drafts"; paths: string[] }
+> => {
+  const moving = new Set(paths);
+  const drafts = openSkillTabs(skillId)
+    .filter(
+      (tab) =>
+        tab.target === "resource" &&
+        moving.has(tab.resourcePath) &&
+        hasDraft(skillId, tab.resourcePath, tab.content),
+    )
+    .map((tab) => tab.resourcePath);
+  const saved = hasDraft(skillId, SKILL_FILE_NAME, body)
+    ? await readBody()
+    : body;
+  if (saved === null || hasDraft(skillId, SKILL_FILE_NAME, saved)) {
+    drafts.unshift(SKILL_FILE_NAME);
+  }
+  return saved === null || drafts.length > 0
+    ? { type: "drafts", paths: drafts }
+    : { type: "saved", body: saved };
+};
+
+type OpenFile = {
+  path: string;
+  content: string;
+  updatedAt: string | undefined;
+};
+
+type ApplySkillMoveArgs = {
+  skillId: string;
+  /** SKILL.md before the move. */
+  savedBody: string;
+  /** The version the move was made on, and the one it saved. */
+  base: string;
+  updatedAt: string;
+  moves: readonly SkillPathMove[];
+  rewrites:
+    | {
+        body?: string | undefined;
+        resources: readonly { path: string; content: string }[];
+      }
+    | undefined;
+  open: (file: OpenFile) => void;
+};
+
+/**
+ * Bring open editors to what a move saved. An editor typed into while the
+ * move ran keeps its text and its old version, so its next save is refused
+ * as a conflict instead of undoing the new links. Answers whether that
+ * happened to SKILL.md.
+ */
+export const applySkillMove = ({
+  skillId,
+  savedBody,
+  base,
+  updatedAt,
+  moves,
+  rewrites,
+  open,
+}: ApplySkillMoveArgs): { body: "current" | "draft" } => {
+  const { closeTab, updateSkillResourceTabContent } =
+    useInspectorTabsStore.getState();
+  const moved = new Map(
+    moves.map(({ oldPath, newPath }) => [oldPath, newPath]),
+  );
+  const rewritten = new Map(
+    rewrites?.resources.map(({ path, content }) => [path, content]),
+  );
+  const body = rewrites?.body;
+  const keepsBody =
+    body !== undefined && hasDraft(skillId, SKILL_FILE_NAME, savedBody);
+  for (const tab of openSkillTabs(skillId)) {
+    const to = moved.get(tab.resourcePath);
+    const content =
+      tab.target === "body" ? body : rewritten.get(to ?? tab.resourcePath);
+    // Text the move left alone is current only if it was before.
+    const version =
+      content !== undefined || tab.updatedAt === base
+        ? updatedAt
+        : tab.updatedAt;
+    if (tab.target === "resource" && to !== undefined) {
+      if (!hasDraft(skillId, tab.resourcePath, tab.content)) {
+        closeTab(tab.id);
+        open({ path: to, content: content ?? tab.content, updatedAt: version });
+      }
+    } else if (content === undefined) {
+      updateSkillResourceTabContent(tab.id, tab.content, version);
+    } else if (
+      tab.target === "body"
+        ? !keepsBody
+        : !hasDraft(skillId, tab.resourcePath, tab.content)
+    ) {
+      updateSkillResourceTabContent(tab.id, content, version, { skillId });
+    }
+  }
+  if (body !== undefined && !keepsBody) {
+    adoptReviewedBody(skillId, body, updatedAt);
+  }
+  return { body: keepsBody ? "draft" : "current" };
+};

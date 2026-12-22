@@ -1,5 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 // Require every locally created Blob URL to have a matching revocation.
 //
 // URL.createObjectURL pins its Blob/File until URL.revokeObjectURL receives
@@ -498,7 +497,7 @@ const creationOwner = (creation) => {
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -793,4 +792,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

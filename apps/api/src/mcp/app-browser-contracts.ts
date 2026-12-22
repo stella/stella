@@ -2,7 +2,12 @@ import * as v from "valibot";
 
 import { legalResolveResponseSchema } from "@stll/api-contract/legal-resolve";
 
-import { SEARCH_CASE_LAW_PROJECTION } from "../lib/chat/case-law-result-projections";
+import {
+  CASE_LAW_PANEL_PROJECTION,
+  SEARCH_CASE_LAW_PROJECTION,
+} from "../lib/chat/case-law-result-projections";
+
+export const APP_PANEL_SCHEMA = CASE_LAW_PANEL_PROJECTION;
 
 const search = SEARCH_CASE_LAW_PROJECTION.options[1].pipe[0];
 const unavailable = v.object(
@@ -24,7 +29,7 @@ const identityFields = [
 export const APP_SEARCH_SCHEMA = v.union([
   unavailable,
   v.object({
-    ...v.pick(search, ["nextCursor", "headnotes"]).entries,
+    ...v.pick(search, ["nextCursor", "paginationOutcome", "headnotes"]).entries,
     results: v.array(
       v.union([
         v.object(

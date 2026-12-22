@@ -1,4 +1,4 @@
-import { splitFileName } from "@/lib/files/file-name-edit";
+import { splitFileName } from "@stll/api-contract/file-name-edit";
 
 /**
  * The extension a file rename keeps, shown after the base-name editor so the

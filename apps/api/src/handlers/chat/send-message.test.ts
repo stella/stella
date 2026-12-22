@@ -1916,16 +1916,8 @@ describe("send message turn persistence", () => {
     });
   });
 
-  test("rolls back an uploaded attachment before rejecting an invalid replay", async () => {
-    const uploadedFile = {
-      id: toSafeId<"userFile">("00000000-0000-0000-0000-000000000009"),
-      s3Key: testFileKey("chat/thread/input.png"),
-      thumbnailS3Key: "chat/thread/input-thumbnail.png",
-    } satisfies UploadedChatFile;
-    uploadMessageFilesWithRollbackMock.mockImplementationOnce(
-      async ({ message }) =>
-        Result.ok({ message, uploadedFiles: [uploadedFile] }),
-    );
+  test("a rejected regeneration stores no files, so it rolls none back", async () => {
+    uploadMessageFilesWithRollbackMock.mockClear();
     rollbackUnpersistedChatSideEffectsMock.mockClear();
     rollbackUnpersistedChatSideEffectsMock.mockImplementationOnce(async () =>
       Result.ok(),
@@ -1967,11 +1959,9 @@ describe("send message turn persistence", () => {
         message: "Regeneration requires one unambiguous user-message target",
       },
     });
+    expect(uploadMessageFilesWithRollbackMock).not.toHaveBeenCalled();
     expect(rollbackUnpersistedChatSideEffectsMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        threadId,
-        uploadedFiles: [uploadedFile],
-      }),
+      expect.objectContaining({ threadId, uploadedFiles: [] }),
     );
   });
 

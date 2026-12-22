@@ -11,13 +11,13 @@ import type { Transaction } from "@/api/db/types";
 import { rateRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import type { AuditRecorder } from "@/api/lib/audit-log";
+import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { rateTableOwnerCondition } from "@/api/lib/billing/rate-table-owner";
 import type { RateTableOwner } from "@/api/lib/billing/rate-table-owner";
 import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { pickDefined } from "@/api/lib/pick-defined";
+import { diffScalarPatch, pickDefined } from "@/api/lib/pick-defined";
 
 import {
   lockLegacyRateEntryTable,
@@ -50,20 +50,10 @@ export const updateRateTableInTx = async ({
 }: UpdateRateTableOptions) => {
   const ownerCondition = rateTableOwnerCondition(organizationId, owner);
   const changedFields = pickDefined(body, ["name", "currency", "isDefault"]);
-  const updates = {
-    ...changedFields,
-    updatedAt: new Date(),
-  };
-
   const outcome = await (async () => {
     // Previous builds create and move entries under this lock alone.
     await lockLegacyRateEntryTable(tx, body.id);
-    // The currency the rates are currently stored in, read under a row
-    // lock BEFORE anything is written. The `existing` read above happened
-    // outside this transaction, so a currency change that landed in
-    // between would leave this one scaling from a code the table no longer
-    // carries; the lock also serializes two concurrent currency changes,
-    // which would otherwise both scale from the same starting point.
+    // Use the same owner-locked snapshot for conversion and audit history.
     const lockedRows = await tx
       .select({
         currency: rateTables.currency,
@@ -125,18 +115,39 @@ export const updateRateTableInTx = async ({
       }
     }
 
+    // Re-selecting a default can still repair duplicate legacy defaults.
     const previousDefaults = body.isDefault
       ? await tx
           .update(rateTables)
           .set({ isDefault: false, updatedAt: new Date() })
-          .where(and(ownerCondition, eq(rateTables.isDefault, true)))
+          .where(
+            and(
+              ownerCondition,
+              eq(rateTables.isDefault, true),
+              ne(rateTables.id, body.id),
+            ),
+          )
           .returning({ id: rateTables.id })
       : [];
 
-    await tx
-      .update(rateTables)
-      .set(updates)
-      .where(and(eq(rateTables.id, body.id), ownerCondition));
+    const auditEvents: AuditEvent[] = [];
+    const changes = diffScalarPatch(locked, changedFields);
+    if (changes) {
+      const [saved] = await tx
+        .update(rateTables)
+        .set({ ...changedFields, updatedAt: new Date() })
+        .where(and(eq(rateTables.id, body.id), ownerCondition))
+        .returning({ id: rateTables.id });
+      if (!saved) {
+        return { status: "rate-not-found" as const };
+      }
+      auditEvents.push({
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.RATE_TABLE,
+        resourceId: saved.id,
+        changes,
+      });
+    }
 
     // A rate table's currency is the currency of every rate under it, and
     // a rate is stored in that currency's minor units. Changing the code
@@ -160,32 +171,7 @@ export const updateRateTableInTx = async ({
         .where(eq(rateEntries.rateTableId, body.id));
     }
 
-    const changeEntries = new Map<string, { old: unknown; new: unknown }>();
-    for (const field of ["name", "currency", "isDefault"] as const) {
-      const next = changedFields[field];
-      if (next !== undefined) {
-        // Every old value comes from the same locked snapshot as the write.
-        changeEntries.set(field, {
-          old: locked[field],
-          new: next,
-        });
-      }
-    }
-    const changes: Record<string, { old: unknown; new: unknown }> =
-      Object.fromEntries(changeEntries);
-
-    const auditEvents = [
-      {
-        action: AUDIT_ACTION.UPDATE,
-        resourceType: AUDIT_RESOURCE_TYPE.RATE_TABLE,
-        resourceId: body.id,
-        changes,
-      },
-    ];
     for (const row of previousDefaults) {
-      if (row.id === body.id) {
-        continue;
-      }
       auditEvents.push({
         action: AUDIT_ACTION.UPDATE,
         resourceType: AUDIT_RESOURCE_TYPE.RATE_TABLE,
@@ -196,7 +182,9 @@ export const updateRateTableInTx = async ({
       });
     }
 
-    await recordAuditEvent(tx, auditEvents);
+    if (auditEvents.length > 0) {
+      await recordAuditEvent(tx, auditEvents);
+    }
     return { status: "updated" as const };
   })();
 

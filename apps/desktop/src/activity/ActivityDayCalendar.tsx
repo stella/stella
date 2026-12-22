@@ -1057,7 +1057,7 @@ function useMemberAdditions() {
         ({ id }) => !addedTouches.has(id) && !leftOut.has(id),
       ),
       /** The Review view's queue: a matter's time and each piece of work
-       * no matter claimed, most recent first. */
+       * no matter claimed, in day order. */
       reviewItems: reviewSuggestions([...groups, ...added], leftOut),
       /** Work too brief to review alone, still actionable. */
       shortItems: reviewSuggestions(brief, leftOut),

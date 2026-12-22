@@ -24,8 +24,7 @@
 // no longer reaches, until the row is lowered or removed. Regenerate with
 // `bun scripts/calendar-day-ledger.ts --write`.
 
-import type { ESTree } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import ledger from "../scripts/calendar-day-ledger.json" with { type: "json" };
 import { createBudgetLedger, staleReportNode } from "./budget-ledger.ts";
@@ -229,7 +228,7 @@ const wallClockRead = (node: unknown): string | null => {
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "calendar-day" },
   rules: {
     "no-utc-user-day": {
@@ -310,4 +309,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

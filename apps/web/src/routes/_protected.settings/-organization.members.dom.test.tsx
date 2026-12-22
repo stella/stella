@@ -1,16 +1,20 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
+import * as v from "valibot";
 
+import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({
   url: "http://localhost:3000/settings/organization/members",
 });
-const { render, cleanup, screen } = await import("@testing-library/react");
+const { act, render, cleanup, screen, within, fireEvent, waitFor } =
+  await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
+const { stellaToast } = await import("@stll/ui/toast");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { default: messages } = await import("@/i18n/langs/en.json");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -18,6 +22,8 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
+const { organizationAiClientAccessOptions } =
+  await import("@/lib/organization/ai-client-access");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { organizationOptions, organizationGroupsOptions } =
   await import("@/lib/organization/queries");
@@ -31,7 +37,14 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-test("the member directory renders while the group request is still pending", async () => {
+const withDirectory = async (
+  actor: (typeof ORGANIZATION_ROLE_NAMES)[number],
+  exercise: (
+    requests: readonly unknown[],
+    history: ReturnType<typeof router.createMemoryHistory>,
+  ) => Promise<void>,
+  reply: "refused" | "lost" | "interrupted" = "refused",
+) => {
   const user = {
     activeOrganizationId: "00000000-0000-7000-8000-00000000ffff",
     id: "00000000-0000-7000-8000-00000000fffe",
@@ -45,27 +58,118 @@ test("the member directory renders while the group request is still pending", as
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
-  const viewer = { organizationId: user.activeOrganizationId, userId: user.id };
-  client.setQueryData(roleOptions.queryKey, "member");
+  const viewer = {
+    organizationId: user.activeOrganizationId,
+    userId: user.id,
+  };
+  client.setQueryData(roleOptions.queryKey, actor);
+  client.setQueryData([...organizationAiClientAccessOptions(viewer).queryKey], {
+    mode: "all_members",
+    membersToDisconnect: 0,
+    allowedMemberIds: [],
+  });
   client.setQueryData([...workspacesNavigationOptions(viewer).queryKey], {
     features: { timeBilling: false },
   });
+  const directory = {
+    members: [
+      {
+        id: "reader",
+        userId: user.id,
+        user,
+        role: actor,
+        billingAccess: false,
+        createdAt: new Date("2026-01-01"),
+      },
+      ...ORGANIZATION_ROLE_NAMES.map((role) => ({
+        id: `membership-${role}`,
+        userId: role,
+        user: {
+          ...user,
+          id: role,
+          email: `${role}@example.test`,
+          name: `Directory ${role}`,
+        },
+        role,
+        billingAccess: false,
+        createdAt: new Date("2026-01-01"),
+      })),
+    ],
+    invitations: [],
+  };
   client.setQueryData(
     [...organizationOptions(viewer.organizationId).queryKey],
-    {
-      members: [
-        {
-          id: "reader",
-          userId: user.id,
-          user,
-          role: "member",
-          billingAccess: false,
-          createdAt: new Date("2026-01-01"),
-        },
-      ],
-      invitations: [],
-    },
+    structuredClone(directory),
   );
+  const originalFetch = globalThis.fetch;
+  const toast = spyOn(stellaToast, "add");
+  const requests: unknown[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      if (
+        request.method === "GET" &&
+        path === "/api/auth/organization/get-full-organization"
+      ) {
+        requests.push("read");
+        return Response.json(directory);
+      }
+      if (
+        request.method === "POST" &&
+        path === "/api/auth/organization/remove-member"
+      ) {
+        const body: unknown = await request.json();
+        requests.push(body);
+        if (reply === "refused" && requests.length === 1) {
+          return Response.json(
+            { code: "MEMBER_NOT_FOUND", message: "Member unavailable" },
+            { status: 400 },
+          );
+        }
+        const { memberIdOrEmail } = v.parse(
+          v.object({ memberIdOrEmail: v.string() }),
+          body,
+        );
+        directory.members = directory.members.filter(
+          ({ id }) => id !== memberIdOrEmail,
+        );
+        if (reply === "lost") {
+          throw new DOMException("Reply interrupted", "TimeoutError");
+        }
+        return Response.json({ member: null });
+      }
+      if (
+        request.method === "POST" &&
+        path === "/api/auth/organization/update-member-role"
+      ) {
+        const body: unknown = await request.json();
+        requests.push(body);
+        const { memberId, role } = v.parse(
+          v.object({
+            memberId: v.string(),
+            role: v.picklist(ORGANIZATION_ROLE_NAMES),
+          }),
+          body,
+        );
+        if (reply === "interrupted" && requests.length === 1) {
+          throw new TypeError("Failed to fetch");
+        }
+        const target = directory.members.find(({ id }) => id === memberId);
+        if (!target) {
+          return Response.json(null, { status: 404 });
+        }
+        target.role = role;
+        if (reply === "lost") {
+          throw new TypeError("Failed to fetch");
+        }
+        return Response.json(target);
+      }
+      return Response.json(null, { status: 404 });
+    },
+    { preconnect: () => undefined },
+  );
+
   const groups = Promise.withResolvers<{ groups: [] }>();
   const options = organizationGroupsOptions(viewer);
   const request = client.query({
@@ -116,14 +220,213 @@ test("the member directory renders while the group request is still pending", as
         </QueryClientProvider>
       </AnalyticsContext>,
     );
-    expect(await screen.findByText(user.name)).toBeDefined();
+    await screen.findByText(user.name);
+    await exercise(requests, app.history);
+    if (requests.length) {
+      expect(client.getQueryState(options.queryKey)?.isInvalidated).toBe(true);
+      expect(
+        toast.mock.calls.filter(
+          ([notification]) => notification.type === "error",
+        ),
+      ).toHaveLength(1);
+    }
     expect(client.getQueryState(options.queryKey)?.fetchStatus).toBe(
       "fetching",
     );
   } finally {
+    toast.mockRestore();
+    globalThis.fetch = originalFetch;
     cleanup();
     groups.resolve({ groups: [] });
     await request;
     client.clear();
   }
+};
+
+test.each(ORGANIZATION_ROLE_NAMES)(
+  "the member directory shows only permitted actions for %s while the group request is pending",
+  async (actor) =>
+    await withDirectory(actor, async () => {
+      for (const [name, canManage] of [
+        ["Directory Reader", false],
+        ...ORGANIZATION_ROLE_NAMES.map(
+          (role) =>
+            [
+              `Directory ${role}`,
+              actor === "owner" || (actor === "admin" && role !== "owner"),
+            ] as const,
+        ),
+      ] as const) {
+        const row = (await screen.findByText(name)).closest("tr");
+        if (!row) {
+          throw new TypeError("Directory member must render in a table row");
+        }
+        const actions = within(row).queryByRole("button", {
+          name: messages.common.actions,
+        });
+        expect(actions !== null).toBe(canManage);
+      }
+    }),
+);
+
+const selectedMemberRow = () => {
+  const memberRow = screen.getByText("Directory member").closest("tr");
+  if (!memberRow) {
+    throw new TypeError("Expected a member row");
+  }
+
+  return memberRow;
+};
+
+const openRemoval = async () => {
+  fireEvent.click(
+    within(selectedMemberRow()).getByRole("button", {
+      name: messages.common.actions,
+    }),
+  );
+  const item = await screen.findByRole("menuitem", {
+    name: messages.common.removeMember,
+  });
+  await act(async () => {
+    fireEvent.click(item);
+  });
+  return await screen.findByRole("alertdialog");
+};
+
+test("returning to a filtered-out member leaves removal closed", async () => {
+  await withDirectory("owner", async (requests, history) => {
+    await openRemoval();
+    await act(async () => {
+      history.push("/settings/organization/members?q=intern");
+    });
+    await waitFor(() =>
+      expect(screen.queryByText("Directory member") === null).toBe(true),
+    );
+    expect(screen.getByText("Directory intern")).toBeTruthy();
+    await act(async () => {
+      history.back();
+    });
+    await screen.findAllByText("Directory member");
+    expect(screen.queryByRole("alertdialog") === null).toBe(true);
+    expect(requests).toEqual([]);
+  });
 });
+
+test.each([{ reply: "refused" }, { reply: "lost" }] as const)(
+  "only typed confirmation removes the selected member and preserves other rows (%j)",
+  async ({ reply }) => {
+    await withDirectory(
+      "owner",
+      async (requests) => {
+        const memberRow = selectedMemberRow();
+        const dialog = within(await openRemoval());
+        expect(requests).toEqual([]);
+        const submit = dialog.getByRole("button", {
+          name: messages.common.removeMember,
+        });
+        fireEvent.change(dialog.getByRole("textbox"), {
+          target: { value: "intern@example.test" },
+        });
+        expect(submit.matches(":disabled, [aria-disabled=true]")).toBe(true);
+        await act(async () => {
+          fireEvent.click(
+            dialog.getByRole("button", { name: messages.common.cancel }),
+          );
+        });
+        await waitFor(() =>
+          expect(screen.queryByRole("alertdialog") === null).toBe(true),
+        );
+        expect(requests).toEqual([]);
+        const retry = within(await openRemoval());
+        fireEvent.change(retry.getByRole("textbox"), {
+          target: { value: "member@example.test" },
+        });
+        const confirm = retry.getByRole("button", {
+          name: messages.common.removeMember,
+        });
+        const target = { memberIdOrEmail: "membership-member" };
+        await act(async () => {
+          fireEvent.click(confirm);
+        });
+        if (reply === "refused") {
+          expect(requests).toEqual([target]);
+          expect(screen.getByRole("alertdialog").contains(confirm)).toBe(true);
+          expect(memberRow.isConnected).toBe(true);
+          await act(async () => {
+            fireEvent.click(confirm);
+          });
+        }
+        await waitFor(() =>
+          expect(screen.queryByText("Directory member") === null).toBe(true),
+        );
+        expect(requests).toEqual(
+          reply === "refused" ? [target, target, "read"] : [target, "read"],
+        );
+        expect(screen.getByText("Directory intern")).toBeTruthy();
+        expect(screen.getByText("Directory Reader")).toBeTruthy();
+      },
+      reply,
+    );
+  },
+);
+
+test.each([{ reply: "lost" }, { reply: "interrupted" }] as const)(
+  "the directory reads back the confirmed role (%j)",
+  async ({ reply }) => {
+    await withDirectory(
+      "owner",
+      async (requests) => {
+        const row = screen.getByText("Directory member").closest("tr");
+        if (!row) {
+          throw new TypeError("Expected a member row");
+        }
+        const picker = () =>
+          within(row).getByRole("combobox", { hidden: true });
+        await act(async () => {
+          fireEvent.mouseDown(picker(), { button: 0 });
+        });
+        const target = messages.organization.roles.admin;
+        const option = (await screen.findAllByRole("option")).find((item) =>
+          within(item).queryByText(target),
+        );
+        if (!option) {
+          throw new TypeError("Expected an admin option");
+        }
+        await act(async () => {
+          fireEvent.pointerDown(option, { pointerType: "mouse", button: 0 });
+          fireEvent.click(option);
+        });
+        const dialog = within(await screen.findByRole("alertdialog"));
+        fireEvent.change(dialog.getByRole("textbox"), {
+          target: { value: "member@example.test" },
+        });
+        const confirm = dialog.getByRole("button", {
+          name: messages.organization.members.changeRole,
+        });
+        const write = { memberId: "membership-member", role: "admin" };
+        await act(async () => {
+          fireEvent.click(confirm);
+        });
+        await waitFor(() => expect(requests).toEqual([write, "read"]));
+        if (reply === "interrupted") {
+          expect(picker().textContent).toContain(
+            messages.organization.roles.member,
+          );
+          expect(confirm.isConnected).toBe(true);
+          await act(async () => {
+            fireEvent.click(confirm);
+          });
+        }
+        await waitFor(() => expect(picker().textContent).toContain(target));
+        await waitFor(() =>
+          expect(screen.queryByRole("alertdialog") === null).toBe(true),
+        );
+        expect(requests).toEqual(
+          reply === "lost" ? [write, "read"] : [write, "read", write, "read"],
+        );
+        expect(screen.getByText("Directory intern")).toBeTruthy();
+      },
+      reply,
+    );
+  },
+);

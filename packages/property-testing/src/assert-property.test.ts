@@ -311,7 +311,7 @@ test("rejects custom reporters instead of allowing a failure to be swallowed", (
   const legacy = { reporter: () => {} };
   expect(() =>
     assertProperty(
-      "reporter boundary",
+      "rejects custom reporters instead of allowing a failure to be swallowed",
       fc.property(fc.constant(1), () => false),
       legacy,
     ),

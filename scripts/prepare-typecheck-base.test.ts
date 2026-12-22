@@ -14,38 +14,19 @@ const script = path.resolve(import.meta.dir, "prepare-typecheck-base.sh");
 const ghRetryScript = path.resolve(import.meta.dir, "gh-retry.sh");
 const sha = "a".repeat(40);
 
-test("base recordings require the exact main SHA and authoritative successful workflow", () => {
+test("base recordings require the exact main SHA and authoritative successful workflow", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "typecheck-recording-"));
   try {
     const bin = path.join(root, "bin");
-    const data = path.join(root, "data");
     mkdirSync(bin);
-    mkdirSync(data);
-    for (const [name, content] of Object.entries({
+    const zip = path.join(root, "recording.zip");
+    await Bun.Archive.write(zip, {
       sha,
       "typecheck-base.json": "{}",
       "api-routes.gen.ts": "api",
       "routeTree.gen.ts": "routes",
       "route-templates.gen.ts": "templates",
-    })) {
-      writeFileSync(path.join(data, name), content);
-    }
-    const zip = path.join(root, "recording.zip");
-    expect(
-      Bun.spawnSync(
-        [
-          "zip",
-          "-q",
-          zip,
-          "sha",
-          "typecheck-base.json",
-          "api-routes.gen.ts",
-          "routeTree.gen.ts",
-          "route-templates.gen.ts",
-        ],
-        { cwd: data },
-      ).exitCode,
-    ).toBe(0);
+    });
     const stubs = {
       git: `#!/bin/bash\nif [[ "$1" == merge-base ]]; then printf '%s' "$TEST_SHA"; else exit 77; fi\n`,
       gh: `#!/bin/bash\ncase "$2" in\n */actions/artifacts/1/zip) cat "$TEST_ZIP" ;;\n */actions/runs/2) printf '%s' "$TEST_RUN" ;;\n *) printf '%s' "$TEST_ARTIFACTS" ;;\nesac\n`,

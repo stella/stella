@@ -53,6 +53,7 @@ const assemble = async (changes: ChatRevisionContextChange[]) =>
       templateAuthoring: false,
       webResearch: false,
       folioAgentDocTools: false,
+      library: false,
       subagents: false,
     },
     userContext: undefined,

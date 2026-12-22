@@ -28,3 +28,10 @@ Archived response SHA-256: `fc1850e4445fd193ea60582c53b36f286deec89f695f568b0f08
 The private research archive retains the response and request log. A blocked
 request is `unverified`, never `none-found`; no count absence is inferred from
 a landing page. Pass-B reconciliation is tracked in the census scope note.
+
+## Archive tail evidence, 2026-12-19
+
+The unbounded descending decision-text listing for `Bks` starts at
+2013-12-11. The same descending query from 2013-12-01 without an end
+returned 5 hits and no date later than 2013-12-31. Keep that open upper
+bound on the terminal month to detect additions beyond the archive end.

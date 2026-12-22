@@ -2,10 +2,14 @@ import { Result } from "better-result";
 import { File } from "expo-file-system";
 import { useLocale } from "use-intl";
 
-import { applyLearnedFixes } from "@stll/transcript/corrections";
 import type { LearnedFix } from "@stll/transcript/corrections";
-import { useExternalSyncEffect, useLatest } from "@stll/ui/effects";
+import {
+  useExternalSyncEffect,
+  useLatest,
+  useLatestCallback,
+} from "@stll/ui/effects";
 
+import { useChanged } from "@/components/changes";
 import { discardRecording } from "@/components/dictation-transcription";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
@@ -15,10 +19,19 @@ import {
   endKeyboardSession,
   keyboardDictationAvailable,
   onKeyboardDictation,
+  onKeyboardTimer,
+  setKeyboardCloudModels,
   setKeyboardMicrophone,
+  setKeyboardPins,
   takeKeyboardPieces,
 } from "@/native/keyboard-dictation";
-import { finalText, transcribeWithinClass } from "@/state/dictation";
+import {
+  finishDictation,
+  readDictationModels,
+  transcribeWithinClass,
+} from "@/state/dictation";
+import { classOf } from "@/state/dictation-fallback";
+import type { ModelClass } from "@/state/dictation-fallback";
 import { readLearnedFixes } from "@/state/dictation-learned";
 import {
   chosenModelId,
@@ -30,7 +43,7 @@ import {
   transcriptionLanguage,
 } from "@/state/keyboard-dictation";
 import type { KeyboardLanguage } from "@/state/keyboard-dictation";
-
+import { keyboardTimerFailure, quickTimer } from "@/state/timers";
 /**
  * Transcribes what the stella keyboard records. The native session records
  * in pieces and hands each over as it ends; each is transcribed through
@@ -39,18 +52,49 @@ import type { KeyboardLanguage } from "@/state/keyboard-dictation";
  * the session closes and what it recorded is deleted unheard.
  */
 export const KeyboardDictationHost = () => {
-  const { state } = useSession();
+  const { state, end } = useSession();
+  const changed = useChanged();
   const locale = useLocale();
   // The latest language for cleanup, without starting the jobs over: a
   // dictation under way keeps its pieces.
   const cleanupLocale = useLatest(locale);
   const source = state.status === "signed-in" ? state.source : null;
 
+  const reportTimer = useLatestCallback(
+    (owner: AccessTokenSource, outcome: "changed" | "signed-out") => {
+      if (source !== owner) {
+        return;
+      }
+      if (outcome === "changed") {
+        changed("timers");
+      } else {
+        end(owner);
+      }
+    },
+  );
+  useExternalSyncEffect(() => {
+    if (source === null) {
+      return undefined;
+    }
+    return onKeyboardTimer(async (action) => {
+      const result = await quickTimer({ action, fetch, source });
+      if (result.isOk()) {
+        reportTimer(source, "changed");
+        return result.value;
+      }
+      if (result.error._tag === "SignedOutError") {
+        reportTimer(source, "signed-out");
+      }
+      return keyboardTimerFailure(result.error);
+    });
+  }, [source, reportTimer]);
+
   useExternalSyncEffect(() => {
     if (!keyboardDictationAvailable()) {
       return undefined;
     }
     if (source === null) {
+      setKeyboardPins(null);
       endKeyboardSession();
       // The audio stays on the phone only until it is transcribed.
       for (const { uri } of takeKeyboardPieces()) {
@@ -82,15 +126,35 @@ export const KeyboardDictationHost = () => {
       void jobs.take(takeKeyboardPieces());
     };
     const session = source.session();
+    let active = true;
+    const isActive = () => active;
     void (async () => {
-      const choice = await readDictationChoice(deviceAccountStore, session);
+      const [choice, models] = await Promise.all([
+        readDictationChoice(deviceAccountStore, session),
+        readDictationModels({ fetch, source }),
+      ]);
+      if (!isActive()) {
+        return;
+      }
       if (choice.isOk()) {
         setKeyboardMicrophone(choice.value.microphone);
+      }
+      if (models.isOk()) {
+        setKeyboardCloudModels(
+          models.value.models.map(({ displayName, id }) => ({
+            id,
+            label: displayName,
+          })),
+          choice.isOk() ? choice.value.modelId : null,
+        );
       }
     })();
     const stop = onKeyboardDictation("onCapture", drain);
     drain();
-    return stop;
+    return () => {
+      active = false;
+      stop();
+    };
   }, [source, cleanupLocale]);
 
   return null;
@@ -101,6 +165,8 @@ type KeyboardSetup = {
   readonly preferences: DictationPreferences;
   /** The fixes learned from the person's corrections on this phone. */
   readonly learned: readonly LearnedFix[];
+  /** Offered cloud model classes by id, for a model picked directly on the keyboard. */
+  readonly modelClasses: ReadonlyMap<string, ModelClass | null>;
 };
 
 /**
@@ -114,39 +180,67 @@ const readSetup = async (
   source: AccessTokenSource,
 ): Promise<KeyboardSetup | null> => {
   const session = source.session();
-  const [preferences, learned] = await Promise.all([
+  const [preferences, learned, models] = await Promise.all([
     readDictationChoice(deviceAccountStore, session),
     session === undefined
       ? []
       : readLearnedFixes(deviceAccountStore, session).catch(() => []),
+    readDictationModels({ fetch, source }),
   ]);
   if (preferences.isOk()) {
     setKeyboardMicrophone(preferences.value.microphone);
-    return { preferences: preferences.value, learned };
+    const modelClasses = new Map<string, ModelClass | null>();
+    if (models.isOk()) {
+      for (const model of models.value.models) {
+        modelClasses.set(model.id, classOf(model));
+      }
+      setKeyboardCloudModels(
+        models.value.models.map(({ displayName, id }) => ({
+          id,
+          label: displayName,
+        })),
+        preferences.value.modelId,
+      );
+    }
+    return { preferences: preferences.value, learned, modelClasses };
   }
   return null;
 };
 
 /**
  * One piece's text, null when it could not be transcribed: with the model
- * the person picked, or only one of its provider, region side and retention
- * when the server cannot serve it (`transcribeWithinClass`), in the
- * keyboard's language. The recording is deleted once its upload has
- * settled.
+ * the person picked (on the keyboard or in Settings), or only one of its
+ * provider, region side and retention when the server cannot serve it
+ * (`transcribeWithinClass`), in the keyboard's language. The recording is
+ * deleted once its upload has settled.
  */
 const pieceText = async (
   source: AccessTokenSource,
   {
     language,
+    modelId: pieceModelId,
     uri,
-  }: { readonly language: KeyboardLanguage; readonly uri: string },
+  }: {
+    readonly language: KeyboardLanguage;
+    readonly modelId?: string | undefined;
+    readonly uri: string;
+  },
   setup: KeyboardSetup | null,
 ): Promise<string | null> => {
   if (setup === null) {
     discardRecording(uri);
     return null;
   }
-  const { preferences } = setup;
+  const { modelClasses, preferences } = setup;
+  const keyboardModelId =
+    pieceModelId !== undefined && modelClasses.has(pieceModelId)
+      ? pieceModelId
+      : undefined;
+  const resolvedModelId = keyboardModelId ?? chosenModelId(preferences);
+  const resolvedModelClass =
+    keyboardModelId !== undefined
+      ? (modelClasses.get(keyboardModelId) ?? null)
+      : preferences.modelClass;
   const transcribed = await Result.tryPromise(async () => {
     const audio = new File(uri);
     return await transcribeWithinClass({
@@ -154,8 +248,8 @@ const pieceText = async (
       source,
       audio,
       choice: {
-        modelId: chosenModelId(preferences),
-        modelClass: preferences.modelClass,
+        modelId: resolvedModelId,
+        modelClass: resolvedModelClass,
         language: transcriptionLanguage(language),
       },
     });
@@ -190,19 +284,15 @@ const keyboardText = async ({
     const tag = transcriptionLanguage(language);
     return tag === undefined ? [] : [tag];
   });
-  const text = await finalText({
+  const { text } = await finishDictation({
     fetch,
     source,
-    cleanup: preferences.cleanup,
-    style: preferences.style,
-    translateTo: preferences.translateTo,
-    citations: preferences.citations,
-    spoken: picked.length > 0 ? picked : [locale],
+    preferences,
+    learned,
     joined,
     locale,
+    spoken: picked.length > 0 ? picked : [locale],
     appKind: "other",
-    customInstructions: preferences.cleanupInstructions,
-    cleanupModel: preferences.cleanupModel,
   });
-  return applyLearnedFixes(text, learned);
+  return text;
 };

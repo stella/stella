@@ -5,11 +5,16 @@ import path from "node:path";
 import { visitorKeys } from "oxc-parser";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
 import {
   API_CLIENT_CLIENT_MODULES,
   API_CLIENT_REQUEST_METHODS,
 } from "../.oxlint-plugins/api-client-chain.ts";
+import {
+  listCommitBlobs,
+  readBlobs,
+} from "../packages/scripts/src/git-objects";
 import {
   type ArrayExpression,
   type CallExpression,
@@ -1238,8 +1243,8 @@ class CallScanner {
       inspect: scanner.scan,
     }[intent];
     scanBody({ value, depth, active });
-    this.routes.push(...scanner.routes);
-    this.unresolved.push(...scanner.unresolved);
+    pushEach(this.routes, scanner.routes);
+    pushEach(this.unresolved, scanner.unresolved);
     return true;
   };
   scanOwnedMutation = ({
@@ -2302,7 +2307,7 @@ class CensusAnalyzer {
             { node: bare(element.argument), env: current.env },
             depth + 1,
           );
-          staticPrefix.push(...key.staticPrefix);
+          pushEach(staticPrefix, key.staticPrefix);
           if (key.unresolved) {
             unresolved = true;
             break;
@@ -2430,7 +2435,9 @@ class CensusAnalyzer {
           node = helperBody;
           continue;
         }
-        parts.unshift(...routeCallSegmentParts(node));
+        for (const part of routeCallSegmentParts(node).toReversed()) {
+          parts.unshift(part);
+        }
         node = calleeOf(node);
         continue;
       }
@@ -2877,61 +2884,34 @@ export const workingTree = (root: string): CensusTree => ({
   read: (file) => readFileSync(path.join(root, file), "utf-8"),
 });
 
-const CENSUS_TREE_PREFIXES = ["apps/web/", "packages/"];
+const CENSUS_TREE_PATHS = ["apps/web", "packages"];
 
-/**
- * The census's files as one commit holds them, read in a single
- * `git cat-file --batch` so a whole tree costs two processes.
- */
+/** The census's files as one commit holds them. */
 export const revisionTree = (root: string, revision: string): CensusTree => {
-  const listing = Bun.spawnSync(
-    [
-      "git",
-      "ls-tree",
-      "-r",
-      "-z",
-      "--name-only",
-      revision,
-      "--",
-      "apps/web",
-      "packages",
-    ],
-    { cwd: root },
-  );
-  if (listing.exitCode !== 0) {
-    return panic(`Cannot list the files of ${revision}`);
+  const listing = listCommitBlobs({
+    repository: root,
+    revision,
+    paths: CENSUS_TREE_PATHS,
+  });
+  if (listing.type === "failed") {
+    return panic(`Cannot list the files of ${revision}: ${listing.detail}`);
   }
-  const files = listing.stdout
-    .toString()
-    .split("\0")
-    .filter(
-      (file) =>
-        file !== "" &&
-        CENSUS_TREE_PREFIXES.some((prefix) => file.startsWith(prefix)) &&
+  const read = readBlobs(
+    listing.blobs.filter(
+      ({ file }) =>
         /\.(?:[cm]?[jt]sx?|json)$/u.test(file) &&
         !file.includes("/node_modules/"),
-    );
-  const batch = Bun.spawnSync(["git", "cat-file", "--batch"], {
-    cwd: root,
-    stdin: Buffer.from(files.map((file) => `${revision}:${file}\n`).join("")),
-  });
-  if (batch.exitCode !== 0) {
-    return panic(`Cannot read the files of ${revision}`);
+    ),
+    root,
+  );
+  if (read.type === "failed") {
+    return panic(`Cannot read the files of ${revision}: ${read.detail}`);
   }
-  const output = batch.stdout;
-  const texts = new Map<string, string>();
-  let offset = 0;
-  for (const file of files) {
-    const headerEnd = output.indexOf(0x0a, offset);
-    const header = output.subarray(offset, headerEnd).toString();
-    const size = Number(header.split(" ").at(2));
-    if (!header.includes(" blob ") || !Number.isInteger(size)) {
-      return panic(`Unexpected cat-file header for ${file}: ${header}`);
-    }
-    const start = headerEnd + 1;
-    texts.set(file, output.subarray(start, start + size).toString("utf-8"));
-    offset = start + size + 1;
-  }
+  // Like a UTF-8 file read, keep a leading byte order mark.
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  const texts = new Map(
+    [...read.contents].map(([file, bytes]) => [file, decoder.decode(bytes)]),
+  );
   return {
     glob: (pattern) => {
       const glob = new Bun.Glob(pattern);

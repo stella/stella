@@ -1,10 +1,10 @@
-import { PDF } from "@libpdf/core";
 import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
 import { MATTER_DOCUMENT_ANNOTATION_REFUSALS } from "@stll/api-contract/legal-reader-annotations";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
@@ -72,14 +72,14 @@ afterEach(() => {
 
 /** One drawn line per page; an empty entry is a page without a text layer. */
 const pdfWithPages = async (pages: readonly string[]): Promise<Uint8Array> => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   for (const text of pages) {
     const page = pdf.addPage({ size: "letter" });
     if (text !== "") {
       page.drawText(text, { x: 72, y: 700, size: 12 });
     }
   }
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 type DocumentFile = {
@@ -456,6 +456,7 @@ describe.skipIf(!enabled)("marks on a matter document's PDF", () => {
           fieldId: tenant.first.fieldId,
           versionNumber: 1,
           pageNumber: 2,
+          pdfOffsetVersion: "libpdf-reading-utf16-v1",
           pageTextSha256: pdfPageTextSha256(
             tenant.first.pageTexts.get(2) ?? panic("No page 2"),
           ),
@@ -613,6 +614,28 @@ describe.skipIf(!enabled)("marks on a matter document's PDF", () => {
       );
       expect(removed).toEqual({ ok: true });
       expect(await storedMarks(db, tenant)).toHaveLength(0);
+    }));
+
+  test("stores the selected extractor and rejects replays across versions", async () =>
+    await withTenant(async ({ db, tenant }) => {
+      const requestId = createSafeId<"legalReaderAnnotation">();
+      const span = spanOn(tenant.first, 2);
+      const body = {
+        kind: "comment" as const,
+        body: COMMENT,
+        requestId,
+        spans: [{ ...span, pdfOffsetVersion: "darkline-utf16-v2" as const }],
+      };
+      const id = createdId(await create(db, tenant, { body }));
+      expect(listed(await list(db, tenant))).toMatchObject([
+        { id, pdfOffsetVersion: "darkline-utf16-v2", quote: QUOTE },
+      ]);
+      expect(createdId(await create(db, tenant, { body }))).toBe(id);
+      const changed = await create(db, tenant, {
+        body: { ...body, spans: [span] },
+      });
+      expect(changed).toMatchObject({ code: 409 });
+      expect(await storedMarks(db, tenant)).toHaveLength(1);
     }));
 
   test("resending a request id returns the mark it already made", async () =>

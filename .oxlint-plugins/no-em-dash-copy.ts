@@ -26,7 +26,7 @@
 //   {" — "}   parts.join(" — ")
 //   const separator = "—"; parts.join(separator)
 
-import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import {
   getCalleeName,
@@ -250,7 +250,7 @@ const isConsoleArgument = (node: ESTree.Node): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-em-dash-copy" },
   rules: {
     "no-em-dash-copy": {
@@ -303,9 +303,12 @@ export default eslintCompatPlugin({
                 raw.indexOf(EM_DASH),
                 raw.search(EM_DASH_ENTITY),
               ];
-              const first = Math.min(
-                ...offsets.filter((offset) => offset >= 0),
-              );
+              let first = Infinity;
+              for (const offset of offsets) {
+                if (offset >= 0) {
+                  first = Math.min(first, offset);
+                }
+              }
               const { line, column } = context.sourceCode.getLocFromIndex(
                 node.range[0] + (Number.isFinite(first) ? first : 0),
               );
@@ -316,4 +319,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

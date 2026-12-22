@@ -618,9 +618,13 @@ export const renderLagTable = (rows: readonly PackageLag[]): string => {
     row.npmLatest ?? "-",
     row.detail === undefined ? row.status : `${row.status} (${row.detail})`,
   ]);
-  const widths = header.map((cell, column) =>
-    Math.max(cell.length, ...body.map((line) => line[column]?.length ?? 0)),
-  );
+  const widths = header.map((cell, column) => {
+    let width = cell.length;
+    for (const line of body) {
+      width = Math.max(width, line[column]?.length ?? 0);
+    }
+    return width;
+  });
   return [header, ...body]
     .map((line) =>
       line

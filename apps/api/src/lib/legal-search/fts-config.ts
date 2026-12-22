@@ -1,3 +1,4 @@
+import { createTtlCache } from "@stll/concurrency/ttl-cache";
 import { Temporal } from "@stll/time";
 /**
  * FTS configuration resolver for case law decisions.
@@ -88,16 +89,15 @@ const ftsSearchConfigsFrom = (
 export const createFtsConfigCache = (
   readRows: () => Promise<readonly FtsConfigRow[]>,
 ): FtsConfigCache => {
-  let cached: {
-    map: Map<string, FtsConfig>;
-    expiresAt: number;
-  } | null = null;
+  const createCache = () =>
+    createTtlCache<Map<string, FtsConfig>>({
+      ttlMs: CACHE_TTL_MS,
+      maxEntries: 1,
+      now: () => Temporal.Now.instant().epochMilliseconds,
+    });
+  let cache = createCache();
 
-  const loadFtsConfigs = async (): Promise<Map<string, FtsConfig>> => {
-    if (cached && Temporal.Now.instant().epochMilliseconds < cached.expiresAt) {
-      return cached.map;
-    }
-
+  const readConfigs = async () => {
     const rows = await readRows();
 
     const map = new Map<string, FtsConfig>();
@@ -108,12 +108,10 @@ export const createFtsConfigCache = (
       });
     }
 
-    cached = {
-      map,
-      expiresAt: Temporal.Now.instant().epochMilliseconds + CACHE_TTL_MS,
-    };
     return map;
   };
+  const loadFtsConfigs = async () =>
+    await cache.read("configurations", readConfigs);
 
   return {
     resolveFtsConfig: async (language) => {
@@ -127,7 +125,8 @@ export const createFtsConfigCache = (
     loadFtsSearchConfigs: async () =>
       ftsSearchConfigsFrom(await loadFtsConfigs()),
     invalidate: () => {
-      cached = null;
+      // Reads already in progress may only populate their original cache.
+      cache = createCache();
     },
   };
 };

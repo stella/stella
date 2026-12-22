@@ -1,7 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { createStore } from "zustand";
-import { immer } from "zustand/middleware/immer";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -47,8 +46,8 @@ await import("./playbook-draft-view-registration");
 const tabIds = new Set<string>();
 const unregisterGuards: (() => void)[] = [];
 const makeStore = () =>
-  createStore<InspectorTabsStore>()(
-    immer((set, get) => createInspectorTabsSlice(set, get)),
+  createStore<InspectorTabsStore>()((set, get) =>
+    createInspectorTabsSlice(set, get),
   );
 
 const openPlaybook = (

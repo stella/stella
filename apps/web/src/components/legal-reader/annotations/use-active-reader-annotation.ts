@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { RefObject } from "react";
 
+import { pushEach } from "@stll/collections";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import type { ReaderAnnotation } from "@/components/legal-reader/annotations/reader-annotations-query";
@@ -62,8 +63,9 @@ export const useActiveReaderAnnotation = ({
     }
     const pieces: HTMLElement[] = [];
     for (const id of activeRowIds.split(" ")) {
-      pieces.push(
-        ...container.querySelectorAll<HTMLElement>(
+      pushEach(
+        pieces,
+        container.querySelectorAll<HTMLElement>(
           `[data-annotation-id="${CSS.escape(id)}"]`,
         ),
       );

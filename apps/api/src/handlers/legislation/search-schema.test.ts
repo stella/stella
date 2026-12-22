@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, test } from "bun:test";
 import * as v from "valibot";
 
 import {
+  SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_NOT_COUNTED,
 } from "@stll/api-contract/search";
@@ -39,6 +40,7 @@ const validResponse = {
   ],
   nextCursor: null,
   paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+  pageReach: SEARCH_PAGE_REACH.REACHED,
   total: SEARCH_TOTAL_NOT_COUNTED,
 } satisfies SearchLegislationSuccess;
 

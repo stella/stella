@@ -1,0 +1,5 @@
+[install]
+auto = "disable"
+
+[test]
+preload = ["../../packages/scripts/src/test-event-loop-watchdog.ts"]

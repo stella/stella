@@ -1,7 +1,17 @@
-import { eq, gt, lt } from "drizzle-orm";
+import { panic } from "better-result";
+import { and, eq, gt, isNotNull, lt, or } from "drizzle-orm";
 
+import { allOf } from "@/api/db/predicates";
 import { desktopEditSessions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+
+/** Only opted-in DOCX drafts survive expiry. A renewed session rotates its token. */
+export const recoverableDocxDraft = () =>
+  and(
+    eq(desktopEditSessions.onExpiry, "finalize"),
+    eq(desktopEditSessions.fileType, "docx"),
+    isNotNull(desktopEditSessions.checkpointUpdatedAt),
+  ) ?? panic("Missing draft conditions");
 
 /** Active locks are open sessions whose liveness TTL has not lapsed. */
 export const liveDesktopEditSessionPredicates = (now: Date) => [
@@ -15,6 +25,17 @@ const expiredOpenDesktopEditSessionPredicates = (now: Date) => [
   // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- cutoff read from the caller's clock, never round-tripped through the database
   lt(desktopEditSessions.tokenExpiresAt, now),
 ];
+
+export const resumableEditSession = (now: Date) => [
+  eq(desktopEditSessions.status, "open"),
+  or(allOf(liveDesktopEditSessionPredicates(now)), recoverableDocxDraft()),
+];
+
+export const expiredDocxDraft = (cutoff: Date) =>
+  allOf([
+    ...expiredOpenDesktopEditSessionPredicates(cutoff),
+    recoverableDocxDraft(),
+  ]);
 
 type OwnDesktopEditSessionTargetPredicateInput = {
   entityId: SafeId<"entity">;
@@ -39,6 +60,14 @@ type TimedOwnDesktopEditSessionTargetPredicateInput =
   OwnDesktopEditSessionTargetPredicateInput & {
     now: Date;
   };
+
+export const resumableOwnDesktopEditSessionTargetPredicates = ({
+  now,
+  ...target
+}: TimedOwnDesktopEditSessionTargetPredicateInput) => [
+  ...ownDesktopEditSessionTargetPredicates(target),
+  ...resumableEditSession(now),
+];
 
 export const liveOwnDesktopEditSessionTargetPredicates = ({
   now,

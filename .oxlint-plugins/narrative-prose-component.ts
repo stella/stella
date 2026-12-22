@@ -4,7 +4,7 @@
 // content is narrowly exempt: paragraphs with a role, compact text-xs labels,
 // display labels, and descendants of forms, tables, editors, code, or pre.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { elementName, isAstNode } from "./utils.ts";
 
@@ -85,7 +85,7 @@ const isTaskShaped = (node: unknown): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "narrative-prose-component" },
   rules: {
     "require-prose": {
@@ -107,4 +107,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

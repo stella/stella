@@ -41,8 +41,19 @@ export const MCP_TOOL_LATENCY_DEFAULT_BUDGET_MS = 2000;
 /** A corpus or workspace search: an index scan plus row hydration. */
 const SEARCH_BUDGET_MS = 8000;
 
-/** The OpenAI-compatible search, which reads both public corpora. */
-const COMPAT_SEARCH_BUDGET_MS = 30_000;
+/**
+ * A public corpus search answers inside its call: complete, busy, or timed
+ * out. Twenty seconds holds all but a handful of a week's searches; one that
+ * needs longer is narrowed rather than waited for.
+ */
+const SEARCH_CASE_LAW_RESPONSE_DEADLINE_MS = 20_000;
+const SEARCH_LEGISLATION_RESPONSE_DEADLINE_MS = 20_000;
+
+/**
+ * The OpenAI-compatible search: the caller's matters, then both public
+ * corpora, answered inside the call like the corpus searches.
+ */
+const COMPAT_SEARCH_BUDGET_MS = 25_000;
 
 /**
  * The tools whose work is long by design. Every other key gets the default,
@@ -58,6 +69,7 @@ type LongByDesignTool = Extract<
   | "search_across_matters"
   | "lookup_business_registry"
   | "read_case_law_decision"
+  | "read_case_law_citations"
   | "preview_template_conditions"
   | "read_content_across_matters"
   | "read_file_delivery_text"
@@ -76,15 +88,15 @@ export const MCP_TOOL_LATENCY_BUDGET_OVERRIDES = {
   search: {
     budgetMs: COMPAT_SEARCH_BUDGET_MS,
     reason:
-      "Searches case law and legislation for the OpenAI-compatible search surface in one call. A deadline yields a truncated page and a retry cursor.",
+      "Searches the caller's matters, then case law and legislation, for the OpenAI-compatible search surface in one call. Past the deadline it answers public_read_timeout with a hint to narrow the search.",
   },
   search_case_law: {
-    budgetMs: SEARCH_BUDGET_MS,
+    budgetMs: SEARCH_CASE_LAW_RESPONSE_DEADLINE_MS,
     reason:
       "Scans the case-law corpus index and hydrates the page from the corpus database.",
   },
   search_legislation: {
-    budgetMs: SEARCH_BUDGET_MS,
+    budgetMs: SEARCH_LEGISLATION_RESPONSE_DEADLINE_MS,
     reason:
       "Scans the legislation corpus index, hydrates candidates and collapses them to one hit per work.",
   },
@@ -104,6 +116,11 @@ export const MCP_TOOL_LATENCY_BUDGET_OVERRIDES = {
     budgetMs: SEARCH_BUDGET_MS,
     reason:
       "Reads up to twenty decisions, each with its stored text and its citation summary.",
+  },
+  read_case_law_citations: {
+    budgetMs: SEARCH_BUDGET_MS,
+    reason:
+      "Reads the stored text of every citing decision on the page, up to fifty, to cut each citation's passage.",
   },
   preview_template_conditions: {
     budgetMs: 15_000,

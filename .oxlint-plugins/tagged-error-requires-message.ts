@@ -24,9 +24,9 @@
 // The `message` member must be present, non-optional, and typed `string`;
 // `message?: string` or `message: <not string>` is flagged too.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "tagged-error-requires-message" },
   rules: {
     "tagged-error-requires-message": {
@@ -98,4 +98,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

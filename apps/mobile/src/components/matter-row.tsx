@@ -1,14 +1,12 @@
 import { panic } from "better-result";
 import type { Result } from "better-result";
 import { Link, useRouter } from "expo-router";
-import { View } from "react-native";
-import { useFormatter, useLocale, useTranslations } from "use-intl";
+import { useFormatter, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { MatterIcon } from "@stll/ui/matter-icon";
 import { Separator } from "@stll/ui/separator";
-import { Text } from "@stll/ui/text";
 
+import { MatterRowLabel } from "@/components/matter-row-label";
 import { useLayout, useSelection } from "@/components/selection";
 import { SwipeRow } from "@/components/swipe-row";
 import type { SwipeAction } from "@/components/swipe-row";
@@ -35,18 +33,19 @@ import type { MatterTimerAction, Timer } from "@/state/timers";
  * where the device can scan.
  */
 export const MatterRow = ({
+  last = false,
   matter,
   source,
   timers,
   underClient = false,
 }: {
+  last?: boolean;
   matter: MatterSummary;
   source: AccessTokenSource;
   /** Every timer as the last load read them; null when they could not be read. */
   timers: readonly Timer[] | null;
   underClient?: boolean;
 }) => {
-  const locale = useLocale();
   const format = useFormatter();
   const t = useTranslations("matter");
   const timerText = useTranslations("timers");
@@ -130,36 +129,21 @@ export const MatterRow = ({
               size="row"
               variant="ghost"
             >
-              <Separator className="absolute inset-x-0 bottom-0" />
-              <View className="flex-1 flex-row gap-3">
-                <View className="pt-0.5">
-                  <MatterIcon
-                    locale={locale}
-                    matter={{
-                      id: matter.id,
-                      color: matter.color ?? null,
-                      name: matter.name,
-                    }}
-                    size={18}
-                  />
-                </View>
-                <View className="flex-1 gap-0.5">
-                  <Text numberOfLines={2} variant="rowTitle">
-                    {matter.name}
-                  </Text>
-                  {details.length === 0 ? null : (
-                    <Text numberOfLines={1} variant="caption">
-                      {details.join(" · ")}
-                    </Text>
+              {last ? null : (
+                <Separator className="absolute inset-x-0 bottom-0" />
+              )}
+              <MatterRowLabel
+                caption={details.length === 0 ? null : details.join(" · ")}
+                matter={matter}
+                titleLines={2}
+              >
+                <WriteFailureNotice
+                  failure={failure}
+                  message={timerText(
+                    timer?.type === "start" ? "startFailed" : "changeFailed",
                   )}
-                  <WriteFailureNotice
-                    failure={failure}
-                    message={timerText(
-                      timer?.type === "start" ? "startFailed" : "changeFailed",
-                    )}
-                  />
-                </View>
-              </View>
+                />
+              </MatterRowLabel>
             </Button>
           </Link.Trigger>
           <Link.Menu>

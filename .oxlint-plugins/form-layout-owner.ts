@@ -24,7 +24,7 @@
 // them is not mistaken for it. The types already keep `render` and `style`
 // off both primitives.
 
-import { eslintCompatPlugin, type Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import { filenameForContext, isAstNode, jsxName } from "./utils.ts";
@@ -221,7 +221,9 @@ const classStringReader = (isComposer: (callee: unknown) => boolean) => {
         if (read === null) {
           return null;
         }
-        strings.push(...read);
+        for (const item of read) {
+          strings.push(item);
+        }
       }
       return strings;
     };
@@ -323,7 +325,7 @@ const spreadSetsNoClassName = (argument: unknown): boolean =>
       keyName(property.key) !== "className",
   );
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -490,4 +492,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -38,8 +38,7 @@
 // `apps/api/src/lib/library/last-editor.ts` owns the write helper and the
 // read side.
 
-import type { Context } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -609,7 +608,9 @@ const chainFrom = (context: RuleContext, start: AstNode, depth = 0): Chain => {
         continue;
       }
       const continued = chainFrom(context, identifier, depth + 1);
-      calls.push(...continued.calls);
+      for (const item of continued.calls) {
+        calls.push(item);
+      }
       escapes ||= continued.escapes;
     }
     return { calls, escapes };
@@ -668,7 +669,7 @@ const writePayloads = (
   ];
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-library-last-editor" },
   rules: {
     "require-library-last-editor": {
@@ -834,4 +835,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

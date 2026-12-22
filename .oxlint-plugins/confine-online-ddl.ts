@@ -24,7 +24,7 @@
 // on drizzle's own ledger table, which no application session writes, inside
 // a transaction with its own LOCAL lock budget.
 
-import { eslintCompatPlugin, type Node } from "@oxlint/plugins";
+import type { Node, Plugin } from "@oxlint/plugins";
 
 import { DDL_FUNCTION_NAMES } from "../apps/api/src/db/online-ddl-functions.ts";
 import { canonicalModuleId } from "./module-id.ts";
@@ -139,7 +139,7 @@ const isDeclaredBuild = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "confine-online-ddl" },
   rules: {
     "confine-online-ddl": {
@@ -236,4 +236,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import { legalResolveResponseSchema } from "./legal-resolve";
+import {
+  legalResolveResponseSchema,
+  servedCompleteness,
+} from "./legal-resolve";
 
 describe("legal resolve response", () => {
   test.each([
@@ -27,6 +30,7 @@ describe("legal resolve response", () => {
         decisionDate: null,
         language: "en",
         languageAlternates: [],
+        identityMatch: "only_held",
         readerUrl: "https://example.test/decision",
         text: { status: "readable", charCount: 9000 },
       },
@@ -53,6 +57,7 @@ describe("legal resolve response", () => {
         decisionDate: null,
         language: "en",
         languageAlternates: [],
+        identityMatch: "only_held",
         readerUrl: "https://example.test/decision",
         text: { status: "unavailable" },
       },
@@ -67,7 +72,10 @@ describe("legal resolve response", () => {
         title: "Act",
         section: "12a",
         readerUrl: "https://example.test/provision",
+        versionValidFrom: null,
+        versionValidTo: null,
         inForce: { from: null, to: null },
+        documentStatus: "unknown",
         wordingCheck: "date_unchecked",
         versionStatus: "date_unchecked",
         blocks: [],
@@ -104,6 +112,20 @@ describe("legal resolve response", () => {
           readerUrl: "https://example.test/decision",
         },
       ],
+    },
+    {
+      status: "ambiguous",
+      candidates: [],
+      provisionCandidates: [
+        {
+          consolidationId: "consolidation-id",
+          eli: "/us/usc/t28/s1932",
+          title: "Judicial Panel on Multidistrict Litigation",
+          section: "§ 1932",
+          readerUrl: "https://example.test/legislation",
+        },
+      ],
+      candidateSet: "truncated",
     },
     { status: "incomplete_identifier", missing: ["section"] },
     { status: "country_unavailable" },
@@ -169,10 +191,29 @@ describe("legal resolve response", () => {
           decisionDate: null,
           language: "en",
           languageAlternates: [],
+          identityMatch: "only_held",
           readerUrl: "https://example.test/decision",
           text,
         },
       }).success,
     ).toBe(false);
   });
+});
+
+describe("the completeness of a served absence", () => {
+  const basis = { read: "decision_index", scope: "CZE", asOf: null } as const;
+
+  test.each(["complete", "partial", "unchecked"] as const)(
+    "a stated %s is read as served",
+    (completeness) => {
+      expect(servedCompleteness({ ...basis, completeness })).toBe(completeness);
+    },
+  );
+
+  test.each([undefined, null, basis, { completeness: "complete" }, "complete"])(
+    "%p was not shown to be complete",
+    (served) => {
+      expect(servedCompleteness(served)).toBe("unchecked");
+    },
+  );
 });

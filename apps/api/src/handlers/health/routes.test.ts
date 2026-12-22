@@ -6,6 +6,7 @@ import { createHealthRoute } from "@/api/handlers/health/routes";
 import { createHttpApp } from "@/api/http/app";
 import { API_READINESS_DEPENDENCIES } from "@/api/lib/health/readiness";
 import type { ReadinessOutcome } from "@/api/lib/health/readiness";
+import type { ExpansionWarmupState } from "@/api/lib/legal-search/expansion";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { APP_COMMIT_SHA, APP_VERSION } from "@/api/lib/version";
 import { serveForTest } from "@/api/tests/helpers/test-server";
@@ -213,6 +214,21 @@ describe("startup probe", () => {
     await server.fetch(startedRequest());
     await server.fetch(startedRequest());
     expect(readinessCalls).toBe(1);
+  });
+
+  test("stays closed while the expansion dictionaries load, then opens", async () => {
+    let warmup: ExpansionWarmupState = "warming";
+    await using server = serveHealth({
+      probeReadiness: async () => ({ status: "ready" }),
+      readExpansionWarmup: () => warmup,
+    });
+
+    const held = await server.fetch(startedRequest());
+    expect(held.status).toBe(503);
+    expect(await held.json()).toMatchObject({ status: "starting" });
+
+    warmup = "settled";
+    expect((await server.fetch(startedRequest())).status).toBe(200);
   });
 
   test("caches dependency probes while startup is not ready", async () => {

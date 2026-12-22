@@ -1,12 +1,13 @@
-import { PDF } from "@libpdf/core";
+import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { projectOverlayRects } from "@/lib/anonymize/overlay-rects";
 import {
-  extractPdfAnonymizationText,
+  collectAnonymizationText,
   glyphBoxesByPage,
   locateAnonymizationTerm,
 } from "@/lib/anonymize/pdf-anonymization-geometry";
@@ -17,6 +18,8 @@ import type {
 import { locateOverlayEntities } from "@/lib/pdf/anonymization-helpers";
 import { buildAnonymizedExportMasks } from "@/lib/pdf/anonymized-export.logic";
 import type { PDFSearchBox } from "@/lib/pdf/pdf-search";
+
+import { extractFixture } from "./pdf-anonymization.fixture";
 
 const GLYPH_WIDTH = 8;
 const GLYPH_HEIGHT = 12;
@@ -214,10 +217,8 @@ describe("PDF anonymization geometry", () => {
     ]);
   });
 
-  // pdf.js ends a text-layer node at a run of spaces where the extraction
-  // keeps one span; the glyph geometry does not depend on either split.
   test("covers exactly the term on a line with runs of spaces", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     pdf
       .addPage({ size: "letter" })
       .drawText("Party     Jan  Novák      signs", {
@@ -225,8 +226,7 @@ describe("PDF anonymization geometry", () => {
         y: 700,
         size: 12,
       });
-    const pages = (await PDF.load(await pdf.save())).getPages();
-    const extraction = extractPdfAnonymizationText(pages);
+    const extraction = await extractFixture(pdf);
     const [occurrence] = locateAnonymizationTerm(extraction, "Novák").unwrap();
     expect(occurrence).toBeDefined();
     if (!occurrence) {
@@ -246,7 +246,7 @@ describe("PDF anonymization geometry", () => {
   });
 
   test("the overlay and the export cover the same boxes on a real PDF", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const first = pdf.addPage({ size: "letter" });
     first.drawText("Contract between Jan Novák and Acme", {
       x: 50,
@@ -257,8 +257,7 @@ describe("PDF anonymization geometry", () => {
     pdf
       .addPage({ size: "letter" })
       .drawText("Witness: Jan Novák", { x: 50, y: 700, size: 12 });
-    const pages = (await PDF.load(await pdf.save())).getPages();
-    const extraction = extractPdfAnonymizationText(pages);
+    const extraction = await extractFixture(pdf);
 
     const exported = buildAnonymizedExportMasks({
       extraction,
@@ -282,5 +281,23 @@ describe("PDF anonymization geometry", () => {
       expect(overlay).toEqual(exported.get(pageIndex) ?? []);
       expect(overlay.length).toBeGreaterThan(0);
     }
+  });
+});
+
+test("rejects incomplete glyph buffers before offsets can shift on later pages", async () => {
+  const result = await Result.tryPromise({
+    try: async () =>
+      await collectAnonymizationText(
+        2,
+        async () =>
+          await Promise.resolve({
+            text: "AB",
+            boxes: new Float32Array([10, 10, 5, 5]),
+          }),
+      ),
+    catch: (error) => error,
+  });
+  expect(result.isErr() && result.error).toMatchObject({
+    message: "Page text and glyph coordinates are misaligned",
   });
 });

@@ -1,25 +1,16 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import {
-  SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-  searchPageOutcome,
-} from "@stll/api-contract/search";
+import { searchPageOutcome } from "@stll/api-contract/search";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   loadAgentDocumentSources,
   loadCurrentExtractedContents,
 } from "@/api/lib/document-content-provenance";
-import {
-  ActionAdmissionError,
-  actionAdmissionRefusal,
-} from "@/api/lib/errors/action-admission-error";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
-import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
 import { LIMITS } from "@/api/lib/limits";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
-import { reportPublicReadSlotWait } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import {
   brandPersistedEntityId,
   brandPersistedWorkspaceId,
@@ -48,6 +39,7 @@ import {
   decodeCompatId,
 } from "@/api/mcp/compat-ids";
 import {
+  COMPAT_CORPUS_SCOPE_DESCRIPTION,
   COMPAT_PAIR_HOST_META,
   COMPAT_SEARCH_CURSOR_MAX_LENGTH,
   compatCorpusFetchResponse,
@@ -57,16 +49,12 @@ import {
   decodeCompatSearchCursor,
   encodeCompatSearchCursor,
   invalidCompatIdResult,
+  jurisdictionsNotSearchedField,
   publicLawDisabledResult,
 } from "@/api/mcp/compat-shared";
 import type { McpRequestResources } from "@/api/mcp/context";
 import { cursorInput, nullAsAbsent } from "@/api/mcp/input-schemas";
 import { legalFileReadError } from "@/api/mcp/legal-file-read-error";
-import {
-  combinedSearchSlotWait,
-  underFleetCallerSlot,
-} from "@/api/mcp/public-read-continuation";
-import { markMcpToolCallStillRunning } from "@/api/mcp/tool-call-outcome";
 import {
   MCP_TOOL_CALL_PHASE,
   timeMcpToolCallPhase,
@@ -88,7 +76,6 @@ import {
   internalFailureResult,
   MCP_CONTENT_MAX_CHARS,
   notFoundResult,
-  structuredErrorResult,
   validationErrorResult,
 } from "@/api/mcp/tool-utils";
 import {
@@ -315,11 +302,11 @@ const COMPAT_TOOL_DEFINITIONS = [
         `published law and are returned as written. ${COMPAT_ID_VOCABULARY} Pass an id back to fetch verbatim.`,
     },
     description:
-      "Search knowledge across accessible matters using the OpenAI-compatible " +
-      "search tool shape. Where this deployment enables the public legal corpus, the same " +
-      "query also returns case-law decisions and statutes from every jurisdiction the corpus " +
-      `holds, the organization's practice jurisdictions first. ${COMPAT_ID_VOCABULARY} Pass an id back to fetch verbatim. ` +
-      "Use legal citation `url` for the reader and `source_url` for the publisher.",
+      "Search knowledge across accessible matters (OpenAI-compatible search " +
+      "shape). With the public legal corpus enabled, it also returns case-law " +
+      `decisions and statutes ${COMPAT_CORPUS_SCOPE_DESCRIPTION}. ` +
+      `${COMPAT_ID_VOCABULARY} Pass an id back to fetch verbatim. ` +
+      "Legal citations: `url` opens the reader, `source_url` the publisher.",
     inputSchema: compatSearchArgsSchema,
     _meta: COMPAT_PAIR_HOST_META,
     name: "search",
@@ -469,28 +456,17 @@ const handleCompatSearchTool: McpToolHandler<
   const matterResult =
     position.matter === null
       ? Result.ok(EXHAUSTED_MATTER_PAGE)
-      : // The slot covers this read alone: holding it through the corpus wait
-        // would queue the continued read behind its own caller.
-        await timeMcpToolCallPhase(
+      : await timeMcpToolCallPhase(
           MCP_TOOL_CALL_PHASE.matter,
           async () =>
-            await underFleetCallerSlot({
+            await searchMatterKnowledge({
               context,
-              signal: getPublicReadSignal() ?? new AbortController().signal,
-              wait: combinedSearchSlotWait(),
-              onWaited: reportPublicReadSlotWait,
-              run: async () =>
-                await searchMatterKnowledge({
-                  context,
-                  cursor: position.matter ?? undefined,
-                  query,
-                }),
+              cursor: position.matter ?? undefined,
+              query,
             }),
         );
   if (matterResult.isErr()) {
-    return ActionAdmissionError.is(matterResult.error)
-      ? structuredErrorResult(actionAdmissionRefusal(matterResult.error))
-      : internalFailureResult(matterResult.error, "mcp.compatSearch.matter");
+    return internalFailureResult(matterResult.error, "mcp.compatSearch.matter");
   }
   const matter = matterResult.value;
 
@@ -510,26 +486,10 @@ const handleCompatSearchTool: McpToolHandler<
         ...(await resolveCompatCorpusScope(context)),
         cursors: position.corpus,
         query,
-        retryNonce: position.retryNonce,
       }),
   );
   if (corpus.type === "failed") {
     return corpus.result;
-  }
-  if (corpus.type === "deadline") {
-    // The cursor retries the same corpus page after the deadline. The matter
-    // hits already read still go out, but the call's corpus work is not done:
-    // still running, never a finished result.
-    return markMcpToolCallStillRunning({
-      egress: "compatSearch",
-      paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-      nextCursor: encodeCompatSearchCursor({
-        matter: matter.nextCursor ?? null,
-        corpus: position.corpus,
-        retryNonce: corpus.retryNonce,
-      }),
-      results: matter.results,
-    });
   }
 
   // Matter hits first, then decisions, then statutes: a caller asking this
@@ -539,7 +499,7 @@ const handleCompatSearchTool: McpToolHandler<
   // that answered without one has ended: `undefined` and `null` are the same
   // position to a caller paging this page.
   const matterNext = matter.nextCursor ?? null;
-  const exhausted = matterNext === null && !hasMoreCorpusPages(corpus.cursors);
+  const exhausted = matterNext === null && !hasMoreCorpusPages(corpus);
 
   // Return the full per-workspace results (title included); the egress pipeline
   // strips `workspaceId` in default mode and anonymizes matter titles in
@@ -560,6 +520,7 @@ const handleCompatSearchTool: McpToolHandler<
     }),
     nextCursor,
     results,
+    ...jurisdictionsNotSearchedField(corpus.notSearched),
   };
 };
 

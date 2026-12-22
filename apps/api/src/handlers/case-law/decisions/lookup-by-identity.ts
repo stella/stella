@@ -25,8 +25,8 @@
  */
 
 import { panic } from "better-result";
-import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
-import type { SQL, SQLWrapper } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import type { Column, SQL, SQLWrapper, Subquery } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
 import type { DecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
@@ -41,6 +41,7 @@ import {
 } from "@stll/api-contract/decision-docket-reference";
 import {
   DECISION_IDENTITY_READ,
+  type DecisionCopyIdentity,
   type DecisionIdentifierIntent,
   type DecisionIdentityRead,
 } from "@stll/api-contract/decision-query-intent";
@@ -59,7 +60,9 @@ import {
   normalizeStructuredDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
 
+import { anyOf } from "@/api/db/predicates";
 import {
+  caseLawDecisionAliases,
   caseLawDecisionIdentifiers,
   caseLawSources,
   publishedCaseLawDecisions,
@@ -78,6 +81,7 @@ import {
   courtPresentation,
   readCourtRegistry,
 } from "@/api/lib/case-law/court-presentation";
+import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { DECISION_IDENTIFIER_BACKFILL_VERSION } from "@/api/lib/case-law/decision-identifier-backfill-version";
 import type { DECISION_AUTHENTIC_LANGUAGE_METADATA_KEY } from "@/api/lib/case-law/decision-language";
 import { authenticLanguageTag } from "@/api/lib/case-law/decision-language";
@@ -274,6 +278,8 @@ export type DecisionIdentityRow = {
   ecli: string | null;
   id: SafeId<"caseLawDecision">;
   identifiers: readonly { type: DecisionIdentifierType; value: string }[];
+  /** The identity of each copy an alias retired into this decision; none when absent. */
+  retiredCopies?: readonly DecisionCopyIdentity[];
   /** Completeness of the exact typed identifier-key scan, before family expansion. */
   exactIdentityRead?: DecisionIdentityRead;
   /** The reference as the court published it, sheet included, if recorded. */
@@ -311,6 +317,27 @@ type LookupDecisionsByIdentityOptions = {
  * the search handler's identity branch already reads by.
  */
 const IDENTITY_CANDIDATE_SCAN_MAX = LIMITS.caseLawSearchPageSizeMax;
+
+/**
+ * How far a scan of up to `IDENTITY_CANDIDATE_SCAN_MAX + 1` rows read. Exact
+ * holders sort first, so a family-only row past them proves their scan
+ * complete, but not the file's: rows past the cut may be more of it.
+ */
+const identityReadOf = ({
+  scanned,
+  exactHoldersFirst,
+}: {
+  readonly scanned: readonly { readonly exactDocketIdentity: boolean }[];
+  readonly exactHoldersFirst: boolean;
+}): DecisionIdentityRead => {
+  if (scanned.length <= IDENTITY_CANDIDATE_SCAN_MAX) {
+    return DECISION_IDENTITY_READ.COMPLETE;
+  }
+  return exactHoldersFirst &&
+    scanned.some((decision) => !decision.exactDocketIdentity)
+    ? DECISION_IDENTITY_READ.FILE_TRUNCATED
+    : DECISION_IDENTITY_READ.TRUNCATED;
+};
 
 /**
  * The `(type, normalized_value)` pairs a reference is read under in the
@@ -384,7 +411,7 @@ const identifierRowDecisionIds = ({
     .where(
       conditions.length === 1 && onlyCondition !== undefined
         ? onlyCondition
-        : or(...conditions),
+        : anyOf(conditions),
     );
 };
 
@@ -529,6 +556,96 @@ const usLegacyIdentifierSource = (
       ),
   );
 
+/**
+ * What the canonical decision of a named id must also be, beyond published,
+ * for the evidence to name it: nothing more, a United States decision (a
+ * spelling only the US grammar reads), or one of a CourtListener source still
+ * holding legacy-keyed rows (the bare legacy key).
+ */
+const CANONICAL_REQUIREMENTS = {
+  NONE: "none",
+  UNITED_STATES: "united-states",
+  LEGACY_US_SOURCE: "legacy-us-source",
+} as const;
+
+type CanonicalRequirement =
+  (typeof CANONICAL_REQUIREMENTS)[keyof typeof CANONICAL_REQUIREMENTS];
+
+/** Ids some evidence of a reference holds, and what their canonical decision must be. */
+type NamedEvidence = {
+  readonly ids: { as: (alias: "named") => Subquery & { id: Column } };
+  readonly canonical: CanonicalRequirement;
+};
+
+const canonicalRequirementSql = (
+  tx: Pick<CaseLawPublicReadTransaction, "select">,
+  requirement: CanonicalRequirement,
+  canonicalId: SQL,
+): SQL | undefined => {
+  switch (requirement) {
+    case CANONICAL_REQUIREMENTS.NONE:
+      return undefined;
+    case CANONICAL_REQUIREMENTS.UNITED_STATES:
+      return inArray(
+        canonicalId,
+        tx
+          .select({ id: publishedCaseLawDecisions.id })
+          .from(publishedCaseLawDecisions)
+          .where(
+            eq(publishedCaseLawDecisions.country, US_REPORTER_JURISDICTION),
+          ),
+      );
+    case CANONICAL_REQUIREMENTS.LEGACY_US_SOURCE:
+      return inArray(
+        canonicalId,
+        tx
+          .select({ id: publishedCaseLawDecisions.id })
+          .from(publishedCaseLawDecisions)
+          .where(
+            usLegacyIdentifierSource(tx, publishedCaseLawDecisions.sourceId),
+          ),
+      );
+    default: {
+      requirement satisfies never;
+      return panic(`Unhandled canonical requirement: ${String(requirement)}`);
+    }
+  }
+};
+
+/**
+ * The canonical decisions the evidence names: each held id taken to its
+ * canonical decision, since a copy an alias retired is that decision, and
+ * every requirement checked on that decision, never on the row holding the
+ * evidence. Evidence rows are read whatever their publication; the caller
+ * keeps the published canonical decisions. The one step every branch of an
+ * identity read goes through.
+ */
+const canonicalIdsNamedBy = (
+  tx: Pick<CaseLawPublicReadTransaction, "select">,
+  [first, ...rest]: readonly [NamedEvidence, ...NamedEvidence[]],
+) => {
+  const read = ({ ids, canonical }: NamedEvidence) => {
+    const named = ids.as("named");
+    const id = canonicalDecisionIdSql(named.id);
+    return tx
+      .select({ id: sql<SafeId<"caseLawDecision">>`${id}`.as("id") })
+      .from(named)
+      .where(canonicalRequirementSql(tx, canonical, id));
+  };
+  const [second, ...others] = rest;
+  const firstQuery = read(first);
+  if (second === undefined) {
+    return firstQuery;
+  }
+  const secondQuery = read(second);
+  const remaining = others.map(read);
+  let merged = unionAll(firstQuery, secondQuery);
+  for (const query of remaining) {
+    merged = unionAll(firstQuery, query);
+  }
+  return merged;
+};
+
 type LegacyUsDocketDecisionIdsOptions = {
   tx: Pick<CaseLawPublicReadTransaction, "select">;
   country: string | undefined;
@@ -566,7 +683,6 @@ const legacyUsDocketDecisionIds = ({
   const primary = tx
     .select({
       id: publishedCaseLawDecisions.id,
-      sourceId: publishedCaseLawDecisions.sourceId,
       storedKey: sql<
         string | null
       >`${publishedCaseLawDecisions.citationKey}`.as("stored_docket_key"),
@@ -575,16 +691,11 @@ const legacyUsDocketDecisionIds = ({
   const parallel = tx
     .select({
       id: caseLawDecisionIdentifiers.decisionId,
-      sourceId: publishedCaseLawDecisions.sourceId,
       storedKey: sql<
         string | null
       >`${caseLawDecisionIdentifiers.normalizedValue}`.as("stored_docket_key"),
     })
     .from(caseLawDecisionIdentifiers)
-    .innerJoin(
-      publishedCaseLawDecisions,
-      eq(publishedCaseLawDecisions.id, caseLawDecisionIdentifiers.decisionId),
-    )
     .where(
       eq(
         caseLawDecisionIdentifiers.type,
@@ -596,15 +707,13 @@ const legacyUsDocketDecisionIds = ({
   const stored = (
     scope === "exact" ? parallel : unionAll(primary, parallel)
   ).as("legacy_us_docket_keys");
-  return tx
-    .select({ id: stored.id })
-    .from(stored)
-    .where(
-      and(
-        usLegacyIdentifierSource(tx, stored.sourceId),
-        caseNumberKeyAmongSql(stored.storedKey, [legacyKey]),
-      ),
-    );
+  return {
+    ids: tx
+      .select({ id: stored.id })
+      .from(stored)
+      .where(caseNumberKeyAmongSql(stored.storedKey, [legacyKey])),
+    canonical: CANONICAL_REQUIREMENTS.LEGACY_US_SOURCE,
+  } as const satisfies NamedEvidence;
 };
 
 /**
@@ -642,17 +751,19 @@ export const docketFamilyKeyToRead = ({
  * docket, which no spelling reaches. The spellings stay for rows not keyed
  * yet.
  */
-export const decisionIdsNamedBy = ({
-  country,
-  familyKey,
-  locator,
-  tx,
-}: {
+type DecisionIdsNamedByOptions = {
   country: string | undefined;
   familyKey: string | null;
   locator: DecisionIdentityLocator;
   tx: Pick<CaseLawPublicReadTransaction, "select">;
-}) => {
+};
+
+const namedEvidenceOf = ({
+  country,
+  familyKey,
+  locator,
+  tx,
+}: DecisionIdsNamedByOptions): readonly [NamedEvidence, ...NamedEvidence[]] => {
   const keys = decisionIdentityReadKeys({ country, locator });
   const ownColumn =
     country === undefined
@@ -660,7 +771,7 @@ export const decisionIdsNamedBy = ({
       : keys.ownColumn;
   const mainDocketKeys: readonly string[] =
     ownColumn?.column === "citation-key" ? ownColumn.keys : [];
-  const published = identifierRowDecisionIds({
+  const identifierRows = identifierRowDecisionIds({
     rows: keys.identifierRows.map((row) =>
       row.type === DECISION_IDENTIFIER_TYPES.CASE_NUMBER
         ? { type: row.type, keys: mainDocketKeys }
@@ -669,122 +780,106 @@ export const decisionIdsNamedBy = ({
     tx,
   });
   const ownCondition = ownColumnCondition(ownColumn);
-  if (ownCondition === null) {
-    return published;
+  const family =
+    familyKey === null || ownCondition === null
+      ? null
+      : tx
+          .select({ id: publishedCaseLawDecisions.id })
+          .from(publishedCaseLawDecisions)
+          .where(
+            inArray(
+              publishedCaseLawDecisions.docketFamilyKey,
+              locator.kind === "docket" && country !== undefined
+                ? docketFamilyKeysToRead(
+                    locator.family,
+                    country,
+                    locator.reach ?? "every_case",
+                  )
+                : [familyKey],
+            ),
+          );
+  const own =
+    ownCondition === null
+      ? null
+      : tx
+          .select({ id: publishedCaseLawDecisions.id })
+          .from(publishedCaseLawDecisions)
+          .where(ownCondition);
+  let ids = own === null ? identifierRows : unionAll(own, identifierRows);
+  if (own !== null && family !== null) {
+    ids = unionAll(own, family);
   }
-  const own = tx
-    .select({ id: publishedCaseLawDecisions.id })
-    .from(publishedCaseLawDecisions)
-    .where(ownCondition);
-  const main = unionAll(own, published);
+  const main: NamedEvidence = {
+    ids,
+    canonical: CANONICAL_REQUIREMENTS.NONE,
+  };
   const [firstUsKey, ...otherUsKeys] =
-    country === undefined && keys.ownColumn?.column === "citation-key"
+    ownCondition !== null &&
+    country === undefined &&
+    keys.ownColumn?.column === "citation-key"
       ? keys.ownColumn.keys.filter((key) => !mainDocketKeys.includes(key))
       : [];
-  // A new US spelling must never admit a row in another jurisdiction.
+  // A new US spelling must never admit a decision in another jurisdiction.
   const usDocketKeys: readonly [string, ...string[]] | null =
     firstUsKey === undefined ? null : [firstUsKey, ...otherUsKeys];
-  const withUsKeys =
+  const usSpellings: NamedEvidence[] =
     usDocketKeys === null
-      ? main
-      : unionAll(
-          main,
-          tx
-            .select({ id: publishedCaseLawDecisions.id })
-            .from(publishedCaseLawDecisions)
-            .where(
-              and(
-                eq(publishedCaseLawDecisions.country, US_REPORTER_JURISDICTION),
-                caseNumberKeyAmongSql(
-                  publishedCaseLawDecisions.citationKey,
-                  usDocketKeys,
+      ? []
+      : [
+          {
+            ids: unionAll(
+              tx
+                .select({ id: publishedCaseLawDecisions.id })
+                .from(publishedCaseLawDecisions)
+                .where(
+                  caseNumberKeyAmongSql(
+                    publishedCaseLawDecisions.citationKey,
+                    usDocketKeys,
+                  ),
                 ),
-              ),
+              identifierRowDecisionIds({
+                rows: [
+                  {
+                    type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+                    keys: usDocketKeys,
+                  },
+                ],
+                tx,
+              }),
             ),
-          tx
-            .select({ id: publishedCaseLawDecisions.id })
-            .from(publishedCaseLawDecisions)
-            .where(
-              and(
-                eq(publishedCaseLawDecisions.country, US_REPORTER_JURISDICTION),
-                inArray(
-                  publishedCaseLawDecisions.id,
-                  identifierRowDecisionIds({
-                    rows: [
-                      {
-                        type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-                        keys: usDocketKeys,
-                      },
-                    ],
-                    tx,
-                  }),
-                ),
-              ),
-            ),
-        );
-  const legacyUsIds = legacyUsDocketDecisionIds({
-    tx,
-    country,
-    locator,
-    canonical: mainDocketKeys,
-    scope: "family",
-  });
-  const withLegacyUsKey =
-    legacyUsIds === null ? withUsKeys : unionAll(withUsKeys, legacyUsIds);
-  if (familyKey === null) {
-    return withLegacyUsKey;
-  }
-  const family = tx
-    .select({ id: publishedCaseLawDecisions.id })
-    .from(publishedCaseLawDecisions)
-    .where(
-      inArray(
-        publishedCaseLawDecisions.docketFamilyKey,
-        locator.kind === "docket" && country !== undefined
-          ? docketFamilyKeysToRead(
-              locator.family,
-              country,
-              locator.reach ?? "every_case",
-            )
-          : [familyKey],
-      ),
-    );
-  return unionAll(withLegacyUsKey, family);
+            canonical: CANONICAL_REQUIREMENTS.UNITED_STATES,
+          },
+        ];
+  const legacy =
+    ownCondition === null
+      ? null
+      : legacyUsDocketDecisionIds({
+          tx,
+          country,
+          locator,
+          canonical: mainDocketKeys,
+          scope: "family",
+        });
+  return [main, ...usSpellings, ...(legacy === null ? [] : [legacy])];
 };
 
 /**
- * The parallel references of exactly the decisions named, keyed by id; a
- * decision with none maps to an empty list.
+ * The canonical decisions a reference names (`canonicalIdsNamedBy` over
+ * `namedEvidenceOf`), published or not; the caller keeps the published ones.
  */
-const readIdentifiersByDecision = async (
-  tx: CaseLawPublicReadTransaction,
-  decisionIds: readonly SafeId<"caseLawDecision">[],
-): Promise<Map<string, { type: DecisionIdentifierType; value: string }[]>> => {
-  const identifiersByDecision = new Map<
-    string,
-    { type: DecisionIdentifierType; value: string }[]
-  >(decisionIds.map((id) => [String(id), []]));
-  if (decisionIds.length === 0) {
-    return identifiersByDecision;
-  }
-  const identifierRows = await tx
-    .select({
-      decisionId: caseLawDecisionIdentifiers.decisionId,
-      type: caseLawDecisionIdentifiers.type,
-      value: caseLawDecisionIdentifiers.value,
-    })
-    .from(caseLawDecisionIdentifiers)
-    .where(inArray(caseLawDecisionIdentifiers.decisionId, [...decisionIds]));
-  for (const row of identifierRows) {
-    // Keyed off the decisions named, so a row for anything else is a join
-    // this statement cannot produce.
-    const values =
-      identifiersByDecision.get(String(row.decisionId)) ??
-      panic("Read an identifier for a decision this lookup did not name");
-    values.push({ type: row.type, value: row.value });
-  }
-  return identifiersByDecision;
-};
+export const decisionIdsNamedBy = (options: DecisionIdsNamedByOptions) =>
+  canonicalIdsNamedBy(options.tx, namedEvidenceOf(options));
+
+/**
+ * The published decisions a reference names, as a read's condition, each
+ * named id taken to its canonical decision (`decisionIdsNamedBy`). A canonical
+ * decision that is not published names nothing; the retired copy does not
+ * stand in for it. Every public read of decisions by identity filters
+ * through this.
+ */
+export const namedPublishedDecisionsCondition = (
+  options: DecisionIdsNamedByOptions,
+): SQL => inArray(publishedCaseLawDecisions.id, decisionIdsNamedBy(options));
 
 /**
  * The sheet a decision sits on, as the source's adapter recorded it when it
@@ -802,6 +897,203 @@ const publishedSheetColumns = {
   >`${publishedCaseLawDecisions.metadata} ->> 'sheetNumber'`,
 };
 
+type AnsweringIdentities = {
+  identifiers: { type: DecisionIdentifierType; value: string }[];
+  retiredCopies: DecisionCopyIdentity[];
+};
+
+/**
+ * What each decision answers to beyond its own columns: its identifier rows,
+ * and every copy an alias retired into it (`answeringIdentitiesOf` reads
+ * them as the decision). A copy's publication does not decide whether it
+ * answers, only how much of it the public reader holds: a published copy's
+ * columns, sheet and identifier rows, an unpublished copy's identifier rows
+ * (its columns sit behind the publication views). A removed copy keeps
+ * neither. Read in one statement so identity lookups add no round trips when
+ * a decision has no retired copies.
+ */
+const readAnsweringIdentities = async (
+  tx: CaseLawPublicReadTransaction,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): Promise<Map<string, AnsweringIdentities>> => {
+  if (decisionIds.length === 0) {
+    return new Map();
+  }
+  const retiredInto = inArray(caseLawDecisionAliases.canonicalDecisionId, [
+    ...decisionIds,
+  ]);
+  const identifierColumns = {
+    kind: sql<"identifier" | "alias">`'identifier'`.as("kind"),
+    canonicalId: sql<SafeId<"caseLawDecision"> | null>`NULL::uuid`.as(
+      "canonical_id",
+    ),
+    decisionId: caseLawDecisionIdentifiers.decisionId,
+    identifierType:
+      sql<DecisionIdentifierType | null>`${caseLawDecisionIdentifiers.type}`.as(
+        "identifier_type",
+      ),
+    identifierValue: sql<string | null>`${caseLawDecisionIdentifiers.value}`.as(
+      "identifier_value",
+    ),
+    publishedId: sql<SafeId<"caseLawDecision"> | null>`NULL::uuid`.as(
+      "published_id",
+    ),
+    caseNumber: sql<string | null>`NULL`.as("case_number"),
+    caseNumberType: sql<DecisionPrimaryReferenceType | null>`NULL`.as(
+      "case_number_type",
+    ),
+    ecli: sql<string | null>`NULL`.as("ecli"),
+    publishedCaseNumber: sql<string | null>`NULL`.as("published_case_number"),
+    sheetNumber: sql<string | null>`NULL`.as("sheet_number"),
+  };
+  const ownIdentifierRows = tx
+    .select(identifierColumns)
+    .from(caseLawDecisionIdentifiers)
+    .where(inArray(caseLawDecisionIdentifiers.decisionId, [...decisionIds]));
+  const retiredIdentifierRows = tx
+    .select(identifierColumns)
+    .from(caseLawDecisionAliases)
+    .innerJoin(
+      caseLawDecisionIdentifiers,
+      eq(
+        caseLawDecisionIdentifiers.decisionId,
+        caseLawDecisionAliases.retiredDecisionId,
+      ),
+    )
+    .where(retiredInto);
+  const aliasRows = tx
+    .select({
+      kind: sql<"identifier" | "alias">`'alias'`.as("kind"),
+      canonicalId:
+        sql<SafeId<"caseLawDecision"> | null>`${caseLawDecisionAliases.canonicalDecisionId}`.as(
+          "canonical_id",
+        ),
+      decisionId: caseLawDecisionAliases.retiredDecisionId,
+      identifierType: sql<DecisionIdentifierType | null>`NULL`.as(
+        "identifier_type",
+      ),
+      identifierValue: sql<string | null>`NULL`.as("identifier_value"),
+      publishedId:
+        sql<SafeId<"caseLawDecision"> | null>`${publishedCaseLawDecisions.id}`.as(
+          "published_id",
+        ),
+      caseNumber: sql<
+        string | null
+      >`${publishedCaseLawDecisions.caseNumber}`.as("case_number"),
+      caseNumberType:
+        sql<DecisionPrimaryReferenceType | null>`${publishedCaseLawDecisions.caseNumberType}`.as(
+          "case_number_type",
+        ),
+      ecli: sql<string | null>`${publishedCaseLawDecisions.ecli}`.as("ecli"),
+      publishedCaseNumber: sql<
+        string | null
+      >`${publishedCaseLawDecisions.metadata} ->> 'publishedCaseNumber'`.as(
+        "published_case_number",
+      ),
+      sheetNumber: sql<
+        string | null
+      >`${publishedCaseLawDecisions.metadata} ->> 'sheetNumber'`.as(
+        "sheet_number",
+      ),
+    })
+    .from(caseLawDecisionAliases)
+    .leftJoin(
+      publishedCaseLawDecisions,
+      eq(
+        publishedCaseLawDecisions.id,
+        caseLawDecisionAliases.retiredDecisionId,
+      ),
+    )
+    .where(retiredInto);
+
+  const rows = await unionAll(
+    ownIdentifierRows,
+    retiredIdentifierRows,
+    aliasRows,
+  );
+
+  const identifiersByDecision = new Map<
+    string,
+    { type: DecisionIdentifierType; value: string }[]
+  >(decisionIds.map((id) => [String(id), []]));
+  const aliases: {
+    canonicalId: SafeId<"caseLawDecision">;
+    id: SafeId<"caseLawDecision">;
+  }[] = [];
+  const publishedCopies = new Map<
+    string,
+    {
+      caseNumber: string;
+      caseNumberType: DecisionPrimaryReferenceType;
+      ecli: string | null;
+      publishedCaseNumber: string | null;
+      sheetNumber: string | null;
+    }
+  >();
+
+  for (const row of rows) {
+    if (row.kind === "identifier") {
+      if (row.identifierType === null || row.identifierValue === null) {
+        panic("Read an identifier row without type or value");
+      }
+      const key = String(row.decisionId);
+      const list = identifiersByDecision.get(key);
+      if (list !== undefined) {
+        list.push({ type: row.identifierType, value: row.identifierValue });
+      } else {
+        identifiersByDecision.set(key, [
+          { type: row.identifierType, value: row.identifierValue },
+        ]);
+      }
+      continue;
+    }
+    if (row.canonicalId === null) {
+      panic("Read an alias row without a canonical decision id");
+    }
+    aliases.push({ canonicalId: row.canonicalId, id: row.decisionId });
+    const copyKey = String(row.decisionId);
+    if (!identifiersByDecision.has(copyKey)) {
+      identifiersByDecision.set(copyKey, []);
+    }
+    if (
+      row.publishedId !== null &&
+      row.caseNumber !== null &&
+      row.caseNumberType !== null
+    ) {
+      publishedCopies.set(copyKey, {
+        caseNumber: row.caseNumber,
+        caseNumberType: row.caseNumberType,
+        ecli: row.ecli,
+        publishedCaseNumber: row.publishedCaseNumber,
+        sheetNumber: row.sheetNumber,
+      });
+    }
+  }
+
+  const identifiersOf = (id: SafeId<"caseLawDecision">) =>
+    identifiersByDecision.get(String(id)) ??
+    panic("Lost a decision's identifier list");
+  const copyIdentity = (
+    id: SafeId<"caseLawDecision">,
+  ): DecisionCopyIdentity => {
+    const columns = publishedCopies.get(String(id));
+    return columns === undefined
+      ? { held: "identifier-rows", identifiers: identifiersOf(id) }
+      : { held: "published", ...columns, identifiers: identifiersOf(id) };
+  };
+  return new Map(
+    decisionIds.map((id) => [
+      String(id),
+      {
+        identifiers: identifiersOf(id),
+        retiredCopies: aliases
+          .filter(({ canonicalId }) => canonicalId === id)
+          .map(({ id: copyId }) => copyIdentity(copyId)),
+      },
+    ]),
+  );
+};
+
 /** What a decision answers to, enough to resolve a reference among several. */
 export type DecisionIdentityHit = {
   caseNumber: string;
@@ -810,6 +1102,7 @@ export type DecisionIdentityHit = {
   id: SafeId<"caseLawDecision">;
   identifiers: readonly { type: DecisionIdentifierType; value: string }[];
   publishedCaseNumber: string | null;
+  retiredCopies: readonly DecisionCopyIdentity[];
   sheetNumber: string | null;
 };
 
@@ -837,10 +1130,7 @@ export const readDecisionIdentityHits = async (
     .from(publishedCaseLawDecisions)
     .where(and(inArray(publishedCaseLawDecisions.id, [...decisionIds])));
   const byId = new Map(rows.map((row) => [String(row.id), row]));
-  const identifiersByDecision = await readIdentifiersByDecision(
-    tx,
-    decisionIds,
-  );
+  const answering = await readAnsweringIdentities(tx, decisionIds);
   return decisionIds.flatMap((id) => {
     const row = byId.get(String(id));
     return row === undefined
@@ -848,9 +1138,8 @@ export const readDecisionIdentityHits = async (
       : [
           {
             ...row,
-            identifiers:
-              identifiersByDecision.get(String(id)) ??
-              panic("Lost a decision's identifier list"),
+            ...(answering.get(String(id)) ??
+              panic("Lost a decision's identities")),
           },
         ];
   });
@@ -878,9 +1167,9 @@ type LookupDecisionsByIdentitiesOptions = {
 };
 
 /** One condition, or the disjunction of several, without a lone `OR` wrapper. */
-const anyOf = (conditions: readonly [SQL, ...SQL[]]): SQL => {
+const nonemptyDisjunction = (conditions: readonly [SQL, ...SQL[]]): SQL => {
   const [only, ...rest] = conditions;
-  return rest.length === 0 ? only : (or(...conditions) ?? only);
+  return rest.length === 0 ? only : (anyOf(conditions) ?? only);
 };
 
 /**
@@ -944,27 +1233,31 @@ export const lookupDecisionsByIdentity = async ({
         canonical: caseNumberKeys,
         scope: "exact",
       });
-      return legacy === null ? [canonical] : [unionAll(canonical, legacy)];
+      const evidence: readonly [NamedEvidence, ...NamedEvidence[]] =
+        legacy === null
+          ? [{ ids: canonical, canonical: CANONICAL_REQUIREMENTS.NONE }]
+          : [
+              { ids: canonical, canonical: CANONICAL_REQUIREMENTS.NONE },
+              legacy,
+            ];
+      return [evidence];
     });
-    const [firstExactSet, ...otherExactSets] = exactDocketSets.map((ids) =>
-      inArray(publishedCaseLawDecisions.id, ids),
+    const [firstExactSet, ...otherExactSets] = exactDocketSets.map((evidence) =>
+      inArray(publishedCaseLawDecisions.id, canonicalIdsNamedBy(tx, evidence)),
     );
     const exactDocketIds = firstExactSet === undefined ? null : exactDocketSets;
     const exactDocketIdentity =
       firstExactSet === undefined
         ? sql<boolean>`false`
-        : sql<boolean>`${anyOf([firstExactSet, ...otherExactSets])}`;
+        : sql<boolean>`${nonemptyDisjunction([firstExactSet, ...otherExactSets])}`;
     const readCondition = ({ country, locator }: JurisdictionIdentityRead) =>
       and(
-        inArray(
-          publishedCaseLawDecisions.id,
-          decisionIdsNamedBy({
-            country,
-            familyKey: docketFamilyKeyToRead({ country, locator }),
-            locator,
-            tx,
-          }),
-        ),
+        namedPublishedDecisionsCondition({
+          country,
+          familyKey: docketFamilyKeyToRead({ country, locator }),
+          locator,
+          tx,
+        }),
         eq(publishedCaseLawDecisions.country, country),
       ) ?? panic("An identity read has a condition");
     const [firstRead, ...laterReads] = reads;
@@ -1008,34 +1301,34 @@ export const lookupDecisionsByIdentity = async ({
       )
       .where(
         and(
-          anyOf([readCondition(firstRead), ...laterReads.map(readCondition)]),
+          nonemptyDisjunction([
+            readCondition(firstRead),
+            ...laterReads.map(readCondition),
+          ]),
           redistributableCaseLawSourceFor(caseLawSources.descriptor),
         ),
       )
       // Court, then date, then id: the candidates a caller has to choose
       // between come back in the same order twice, and in the order the choice
       // is actually made in.
-      .orderBy(
+      .orderBy(() => [
         ...(exactDocketIds === null ? [] : [desc(exactDocketIdentity)]),
         publishedCaseLawDecisions.court,
         publishedCaseLawDecisions.decisionDate,
         publishedCaseLawDecisions.id,
-      )
+      ])
       .limit(IDENTITY_CANDIDATE_SCAN_MAX + 1);
-    // Exact holders sort first. A family-only row proves their scan is complete.
-    const exactIdentityRead =
-      scannedDecisions.length <= IDENTITY_CANDIDATE_SCAN_MAX ||
-      (exactDocketIds !== null &&
-        scannedDecisions.some((decision) => !decision.exactDocketIdentity))
-        ? DECISION_IDENTITY_READ.COMPLETE
-        : DECISION_IDENTITY_READ.TRUNCATED;
+    const exactIdentityRead = identityReadOf({
+      scanned: scannedDecisions,
+      exactHoldersFirst: exactDocketIds !== null,
+    });
     const decisions = scannedDecisions.slice(0, IDENTITY_CANDIDATE_SCAN_MAX);
 
     if (decisions.length === 0) {
       return [];
     }
 
-    const identifiersByDecision = await readIdentifiersByDecision(
+    const answering = await readAnsweringIdentities(
       tx,
       decisions.map((decision) => decision.id),
     );
@@ -1092,9 +1385,8 @@ export const lookupDecisionsByIdentity = async ({
           decision.decisionType,
           decision.country,
         ),
-        identifiers:
-          identifiersByDecision.get(String(decision.id)) ??
-          panic("Lost a decision's identifier list"),
+        ...(answering.get(String(decision.id)) ??
+          panic("Lost a decision's identities")),
         languageAlternates: alternates.alternatesFor(languageGroupKey),
       }),
     );

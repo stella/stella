@@ -182,6 +182,7 @@ jobs:
 
       - name: Push candidate tag once
         if: ${{ !inputs.dry_run }}
+        timeout-minutes: 10
         env:
           RELEASE_SHA: ${{ steps.candidate.outputs.sha }}
           VERSION: ${{ steps.candidate.outputs.value }}
@@ -243,7 +244,7 @@ jobs:
           repo="repos/$GITHUB_REPOSITORY"
           run="$repo/actions/runs/$PROOF_RUN"
           # The dispatch head is main. Only the title and candidate tag identify the proof commit.
-          latest=$(git tag --list "$final-rc.*" --sort=-v:refname | sed -n '1p')
+          latest=$(git tag --list "$final-rc.*" --sort=-v:refname | sed -nE '/^v[0-9]+[.][0-9]+[.][0-9]+-rc[.][1-9][0-9]*$/p' | sed -n '1p')
           [[ "$latest" == "$rc" ]] || exit 0
           target=$(git rev-parse --verify "refs/tags/$rc^{commit}")
           [[ "$target" == "$sha" ]] || exit 0

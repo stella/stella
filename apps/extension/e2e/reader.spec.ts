@@ -741,7 +741,12 @@ test("reads, pages and finds through a long document, touching only what it read
 
   // A window touches what it reads, not the page.
   for (const [index, window] of windows.entries()) {
-    const lines = window.text.split("\n").length;
+    let lines = 1;
+    for (const char of window.text) {
+      if (char === "\n") {
+        lines += 1;
+      }
+    }
     expect(reads[index]).toBeLessThan(LAYOUT_READS_PER_LINE * lines);
     expect(reads[index]).toBeLessThan(size.elements / 10);
   }

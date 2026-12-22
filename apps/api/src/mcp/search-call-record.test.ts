@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   countedSearchTotal,
+  SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_TYPE,
 } from "@stll/api-contract/search";
@@ -23,11 +24,9 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
 import { SEARCH_INDEX_UNAVAILABLE_CODE } from "@/api/lib/legal-search/search-index-unavailable";
 import type { LogRecord } from "@/api/lib/observability/logger";
-import { createCaseLawContinuation } from "@/api/mcp/stella-tools";
 import { runCaseLawPhrasing } from "@/api/mcp/stella-tools-case-law-helpers";
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
-import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import {
   installRecordingLogger,
   type RecordingLogger,
@@ -114,6 +113,7 @@ const hitFor = (query: string) => ({
 
 const pageOf = (query: string, hits: ReturnType<typeof hitFor>[]) => ({
   paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+  pageReach: SEARCH_PAGE_REACH.REACHED,
   facets: null,
   hits,
   nextCursor: null,
@@ -149,7 +149,7 @@ const reportAnsweredPhrasing = (query: string, hitsReturned: number) => {
     },
     earlyStopped: false,
     engineRequests: n + 1,
-    facetCache: { hits: 0, misses: 0, sharedFlights: 0 },
+    facetCache: { hits: 0, misses: 0 },
     facetMs: 0,
     hitDispositions: { malformed: 0, excluded: 0, drift: 0 },
     hitsReturned,
@@ -245,9 +245,6 @@ const callSearch = async (args: Record<string, unknown>) => {
     scopedDb,
     thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
     testDependencies: {
-      caseLawSearchContinuation: createCaseLawContinuation({
-        store: createFakeContinuationStore().store,
-      }),
       readCaseLawCourtNames: async () => ["Nejvyšší soud"],
       searchDecisionsHandler: asTestRaw(searchPhrasing),
     },
@@ -427,10 +424,10 @@ describe("one search_case_law call writes one call record", () => {
       country: "CZE",
       outcomeOf: () => SEARCH_CALL_OUTCOME.hit,
       run: async () => [
-        await runCaseLawPhrasing(null, 0, async () =>
+        await runCaseLawPhrasing({ type: "ended" }, 0, async () =>
           panic("An exhausted query searches nothing"),
         ),
-        await runCaseLawPhrasing(undefined, 1, async () => {
+        await runCaseLawPhrasing({ type: "first" }, 1, async () => {
           reportAnsweredPhrasing("second", 1);
           return await Promise.resolve(
             asTestRaw(pageOf("second", [hitFor("second")])),

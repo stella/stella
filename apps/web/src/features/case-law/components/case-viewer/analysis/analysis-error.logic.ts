@@ -7,10 +7,8 @@ import {
 } from "@stll/api-contract";
 import { pickCaseLawLanguageVersion } from "@stll/api-contract/case-law-reading-languages";
 
-import {
-  ORGANIZATION_PROVIDER_KEYS,
-  PROVIDER_LABELS,
-} from "@/components/ai-config-role-models.logic";
+import { ORGANIZATION_PROVIDER_KEYS } from "@/components/ai-config-role-models.logic";
+import type { ProviderValue } from "@/components/ai-config-role-models.logic";
 import type {
   AnalysisError,
   AnalysisFailureKey,
@@ -66,19 +64,28 @@ const isProviderKey = (
 ): provider is (typeof ORGANIZATION_PROVIDER_KEYS)[number] =>
   ORGANIZATION_PROVIDER_KEYS.some((known) => known === provider);
 
+/** Names an organization's provider as its settings do (`useProviderLabel`). */
+type LabelProvider = (provider: ProviderValue) => string;
+
 /** The provider as the reader knows it from organization settings. */
-export const providerLabel = (provider: string): string =>
-  isProviderKey(provider) ? PROVIDER_LABELS[provider] : provider;
+export const providerLabel = (
+  provider: string,
+  labelProvider: LabelProvider,
+): string => (isProviderKey(provider) ? labelProvider(provider) : provider);
 
 const keyedMessage = (
   code: KeyedFailureCode,
   key: AnalysisFailureKey,
+  labelProvider: LabelProvider,
 ): AnalysisErrorMessage => ({
   kind: "keyed",
   key: ANALYSIS_KEYED_FAILURE_MESSAGE[code],
   values:
     key.source === "organization"
-      ? { source: "organization", provider: providerLabel(key.provider) }
+      ? {
+          source: "organization",
+          provider: providerLabel(key.provider, labelProvider),
+        }
       : { source: "platform", provider: "" },
 });
 
@@ -92,6 +99,7 @@ export const analysisRetryAt = (error: AnalysisError): Date | undefined =>
 
 export const analysisErrorMessage = (
   error: AnalysisError,
+  labelProvider: LabelProvider,
 ): AnalysisErrorMessage => {
   switch (error.kind) {
     case "unavailable":
@@ -110,7 +118,7 @@ export const analysisErrorMessage = (
         case "timed_out":
         case "provider_refused":
         case "provider_unavailable":
-          return keyedMessage(code, error.key);
+          return keyedMessage(code, error.key, labelProvider);
         default:
           code satisfies never;
           return panic("Unhandled analysis failure code");

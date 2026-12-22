@@ -75,7 +75,7 @@ export const createPublisherFetch = ({
         await fetched.value.body.cancel();
       }
       return new Response(body, {
-        headers: fetched.value.headers,
+        headers: [...fetched.value.headers],
         status: fetched.value.status,
       });
     },

@@ -17,6 +17,7 @@ type PrivateAnnotationExportRow = Pick<
   | "verificationClaimId"
   | "entityId"
   | "pageTextSha256"
+  | "pdfOffsetVersion"
   | "libraryRevisionId"
   | "librarySectionId"
   | "groupId"
@@ -64,6 +65,7 @@ export const projectPrivateAnnotationForAccountExport = (
     verificationClaimId: row.verificationClaimId,
     entityId: row.entityId,
     pageTextSha256: row.pageTextSha256,
+    pdfOffsetVersion: row.pdfOffsetVersion,
     libraryRevisionId: row.libraryRevisionId,
     librarySectionId: row.librarySectionId,
     groupId: row.groupId,

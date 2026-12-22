@@ -48,7 +48,17 @@ const lintIdleCalls = async (relativePath: string, source: string) => {
       })};`,
     );
     const process = Bun.spawn(
-      ["bun", "--bun", "oxlint", "-c", configPath, "--format", "json", input],
+      [
+        "bun",
+        "lint",
+        "--no-script",
+        "--flavor=oxlint",
+        "-c",
+        configPath,
+        "--format",
+        "json",
+        input,
+      ],
       { cwd: repositoryRoot, stderr: "pipe", stdout: "pipe" },
     );
     const [stdout, stderr, exitCode] = await Promise.all([

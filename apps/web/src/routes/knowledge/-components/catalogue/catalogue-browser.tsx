@@ -11,8 +11,8 @@ import {
   CheckIcon,
   ChevronDownIcon,
   FileDownIcon,
-  GraduationCapIcon,
   PlusIcon,
+  SkillIcon,
 } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
@@ -231,7 +231,7 @@ const CatalogueBrowser = ({
                         key={action}
                         onClick={() => setBlueprintGalleryOpen(true)}
                       >
-                        <GraduationCapIcon className="size-4" />
+                        <SkillIcon className="size-4" />
                         {t("catalogue.addCustomSkill")}
                       </MenuItem>
                     );

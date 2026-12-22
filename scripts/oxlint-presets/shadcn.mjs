@@ -1,5 +1,4 @@
 // Vendored from ultracite 7.12.0 (MIT); preserve upstream preset behavior.
-import { defineConfig } from "oxlint";
 
 // @shadcn/lint (https://github.com/shadcn-ui/lint) is an agent-first linter
 // for Tailwind v4 design systems: it reads your components, variants, and
@@ -14,15 +13,14 @@ import { defineConfig } from "oxlint";
 //
 //   npm install -D @shadcn/lint
 //
-//   import { defineConfig } from "oxlint";
 //   import core from "ultracite/oxlint/core";
 //   import shadcn from "ultracite/oxlint/shadcn";
 //
-//   export default defineConfig({
+//   export default {
 //     extends: [core, shadcn],
 //     ignorePatterns: core.ignorePatterns,
 //     jsPlugins: shadcn.jsPlugins,
-//   });
+//   };
 //
 // `jsPlugins: shadcn.jsPlugins` re-declares the plugin package on the root
 // config: oxlint loads it from the extended preset either way, but dependency
@@ -39,7 +37,7 @@ import { defineConfig } from "oxlint";
 // width, flex, position) while keeping their appearance (padding, colors,
 // typography, shape) in the component's variants. Narrow or widen the
 // policy per component with `contracts` in your own config.
-export default defineConfig({
+export default {
   jsPlugins: [{ name: "shadcn", specifier: "@shadcn/lint" }],
   rules: {
     "shadcn/no-arbitrary-values": ["error", { allow: ["layout"] }],
@@ -66,4 +64,4 @@ export default defineConfig({
       },
     },
   ],
-});
+};

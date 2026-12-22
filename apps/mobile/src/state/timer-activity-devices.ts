@@ -15,7 +15,7 @@ import type { ApiError } from "@/state/api-request";
 const DEVICES_PATH = "/v1/me/timer-activity-devices";
 
 const devicePath = (deviceId: string) =>
-  `${DEVICES_PATH}/${encodeURIComponent(deviceId)}`;
+  `${DEVICES_PATH}/${encodeURIComponent(deviceId)}` as const;
 
 const registrationResponseSchema = v.object({
   actionKey: v.nullable(

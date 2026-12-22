@@ -839,6 +839,7 @@ test("EU ECLI resolution returns one decision with its stored language versions"
     country: "EU",
     identifier: euEcli,
     dependencies: {
+      readCoverage: async () => await Promise.resolve(null),
       lookup: async ({ country, countries, locator }) =>
         await lookupDecisionsByIdentity({
           readingLanguages: ["en"],
@@ -1009,6 +1010,7 @@ const resolveStoredReference = async (country: string, identifier: string) => {
     country,
     identifier,
     dependencies: {
+      readCoverage: async () => await Promise.resolve(null),
       lookup: async (options) =>
         await lookupDecisionsByIdentity({
           ...options,
@@ -1252,9 +1254,13 @@ test(
       locator: docketLocator(value),
     });
     expect(rows.at(0)?.id).toBe(id);
-    expect(rows.at(0)?.exactIdentityRead).toBe("complete");
+    // Every exact holder was read; the file past the cut was not.
+    expect(rows.at(0)?.exactIdentityRead).toBe("file_truncated");
     const result = await resolveStoredReference("CZE", value);
-    expect(result.status).toBe("ambiguous");
+    expect(result).toMatchObject({
+      status: "ambiguous",
+      candidateSet: "truncated",
+    });
     if (result.status !== "ambiguous") {
       panic("Expected explicit candidate ambiguity");
     }

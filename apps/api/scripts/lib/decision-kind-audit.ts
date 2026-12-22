@@ -3,12 +3,13 @@ import {
   DECISION_TYPE_KINDS,
   type DecisionTypeKind,
 } from "@stll/api-contract/case-law-decision-types";
+import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { maxOf, minOf } from "@stll/collections";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import {
   decisionTypeKind,
   hasUnmappedDecisionType,
-  HUDOC_DECISION_TYPE_JURISDICTION,
 } from "@/api/lib/case-law/decision-type-kind";
 
 export type DecisionKindAuditRow = {
@@ -49,6 +50,13 @@ type DecisionKindAuditOptions = {
 
 type SourceCounts = { total: number; kinds: Map<DecisionTypeKind, number> };
 
+const countryBySource: ReadonlyMap<string, string> = new Map(
+  Object.entries(ADAPTER_MANIFESTS).map(([key, manifest]) => [
+    key,
+    manifest.country,
+  ]),
+);
+
 /** Signals are review candidates; they never override a publisher's stored value. */
 export const auditDecisionKinds = ({
   rows,
@@ -79,8 +87,7 @@ export const auditDecisionKinds = ({
   }
   const courts = new Map<string, Map<string, SourceCounts>>();
   for (const row of rows) {
-    const country =
-      row.source === "coe-echr" ? HUDOC_DECISION_TYPE_JURISDICTION : undefined;
+    const country = countryBySource.get(row.source);
     const mapped = decisionTypeKind(row.stated, country);
     if (row.stated === null || hasUnmappedDecisionType(row.stated, country)) {
       missing.push({ source: row.source, stated: row.stated, id: row.id });
@@ -144,7 +151,7 @@ export const auditDecisionKinds = ({
         continue;
       }
       const values = shares.map(({ share }) => share);
-      if (Math.max(...values) - Math.min(...values) >= minimumShareJump) {
+      if (maxOf(values) - minOf(values) >= minimumShareJump) {
         shareJumps.push({ court, kind, sources: shares });
       }
     }

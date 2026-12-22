@@ -126,7 +126,7 @@ export const invoiceLinkDownload = {
       { token, file },
       { fetch: { credentials: "omit", signal: AbortSignal.timeout(60_000) } },
     );
-    const content: unknown = unwrapApiResponse(response);
+    const content = unwrapApiResponse(response);
     if (content instanceof Blob) {
       return content;
     }

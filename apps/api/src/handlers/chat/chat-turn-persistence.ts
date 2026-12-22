@@ -21,6 +21,7 @@ import {
 } from "@stll/api-contract/chat-queue";
 
 import { CHAT_TURNS_ORG_RUN_ID_UIDX } from "@/api/db/online-unique-indexes";
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -221,7 +222,7 @@ export const USER_STOP_OUTCOME = {
 } as const satisfies ChatTurnOutcome;
 
 /**
- * Thrown inside a settlement transaction when a stop request committed
+ * A settlement transaction's err when a stop request committed
  * before the owner's own outcome: the transaction rolls back and the owner
  * settles again as the user's stop.
  */
@@ -232,7 +233,7 @@ export class ChatTurnStopRequestedError extends TaggedError(
 }> {}
 
 /**
- * Thrown inside a settlement transaction whose execution no longer owns its
+ * A settlement transaction's err when its execution no longer owns its
  * turn: another execution or the reaper settled it first, so the transaction
  * rolls back and that outcome stands. It is how the ownership fence refuses a
  * stale owner, never a defect of the owner that meets it.
@@ -242,10 +243,6 @@ export class ChatTurnNotOwnedError extends TaggedError(
 )<{
   message: string;
 }> {}
-
-/** Whether a settlement failed because its execution no longer owns the turn. */
-export const isChatTurnNotOwned = (error: { cause?: unknown }): boolean =>
-  ChatTurnNotOwnedError.is(error.cause);
 
 /**
  * Turn timestamps participate in database check constraints with `created_at`.
@@ -1726,40 +1723,43 @@ export const claimChatTurnForExecution = async ({
       ),
   );
 
-type WithClaimedChatTurnExecutionProps<T> = {
+type WithClaimedChatTurnExecutionProps<T, E> = {
   claim: ChatTurnExecutionClaim;
   mutate: (args: {
     execution: ChatTurnExecution;
     pings: ChatRunPings;
     tx: Transaction;
-  }) => Promise<T>;
+  }) => Promise<Result<T, E>>;
   safeDb: SafeDb;
 };
 
 /**
  * Run a turn-owned mutation only after winning its claim, on the exact same
  * transaction. A rejected/duplicate claim never invokes `mutate`; a mutation
- * failure rolls the claim back with the rest of the transaction.
+ * err rolls the claim back with the rest of the transaction and comes back
+ * as the failure.
  */
-export const withClaimedChatTurnExecution = async <T>({
+export const withClaimedChatTurnExecution = async <T, E>({
   claim,
   mutate,
   safeDb,
-}: WithClaimedChatTurnExecutionProps<T>): Promise<
-  Result<{ execution: ChatTurnExecution; value: T } | null, SafeDbError>
-> =>
+}: WithClaimedChatTurnExecutionProps<T, E>) =>
   await withChatRunPings(
     async (pings) =>
-      await safeDb(async (tx) => {
+      await resultTx(safeDb, async (tx) => {
         const execution = await claimChatTurnForExecutionOnTx({
           ...claim,
           pings,
           tx,
         });
         if (execution === null) {
-          return null;
+          return Result.ok(null);
         }
-        return { execution, value: await mutate({ execution, pings, tx }) };
+        const mutated = await mutate({ execution, pings, tx });
+        if (mutated.isErr()) {
+          return Result.err(mutated.error);
+        }
+        return Result.ok({ execution, value: mutated.value });
       }),
   );
 

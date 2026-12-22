@@ -1,5 +1,81 @@
 # @stll/ui
 
+## 0.125.0
+
+### Minor Changes
+
+- [#12120](https://github.com/stella/stella/pull/12120) [`5dded1a`](https://github.com/stella/stella/commit/5dded1a20594eaab95ad63eee2273f665ea36951) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SkillIcon` draws a graduation cap, separate from the case-law book. `@stll/ui/icons` no longer exports the plain `GraduationCapIcon` and `BookOpenCheckIcon`; use `SkillIcon`.
+
+## 0.124.7
+
+### Patch Changes
+
+- [#12084](https://github.com/stella/stella/pull/12084) [`f0923fc`](https://github.com/stella/stella/commit/f0923fc874f4d8dab9cd47dc694cbcb0f7e55e70) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open an empty date picker at the nearest calendar boundary when today falls outside the allowed range. Keep keyboard focus on the same day.
+
+## 0.124.6
+
+### Patch Changes
+
+- [#11930](https://github.com/stella/stella/pull/11930) [`0dddcf5`](https://github.com/stella/stella/commit/0dddcf53dcfa86de14f0aea7669f355abf361ff0) Thanks [@dependabot](https://github.com/apps/dependabot)! - Refresh Lucide icons, drag autoscroll, and chat link parsing dependencies.
+
+## 0.124.5
+
+### Patch Changes
+
+- [#11849](https://github.com/stella/stella/pull/11849) [`d170022`](https://github.com/stella/stella/commit/d170022e35eed739c2329e67382d6850796e2490) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve decimal padding and CLI example lengths while avoiding unnecessary allocations when measuring textarea placeholders.
+
+## 0.124.4
+
+### Patch Changes
+
+- [#11720](https://github.com/stella/stella/pull/11720) [`2aad2bb`](https://github.com/stella/stella/commit/2aad2bb6cf7c9672904677c34ae0995e43490265) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Remove the global PDF.js text layer and measurement canvas styles now that the viewer manages text layout directly.
+
+## 0.124.3
+
+### Patch Changes
+
+- [#11860](https://github.com/stella/stella/pull/11860) [`157300f`](https://github.com/stella/stella/commit/157300fd7dbdbc9e89fdb454fe4d9326ab606bd0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Grouped search fields keep the search icon clear of the reset button when the query direction changes.
+
+## 0.124.2
+
+### Patch Changes
+
+- [#11725](https://github.com/stella/stella/pull/11725) [`c28a4f0`](https://github.com/stella/stella/commit/c28a4f067429c28194b718def0f480ac9b369f2a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh fuzzy search, DOCX processing, link detection and icon dependencies. The UI packages now require @atlaskit/pragmatic-drag-and-drop 4.0.1 or later within version 4.
+
+## 0.124.1
+
+### Patch Changes
+
+- [#11654](https://github.com/stella/stella/pull/11654) [`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build the ESM entry points and their TypeScript declarations with Bun 1.5.
+
+## 0.124.0
+
+### Minor Changes
+
+- [#11641](https://github.com/stella/stella/pull/11641) [`52f2ea8`](https://github.com/stella/stella/commit/52f2ea8d2efd5209055d3e49955dac263f42713d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose DialogPopupSurface for dialogs that already supply a portal and backdrop.
+
+- [#11656](https://github.com/stella/stella/pull/11656) [`c0a6c8f`](https://github.com/stella/stella/commit/c0a6c8fdb9e0c79c9e611c5ae083920ae4b6f186) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `useKeyedState` setters stay stable for one continuous visit to a key. Changing the key creates a new setter and retires earlier setters, even when returning to the same key. Include the setter in subscription dependencies so listeners follow key changes. Pass `[key, stableRef]` to reset when either the record or its resource reference changes.
+
+## 0.123.0
+
+### Minor Changes
+
+- [`0f4b9ab`](https://github.com/stella/stella/commit/0f4b9ab16bc7e2e439f369d1fa8b129280f2aa8b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Replace the `input-otp` dependency in `@stll/ui/input-otp` with an internal accessible implementation, and remove the unused `@dnd-kit`-based sortable kanban helpers (`KanbanSortableBoard`, `useKanbanSortable`, `useKanbanSortableSensors`, `useKanbanDropTarget`, `getKanbanHorizontalEdge`, and the `sortable` prop on `KanbanVirtualCell`) in favor of the Pragmatic Drag and Drop helpers (`registerKanbanCardDrag`, `registerKanbanBoardAutoScroll`).
+
+## 0.122.0
+
+### Minor Changes
+
+- [#11599](https://github.com/stella/stella/pull/11599) [`d8a0864`](https://github.com/stella/stella/commit/d8a0864df63f12f1a86cae01eb4e73408519b372) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add an optional `submitting` prop to `DialogFormState` to keep guarded dialogs open until their form submission settles.
+
+- [#11596](https://github.com/stella/stella/pull/11596) [`fa7eb50`](https://github.com/stella/stella/commit/fa7eb5011643dd0117d4362038a11367e7264d1d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Inline class joining (`cx`/`cn`) and variant composition (`cva`/`VariantProps`), dropping `clsx` and `class-variance-authority`, and export `useDebouncedCallback` and `useDebouncedValue` from `@stll/ui/effects`.
+
+## 0.121.0
+
+### Minor Changes
+
+- [#11478](https://github.com/stella/stella/pull/11478) [`333b930`](https://github.com/stella/stella/commit/333b930fb4044d8ac9c49c16648ce66c1da384d9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `ReviewCommentNote` and `ReviewCommentActions` for comments on selected text. Use `COMMENT_MARK` to draw the same dotted underline on text and editor overlays.
+
 ## 0.120.0
 
 ### Minor Changes

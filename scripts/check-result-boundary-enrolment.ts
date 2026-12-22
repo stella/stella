@@ -27,6 +27,7 @@ import path from "node:path";
 import { compareCodeUnit } from "@stll/collation";
 
 import { failCheck } from "../packages/scripts/src/check-failure";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   isResultConventionExcludedFile,
   RESULT_CONVENTION_ENABLED_GLOBS,
@@ -183,24 +184,20 @@ export const checkResultBoundaryEnrolment = ({
   return { enabledUnits, errors, optedOutUnits: optedOut.size };
 };
 
-const trackedWorkspaceFiles = (): string[] => {
-  const listed = Bun.spawnSync(
-    ["git", "ls-files", "-z", "--", "apps", "packages"],
-    { cwd: REPO_ROOT },
-  );
-  if (!listed.success) {
-    process.exit(
-      failCheck({
-        check: "check-result-boundary-enrolment",
-        summary: "git ls-files failed; cannot enumerate workspace source",
-        remediation:
-          "Ensure git is available and run this check from a valid repository checkout.",
-        rerunCommand: "bun run check:result-boundary-enrolment",
-      }),
-    );
-  }
-  return listed.stdout.toString().split("\0").filter(Boolean);
-};
+const trackedWorkspaceFiles = () =>
+  trackedPaths(REPO_ROOT, {
+    pathspecs: ["apps", "packages"],
+    onFailure: (summary) =>
+      process.exit(
+        failCheck({
+          check: "check-result-boundary-enrolment",
+          summary,
+          remediation:
+            "Ensure git is available and run this check from a valid repository checkout.",
+          rerunCommand: "bun run check:result-boundary-enrolment",
+        }),
+      ),
+  });
 
 const main = () => {
   const { enabledUnits, errors, optedOutUnits } = checkResultBoundaryEnrolment({

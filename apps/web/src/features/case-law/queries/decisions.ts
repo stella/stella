@@ -1,4 +1,9 @@
-import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
+import {
+  environmentManager,
+  queryOptions,
+  skipToken,
+  useQuery,
+} from "@tanstack/react-query";
 import type { Query, QueryKey } from "@tanstack/react-query";
 import { Result } from "better-result";
 
@@ -369,7 +374,9 @@ export const decisionFilterValidationOptions = (
         );
       },
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
-      retry: shouldRetryAPIRequest,
+      // This read only corrects the URL. During SSR, let resultsOrOutage
+      // keep the requested filters instead of holding a render slot in backoff.
+      retry: environmentManager.isServer() ? false : shouldRetryAPIRequest,
     }),
     { type: "independent" },
   );

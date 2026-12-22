@@ -289,6 +289,7 @@
         "refundDue": "Atmaksājams",
         "summary": "Samaksāts {paid}, atlikums {outstanding}",
         "title": "Maksājumi",
+        "unconfirmed": "Šis maksājums, iespējams, jau ir reģistrēts. Pirms mēģināt vēlreiz, pārbaudiet šī rēķina maksājumus.",
         "void": "Anulēt maksājumu",
         "voided": "Anulēts"
       },
@@ -656,7 +657,7 @@
       "value": "Lauka vērtība"
     },
     "datePrecision": "Datuma precizitāte",
-    "deleteBlockedByMattersCount": "Šī kontaktpersona joprojām ir norādīta kā klients lietās. Pirms kontaktpersonas dzēšanas pārpiešķiriet vai dzēsiet šīs lietas.",
+    "deleteBlockedByMattersCount": "Kontaktpersonas, kuras lietās vai rēķinos ir norādītas kā klienti, nevar dzēst. Vispirms pārpiešķiriet vai dzēsiet šīs lietas un dzēsiet šos rēķinus. Ja rēķinu nevar dzēst, tiek saglabāts arī tā klients.",
     "deleteBlockedCount": "Nenoņemtās kontaktpersonas: {count}",
     "deleteContact": "Dzēst kontaktpersonu",
     "deleteContactBlockedByMatters": "Šī kontaktpersona joprojām ir norādīta kā klients lietās. Pirms kontaktpersonas dzēšanas pārpiešķiriet vai dzēsiet šīs lietas.",

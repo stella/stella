@@ -391,6 +391,9 @@ export const ensureContainer = async (options: EnsureContainerOptions) => {
   return waitForSharedPostgres(options.docker);
 };
 
+const describeExit = (exitCode: Bun.ReadableSyncSubprocess["exitCode"]) =>
+  exitCode === null ? "terminated by signal" : `exit ${exitCode}`;
+
 type ReadDockerResultOptions = {
   result: Pick<
     Bun.ReadableSyncSubprocess,
@@ -429,7 +432,7 @@ export const readDockerResult = ({
   return Result.err(
     new SharedPostgresDockerError({
       kind,
-      message: `Shared Postgres Docker ${action} failed (exit ${result.exitCode}): ${diagnostic.trim()}`,
+      message: `Shared Postgres Docker ${action} failed (${describeExit(result.exitCode)}): ${diagnostic.trim()}`,
     }),
   );
 };
@@ -608,7 +611,7 @@ const ensureWorkerTemplate = async ({
   if (!migrated.success) {
     return Result.err(
       new SharedTestPostgresError({
-        message: `Worker template migration failed (exit ${migrated.exitCode}); credential-bearing output withheld.`,
+        message: `Worker template migration failed (${describeExit(migrated.exitCode)}); credential-bearing output withheld.`,
       }),
     );
   }
@@ -640,7 +643,7 @@ export const migrateWorkerOnline = (tree: string, url: string) => {
   if (!migrated.success) {
     return Result.err(
       new SharedTestPostgresError({
-        message: `Worker revision online migration failed (exit ${migrated.exitCode}); credential-bearing output withheld.`,
+        message: `Worker revision online migration failed (${describeExit(migrated.exitCode)}); credential-bearing output withheld.`,
       }),
     );
   }

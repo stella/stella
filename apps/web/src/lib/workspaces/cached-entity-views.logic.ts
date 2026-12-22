@@ -26,10 +26,10 @@ export const cachedEntityViews = (
   }>({ queryKey: entityViewLayoutsRoot() })) {
     const state = queryClient.getQueryState(queryKey);
     const organizationId = queryKey.at(1);
+    const readable = state?.error === null;
     if (
       data === undefined ||
-      state === undefined ||
-      state.error !== null ||
+      !readable ||
       typeof organizationId !== "string" ||
       (newest !== null && state.dataUpdatedAt <= newest.updatedAt)
     ) {

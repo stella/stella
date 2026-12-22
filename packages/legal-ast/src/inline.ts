@@ -1,3 +1,9 @@
+// parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
+import * as v from "valibot";
+
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+// parser-output-unchanged: [case-law-citations] Only BOE emits the new image marker. Existing citation text and offsets are unchanged.
+// parser-output-unchanged: Only the new BOE parser emits inline image markers. Existing text nodes have no kind.
 // parser-output-unchanged: the citation target identifier bound keeps its value 32 under its own name.
 // parser-output-unchanged: [cz-uohs] the reader supplies fulltext and every block plainText directly; its stored footnote inlines and replay fixture fields are unchanged.
 // parser-output-unchanged: [pl-nsa] registered replay fixture fields are unchanged by numeric index normalization.
@@ -26,8 +32,7 @@
 // parser-output-unchanged: [us-courtlistener] registered replay fixture fields are unchanged by numeric index normalization.
 // parser-output-unchanged: Citation tuples state their existing one-item minimum for schema publication; accepted values are identical.
 // parser-output-unchanged: Legislation citations are a new inline variant that no decision parser writes; existing citations validate as before.
-import * as v from "valibot";
-
+import { pushEach } from "@stll/collections";
 import { normalizeNumericIndices } from "@stll/text-normalize";
 
 import {
@@ -39,7 +44,15 @@ import type {
   ReporterCitationIdentifier,
 } from "./decision-identifier.js";
 
+/** One object replacement character keeps search offsets independent of the reader locale. */
+export const IMAGE_PLACEHOLDER = {
+  type: "text",
+  kind: "image",
+  text: "\uFFFC",
+} as const;
+
 export type InlineText = {
+  kind?: typeof IMAGE_PLACEHOLDER.kind | undefined;
   type: "text";
   text: string;
   /** True when this text was anonymized by the publishing authority. */
@@ -320,12 +333,22 @@ const legislationCitationFieldEntries = {
   target: legislationTargetSchema,
 };
 
-export const inlineSchema: v.GenericSchema<Inline> = v.variant("type", [
+export const imagePlaceholderTextCheck = v.check(
+  (node: InlineText) =>
+    node.kind === undefined || node.text === IMAGE_PLACEHOLDER.text,
+);
+const textInlineSchema = v.pipe(
   v.object({
     type: v.literal("text"),
     text: v.string(),
+    kind: v.optional(v.literal(IMAGE_PLACEHOLDER.kind)),
     anonymized: v.optional(v.literal(true)),
   }),
+  imagePlaceholderTextCheck,
+);
+
+export const inlineSchema: v.GenericSchema<Inline> = v.variant("type", [
+  textInlineSchema,
   v.object({ type: v.literal("bold"), children: inlineChildrenSchema }),
   v.object({ type: v.literal("italic"), children: inlineChildrenSchema }),
   v.object({ type: v.literal("underline"), children: inlineChildrenSchema }),
@@ -466,11 +489,7 @@ const degradedInlineSchema: v.GenericSchema<unknown, DegradedInline> = v.pipe(
 const persistedInlineSchema: v.GenericSchema<unknown, DegradedInline> = v.union(
   [
     v.variant("type", [
-      v.object({
-        type: v.literal("text"),
-        text: v.string(),
-        anonymized: v.optional(v.literal(true)),
-      }),
+      textInlineSchema,
       v.object({
         type: v.literal("bold"),
         children: v.lazy(() => persistedInlineArraySchema),
@@ -548,7 +567,10 @@ export const rawInlineTypes = (raw: unknown): string[] => {
     if (!node.success) {
       continue;
     }
-    types.push(node.output.type, ...rawInlineTypes(node.output.children));
+    pushEach(types, [
+      node.output.type,
+      ...rawInlineTypes(node.output.children),
+    ]);
   }
   return types;
 };

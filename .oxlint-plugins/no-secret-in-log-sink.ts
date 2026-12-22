@@ -36,7 +36,7 @@
 //   const { warn } = console; warn(process.env.STRIPE_SECRET_KEY)
 //   Error(`bad key ${credentials.clientSecret}`)
 
-import { eslintCompatPlugin, type Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -327,7 +327,7 @@ const ALIAS_INITIALIZER_TYPES: ReadonlySet<string> = new Set([
 
 type SecretHit = { node: AstNode; name: string };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-secret-in-log-sink" },
   rules: {
     "no-secret-in-log-sink": {
@@ -707,4 +707,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

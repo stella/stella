@@ -13,7 +13,12 @@ const SOURCE_ROOT = path.join(import.meta.dir, "..", "..");
 const SCHEDULES = "schedules";
 
 const TIMER_WRITERS: Record<string, typeof SCHEDULES | { reason: string }> = {
-  "handlers/time-timers/start.ts": SCHEDULES,
+  "handlers/time-timers/quick.ts": {
+    reason: "quickOwnedTimer schedules after commit.",
+  },
+  "handlers/time-timers/start.ts": {
+    reason: "Its handler is startOwnedTimer, which schedules.",
+  },
   "handlers/time-timers/update.ts": SCHEDULES,
   "handlers/time-timers/discard.ts": SCHEDULES,
   "handlers/time-timers/confirm.ts": SCHEDULES,
@@ -22,7 +27,7 @@ const TIMER_WRITERS: Record<string, typeof SCHEDULES | { reason: string }> = {
   "lib/billing/time-timers.ts": SCHEDULES,
   "handlers/me/timer-activity-devices/act.ts": {
     reason:
-      "A Lock Screen button runs `timerStateTransition`, which schedules.",
+      "The keyboard and Lock Screen use quickOwnedTimer and timerStateTransition, which schedule.",
   },
   "handlers/time-timers/pause.ts": {
     reason: "Its handler is `timerStateTransition`, which schedules.",
@@ -34,6 +39,10 @@ const TIMER_WRITERS: Record<string, typeof SCHEDULES | { reason: string }> = {
     reason:
       "Runs inside confirm and admin stop, which schedule once their transaction commits.",
   },
+  "tests/helpers/timer-workflow.ts": {
+    reason:
+      "Seeds the PostgreSQL workflow before the handler runs. No device is registered.",
+  },
   "lib/time-entry-offboarding.ts": {
     reason:
       "Pauses a removed member's timers inside the removal; the member's app is signed out of the organization, which ends its activity.",
@@ -41,7 +50,7 @@ const TIMER_WRITERS: Record<string, typeof SCHEDULES | { reason: string }> = {
 };
 
 const WRITE_PATTERN =
-  /\.(?:insert|update|delete)\(timeTimers\)|\b(?:finalizeTimer|pauseRunningTimers|changeTimerState|timerStateTransition)\(/u;
+  /\bquickOwnedTimer\b|\bstartOwnedTimer\b|\.(?:insert|update|delete)\(timeTimers\)|\b(?:finalizeTimer|pauseRunningTimers|changeTimerState|timerStateTransition)\(/u;
 
 const sourceFiles = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

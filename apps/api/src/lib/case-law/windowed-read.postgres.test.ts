@@ -53,17 +53,17 @@ const testState = createTestState({ file: import.meta.path, config: envBase });
 
 // Includes one isolation statement per fixture transaction.
 const PROFILE_STATEMENTS = {
-  // Cold adds the court registry and lazy inline AST.
-  "case-law-reader": { cold: 10, warm: 8 },
+  // Neither fixture has a language group. Cold adds the registry and inline AST.
+  "case-law-reader": { cold: 9, warm: 7 },
   // Cold adds a transaction each for the AST and section index.
   "citation-passages": { cold: 16, warm: 12 },
   // Two reader calls, a candidate lookup, and the target's docket lookup.
-  "reader-answer": { cold: 24, warm: 21 },
+  "reader-answer": { cold: 22, warm: 19 },
   // The AST miss opens its own version-qualified read transaction.
   "analysis-input": { cold: 4, warm: 2 },
 } satisfies Record<CaseLawWindowProfile, { cold: number; warm: number }>;
 
-const NEW_GENERATION_READER_STATEMENTS = 9;
+const NEW_GENERATION_READER_STATEMENTS = 8;
 
 const prepareFixture = async (db: GatedTestDb, scale: number) => {
   // Native SQL, driver result metering and canonical publication predicates;

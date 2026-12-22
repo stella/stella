@@ -67,43 +67,45 @@ export type TokenExchangeRuntime = {
  * The exchange retried once when the provider is unavailable, with the
  * exchange's own signature.
  */
-export const withTokenExchangeRetry = <Args extends unknown[], Tokens>(
-  providerId: string,
-  exchange: (...args: Args) => Promise<Tokens>,
-  runtime: TokenExchangeRuntime,
-): ((...args: Args) => Promise<Tokens>) => {
-  const attempt = async (args: Args, number: number): Promise<Tokens> => {
-    const startedAt = runtime.now();
-    const outcome = await Result.tryPromise({
-      try: async () => await exchange(...args),
-      catch: (cause: unknown) => cause,
-    });
-    if (Result.isOk(outcome)) {
-      return outcome.value;
-    }
-    const error = outcome.error;
-    const fault = tokenExchangeFault(error);
-    runtime.observe({
-      provider: providerId,
-      attempt: number,
-      fault,
-      status: statusOf(error),
-      durationMs: Math.round(runtime.now() - startedAt),
-    });
-    // Better Auth maps a rejected exchange to its callback error, so the
-    // provider's own rejection is what the caller receives.
-    if (fault === "refused") {
-      throw error;
-    }
-    if (number > 1) {
-      await runtime.markProviderUnavailable();
-      throw error;
-    }
-    await runtime.sleep(RETRY_DELAY_MS);
-    return await attempt(args, number + 1);
+export const withTokenExchangeRetry =
+  <Args extends unknown[], Tokens>(
+    providerId: string,
+    exchange: (...args: Args) => Promise<Tokens>,
+    runtime: TokenExchangeRuntime,
+  ): ((...args: Args) => Promise<Tokens>) =>
+  async (...args: Args) => {
+    const attempt = async (number: number): Promise<Tokens> => {
+      const startedAt = runtime.now();
+      const outcome = await Result.tryPromise({
+        try: async () => await exchange(...args),
+        catch: (cause: unknown) => cause,
+      });
+      if (Result.isOk(outcome)) {
+        return outcome.value;
+      }
+      const error = outcome.error;
+      const fault = tokenExchangeFault(error);
+      runtime.observe({
+        provider: providerId,
+        attempt: number,
+        fault,
+        status: statusOf(error),
+        durationMs: Math.round(runtime.now() - startedAt),
+      });
+      // Better Auth maps a rejected exchange to its callback error, so the
+      // provider's own rejection is what the caller receives.
+      if (fault === "refused") {
+        throw error;
+      }
+      if (number > 1) {
+        await runtime.markProviderUnavailable();
+        throw error;
+      }
+      await runtime.sleep(RETRY_DELAY_MS);
+      return await attempt(number + 1);
+    };
+    return await attempt(1);
   };
-  return async (...args: Args) => await attempt(args, 1);
-};
 
 /**
  * Whether this callback's provider stayed unavailable, held in Better Auth's

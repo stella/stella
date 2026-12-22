@@ -22,7 +22,7 @@
 // Static: what a component renders inside its own definition is out of reach,
 // so the rule reads the controls the JSX names and the roles it sets.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { type AstNode, isAstNode, jsxName } from "./utils.ts";
 
@@ -419,7 +419,7 @@ const isTreeItem = (opening: AstNode): boolean => {
   return roles?.every((role) => role === "treeitem") === true;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-nested-interactive" },
   rules: {
     "no-nested-interactive": {
@@ -487,4 +487,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

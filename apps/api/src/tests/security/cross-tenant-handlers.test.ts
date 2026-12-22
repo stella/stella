@@ -24,6 +24,7 @@ import {
   OUTBOUND_ACTION_TTL_MS,
   type OutboundActionPreview,
 } from "@stll/api-contract/outbound-action";
+import { PIN_SALT_BYTES } from "@stll/api-contract/pin-sync";
 import {
   SIGNAL_KIND,
   SIGNAL_KIND_ORIGIN,
@@ -59,6 +60,7 @@ import {
   chatThreads,
   chatToolGrants,
   chatTurns,
+  clipboardPinEnvelopes,
   conflictChecks,
   desktopPresence,
   desktopRunnerFolderRestores,
@@ -265,6 +267,7 @@ import discardOutboundAction from "@/api/handlers/outbound-actions/discard";
 import { outboundPreviewHash } from "@/api/handlers/outbound-actions/preview";
 import readOutboundAction from "@/api/handlers/outbound-actions/read";
 import { prepareOutboundAction } from "@/api/handlers/outbound-actions/store";
+import readPinSync from "@/api/handlers/pin-sync/read";
 import getPlaybookDefinition from "@/api/handlers/playbooks/get";
 import listPlaybookDefinitions from "@/api/handlers/playbooks/list";
 import readProperties from "@/api/handlers/properties/list";
@@ -1525,6 +1528,30 @@ const isolationCases: IsolationCase[] = [
       expect(recordField(result, "discarded")).toBe(false),
     expectPositive: (result) =>
       expect(recordField(result, "discarded")).toBe(true),
+  },
+  {
+    name: "pin selection across organizations",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(readPinSync, workspaceA, {}),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(readPinSync, sameUserWorkspaceB, {}),
+    expectDenied: (result) => expect(result).toEqual({ envelope: null }),
+    expectPositive: (result) =>
+      expect(result).toMatchObject({
+        envelope: { ciphertext: Buffer.alloc(64, 42).toString("base64") },
+      }),
+  },
+  {
+    name: "pin selection across members",
+    runAAgainstB: async ({ workspaceB }) =>
+      await runHandler(readPinSync, workspaceB, {}),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(readPinSync, sameUserWorkspaceB, {}),
+    expectDenied: (result) => expect(result).toEqual({ envelope: null }),
+    expectPositive: (result) =>
+      expect(result).toMatchObject({
+        envelope: { ciphertext: Buffer.alloc(64, 42).toString("base64") },
+      }),
   },
   ...desktopPresenceIsolationCases(),
   ...desktopCredentialIsolationCases(),
@@ -4857,6 +4884,11 @@ testState.beforeAll(async () => {
       entries: [{ matterId: ids.wsB1, ...DESKTOP_ENTRY }],
     }),
     result: { entries: [{ id: ids.timeEntryB1, matterId: ids.wsB1 }] },
+  });
+  await testDb.insert(clipboardPinEnvelopes).values({
+    userId: ids.userA1,
+    organizationId: ids.orgB,
+    ciphertext: Buffer.alloc(PIN_SALT_BYTES + 64, 42),
   });
   await testDb.insert(desktopPresence).values({
     userId: ids.userA1,

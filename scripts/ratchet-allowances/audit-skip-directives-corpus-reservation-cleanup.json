@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 1,
-  "reason": "Two unaudited reservation writes move into one helper that states why background corpus bookkeeping records no audit event; the audit ledger drops from 3 to 1 in exchange."
-}

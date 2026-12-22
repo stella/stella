@@ -1,11 +1,11 @@
 // A disabled control must say why it cannot act.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { disabledAttributeWithoutReason } from "./disabled-control-needs-reason.logic.ts";
 import { filenameForContext } from "./utils.ts";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "disabled-control-needs-reason" },
   rules: {
     "disabled-control-needs-reason": {
@@ -34,4 +34,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

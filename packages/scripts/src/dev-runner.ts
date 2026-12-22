@@ -22,11 +22,15 @@ import { Temporal } from "@stll/time";
 import { isSealTrusted, parseSealStatus } from "./agent-evidence";
 import { childExitStatus } from "./child-exit-status";
 import {
-  dockerCommand,
+  dockerCompose,
   DockerEndpointError,
   type DockerTarget,
   resolveDockerTarget,
   resolveInstalledDevDockerKeeper,
+  runnerDockerCommand,
+  SHARED_DOCKER_COMPLETED_SERVICES,
+  SHARED_DOCKER_HEALTHY_SERVICES,
+  SHARED_DOCKER_SERVICES,
 } from "./dev-docker";
 import { dockerKeeperCommand, ensureDockerKeeper } from "./dev-docker-keeper";
 import { decideHostAdmission, probeHostFileUsage } from "./dev-host-admission";
@@ -72,13 +76,6 @@ const PORT_PROBE_HOSTS = ["127.0.0.1", "0.0.0.0"] as const;
 const DEFAULT_HTTP_PROBE_TIMEOUT_MS = 1500;
 const DEFAULT_OPEN_BROWSER_TIMEOUT_MS = 5000;
 const SHARED_DOCKER_PROJECT_BASE = "stella-dev";
-const SHARED_DOCKER_HEALTHY_SERVICES = [
-  "postgres",
-  "valkey",
-  "rustfs",
-  "gotenberg",
-] as const;
-const SHARED_DOCKER_COMPLETED_SERVICES = ["rustfs-setup"] as const;
 const DOCKER_PROJECT_WORKTREE_HASH_LENGTH = 12;
 const STELLA_DOCKER_PROJECT_PATTERN =
   /^stella-dev(?:-(?<offset>\d+)(?:-(?<worktreeHash>[a-f0-9]{12}))?)?$/u;
@@ -659,11 +656,7 @@ const findForeignContainersOnSharedPorts = ({
   parseForeignPortOwners({
     expectedProject: dockerProject,
     output: runCommandText({
-      ...dockerCommand(dockerTarget, [
-        "ps",
-        "--format",
-        '{{.Names}}\t{{.Label "com.docker.compose.project"}}\t{{.Ports}}',
-      ]),
+      ...runnerDockerCommand(dockerTarget, "portOwners"),
       cwd: rootDir,
     }),
     sharedPorts: sharedInfraPortList(infraPorts),
@@ -682,11 +675,6 @@ const dockerComposeEnv = (
 });
 
 const DOCKER_SERVICES_POLL_INTERVAL_MS = 500;
-const SHARED_DOCKER_SERVICES = [
-  ...SHARED_DOCKER_HEALTHY_SERVICES,
-  ...SHARED_DOCKER_COMPLETED_SERVICES,
-];
-
 const stringField = (record: Record<string, unknown>, key: string) => {
   const value = record[key];
   return typeof value === "string" ? value : undefined;
@@ -834,30 +822,6 @@ export const getSharedDockerServicesWaitFailure = (
   return pending ? `${pending.service} ${pending.detail}` : undefined;
 };
 
-type DockerComposeCommandOptions = {
-  dockerTarget: DockerTarget;
-  args: readonly string[];
-  composeFile: string;
-  dockerProject: string;
-};
-
-export const dockerComposeCommand = ({
-  dockerTarget,
-  args,
-  composeFile,
-  dockerProject,
-}: DockerComposeCommandOptions) =>
-  dockerCommand(dockerTarget, [
-    "compose",
-    "--project-name",
-    dockerProject,
-    "--file",
-    composeFile,
-    "--profile",
-    "dev",
-    ...args,
-  ]);
-
 export const projectsForDeletedWorktrees = ({
   output,
   pathExists = existsSync,
@@ -940,22 +904,6 @@ export const hasConflictingDockerOwner = ({
   resolvedOffset !== initialOffset &&
   parseDockerProjectOwnership(output).has(dockerProject);
 
-export const dockerComposeDownCommand = ({
-  dockerTarget,
-  composeFile,
-  dockerProject,
-}: {
-  dockerTarget: DockerTarget;
-  composeFile: string;
-  dockerProject: string;
-}) =>
-  dockerComposeCommand({
-    dockerTarget,
-    args: ["down", "--remove-orphans"],
-    composeFile,
-    dockerProject,
-  });
-
 const readDockerComposeProjectOwnershipOutput = ({
   rootDir,
   dockerTarget,
@@ -964,12 +912,7 @@ const readDockerComposeProjectOwnershipOutput = ({
   dockerTarget: DockerTarget;
 }) =>
   runCommandText({
-    ...dockerCommand(dockerTarget, [
-      "ps",
-      "--all",
-      "--format",
-      '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}',
-    ]),
+    ...runnerDockerCommand(dockerTarget, "projectOwners"),
     cwd: rootDir,
   });
 
@@ -985,7 +928,7 @@ const stopDockerProject = ({
   rootDir: string;
 }) => {
   runStep({
-    ...dockerComposeDownCommand({
+    ...dockerCompose.down({
       dockerTarget,
       composeFile,
       dockerProject,
@@ -1033,12 +976,14 @@ const readSharedDockerServiceStatuses = ({
 }) =>
   parseDockerComposePsJson(
     runCommandText({
-      ...dockerComposeCommand({
-        dockerTarget,
-        args: ["ps", "--all", "--format", "json"],
-        composeFile: path.resolve(rootDir, "docker-compose.yml"),
-        dockerProject,
-      }),
+      ...dockerCompose.ps(
+        {
+          dockerTarget,
+          composeFile: path.resolve(rootDir, "docker-compose.yml"),
+          dockerProject,
+        },
+        "services",
+      ),
       cwd: rootDir,
       env: dockerComposeEnv(dockerTarget, infraPorts),
     }),
@@ -1055,14 +1000,9 @@ const waitForSharedDockerServices = async ({
   infraPorts: InfraPorts;
   rootDir: string;
 }) => {
-  const monitors = new Map<
-    string,
-    {
-      watch: ReturnType<typeof startupWatch>;
-      lastRead: number;
-      lastLine: string;
-    }
-  >();
+  // The pinned Docker policy permits compose ps. Observe each service's
+  // health independently without reading container logs during startup.
+  const monitors = new Map<string, ReturnType<typeof startupWatch>>();
   while (true) {
     const statuses = readSharedDockerServiceStatuses({
       dockerTarget,
@@ -1075,38 +1015,13 @@ const waitForSharedDockerServices = async ({
       return;
     }
     for (const { service, detail, failed } of pending) {
-      const monitor = monitors.get(service) ?? {
-        watch: startupWatch(() => performance.now()),
-        lastRead: -Infinity,
-        lastLine: "",
-      };
+      const monitor =
+        monitors.get(service) ?? startupWatch(() => performance.now());
       monitors.set(service, monitor);
-      // Sample only pending services. Healthy siblings generate unrelated traffic.
-      if (failed || performance.now() - monitor.lastRead >= 10_000) {
-        monitor.lastRead = performance.now();
-        const logs = dockerComposeCommand({
-          dockerTarget,
-          args: ["logs", "--no-color", "--timestamps", "--tail", "1", service],
-          composeFile: path.resolve(rootDir, "docker-compose.yml"),
-          dockerProject,
-        });
-        const result = Bun.spawnSync(logs.cmd, {
-          cwd: rootDir,
-          env: resolveEnv(dockerComposeEnv(dockerTarget, infraPorts)),
-          timeout: 5000,
-          stdout: "pipe",
-          stderr: "pipe",
-        });
-        if (result.success) {
-          monitor.lastLine =
-            decodeOutput(result.stdout).trimEnd().split("\n").at(-1) ?? "";
-        }
-      }
-      const error = monitor.watch({
+      const error = monitor({
         step: service,
         state: detail,
-        output: monitor.lastLine,
-        lastLine: monitor.lastLine,
+        lastLine: detail,
         failure: failed ? detail : undefined,
       });
       if (error) {
@@ -1213,9 +1128,8 @@ const ensureDockerServices = async ({
     )
   ) {
     runStep({
-      ...dockerComposeCommand({
+      ...dockerCompose.down({
         dockerTarget,
-        args: ["down", "--remove-orphans"],
         composeFile: path.resolve(rootDir, "docker-compose.yml"),
         dockerProject,
       }),
@@ -1278,9 +1192,8 @@ const ensureDockerServices = async ({
   markStarted();
   runStep({
     // Refresh the seed image on reconciliation; healthy stacks return above.
-    ...dockerComposeCommand({
+    ...dockerCompose.up({
       dockerTarget,
-      args: ["up", "-d", "--build"],
       composeFile: path.resolve(rootDir, "docker-compose.yml"),
       dockerProject,
     }),
@@ -2549,12 +2462,7 @@ const readKnownDockerProjects = ({
     .split("\n")
     .map((line) => line.split("\t").at(0) ?? ""),
   ...runCommandText({
-    ...dockerCommand(dockerTarget, [
-      "volume",
-      "ls",
-      "--format",
-      '{{.Label "com.docker.compose.project"}}',
-    ]),
+    ...runnerDockerCommand(dockerTarget, "volumeProjects"),
     cwd: rootDir,
   }).split("\n"),
 ];
@@ -2843,7 +2751,7 @@ const main = async () => {
     if (managesDocker) {
       console.log("==> Checking Docker engine...");
       runStep({
-        ...dockerCommand(dockerTarget, ["ps"]),
+        ...runnerDockerCommand(dockerTarget, "engine"),
         cwd: gitContext.currentRoot,
         label: "Verifying Docker engine health",
       });
@@ -2897,12 +2805,14 @@ const main = async () => {
         rootDir: gitContext.currentRoot,
       });
       const postgresContainer = runCommandText({
-        ...dockerComposeCommand({
-          dockerTarget,
-          args: ["ps", "-q", "postgres"],
-          composeFile,
-          dockerProject,
-        }),
+        ...dockerCompose.ps(
+          {
+            dockerTarget,
+            composeFile,
+            dockerProject,
+          },
+          "postgres",
+        ),
         cwd: gitContext.currentRoot,
         env: dockerComposeEnv(dockerTarget, infraPorts),
       });

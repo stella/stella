@@ -1,9 +1,9 @@
-import {
-  type Context,
-  eslintCompatPlugin,
-  type ESTree,
-  type Variable,
-  type Visitor,
+import type {
+  Context,
+  ESTree,
+  Plugin,
+  Variable,
+  Visitor,
 } from "@oxlint/plugins";
 import { panic } from "better-result";
 
@@ -915,17 +915,9 @@ const isAbsentKey = (
   return initializer !== null && isAbsentKey(context, initializer, seen);
 };
 
-const isOwnerFile = (filename: string) =>
-  Object.keys(SHA256_OWNERS).some((owner) => filename === owner);
-
-type CryptoExportVisitorOptions = { context: Context; isExempt: () => boolean };
-const cryptoExportVisitors = ({
-  context,
-  isExempt,
-}: CryptoExportVisitorOptions): Visitor => ({
+const cryptoExportVisitors = (context: Context): Visitor => ({
   ExportDefaultDeclaration(node) {
     if (
-      !isExempt() &&
       containsCryptoExport({
         context,
         value: node.declaration,
@@ -938,7 +930,7 @@ const cryptoExportVisitors = ({
     if (node.exportKind === "type") {
       return;
     }
-    if (!isExempt() && CRYPTO_MODULES.has(node.source.value)) {
+    if (CRYPTO_MODULES.has(node.source.value)) {
       context.report({ node, messageId: "owned" });
     }
   },
@@ -946,10 +938,7 @@ const cryptoExportVisitors = ({
     if (node.exportKind === "type") {
       return;
     }
-    if (
-      isExempt() ||
-      (node.source !== null && !CRYPTO_MODULES.has(node.source.value))
-    ) {
+    if (node.source !== null && !CRYPTO_MODULES.has(node.source.value)) {
       return;
     }
     if (node.declaration?.type === "VariableDeclaration") {
@@ -987,7 +976,7 @@ const cryptoExportVisitors = ({
   },
 });
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-sha256" },
   rules: {
     "no-raw-sha256": {
@@ -1009,11 +998,10 @@ export default eslintCompatPlugin({
         },
       },
       createOnce(context) {
-        const isExempt = () => isOwnerFile(repoRelativeFilename(context));
         const escaped = (
           node: ESTree.IdentifierReference | ESTree.MemberExpression,
         ) => {
-          if (isExempt() || !isAstNode(node)) {
+          if (!isAstNode(node)) {
             return;
           }
           let parent: unknown = node.parent;
@@ -1085,9 +1073,6 @@ export default eslintCompatPlugin({
           context.report({ node, messageId: "owned" });
         };
         const check = (node: ESTree.CallExpression | ESTree.NewExpression) => {
-          if (isExempt()) {
-            return;
-          }
           const callee = unwrapExpression(node.callee);
           if (isIdentifierReference(callee)) {
             const variable = resolveVariable(context, callee);
@@ -1103,6 +1088,17 @@ export default eslintCompatPlugin({
             context,
             primitivePath(context, node.callee),
           );
+          if (!isPrimitive(primitive)) {
+            return;
+          }
+          if (primitive === "createHmac") {
+            context.report({ node, messageId: "hmac" });
+            return;
+          }
+          if (primitive === "Bun.SHA256" || primitive === "Bun.SHA256.hash") {
+            context.report({ node, messageId: "owned" });
+            return;
+          }
           const algorithm = algorithmName(context, node.arguments.at(0));
           const sha256 =
             algorithm?.toLowerCase().replaceAll("-", "") === "sha256";
@@ -1116,25 +1112,14 @@ export default eslintCompatPlugin({
             if (!absentKey || (algorithm !== null && !sha256)) {
               return;
             }
-          } else if (primitive === "createHash") {
-            if (algorithm !== null && !sha256) {
-              return;
-            }
-          } else if (primitive === "createHmac") {
-            // Every HMAC is unified on Bun's hasher, whatever its algorithm.
-            context.report({ node, messageId: "hmac" });
-            return;
-          } else if (
-            primitive !== "Bun.SHA256" &&
-            primitive !== "Bun.SHA256.hash"
-          ) {
+          } else if (algorithm !== null && !sha256) {
             return;
           }
           context.report({ node, messageId: "owned" });
         };
         return {
           before() {
-            if (isExempt()) {
+            if (Object.hasOwn(SHA256_OWNERS, repoRelativeFilename(context))) {
               return false;
             }
             return /crypto|sha[-_]?256|createhash|hasher|subtle|hmac|\bbun\b|\\/iu.test(
@@ -1150,7 +1135,7 @@ export default eslintCompatPlugin({
           },
           MemberExpression: escaped,
           VariableDeclarator(node) {
-            if (isExempt() || node.id.type !== "ObjectPattern") {
+            if (node.id.type !== "ObjectPattern") {
               return;
             }
             for (const property of node.id.properties) {
@@ -1175,9 +1160,9 @@ export default eslintCompatPlugin({
               }
             }
           },
-          ...cryptoExportVisitors({ context, isExempt }),
+          ...cryptoExportVisitors(context),
         };
       },
     },
   },
-});
+} satisfies Plugin;

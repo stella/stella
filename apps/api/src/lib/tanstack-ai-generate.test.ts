@@ -33,6 +33,7 @@ import {
   getOutputTokenLimit,
   MODEL_TASKS,
   REASONING_EFFORTS,
+  type ReasoningEffort,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
@@ -1104,6 +1105,7 @@ describe("TanStack AI structured output generation", () => {
     const ceilingFor = (
       provider: "google" | "openai" | "openrouter",
       modelId: string,
+      reasoningEffort?: ReasoningEffort,
     ) => {
       const common = {
         modelId,
@@ -1117,6 +1119,7 @@ describe("TanStack AI structured output generation", () => {
                 modelId,
                 organizationId: null,
                 provider,
+                reasoningEffort,
                 task: "short-text",
               }),
               provider,
@@ -1128,6 +1131,7 @@ describe("TanStack AI structured output generation", () => {
                 modelId,
                 organizationId: null,
                 provider,
+                reasoningEffort,
                 task: "short-text",
               }),
               provider,
@@ -1139,6 +1143,7 @@ describe("TanStack AI structured output generation", () => {
                 modelId,
                 organizationId: null,
                 provider,
+                reasoningEffort,
                 task: "short-text",
               }),
               provider,
@@ -1168,6 +1173,17 @@ describe("TanStack AI structured output generation", () => {
 
     test("Gemini reserves its thinking level on top of the reply", () => {
       expect(ceilingFor("google", "gemini-3.8-flash")).toBe(SHORT_REPLY + 4096);
+    });
+
+    test("Gemini reserves the model-clamped effort for an XHIGH request", () => {
+      for (const modelId of ["gemini-4-neon", "gemini-4-hydrogen"]) {
+        expect(ceilingFor("google", modelId, "xhigh")).toBe(
+          SHORT_REPLY + 32_768,
+        );
+      }
+      expect(ceilingFor("google", "gemini-4-carbon", "xhigh")).toBe(
+        SHORT_REPLY + 16_384,
+      );
     });
 
     test("OpenRouter reserves the reasoning effort it sends", () => {
@@ -2748,6 +2764,12 @@ describe("model output that fails its schema", () => {
   }
 });
 
+const fallbackOrgAIConfig = {
+  providers: [{ provider: "openai", apiKey: "fixture-key" }],
+  overrideModels: null,
+  decision: null,
+} satisfies OrgAIConfig;
+
 describe("a structured answer its schema rejects gets one repair turn", () => {
   const objectOptions = {
     admission: NO_ORGANIZATION_MODEL_DISPATCH,
@@ -2853,7 +2875,12 @@ describe("a structured answer its schema rejects gets one repair turn", () => {
     queueRun(objectRun({ answer: "ok", page: "three" }));
     queueRun(objectRun({ answer: "ok", page: "3" }));
 
-    const caught = await rejectionOf(generateObjectForTestModel(objectOptions));
+    const caught = await rejectionOf(
+      generateObjectForTestModel({
+        ...objectOptions,
+        orgAIConfig: fallbackOrgAIConfig,
+      }),
+    );
 
     // "3" is not converted to 3: the answer passes the schema or fails.
     expect(caught).toBeInstanceOf(ModelOutputInvalidError);
@@ -2965,16 +2992,11 @@ describe("a chat run a caller consumes itself", () => {
 
 describe("an unrepaired structured answer falls back once within the approved set", () => {
   const primaryModelId = BYOK_MODEL_OPTIONS.openai[0];
-  const orgAIConfig = {
-    providers: [{ provider: "openai", apiKey: "fixture-key" }],
-    overrideModels: null,
-    decision: null,
-  } satisfies OrgAIConfig;
   const options = {
     admission: NO_ORGANIZATION_MODEL_DISPATCH,
     organizationId: null,
     userId: null,
-    orgAIConfig,
+    orgAIConfig: fallbackOrgAIConfig,
     caching: noCaching,
     dataClass: "customer",
     managedAIResidency: "us",
@@ -3052,9 +3074,9 @@ describe("an unrepaired structured answer falls back once within the approved se
           organizationId,
           admission,
           orgAIConfig: {
-            ...orgAIConfig,
+            ...fallbackOrgAIConfig,
             providers: [
-              ...orgAIConfig.providers,
+              ...fallbackOrgAIConfig.providers,
               { provider: "google", apiKey: "fixture-google-key" },
             ],
           },

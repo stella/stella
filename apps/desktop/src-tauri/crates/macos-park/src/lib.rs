@@ -74,10 +74,12 @@ mod idle_sleep;
 #[cfg(target_os = "macos")]
 pub use idle_sleep::{IdleSleepAssertion, on_battery_power, prevent_idle_sleep};
 
+#[cfg(any(test, target_os = "windows"))]
+mod vulkan_devices;
 #[cfg(target_os = "windows")]
 mod windows_vulkan;
 #[cfg(target_os = "windows")]
-pub use windows_vulkan::{VulkanVersion, vulkan_loader_version};
+pub use windows_vulkan::{VulkanVersion, vulkan_has_device, vulkan_loader_version};
 
 #[cfg(target_os = "windows")]
 mod windows_idle_sleep;

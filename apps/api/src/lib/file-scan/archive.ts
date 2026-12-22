@@ -34,10 +34,6 @@ import {
 } from "@stll/api-contract/file-scan-warnings";
 
 import type { Match, Scanner } from "@/api/lib/file-scan/scanner";
-import type {
-  PatternOccurrence,
-  WindowedRuleSet,
-} from "@/api/lib/file-scan/yara";
 import {
   hasZipMagic,
   readZipIndex,
@@ -46,6 +42,36 @@ import {
 } from "@/api/lib/file-scan/zip";
 import type { ZipEntry } from "@/api/lib/file-scan/zip";
 import { isRecord } from "@/api/lib/type-guards";
+
+// A byte maps to one code unit, including malformed UTF-8. Offsets and
+// evidence lengths therefore refer to the original upload or archive window.
+export const byteString = (bytes: Uint8Array) =>
+  Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString(
+    "latin1",
+  );
+
+/** One occurrence of one rule pattern within a scanned window. */
+export type PatternOccurrence = {
+  rule: string;
+  pattern: string;
+  offset: number;
+  length: number;
+};
+
+/**
+ * The rule set split for content that is too large to scan in one buffer.
+ * `occurrences` finds presence or counts for each pattern of every rule in a window regardless of
+ * the rule's condition; `evaluate` then runs one rule's real condition over
+ * the occurrences collected for it.
+ */
+export type WindowedRuleSet = {
+  /** Longest match the engine reports; a longer one is never found at all. */
+  maxMatchBytes: number;
+  /** Rules whose condition counts occurrences, so every one must be kept. */
+  countingRules: ReadonlySet<string>;
+  occurrences: (window: Uint8Array) => PatternOccurrence[];
+  evaluate: (rule: string, evidence: Uint8Array) => Match | null;
+};
 
 export type ArchiveInspectionBudget = {
   /** Bytes of entry content scanned per window. */
@@ -404,7 +430,7 @@ const inspectArchive = async ({
     }
     const { entries } = zipIndex;
     if (
-      new Set(entries.map(({ name }) => name.toString("latin1"))).size !==
+      new Set(entries.map(({ name }) => byteString(name))).size !==
       entries.length
     ) {
       return refused("corrupt");

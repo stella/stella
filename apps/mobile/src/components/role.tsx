@@ -17,11 +17,16 @@ import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import type { ApiError } from "@/state/api-request";
 import { readMyRole, roleCan } from "@/state/role";
+import type { CurrentUserProfile, MemberIdentity } from "@/state/role";
 
 /** Where reading the person's role stands. */
 type RoleRead =
   | { readonly status: "loading" }
-  | { readonly status: "read"; readonly role: string }
+  | {
+      readonly status: "read";
+      readonly role: string;
+      readonly user: CurrentUserProfile | null;
+    }
   | { readonly status: "failed"; readonly error: ApiError };
 
 type RoleState = {
@@ -55,18 +60,25 @@ export const RoleProvider = ({ children }: React.PropsWithChildren) => {
     (
       readFor: AccessTokenSource,
       readOn: number,
-      role: Result<string, ApiError>,
+      identity: Result<MemberIdentity, ApiError>,
     ) => {
-      if (Result.isError(role) && role.error._tag === "SignedOutError") {
+      if (
+        Result.isError(identity) &&
+        identity.error._tag === "SignedOutError"
+      ) {
         end(readFor);
         return;
       }
       setSettled({
         source: readFor,
         attempt: readOn,
-        read: Result.isOk(role)
-          ? { status: "read", role: role.value }
-          : { status: "failed", error: role.error },
+        read: Result.isOk(identity)
+          ? {
+              status: "read",
+              role: identity.value.role,
+              user: identity.value.user,
+            }
+          : { status: "failed", error: identity.error },
       });
     },
   );
@@ -124,6 +136,12 @@ export const useCan = (permissions: PermissionInput): boolean => {
   );
 };
 
+/** The signed-in person's name, email and profile photo; null until read. */
+export const useCurrentUser = (): CurrentUserProfile | null => {
+  const state = use(RoleContext);
+  return state?.read.status === "read" ? state.read.user : null;
+};
+
 /**
  * Where changes are made, why they are missing when the role could not be
  * read, with a way to try again; nothing otherwise.
@@ -135,7 +153,7 @@ export const RoleFailureNotice = () => {
     return null;
   }
   return (
-    <View className="border-border bg-card gap-2 rounded-xl border p-3">
+    <View className="border-border bg-card mb-3 gap-2 rounded-xl border p-3">
       <Text variant="caption">{t("readFailed")}</Text>
       <Button
         className="self-start"

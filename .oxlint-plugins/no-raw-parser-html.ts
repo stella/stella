@@ -1,5 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { ESTree, Variable } from "@oxlint/plugins";
+import type { ESTree, Plugin, Variable } from "@oxlint/plugins";
 
 import type { AstNode, ScopeContext } from "./utils.ts";
 import {
@@ -517,7 +516,7 @@ class ParserHtmlProvenance {
   }
 }
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -635,4 +634,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

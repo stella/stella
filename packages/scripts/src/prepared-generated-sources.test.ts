@@ -21,6 +21,7 @@ import { createTestState } from "@stll/test-state";
 
 import { ciGeneratedFiles } from "./generated-file-inventory";
 import { TAILWIND_CLASS_CACHE } from "./generated-files";
+import { stagedEntries } from "./git-tracked-paths";
 import {
   generatedDirectoryFiles,
   generatedFileHash,
@@ -48,10 +49,6 @@ const fixture = () => {
     mkdirSync(path.dirname(destination), { recursive: true });
     writeFileSync(destination, bytes);
   };
-  write(
-    "node_modules/typescript6/package.json",
-    JSON.stringify({ version: "test-compiler" }),
-  );
   write(
     "node_modules/tsrs/package.json",
     JSON.stringify({ version: "test-tsrs" }),
@@ -119,17 +116,13 @@ const TAILWIND_SNAPSHOT = `${TAILWIND_CLASS_CACHE.directory}/${"a".repeat(32)}.j
 test("the identity names the compilers the generators run on", () => {
   const { root, manifest, write } = fixture();
   try {
-    expect(manifest.compilerVersion).toBe(
-      "typescript6@test-compiler tsrs@test-tsrs oxc-parser@test-oxc",
-    );
+    expect(manifest.compilerVersion).toBe("tsrs@test-tsrs oxc-parser@test-oxc");
     write(
       "node_modules/oxc-parser/package.json",
       JSON.stringify({ version: "next-oxc" }),
     );
     const upgraded = generatedInputIdentity(root);
-    expect(upgraded.compilerVersion).toBe(
-      "typescript6@test-compiler tsrs@test-tsrs oxc-parser@next-oxc",
-    );
+    expect(upgraded.compilerVersion).toBe("tsrs@test-tsrs oxc-parser@next-oxc");
     expect(upgraded.inputHash).not.toBe(manifest.inputHash);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -181,6 +174,7 @@ test("CLI runtime preparation preserves verified modules and generates npm catal
       "prepared-generated-sources.ts",
       "generated-file-inventory.ts",
       "generated-input-identity.ts",
+      "git-tracked-paths.ts",
       "child-exit-status.ts",
     ]) {
       write(
@@ -599,6 +593,7 @@ test("API runtime generation works with only packaged sources and rejects a root
       "packages/cli/src/capability-catalog-data.ts",
       "packages/scripts/src/prepared-generated-sources.ts",
       "packages/scripts/src/generated-input-identity.ts",
+      "packages/scripts/src/git-tracked-paths.ts",
       "packages/scripts/src/generated-files.ts",
       "packages/scripts/src/generated-file-inventory.ts",
       "packages/scripts/src/generated-output-cache.ts",
@@ -723,22 +718,16 @@ test("prepared input identities retain tracked directory, symlink and byte frami
         { cwd: root },
       ).exitCode,
     ).toBe(0);
-    const inventory = Bun.spawnSync(["git", "ls-files", "--stage", "-z"], {
-      cwd: root,
-    });
-    expect(inventory.exitCode).toBe(0);
+    const inventory = stagedEntries(root);
+    expect(inventory.map((entry) => entry.path)).toContain("submodule");
     const oracle = createSha256().update(
       JSON.stringify({
         bun: Bun.version,
-        compiler:
-          "typescript6@test-compiler tsrs@test-tsrs oxc-parser@test-oxc",
+        compiler: "tsrs@test-tsrs oxc-parser@test-oxc",
       }),
     );
     const generated = new Set<string>(ciGeneratedFiles(root));
-    for (const entry of inventory.stdout.toString().split("\0")) {
-      if (entry === "") {
-        continue;
-      }
+    for (const { record: entry } of inventory) {
       const separator = entry.indexOf("\t");
       expect(separator).toBeGreaterThan(0);
       const file = entry.slice(separator + 1);

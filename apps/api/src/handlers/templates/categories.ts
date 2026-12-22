@@ -5,6 +5,7 @@ import * as v from "valibot";
 import type { Transaction } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDbError, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { templateCategories } from "@/api/db/schema";
 import { status } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -12,6 +13,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
+import { withCategorySlot } from "@/api/lib/db/category-creation";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   isTreeParentGuardError,
@@ -139,91 +141,62 @@ export const listTemplateCategoriesHandler = async ({
 // ── Create ──────────────────────────────────────────
 
 type CreateProps = {
-  scopedDb: ScopedDb;
+  safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   body: CreateBody;
   recordAuditEvent: AuditRecorder;
 };
 
-export const createTemplateCategoryHandler = async ({
-  scopedDb,
+export const createTemplateCategoryHandler = async function* ({
+  safeDb,
   organizationId,
   body,
   recordAuditEvent,
-}: CreateProps) => {
-  const parentId = body.parentId;
-  if (parentId) {
-    const parent = await scopedDb((tx) =>
-      tx.query.templateCategories.findFirst({
-        where: {
-          id: { eq: parentId },
-          organizationId: { eq: organizationId },
-        },
-        columns: { id: true },
-      }),
-    );
-
-    if (!parent) {
-      return status(404, {
-        message: "Parent category not found",
-      });
-    }
-  }
-
-  // Tree lock + count + insert in one transaction to
-  // prevent TOCTOU on the category limit.
-  return scopedDb(async (tx) => {
-    await lockTree(tx, {
+}: CreateProps) {
+  return yield* withCategorySlot(
+    {
+      safeDb,
+      organizationId,
       tree: "templateCategories",
-      scopeId: organizationId,
-    });
+      parentId: body.parentId,
+    },
+    async (tx) => {
+      const [inserted] = await tx
+        .insert(templateCategories)
+        .values({
+          id: createSafeId<"templateCategory">(),
+          organizationId,
+          parentId: body.parentId ?? null,
+          name: body.name,
+          description: body.description ?? null,
+        })
+        .returning({
+          id: templateCategories.id,
+          parentId: templateCategories.parentId,
+          name: templateCategories.name,
+          description: templateCategories.description,
+          sortOrder: templateCategories.sortOrder,
+          createdAt: templateCategories.createdAt,
+        });
 
-    const existingCount = await tx.$count(
-      templateCategories,
-      eq(templateCategories.organizationId, organizationId),
-    );
+      if (!inserted) {
+        panic("Failed to create template category");
+      }
 
-    if (existingCount >= LIMITS.templateCategoriesCount) {
-      return status(400, {
-        message: "Category limit reached",
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.CREATE,
+        resourceType: AUDIT_RESOURCE_TYPE.TEMPLATE,
+        resourceId: inserted.id,
+        metadata: {
+          kind: "template-category",
+          name: inserted.name,
+          parentId: inserted.parentId,
+        },
       });
-    }
 
-    const [inserted] = await tx
-      .insert(templateCategories)
-      .values({
-        id: createSafeId<"templateCategory">(),
-        organizationId,
-        parentId: body.parentId ?? null,
-        name: body.name,
-        description: body.description ?? null,
-      })
-      .returning({
-        id: templateCategories.id,
-        parentId: templateCategories.parentId,
-        name: templateCategories.name,
-        description: templateCategories.description,
-        sortOrder: templateCategories.sortOrder,
-        createdAt: templateCategories.createdAt,
-      });
-
-    if (!inserted) {
-      panic("Failed to create template category");
-    }
-
-    await recordAuditEvent(tx, {
-      action: AUDIT_ACTION.CREATE,
-      resourceType: AUDIT_RESOURCE_TYPE.TEMPLATE,
-      resourceId: inserted.id,
-      metadata: {
-        kind: "template-category",
-        name: inserted.name,
-        parentId: inserted.parentId,
-      },
-    });
-
-    return inserted;
-  });
+      return inserted;
+    },
+  );
 };
 
 // ── Update ──────────────────────────────────────────
@@ -408,22 +381,29 @@ export const deleteTemplateCategoryHandler = async ({
 
     // templates.categoryId FK has onDelete: "set null",
     // so no manual nullification needed.
-    await tx
+    const [deleted] = await tx
       .delete(templateCategories)
       .where(
         and(
           eq(templateCategories.id, categoryId),
           eq(templateCategories.organizationId, organizationId),
         ),
-      );
+      )
+      .returning({
+        id: templateCategories.id,
+        parentId: templateCategories.parentId,
+      });
+    if (!deleted || deleted.parentId !== existing.parentId) {
+      return panic("Template category changed while holding the tree lock");
+    }
 
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.DELETE,
       resourceType: AUDIT_RESOURCE_TYPE.TEMPLATE,
-      resourceId: categoryId,
+      resourceId: deleted.id,
       metadata: {
         kind: "template-category",
-        reparentedTo: existing.parentId ?? null,
+        reparentedTo: deleted.parentId,
       },
     });
 

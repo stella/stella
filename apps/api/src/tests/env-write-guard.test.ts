@@ -104,6 +104,60 @@ const openRouterLogs = async (createCaller: Reader) => {
   }
 };
 
+/**
+ * The request one OpenAI client sends, built with `options` the way an
+ * adapter builds it: its headers, and whether it logged the failed request.
+ */
+const openAIClientRequest = async (
+  createClient: Reader,
+  options: Record<string, unknown>,
+): Promise<{ headers: Headers; logged: boolean }> => {
+  const seen: Headers[] = [];
+  let logged = false;
+  const client = createClient({
+    baseURL: "https://openai.invalid/v1",
+    maxRetries: 0,
+    logger: {
+      debug: () => undefined,
+      info: () => {
+        logged = true;
+      },
+      warn: () => undefined,
+      error: () => undefined,
+    },
+    fetch: async (input: unknown, init?: RequestInit) => {
+      seen.push(
+        input instanceof Request ? input.headers : new Headers(init?.headers),
+      );
+      return await Promise.resolve(
+        new Response("{}", {
+          status: 500,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    },
+    ...options,
+  });
+  const create = callable(
+    fieldOf(fieldOf(fieldOf(client, "chat"), "completions"), "create"),
+    "an OpenAI client's chat completions",
+  );
+  await Promise.resolve(create({ model: "probe", messages: [] })).catch(
+    (error: unknown) => error,
+  );
+  return {
+    headers: seen.at(0) ?? panic("The OpenAI client sent no request"),
+    logged,
+  };
+};
+
+const PROBE_KEY = { apiKey: "probe" } as const;
+
+const openAIRequestHeader =
+  (name: string, options: Record<string, unknown>) =>
+  async (createClient: Reader) =>
+    (await openAIClientRequest(createClient, options)).headers.get(name);
+
 const PROBES = {
   CASE_LAW_EU_COMPLETION_ENABLED: {
     writes: FLAG_WRITES,
@@ -166,6 +220,32 @@ const PROBES = {
       fieldOf(createClient({ apiKey: "probe" }), "baseURL"),
     expected: ["https://first.invalid/v1", "https://second.invalid/v1"],
   },
+  OPENAI_API_KEY: {
+    writes: ["first-key", "second-key"],
+    read: openAIRequestHeader("authorization", {}),
+    expected: ["Bearer first-key", "Bearer second-key"],
+  },
+  OPENAI_CUSTOM_HEADERS: {
+    writes: ["x-probe: first", "x-probe: second"],
+    read: openAIRequestHeader("x-probe", PROBE_KEY),
+    expected: ["first", "second"],
+  },
+  OPENAI_LOG: {
+    writes: ["debug", "off"],
+    read: async (createClient) =>
+      (await openAIClientRequest(createClient, PROBE_KEY)).logged,
+    expected: [true, false],
+  },
+  OPENAI_ORG_ID: {
+    writes: ["org-first", "org-second"],
+    read: openAIRequestHeader("openai-organization", PROBE_KEY),
+    expected: ["org-first", "org-second"],
+  },
+  OPENAI_PROJECT_ID: {
+    writes: ["proj-first", "proj-second"],
+    read: openAIRequestHeader("openai-project", PROBE_KEY),
+    expected: ["proj-first", "proj-second"],
+  },
   OPENROUTER_DEBUG: {
     writes: ["1", ""],
     read: openRouterLogs,
@@ -185,17 +265,7 @@ const PROBES = {
     read: (reader) => reader(),
     expected: [[SOFT_LAW_PERMISSION_GATED_AUTHORITIES.at(0)], []],
   },
-  STELLA_OCR_PDF_FONT_PATH: {
-    writes: RUNTIME_PATHS,
-    read: (reader) => reader(),
-    expected: RUNTIME_PATHS,
-  },
   STELLA_WORKER_DIR: {
-    writes: RUNTIME_PATHS,
-    read: (reader) => reader(),
-    expected: RUNTIME_PATHS,
-  },
-  STELLA_YARA_RULES_DIR: {
     writes: RUNTIME_PATHS,
     read: (reader) => reader(),
     expected: RUNTIME_PATHS,

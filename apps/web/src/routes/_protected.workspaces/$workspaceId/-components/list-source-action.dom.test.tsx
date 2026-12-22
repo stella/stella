@@ -576,7 +576,7 @@ test("a server refusal preserves the draft, reports an error, and leaves sources
   expect(mounted.invalidation).not.toHaveBeenCalled();
   expect(mounted.created).toHaveLength(0);
 });
-test("overlapping source form submissions share one prepared version and replay key", async () => {
+test("overlapping source form submissions prepare and create the selected version once", async () => {
   answer();
   const respond = respondRequest;
   const release = Promise.withResolvers<undefined>();
@@ -608,20 +608,17 @@ test("overlapping source form submissions share one prepared version and replay 
     fireEvent.submit(form);
     release.resolve(undefined);
   });
-  await waitFor(() => expect(mounted.created).toHaveLength(2));
+  await waitFor(() => expect(mounted.created).toEqual([itemEntityId]));
   expect(requests.filter((request) => request.method === "GET")).toHaveLength(
     1,
   );
   const posts = requests.filter((request) => request.method === "POST");
-  expect(posts).toHaveLength(2);
-  const first = posts.at(0) ?? panic("First source request is required");
-  const second = posts.at(1) ?? panic("Overlapping source request is required");
-  expect(first.headers.get("Idempotency-Key")).toBeTruthy();
-  expect(second.headers.get("Idempotency-Key")).toBe(
-    first.headers.get("Idempotency-Key"),
-  );
-  expect(await second.json()).toEqual(await first.json());
+  expect(posts).toHaveLength(1);
+  const post = posts.at(0) ?? panic("Source request is required");
+  expect(post.headers.get("Idempotency-Key")).toBeTruthy();
+  expect(await post.json()).toMatchObject({ sourceEntityVersionId: versionId });
 });
+
 test("a refused document preparation can be retried without changing the draft", async () => {
   answer();
   const respond = respondRequest;
@@ -682,7 +679,14 @@ test("ambiguous source retries retain each intent's key and document version", a
   };
   const toast = spyOn(stellaToast, "add").mockReturnValue("source-toast");
   spies.push(toast);
-  const mounted = await mountAction();
+  const mounted = await mountAction({ showSources: true });
+  const sourcesKey = legalListSourcesOptions({
+    workspaceId,
+    listId,
+    itemEntityId,
+    viewer: principal,
+  }).queryKey;
+  const sources = () => mounted.client.getQueryData(sourcesKey)?.items;
   await openForm(mounted);
   await pickDocument(mounted, "Signed", "Signed agreement");
   const changeQuote = (value: string) => {
@@ -694,13 +698,29 @@ test("ambiguous source retries retain each intent's key and document version", a
   await save(mounted);
   await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
   expect(mounted.created).toHaveLength(0);
-  expect(mounted.invalidation).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(sources()).toMatchObject([
+      {
+        sourceEntityId: documentId,
+        sourceEntityVersionId: versionId,
+        quote: "First intent",
+      },
+    ]),
+  );
 
   changeQuote("Different intent");
   await save(mounted);
   await waitFor(() => expect(toast).toHaveBeenCalledTimes(2));
   expect(mounted.created).toHaveLength(0);
-  expect(mounted.invalidation).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(sources()).toMatchObject([
+      {
+        sourceEntityId: documentId,
+        sourceEntityVersionId: nextVersionId,
+        quote: "Different intent",
+      },
+    ]),
+  );
 
   changeQuote("First intent");
   await save(mounted);
@@ -722,9 +742,14 @@ test("ambiguous source retries retain each intent's key and document version", a
     quote: "Different intent",
     sourceEntityVersionId: nextVersionId,
   });
-  expect(requests.filter((request) => request.method === "GET")).toHaveLength(
-    2,
-  );
+  // Refreshing committed sources must not re-resolve the version of a replay.
+  expect(
+    requests.filter(
+      (request) =>
+        request.method === "GET" &&
+        new URL(request.url).pathname.includes("/entity/"),
+    ),
+  ).toHaveLength(2);
 
   // A completed attachment is a new intent if the form is opened again.
   await openForm(mounted);

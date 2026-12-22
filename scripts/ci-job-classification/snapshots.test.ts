@@ -3,12 +3,17 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import {
+  runIn,
+  unreachableBloblessClone,
+} from "../blobless-clone.test-support";
 import { checkJobClassification } from "../check-ci-job-classification";
 import { readDecisions, writeDecision } from "./decisions";
 import { generateClassification, readClassificationInputs } from "./generate";
@@ -538,4 +543,44 @@ test("nested composite actions retain the reusable workflow checkout mount", () 
   if (changedOrigin.isErr()) {
     expect(changedOrigin.error.message).toContain("origin mismatch");
   }
+});
+
+test("a retired supplier key is not reused, and an unreadable history is an error", () => {
+  const fixture = createFixture();
+  const sourcesFile = ".github/ci-job-classification-sources.json";
+  const current = readFileSync(path.join(fixture.root, sourcesFile), "utf-8");
+  write(fixture.root, sourcesFile, current.replace("supplier6", "supplier9"));
+  commit(fixture.root, "a later supplier");
+  write(fixture.root, sourcesFile, current);
+  const base = commit(fixture.root, "retire it");
+  const { clone, whileReachable } = unreachableBloblessClone(
+    path.dirname(fixture.root),
+    fixture.root,
+  );
+  const bump = () => {
+    write(clone, ".github/workflows/caller.yml", caller(fixture.newSha));
+    writeSnapshots({
+      root: clone,
+      sources: sources(fixture.source, fixture.newSha),
+      base,
+    });
+  };
+
+  expect(bump).toThrow(
+    `prefetch-comparison-objects.sh --history -- ${sourcesFile}`,
+  );
+  const prefetched = whileReachable(() =>
+    runIn(clone, [
+      "bash",
+      path.resolve(import.meta.dir, "../prefetch-comparison-objects.sh"),
+      "--history",
+      "--",
+      sourcesFile,
+    ]),
+  );
+  expect(prefetched.exitCode, prefetched.stderr).toBe(0);
+  bump();
+  expect(Object.keys(readClassificationInputs(clone).snapshots)).toEqual([
+    "supplier10",
+  ]);
 });

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { modifiedAndUntrackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { parseChangesetEntry } from "./changeset-entry";
 import {
   checkChangesetPackages,
@@ -64,14 +65,9 @@ const restoreState = async ({
   const artifactFile = path.join(directory, "artifacts.json");
   const zipFile = path.join(directory, "state.zip");
   await Bun.write(artifactFile, JSON.stringify(artifacts));
-  await Bun.write(
-    path.join(directory, "state.json"),
-    '{"consecutiveInconclusive":2}',
-  );
-  const zip = Bun.spawn(["zip", "-q", zipFile, "state.json"], {
-    cwd: directory,
+  await Bun.Archive.write(zipFile, {
+    "state.json": '{"consecutiveInconclusive":2}',
   });
-  expect(await zip.exited).toBe(0);
   const ghFile = path.join(directory, "gh");
   await Bun.write(
     ghFile,
@@ -305,15 +301,8 @@ fi
     new Response(child.stderr).text(),
     child.exited,
   ]);
-  const changed = Bun.spawn(
-    ["git", "ls-files", "--modified", "--others", "--exclude-standard"],
-    { cwd: directory, stdout: "pipe", stderr: "pipe" },
-  );
-  const changedFiles = (await new Response(changed.stdout).text())
-    .trim()
-    .split("\n")
-    .filter((file) => file !== "");
-  expect(await changed.exited).toBe(0);
+  const changedFiles = modifiedAndUntrackedPaths(directory);
+  expect(changedFiles).toBeArray();
   return {
     changedFiles,
     exitCode,

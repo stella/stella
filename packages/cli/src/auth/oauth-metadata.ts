@@ -43,12 +43,14 @@ const fetchCandidate = async (
     });
     return response.ok ? await response.json() : undefined;
   });
-  if (Result.isError(attempt) || attempt.value === undefined) {
-    return undefined;
+  if (Result.isOk(attempt) && attempt.value !== undefined) {
+    const parsed = v.safeParse(
+      authorizationServerMetadataSchema,
+      attempt.value,
+    );
+    return parsed.success ? parsed.output : undefined;
   }
-
-  const parsed = v.safeParse(authorizationServerMetadataSchema, attempt.value);
-  return parsed.success ? parsed.output : undefined;
+  return undefined;
 };
 
 /**

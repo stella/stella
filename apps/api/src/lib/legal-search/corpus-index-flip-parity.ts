@@ -1,3 +1,7 @@
+import { panic, Result, TaggedError } from "better-result";
+import { and, eq, or, type SQL, sql, type SQLWrapper } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+
 /**
  * What a corpus family would lose if readers moved from the generation that
  * serves it to another one, read exactly from PostgreSQL.
@@ -106,10 +110,7 @@
  * The other order, holding writers back for the whole walk, would pause every
  * projection writer for tens of minutes at 10 M states.
  */
-import { panic, Result, TaggedError } from "better-result";
-import { and, eq, or, type SQL, sql, type SQLWrapper } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
-
+import { pushEach } from "@stll/collections";
 import { declareFingerprintFields } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -1467,10 +1468,11 @@ const walkCoverage = async (
     tally.missing += page.value.missing;
     tally.uncovered += page.value.uncovered.length;
     if (tally.uncovered <= CORPUS_INDEX_FLIP_UNCOVERED_MAX) {
-      uncovered.push(...page.value.uncovered);
+      pushEach(uncovered, page.value.uncovered);
     }
-    sample.push(
-      ...page.value.sample.slice(
+    pushEach(
+      sample,
+      page.value.sample.slice(
         0,
         Math.max(0, CORPUS_INDEX_FLIP_SAMPLE_MAX - sample.length),
       ),

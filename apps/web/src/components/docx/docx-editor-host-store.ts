@@ -5,14 +5,19 @@
  * sweep timer.
  */
 
+import { Result } from "better-result";
 import { create } from "zustand";
 
 import { Temporal } from "@stll/time";
+
+import { getAnalytics } from "@/lib/analytics/provider";
+import { detached } from "@/lib/detached";
 
 import {
   claimDocxEditorSlot,
   DOCX_EDITOR_RELEASE_GRACE_MS,
   EMPTY_DOCX_EDITOR_REGISTRY,
+  finishDocxEditorRelease,
   nextDocxEditorSweepAt,
   releaseDocxEditorSlot,
   selectMountedDocxEditorClaim,
@@ -20,6 +25,7 @@ import {
 } from "./docx-editor-host.logic";
 import type {
   DocxEditorClaim,
+  DocxEditorHostEntry,
   DocxEditorHostRegistry,
   DocxEditorSlotName,
 } from "./docx-editor-host.logic";
@@ -116,6 +122,63 @@ export const useDocxEditorHostStore = create<
   },
 }));
 
+const finishRelease = async (hostKey: string, entry: DocxEditorHostEntry) => {
+  const actions = entry.hostActionsRef.current;
+  // A slot released before the lazy editor loaded has no session to finish.
+  const result = await Result.tryPromise(async () =>
+    actions ? await actions.leave() : true,
+  );
+  useDocxEditorHostStore.setState((state) => {
+    const registry = finishDocxEditorRelease(state.registry, {
+      hostKey,
+      entry,
+      saved: Result.isOk(result) && result.value,
+    });
+    if (state.registry === registry) {
+      return state;
+    }
+    const { [hostKey]: _released, ...attachedSlots } = state.attachedSlots;
+    return { registry, attachedSlots };
+  });
+  if (Result.isError(result)) {
+    getAnalytics().captureError(result.error, {
+      fingerprintKey: "docx-editor-host:finish-release",
+      scope: { type: "handler", handlerId: "docx-editor-host.finish-release" },
+    });
+  }
+};
+
+export const retryDocxEditorRelease = async (hostKey: string) => {
+  const { registry } = useDocxEditorHostStore.getState();
+  const entry = registry[hostKey];
+  if (entry?.releasedAt !== "failed") {
+    return;
+  }
+  const retry = { ...entry, releasedAt: "finishing" } as const;
+  useDocxEditorHostStore.setState({
+    registry: { ...registry, [hostKey]: retry },
+  });
+  await finishRelease(hostKey, retry);
+};
+
+export const finishReleasedDocxEditors = async (now: number) => {
+  const pending: Promise<void>[] = [];
+  const before = useDocxEditorHostStore.getState().registry;
+  const registry = sweepDocxEditorRegistry(before, {
+    graceMs: DOCX_EDITOR_RELEASE_GRACE_MS,
+    now,
+  });
+  if (registry !== before) {
+    useDocxEditorHostStore.setState({ registry });
+    for (const [key, entry] of Object.entries(registry)) {
+      if (entry !== before[key] && entry.releasedAt === "finishing") {
+        pending.push(finishRelease(key, entry));
+      }
+    }
+  }
+  await Promise.all(pending);
+};
+
 let sweepTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** One timer for the whole registry, re-armed for the earliest deadline. */
@@ -135,23 +198,10 @@ const armSweep = () => {
     () => {
       sweepTimer = null;
       const now = Temporal.Now.instant().epochMilliseconds;
-      useDocxEditorHostStore.setState((state) => {
-        const registry = sweepDocxEditorRegistry(state.registry, {
-          graceMs: DOCX_EDITOR_RELEASE_GRACE_MS,
-          now,
-        });
-        if (registry === state.registry) {
-          return state;
-        }
-        return {
-          registry,
-          attachedSlots: Object.fromEntries(
-            Object.entries(state.attachedSlots).filter(
-              ([hostKey]) => hostKey in registry,
-            ),
-          ),
-        };
-      });
+      detached(
+        finishReleasedDocxEditors(now),
+        "docx-editor-host.finish-release",
+      );
       armSweep();
     },
     Math.max(0, due - Temporal.Now.instant().epochMilliseconds),

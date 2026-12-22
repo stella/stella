@@ -32,6 +32,7 @@ import {
   wordingCheckSchema,
   wordingDateSchema,
 } from "@stll/api-contract/legal-resolve";
+import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import { publicCountryUnavailableSchema } from "@stll/api-contract/public-country-capability";
 import { LEGISLATION_SEARCH_MATCH_TYPES } from "@stll/api-contract/search";
@@ -76,13 +77,17 @@ import {
   DECISION_READ_STATUS,
 } from "@/api/lib/case-law/decision-read-vocabulary";
 import {
+  MAX_QUOTATIONS,
+  provisionQuotationsSchema,
+  quotationSchema,
+} from "@/api/lib/case-law/provision-quotations";
+import {
   createPublicationProofFields,
   PUBLICATION_YEAR_DESCRIPTION,
   publicationCoverageBasisField,
 } from "@/api/lib/case-law/publication-coverage-contract";
 import { DECISION_QUERY_WARNING_CODES } from "@/api/lib/case-law/search-warnings";
 import { MANAGED_AI_RESIDENCIES } from "@/api/lib/chat/ai-data-policy";
-import { publicReadRunningFields } from "@/api/lib/chat/projection-fields";
 import {
   DOCUMENT_PROCESSING_FAILURE_CODE,
   DOCUMENT_PROCESSING_KIND,
@@ -104,7 +109,7 @@ import {
   SANCTIONS_SOURCE_IDS,
   SANCTIONS_UNAVAILABLE_REASONS,
 } from "@/api/lib/lists/sanctions/screening-vocabulary";
-import { SEARCH_PAGINATION_OUTCOME_SCHEMA } from "@/api/lib/search/pagination-outcome-projection";
+import { SEARCH_PAGINATION_OUTCOME_PROJECTION_SCHEMA } from "@/api/lib/search/pagination-outcome-projection";
 import {
   REFORMAT_NOTE_ITEM_KINDS,
   REFORMAT_NUMBERING_MODES,
@@ -1194,6 +1199,8 @@ export const LIST_PLAYBOOKS_DETAIL_PROJECTION = v.strictObject({
  */
 export const LIST_PLAYBOOKS_PROJECTION = v.strictObject({
   ...LIST_PLAYBOOKS_ROWS_PROJECTION.entries,
+  whenToUse: v.string(),
+  whenNotToUse: v.string(),
   items: v.array(
     v.strictObject({
       ...LIST_PLAYBOOKS_ROWS_PROJECTION.entries.items.item.entries,
@@ -1984,6 +1991,25 @@ const caseLawDecisionProjection = v.strictObject({
   language: v.optional(v.string()),
   // Publisher metadata less every value the fields beside it already state.
   metadata: v.optional(unenumeratedJson()),
+  // Chat attaches the selected branch to an object. Lift the target
+  // union to its quotation item so even the decision literal has an owner.
+  provisionQuotations: v.optional(
+    v.strictObject({
+      ...provisionQuotationsSchema.entries,
+      items: v.pipe(
+        v.array(
+          v.union(
+            quotationSchema.entries.target.options.map((target) =>
+              projectionBranch(
+                v.strictObject({ ...quotationSchema.entries, target }),
+              ),
+            ),
+          ),
+        ),
+        v.maxLength(MAX_QUOTATIONS),
+      ),
+    }),
+  ),
   publisherMetadataConflicts: v.optional(
     v.pipe(
       v.array(
@@ -2092,7 +2118,7 @@ const caseLawDecisionProjection = v.strictObject({
         v.pipe(
           v.string(),
           v.description(
-            "Pass as matches_cursor with the same query and section to read the next matches.",
+            "Pass as matches_cursor with the same single decision id, query, section and preferred_language to read the next matches.",
           ),
         ),
       ),
@@ -2302,51 +2328,53 @@ const amendmentCoverageAggregationFields = {
  * Newest validity window first, bounded by the versions page size: enough to
  * see which consolidations exist, not the whole amendment history.
  */
-const STATUTE_AMENDMENT_PAGE_PROJECTION = v.nullable(
-  v.strictObject({
-    items: v.array(
+const STATUTE_AMENDMENT_PAGE_PROJECTION = v.strictObject({
+  items: v.array(
+    v.strictObject({
+      publisherId: v.string(),
+      duplicatePublisherIds: v.array(v.string()),
+      amendingEli: v.string(),
+      amendingTitle: v.nullable(v.string()),
+      affectedAnchor: v.string(),
+      changeKind: v.picklist(LEGISLATION_AMENDMENT_CHANGE_KINDS),
+      effectiveDate: v.nullable(v.string()),
+      effectiveText: v.nullable(v.string()),
+      effective: amendmentResolvedEffectProjection,
+      observations: v.array(amendmentObservationProjection),
+    }),
+  ),
+  observedAt: v.nullable(v.string()),
+  coverage: v.variant("type", [
+    projectionBranch(v.strictObject({ type: v.literal("not-tracked") })),
+    projectionBranch(
       v.strictObject({
-        publisherId: v.string(),
-        duplicatePublisherIds: v.array(v.string()),
-        amendingEli: v.string(),
-        amendingTitle: v.nullable(v.string()),
-        affectedAnchor: v.string(),
-        changeKind: v.picklist(LEGISLATION_AMENDMENT_CHANGE_KINDS),
-        effectiveDate: v.nullable(v.string()),
-        effectiveText: v.nullable(v.string()),
-        effective: amendmentResolvedEffectProjection,
-        observations: v.array(amendmentObservationProjection),
+        ...amendmentCoverageFields.complete,
+        ...amendmentCoverageAggregationFields,
       }),
     ),
-    observedAt: v.string(),
-    coverage: v.variant("type", [
-      projectionBranch(
-        v.strictObject({
-          ...amendmentCoverageFields.complete,
-          ...amendmentCoverageAggregationFields,
-        }),
-      ),
-      projectionBranch(
-        v.strictObject({
-          ...amendmentCoverageFields.partial,
-          ...amendmentCoverageAggregationFields,
-        }),
-      ),
-      projectionBranch(
-        v.strictObject({
-          ...amendmentCoverageFields["not-stated"],
-          ...amendmentCoverageAggregationFields,
-        }),
-      ),
-    ]),
-    truncated: v.boolean(),
-  }),
-);
+    projectionBranch(
+      v.strictObject({
+        ...amendmentCoverageFields.partial,
+        ...amendmentCoverageAggregationFields,
+      }),
+    ),
+    projectionBranch(
+      v.strictObject({
+        ...amendmentCoverageFields["not-stated"],
+        ...amendmentCoverageAggregationFields,
+      }),
+    ),
+  ]),
+  truncated: v.boolean(),
+});
 
 const STATUTE_VERSION_PROJECTION = v.strictObject({
   amendedBy: STATUTE_AMENDMENT_PAGE_PROJECTION,
   documentId: passthroughId(),
   resourceName: passthroughId(),
+  // The window says when the wording was on record; only the status says
+  // whether the version is in force.
+  status: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
   versionValidFrom: v.nullable(v.string()),
   versionValidTo: v.nullable(v.string()),
   ...statuteExpressionLabel,
@@ -2363,7 +2391,9 @@ export const SEARCH_LEGISLATION_PROJECTION = v.union([
     v.strictObject({
       // Opaque corpus-search cursor, base64url-encoded.
       nextCursor: v.nullable(passthroughId()),
-      paginationOutcome: v.optional(SEARCH_PAGINATION_OUTCOME_SCHEMA),
+      paginationOutcome: v.optional(
+        SEARCH_PAGINATION_OUTCOME_PROJECTION_SCHEMA,
+      ),
       results: v.array(
         v.strictObject({
           // The reader is primary when served; otherwise use the publisher.
@@ -2390,10 +2420,6 @@ export const SEARCH_LEGISLATION_PROJECTION = v.union([
       ),
       total: searchTotalProjection,
     }),
-  ),
-  // One query, so nothing has finished until everything has.
-  projectionBranch(
-    v.strictObject({ ...publicReadRunningFields, partial: v.null() }),
   ),
 ]);
 
@@ -2479,7 +2505,9 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
     versionValidFrom: v.nullable(v.string()),
     versionValidTo: v.nullable(v.string()),
     ...statuteExpressionLabel,
-    pendingChanges: STATUTE_AMENDMENT_PAGE_PROJECTION,
+    // Always a page; the declared type still admits the null released clients
+    // accept.
+    pendingChanges: v.nullable(STATUTE_AMENDMENT_PAGE_PROJECTION),
     versions: v.optional(v.array(STATUTE_VERSION_PROJECTION)),
   }),
 });
@@ -3292,9 +3320,18 @@ export const SAVE_PLAYBOOK_PROJECTION = v.strictObject({
   ),
 });
 
-/** run_playbook returns `{ runPropertyCount }`: an integer, no id. */
+/** Matched includes active and over-limit documents. Only started runs will generate new findings. */
 export const RUN_PLAYBOOK_PROJECTION = v.strictObject({
   runPropertyCount: v.number(),
+  documentsMatched: v.number(),
+  reviewsStarted: v.number(),
+  skipped: v.strictObject({
+    notDocx: v.number(),
+    unclassified: v.number(),
+    typeMismatch: v.number(),
+    activeReview: v.number(),
+    overLimit: v.number(),
+  }),
 });
 
 /**

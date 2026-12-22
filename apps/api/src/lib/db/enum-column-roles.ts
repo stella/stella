@@ -36,6 +36,10 @@ export const ENUM_COLUMN_ROLES = {
   agent_skill_citations: {
     kind: ATTRIBUTE,
   },
+  agent_skill_grants: {
+    grantee_type: ATTRIBUTE,
+    tier: ATTRIBUTE,
+  },
   agent_skills: {
     invocation: ATTRIBUTE,
     origin: ATTRIBUTE,
@@ -119,6 +123,9 @@ export const ENUM_COLUMN_ROLES = {
   },
   case_law_corpus_tombstones: {
     reason: ATTRIBUTE,
+  },
+  case_law_decision_aliases: {
+    pair_kind: ATTRIBUTE,
   },
   case_law_decision_citation_stats: {
     direction: ATTRIBUTE,
@@ -243,6 +250,11 @@ export const ENUM_COLUMN_ROLES = {
   chat_secrets: {
     decision: ATTRIBUTE,
   },
+  chat_subagent_runs: {
+    document_scope: ATTRIBUTE,
+    effort: ATTRIBUTE,
+    read_attribution: ATTRIBUTE,
+  },
   chat_threads: {
     chat_cloud_approvals: ATTRIBUTE,
     chat_reasoning_effort: ATTRIBUTE,
@@ -337,6 +349,9 @@ export const ENUM_COLUMN_ROLES = {
     pass_expectation: ATTRIBUTE,
     revoke_reason: ATTRIBUTE,
   },
+  corpus_index_route_date_walks: {
+    family: ATTRIBUTE,
+  },
   corpus_index_route_seedings: {
     family: ATTRIBUTE,
   },
@@ -374,6 +389,7 @@ export const ENUM_COLUMN_ROLES = {
   desktop_edit_sessions: {
     entity_feature_gate: ATTRIBUTE,
     file_type: ATTRIBUTE,
+    on_expiry: ATTRIBUTE,
   },
   desktop_runner_commands: {
     kind: ATTRIBUTE,
@@ -682,6 +698,7 @@ export const ENUM_COLUMN_ROLES = {
   },
   mcp_user_connections: {
     response_disposition: ATTRIBUTE,
+    write_policy: ATTRIBUTE,
   },
   mcp_web_handoff: {
     kind: ATTRIBUTE,

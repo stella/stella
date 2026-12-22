@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -98,7 +99,42 @@ const workspaceDirectories = (source: string): string[] => {
  * alike: a symlink to a lending node_modules directory would resolve them,
  * and every generator or bundler reading them, to the lending checkout.
  */
+const lockfilesDiffer = (source: string, target: string): boolean => {
+  const sourceLock = path.join(source, "bun.lock");
+  const targetLock = path.join(target, "bun.lock");
+  if (!existsSync(sourceLock) || !existsSync(targetLock)) {
+    return false;
+  }
+  return (
+    readFileSync(sourceLock, "utf-8") !== readFileSync(targetLock, "utf-8")
+  );
+};
+
 export const borrowDependencies = (source: string, target: string): void => {
+  // When target is a historical revision whose lockfile differs from source
+  // (e.g. a PR removed or replaced a dependency the base still imports),
+  // install target's own lockfile instead of borrowing source's node_modules.
+  if (lockfilesDiffer(source, target)) {
+    const installed = spawnSync(
+      "bun",
+      ["install", "--frozen-lockfile", "--ignore-scripts"],
+      {
+        cwd: target,
+        encoding: "utf-8",
+        timeout: 120_000,
+        maxBuffer: 16 * 1024 * 1024,
+      },
+    );
+    if (installed.error) {
+      panic(`bun install in ${target} failed: ${installed.error.message}`);
+    }
+    if (installed.status !== 0) {
+      panic(
+        `bun install in ${target} exited with ${String(installed.status)}: ${installed.stderr}`,
+      );
+    }
+    return;
+  }
   lendModules(
     path.join(source, "node_modules"),
     path.join(target, "node_modules"),

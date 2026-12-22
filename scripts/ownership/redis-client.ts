@@ -31,11 +31,6 @@ export default {
           "Sealed file delivery grants, each expiring with its download link; an outage answers the issuing request and the link with a retryable unavailable error, and the file stays in storage.",
       },
       {
-        path: "apps/api/src/lib/legal-search/public-read-continuation-store.ts",
-        reason:
-          "Continuation leases and stored answers of public-law reads, all reproducible from the request; an outage trips a breaker and each read answers on its own task.",
-      },
-      {
         path: "apps/api/src/lib/admission-redis.ts",
         reason:
           "Admission clients check and periodically refresh the non-eviction policy before issuing coordination commands.",
@@ -204,6 +199,11 @@ export default {
         path: "apps/api/src/handlers/feedback/intake-guards.ts",
         reason:
           "TTL'd rate-limit counters; degrades to a per-process fallback map when Valkey is unreachable.",
+      },
+      {
+        path: "apps/api/src/lib/auth/access-observation.ts",
+        reason:
+          "Short-lived distinct matter counts for operator review. Outages drop observations and leave access decisions unchanged.",
       },
       {
         path: "apps/api/src/lib/security-canary.ts",

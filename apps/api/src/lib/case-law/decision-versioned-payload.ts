@@ -1,5 +1,7 @@
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+import { anyOf } from "@/api/db/predicates";
 import { publishedCaseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
@@ -79,8 +81,8 @@ export const readDecisionVersionedPayloads = async <
       and(
         // A decision whose text is not shown has no payload to serve.
         decisionTextShownSql(publishedCaseLawDecisions),
-        or(
-          ...versions.map((version) =>
+        anyOf(
+          versions.map((version) =>
             and(
               eq(publishedCaseLawDecisions.id, version.id),
               eq(

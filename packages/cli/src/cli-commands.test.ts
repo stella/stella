@@ -14,7 +14,7 @@ import { readCapabilityCatalog } from "./capability-catalog-data.js";
 import { parseCapabilityCatalog } from "./capability-catalog-load.js";
 import { MCP_CAPABILITY_CATALOG } from "./generated/mcp-contract.js";
 import { generatedToolAnnotations } from "./generated/tool-annotations.js";
-import { EXIT_CODES } from "./mcp-constants.js";
+import { EXIT_CODES, MAX_ALL_PAGES } from "./mcp-constants.js";
 import { validateFetchedToolsList } from "./registry-trust.js";
 import { sha256Hex } from "./sha256.js";
 
@@ -737,6 +737,132 @@ describe("list rendering and pagination (S4)", () => {
     expect(server.requests.at(0)?.params.name).toBe("list_matters");
   });
 
+  // Every way a page can end: more after it, the end of the results, or a
+  // stop that may have left results unread. Only the end says "no results".
+  const scanStop = { type: "truncated", reason: "scan_budget" } as const;
+  for (const { name, page, said, stopped } of [
+    {
+      name: "a cursor follows",
+      page: { nextCursor: "cur-2" },
+      said: "(no results on this page)",
+      stopped: false,
+    },
+    {
+      name: "a plain list ended",
+      page: { nextCursor: null },
+      said: "(no results)",
+      stopped: false,
+    },
+    {
+      name: "the search read everything",
+      page: {
+        nextCursor: null,
+        paginationOutcome: { type: "complete" },
+        pageReach: "reached",
+      },
+      said: "(no results)",
+      stopped: false,
+    },
+    {
+      name: "the search stopped on its budget",
+      page: { nextCursor: null, paginationOutcome: scanStop },
+      said: "(no results reached)",
+      stopped: true,
+    },
+    {
+      name: "the search fell short of the page",
+      page: {
+        nextCursor: null,
+        paginationOutcome: { type: "complete" },
+        pageReach: "scan_budget",
+      },
+      said: "(no results reached)",
+      stopped: true,
+    },
+  ]) {
+    test(`an empty page where ${name} prints ${said}`, async () => {
+      const server = startMockServer(() => ({
+        toolPayload: { matters: [], ...page },
+      }));
+      const result = await runCli({
+        args: ["matter", "list", "--table"],
+        url: server.url,
+        token: READ,
+      });
+      await server.stop();
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.trim()).toBe(said);
+      expect(result.stderr.includes("stopped:")).toBe(stopped);
+    });
+  }
+
+  for (const format of [["--table"], ["--json"], ["--output", "jsonl"]]) {
+    test(`a page of results the search stopped after says so (${format.join(" ")})`, async () => {
+      const server = startMockServer(() => ({
+        toolPayload: {
+          matters: [{ id: "m1" }],
+          nextCursor: null,
+          paginationOutcome: scanStop,
+        },
+      }));
+      const result = await runCli({
+        args: ["matter", "list", ...format],
+        url: server.url,
+        token: READ,
+      });
+      await server.stop();
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("m1");
+      expect(result.stderr).toContain("stopped:");
+    });
+  }
+
+  for (const format of [["--table"], ["--json"], ["--output", "jsonl"]]) {
+    test(`a full read the search stopped after says so (${format.join(" ")})`, async () => {
+      const server = startMockServer(() => ({
+        toolPayload: {
+          matters: [{ id: "m1", detail: { overview: {} } }],
+          nextCursor: null,
+          paginationOutcome: scanStop,
+        },
+      }));
+      const result = await runCli({
+        args: ["matter", "list", "--detail", "full", ...format],
+        url: server.url,
+        token: READ,
+      });
+      await server.stop();
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("m1");
+      expect(result.stderr).toContain("stopped:");
+    });
+  }
+
+  for (const format of [["--table"], ["--output", "jsonl"]]) {
+    test(`--all says when its last page stopped (${format.join(" ")})`, async () => {
+      const server = startMockServer((_req, index) =>
+        index === 0
+          ? { toolPayload: { matters: [{ id: "m1" }], nextCursor: "c1" } }
+          : {
+              toolPayload: {
+                matters: [{ id: "m2" }],
+                nextCursor: null,
+                paginationOutcome: scanStop,
+              },
+            },
+      );
+      const result = await runCli({
+        args: ["matter", "list", "--all", ...format],
+        url: server.url,
+        token: READ,
+      });
+      await server.stop();
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("m2");
+      expect(result.stderr).toContain("stopped:");
+    });
+  }
+
   test("matter list defaults to JSON off a TTY", async () => {
     const server = startMockServer(() => ({
       toolPayload: { matters: [{ id: "m1" }], nextCursor: null },
@@ -757,7 +883,13 @@ describe("list rendering and pagination (S4)", () => {
   test("--all follows cursors and merges pages", async () => {
     const server = startMockServer((_req, index) =>
       index === 0
-        ? { toolPayload: { matters: [{ id: "m1" }], nextCursor: "c1" } }
+        ? {
+            toolPayload: {
+              matters: [{ id: "m1" }],
+              nextCursor: "c1",
+              paginationOutcome: scanStop,
+            },
+          }
         : { toolPayload: { matters: [{ id: "m2" }], nextCursor: null } },
     );
     const result = await runCli({
@@ -768,10 +900,171 @@ describe("list rendering and pagination (S4)", () => {
     await server.stop();
     expect(result.exitCode).toBe(0);
     const output: { matters: unknown } = JSON.parse(result.stdout);
+    expect(result.stderr).not.toContain("stopped:");
     expect(output.matters).toEqual([{ id: "m1" }, { id: "m2" }]);
     expect(server.requests).toHaveLength(2);
     expect(server.requests.at(1)?.params.arguments?.["cursor"]).toBe("c1");
   });
+
+  test("--all keeps each phrasing's final outcome alongside first-page context", async () => {
+    const complete = { type: "complete" };
+    const contract = {
+      query: "contract",
+      queryUsed: "contract",
+      paginationOutcome: complete,
+      warnings: [],
+    };
+    const counts = {
+      allTerms: 1,
+      terms: [{ term: "contract", count: 1 }],
+      countType: "estimate",
+    };
+    const damages = {
+      query: "damages",
+      queryUsed: "damages",
+      paginationOutcome: complete,
+      warnings: [],
+    };
+    const server = startMockServer((_req, index) => ({
+      toolPayload: {
+        searches: [
+          index === 0 ? { ...contract, termDecisionCounts: counts } : contract,
+          { ...damages, paginationOutcome: index === 0 ? complete : scanStop },
+        ],
+        facets: index === 0 ? { year: [{ value: "2024", count: 2 }] } : null,
+        results: [{ decisionId: index === 0 ? "lease" : "award" }],
+        nextCursor: index === 0 ? "damages-2" : null,
+        paginationOutcome: index === 0 ? complete : scanStop,
+      },
+    }));
+    const result = await runCli({
+      args: [
+        "case-law",
+        "search",
+        "--country",
+        "CZE",
+        "--queries",
+        "contract",
+        "--queries",
+        "damages",
+        "--all",
+        "--json",
+      ],
+      url: server.url,
+      token: makeToken(["search"]),
+    });
+    await server.stop();
+    expect(result.exitCode).toBe(0);
+    expect(server.requests.at(1)?.params.arguments?.["cursor"]).toBe(
+      "damages-2",
+    );
+    expect(JSON.parse(result.stdout)).toEqual({
+      searches: [
+        { ...contract, termDecisionCounts: counts },
+        { ...damages, paginationOutcome: scanStop },
+      ],
+      facets: { year: [{ value: "2024", count: 2 }] },
+      results: [{ decisionId: "lease" }, { decisionId: "award" }],
+      nextCursor: null,
+      paginationOutcome: scanStop,
+    });
+  });
+
+  test.each([
+    { code: "phrasing_timed_out", reason: "time_budget" },
+    { code: "partial_matches_unread", reason: "partial_matches_budget" },
+  ])(
+    "--all clears $code and keeps notes and counts from a middle page",
+    async ({ code, reason }) => {
+      const complete = { type: "complete" };
+      const retry = { type: "truncated", reason };
+      const durable = { code: "filter_read", message: "Court filter applied" };
+      const query =
+        "náhrada škody při přepravě poškozeného stavebního materiálu";
+      const guidance = {
+        code: "many_required_terms",
+        message: "Narrow the query",
+      };
+      const recoveredCounts = {
+        allTerms: 1,
+        terms: [{ term: "škody", count: 4 }],
+        countType: "estimate",
+      };
+      const counts = {
+        allTerms: 1,
+        terms: [{ term: "smlouva", count: 1 }],
+        countType: "estimate",
+      };
+      const contract = {
+        query: "smlouva",
+        paginationOutcome: complete,
+        warnings: [],
+      };
+      const attempts = [
+        {
+          query,
+          paginationOutcome: retry,
+          warnings: [durable, { code, hint: "Follow nextCursor" }],
+        },
+        {
+          query,
+          paginationOutcome: complete,
+          termDecisionCounts: recoveredCounts,
+          warnings: [guidance],
+        },
+        { query, paginationOutcome: complete, warnings: [durable] },
+      ];
+      const server = startMockServer((_req, index) => ({
+        toolPayload: {
+          searches: [
+            index === 0
+              ? { ...contract, termDecisionCounts: counts }
+              : contract,
+            attempts.at(index) ?? panic("Unexpected search page"),
+          ],
+          results: [{ decisionId: `decision-${index}` }],
+          nextCursor: index < 2 ? `next-${index}` : null,
+          paginationOutcome: index === 0 ? retry : complete,
+        },
+      }));
+      const result = await runCli({
+        args: [
+          "case-law",
+          "search",
+          "--country",
+          "CZE",
+          "--queries",
+          "smlouva",
+          "--queries",
+          query,
+          "--all",
+          "--json",
+        ],
+        url: server.url,
+        token: makeToken(["search"]),
+      });
+      await server.stop();
+      expect(result.exitCode).toBe(0);
+      expect(JSON.parse(result.stdout)).toEqual({
+        searches: [
+          { ...contract, termDecisionCounts: counts },
+          {
+            query,
+            paginationOutcome: complete,
+            warnings: [durable, guidance],
+            termDecisionCounts: recoveredCounts,
+          },
+        ],
+        results: [
+          { decisionId: "decision-0" },
+          { decisionId: "decision-1" },
+          { decisionId: "decision-2" },
+        ],
+        nextCursor: null,
+        paginationOutcome: complete,
+      });
+    },
+  );
 
   test("--all stops at the page ceiling and prints a resume line, exit 0", async () => {
     const server = startMockServer(() => ({
@@ -786,6 +1079,112 @@ describe("list rendering and pagination (S4)", () => {
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain("--all truncated");
     expect(server.requests).toHaveLength(50);
+  });
+
+  for (const format of ["--table", "--json"]) {
+    test(`--all keeps the resume cursor at the page ceiling after empty pages (${format})`, async () => {
+      const server = startMockServer((_body, index) => ({
+        toolPayload:
+          index < MAX_ALL_PAGES
+            ? { matters: [], nextCursor: `page-${index + 2}` }
+            : { matters: [{ id: "lease" }], nextCursor: null },
+      }));
+      const result = await runCli({
+        args: ["matter", "list", "--all", format],
+        url: server.url,
+        token: READ,
+      });
+      await server.stop();
+      const resume = `page-${MAX_ALL_PAGES + 1}`;
+      expect(result.exitCode).toBe(0);
+      expect(server.requests).toHaveLength(MAX_ALL_PAGES);
+      expect(result.stderr).toContain("--all truncated");
+      expect(result.stderr).toContain(`resume with --cursor ${resume}`);
+      if (format === "--json") {
+        expect(JSON.parse(result.stdout)).toEqual({
+          matters: [],
+          nextCursor: resume,
+        });
+      } else {
+        expect(result.stdout.trim()).toBe("(no results on this page)");
+      }
+    });
+  }
+
+  test("--all bounds repeated partial-match stops at the page ceiling and preserves the retry cursor", async () => {
+    const stopped = { type: "truncated", reason: "partial_matches_budget" };
+    const searches = [
+      {
+        query: "contract damages",
+        paginationOutcome: stopped,
+        warnings: [
+          { code: "partial_matches_unread", hint: "Follow nextCursor" },
+        ],
+      },
+    ];
+    const server = startMockServer(() => ({
+      toolPayload: {
+        searches,
+        results: [],
+        paginationOutcome: stopped,
+        nextCursor: "partial-retry",
+      },
+    }));
+    const result = await runCli({
+      args: [
+        "case-law",
+        "search",
+        "--country",
+        "CZE",
+        "--queries",
+        "contract damages",
+        "--all",
+        "--json",
+      ],
+      url: server.url,
+      token: makeToken(["search"]),
+    });
+    await server.stop();
+    expect(result.exitCode).toBe(0);
+    expect(server.requests).toHaveLength(MAX_ALL_PAGES);
+    expect(result.stderr).toContain("stopped:");
+    expect(result.stderr).toContain("resume with --cursor partial-retry");
+    expect(JSON.parse(result.stdout)).toEqual({
+      searches,
+      results: [],
+      paginationOutcome: stopped,
+      nextCursor: "partial-retry",
+    });
+  });
+
+  test("--all preserves the next text window at the page ceiling in JSON", async () => {
+    const server = startMockServer((_body, index) => ({
+      toolPayload: {
+        statute: { text: "A", truncated: true },
+        nextCursor: `window-${index + 2}`,
+      },
+    }));
+    const result = await runCli({
+      args: [
+        "legislation",
+        "read",
+        "--eli",
+        "/eli/cz/sb/2012/89",
+        "--all",
+        "--json",
+      ],
+      url: server.url,
+      token: READ,
+    });
+    await server.stop();
+    expect(result.exitCode).toBe(0);
+    expect(server.requests).toHaveLength(MAX_ALL_PAGES);
+    const resume = `window-${MAX_ALL_PAGES + 1}`;
+    expect(result.stderr).toContain(`resume with --cursor ${resume}`);
+    expect(JSON.parse(result.stdout)).toEqual({
+      text: "A".repeat(MAX_ALL_PAGES),
+      nextCursor: resume,
+    });
   });
 
   test("a full read sends ids and detail and returns the page's one record", async () => {

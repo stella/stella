@@ -39,7 +39,10 @@ import {
 import type { ProvisionHistoryWalk } from "@/features/statutes/queries/provision-history";
 import { provisionHistoryWalkOptions } from "@/features/statutes/queries/provision-history";
 import type { PublicStatuteVersion } from "@/features/statutes/queries/statutes";
-import { ineligibleExpressionLabelKey } from "@/features/statutes/statute-expression";
+import {
+  ineligibleExpressionLabelKey,
+  isVersionInForce,
+} from "@/features/statutes/statute-expression";
 import {
   resolveStatuteDisplayStatus,
   STATUTE_STATUS_LABEL_KEYS,
@@ -199,7 +202,7 @@ const ProvisionVersionBody = ({
     );
   }
   const rows = buildProvisionVersionRows({ history: walk.data, versions });
-  const inForceId = inForceVersionId(versions);
+  const defaultId = defaultVersionId(versions);
   return (
     <ol className="relative py-1">
       <span
@@ -209,7 +212,7 @@ const ProvisionVersionBody = ({
       {rows.map((row) => (
         <ProvisionVersionRowItem
           currentVersionId={currentVersionId}
-          inForceId={inForceId}
+          defaultId={defaultId}
           key={rowKey(row)}
           onCompareWording={onCompareWording}
           onVersionChange={onVersionChange}
@@ -232,7 +235,8 @@ const isFutureVersion = (version: PublicStatuteVersion): boolean =>
     validFrom: version.versionValidFrom,
   }) === "future";
 
-const inForceVersionId = (
+/** The version a row opens by default; whether it is in force is its status. */
+const defaultVersionId = (
   versions: readonly PublicStatuteVersion[],
 ): string | null =>
   versions.find(
@@ -244,14 +248,14 @@ type RowItemProps = Pick<
   ProvisionVersionMenuProps,
   "currentVersionId" | "onCompareWording" | "onVersionChange" | "versions"
 > & {
-  inForceId: string | null;
+  defaultId: string | null;
   row: ProvisionVersionRow<PublicStatuteVersion>;
 };
 
 /** One row of the grouped list, by what the row holds. */
 const ProvisionVersionRowItem = ({
   currentVersionId,
-  inForceId,
+  defaultId,
   onCompareWording,
   onVersionChange,
   row,
@@ -266,7 +270,7 @@ const ProvisionVersionRowItem = ({
     case "unread":
       return (
         <VersionRow
-          inForce={row.version.id === inForceId}
+          inForce={isVersionInForce(row.version)}
           members={[row.version]}
           note={
             row.type === "unavailable"
@@ -287,7 +291,7 @@ const ProvisionVersionRowItem = ({
       }
       return (
         <VersionRow
-          inForce={row.members.some((member) => member.id === inForceId)}
+          inForce={row.members.some(isVersionInForce)}
           members={row.members}
           note={t("statutes.provisionAbsentVersions", {
             count: row.members.length,
@@ -296,7 +300,7 @@ const ProvisionVersionRowItem = ({
           selectedId={currentVersionId}
           target={
             runOpenTarget(row.members, {
-              inForceId,
+              defaultId,
               isFuture: isFutureVersion,
               selectedId: currentVersionId,
             }) ?? newest
@@ -312,7 +316,7 @@ const ProvisionVersionRowItem = ({
     }
     case "run": {
       const target = runOpenTarget(row.members, {
-        inForceId,
+        defaultId,
         isFuture: isFutureVersion,
         selectedId: currentVersionId,
       });
@@ -364,7 +368,7 @@ const ProvisionVersionRowItem = ({
               </PopoverClose>
             ) : null
           }
-          inForce={row.members.some((member) => member.id === inForceId)}
+          inForce={row.members.some(isVersionInForce)}
           members={row.members}
           note={
             alsoFrom === null

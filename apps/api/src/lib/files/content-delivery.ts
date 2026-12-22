@@ -1,5 +1,4 @@
-import { AsyncLocalStorage } from "node:async_hooks";
-
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 export type ContentDelivery =
@@ -13,7 +12,7 @@ type DeliveryScope = {
   receipt: "pending" | "recorded";
 };
 
-const deliveryScope = new AsyncLocalStorage<DeliveryScope>();
+const deliveryScope = contextStore<DeliveryScope>("files.content-delivery");
 
 export const runWithContentDeliveryScope = <T>(
   declaration: ContentDelivery | undefined,

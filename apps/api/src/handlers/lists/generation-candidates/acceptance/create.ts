@@ -5,7 +5,7 @@ import * as v from "valibot";
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 
 import type { Transaction } from "@/api/db/root";
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
@@ -471,8 +471,9 @@ type FinalizeAcceptanceOptions = {
 
 /**
  * Under the run and candidate locks, copies the claimed sources onto the item
- * and marks the candidate accepted. Throws `HandlerError` to abort when the
- * claim is lost after the source rows were staged.
+ * and marks the candidate accepted. Answers with a `HandlerError`, which
+ * aborts the transaction, when the claim is lost after the source rows were
+ * staged.
  */
 const finalizeAcceptance = async ({
   body,
@@ -497,7 +498,7 @@ const finalizeAcceptance = async ({
       .for("update")
   ).at(0);
   if (!run) {
-    return { status: "conflict" as const };
+    return Result.ok({ status: "conflict" as const });
   }
   const liveCandidate = (
     await tx
@@ -521,13 +522,13 @@ const finalizeAcceptance = async ({
     liveCandidate?.status === "accepted" &&
     liveCandidate.acceptedEntityId === entityId
   ) {
-    return { status: "accepted" as const };
+    return Result.ok({ status: "accepted" as const });
   }
   if (
     liveCandidate?.status !== "accepting" ||
     liveCandidate.reservedEntityId !== entityId
   ) {
-    return { status: "conflict" as const };
+    return Result.ok({ status: "conflict" as const });
   }
   const liveSources = await tx
     .select({
@@ -558,7 +559,7 @@ const finalizeAcceptance = async ({
     liveSources.length !== claimedSourceIds.size ||
     liveSources.some((source) => !claimedSourceIds.has(source.id))
   ) {
-    return { status: "source-missing" as const };
+    return Result.ok({ status: "source-missing" as const });
   }
   const itemSources = liveSources.map((source) => ({
     id: createSafeId<"legalListItemSource">(),
@@ -649,12 +650,14 @@ const finalizeAcceptance = async ({
     )
     .returning({ id: legalListGenerationCandidates.id });
   if (!accepted.at(0)) {
-    // The item source rows were inserted just above, so returning here
-    // would commit sources for an item this candidate never accepted.
-    throw new HandlerError({
-      status: 409,
-      message: "Candidate claim was lost",
-    });
+    // The item source rows were inserted just above; the err rolls them back
+    // so no source outlives a candidate that never accepted this item.
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        message: "Candidate claim was lost",
+      }),
+    );
   }
   // After the candidate reads as accepted, so each edge names the
   // extraction run that proposed its passage.
@@ -679,7 +682,7 @@ const finalizeAcceptance = async ({
       entityId,
     },
   });
-  return { status: "accepted" as const };
+  return Result.ok({ status: "accepted" as const });
 };
 
 export const createAcceptGenerationCandidate = (
@@ -789,7 +792,7 @@ export const createAcceptGenerationCandidate = (
 
       const entityId = taskResult.value.entityId;
 
-      const finalizedResult = await abortableTx(
+      const finalizedResult = await resultTx(
         safeDb,
         async (tx) =>
           await finalizeAcceptance({
@@ -804,8 +807,8 @@ export const createAcceptGenerationCandidate = (
       );
       if (finalizedResult.isErr()) {
         // A lost claim aborts the transaction rather than committing the staged
-        // source rows, so it arrives as the thrown HandlerError; anything else is
-        // a database failure.
+        // source rows, so it arrives as its HandlerError; anything else is a
+        // database failure.
         if (HandlerError.is(finalizedResult.error)) {
           return await releaseLostClaim(scope, {
             entityId,

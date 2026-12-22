@@ -55,6 +55,7 @@ import {
   installRecordingAnalytics,
   installRecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
+import { settleSanctionsIndexBuilds } from "@/api/tests/helpers/sanctions-index-builds";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -320,6 +321,8 @@ const assertParity = async ({
 }: ParityOptions) => {
   // Separate caches ensure both access boundaries load the corpus themselves.
   const productCache = caches?.product ?? createSanctionsIndexCache();
+  // The product check screens a warm process's indexes.
+  await settleSanctionsIndexBuilds(productCache, { db: requestDb, now });
   const publicPool = caches?.public ?? benchmarkPool();
   const inProduct = (
     await runEntityCheckShared({
@@ -549,6 +552,13 @@ describe("public sanctions search parity", () => {
             reason: "load-failed",
           })),
         });
+        // The signed-in reader builds its own indexes despite the public
+        // reader's failure.
+        const productCache = createSanctionsIndexCache();
+        await settleSanctionsIndexBuilds(productCache, {
+          db: requestDb,
+          now: FRESH_NOW,
+        });
         const inProduct = (
           await screenSanctionsSubject({
             db: requestDb,
@@ -559,6 +569,7 @@ describe("public sanctions search parity", () => {
             },
             practiceJurisdictions: [],
             now: FRESH_NOW,
+            indexCache: productCache,
           })
         ).unwrap();
         expect(inProduct.status).toBe("clear");
@@ -937,9 +948,14 @@ describe("public sanctions search parity", () => {
               : {},
         }),
       );
-      // The worker answers "warming" until its background load of a new edition settles.
+      // Both answer at once while a new edition loads: the worker "warming",
+      // the index the edition it had (none on a cold start). Settle the load.
       const awaitWarmup = async () => {
         if (engine === "index") {
+          await settleSanctionsIndexBuilds(cache, {
+            db: publicDb,
+            now: FRESH_NOW,
+          });
           return;
         }
         const warming = await search("Ivan", "Sidorov");

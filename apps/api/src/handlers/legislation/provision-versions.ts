@@ -5,10 +5,12 @@ import type {
   LegislationWindowDisposition,
   LegislationWindowDispositionBasis,
 } from "@stll/api-contract/legislation-expression";
+import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { legislationDocumentStatusToday } from "@/api/lib/legal-search/legislation-current-version";
 import { legislationExpressionLabelColumns } from "@/api/lib/legal-search/legislation-expression-label";
 import {
   derivedAiLegislationSource,
@@ -38,6 +40,7 @@ export type LegislationProvisionVersion = {
   documentAst: unknown;
   versionValidFrom: string | null;
   versionValidTo: string | null;
+  documentStatus: LegislationDocumentStatus;
   expressionKind: LegislationExpressionKind;
   windowDisposition: LegislationWindowDisposition;
   windowDispositionBasis: LegislationWindowDispositionBasis | null;
@@ -79,6 +82,7 @@ export const readLegislationProvisionVersions = async ({
 
           versionValidFrom: legislationDocuments.versionValidFrom,
           versionValidTo: legislationDocuments.versionValidTo,
+          documentStatus: legislationDocumentStatusToday,
           ...legislationExpressionLabelColumns,
           allowsDerivedAi: derivedAiLegislationSource,
         })

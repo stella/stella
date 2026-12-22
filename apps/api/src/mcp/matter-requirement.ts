@@ -81,6 +81,7 @@ export const WRITE_TOOL_SCOPES = {
   save_clause: organization,
   save_playbook: organization,
   delete_clause: organization,
+  run_document_review: matter,
   run_playbook: matter,
   create_reader_annotation: organization,
   update_reader_annotation: organization,

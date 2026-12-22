@@ -9,6 +9,21 @@ const lint = async (lines: readonly string[]) =>
   });
 
 describe.serial("failed reads stay distinct from empty results", () => {
+  test("distinguishes database errors from absence before a lookup is consumed", async () => {
+    expect(
+      await lint([
+        "const a = async () => { const r = await safeDb(read); const value = r.isOk() ? r.value.at(0) : undefined; return use(value); };",
+        "const b = async () => { const r = await db.safeDb(read); return Result.isError(r) ? [] : r.value; };",
+        "const c = async () => { const r = await safeDb(read); return !Result.isOk(r) ? null : r.value; };",
+        "const d = async () => { const r = await safeDb(read); return !r.isErr() ? r.value : false; };",
+        "const e = async () => { const r = await safeDb(read); return r.isOk() ? r.value : unavailable(r.error); };",
+        "const f = async () => { const r = await safeDb(read); return (r) => r.isOk() ? r.value : undefined; };",
+        "const g = async () => { const r = parse(raw); return r.isOk() ? r.value : null; };",
+        "const h = async () => { const r = await safeDb(read); return r.isOk() ? null : unavailable(r.error); };",
+      ]),
+    ).toEqual([1, 2, 3, 4]);
+  });
+
   test("rejects catch clauses that return an empty value from a read", async () => {
     expect(
       await lint([
@@ -83,5 +98,21 @@ describe.serial("failed reads stay distinct from empty results", () => {
         },
       ),
     ).toEqual([2]);
+  });
+
+  test("catches negated isOk checks and wrapped catch handlers", async () => {
+    expect(
+      await lintSingleRule(
+        RULE,
+        [
+          "export async function readAll() {",
+          "  const r = await load();",
+          "  if (!r.isOk()) return [];",
+          "  await load().catch((() => []));",
+          "}",
+        ].join("\n"),
+        { sourcePath: "apps/api/src/handlers/example.ts" },
+      ),
+    ).toEqual([3, 4]);
   });
 });

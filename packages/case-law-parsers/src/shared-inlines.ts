@@ -1,4 +1,5 @@
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
+// parser-output-unchanged: pushEach moved to @stll/collections and preserves inline order.
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 // parser-output-unchanged: span styles are read only under the opt-in `parseSpanStyle` option, which only cz-nss passes and cz-nss bumps its own version; every other walk is unchanged.
 // parser-output-unchanged: note calls are read only under the opt-in `noteCall` option, which only us-courtlistener passes and us-courtlistener bumps its own version; every other walk is unchanged.
@@ -56,12 +57,15 @@ import {
   inlineStyleIsInlineBlock,
   inlineStyleIsItalic,
 } from "@stll/case-law-parsers/inline-style";
+// parser-output-unchanged: the only text that changes is a digit directly before fraction markup, which gains a space; registered replay fixtures hold none.
+import { createFractionSpacer } from "@stll/case-law-parsers/mixed-fraction";
 // parser-output-unchanged: the visible-text helpers moved unchanged to visible-html-text.ts so AST validation can reuse them without importing the parser module.
 import {
   EXCLUDED_HTML_SELECTOR,
   isExcludedHtmlTag,
   visibleHtmlText,
 } from "@stll/case-law-parsers/visible-html-text";
+import { pushEach } from "@stll/collections";
 import type * as cheerio from "@stll/html";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
 // parser-output-unchanged: imports the document AST from its package owner
@@ -199,6 +203,28 @@ export const walkInlines = (
   el: cheerio.Cheerio<AnyNode>,
   options: WalkInlinesOptions = {},
 ): Inline[] => {
+  // Follows the text appended, in whichever wrapper it stands.
+  const spacer = createFractionSpacer();
+  const append = (
+    target: Inline[],
+    text: string,
+    anonymized: boolean,
+  ): void => {
+    spacer.follow(text);
+    appendTextInline(target, text, anonymized);
+  };
+  const appendFractionGap = (
+    target: Inline[],
+    element: Element,
+    anonymized: boolean,
+  ): void => {
+    // A numerator kept as a superscript stays apart from the whole number, so
+    // its markup is not read.
+    if (!isSuperscriptElement($(element), options)) {
+      append(target, spacer.gapBefore(element), anonymized);
+    }
+  };
+
   const walk = (
     node: cheerio.Cheerio<AnyNode>,
     anonymized: boolean,
@@ -207,7 +233,7 @@ export const walkInlines = (
 
     node.contents().each((_, child) => {
       if (isText(child)) {
-        appendTextInline(inlines, $(child).text(), anonymized);
+        append(inlines, $(child).text(), anonymized);
         return;
       }
 
@@ -229,9 +255,9 @@ export const walkInlines = (
         const leading = /^\s+/u.exec(printed)?.at(0) ?? "";
         const afterLeading = printed.slice(leading.length);
         const trailing = afterLeading.slice(afterLeading.trimEnd().length);
-        appendTextInline(inlines, leading, anonymized);
+        append(inlines, leading, anonymized);
         inlines.push(anchor);
-        appendTextInline(inlines, trailing, anonymized);
+        append(inlines, trailing, anonymized);
         return;
       }
 
@@ -246,23 +272,26 @@ export const walkInlines = (
         if (plainTextOf(children).trim() !== "") {
           inlines.push({ type: "link", href: noteHref, children });
         } else {
-          inlines.push(...children);
+          pushEach(inlines, children);
         }
         return;
       }
 
       if (tag === "br") {
         inlines.push({ type: "line-break" });
+        spacer.follow("\n");
         return;
       }
 
       if (options.parseImgAlt && tag === "img") {
         const alt = $child.attr("alt")?.trim();
         if (alt) {
-          appendTextInline(inlines, alt, childAnon);
+          append(inlines, alt, childAnon);
         }
         return;
       }
+
+      appendFractionGap(inlines, child, anonymized);
 
       if (options.parseSpanStyle && tag === "span") {
         // Aspose spacer spans carry horizontal space rather than words:
@@ -285,7 +314,7 @@ export const walkInlines = (
               .toArray()
               .some((img) => ($(img).attr("alt") ?? "").trim() !== "");
           if (!innerText && !carriesAltText) {
-            appendTextInline(inlines, ASPOSE_SPACER_GAP, childAnon);
+            append(inlines, ASPOSE_SPACER_GAP, childAnon);
             return;
           }
         }
@@ -307,7 +336,7 @@ export const walkInlines = (
         } else if (isItalic) {
           inlines.push({ type: "italic", children });
         } else {
-          inlines.push(...children);
+          pushEach(inlines, children);
         }
         return;
       }
@@ -345,7 +374,7 @@ export const walkInlines = (
         if (href && children.length > 0) {
           inlines.push({ type: "link", href, children });
         } else if (children.length > 0) {
-          inlines.push(...children);
+          pushEach(inlines, children);
         }
         return;
       }
@@ -377,7 +406,7 @@ export const walkInlines = (
       }
 
       // Unwrap presentational wrappers.
-      inlines.push(...walk($child, childAnon));
+      pushEach(inlines, walk($child, childAnon));
     });
 
     return inlines;

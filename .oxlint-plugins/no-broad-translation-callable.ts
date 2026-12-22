@@ -16,7 +16,7 @@
 //   const keys = { title: "feature.title" } as const
 //     satisfies Record<string, TranslationKey>;          // data, not a callable
 
-import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import { resolveVariable } from "./utils.ts";
 
@@ -119,7 +119,7 @@ const isCanonicalTranslationKeyDerivation = (node): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-broad-translation-callable" },
   rules: {
     "no-broad-translation-callable": {
@@ -379,4 +379,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

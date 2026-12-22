@@ -1489,34 +1489,6 @@
   [role="button"]:not(:disabled) {
     cursor: pointer;
   }
-
-  /* pdfjs text layer - font size and transform rules required by pdfjs-dist TextLayer */
-  [data-text-layer] {
-    --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
-    --min-font-size-inv: calc(1 / var(--min-font-size));
-  }
-
-  [data-text-layer] > :not(.markedContent),
-  [data-text-layer] .markedContent span:not(.markedContent) {
-    --font-height: 0;
-    font-size: calc(var(--text-scale-factor) * var(--font-height));
-    --scale-x: 1;
-    --rotate: 0deg;
-    transform: rotate(var(--rotate)) scaleX(var(--scale-x))
-      scale(var(--min-font-size-inv));
-  }
-}
-
-/*
- * pdfjs-dist injects a measurement canvas into <body>.
- * Without this rule it contributes height and makes the
- * root document scrollable.
- */
-.hiddenCanvasElement {
-  position: fixed !important;
-  visibility: hidden !important;
-  width: 0 !important;
-  height: 0 !important;
 }
 
 /*

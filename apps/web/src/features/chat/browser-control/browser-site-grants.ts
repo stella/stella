@@ -1,5 +1,5 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { Result, TaggedError } from "better-result";
 
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
@@ -61,6 +61,10 @@ const readGrantedBrowserOrigins = async (): Promise<ReadonlySet<string>> => {
   return grantedBrowserOrigins(unwrapApiResponse(response).grants);
 };
 
+class ApprovalNoLongerActive extends TaggedError("ApprovalNoLongerActive")<{
+  message: string;
+}> {}
+
 const CREATE_OPERATION = "chat.browser-site-grants.create";
 
 /**
@@ -107,21 +111,46 @@ export const useBrowserSiteGrants = (enabled: boolean) => {
      * itself, so the write has no automation capability.
      */
     allow: async (origin: string) => {
-      const body = { url: origin };
-      const request = submit.prepare({ body, operation: CREATE_OPERATION });
-      await invokeAppOnlyWrite(CREATE_OPERATION, async () =>
-        unwrapApiResponse(
-          await api.chat["browser-site-grants"].post(body, request),
-        ),
-      );
-      if (key !== null) {
-        await queryClient.invalidateQueries({
-          queryKey: chatKeys.browserSiteGrants(
-            key.activeOrganizationId,
-            key.userId,
-          ),
-        });
+      const active = await Result.tryPromise({
+        try: async () => {
+          const replayed = await submit.run({
+            body: { url: origin },
+            operation: CREATE_OPERATION,
+            send: async (body, request) =>
+              await invokeAppOnlyWrite(CREATE_OPERATION, async () => {
+                const response = await api.chat["browser-site-grants"].post(
+                  body,
+                  request,
+                );
+                unwrapApiResponse(response);
+                return response.headers.get("Idempotency-Replayed") === "true";
+              }),
+          });
+          if (key !== null) {
+            await queryClient.invalidateQueries({
+              queryKey: chatKeys.browserSiteGrants(
+                key.activeOrganizationId,
+                key.userId,
+              ),
+            });
+          }
+          // A receipt predates a possible revocation. Retire that intent, but
+          // never silently issue a second grant after the user revoked it.
+          return !replayed || (await readGrantedBrowserOrigins()).has(origin);
+        },
+        catch: (cause) => cause,
+      });
+      if (active.isErr()) {
+        return Result.err(active.error);
       }
+      if (!active.value) {
+        return Result.err(
+          new ApprovalNoLongerActive({
+            message: "Website approval is no longer active",
+          }),
+        );
+      }
+      return Result.ok();
     },
   };
 };

@@ -41,22 +41,37 @@ describe("MCP tool latency budgets", () => {
     ).toEqual([]);
   });
 
-  test("fails a search that waits out a ten-second dependency", () => {
+  test("fails a search that runs past its response deadline", () => {
     expect(
       judgeMcpToolLatency({
         toolName: "search_legislation",
-        elapsedMs: 10_500,
+        elapsedMs: 20_500,
       }),
     ).toEqual({
       toolName: "search_legislation",
-      elapsedMs: 10_500,
-      budgetMs: 8000,
+      elapsedMs: 20_500,
+      budgetMs: 20_000,
       overBudget: true,
     });
     expect(
       judgeMcpToolLatency({ toolName: "case_law_coverage", elapsedMs: 3100 })
         .overBudget,
     ).toBe(true);
+  });
+
+  test("fails a compatibility search that runs past its 25 s deadline", () => {
+    expect(
+      judgeMcpToolLatency({ toolName: "search", elapsedMs: 25_500 }),
+    ).toEqual({
+      toolName: "search",
+      elapsedMs: 25_500,
+      budgetMs: 25_000,
+      overBudget: true,
+    });
+    // It answers inside the call: no cursor resumes a search past it.
+    expect(MCP_TOOL_LATENCY_BUDGET_OVERRIDES.search.reason).not.toMatch(
+      /cursor/iu,
+    );
   });
 
   test("treats a call at its budget as within it", () => {

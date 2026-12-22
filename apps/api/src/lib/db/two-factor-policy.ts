@@ -36,7 +36,7 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { providerOfOrganization } from "@/api/lib/db/sso-access";
-import { readSessionTwoFactorCoverage } from "@/api/lib/db/two-factor-access";
+import { readTwoFactorAdministration } from "@/api/lib/db/two-factor-access";
 import { isMemberRole } from "@/api/lib/member-roles";
 import {
   hasMemberPermission,
@@ -247,18 +247,67 @@ const actorNotPermitted = () =>
     }),
   );
 
+type TwoFactorAdministrator = {
+  userId: SafeId<"user">;
+  sessionId: string | null;
+  memberRole: AuthorizedMemberRole;
+};
+
+type TwoFactorAdministrationOptions = {
+  clock: () => Date;
+  organizationId: SafeId<"organization">;
+  actor: TwoFactorAdministrator;
+  permissions: Parameters<typeof hasMemberPermission>[1];
+};
+
+// Administrative recovery changes the member's account even in organizations
+// where enrollment is optional. Decide coverage independently of that policy.
+const authorizeTwoFactorAdministration = async (
+  tx: Transaction,
+  { organizationId, actor, permissions, clock }: TwoFactorAdministrationOptions,
+) => {
+  const role = await lockPermittedActorRole(tx, {
+    organizationId,
+    userId: actor.userId,
+    memberRole: actor.memberRole,
+    permissions,
+  });
+  if (role === null) {
+    return actorNotPermitted();
+  }
+  const decision = await readTwoFactorAdministration(
+    tx,
+    {
+      organizationId,
+      userId: actor.userId,
+      sessionId: actor.sessionId,
+    },
+    clock(),
+  );
+  if (decision === "sign_in_required") {
+    return Result.err(
+      new TwoFactorPolicyError({
+        message: "Sign in again to continue.",
+        reason: TWO_FACTOR_SETTINGS_REFUSAL_CODE.signInRequired,
+      }),
+    );
+  }
+  if (decision !== "covered") {
+    return Result.err(
+      new TwoFactorPolicyError({
+        message:
+          "Set up two-factor authentication for your own account first, or sign in through your organization's SSO.",
+        reason: TWO_FACTOR_SETTINGS_REFUSAL_CODE.enablerNotCovered,
+      }),
+    );
+  }
+  return Result.ok(role);
+};
+
 type UpdateRequirementParams = {
   organizationId: SafeId<"organization">;
   requirement: OrganizationTwoFactorRequirement;
-  /**
-   * The administrator making the change, the session they make it from, and
-   * the authority the request was admitted with.
-   */
-  actor: {
-    userId: SafeId<"user">;
-    sessionId: string | null;
-    memberRole: AuthorizedMemberRole;
-  };
+  actor: TwoFactorAdministrator;
   /** Records the change in the organization's log, in the write's transaction. */
   recordAuditEvent: AuditRecorder;
 };
@@ -268,13 +317,6 @@ export type TwoFactorRequirementChange = {
   previousRequirement: OrganizationTwoFactorRequirement;
 };
 
-/**
- * Requires or lifts two-factor. Requiring it first asks whether the
- * administrator's own session would keep the organization once it is
- * required (the same decision every request makes), under the
- * organization's lock, so no administrator can lock themselves out by
- * switching it on. Lifting it never locks anyone out.
- */
 export const updateOrganizationTwoFactorRequirement = async (
   db: TwoFactorPolicyDb,
   {
@@ -283,6 +325,7 @@ export const updateOrganizationTwoFactorRequirement = async (
     actor,
     recordAuditEvent,
   }: UpdateRequirementParams,
+  clock: () => Date,
 ): Promise<Result<TwoFactorRequirementChange, TwoFactorPolicyError>> =>
   await withAggregateTransaction(db, async (tx) => {
     await withAggregateLock({
@@ -294,34 +337,18 @@ export const updateOrganizationTwoFactorRequirement = async (
       // admits, so holding the member rows below cannot deadlock with it.
       mode: "no key update",
     });
-    const actorRole = await lockPermittedActorRole(tx, {
+    const authorization = await authorizeTwoFactorAdministration(tx, {
+      clock,
       organizationId,
-      userId: actor.userId,
-      memberRole: actor.memberRole,
+      actor,
       permissions: { organizationSettings: ["update"] },
     });
-    if (actorRole === null) {
-      return actorNotPermitted();
+    if (Result.isError(authorization)) {
+      return Result.err(authorization.error);
     }
     const current = await readRequirement(tx, organizationId);
     const previousRequirement =
       current ?? DEFAULT_ORGANIZATION_TWO_FACTOR_REQUIREMENT;
-    if (requirement === "required" && previousRequirement !== "required") {
-      const covered = await readSessionTwoFactorCoverage(tx, {
-        organizationId,
-        userId: actor.userId,
-        sessionId: actor.sessionId,
-      });
-      if (!covered) {
-        return Result.err(
-          new TwoFactorPolicyError({
-            message:
-              "Set up two-factor authentication for your own account, or sign in through the organization's SSO, before requiring it",
-            reason: TWO_FACTOR_SETTINGS_REFUSAL_CODE.enablerNotCovered,
-          }),
-        );
-      }
-    }
     if (current === undefined) {
       await tx
         .insert(organizationTwoFactorPolicy)
@@ -378,7 +405,7 @@ type ResetMemberTwoFactorParams = {
    * The administrator and the authority the request was admitted with; their
    * role is read again under the organization's lock.
    */
-  actor: { userId: SafeId<"user">; memberRole: AuthorizedMemberRole };
+  actor: TwoFactorAdministrator;
   /**
    * Ends every session, key and token of the account, locking its row first
    * (`revokeAllUserDurableCredentials`). Passed in so this module stays out
@@ -416,6 +443,7 @@ export const resetMemberTwoFactor = async (
     revokeCredentials,
     recordAuditEvent,
   }: ResetMemberTwoFactorParams,
+  clock: () => Date,
 ): Promise<Result<ResetMemberTwoFactorOutcome, TwoFactorPolicyError>> =>
   await withAggregateTransaction(db, async (tx) => {
     const memberNotFound = () =>
@@ -492,14 +520,14 @@ export const resetMemberTwoFactor = async (
         }),
       );
     }
-    const actorRole = await lockPermittedActorRole(tx, {
+    const authorization = await authorizeTwoFactorAdministration(tx, {
+      clock,
       organizationId,
-      userId: actor.userId,
-      memberRole: actor.memberRole,
+      actor,
       permissions: { member: ["update"] },
     });
-    if (actorRole === null) {
-      return actorNotPermitted();
+    if (Result.isError(authorization)) {
+      return Result.err(authorization.error);
     }
     // The member's role as it stands now: a promotion that commits first is
     // seen, and one still on its way waits for the reset.
@@ -508,13 +536,14 @@ export const resetMemberTwoFactor = async (
         tx,
         organizationId,
         userId: brandPersistedUserId(target.userId),
+        purpose: "target",
         mode: "share",
       })
     )?.role;
     if (targetRole === undefined) {
       return memberNotFound();
     }
-    const actorRank = roleRank(actorRole);
+    const actorRank = roleRank(authorization.value);
     const targetRank = roleRank(targetRole);
     if (actorRank === -1 || targetRank === -1 || targetRank < actorRank) {
       return Result.err(

@@ -3,7 +3,7 @@
 // stable application-owned constant. ProviderCallError and ModelRunError own
 // their fixed messages; callers must not supply one at all.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -110,7 +110,7 @@ const isTargetHandlerFile = (context) => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "provider-call-error-message" },
   rules: {
     "provider-call-error-message": {
@@ -157,29 +157,23 @@ export default eslintCompatPlugin({
               }
               return;
             }
-            const object = unwrapExpression(options);
+            const messageProperties = providerMessageProperties(
+              context,
+              options,
+            );
+            const effectiveMessage = messageProperties.at(-1);
             if (
-              object?.type !== "ObjectExpression" ||
-              !Array.isArray(object.properties)
+              effectiveMessage !== undefined &&
+              !isConstantMessage(context, effectiveMessage.value)
             ) {
-              return;
-            }
-            for (const property of object.properties) {
-              if (
-                isAstNode(property) &&
-                property.type === "Property" &&
-                getPropertyName(property.key) === "message" &&
-                !isConstantMessage(context, property.value)
-              ) {
-                context.report({
-                  node: property,
-                  messageId: "dynamicHandlerMessage",
-                });
-              }
+              context.report({
+                node: effectiveMessage,
+                messageId: "dynamicHandlerMessage",
+              });
             }
           },
         };
       },
     },
   },
-});
+} satisfies Plugin;

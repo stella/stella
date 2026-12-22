@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -17,7 +17,7 @@ const FROM_LABEL =
 const TO_LABEL =
   /(?:[."'](?:dateTo|to|auditLogsTo)["']|>\s*(?:To|Do)(?:\s+date)?\s*<|["']To date["'])/u;
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-hand-built-date-range-filter" },
   rules: {
     "no-hand-built-date-range-filter": {
@@ -112,4 +112,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

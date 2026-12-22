@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // A thread's turns are ordered by `chat_turns.ordinal`, the position the
 // database gives a turn under the thread's lock. A turn's start time
 // (`chat_turns.created_at`) is its transaction's start, so a transaction that
@@ -110,7 +110,7 @@ const calleeName = (callee: unknown): string | null => {
 
 const ORDERING_CALLS = new Set(["asc", "desc", "orderBy"]);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-chat-turn-time-order" },
   rules: {
     "no-chat-turn-time-order": {
@@ -188,4 +188,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

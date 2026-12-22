@@ -13,11 +13,7 @@ import type {
   ConnectConnectorOutput,
 } from "@stll/api-contract/chat-connector";
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
-import {
-  CHAT_QUEUE_ERROR_CODE,
-  QUEUED_MESSAGE_FILES_ON_REMOVE,
-  type QueuedMessageFilesOnRemove,
-} from "@stll/api-contract/chat-queue";
+import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import { requiresPerCallChatApproval } from "@stll/api-contract/chat-secret";
 import type { RequestSecretOutput } from "@stll/api-contract/chat-secret";
 import {
@@ -109,6 +105,7 @@ import type {
   UserMessageEditOutcome,
 } from "@/components/chat/user-message-edit.logic";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
+import type { DraftLetterhead } from "@/components/letterhead/draft-letterhead";
 import { queryView } from "@/lib/query-view.logic";
 import "@/components/chat/create-document-draft-inspector";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -126,6 +123,7 @@ import {
   enqueueChatMessage,
   moveQueuedChatMessage,
   pauseChatQueue,
+  type QueueRemoval,
   readQueuedChatMessage,
   removeQueuedChatMessage,
   resumeChatQueue,
@@ -231,6 +229,7 @@ import {
 } from "@/lib/knowledge/playbook-draft-view";
 import { knowledgeKeys, playbookDetailOptions } from "@/lib/knowledge/queries";
 import { toSafeId } from "@/lib/safe-id";
+import type { PropertyId } from "@/lib/types";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { downloadFile } from "@/lib/utils";
 import { createUuid } from "@/lib/uuid";
@@ -323,6 +322,7 @@ type FollowPlaybookSaveOptions = {
 const prepareCreateDocumentDraft = async (
   toolCallId: string,
   input: CreateDocumentInput,
+  letterhead: DraftLetterhead,
 ): Promise<PreparedCreateDocumentDraft | null> => {
   const fileName = buildCreateDocumentDownloadFileName(input.name);
   const prepared = await prepareCreateDocumentDraftBuffer({
@@ -346,8 +346,17 @@ const prepareCreateDocumentDraft = async (
         },
       });
       return null;
-    case "ready":
-      return { buffer: prepared.buffer, fileName };
+    case "ready": {
+      if (letterhead === null) {
+        return { buffer: prepared.buffer, fileName };
+      }
+      const authored = await letterhead(prepared.buffer);
+      if (Result.isError(authored)) {
+        const { error } = authored;
+        throw error;
+      }
+      return { buffer: authored.value, fileName };
+    }
     case "unavailable":
       return null;
     default:
@@ -356,12 +365,85 @@ const prepareCreateDocumentDraft = async (
   }
 };
 
+type UploadDocumentDraftOptions = {
+  draft: PreparedCreateDocumentDraft;
+  draftChatThreadId: string | null;
+  draftMessageId: string;
+  matterId: string;
+  propertyId: PropertyId;
+  threadRef: ChatThreadRef;
+  toolCallId: string;
+};
+
+const uploadDocumentDraft = async ({
+  draft,
+  draftChatThreadId,
+  draftMessageId,
+  matterId,
+  propertyId,
+  threadRef,
+  toolCallId,
+}: UploadDocumentDraftOptions) => {
+  const file = new File([new Uint8Array(draft.buffer)], draft.fileName, {
+    type: DOCX_MIME_TYPE,
+  });
+  const contentSha256Hex = await sha256Hex(draft.buffer);
+  const entitiesApi = api.entities({
+    workspaceId: toSafeId<"workspace">(matterId),
+  });
+
+  const response = await entitiesApi["upload-generated-document"].post({
+    file,
+    contentSha256Hex,
+    messageId: toSafeId<"chatMessage">(draftMessageId),
+    name: draft.fileName,
+    propertyId,
+    ...(draftChatThreadId === null
+      ? {}
+      : {
+          draftChatThreadId: toSafeId<"chatThread">(draftChatThreadId),
+        }),
+    threadId: toSafeId<"chatThread">(threadRef.threadId),
+    ...(threadRef.scope === "workspace"
+      ? {
+          threadWorkspaceId: toSafeId<"workspace">(threadRef.workspaceId),
+        }
+      : {}),
+    toolCallId,
+  });
+  if (response.error) {
+    throw toAPIError(response.error);
+  }
+  const created = response.data;
+  const fileName = created.fileName;
+  const href = entityReferenceHref({
+    entityId: created.entityId,
+    matterId,
+  });
+  return {
+    success: true,
+    fileName,
+    entityId: created.entityId,
+    fieldId: created.fieldId,
+    workspaceId: matterId,
+    entityRef: created.entityId,
+    matterRef: matterId,
+    href,
+    mention: `[${fileName}](${href})`,
+  } satisfies CreateDocumentMatterSuccess;
+};
+
 const downloadCreateDocumentDraft = async (
   toolCallId: string,
   input: CreateDocumentInput,
+  letterhead: DraftLetterhead,
 ) =>
   Result.tryPromise(async () => {
-    const draft = await prepareCreateDocumentDraft(toolCallId, input);
+    const draft = await prepareCreateDocumentDraft(
+      toolCallId,
+      input,
+      letterhead,
+    );
     if (draft === null) {
       return { status: "invalid-source" } as const;
     }
@@ -889,26 +971,19 @@ export const useChatSession = ({
   /** Remove queued message `id` at the `revision` this page read: one
    *  edited since stays queued (the server refuses the removal). */
   const removeFromQueue = useCallback(
-    async (
-      id: string,
-      {
-        files,
-        revision,
-      }: { files: QueuedMessageFilesOnRemove; revision: number },
-    ) => {
+    async (id: string, removal: QueueRemoval) => {
       removedHereRef.current.add(id);
       const removed = await Result.tryPromise(
         async () =>
           await removeQueuedChatMessage({
-            files,
+            removal,
             messageId: id,
-            revision,
             threadId: threadRef.threadId,
           }),
       );
       // Not removed here after all: if it leaves the queue later, the
       // server sent it.
-      if (Result.isError(removed)) {
+      if (Result.isError(removed) || removed.value === "unavailable") {
         removedHereRef.current.delete(id);
       }
       return readQueryResult(removed);
@@ -1463,7 +1538,7 @@ export const useChatSession = ({
         writeQueue(
           async () =>
             await removeFromQueue(id, {
-              files: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
+              type: "discard",
               revision: item.revision,
             }),
         ),
@@ -1500,19 +1575,17 @@ export const useChatSession = ({
             notifyUserError(whole.error, t("errors.actionFailed"));
             return;
           }
-          draftManager.restoreMessageDraftIntoThread(
-            threadRef,
-            composerDraftOfParts(whole.value.message.parts),
-          );
-          // At the revision put into the composer: one edited since stays.
-          // Its stored files stay too: the composer sends them again.
-          await writeQueue(
-            async () =>
-              await removeFromQueue(id, {
-                files: QUEUED_MESSAGE_FILES_ON_REMOVE.keep,
-                revision: whole.value.revision,
-              }),
-          );
+          await writeQueue(async () => {
+            const result = await removeFromQueue(id, {
+              type: "edit",
+              source: whole.value,
+              accept: (draft) =>
+                draftManager.restoreMessageDraftIntoThread(threadRef, draft),
+            });
+            if (result === "unavailable") {
+              stellaToast.info(t("chat.queue.editNeedsComposer"));
+            }
+          });
         })(),
         "use-chat-session.edit-queued-message",
       );
@@ -2268,6 +2341,7 @@ export const useChatSession = ({
         const downloadResult = await downloadCreateDocumentDraft(
           toolCallId,
           input,
+          destination.letterhead,
         );
         if (Result.isError(downloadResult)) {
           getAnalytics().captureError(downloadResult.error, {
@@ -2333,7 +2407,11 @@ export const useChatSession = ({
       });
       const draftChatThreadId = persistence.boundChatThreadId;
       const createResult = await Result.tryPromise(async () => {
-        const draft = await prepareCreateDocumentDraft(toolCallId, input);
+        const draft = await prepareCreateDocumentDraft(
+          toolCallId,
+          input,
+          destination.letterhead,
+        );
         if (draft === null) {
           throw new ClientOperationError({
             action: "prepare-create-document-draft",
@@ -2350,54 +2428,15 @@ export const useChatSession = ({
             message: "Destination matter has no file property",
           });
         }
-
-        const file = new File([new Uint8Array(draft.buffer)], draft.fileName, {
-          type: DOCX_MIME_TYPE,
-        });
-        const contentSha256Hex = await sha256Hex(draft.buffer);
-        const entitiesApi = api.entities({
-          workspaceId: toSafeId<"workspace">(matterId),
-        });
-
-        const response = await entitiesApi["upload-generated-document"].post({
-          file,
-          contentSha256Hex,
-          messageId: toSafeId<"chatMessage">(draftMessageId),
-          name: draft.fileName,
+        return await uploadDocumentDraft({
+          draft,
+          draftChatThreadId,
+          draftMessageId,
+          matterId,
           propertyId: fileProperty.id,
-          ...(draftChatThreadId === null
-            ? {}
-            : {
-                draftChatThreadId: toSafeId<"chatThread">(draftChatThreadId),
-              }),
-          threadId: toSafeId<"chatThread">(threadRef.threadId),
-          ...(threadRef.scope === "workspace"
-            ? {
-                threadWorkspaceId: toSafeId<"workspace">(threadRef.workspaceId),
-              }
-            : {}),
+          threadRef,
           toolCallId,
         });
-        if (response.error) {
-          throw toAPIError(response.error);
-        }
-        const created = response.data;
-        const fileName = created.fileName;
-        const href = entityReferenceHref({
-          entityId: created.entityId,
-          matterId,
-        });
-        return {
-          success: true,
-          fileName,
-          entityId: created.entityId,
-          fieldId: created.fieldId,
-          workspaceId: matterId,
-          entityRef: created.entityId,
-          matterRef: matterId,
-          href,
-          mention: `[${fileName}](${href})`,
-        } satisfies CreateDocumentMatterSuccess;
       });
 
       if (Result.isError(createResult)) {

@@ -1,0 +1,4 @@
+{
+  "add-column": "Adding text column write_policy with a constant default ('ask_before_writing') is a metadata-only operation in PostgreSQL 11+ with no table rewrite, bounded by a 1s lock timeout and 5s statement timeout.",
+  "add-constraint": "Adding mcp_user_connections_write_policy_check NOT VALID takes only a brief metadata lock without scanning rows; validation runs post-deploy in online migrations."
+}

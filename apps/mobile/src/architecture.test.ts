@@ -33,6 +33,7 @@ import {
   KEYBOARD_DICTATE_ROUTE,
   KEYBOARD_EXTENSION_FOLDER,
   KEYBOARD_SETUP_ROUTE,
+  KEYBOARD_SOURCES,
   keyboardStringsSwift,
   readKeyboardStrings,
   SHARE_EXTENSION_FOLDER,
@@ -43,6 +44,7 @@ import manifest from "../package.json" with { type: "json" };
 import { BAR_GLYPHS } from "./bar-glyphs.gen";
 import {
   KEYBOARD_HANDOFF_WINDOW_MS,
+  KEYBOARD_HAPTICS,
   KEYBOARD_LANGUAGES,
   KEYBOARD_LAYOUTS,
 } from "./state/keyboard-dictation";
@@ -350,9 +352,11 @@ describe("the app's builds", () => {
 
   test("the keyboard opens routes the app has, and reads only settings the config sets", () => {
     for (const route of [KEYBOARD_DICTATE_ROUTE, KEYBOARD_SETUP_ROUTE]) {
-      expect(existsSync(path.join(SOURCE_ROOT, "app", `${route}.tsx`))).toBe(
-        true,
-      );
+      expect(
+        [`${route}.tsx`, `${route}/index.tsx`].some((file) =>
+          existsSync(path.join(SOURCE_ROOT, "app", file)),
+        ),
+      ).toBe(true);
     }
     const extension = path.join(SOURCE_ROOT, "..", KEYBOARD_EXTENSION_FOLDER);
     const plist = readFileSync(
@@ -408,9 +412,15 @@ describe("the app's builds", () => {
     expect(
       [...(layouts ?? "").matchAll(/case (\w+)/gu)].map((match) => match[1]),
     ).toEqual([...KEYBOARD_LAYOUTS]);
+    const haptics = /enum KeyboardHapticsChoice[^{]*\{([^}]*)\}/u.exec(
+      bridge,
+    )?.[1];
+    expect(
+      [...(haptics ?? "").matchAll(/case (\w+)/gu)].map((match) => match[1]),
+    ).toEqual([...KEYBOARD_HAPTICS]);
   });
 
-  test("the keyboard types every Czech and Slovak letter, from either layout", () => {
+  test("every iOS layout can type its alphabet with taps and long presses", () => {
     const keys = readFileSync(
       path.join(
         SOURCE_ROOT,
@@ -424,8 +434,65 @@ describe("the app's builds", () => {
       keys.indexOf("static let accents"),
       keys.indexOf("static let symbols"),
     );
-    for (const letter of "ěščřžýáíéúůďťňäôľĺŕó") {
-      expect(accents).toContain(`"${letter}"`);
+    const alternatives = new Map<string, string>();
+    for (const [, base, options] of accents.matchAll(/"(.)": \[([^\]]+)\]/gu)) {
+      if (base && options) {
+        alternatives.set(base, options);
+      }
+    }
+    const segmenter = new Intl.Segmenter("und", { granularity: "grapheme" });
+    const characters = (text: string) =>
+      Array.from(segmenter.segment(text), ({ segment }) => segment);
+    const rows = new Map<string, string[]>();
+    for (const [, layouts, top, middle, bottom] of keys.matchAll(
+      /case ([.\w, ]+):\s*return \("([^"]+)", "([^"]+)", "([^"]+)"\)/gu,
+    )) {
+      if (!layouts || !top || !middle || !bottom) {
+        continue;
+      }
+      const letters = characters(top + middle + bottom);
+      expect(new Set(letters).size).toBe(letters.length);
+      for (const layout of layouts.split(", ")) {
+        rows.set(layout.slice(1), letters);
+      }
+    }
+    const latin = "abcdefghijklmnopqrstuvwxyz";
+    const centralEuropean = `${latin}ěščřžýáíéúůďťňäôľĺŕó`;
+    const alphabets = {
+      qwertz: centralEuropean,
+      qwerty: centralEuropean,
+      sk: centralEuropean,
+      de: `${latin}äöüß`,
+      fr: `${latin}àâæçéèêëîïôœùûüÿ`,
+      es: `${latin}áéíñóúü`,
+      it: `${latin}àèéìòù`,
+      pt: `${latin}áâãàçéêíóôõú`,
+      pl: `${latin}ąćęłńóśźż`,
+      tr: `${latin}çğıöşü`,
+      sv: `${latin}åäö`,
+      da: `${latin}æøå`,
+      no: `${latin}æøå`,
+      fi: `${latin}åäö`,
+      nl: latin,
+      ro: `${latin}ăâîșț`,
+      hu: `${latin}áéíóöőúüű`,
+      el: "αβγδεζηθικλμνξοπρσςτυφχψωάέήίόύώϊϋΐΰ",
+      ru: "абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+      uk: "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя",
+      ar: "ابتثجحخدذرزسشصضطظعغفقكلمنهويءأإآئؤةى",
+      he: "אבגדהוזחטיךכלםמןנסעףפץצקרשת",
+    } as const satisfies Record<(typeof KEYBOARD_LAYOUTS)[number], string>;
+    for (const layout of KEYBOARD_LAYOUTS) {
+      const typed = new Set<string>();
+      for (const letter of rows.get(layout) ?? []) {
+        typed.add(letter);
+        for (const option of alternatives.get(letter) ?? "") {
+          typed.add(option);
+        }
+      }
+      expect(
+        characters(alphabets[layout]).filter((letter) => !typed.has(letter)),
+      ).toEqual([]);
     }
   });
 
@@ -486,16 +553,34 @@ describe("the app's builds", () => {
         platformProjectRoot,
         projectRoot: path.join(SOURCE_ROOT, ".."),
       });
+      const emoji = path.join(
+        platformProjectRoot,
+        "StellaKeyboard",
+        "KeyboardEmoji.bundle",
+      );
+      for (const language of [...UI_LOCALES, ...KEYBOARD_LAYOUTS]) {
+        const code = language
+          .replace(/^qwertz$/u, "cs")
+          .replace(/^qwerty$/u, "en")
+          .replace(/-.+$/u, "");
+        expect(
+          readFileSync(path.join(emoji, `${code}.txt`), "utf-8"),
+        ).toContain("👍\t");
+      }
+      expect(readFileSync(path.join(emoji, "cs.txt"), "utf-8")).toContain(
+        "srdce",
+      );
+      expect(readFileSync(path.join(emoji, "LICENSE.txt"), "utf-8")).toContain(
+        "UNICODE LICENSE",
+      );
       expect(
         readdirSync(
           path.join(platformProjectRoot, "StellaKeyboard"),
         ).toSorted(),
       ).toEqual(
         [
-          "KeyboardDictationBridge.swift",
-          "KeyboardKeys.swift",
-          "KeyboardStrings.swift",
-          "KeyboardViewController.swift",
+          ...KEYBOARD_SOURCES,
+          "KeyboardEmoji.bundle",
           "StellaKeyboard-Info.plist",
           "StellaKeyboard.entitlements",
         ].toSorted(),
@@ -836,7 +921,6 @@ describe("native modules support Android by default", () => {
    */
   const APPLE_ONLY_MODULES = new Set([
     "dictation-device",
-    "document-files",
     "key-commands",
     "layout-metrics",
     "quick-dictation",

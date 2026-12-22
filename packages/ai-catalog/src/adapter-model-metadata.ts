@@ -88,6 +88,7 @@ export const COMBINED_TOOLS_AND_SCHEMA = {
     "openai/gpt-5.6-sol": true,
     "openai/gpt-5.6-terra": true,
     "openai/gpt-5.6-luna": true,
+    "google/gemini-helium": true,
     "google/gemini-4-neon": true,
     "google/gemini-4-hydrogen": true,
     "google/gemini-4-carbon": true,
@@ -103,6 +104,8 @@ export const COMBINED_TOOLS_AND_SCHEMA = {
     "anthropic/claude-sonnet-4.6": true,
     "openai/gpt-5.5": true,
     "openai/gpt-5.4-mini": true,
+    "mistralai/mistral-5-flash": true,
+    "mistralai/mistral-5-nano": true,
   },
 } as const satisfies {
   [TProvider in CombinedToolsAndSchemaProvider]: Record<
@@ -128,6 +131,7 @@ export const OPENROUTER_JSON_OBJECT_ONLY = {
   "openai/gpt-5.6-sol": false,
   "openai/gpt-5.6-terra": false,
   "openai/gpt-5.6-luna": false,
+  "google/gemini-helium": false,
   "google/gemini-4-neon": false,
   "google/gemini-4-hydrogen": false,
   "google/gemini-4-carbon": false,
@@ -143,6 +147,8 @@ export const OPENROUTER_JSON_OBJECT_ONLY = {
   "anthropic/claude-sonnet-4.6": false,
   "openai/gpt-5.5": false,
   "openai/gpt-5.4-mini": false,
+  "mistralai/mistral-5-flash": false,
+  "mistralai/mistral-5-nano": false,
 } as const satisfies Record<BYOKModelIdByProvider["openrouter"], boolean>;
 
 const OPENAI_MID_CONVERSATION_CHANNELS_BY_ID: Readonly<

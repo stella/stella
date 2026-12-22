@@ -22,6 +22,7 @@
 import path from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
 import {
   type Expression,
@@ -216,7 +217,7 @@ const scanTree = async (): Promise<SnapshotLiteral[]> => {
       seen.add(relativePath);
       const source = await Bun.file(path.join(REPO_ROOT, relativePath)).text();
       if (source.includes(SNAPSHOT_TYPE)) {
-        found.push(...findSnapshotLiterals(relativePath, source));
+        pushEach(found, findSnapshotLiterals(relativePath, source));
       }
     }
   }

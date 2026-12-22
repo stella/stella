@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -102,7 +102,7 @@ const guardedBefore = (context: RuleContext, host: AstNode) => {
   });
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-worker-database-login-posture" },
   rules: {
     "require-worker-database-login-posture": {
@@ -136,4 +136,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

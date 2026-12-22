@@ -230,7 +230,9 @@ const inspectManifest = ({ base, head }: ManifestPair): ManifestInspection => {
     if (runtime.status === "refuse") {
       return runtime;
     }
-    updates.push(...runtime.updates);
+    for (const item of runtime.updates) {
+      updates.push(item);
+    }
   }
   return { status: "eligible", entry: { packageName, updates } };
 };
@@ -295,7 +297,9 @@ const inspectCatalogInputs = (
         if (runtime.status === "refuse") {
           return runtime;
         }
-        updates.push(...runtime.updates);
+        for (const item of runtime.updates) {
+          updates.push(item);
+        }
       }
       return { status: "eligible", entry: { packageName, updates } };
     },

@@ -10,6 +10,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
+  trackedPaths,
+  unmergedEntries,
+} from "../packages/scripts/src/git-tracked-paths.ts";
+import {
   AGGREGATE_LOCK_BASELINE_PATH,
   parseAggregateLockBaseline,
 } from "./check-aggregate-locks.ts";
@@ -38,7 +42,7 @@ test("both inventory modes require conflicts to be resolved and staged before co
         path.join(import.meta.dir, "check-aggregate-locks.ts"),
         ...args,
       ],
-      { cwd, env },
+      { cwd, env, maxBuffer: 1024 * 1024 },
     );
   const file = "ledger entries.ts";
   const edit = (name: string) => {
@@ -68,11 +72,22 @@ test("both inventory modes require conflicts to be resolved and staged before co
     ["payments.ts", 1],
   ]);
 
-  const merge = Bun.spawnSync(["git", "merge", "incoming"], { cwd, env });
+  const merge = Bun.spawnSync(["git", "merge", "incoming"], {
+    cwd,
+    env,
+    maxBuffer: 1024 * 1024,
+  });
   expect(merge.exitCode).toBe(1);
   // The working copy is valid again, but Git still holds all three stages.
   writeFileSync(path.join(cwd, file), git("show", `HEAD:${file}`));
-  expect(git("ls-files", "-u").trim().split("\n")).toHaveLength(3);
+  const stages = unmergedEntries(cwd, { env });
+  expect(stages).toHaveLength(3);
+  expect(trackedPaths(cwd, { env, pathspecs: ["payments.ts"] })).toEqual([
+    "payments.ts",
+  ]);
+  expect(() => trackedPaths(cwd, { env })).toThrow(
+    `Unmerged paths: ${file}. Resolve and stage`,
+  );
   for (const args of [["--generate"], []]) {
     const result = inventory(...args);
     expect(result.exitCode).not.toBe(0);
@@ -80,4 +95,20 @@ test("both inventory modes require conflicts to be resolved and staged before co
       `Unmerged paths: ${file}. Resolve and stage them first, then re-run`,
     );
   }
+
+  const second = "receipts\tand\nfees.ts";
+  execFileSync("git", ["update-index", "-z", "--index-info"], {
+    cwd,
+    env,
+    input: stages
+      .map(({ mode, sha, stage }) => `${mode} ${sha} ${stage}\t${second}\0`)
+      .join(""),
+    maxBuffer: 1024 * 1024,
+  });
+  expect(unmergedEntries(cwd, { env })).toHaveLength(6);
+  expect(() => trackedPaths(cwd, { env })).toThrow(
+    `Unmerged paths: ${file}, ${second}. Resolve and stage`,
+  );
+  git("add", file);
+  expect(trackedPaths(cwd, { env, pathspecs: [file] })).toEqual([file]);
 });

@@ -7,6 +7,10 @@ export type CensusCapability =
   | {
       readonly type: "listing-enumerated";
       readonly unit: string;
+      readonly annualTotal?: {
+        readonly type: "unknown";
+        readonly reason: "incomplete-enumeration";
+      };
       readonly scopeStatus: "full-publisher" | "partial-publisher";
       readonly evidenceRef: string;
     }
@@ -84,6 +88,14 @@ export const CENSUS_CAPABILITIES = {
     evidenceRef:
       "apps/api/src/handlers/case-law/ingestion/adapters/pl-kio.research.md#completeness-census",
   },
+  "es-tc-boe": {
+    annualTotal: { type: "unknown", reason: "incomplete-enumeration" },
+    type: "listing-enumerated",
+    scopeStatus: "partial-publisher",
+    unit: "publisher listing identities",
+    evidenceRef:
+      "apps/api/src/handlers/case-law/ingestion/adapters/es-tc-boe.research.md#completeness-census",
+  },
   "pl-tk": {
     type: "listing-enumerated",
     scopeStatus: "full-publisher",
@@ -104,6 +116,13 @@ export const CENSUS_CAPABILITIES = {
     unit: "publisher listing identities",
     evidenceRef:
       "apps/api/src/handlers/case-law/ingestion/adapters/at-courts.research.md#completeness-census",
+  },
+  "it-constitutional": {
+    type: "listing-enumerated",
+    scopeStatus: "full-publisher",
+    unit: "publisher listing identities",
+    evidenceRef:
+      "apps/api/src/handlers/case-law/ingestion/adapters/it-constitutional.research.md#completeness-census",
   },
   "at-vfgh": {
     type: "listing-enumerated",

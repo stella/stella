@@ -1,5 +1,5 @@
 import { useCallback, useRef } from "react";
-import type { MouseEvent as ReactMouseEvent, RefObject } from "react";
+import type { RefObject } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -14,7 +14,6 @@ import {
   editSessionErrorDescriptionKey,
   getDocxEditBlockReason,
   isDocxEditorUnlocked,
-  shouldRequestEditFromMouseDown,
 } from "./docx-browser-editor.logic";
 import type {
   DocxEditModeResult,
@@ -26,8 +25,14 @@ import type { EditSessionState } from "./use-edit-session.logic";
 
 type UseDocxEditOpeningOptions = {
   canUnlock: boolean;
-  collaboration: DocxBrowserCollaboration;
-  compatibility: DocxCompatibility | null;
+  collaboration: Pick<
+    DocxBrowserCollaboration,
+    | "canEditCollaboratively"
+    | "collaborationEnabled"
+    | "isCollaborativeEditing"
+    | "requestCollaboration"
+  >;
+  compatibility: Pick<DocxCompatibility, "canSafelyEdit"> | null;
   editSession: EditSession;
   fieldId: string;
   isEditing: boolean;
@@ -203,10 +208,12 @@ export const useDocxEditOpening = ({
   ]);
 
   useExternalSyncEffect(() => {
-    if (!isEditing) {
+    // A locked preview can fail before the shell ever enters edit mode.
+    // Re-arm the next explicit unlock when error recovery returns it to idle.
+    if (!isEditing && state.status === "idle") {
       didOpenRef.current = false;
     }
-  }, [isEditing]);
+  }, [isEditing, state.status]);
 
   useDocxOpenErrorToast({ errorToastShownRef, onClose, resetError, state });
 
@@ -247,59 +254,19 @@ export const useDocxEditOpening = ({
     }
   };
 
-  const { handleLockedEditAttempt, handleReadonlySurfaceMouseDown } =
-    useDocxUnlockGestures({ canUnlock, handleUnlock, isUnlocked });
+  const handleLockedEditAttempt = () => {
+    if (!isUnlocked) {
+      handleUnlock();
+    }
+  };
 
   return {
     didOpenRef,
     handleLockedEditAttempt,
-    handleReadonlySurfaceMouseDown,
     isUnlocked,
     reopenReleasedSession,
     requestEditMode,
   };
-};
-
-type UseDocxUnlockGesturesOptions = {
-  canUnlock: boolean;
-  handleUnlock: () => void;
-  isUnlocked: boolean;
-};
-
-/** Unlocks the read-only document when the reader starts editing it. */
-const useDocxUnlockGestures = ({
-  canUnlock,
-  handleUnlock,
-  isUnlocked,
-}: UseDocxUnlockGesturesOptions) => {
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- this hook's one memo keeps it a hook, so the React Compiler compiles it
-  const handleLockedEditAttempt = useCallback(() => {
-    if (isUnlocked) {
-      return;
-    }
-    handleUnlock();
-  }, [handleUnlock, isUnlocked]);
-
-  const handleReadonlySurfaceMouseDown = (
-    event: ReactMouseEvent<HTMLDivElement>,
-  ) => {
-    const target = event.target;
-    const isToolbarTarget =
-      target instanceof Element && target.closest('[role="toolbar"]') !== null;
-    if (
-      !shouldRequestEditFromMouseDown({
-        canUnlock,
-        isEditing: isUnlocked,
-        isToolbarTarget,
-      })
-    ) {
-      return;
-    }
-
-    handleLockedEditAttempt();
-  };
-
-  return { handleLockedEditAttempt, handleReadonlySurfaceMouseDown };
 };
 
 type UseDocxOpenErrorToastOptions = {

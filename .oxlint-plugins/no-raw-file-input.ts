@@ -15,7 +15,7 @@
 //   <input type={inputType} />       (dynamic; the type system guards `Input`)
 //   document.createElement("input")  (how `openFilePicker` builds its own)
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isAstNode, jsxName } from "./utils.ts";
 
@@ -32,7 +32,7 @@ const jsxAttributeString = (value: unknown): string | null => {
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-file-input" },
   rules: {
     "no-raw-file-input": {
@@ -73,4 +73,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

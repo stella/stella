@@ -1,18 +1,3 @@
-// parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
-// parser-output-unchanged: [pl-kis] a comment names the publisher gate instead of its former interval; code and parsed output are unchanged.
-// parser-output-unchanged: [pl-kis] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
-// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
-// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
-// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
-// parser-output-unchanged: source-fields-pl: Additional publisher categories and inventory targets leave existing parsed decisions unchanged.
-// parser-output-unchanged: source-exclusion-contract: Publisher schemas, raw retention and coverage checks do not change parsed decision projections.
-// parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
-// parser-output-unchanged: Reconciliation exposes the existing totalHits count for the census; decision parsing and listed identities are unchanged.
-// parser-output-unchanged: imports ingestion bindings directly from their existing owner.
-// parser-output-unchanged: This change only redacts query parameters from error output and does not change parser output.
-// parser-output-unchanged: Fetched PDF bodies are retained independently of parsing; document parsing and eligibility are unchanged.
 import { panic, Result } from "better-result";
 
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
@@ -140,6 +125,23 @@ import {
 } from "./internal-helpers";
 import { buildPlainTextItem } from "./item-build";
 import { PL_KIS_METADATA_URL_SCHEMA } from "./pl-kis.metadata-urls";
+// parser-output-unchanged: [pl-kis] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
+// parser-output-unchanged: [pl-kis] a comment names the publisher gate instead of its former interval; code and parsed output are unchanged.
+// parser-output-unchanged: [pl-kis] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
+// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
+// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: source-fields-pl: Additional publisher categories and inventory targets leave existing parsed decisions unchanged.
+// parser-output-unchanged: source-exclusion-contract: Publisher schemas, raw retention and coverage checks do not change parsed decision projections.
+// parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
+// parser-output-unchanged: Reconciliation exposes the existing totalHits count for the census; decision parsing and listed identities are unchanged.
+// parser-output-unchanged: imports ingestion bindings directly from their existing owner.
+// parser-output-unchanged: This change only redacts query parameters from error output and does not change parser output.
+// parser-output-unchanged: Fetched PDF bodies are retained independently of parsing; document parsing and eligibility are unchanged.
+import { publisherCredit } from "./publisher-credits";
 import {
   inspectPublisherJson,
   readPublisherBytesPage,
@@ -1712,8 +1714,10 @@ export const assemblePlKisDecision = async ({
           ...(listingOnly
             ? { detailStatus: detailProblem ?? "document-empty" }
             : {}),
-          sourceAttribution:
-            "System Informacji Skarbowej EUREKA, Ministerstwo Finansów",
+          sourceAttribution: publisherCredit(
+            "kis",
+            listingOnly ? { type: "unmodified" } : { type: "adapted" },
+          ),
         },
         PL_KIS_METADATA_URL_SCHEMA,
       ),
@@ -2785,13 +2789,16 @@ const plKisTotalCount = async (
         "total",
         signal,
       ),
-    catch: errorTag,
+    catch: (error: unknown) => error,
   });
   if (Result.isError(listed)) {
-    return { type: "probe-failed", errorTag: listed.error };
+    return sourceTotalProbeFailed(errorTag(listed.error), listed.error);
   }
   return Result.isError(listed.value)
-    ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS)
+    ? sourceTotalProbeFailed(
+        SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS,
+        listed.value.error,
+      )
     : sourceTotalRead(listed.value.value.totalHits);
 };
 

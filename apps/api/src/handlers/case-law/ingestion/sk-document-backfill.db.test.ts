@@ -7,8 +7,7 @@
  *
  * Runs in the nightly Postgres job; skipped elsewhere.
  */
-
-import { PDF } from "@libpdf/core";
+import { panic, Result } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
@@ -16,7 +15,10 @@ import {
   ADAPTER_KEYS,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/case-law-consts";
+import { PUBLISHER_REFUSAL_BASE_HOLD_MS } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
+import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
@@ -24,6 +26,8 @@ import {
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
+import { DEFERRED_DOCUMENT_PROCESSORS } from "@/api/handlers/case-law/ingestion/adapters/deferred-document-processors";
+import { withPublisherGateFixture } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import type { SafeId } from "@/api/lib/branded-types";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
@@ -44,13 +48,22 @@ import {
   storeBackfilledDocument,
 } from "@/api/lib/legal-search/sk-document-backfill";
 import type {
+  DecisionDocumentOutcome,
   PendingDocument,
   SkDocumentRetentionCheck,
 } from "@/api/lib/legal-search/sk-document-backfill";
 import { SkDocumentNonPdfError } from "@/api/lib/legal-search/sk-document-fetch-diagnostics";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
+import {
+  elapsePublisherHold,
+  readDatabaseNowMs,
+  readStoredPublisherHold,
+} from "@/api/tests/helpers/publisher-hold";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 import { memorySkDocumentRawStorage } from "@/api/tests/helpers/sk-document-raw-storage";
+import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 /**
  * Wide enough to hold the whole queue on the migrated-but-unseeded
@@ -955,16 +968,16 @@ if (!databaseUrl || !runPostgresTests) {
         });
 
       test("buffered decisions use the claimed URL and metadata for every old response", async () => {
-        const pdf = PDF.create();
+        const pdf = new PdfFixture();
         pdf
           .addPage({ size: "letter" })
           .drawText("Current decision text", { x: 72, y: 720, size: 12 });
-        const bytes = await pdf.save();
-        const oldPdf = PDF.create();
+        const bytes = pdf.bytes();
+        const oldPdf = new PdfFixture();
         oldPdf
           .addPage({ size: "letter" })
           .drawText("Old decision text", { x: 72, y: 720, size: 12 });
-        const oldBytes = await oldPdf.save();
+        const oldBytes = oldPdf.bytes();
         const currentUrl = PUBLISHER_URL.replace("0b7e8a8e", "1b7e8a8e");
         for (const oldStatus of [200, 404]) {
           const label = `buffered-${oldStatus}`;
@@ -993,6 +1006,7 @@ if (!databaseUrl || !runPostgresTests) {
             .set({
               ...metadata,
               documentUrl: currentUrl,
+              metadata: { judge: "TEST", identifikacneCislo: "1234567890" },
               sourceHash: "source-v2",
             })
             .where(eq(caseLawDecisions.id, buffered.id));
@@ -1050,7 +1064,11 @@ if (!databaseUrl || !runPostgresTests) {
           });
           // The stored document is measured against the bytes it came from.
           expect(checked).toHaveLength(1);
-          expect(checked[0]?.decision.caseNumber).toBe(metadata.caseNumber);
+          expect(checked[0]?.decision).toMatchObject({
+            caseNumber: metadata.caseNumber,
+            judge: "TEST",
+            identifikacneCislo: "1234567890",
+          });
           expect(checked[0]?.pdfBytes).toEqual(new Uint8Array(bytes));
           expect(checked[0]?.blocks).toEqual(
             outcome.document.documentAst.blocks,
@@ -1072,7 +1090,7 @@ if (!databaseUrl || !runPostgresTests) {
         expect(outcome).toEqual({
           status: "parked",
           failure: DOCUMENT_FETCH_FAILURE.UNPARSEABLE,
-          detail: "UnrecoverableParseError",
+          detail: "UnreadableCourtPdfError",
         });
         const row = await readFetchState(id);
         expect(row?.documentFetchAttempts).toBe(MAX_DOCUMENT_FETCH_ATTEMPTS);
@@ -1206,6 +1224,209 @@ if (!databaseUrl || !runPostgresTests) {
 
         expect(await rejectionOf(outcome)).toBeInstanceOf(AdapterFetchError);
       });
+    });
+
+    describe("a refusal of the whole source", () => {
+      const heldSource = async () => {
+        const [source] = await db
+          .insert(caseLawSources)
+          .values({
+            adapterKey: `sk-drain-hold-${Bun.randomUUIDv7()}`,
+            name: "Document hold test",
+          })
+          .returning({ id: caseLawSources.id });
+        if (!source) {
+          throw new Error("expected source row");
+        }
+        probeSources.push(source.id);
+        return source.id;
+      };
+
+      /** The walk's own processor over a publisher that answers as told. */
+      const drainWith = async (
+        answer: () => Response,
+        run: (
+          drain: (
+            id: SafeId<"caseLawDecision">,
+          ) => Promise<Result<DecisionDocumentOutcome, unknown>>,
+          asked: () => number,
+        ) => Promise<void>,
+      ) => {
+        let asked = 0;
+        // What a turn stores is there for the next one.
+        const { storage: rawStorage } = memorySkDocumentRawStorage();
+        const { redis } = publisherGateRedisFixture(
+          () => Temporal.Now.instant().epochMilliseconds,
+        );
+        await withTestFetch(
+          asFetchMock(async () => {
+            asked += 1;
+            return await Promise.resolve(answer());
+          }),
+          async () => {
+            await run(
+              async (decisionId) =>
+                // A new gate for each turn: only the stored hold can stop it.
+                await withPublisherGateFixture(
+                  { redis: () => redis, sleep: async () => undefined },
+                  async () =>
+                    await DEFERRED_DOCUMENT_PROCESSORS[ADAPTER_KEYS.SK_COURTS]({
+                      rawStorage,
+                      decisionId,
+                      scopedDb,
+                      signal: new AbortController().signal,
+                    }),
+                ),
+              () => asked,
+            );
+          },
+        );
+      };
+
+      const pendingIn = async (
+        source: SafeId<"caseLawSource">,
+        label: string,
+      ) =>
+        await insertDecision({
+          caseNumber: `hold-${label}-${Bun.randomUUIDv7()}`,
+          fulltext: null,
+          documentUrl:
+            "https://obcan.justice.sk/content/public/item/0b7e8a8e-2f55-4b5a-9d5e-2f3f6d1c0a11",
+          sourceId: source,
+        });
+
+      const storedHold = async (source: SafeId<"caseLawSource">) =>
+        await readStoredPublisherHold({ db, sourceId: source });
+
+      /** The outcome a turn returned; a turn that failed fails the test. */
+      const outcomeOf = (
+        result: Result<DecisionDocumentOutcome, unknown>,
+      ): DecisionDocumentOutcome =>
+        Result.isOk(result)
+          ? result.value
+          : panic(`The turn failed: ${String(result.error)}`);
+
+      /** Let the document's own cooldown pass. */
+      const makeDue = async (id: SafeId<"caseLawDecision">) =>
+        await db
+          .update(caseLawDecisions)
+          .set({ documentFetchAttemptedAt: null })
+          .where(eq(caseLawDecisions.id, id));
+
+      test.each([401, 403, 451])(
+        "an HTTP %d for one document parks it after two and never holds the source",
+        async (status) => {
+          const source = await heldSource();
+          const refused = await pendingIn(source, "refused");
+          const next = await pendingIn(source, "next");
+          let answer: number = status;
+          await drainWith(
+            () => new Response(null, { status: answer }),
+            async (drain, asked) => {
+              // Not held, so the outcome reaches the walk, which backs off.
+              const unheld = {
+                status: "publisher-refused",
+                refusal: expect.any(AdapterFetchError),
+              } as const;
+              expect(outcomeOf(await drain(refused))).toEqual(unheld);
+              expect(await storedHold(source)).toBeUndefined();
+              expect(
+                (await readFetchState(refused))?.documentFetchAttempts,
+              ).toBe(MAX_DOCUMENT_FETCH_ATTEMPTS - 1);
+
+              answer = 404;
+              expect(outcomeOf(await drain(next))).toEqual({
+                status: "unavailable",
+              });
+              expect(asked()).toBe(2);
+
+              answer = status;
+              await makeDue(refused);
+              expect(outcomeOf(await drain(refused))).toEqual(unheld);
+              expect(
+                (await readFetchState(refused))?.documentFetchAttempts,
+              ).toBe(MAX_DOCUMENT_FETCH_ATTEMPTS);
+              expect(await storedHold(source)).toBeUndefined();
+            },
+          );
+        },
+      );
+
+      test.each([
+        {
+          refusal: "a 429 with Retry-After",
+          answer: () =>
+            new Response(null, {
+              status: 429,
+              headers: { "Retry-After": "7200" },
+            }),
+          holdMs: 7_200_000,
+        },
+        {
+          refusal: "a challenge page",
+          answer: () =>
+            new Response(
+              '<html><script src="/_Incapsula_Resource"></script></html>',
+              { headers: { "Content-Type": "text/html" } },
+            ),
+          holdMs: PUBLISHER_REFUSAL_BASE_HOLD_MS,
+        },
+      ])(
+        "$refusal stops the walk once, and parks its document after two",
+        async ({ answer, holdMs }) => {
+          const source = await heldSource();
+          const first = await pendingIn(source, "first");
+          const next = await pendingIn(source, "next");
+          const startedAt = await readDatabaseNowMs({ db, sourceId: source });
+          await drainWith(answer, async (drain, asked) => {
+            const refused = outcomeOf(await drain(first));
+            const untilMs =
+              (await storedHold(source)) ?? panic("The refusal stored no hold");
+            expect(untilMs).toBeGreaterThanOrEqual(startedAt + holdMs);
+            expect(untilMs).toBeLessThan(startedAt + holdMs + 60_000);
+            expect(refused).toEqual({ status: "publisher-held", untilMs });
+            expect(asked()).toBe(1);
+
+            expect(outcomeOf(await drain(next))).toEqual({
+              status: "publisher-held",
+              untilMs,
+            });
+            expect(asked()).toBe(1);
+            expect((await readFetchState(next))?.documentFetchAttempts).toBe(0);
+            expect((await readFetchState(first))?.documentFetchAttempts).toBe(
+              MAX_DOCUMENT_FETCH_ATTEMPTS - 1,
+            );
+
+            await elapsePublisherHold({ db, sourceId: source });
+            await makeDue(first);
+            expect(outcomeOf(await drain(first))).toMatchObject({
+              status: "publisher-held",
+            });
+            expect(asked()).toBe(2);
+            expect((await readFetchState(first))?.documentFetchAttempts).toBe(
+              MAX_DOCUMENT_FETCH_ATTEMPTS,
+            );
+          });
+        },
+      );
+
+      test.each([503, 408])(
+        "an HTTP %d is no refusal and holds nothing",
+        async (status) => {
+          const source = await heldSource();
+          const id = await pendingIn(source, "unreachable");
+          await drainWith(
+            () => new Response(null, { status }),
+            async (drain) => {
+              const result = await drain(id);
+              expect(Result.isError(result) && result.error).toBeInstanceOf(
+                AdapterFetchError,
+              );
+            },
+          );
+          expect(await storedHold(source)).toBeUndefined();
+        },
+      );
     });
   });
 }

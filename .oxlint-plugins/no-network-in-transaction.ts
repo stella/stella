@@ -2,7 +2,7 @@
 // callbacks. Holding a transaction open across remote I/O increases lock time
 // and makes database completion depend on an unrelated system.
 
-import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import { createNetworkCallDetector } from "./network-call.ts";
@@ -123,7 +123,7 @@ const getResultAwaitArgument = (node: unknown): unknown => {
     : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-network-in-transaction" },
   rules: {
     "no-network-in-transaction": {
@@ -193,4 +193,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

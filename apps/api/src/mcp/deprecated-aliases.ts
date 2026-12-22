@@ -6,6 +6,7 @@ import {
   MCP_ALIAS_ARRAY_ITEMS,
   mcpDeprecatedAliasesFor,
   mcpDeprecatedSingleReadFor,
+  mcpRetiredKeysFor,
 } from "@stll/api-contract/mcp-deprecated-aliases";
 import type {
   McpDeprecatedAlias,
@@ -239,7 +240,8 @@ const withAliasProperties = <TSchema extends object>(
 ): TSchema => {
   const aliases = mcpDeprecatedAliasesFor(toolName, side);
   const single = mcpDeprecatedSingleReadFor(toolName);
-  if (aliases.length === 0 && single === undefined) {
+  const retired = mcpRetiredKeysFor(toolName, side);
+  if (aliases.length === 0 && single === undefined && retired.length === 0) {
     return schema;
   }
   const cached = cache.get(schema);
@@ -247,6 +249,20 @@ const withAliasProperties = <TSchema extends object>(
     return cached;
   }
   const next = structuredClone(schema);
+  if (retired.length > 0) {
+    const topLevel: unknown = Reflect.get(next, "properties");
+    if (!isRecord(topLevel)) {
+      return panic(
+        `${toolName} lists no top-level properties for a retired key`,
+      );
+    }
+    for (const { key, schema: listed } of retired) {
+      if (key in topLevel) {
+        return panic(`${toolName} declares the retired key ${key} itself`);
+      }
+      topLevel[key] = structuredClone(listed);
+    }
+  }
   if (single !== undefined) {
     declareSingleRead(single, side, next, mcpOutputSchemaSource(schema));
   }

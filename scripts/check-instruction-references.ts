@@ -33,6 +33,11 @@ import { panic } from "better-result";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
+import { workingTreePaths } from "../packages/scripts/src/git-tracked-paths.ts";
+import { sourceLineNumber } from "./source-line-number.ts";
+
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const ALLOWLIST_PATH = "scripts/instruction-references-allowlist.json";
 const ROOT_PACKAGE = "package.json";
@@ -106,9 +111,6 @@ export type Repo = {
 };
 
 // --- Extraction -------------------------------------------------------------
-
-const lineAt = (text: string, offset: number): number =>
-  text.slice(0, offset).split("\n").length;
 
 const BACKTICK_SPAN = /`([^`\n]+)`/gu;
 // Hard-wrapped prose puts the specifier on the next line, so the export form
@@ -229,7 +231,7 @@ const extractReferences = (repo: Repo, text: string): Reference[] => {
     if (span === undefined) {
       continue;
     }
-    const line = lineAt(text, match.index);
+    const line = sourceLineNumber(text, match.index);
     const tokens = span.split(/\s+/u).filter(Boolean);
 
     for (const raw of tokens) {
@@ -274,7 +276,7 @@ const extractReferences = (repo: Repo, text: string): Reference[] => {
     }
     add({
       kind: "export",
-      line: lineAt(text, match.index),
+      line: sourceLineNumber(text, match.index),
       reference: name,
       specifier,
     });
@@ -641,18 +643,8 @@ export const applyAllowlist = (
 // Ignored local paths (the planning directory) never count as present, so
 // allowlisted references to them stay in use on any machine.
 const checkoutPaths = (): ReadonlySet<string> => {
-  const listed = Bun.spawnSync(
-    ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-    { cwd: REPO_ROOT, stdout: "pipe", stderr: "pipe" },
-  );
-  if (listed.exitCode !== 0) {
-    panic(`git ls-files failed: ${listed.stderr.toString()}`);
-  }
   const paths = new Set<string>();
-  for (const file of listed.stdout.toString().split("\0")) {
-    if (file === "") {
-      continue;
-    }
+  for (const file of workingTreePaths(REPO_ROOT)) {
     paths.add(file);
     for (let slash = file.indexOf("/"); slash !== -1;) {
       paths.add(file.slice(0, slash));
@@ -742,7 +734,7 @@ const runCheck = (): number => {
     if (text === undefined) {
       continue;
     }
-    found.push(...checkFile(repo, file, text));
+    pushEach(found, checkFile(repo, file, text));
   }
 
   const { problems, staleEntries } = applyAllowlist(found, readAllowlist(repo));

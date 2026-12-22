@@ -1,5 +1,5 @@
 import { useForm, useSelector } from "@tanstack/react-form";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
@@ -27,7 +27,7 @@ import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
   allExpensesQueryRoot,
@@ -35,6 +35,7 @@ import {
   allTimeEntriesQueryRoot,
 } from "@/lib/resource-query-roots.logic";
 import { schemaFormOptions } from "@/lib/schema";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 import type { invoiceByIdOptions } from "@/lib/workspaces/queries/invoices";
 
 type InvoiceLine = Awaited<
@@ -48,6 +49,76 @@ type InvoiceLineEditorProps = {
   currency: string;
   editable: boolean;
   onDirtyChange?: (lineId: string, dirty: boolean) => void;
+};
+
+type InvoiceLineWritesOptions = {
+  workspaceId: string;
+  invoiceId: string;
+  lineId: InvoiceLine["id"];
+};
+
+const useInvoiceLineWrites = ({
+  workspaceId,
+  invoiceId,
+  lineId,
+}: InvoiceLineWritesOptions) => {
+  const t = useTranslations();
+  const queryClient = useQueryClient();
+  // An invoice can bill several matters, each holding its own lists. Awaiting
+  // the refresh keeps the line locked until the saved values arrive: they
+  // remount this editor, which would drop an edit begun in between. Joining the
+  // fetch the resource mutation already started avoids a second request.
+  const refreshInvoice = async (_data: unknown, error: unknown) => {
+    if (error !== null && !isUnconfirmedWriteError(error)) {
+      return;
+    }
+    await Promise.all(
+      [
+        allInvoicesQueryRoot(),
+        allTimeEntriesQueryRoot(),
+        allExpensesQueryRoot(),
+      ].map(
+        async (queryKey) =>
+          await queryClient.invalidateQueries(
+            { queryKey },
+            { cancelRefetch: false },
+          ),
+      ),
+    );
+  };
+  const onError = (error: unknown) =>
+    notifyUserError(error, t("billing.failedToSave"));
+  const endpoint = api
+    .invoices({ workspaceId })({ invoiceId })
+    .lines({ lineId });
+  const update = useResourceMutation({
+    resource: { mutation: "updateInvoiceLine" },
+    mutationFn: async ({
+      body,
+    }: {
+      workspaceId: string;
+      body: Parameters<typeof endpoint.patch>[0];
+    }) =>
+      unwrapApiResponse(
+        await invokeCapability("invoices.lines.update", async (request) =>
+          endpoint.patch(body, request),
+        ),
+      ),
+    onSettled: refreshInvoice,
+    onError,
+  });
+  const remove = useResourceMutation({
+    resource: { mutation: "deleteInvoiceLine" },
+    mutationFn: async (_variables: { workspaceId: string }) =>
+      unwrapApiResponse(
+        await invokeCapability("invoices.lines.delete", async (request) =>
+          endpoint.delete({}, request),
+        ),
+      ),
+    onSettled: refreshInvoice,
+    onError,
+  });
+  return { update, remove };
 };
 
 export const InvoiceLineEditor = ({
@@ -64,36 +135,10 @@ export const InvoiceLineEditor = ({
   const t = useTranslations();
   const format = useFormatter();
   const locale = useFormattingLocale();
-  const queryClient = useQueryClient();
-  const invalidate = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: allInvoicesQueryRoot() }),
-      queryClient.invalidateQueries({ queryKey: allTimeEntriesQueryRoot() }),
-      queryClient.invalidateQueries({ queryKey: allExpensesQueryRoot() }),
-    ]);
-  };
-  const endpoint = api
-    .invoices({ workspaceId })({ invoiceId })
-    .lines({ lineId: line.id });
-  const reset = useMutation({
-    mutationFn: async () =>
-      unwrapApiResponse(
-        await invokeCapability("invoices.lines.update", async (request) =>
-          endpoint.patch({ resetToRecorded: true }, request),
-        ),
-      ),
-    onSuccess: invalidate,
-    onError: (error) => notifyUserError(error, t("billing.failedToSave")),
-  });
-  const remove = useMutation({
-    mutationFn: async () =>
-      unwrapApiResponse(
-        await invokeCapability("invoices.lines.delete", async (request) =>
-          endpoint.delete({}, request),
-        ),
-      ),
-    onSuccess: invalidate,
-    onError: (error) => notifyUserError(error, t("billing.failedToSave")),
+  const { update, remove } = useInvoiceLineWrites({
+    workspaceId,
+    invoiceId,
+    lineId: line.id,
   });
   const form = useForm(
     schemaFormOptions({
@@ -151,30 +196,21 @@ export const InvoiceLineEditor = ({
       },
       submitValues: "schema-output",
       onSubmit: async ({ value }) => {
-        const result = await invokeCapability(
-          "invoices.lines.update",
-          async (request) =>
-            endpoint.patch(
-              {
-                description: value.description,
-                ...(!isFlatFeeLine &&
-                quantityText(value.quantity) !== quantityText(line.quantity)
-                  ? { quantity: value.quantity }
-                  : {}),
-                ...(!isFlatFeeLine && value.unitPrice !== line.unitPrice
-                  ? {
-                      unitPriceMinor: value.unitPrice,
-                    }
-                  : {}),
-              },
-              request,
-            ),
-        );
-        if (result.error) {
-          notifyUserError(result.error, t("billing.failedToSave"));
-          return;
-        }
-        await invalidate();
+        await update.mutateAsync({
+          workspaceId,
+          body: {
+            description: value.description,
+            ...(!isFlatFeeLine &&
+            quantityText(value.quantity) !== quantityText(line.quantity)
+              ? { quantity: value.quantity }
+              : {}),
+            ...(!isFlatFeeLine && value.unitPrice !== line.unitPrice
+              ? {
+                  unitPriceMinor: value.unitPrice,
+                }
+              : {}),
+          },
+        });
       },
     }),
   );
@@ -187,7 +223,10 @@ export const InvoiceLineEditor = ({
         Math.abs(line.recordedNetAmount ?? line.netAmount));
   const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
   const isDirty = useSelector(form.store, (state) => !state.isDefaultValue);
-  const isBusy = isSubmitting || reset.isPending || remove.isPending;
+  const isBusy = isSubmitting || update.isPending || remove.isPending;
+  const busyReason = remove.isPending
+    ? t("common.removing")
+    : t("common.saving");
   const isDirtyOrSaving = isDirty || isBusy;
   useExternalSyncEffect(() => {
     if (!editable || onDirtyChange === undefined) {
@@ -306,9 +345,9 @@ export const InvoiceLineEditor = ({
           )}
           {!isFlatFeeLine && (
             <Button
-              disabled={remove.isPending}
-              disabledReason={t("common.removing")}
-              onClick={() => remove.mutate()}
+              disabled={isBusy}
+              disabledReason={busyReason}
+              onClick={() => remove.mutate({ workspaceId })}
               size="sm"
               type="button"
               variant="ghost"
@@ -318,9 +357,11 @@ export const InvoiceLineEditor = ({
           )}
           {edited && (
             <Button
-              disabled={reset.isPending}
-              disabledReason={t("common.saving")}
-              onClick={() => reset.mutate()}
+              disabled={isBusy}
+              disabledReason={busyReason}
+              onClick={() =>
+                update.mutate({ workspaceId, body: { resetToRecorded: true } })
+              }
               size="sm"
               type="button"
               variant="ghost"
@@ -336,7 +377,13 @@ export const InvoiceLineEditor = ({
           >
             {({ dirty, pending }) =>
               dirty && (
-                <Button loading={pending} size="sm" type="submit">
+                <Button
+                  disabled={isBusy && !pending}
+                  disabledReason={busyReason}
+                  loading={pending}
+                  size="sm"
+                  type="submit"
+                >
                   {t("common.save")}
                 </Button>
               )

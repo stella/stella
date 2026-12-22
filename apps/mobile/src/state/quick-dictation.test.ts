@@ -20,6 +20,7 @@ import {
   dictationDocument,
   QUICK_DICTATION_KEEP_MS,
   quickDictationConfiguration,
+  quickDictationOpener,
   transcribeQuickDictation,
 } from "./quick-dictation";
 
@@ -123,6 +124,76 @@ const text = (value: string) =>
     vocabulary: "not-supported",
   });
 
+describe("opening a finished recording", () => {
+  const observations = () => {
+    const reads: PromiseWithResolvers<boolean>[] = [];
+    const actions: string[] = [];
+    let eligible = true;
+    const opener = quickDictationOpener({
+      canOpen: () => eligible,
+      finished: async () => {
+        const request = Promise.withResolvers<boolean>();
+        reads.push(request);
+        return await request.promise;
+      },
+      open: () => {
+        actions.push("open");
+      },
+      failed: () => {
+        actions.push("failed");
+      },
+    });
+    return {
+      actions,
+      reads,
+      opener,
+      leave: () => {
+        eligible = false;
+      },
+    };
+  };
+
+  test("foreground and completion racing each other open the editor once", async () => {
+    for (const order of [
+      [0, 1],
+      [1, 0],
+    ]) {
+      const { actions, reads, opener } = observations();
+      const checks = [opener.check(), opener.check()];
+      for (const index of order) {
+        reads[index]?.resolve(true);
+        await checks[index];
+      }
+      expect(actions).toEqual(["open"]);
+    }
+  });
+
+  test("a phase read cannot navigate after leaving or cancelling", async () => {
+    for (const change of ["leave", "cancel"]) {
+      const { actions, reads, opener, leave } = observations();
+      const check = opener.check();
+      if (change === "leave") {
+        leave();
+      } else {
+        opener.invalidate();
+      }
+      reads.at(0)?.resolve(true);
+      await check;
+      expect(actions).toEqual([]);
+    }
+  });
+
+  test("only a current read failure reaches the person", async () => {
+    const { actions, reads, opener } = observations();
+    const first = opener.check();
+    const second = opener.check();
+    reads.at(1)?.reject(new TypeError("Unreadable phase"));
+    reads.at(0)?.reject(new TypeError("Earlier read"));
+    await Promise.all([first, second]);
+    expect(actions).toEqual(["failed"]);
+  });
+});
+
 describe("a dictation started outside the app", () => {
   test("joins its pieces' texts in spoken order, however the answers arrive", async () => {
     const { fetch } = server({
@@ -139,6 +210,7 @@ describe("a dictation started outside the app", () => {
     });
     expect(result).toEqual({
       type: "text",
+      raw: "Prosím o návrh smlouvy.",
       text: "Prosím o návrh smlouvy.",
     });
   });
@@ -211,7 +283,7 @@ describe("a dictation started outside the app", () => {
       },
       source: sourceFor(fetch),
     });
-    expect(result).toEqual({ type: "text", text: "Prosím" });
+    expect(result).toEqual({ type: "text", raw: "Prosím", text: "Prosím" });
     expect(
       sent
         .filter(({ path }) => path === "/v1/dictation/transcribe")
@@ -287,6 +359,7 @@ describe("a dictation started outside the app", () => {
     });
     expect(result).toEqual({
       type: "text",
+      raw: "prosím o návrh smlouvy tečka",
       text: "Prosím o návrh smlouvy.",
     });
   });
@@ -343,16 +416,17 @@ describe("a dictation started outside the app", () => {
     });
   });
 
-  test("saved to a matter, the text is a plain text document ending in a new line", () => {
-    expect(
-      dictationDocument({
-        text: "Prosím o návrh.",
-        title: "Diktát 21. 11. 2026 15:04",
-      }),
-    ).toEqual({
-      name: "Diktát 21. 11. 2026 15:04.txt",
-      mimeType: "text/plain",
-      contents: "Prosím o návrh.\n",
-    });
+  test("exports the edited draft as a Word package or text", async () => {
+    const draft = "Prosím o návrh.";
+    const word = (await dictationDocument(draft, "docx")).unwrap();
+    expect(word.mimeType).toContain("wordprocessingml");
+    expect(word.contents.slice(0, 4)).toEqual(new Uint8Array([80, 75, 3, 4]));
+    for (const format of ["txt", "md"] as const) {
+      const file = (await dictationDocument(draft, format)).unwrap();
+      expect(file.contents).toBe(`${draft}\n`);
+      expect((await dictationDocument(`${draft}\n`, format)).unwrap()).toEqual(
+        file,
+      );
+    }
   });
 });

@@ -6,6 +6,7 @@ import {
   createGrantStore,
   type KeyValueStorage,
 } from "@/lib/oauth/grant-store";
+import { createOutlookApiClient } from "@/lib/outlook-api-client";
 import {
   createOutlookAuth,
   type OpenSignInDialog,
@@ -285,6 +286,34 @@ describe("Outlook session", () => {
     expect(first).toBe("access-2");
     expect(second).toBe("access-2");
     expect(await auth.refreshAfterUnauthorized("access-1")).toBe("access-2");
+  });
+
+  test("a late retry refusal leaves a newer grant usable", async () => {
+    const { auth, grantStore } = setup();
+    await auth.signIn(await prepared(auth), { promptBeforeOpen: false });
+    const request = createOutlookApiClient({
+      auth,
+      baseUrl: API,
+      fetch: async (_url, init) => {
+        if (
+          new Headers(init.headers).get("Authorization") === "Bearer access-2"
+        ) {
+          await auth.refreshAfterUnauthorized("access-2");
+        }
+        return new Response(null, { status: 401 });
+      },
+    });
+
+    const result = await Result.tryPromise(
+      async () =>
+        await request({
+          path: "/workspaces",
+          parse: () => ({ success: false }),
+        }),
+    );
+    expect(Result.isError(result)).toBe(true);
+    expect(await auth.getAccessToken()).toBe("access-3");
+    expect(grantStore.read()?.refreshToken).toBe("refresh-3");
   });
 
   test("revokes the refresh token on sign-out", async () => {

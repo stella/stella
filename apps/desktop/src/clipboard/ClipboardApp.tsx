@@ -22,7 +22,6 @@ import {
   draggable,
   dropTargetForElements,
 } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
-import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { preserveOffsetOnSource } from "@atlaskit/pragmatic-drag-and-drop/utils/preserve-offset-on-source";
 import { setCustomNativeDragPreview } from "@atlaskit/pragmatic-drag-and-drop/utils/set-custom-native-drag-preview";
 import { invoke } from "@tauri-apps/api/core";
@@ -77,6 +76,7 @@ import {
   RotateCcwIcon,
   SearchIcon,
   ShieldAlertIcon,
+  SmartphoneIcon,
   TagsIcon,
   Trash2Icon,
   VideoIcon,
@@ -238,6 +238,7 @@ import {
 } from "./ClipboardGroupDialog";
 import { nextClipboardGroupColor } from "./ClipboardGroupFields";
 import type { ClipboardImagePreviewStatus } from "./ClipboardImagePreview";
+import { ClipboardPinDialog, type PinAction } from "./ClipboardPinDialog";
 import {
   ClipboardRailDivider,
   clipboardRailDivider,
@@ -1024,7 +1025,10 @@ const ClipboardCard = ({
 };
 
 type ClipboardDialogState =
-  { type: "closed" } | { type: "clearHistory" } | ClipboardGroupDialogState;
+  | { type: "closed" }
+  | { type: "clearHistory" }
+  | PinAction
+  | ClipboardGroupDialogState;
 
 type DialogShellProps = {
   children: ReactNode;
@@ -1155,6 +1159,10 @@ const ClipboardDialog = ({
   switch (dialog.type) {
     case "closed":
       return null;
+    case "receivePins":
+    case "publishPins":
+    case "removePins":
+      return <ClipboardPinDialog action={dialog} onClose={close} />;
     case "clearHistory":
       return (
         <DialogShell
@@ -1248,8 +1256,7 @@ const ClipboardContextMenu = ({
   const t = useTranslations("clipboard");
   const sourceApp = menu.item.sourceApp;
   const sourceAppCanBeExcluded =
-    sourceApp !== null &&
-    sourceApp.identifier !== null &&
+    typeof sourceApp?.identifier === "string" &&
     !sourceAppExclusions.some(
       ({ identifier }) =>
         identifier.toLowerCase() === sourceApp.identifier?.toLowerCase(),
@@ -2738,7 +2745,11 @@ const ClipboardApp = () => {
       );
     }
 
-    return combine(...cleanups);
+    return () => {
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
+    };
   }, [
     activeGroupId,
     applySettingsCommand,
@@ -3736,6 +3747,17 @@ const ClipboardApp = () => {
                                 }),
                             },
                             {
+                              icon: <SmartphoneIcon aria-hidden="true" />,
+                              label: t("pinSync.publish"),
+                              onClick: () =>
+                                setDialog({
+                                  type: "publishPins",
+                                  groupId: group.id,
+                                  groups: snapshot.groups,
+                                  revision: snapshot.revision,
+                                }),
+                            },
+                            {
                               disabled: groupIndex === 0,
                               icon: (
                                 <ArrowLeftIcon
@@ -3919,6 +3941,20 @@ const ClipboardApp = () => {
                         {t("showInRecordings")}
                       </span>
                     </MenuCheckboxItem>
+                    <MenuItem
+                      className="min-h-11 rounded-xl"
+                      onClick={() => setDialog({ type: "receivePins" })}
+                    >
+                      <SmartphoneIcon />
+                      {t("pinSync.receive")}
+                    </MenuItem>
+                    <MenuItem
+                      className="min-h-11 rounded-xl"
+                      onClick={() => setDialog({ type: "removePins" })}
+                    >
+                      <SmartphoneIcon />
+                      {t("pinSync.remove")}
+                    </MenuItem>
                     <MenuItem
                       className="min-h-11 rounded-xl"
                       disabled={

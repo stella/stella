@@ -14,6 +14,7 @@ import type { DictationRecording } from "@/components/chat/chat-dictation-audio"
 import type { ComposerContextMenuProps } from "@/components/chat/composer-plus-menu";
 import { guideAnchor } from "@/features/guides/guide-anchor";
 import { GUIDE_ANCHORS } from "@/features/guides/guide-anchors";
+import { useMessageLocale } from "@/i18n/message-locale";
 import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 
@@ -59,6 +60,7 @@ export const ChatComposerDictation = ({
   isGenerating: boolean;
 }) => {
   const t = useTranslations();
+  const locale = useMessageLocale();
   const [phase, setPhase] = useState<Phase>("idle");
   const activeSession = useRef<ActiveSession | null>(null);
   const acquiring = useRef(false);
@@ -109,7 +111,7 @@ export const ChatComposerDictation = ({
       setPhase("idle");
       switch (outcome.type) {
         case "text":
-          applyDictatedText(controller, outcome.text);
+          applyDictatedText(controller, outcome.text, locale);
           return;
         case "silent":
           notifyUserProblem("expected", t("chat.dictationSilent"));

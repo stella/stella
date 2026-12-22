@@ -281,7 +281,7 @@ const negateLineAmounts = async (
     })
     .where(and(eq(invoiceLines.invoiceId, invoiceId)));
 
-/** Lines that credit the original in full keep the credit note's type and original. */
+/** Lines that credit the original keep the credit note's type and original. */
 type CreditNoteDocument = {
   documentType: InvoiceDocumentType;
   originalInvoiceId: SafeId<"invoice"> | null;
@@ -293,12 +293,12 @@ const creditedLinesPinDocument = async (
 ) =>
   (next.documentType !== existing.documentType ||
     next.originalInvoiceId !== existing.originalInvoiceId) &&
-  (await invoiceHasCreditedLines(tx, existing.id))
+  (await invoiceHasCreditedLines(tx, existing.id, "any"))
     ? new HandlerError({
         status: 409,
         code: "invoice_line_not_creditable",
         message:
-          "Lines that credit the original in full keep the credit note's type and original",
+          "Lines that credit the original keep the credit note's type and original",
         hint: "Delete those lines first, then change the document type or original invoice.",
       })
     : null;

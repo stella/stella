@@ -7,7 +7,7 @@
 // `mailbox`, `profile["email"]`), so an address renamed to `value` is out of
 // reach; the owner's types carry the rest.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -103,7 +103,7 @@ const rawTextOf = (quasi: unknown): string => {
     : "";
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-adhoc-email-fold" },
   rules: {
     "no-adhoc-email-fold": {
@@ -167,4 +167,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

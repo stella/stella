@@ -47,7 +47,7 @@ switch (mode) {
       selected,
       (command) =>
         Bun.spawnSync([...command], { stdout: "inherit", stderr: "inherit" })
-          .exitCode,
+          .exitCode ?? fail("Generator process terminated by a signal"),
     );
     if (failed !== null) {
       fail(`Generator ${failed.id} failed`);

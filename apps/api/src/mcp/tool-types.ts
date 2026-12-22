@@ -5,10 +5,8 @@ import type {
 import type * as v from "valibot";
 
 import type { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
-import type {
-  CaseLawSearchPaginationOutcome,
-  SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-} from "@stll/api-contract/search";
+import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
+import type { ToolSearchPaginationOutcome } from "@stll/api-contract/search";
 
 import type { AccountAccess } from "@/api/lib/auth/account-access";
 import type { DecisionReference } from "@/api/lib/chat/case-law-result-projections";
@@ -16,7 +14,10 @@ import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
 import type { FeatureId } from "@/api/lib/feature-access/registry";
 import type { WindowedReadSurface } from "@/api/lib/files/windowed-read-surface";
 import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
-import type { COMPAT_DECISION_TEXT_STATES } from "@/api/mcp/compat-contract";
+import type {
+  COMPAT_DECISION_TEXT_STATES,
+  COMPAT_SEARCH_OUTPUT_SCHEMA,
+} from "@/api/mcp/compat-contract";
 import type {
   MCP_ADVANCED_RESOURCE_SCOPES,
   McpReadClass,
@@ -28,11 +29,9 @@ import type {
   McpErrorAttachment,
   McpErrorCode,
   McpValidationIssue,
+  McpValidationIssues,
 } from "@/api/mcp/error-codes";
-import type {
-  MCP_INTERNAL_TOOL_FAILURE,
-  MCP_TOOL_CALL_STILL_RUNNING,
-} from "@/api/mcp/tool-call-outcome";
+import type { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
 import type { TextWindowResult } from "@/api/mcp/tool-utils";
 import type {
   AuthorizedMcpRequestContext,
@@ -481,7 +480,11 @@ export type McpCompatFetchSubject =
       kind: "decision";
       textState?: (typeof COMPAT_DECISION_TEXT_STATES)[number];
     }
-  | { kind: "statute"; wordingCheck: v.InferOutput<typeof wordingCheckSchema> };
+  | {
+      kind: "statute";
+      documentStatus: LegislationDocumentStatus;
+      wordingCheck: v.InferOutput<typeof wordingCheckSchema>;
+    };
 
 /**
  * One anonymizable text field inside a generic `structured` egress payload.
@@ -524,8 +527,6 @@ type McpStructuredWindow = {
 export type InternalToolSuccess<TData = unknown> = {
   status: "success";
   data: TData;
-  /** Set only by `markMcpToolCallStillRunning`: the work is not done yet. */
-  readonly [MCP_TOOL_CALL_STILL_RUNNING]?: true;
 };
 
 export type InternalToolStructuredError = {
@@ -533,7 +534,6 @@ export type InternalToolStructuredError = {
   type: "structured";
   message: string;
   hint?: string;
-  issues?: readonly McpValidationIssue[];
   /** The files the caller must choose between before retrying. */
   attachments?: readonly McpErrorAttachment[];
   retryable?: boolean;
@@ -541,8 +541,16 @@ export type InternalToolStructuredError = {
   contactUrl?: string;
   requestId?: string;
 } & (
-  | { code: "internal_error"; readonly [MCP_INTERNAL_TOOL_FAILURE]: true }
-  | { code: Exclude<McpErrorCode, "internal_error"> }
+  | {
+      code: "internal_error";
+      issues?: readonly McpValidationIssue[];
+      readonly [MCP_INTERNAL_TOOL_FAILURE]: true;
+    }
+  | { code: "validation_error"; issues: McpValidationIssues }
+  | {
+      code: Exclude<McpErrorCode, "internal_error" | "validation_error">;
+      issues?: readonly McpValidationIssue[];
+    }
 );
 
 type InternalToolTextError = {
@@ -584,16 +592,12 @@ export type InternalToolResult<TData = unknown> =
 export type McpEgressPlan<TPayload = unknown> =
   | {
       egress: "compatSearch";
-      paginationOutcome?:
-        | CaseLawSearchPaginationOutcome
-        | typeof SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET;
+      paginationOutcome?: ToolSearchPaginationOutcome;
       nextCursor: string | null | undefined;
       results: readonly McpCompatSearchResult[];
-      /**
-       * Set only by `markMcpToolCallStillRunning`: the page is still being
-       * read and its cursor asks for it again. Carried onto the result.
-       */
-      readonly [MCP_TOOL_CALL_STILL_RUNNING]?: true;
+      jurisdictionsNotSearched?: v.InferOutput<
+        typeof COMPAT_SEARCH_OUTPUT_SCHEMA
+      >["jurisdictionsNotSearched"];
     }
   | {
       egress: "compatFetch";

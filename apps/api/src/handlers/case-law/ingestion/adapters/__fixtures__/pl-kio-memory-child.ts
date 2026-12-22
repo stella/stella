@@ -74,7 +74,7 @@ const worstAcceptedHtml = () => {
   if (padding < 0) {
     panic("KIO worst accepted fixture exceeds its target byte count");
   }
-  return `${prefix}<span a="x">${"x".repeat(padding)}tekst</span>${'<span a="x">tekst</span>'.repeat(spanCount - 1)}${suffix}`;
+  return shell.replace("tekst", () => `${"x".repeat(padding)}tekst`);
 };
 
 const documentHtmlOf = (kind: string) => {

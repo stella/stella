@@ -40,6 +40,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import {
@@ -47,6 +48,7 @@ import {
   RAW_HASH_ADAPTER_FILES,
   RAW_HASH_ADAPTER_ROOTS,
 } from "../.oxlint-plugins/raw-hash-from-source-fingerprint-scope.ts";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   type Node,
   type ObjectLiteralProperty as Property,
@@ -356,16 +358,6 @@ export const scanExternalIdentity = (
     )
     .toSorted((left, right) => compareCodeUnit(left.key, right.key));
 
-const gitFiles = (pathspecs: readonly string[]): string[] => {
-  const listed = Bun.spawnSync(["git", "ls-files", "--", ...pathspecs], {
-    cwd: ROOT,
-  });
-  if (listed.exitCode !== 0) {
-    panic(`Cannot enumerate ${pathspecs.join(", ")}`);
-  }
-  return listed.stdout.toString().trim().split("\n").filter(Boolean);
-};
-
 const isProductionSource = (file: string): boolean =>
   file.endsWith(".ts") &&
   !file.endsWith(".test.ts") &&
@@ -375,7 +367,7 @@ const isProductionSource = (file: string): boolean =>
 
 const writerCensus = (): WriterMember[] =>
   scanExternalIdentity(
-    gitFiles([`${API_SOURCE_DIR}/*.ts`])
+    trackedPaths(ROOT, { pathspecs: [`${API_SOURCE_DIR}/*.ts`] })
       .filter(isProductionSource)
       .map((file) => ({
         path: file,
@@ -392,9 +384,9 @@ const fileCensus = (): string[] => {
   // The lint rule's own file scope, so the census and the rule agree.
   const included = RAW_HASH_ADAPTER_FILES.map((glob) => new Bun.Glob(glob));
   const excluded = RAW_HASH_ADAPTER_EXCLUDES.map((glob) => new Bun.Glob(glob));
-  const files = gitFiles(
-    RAW_HASH_ADAPTER_ROOTS.map((root) => `${root}/`),
-  ).filter(
+  const files = trackedPaths(ROOT, {
+    pathspecs: RAW_HASH_ADAPTER_ROOTS.map((root) => `${root}/`),
+  }).filter(
     (file) =>
       included.some((glob) => glob.match(file)) &&
       !excluded.some((glob) => glob.match(file)),
@@ -422,8 +414,8 @@ const fileCensus = (): string[] => {
   const result = Bun.spawnSync(
     [
       process.execPath,
-      "--bun",
-      path.join(ROOT, "node_modules/oxlint/bin/oxlint"),
+      "lint",
+      "--no-script",
       "-c",
       config,
       "--format=json",
@@ -674,14 +666,14 @@ const check = (args: readonly string[]): number => {
   }
   const base = baselineAt(args);
   if (base !== null) {
-    failures.push(
-      ...fingerprintEvolutionFailures(
-        baseline.fingerprints,
-        base.fingerprints,
-        // The drivers the census observes now, not the rows the file lists.
-        new Set(census.misses.map(({ key }) => key)),
-      ),
-    );
+    for (const item of fingerprintEvolutionFailures(
+      baseline.fingerprints,
+      base.fingerprints,
+      // The drivers the census observes now, not the rows the file lists.
+      new Set(census.misses.map(({ key }) => key)),
+    )) {
+      failures.push(item);
+    }
   }
   const observed: Record<Section, string[]> = {
     drivers: census.misses.map(({ key }) => key),
@@ -693,13 +685,13 @@ const check = (args: readonly string[]): number => {
       observed[section],
       Object.keys(baseline[section]),
     );
-    failures.push(
+    pushEach(failures, [
       ...added.map((key) => `New ${section} member (use the owner): ${key}`),
       ...stale.map(
         (key) =>
           `Migrated ${section} member still listed (run --write): ${key}`,
       ),
-    );
+    ]);
   }
   for (const failure of failures) {
     console.error(failure);

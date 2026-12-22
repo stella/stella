@@ -120,6 +120,10 @@ const readWorkCitationRows = async (
     return status(400, { message: "Invalid cursor" });
   }
   const windowSize = windowSizeFor(direction, work);
+  const pageAnchors = work.citationAnchors?.[direction];
+  if (pageAnchors?.length === 0) {
+    return { rows: [], windowSize };
+  }
   const window = workCitationStream({
     tx,
     work,

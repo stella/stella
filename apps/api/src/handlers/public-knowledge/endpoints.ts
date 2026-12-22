@@ -399,11 +399,13 @@ export const createPublicKnowledgeEndpoints = (
     scan = scanUpload,
   }: PublicKnowledgeDependencies = {},
 ) => {
-  // Keyed by manifest hash: each bundled template is scanned and rendered
-  // once per process. A rejecting verdict stays cached, since the same
-  // hash-verified bytes would be rejected again; a scanner or render failure
-  // is evicted, so the next request retries.
-  const previewCache = new Map<string, Promise<PreviewOutcome>>();
+  // Keyed by manifest hash: a bundled template's settled preview, so each is
+  // scanned and rendered once per process once it succeeds. A rejecting
+  // verdict is kept too, since the same hash-verified bytes would be rejected
+  // again; a scanner or render failure is not, so the next request retries.
+  // A request that misses builds the preview itself and never waits on
+  // another request's build.
+  const previewCache = new Map<string, PreviewOutcome>();
   const publicPack = (packId: string) => {
     const pack = catalogue().get(packId);
     return pack?.publicDisplay ? pack : null;
@@ -493,53 +495,49 @@ export const createPublicKnowledgeEndpoints = (
         return notFound();
       }
 
-      let pending = previewCache.get(template.sha256);
-      if (!pending) {
-        const docx = await catalogue().readTemplateDocx({
-          packId: params.packId,
-          slug: params.templateId,
-        });
-        // The manifest advertises this template, so missing or mismatched
-        // bytes are a deployment fault, not an unknown template.
-        if (Result.isError(docx)) {
-          return previewUnavailable(docx.error);
-        }
-        pending = previewCache.get(template.sha256);
-        if (!pending) {
-          const { bytes, fileName } = docx.value;
-          // Bundled bytes reach the parsers the way server-built output
-          // does: through the same security scan as an upload.
-          const build = async (): Promise<PreviewOutcome> => {
-            const scanned = await scan({
-              bytes,
-              declaredMimeType: DOCX_MIME_TYPE,
-              fileName,
-            });
-            if (Result.isError(scanned)) {
-              return Result.err(scanned.error);
-            }
-            return Result.ok(await renderPreview(scanned.value));
-          };
-          const built = build();
-          previewCache.set(template.sha256, built);
-          if (previewCache.size > MAX_CACHED_PREVIEWS) {
-            const oldest = previewCache.keys().next().value;
-            if (oldest !== undefined) {
-              previewCache.delete(oldest);
-            }
+      const cached = previewCache.get(template.sha256);
+      if (cached !== undefined) {
+        return Result.isError(cached)
+          ? previewUnavailable(cached.error)
+          : Result.ok(cached.value);
+      }
+      const docx = await catalogue().readTemplateDocx({
+        packId: params.packId,
+        slug: params.templateId,
+      });
+      // The manifest advertises this template, so missing or mismatched
+      // bytes are a deployment fault, not an unknown template.
+      if (Result.isError(docx)) {
+        return previewUnavailable(docx.error);
+      }
+      const { bytes, fileName } = docx.value;
+      // Bundled bytes reach the parsers the way server-built output does:
+      // through the same security scan as an upload.
+      const settled = await Result.tryPromise(
+        async (): Promise<PreviewOutcome> => {
+          const scanned = await scan({
+            bytes,
+            declaredMimeType: DOCX_MIME_TYPE,
+            fileName,
+          });
+          if (Result.isError(scanned)) {
+            return Result.err(scanned.error);
           }
-          pending = built;
+          return Result.ok(await renderPreview(scanned.value));
+        },
+      );
+      const outcome = yield* settled;
+      const retryable =
+        Result.isError(outcome) && FileScanFailedError.is(outcome.error);
+      if (!retryable) {
+        previewCache.set(template.sha256, outcome);
+        if (previewCache.size > MAX_CACHED_PREVIEWS) {
+          const oldest = previewCache.keys().next().value;
+          if (oldest !== undefined) {
+            previewCache.delete(oldest);
+          }
         }
       }
-      const settled = await Result.tryPromise(async () => await pending);
-      const retryable =
-        Result.isError(settled) ||
-        (Result.isError(settled.value) &&
-          FileScanFailedError.is(settled.value.error));
-      if (retryable && previewCache.get(template.sha256) === pending) {
-        previewCache.delete(template.sha256);
-      }
-      const outcome = yield* settled;
       if (Result.isError(outcome)) {
         return previewUnavailable(outcome.error);
       }

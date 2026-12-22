@@ -3,7 +3,7 @@
 // outside this detector. TypeScript checks that registered fields are finite.
 // Flagged: class E extends TaggedError("E")<{reason: "read"; message: string}> {}
 // Accepted: the same class with static { declareFingerprintFields(this, ["reason"]); }
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -71,7 +71,7 @@ const registeredFields = (
   return fields;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -172,4 +172,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

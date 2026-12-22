@@ -1,8 +1,8 @@
 import type { Logger } from "drizzle-orm";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import { oauthResource } from "@/api/db/auth-schema";
 import { rlsDb, rootDb } from "@/api/db/root";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { openTransactionCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { getBetterAuthOAuthResources } from "@/api/lib/oauth-resource-policy";
 import {
@@ -47,7 +47,9 @@ type RootTransaction = Parameters<
 // PGlite has a single connection. Production runs a root statement issued
 // during an open transaction on another pooled connection; here it would wait
 // for that transaction forever, so it joins the transaction instead.
-const openTransaction = new AsyncLocalStorage<RootTransaction>();
+const openTransaction = contextStore<RootTransaction>(
+  "tests.agent-auth-transaction",
+);
 
 const installDatabaseBoundary = (database: TestDatabase) => {
   Object.defineProperties(rootDb, {

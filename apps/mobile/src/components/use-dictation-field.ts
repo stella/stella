@@ -4,6 +4,7 @@ import { randomUUID } from "expo-crypto";
 import type { TextInputSelectionChangeEvent } from "react-native";
 import { useLocale } from "use-intl";
 
+import { pushEach } from "@stll/collections";
 import { editsOf, learnedFixChangesOf } from "@stll/transcript/corrections";
 import type { DictatedSpan } from "@stll/transcript/corrections";
 import { applyLearnedFixChanges } from "@stll/transcript/learned-fixes";
@@ -45,6 +46,13 @@ export const useDictationField = (
   const spans = useRef<DictatedSpan[]>([]);
 
   return {
+    /** Switching drafts must not train corrections across unrelated messages. */
+    reset: (text: string) => {
+      spans.current = [];
+      latestRef.current = text;
+      cursor.current = { text, selection: undefined };
+      setPlaced(undefined);
+    },
     inputProps: {
       onChangeText: (text: string) => {
         cursor.current = { ...cursor.current, text };
@@ -100,7 +108,7 @@ export const useDictationField = (
           for (const span of dictated) {
             const taught = learnedFixChangesOf(learned, editsOf(span, final));
             learned = applyLearnedFixChanges(learned, taught);
-            changes.push(...taught);
+            pushEach(changes, taught);
           }
           return changes;
         })

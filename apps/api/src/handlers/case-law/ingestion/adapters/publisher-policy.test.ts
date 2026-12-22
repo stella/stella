@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { afterEach, describe, expect, it, mock, test } from "bun:test";
 
 import {
@@ -14,6 +15,7 @@ import {
 import { fetchPublisher, fetchWithRetry } from "@stll/case-law-adapters/retry";
 import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/case-law-consts";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { PublisherTargetError } from "@stll/case-law-ingestion-core/publisher-target";
 
 import { publisherGateKeys } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { rejectionOf } from "@/api/tests/helpers/case-law-adapter-test-utils";
@@ -537,4 +539,54 @@ test("crawl and completion share one EU request per second", async () => {
       starts.filter((time) => time >= start && time < start + 1000),
     ).toHaveLength(1);
   }
+});
+
+test("cross-origin redirects are rejected with and without run controls", async () => {
+  const seenUrls: string[] = [];
+  testFetchState.set(
+    asFetchMock(
+      mock(async (input: string | URL | Request) => {
+        const url = input instanceof Request ? input.url : String(input);
+        seenUrls.push(url);
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://evil.example/secret" },
+        });
+      }),
+    ),
+  );
+  const request = async () =>
+    await fetchPublisher(
+      "https://publications.europa.eu/resource/cellar/test",
+      {
+        fetchStage: "document",
+        adapterKey: ADAPTER_KEYS.EU_ECJ,
+        timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+      },
+    );
+
+  const withoutControls = await rejectionOf(request());
+  expect(withoutControls).toBeInstanceOf(PublisherTargetError);
+
+  const withControls = await rejectionOf(
+    withPublisherRequestRateLimit({
+      gateId: "cellar-eu",
+      requestsPerSecond: 2,
+      controls: {
+        check: async () => Result.ok(undefined),
+        chargeRequest: async () => Result.ok(undefined),
+        checkBeforeSend: () => Result.ok(undefined),
+        raiseFailure: (error) => {
+          throw error;
+        },
+        retry: "durable",
+      },
+      operation: request,
+    }),
+  );
+  expect(withControls).toBeInstanceOf(PublisherTargetError);
+  expect(seenUrls).toEqual([
+    "https://publications.europa.eu/resource/cellar/test",
+    "https://publications.europa.eu/resource/cellar/test",
+  ]);
 });

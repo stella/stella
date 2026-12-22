@@ -79,13 +79,16 @@ describe("runtime asset contracts", () => {
 
   test("resolves aliases and ignores bare package worker imports", async () => {
     const sourceUrl = new URL(
-      "../src/lib/pdf/pdfjs-loader.ts",
+      "../src/lib/pdf/darkline-viewer.ts",
       import.meta.url,
     );
 
-    expect(await resolveSourceWorkerEntry("./pdfjs-worker", sourceUrl)).toBe(
-      "src/lib/pdf/pdfjs-worker.ts",
-    );
+    expect(
+      await resolveSourceWorkerEntry(
+        "../../workers/pdf-viewer-worker",
+        sourceUrl,
+      ),
+    ).toBe("src/workers/pdf-viewer-worker.ts");
     expect(
       await resolveSourceWorkerEntry(
         "@/workers/pdf-search-worker.ts",

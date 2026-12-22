@@ -37,7 +37,7 @@
 //   const name = url.pathname.split("/").at(-1);
 //   if (pathname.startsWith("/v1/workspaces/")) return listMatters();
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -169,7 +169,7 @@ const literalText = (node: AstNode): string | null => {
     : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-route-identity-from-path" },
   rules: {
     "no-route-identity-from-path": {
@@ -256,4 +256,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

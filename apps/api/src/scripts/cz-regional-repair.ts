@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { printError } from "@stll/errors";
 import { Temporal } from "@stll/time";
@@ -554,7 +555,7 @@ try {
         counts.missing += diff.missing.length;
         counts.uningestable += diff.unidentifiable.length;
         counts.duplicate += diff.duplicate.length;
-        missingItems.push(...diff.missing);
+        pushEach(missingItems, diff.missing);
 
         if (sourceLease !== null) {
           for (const item of diff.missing) {

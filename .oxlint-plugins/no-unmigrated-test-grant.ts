@@ -43,7 +43,7 @@
 // file creates an object of that spelling. A deliberate drift probe states
 // its reason in a disable comment.
 
-import { eslintCompatPlugin, type Node } from "@oxlint/plugins";
+import type { Node, Plugin } from "@oxlint/plugins";
 
 import policyCensus from "../apps/api/src/lib/db/role-policy-census.json" with { type: "json" };
 import roleCensus from "../apps/api/src/lib/db/role-privilege-census.json" with { type: "json" };
@@ -870,7 +870,7 @@ const createMarks = () => {
   };
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -1098,4 +1098,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -58,6 +58,7 @@ export {
 export type {
   AdvanceDeductionAmounts,
   BankPaymentDetails,
+  InvoiceAdvanceDeduction,
   InvoiceDocument,
   InvoiceDocumentInput,
   InvoiceDocumentType,
