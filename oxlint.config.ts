@@ -3729,10 +3729,9 @@ const config = {
     {
       files: [
         ".oxlint-plugins/__fixtures__/query-invalidation-scope.fixture.ts",
-        "apps/web/src/lib/workspaces/mutations/entities.ts",
-        "apps/web/src/lib/workspaces/mutations/entities.logic.ts",
-        "apps/web/src/lib/workspaces/queries/entities.ts",
+        "apps/web/src/**/*.{ts,tsx}",
       ],
+      excludeFiles: ["**/*.test.{ts,tsx}"],
       rules: {
         "query-invalidation-scope/query-invalidation-scope": "error",
       },

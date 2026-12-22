@@ -1,0 +1,9 @@
+{
+  "name": "delete_clause",
+  "nameChars": 13,
+  "descriptionChars": 123,
+  "inputSchemaChars": 331,
+  "totalChars": 467,
+  "estimatedTokens": 184,
+  "modelVisibleTokens": 184
+}

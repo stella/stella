@@ -1,0 +1,9 @@
+{
+  "name": "search",
+  "nameChars": 6,
+  "descriptionChars": 520,
+  "inputSchemaChars": 276,
+  "totalChars": 802,
+  "estimatedTokens": 291,
+  "modelVisibleTokens": 291
+}

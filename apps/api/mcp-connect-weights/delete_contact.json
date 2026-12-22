@@ -1,0 +1,9 @@
+{
+  "name": "delete_contact",
+  "nameChars": 14,
+  "descriptionChars": 148,
+  "inputSchemaChars": 334,
+  "totalChars": 496,
+  "estimatedTokens": 194,
+  "modelVisibleTokens": 194
+}

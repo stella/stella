@@ -344,6 +344,27 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/entities/:workspaceId/move",
     },
   ],
+  importSharepointFiles: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/sharepoint/imports/:workspaceId",
+    },
+  ],
+  translateAnswers: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/workspaces/:workspaceId/cells/translate",
+    },
+  ],
+  markColumnCells: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/fields/:workspaceId/metadata-batch",
+    },
+  ],
   importInfoSoudAgenda: [
     {
       type: "handler-route",

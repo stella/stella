@@ -1726,6 +1726,7 @@
     "expression": {
       "invalidWindow": "Väljaandja kuupäevad on vastuolulised",
       "promulgated": "Välja kuulutatud tekst",
+      "promulgatedNotice": "Algtekst, nagu see avaldati. Tekst ei kajasta hilisemaid muudatusi ega kehtetuks tunnistamist ning võib erineda kehtivast õigusest.",
       "withdrawn": "Väljaandja seda enam ei avalda"
     },
     "inForceSince": "Kehtib alates {date}",

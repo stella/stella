@@ -13,7 +13,7 @@ describe("search_case_law guidance", () => {
   test("off keeps the search contract without experimental guidance", () => {
     expect(searchCaseLawTexts("off")).toEqual({
       description:
-        "Search case law. `queries` merges phrasings; matchedQueries names each hit's phrasings. `limit` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values.",
+        "Search case law. Requires queries or provision. Each hit lists matchedQueries. Phrasings share the limit evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values.",
       queries: `Several phrasings of ONE question, at most ${String(LIMITS.caseLawSearchQueriesMax)}. One phrasing is valid. Results merge and deduplicate within each page. Omit queries and pass provision to list decisions with a recorded link to the provision, by authority or date, paged without a total.`,
       limit:
         "Merged-page size, split evenly across the queries (at least one hit each)",
@@ -33,6 +33,7 @@ describe("search_case_law guidance", () => {
     expect(queries).not.toContain("one passage");
     // Partial matches can be on a page, so v1 never says every hit holds
     // every word, nor where on the page they sit.
+    expect(description).toContain("Requires queries or provision.");
     expect(description).toContain("some_terms hits may appear");
     expect(description).toContain("not necessarily adjacent");
     expect(description).not.toContain("append");

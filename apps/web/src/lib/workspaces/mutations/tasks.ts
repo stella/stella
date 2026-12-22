@@ -16,7 +16,7 @@ import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit"
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { workspacesKeys } from "@/lib/workspaces/queries";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { myWorkKeys } from "@/lib/workspaces/queries/my-work";
 import { taskKeys } from "@/lib/workspaces/queries/tasks";
 import { runWorkspaceMutation } from "@/lib/workspaces/workspace-mutation";
@@ -104,9 +104,7 @@ export const invalidateTaskQueries = async ({
       }),
     ),
     queryClient.invalidateQueries({ queryKey: myWorkKeys.all }),
-    queryClient.invalidateQueries({
-      queryKey: entitiesKeys.all(workspaceId),
-    }),
+    invalidateChangedEntities({ queryClient, workspaceId, entityIds: taskIds }),
     queryClient.invalidateQueries({
       queryKey: workspacesKeys.overview(workspaceId),
     }),

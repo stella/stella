@@ -1726,6 +1726,7 @@
     "expression": {
       "invalidWindow": "Date dell’editore incoerenti",
       "promulgated": "Testo come promulgato",
+      "promulgatedNotice": "Testo originario, come pubblicato. Il testo non riporta le modifiche successive né l’eventuale abrogazione e può differire dal diritto vigente.",
       "withdrawn": "Non più elencata dall’editore"
     },
     "inForceSince": "In vigore dal {date}",

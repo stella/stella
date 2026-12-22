@@ -275,6 +275,12 @@ export const libraryUsageEvents = p.pgTable(
         table.occurredAt,
         table.userId,
       ),
+    // The recount finds an item's uses its all-time count has not taken yet
+    // without reading the ones it has.
+    p
+      .index("library_usage_events_uncounted_idx")
+      .on(table.organizationId, table.itemKind, table.itemId)
+      .where(sql`NOT ${table.allTimeCounted}`),
     // The expiry purge walks the oldest uses first.
     p.index("library_usage_events_occurred_at_idx").on(table.occurredAt),
     // Account erasure finds a person's uses.

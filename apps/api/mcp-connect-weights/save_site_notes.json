@@ -1,0 +1,9 @@
+{
+  "name": "save_site_notes",
+  "nameChars": 15,
+  "descriptionChars": 699,
+  "inputSchemaChars": 2358,
+  "totalChars": 3072,
+  "estimatedTokens": 1221,
+  "modelVisibleTokens": 1221
+}

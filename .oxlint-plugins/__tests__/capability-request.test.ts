@@ -96,3 +96,23 @@ await invokeCapability("x.update", async (request) => map.delete(key));
     ),
   ).toEqual([]);
 });
+
+test("follows a write method held in a local constant", async () => {
+  expect(
+    await lintWebSource(
+      `import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+const save = api.items.put;
+const { post: create, get: read } = api.items;
+const again = save;
+await invokeCapability("items.update", async () => await save(body));
+await invokeCapability("items.create", async () => await create(body));
+await invokeCapability("items.update", async (request) => await again(body));
+await invokeCapability("items.update", async (request) => await save(body, request));
+await invokeCapability("items.read", async () => await read());
+await invokeCapability("items.update", async () => await put(body));
+await save(body);
+`,
+    ),
+  ).toEqual([6, 7, 8]);
+});

@@ -1,7 +1,6 @@
 import { useOptimistic, useRef, useState, useTransition } from "react";
 
 import { useSelector } from "@tanstack/react-form";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -51,10 +50,10 @@ import type {
   PropertyDependency,
   WorkspaceProperty,
 } from "@/lib/types";
+import { useResourceMutation } from "@/lib/workspace-realtime";
 import { useUpdateProperty } from "@/lib/workspaces/mutations/properties";
 import { isPlaybookVerdictProperty } from "@/lib/workspaces/playbook-verdicts";
 import { usePropertyDisplayName } from "@/lib/workspaces/property-display-name";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
 import { useGroupScope } from "@/routes/_protected.workspaces/$workspaceId/-components/table/group-scope";
 
 import {
@@ -79,6 +78,7 @@ const COLUMN_METADATA_ACTION = {
 } as const;
 
 type ColumnMetadataBatchArgs = {
+  workspaceId: string;
   action: (typeof COLUMN_METADATA_ACTION)[keyof typeof COLUMN_METADATA_ACTION];
   scoped: boolean;
   set: boolean;
@@ -114,7 +114,6 @@ export const PropertyPopover = ({
   const [editorOpen, setEditorOpen] = useState(false);
   const updateProperty = useUpdateProperty();
   const startWorkflow = useStartWorkflow(workspaceId);
-  const queryClient = useQueryClient();
   const table = header.getContext().table;
   const rowSelection = useSelector(table.store, (state) => state.rowSelection);
   const tableRows = table.getRowModel().flatRows;
@@ -162,8 +161,10 @@ export const PropertyPopover = ({
   // meaningful when a group scope is present); `set: false` removes the flag,
   // which powers the toast's Undo. `onlyAddedAt` (set on undo) reverts just the
   // cells this operation changed, never metadata a human set earlier.
-  const updateColumnMetadata = useMutation({
+  const updateColumnMetadata = useResourceMutation({
+    resource: { mutation: "markColumnCells" },
     mutationFn: async ({
+      workspaceId: changedWorkspaceId,
       action,
       scoped,
       set,
@@ -193,7 +194,7 @@ export const PropertyPopover = ({
             }
           : {};
       const fieldsApi = api.fields({
-        workspaceId: toSafeId<"workspace">(workspaceId),
+        workspaceId: toSafeId<"workspace">(changedWorkspaceId),
       });
 
       const response = await fieldsApi["metadata-batch"].patch({
@@ -208,12 +209,6 @@ export const PropertyPopover = ({
       return unwrapApiResponse(response);
     },
     onSuccess: (data, { action, scoped, set }) => {
-      detached(
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
-        }),
-        "property-popover.invalidate",
-      );
       setIsOpen(false);
       if (!set || data.updatedCount === 0) {
         return;
@@ -233,6 +228,7 @@ export const PropertyPopover = ({
           label: t("common.undo"),
           onClick: () => {
             updateColumnMetadata.mutate({
+              workspaceId,
               action,
               scoped,
               set: false,
@@ -514,6 +510,7 @@ export const PropertyPopover = ({
                   disabledReason={t("common.saving")}
                   onClick={() => {
                     updateColumnMetadata.mutate({
+                      workspaceId,
                       action: COLUMN_METADATA_ACTION.markReviewed,
                       scoped: true,
                       set: true,
@@ -532,6 +529,7 @@ export const PropertyPopover = ({
                 disabledReason={t("common.saving")}
                 onClick={() => {
                   updateColumnMetadata.mutate({
+                    workspaceId,
                     action: COLUMN_METADATA_ACTION.markReviewed,
                     scoped: false,
                     set: true,
@@ -550,6 +548,7 @@ export const PropertyPopover = ({
                   disabledReason={t("common.saving")}
                   onClick={() => {
                     updateColumnMetadata.mutate({
+                      workspaceId,
                       action: COLUMN_METADATA_ACTION.lock,
                       scoped: true,
                       set: true,
@@ -568,6 +567,7 @@ export const PropertyPopover = ({
                 disabledReason={t("common.saving")}
                 onClick={() => {
                   updateColumnMetadata.mutate({
+                    workspaceId,
                     action: COLUMN_METADATA_ACTION.lock,
                     scoped: false,
                     set: true,

@@ -42,7 +42,7 @@ import type { InboxView } from "@/lib/inbox/queries";
 import { toSafeId } from "@/lib/safe-id";
 import type { ViewLayout, WorkspaceView } from "@/lib/types";
 import { createUuid } from "@/lib/uuid";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import {
   entityViewKeys,
   entityViewRowsOptions,
@@ -606,8 +606,10 @@ const EntityViewContent = ({
         ),
       ].map(
         async (workspaceId) =>
-          await queryClient.invalidateQueries({
-            queryKey: entitiesKeys.all(workspaceId),
+          await invalidateChangedEntities({
+            queryClient,
+            workspaceId,
+            entityIds: [],
           }),
       ),
     ]);

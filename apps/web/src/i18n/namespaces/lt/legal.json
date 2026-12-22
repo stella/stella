@@ -1726,6 +1726,7 @@
     "expression": {
       "invalidWindow": "Prieštaringos leidėjo datos",
       "promulgated": "Paskelbtas tekstas",
+      "promulgatedNotice": "Pradinis tekstas, koks buvo paskelbtas. Šiame tekste neatsispindi vėlesni pakeitimai ar pripažinimas netekusiu galios, todėl jis gali skirtis nuo galiojančios teisės.",
       "withdrawn": "Leidėjas jo nebeskelbia"
     },
     "inForceSince": "Galioja nuo {date}",

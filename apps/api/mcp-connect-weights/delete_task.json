@@ -1,0 +1,9 @@
+{
+  "name": "delete_task",
+  "nameChars": 11,
+  "descriptionChars": 169,
+  "inputSchemaChars": 332,
+  "totalChars": 512,
+  "estimatedTokens": 199,
+  "modelVisibleTokens": 199
+}
