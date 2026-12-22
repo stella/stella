@@ -6,8 +6,10 @@
  * script runs, through the declarations they name, across imports, until one
  * names the gate. A module that merely shares a file with a publisher client
  * therefore does not count. A name stands for its whole declaration, so the
- * walk reports too much rather than too little; what it cannot follow is a
- * function handed over at run time by a module the script never names.
+ * walk reports too much rather than too little. An import it cannot follow, and
+ * a module that is neither plainly a script nor plainly a library, are reported
+ * apart; what it cannot see is a function handed over at run time by a module
+ * the script never names.
  */
 import { panic } from "better-result";
 import { readFileSync, realpathSync } from "node:fs";
@@ -28,10 +30,11 @@ import {
 const GATE_HOOK =
   "packages/case-law-ingestion-core/src/publisher-request-gate-hook.ts";
 const GATE_READER = "getPublisherRequestGate";
+const GATE_WRITER = "registerPublisherRequestGate";
 
 /** The shared gate, or a fake for a script whose requests are recorded. */
 const REGISTRATIONS: ReadonlySet<string> = new Set([
-  "registerPublisherRequestGate",
+  GATE_WRITER,
   "registerSharedPublisherGate",
 ]);
 
@@ -78,6 +81,8 @@ type Module = {
   effects: Statement[];
   /** Whether the module asks if it is the one the process was started with. */
   asksMain: boolean;
+  /** Everything the module loads, for its names or its effects. */
+  specifiers: string[];
 };
 
 const patternNames = (pattern: Node): string[] => {
@@ -123,13 +128,11 @@ const awaitsWhileLoading = (declaration: Node): boolean => {
   return awaits;
 };
 
-const readModule = (file: string, text: string): Module => {
+const readModule = (file: string, code: string): Module => {
+  const text = code.replace(/^#![^\n]*/u, "");
   const loader = file.endsWith("x") ? transpilers.tsx : transpilers.ts;
   // Types and the imports only they use are gone from the transpiled code.
-  const { program } = parseSource(
-    "module.js",
-    loader.transformSync(text.replace(/^#![^\n]*/u, "")),
-  );
+  const { program } = parseSource("module.js", loader.transformSync(text));
   const module: Module = {
     imports: new Map(),
     exports: new Map(),
@@ -137,6 +140,9 @@ const readModule = (file: string, text: string): Module => {
     bindings: new Map(),
     effects: [],
     asksMain: false,
+    specifiers: loader
+      .scanImports(text)
+      .map(({ path: specifier }) => specifier),
   };
   walk(program, (node) => {
     module.asksMain ||= isMainTest(node);
@@ -251,17 +257,27 @@ const dynamicallyImported = (ancestors: readonly Node[]): string[] => {
   );
 };
 
+/** The specifier an `import()` names; none for one it computes. */
+const literalSpecifier = (source: Node): string | undefined => {
+  if (source.type === "Literal" && typeof source.value === "string") {
+    return source.value;
+  }
+  return source.type === "TemplateLiteral" && source.expressions.length === 0
+    ? (source.quasis.at(0)?.value.cooked ?? undefined)
+    : undefined;
+};
+
 /** The names a node reads, and what it imports while it runs. */
 const namesIn = (root: Node) => {
   const names = new Set<string>();
   const imported: Source[] = [];
+  let computesImport = false;
   walk(root, (node, ancestors) => {
     if (node.type === "ImportExpression") {
-      if (
-        node.source.type === "Literal" &&
-        typeof node.source.value === "string"
-      ) {
-        const specifier = node.source.value;
+      const specifier = literalSpecifier(node.source);
+      if (specifier === undefined) {
+        computesImport = true;
+      } else {
         for (const name of dynamicallyImported(ancestors)) {
           imported.push({ specifier, name });
         }
@@ -285,7 +301,7 @@ const namesIn = (root: Node) => {
       names.add(node.name);
     }
   });
-  return { names, imported };
+  return { names, imported, computesImport };
 };
 
 /** Whether code runs in every run of the process its module starts. */
@@ -295,7 +311,8 @@ const isUnconditional = (ancestors: readonly Node[], code: Node): boolean => {
     const runs =
       !CONDITIONAL_NODES.has(node.type) ||
       (node.type === "IfStatement" &&
-        (isMainTest(node.test) || node.test === child)) ||
+        (node.test === child ||
+          (isMainTest(node.test) && node.consequent === child))) ||
       (node.type === "LogicalExpression" && node.left === child);
     if (!runs) {
       return false;
@@ -306,11 +323,13 @@ const isUnconditional = (ancestors: readonly Node[], code: Node): boolean => {
 };
 
 /** Whether a module only runs code when it is the one that was started. */
-const isUnderMainTest = (ancestors: readonly Node[]): boolean =>
+const isUnderMainTest = (ancestors: readonly Node[], code: Node): boolean =>
   ancestors.some(
-    (node) =>
+    (node, depth) =>
       FUNCTION_NODES.has(node.type) ||
-      (node.type === "IfStatement" && isMainTest(node.test)),
+      (node.type === "IfStatement" &&
+        isMainTest(node.test) &&
+        node.consequent === (ancestors[depth + 1] ?? code)),
   );
 
 /** The statements ahead of some code, in each block around it. */
@@ -335,7 +354,15 @@ export type PublisherGateScript = {
     | { type: "misplaced"; reason: string };
 };
 
+/** Why the walk cannot say what a module does. */
+type UnfollowedReason =
+  | "computes an import"
+  /** Its statements reach the gate, and other modules can import it. */
+  | "works while it loads beside its exports";
+
 type FindPublisherGateScriptsOptions = {
+  /** Modules whose publisher requests belong to another process. */
+  passOver?: ReadonlySet<string>;
   root: string;
   /** Repo-relative sources to look for scripts in. */
   files?: readonly string[];
@@ -358,46 +385,107 @@ const createModuleReader = (root: string) => {
     }
     return module;
   };
-  const resolutions = new Map<string, string | undefined>();
-  /** Modules with an import that resolves to no file. */
-  const unresolved = new Set<string>();
-  /** The repository source a specifier names; none for a dependency. */
-  const resolve = (importer: string, specifier: string) => {
+  type Target =
+    { type: "source"; file: string } | { type: "dependency" | "missing" };
+  const targets = new Map<string, Target>();
+  const targetOf = (importer: string, specifier: string): Target => {
     if (
       isBuiltin(specifier) ||
       specifier === "bun" ||
       specifier.startsWith("bun:")
     ) {
-      return undefined;
+      return { type: "dependency" };
     }
     const from = path.dirname(path.join(root, importer));
     const key = `${from}\0${specifier}`;
-    if (!resolutions.has(key)) {
-      let target: string | undefined;
+    let target = targets.get(key);
+    if (target === undefined) {
       try {
         const real = realpathSync(Bun.resolveSync(specifier, from));
         target =
           isPathInside(root, real) &&
           !real.includes("/node_modules/") &&
           SOURCE_FILE.test(real)
-            ? repoRelativePath(root, real)
-            : undefined;
+            ? { type: "source", file: repoRelativePath(root, real) }
+            : { type: "dependency" };
       } catch {
-        unresolved.add(importer);
+        target = { type: "missing" };
       }
-      resolutions.set(key, target);
+      targets.set(key, target);
     }
-    return resolutions.get(key);
+    return target;
   };
-  return { moduleOf, resolve, unresolved };
+  /** Modules with an import that resolves to no file. */
+  const unresolved = new Set<string>();
+  /** The repository source a specifier names; none for a dependency. */
+  const resolve = (importer: string, specifier: string) => {
+    const target = targetOf(importer, specifier);
+    if (target.type === "missing") {
+      unresolved.add(importer);
+    }
+    return target.type === "source" ? target.file : undefined;
+  };
+  return { moduleOf, resolve, targetOf, unresolved };
+};
+
+/** Who loads a module, and who takes the hook's registration. */
+const readImportGraph = (
+  { moduleOf, targetOf }: ReturnType<typeof createModuleReader>,
+  sources: readonly string[],
+) => {
+  /** The sources that load a module, themselves or through another. */
+  const importersOf = (target: string): string[] => {
+    const importers = new Map<string, string[]>();
+    for (const file of sources) {
+      for (const specifier of moduleOf(file).specifiers) {
+        const imported = targetOf(file, specifier);
+        if (imported.type === "source") {
+          importers.getOrInsertComputed(imported.file, () => []).push(file);
+        }
+      }
+    }
+    const found = new Set([target]);
+    // The walk adds to the set it iterates.
+    for (const file of found) {
+      for (const importer of importers.get(file) ?? []) {
+        found.add(importer);
+      }
+    }
+    found.delete(target);
+    return [...found];
+  };
+  /** The sources that take the hook's registration, under any name. */
+  const registrars = (): string[] =>
+    sources.filter((file) => {
+      const { exports, imports, stars } = moduleOf(file);
+      return [
+        ...imports.values(),
+        ...exports.values(),
+        ...stars.map((specifier) => ({ specifier, name: EVERY_EXPORT })),
+      ].some((source) => {
+        if (
+          typeof source === "string" ||
+          (source.name !== GATE_WRITER && source.name !== EVERY_EXPORT)
+        ) {
+          return false;
+        }
+        const target = targetOf(file, source.specifier);
+        return target.type === "source" && target.file === GATE_HOOK;
+      });
+    });
+  return { importersOf, registrars };
 };
 
 export const findPublisherGateScripts = ({
   root: directory,
   files,
+  passOver = new Set(),
 }: FindPublisherGateScriptsOptions) => {
   const root = realpathSync(directory);
-  const { moduleOf, resolve, unresolved } = createModuleReader(root);
+  const reader = createModuleReader(root);
+  const { moduleOf, resolve, unresolved } = reader;
+  const sources = files ?? scriptSources(root);
+  const unfollowed = new Map<string, UnfollowedReason>();
 
   type Step = { file: string; name: string; from: Step | undefined };
   /** The first path from some nodes of a module to the gate reader. */
@@ -420,12 +508,15 @@ export const findPublisherGateScripts = ({
       from: Step | undefined,
     ) => {
       const target = resolve(importer, specifier);
-      if (target !== undefined) {
+      if (target !== undefined && !passOver.has(target)) {
         push(target, `export ${name}`, from);
       }
     };
     const read = (file: string, node: Node, from: Step | undefined) => {
-      const { names, imported } = namesIn(node);
+      const { names, imported, computesImport } = namesIn(node);
+      if (computesImport) {
+        unfollowed.set(file, "computes an import");
+      }
       const { bindings, imports } = moduleOf(file);
       for (const name of names) {
         const source = imports.get(name);
@@ -512,11 +603,17 @@ export const findPublisherGateScripts = ({
       if (!isUnconditional(ancestors, call)) {
         return misplaced("registers only in a branch");
       }
-      if ((asksMain || exports.size > 0) && !isUnderMainTest(ancestors)) {
+      if ((asksMain || exports.size > 0) && !isUnderMainTest(ancestors, call)) {
         return misplaced("registers in every process that imports it");
       }
       const position = effects.findIndex(({ start }) => start === body.start);
-      const earlier: Node[] = effects.slice(0, Math.max(0, position));
+      // A binding's initializer runs in its turn, unless it is a function.
+      const runsWhileLoading =
+        position !== -1 ||
+        !ancestors.some(({ type }) => FUNCTION_NODES.has(type));
+      const earlier: Node[] = runsWhileLoading
+        ? effects.filter(({ end }) => end <= body.start)
+        : [];
       pushEach(earlier, statementsBefore(ancestors, call));
       const work = pathToGate(file, earlier);
       if (work !== undefined) {
@@ -525,7 +622,7 @@ export const findPublisherGateScripts = ({
       const owner = [...bindings].find(([, nodes]) =>
         nodes.includes(body),
       )?.[0];
-      if (owner === undefined || position !== -1 || kind === "library") {
+      if (owner === undefined || runsWhileLoading || kind === "library") {
         return { type: "first" } as const;
       }
       return followed.has(owner)
@@ -552,25 +649,28 @@ export const findPublisherGateScripts = ({
     );
   };
 
-  const scripts = (files ?? scriptSources(root)).flatMap(
-    (file): PublisherGateScript[] => {
-      const { asksMain, effects, exports } = moduleOf(file);
-      // A module others import may also run statements while it loads.
-      const isScript = effects.length > 0 && (asksMain || exports.size === 0);
-      const through = isScript ? pathToGate(file, effects) : undefined;
-      return through === undefined
-        ? []
-        : [
-            {
-              file,
-              through,
-              registration: placeOf(file, REGISTRATIONS, "script"),
-            },
-          ];
-    },
-  );
+  const scripts = sources.flatMap((file): PublisherGateScript[] => {
+    const { asksMain, effects, exports } = moduleOf(file);
+    const through = effects.length > 0 ? pathToGate(file, effects) : undefined;
+    if (through === undefined) {
+      return [];
+    }
+    if (!asksMain && exports.size > 0) {
+      unfollowed.set(file, "works while it loads beside its exports");
+      return [];
+    }
+    return [
+      {
+        file,
+        through,
+        registration: placeOf(file, REGISTRATIONS, "script"),
+      },
+    ];
+  });
   return {
     scripts,
+    unfollowed,
+    ...readImportGraph(reader, sources),
     unresolved,
     /** Where a module a script starts registers the gate for it. */
     registrationIn: (file: string) => placeOf(file, REGISTRATIONS, "library"),

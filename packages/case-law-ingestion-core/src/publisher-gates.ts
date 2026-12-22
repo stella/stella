@@ -368,11 +368,11 @@ export const PUBLISHER_GATES = {
     intervalMs: 3000,
     hosts: ["hudoc.echr.coe.int"],
   },
-  /** publications.europa.eu, both the SPARQL endpoint and Cellar. */
+  /** The SPARQL endpoint and Cellar, and the portal that serves their pages. */
   "cellar-eu": {
     publisher: "EU Publications Office",
     intervalMs: 1000,
-    hosts: ["publications.europa.eu"],
+    hosts: ["publications.europa.eu", "eur-lex.europa.eu"],
   },
 } as const satisfies Record<string, PublisherGate>;
 

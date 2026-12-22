@@ -16,6 +16,7 @@ import {
   provenancePathOf,
 } from "../src/tests/fixture-provenance";
 import { captureParserFixture } from "./capture-parser-fixture";
+import { fetchAtPublisherPace } from "./fetch-at-publisher-pace";
 import { hashRecordedFixtureBytes } from "./record-eu-ecj-fixtures";
 
 for (const content of [
@@ -75,13 +76,22 @@ for (const content of [
   }
 }
 
-test.each([
+const REPOSITORY = "https://publications.europa.eu/resource/x";
+const PORTAL = "https://eur-lex.europa.eu/legal-content/x";
+const OTHER = "https://fixture.example/decision";
+
+/** The addresses a page is served over, and the slots and requests in order. */
+type RedirectChain = { chain: string[]; sent: string[] };
+
+test.each<RedirectChain>([
+  { chain: [REPOSITORY], sent: ["cellar-eu", REPOSITORY] },
+  { chain: [OTHER], sent: [OTHER] },
   {
-    url: "https://publications.europa.eu/resource/x",
-    sent: ["cellar-eu", "fetch"],
+    chain: [REPOSITORY, PORTAL, OTHER],
+    sent: ["cellar-eu", REPOSITORY, "cellar-eu", PORTAL, OTHER],
   },
-  { url: "https://fixture.example/decision", sent: ["fetch"] },
-])("a capture of $url sends $sent", async ({ url, sent }) => {
+  { chain: [OTHER, PORTAL], sent: [OTHER, "cellar-eu", PORTAL] },
+])("a capture served over $chain sends $sent", async ({ chain, sent }) => {
   const apiRoot = mkdtempSync(path.join(tmpdir(), "parser-capture-gate-"));
   const events: string[] = [];
   registerPublisherRequestGate({
@@ -95,10 +105,16 @@ test.each([
   try {
     await captureParserFixture({
       apiRoot,
-      argv: [url, "--name", "capture.html"],
-      fetchPage: async () => {
-        events.push("fetch");
-        return await Promise.resolve(new Response("served"));
+      argv: [chain[0] ?? "", "--name", "capture.html"],
+      fetchPage: async (url, { redirect }) => {
+        expect(redirect).toBe("manual");
+        events.push(url.href);
+        const next = chain[chain.indexOf(url.href) + 1];
+        return await Promise.resolve(
+          next === undefined
+            ? new Response("served")
+            : new Response(null, { status: 302, headers: { location: next } }),
+        );
       },
     });
     expect(events).toEqual([...sent]);
@@ -107,3 +123,29 @@ test.each([
     rmSync(apiRoot, { recursive: true, force: true });
   }
 });
+
+test.each([
+  { status: 303, methods: ["POST", undefined] },
+  { status: 307, methods: ["POST", "POST"] },
+])(
+  "a posted query redirected with $status is sent as $methods",
+  async ({ status, methods }) => {
+    const sent: RequestInit[] = [];
+    const response = await fetchAtPublisherPace({
+      url: new URL(OTHER),
+      headers: {},
+      body: "{}",
+      timeoutMs: 1000,
+      fetchPage: async (_url, init) => {
+        sent.push(init);
+        return await Promise.resolve(
+          sent.length === 1
+            ? new Response(null, { status, headers: { location: "/next" } })
+            : new Response("served"),
+        );
+      },
+    });
+    expect(await response.text()).toBe("served");
+    expect(sent.map(({ method }) => method)).toEqual([...methods]);
+  },
+);

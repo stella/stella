@@ -26,8 +26,8 @@ import path from "node:path";
  * asked for: without the query, a recapture of the same URL is a different
  * document.
  *
- * A URL on a known publisher's host waits for that publisher's shared request
- * slot first.
+ * Each request to a known publisher's host, a redirect's target included,
+ * waits for that publisher's shared request slot first.
  *
  * The eu-ecj decision corpus is not captured with this script: those
  * fixtures are paired with their Formex oracle, which only the adapter's
@@ -38,8 +38,6 @@ import path from "node:path";
  * convention.
  */
 
-import { reservePublisherGateSlot } from "@stll/case-law-adapters/publisher-policy";
-import { publisherGateForUrl } from "@stll/case-law-ingestion-core/publisher-gates";
 import { isPathInside } from "@stll/portable-path";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
@@ -51,6 +49,7 @@ import {
   formatProvenance,
   provenancePathOf,
 } from "../src/tests/fixture-provenance";
+import { fetchAtPublisherPace } from "./fetch-at-publisher-pace";
 
 const API_ROOT = path.resolve(import.meta.dir, "..");
 const DEFAULT_DIR = CAPTURED_FIXTURE_ROOTS[0];
@@ -95,13 +94,13 @@ const nameFromUrl = (url: URL): string | undefined => {
 type CaptureParserFixtureOptions = {
   argv: readonly string[];
   apiRoot?: string;
-  fetchPage?: (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch>;
+  fetchPage?: Parameters<typeof fetchAtPublisherPace>[0]["fetchPage"];
 };
 
 export const captureParserFixture = async ({
   argv,
   apiRoot = API_ROOT,
-  fetchPage = fetch,
+  fetchPage,
 }: CaptureParserFixtureOptions): Promise<void> => {
   const rawUrl = argv.find((argument) => !argument.startsWith("--"));
   if (rawUrl === undefined) {
@@ -138,18 +137,13 @@ export const captureParserFixture = async ({
   const body =
     bodyPath === undefined ? undefined : await Bun.file(bodyPath).text();
 
-  // A plain request, not the publisher client: the fixture is the bytes served.
-  const gateId = publisherGateForUrl(url);
-  if (gateId !== undefined) {
-    await reservePublisherGateSlot(gateId);
-  }
-  const response = await fetchPage(url, {
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    headers: {
-      "User-Agent": INGESTION_USER_AGENT,
-      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { method: "POST", body }),
+  // Not the publisher client: the fixture is the bytes served.
+  const response = await fetchAtPublisherPace({
+    url,
+    headers: { "User-Agent": INGESTION_USER_AGENT },
+    body,
+    timeoutMs: FETCH_TIMEOUT_MS,
+    fetchPage,
   });
   if (!response.ok) {
     fail(`${url.href}: ${response.status} ${response.statusText}`);

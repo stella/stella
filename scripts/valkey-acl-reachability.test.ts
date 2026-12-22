@@ -89,6 +89,58 @@ const UNREGISTERED_GATE_SCRIPTS = {
 } as const satisfies Record<string, string>;
 
 /**
+ * Route handlers that send a publisher request. Only the API server runs
+ * them, and it registers first; every other script that loads the route table
+ * reads it as data.
+ */
+const SERVER_ONLY_GATE_MODULES = [
+  "apps/api/src/handlers/case-law/decisions/dev-reparse.ts",
+];
+
+/** What the walk from a script to the gate cannot follow, and why it may stop there. */
+const UNFOLLOWED_GATE_MODULES = {
+  "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.ts":
+    "Registers its recovery reader while it loads; nothing calls the reader then.",
+  "packages/start-runtime/src/local-module-loader.ts":
+    "Loads the server build a web app names.",
+  "scripts/check-grant-release-order.ts": "Loads the declared grant maps.",
+  "scripts/check-migration-baseline.ts": "Loads a list of rule ids.",
+  "scripts/check-migration-schema.ts": "Loads the schema declarations.",
+  "scripts/check-oxlint-rule-coverage.ts": "Loads the lint plugins.",
+  "scripts/check-published-exports.ts":
+    "Loads the published packages' entries.",
+  "scripts/codemod-icons.ts": "Loads the icon package.",
+  "scripts/e2e-timing-reporters.ts": "Loads the browser-test configurations.",
+  "scripts/generate-mobile-folio-fonts.ts": "Loads the font catalogue.",
+  "scripts/generate-online-migration-entries.ts": "Loads migration entries.",
+  "scripts/lambda/bootstrap.ts": "Loads the function's own bundle.",
+  "scripts/pr-regeneration.ts": "Loads the generated-file registry.",
+  "scripts/record-eu-provision-reference.ts": "Loads a recorded baseline.",
+} as const satisfies Record<string, string>;
+
+/** The gate that admits everything at once, for requests that are stubs. */
+const UNPACED_PUBLISHER_GATE =
+  "packages/case-law-ingestion-core/src/test-fixtures/unpaced-publisher-gate.ts";
+
+/** Everything outside a test file that loads the unpaced gate, at any depth. */
+const UNPACED_GATE_IMPORTERS = [
+  // Parses recorded responses into the committed goldens.
+  "apps/api/scripts/update-parser-goldens.ts",
+  // The API's test preload.
+  "apps/api/src/tests/publisher-gate-preload.ts",
+];
+
+/** Everything outside a test file that can register a gate of its own. */
+const GATE_REGISTRARS = [
+  ...UNPACED_GATE_IMPORTERS,
+  // The shared gate.
+  PUBLISHER_GATE_INSTALLER,
+  "apps/api/src/tests/helpers/live-publisher-gate.ts",
+  // Answers every request with a recorded response.
+  "scripts/parser-output-fixtures.ts",
+];
+
+/**
  * The other modules apps/api/Dockerfile bundles: operator scripts and the
  * worker threads the API and worker processes start. None of them may load a
  * Valkey client, so a script that starts using one must name its identity
@@ -878,9 +930,27 @@ test("bundles that can send a publisher request register the gate", () => {
 
 // timeout: parses every script source of the API, the runner and packages.
 test("every script that can send a publisher request registers the gate first", () => {
-  const { registrationIn, scripts, unresolved } = findPublisherGateScripts({
+  const {
+    importersOf,
+    registrars,
+    registrationIn,
+    scripts,
+    unfollowed,
+    unresolved,
+  } = findPublisherGateScripts({
     root: ROOT,
+    passOver: new Set(SERVER_ONLY_GATE_MODULES),
   });
+  // A module the walk cannot follow is read by hand before it is listed.
+  expect([...unfollowed.keys()].toSorted(compareCodeUnit)).toEqual(
+    Object.keys(UNFOLLOWED_GATE_MODULES).toSorted(compareCodeUnit),
+  );
+  expect(importersOf(UNPACED_PUBLISHER_GATE).toSorted(compareCodeUnit)).toEqual(
+    UNPACED_GATE_IMPORTERS.toSorted(compareCodeUnit),
+  );
+  expect(registrars().toSorted(compareCodeUnit)).toEqual(
+    GATE_REGISTRARS.toSorted(compareCodeUnit),
+  );
   expect(
     [...unresolved].flatMap((file) =>
       unresolvedSpecifiers(file)
