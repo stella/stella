@@ -71,6 +71,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/invoice-reports/monthly/export": {
+    type: "non-replay",
+    reason: "read",
+  },
   "POST /v1/library/collections": {
     type: "non-replay",
     reason: "current-state",

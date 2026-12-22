@@ -14,7 +14,7 @@ export const INVOICE_REPORT_FORMATS = [
 ] as const;
 export type InvoiceReportFormat = (typeof INVOICE_REPORT_FORMATS)[number];
 
-export const INVOICE_REPORT_QUERY = v.object({
+export const INVOICE_REPORT_QUERY = v.strictObject({
   month: v.pipe(
     v.string(),
     v.maxLength(7),
