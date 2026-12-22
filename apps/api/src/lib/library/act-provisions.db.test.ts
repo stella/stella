@@ -118,7 +118,9 @@ test("an act's provisions are those of its wording on the day, with what they si
     type: "provisions",
     anchors: new Set(["par_1", "par_2", "par_2-odst_3", "par_2-odst_3-pism_a"]),
   });
-  expect(await read("2090-06-01")).toEqual({ type: "not_held" });
+  // Held as plain text, which does not mark its provisions.
+  expect(await read("2090-06-01")).toEqual({ type: "unreadable" });
+  expect(await read("2089-06-01")).toEqual({ type: "no_text_on_date" });
   expect(
     await read("2093-01-01", "https://www.e-sbirka.cz/eli/cz/sb/2090/13"),
   ).toEqual({
@@ -142,6 +144,7 @@ const bookOf = (texts: readonly string[]) => ({
       })),
       notes: [],
       scopeActEli: null,
+      statedLinks: [],
     },
   ],
   workKind: "commentary" as const,

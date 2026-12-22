@@ -21,6 +21,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { storedWindowOpenedBy } from "@/api/lib/legal-search/legislation-validity-window";
 import {
   legislationPublicReadDb,
   type LegislationReadDb,
@@ -48,6 +49,7 @@ const UNPROJECTED_CITATION_OCCURRENCE_COLUMNS = [
   "noteId",
   "evidence",
   "actContextBasis",
+  "resolutionReason",
 ] as const satisfies readonly (keyof LibraryCitationOccurrenceRow)[];
 
 const CITATION_OCCURRENCE_COLUMNS = {
@@ -65,6 +67,9 @@ const CITATION_OCCURRENCE_COLUMNS = {
   endOffset: libraryCitationOccurrences.endOffset,
   relation: libraryCitationOccurrences.relation,
   temporalBasis: libraryCitationOccurrences.temporalBasis,
+  origin: libraryCitationOccurrences.origin,
+  statedAddress: libraryCitationOccurrences.statedAddress,
+  appliedOn: libraryCitationOccurrences.appliedOn,
   createdAt: libraryCitationOccurrences.createdAt,
 };
 
@@ -157,17 +162,73 @@ const readDecisionTargets = async (
 };
 
 /**
- * A citation of an act alone links to the act; one of a provision that could
- * not be confirmed only states what it means.
+ * A detected citation of an act alone links to the act; one of a provision
+ * that could not be confirmed, and any stated link that could not, only says
+ * what it means.
  */
 const isLinked = ({
+  origin,
   resolutionStatus,
   targetProvisionAnchor,
 }: Pick<
   LibraryCitationOccurrenceRow,
-  "resolutionStatus" | "targetProvisionAnchor"
+  "origin" | "resolutionStatus" | "targetProvisionAnchor"
 >): boolean =>
-  resolutionStatus === "resolved" || targetProvisionAnchor === null;
+  resolutionStatus === "resolved" ||
+  (origin === "detected" && targetProvisionAnchor === null);
+
+/** The address an author stated, where it is a web page. */
+const statedPage = (address: string | null): string | null =>
+  address !== null && /^https?:\/\//iu.test(address) ? address : null;
+
+type CitedWording = {
+  citedOn: string;
+  temporalBasis: LibraryCitationOccurrenceRow["temporalBasis"];
+};
+
+/** Where the publisher shows the cited act, for one that is not held here. */
+const publisherPage = ({
+  row: {
+    targetJurisdiction,
+    targetKind,
+    targetProvisionAnchor,
+    targetReferenceLabel,
+    statedAddress,
+  },
+  wording: { temporalBasis },
+}: {
+  row: Pick<
+    LibraryCitationOccurrenceRow,
+    | "statedAddress"
+    | "targetJurisdiction"
+    | "targetKind"
+    | "targetProvisionAnchor"
+    | "targetReferenceLabel"
+  >;
+  wording: CitedWording;
+}): string | null => {
+  const stated = statedPage(statedAddress);
+  // Only the author's own address names the day of the wording.
+  if (stated !== null && temporalBasis === "explicit_version") {
+    return stated;
+  }
+  const euReference =
+    targetJurisdiction === "EU" &&
+    targetKind === "statute_provision" &&
+    targetProvisionAnchor
+      ? parseEuProvisionAnchor(targetProvisionAnchor)
+      : null;
+  return euReference && targetReferenceLabel
+    ? (euProvisionSourceUrl(targetReferenceLabel, euReference) ?? stated)
+    : stated;
+};
+
+/** A wording that began after the day a link names is not the one it means. */
+const isWordingMeant = (
+  act: CorpusActLink,
+  { citedOn, temporalBasis }: CitedWording,
+): boolean =>
+  temporalBasis !== "explicit_version" || storedWindowOpenedBy(act, citedOn);
 
 export const createListLibrarySectionCitations = (
   legislationDb: LegislationReadDb,
@@ -240,14 +301,19 @@ export const createListLibrarySectionCitations = (
         const decisionById = await readDecisionTargets(tx, uniqueDecisionIds);
 
         return {
-          rows: rows.map(({ temporalBasis, createdAt, ...row }) => ({
-            ...row,
-            citedOn: citationDay(
-              temporalBasis === "editorial_cutoff"
-                ? edition.editorialCutoffDate
-                : null,
-              Temporal.Instant.fromEpochMilliseconds(createdAt.getTime()),
-            ),
+          rows: rows.map(({ temporalBasis, appliedOn, createdAt, ...row }) => ({
+            row,
+            wording: {
+              temporalBasis,
+              citedOn:
+                appliedOn ??
+                citationDay(
+                  temporalBasis === "editorial_cutoff"
+                    ? edition.editorialCutoffDate
+                    : null,
+                  Temporal.Instant.fromEpochMilliseconds(createdAt.getTime()),
+                ),
+            },
           })),
           truncated,
           decisionById,
@@ -265,9 +331,9 @@ export const createListLibrarySectionCitations = (
       );
     }
 
-    const linkedActs = loaded.rows.flatMap((row) =>
+    const linkedActs = loaded.rows.flatMap(({ row, wording }) =>
       isLinked(row) && row.targetEli !== null
-        ? [{ eli: row.targetEli, citedOn: row.citedOn }]
+        ? [{ eli: row.targetEli, citedOn: wording.citedOn }]
         : [],
     );
     const actLinks = yield* Result.await(
@@ -289,21 +355,22 @@ export const createListLibrarySectionCitations = (
     const decisionsByKey = new Map<string, GroupedDecisionCitation>();
 
     const occurrences = loaded.rows.map(
-      ({ targetReferenceLabel, citedOn, ...row }) => {
-        const euReference =
-          row.targetJurisdiction === "EU" &&
-          row.targetKind === "statute_provision" &&
-          row.targetProvisionAnchor
-            ? parseEuProvisionAnchor(row.targetProvisionAnchor)
-            : null;
-        const sourceUrl =
-          euReference && targetReferenceLabel
-            ? euProvisionSourceUrl(targetReferenceLabel, euReference)
-            : null;
+      ({
+        row: { targetReferenceLabel, statedAddress, origin, ...row },
+        wording,
+      }) => {
+        const { citedOn, temporalBasis } = wording;
+        const sourceUrl = publisherPage({
+          row: { ...row, targetReferenceLabel, statedAddress },
+          wording,
+        });
+        const heldAct =
+          isLinked({ ...row, origin }) && row.targetEli !== null
+            ? actLinks.get(citedActKey({ eli: row.targetEli, citedOn }))
+            : undefined;
         const statuteTarget =
-          isLinked(row) && row.targetEli !== null
-            ? (actLinks.get(citedActKey({ eli: row.targetEli, citedOn })) ??
-              null)
+          heldAct !== undefined && isWordingMeant(heldAct, wording)
+            ? heldAct
             : null;
         const decisionTarget =
           row.targetDecisionId !== null
@@ -311,7 +378,8 @@ export const createListLibrarySectionCitations = (
             : null;
 
         if (row.targetKind === "statute_provision" && row.targetEli !== null) {
-          const key = `${row.targetEli}#${row.targetProvisionAnchor ?? ""}`;
+          const day = temporalBasis === "explicit_version" ? citedOn : "";
+          const key = `${row.targetEli}@${day}#${row.targetProvisionAnchor ?? ""}`;
           const existing = statutesByKey.get(key);
           if (existing) {
             existing.occurrenceCount += 1;

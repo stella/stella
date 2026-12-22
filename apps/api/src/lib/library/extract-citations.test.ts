@@ -25,6 +25,7 @@ describe("extractLibraryRevisionCitations", () => {
           slug: "par-1729",
           title: "§ 1729 Předsmluvní odpovědnost",
           scopeActEli: null,
+          statedLinks: [],
           blocks: [
             {
               id: "b-1",
@@ -78,6 +79,7 @@ describe("extractLibraryRevisionCitations", () => {
           slug: "par-1730",
           title: "§ 1730",
           scopeActEli: null,
+          statedLinks: [],
           blocks: [
             {
               id: "b-3",
@@ -201,6 +203,7 @@ describe("extractLibraryRevisionCitations", () => {
           ],
           notes: [],
           scopeActEli: null,
+          statedLinks: [],
         },
       ],
       workKind: "commentary",
@@ -259,6 +262,7 @@ test.each([
               slug: "chapter",
               title,
               scopeActEli,
+              statedLinks: [],
               notes: [],
               blocks: [
                 {

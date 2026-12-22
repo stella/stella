@@ -11,6 +11,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import * as v from "valibot";
 
+import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import { visibleHtmlText } from "@stll/case-law-parsers/visible-html-text";
 import { pushEach } from "@stll/collections";
@@ -23,6 +24,9 @@ import {
   tableCellPieceId,
 } from "@stll/legal-ast/document-ast";
 import { normalizeInlineLine } from "@stll/legal-ast/inline-line";
+import { decodeDeclared } from "@stll/mojibake/declared-charset";
+
+import { arrayOrEmpty } from "@/api/lib/array";
 
 import {
   type BookFrontMatter,
@@ -50,10 +54,11 @@ const statedTargetSchema = v.variant("type", [
   v.strictObject({
     type: v.literal("reference"),
     key: v.string(),
-    /** The listed source's address, or null for a key that is not listed. */
+    /** The listed source's address, or null where the list gives none. */
     address: v.nullable(v.string()),
     locator: v.nullable(v.string()),
   }),
+  v.strictObject({ type: v.literal("unlisted_reference"), key: v.string() }),
 ]);
 
 const statedLinkSchema = v.strictObject({
@@ -102,7 +107,7 @@ type Piece = {
   linesBefore: number;
 };
 
-const FENCE = /^ {0,3}(?<mark>`{3,}|~{3,})(?<info>.*)$/u;
+const FENCE = /^ {0,3}(?<mark>`{3,}|~{3,})/u;
 /** HTML that may run over blank lines, with what ends it. */
 const RUNNING_HTML = [
   [/^ {0,3}<!--/u, /-->/u],
@@ -127,7 +132,9 @@ const createRunningConstruct = () => {
         }
         return true;
       }
-      const { mark, info } = FENCE.exec(line)?.groups ?? {};
+      const opening = FENCE.exec(line);
+      const mark = opening?.groups?.["mark"];
+      const info = opening === null ? undefined : line.slice(opening[0].length);
       if (fence !== null) {
         if (mark?.startsWith(fence) === true && info?.trim() === "") {
           fence = null;
@@ -267,9 +274,9 @@ const lineOf = (node: RootContent, linesBefore: number): number =>
   linesBefore + (node.position?.start.line ?? 1);
 
 /** `[@key, § 13; see @other]`: the citation form Zotero and Pandoc write. */
-const KEY_CITATION = /\[(?<items>[^[\]]*@[^[\]]+)\]/gu;
-const CITED_KEY =
-  /^(?<before>(?:[^@]*\s)?)-?@(?:\{(?<braced>[^{}]+)\}|(?<key>[\p{L}\p{N}_](?:[\p{L}\p{N}_]|[:.#$%&\-+?<>~/](?=[\p{L}\p{N}_]))*))(?:\s*,\s*|\s+|$)(?<locator>.*)$/u;
+const CITED_ITEMS = /\[(?<items>[^[\]]+)\]/gu;
+const KEY =
+  /^(?:\{(?<braced>[^{}]+)\}|(?<key>[\p{L}\p{N}_](?:[\p{L}\p{N}_]|[:.#$%&\-+?<>~/](?=[\p{L}\p{N}_]))*))/u;
 
 type CitedItem = {
   before: string;
@@ -278,21 +285,42 @@ type CitedItem = {
   source: string;
 };
 
+/** What follows a key: a place in its source, or null where it is no key. */
+const locatorAfter = (rest: string): { locator: string | null } | null => {
+  const words = rest.trim();
+  if (words.startsWith(",")) {
+    return { locator: words.slice(1).trim() || null };
+  }
+  return rest === "" || /^\s/u.test(rest) ? { locator: words || null } : null;
+};
+
+/** `viz @key, § 13`; a mail address has no space before its `@`. */
+const citedItemOf = (source: string): CitedItem | null => {
+  const at = source.indexOf("@");
+  if (at === -1) {
+    return null;
+  }
+  // A minus asks citation tools to leave the author out.
+  const before = source.slice(0, at).replace(/-$/u, "");
+  const found = KEY.exec(source.slice(at + 1));
+  if (found === null || (before !== "" && !/\s$/u.test(before))) {
+    return null;
+  }
+  const after = locatorAfter(source.slice(at + 1 + found[0].length));
+  const key = found.groups?.["braced"] ?? found.groups?.["key"];
+  return after === null || key === undefined
+    ? null
+    : { before, key, locator: after.locator, source };
+};
+
 const citedItemsOf = (items: string): CitedItem[] | null => {
   const cited: CitedItem[] = [];
-  for (const source of items.split(";").map((item) => item.trim())) {
-    const { before, braced, key, locator } =
-      CITED_KEY.exec(source)?.groups ?? {};
-    const name = braced ?? key;
-    if (name === undefined) {
+  for (const source of items.split(";")) {
+    const item = citedItemOf(source.trim());
+    if (item === null) {
       return null;
     }
-    cited.push({
-      before: before ?? "",
-      key: name,
-      locator: locator?.trim() || null,
-      source,
-    });
+    cited.push(item);
   }
   return cited;
 };
@@ -368,10 +396,25 @@ const readLine = (
     return value === "" ? [] : [{ type: "text", text: value }];
   };
 
+  /** What a cited key points at in the law; null for a book or an article. */
+  const referenceTarget = (
+    { key, locator }: Pick<CitedItem, "key" | "locator">,
+    reference: BookReference | undefined,
+  ): StatedLink["target"] | null => {
+    if (reference === undefined) {
+      return { type: "unlisted_reference", key };
+    }
+    const { address, kind } = reference;
+    return kind === "law" ||
+      (address !== null && isLawAddress(address, readerOrigins))
+      ? { type: "reference", key, address, locator }
+      : null;
+  };
+
   const citedText = (value: string, line: number): Inline[] => {
     const inlines: Inline[] = [];
     let rest = 0;
-    for (const match of value.matchAll(KEY_CITATION)) {
+    for (const match of value.matchAll(CITED_ITEMS)) {
       const items = citedItemsOf(match.groups?.["items"] ?? "");
       if (items === null) {
         continue;
@@ -397,17 +440,10 @@ const readLine = (
               : [reference.title, locator].filter(Boolean).join(", "),
           ),
         );
-        links.push({
-          start,
-          end: length,
-          line,
-          target: {
-            type: "reference",
-            key,
-            address: reference?.address ?? null,
-            locator,
-          },
-        });
+        const target = referenceTarget({ key, locator }, reference);
+        if (target !== null) {
+          links.push({ start, end: length, line, target });
+        }
       }
       pushEach(inlines, text(isListed ? ")" : "]"));
     }
@@ -756,18 +792,16 @@ const createBookReader = (
 };
 
 /** A Markdown file as its reader needs it: decoded, with `\n` line ends. */
-const decodeMarkdown = (bytes: Uint8Array): Result<string, MarkdownBookError> =>
-  Result.try({
-    try: () =>
-      new TextDecoder("utf-8", { fatal: true })
-        .decode(bytes)
-        .replace(/\r\n?/gu, "\n"),
-    catch: (cause) =>
-      new MarkdownBookError({
-        message: "The file is not saved as UTF-8 text",
-        cause,
-      }),
+const decodeMarkdown = (
+  bytes: Uint8Array,
+): Result<string, MarkdownBookError> => {
+  const { text } = decodeDeclared(bytes, {
+    contentType: MARKDOWN_MIME_TYPE,
   });
+  return text.includes("\0")
+    ? Result.err(new MarkdownBookError({ message: "The file is not text" }))
+    : Result.ok(text.replace(/\r\n?/gu, "\n"));
+};
 
 type OpenedMarkdownBook = {
   frontMatter: BookFrontMatter;
@@ -809,7 +843,7 @@ export const readMarkdownBook = (
         onNotes: (blockId, noteIds) => {
           if (noteIds.length > 0) {
             noteIdsByBlock.set(blockId, [
-              ...(noteIdsByBlock.get(blockId) ?? []),
+              ...arrayOrEmpty(noteIdsByBlock.get(blockId)),
               ...noteIds,
             ]);
           }

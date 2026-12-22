@@ -303,6 +303,7 @@ export const assembleMultiPartLibraryRevision = async ({
       blocks: item.shard.blocks,
       notes: item.shard.notes,
       scopeActEli: null,
+      statedLinks: item.shard.statedLinks,
     })),
     ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
     recordAuditEvent,

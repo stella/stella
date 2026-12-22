@@ -668,7 +668,9 @@ export const ENUM_COLUMN_ROLES = {
   library_citation_occurrences: {
     act_context_basis: ATTRIBUTE,
     evidence: ATTRIBUTE,
+    origin: ATTRIBUTE,
     relation: ATTRIBUTE,
+    resolution_reason: ATTRIBUTE,
     target_kind: ATTRIBUTE,
     temporal_basis: ATTRIBUTE,
   },

@@ -1,7 +1,10 @@
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
+import { decodeUtf8 } from "@stll/mojibake/declared-charset";
+
 import type { LibraryShardNote } from "@/api/db/schema";
+import { arrayOrEmpty } from "@/api/lib/array";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { LIMITS } from "@/api/lib/limits";
 import { getAppOrigins } from "@/api/lib/mcp-connectors/app-urls";
@@ -31,7 +34,7 @@ const markdownError = (message: string, cause?: unknown) =>
   new IngestMarkdownError({ message, cause });
 
 /** Parses a book in the extraction worker, which bounds its time and memory. */
-const readBookInWorker = async (
+export const parseMarkdownBook = async (
   file: ScannedFile,
 ): Promise<Result<MarkdownBook, IngestMarkdownError>> => {
   const reply = await runExtractionBinaryWorker({
@@ -52,7 +55,7 @@ const readBookInWorker = async (
   }
   const parsed = v.safeParse(
     markdownWorkerReplySchema,
-    new TextDecoder().decode(reply.value),
+    decodeUtf8(reply.value),
   );
   if (!parsed.success) {
     return Result.err(
@@ -71,11 +74,11 @@ const notesOf = (
   notes: ReadonlyMap<string, MarkdownBook["notes"][number]>,
 ): LibraryShardNote[] => {
   const cited = new Set(
-    blocks.flatMap(({ id }) => noteIdsByBlock.get(id) ?? []),
+    blocks.flatMap(({ id }) => arrayOrEmpty(noteIdsByBlock.get(id))),
   );
   // A set visits what is added to it on the way.
   for (const noteId of cited) {
-    for (const next of notes.get(noteId)?.noteIds ?? []) {
+    for (const next of arrayOrEmpty(notes.get(noteId)?.noteIds)) {
       cited.add(next);
     }
   }
@@ -119,7 +122,7 @@ export const ingestParsedMarkdown = (
     section.statedLinks = [
       ...section.blocks,
       ...section.notes.flatMap((note) => note.blocks),
-    ].flatMap(({ id }) => linksByBlock.get(id) ?? []);
+    ].flatMap(({ id }) => arrayOrEmpty(linksByBlock.get(id)));
     section.plainText = [
       section.plainText,
       ...section.notes.flatMap((note) =>
@@ -165,7 +168,7 @@ export const ingestMarkdownBook = async (
     return Result.err(markdownError(opened.error.message, opened.error));
   }
   const { title, unreadFields } = opened.value.frontMatter;
-  const book = await readBookInWorker(file);
+  const book = await parseMarkdownBook(file);
   return book.andThen((parsed) =>
     ingestParsedMarkdown(parsed, {
       title,

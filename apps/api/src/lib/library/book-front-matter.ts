@@ -1,7 +1,9 @@
 import { Result } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { isApiDate } from "@stll/api-contract/api-date";
 
+import { arrayOrEmpty } from "@/api/lib/array";
 import { isRecord } from "@/api/lib/type-guards";
 
 /**
@@ -10,11 +12,22 @@ import { isRecord } from "@/api/lib/type-guards";
  * read is named in `unreadFields` and the rest still counts.
  */
 
+/** The CSL item types of statutes, treaties and decisions. */
+const LAW_TYPES: ReadonlySet<string> = new Set([
+  "bill",
+  "legal_case",
+  "legislation",
+  "regulation",
+  "treaty",
+]);
+
 export type BookReference = {
   /** What the text shows in place of the key. */
   title: string;
   /** Where the source is: its web address or its ECLI. */
   address: string | null;
+  /** What its CSL type says it is; a file may leave the type out. */
+  kind: "law" | "other";
 };
 
 export type BookFrontMatter = {
@@ -126,7 +139,7 @@ const yearOf = (value: unknown): number | null => {
     ? listOf(listOf(value["date-parts"]).at(0)).at(0)
     : value;
   const year = /^(\d{4})(?:-\d{1,2}){0,2}$/u.exec(textOf(parts) ?? "")?.at(1);
-  return year === undefined ? null : Number(year);
+  return parseIntegerToken(year).unwrapOr(null);
 };
 
 const dayOf = (value: unknown): string | null => {
@@ -148,6 +161,7 @@ const referencesOf = (value: unknown): Map<string, BookReference> => {
       title: textOf(item["title-short"]) ?? textOf(item["title"]) ?? key,
       address:
         textOf(item["ECLI"]) ?? textOf(item["URL"]) ?? textOf(item["url"]),
+      kind: LAW_TYPES.has(textOf(item["type"]) ?? "") ? "law" : "other",
     });
   }
   return references;
@@ -184,7 +198,7 @@ export const readFrontMatter = (yaml: string): BookFrontMatter => {
   });
   return {
     title: read("title", textOf),
-    authors: authors ?? [],
+    authors: arrayOrEmpty(authors),
     editionLabel: read("edition", textOf),
     publicationYear: read("issued", yearOf),
     publisher: read("publisher", textOf),
@@ -192,7 +206,7 @@ export const readFrontMatter = (yaml: string): BookFrontMatter => {
     language: read("language", textOf),
     lawAsOf: read("law-as-of", dayOf),
     commentsOn: read("comments-on", textOf),
-    references: referencesOf(fields["references"] ?? []),
+    references: referencesOf(fields["references"]),
     unreadFields,
   };
 };

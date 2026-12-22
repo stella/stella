@@ -5,18 +5,20 @@ import {
   LIBRARY_ANCHOR_MAX_LENGTH,
   LIBRARY_ELI_MAX_LENGTH,
   LIBRARY_JURISDICTION_MAX_LENGTH,
+  LIBRARY_STATED_ADDRESS_MAX_LENGTH,
 } from "@stll/api-contract/library";
 import type {
   LibraryActContextBasis,
   LibraryCitationEvidence,
+  LibraryCitationOrigin,
   LibraryCitationRelation,
+  LibraryCitationResolutionReason,
   LibraryCitationResolutionStatus,
   LibraryCitationTargetKind,
   LibraryTemporalBasis,
   LibraryWorkKind,
 } from "@stll/api-contract/library";
 import { pushEach } from "@stll/collections";
-import { mapWithConcurrency } from "@stll/concurrency";
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 import type { Block } from "@stll/legal-ast/document-ast";
@@ -39,6 +41,7 @@ import { resolveProvisionCitation } from "@stll/legal-atlas/provision-citation-r
 import { type Temporal, todayFor } from "@stll/time";
 
 import type { LibraryShardNote } from "@/api/db/schema";
+import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import { provisionAnchorLineage } from "@/api/lib/case-law/provision-anchor-lineage";
 
@@ -47,9 +50,22 @@ import {
   nationalActFromEli,
   normalizeLibraryEli,
 } from "./act-address";
+import {
+  type ActProvisionsReader,
+  type CitedActs,
+  readCitedActs,
+} from "./cited-acts";
+import type { StatedLink } from "./markdown-book";
 import { actUnitOf, readProvisionActContexts } from "./provision-act-context";
+import {
+  actsOfStatedLinks,
+  type HeldLawReader,
+  type LocatedStatedLink,
+  locateStatedLinks,
+  statedTargetFields,
+} from "./stated-citations";
 
-export const LIBRARY_CITATION_EXTRACTOR_VERSION = 4;
+export const LIBRARY_CITATION_EXTRACTOR_VERSION = 5;
 
 export type LibraryCitationSectionInput = {
   id: SafeId<"librarySection">;
@@ -59,6 +75,8 @@ export type LibraryCitationSectionInput = {
   blocks: readonly Block[];
   notes: readonly LibraryShardNote[];
   scopeActEli: string | null;
+  /** The links to the law the author stated in the section and its notes. */
+  statedLinks: readonly StatedLink[];
 };
 
 export type ExtractedLibraryCitationOccurrence = {
@@ -79,6 +97,13 @@ export type ExtractedLibraryCitationOccurrence = {
   targetReferenceLabel: string | null;
   actContextBasis: LibraryActContextBasis;
   temporalBasis: LibraryTemporalBasis;
+  origin: LibraryCitationOrigin;
+  /** Why a stated target is not confirmed; null for a detected one. */
+  resolutionReason: LibraryCitationResolutionReason | null;
+  /** The address the author wrote, for a stated link. */
+  statedAddress: string | null;
+  /** The day whose wording of the act the citation was read against. */
+  appliedOn: string | null;
 };
 
 type DecisionIdResolver = (
@@ -86,22 +111,6 @@ type DecisionIdResolver = (
 ) =>
   | Result<ReadonlyMap<string, string>, unknown>
   | Promise<Result<ReadonlyMap<string, string>, unknown>>;
-
-/** What the public corpus can say of the provisions an act has. */
-export type ActProvisions =
-  | { type: "provisions"; anchors: ReadonlySet<string> }
-  /** The corpus does not hold the act's provisions, so none can be confirmed. */
-  | { type: "not_held" }
-  /** The act's text is held and cannot be read, so none can be confirmed. */
-  | { type: "unreadable" };
-
-/** An error means the read may answer another time, so nothing is concluded. */
-export type ActProvisionsReader = (act: {
-  /** The address the corpus stores the act under. */
-  eli: string;
-  jurisdiction: AdmittedProvisionJurisdiction;
-  citedOn: string;
-}) => Promise<Result<ActProvisions, unknown>>;
 
 export type LibraryCaseLawCitationExtractor = {
   extractCitations: (
@@ -130,6 +139,10 @@ type ExtractLibraryRevisionCitationsOptions = {
   extractedAt: Temporal.Instant;
   resolveDecisionIds?: DecisionIdResolver;
   readActProvisions?: ActProvisionsReader;
+  /** Reads what only the corpus can say of a stated address. */
+  readHeldLaws?: HeldLawReader;
+  /** The origins whose addresses are the reader's own. */
+  readerOrigins?: ReadonlySet<string>;
   caseLawExtractor?: LibraryCaseLawCitationExtractor;
 };
 
@@ -145,10 +158,10 @@ export const citationDay = (
 
 const MAX_RAW_TEXT_LENGTH = 512;
 const EXPLICIT_PROVISION_LOOKBACK = 120;
-/** Whole acts are read and parsed, so few are held at once. */
-const ACT_READ_CONCURRENCY = 3;
 const trimBounded = (value: string, maxLength: number): string =>
   value.length <= maxLength ? value : value.slice(0, maxLength);
+const bounded = (value: string | null, maxLength: number): string | null =>
+  value === null ? null : trimBounded(value, maxLength);
 
 const admittedJurisdictionOf = (
   jurisdiction: string | null,
@@ -195,6 +208,9 @@ const emptyDecisionIdResolver: DecisionIdResolver = () => Result.ok(new Map());
 const noActProvisions: ActProvisionsReader = async () =>
   await Promise.resolve(Result.ok({ type: "not_held" }));
 
+const noHeldLaws: HeldLawReader = async () =>
+  await Promise.resolve(Result.ok(new Map()));
+
 /** What a statute citation points at, before the acts it names are read. */
 type StatuteTarget =
   /** Another act than the book's, which nothing here identifies. */
@@ -217,6 +233,12 @@ type StatuteTargetFields = Pick<
   | "targetJurisdiction"
   | "targetProvisionAnchor"
 >;
+
+const DETECTED = {
+  origin: "detected",
+  resolutionReason: null,
+  statedAddress: null,
+} as const;
 
 type PendingStatuteOccurrence = {
   occurrence: Omit<
@@ -249,7 +271,8 @@ const boundedAnchor = (anchor: string): string =>
  */
 const statuteTargetFields = (
   { target, basis }: Pick<PendingStatuteOccurrence, "target" | "basis">,
-  provisionsByAct: ReadonlyMap<string, ActProvisions>,
+  citedActs: CitedActs,
+  citedOn: string,
 ): StatuteTargetFields => {
   switch (target.type) {
     case "unknown_act":
@@ -275,10 +298,7 @@ const statuteTargetFields = (
       };
     case "national_provision": {
       const { jurisdiction, corpusEli, anchor } = target;
-      const provisions = provisionsByAct.get(corpusEli);
-      if (provisions === undefined) {
-        return panic("A cited act was not read");
-      }
+      const provisions = citedActs.provisionsOf({ eli: corpusEli, citedOn });
       const isHeld = provisions.type === "provisions";
       // Nothing names the act: a section the book's act does not have is
       // some other act's.
@@ -306,36 +326,6 @@ const statuteTargetFields = (
   }
 };
 
-/** Every act a provision is cited from, read once. */
-const readCitedActs = async (
-  pending: readonly PendingStatuteOccurrence[],
-  readActProvisions: ActProvisionsReader,
-  citedOn: string,
-): Promise<Result<ReadonlyMap<string, ActProvisions>, unknown>> => {
-  const jurisdictionByAct = new Map<string, AdmittedProvisionJurisdiction>();
-  for (const { target } of pending) {
-    if (target.type === "national_provision") {
-      jurisdictionByAct.set(target.corpusEli, target.jurisdiction);
-    }
-  }
-  const reads = await mapWithConcurrency({
-    items: [...jurisdictionByAct],
-    limit: ACT_READ_CONCURRENCY,
-    operation: async ([eli, jurisdiction]) => ({
-      eli,
-      read: await readActProvisions({ eli, jurisdiction, citedOn }),
-    }),
-  });
-  const provisionsByAct = new Map<string, ActProvisions>();
-  for (const { eli, read } of reads) {
-    if (Result.isError(read)) {
-      return read;
-    }
-    provisionsByAct.set(eli, read.value);
-  }
-  return Result.ok(provisionsByAct);
-};
-
 const actContextBasisFor = (
   sectionScopeActEli: string | null,
   editionPrimaryActEli: string | null,
@@ -357,6 +347,7 @@ type PieceContext = {
   text: string;
   scopeActEli: string | null;
   actContextBasis: LibraryActContextBasis;
+  statedLinks: readonly StatedLink[];
 };
 
 const collectSectionPieces = (
@@ -371,11 +362,19 @@ const collectSectionPieces = (
       editionPrimaryActEli,
     );
 
+    const linksByAnchor = Map.groupBy(
+      section.statedLinks,
+      ({ blockAnchorId }) => blockAnchorId,
+    );
+    let placedLinks = 0;
+
     const collect = (block: Block, noteId: string | null) => {
       for (const piece of readerAnchorPiecesOf(block)) {
         if (piece.text.trim().length === 0) {
           continue;
         }
+        const statedLinks = arrayOrEmpty(linksByAnchor.get(piece.anchorId));
+        placedLinks += statedLinks.length;
         let evidence: LibraryCitationEvidence = "prose";
         if (noteId !== null) {
           evidence = "footnote";
@@ -390,6 +389,7 @@ const collectSectionPieces = (
           text: piece.text,
           scopeActEli,
           actContextBasis,
+          statedLinks,
         });
       }
     };
@@ -404,6 +404,9 @@ const collectSectionPieces = (
       for (const block of note.blocks) {
         collect(block, note.noteId);
       }
+    }
+    if (placedLinks !== section.statedLinks.length) {
+      return panic("A stated link does not stand in its section once");
     }
   }
   return pieces;
@@ -561,11 +564,16 @@ const extractStatuteOccurrencesFromPiece = ({
         startOffset: start,
         endOffset: end,
         rawText,
+        // A heading that states a link says itself what it comments on.
         relation:
-          piece.evidence === "heading" && workKind === "commentary"
+          piece.evidence === "heading" &&
+          workKind === "commentary" &&
+          piece.statedLinks.length === 0
             ? "comments_on"
             : "cites",
         evidence: piece.evidence,
+        ...DETECTED,
+        appliedOn: citedOn,
         targetKind: "statute_provision",
         targetDecisionId: null,
         targetReferenceLabel: label ?? rawText,
@@ -762,6 +770,70 @@ const extractCaseLawPendingFromPiece = ({
   return pending;
 };
 
+/** Whether the author stated a link over any part of the text. */
+const isStated = (
+  { statedLinks }: PieceContext,
+  { startOffset, endOffset }: { startOffset: number; endOffset: number },
+): boolean =>
+  statedLinks.some((link) =>
+    rangesOverlap(startOffset, endOffset, link.startOffset, link.endOffset),
+  );
+
+type StatedOccurrencesOptions = {
+  pieces: readonly PieceContext[];
+  /** The links of the pieces, in the pieces' order. */
+  located: readonly LocatedStatedLink[];
+  citedActs: CitedActs;
+  workKind: LibraryWorkKind;
+};
+
+const statedOccurrences = ({
+  pieces,
+  located,
+  citedActs,
+  workKind,
+}: StatedOccurrencesOptions): ExtractedLibraryCitationOccurrence[] =>
+  pieces
+    .flatMap((piece) => piece.statedLinks.map(() => piece))
+    .map((piece, index) => {
+      const statedLink = located[index] ?? panic("A stated link was lost");
+      const { startOffset, endOffset, text } = statedLink.link;
+      const target = statedTargetFields(statedLink, citedActs);
+      const rawText = trimBounded(text.trim(), MAX_RAW_TEXT_LENGTH);
+      return {
+        ...target,
+        sectionId: piece.sectionId,
+        blockAnchorId: piece.blockAnchorId,
+        noteId: piece.noteId,
+        startOffset,
+        endOffset,
+        rawText,
+        relation:
+          piece.evidence === "heading" &&
+          workKind === "commentary" &&
+          target.targetKind === "statute_provision"
+            ? "comments_on"
+            : "cites",
+        evidence: piece.evidence,
+        targetJurisdiction: bounded(
+          target.targetJurisdiction,
+          LIBRARY_JURISDICTION_MAX_LENGTH,
+        ),
+        targetEli: bounded(target.targetEli, LIBRARY_ELI_MAX_LENGTH),
+        targetProvisionAnchor: bounded(
+          target.targetProvisionAnchor,
+          LIBRARY_ANCHOR_MAX_LENGTH,
+        ),
+        targetReferenceLabel: target.targetReferenceLabel ?? rawText,
+        statedAddress: bounded(
+          target.statedAddress,
+          LIBRARY_STATED_ADDRESS_MAX_LENGTH,
+        ),
+        actContextBasis: "explicit",
+        origin: "stated",
+      };
+    });
+
 /**
  * Extracts occurrence-level statutory provision and court-decision citations
  * from every section block and note in a library revision, without cross-section
@@ -778,6 +850,8 @@ export const extractLibraryRevisionCitations = async ({
   extractedAt,
   resolveDecisionIds = emptyDecisionIdResolver,
   readActProvisions = noActProvisions,
+  readHeldLaws = noHeldLaws,
+  readerOrigins = new Set(),
   caseLawExtractor,
 }: ExtractLibraryRevisionCitationsOptions): Promise<
   Result<ExtractedLibraryCitationOccurrence[], unknown>
@@ -805,7 +879,10 @@ export const extractLibraryRevisionCitations = async ({
       workKind,
       citingJurisdiction,
     });
-    pushEach(pendingStatutes, statuteHits);
+    pushEach(
+      pendingStatutes,
+      statuteHits.filter(({ occurrence }) => !isStated(piece, occurrence)),
+    );
 
     if (caseLawExtractor !== undefined) {
       const caseHits = extractCaseLawPendingFromPiece({
@@ -814,14 +891,38 @@ export const extractLibraryRevisionCitations = async ({
         jurisdiction,
         caseLawExtractor,
       });
-      pushEach(pendingCaseLaw, caseHits);
+      pushEach(
+        pendingCaseLaw,
+        caseHits.filter((hit) => !isStated(piece, hit)),
+      );
     }
   }
 
+  const located = await locateStatedLinks({
+    links: pieces.flatMap(({ statedLinks }) => statedLinks),
+    bookWording: { citedOn, temporalBasis },
+    readerOrigins,
+    readHeldLaws,
+  });
+  if (Result.isError(located)) {
+    return located;
+  }
   const citedActs = await readCitedActs(
-    pendingStatutes,
+    [
+      ...pendingStatutes.flatMap(({ target }) =>
+        target.type === "national_provision"
+          ? [
+              {
+                eli: target.corpusEli,
+                jurisdiction: target.jurisdiction,
+                citedOn,
+              },
+            ]
+          : [],
+      ),
+      ...actsOfStatedLinks(located.value),
+    ],
     readActProvisions,
-    citedOn,
   );
   if (Result.isError(citedActs)) {
     return citedActs;
@@ -829,7 +930,16 @@ export const extractLibraryRevisionCitations = async ({
   const occurrences: ExtractedLibraryCitationOccurrence[] = pendingStatutes.map(
     ({ occurrence, target, basis }) => ({
       ...occurrence,
-      ...statuteTargetFields({ target, basis }, citedActs.value),
+      ...statuteTargetFields({ target, basis }, citedActs.value, citedOn),
+    }),
+  );
+  pushEach(
+    occurrences,
+    statedOccurrences({
+      pieces,
+      located: located.value,
+      citedActs: citedActs.value,
+      workKind,
     }),
   );
 
@@ -870,6 +980,8 @@ export const extractLibraryRevisionCitations = async ({
       ),
       actContextBasis: "none",
       temporalBasis: "unknown",
+      ...DETECTED,
+      appliedOn: null,
     });
   }
 

@@ -4,7 +4,9 @@ import * as p from "drizzle-orm/pg-core";
 import {
   LIBRARY_ACT_CONTEXT_BASES,
   LIBRARY_CITATION_EVIDENCES,
+  LIBRARY_CITATION_ORIGINS,
   LIBRARY_CITATION_RELATIONS,
+  LIBRARY_CITATION_RESOLUTION_REASONS,
   LIBRARY_CITATION_RESOLUTION_STATUSES,
   LIBRARY_CITATION_STATUSES,
   LIBRARY_CITATION_TARGET_KINDS,
@@ -13,6 +15,7 @@ import {
   LIBRARY_INGESTION_JOB_STATUSES,
   LIBRARY_INGESTION_STAGES,
   LIBRARY_PARSE_STATUSES,
+  LIBRARY_STATED_ADDRESS_MAX_LENGTH,
   LIBRARY_TEMPORAL_BASES,
   LIBRARY_WORK_KINDS,
 } from "@stll/api-contract/library";
@@ -643,6 +646,23 @@ export const libraryCitationOccurrences = p.pgTable(
       .text("temporal_basis", { enum: LIBRARY_TEMPORAL_BASES })
       .notNull()
       .default("unknown"),
+    origin: p
+      .text("origin", { enum: LIBRARY_CITATION_ORIGINS })
+      .notNull()
+      .default("detected"),
+    /** Why a stated target is not confirmed; null for a detected citation. */
+    resolutionReason: p.text("resolution_reason", {
+      enum: LIBRARY_CITATION_RESOLUTION_REASONS,
+    }),
+    /** The address the author wrote, kept as it stands in the book. */
+    statedAddress: p.varchar("stated_address", {
+      length: LIBRARY_STATED_ADDRESS_MAX_LENGTH,
+    }),
+    /**
+     * The day whose wording a statute citation was read against. Null on rows
+     * written before it was stored; `temporal_basis` and `created_at` tell it.
+     */
+    appliedOn: p.date("applied_on"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
@@ -710,6 +730,14 @@ export const libraryCitationOccurrences = p.pgTable(
     p.check(
       "library_citation_occurrences_temporal_basis_check",
       sql`${table.temporalBasis} IN (${sqlEnumList(LIBRARY_TEMPORAL_BASES)})`,
+    ),
+    p.check(
+      "library_citation_occurrences_origin_check",
+      sql`${table.origin} IN (${sqlEnumList(LIBRARY_CITATION_ORIGINS)})`,
+    ),
+    p.check(
+      "library_citation_occurrences_resolution_reason_check",
+      sql`${table.resolutionReason} IN (${sqlEnumList(LIBRARY_CITATION_RESOLUTION_REASONS)})`,
     ),
     ...orgPolicies(),
   ],

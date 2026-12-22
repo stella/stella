@@ -45,7 +45,7 @@ test("a book in Markdown becomes sections with their notes and stated links", as
     book.sections.map(({ title, notes, statedLinks }) => ({
       title,
       notes: notes.map(({ label }) => label),
-      links: statedLinks?.map(({ text, line }) => ({ text, line })),
+      links: statedLinks.map(({ text, line }) => ({ text, line })),
     })),
   ).toEqual([
     { title: "Zákon o fiktivních lodích", notes: [], links: [] },
@@ -69,8 +69,25 @@ test("a book in Markdown becomes sections with their notes and stated links", as
 });
 
 test("a file with no text is refused", async () => {
-  const read = await ingestMarkdownBook(fileOf("---\ntitle: Nic\n---\n\n"));
-  expect(read.isErr()).toBe(true);
+  for (const text of ["---\ntitle: Nic\n---\n\n", "PK\0\0data"]) {
+    const read = await ingestMarkdownBook(fileOf(text));
+    expect(read.isErr()).toBe(true);
+  }
+});
+
+test("a file saved in a legacy charset keeps its letters", async () => {
+  const bytes = Uint8Array.from([
+    ...new TextEncoder().encode("# "),
+    // `Žlutý kůň přeběhl louku` in windows-1250.
+    ...[0x8e, 0x6c, 0x75, 0x74, 0xfd, 0x20, 0x6b, 0xf9, 0xf2, 0x20, 0x70, 0xf8],
+    ...[0x65, 0x62, 0xec, 0x68, 0x6c, 0x20, 0x6c, 0x6f, 0x75, 0x6b, 0x75],
+  ]);
+  const book = await ingestMarkdownBook(
+    testScannedFile({ bytes: bytes.buffer, mimeType: MARKDOWN_MIME_TYPE }),
+  );
+  expect(book.unwrap().sections.map(({ title }) => title)).toEqual([
+    "Žlutý kůň přeběhl louku",
+  ]);
 });
 
 test("what the author states in front matter describes the book", () => {

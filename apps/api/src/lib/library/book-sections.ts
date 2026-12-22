@@ -79,6 +79,7 @@ export const createBookSections = (
         parentSectionIndex: null,
         blocks,
         notes: [],
+        statedLinks: [],
         ...metadata,
         plainText: blocks.map((block) => block.plainText).join("\n\n"),
       });

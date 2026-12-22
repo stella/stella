@@ -134,7 +134,7 @@ describe("a Markdown book", () => {
         locator: "§ 13 odst. 1",
       },
       { type: "address", address: `${ACT}#par_13-odst_2` },
-      { type: "reference", key: "chybi", address: null, locator: "§ 2" },
+      { type: "unlisted_reference", key: "chybi" },
       { type: "address", address: "ecli:ECLI:EU:C:2090:317" },
       { type: "address", address: `${ACT}#par_14` },
       { type: "address", address: ACT },
@@ -216,7 +216,8 @@ const bookSource = (
     "[^n]: Poznámka.",
   ].join("\n\n");
 
-test("every stated link is kept, and taking them all out changes no text", async () => {
+// Every stated link is kept, and taking them all out changes no text.
+test("library.markdown-book.stated-links", async () => {
   await assertProperty(
     "library.markdown-book.stated-links",
     fc.property(

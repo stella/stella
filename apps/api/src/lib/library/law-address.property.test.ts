@@ -41,7 +41,7 @@ const euEliOf = (celex: string) =>
   (parseEuWorkIdentifier(celex) ?? panic("The act must be readable")).eli;
 
 describe("an act keeps its meaning in every form its publisher prints", () => {
-  test("Czech", async () => {
+  test("library.law-address.czech", async () => {
     await assertProperty(
       "library.law-address.czech",
       fc.property(act, day, section, paragraph, (cited, on, par, odst) => {
@@ -71,7 +71,7 @@ describe("an act keeps its meaning in every form its publisher prints", () => {
     );
   });
 
-  test("Slovak", async () => {
+  test("library.law-address.slovak", async () => {
     await assertProperty(
       "library.law-address.slovak",
       fc.property(act, day, section, paragraph, (cited, on, par, odst) => {
@@ -97,7 +97,7 @@ describe("an act keeps its meaning in every form its publisher prints", () => {
     );
   });
 
-  test("European Union", async () => {
+  test("library.law-address.eu", async () => {
     await assertProperty(
       "library.law-address.eu",
       fc.property(
@@ -146,7 +146,8 @@ describe("an act keeps its meaning in every form its publisher prints", () => {
   });
 });
 
-test("a page of the reader names its act, wording and provision", async () => {
+// A page of the reader names its act, wording and provision.
+test("library.law-address.reader", async () => {
   await assertProperty(
     "library.law-address.reader",
     fc.property(act, day, section, ({ number, year }, version, par) => {
@@ -167,7 +168,8 @@ test("a page of the reader names its act, wording and provision", async () => {
   );
 });
 
-test("any text is read without failing, and only law addresses as law", async () => {
+// Any text is read without failing, and only law addresses as law.
+test("library.law-address.total", async () => {
   await assertProperty(
     "library.law-address.total",
     fc.property(

@@ -775,7 +775,16 @@ const actAtAddress = (address: string): FormatSpecificMetadata["act"] => {
   }
 };
 
-const MARKDOWN_TITLE = /^#[ \t]+(?<title>\S.*?)[ \t]*#*$/mu;
+const MARKDOWN_TITLE = /^#[ \t](?<title>.+)$/mu;
+
+/** A heading's words, without the marks that may close it (`# Title #`). */
+const headingWords = (heading: string): string | null => {
+  const words = normalizeWhitespace(heading).split(" ");
+  if (/^#+$/u.test(words.at(-1) ?? "")) {
+    words.pop();
+  }
+  return words.join(" ") || null;
+};
 
 /** What the author states in front matter, else the first heading as title. */
 const extractMarkdownMetadata = (bytes: Uint8Array): FormatSpecificMetadata => {
@@ -788,12 +797,12 @@ const extractMarkdownMetadata = (bytes: Uint8Array): FormatSpecificMetadata => {
     value === null
       ? null
       : { value, source: "front_matter", confidence: "high" };
-  const heading = MARKDOWN_TITLE.exec(body.slice(0, OPENING_TEXT_MAX_CHARS))
-    ?.groups?.["title"];
+  const printed = MARKDOWN_TITLE.exec(body.slice(0, OPENING_TEXT_MAX_CHARS));
+  const heading = headingWords(printed?.groups?.["title"] ?? "");
   return {
     title:
       stated(frontMatter.title) ??
-      (heading === undefined
+      (heading === null
         ? null
         : { value: heading, source: "title_page", confidence: "medium" }),
     authors: stated(

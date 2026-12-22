@@ -41,18 +41,20 @@ import {
   LIBRARY_REVISION_PARSE_LIFECYCLE,
   NOOP_LIBRARY_TRANSITION_AUDIT,
 } from "@/api/lib/library/revision-transitions";
+import { getAppOrigins } from "@/api/lib/mcp-connectors/app-urls";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 import { readPublicActProvisions } from "./act-provisions";
 import { bindBookSections } from "./bind-book-sections";
+import type { ActProvisionsReader } from "./cited-acts";
 import {
-  type ActProvisionsReader,
   extractLibraryRevisionCitations,
   LIBRARY_CITATION_EXTRACTOR_VERSION,
   type LibraryCaseLawCitationExtractor,
   type LibraryCitationSectionInput,
 } from "./extract-citations";
+import { readPublicHeldLaws } from "./held-laws";
 import {
   ingestDocxBook,
   type IngestDocxError,
@@ -75,6 +77,7 @@ import {
   LIBRARY_PDF_PROCESSOR_VERSION,
 } from "./ingest-pdf";
 import { readLocalPages } from "./pdf-recovery";
+import type { HeldLawReader } from "./stated-citations";
 
 const LIBRARY_CITATION_EXTRACTION_FAILED_SINK = failureSink({
   event: "library.citation_extraction_failed",
@@ -156,6 +159,7 @@ export const extractAndPersistCitations = async ({
   sections,
   caseLawExtractor,
   readActProvisions = readPublicActProvisions,
+  readHeldLaws = readPublicHeldLaws,
   recordAuditEvent,
 }: {
   safeDb: SafeDb;
@@ -165,6 +169,7 @@ export const extractAndPersistCitations = async ({
   sections: readonly LibraryCitationSectionInput[];
   caseLawExtractor?: LibraryCaseLawCitationExtractor;
   readActProvisions?: ActProvisionsReader;
+  readHeldLaws?: HeldLawReader;
   recordAuditEvent: AuditRecorder;
 }): Promise<void> => {
   const markCitationFailed = async () => {
@@ -237,6 +242,8 @@ export const extractAndPersistCitations = async ({
     extractedAt,
     resolveDecisionIds: resolvePublishedDecisionIdsByKeys,
     readActProvisions,
+    readHeldLaws,
+    readerOrigins: getAppOrigins(),
     ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
   });
 
@@ -276,6 +283,10 @@ export const extractAndPersistCitations = async ({
           targetReferenceLabel: occ.targetReferenceLabel,
           actContextBasis: occ.actContextBasis,
           temporalBasis: occ.temporalBasis,
+          origin: occ.origin,
+          resolutionReason: occ.resolutionReason,
+          statedAddress: occ.statedAddress,
+          appliedOn: occ.appliedOn,
           createdAt: new Date(extractedAt.epochMilliseconds),
         })),
       );
@@ -633,6 +644,7 @@ export const processLibraryParseRevision = async ({
       blocks: section.blocks,
       notes: section.notes,
       scopeActEli: null,
+      statedLinks: section.statedLinks,
     })),
     ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
     recordAuditEvent,

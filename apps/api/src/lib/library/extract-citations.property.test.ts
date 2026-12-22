@@ -13,10 +13,8 @@ import { Temporal } from "@stll/time";
 
 import { createSafeId } from "@/api/lib/branded-types";
 
-import {
-  type ActProvisions,
-  extractLibraryRevisionCitations,
-} from "./extract-citations";
+import type { ActProvisions } from "./cited-acts";
+import { extractLibraryRevisionCitations } from "./extract-citations";
 
 const CZECH = {
   eli: "eli/cz/sb/2012/89",
@@ -266,6 +264,7 @@ const extract = async ({
           slug: "s",
           title: "s",
           scopeActEli: null,
+          statedLinks: [],
           notes: [],
           blocks: [
             evidence === "heading"
@@ -513,6 +512,7 @@ describe("the act a bare provision reference is linked to", () => {
           slug: "s",
           title: "s",
           scopeActEli: null,
+          statedLinks: [],
           notes: [],
           blocks: [
             {

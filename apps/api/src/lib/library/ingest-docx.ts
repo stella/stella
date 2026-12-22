@@ -69,7 +69,7 @@ export type IngestedLibrarySection = {
   pageEnd?: number | null;
   pageProvenance?: LibraryPageProvenanceEntry[];
   /** The links to the law the author stated in the section and its notes. */
-  statedLinks?: StatedLink[];
+  statedLinks: StatedLink[];
 };
 
 export type IngestedLibraryBook = {
@@ -266,6 +266,7 @@ const finalizeRawSections = ({
       parentSectionIndex: null,
       blocks: raw.blocks,
       notes: shardNotes,
+      statedLinks: [],
       plainText: collectPlainText(raw.blocks, shardNotes),
     });
   }
