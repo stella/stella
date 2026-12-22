@@ -45,6 +45,7 @@ import {
   chosenWorkflowValues,
   getTaskDetailInstanceKey,
   getTaskStatusUpdate,
+  hardDeadlineUpdate,
   isWorkflowUpdate,
   shownOwner,
   taskUpdateBody,
@@ -756,18 +757,16 @@ const TaskDetailPanelContent = ({
               <MetadataRow label={t("hardDeadline")}>
                 <DatePickerPopover
                   isOverdue={hardDeadlineOverdue}
-                  onChange={(hardDeadline) => {
-                    const reason = workflowReason.trim();
-                    workflowMutation.mutate({
-                      type: "hardDeadline",
-                      value: {
-                        hardDeadlineDate: hardDeadline,
-                        ...(workflow.hardDeadlineDate && reason
-                          ? { reason }
-                          : {}),
-                      },
-                    });
-                  }}
+                  onChange={(next) =>
+                    workflowMutation.mutate(
+                      hardDeadlineUpdate({
+                        saved: workflow.hardDeadlineDate ?? null,
+                        chosen: chosen.hardDeadline,
+                        next,
+                        reason: workflowReason,
+                      }),
+                    )
+                  }
                   value={
                     chosen.hardDeadline === undefined
                       ? workflow.hardDeadlineDate

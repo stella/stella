@@ -8,6 +8,7 @@ import {
   chosenWorkflowValues,
   getTaskDetailInstanceKey,
   getTaskStatusUpdate,
+  hardDeadlineUpdate,
   shownOwner,
   taskUpdateBody,
   workflowUpdateBody,
@@ -114,6 +115,32 @@ test("only the exact submitted reason is consumed when a task update finishes", 
     ).toBe(draft);
   }
 });
+
+test.each([
+  { saved: null, chosen: undefined, sends: false },
+  { saved: "2026-08-20", chosen: undefined, sends: true },
+  { saved: null, chosen: "2026-08-20", sends: true },
+  { saved: "2026-08-20", chosen: null, sends: true },
+  { saved: null, chosen: null, sends: false },
+])(
+  "a new hard deadline carries the reason when it revises one ($saved, $chosen)",
+  ({ saved, chosen, sends }) => {
+    expect(
+      hardDeadlineUpdate({
+        saved,
+        chosen: chosen === undefined ? undefined : { hardDeadlineDate: chosen },
+        next: "2026-08-25",
+        reason: " Court order ",
+      }),
+    ).toEqual({
+      type: "hardDeadline",
+      value: {
+        hardDeadlineDate: "2026-08-25",
+        ...(sends ? { reason: "Court order" } : {}),
+      },
+    });
+  },
+);
 
 test("the owner shown while it is saved is the chosen one, also when that is nobody", () => {
   const saved = { id: "user-1", name: "Ada", image: null };

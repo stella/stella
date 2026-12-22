@@ -1,5 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import * as v from "valibot";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -266,3 +267,87 @@ test.each([{ outcome: "saved" }, { outcome: "refused" }])(
     );
   },
 );
+
+test("a hard deadline changed again while its first date is saved carries the reason", async () => {
+  const answer = Promise.withResolvers<undefined>();
+  const bodies: unknown[] = [];
+  let deadline: string | null = null;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname } = new URL(request.url);
+      if (request.method === "PATCH") {
+        const body = v.parse(
+          v.object({
+            hardDeadlineDate: v.string(),
+            reason: v.optional(v.string()),
+          }),
+          await request.json(),
+        );
+        bodies.push(body);
+        if (bodies.length === 1) {
+          await answer.promise;
+        }
+        // The server's rule: revising a deadline needs a reason.
+        if (deadline !== null && body.reason === undefined) {
+          return Response.json({ message: "Refused" }, { status: 400 });
+        }
+        deadline = body.hardDeadlineDate;
+        return Response.json({});
+      }
+      if (pathname === `/v1/tasks/${WORKSPACE}/${TASK}`) {
+        const task = taskIn(TASK, "open");
+        return Response.json({
+          ...task,
+          workObligation: {
+            ...task.workObligation,
+            hardDeadlineDate: deadline,
+          },
+        });
+      }
+      return await new Promise<Response>(() => {});
+    },
+    { preconnect: () => undefined },
+  );
+  const client = signedInClient();
+  renderPanel(client);
+  const label = await screen.findByText(messages.tasks.hardDeadline);
+  fireEvent.change(
+    screen.getByRole("textbox", { name: messages.tasks.delegationReason }),
+    { target: { value: "Court order" } },
+  );
+  const trigger = label.parentElement?.querySelector("button");
+  if (!trigger) {
+    throw new TypeError("No control for the hard deadline");
+  }
+  await act(async () => {
+    fireEvent.click(trigger);
+  });
+  const dialog = await screen.findByRole("dialog", {
+    name: messages.common.datePicker.label,
+  });
+  // The calendar stays open, so a second day is one click away.
+  const pick = async (day: string) => {
+    const choice = dialog.querySelector(`[data-date$="-${day}"]`);
+    if (choice === null) {
+      throw new TypeError(`No day ${day}`);
+    }
+    await act(async () => {
+      fireEvent.click(choice);
+    });
+  };
+  await pick("15");
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  await pick("16");
+  answer.resolve(undefined);
+  await waitFor(() => expect(bodies).toHaveLength(2));
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(bodies).toEqual([
+    { hardDeadlineDate: expect.stringMatching(/-15$/u) },
+    {
+      hardDeadlineDate: expect.stringMatching(/-16$/u),
+      reason: "Court order",
+    },
+  ]);
+  expect(deadline).toEndWith("-16");
+});

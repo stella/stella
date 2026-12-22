@@ -1658,7 +1658,7 @@ const CREATE_MUTATION_DISPOSITIONS = {
   "src/handlers/invoices/sends/create.ts": {
     type: "non-replay",
     reason:
-      "SMTP and SES delivery cannot roll back with a JSON response receipt: the send commits pending state before transport and records delivery in a separate transaction.",
+      "SMTP and SES delivery cannot roll back with a JSON response receipt: the send commits pending state before transport and records delivery in a separate transaction. The send row is the receipt: a repeated requestId answers from it and starts no transport.",
   },
   "src/handlers/lists/verifications/claim-rechecks/bulk/create.ts": {
     type: "non-replay",

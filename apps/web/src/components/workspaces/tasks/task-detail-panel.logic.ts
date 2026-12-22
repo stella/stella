@@ -137,6 +137,36 @@ export const shownOwner = (
     : { id: chosen.ownerUserId, name: null, image: null };
 };
 
+type HardDeadlineUpdateOptions = {
+  saved: string | null;
+  /** The deadline a save still under way chose; undefined without one. */
+  chosen: ChosenWorkflowValues["hardDeadline"];
+  next: string | null;
+  reason: string;
+};
+
+/**
+ * Revising a deadline needs the reason; setting the first one does not. The
+ * server compares with the deadline it holds when this change arrives: the
+ * chosen one, or the saved one if the save under way is refused.
+ */
+export const hardDeadlineUpdate = ({
+  saved,
+  chosen,
+  next,
+  reason,
+}: HardDeadlineUpdateOptions): WorkflowUpdate => {
+  const revises = saved !== null || (chosen?.hardDeadlineDate ?? null) !== null;
+  const given = reason.trim();
+  return {
+    type: "hardDeadline",
+    value: {
+      hardDeadlineDate: next,
+      ...(revises && given ? { reason: given } : {}),
+    },
+  };
+};
+
 export const workflowUpdateBody = (update: WorkflowUpdate) => {
   switch (update.type) {
     case "hardDeadline":

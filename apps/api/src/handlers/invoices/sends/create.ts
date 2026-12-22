@@ -16,6 +16,12 @@ import {
   invoiceSends,
 } from "@/api/db/schema";
 import type { InvoiceStatus } from "@/api/db/schema";
+import {
+  readRepeatedSend,
+  reusedRequestError,
+  undeliveredEmailError,
+  withdrawnLinkError,
+} from "@/api/handlers/invoices/sends/repeated-send";
 import { sendFinalizedInvoice } from "@/api/handlers/invoices/transition";
 import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -84,6 +90,14 @@ const recipientSchema = v.pipe(
 );
 
 const sendInvoiceBody = v.strictObject({
+  requestId: v.optional(
+    v.pipe(
+      resourceIdSchema("invoiceSend"),
+      v.description(
+        "A UUID you generate for this send; it becomes the send's id. Repeat it to retry after a lost reply without emailing twice.",
+      ),
+    ),
+  ),
   recipients: v.pipe(
     v.array(recipientSchema),
     v.minLength(INVOICE_SEND_LIMITS.minRecipients),
@@ -208,6 +222,8 @@ export type PreparedSend = {
 };
 
 type PrepareSendOptions = {
+  /** The caller's id for the send; a repeat of it never reaches here. */
+  requestId?: SafeId<"invoiceSend"> | undefined;
   invoiceId: SafeId<"invoice">;
   workspaceId: SafeId<"workspace">;
   organizationId: SafeId<"organization">;
@@ -247,15 +263,15 @@ const refuseUnsendable = async (
       });
 };
 
-/** Validation is repeated under the same locks after the external quota reservation. */
-const validateInvoiceSend = async (
+/** Orders every send of the organization, a repeated one after its first. */
+const lockSendCapacity = async (
   tx: Transaction,
-  options: PrepareSendOptions,
+  organizationId: SafeId<"organization">,
 ) => {
   const capacity = await withAggregateLock({
     tx,
     aggregate: "invoiceSendCapacity",
-    id: { organizationId: options.organizationId },
+    id: { organizationId },
   });
   switch (capacity.status) {
     case "locked":
@@ -267,6 +283,14 @@ const validateInvoiceSend = async (
       capacity satisfies never;
       return panic("Unhandled invoice-send capacity lock status");
   }
+};
+
+/** Validation is repeated under the same locks after the external quota reservation. */
+const validateInvoiceSend = async (
+  tx: Transaction,
+  options: PrepareSendOptions,
+) => {
+  await lockSendCapacity(tx, options.organizationId);
   const unsendable = await refuseUnsendable(tx, options);
   if (unsendable !== null) {
     return Result.err(unsendable);
@@ -315,7 +339,7 @@ export const prepareInvoiceSend = async (
     return Result.err(validated.error);
   }
   const { invoice: locked, firmName, replyTo } = validated.value;
-  const sendId = createSafeId<"invoiceSend">();
+  const sendId = options.requestId ?? createSafeId<"invoiceSend">();
   const [inserted] = await tx
     .insert(invoiceSends)
     .values({
@@ -329,9 +353,11 @@ export const prepareInvoiceSend = async (
       replyTo,
       tokenHash: options.tokenHash,
     })
+    // Only an id row security hides from this caller can still collide here.
+    .onConflictDoNothing({ target: invoiceSends.id })
     .returning({ expiresAt: invoiceSends.expiresAt });
   if (inserted === undefined) {
-    return panic("Invoice send insertion returned no expiry");
+    return Result.err(reusedRequestError());
   }
   const { expiresAt } = inserted;
   await options.recordAuditEvent(tx, {
@@ -365,6 +391,18 @@ export const prepareInvoiceSend = async (
     timeZone: await readOrganizationTimeZone(tx, options.organizationId),
     invoice: { ...locked, invoiceNumber: locked.invoiceNumber },
   });
+};
+
+/** The answer to a repeated request, or null when this is a new send. */
+const findRepeatedSend = async (
+  tx: Transaction,
+  { requestId, ...options }: PrepareSendOptions,
+) => {
+  if (requestId === undefined) {
+    return Result.ok(null);
+  }
+  await lockSendCapacity(tx, options.organizationId);
+  return await readRepeatedSend(tx, { requestId, ...options });
 };
 
 /** The email every recipient gets, in the invoice's language. */
@@ -608,13 +646,14 @@ const recordDelivery = async (
   });
 };
 
-// Email leaves between committed database phases; DB-only replay cannot undo it.
+// Email leaves between committed database phases, so a response receipt cannot
+// cover it; the send row, created under the caller's requestId, is the receipt.
 const config = {
   effect: "write",
   contract: "patch",
   featureAccess: { featureId: "invoice-links", type: "required" },
   description:
-    "Email an issued invoice to the given addresses as a secure stella link to view and download it. Replies go to the seller email when it belongs to a verified current organization member, otherwise the sender's verified email. A finalized invoice becomes sent. Refused for drafts and void invoices. Each send makes a new link; see invoices.sends.list.",
+    "Email an issued invoice to the given addresses as a secure stella link to view and download it. Replies go to the seller email when it belongs to a verified current organization member, otherwise the sender's verified email. A finalized invoice becomes sent. Refused for drafts and void invoices. Each send makes a new link; see invoices.sends.list. Resending the same requestId returns the send it already made and emails nobody.",
   permissions: { invoice: ["update"] },
   // It emails people outside stella, so demo and review accounts cannot.
   accountAccess: ACCOUNT_ACCESS.accountControl,
@@ -690,6 +729,7 @@ export const createSendInvoice = ({
       const message =
         body.message === undefined || body.message === "" ? null : body.message;
       const prepareOptions = {
+        requestId: body.requestId,
         invoiceId: params.invoiceId,
         workspaceId,
         organizationId: session.activeOrganizationId,
@@ -702,12 +742,19 @@ export const createSendInvoice = ({
       };
       // All business checks precede shared quota I/O. Locks end before Redis;
       // preparation rechecks them so a concurrent edit or send cannot slip through.
-      yield* Result.await(
-        resultTx(
-          safeDb,
-          async (tx) => await validateInvoiceSend(tx, prepareOptions),
-        ),
+      const repeated = yield* Result.await(
+        resultTx(safeDb, async (tx) => {
+          const found = await findRepeatedSend(tx, prepareOptions);
+          if (found.isErr() || found.value !== null) {
+            return found;
+          }
+          const validated = await validateInvoiceSend(tx, prepareOptions);
+          return validated.isErr() ? Result.err(validated.error) : found;
+        }),
       );
+      if (repeated !== null) {
+        return Result.ok(repeated);
+      }
       const reservation = yield* Result.await(
         admitEmail({
           organizationId: session.activeOrganizationId,
@@ -719,12 +766,29 @@ export const createSendInvoice = ({
       );
       const execution: { phase: "waiting" | "started" } = { phase: "waiting" };
       try {
-        const prepared = yield* Result.await(
-          resultTx(
-            safeDb,
-            async (tx) => await prepareInvoiceSend(tx, prepareOptions),
-          ),
+        const reserved = yield* Result.await(
+          resultTx(safeDb, async (tx) => {
+            // The first request can record its send while this one waits.
+            const found = await findRepeatedSend(tx, prepareOptions);
+            if (found.isErr()) {
+              return Result.err(found.error);
+            }
+            if (found.value !== null) {
+              return Result.ok({
+                type: "repeated" as const,
+                answer: found.value,
+              });
+            }
+            const fresh = await prepareInvoiceSend(tx, prepareOptions);
+            return fresh.isErr()
+              ? Result.err(fresh.error)
+              : Result.ok({ type: "prepared" as const, send: fresh.value });
+          }),
         );
+        if (reserved.type === "repeated") {
+          return Result.ok(reserved.answer);
+        }
+        const prepared = reserved.send;
         const email = emailFor(prepared, invoiceLinkUrl(token), message);
         execution.phase = "started";
         const failed = await deliverAll({
@@ -753,15 +817,7 @@ export const createSendInvoice = ({
         );
         switch (recorded.type) {
           case "withdrawn":
-            return Result.err(
-              new HandlerError({
-                status: 409,
-                code: "invoice_link_withdrawn",
-                message:
-                  "The invoice link was withdrawn before delivery completed and cannot be used.",
-                hint: "Reload the invoice and send a new link.",
-              }),
-            );
+            return Result.err(withdrawnLinkError());
           case "completed":
             break;
           default:
@@ -769,18 +825,7 @@ export const createSendInvoice = ({
             return panic("Unhandled recorded invoice delivery");
         }
         if (recorded.deliveryStatus === "failed") {
-          return Result.err(
-            classifyFailure(
-              new HandlerError({
-                status: 502,
-                code: "invoice_email_failed",
-                message: "The email could not be delivered to any recipient",
-                hint: "Check the addresses and send again; the link was not activated.",
-                retryable: true,
-              }),
-              "upstream_unavailable",
-            ),
-          );
+          return Result.err(undeliveredEmailError());
         }
         return Result.ok({
           id: prepared.sendId,
