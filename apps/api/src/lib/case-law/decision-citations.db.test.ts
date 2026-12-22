@@ -514,6 +514,23 @@ const workSpecArb = fc.record({
   ),
 });
 
+const edgeSpecArb = (subjectBiased: boolean) =>
+  fc.record({
+    citingIndex: subjectBiased
+      ? fc.oneof(
+          { weight: 4, arbitrary: fc.constant(0) },
+          { weight: 1, arbitrary: fc.nat({ max: 30 }) },
+        )
+      : fc.nat({ max: 30 }),
+    citedIndex: fc.option(fc.nat({ max: 30 }), { nil: null }),
+    citationText: fc.constantFrom("C-1/20", "C-2/20", "C-3/20", "C-4/20"),
+    kind: fc.constantFrom<"precedent" | "procedural">(
+      CITATION_KIND.PRECEDENT,
+      CITATION_KIND.PROCEDURAL,
+    ),
+    sectionIndex: fc.option(fc.nat({ max: 5 }), { nil: null }),
+  });
+
 describe("decision citation window matches the plain-TypeScript oracle", () => {
   // timeout: 30 property-test runs walk both directions and projections on PGlite.
   test(
@@ -523,23 +540,10 @@ describe("decision citation window matches the plain-TypeScript oracle", () => {
         "decision-citations-window-matches-plain-ts-oracle",
         fc.asyncProperty(
           fc.array(workSpecArb, { minLength: 2, maxLength: 5 }),
-          fc.array(
-            fc.record({
-              citingIndex: fc.nat({ max: 30 }),
-              citedIndex: fc.option(fc.nat({ max: 30 }), { nil: null }),
-              citationText: fc.constantFrom(
-                "C-1/20",
-                "C-2/20",
-                "C-3/20",
-                "C-4/20",
-              ),
-              kind: fc.constantFrom<"precedent" | "procedural">(
-                CITATION_KIND.PRECEDENT,
-                CITATION_KIND.PROCEDURAL,
-              ),
-              sectionIndex: fc.option(fc.nat({ max: 5 }), { nil: null }),
-            }),
-            { minLength: 0, maxLength: 35 },
+          fc.oneof(
+            fc.array(edgeSpecArb(false), { minLength: 0, maxLength: 35 }),
+            // Exceed PAGE_LIMIT + 1 on the lowest version so outgoingCutoff fires.
+            fc.array(edgeSpecArb(true), { minLength: 65, maxLength: 90 }),
           ),
           fc.array(fc.nat({ max: 30 }), { minLength: 0, maxLength: 2 }),
           async (workSpecs, edgeSpecs, queuedIndices) => {
@@ -766,6 +770,210 @@ describe("decision citation window matches the plain-TypeScript oracle", () => {
         citations,
         queuedHosts: new Set(),
         subjectId: subjectVersions[0],
+      });
+    },
+    { timeout: 120_000 },
+  );
+
+  // timeout: walks three pages of 105+ lowest-version rows with hidden and repeated mentions on PGlite.
+  test(
+    "outgoing cutoff preserves page boundaries when the lowest version owns 51+ rows across pages with hidden rows and repeated mentions",
+    async () => {
+      caseCounter += 1;
+      const runId = caseCounter;
+      const subjectGroup = `cutoff-lowest-${String(runId)}`;
+      const v0 = makeDecisionId(runId, 1);
+      const v1 = makeDecisionId(runId, 2);
+      const v2 = makeDecisionId(runId, 3);
+      const openTarget = makeDecisionId(runId, 4);
+      const withheldTarget = makeDecisionId(runId, 5);
+      const foreignTarget = makeDecisionId(runId, 6);
+      const queuedTarget = makeDecisionId(runId, 7);
+
+      const decisions: ModelDecision[] = [
+        {
+          id: v0,
+          language: "cs",
+          languageGroupKey: subjectGroup,
+          openSource: true,
+          country: "CZE",
+        },
+        {
+          id: v1,
+          language: "de",
+          languageGroupKey: subjectGroup,
+          openSource: true,
+          country: "CZE",
+        },
+        {
+          id: v2,
+          language: "en",
+          languageGroupKey: subjectGroup,
+          openSource: true,
+          country: "CZE",
+        },
+        {
+          id: openTarget,
+          language: "cs",
+          languageGroupKey: `cutoff-open-${String(runId)}`,
+          openSource: true,
+          country: "CZE",
+        },
+        {
+          id: withheldTarget,
+          language: "cs",
+          languageGroupKey: `cutoff-withheld-${String(runId)}`,
+          openSource: false,
+          country: "CZE",
+        },
+        {
+          id: foreignTarget,
+          language: "sk",
+          languageGroupKey: `cutoff-foreign-${String(runId)}`,
+          openSource: true,
+          country: "SVK",
+        },
+        {
+          id: queuedTarget,
+          language: "cs",
+          languageGroupKey: `cutoff-queued-${String(runId)}`,
+          openSource: true,
+          country: "CZE",
+        },
+      ];
+
+      // v0 owns all first 105 canonical outgoing rows (so page 1 and page 2
+      // both have >= 51 remaining rows on v0 and trigger outgoingCutoff with
+      // both undefined and non-null cursors). Hidden rows, queued targets, and
+      // repeated mentions on v0 are interleaved among them.
+      const citations: ModelCitation[] = [];
+      let citSeq = 1;
+      const targets = [
+        openTarget,
+        withheldTarget,
+        foreignTarget,
+        queuedTarget,
+        null,
+      ] as const;
+
+      for (let index = 0; index < 105; index += 1) {
+        const cited = targets[index % targets.length] ?? null;
+        // Repeated text and repeated targets on v0 keep every mention canonical.
+        const text =
+          cited === null
+            ? `UNRES-${String(index % 3)}`
+            : `REF-${String(index % 4)}`;
+        citations.push(
+          {
+            id: makeCitationId(runId, citSeq++),
+            citingDecisionId: v0,
+            citedDecisionId: cited,
+            citationText: text,
+            kind: CITATION_KIND.PRECEDENT,
+            sectionIndex: index % 5,
+          },
+          {
+            id: makeCitationId(runId, citSeq++),
+            citingDecisionId: v1,
+            citedDecisionId: cited,
+            citationText: text,
+            kind: CITATION_KIND.PRECEDENT,
+            sectionIndex: index % 5,
+          },
+          {
+            id: makeCitationId(runId, citSeq++),
+            citingDecisionId: v2,
+            citedDecisionId: cited,
+            citationText: text,
+            kind: CITATION_KIND.PRECEDENT,
+            sectionIndex: index % 5,
+          },
+        );
+      }
+
+      await verifyAgainstOracle({
+        decisions,
+        citations,
+        queuedHosts: new Set([queuedTarget]),
+        subjectId: v0,
+      });
+    },
+    { timeout: 120_000 },
+  );
+
+  // timeout: walks two pages when v0 is absent from citationAnchors.outgoing on PGlite.
+  test(
+    "outgoing cutoff uses the lowest populated version when the lowest version has no outgoing rows",
+    async () => {
+      caseCounter += 1;
+      const runId = caseCounter;
+      const subjectGroup = `cutoff-absent-v0-${String(runId)}`;
+      const v0 = makeDecisionId(runId, 1);
+      const v1 = makeDecisionId(runId, 2);
+      const v2 = makeDecisionId(runId, 3);
+      const target = makeDecisionId(runId, 4);
+
+      const decisions: ModelDecision[] = [
+        {
+          id: v0,
+          language: "cs",
+          languageGroupKey: subjectGroup,
+          openSource: true,
+          country: "CZE",
+        },
+        {
+          id: v1,
+          language: "de",
+          languageGroupKey: subjectGroup,
+          openSource: true,
+          country: "CZE",
+        },
+        {
+          id: v2,
+          language: "en",
+          languageGroupKey: subjectGroup,
+          openSource: true,
+          country: "CZE",
+        },
+        {
+          id: target,
+          language: "cs",
+          languageGroupKey: null,
+          openSource: true,
+          country: "CZE",
+        },
+      ];
+
+      // v0 has zero outgoing rows (absent from citationAnchors.outgoing).
+      // v1 owns 55 outgoing rows (>= 51) and v2 duplicates them.
+      const citations: ModelCitation[] = [];
+      let citSeq = 1;
+      for (let index = 0; index < 55; index += 1) {
+        citations.push(
+          {
+            id: makeCitationId(runId, citSeq++),
+            citingDecisionId: v1,
+            citedDecisionId: index % 4 === 0 ? null : target,
+            citationText: `V1-${String(index)}`,
+            kind: CITATION_KIND.PRECEDENT,
+            sectionIndex: index % 3,
+          },
+          {
+            id: makeCitationId(runId, citSeq++),
+            citingDecisionId: v2,
+            citedDecisionId: index % 4 === 0 ? null : target,
+            citationText: `V1-${String(index)}`,
+            kind: CITATION_KIND.PRECEDENT,
+            sectionIndex: index % 3,
+          },
+        );
+      }
+
+      await verifyAgainstOracle({
+        decisions,
+        citations,
+        queuedHosts: new Set(),
+        subjectId: v0,
       });
     },
     { timeout: 120_000 },

@@ -673,7 +673,7 @@ const incomingCanonicalWindowSql = ({
     far_group_versions AS (
       SELECT g.language_group_key,
              array_agg(v.id ORDER BY v.id) AS members,
-             min(v.id::text)::uuid AS min_member_id
+             (array_agg(v.id ORDER BY v.id))[1] AS min_member_id
         FROM distinct_far_groups g
         CROSS JOIN LATERAL (${groupWorkVersionsSql(sql`g.language_group_key`)}) v
        WHERE v.is_version
@@ -705,9 +705,10 @@ const incomingCanonicalWindowSql = ({
              fw.work_key AS citing_work_key,
              fw.work_members AS citing_work_members,
              fw.min_work_id AS min_citing_work_id,
-             min(c.edge_citing_decision_id::text) OVER (
+             first_value(c.edge_citing_decision_id) OVER (
                PARTITION BY fw.work_key, c.kind
-             )::uuid AS min_in_window_citing_id
+               ORDER BY c.edge_citing_decision_id
+             ) AS min_in_window_citing_id
         FROM capped c
         JOIN far_end_work fw
           ON fw.decision_id = c.edge_citing_decision_id
@@ -756,24 +757,77 @@ const incomingCanonicalWindowSql = ({
         ON pr.citing_work_key = wi.citing_work_key
        AND pr.kind = wi.kind`;
 
+type OutgoingCanonicalWindowSqlOptions = {
+  anchors: readonly SafeId<"caseLawDecision">[];
+  workIds: SQL;
+  canonicalAnchorId: SafeId<"caseLawDecision">;
+  cutoffQuery: SQLWrapper | undefined;
+  fields: WorkCitationFields;
+  where: SQL | undefined;
+  after: SafeId<"caseLawCitation"> | undefined;
+  limit: number;
+};
+
 /**
- * Evaluates the outgoing canonical rule over a capped window: skips all far-end
- * work lookups when every row comes from the lowest populated version, resolves
- * each cited work once per distinct `language_group_key`, collapses in-window
- * duplicates via `min(citing_decision_id)`, and probes out-of-window rivals at
- * most once per distinct `(edge_key, kind)`.
+ * Evaluates the outgoing canonical rule over a capped window: computes the
+ * optional `canonicalLimit` cutoff once in `work_citation_cutoff`, skips all
+ * far-end work lookups when every row comes from the lowest populated version,
+ * resolves each cited work once per distinct `language_group_key`, collapses
+ * in-window duplicates via `first_value(citing_decision_id)`, and probes
+ * out-of-window rivals at most once per distinct `(edge_key, kind)`.
  */
 const outgoingCanonicalWindowSql = ({
-  capped,
+  anchors,
   workIds,
   canonicalAnchorId,
-}: CanonicalWindowSqlOptions): SQL =>
+  cutoffQuery,
+  fields,
+  where,
+  after,
+  limit,
+}: OutgoingCanonicalWindowSqlOptions): SQL => {
+  const anchorIdsSql = sql`ARRAY[${sql.join(
+    anchors.map((id) => sql`${id}`),
+    sql`, `,
+  )}]::uuid[]`;
+  const cutoffValueSql =
+    cutoffQuery === undefined
+      ? sql`'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid`
+      : sql`coalesce((${cutoffQuery}), 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)`;
   // sql-perf-allow: bounded by capped citation window and DECISION_WORK_MANIFESTATIONS_MAX per group
-  sql`WITH
+  return sql`WITH
+    work_citation_cutoff AS MATERIALIZED (
+      SELECT ${cutoffValueSql} AS max_id
+    ),
     capped AS MATERIALIZED (
       SELECT capped_rows.*,
              row_number() OVER (ORDER BY capped_rows.id)::int AS ordinal
-        FROM (${capped}) capped_rows
+        FROM (
+          SELECT branch_row.*
+            FROM unnest(${anchorIdsSql}) AS work_anchor(id)
+            CROSS JOIN work_citation_cutoff
+            CROSS JOIN LATERAL (
+              SELECT ${caseLawCitations.id} AS id,
+                     ${caseLawCitations.citationText} AS citation_text,
+                     ${caseLawCitations.sectionIndex} AS section_index,
+                     ${caseLawCitations.polarity} AS polarity,
+                     ${fields.doctrinalTreatment.sql} AS doctrinal_treatment,
+                     ${fields.evidenceQuote.sql} AS evidence_quote,
+                     ${caseLawCitations.citedDecisionId} AS related_id,
+                     ${caseLawCitations.citingDecisionId} AS edge_citing_decision_id,
+                     ${caseLawCitations.citedDecisionId} AS edge_cited_decision_id,
+                     ${caseLawCitations.kind} AS kind
+                FROM ${caseLawCitations}
+               WHERE ${caseLawCitations.citingDecisionId} = work_anchor.id
+                 AND ${caseLawCitations.id} <= work_citation_cutoff.max_id
+                 ${where === undefined ? sql`` : sql`AND (${where})`}
+                 ${after === undefined ? sql`` : sql`AND ${caseLawCitations.id} > ${after}`}
+               ORDER BY ${caseLawCitations.id} ASC
+               LIMIT ${limit}
+            ) branch_row
+           ORDER BY branch_row.id ASC
+           LIMIT ${limit}
+        ) capped_rows
     ),
     distinct_far_decisions AS (
       SELECT DISTINCT capped.edge_cited_decision_id AS decision_id
@@ -827,14 +881,15 @@ const outgoingCanonicalWindowSql = ({
                ELSE coalesce(fw.work_key, 'd:' || c.edge_cited_decision_id::text)
              END AS edge_key,
              fw.work_members AS cited_work_members,
-             min(c.edge_citing_decision_id::text) OVER (
+             first_value(c.edge_citing_decision_id) OVER (
                PARTITION BY
                  CASE
                    WHEN c.edge_cited_decision_id IS NULL THEN 'u:' || c.citation_text
                    ELSE coalesce(fw.work_key, 'd:' || c.edge_cited_decision_id::text)
                  END,
                  c.kind
-             )::uuid AS min_in_window_citing_id
+               ORDER BY c.edge_citing_decision_id
+             ) AS min_in_window_citing_id
         FROM capped c
         LEFT JOIN far_end_work fw
           ON fw.decision_id = c.edge_cited_decision_id
@@ -889,6 +944,7 @@ const outgoingCanonicalWindowSql = ({
       LEFT JOIN probe_results pr
         ON pr.edge_key = wi.edge_key
        AND pr.kind = wi.kind`;
+};
 
 export const workCitationStream = ({
   tx,
@@ -916,29 +972,25 @@ export const workCitationStream = ({
     return panic("A work holds at least its subject");
   }
   const useCanonicalRule = canonicalRuleApplies(direction, work);
-  const outgoingCutoff =
+  const outgoingCutoffQuery =
     useCanonicalRule &&
     direction === "outgoing" &&
     canonicalLimit !== undefined &&
-    canonicalLimit > 0
-      ? sql`coalesce(
-          (${tx
-            .select({ id: caseLawCitations.id })
-            .from(caseLawCitations)
-            .where(
-              and(
-                eq(caseLawCitations.citingDecisionId, canonicalAnchorId),
-                where,
-                after === undefined
-                  ? undefined
-                  : gt(caseLawCitations.id, after),
-              ),
-            )
-            .orderBy(asc(caseLawCitations.id))
-            .offset(canonicalLimit - 1)
-            .limit(1)}),
-          'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid
-        )`
+    canonicalLimit > 0 &&
+    limit !== undefined
+      ? tx
+          .select({ id: caseLawCitations.id })
+          .from(caseLawCitations)
+          .where(
+            and(
+              eq(caseLawCitations.citingDecisionId, canonicalAnchorId),
+              where,
+              after === undefined ? undefined : gt(caseLawCitations.id, after),
+            ),
+          )
+          .orderBy(asc(caseLawCitations.id))
+          .offset(canonicalLimit - 1)
+          .limit(1)
       : undefined;
 
   const branch = (manifestationId: SafeId<"caseLawDecision">) =>
@@ -971,9 +1023,6 @@ export const workCitationStream = ({
             : undefined,
           where,
           after === undefined ? undefined : gt(caseLawCitations.id, after),
-          outgoingCutoff === undefined
-            ? undefined
-            : sql`${caseLawCitations.id} <= (${outgoingCutoff})`,
         ),
       );
   const [first, ...rest] = anchors.map(branch);
@@ -1042,7 +1091,16 @@ export const workCitationStream = ({
   const evaluatedWindow =
     direction === "incoming"
       ? incomingCanonicalWindowSql({ capped, workIds })
-      : outgoingCanonicalWindowSql({ capped, workIds, canonicalAnchorId });
+      : outgoingCanonicalWindowSql({
+          anchors,
+          workIds,
+          canonicalAnchorId,
+          cutoffQuery: outgoingCutoffQuery,
+          fields,
+          where,
+          after,
+          limit: limit ?? panic("A read over several versions needs a window"),
+        });
 
   return tx
     .select({
