@@ -1,0 +1,6 @@
+{
+  "create-table-references": "The grant table is empty, so foreign keys require brief catalog locks on the referenced tables with a 1s lock timeout and no existing rows to scan.",
+  "row-level-security": "Only the new empty grant table changes its RLS settings, with a 1s lock timeout and 10s statement timeout.",
+  "create-policy": "The owner and member policies only change metadata for the new empty table under the 1s lock timeout.",
+  "create-trigger": "Installing the grant checks and default inserts changes metadata without scanning existing skills. Lock waits are limited to 1s and the online migration fills older skills."
+}

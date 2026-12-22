@@ -1317,6 +1317,9 @@ describe("harness holder over its socket", () => {
       "+++ /workspace/drafts/notice.md",
       "+-Rent is due monthly.",
       "++Rent is due quarterly.",
+      "--- /workspace/drafts/annex.md",
+      "+++ /workspace/final/annex.md",
+      FAKE_PRIVATE_TEXT.diff,
       "",
     ].join("\n");
     expect(kept("call-edit")).toBe(

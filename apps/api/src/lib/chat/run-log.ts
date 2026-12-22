@@ -1,22 +1,12 @@
 import { EventType, uiMessagesToWire } from "@tanstack/ai";
 import type { StreamChunk, StreamDurability, UIMessage } from "@tanstack/ai";
 import { panic, Result, TaggedError } from "better-result";
-import {
-  and,
-  asc,
-  eq,
-  gt,
-  isNotNull,
-  isNull,
-  lt,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 
 import type { ChatTurnTiming } from "@stll/api-contract/chat";
 import { Temporal } from "@stll/time";
 
+import { anyOf } from "@/api/db/predicates";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CHAT_RUN_REFERENCE_STATE_MAX_BYTES,
@@ -1709,7 +1699,7 @@ export const sweepClosedChatRunLogs = async (db: SchedulerRunLogDb) =>
         .update(chatRunLogs)
         .set({ closedAt: sql`now()` })
         .where(
-          or(...abandoned.map((row) => logKey(row.organizationId, row.runId))),
+          anyOf(abandoned.map((row) => logKey(row.organizationId, row.runId))),
         );
     }
     const expired = await tx
@@ -1741,8 +1731,8 @@ export const sweepClosedChatRunLogs = async (db: SchedulerRunLogDb) =>
         logsDeleted: 0,
       };
     }
-    const keys = or(
-      ...expired.map((row) => entryKey(row.organizationId, row.runId)),
+    const keys = anyOf(
+      expired.map((row) => entryKey(row.organizationId, row.runId)),
     );
     const entries = await tx
       .select({
@@ -1762,8 +1752,8 @@ export const sweepClosedChatRunLogs = async (db: SchedulerRunLogDb) =>
       await tx
         .delete(chatRunLogEntries)
         .where(
-          or(
-            ...entries.map((entry) =>
+          anyOf(
+            entries.map((entry) =>
               and(
                 entryKey(entry.organizationId, entry.runId),
                 eq(chatRunLogEntries.seq, entry.seq),
@@ -1776,7 +1766,7 @@ export const sweepClosedChatRunLogs = async (db: SchedulerRunLogDb) =>
       .delete(chatRunLogs)
       .where(
         and(
-          or(...expired.map((row) => logKey(row.organizationId, row.runId))),
+          anyOf(expired.map((row) => logKey(row.organizationId, row.runId))),
           sql`NOT EXISTS (SELECT 1 FROM ${chatRunLogEntries} WHERE ${chatRunLogEntries.organizationId} = ${chatRunLogs.organizationId} AND ${chatRunLogEntries.runId} = ${chatRunLogs.runId})`,
         ),
       )

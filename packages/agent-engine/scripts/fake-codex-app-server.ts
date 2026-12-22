@@ -9,6 +9,8 @@ import {
 import path from "node:path";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
 import { PACKAGE_CACHE_FOLDERS } from "../src/harness/package-cache";
 import { bundledRecommendedVersion } from "../src/harness/recommended-release";
 import { browseAsAgent, codexMcpEndpoints } from "./fake-browser";
@@ -830,6 +832,13 @@ export const FAKE_SCENARIOS = {
           path: "/workspace/drafts/notice.md",
           kind: { type: "add" },
           diff: FAKE_PRIVATE_TEXT.diff,
+        },
+        // A move: an update that names where the file went, in a note after
+        // the diff too.
+        {
+          path: "/workspace/drafts/annex.md",
+          kind: { type: "update", move_path: "/workspace/final/annex.md" },
+          diff: `${FAKE_PRIVATE_TEXT.diff}\n\nMoved to: /workspace/final/annex.md`,
         },
       ],
       status: "completed",
@@ -1858,13 +1867,13 @@ const FAKE_SYSTEM_SKILL = "/fake-home/skills/.system/imagegen/SKILL.md";
  * whatever the working directory holds in its `.agents/skills`.
  */
 export const skillDiscovery = () => {
-  const roots: string[] = [];
+  let roots: string[] = [];
   const home = process.env["HOME"];
   return {
     answer: (method: string | undefined, params: unknown): object | null => {
       const parsed = v.parse(SkillsParamsSchema, params ?? {});
       if (method === "skills/extraRoots/set") {
-        roots.splice(0, roots.length, ...(parsed.extraRoots ?? []));
+        roots = [...(parsed.extraRoots ?? [])];
         return {};
       }
       if (method !== "skills/list") {
@@ -2040,7 +2049,7 @@ export const run = async (
   const skills = options.skills ?? skillDiscovery();
   const models = options.models ?? TURN_MODELS;
   /** The thread's background terminals, by item id, as the script set them. */
-  const terminals: string[] = [];
+  let terminals: string[] = [];
   /**
    * Model listing, skill discovery and the background terminals answer
    * whenever they are asked.
@@ -2129,8 +2138,12 @@ export const run = async (
   let threadStart: unknown = undefined;
   /** The client's answer to the last request a step sent. */
   let lastResponse: Awaited<ReturnType<typeof take>> = null;
-  const queue = [...steps];
-  for (let step = queue.shift(); step !== undefined; step = queue.shift()) {
+  const pendingSteps = steps.toReversed();
+  for (
+    let step = pendingSteps.pop();
+    step !== undefined;
+    step = pendingSteps.pop()
+  ) {
     if ("expect" in step) {
       const message = await nextRequest(step.expect);
       if (message === null) {
@@ -2169,7 +2182,7 @@ export const run = async (
         return;
       }
     } else if ("byDecision" in step || "writeFile" in step) {
-      queue.unshift(...playLocally(step, lastResponse, log));
+      pushEach(pendingSteps, playLocally(step, lastResponse, log).toReversed());
     } else if ("ignoreTerm" in step) {
       process.on("SIGTERM", () => {
         log({ ignored: "SIGTERM" });
@@ -2189,7 +2202,7 @@ export const run = async (
         break;
       }
     } else if ("terminals" in step) {
-      terminals.splice(0, terminals.length, ...step.terminals);
+      terminals = [...step.terminals];
     } else if ("browse" in step) {
       await playBrowse({ threadStart, write, log });
     } else {

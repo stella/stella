@@ -5,6 +5,8 @@
 // the field, which the template shows. By rule, no language model; a line
 // the rules cannot read keeps its place in the body.
 
+import { pushEach } from "@stll/collections";
+
 import type { DocxBlock } from "@/api/lib/templates/house-style/folio-contract";
 
 export const HEAD_FIELDS = ["to", "from", "date", "subject", "cc"] as const;
@@ -101,7 +103,7 @@ export const readHeadLines = (topLevel: readonly DocxBlock[]): HeadLine[] => {
       continue;
     }
     const others = fieldsNamedIn(read["value"] ?? "");
-    named.push(field, ...others);
+    pushEach(named, [field, ...others]);
     if (block.label !== null || others.length > 0) {
       continue;
     }

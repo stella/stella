@@ -1,5 +1,6 @@
 import {
   isLegislationDocumentStatus,
+  isLegislationWindowStatus,
   LEGISLATION_DOCUMENT_STATUSES,
 } from "@stll/api-contract/legislation-status";
 import { parsePlainDate, Temporal } from "@stll/time";
@@ -44,6 +45,12 @@ export const resolveStatuteDisplayStatus = ({
 }: ResolveStatuteDisplayStatusOptions): StatuteDisplayStatus | null => {
   if (!isLegislationDocumentStatus(status)) {
     return null;
+  }
+
+  // A publisher's statement (repealed, draft) and an unproved status hold
+  // whatever the dates say.
+  if (!isLegislationWindowStatus(status)) {
+    return status;
   }
 
   const from = validFrom === null ? null : parsePlainDate(validFrom);

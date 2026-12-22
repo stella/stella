@@ -334,6 +334,7 @@
     "searchLabel": "Meklēt judikatūrā",
     "searchPlaceholder": "Lietas numurs, ECLI vai vārdi, piem. 22 Cdo 2653/2012",
     "searchStillSearching": "Meklēšanas pakalpojums ir noslogots. Joprojām meklējam…",
+    "searchStopped": "Meklēšana apstājās, pirms tā bija pabeigta, tāpēc var būt rezultāti, līdz kuriem tā nenonāca. Mēģiniet šaurāku meklēšanu.",
     "searchUnavailable": {
       "description": "Neizdevās sazināties ar tiesu prakses meklēšanu. Jūsu vaicājums saglabājas adreses joslā, mēģiniet vēlreiz pēc brīža.",
       "title": "Meklēšana īslaicīgi nav pieejama"
@@ -414,6 +415,7 @@
       "paragraphReference": "{number}. rindkopa",
       "popularName": "Populārais nosaukums",
       "portraitCredit": "Portretu avots: {source}",
+      "precedentialStatus": "Precedenta statuss",
       "provisionMentions": "{count, number}×",
       "provisionMentionsLabel": "{count, plural, zero {# pieminējumu} one {# pieminējums} other {# pieminējumi}}",
       "provisionsCited": "Citētās normas",
@@ -1209,6 +1211,7 @@
       "redLinePlaceholder": "Formulējums, kas nekad nav pieņemams",
       "referenceStandard": "No atsauces",
       "removeCheck": "Noņemt pārbaudi",
+      "removeGuidance": "Noņemt pārskatīšanas norādījumus",
       "removeIdeal": "Noņemt ideālo formulējumu",
       "removeSource": "Noņemt avotu {documentName}",
       "reorderPosition": "Pārkārtot pozīciju",
@@ -1604,7 +1607,6 @@
     "citingDecisionShowSnippet": "Rādīt pilnu fragmentu",
     "citingDecisionsCourtPlaceholder": "Visas tiesas",
     "citingDecisionsFilterPlaceholder": "Filtrēt ielādētos nolēmumus",
-    "citingDecisionsNone": "Šo normu vēl necitē neviens nolēmums.",
     "citingDecisionsSnapshotCapped": "{count, plural, zero {Parādīti # nolēmumi} one {Parādīts # nolēmums} other {Parādīti # nolēmumi}} (līdz {limit} nolēmumiem, kuros šī norma pieminēta visbiežāk).",
     "citingDecisionsSortCitations": "Šīs normas pieminējumi",
     "citingDecisionsSortDate": "Nolēmuma datums",

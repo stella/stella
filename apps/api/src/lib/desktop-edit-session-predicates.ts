@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { and, eq, gt, isNotNull, lt, or } from "drizzle-orm";
 
+import { allOf } from "@/api/db/predicates";
 import { desktopEditSessions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 
@@ -27,14 +28,14 @@ const expiredOpenDesktopEditSessionPredicates = (now: Date) => [
 
 export const resumableEditSession = (now: Date) => [
   eq(desktopEditSessions.status, "open"),
-  or(and(...liveDesktopEditSessionPredicates(now)), recoverableDocxDraft()),
+  or(allOf(liveDesktopEditSessionPredicates(now)), recoverableDocxDraft()),
 ];
 
 export const expiredDocxDraft = (cutoff: Date) =>
-  and(
+  allOf([
     ...expiredOpenDesktopEditSessionPredicates(cutoff),
     recoverableDocxDraft(),
-  );
+  ]);
 
 type OwnDesktopEditSessionTargetPredicateInput = {
   entityId: SafeId<"entity">;

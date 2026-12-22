@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { pushEach } from "@stll/collections";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import customWordsContract from "./dictation-custom-words.json";
@@ -445,7 +446,7 @@ export const planDictationTermImport = ({
     if (forms === undefined) {
       fileForms.set(reading.key, [...misheard]);
     } else {
-      forms.push(...misheard);
+      pushEach(forms, misheard);
     }
   }
   const currentKeys = new Set(

@@ -39,6 +39,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { ingestionStopKindOf } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import {
@@ -49,6 +50,7 @@ import {
 import type {
   HeldRowRules,
   IngestionResult,
+  ListingExclusion,
   ListingIdentity,
   PendingReconciliationPart,
   ReconciliationListingItem,
@@ -59,9 +61,11 @@ import type {
   WholeSourceSlice,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
+  listingExclusionErrorTag,
   listingIdentityKey,
   parseListingIdentityKey,
   SOURCE_TOTAL_BASIS,
+  unkeyableErrorTag,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   type CanaryPublisherPart,
@@ -80,6 +84,8 @@ import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+import { anyOf } from "@/api/db/predicates";
 import type { IngestionScopedDb, ScopedDb } from "@/api/db/safe-db-types";
 import {
   caseLawCoverageSlices,
@@ -267,6 +273,7 @@ import {
   resolveReconciliationItem,
   resolveReconciliationItems,
   retireReconciliationItem,
+  retiresReportedRecord,
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -834,8 +841,8 @@ const releaseTextlessHeldRechecks = async ({
     async (tx) =>
       await writeTextlessRecheckTimes(tx, {
         recheckedAt: sql`CASE ${caseLawDecisions.id} ${previous} END`,
-        where: or(
-          ...rows.map(({ id }) =>
+        where: anyOf(
+          rows.map(({ id }) =>
             and(
               eq(caseLawDecisions.id, id),
               timestampMatchesCasToken(
@@ -1404,6 +1411,8 @@ type SelectStaleShortSlicesOptions = {
   heldSlices: string[];
 };
 
+const ACCOUNTED_ITEM_ALIAS = "accounted";
+
 /**
  * Slices the ledger records as short and has not re-checked recently, oldest
  * first. This is the first reader of the ledger's short-slice partial index.
@@ -1417,6 +1426,7 @@ const selectStaleShortSlices = async (
     staleBefore,
   }: SelectStaleShortSlicesOptions,
 ): Promise<LedgerSlice[]> => {
+  const accounted = alias(caseLawReconciliationItems, ACCOUNTED_ITEM_ALIAS);
   const rows = await scopedDb(
     async (tx) =>
       await tx
@@ -1436,10 +1446,13 @@ const selectStaleShortSlices = async (
             // idle source need not claim the lease to move settled rows out of
             // it. Owed items wait on their first attempt, not on a listing.
             sql`(${caseLawCoverageSlices.reported} - ${caseLawCoverageSlices.collected}) > (
-              SELECT count(*) FROM ${caseLawReconciliationItems} AS accounted
-              WHERE accounted.source_id = ${caseLawCoverageSlices.sourceId}
-                AND accounted.slice = ${caseLawCoverageSlices.slice}
-                AND accounted.status IN (${RECONCILIATION_ITEM_STATUS.TERMINAL}, ${RECONCILIATION_ITEM_STATUS.OWED})
+              SELECT count(*) FROM ${caseLawReconciliationItems} AS ${sql.identifier(ACCOUNTED_ITEM_ALIAS)}
+              WHERE ${accounted.sourceId} = ${caseLawCoverageSlices.sourceId}
+                AND ${accounted.slice} = ${caseLawCoverageSlices.slice}
+                AND (${or(
+                  retiresReportedRecord(accounted),
+                  eq(accounted.status, RECONCILIATION_ITEM_STATUS.OWED),
+                )})
             )`,
             // A short row whose later walk failed belongs to the retry arm.
             isNull(caseLawCoverageSlices.walkError),
@@ -2101,6 +2114,44 @@ const settleOutOfScopeListing = async (
   return true;
 };
 
+/**
+ * Retire a listed record its own build showed the source rule keeps out of
+ * the corpus, with its reason and listing: later walks leave it out of the
+ * slice's reported count, and resetting terminal rows replays it under a
+ * later rule.
+ */
+const retireExcludedListing = async ({
+  item,
+  lease,
+  listingObservedAt,
+  now,
+  exclusion,
+  reconciliation,
+  slice,
+  sourceId,
+  summary,
+  turn,
+}: IngestItemOptions & { exclusion: ListingExclusion }): Promise<void> => {
+  await beforeReconciliationMark(lease, turn);
+  const retired = await retireReconciliationItem(lease.fencedDb, {
+    revisionOf: reconciliation.revisionOf,
+    revisionCompatibility: reconciliation.revisionCompatibility,
+    sourceId,
+    leaseToken: lease.leaseToken,
+    slice,
+    identityKey: item.identityKey,
+    payload: item.payload,
+    errorTag: listingExclusionErrorTag(exclusion),
+    now,
+    listingObservedAt,
+  });
+  if (retired.outcome === "recorded") {
+    summary.terminal += 1;
+  } else {
+    summary.deferred += 1;
+  }
+};
+
 /** Build and store one listed item, parking publisher and pipeline failures. */
 const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
   const {
@@ -2157,9 +2208,13 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
       return;
     }
     switch (built.type) {
+      case "excluded":
+        await retireExcludedListing({ ...options, exclusion: built });
+        return;
       case "unkeyable": {
+        const quarantineTag = unkeyableErrorTag(built.evidence);
         if (failureDisposition === "hold") {
-          await park("unkeyable");
+          await park(quarantineTag);
           return;
         }
         // The identity rule keyed this item and the build cannot: the two
@@ -2174,7 +2229,7 @@ const ingestListedItem = async (options: IngestItemOptions): Promise<void> => {
           slice,
           identityKey: item.identityKey,
           payload: item.payload,
-          errorTag: built.type,
+          errorTag: quarantineTag,
           now,
           listingObservedAt,
         });
@@ -3233,21 +3288,20 @@ const walkSlice = async (
   summary.unidentifiable = listing.unidentifiable;
   summary.duplicate = listing.duplicate;
 
-  const items = identifyListedItems(keyed, slice);
-  summary.keyable = items.length;
+  const listedItems = identifyListedItems(keyed, slice);
   await lease.beforeDatabaseMark();
   const refresh = await refreshTrackedReconciliationItems(lease.fencedDb, {
     revisionOf: reconciliation.revisionOf,
     revisionCompatibility: reconciliation.revisionCompatibility,
     sourceId,
     leaseToken: lease.leaseToken,
-    items,
+    items: listedItems,
     now: now(),
     listingObservedAt,
   });
   turn.progress();
   if (refresh.outcome === "superseded") {
-    summary.deferred = items.length;
+    summary.deferred = listedItems.length;
     if (walk !== undefined) {
       await discardReconciliationWalk(lease.fencedDb, {
         walkId: walk.id,
@@ -3259,6 +3313,14 @@ const walkSlice = async (
   if (refresh.outcome === "revision-conflict") {
     return Result.err(refresh.error);
   }
+  // A record its own read showed excluded was retired by that build. It is
+  // not a decision the slice reports, and its row is not one that accounts
+  // for a reported decision either (`retiresReportedRecord`): never owed,
+  // never read again, never counted on either side.
+  const items = listedItems.filter(
+    ({ identityKey }) => !refresh.retiredExcludedIdentityKeys.has(identityKey),
+  );
+  summary.keyable = items.length;
   const tracked = refresh.trackedIdentityKeys;
   const held =
     reconciliation.storedListingRevisionKey === undefined
@@ -3306,7 +3368,9 @@ const walkSlice = async (
     publisherScope,
     adapterKey,
     lease,
-    listedIdentityKeys: items.map(({ identityKey }) => identityKey),
+    // Excluded records stay listed: a prune of the unlisted must keep their
+    // retired rows.
+    listedIdentityKeys: listedItems.map(({ identityKey }) => identityKey),
     now,
     reason,
     scopedDb,
@@ -4420,7 +4484,10 @@ const executeSliceUnit = async (
       options.reconciliation.wholeSource?.slice !== slice
     ) {
       await lease.beforeDatabaseMark();
-      await recordSliceUnfinished(lease.fencedDb, { sourceId, slice });
+      await recordSliceUnfinished(lease.fencedDb, {
+        sourceId,
+        slices: [slice],
+      });
     }
   };
   if (Result.isOk(walked)) {

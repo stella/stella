@@ -74,7 +74,10 @@ import {
   statuteRefusal,
 } from "@/api/handlers/legislation/by-eli";
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
-import { readProvisionPreviewHandler } from "@/api/handlers/legislation/provision-preview";
+import {
+  readDocumentRootPreviewHandler,
+  readProvisionPreviewHandler,
+} from "@/api/handlers/legislation/provision-preview";
 import { wordingBasis } from "@/api/lib/legal-search/legal-answer-basis";
 import { versionStandingOn } from "@/api/lib/legal-search/legislation-validity-window";
 import { readNamedLegislationWorks } from "@/api/lib/legal-search/legislation-work-names";
@@ -172,6 +175,7 @@ type LawDependencies = {
   resolveExpression?: typeof resolveStatuteExpression;
   readDocument?: typeof readPublicLegislationHandler;
   readPreview?: typeof readProvisionPreviewHandler;
+  readRootPreview?: typeof readDocumentRootPreviewHandler;
   readNamedWorks?: ReadNamedWorks;
   reportUnresolvedAct?: (actName: string) => void;
   today?: () => string;
@@ -179,6 +183,11 @@ type LawDependencies = {
 
 type CitedActRead =
   | { type: "work"; eli: string }
+  /**
+   * A Work the citation names whole, with no provision inside it (a CFR
+   * appendix): `section` is how the answer names it.
+   */
+  | { type: "whole_work"; eli: string; section: string }
   /** Every Work the number is printed on: two where the publisher repeats it. */
   | { type: "works"; elis: UsCodeWorkAddresses }
   | { type: "incomplete"; missing: string[] }
@@ -695,6 +704,60 @@ const answerForSharedNumber = (
   };
 };
 
+type OpenedWorks =
+  | {
+      type: "works";
+      elis: UsCodeWorkAddresses;
+      /** How the answer names a Work cited whole; none where a provision is cited. */
+      wholeWork: string | undefined;
+    }
+  /** The act read already settles the answer. */
+  | { type: "answer"; response: LegalResolveResponse };
+
+type OpenedWorksOptions = {
+  actBasis: LegalAnswerBasis;
+  reportUnresolvedAct: (actName: string) => void;
+};
+
+/** The Works a cited act read opens. */
+const openedWorks = (
+  act: CitedActRead,
+  { actBasis, reportUnresolvedAct }: OpenedWorksOptions,
+): OpenedWorks => {
+  const unknownDocument = {
+    status: "not_found",
+    reason: "unknown_document",
+    basis: actBasis,
+  } as const;
+  switch (act.type) {
+    case "work":
+      return { type: "works", elis: [act.eli], wholeWork: undefined };
+    case "whole_work":
+      return { type: "works", elis: [act.eli], wholeWork: act.section };
+    case "works":
+      return { type: "works", elis: act.elis, wholeWork: undefined };
+    case "incomplete":
+      return {
+        type: "answer",
+        response: { status: "incomplete_identifier", missing: act.missing },
+      };
+    case "unresolved":
+      reportUnresolvedAct(act.actName);
+      return { type: "answer", response: unknownDocument };
+    case "unknown":
+      return {
+        type: "answer",
+        response: {
+          ...unknownDocument,
+          ...(act.hint === undefined ? {} : { hint: act.hint }),
+        },
+      };
+    default:
+      act satisfies never;
+      return panic("Unknown cited act read");
+  }
+};
+
 const createLawResolver =
   (grammar: LawGrammar) =>
   async (
@@ -704,6 +767,7 @@ const createLawResolver =
       resolveExpression = resolveStatuteExpression,
       readDocument = readPublicLegislationHandler,
       readPreview = readProvisionPreviewHandler,
+      readRootPreview = readDocumentRootPreviewHandler,
       readNamedWorks = async (name) =>
         await legislationDb(
           async (tx) =>
@@ -734,40 +798,18 @@ const createLawResolver =
             citedOn: asOf,
             readNamedWorks,
           });
-    let elis: UsCodeWorkAddresses;
-    switch (act.type) {
-      case "work":
-        elis = [act.eli];
-        break;
-      case "works":
-        ({ elis } = act);
-        break;
-      case "incomplete":
-        return { status: "incomplete_identifier", missing: act.missing };
-      case "unresolved":
-        reportUnresolvedAct(act.actName);
-        return {
-          status: "not_found",
-          reason: "unknown_document",
-          basis: actBasis,
-        };
-      case "unknown":
-        return {
-          status: "not_found",
-          reason: "unknown_document",
-          basis: actBasis,
-          ...(act.hint === undefined ? {} : { hint: act.hint }),
-        };
-      default:
-        act satisfies never;
-        return panic("Unknown cited act read");
+    const opened = openedWorks(act, { actBasis, reportUnresolvedAct });
+    if (opened.type === "answer") {
+      return opened.response;
     }
-    const provisions = grammar.citedProvisions(input);
+    const { elis, wholeWork } = opened;
+    const provisions =
+      wholeWork === undefined ? grammar.citedProvisions(input) : [];
     if (provisions === null) {
       return { status: "incomplete_identifier", missing: ["section"] };
     }
     const resolveWork = async (eli: string): Promise<WorkResolveResponse> => {
-      if (provisions.length === 0) {
+      if (wholeWork === undefined && provisions.length === 0) {
         return unparsedSection({ eli, asOf });
       }
       const expression = await resolveExpression(
@@ -801,9 +843,20 @@ const createLawResolver =
               legislationDb,
             }),
         });
+      const readWhole = async (
+        section: string,
+      ): Promise<CitedProvisionRead> => {
+        const preview = await readRootPreview({
+          documentId: expression.id,
+          legislationDb,
+        });
+        return "blocks" in preview
+          ? { type: "found", section, preview }
+          : { type: "unchecked", basis: preview.response.basis };
+      };
       const [document, cited] = await Promise.all([
         readDocument(expression.id, legislationDb, "search", { asOf }),
-        readCited(provisions),
+        wholeWork === undefined ? readCited(provisions) : readWhole(wholeWork),
       ]);
       if (!("eli" in document)) {
         return {
@@ -970,6 +1023,8 @@ const readUsAct = (cited: {
   switch (read.type) {
     case "provision":
       return { type: "works", elis: read.elis };
+    case "appendix":
+      return { type: "whole_work", eli: read.eli, section: read.section };
     case "unparsed_section":
       return { type: "work", eli: read.eli };
     case "no_section":
@@ -984,8 +1039,9 @@ const readUsAct = (cited: {
 
 /**
  * United States law: a section of the Code (`42 U.S.C. § 1983(a)`) or of the
- * federal regulations (`12 C.F.R. § 1026.18`). Each is a Work of its own, so
- * the act and the provision are read from the same words.
+ * federal regulations (`12 C.F.R. § 1026.18`), or a regulation's appendix
+ * (`12 C.F.R. pt. 1026, Supp. I`). Each is a Work of its own, so the act and
+ * the provision are read from the same words.
  */
 const US_LAW_GRAMMAR: LawGrammar = {
   country: "USA",

@@ -5,6 +5,7 @@ import { brand, custom, parse, pipe, safeParse } from "valibot";
 import type { Brand } from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
+import { maxOf } from "@stll/collections";
 import { declareFingerprintFields } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -45,6 +46,15 @@ import {
 } from "./legislation-amendment-observations";
 
 export const LEGISLATION_AMENDMENT_PAGE_MAX = 500;
+
+/** The page of an act whose publisher relations were not read. */
+export const AMENDMENTS_NOT_TRACKED = {
+  items: [],
+  observedAt: null,
+  coverage: { type: "not-tracked" as const },
+  truncated: false,
+};
+
 /**
  * The most relations one observation of a work may carry. Not a page size:
  * the relations are written in batches and read back in pages, so this only
@@ -763,8 +773,8 @@ export const syncLegislationAmendmentsTx = async (
       .values(rows.slice(start, start + AMENDMENT_WRITE_BATCH_SIZE));
   }
   const observedAt = new Date(
-    Math.max(
-      ...nextChannels.map(
+    maxOf(
+      nextChannels.map(
         (item) => Temporal.Instant.from(item.observedAt).epochMilliseconds,
       ),
     ),

@@ -149,6 +149,8 @@ export const caseLawSearchWarnings = ({
  *   hits; the returned cursor runs it again.
  * - `partial_matches_unread`: the partial matches a short page tops up with
  *   were due and could not be read, so the list is shorter than usual.
+ * - `citation_counts_unread`: a hit's `citationCount` is 0 because not every
+ *   decision that could cite it is read, so the count is unknown.
  */
 export const AGENT_CASE_LAW_SEARCH_WARNING_CODES = [
   "filter_read",
@@ -159,6 +161,7 @@ export const AGENT_CASE_LAW_SEARCH_WARNING_CODES = [
   "provision_scope_unread",
   "phrasing_timed_out",
   "partial_matches_unread",
+  "citation_counts_unread",
 ] as const;
 
 type AgentCaseLawSearchWarningCode =
@@ -378,7 +381,7 @@ export const provisionCitedWidelyWarning = ({
 }): AgentCaseLawSearchWarning => ({
   code: "provision_cited_widely",
   message: `${provision} has more citation links than one search can enumerate, so only the topic's best-ranked matches this search scans are checked against them: a decision that cites it and matches the topic but ranks past that scan may be missing.`,
-  hint: "Add a subsection or letter to the provision, or more topic words, to narrow; or omit queries to list every decision citing it, with pagination.",
+  hint: "Add a subsection or letter to the provision, or more topic words, to narrow; or omit queries to page through decisions with a recorded link to the provision.",
 });
 
 export const provisionScopeUnreadWarning = ({
@@ -389,7 +392,18 @@ export const provisionScopeUnreadWarning = ({
 }): AgentCaseLawSearchWarning => ({
   code: "provision_scope_unread",
   message: `The decisions citing ${provision} could not be enumerated within this search's time budget, so only the topic's best-ranked matches this search scans are checked against its citations: a decision that cites it and matches the topic but ranks past that scan may be missing.`,
-  hint: "Repeat this search to try again, or omit queries to list every decision citing it, with pagination.",
+  hint: "Repeat this search to try again, or omit queries to page through decisions with a recorded link to the provision.",
+});
+
+export const citationCountsUnreadWarning = ({
+  countries,
+}: {
+  /** The countries of the hits whose count is unknown. */
+  countries: readonly string[];
+}): AgentCaseLawSearchWarning => ({
+  code: "citation_counts_unread",
+  message: `Not every decision that could cite a decision from ${countries.join(", ")} is read, so a citationCount of 0 there means the count is unknown, not that nothing cites it.`,
+  hint: "Do not rank or describe those hits by citationCount; judge them by court, date and text.",
 });
 
 /**
@@ -527,6 +541,8 @@ export const AGENT_CASE_LAW_SEARCH_WARNING_PRODUCERS = {
     phrasingTimedOutWarning({ query: "náhrada škody promlčení" }),
   partial_matches_unread: () =>
     partialMatchesUnreadWarning({ query: "náhrada škody promlčení" }),
+  citation_counts_unread: () =>
+    citationCountsUnreadWarning({ countries: ["USA"] }),
 } as const satisfies Record<
   AgentCaseLawSearchWarningCode,
   () => AgentCaseLawSearchWarning

@@ -15,37 +15,42 @@ const lint = async (
   });
 
 describe.serial("no-direct-pdf-save", () => {
-  test("reports saves of loaded, created, merged and extracted documents", async () => {
+  test("keeps raw editors and signing reservations within their owners", async () => {
+    const source = [
+      'import {DocumentEditor as Editor, SignatureField} from "@stll/pdf-engine/editor";',
+      'import {openPdfEditor, openSigningEditor as open} from "@/api/lib/files/darkline-page-editor";',
+      'import type {DocumentEditor} from "@stll/pdf-engine/editor";',
+      'import * as engine from "@stll/pdf-engine/editor";',
+      'const editors=await import("@stll/pdf-engine/editor");',
+    ];
+    expect(await lint(source)).toEqual([1, 1, 2, 4, 5]);
     expect(
-      await lint([
-        'import { PDF as Doc } from "@libpdf/core";',
-        "declare const bytes: Uint8Array;",
-        "export const a = async () => {",
-        "  const loaded = await Doc.load(bytes);",
-        "  await loaded.save();",
-        "  const created = Doc.create();",
-        "  await created?.save({ subsetFonts: true });",
-        "  const page = await loaded.extractPages([0]);",
-        '  await page["save"]();',
-        "  await (await Doc.merge([bytes])).save();",
-        "};",
-      ]),
-    ).toEqual([5, 7, 9, 10]);
+      await lint(source, "apps/api/src/lib/files/pdf-signing/sign-pdf.ts"),
+    ).toEqual([1, 4, 5]);
+    expect(
+      await lint(source, "apps/api/src/lib/files/darkline-page-editor.ts"),
+    ).toEqual([]);
+    expect(await lint(source, "apps/api/src/lib/files/derive.test.ts")).toEqual(
+      [],
+    );
+    expect(await lint(['import { PDF } from "@libpdf/core";'])).toEqual([1]);
   });
 
-  test("reports aliases of save and documents typed as PDF", async () => {
+  test.each([
+    "apps/web/src/components/preview.dom.test.tsx",
+    "apps/api/src/lib/files/derive.test.ts",
+    "packages/example/src/fixture.ts",
+  ])("excludes other PDF writers from %s", async (file) => {
     expect(
-      await lint([
-        'import type { PDF } from "@libpdf/core";',
-        'import { PDF as Doc } from "@libpdf/core";',
-        "export const b = async (pdf: PDF) => {",
-        "  const write = pdf.save;",
-        "  const { save } = pdf;",
-        "  const viaPrototype = Doc.prototype.save;",
-        "  return [write, save, viaPrototype];",
-        "};",
-      ]),
-    ).toEqual([4, 5, 6]);
+      await lint(
+        [
+          'import { PDF } from "@libpdf/core";',
+          'const lib = await import("@libpdf/core");',
+          'const editor = await import("@stll/pdf-engine/editor");',
+        ],
+        file,
+      ),
+    ).toEqual([1, 2]);
   });
 
   test("reports other PDF writers and rewriting command lines", async () => {
@@ -63,66 +68,7 @@ describe.serial("no-direct-pdf-save", () => {
     ).toEqual([1, 4, 5, 6]);
   });
 
-  test("accepts unrelated saves, comments, strings, and PDF reads", async () => {
-    expect(
-      await lint([
-        'import { PDF } from "@libpdf/core";',
-        "declare const store: { save: (value: string) => Promise<void> };",
-        "declare const bytes: Uint8Array;",
-        "export const d = async () => {",
-        "  // pdf.save() would break a signature",
-        '  const hint = "call pdf.save() through the helper";',
-        "  await store.save(hint);",
-        "  const pdf = await PDF.load(bytes);",
-        "  return pdf.getPageCount();",
-        "};",
-      ]),
-    ).toEqual([]);
-  });
-
-  test("leaves the owner module and tests alone", async () => {
-    const source = [
-      'import type { PDF } from "@libpdf/core";',
-      "export const e = async (pdf: PDF) => await pdf.save();",
-    ];
-    expect(
-      await lint(source, "apps/api/src/lib/files/pdf-signatures.ts"),
-    ).toEqual([]);
-    expect(await lint(source, "apps/api/src/lib/files/derive.test.ts")).toEqual(
-      [],
-    );
-    expect(await lint(source)).toEqual([2]);
-  });
-
-  test("keeps the unguarded save helpers to their owning modules", async () => {
-    const source = [
-      'import { appendAnnotationRevision, appendSigningRevision, savePdfForModelInput, savePdfRewrite } from "@/api/lib/files/pdf-signatures";',
-      "export const all = [appendAnnotationRevision, appendSigningRevision, savePdfForModelInput, savePdfRewrite];",
-    ];
-
-    // Anywhere else, every unguarded helper is reported; the guarded one
-    // is not.
-    expect(await lint(source)).toEqual([1, 1, 1]);
-    expect(
-      await lint(
-        source,
-        "apps/api/src/lib/files/pdf-signing/validation-data.ts",
-      ),
-    ).toEqual([1, 1]);
-    expect(
-      await lint(source, "apps/api/src/lib/files/pdf-signing/sign-pdf.ts"),
-    ).toEqual([1, 1]);
-    expect(
-      await lint(source, "apps/api/src/lib/workflow/generate-batch.ts"),
-    ).toEqual([1, 1]);
-    expect(await lint(source, "apps/api/src/lib/files/marked-pdf.ts")).toEqual([
-      1, 1,
-    ]);
-  });
-
   test("reports nothing on the API's own PDF code", async () => {
-    // Every server module that touches libpdf, the signing pipeline's
-    // incremental revisions included, goes through the shared helpers.
     const root = path.resolve(import.meta.dir, "../..");
     const apiSource = path.join(root, "apps/api/src");
     const modules = readdirSync(apiSource, { recursive: true })
@@ -134,7 +80,11 @@ describe.serial("no-direct-pdf-save", () => {
           !file.startsWith("tests/"),
       )
       .map((file) => path.join(apiSource, file))
-      .filter((file) => readFileSync(file, "utf-8").includes("@libpdf/core"));
+      .filter((file) =>
+        /darkline-page-editor|@stll\/pdf-engine\/editor/u.test(
+          readFileSync(file, "utf-8"),
+        ),
+      );
     expect(modules.length).toBeGreaterThan(0);
 
     const results = await Promise.all(

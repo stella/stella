@@ -54,6 +54,11 @@ import {
 } from "@/api/lib/legal-search/reconciliation-store";
 import { logger } from "@/api/lib/observability/logger";
 
+import {
+  ITEM_BUILD_FAILURE_HOLD_CONFIG_KEY,
+  type ItemBuildFailureHold,
+} from "./item-build-failure-hold";
+
 export const crawlPartRetryOwner = ({
   scopedDb,
   sourceId,
@@ -294,8 +299,12 @@ const writeSourceReadState = async ({
   key,
   value,
 }: SourceReadStateWrite & {
-  key: typeof UNAVAILABLE_ITEMS_CONFIG_KEY | typeof ORDERED_DOCUMENT_HOLD_KEY;
-  value: UnavailableStreaks | OrderedDocumentHoldState | null;
+  key:
+    | typeof UNAVAILABLE_ITEMS_CONFIG_KEY
+    | typeof ORDERED_DOCUMENT_HOLD_KEY
+    | typeof ITEM_BUILD_FAILURE_HOLD_CONFIG_KEY;
+  value:
+    UnavailableStreaks | OrderedDocumentHoldState | ItemBuildFailureHold | null;
 }): Promise<boolean> => {
   const config =
     value === null
@@ -346,6 +355,18 @@ export const writeOrderedDocumentHold = async ({
     ...lease,
     key: ORDERED_DOCUMENT_HOLD_KEY,
     value: state,
+  });
+
+export const writeItemBuildFailureHold = async ({
+  hold,
+  ...lease
+}: SourceReadStateWrite & {
+  hold: ItemBuildFailureHold | null;
+}): Promise<boolean> =>
+  await writeSourceReadState({
+    ...lease,
+    key: ITEM_BUILD_FAILURE_HOLD_CONFIG_KEY,
+    value: hold,
   });
 
 /** Whether two count sets are the same, so an unchanged one is not rewritten. */

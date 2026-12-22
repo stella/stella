@@ -1,6 +1,8 @@
 import { forceLayout } from "@tanstack/charts/network/force";
 import { panic } from "better-result";
 
+import { maxOf } from "@stll/collections";
+
 import type { CitationPage } from "./parse";
 
 export const EXPANSION_LIMIT = 5;
@@ -18,6 +20,7 @@ export type GraphModel = {
   direction: CitationPage["direction"];
   doctrine: CitationPage["doctrine"];
   polarity: CitationPage["polarity"];
+  passageQuery: CitationPage["passageQuery"];
   pages: readonly CitationPage[];
   expanded: readonly string[];
 };
@@ -27,6 +30,7 @@ export const createGraph = (page: CitationPage): GraphModel => ({
   direction: page.direction,
   doctrine: page.doctrine,
   polarity: page.polarity,
+  passageQuery: page.passageQuery,
   pages: [page],
   expanded: [],
 });
@@ -67,6 +71,7 @@ export const mergePage = (model: GraphModel, page: CitationPage) => {
     direction: model.direction,
     doctrine: model.doctrine,
     polarity: model.polarity,
+    passageQuery: model.passageQuery,
     pages,
     expanded:
       previous === undefined
@@ -125,6 +130,21 @@ export const graphElements = (model: GraphModel) => {
   return { nodes: [...nodes.values()], edges: [...edges.values()] };
 };
 
+/** Only a completed filtered search can report a miss. */
+export const isCitationFilterMiss = ({
+  pages,
+  doctrine,
+  polarity,
+  passageQuery,
+}: GraphModel): boolean =>
+  (doctrine !== undefined ||
+    polarity !== undefined ||
+    passageQuery !== undefined) &&
+  pages.every(
+    ({ citations, nextCursor }) =>
+      citations.length === 0 && nextCursor === null,
+  );
+
 export const POLARITY_DASH = {
   negative: "2 2",
   neutral: "none",
@@ -152,14 +172,14 @@ export const layoutGraph = (model: GraphModel) => {
   const centre =
     layout.nodes.find(({ id }) => id === model.subjectId) ??
     panic("Citation graph has no subject");
-  const spanX = Math.max(
+  const spanX = maxOf([
     1,
     ...layout.nodes.map(({ x }) => Math.abs(x - centre.x)),
-  );
-  const spanY = Math.max(
+  ]);
+  const spanY = maxOf([
     1,
     ...layout.nodes.map(({ y }) => Math.abs(y - centre.y)),
-  );
+  ]);
   const positions = new Map(layout.nodes.map((node) => [node.id, node]));
   // Keep the subject centred and every hit area inside the fixed viewport.
   return {

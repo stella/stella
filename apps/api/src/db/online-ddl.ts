@@ -43,6 +43,7 @@ import type { OnlineIndexGateOptions } from "./online-index-gate";
 import type {
   OnlineMigrationConnection,
   OnlineMigrationOutcome,
+  OnlineRepair,
 } from "./online-migration-connection";
 
 /** Module-private, so a statement is constructible and readable only here. */
@@ -485,7 +486,6 @@ type GatedTableTarget = {
 type GatedTableWorkRequest = {
   target: GatedTableTarget;
   kind: "index_build" | "index_repair";
-  boundedMaintenance?: boolean | undefined;
   work: (session: GatedTableSession) => Promise<void>;
 };
 
@@ -632,7 +632,6 @@ export const runGatedTableWork = async ({
   kind,
   work,
   lockRetry,
-  boundedMaintenance,
 }: GatedTableWorkOptions): Promise<OnlineMigrationOutcome> => {
   const observer = await reserveObserver();
   let statementRetries = 0;
@@ -648,7 +647,6 @@ export const runGatedTableWork = async ({
       alsoLocks: target.alsoLocks,
       name: target.name,
       kind,
-      boundedMaintenance,
     });
     try {
       const backend = (
@@ -671,13 +669,6 @@ export const runGatedTableWork = async ({
           const attempt = await Result.tryPromise({
             try: async () =>
               await runtime.attempt(async (guardedConnection) => {
-                if (boundedMaintenance) {
-                  await setDedicatedTimeout(
-                    guardedConnection,
-                    "lock_timeout",
-                    250,
-                  );
-                }
                 await work(
                   sessionOn({
                     connection: guardedConnection,
@@ -1183,3 +1174,51 @@ export const ensureTenantKey = async ({
       return panic("Unexpected tenant key state");
   }
 };
+
+export const organizationKeyRepair = (
+  key: TenantKey,
+  introducedBy: string,
+): OnlineRepair => ({
+  name: key.foreignKey.name,
+  introducedBy,
+  readCompletion: async (connection) => {
+    const state = await readTenantKeyState(connection, key);
+    switch (state.type) {
+      case "blocked":
+        return { type: "incomplete", reason: state.reason };
+      case "missing":
+        return {
+          type: "incomplete",
+          reason: `${key.foreignKey.name} has not replaced ${key.replaces ?? "its single-column reference"}`,
+        };
+      case "installed":
+        return state.validated
+          ? { type: "complete" }
+          : {
+              type: "incomplete",
+              reason: `${key.foreignKey.name} is not validated`,
+            };
+      default:
+        state satisfies never;
+        return panic(`${key.foreignKey.name}: unexpected key state`);
+    }
+  },
+  repair: async (connection, tables) => {
+    const installed = await ensureTenantKey({
+      connection,
+      tables,
+      key,
+      step: key.foreignKey.name,
+    });
+    if (installed.type === "deferred") {
+      return installed;
+    }
+    return await validateOnlineConstraints({
+      connection,
+      tables,
+      constraints: [
+        { tableName: key.tableName, constraintName: key.foreignKey.name },
+      ],
+    });
+  },
+});

@@ -1,5 +1,63 @@
 # @stll/cli
 
+## 9.13.1
+
+### Patch Changes
+
+- [#11915](https://github.com/stella/stella/pull/11915) [`be73a47`](https://github.com/stella/stella/commit/be73a471571db55eb4ac265c48e1c273dcd4f0da) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A page whose search stopped before it read every match now says so: an empty one prints `(no results reached)` instead of `(no results)`, and every format writes a `stopped:` line to stderr, including a full read and the last page of `--all`.
+
+## 9.13.0
+
+### Minor Changes
+
+- [#11897](https://github.com/stella/stella/pull/11897) [`6d9b5e4`](https://github.com/stella/stella/commit/6d9b5e4c885e26b7ec7255f9d4d08003c57a5c7e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `read_statute` answers `pendingChanges` and each version's `amendedBy` with a list that always states its `coverage`. `not-tracked`, with a null `observedAt`, means no amendment data was read for the act; it replaces a null answer.
+
+### Patch Changes
+
+- [#11897](https://github.com/stella/stella/pull/11897) [`6d9b5e4`](https://github.com/stella/stella/commit/6d9b5e4c885e26b7ec7255f9d4d08003c57a5c7e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - An empty table page that has a cursor prints "(no results on this page)" instead of "(no results)".
+
+## 9.12.0
+
+### Minor Changes
+
+- [#11950](https://github.com/stella/stella/pull/11950) [`2ce05b4`](https://github.com/stella/stella/commit/2ce05b442448689fed44f636d3c561bb6ac36d95) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Start a playbook review of one document and read its findings. Matter-wide playbook runs now report matched documents and skips by reason.
+
+### Patch Changes
+
+- [#12032](https://github.com/stella/stella/pull/12032) [`418c921`](https://github.com/stella/stella/commit/418c92106ef1a2a0fac86f8d2913db34325ecc88) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow playbook drafts to link preferred wording to a library clause, pin a version or remove the link.
+
+## 9.11.13
+
+### Patch Changes
+
+- [#11954](https://github.com/stella/stella/pull/11954) [`a167627`](https://github.com/stella/stella/commit/a167627dbd29e8505f2e3bea8406aba7d45adc70) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow document creation to select stationery and editable starter sections.
+
+## 9.11.12
+
+### Patch Changes
+
+- [#11960](https://github.com/stella/stella/pull/11960) [`c5a1835`](https://github.com/stella/stella/commit/c5a183520789cbd46638f8ef62de89155bc9244b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark document translation starts as replayable in the capability catalog. Retrying the same request with the same idempotency key returns its original run ID.
+
+- [#11926](https://github.com/stella/stella/pull/11926) [`060ed04`](https://github.com/stella/stella/commit/060ed046437cdba2cba97c757d20eeec3c821e13) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow a complete US law citation without a separate section in `stella legislation resolve`.
+
+- [#11956](https://github.com/stella/stella/pull/11956) [`970a63a`](https://github.com/stella/stella/commit/970a63abb3063a0c3018abf9d68c9116cd48162d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accept provider-issued user identifiers in capability inputs such as task assignees and owners while keeping application resource IDs in UUID format.
+
+## 9.11.11
+
+### Patch Changes
+
+- [#11939](https://github.com/stella/stella/pull/11939) [`5cb3e31`](https://github.com/stella/stella/commit/5cb3e315deccd9b6ab55799c875cd4acd78b70ac) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose letterhead status and removal commands for organization settings.
+
+- [#11927](https://github.com/stella/stella/pull/11927) [`4ae8ffe`](https://github.com/stella/stella/commit/4ae8ffe6785a3617cd80535c3b46c5397940e165) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `read_statute_provisions` returns `public_country_unavailable` as the reason for each entry whose country is unavailable.
+- Updated dependencies [[`4ae8ffe`](https://github.com/stella/stella/commit/4ae8ffe6785a3617cd80535c3b46c5397940e165)]:
+  - @stll/agent-input@0.7.4
+
+## 9.11.10
+
+### Patch Changes
+
+- [#11920](https://github.com/stella/stella/pull/11920) [`ac5f863`](https://github.com/stella/stella/commit/ac5f86376c2ddc686076fdef39ccf2156092fd47) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark DOCX suggestion reverts as replayable in the capability catalog. Reusing the same idempotency key returns the recorded outcome of that undo.
+
 ## 9.11.9
 
 ### Patch Changes

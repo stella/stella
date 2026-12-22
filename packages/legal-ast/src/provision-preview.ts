@@ -1,3 +1,6 @@
+import { panic } from "better-result";
+
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 /**
  * Which blocks one provision owns, and which of them a citation shows.
  *
@@ -5,7 +8,7 @@
  * it to the same document: the API narrows a stored AST down to a preview
  * payload, and the statute reader narrows the document it already holds.
  */
-import { panic } from "better-result";
+import { pushEach } from "@stll/collections";
 
 import {
   resolveDocumentAnchor,
@@ -104,7 +107,7 @@ export const blocksNestedUnder = <T extends Pick<Block, "anchorId">>(
     if (next === undefined || !owns(next)) {
       break;
     }
-    owned.push(...blocks.slice(index, end));
+    pushEach(owned, blocks.slice(index, end));
     index = end;
   }
   return owned;

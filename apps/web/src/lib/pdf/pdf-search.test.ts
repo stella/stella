@@ -1,10 +1,10 @@
-import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
 
 import { mergePdfTextBoxes } from "@stll/api-contract/pdf-mark-placement";
-import init from "@stll/pdf-engine";
+import init, { PdfDocument } from "@stll/pdf-engine";
 import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import {
   extractPDFPageSearchTexts,
@@ -17,8 +17,8 @@ beforeAll(async () => {
   await init({ module_or_path: await Bun.file(enginePath).arrayBuffer() });
 });
 
-const createSearchablePDF = async () => {
-  const pdf = PDF.create();
+const createSearchablePDF = () => {
+  const pdf = new PdfFixture();
   const firstPage = pdf.addPage({ size: "letter" });
   firstPage.drawText("Introduction", { x: 50, y: 700, size: 18 });
   const secondPage = pdf.addPage({ size: "letter" });
@@ -28,13 +28,13 @@ const createSearchablePDF = async () => {
     y: 600,
     size: 18,
   });
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 describe("canonical PDF search", () => {
   test("finds case-insensitive text and returns PDF user-space geometry", async () => {
     const result = await findPDFSearchResults({
-      bytes: await createSearchablePDF(),
+      bytes: createSearchablePDF(),
       pageSource: "portfolio",
       searchText: "DILIGENCE",
       signal: new AbortController().signal,
@@ -48,12 +48,12 @@ describe("canonical PDF search", () => {
   });
 
   test("returns the same user-space match on a rotated page", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ width: 600, height: 800 });
     page.drawText("Rotated", { x: 70, y: 680, size: 20 });
     page.setRotation(90);
     const result = await findPDFSearchResults({
-      bytes: await pdf.save(),
+      bytes: pdf.bytes(),
       pageSource: "document",
       searchText: "Rotated",
       signal: new AbortController().signal,
@@ -65,12 +65,12 @@ describe("canonical PDF search", () => {
   });
 
   test("normalizes OCR and embedded-text diacritic differences", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     page.drawText("odštepení", { x: 50, y: 700, size: 18 });
 
     const result = await findPDFSearchResults({
-      bytes: await pdf.save(),
+      bytes: pdf.bytes(),
       pageSource: "portfolio",
       searchText: "odštěpení",
       signal: new AbortController().signal,
@@ -81,20 +81,15 @@ describe("canonical PDF search", () => {
   });
 
   test("preserves geometry offsets across length-changing case folds", async () => {
-    const pdf = PDF.create();
-    const font = pdf.embedFont(
-      await Bun.file(
-        new URL(
-          "../../../../landing/public/fonts/CabinetGrotesk-Regular.otf",
-          import.meta.url,
-        ),
-      ).bytes(),
-    );
-    const page = pdf.addPage({ size: "letter" });
-    page.drawText("İXYZ", { font, x: 50, y: 700, size: 18 });
-
+    const pdf = new PdfFixture();
+    pdf
+      .addPage({ size: "letter" })
+      .drawText("İXYZ", { x: 50, y: 700, size: 18 });
+    const bytes = pdf.bytes();
+    using doc = new PdfDocument(bytes);
+    expect(doc.text(0)).toContain("İXYZ");
     const result = await findPDFSearchResults({
-      bytes: await pdf.save(),
+      bytes,
       pageSource: "portfolio",
       searchText: "Y",
       signal: new AbortController().signal,
@@ -106,7 +101,7 @@ describe("canonical PDF search", () => {
 
   test("finds every query term when the exact phrase is absent", async () => {
     const result = await findPDFSearchResults({
-      bytes: await createSearchablePDF(),
+      bytes: createSearchablePDF(),
       pageSource: "portfolio",
       searchText: "introduction diligence",
       signal: new AbortController().signal,
@@ -116,7 +111,7 @@ describe("canonical PDF search", () => {
   });
 
   test("combines fallback terms in document order before applying the cap", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     page.drawText(`rare ${"common ".repeat(MAX_SEARCH_PREVIEW_MATCHES + 1)}`, {
       x: 20,
@@ -125,7 +120,7 @@ describe("canonical PDF search", () => {
     });
 
     const result = await findPDFSearchResults({
-      bytes: await pdf.save(),
+      bytes: pdf.bytes(),
       pageSource: "portfolio",
       searchText: "common rare",
       signal: new AbortController().signal,
@@ -139,13 +134,13 @@ describe("canonical PDF search", () => {
   });
 
   test("preserves extracted text order instead of imposing an x-axis order", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     page.drawText("needle", { x: 400, y: 700, size: 12 });
     page.drawText("needle", { x: 100, y: 700, size: 12 });
 
     const result = await findPDFSearchResults({
-      bytes: await pdf.save(),
+      bytes: pdf.bytes(),
       pageSource: "portfolio",
       searchText: "needle",
       signal: new AbortController().signal,
@@ -163,7 +158,7 @@ describe("canonical PDF search", () => {
 
   test("finds every independently marked term even when one forms a phrase", async () => {
     const result = await findPDFSearchResults({
-      bytes: await createSearchablePDF(),
+      bytes: createSearchablePDF(),
       pageSource: "portfolio",
       searchText: {
         type: "separate-terms",
@@ -176,12 +171,12 @@ describe("canonical PDF search", () => {
   });
 
   test("prefers the longest independently marked term when ranges overlap", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     page.drawText("bar foobar", { x: 50, y: 700, size: 18 });
 
     const result = await findPDFSearchResults({
-      bytes: await pdf.save(),
+      bytes: pdf.bytes(),
       pageSource: "portfolio",
       searchText: {
         type: "separate-terms",
@@ -202,18 +197,18 @@ describe("canonical PDF search", () => {
   });
 
   test("searches PDF portfolio pages in viewer render order", async () => {
-    const createAttachment = async (
+    const createAttachment = (
       pages: readonly { text: string; y: number }[],
     ) => {
-      const pdf = PDF.create();
+      const pdf = new PdfFixture();
       for (const { text, y } of pages) {
         const page = pdf.addPage({ size: "letter" });
         page.drawText(text, { x: 50, y, size: 18 });
       }
-      return await pdf.save();
+      return pdf.bytes();
     };
 
-    const portfolio = PDF.create();
+    const portfolio = new PdfFixture();
     const containerPage = portfolio.addPage({ size: "letter" });
     containerPage.drawText("needle in container", {
       x: 50,
@@ -222,18 +217,18 @@ describe("canonical PDF search", () => {
     });
     portfolio.addAttachment(
       "z-second.pdf",
-      await createAttachment([{ text: "needle second", y: 500 }]),
+      createAttachment([{ text: "needle second", y: 500 }]),
     );
     portfolio.addAttachment(
       "a-first.pdf",
-      await createAttachment([
+      createAttachment([
         { text: "needle first page", y: 700 },
         { text: "needle next page", y: 600 },
       ]),
     );
     portfolio.addAttachment("ignored.txt", new TextEncoder().encode("needle"));
 
-    const bytes = await portfolio.save();
+    const bytes = portfolio.bytes();
     const result = await findPDFSearchResults({
       bytes,
       pageSource: "portfolio",
@@ -283,7 +278,7 @@ describe("canonical PDF search", () => {
   });
 
   test("searches root pages when attachments do not form a portfolio", async () => {
-    const attachment = PDF.create();
+    const attachment = new PdfFixture();
     const attachmentPage = attachment.addPage({ size: "letter" });
     attachmentPage.drawText("needle in attachment", {
       x: 50,
@@ -291,14 +286,14 @@ describe("canonical PDF search", () => {
       size: 18,
     });
 
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const firstPage = pdf.addPage({ size: "letter" });
     firstPage.drawText("needle in root", { x: 50, y: 700, size: 18 });
     pdf.addPage({ size: "letter" });
-    pdf.addAttachment("attachment.pdf", await attachment.save());
+    pdf.addAttachment("attachment.pdf", attachment.bytes());
 
     const result = await findPDFSearchResults({
-      bytes: await pdf.save(),
+      bytes: pdf.bytes(),
       pageSource: "portfolio",
       searchText: "needle",
       signal: new AbortController().signal,
@@ -308,21 +303,21 @@ describe("canonical PDF search", () => {
   });
 
   test("bounds one page at the global cap plus one", async () => {
-    const createPDFWithHits = async (count: number) => {
-      const pdf = PDF.create();
+    const createPDFWithHits = (count: number) => {
+      const pdf = new PdfFixture();
       const page = pdf.addPage({ size: "letter" });
       page.drawText("hit ".repeat(count), { x: 20, y: 700, size: 8 });
-      return await pdf.save();
+      return pdf.bytes();
     };
 
     const atCap = await findPDFSearchResults({
-      bytes: await createPDFWithHits(MAX_SEARCH_PREVIEW_MATCHES),
+      bytes: createPDFWithHits(MAX_SEARCH_PREVIEW_MATCHES),
       pageSource: "portfolio",
       searchText: "hit",
       signal: new AbortController().signal,
     });
     const overCap = await findPDFSearchResults({
-      bytes: await createPDFWithHits(MAX_SEARCH_PREVIEW_MATCHES + 1),
+      bytes: createPDFWithHits(MAX_SEARCH_PREVIEW_MATCHES + 1),
       pageSource: "portfolio",
       searchText: "hit",
       signal: new AbortController().signal,
@@ -335,7 +330,7 @@ describe("canonical PDF search", () => {
   });
 
   test("bounds normalized-only matches at the global cap plus one", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     page.drawText("odstepeni ".repeat(MAX_SEARCH_PREVIEW_MATCHES + 1), {
       x: 20,
@@ -344,7 +339,7 @@ describe("canonical PDF search", () => {
     });
 
     const result = await findPDFSearchResults({
-      bytes: await pdf.save(),
+      bytes: pdf.bytes(),
       pageSource: "portfolio",
       searchText: "odštěpení",
       signal: new AbortController().signal,
@@ -416,13 +411,13 @@ describe("PDF search highlight geometry", () => {
 });
 
 test("Darkline mark offsets use the untrimmed text and glyphs on the selected page", async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf.addPage();
   const page = pdf.addPage({ size: "letter" });
   page.drawText("seller delivers", { x: 35, y: 720, size: 14 });
   page.drawText("seller signs", { x: 48, y: 610, size: 14 });
   const pages = await extractPDFPageSearchTexts({
-    bytes: await pdf.save(),
+    bytes: pdf.bytes(),
     pageNumbers: [2, 99, 2],
     signal: new AbortController().signal,
   });

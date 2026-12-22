@@ -6,7 +6,6 @@ import {
   inArray,
   isNull,
   notExists,
-  or,
   sql,
 } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
@@ -16,6 +15,7 @@ import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { DAY_IN_MS } from "@stll/time";
 
+import { anyOf } from "@/api/db/predicates";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
@@ -1142,7 +1142,8 @@ export const settleReservedCaseLawCorpusUpload = async <
 
     if (
       written !== null &&
-      (await readCorpusCopyServiceTx(tx, written)).type === "refused"
+      (await readCorpusCopyServiceTx(tx, written, { type: "uploaded" }))
+        .type === "refused"
     ) {
       await retireReservationTx(tx, intentId);
       return { type: "refused" };
@@ -1532,7 +1533,11 @@ const referencedPackKeysTx = async (
   if (first === undefined || second === undefined) {
     return panic("No column says which packs are in use");
   }
-  const rows = await unionAll(first, second, ...others);
+  let merged = unionAll(first, second);
+  for (const query of others) {
+    merged = unionAll(first, query);
+  }
+  const rows = await merged;
   return new Set(rows.map(({ packKey }) => packKey));
 };
 
@@ -1576,7 +1581,7 @@ export const isCorpusObjectInUseTx = async (
               .where(
                 and(
                   eq(names.documentId, sql`${documentId}::uuid`),
-                  or(...pointers.map((column) => eq(column, address))),
+                  anyOf(pointers.map((column) => eq(column, address))),
                   keeps,
                 ),
               ),
@@ -1586,7 +1591,11 @@ export const isCorpusObjectInUseTx = async (
   if (first === undefined || second === undefined) {
     return panic("No column says which objects are in use");
   }
-  return (await unionAll(first, second, ...others)).length > 0;
+  let merged = unionAll(first, second);
+  for (const query of others) {
+    merged = unionAll(first, query);
+  }
+  return (await merged).length > 0;
 };
 
 export const corpusUploadCleanupDelayMs = (attemptCount: number): number =>

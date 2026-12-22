@@ -89,7 +89,7 @@ const positionStandard = (position: Position): string => {
   return stableStringify({
     standard: isTierStandard(position)
       ? canonicalRulesInput(position)
-      : position.standard.source,
+      : { source: position.standard.source, issue: position.issue },
     guidance: gradingGuidance(position),
   });
 };

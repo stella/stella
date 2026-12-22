@@ -1,10 +1,10 @@
-import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { compileLegalSourceToDocx } from "@stll/docx-core";
 import { ZipArchive } from "@stll/docx-core/zip";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { scanFile } from "./scan";
 
@@ -15,9 +15,9 @@ const encoder = new TextEncoder();
 /** Creates a valid PDF. If `payload` is given, it's injected as raw
  *  bytes so file signatures can match on it. */
 const makePdf = async (payload?: string): Promise<Uint8Array> => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf.addPage();
-  const clean = await pdf.save();
+  const clean = pdf.bytes();
   if (!payload) {
     return clean;
   }

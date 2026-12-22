@@ -1,4 +1,5 @@
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: lists are appended one element at a time and the least index and longest reach read in loops (from Infinity and -Infinity) instead of spread call arguments; same values.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: replacing static Record lookup tables with Map preserves identical parser output.
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
@@ -64,6 +65,7 @@ import {
   type WalkInlinesOptions,
 } from "@stll/case-law-parsers/shared-inlines";
 import { validateAst } from "@stll/case-law-parsers/validate-ast";
+import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
@@ -1231,7 +1233,7 @@ const flattenChildren = (
       if (sectionAnchorZone(element) !== undefined) {
         flat.push(element);
       }
-      flat.push(...flattenChildren($, $element.contents().toArray()));
+      pushEach(flat, flattenChildren($, $element.contents().toArray()));
       continue;
     }
     flat.push(element);
@@ -2206,7 +2208,10 @@ const settlePrintedNumbers = (
       numbers.set(chosen.index, expected);
       after = chosen.index;
     } else {
-      after = Math.min(...pool.map((candidate) => candidate.index));
+      after = Infinity;
+      for (const candidate of pool) {
+        after = Math.min(after, candidate.index);
+      }
     }
   }
 };
@@ -2252,7 +2257,10 @@ const preferredCandidates = ({
   courtMarker: PrintedNumberCandidate["marker"] | undefined;
   open: readonly ReachedCandidate[];
 }): PrintedNumberCandidate[] => {
-  const longest = Math.max(...open.map((entry) => entry.reach));
+  let longest = -Infinity;
+  for (const entry of open) {
+    longest = Math.max(longest, entry.reach);
+  }
   return preferring(
     preferring(
       open
@@ -2852,7 +2860,7 @@ const visitCell = (
     // Untrimmed: the run's edges are trimmed once, in `flushRun`, so a
     // span's own leading space still separates it from the text before.
     if (INLINE_TAGS.has(tag)) {
-      run.push(...walkInlines($, $child, inlineOptions));
+      pushEach(run, walkInlines($, $child, inlineOptions));
       return;
     }
 

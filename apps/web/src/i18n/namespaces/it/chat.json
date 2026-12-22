@@ -1103,6 +1103,7 @@
       "resolve_comment": "Risoluzione del commento",
       "review_folder_consistency": "Verifica della coerenza della cartella",
       "run-stella-query": "Lettura dei dati della pratica",
+      "run_document_review": "Avvia revisione del documento",
       "run_playbook": "Esegui playbook",
       "save_clause": "Salva clausola",
       "save_contact": "Salva contatto",
@@ -1154,6 +1155,7 @@
       "exactCall": "Chiamata esatta",
       "failed": "Questo passaggio non è riuscito.",
       "field": "Campo",
+      "fileMoved": "{from} → {to}",
       "input": "Input",
       "interrupted": "Interrotto prima del completamento",
       "localOutput": {

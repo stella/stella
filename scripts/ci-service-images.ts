@@ -554,12 +554,11 @@ const LARGE_IMAGE_PULL_BUDGET_MS = pullScheduleBudgetMs(
  */
 export const trustedStageCount = (dockerfile: string | undefined): number => {
   if (dockerfile === undefined) {
-    return Math.max(
-      0,
-      ...Object.values(TRUSTED_STAGE_IMAGES).map(
-        (stages) => Object.keys(stages).length,
-      ),
-    );
+    let count = 0;
+    for (const stages of Object.values(TRUSTED_STAGE_IMAGES)) {
+      count = Math.max(count, Object.keys(stages).length);
+    }
+    return count;
   }
   return Object.hasOwn(TRUSTED_STAGE_IMAGES, dockerfile)
     ? Object.keys(TRUSTED_STAGE_IMAGES[dockerfile] ?? {}).length
@@ -1521,10 +1520,14 @@ if (import.meta.main) {
       mirrorImages.map(({ source }) => source),
       mirrorImages,
     );
-    problems.push(...compareCiMirrorReferences(references, mirrorImages));
+    for (const item of compareCiMirrorReferences(references, mirrorImages)) {
+      problems.push(item);
+    }
     if (mode !== "--list") {
       const files = trackedPaths(root);
-      problems.push(...(await compareProductMirrorReferences(root, files)));
+      for (const item of await compareProductMirrorReferences(root, files)) {
+        problems.push(item);
+      }
     }
     if (problems.length > 0) {
       process.stderr.write(`${problems.join("\n")}\n`);

@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import * as v from "valibot";
 
 import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
@@ -11,6 +12,7 @@ import {
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
+import { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "@stll/api-contract/public-country-capability";
 import type { GoverningWordingPosition } from "@stll/legal-ast/provision-preview";
 
 import {
@@ -181,34 +183,43 @@ export const READ_STATUTE_PROVISIONS_PROJECTION = v.strictObject({
           ...statuteExpressionLabel,
         }),
       ),
-      ...PROVISION_ABSENCE_STATUSES.map((status) =>
-        status === PROVISION_STATUS.uncoveredDate
-          ? projectionBranch(
+      ...PROVISION_ABSENCE_STATUSES.map((status) => {
+        const absence = {
+          ...provisionEntrySubject,
+          basis: legalAnswerBasisProjection,
+          url: v.optional(v.nullable(publicUrl())),
+          source_url: v.optional(publicUrl()),
+          ...provisionCitation,
+          message: v.string(),
+        };
+        switch (status) {
+          case PROVISION_STATUS.uncoveredDate:
+            return projectionBranch(
               v.strictObject({
-                ...provisionEntrySubject,
-                basis: legalAnswerBasisProjection,
-                url: v.optional(v.nullable(publicUrl())),
-                source_url: v.optional(publicUrl()),
-                ...provisionCitation,
-                message: v.string(),
-                // Whether the work has no text on the date, or its
-                // publisher dates leave that undecided.
+                ...absence,
                 reason: v.picklist(PROVISION_UNCOVERED_DATE_REASONS),
                 status: v.literal(status),
               }),
-            )
-          : projectionBranch(
+            );
+          case PROVISION_STATUS.notFound:
+            return projectionBranch(
               v.strictObject({
-                ...provisionEntrySubject,
-                basis: legalAnswerBasisProjection,
-                url: v.optional(v.nullable(publicUrl())),
-                source_url: v.optional(publicUrl()),
-                ...provisionCitation,
-                message: v.string(),
+                ...absence,
+                reason: v.optional(v.literal(PUBLIC_COUNTRY_UNAVAILABLE_CODE)),
                 status: v.literal(status),
               }),
-            ),
-      ),
+            );
+          case PROVISION_STATUS.provisionNotFound:
+          case PROVISION_STATUS.textWithheld:
+          case PROVISION_STATUS.unavailable:
+            return projectionBranch(
+              v.strictObject({ ...absence, status: v.literal(status) }),
+            );
+          default:
+            status satisfies never;
+            return panic("Unhandled provision absence status");
+        }
+      }),
       // An entry the input schema refused. It carries its position and its
       // issues rather than the subject fields, because the subject is what
       // failed to parse; the entries beside it are still answered.

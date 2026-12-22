@@ -6,8 +6,16 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { envBase } from "@/api/env-base";
 import { createSafeId } from "@/api/lib/branded-types";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
+import {
+  decisionReadTiming,
+  startDecisionReadTiming,
+} from "@/api/lib/case-law/decision-read-timing";
 import { CaseLawPayloadDeniedError } from "@/api/lib/case-law/payload-denied-error";
 import { zstdCompress } from "@/api/lib/compression";
+import {
+  openRequestContext,
+  runWithRequestIdScope,
+} from "@/api/lib/observability/request-context";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 
 test("a cached stored AST is reusable only by its admitted decision generation", async () => {
@@ -56,9 +64,24 @@ test("a cached stored AST is reusable only by its admitted decision generation",
         ({ method, key }) => method === "GET" && key === astS3Key,
       );
     const readTombstones = async () => new Set<string>();
-    const first = await readCachedDecisionAst(version, readTombstones);
+    const observed = async (target: typeof version) =>
+      await runWithRequestIdScope(async () => {
+        openRequestContext(undefined, new Request("https://example.test/"));
+        startDecisionReadTiming();
+        const value = await readCachedDecisionAst(target, readTombstones);
+        return { value, timing: decisionReadTiming() };
+      });
+    const { value: first, timing } = await observed(version);
+    expect(timing).toMatchObject({
+      astHits: 0,
+      astMisses: 1,
+      astLoadMs: expect.any(Number),
+    });
     expect(first).toMatchObject({ blocks: ast.blocks });
-    expect(await readCachedDecisionAst(version, readTombstones)).toBe(first);
+    const repeat = await observed(version);
+    expect(repeat.value).toBe(first);
+    expect(repeat.timing).toEqual({ astHits: 1, astMisses: 0, astLoadMs: 0 });
+    expect(decisionReadTiming()).toBeUndefined();
     expect(objectReads()).toHaveLength(1);
 
     const withdrawn = { ...version, textWithdrawnAt: new Date("2026-01-22") };
@@ -71,7 +94,9 @@ test("a cached stored AST is reusable only by its admitted decision generation",
       ...version,
       versionTimestamp: "2026-01-21T09:00:00.000002Z",
     };
-    expect(await readCachedDecisionAst(newer, readTombstones)).toEqual(first);
+    const changed = await observed(newer);
+    expect(changed.value).toEqual(first);
+    expect(changed.timing).toMatchObject({ astHits: 0, astMisses: 1 });
     expect(objectReads()).toHaveLength(2);
   } finally {
     store.stop();

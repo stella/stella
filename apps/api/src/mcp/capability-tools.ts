@@ -12,12 +12,14 @@ import {
   MCP_CAPABILITY_EXECUTORS,
   type McpCapabilityExecutor,
 } from "@stll/api-contract/mcp-capability-executors";
+import { pushEach } from "@stll/collections";
 import { loadOnce } from "@stll/concurrency/load-once";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { RouteAccess } from "@/api/http/route";
 import { HttpStatusResponse } from "@/api/http/status";
 import { captureError } from "@/api/lib/analytics/capture";
+import { observeMatterMiss } from "@/api/lib/auth/access-observation";
 import {
   admitsWorkspaceStatus,
   type WorkspaceStatusAccess,
@@ -60,7 +62,10 @@ import {
   HANDLER_KINDS,
   type HandlerKind,
 } from "@/api/lib/safe-handler-factories";
-import { brandPersistedWorkspaceId } from "@/api/lib/safe-id-boundaries";
+import {
+  brandPersistedWorkspaceId,
+  brandValidatedWorkspaceId,
+} from "@/api/lib/safe-id-boundaries";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { advertisedSchemas } from "@/api/mcp/advertised-schema";
 import { capabilityHandlerContext } from "@/api/mcp/capability-context";
@@ -2032,7 +2037,7 @@ const withInternalFieldNames = ({
         value: entry,
       });
       if (!result.ok) {
-        issues.push(...result.issues);
+        pushEach(issues, result.issues);
         return entry;
       }
       return result.value;
@@ -2065,7 +2070,7 @@ const withInternalFieldNames = ({
       value: entry,
     });
     if (!child.ok) {
-      issues.push(...child.issues);
+      pushEach(issues, child.issues);
       continue;
     }
     projected.set(internalName, child.value);
@@ -2077,7 +2082,7 @@ const withInternalFieldNames = ({
 };
 
 /** Resolve the workspace id for a workspace-kind capability from `input.params.matterId`. */
-const resolveCapabilityWorkspace = ({
+const resolveCapabilityWorkspace = async ({
   context,
   params,
   workspaceStatus,
@@ -2085,9 +2090,10 @@ const resolveCapabilityWorkspace = ({
   context: AuthorizedMcpRequestContext;
   params: unknown;
   workspaceStatus: WorkspaceStatusAccess;
-}):
+}): Promise<
   | { ok: true; workspaceId: SafeId<"workspace"> }
-  | { ok: false; result: InternalToolErrorResult } => {
+  | { ok: false; result: InternalToolErrorResult }
+> => {
   const rawId = isRecord(params) ? params["workspaceId"] : undefined;
   if (typeof rawId !== "string" || rawId.length === 0) {
     return {
@@ -2110,6 +2116,18 @@ const resolveCapabilityWorkspace = ({
     ? brandPersistedWorkspaceId(rawId)
     : null;
   if (!branded) {
+    const workspaceId = brandValidatedWorkspaceId(rawId);
+    if (workspaceId) {
+      await observeMatterMiss(
+        {
+          userId: context.userId,
+          organizationId: context.organizationId,
+          workspaceId,
+          surface: "mcp",
+        },
+        context.scopedDb,
+      );
+    }
     return {
       ok: false,
       result: notFoundResult("Matter not found or not accessible"),
@@ -2158,7 +2176,7 @@ type CapabilityTarget =
  * inaccessible or archived matter fails here with the same envelope it would
  * at execution, so `validateOnly` never reports a spurious `{ valid: true }`.
  */
-const resolveCapabilityTarget = ({
+const resolveCapabilityTarget = async ({
   config,
   context,
   isWorkspace,
@@ -2170,11 +2188,11 @@ const resolveCapabilityTarget = ({
   isWorkspace: boolean;
   rawParams: unknown;
   validatedParams: unknown;
-}): CapabilityTarget => {
+}): Promise<CapabilityTarget> => {
   if (!isWorkspace) {
     return { ok: true, workspaceId: undefined, params: validatedParams };
   }
-  const resolved = resolveCapabilityWorkspace({
+  const resolved = await resolveCapabilityWorkspace({
     context,
     params: rawParams,
     workspaceStatus: config.workspaceStatus ?? "active",
@@ -2730,7 +2748,7 @@ const executeInvoke = async ({
 
   // 7. Workspace resolution (workspace kind only). Runs BEFORE the
   // validateOnly return so `validateOnly: true` mirrors a real invoke.
-  const target = resolveCapabilityTarget({
+  const target = await resolveCapabilityTarget({
     config: endpoint.config,
     context,
     isWorkspace,

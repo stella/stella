@@ -1,3 +1,4 @@
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 import { panic, Result, TaggedError } from "better-result";
 import {
   and,
@@ -1200,7 +1201,7 @@ const createReservationOperations = ({ transaction, now }: StoreContext) => {
             ),
           ),
         )
-        .orderBy(
+        .orderBy(() => [
           ...(cursor
             ? [
                 sql`CASE WHEN ${euCompletionReceipts.decisionId} > ${cursor}::uuid THEN 0 ELSE 1 END`,
@@ -1208,7 +1209,7 @@ const createReservationOperations = ({ transaction, now }: StoreContext) => {
             : []),
           asc(euCompletionReceipts.decisionId),
           asc(euCompletionReceipts.id),
-        )
+        ])
         .limit(limit);
       if (due.some((receipt) => receipt.status !== "publisher-refused")) {
         return due;

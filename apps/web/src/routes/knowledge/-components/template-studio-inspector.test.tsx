@@ -8,6 +8,7 @@ import { IntlProvider } from "use-intl";
 import { TemplateForm } from "@/components/templates/template-form";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
+import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 
 // Regression guard for the Template Studio Fill tab having no AI prefill
 // entry point: Studio's TemplateForm call now passes `prefill={{}}` (see
@@ -20,7 +21,20 @@ const renderWithProviders = (children: ReactNode) =>
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          {children}
+          <AuthenticatedUserProvider
+            user={{
+              activeOrganizationId: "org-1",
+              email: "member@example.test",
+              id: "user-1",
+              image: null,
+              name: "Member",
+              preferredName: null,
+              timezoneId: "UTC",
+              wordEditShortcut: null,
+            }}
+          >
+            {children}
+          </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,

@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { pushEach } from "@stll/collections";
 import { mergeManifestWithDiscovery } from "@stll/docx-engine/template-manifest";
 
 import {
@@ -355,8 +356,9 @@ const prefillTemplate = createSafeRootHandler(config, async function* (ctx) {
         }),
       );
 
-      sources.push(
-        ...contentRows.map((row) => ({ label: row.name, text: row.text })),
+      pushEach(
+        sources,
+        contentRows.map((row) => ({ label: row.name, text: row.text })),
       );
     }
   }

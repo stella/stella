@@ -40,6 +40,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import {
@@ -665,14 +666,14 @@ const check = (args: readonly string[]): number => {
   }
   const base = baselineAt(args);
   if (base !== null) {
-    failures.push(
-      ...fingerprintEvolutionFailures(
-        baseline.fingerprints,
-        base.fingerprints,
-        // The drivers the census observes now, not the rows the file lists.
-        new Set(census.misses.map(({ key }) => key)),
-      ),
-    );
+    for (const item of fingerprintEvolutionFailures(
+      baseline.fingerprints,
+      base.fingerprints,
+      // The drivers the census observes now, not the rows the file lists.
+      new Set(census.misses.map(({ key }) => key)),
+    )) {
+      failures.push(item);
+    }
   }
   const observed: Record<Section, string[]> = {
     drivers: census.misses.map(({ key }) => key),
@@ -684,13 +685,13 @@ const check = (args: readonly string[]): number => {
       observed[section],
       Object.keys(baseline[section]),
     );
-    failures.push(
+    pushEach(failures, [
       ...added.map((key) => `New ${section} member (use the owner): ${key}`),
       ...stale.map(
         (key) =>
           `Migrated ${section} member still listed (run --write): ${key}`,
       ),
-    );
+    ]);
   }
   for (const failure of failures) {
     console.error(failure);

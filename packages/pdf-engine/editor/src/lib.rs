@@ -508,58 +508,17 @@ impl TextPdf {
         metrics: &[f64],
         widths: &[u32],
     ) -> Result<(), JsValue> {
-        let [left, bottom, right, top, italic, ascent, descent, cap] = *metrics else {
-            return Err("invalid_font_metrics".into());
-        };
-        if widths.len() % 2 != 0 {
-            return Err("invalid_widths".into());
-        }
-        let mut lengths = Dict::new();
-        lengths.set("Length1", Obj::Int(file.len() as i64));
-        let binary = compressed(&mut self.doc, lengths, file);
-        let unicode = compressed(&mut self.doc, Dict::new(), cmap);
-        let mut descriptor = Dict::new();
-        descriptor.set("Type", Obj::name(b"FontDescriptor"));
-        descriptor.set("FontName", Obj::name(name.as_bytes()));
-        descriptor.set("Flags", Obj::Int(4));
-        descriptor.set("FontBBox", rect([left, bottom, right, top]));
-        descriptor.set("ItalicAngle", Obj::Real(italic));
-        descriptor.set("Ascent", Obj::Real(ascent));
-        descriptor.set("Descent", Obj::Real(descent));
-        descriptor.set("CapHeight", Obj::Real(cap));
-        descriptor.set("StemV", Obj::Int(80));
-        descriptor.set("FontFile2", binary);
-        let mut system = Dict::new();
-        system.set("Registry", Obj::Str(b"Adobe".to_vec()));
-        system.set("Ordering", Obj::Str(b"Identity".to_vec()));
-        system.set("Supplement", Obj::Int(0));
-        let mut cid = Dict::new();
-        cid.set("Type", Obj::name(b"Font"));
-        cid.set("Subtype", Obj::name(b"CIDFontType2"));
-        cid.set("BaseFont", Obj::name(name.as_bytes()));
-        cid.set("CIDSystemInfo", Obj::Dict(system));
-        cid.set("FontDescriptor", self.doc.add(Obj::Dict(descriptor)));
-        cid.set("CIDToGIDMap", Obj::name(b"Identity"));
-        let mut advances = Vec::new();
-        for pair in widths.chunks_exact(2) {
-            advances.push(Obj::Int(pair[0] as i64));
-            advances.push(Obj::Array(vec![Obj::Int(pair[1] as i64)]));
-        }
-        cid.set("W", Obj::Array(advances));
-        let mut font = Dict::new();
-        font.set("Type", Obj::name(b"Font"));
-        font.set("Subtype", Obj::name(b"Type0"));
-        font.set("BaseFont", Obj::name(name.as_bytes()));
-        font.set("Encoding", Obj::name(b"Identity-H"));
-        font.set(
-            "DescendantFonts",
-            Obj::Array(vec![Obj::Ref(self.doc.add(Obj::Dict(cid)))]),
-        );
-        font.set("ToUnicode", unicode);
-        self.fonts.set(resource, self.doc.add(Obj::Dict(font)));
-        Ok(())
+        embed_font(
+            &mut self.doc,
+            &mut self.fonts,
+            resource,
+            name,
+            file,
+            cmap,
+            metrics,
+            widths,
+        )
     }
-
     pub fn page(&mut self, width: f64, height: f64, commands: &[u8]) {
         let mut resources = Dict::new();
         resources.set("Font", Obj::Dict(self.fonts.clone()));
@@ -825,3 +784,66 @@ impl DocumentEditor {
 }
 
 mod inspection;
+
+mod signing;
+fn embed_font(
+    doc: &mut EditDoc,
+    fonts: &mut Dict,
+    resource: &str,
+    name: &str,
+    file: &[u8],
+    cmap: &[u8],
+    metrics: &[f64],
+    widths: &[u32],
+) -> Result<(), JsValue> {
+    let [left, bottom, right, top, italic, ascent, descent, cap] = *metrics else {
+        return Err("invalid_font_metrics".into());
+    };
+    if widths.len() % 2 != 0 {
+        return Err("invalid_widths".into());
+    }
+    let mut lengths = Dict::new();
+    lengths.set("Length1", Obj::Int(file.len() as i64));
+    let binary = compressed(doc, lengths, file);
+    let unicode = compressed(doc, Dict::new(), cmap);
+    let mut descriptor = Dict::new();
+    descriptor.set("Type", Obj::name(b"FontDescriptor"));
+    descriptor.set("FontName", Obj::name(name.as_bytes()));
+    descriptor.set("Flags", Obj::Int(4));
+    descriptor.set("FontBBox", rect([left, bottom, right, top]));
+    descriptor.set("ItalicAngle", Obj::Real(italic));
+    descriptor.set("Ascent", Obj::Real(ascent));
+    descriptor.set("Descent", Obj::Real(descent));
+    descriptor.set("CapHeight", Obj::Real(cap));
+    descriptor.set("StemV", Obj::Int(80));
+    descriptor.set("FontFile2", binary);
+    let mut system = Dict::new();
+    system.set("Registry", Obj::Str(b"Adobe".to_vec()));
+    system.set("Ordering", Obj::Str(b"Identity".to_vec()));
+    system.set("Supplement", Obj::Int(0));
+    let mut cid = Dict::new();
+    cid.set("Type", Obj::name(b"Font"));
+    cid.set("Subtype", Obj::name(b"CIDFontType2"));
+    cid.set("BaseFont", Obj::name(name.as_bytes()));
+    cid.set("CIDSystemInfo", Obj::Dict(system));
+    cid.set("FontDescriptor", doc.add(Obj::Dict(descriptor)));
+    cid.set("CIDToGIDMap", Obj::name(b"Identity"));
+    let mut advances = Vec::new();
+    for pair in widths.chunks_exact(2) {
+        advances.push(Obj::Int(pair[0] as i64));
+        advances.push(Obj::Array(vec![Obj::Int(pair[1] as i64)]));
+    }
+    cid.set("W", Obj::Array(advances));
+    let mut font = Dict::new();
+    font.set("Type", Obj::name(b"Font"));
+    font.set("Subtype", Obj::name(b"Type0"));
+    font.set("BaseFont", Obj::name(name.as_bytes()));
+    font.set("Encoding", Obj::name(b"Identity-H"));
+    font.set(
+        "DescendantFonts",
+        Obj::Array(vec![Obj::Ref(doc.add(Obj::Dict(cid)))]),
+    );
+    font.set("ToUnicode", unicode);
+    fonts.set(resource, doc.add(Obj::Dict(font)));
+    Ok(())
+}

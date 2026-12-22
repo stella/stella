@@ -1,12 +1,12 @@
 import { Result } from "better-result";
 import { and, eq, or } from "drizzle-orm";
-import * as v from "valibot";
+
+import { chatToolGrantCoverage } from "@stll/api-contract/chat-tool-grant-coverage";
 
 import { chatToolGrants } from "@/api/db/schema";
 import { resolveStoredGrantSubject } from "@/api/handlers/chat/tools/chat-tool-grants";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { resourceIdSchema } from "@/api/lib/custom-schema";
 
 const config = {
   effect: "unverified",
@@ -15,10 +15,8 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "chat_thread_ui" },
   access: "read",
-  query: v.object({
-    threadId: resourceIdSchema("chatThread"),
-    toolName: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
-  }),
+  query: chatToolGrantCoverage.query,
+  response: chatToolGrantCoverage.response,
 } satisfies HandlerConfig;
 
 /**

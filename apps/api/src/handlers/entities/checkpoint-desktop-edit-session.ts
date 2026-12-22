@@ -7,6 +7,7 @@ import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
+import { allOf } from "@/api/db/predicates";
 import { desktopEditSessions, workspaces } from "@/api/db/schema";
 import { status } from "@/api/http/status";
 import {
@@ -186,14 +187,14 @@ export const checkpointDesktopEditSessionHandler = async ({
 
     const existingSession = await lockDesktopEditSession(
       tx,
-      and(
+      allOf([
         eq(desktopEditSessions.id, sessionId),
         ...liveDesktopEditSessionPredicates(new Date()),
         eq(
           desktopEditSessions.workspaceId,
           authorizedSession.value.workspaceId,
         ),
-      ),
+      ]),
     );
 
     if (!existingSession) {

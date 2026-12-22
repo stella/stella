@@ -65,6 +65,18 @@ const scenario = (
   };
 };
 
+test("a handler that promises stored receipts cannot use a single successful write as evidence", async () => {
+  const { subject, input } = scenario("persist");
+  const handler = {
+    ...subject,
+    config: { effect: "write", idempotency: { type: "replay" } },
+  } as const;
+  await rejects(
+    verifyWrite(handler, async (verify) => await verify(input)),
+    /requires stored-response/u,
+  );
+});
+
 const successful = scenario("persist");
 testWriteWorkflow(
   successful.subject,
@@ -113,6 +125,59 @@ test("an audit-only delete cannot pass when the read omits the seeded target", a
     }),
     /read did not match seeded state/u,
   );
+});
+
+test("each server failure must trigger its own fault during the expected attempt", async () => {
+  const exercise = async (
+    phase: "refusal" | "replay",
+    mode: "missing" | "early" | "missed" | "hit",
+  ) => {
+    const fault = { triggered: phase === "refusal" && mode === "early" };
+    const unavailable = {
+      code: 503,
+      response: "unavailable",
+      ...(mode === "missing" ? {} : { fault }),
+    };
+    const saved: string[] = [];
+    await verifyWrite(
+      {
+        handler: ({ retry }: { retry: boolean }) => {
+          if (retry && saved.length === 0) {
+            saved.push("done");
+            if (phase === "replay" && mode === "early") {
+              fault.triggered = true;
+            }
+            return success;
+          }
+          const attempt = retry ? "replay" : "refusal";
+          if (attempt === phase) {
+            if (mode === "hit") {
+              fault.triggered = true;
+            }
+            return status(503, "unavailable");
+          }
+          return status(409, "conflict");
+        },
+      },
+      async (verify) =>
+        await verify({
+          read: async () => saved,
+          before: [],
+          refused: { retry: false },
+          refusal: phase === "refusal" ? unavailable : refusal,
+          retry: () => ({ retry: true }),
+          replay: phase === "replay" ? unavailable : refusal,
+          success,
+          after: ["done"],
+        }),
+    );
+  };
+  for (const phase of ["refusal", "replay"] as const) {
+    await exercise(phase, "hit");
+    await rejects(exercise(phase, "missing"), /requires an injected fault/u);
+    await rejects(exercise(phase, "early"), /already triggered/u);
+    await rejects(exercise(phase, "missed"), /did not trigger/u);
+  }
 });
 
 test("a fixture cannot skip the check", async () => {
@@ -353,6 +418,42 @@ test("creation checks a named ID and the entire response against persisted state
   );
 });
 
+test("a document creation receipt must name its persisted file field", async () => {
+  const entityId = Bun.randomUUIDv7();
+  const fieldId = Bun.randomUUIDv7();
+  const exercise = async (returned: string) => {
+    const saved = new Map<string, string>();
+    await verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            return status(409, "conflict");
+          }
+          saved.set(entityId, fieldId);
+          return { entityId, fieldId: returned };
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: false,
+          refusal,
+          retry: true,
+          read: async () => saved,
+          before: new Map(),
+          seededIds: [],
+          created: (id) => new Map([[id, fieldId]]),
+          createdResponse: {
+            idKey: "entityId",
+            expected: (id) => ({ entityId: id }),
+            readStoredFieldId: async (id) => saved.get(id) ?? "",
+          },
+        }),
+    );
+  };
+  await exercise(fieldId);
+  await rejects(exercise(Bun.randomUUIDv7()), /unexpected creation response/u);
+});
+
 test("creation binds exactly the stored timestamps to the returned ID without accepting other stored fields", async () => {
   const id = Bun.randomUUIDv7();
   const createdAt = new Date("2026-03-01T10:00:00Z");
@@ -424,6 +525,8 @@ test("a stored creation receipt must repeat the original status and ID without a
     mode:
       | "ok"
       | "direct"
+      | "same-request"
+      | "changed-key"
       | "no-header"
       | "wrong-status"
       | "wrong-id"
@@ -434,12 +537,24 @@ test("a stored creation receipt must repeat the original status and ID without a
     const id = Bun.randomUUIDv7();
     const createdAt = new Date("2026-03-01T10:00:00Z");
     const updatedAt = new Date("2026-03-01T10:05:00Z");
+    const makeRequest = () =>
+      new Request("https://example.test/items", { method: "PUT" });
+    const first = makeRequest();
+    const seen: (string | null)[] = [];
     await verifyWrite(
       {
-        handler: ({ allowed }: { allowed: boolean }) => {
+        config: { effect: "write", idempotency: { type: "replay" } },
+        handler: ({
+          allowed,
+          request,
+        }: {
+          allowed: boolean;
+          request: Request;
+        }) => {
           if (!allowed) {
             return status(409, "conflict");
           }
+          seen.push(request.headers.get("Idempotency-Key"));
           if (rows.length === 0) {
             rows.push(id);
             return status(201, { id, createdAt, updatedAt });
@@ -469,9 +584,18 @@ test("a stored creation receipt must repeat the original status and ID without a
       },
       async (verify) =>
         await verify({
-          refused: { allowed: false },
+          refused: { allowed: false, request: makeRequest() },
           refusal,
-          retry: () => ({ allowed: true }),
+          retry: () => {
+            const request =
+              seen.length === 0 || mode === "same-request"
+                ? first
+                : makeRequest();
+            if (mode === "changed-key" && seen.length > 0) {
+              request.headers.set("Idempotency-Key", "different");
+            }
+            return { allowed: true, request };
+          },
           replay: "stored-response",
           read: async () => rows,
           before: [],
@@ -484,12 +608,67 @@ test("a stored creation receipt must repeat the original status and ID without a
           },
         }),
     );
+    const key = first.headers.get("Idempotency-Key");
+    deepStrictEqual(typeof key, "string");
+    deepStrictEqual(seen, [key, key]);
   };
   await exercise("ok");
+  await rejects(exercise("same-request"), /fresh Request/u);
+  await rejects(exercise("changed-key"), /changed the idempotency key/u);
   await rejects(exercise("direct"), /expected a stored response/u);
   await rejects(exercise("no-header"), /missing replay header/u);
   await rejects(exercise("wrong-status"), /unexpected replay status/u);
   await rejects(exercise("wrong-id"), /unexpected replay body/u);
   await rejects(exercise("wrong-date"), /unexpected replay body/u);
   await rejects(exercise("duplicate"), /replay changed/u);
+});
+
+test("linked creations require two fresh, distinct IDs and both persisted roles", async () => {
+  const first = Bun.randomUUIDv7();
+  const second = Bun.randomUUIDv7();
+  const existing = Bun.randomUUIDv7();
+  const exercise = async (
+    replacement: string,
+    state: (credit: string, draft: string) => string[],
+  ) => {
+    const rows = [existing];
+    await verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            return status(409, "conflict");
+          }
+          rows.push(first, second);
+          return { credit: first, replacement };
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: false,
+          refusal,
+          retry: true,
+          read: async () => rows,
+          before: [existing],
+          seededIds: [existing],
+          createdPair: { keys: ["credit", "replacement"], state },
+        }),
+    );
+  };
+  const expected = (credit: string, draft: string) => [existing, credit, draft];
+  await exercise(second, expected);
+  await rejects(exercise(first, expected), /reused the first ID/u);
+  await rejects(exercise(existing, expected), /reused a seeded ID/u);
+  await rejects(exercise("invalid", expected), /second generated UUID/u);
+  await rejects(
+    exercise(second, (credit) => [existing, credit, second]),
+    /include the second ID/u,
+  );
+  await rejects(
+    exercise(second, (_, draft) => [existing, first, draft]),
+    /include the first ID/u,
+  );
+  await rejects(
+    exercise(second, (credit, draft) => [existing, draft, credit]),
+    /retry did not persist/u,
+  );
 });

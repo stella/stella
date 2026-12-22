@@ -8,10 +8,10 @@ import {
 import path from "node:path";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import apiManifest from "../apps/api/package.json" with { type: "json" };
-import { isDbTest } from "../apps/api/scripts/test-batch-plan";
 import { API_TEST_FILES_ENCODED_ENV } from "../apps/api/scripts/test-file-shards";
 import { selectTestPaths } from "../apps/api/scripts/test-path-filters";
 import { analyzeModule, selectApiTestImpact } from "./api-test-impact";
@@ -179,7 +179,14 @@ export const selectTargets = ({
       skipped.push({ file, reason: "Playwright: not gated in v1" });
       continue;
     }
-    if (!hasDb && /\.(?:db|postgres)\.(?:test|spec)\./u.test(file)) {
+    // API tests can use embedded PGlite even with a .postgres.test.ts name.
+    // The API manifest identifies the suites that need an external service.
+    const apiTest = file.startsWith("apps/api/");
+    if (
+      !hasDb &&
+      !apiTest &&
+      /\.(?:db|postgres)\.(?:test|spec)\./u.test(file)
+    ) {
       skipped.push({ file, reason: "not gated (needs DB)" });
       continue;
     }
@@ -193,7 +200,7 @@ export const selectTargets = ({
     );
     const script = manifest.scripts["test:bun"] ? "test:bun" : "test";
     let env: Record<string, string> = {};
-    if (file.startsWith("apps/api/")) {
+    if (apiTest) {
       const relative = file.slice("apps/api/".length);
       const gated = Object.entries(apiManifest.ciGateTestRunners).filter(
         ([, config]) => source.includes(config.gate),
@@ -203,7 +210,7 @@ export const selectTargets = ({
         skipped.push({ file, reason: "needs a dedicated service runner" });
         continue;
       }
-      if (!hasDb && (gate || isDbTest(relative, source))) {
+      if (!hasDb && gate) {
         skipped.push({ file, reason: "not gated (needs DB)" });
         continue;
       }
@@ -304,7 +311,7 @@ export const selectTargets = ({
       runner: "rust",
     });
   }
-  skipped.push(...rust.unsupported);
+  pushEach(skipped, rust.unsupported);
   return { targets, skipped };
 };
 

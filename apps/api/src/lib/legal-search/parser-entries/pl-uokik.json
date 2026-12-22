@@ -2,7 +2,7 @@
   "type": "parser",
   "name": "PL_UOKIK",
   "key": "pl-uokik",
-  "parserVersion": 48,
+  "parserVersion": 50,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",

@@ -362,7 +362,7 @@ export const deleteCategoryHandler = async function* ({
           id: { eq: categoryId },
           organizationId: { eq: organizationId },
         },
-        columns: { id: true, name: true, parentId: true },
+        columns: { parentId: true },
       });
       if (!existing) {
         return Result.err(
@@ -386,26 +386,34 @@ export const deleteCategoryHandler = async function* ({
 
       // clauses.categoryId FK has onDelete: "set null", so
       // no manual nullification needed.
-      await tx
+      const [deleted] = await tx
         .delete(clauseCategories)
         .where(
           and(
             eq(clauseCategories.id, categoryId),
             eq(clauseCategories.organizationId, organizationId),
           ),
-        );
+        )
+        .returning({
+          id: clauseCategories.id,
+          name: clauseCategories.name,
+          parentId: clauseCategories.parentId,
+        });
+      if (!deleted || deleted.parentId !== existing.parentId) {
+        return panic("Clause category changed while holding the tree lock");
+      }
 
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.DELETE,
         resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_CATEGORY,
-        resourceId: categoryId,
+        resourceId: deleted.id,
         changes: {
           deleted: {
-            old: { name: existing.name, parentId: existing.parentId },
+            old: { name: deleted.name, parentId: deleted.parentId },
             new: null,
           },
         },
-        metadata: { reparentedChildrenTo: existing.parentId ?? null },
+        metadata: { reparentedChildrenTo: deleted.parentId },
       });
       return Result.ok(undefined);
     },

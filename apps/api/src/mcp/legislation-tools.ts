@@ -32,6 +32,7 @@ import {
 import { publicCountryUnavailable } from "@stll/api-contract/public-country-capability";
 import { statuteActNumber } from "@stll/api-contract/statute-act-number";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
+import { statuteIdentifierCountry } from "@stll/api-contract/statute-work-identifier";
 import { mapWithConcurrency } from "@stll/concurrency";
 import type { Block } from "@stll/legal-ast/document-ast";
 import {
@@ -79,6 +80,7 @@ import {
   readVersionBlocks,
   type VersionStructure,
 } from "@/api/lib/legal-search/legislation-version-blocks";
+import { answeredPageOutcome } from "@/api/lib/legal-search/merged-search-part";
 import { statuteTermFields } from "@/api/lib/legal-search/statute-defined-terms";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
@@ -583,9 +585,24 @@ const missingText = ({
   });
 
 /**
- * The one place a resolver refusal becomes an agent-facing next step. The two
+ * Why no work answers to an identifier whose country these tools do not serve.
+ * The read is closed to it, so a miss does not say the work is unknown.
+ */
+const closedCountryOf = (eli: string) => {
+  const country = statuteIdentifierCountry(eli);
+  return country === null
+    ? null
+    : publicCountryUnavailable(country, {
+        domain: "legislation",
+        surface: "search",
+      });
+};
+
+/**
+ * The one place a resolver refusal becomes an agent-facing next step. The
  * refusals are different questions: a misspelled ELI is answered by a search,
- * a date the corpus does not cover by another date.
+ * a date the corpus does not cover by another date, and an identifier of a
+ * country that is not served by neither.
  */
 const statuteResolutionError = (
   refusal: StatuteResolutionRefusal,
@@ -594,9 +611,21 @@ const statuteResolutionError = (
   const { reason, basis, message } = statuteRefusal(refusal);
   let hint = uncoveredHint;
   switch (refusal.type) {
-    case "unknown-work":
+    case "unknown-work": {
+      const closed = closedCountryOf(basis.scope);
+      if (closed !== null) {
+        return legalNotFound({
+          message: closed.message,
+          hint: closed.hint,
+          legalAnswer: {
+            reason: closed.code,
+            basis: requestBasis(basis.scope),
+          },
+        });
+      }
       hint = FIND_THE_ELI_HINT;
       break;
+    }
     case LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT:
       hint = `${describeInconsistentVersions(refusal.versions)} ${uncoveredHint}`;
       break;
@@ -712,7 +741,7 @@ const searchLegislationWork = async (
   return toolDataResult(
     projectionPayload(SEARCH_LEGISLATION_PROJECTION, {
       nextCursor: result.nextCursor,
-      paginationOutcome: toolSearchOutcome(result.paginationOutcome),
+      paginationOutcome: toolSearchOutcome(answeredPageOutcome(result)),
       results: result.items.map((hit) => ({
         ...legalCitationLinkFields({
           url: buildLegislationDocumentAppUrl({
@@ -758,13 +787,10 @@ const isStatuteVersionsPage = (
 
 // Reader hrefs are UI navigation metadata; the tool keeps its established
 // publisher-ELI projection and does not carry browser-only canonical routes.
-const projectToolAmendmentPage = (page: StatuteDocument["pendingChanges"]) =>
-  page === null
-    ? null
-    : {
-        ...page,
-        items: page.items.map(({ amendingHref: _uiHref, ...item }) => item),
-      };
+const projectToolAmendmentPage = (page: StatuteDocument["pendingChanges"]) => ({
+  ...page,
+  items: page.items.map(({ amendingHref: _uiHref, ...item }) => item),
+});
 
 type ReadStatutePageContextOptions = {
   asOf: string | null;
@@ -823,7 +849,7 @@ const readStatutePageContext = async ({
   return {
     ...navigation,
     versions: versionsPage.items.map((version) => ({
-      amendedBy: projectToolAmendmentPage(version.amendedBy ?? null),
+      amendedBy: projectToolAmendmentPage(version.amendedBy),
       documentId: version.id,
       resourceName: legislationResourceName(version.id),
       status: version.status,
@@ -1104,6 +1130,17 @@ const provisionRequestKey = (item: ProvisionRequest): string =>
     item.consolidation_id ?? null,
   ]);
 
+/**
+ * Whether a version read for a request is one it named. An identifier resolves
+ * to its work's versions under any spelling the publisher gives the work; a
+ * consolidation handle is the caller's own pairing and must match the work.
+ */
+const versionAnswers = (
+  version: Pick<LegislationProvisionVersion, "eli">,
+  request: ProvisionRequest,
+): boolean =>
+  request.consolidation_id === undefined || version.eli === request.eli;
+
 type ProvisionItemBuildResult =
   { type: "item"; item: ProvisionItemResult } | { type: "invalid-cursor" };
 
@@ -1178,16 +1215,22 @@ const provisionItemResult = ({
 }): ProvisionItemBuildResult => {
   const subject = { anchor: item.anchor, eli: item.eli };
   switch (resolution.type) {
-    case "unknown-work":
+    case "unknown-work": {
+      const closed = closedCountryOf(item.eli);
       return {
         type: "item",
         item: {
           ...subject,
-          basis: resolution.basis,
-          message: `No stored work matched this ELI. ${FIND_THE_ELI_HINT}`,
+          basis: closed === null ? resolution.basis : requestBasis(item.eli),
+          ...(closed === null ? {} : { reason: closed.code }),
+          message:
+            closed === null
+              ? `No stored work matched this ELI. ${FIND_THE_ELI_HINT}`
+              : `${closed.message} ${closed.hint}`,
           status: PROVISION_STATUS.notFound,
         },
       };
+    }
     case "uncovered-date":
     case LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT: {
       const { basis, message } = statuteRefusal(resolution);
@@ -1217,7 +1260,7 @@ const provisionItemResult = ({
         asOf: resolution.asOf,
         completeness: "unchecked",
       } as const;
-      if (version === undefined || version.eli !== item.eli) {
+      if (version === undefined || !versionAnswers(version, item)) {
         return {
           type: "item",
           item: {
@@ -1235,7 +1278,7 @@ const provisionItemResult = ({
         url: buildLegislationDocumentAppUrl({
           country: version.country,
           documentId: version.id,
-          eli: item.eli,
+          eli: version.eli,
           slug: version.slug,
           version: version.versionValidFrom,
           anchor: item.anchor,
@@ -1247,7 +1290,7 @@ const provisionItemResult = ({
         ...provisionCitationField({
           anchor: item.anchor,
           country: version.country,
-          eli: item.eli,
+          eli: version.eli,
         }),
       };
       // A structure is read only where the licence permits it, so a
@@ -1543,22 +1586,26 @@ const handleReadStatuteProvisionsTool: TypedMcpToolHandler<
 
   // Each AST is an object-storage hop, so the fan-out is bounded rather than
   // one read per requested item.
-  const requestedElisByDocumentId = new Map<string, Set<string>>();
-  for (const [key, resolution] of resolutionsByKey) {
-    if (!namesStatuteText(resolution)) {
-      continue;
-    }
-    const request = requestsByKey.get(key) ?? panic("Lost a provision request");
-    const id = String(resolution.id);
-    const requestedElis = requestedElisByDocumentId.get(id) ?? new Set();
-    requestedElis.add(request.eli);
-    requestedElisByDocumentId.set(id, requestedElis);
-  }
+  const requestsByDocumentId = Map.groupBy(
+    [...resolutionsByKey].flatMap(([key, resolution]) =>
+      namesStatuteText(resolution)
+        ? [
+            {
+              documentId: String(resolution.id),
+              request:
+                requestsByKey.get(key) ?? panic("Lost a provision request"),
+            },
+          ]
+        : [],
+    ),
+    ({ documentId }) => documentId,
+  );
   const readable = versions.filter(
     (version) =>
       version.allowsDerivedAi &&
-      requestedElisByDocumentId.get(String(version.id))?.has(version.eli) ===
-        true,
+      requestsByDocumentId
+        .get(String(version.id))
+        ?.some(({ request }) => versionAnswers(version, request)) === true,
   );
   const readBlocks =
     context.testDependencies?.readVersionBlocks ?? readVersionBlocks;

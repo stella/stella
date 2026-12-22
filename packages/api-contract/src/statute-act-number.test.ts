@@ -20,6 +20,15 @@ describe("an act's number, read off its ELI", () => {
     );
   });
 
+  test("a Polish act prints its gazette, year and position", () => {
+    expect(numberOf("https://eli.gov.pl/eli/DU/1964/93")).toBe(
+      "Dz. U. z 1964 r. poz. 93",
+    );
+    expect(numberOf("https://eli.gov.pl/eli/MP/2026/925")).toBe(
+      "M.P. z 2026 r. poz. 925",
+    );
+  });
+
   test("a collection without a known abbreviation prints the bare number", () => {
     expect(numberOf("https://example.org/eli/cz/ul1/2004/12")).toBe("12/2004");
   });

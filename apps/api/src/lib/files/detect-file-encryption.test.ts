@@ -1,7 +1,7 @@
-import { PDF } from "@libpdf/core";
 import { describe, expect, mock, test } from "bun:test";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import {
   SUBPROCESS_TERMINATION_REASON,
@@ -36,9 +36,9 @@ const pdfFile = (bytes: Uint8Array) =>
   });
 
 const plainPdf = async (): Promise<Uint8Array> => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf.addPage();
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 describe("detectFileEncryption", () => {

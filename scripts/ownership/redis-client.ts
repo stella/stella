@@ -201,6 +201,11 @@ export default {
           "TTL'd rate-limit counters; degrades to a per-process fallback map when Valkey is unreachable.",
       },
       {
+        path: "apps/api/src/lib/auth/access-observation.ts",
+        reason:
+          "Short-lived distinct matter counts for operator review. Outages drop observations and leave access decisions unchanged.",
+      },
+      {
         path: "apps/api/src/lib/security-canary.ts",
         reason:
           "TTL'd alert deduplication; an outage emits the alert rather than suppressing it.",

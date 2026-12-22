@@ -292,6 +292,14 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "DELETE /v1/organization-settings/document-designs": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/organization-settings/letterhead": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "DELETE /v1/organization-settings/deepl": {
     type: "non-replay",
     reason: "current-state",
@@ -966,6 +974,18 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "POST /v1/organization-settings/document-designs": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/document-designs/letterheads": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organization-settings/letterhead": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/organization-settings/deepl": {
     type: "non-replay",
     reason: "current-state",
@@ -1316,6 +1336,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "lifecycle",
   },
   "POST /v1/style-sets/editor/preview": {
+    type: "non-replay",
+    reason: "read",
+  },
+  "POST /v1/style-sets/preview-design": {
     type: "non-replay",
     reason: "read",
   },
@@ -1671,8 +1695,6 @@ const IDEMPOTENCY_EXCEPTIONS = {
     "Copies S3 objects and retains its native fork deduplication and cleanup lifecycle.",
   "src/handlers/chat/tool-grants/create.ts":
     "Retains native grant deduplication by subject and scope.",
-  "src/handlers/document-translations/runs/create.ts":
-    "Retains durable run admission and worker handoff outside the request transaction.",
   "src/handlers/entities/bilingual/create.ts":
     "Creates stored document bytes through the durable upload lifecycle.",
   "src/handlers/entities/blank-document/create.ts":

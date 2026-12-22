@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import { resultTx } from "@/api/db/safe-db";
 import { timeEntries, timeTimers } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -37,7 +38,7 @@ const discardTimer = createSafeRootHandler(
       userId: user.id,
     };
     const outcome = yield* Result.await(
-      safeDb(async (tx) => {
+      resultTx(safeDb, async (tx) => {
         await lockTimerOwner(tx, owner);
         const timer = await readOwnedTimer({ tx, owner, id: params.id });
         if (!timer) {
@@ -68,32 +69,38 @@ const discardTimer = createSafeRootHandler(
             }),
           );
         }
-        await tx
+        const [deleted] = await tx
           .delete(timeTimers)
-          .where(and(ownedTimers(owner), eq(timeTimers.id, timer.id)));
+          .where(and(ownedTimers(owner), eq(timeTimers.id, timer.id)))
+          .returning({
+            id: timeTimers.id,
+            workspaceId: timeTimers.workspaceId,
+            state: timeTimers.state,
+          });
+        if (!deleted) {
+          return Result.err(timerNotFound());
+        }
         if (legacy) {
           await deleteLegacyTimerDraft({
             tx,
             owner,
             entry: legacy,
-            timerId: timer.id,
+            timerId: deleted.id,
             recordAuditEvent,
           });
         }
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.DELETE,
           resourceType: AUDIT_RESOURCE_TYPE.TIME_TIMER,
-          resourceId: timer.id,
-          workspaceId: timer.workspaceId,
-          changes: { discarded: { old: timer.state, new: null } },
+          resourceId: deleted.id,
+          workspaceId: deleted.workspaceId,
+          changes: { discarded: { old: deleted.state, new: null } },
         });
-        return Result.ok({ id: timer.id });
+        return Result.ok({ id: deleted.id });
       }),
     );
-    if (outcome.isOk()) {
-      scheduleTimerActivityUpdates([owner]);
-    }
-    return outcome;
+    scheduleTimerActivityUpdates([owner]);
+    return Result.ok(outcome);
   },
 );
 export default discardTimer;

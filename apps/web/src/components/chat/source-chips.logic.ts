@@ -13,9 +13,17 @@ import type {
   ChatStepLedger,
   ChatStepRef,
 } from "@stll/api-contract/chat-step-ledger";
+import { isPublicLegislationPageCountry } from "@stll/api-contract/legislation-publication";
 import { PUBLIC_SITE_ORIGIN } from "@stll/api-contract/public-site";
+import {
+  polishActCitation,
+  polishActWorkEli,
+  readPolishActAddress,
+} from "@stll/api-contract/statute-identity";
 import { parseStatutePath } from "@stll/api-contract/statute-route";
+import { statuteIdentifierCountry } from "@stll/api-contract/statute-work-identifier";
 import { unwrapUntrustedContentFence } from "@stll/api-contract/untrusted-content-fence";
+import { pushEach } from "@stll/collections";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Temporal } from "@stll/time";
 
@@ -569,7 +577,7 @@ export const collectAnswerExternalSources = (
       ? readChatStepLedger(toolOutput)
       : null;
     if (ledger !== null) {
-      externalSources.push(...ledgerExternalSources(ledger));
+      pushEach(externalSources, ledgerExternalSources(ledger));
       continue;
     }
     const mcpToolInfo = getMcpToolInfo(part);
@@ -846,15 +854,50 @@ const PROVISION_PREFIX =
 const MARKDOWN_LINK = /\[([^[\]\n]{1,160})\]\(([^()\s]{1,2048})\)/gu;
 const ACT_NAME_MAX_LENGTH = 24;
 
+type StatuteAct = { key: string; citation: string };
+
+/**
+ * An act of a Polish gazette, from the publisher's address or from the
+ * citation a public slug opens with. Null for every other address.
+ */
+const gazettePositionAct = (
+  address: string,
+  isPublished: (country: string) => boolean,
+): StatuteAct | null => {
+  const act = readPolishActAddress(address);
+  if (act === null) {
+    return null;
+  }
+  const eli = polishActWorkEli(act);
+  const country =
+    statuteIdentifierCountry(eli) ?? panic("A minted act has no country");
+  return isPublished(country)
+    ? { key: eli, citation: polishActCitation(act) }
+    : null;
+};
+
 const statuteAct = (
   source: ExternalSourceEntry,
-): { key: string; citation: string } | null => {
+  isPublished: (country: string) => boolean,
+): StatuteAct | null => {
   for (const url of [source.url, source.sourceUrl]) {
     if (url === undefined || !URL.canParse(url, PUBLIC_SITE_ORIGIN)) {
       continue;
     }
-    const { pathname } = new URL(url, PUBLIC_SITE_ORIGIN);
-    const slug = parseStatutePath(pathname)?.slug;
+    const { host, origin, pathname } = new URL(url, PUBLIC_SITE_ORIGIN);
+    const route = parseStatutePath(pathname);
+    const country =
+      route?.country.toUpperCase() ??
+      statuteIdentifierCountry(`${origin}${pathname}`);
+    // An act of a country whose statutes are not public is an ordinary link.
+    if (country !== null && !isPublished(country)) {
+      continue;
+    }
+    const published = gazettePositionAct(`${host}${pathname}`, isPublished);
+    if (published !== null) {
+      return published;
+    }
+    const slug = route?.slug;
     const fromSlug =
       slug === undefined ? null : STATUTE_SLUG_CITATION.exec(slug);
     const fromEli = ELI_CITATION.exec(pathname);
@@ -867,6 +910,13 @@ const statuteAct = (
       year !== undefined &&
       collection !== undefined
     ) {
+      const position = gazettePositionAct(
+        `${collection}/${year}/${number}`,
+        isPublished,
+      );
+      if (position !== null) {
+        return position;
+      }
       const printed =
         STATUTE_COLLECTION_LABELS.get(collection) ??
         `${collection.charAt(0).toUpperCase()}${collection.slice(1)}.`;
@@ -959,10 +1009,13 @@ const actNameInAnswer = (
 export const groupSourceEntries = ({
   appOrigins,
   entries,
+  isPublished = isPublicLegislationPageCountry,
   parts,
 }: {
   appOrigins: ReadonlySet<string>;
   entries: readonly SourceChipEntry[];
+  /** Whether a country's statutes are public; the publication policy. */
+  isPublished?: (country: string) => boolean;
   parts: ChatMessage["parts"];
 }): { groups: SourceGroup[]; rest: SourceChipEntry[] } => {
   const courts = new Map<
@@ -987,7 +1040,8 @@ export const groupSourceEntries = ({
       courts.set(key, group);
       continue;
     }
-    const act = entry.type === "external" ? statuteAct(entry.source) : null;
+    const act =
+      entry.type === "external" ? statuteAct(entry.source, isPublished) : null;
     if (act === null) {
       rest.push(entry);
       continue;

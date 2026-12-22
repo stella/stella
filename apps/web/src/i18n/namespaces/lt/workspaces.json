@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Nepavyko įkelti įrašytų juodraščių.",
     "redlinePreview": "Sekami pakeitimai",
     "removeLabel": "Pašalinti žymę",
+    "restoredFromVersion": "Atkurta iš {version} versijos",
     "saveComparison": "Išsaugoti palyginimą",
     "savingComparison": "Palyginimas išsaugomas…",
     "selectVersion": "Pasirinkite versiją",
@@ -1532,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Įtraukti DI santraukas",
         "completed": "Ataskaita paruošta",
-        "customize": "Tinkinti",
         "customized": "Nukopijuota į jūsų šablonus",
         "deliveryLabel": "Pateikimas",
         "description": "Sukurkite ataskaitos dokumentą iš šio rodinio naudodami ataskaitos šabloną.",

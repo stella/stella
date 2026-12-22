@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "تعذّر تحميل المسودات المحفوظة.",
     "redlinePreview": "التغييرات المتعقَّبة",
     "removeLabel": "إزالة التسمية",
+    "restoredFromVersion": "استُعيدت من الإصدار {version}",
     "saveComparison": "حفظ المقارنة",
     "savingComparison": "جارٍ حفظ المقارنة…",
     "selectVersion": "اختر إصداراً",
@@ -1532,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "تضمين الملخصات المُنشأة بالذكاء الاصطناعي",
         "completed": "التقرير جاهز",
-        "customize": "تخصيص",
         "customized": "تم النسخ إلى القوالب",
         "deliveryLabel": "التسليم",
         "description": "أنشئ مستند تقرير من هذا العرض باستخدام قالب تقرير.",

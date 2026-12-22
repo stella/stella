@@ -227,6 +227,7 @@ const decision = {
     adapterKey: "test",
     allowsDerivedAi: false,
   },
+  aiUse: { text: false, publisherFields: false },
   textFields: {
     abstract: absent,
     headnote: absent,

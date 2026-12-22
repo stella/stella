@@ -1,10 +1,10 @@
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import type { FieldContent } from "@/api/db/schema-validators";
 import { envBase } from "@/api/env-base";
@@ -26,6 +26,7 @@ import type { AIBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 const fileFieldId = toSafeId<"field">("field_file");
@@ -202,14 +203,9 @@ describe.each(["original", "derived"] as const)(
       const fixture = pdfSource(source);
       const store = startFakeS3();
       try {
-        const pdf = PDF.create();
+        const pdf = new PdfFixture();
         pdf.addPage({ width: 612, height: 792 });
-        store.put(
-          envBase.S3_BUCKET,
-          fixture.key,
-          await pdf.save(),
-          PDF_MIME_TYPE,
-        );
+        store.put(envBase.S3_BUCKET, fixture.key, pdf.bytes(), PDF_MIME_TYPE);
         const [prepared] = await fetchAndPrepareFiles(
           [fixture.resolved],
           props.organizationId,
@@ -226,10 +222,10 @@ describe.each(["original", "derived"] as const)(
         if (prepared?.kind !== "pdf") {
           expect.unreachable("Expected a prepared PDF");
         }
-        const stamped = await PDF.load(prepared.content);
-        expect(stamped.getPageCount()).toBe(1);
-        expect(stamped.getPage(0)?.width).toBe(612);
-        expect(stamped.getPage(0)?.height).toBe(792);
+        const stamped = await inspectPdfPages(prepared.content);
+        expect(stamped.length).toBe(1);
+        expect(stamped.at(0)?.width).toBe(612);
+        expect(stamped.at(0)?.height).toBe(792);
         expect(store.requests.map(({ method, key }) => [method, key])).toEqual([
           ["GET", fixture.key],
         ]);

@@ -127,6 +127,14 @@
       "types": "./src/printed-date.ts",
       "import": "./src/printed-date.ts"
     },
+    "./cfr-appendix": {
+      "types": "./src/cfr-appendix.ts",
+      "import": "./src/cfr-appendix.ts"
+    },
+    "./cfr-appendix-citations": {
+      "types": "./src/cfr-appendix-citations.ts",
+      "import": "./src/cfr-appendix-citations.ts"
+    },
     "./us-code-citations": {
       "types": "./src/us-code-citations.ts",
       "import": "./src/us-code-citations.ts"
@@ -154,7 +162,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
-    "test": "bun test src scripts",
+    "test": "bun test",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
     "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/legal-atlas",
@@ -163,6 +171,7 @@
   "dependencies": {
     "@stll/agent-input": "workspace:*",
     "@stll/api-contract": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/concurrency": "workspace:*",
     "@stll/errors": "workspace:*",
     "@stll/legal-ast": "workspace:*",

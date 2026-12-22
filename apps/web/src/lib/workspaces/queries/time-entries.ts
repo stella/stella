@@ -3,6 +3,7 @@ import { panic } from "better-result";
 
 import type { TimeEntrySource, TimeEntryStatus } from "@stll/api-contract";
 import type { TimeEntry } from "@stll/api-contract/time-entry-types";
+import { pushEach } from "@stll/collections";
 
 import { visitCursorPages } from "@/lib/infinite-query";
 import {
@@ -225,7 +226,7 @@ export const timeEntriesOptions = (
             signal,
           }),
         visit: (page) => {
-          items.push(...page.items);
+          pushEach(items, page.items);
         },
       });
       return items;

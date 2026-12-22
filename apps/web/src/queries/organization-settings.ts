@@ -59,3 +59,25 @@ export const optionalOrganizationSettingsOptions = ({
           scope: { type: "organization", organizationId, userId },
         },
   );
+
+export const letterheadOptions = (caller: OrganizationSettingsCaller) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: organizationSettingsKeys.letterhead(caller),
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api["organization-settings"].letterhead.get({
+            fetch: { signal },
+          }),
+        ),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    {
+      resources: [RESOURCE_TYPE.ORGANIZATION],
+      scope: {
+        type: "organization",
+        organizationId: caller.organizationId,
+        userId: caller.userId,
+      },
+    },
+  );

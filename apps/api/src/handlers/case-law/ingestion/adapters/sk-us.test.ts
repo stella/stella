@@ -708,10 +708,7 @@ describe("sk-us row without a usable document id", () => {
     const page = (await skUsAdapter.fetchPage("2021:0", {})).unwrap();
 
     const identity = skUsListingIdentity(WITHOUT_DOCUMENT_ID);
-    expect(page.itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 0,
-    });
+    expect(page.itemBuildFailures).toEqual([]);
     expect(page.decisions).toHaveLength(1);
     expect(page.decisions.at(0)).toMatchObject({
       sourceDocumentId:
@@ -2429,20 +2426,30 @@ describe("the sk-us steady-state frontier", () => {
   };
 
   test.each([
-    { cursor: "2025:120", nextCursor: "2026:0" },
-    { cursor: PARKED_CURSOR, nextCursor: `${PARKED_CURSOR}:refused` },
+    { cursor: "2025:120", nextCursor: "2026:0", window: "window 2025+120" },
+    {
+      cursor: PARKED_CURSOR,
+      nextCursor: `${PARKED_CURSOR}:refused`,
+      window: `window 2026+${String(PARKED_OFFSET)}`,
+    },
   ])(
     "a wholly refused crawl window checkpoints $cursor as $nextCursor",
-    async ({ cursor, nextCursor }) => {
+    async ({ cursor, nextCursor, window }) => {
       const stub = mockFetch({ search: [{ type: "status", status: 204 }] });
       const page = await fetchPageAt(cursor);
       expect(stub.calls()).toBeLessThanOrEqual(30);
       expect(stub.downloads()).toBe(0);
       expect(page.decisions).toEqual([]);
-      expect(page.itemBuildFailures).toEqual({
-        type: "item_build_failed",
-        count: 10,
-      });
+      // The window's year owes every month a re-walk.
+      const year = window.slice("window ".length, "window ".length + 4);
+      expect(page.itemBuildFailures).toEqual([
+        {
+          kind: "read_failed",
+          reference: window,
+          httpStatus: null,
+          rewalk: { fromSlice: `${year}-01`, toSlice: `${year}-12` },
+        },
+      ]);
       expect(page.nextCursor).toBe(nextCursor);
     },
   );
@@ -2454,10 +2461,14 @@ describe("the sk-us steady-state frontier", () => {
     expect(refused.calls()).toBe(1);
     expect(refused.downloads()).toBe(0);
     expect(waiting.nextCursor).toBe(refusedCursor);
-    expect(waiting.itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 10,
-    });
+    expect(waiting.itemBuildFailures).toEqual([
+      {
+        kind: "read_failed",
+        reference: `window 2026+${String(PARKED_OFFSET)}`,
+        httpStatus: null,
+        rewalk: { fromSlice: "2026-01", toSlice: "2026-12" },
+      },
+    ]);
 
     const served = mockFetch({
       search: [
@@ -2520,10 +2531,14 @@ describe("the sk-us steady-state frontier", () => {
       expect(stub.calls()).toBeLessThanOrEqual(
         poisonIndices.length * (2 * Math.ceil(Math.log2(10)) + 1) + 1,
       );
-      expect(page.itemBuildFailures).toEqual({
-        type: "item_build_failed",
-        count: poisonIndices.length,
-      });
+      expect(page.itemBuildFailures).toEqual(
+        poisonOffsets.map((offset) => ({
+          kind: "read_failed",
+          reference: `record 2026+${String(offset)}`,
+          httpStatus: null,
+          rewalk: { fromSlice: "2026-01", toSlice: "2026-12" },
+        })),
+      );
       expect(page.nextCursor).toBe(`2026:${PARKED_OFFSET + documents.length}`);
     },
     30_000,

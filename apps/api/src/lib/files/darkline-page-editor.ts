@@ -9,6 +9,7 @@ import {
   PrintInspection,
   properties,
   RasterPdf,
+  SignatureField,
   TextPdf,
 } from "@stll/pdf-engine/editor";
 import editorPath from "@stll/pdf-engine/editor.wasm" with { type: "file" };
@@ -23,6 +24,20 @@ const initialize = loadOnce(async () => {
 export const createPdfSources = async () => {
   await initialize();
   return new PdfSources();
+};
+
+/** Signing and annotation callers enforce the permitted incremental changes. */
+export const openSigningEditor = async (source: Uint8Array) => {
+  await initialize();
+  return new DocumentEditor(source);
+};
+
+export type SigningEditor = InstanceType<typeof DocumentEditor>;
+export type SigningField = InstanceType<typeof SignatureField>;
+
+export const createSignatureField = async () => {
+  await initialize();
+  return new SignatureField();
 };
 
 /** Check both prior revisions and the active form before allowing any edit. */

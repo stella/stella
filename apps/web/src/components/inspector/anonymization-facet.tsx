@@ -1,22 +1,13 @@
 import { lazy, Suspense, useRef, useState } from "react";
-/**
- * Inspector facet — workspace-scoped anonymization vocabulary.
- *
- * Lists every term the workspace has marked as PII (joined with
- * the firm's org-wide catalog, server-side). Lets the user add a
- * new term inline and delete an existing one. Terms added here
- * are immediately consulted by the chat anonymizer, the PDF
- * inspector, and any other surface that loads the workspace
- * gazetteer.
- *
- * Downloads scan the saved file and apply the vocabulary and exclusions.
- */
+// The matter vocabulary is editable. Organization entries are read-only
+// matches for the current document, never a copy of the firm catalog.
 import { useFormStatus } from "react-dom";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { normalizeForExclusion } from "@stll/anonymize-chat/normalization";
 import { compareByLocale } from "@stll/collation";
 import { Button } from "@stll/ui/button";
 import {
@@ -54,6 +45,7 @@ import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { confirmAnonymizationDetectionCurrent } from "@/components/docx/docx-anonymization-detection";
 import { AnonymizationMatchStatus } from "@/components/inspector/anonymization-match-status";
 import { normalizeAnonymizationSelection } from "@/components/inspector/anonymization-selection";
+import { AnonymizedExportNotice } from "@/components/inspector/anonymized-export-notice";
 import {
   useAnonymizationMatches,
   useAnonymizationPipelineStatus,
@@ -65,8 +57,9 @@ import { env } from "@/env";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
+import { useDocumentMaskPolicy } from "@/lib/anonymize/use-document-mask-policy";
 import { api } from "@/lib/api";
-import { keysOf } from "@/lib/arrays";
+import { keysOf, normalizeOptionalArray } from "@/lib/arrays";
 import { minimumVersions } from "@/lib/browser-support/browser-update";
 import { BrowserFeatureUnsupportedError } from "@/lib/browser-support/gated-feature-loader";
 import { detached } from "@/lib/detached";
@@ -76,13 +69,11 @@ import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import {
   AnonymizedExportNoTextError,
+  AnonymizedExportPagesChangedError,
+  type BlockedExportPages,
   UnsupportedAnonymizedExportError,
 } from "@/lib/pdf/anonymized-export-errors";
-import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
-import { useQueryViewError } from "@/lib/use-query-view";
-import { anonymizationAllowlistOptions } from "@/lib/workspaces/queries/anonymization-allowlist";
-import { anonymizationTermsOptions } from "@/lib/workspaces/queries/anonymization-terms";
 
 const ManualRedactionSection = lazy(async () => {
   const m =
@@ -105,6 +96,100 @@ const readManualRedaction = async (fieldId: string) => {
 // workspace endpoint accepts doc and workspace scopes only so a
 // workspace editor cannot mask data firm-wide.
 type AllowlistScope = "document" | "workspace";
+
+const IGNORE_LABELS = {
+  document: "inspector.anonymization.ignoreAction",
+  workspace: "inspector.anonymization.ignoreScopeMatter",
+} as const satisfies Record<AllowlistScope, TranslationKey>;
+
+const IgnoreActions = ({
+  hasDocument,
+  pending,
+  onIgnore,
+}: {
+  hasDocument: boolean;
+  pending: boolean;
+  onIgnore: (scope: AllowlistScope) => void;
+}) => {
+  const t = useTranslations();
+  if (!hasDocument) {
+    return (
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={pending}
+        disabledReason={t("common.saving")}
+        onClick={() => onIgnore("workspace")}
+      >
+        {t(IGNORE_LABELS.workspace)}
+      </Button>
+    );
+  }
+  return (
+    <SplitButton
+      menuDisabled={pending}
+      menuLabel={t("inspector.anonymization.ignoreScopeMenuAriaLabel")}
+      onPrimaryClick={() => onIgnore("document")}
+      primaryDisabledReason={pending ? t("common.saving") : undefined}
+      primaryContent="icon"
+      primaryLabel={t(IGNORE_LABELS.document)}
+      size="sm"
+      menu={
+        <MenuPopup>
+          {keysOf(IGNORE_LABELS).map((scope) => (
+            <MenuItem key={scope} onClick={() => onIgnore(scope)}>
+              {t(IGNORE_LABELS[scope])}
+            </MenuItem>
+          ))}
+        </MenuPopup>
+      }
+    >
+      <HideIcon aria-hidden="true" className="size-3.5" />
+    </SplitButton>
+  );
+};
+
+const ExceptionActions = ({
+  entries,
+  pending,
+  onRemove,
+}: {
+  entries: readonly {
+    id: string;
+    workspaceId: string | null;
+    entityId: string | null;
+  }[];
+  pending: boolean;
+  onRemove: (id: string) => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1">
+      {entries.map((entry) =>
+        entry.workspaceId === null ? (
+          <span className="text-muted-foreground text-xs" key={entry.id}>
+            {t("inspector.anonymization.organizationException")}
+          </span>
+        ) : (
+          <Button
+            key={entry.id}
+            disabled={pending}
+            disabledReason={t("common.deleting")}
+            layout="wrap"
+            size="sm"
+            variant="outline"
+            onClick={() => onRemove(entry.id)}
+          >
+            <RotateCcw aria-hidden="true" className="size-3.5" />
+            {entry.entityId === null
+              ? t("inspector.anonymization.removeMatterException")
+              : t("inspector.anonymization.removeDocumentException")}
+          </Button>
+        ),
+      )}
+    </div>
+  );
+};
 
 const EMPTY_ANONYMIZATION_ENTRIES = Object.freeze([]);
 
@@ -145,6 +230,8 @@ const isLabelOption = (label: string): label is LabelOption =>
   Object.hasOwn(LABEL_TRANSLATION_KEYS, label);
 
 type AnonymizationFacetProps = {
+  /** A Word document exports through a print PDF but has no PDF viewer to scroll. */
+  pdfTabId?: string | null;
   workspaceId: string;
   /**
    * The currently-open document's field id. Used to look up the
@@ -338,7 +425,75 @@ const useTermDraft = ({
   return [draft, setDraft] as const;
 };
 
+const useAnonymizationPolicy = ({
+  workspaceId,
+  entityId,
+  activeFieldId,
+}: Pick<
+  AnonymizationFacetProps,
+  "workspaceId" | "entityId" | "activeFieldId"
+>) => {
+  const {
+    policy,
+    policyError,
+    termsQuery,
+    termsQueryView,
+    allowlistQuery,
+    allowlistQueryView,
+    documentMaskQuery,
+    documentMaskView,
+  } = useDocumentMaskPolicy({
+    workspaceId,
+    fieldId: activeFieldId,
+    entityId,
+    enabled: true,
+  });
+  const allEntries = termsQuery.data?.entries;
+  const allowlistEntries = allowlistQuery.data?.entries;
+  const organizationMatches =
+    policy?.organization.matches ?? EMPTY_ANONYMIZATION_ENTRIES;
+  const matchSnapshot = useAnonymizationMatches(activeFieldId);
+  const pipelineStatus = useAnonymizationPipelineStatus(activeFieldId);
+  const matchesReady = policy !== null && pipelineStatus === "ready";
+  const retryPolicy = (fieldId: string) => {
+    detached(
+      Promise.all([
+        termsQuery.refetch(),
+        allowlistQuery.refetch(),
+        documentMaskQuery.refetch(),
+      ]).then(([terms, allowlist, mask]) => {
+        if (
+          terms.status !== "success" ||
+          allowlist.status !== "success" ||
+          mask.status !== "success"
+        ) {
+          return undefined;
+        }
+        return useInspectorAnonymizationStore
+          .getState()
+          .retryAnonymizationPipeline(fieldId);
+      }),
+      "anonymization.retry-policy",
+    );
+  };
+  return {
+    termsQuery,
+    termsQueryView,
+    allowlistQueryView,
+    documentMaskView,
+    organizationMatches,
+    pipelineStatus,
+    matchesReady,
+    allowlistEntries,
+    allEntries,
+    matchSnapshot,
+    retryPolicy,
+    policyError,
+  };
+};
+
 export const AnonymizationFacet = ({
+  pdfTabId,
   workspaceId,
   activeFieldId,
   entityId,
@@ -346,7 +501,6 @@ export const AnonymizationFacet = ({
   onOpenFullView,
 }: AnonymizationFacetProps) => {
   const t = useTranslations();
-  const queryClient = useQueryClient();
   const format = useFormatter();
   const locale = useFormattingLocale();
   const analytics = useAnalytics();
@@ -355,9 +509,6 @@ export const AnonymizationFacet = ({
     const key = label === "other" ? "misc" : label;
     return isLabelOption(key) ? t(LABEL_TRANSLATION_KEYS[key]) : label;
   };
-  const termsQuery = useQuery(anonymizationTermsOptions(workspaceId));
-  const termsQueryView = queryView(termsQuery);
-  useQueryViewError(termsQueryView, "AnonymizationFacet:query");
   const createMutation = useIdempotentMutation({
     mutationFn: async (
       vars: {
@@ -518,20 +669,20 @@ export const AnonymizationFacet = ({
     await addTerm(draft.value);
   };
 
-  const allEntries = termsQuery.data?.entries;
-  const matchSnapshot = useAnonymizationMatches(activeFieldId);
-  const pipelineStatus = useAnonymizationPipelineStatus(activeFieldId);
-  const allowlistQuery = useQuery({
-    ...anonymizationAllowlistOptions({ workspaceId, entityId }),
-    enabled: activeFieldId !== null,
-  });
-  const allowlistQueryView = queryView(allowlistQuery);
-  useQueryViewError(allowlistQueryView, "AnonymizationFacet:query-2");
-  const allowlistEntries = allowlistQuery.data?.entries;
-  const matchesReady =
-    pipelineStatus === "ready" &&
-    termsQuery.status === "success" &&
-    allowlistQuery.status === "success";
+  const {
+    termsQuery,
+    termsQueryView,
+    allowlistQueryView,
+    documentMaskView,
+    organizationMatches,
+    pipelineStatus,
+    matchesReady,
+    allowlistEntries,
+    allEntries,
+    matchSnapshot,
+    retryPolicy,
+    policyError,
+  } = useAnonymizationPolicy({ workspaceId, entityId, activeFieldId });
   const createAllowlistMutation = useIdempotentMutation({
     mutationFn: async (
       vars: {
@@ -565,6 +716,7 @@ export const AnonymizationFacet = ({
         fingerprintKey: "AnonymizationFacet:failure-2",
         scope: { type: "handler", handlerId: "AnonymizationFacet:failure-2" },
       });
+      notifyUserError(error, t("errors.actionFailed"));
     },
   });
   const deleteAllowlistMutation = useMutation({
@@ -585,6 +737,7 @@ export const AnonymizationFacet = ({
         fingerprintKey: "AnonymizationFacet:failure-3",
         scope: { type: "handler", handlerId: "AnonymizationFacet:failure-3" },
       });
+      notifyUserError(error, t("errors.actionFailed"));
     },
   });
   // Restrict the visible workspace vocabulary to entries whose
@@ -610,6 +763,8 @@ export const AnonymizationFacet = ({
   const [downloadStatus, setDownloadStatus] = useState<"idle" | "running">(
     "idle",
   );
+  const [blockedPages, setBlockedPages] =
+    useKeyedState<BlockedExportPages | null>(activeFieldId, null);
   const canDownloadAnonymized =
     activeFieldId !== null && matchesReady && downloadStatus === "idle";
 
@@ -622,7 +777,9 @@ export const AnonymizationFacet = ({
       : t("inspector.anonymization.waitForMatches");
   })();
 
-  const handleDownloadAnonymized = async () => {
+  const handleDownloadAnonymized = async (
+    confirmedBlackout?: BlockedExportPages,
+  ) => {
     if (!activeFieldId || !canDownloadAnonymized) {
       return;
     }
@@ -632,6 +789,7 @@ export const AnonymizationFacet = ({
     if (!confirmAnonymizationDetectionCurrent(activeFieldId)) {
       return;
     }
+    setBlockedPages(null);
     setDownloadStatus("running");
     const download = await Result.tryPromise(async () => {
       const [{ downloadAnonymizedFile }, manualRedaction] = await Promise.all([
@@ -639,15 +797,30 @@ export const AnonymizationFacet = ({
         readManualRedaction(activeFieldId),
       ]);
       return await downloadAnonymizedFile({
+        confirmedBlackout,
         entityId,
         fieldId: activeFieldId,
         manualRedaction,
-        queryClient,
         workspaceId,
       });
     }).then((result) => (result.isErr() ? result : result.value));
     setDownloadStatus("idle");
     // Anticipated answers, not failures: say what to do, report nothing.
+    if (
+      download.isErr() &&
+      UnsupportedAnonymizedExportError.is(download.error)
+    ) {
+      const { pageCount, pageNumbers } = download.error;
+      setBlockedPages({ pageCount, pageNumbers });
+      return;
+    }
+    if (
+      download.isErr() &&
+      AnonymizedExportPagesChangedError.is(download.error)
+    ) {
+      notifyUserProblem("expected", t("inspector.anonymization.pagesChanged"));
+      return;
+    }
     if (download.isErr() && AnonymizedExportNoTextError.is(download.error)) {
       notifyUserProblem("expected", t("inspector.anonymization.noText"));
       return;
@@ -668,9 +841,7 @@ export const AnonymizationFacet = ({
       });
       notifyUserError(
         download.error,
-        UnsupportedAnonymizedExportError.is(download.error)
-          ? t("inspector.anonymization.unsupportedVisualContent")
-          : userErrorFromThrown(download.error, t("errors.actionFailed")),
+        userErrorFromThrown(download.error, t("errors.actionFailed")),
       );
     }
   };
@@ -692,7 +863,13 @@ export const AnonymizationFacet = ({
   const allowlistByCanonical = (() => {
     const map = new Map<string, AllowlistRow[]>();
     for (const entry of activeAllowlistEntries) {
-      const key = entry.canonical.toLocaleLowerCase();
+      if (entry.workspaceId !== null && entry.workspaceId !== workspaceId) {
+        continue;
+      }
+      if (entry.entityId !== null && entry.entityId !== entityId) {
+        continue;
+      }
+      const key = normalizeForExclusion(entry.canonical);
       const list = map.get(key);
       if (list) {
         list.push(entry);
@@ -706,22 +883,25 @@ export const AnonymizationFacet = ({
     type Row = {
       canonical: string;
       count: number;
-      isExcluded: boolean;
+      exceptions: AllowlistRow[];
     };
     const groups = new Map<string, Row[]>();
-    const seen = new Set<string>();
-    const push = (
-      label: string,
-      canonical: string,
-      count: number,
-      isExcluded: boolean,
-    ) => {
-      const key = canonical.toLocaleLowerCase();
-      if (workspaceCanonicals.has(canonical) || seen.has(key)) {
+    // Neither live detections nor saved exceptions can override organization terms.
+    const seen = new Set(
+      organizationMatches.map(({ surface }) => normalizeForExclusion(surface)),
+    );
+    const push = (label: string, canonical: string, count: number) => {
+      const key = normalizeForExclusion(canonical);
+      const exceptions = normalizeOptionalArray(allowlistByCanonical.get(key));
+      // A term added to the vocabulary later must still have a way to remove its exceptions.
+      if (
+        (!exceptions.length && workspaceCanonicals.has(canonical)) ||
+        seen.has(key)
+      ) {
         return;
       }
       seen.add(key);
-      const row = { canonical, count, isExcluded };
+      const row = { canonical, count, exceptions };
       const list = groups.get(label);
       if (list) {
         list.push(row);
@@ -730,17 +910,17 @@ export const AnonymizationFacet = ({
       }
     };
     for (const [canonical, count] of matchSnapshot.countByCanonical) {
-      const label = matchSnapshot.labelByCanonical.get(canonical) ?? "other";
-      const isExcluded = allowlistByCanonical.has(
-        canonical.toLocaleLowerCase(),
+      push(
+        matchSnapshot.labelByCanonical.get(canonical) ?? "other",
+        canonical,
+        count,
       );
-      push(label, canonical, count, isExcluded);
     }
-    // Allowlist entries that no longer show up in the live match
-    // snapshot (pipeline already dropped them) still need a row so
-    // the user can restore them.
-    for (const entry of activeAllowlistEntries) {
-      push(entry.label, entry.canonical, 0, true);
+    // Ignored terms disappear from the live detection snapshot.
+    for (const [first] of allowlistByCanonical.values()) {
+      if (first) {
+        push(first.label, first.canonical, 0);
+      }
     }
     const compareText = compareByLocale(locale);
     for (const list of groups.values()) {
@@ -767,7 +947,10 @@ export const AnonymizationFacet = ({
     >
       <QueryViewFeedback view={termsQueryView} />
       {activeFieldId !== null && (
-        <QueryViewFeedback view={allowlistQueryView} />
+        <>
+          <QueryViewFeedback view={allowlistQueryView} />
+          <QueryViewFeedback view={documentMaskView} />
+        </>
       )}
       <h3 className="text-foreground text-sm font-medium">
         {t("inspector.anonymization.title")}
@@ -793,9 +976,19 @@ export const AnonymizationFacet = ({
               ? t("common.preparing")
               : t("inspector.anonymization.downloadAction")}
           </Button>
-          <p className="text-muted-foreground text-xs leading-relaxed text-pretty">
-            {t("inspector.anonymization.downloadHint")}
-          </p>
+          <AnonymizedExportNotice
+            blockedPages={blockedPages}
+            pdfTabId={pdfTabId}
+            disabledReason={
+              canDownloadAnonymized ? undefined : downloadDisabledReason
+            }
+            onBlackout={(pages) =>
+              detached(
+                handleDownloadAnonymized(pages),
+                "anonymization-facet.download",
+              )
+            }
+          />
         </div>
       )}
       {env.VITE_FEATURE_PDF_AREA_REDACTION && activeFieldId !== null && (
@@ -803,36 +996,21 @@ export const AnonymizationFacet = ({
           <ManualRedactionSection fieldId={activeFieldId} />
         </Suspense>
       )}
-      {pipelineStatus === "error" && activeFieldId !== null && (
-        <Button
-          aria-label={t("common.retry")}
-          className="w-full justify-start"
-          onClick={() => {
-            detached(
-              Promise.all([
-                termsQuery.refetch(),
-                allowlistQuery.refetch(),
-              ]).then(([terms, allowlist]) => {
-                if (
-                  terms.status !== "success" ||
-                  allowlist.status !== "success"
-                ) {
-                  return undefined;
-                }
-                return useInspectorAnonymizationStore
-                  .getState()
-                  .retryAnonymizationPipeline(activeFieldId);
-              }),
-              "anonymization.retry-policy",
-            );
-          }}
-          size="sm"
-          variant="outline"
-        >
-          <RotateCcw />
-          {t("common.retry")}
-        </Button>
-      )}
+      {(pipelineStatus === "error" || policyError) &&
+        activeFieldId !== null && (
+          <Button
+            aria-label={t("common.retry")}
+            className="w-full justify-start"
+            onClick={() => {
+              retryPolicy(activeFieldId);
+            }}
+            size="sm"
+            variant="outline"
+          >
+            <RotateCcw />
+            {t("common.retry")}
+          </Button>
+        )}
 
       <Form action={submitTerm}>
         <div className="flex flex-col gap-2 rounded-md border p-3">
@@ -1011,6 +1189,27 @@ export const AnonymizationFacet = ({
           );
         })}
       </div>
+      {organizationMatches.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <h4 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+            {t("inspector.anonymization.matchedOrganizationTermsHeading", {
+              count: String(organizationMatches.length),
+            })}
+          </h4>
+          <ul className="flex flex-col gap-1">
+            {organizationMatches.map(({ surface, label }) => (
+              <li className="flex min-w-0 flex-col" key={surface}>
+                <TruncatedText className="text-sm font-medium">
+                  {surface}
+                </TruncatedText>
+                <span className="text-muted-foreground text-xs">
+                  {formatLabel(label)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {!noOpenDocument && matchesReady && detectedGroups.length > 0 && (
         <div className="flex flex-col gap-1">
           <div className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
@@ -1022,7 +1221,9 @@ export const AnonymizationFacet = ({
           </div>
           {detectedGroups.map(([label, rows]) => {
             const isOpen = expandedGroups.has(label);
-            const activeCount = rows.filter((r) => !r.isExcluded).length;
+            const activeCount = rows.filter(
+              (r) => r.exceptions.length === 0,
+            ).length;
             return (
               <div className="rounded-md border" key={label}>
                 <Button
@@ -1052,8 +1253,8 @@ export const AnonymizationFacet = ({
                     {rows.map((row) => (
                       <li
                         className={cn(
-                          row.isExcluded
-                            ? "text-muted-foreground hover:bg-muted/30 flex items-center justify-between gap-2 px-3 py-1.5 line-through"
+                          row.exceptions.length > 0
+                            ? "text-muted-foreground hover:bg-muted/30 flex flex-col items-start gap-1 px-3 py-1.5"
                             : "hover:bg-muted/50 flex items-center justify-between gap-2 px-3 py-1.5",
                         )}
                         data-anonymization-canonical={row.canonical}
@@ -1066,12 +1267,17 @@ export const AnonymizationFacet = ({
                           }
                           variant="plain"
                         >
-                          <TruncatedText className="text-xs">
+                          <TruncatedText
+                            className={cn(
+                              "text-xs",
+                              row.exceptions.length > 0 && "line-through",
+                            )}
+                          >
                             {row.canonical}
                           </TruncatedText>
                         </Button>
-                        <div className="flex items-center gap-1">
-                          {!row.isExcluded && row.count > 0 && (
+                        <div className="flex max-w-full min-w-0 items-center gap-1">
+                          {row.exceptions.length === 0 && row.count > 0 && (
                             <Tooltip
                               content={t(
                                 "inspector.anonymization.termMatchCountAriaLabel",
@@ -1095,98 +1301,31 @@ export const AnonymizationFacet = ({
                               {format.number(row.count)}
                             </Tooltip>
                           )}
-                          {row.isExcluded ? (
-                            <Button
-                              aria-label={t(
-                                "inspector.anonymization.restoreAction",
-                              )}
-                              disabled={deleteAllowlistMutation.isPending}
-                              disabledReason={t("common.deleting")}
-                              onClick={() => {
-                                const matches = allowlistByCanonical.get(
-                                  row.canonical.toLocaleLowerCase(),
-                                );
-                                if (!matches) {
-                                  return;
-                                }
-                                for (const entry of matches) {
-                                  deleteAllowlistMutation.mutate({
-                                    workspaceId,
-                                    entryId: entry.id,
-                                  });
-                                }
-                              }}
-                              size="icon"
-                              title={t("inspector.anonymization.restoreAction")}
-                              variant="ghost"
-                            >
-                              <RotateCcw className="size-3.5" />
-                            </Button>
+                          {row.exceptions.length > 0 ? (
+                            <ExceptionActions
+                              entries={row.exceptions}
+                              pending={deleteAllowlistMutation.isPending}
+                              onRemove={(entryId) =>
+                                deleteAllowlistMutation.mutate({
+                                  workspaceId,
+                                  entryId,
+                                })
+                              }
+                            />
                           ) : (
-                            <SplitButton
-                              menuDisabled={createAllowlistMutation.isPending}
-                              menuLabel={t(
-                                "inspector.anonymization.ignoreScopeMenuAriaLabel",
-                              )}
-                              onPrimaryClick={() => {
+                            <IgnoreActions
+                              hasDocument={entityId !== null}
+                              pending={createAllowlistMutation.isPending}
+                              onIgnore={(scope) =>
                                 createAllowlistMutation.mutate({
                                   workspaceId,
                                   entityId,
                                   canonical: row.canonical,
                                   label,
-                                  scope: "document",
-                                });
-                              }}
-                              primaryDisabledReason={
-                                createAllowlistMutation.isPending
-                                  ? t("common.saving")
-                                  : undefined
+                                  scope,
+                                })
                               }
-                              primaryContent="icon"
-                              primaryLabel={t(
-                                "inspector.anonymization.ignoreAction",
-                              )}
-                              size="sm"
-                              menu={
-                                <MenuPopup>
-                                  <MenuItem
-                                    onClick={() => {
-                                      createAllowlistMutation.mutate({
-                                        workspaceId,
-                                        entityId,
-                                        canonical: row.canonical,
-                                        label,
-                                        scope: "document",
-                                      });
-                                    }}
-                                  >
-                                    {t(
-                                      "inspector.anonymization.ignoreScopeDocument",
-                                    )}
-                                  </MenuItem>
-                                  <MenuItem
-                                    onClick={() => {
-                                      createAllowlistMutation.mutate({
-                                        workspaceId,
-                                        entityId,
-                                        canonical: row.canonical,
-                                        label,
-                                        scope: "workspace",
-                                      });
-                                    }}
-                                  >
-                                    {t(
-                                      "inspector.anonymization.ignoreScopeAlways",
-                                    )}
-                                  </MenuItem>
-                                </MenuPopup>
-                              }
-                            >
-                              <HideIcon
-                                aria-hidden="true"
-                                className="size-3.5"
-                              />
-                            </SplitButton>
+                            />
                           )}
                         </div>
                       </li>

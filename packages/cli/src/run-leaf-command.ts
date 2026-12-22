@@ -54,6 +54,12 @@ import {
   valueAtPath,
   type Writers,
 } from "./output.js";
+import {
+  pageEndOf,
+  shouldReportStop,
+  STOPPED_NOTICE,
+  withLastPageEnd,
+} from "./page-end.js";
 import { RESERVED_FLAG_KEYS } from "./reserved-flag-keys.js";
 import type {
   CompositeView,
@@ -868,7 +874,7 @@ const followAll = async ({
 }): Promise<Result<AllOutcome, AllFailure>> => {
   const items: unknown[] = [];
   let text = "";
-  let firstPayload: Record<string, unknown> = {};
+  let accumulated: Record<string, unknown> = {};
   let cursor: string | null = null;
   let pages = 0;
   let bytes = 0;
@@ -892,8 +898,9 @@ const followAll = async ({
       return Result.err({ type: "tool", result: call.value });
     }
     const payload = parsePayload(call.value);
-    if (pages === 0 && isRecord(payload)) {
-      firstPayload = payload;
+    if (isRecord(payload)) {
+      accumulated =
+        pages === 0 ? payload : withLastPageEnd(accumulated, payload);
     }
     pages += 1;
 
@@ -920,7 +927,9 @@ const followAll = async ({
         }
         streamedCount += pageItems.length;
       } else {
-        items.push(...pageItems);
+        for (const item of pageItems) {
+          items.push(item);
+        }
       }
     }
 
@@ -937,7 +946,7 @@ const followAll = async ({
   } while (cursor !== null);
 
   const firstWindow = buildRenderPlan({
-    payload: firstPayload,
+    payload: accumulated,
     textPath,
     itemsKey,
     singleReadActive: false,
@@ -957,11 +966,15 @@ const followAll = async ({
   // `MERGED_TEXT_PATH` whatever path the tool nested its window under.
   const mergedPayload =
     textPath === undefined
-      ? { ...firstPayload, [itemsKey ?? "items"]: items, nextCursor: null }
+      ? {
+          ...accumulated,
+          [itemsKey ?? "items"]: items,
+          nextCursor: cursor,
+        }
       : {
           ...citationFields,
           [MERGED_TEXT_PATH]: text,
-          nextCursor: null,
+          nextCursor: cursor,
         };
 
   const itemCount = stream === undefined ? items.length : streamedCount;
@@ -1090,7 +1103,10 @@ export const streamOrRenderAllPages = async ({
         });
         setPlanExit(context, plan);
       }
-      const { count, resumeCursor } = outcome.value;
+      const { count, payload, resumeCursor } = outcome.value;
+      if (shouldReportStop(payload, pageEndOf(payload, resumeCursor))) {
+        writers.stderr(STOPPED_NOTICE);
+      }
       if (resumeCursor !== null) {
         writers.stderr(
           `--all truncated at ${count} items/pages; resume with --cursor ${resumeCursor}\n`,

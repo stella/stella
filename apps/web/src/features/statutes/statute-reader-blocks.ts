@@ -14,6 +14,7 @@ import type {
   Inline,
   ParagraphBlock,
 } from "@stll/legal-ast/document-ast";
+import type { ProvisionNumbering } from "@stll/legal-ast/provision-numbering";
 import type { StatuteBlocks } from "@stll/legal-ast/statute-anchor-scheme";
 import type { PreviewBlock } from "@stll/legal-ast/statute-list";
 
@@ -105,12 +106,13 @@ export const statuteLandingAnchorIds = (
  */
 export const provisionByBlockAnchor = (
   blocks: readonly Block[],
+  numbering: ProvisionNumbering,
 ): ReadonlyMap<string, string> => {
   const byAnchor = new Map<string, string>();
   let current: string | null = null;
   for (const block of blocks) {
     if (block.type === "heading") {
-      const designation = parseProvisionDesignation(block.plainText);
+      const designation = parseProvisionDesignation(block.plainText, numbering);
       if (designation !== null) {
         current = `${designation.marker} ${designation.number}`.trim();
       }
@@ -457,7 +459,8 @@ export const prepareStatuteReader = ({
   statuteTitle,
 }: PrepareStatuteReaderOptions): PreparedStatuteReader => {
   const structuralHeadingIds = new Set(
-    statuteOutlineFromHeadings([...blocks, ...laterHeadings]).map(
+    // Only which headings are structural is read, which no numbering changes.
+    statuteOutlineFromHeadings([...blocks, ...laterHeadings], "plain").map(
       ({ id }) => id,
     ),
   );

@@ -2,7 +2,7 @@
   "type": "parser",
   "name": "CZ_ISIR",
   "key": "cz-isir",
-  "parserVersion": 8,
+  "parserVersion": 10,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",

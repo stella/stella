@@ -357,18 +357,18 @@ const publishingJobNames = (workflow: unknown) => {
       dependencies.push(needs);
     }
     if (hasArtifactStep(job, "download")) {
-      dependencies.push(
-        ...Object.keys(jobs).filter((candidate) =>
-          hasArtifactStep(jobs[candidate], "upload"),
-        ),
-      );
+      for (const item of Object.keys(jobs).filter((candidate) =>
+        hasArtifactStep(jobs[candidate], "upload"),
+      )) {
+        dependencies.push(item);
+      }
     }
     if (hasArtifactStep(job, "upload")) {
-      dependencies.push(
-        ...Object.keys(jobs).filter((candidate) =>
-          hasArtifactStep(jobs[candidate], "download"),
-        ),
-      );
+      for (const item of Object.keys(jobs).filter((candidate) =>
+        hasArtifactStep(jobs[candidate], "download"),
+      )) {
+        dependencies.push(item);
+      }
     }
     for (const dependency of dependencies) {
       if (protectedJobs.has(dependency)) {

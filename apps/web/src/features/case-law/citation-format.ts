@@ -6,6 +6,7 @@ import type { CaseLawBrowserCountry } from "@stll/api-contract/case-law-launch-r
 import { courtCitationGenitive } from "@stll/api-contract/court-citation-aliases";
 import { US_ABBREVIATED_COURTS } from "@stll/api-contract/us-court-abbreviations";
 import type { UsAbbreviatedCourtId } from "@stll/api-contract/us-court-abbreviations";
+import { pushEach } from "@stll/collections";
 import {
   DECISION_IDENTIFIER_TYPES,
   isCitableDecisionIdentifier,
@@ -185,7 +186,7 @@ const polishGenitiveCourt = (court: string): string => {
   const inflected: string[] = [];
   for (const [index, word] of words.entries()) {
     if (POLISH_PREPOSITION_RE.test(word)) {
-      inflected.push(...words.slice(index));
+      pushEach(inflected, words.slice(index));
       return inflected.join(" ");
     }
     const genitive = polishGenitiveWord(word);

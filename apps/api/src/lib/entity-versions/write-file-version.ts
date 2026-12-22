@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
+import { allOf } from "@/api/db/predicates";
 import {
   cellMetadata,
   desktopEditSessions,
@@ -175,12 +176,12 @@ const hasOpenDesktopEditSession = async ({
     .select({ id: desktopEditSessions.id })
     .from(desktopEditSessions)
     .where(
-      and(
+      allOf([
         eq(desktopEditSessions.entityId, entityId),
         eq(desktopEditSessions.propertyId, filePropertyId),
         eq(desktopEditSessions.workspaceId, workspaceId),
         ...liveDesktopEditSessionPredicates(now),
-      ),
+      ]),
     )
     .limit(1);
   return liveDesktopSessions.at(0) !== undefined;

@@ -37,6 +37,7 @@ import { withExceptionScope } from "@/api/lib/observability/exception-scope";
 const skCourtsDocumentRetention: SkDocumentRetentionCheck = ({
   blocks,
   decision,
+  omittedMetadataRows,
   pdfBytes,
 }) => {
   detached(
@@ -48,7 +49,11 @@ const skCourtsDocumentRetention: SkDocumentRetentionCheck = ({
           language: "sk",
           url: decision.documentUrl ?? undefined,
         },
-        project: async () => await projectSkCourtsDocument(pdfBytes),
+        project: async () =>
+          await projectSkCourtsDocument(pdfBytes, {
+            omittedMetadataRows,
+            decision,
+          }),
         blocks,
       }),
     "case-law.sk-document-retention-check",

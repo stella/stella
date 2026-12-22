@@ -116,7 +116,9 @@ export const flattenWorkflowSteps = (
           "Parallel groups cannot declare leaf step fields",
         );
       }
-      leaves.push(...flattenWorkflowSteps(step["parallel"], readPool));
+      for (const item of flattenWorkflowSteps(step["parallel"], readPool)) {
+        leaves.push(item);
+      }
       continue;
     }
     leaves.push(step);
@@ -212,7 +214,9 @@ export const synchronizeWorkflowBackgroundSteps = <Proof>(
     if (proofs === undefined) {
       continue;
     }
-    completed.push(...proofs);
+    for (const item of proofs) {
+      completed.push(item);
+    }
     pending.delete(id);
   }
   return completed;
@@ -256,7 +260,9 @@ export const mergeWorkflowParallelProofs = <Proof>({
       "parallel" in step &&
       Array.isArray(step.parallel)
     ) {
-      remaining.push(...step.parallel);
+      for (const item of step.parallel) {
+        remaining.push(item);
+      }
     }
   }
   // Gather first: a wait sibling must never certify work canceled by another branch.
@@ -285,14 +291,18 @@ export const mergeWorkflowParallelProofs = <Proof>({
       typeof step.id === "string" &&
       cancelled.has(step.id);
     if (!cancelledStep) {
-      additions.push(...branch.slice(before));
+      for (const item of branch.slice(before)) {
+        additions.push(item);
+      }
     }
     for (const [id, records] of branchPending) {
       if (cancelled.has(id)) {
         continue;
       }
       const priorCount = pendingBefore.get(id) ?? 0;
-      additions.push(...records.slice(priorCount));
+      for (const item of records.slice(priorCount)) {
+        additions.push(item);
+      }
     }
   }
   return additions;

@@ -39,10 +39,7 @@ import type {
 } from "./online-ddl";
 import { readOnlineGateAdmission } from "./online-index-gate";
 import type { OnlineIndexGateOptions } from "./online-index-gate";
-import {
-  createMaintenanceWriterWindow,
-  type ReportWriterWindowDiagnostic,
-} from "./online-maintenance-writer-window";
+import { readMaintenanceReceipt } from "./online-maintenance-receipt";
 import type {
   OnlineMaintenanceUnit,
   OnlineMigrationConnection,
@@ -660,7 +657,7 @@ const deferredBusy = (step: string): OnlineMaintenanceTerminal => ({
 });
 
 /** A selected unit owns a physical session. Closing it releases both lane
- * locks and the projection fence, including after server cancellation. */
+ * locks, including after server cancellation. */
 export const runSelectedOnlineMaintenance = async (
   name: string,
   pool: OnlineMigrationPool,
@@ -668,10 +665,8 @@ export const runSelectedOnlineMaintenance = async (
     indexGate,
     reserveObserver,
     readFreeStorage,
-    reportWriterWindowDiagnostic,
   }: Pick<PendingOnlineUnitOptions, "indexGate" | "reserveObserver"> & {
     readFreeStorage: () => Promise<RdsFreeStorageReading>;
-    reportWriterWindowDiagnostic?: ReportWriterWindowDiagnostic;
   },
 ): Promise<OnlineMaintenanceTerminal> => {
   let step = "connect";
@@ -699,7 +694,7 @@ export const runSelectedOnlineMaintenance = async (
         const unit =
           ONLINE_MAINTENANCE_UNITS.find((entry) => entry.name === name) ??
           panic(`Unknown online maintenance unit: ${name}`);
-        if ((await unit.readCompletion(connection)).type === "complete") {
+        if (unit.isComplete(await readMaintenanceReceipt(connection, name))) {
           return { type: "done", step };
         }
         const tables = createOnlineTableGate({
@@ -710,11 +705,6 @@ export const runSelectedOnlineMaintenance = async (
         const outcome = await unit.repair(connection, {
           markStep,
           markCompleted,
-          writerWindow: createMaintenanceWriterWindow(
-            connection,
-            reserveObserver,
-            reportWriterWindowDiagnostic,
-          ),
           readFreeStorage,
           reindex: async (index, rebuild) =>
             await runOnlineMaintenanceReindex({
@@ -722,7 +712,6 @@ export const runSelectedOnlineMaintenance = async (
               tables,
               index,
               rebuild,
-              bounded: unit.rebuildBudget === "bounded",
             }),
           hasIndexArtifacts: async (index) =>
             (await readReindexArtifacts(connection, index)).length > 0,
@@ -737,7 +726,7 @@ export const runSelectedOnlineMaintenance = async (
           };
         }
         markStep("receipt");
-        if ((await unit.readCompletion(connection)).type !== "complete") {
+        if (!unit.isComplete(await readMaintenanceReceipt(connection, name))) {
           return panic(
             `Online maintenance ${name} returned without a completion receipt`,
           );
@@ -2075,13 +2064,11 @@ const runOnlineMaintenanceReindex = async ({
   tables,
   index,
   rebuild,
-  bounded,
 }: {
   connection: OnlineMigrationConnection;
   tables: OnlineTableGate;
   index: RequiredMigrationIndex;
   rebuild: boolean;
-  bounded: boolean;
 }): Promise<OnlineMigrationOutcome> => {
   const run = async (work: (session: GatedTableSession) => Promise<void>) => {
     const statementTimeout = await readStatementTimeout(connection);
@@ -2090,7 +2077,6 @@ const runOnlineMaintenanceReindex = async ({
       return await tables.run({
         target: index,
         kind: "index_repair",
-        boundedMaintenance: bounded,
         work: async (session) => {
           const state = await readIndexState(session, index);
           if (state.type !== "present" || !state.isValid || !state.isReady) {

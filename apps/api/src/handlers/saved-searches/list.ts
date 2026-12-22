@@ -1,6 +1,7 @@
 import { Result } from "better-result";
-import { and, desc, eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 
+import { allOf } from "@/api/db/predicates";
 import { savedSearches } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -74,7 +75,7 @@ const listSavedSearches = createSafeRootHandler(
               savedSearchCursor.cursorValue.as("updated_at_cursor"),
           })
           .from(savedSearches)
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(desc(savedSearches.updatedAt), desc(savedSearches.id))
           .limit(limit + 1),
       ),

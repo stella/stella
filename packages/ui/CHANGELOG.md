@@ -1,5 +1,29 @@
 # @stll/ui
 
+## 0.125.1
+
+### Patch Changes
+
+- [#12028](https://github.com/stella/stella/pull/12028) [`f6527a1`](https://github.com/stella/stella/commit/f6527a13f9c13a114f9f297cadb886a83bbfeeed) Thanks [@dependabot](https://github.com/apps/dependabot)! - Update `lucide-react` to `1.93.0`.
+
+## 0.125.0
+
+### Minor Changes
+
+- [#12120](https://github.com/stella/stella/pull/12120) [`5dded1a`](https://github.com/stella/stella/commit/5dded1a20594eaab95ad63eee2273f665ea36951) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SkillIcon` draws a graduation cap, separate from the case-law book. `@stll/ui/icons` no longer exports the plain `GraduationCapIcon` and `BookOpenCheckIcon`; use `SkillIcon`.
+
+## 0.124.7
+
+### Patch Changes
+
+- [#12084](https://github.com/stella/stella/pull/12084) [`f0923fc`](https://github.com/stella/stella/commit/f0923fc874f4d8dab9cd47dc694cbcb0f7e55e70) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open an empty date picker at the nearest calendar boundary when today falls outside the allowed range. Keep keyboard focus on the same day.
+
+## 0.124.6
+
+### Patch Changes
+
+- [#11930](https://github.com/stella/stella/pull/11930) [`0dddcf5`](https://github.com/stella/stella/commit/0dddcf53dcfa86de14f0aea7669f355abf361ff0) Thanks [@dependabot](https://github.com/apps/dependabot)! - Refresh Lucide icons, drag autoscroll, and chat link parsing dependencies.
+
 ## 0.124.5
 
 ### Patch Changes

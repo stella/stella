@@ -334,6 +334,7 @@
     "searchLabel": "Buscar jurisprudencia",
     "searchPlaceholder": "Número de asunto, ECLI o palabras, p. ej. 22 Cdo 2653/2012",
     "searchStillSearching": "El servicio de búsqueda está ocupado. Seguimos buscando…",
+    "searchStopped": "La búsqueda se detuvo antes de terminar, por lo que puede haber resultados a los que no llegó. Pruebe con una búsqueda más acotada.",
     "searchUnavailable": {
       "description": "No se pudo acceder a la búsqueda de jurisprudencia. Tu consulta se conserva en la barra de direcciones; inténtalo de nuevo en un momento.",
       "title": "La búsqueda no está disponible temporalmente"
@@ -414,6 +415,7 @@
       "paragraphReference": "Párrafo {number}",
       "popularName": "Nombre popular",
       "portraitCredit": "Fuente de los retratos: {source}",
+      "precedentialStatus": "Valor precedencial",
       "provisionMentions": "{count, number}×",
       "provisionMentionsLabel": "{count, plural, one {# mención} other {# menciones} many {# menciones}}",
       "provisionsCited": "Disposiciones citadas",
@@ -1209,6 +1211,7 @@
       "redLinePlaceholder": "Redacción que nunca es aceptable",
       "referenceStandard": "De la referencia",
       "removeCheck": "Eliminar verificación",
+      "removeGuidance": "Eliminar instrucciones de revisión",
       "removeIdeal": "Eliminar la redacción ideal",
       "removeSource": "Quitar la fuente {documentName}",
       "reorderPosition": "Reordenar posición",
@@ -1604,7 +1607,6 @@
     "citingDecisionShowSnippet": "Mostrar el pasaje completo",
     "citingDecisionsCourtPlaceholder": "Todos los tribunales",
     "citingDecisionsFilterPlaceholder": "Filtrar las resoluciones cargadas",
-    "citingDecisionsNone": "Ninguna resolución cita todavía esta disposición.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {Se muestra # resolución} many {Se muestran # resoluciones} other {Se muestran # resoluciones}} (hasta las {limit} con más menciones de esta disposición).",
     "citingDecisionsSortCitations": "Menciones de esta disposición",
     "citingDecisionsSortDate": "Fecha de la resolución",

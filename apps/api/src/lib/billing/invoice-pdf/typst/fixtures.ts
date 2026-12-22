@@ -1,7 +1,7 @@
 import type { InvoiceLayout } from "@stll/api-contract";
+import { invoiceAmountDue } from "@stll/invoicing/payment-amounts";
 import { cents } from "@stll/money";
 
-import { invoiceAmountDue } from "../../invoice-payment-amounts";
 import type { RenderInvoicePdfOptions } from "../render-helpers";
 
 /** The amount due on an unpaid, uncredited document of this total. */

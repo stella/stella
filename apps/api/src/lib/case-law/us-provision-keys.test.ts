@@ -1,7 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citation-grammars";
+import * as identities from "@stll/legal-atlas/provision-key";
 import { US_CODE_READER_REVISION } from "@stll/legal-atlas/us-code-citations";
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
@@ -16,6 +17,7 @@ import {
 const OPINION = [
   "Plaintiff sued under 42 U.S.C. § 1983 and 42 U.S.C. §§ 2000e-2(a)(1), 2000e-5(b).",
   "The rule, 12 C.F.R. § 1026.18(c), and Treas. Reg. § 1.61-2(a)(4)(iii) do not apply.",
+  "Treas. Reg. § 1.401(k)-1(a)(1).",
   "Section 1915A of title 28, United States Code, and 28 U.S.C. § 1915A(b) do.",
   "See 42 U.S.C. §§ 1981-1983; 12 C.F.R. pt. 1026; 36 U.S.C. § 100101.",
   "Jurisdiction rests on 28 U.S.C. §§ 1331–32.",
@@ -23,10 +25,13 @@ const OPINION = [
 
 /** What each reader revision makes of the same opinion. */
 const READ_AT_REVISION = {
-  6: {
+  8: {
     keys: [
       "12 C.F.R. 1026.18|s1026.18",
       "12 C.F.R. 1026.18|s1026.18/c",
+      "26 C.F.R. 1.401(k)-1|s1.401(k)-1",
+      "26 C.F.R. 1.401(k)-1|s1.401(k)-1/a",
+      "26 C.F.R. 1.401(k)-1|s1.401(k)-1/a/1",
       "26 C.F.R. 1.61-2|s1.61-2",
       "26 C.F.R. 1.61-2|s1.61-2/a",
       "26 C.F.R. 1.61-2|s1.61-2/a/4",
@@ -272,4 +277,70 @@ test("ranges that would pass the bound on keys are all left at their ends", () =
     expandedRanges: 0,
     skippedRanges: 2,
   });
+});
+
+test("appendices never displace printed sections, deep paths or range interiors", () => {
+  const appendix = "12 CFR Supplement I to Part 1026.";
+  const sections = Array.from(
+    { length: US_CITATIONS_MAX_DISTINCT },
+    (_, i) => `42 U.S.C. § ${String(3000 + i)}.`,
+  );
+  for (const tail of ["42 U.S.C. §§ 1981-82.", "42 U.S.C. § 1983(a)(1).", ""]) {
+    const printed =
+      tail === ""
+        ? sections
+        : [...sections.slice(0, PROVISION_KEYS_MAX_COUNT - 3), tail];
+    const previous = usProvisionKeysOfTexts(printed);
+    expect(previous.keys).toHaveLength(PROVISION_KEYS_MAX_COUNT);
+    if (tail.includes("1981")) {
+      expect(previous.keys).toContain("42 U.S.C. 1981a|s1981a");
+    }
+    expect(
+      usProvisionKeysOfTexts([appendix, ...printed, appendix]),
+    ).toMatchObject({
+      keys: previous.keys,
+      dropped: previous.dropped + 1,
+      droppedCitations: 0,
+      expandedRanges: previous.expandedRanges,
+      skippedRanges: previous.skippedRanges,
+    });
+  }
+  const remaining = usProvisionKeysOfTexts([
+    appendix,
+    ...sections.slice(0, PROVISION_KEYS_MAX_COUNT - 1),
+    "10 CFR pt. 2, app. B.",
+  ]);
+  expect(remaining.keys).toContain('[12,"1026","Supplement I to Part 1026"]|');
+  expect(remaining.dropped).toBe(1);
+});
+
+test("the appendix budget is distinct, bounded and subordinate to sections", () => {
+  const cited = Array.from(
+    { length: US_CITATIONS_MAX_DISTINCT + 1 },
+    (_, i) => `14 CFR pt. ${String(i + 1)}, SFAR No. 118.`,
+  );
+  const result = usProvisionKeysOfTexts([...cited, "42 USC 1983."]);
+  expect(result.keys).toHaveLength(PROVISION_KEYS_MAX_COUNT);
+  expect(result.keys).toContain("42 U.S.C. 1983|s1983");
+  expect(result.keys).toContain(
+    '[14,"1","Special Federal Aviation Regulation No. 118"]|',
+  );
+  expect(result.droppedCitations).toBe(1);
+  expect(result.dropped).toBe(
+    US_CITATIONS_MAX_DISTINCT - PROVISION_KEYS_MAX_COUNT + 1,
+  );
+});
+
+test("one appendix printed repeatedly is minted once across editions", () => {
+  const mint = spyOn(identities, "appendixRefOf");
+  try {
+    const { keys } = usProvisionKeysOfTexts([
+      "12 CFR pt. 1026, Supp. I. ".repeat(10_000),
+      "12 CFR Supplement I to Part 1026.",
+    ]);
+    expect(keys).toEqual(['[12,"1026","Supplement I to Part 1026"]|']);
+    expect(mint).toHaveBeenCalledTimes(1);
+  } finally {
+    mint.mockRestore();
+  }
 });

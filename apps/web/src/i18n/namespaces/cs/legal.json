@@ -334,6 +334,7 @@
     "searchLabel": "Hledat v judikatuře",
     "searchPlaceholder": "Spisová značka, ECLI nebo slova, např. 22 Cdo 2653/2012",
     "searchStillSearching": "Vyhledávání je přetížené. Stále hledáme…",
+    "searchStopped": "Hledání se zastavilo dřív, než skončilo, takže mohou existovat výsledky, ke kterým se nedostalo. Zkuste užší hledání.",
     "searchUnavailable": {
       "description": "Vyhledávání v judikatuře se nepodařilo kontaktovat. Váš dotaz zůstává v adresním řádku, zkuste to prosím za chvíli znovu.",
       "title": "Vyhledávání je dočasně nedostupné"
@@ -414,6 +415,7 @@
       "paragraphReference": "Odstavec {number}",
       "popularName": "Populární název",
       "portraitCredit": "Zdroj portrétů: {source}",
+      "precedentialStatus": "Precedenční povaha",
       "provisionMentions": "{count, number}×",
       "provisionMentionsLabel": "{count, plural, one {# zmínka} few {# zmínky} other {# zmínek} many {# zmínky}}",
       "provisionsCited": "Dotčená ustanovení",
@@ -1209,6 +1211,7 @@
       "redLinePlaceholder": "Znění, které je vždy nepřijatelné",
       "referenceStandard": "Z reference",
       "removeCheck": "Odebrat kontrolu",
+      "removeGuidance": "Odebrat pokyny ke kontrole",
       "removeIdeal": "Odebrat ideální znění",
       "removeSource": "Odebrat zdroj {documentName}",
       "reorderPosition": "Přeuspořádat pozici",
@@ -1604,7 +1607,6 @@
     "citingDecisionShowSnippet": "Zobrazit celý úryvek",
     "citingDecisionsCourtPlaceholder": "Všechny soudy",
     "citingDecisionsFilterPlaceholder": "Filtrovat načtená rozhodnutí",
-    "citingDecisionsNone": "Toto ustanovení zatím necituje žádné rozhodnutí.",
     "citingDecisionsSnapshotCapped": "{count, plural, one {Zobrazeno # rozhodnutí} few {Zobrazena # rozhodnutí} many {Zobrazeno # rozhodnutí} other {Zobrazeno # rozhodnutí}} (nejvýše {limit} s nejvíce zmínkami tohoto ustanovení).",
     "citingDecisionsSortCitations": "Zmínky o tomto ustanovení",
     "citingDecisionsSortDate": "Datum rozhodnutí",

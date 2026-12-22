@@ -73,12 +73,13 @@ const entry = (
 const matchesFor = (
   index: ReturnType<typeof buildNameIndex>,
   query: string,
+  cutoff = 0,
 ) => {
   const result = matchNames({
     index,
     reading: nameReading(query, "person"),
     ceiling: Math.sqrt,
-    cutoff: 0,
+    cutoff,
     work: {
       remaining: Number.MAX_SAFE_INTEGER,
       exhausted: false,
@@ -310,6 +311,41 @@ describe("name matching (properties)", () => {
     },
     propertyTestTimeout(5000),
   );
+
+  test("a shared vocabulary retains both query spellings at the exhaustive score cutoff", () => {
+    assertProperty(
+      "a shared vocabulary retains both query spellings at the exhaustive score cutoff",
+      fc.property(
+        fc.array(fc.constantFrom("ba", "de", "lo", "ma", "re", "no"), {
+          minLength: 2,
+          maxLength: 5,
+        }),
+        fc.constantFrom("ks", "ph", "ts", "sh", "zh", "ch"),
+        (syllables, suffix) => {
+          const prefix = syllables.join("");
+          const listed = prefix + suffix.charAt(0);
+          const query = prefix + suffix;
+          for (const [name, search] of [
+            [listed, query],
+            [query, listed],
+          ] as const) {
+            const entries = [entry(name)];
+            const index = buildNameIndex(entries);
+            expect(index.sharedVocabulary).toBe(name === listed);
+            const expected =
+              bruteForceNameMatches(
+                runSteps(nameIndexSteps(entries)),
+                nameReading(search, "person"),
+              ).get(0) ?? panic("Expected one raw edit");
+            expect(
+              matchesFor(index, search, expected.score).get(0)?.score,
+            ).toBeCloseTo(expected.score, 12);
+          }
+        },
+      ),
+      { seed: propertySeed() },
+    );
+  });
 
   test(
     "initials-only queries remain unanchored",

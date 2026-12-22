@@ -121,27 +121,37 @@ test("valid queries complete within the static work bound at real edition cardin
   );
 }, 30_000);
 
-test("a tighter explicit work budget still reports exhaustion", () => {
-  const index = buildScreeningIndex([
-    {
-      version: { source: "eu", publishedAt: "2026-10-15", fileId: null },
-      entries: Array.from({ length: 128 }, (_, id) => listed(id)),
-    },
-  ]);
-  const query = { name: "Mohammed Ali" };
-  let spent = 0;
-  const complete = screen(index, query, {
-    cutoff: 0.8,
-    limit: index.entries.length,
-    onWork: (usage) => {
-      spent = usage.spent;
-    },
-  }).unwrap();
-  expect(complete.truncated).toBe(false);
-  expect(spent).toBeGreaterThan(1);
-  const limited = screen(index, query, { cutoff: 0.8, maxWork: spent - 1 });
-  expect(limited.isErr()).toBe(true);
-  if (limited.isErr()) {
-    expect(limited.error.code).toBe("work-limit");
-  }
-});
+test.each(["Mohammed Ali", "ع غ"])(
+  "a tighter explicit work budget reports exhaustion for %s",
+  (name) => {
+    const index = buildScreeningIndex([
+      {
+        version: { source: "eu", publishedAt: "2026-10-15", fileId: null },
+        entries: Array.from({ length: 128 }, (_, id) => listed(id)),
+      },
+    ]);
+    const query = { name };
+    let spent = 0;
+    const complete = screen(index, query, {
+      cutoff: 0.8,
+      limit: index.entries.length,
+      onWork: (usage) => {
+        spent = usage.spent;
+      },
+    }).unwrap();
+    expect(complete.truncated).toBe(false);
+    // Two tokens and one adjacent pair must be prepared even without postings.
+    expect(spent).toBeGreaterThanOrEqual(3);
+    const retry = screen(index, query, {
+      cutoff: 0.8,
+      limit: index.entries.length,
+      maxWork: spent,
+    }).unwrap();
+    expect(retry).toEqual(complete);
+    const limited = screen(index, query, { cutoff: 0.8, maxWork: spent - 1 });
+    expect(limited.isErr()).toBe(true);
+    if (limited.isErr()) {
+      expect(limited.error.code).toBe("work-limit");
+    }
+  },
+);

@@ -305,7 +305,7 @@ export const deleteLegacyTimerDraft = async ({
   ) {
     return;
   }
-  await tx
+  const [deleted] = await tx
     .delete(timeEntries)
     .where(
       and(
@@ -315,12 +315,16 @@ export const deleteLegacyTimerDraft = async ({
         eq(timeEntries.status, BILLING_STATUS.DRAFT),
         eq(timeEntries.source, TIME_ENTRY_SOURCE.TIMER),
       ),
-    );
+    )
+    .returning({ id: timeEntries.id, workspaceId: timeEntries.workspaceId });
+  if (!deleted) {
+    panic("Locked timer draft was not deleted");
+  }
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.DELETE,
     resourceType: AUDIT_RESOURCE_TYPE.TIME_ENTRY,
-    resourceId: entry.id,
-    workspaceId: entry.workspaceId,
+    resourceId: deleted.id,
+    workspaceId: deleted.workspaceId,
     changes: { migratedTimerId: { old: timerId, new: null } },
   });
 };

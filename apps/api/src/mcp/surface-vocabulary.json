@@ -37,10 +37,10 @@
       "time-entries.report.get.query.to": "the route's earlier name for dateTo, renamed with the route"
     },
     "connectBudgetCeilings": {
-      "modelVisibleTokens": 59580,
+      "modelVisibleTokens": 58777,
       "modelVisibleTools": 80,
       "perToolConnectCharacters": 8110,
-      "totalConnectCharacters": 156234
+      "totalConnectCharacters": 155579
     },
     "dateInputsThatAreNotACalendarDate": {
       "search_boe_legislation.date_from": "the publisher's YYYYMMDD, kept until this tool folds into search_legislation: a listed client already sends it",
@@ -914,6 +914,7 @@
       "request_id": "the request a feedback report is about",
       "resource_id": "an audit-log resource, read together with resource_type because the log spans every kind",
       "responsible_attorney_id": "the member responsible for a client",
+      "run_id": "a processing run, as returned by the tool that started it",
       "source_id": "a source: a playbook position's, or a case-law publisher's",
       "target_id": "what an annotation is on, read together with target_type (a decision or a statute)",
       "target_upload_id": "the staged file a comparison ends at",
@@ -983,6 +984,7 @@
       "originalInvoiceId": "the invoice a correction amends",
       "pdfFileId": "the stored PDF rendering of a file",
       "pieceId": "one cited piece of a decision's text",
+      "positionId": "the playbook position a review finding grades",
       "publisherId": "the publisher's own number for a law",
       "publisherRequestId": "the register's own number for one status request, which proves what it answered",
       "redlineVersionId": "the version a comparison saved its redline as",
@@ -990,7 +992,6 @@
       "reviewedDecisionId": "the decision an appeal reviewed",
       "reviewingDecisionId": "the decision that reviewed another on appeal",
       "ruleId": "the rule a citation's polarity was read by",
-      "runId": "one indexing or extraction run",
       "sellerProfileId": "the billing profile an invoice was issued from",
       "sourceDocumentId": "the publisher record a decision's text came from",
       "sourceEntryId": "one entry of a sanctions list",

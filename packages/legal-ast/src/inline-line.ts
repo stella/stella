@@ -1,3 +1,4 @@
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: only the sk-us parser calls rewriteInlineWhitespace, and its version is bumped; every other parser reaches only the unchanged helpers in this file.
 // parser-output-unchanged: moved unchanged from the ingestion parsers' shared-inlines so every parser layer can import it.
 /**
@@ -9,6 +10,8 @@
  * anywhere. These helpers keep the plain text and the tree on one axis: the
  * text is always `plainTextOf(inlines)`, before and after a cut.
  */
+
+import { pushEach } from "@stll/collections";
 
 import { type Inline, plainTextOf } from "./document-ast.js";
 import { hasInlineChildren } from "./inline.js";
@@ -79,7 +82,7 @@ const trimInlineWhitespace = (
     result.shift();
   }
 
-  kept.push(...result);
+  pushEach(kept, result);
   return edge === "start" ? kept : kept.toReversed();
 };
 

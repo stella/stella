@@ -1,3 +1,5 @@
+// parser-output-unchanged: only the post-store measurement sees the header evidence.
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: retain fetched PDF bodies and settle their raw pointers; parsing is unchanged.
 // parser-output-unchanged: document writes coordinate with source ownership; parsing is unchanged.
 // parser-output-unchanged: bound the deferred queue scan; fetch processing and parsing are unchanged.
@@ -203,17 +205,23 @@ export type PendingDocument = {
 
 const claimedPendingDocument = Symbol("claimedPendingDocument");
 
-type ClaimedPendingDocument = PendingDocument & {
-  readonly [claimedPendingDocument]: true;
-  readonly sourceHash: string | null;
-  readonly sourceRawS3Key: string | null;
-  readonly sourceRawContentType: string | null;
-  readonly sourceRaw: string | null;
-  readonly rawWriteWindow: RawSourceWriteWindow;
-  readonly attempts: number;
-  /** Settlement refuses once a decision merge ran after this claim. */
-  readonly mergeEpoch: bigint;
+type StoredDecisionHeader = {
+  readonly identifikacneCislo: string | null;
+  readonly judge: string | null;
 };
+
+type ClaimedPendingDocument = PendingDocument &
+  StoredDecisionHeader & {
+    readonly [claimedPendingDocument]: true;
+    readonly sourceHash: string | null;
+    readonly sourceRawS3Key: string | null;
+    readonly sourceRawContentType: string | null;
+    readonly sourceRaw: string | null;
+    readonly rawWriteWindow: RawSourceWriteWindow;
+    readonly attempts: number;
+    /** Settlement refuses once a decision merge ran after this claim. */
+    readonly mergeEpoch: bigint;
+  };
 
 /**
  * The gated download of one decision's PDF.
@@ -242,7 +250,8 @@ export type SkDocumentFetch = (
  * deadline or hold the store it follows.
  */
 export type SkDocumentRetentionCheck = (input: {
-  readonly decision: PendingDocument;
+  readonly decision: PendingDocument & StoredDecisionHeader;
+  readonly omittedMetadataRows: readonly string[];
   /** The PDF bytes the document was parsed from. */
   readonly pdfBytes: Uint8Array;
   readonly blocks: Block[];
@@ -734,7 +743,7 @@ const loadTier = async ({
       .select(PENDING_DOCUMENT_COLUMNS)
       .from(caseLawDecisions)
       .where(where)
-      .orderBy(...orderBy)
+      .orderBy(() => [...orderBy])
       .limit(limit),
   );
 
@@ -1533,6 +1542,10 @@ const claimDocumentFetchOwned = async ({
         )
         .returning({
           ...PENDING_DOCUMENT_COLUMNS,
+          identifikacneCislo: sql<
+            string | null
+          >`${caseLawDecisions.metadata} ->> 'identifikacneCislo'`,
+          judge: sql<string | null>`${caseLawDecisions.metadata} ->> 'judge'`,
           sourceHash: caseLawDecisions.sourceHash,
           sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
           sourceRawContentType: caseLawDecisions.sourceRawContentType,
@@ -1868,15 +1881,21 @@ const challengePageRefusal = (
     : undefined;
 };
 
+type ParsedDocument = {
+  type: "parsed";
+  document: BackfilledDocument | undefined;
+  omittedMetadataRows: readonly string[];
+};
+
 type ParseFetchedDocumentResult =
-  | { type: "parsed"; document: BackfilledDocument | undefined }
+  | ParsedDocument
   | { type: "failed"; error: unknown }
   | { type: "parked"; detail: string }
   /** The source moved mid-fetch, so these bytes judge nothing. */
   | { type: "superseded" };
 
 type ReadableDocumentParse =
-  | { type: "parsed"; document: BackfilledDocument | undefined }
+  | ParsedDocument
   | { type: "failed"; error: StoredCorpusValidationError }
   | { type: "unreadable"; error: unknown };
 
@@ -1886,8 +1905,12 @@ const parseReadableDocument = async (
   bytes: Uint8Array,
 ): Promise<ReadableDocumentParse> => {
   assertPdfBody(bytes);
+  let omittedMetadataRows: readonly string[] = [];
   const parsed = await Result.tryPromise({
-    try: async () => await parsePendingDocument(decision, bytes),
+    try: async () =>
+      await parsePendingDocument(decision, bytes, (rows) => {
+        omittedMetadataRows = rows;
+      }),
     catch: (error) => error,
   });
   if (Result.isError(parsed)) {
@@ -1898,7 +1921,7 @@ const parseReadableDocument = async (
   }
   return parsed.value.isErr()
     ? { type: "failed", error: parsed.value.error }
-    : { type: "parsed", document: parsed.value.value };
+    : { type: "parsed", document: parsed.value.value, omittedMetadataRows };
 };
 
 /**
@@ -2080,7 +2103,7 @@ const settleFetchedDocument = async ({
           };
     }
     case "absent":
-      return { type: "parsed", document: undefined };
+      return { type: "parsed", document: undefined, omittedMetadataRows: [] };
     case "refused":
       return {
         type: "settled",
@@ -2272,6 +2295,7 @@ const processClaimedDocument = async ({
   if (fetched.type === "document") {
     checkRetention({
       decision,
+      omittedMetadataRows: parsed.omittedMetadataRows,
       pdfBytes: fetched.bytes,
       blocks: document.documentAst.blocks,
     });

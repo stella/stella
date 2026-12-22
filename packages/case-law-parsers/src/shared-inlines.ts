@@ -1,4 +1,5 @@
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
+// parser-output-unchanged: pushEach moved to @stll/collections and preserves inline order.
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 // parser-output-unchanged: span styles are read only under the opt-in `parseSpanStyle` option, which only cz-nss passes and cz-nss bumps its own version; every other walk is unchanged.
 // parser-output-unchanged: note calls are read only under the opt-in `noteCall` option, which only us-courtlistener passes and us-courtlistener bumps its own version; every other walk is unchanged.
@@ -64,6 +65,7 @@ import {
   isExcludedHtmlTag,
   visibleHtmlText,
 } from "@stll/case-law-parsers/visible-html-text";
+import { pushEach } from "@stll/collections";
 import type * as cheerio from "@stll/html";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
 // parser-output-unchanged: imports the document AST from its package owner
@@ -195,16 +197,6 @@ const isSuperscriptElement = (
     superscriptClasses?.some((name) => element.hasClass(name)) === true);
 
 type InlinePageAnchor = Extract<Inline, { type: "page-anchor" }>;
-
-/**
- * Appends each inline in turn. A spread passes every item as a call argument,
- * and one element can unwrap into more inlines than a call takes.
- */
-const pushEach = (target: Inline[], items: readonly Inline[]): void => {
-  for (const item of items) {
-    target.push(item);
-  }
-};
 
 export const walkInlines = (
   $: cheerio.CheerioAPI,

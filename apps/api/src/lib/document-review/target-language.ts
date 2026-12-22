@@ -26,7 +26,7 @@ const detectorCodes = DOCUMENT_TRANSLATION_SOURCE_LANGUAGES.map(
   ({ detectorCode }) => detectorCode,
 );
 
-/** Best-effort backstop for review edits; translation providers do their own
+/** Best-effort detection for review prompts and edits; translation providers do their own
  * source-language inference and never call this heuristic. */
 const detectReviewLanguage = (
   rawText: string,
@@ -81,3 +81,21 @@ const displayNames = new Intl.DisplayNames(["en"], { type: "language" });
 export const languageDisplayName = (
   code: DocumentTranslationSourceLanguageCode,
 ): string => displayNames.of(code) ?? code;
+
+/** The reviewer reads each position in its author's language. Never infer
+ * that language from the contract being reviewed or from quoted passages. */
+export const reviewerLanguageLine = ({
+  guidance,
+  standard,
+}: {
+  guidance: string | undefined;
+  standard: string;
+}): string => {
+  const language = detectReviewLanguage(guidance?.trim() || standard);
+  if (language !== null) {
+    return `Reviewer language: ${languageDisplayName(language)}`;
+  }
+  return guidance?.trim()
+    ? "Reviewer language: use the language of this item's reviewer guidance."
+    : "Reviewer language: use the language of this item's playbook wording or issue heading.";
+};

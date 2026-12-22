@@ -20,6 +20,7 @@ import {
   canExpand,
   EXPANSION_LIMIT,
   graphElements,
+  isCitationFilterMiss,
   layoutGraph,
   POLARITY_DASH,
 } from "./model";
@@ -261,7 +262,7 @@ const expandDisabledReason = ({
   return t("citationExpansionLimitReached");
 };
 
-const CitationList = ({
+export const CitationList = ({
   model,
   busy,
 }: {
@@ -273,7 +274,7 @@ const CitationList = ({
   const byId = new Map(nodes.map((node) => [node.id, node]));
   return (
     <div data-testid="citation-list" className="space-y-3">
-      {edges.length === 0 && <p>{t("noResults")}</p>}
+      {isCitationFilterMiss(model) && <p>{t("noResults")}</p>}
       {edges.map((edge) => {
         const targetId = edge.direction === "cites" ? edge.target : edge.source;
         const node = byId.get(targetId) ?? panic("Citation list has no node");
@@ -488,5 +489,5 @@ const LocalizedApp = () => {
 const root = document.querySelector("#app");
 if (root !== null) {
   createRoot(root).render(<LocalizedApp />);
+  bridge.detached(bridge.connect(), "citationGraph.connect");
 }
-bridge.detached(bridge.connect(), "citationGraph.connect");

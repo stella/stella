@@ -9,6 +9,44 @@ import {
 } from "./invoice-document";
 
 describe("invoice document totals", () => {
+  test("checks measured lines before signing and snapshots their pricing", () => {
+    const measurement = {
+      quantity: "1.50",
+      unit: "h",
+      unitPriceMinor: cents(101),
+    };
+    const line = {
+      description: "Consultation",
+      measurement,
+      netAmountMinor: cents(152),
+      vatRateBps: 2100,
+      vatTreatment: "domestic_vat",
+    } as const;
+    const input = {
+      documentType: "credit_note",
+      advanceDeductions: [],
+      lines: [line],
+    } as const;
+    const credit = calculateDocumentTotals(input).unwrap();
+    expect(credit.lines.at(0)?.netAmountMinor).toBe(cents(-152));
+    const original = { ...measurement };
+    measurement.quantity = "2";
+    expect(credit.lines.at(0)?.measurement).toEqual(original);
+    expect(calculateDocumentTotals(input).isErr()).toBe(true);
+    for (const invalid of [
+      { ...original, unit: "  " },
+      { ...original, quantity: "1,5" },
+      { ...original, unitPriceMinor: cents(100) },
+    ]) {
+      expect(
+        calculateDocumentTotals({
+          ...input,
+          lines: [{ ...line, measurement: invalid }],
+        }).isErr(),
+      ).toBe(true);
+    }
+  });
+
   test("calculates Czech 21%, 12%, and 0% VAT rates", () => {
     const result = calculateDocumentTotals({
       documentType: "invoice",

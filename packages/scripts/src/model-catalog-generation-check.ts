@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import { FIRST_PARTY_MODEL_PROVIDERS } from "@stll/ai-catalog";
 import type { FirstPartyModelProvider } from "@stll/ai-catalog";
+import { pushEach } from "@stll/collections";
 import { Temporal } from "@stll/time";
 
 import { findNewerGenerationModels } from "./model-catalog-discovery";
@@ -40,7 +41,7 @@ const readUpstreamIds = (
     if (!isObject(providerValue) || !isObject(providerValue["models"])) {
       return panic(`models.dev snapshot is missing ${provider}.models`);
     }
-    result[provider].push(...Object.keys(providerValue["models"]));
+    pushEach(result[provider], Object.keys(providerValue["models"]));
   }
   return result;
 };

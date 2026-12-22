@@ -43,16 +43,16 @@ export const MODEL_RATES = {
   // models.dev: google:gemini-3.8-flash
   "gemini-3.8-flash": {
     kind: "flat",
-    inputPerMTok: 75_000,
-    outputPerMTok: 375_000,
-    cachedInputPerMTok: 7500,
+    inputPerMTok: 150_000,
+    outputPerMTok: 750_000,
+    cachedInputPerMTok: 15_000,
   },
   // models.dev: google:gemini-3.6-flash
   "gemini-3.6-flash": {
     kind: "flat",
-    inputPerMTok: 75_000,
-    outputPerMTok: 375_000,
-    cachedInputPerMTok: 7500,
+    inputPerMTok: 150_000,
+    outputPerMTok: 750_000,
+    cachedInputPerMTok: 15_000,
   },
   // models.dev: google:gemini-3.5-flash-lite
   "gemini-3.5-flash-lite": {
@@ -535,9 +535,9 @@ export const MODEL_RATES = {
   // models.dev: google:gemini-2.5-pro
   "gemini-2.5-pro": {
     kind: "flat",
-    inputPerMTok: 75_000,
-    outputPerMTok: 375_000,
-    cachedInputPerMTok: 7500,
+    inputPerMTok: 150_000,
+    outputPerMTok: 750_000,
+    cachedInputPerMTok: 15_000,
   },
   // models.dev: openai:gpt-4o-mini
   "gpt-4o-mini": {

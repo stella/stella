@@ -30,7 +30,7 @@ export const readCaseLawCitationsArgsSchema = nullAsAbsent(
     direction: v.pipe(
       v.picklist(CITATION_READ_DIRECTIONS),
       v.description(
-        "cites: decisions this decision cites; cited_by: its citers. Citing is not agreeing: both sides carry negative treatments.",
+        "Recorded citations: cites points to cited decisions, cited_by to citing decisions. Either may include negative treatment.",
       ),
     ),
     doctrine: v.optional(
@@ -73,7 +73,7 @@ export const readCaseLawCitationsArgsSchema = nullAsAbsent(
         v.minValue(LIMITS.mcpPageSizeMin),
         v.maxValue(LIMITS.caseLawDecisionCitationPageSize),
         v.description(
-          `Citations per page, at most ${LIMITS.caseLawDecisionCitationPageSize}.`,
+          `Recorded citations per page, at most ${LIMITS.caseLawDecisionCitationPageSize}.`,
         ),
       ),
       LIMITS.caseLawAgentCitationPageSizeDefault,

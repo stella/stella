@@ -1,7 +1,11 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
+import {
+  TimeoutError,
+  type WithTimeoutScheduler,
+} from "@stll/concurrency/with-timeout";
+import { classifyFailure } from "@stll/errors";
 import { ParameterStoreError, readParameter } from "@stll/parameter-store";
 
 import { envBase } from "@/api/env-base";
@@ -17,6 +21,8 @@ import { isLocalDevOpen, isLocalTestRun } from "@/api/runtime-mode";
 /** Metadata polling bounds grant propagation without adding work to requests. */
 const FEATURE_ACCESS_REFRESH_INTERVAL_MS = 60_000;
 const FEATURE_ACCESS_REFRESH_TIMEOUT_MS = 5000;
+/** Unreachable refreshes without a success between them that make an outage lasting. */
+export const FEATURE_ACCESS_SUSTAINED_FAILURES = 5;
 const FEATURE_ACCESS_REFRESH_FAILED_SINK = failureSink({
   event: "feature_access.refresh_failed",
   expected: [],
@@ -33,12 +39,29 @@ type FeatureAccessGrantSource = {
   readVersion: (signal: AbortSignal) => Promise<number>;
 };
 
+type UnreachableError = TimeoutError | ParameterStoreError;
+
+type RefreshFailure =
+  | { type: "refused"; error: unknown }
+  | { type: "unreachable"; error: UnreachableError }
+  | { type: "unreachable-sustained"; error: UnreachableError };
+
 type CreateFeatureAccessGrantsOwnerOptions = {
   initial: FeatureAccessGrantsState;
-  onRefreshFailure: (error: unknown) => void;
+  onRefreshFailure: (failure: RefreshFailure) => void;
   source: FeatureAccessGrantSource;
   scheduleTimeout?: WithTimeoutScheduler | undefined;
 };
+
+/**
+ * A refresh that ran out of its own deadline, or found the parameter store
+ * unreachable, keeps the last committed grants and is retried on the next
+ * tick. A refusal or a missing parameter keeps its default grade.
+ */
+const isUnreachable = (error: unknown): error is UnreachableError =>
+  TimeoutError.is(error) ||
+  (ParameterStoreError.is(error) &&
+    (error.reason === "timeout" || error.reason === "unavailable"));
 
 const isNewerParameterVersion = (
   candidate: number,
@@ -52,9 +75,27 @@ export const createFeatureAccessGrantsOwner = ({
   scheduleTimeout,
 }: CreateFeatureAccessGrantsOwnerOptions) => {
   let current = initial;
-  let failureReported = false;
+  let unreachableRefreshes = 0;
+  let refusalReported = false;
 
   const read = (): FeatureAccessGrantsState => current;
+  // Each kind of failure is reported once until a refresh succeeds. A lasting
+  // outage keeps revoked grants in force, so it is reported again as sustained.
+  const reportFailure = (error: unknown): void => {
+    if (!isUnreachable(error)) {
+      if (!refusalReported) {
+        refusalReported = true;
+        onRefreshFailure({ type: "refused", error });
+      }
+      return;
+    }
+    unreachableRefreshes += 1;
+    if (unreachableRefreshes === 1) {
+      onRefreshFailure({ type: "unreachable", error });
+    } else if (unreachableRefreshes === FEATURE_ACCESS_SUSTAINED_FAILURES) {
+      onRefreshFailure({ type: "unreachable-sustained", error });
+    }
+  };
   const refresh = async (): Promise<void> => {
     const refreshed = await Result.tryPromise({
       try: async () =>
@@ -82,13 +123,11 @@ export const createFeatureAccessGrantsOwner = ({
       catch: (error) => error,
     });
     if (refreshed.isErr()) {
-      if (!failureReported) {
-        failureReported = true;
-        onRefreshFailure(refreshed.error);
-      }
+      reportFailure(refreshed.error);
       return;
     }
-    failureReported = false;
+    unreachableRefreshes = 0;
+    refusalReported = false;
     if (refreshed.value === null) {
       return;
     }
@@ -196,13 +235,20 @@ export const startFeatureAccessGrantsRefresh = async ({
   }
   const owner = createFeatureAccessGrantsOwner({
     initial: featureAccessGrantsState,
-    onRefreshFailure: (error) => {
-      observeFailure(error, {
-        sink: FEATURE_ACCESS_REFRESH_FAILED_SINK,
-        ctx: ParameterStoreError.is(error)
-          ? { parameterStoreReason: error.reason }
-          : undefined,
-      });
+    onRefreshFailure: ({ type, error }) => {
+      observeFailure(
+        type === "refused"
+          ? error
+          : classifyFailure(error, "upstream_unavailable"),
+        {
+          sink: FEATURE_ACCESS_REFRESH_FAILED_SINK,
+          ctx: ParameterStoreError.is(error)
+            ? { parameterStoreReason: error.reason }
+            : undefined,
+          escalation:
+            type === "unreachable-sustained" ? "sustained" : undefined,
+        },
+      );
     },
     source: source ?? createSsmGrantSource(parameterName),
     scheduleTimeout,

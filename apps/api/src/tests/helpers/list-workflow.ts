@@ -110,15 +110,26 @@ const seedLists = async (
     others,
     lists,
     before: { lists: new Set(lists), events: [] },
-    context: (role: "intern" | "owner", compete?: () => Promise<unknown>) => ({
-      ...context(role, compete),
-      workspaceId,
-      featureAccessSnapshot: snapshots[role],
-      request: new Request(`https://example.test/v1/lists/${workspaceId}`, {
-        method: scenario === "create" ? "PUT" : "PATCH",
-      }),
-      route: "/v1/lists/:workspaceId",
-    }),
+    context: (
+      role: "intern" | "owner",
+      compete?: () => Promise<unknown>,
+      suffix: "" | "/sections" | "/columns" = "",
+    ) => {
+      const method = scenario === "create" ? "PUT" : "PATCH";
+      const request = new Request(
+        `https://example.test/v1/lists/${workspaceId}${suffix}`,
+        {
+          method: suffix === "" ? method : "POST",
+        },
+      );
+      return {
+        ...context(role, compete, request),
+        workspaceId,
+        params: { workspaceId },
+        featureAccessSnapshot: snapshots[role],
+        route: `/v1/lists/:workspaceId${suffix}`,
+      };
+    },
   };
 };
 

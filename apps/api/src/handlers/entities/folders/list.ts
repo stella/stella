@@ -1,10 +1,11 @@
 import { Result } from "better-result";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
 import { entityContextId } from "@/api/db/entity-feature-policies";
+import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { entities } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -63,11 +64,11 @@ const listFoldersHandler = async function* ({
         })
         .from(entities)
         .where(
-          and(
+          allOf([
             eq(entities.workspaceId, workspaceId),
             eq(entities.kind, "folder"),
             ...(cursorCondition ? [cursorCondition] : []),
-          ),
+          ]),
         )
         .orderBy(asc(entities.createdAt), asc(entities.id))
         .limit(limit + 1),

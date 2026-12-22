@@ -41,6 +41,7 @@
       "scripts/api-test-timeout-guard.test.ts"
     ],
     "Test oxlint plugins": [
+      ".gitmodules",
       ".oxlint-plugins/**",
       "oxlint*.ts",
       "scripts/**",
@@ -48,7 +49,8 @@
       "packages/scripts/src/child-exit-status.ts",
       "packages/scripts/src/git-tracked-paths.ts",
       "@stll/api",
-      "@stll/case-law-parsers"
+      "@stll/case-law-parsers",
+      "@stll/collections"
     ],
     "Route network manifest coverage": [
       "@stll/web",
@@ -78,6 +80,7 @@
     ],
     "Test remaining repository scripts": ["**"],
     "Test release image CI gate": [
+      ".gitmodules",
       ".github/actions/**",
       ".github/ci-checks/**",
       ".github/*.json",
@@ -92,6 +95,7 @@
       "apps/web/src/features/case-law/components/decision-table.tsx",
       "apps/web/src/routes/dev/-components/workspace-table-playground.tsx",
       "packages/collation/src/**",
+      "packages/collections/src/**",
       "packages/concurrency/src/**",
       "packages/portable-path/src/**",
       "packages/property-testing/src/**",
@@ -212,6 +216,7 @@
       "apps/api/drizzle/*/migration.sql"
     ],
     "Oxlint override union guard": [
+      ".gitmodules",
       "apps/api/src/lib/db/status-tables.gen.ts",
       "apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
       "apps/api/src/lib/safe-handler-factories.ts",
@@ -221,6 +226,7 @@
       "packages/case-law-parsers/src/**"
     ],
     "Oxlint rule decisions": [
+      ".gitmodules",
       "apps/api/src/lib/db/status-tables.gen.ts",
       "apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
       "apps/api/src/lib/safe-handler-factories.ts",
@@ -230,6 +236,7 @@
       ".oxlint-plugins/**"
     ],
     "Oxlint effective config": [
+      ".gitmodules",
       "apps/api/src/lib/db/status-tables.gen.ts",
       "apps/api/src/lib/lists/sanctions/monitoring-transition-identities.ts",
       "apps/api/src/lib/safe-handler-factories.ts",
@@ -283,6 +290,7 @@
       "@stll/errors"
     ],
     "Desktop Rust inputs": [
+      ".gitmodules",
       "apps/desktop/src-tauri/**/*.rs",
       "apps/desktop/rust-toolchain.toml",
       "turbo.json"
@@ -296,7 +304,8 @@
       "@stll/api",
       "@stll/sha256",
       "@stll/concurrency",
-      "@stll/case-law-parsers"
+      "@stll/case-law-parsers",
+      "@stll/collections"
     ],
     "Landing deploy scope": [
       "turbo.json",
@@ -348,7 +357,8 @@
       "scripts/**",
       ".oxlint-plugins/**",
       "bunfig.toml",
-      "@stll/case-law-parsers"
+      "@stll/case-law-parsers",
+      "@stll/collections"
     ],
     "Generated artifact formatting invariants": [
       "@stll/scripts",
@@ -356,11 +366,13 @@
       "scripts/**"
     ],
     "Schema introspection invariants": [
+      ".gitmodules",
       "@stll/api",
       "scripts/**",
       ".oxlint-plugins/**",
       "@stll/api-contract",
-      "@stll/case-law-parsers"
+      "@stll/case-law-parsers",
+      "@stll/collections"
     ],
     "Queue authority": ["**"],
     "Design token docs": [
@@ -390,6 +402,7 @@
       "bunfig.toml"
     ],
     "Suppression waiver ledger": [
+      ".gitmodules",
       "apps/*/src/**",
       "apps/*/scripts/**",
       "packages/*/src/**",
@@ -464,6 +477,7 @@
       "apps/api/src/dev/**",
       "packages/ui/src/styles/theme.css",
       "@stll/sha256",
+      "@stll/collections",
       "scripts/**",
       ".github/actions/**"
     ],
@@ -500,6 +514,7 @@
       "@stll/web",
       "@stll/ssr-kit",
       "@stll/ssr-testkit",
+      "@stll/collections",
       "scripts/**"
     ],
     "Check Docker source closure": ["**"],
@@ -589,7 +604,8 @@
       "docs/changelog/**",
       "@stll/sha256",
       "@stll/test-state",
-      "@stll/case-law-parsers"
+      "@stll/case-law-parsers",
+      "@stll/collections"
     ],
     "Test release queue history guard": [
       "scripts/check-release-queue-history*",
@@ -627,6 +643,7 @@
     ],
     "Test detect-desktop-release-changes script": ["scripts/**"],
     "Test route smoke change detector": [
+      ".gitmodules",
       "@stll/web",
       ".github/actions/**",
       "apps/api/scripts/seed-local-scripts.ts",
@@ -641,7 +658,8 @@
       "@stll/api",
       "@stll/sha256",
       "@stll/concurrency",
-      "@stll/case-law-parsers"
+      "@stll/case-law-parsers",
+      "@stll/collections"
     ],
     "Test geometry shard plan": [
       "@stll/web",
@@ -663,6 +681,7 @@
       "scripts/**"
     ],
     "Test CI workflow invariants": [
+      ".gitmodules",
       ".github/**",
       "scripts/**",
       "apps/api/scripts/seed-local-scripts.ts",
@@ -712,21 +731,25 @@
     "Typecheck cache contract": [
       ".github/workflows/ci.yml",
       "turbo.json",
-      "scripts/**"
+      "scripts/**",
+      "@stll/collections"
     ],
     "Test CI check partition": [
+      ".gitmodules",
       ".github/**",
       "scripts/**",
       "@stll/sha256",
       "@stll/api",
       "@stll/concurrency",
       "@stll/errors",
-      "@stll/case-law-parsers"
+      "@stll/case-law-parsers",
+      "@stll/collections"
     ],
     "Task result cache contract": [
       ".github/workflows/**",
       "turbo.json",
-      "scripts/**"
+      "scripts/**",
+      "@stll/collections"
     ],
     "Test install-free CI commands": [
       "apps/web/e2e/helpers/public-visitor-route-defs.ts",
@@ -751,6 +774,7 @@
       ".github/workflows/**",
       "scripts/**",
       "@stll/sha256",
+      "@stll/collections",
       "apps/web/e2e/marketing/captures.ts"
     ],
     "Test CLI contract changeset guard": [".changeset/**", "scripts/**"],
@@ -826,7 +850,8 @@
       "@stll/case-law-parsers",
       "@stll/case-law-adapters",
       "@stll/case-law-ingestion-core",
-      "@stll/docx-engine"
+      "@stll/docx-engine",
+      "@stll/collections"
     ],
     "Test projection-totality classification": [
       "@stll/api",
@@ -860,7 +885,8 @@
       "@stll/case-law-parsers",
       "@stll/case-law-adapters",
       "@stll/case-law-ingestion-core",
-      "@stll/docx-engine"
+      "@stll/docx-engine",
+      "@stll/collections"
     ],
     "Test aggregate inventories": [
       "scripts/**",
@@ -904,11 +930,63 @@
     "Select measured ratchet base from the target branch": ["**"],
     "Ratchet guard": ["**"],
     "Ratchet scanner invariants": ["**"],
-    "Web raw JSON API census self-test": ["@stll/web", "scripts/**"],
-    "Web raw JSON API census": ["@stll/web", "scripts/**"],
+    "Web raw JSON API census self-test": [
+      "@stll/web",
+      "@stll/collections",
+      "scripts/**"
+    ],
+    "Web raw JSON API census": ["@stll/web", "@stll/collections", "scripts/**"],
     "Test subject reachability census": ["**"],
     "Workflow evidence": ["**"],
     "Deployment feature guard": ["**"],
+    "Search page-end readers": [
+      "@stll/agent-engine",
+      "@stll/ai-catalog",
+      "@stll/api",
+      "@stll/api-contract",
+      "@stll/boe",
+      "@stll/brand",
+      "@stll/browser-page",
+      "@stll/business-registries",
+      "@stll/case-law-adapters",
+      "@stll/case-law-ingestion-core",
+      "@stll/case-law-parsers",
+      "@stll/chat-limits",
+      "@stll/collab",
+      "@stll/conditions",
+      "@stll/country-codes",
+      "@stll/decision-reader",
+      "@stll/desktop",
+      "@stll/docx-engine",
+      "@stll/docx-utils",
+      "@stll/errors",
+      "@stll/extension",
+      "@stll/infosoud",
+      "@stll/invoicing",
+      "@stll/landing",
+      "@stll/legal-ast",
+      "@stll/legal-atlas",
+      "@stll/legal-atlas-runner",
+      "@stll/legal-morphology",
+      "@stll/locales",
+      "@stll/mcp-apps",
+      "@stll/mobile",
+      "@stll/money",
+      "@stll/outlook",
+      "@stll/permissions",
+      "@stll/portable-path",
+      "@stll/scripts",
+      "@stll/skill-runner",
+      "@stll/skills",
+      "@stll/template-conditions",
+      "@stll/template-packs",
+      "@stll/transactional",
+      "@stll/ui",
+      "@stll/visual-preview",
+      "@stll/web",
+      "scripts/search-page-end-readers.ts",
+      "scripts/search-page-end-readers.test.ts"
+    ],
     "Processed-field backlog guard": ["@stll/api", "@stll/case-law-parsers"],
     "GitHub API command ownership": ["**"],
     "Tracked file sizes": ["**"],

@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { asc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -11,8 +11,10 @@ import {
   PROVISION_CITING_FILTER_LIMITS,
   PROVISION_CITING_SNAPSHOT_LIMIT,
 } from "@stll/api-contract/provision-citing-decisions";
+import { statuteCitationTracking } from "@stll/api-contract/statute-citation-tracking";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { allOf } from "@/api/db/predicates";
 import {
   caseLawProvisionCitations,
   caseLawSources,
@@ -272,7 +274,7 @@ export const citingDecisionsPageQuery = ({
         ),
     })
     .from(caseLawProvisionCitations)
-    .where(and(...conditions.links))
+    .where(allOf(conditions.links))
     // case_law_provision_citations_work_citing_idx (or its ELI twin) holds
     // every column read here, so one provision's subtree is read from the
     // index alone.
@@ -282,11 +284,11 @@ export const citingDecisionsPageQuery = ({
     // its limit; a limit here would cut candidates the decision conditions
     // have not yet judged.
     // oxlint-disable-next-line require-query-limit/require-query-limit -- the enclosing page query applies the limit; see SAFETY above
-    .orderBy(
+    .orderBy(() => [
       ...(sort === "citations" ? [sql`count(*)::integer DESC`] : []),
       sql`${decisionDateKeySql} DESC`,
       sql`${caseLawProvisionCitations.decisionId} DESC`,
-    )
+    ])
     .as("citing_decisions");
 
   // One group's decision, when the request admits it. A lateral read of one
@@ -320,10 +322,10 @@ export const citingDecisionsPageQuery = ({
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         eq(publishedCaseLawDecisions.id, citing.decisionId),
         ...conditions.decisions,
-      ),
+      ]),
     )
     // The id is the key, so this is at most one row; the limit also keeps
     // the read a per-group lookup the planner cannot fold into a join.
@@ -351,14 +353,14 @@ export const citingDecisionsPageQuery = ({
     })
     .from(citing)
     .innerJoinLateral(decision, sql`true`)
-    .orderBy(
+    .orderBy(() => [
       ...citingPageOrder(sort, {
         citationAuthority: decision.citationAuthority,
         mentionCount: citing.mentionCount,
         decisionDateKey: citing.decisionDateKey,
         decisionId: citing.decisionId,
       }),
-    )
+    ])
     .limit(limit + 1)
     .as("citing_decision_page");
 
@@ -377,11 +379,11 @@ export const citingDecisionsPageQuery = ({
     // The decision and the offset are the leading keys of the span index,
     // so the lookup reads only the mentions that start there.
     .where(
-      and(
+      allOf([
         eq(caseLawProvisionCitations.decisionId, page.decisionId),
         eq(caseLawProvisionCitations.spanStart, page.firstSpanStart),
         ...conditions.links,
-      ),
+      ]),
     )
     .orderBy(
       asc(caseLawProvisionCitations.spanStart),
@@ -430,7 +432,7 @@ export const citingDecisionsPageQuery = ({
     })
     .from(page)
     .innerJoinLateral(firstMention, sql`true`)
-    .orderBy(...citingPageOrder(sort, page))
+    .orderBy(() => [...citingPageOrder(sort, page)])
     .limit(limit + 1);
 };
 
@@ -470,6 +472,7 @@ export const citingJurisdictionScope = (country: string) => {
   if (country === "EU") {
     return {
       jurisdiction: "EU",
+      tracking: statuteCitationTracking("EU"),
       decisionCountryCondition: inArray(
         publishedCaseLawDecisions.country,
         PUBLIC_CASE_LAW_COUNTRIES,
@@ -482,6 +485,7 @@ export const citingJurisdictionScope = (country: string) => {
   }
   return {
     jurisdiction,
+    tracking: statuteCitationTracking(jurisdiction),
     decisionCountryCondition: eq(
       publishedCaseLawDecisions.country,
       jurisdiction,
@@ -645,6 +649,7 @@ export const listCitingDecisionsHandler = async (
           limit: PROVISION_CITING_SNAPSHOT_LIMIT,
         } as const)
       : null,
+    tracking: scope.tracking,
     items: page.items.map(
       ({ decisionDateCursor: _decisionDateCursor, ...item }) =>
         projectProvisionVersion(item),

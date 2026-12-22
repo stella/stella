@@ -29,6 +29,7 @@ import {
 } from "@/api/handlers/case-law/decisions/citation-graph";
 import type { DecisionCitationRow } from "@/api/handlers/case-law/decisions/citation-graph";
 import { readGatedDecisionCitations } from "@/api/handlers/case-law/decisions/citation-passages";
+import { citationSummaryResponse } from "@/api/handlers/case-law/decisions/summarize-citations";
 import { citationSummaryResponseSchema } from "@/api/handlers/case-law/public-response-schemas";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -48,7 +49,6 @@ import {
 } from "@/api/lib/case-law/polarity/consts";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
-import { projectResponseText } from "@/api/lib/search/project-response-text";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import {
@@ -106,9 +106,9 @@ const summaryOf = async (
   if (!("incoming" in result)) {
     throw new Error("expected a citation summary, got a status response");
   }
-  const projected = projectResponseText(result, citationSummaryResponseSchema);
+  const projected = citationSummaryResponse(result);
   expect(v.is(citationSummaryResponseSchema, projected)).toBe(true);
-  return projected;
+  return result;
 };
 
 const citationId = (value: number): SafeId<"caseLawCitation"> =>
@@ -435,6 +435,27 @@ test("treatment folds both unclassified spellings and passes the rest by name", 
   expect([...reachable].toSorted()).toEqual(
     [...CITATION_TREATMENTS].toSorted(),
   );
+});
+
+test("the HTTP summary omits zero treatments and keeps recorded counts", async () => {
+  const summary = await withSubject(
+    subjectId,
+    async (subject) => await summaryOf({ subject }),
+  );
+  const wire = citationSummaryResponse(summary);
+  const sparse = (counts: Record<string, number>) =>
+    Object.fromEntries(Object.entries(counts).filter(([, count]) => count > 0));
+  expect(wire.incoming).toEqual(sparse(summary.incoming));
+  expect(wire.outgoing).toEqual(sparse(summary.outgoing));
+  expect(wire.incomingByYear).toEqual(
+    summary.incomingByYear.map(({ year, ...counts }) => ({
+      year,
+      ...sparse(counts),
+    })),
+  );
+  expect(
+    v.is(citationSummaryResponseSchema, { ...wire, incoming: { negative: 0 } }),
+  ).toBe(false);
 });
 
 test("incoming pages carry treatment and the citing decision, and the rollup matches them", async () => {
@@ -1445,6 +1466,98 @@ test("exact empty projections report zero totals without falling back", async ()
     CITATION_TREATMENTS.map(() => 0),
   );
   expect(exact.incomingByYear).toEqual([]);
+  expect(exact.incomingTracking).toBe("partly_tracked");
+  expect(exact.outgoingTracking).toBe("partly_tracked");
+});
+
+test("an empty list and summary say when the country's citations are not tracked", async () => {
+  const untrackedId = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    caseNumber: "untracked-citation-graph",
+    country: "USA",
+    court: "Court",
+    courtId: "scotus",
+    id: untrackedId,
+    language: "en",
+    sourceId: openSourceId,
+  });
+  const countries = ["USA"];
+  const read = await withRedistributableSubject(
+    caseLawDb,
+    {
+      surface: "pages",
+      surfaceCountries: {
+        identity: countries,
+        pages: countries,
+        search: countries,
+      },
+    },
+    { kind: "id", id: untrackedId },
+    async (subject) => ({
+      summary: await summaryOf({ currentYear: 2026, subject }),
+      incoming: await listDecisionCitationsHandler({
+        subject,
+        query: { direction: "incoming" },
+      }),
+      outgoing: await listDecisionCitationsHandler({
+        subject,
+        query: { direction: "outgoing" },
+      }),
+    }),
+  );
+  expect(read?.summary).toMatchObject({
+    incomingTracking: "not_tracked",
+    outgoingTracking: "not_tracked",
+  });
+  for (const page of [read?.incoming, read?.outgoing]) {
+    expect(page).toMatchObject({ items: [], tracking: "not_tracked" });
+  }
+});
+
+test("a page names the courts it links only by ECLI, in its own direction", async () => {
+  const countries = ["CZE", "COE"];
+  const pagesOf = async (country: string) => {
+    const id = createSafeId<"caseLawDecision">();
+    await db.insert(caseLawDecisions).values({
+      caseNumber: `ecli-only-${country}`,
+      country,
+      court: "Court",
+      id,
+      language: "en",
+      sourceId: openSourceId,
+    });
+    return await withRedistributableSubject(
+      caseLawDb,
+      {
+        surface: "pages",
+        surfaceCountries: {
+          identity: countries,
+          pages: countries,
+          search: countries,
+        },
+      },
+      { kind: "id", id },
+      async (subject) => ({
+        incoming: await listDecisionCitationsHandler({
+          subject,
+          query: { direction: "incoming" },
+        }),
+        outgoing: await listDecisionCitationsHandler({
+          subject,
+          query: { direction: "outgoing" },
+        }),
+      }),
+    );
+  };
+  const czech = await pagesOf("CZE");
+  expect(czech?.outgoing).toMatchObject({ linkedOnlyByEcli: ["COE"] });
+  expect(czech?.incoming).toMatchObject({ linkedOnlyByEcli: [] });
+
+  const strasbourg = await pagesOf("COE");
+  expect(strasbourg?.outgoing).toMatchObject({ linkedOnlyByEcli: [] });
+  expect(strasbourg?.incoming).toMatchObject({
+    linkedOnlyByEcli: expect.arrayContaining(["CZE", "SVK"]),
+  });
 });
 
 test("exact totals follow source redistribution changes without rebuilding buckets", async () => {

@@ -21,6 +21,7 @@ import {
   type ContactType,
   parseContactImportMapping,
 } from "@stll/api-contract";
+import { maxOf } from "@stll/collections";
 import { isCountryCode } from "@stll/country-codes";
 import { normalizeUnicode } from "@stll/text-normalize";
 
@@ -614,7 +615,7 @@ export const parseContactImportDocument = (
     return boundedDocument(parseLabeledDocument(normalizedText));
   }
 
-  const bestScore = Math.max(...candidates.map(({ score }) => score));
+  const bestScore = maxOf(candidates.map(({ score }) => score));
   const bestCandidates = candidates.filter(({ score }) => score === bestScore);
   const selected = bestCandidates.at(0);
 

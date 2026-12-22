@@ -32,6 +32,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import { FULL_TEST_JOB_SHARDS } from "./api-test-shard-plan";
@@ -1002,6 +1003,12 @@ const jobPagesSchema = v.array(
 const ARTIFACT_PAGE_SIZE = 100;
 
 /**
+ * Artifacts expiring within this margin are left out: the scan step can run
+ * this long, and GitHub refuses to download an artifact once it has expired.
+ */
+const ARTIFACT_EXPIRY_MARGIN_MS = 30 * 60 * 1000;
+
+/**
  * GitHub reads the scan keeps in flight. Measured on a week's digests (1,729):
  * one at a time took 2.05 s each, eight in flight 0.33 s each.
  */
@@ -1042,6 +1049,7 @@ const artifactPagesSchema = v.array(
       v.object({
         expired: v.boolean(),
         created_at: v.string(),
+        expires_at: v.string(),
         workflow_run: v.nullable(
           v.object({ id: v.number(), head_sha: v.string() }),
         ),
@@ -1185,7 +1193,7 @@ const listCreatedRuns = async ({
       if (half.isErr()) {
         return half;
       }
-      runs.push(...half.value);
+      pushEach(runs, half.value);
     }
   }
   if (runs.length !== total) {
@@ -1229,8 +1237,9 @@ const listWorkflowRuns = async ({
       if (runs.isErr()) {
         return runs;
       }
-      workflowRuns.push(
-        ...runs.value.map((run) => ({
+      pushEach(
+        workflowRuns,
+        runs.value.map((run) => ({
           ...run,
           fullDepth: workflow !== CI_WORKFLOW,
         })),
@@ -1312,6 +1321,7 @@ export const collectEvidence = async ({
   workdir,
 }: CollectOptions): Promise<Result<Collected, GhCommandError>> => {
   const since = now.getTime() - HISTORY_WINDOW_DAYS * DAY_MS;
+  const expiryCutoff = now.getTime() + ARTIFACT_EXPIRY_MARGIN_MS;
   const listedRuns = await listWorkflowRuns({ gh, repository, now, since });
   if (listedRuns.isErr()) {
     return listedRuns;
@@ -1361,6 +1371,7 @@ export const collectEvidence = async ({
       const workflowRun = run === null ? undefined : runsById.get(run.id);
       if (
         artifact.expired ||
+        Date.parse(artifact.expires_at) <= expiryCutoff ||
         run === null ||
         workflowRun === undefined ||
         Date.parse(artifact.created_at) < since
@@ -1394,7 +1405,14 @@ export const collectEvidence = async ({
         "--dir",
         dir,
       ]);
-      return response.map((): Located => ({ ...source, dir }));
+      if (response.isErr()) {
+        return Result.err(
+          new GhCommandError({
+            message: `Failed to download ${name} for run ${runId}: ${response.error.message}`,
+          }),
+        );
+      }
+      return Result.ok({ ...source, dir });
     });
   };
 
@@ -1453,7 +1471,7 @@ export const collectEvidence = async ({
     if (reports.isErr()) {
       return reports;
     }
-    quarantineReports.push(...reports.value);
+    pushEach(quarantineReports, reports.value);
   }
   return Result.ok({
     evidence: {

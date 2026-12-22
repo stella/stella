@@ -12,7 +12,7 @@ testPostgresWriteWorkflow(
       async ({ context, primary, userId, entryCreate }) => {
         const input = (person: typeof userId | null) =>
           createTestHandlerContext<Parameters<typeof create.handler>[0]>({
-            ...context("POST", "owner", { rateTableId: primary.id }),
+            ...context("PUT", "owner", { rateTableId: primary.id }),
             params: { rateTableId: primary.id },
             body: {
               userId: person,
@@ -25,7 +25,8 @@ testPostgresWriteWorkflow(
         await verify({
           ...entryCreate,
           refused: input(null),
-          retry: input(userId),
+          retry: () => input(userId),
+          replay: "stored-response",
         });
       },
       "rate-cards",

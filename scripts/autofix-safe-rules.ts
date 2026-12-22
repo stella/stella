@@ -18,6 +18,8 @@ export const SAFE_AUTOFIX_RULES = {
     "Removes a final empty return with the same undefined result.",
   "eslint/prefer-numeric-literals":
     "Replaces literal parseInt calls with equivalent numeric literals.",
+  "no-spread-into-call/no-spread-into-call":
+    "Iterates a standalone append to a local array or uses declared collection helpers for unshadowed Math extrema and array appends.",
   "typescript/array-type": "Changes only erased array type spelling.",
   "typescript/dot-notation":
     "Uses type-checked equivalent constant property access.",

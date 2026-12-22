@@ -95,6 +95,10 @@ const MCP_TOOL_COVERAGE_EXEMPTIONS: Record<string, McpToolExemptionReason> = {
   prepare_file_comparison_from_links:
     MCP_TOOL_EXEMPTION_REASON.trackedPreExistingGap,
   open_file_comparison: MCP_TOOL_EXEMPTION_REASON.trackedPreExistingGap,
+  // tools.test.ts runs the database-backed wrong-matter and sibling checks
+  // in tests/helpers/mcp-document-review.ts through the wire validator.
+  run_document_review: MCP_TOOL_EXEMPTION_REASON.coveredInDedicatedSuite,
+  read_document_review: MCP_TOOL_EXEMPTION_REASON.coveredInDedicatedSuite,
   run_playbook: MCP_TOOL_EXEMPTION_REASON.trackedPreExistingGap,
   list_reader_annotations: MCP_TOOL_EXEMPTION_REASON.trackedPreExistingGap,
   create_reader_annotation: MCP_TOOL_EXEMPTION_REASON.trackedPreExistingGap,

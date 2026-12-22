@@ -23,6 +23,7 @@ import {
   APIError,
   apiFieldIssueMessage,
   isCancellation,
+  isUnconfirmedWriteError,
 } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { providerDiagnosticFromThrown } from "@/lib/errors/provider-diagnostic";
@@ -32,6 +33,16 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 
 import { notifySsoSignInRequired } from "./sso-sign-in-required";
 import { notifyTwoFactorSetupRequired } from "./two-factor-setup-required";
+
+/**
+ * Metadata of a mutation that reports each of its failures itself, with its
+ * own handler scope. The mutation cache leaves those failures to it.
+ */
+export const REPORTS_OWN_FAILURE = { failureReport: "mutation" } as const;
+
+export const reportsOwnFailure = (
+  meta: Readonly<Record<string, unknown>> | undefined,
+): boolean => meta?.["failureReport"] === REPORTS_OWN_FAILURE.failureReport;
 
 type UserErrorToastOptions = Omit<
   Parameters<typeof stellaToast.add>[0],
@@ -46,6 +57,11 @@ type UserErrorToastOptions = Omit<
 type WriteFailureOptions = UserErrorToastOptions & {
   /** A missing reply can mean a committed write. Avoid generic retry advice. */
   unconfirmedWriteMessage?: string;
+  /**
+   * Who sends the failure to telemetry. `"caller"` has already captured it
+   * under its own scope, so the toast only shows it.
+   */
+  reportedBy?: "toast" | "caller";
 };
 
 type ProblemToastOptions = Omit<
@@ -177,6 +193,7 @@ export const notifyUserError = <Cause>(
   {
     feature,
     occurrence,
+    reportedBy = "toast",
     routeTemplate,
     toastId,
     unconfirmedWriteMessage,
@@ -210,15 +227,15 @@ export const notifyUserError = <Cause>(
   // handlers; raw fetch and SDK errors also need to emit the same notice here.
   const refusal = actionAdmissionOutcome(error);
   const title =
-    unconfirmedWriteMessage !== undefined &&
-    APIError.is(error) &&
-    (error.transportKind === "network" || error.transportKind === "timeout")
+    unconfirmedWriteMessage !== undefined && isUnconfirmedWriteError(error)
       ? unconfirmedWriteMessage
       : userErrorFromThrown(error, fallback);
-  reportUserVisibleError(error, feature, routeTemplate, {
-    notice: refusal?.messageKey ?? title,
-    occurrence,
-  });
+  if (reportedBy === "toast") {
+    reportUserVisibleError(error, feature, routeTemplate, {
+      notice: refusal?.messageKey ?? title,
+      occurrence,
+    });
+  }
   if (refusal) {
     const t = getCoreTranslator();
     stellaToast.add({

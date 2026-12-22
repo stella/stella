@@ -15,7 +15,7 @@ type PathSegment = { key: string; each: boolean };
 
 const ARRAY_SUFFIX = "[]";
 
-const parseInputRefPath = (path: string): PathSegment[] =>
+export const parseInputRefPath = (path: string): PathSegment[] =>
   path
     .split(".")
     .map((part) =>

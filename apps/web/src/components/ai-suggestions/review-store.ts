@@ -40,6 +40,7 @@ export type ReviewSuggestionStatus =
  * truth for "what will actually happen" is `pendingOperation`.
  */
 export type ReviewSuggestionPreview =
+  | { type: "unverified"; before: string; after: string }
   | {
       type: "replaceInBlock";
       contextBefore: string;
@@ -175,6 +176,9 @@ export type ReviewSuggestion = {
    * original op spec.
    */
   pendingOperation: FolioAIEditOperation | null;
+  /** A multi-clause finding has one decision. Never offer its first edit alone. */
+  reviewBatch?: readonly FolioAIEditOperation[];
+  reviewPreviews?: readonly ReviewSuggestionPreview[];
   /**
    * The snapshot the AI saw when it generated this op. Stored per
    * batch (suggestions from the same tool call share the

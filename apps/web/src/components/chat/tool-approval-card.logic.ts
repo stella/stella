@@ -3,7 +3,11 @@ import {
   SHAREPOINT_REFUSAL_CODE,
   type SharepointRefusalCode,
 } from "@stll/api-contract/sharepoint";
-import { parseSuggestChangesInput } from "@stll/folio-agents";
+import {
+  type FOLIO_AGENT_TOOL_NAMES,
+  parseSuggestChangesInput,
+} from "@stll/folio-agents";
+import type { FolioAgentToolInputByName } from "@stll/folio-agents/tool-contract";
 import { FOLIO_DOCUMENT_OPERATION_TYPES } from "@stll/folio-core";
 import { slugify } from "@stll/text-normalize";
 
@@ -171,6 +175,9 @@ export type ProposedDocxEdit = {
   text: string | null;
 };
 
+export type ProposedDocxInput =
+  FolioAgentToolInputByName[typeof FOLIO_AGENT_TOOL_NAMES.suggestChanges];
+
 // Every type, whatever the surface allowed: the card only words the call.
 const DESCRIBABLE_OPERATIONS = {
   operationTypes: FOLIO_DOCUMENT_OPERATION_TYPES,
@@ -183,12 +190,20 @@ const DESCRIBABLE_OPERATIONS = {
  * rest; one it cannot read is left out (the card's count still includes it).
  */
 export const describeProposedDocxEdits = (
-  operations: readonly unknown[],
-): ProposedDocxEdit[] =>
-  operations.flatMap((raw) => {
+  input: ProposedDocxInput,
+): ProposedDocxEdit[] => {
+  // A version-pinned batch may omit per-block hashes. The preview only
+  // decodes that proposal. The reviewer checks the live version on apply.
+  const options = input.documentVersion
+    ? {
+        ...DESCRIBABLE_OPERATIONS,
+        documentVersion: { current: input.documentVersion },
+      }
+    : DESCRIBABLE_OPERATIONS;
+  return input.operations.flatMap((raw) => {
     const parsed = parseSuggestChangesInput(
-      { operations: [raw] },
-      DESCRIBABLE_OPERATIONS,
+      { ...input, operations: [raw] },
+      options,
     );
     const operation = parsed.ok ? parsed.operations.at(0) : undefined;
     if (operation === undefined) {
@@ -202,3 +217,4 @@ export const describeProposedDocxEdits = (
         : null;
     return [{ summary: summarizeOperation(operation), text }];
   });
+};

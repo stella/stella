@@ -7,6 +7,7 @@ import {
 } from "@stll/api-contract/case-law-jurisdictions";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import { readUsProvisionFilter } from "@/api/lib/case-law/us-provision-filter";
 import {
   corpusIndexGroupConfig,
   corpusIndexGroupContractForJurisdiction,
@@ -57,6 +58,7 @@ const CITING_PAYLOAD = {
     PAYLOAD.text,
     "The claim arises under 42 U.S.C. §§ 2000e-2(a)(1), (b) and 2000e-5(f)(1)(A)-(C).",
     "See 28 U.S.C. § 1915(e)(2)(B)(i), (ii); 20 C.F.R. § 404.1520(a)(4)(v), (g); Treas. Reg. § 1.401(k)-1(a)(4)(iii).",
+    "See 12 C.F.R. pt. 1026, Supp. I. 10 CFR pt. 2, app. B. 31 CFR ch. V, app. A. 14 CFR pt. 91, SFAR No. 108.",
     "Nothing follows from 5 U.S.C. § 552(b)(6), 100 Stat. 1234.",
   ].join("\n\n"),
   ast: null,
@@ -268,11 +270,11 @@ const FROZEN_CONTRACTS = {
       "01ad7f4e57a505dc5c8ac558fd98e40f5a7193251b0796d9719f2067c289fbe2",
   },
   case_law_v13: {
-    groups: "3f2718d86792a4e53e7ef8236d3a544a6bd3600e09bd907c3a79fee001013809",
+    groups: "60fabac78a4ddcb771e1116f33c90ea6db280bee70809b4ffb025a2151006b6b",
     fingerprints:
-      "101edc5cd59bcf7f48867e81726fb9fdeeeeb3448198b5a069906ac7325dac65",
+      "9244eeee0c191c7f122fb167dd1d5d27a453ee1829424ed9fc0349e442ac17fd",
     documents:
-      "045cafa765ed9064ad25e32ce12e37c2ae4ba241568b18b09c7ede62f0729631",
+      "325a8135695fbfd227a79af8093a5f281b0d5f200c95e6205615db9561e1bdd1",
   },
   legislation_v2: {
     groups: "42013b5f1ae0430d68165adf80e2094e438916f75ded71661bdaca7094180384",
@@ -329,13 +331,24 @@ test("the sampled decision of a group that reads its keys carries them on every 
     ({ jurisdiction }) => jurisdiction === "USA",
   );
   expect(samples).toHaveLength(1);
+  const appendixTerms = [
+    "12 CFR Supplement I to Part 1026",
+    "10 CFR Appendix B to Part 2",
+    "Appendix A to Chapter V, Title 31",
+    "14 CFR pt. 91, SFAR No. 108",
+  ].map((text) => {
+    const read = readUsProvisionFilter(text);
+    return read.type === "resolved" ? read.key : panic(text);
+  });
   for (const document of samples.flatMap(({ documents }) => documents)) {
     expect(document).toHaveProperty(
       "provision_keys",
       expect.arrayContaining([
         "42 U.S.C. 2000e-5|s2000e-5/f/1/C",
         "20 C.F.R. 404.1520|s404.1520/g",
+        "26 C.F.R. 1.401(k)-1|s1.401(k)-1/a/4/iii",
         "5 U.S.C. 552|s552/b/6",
+        ...appendixTerms,
       ]),
     );
   }

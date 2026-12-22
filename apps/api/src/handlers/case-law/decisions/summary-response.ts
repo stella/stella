@@ -42,7 +42,7 @@ export const decisionSummaryResponseSchema = v.object({
   decisionDate: nullableBoundedString(SUMMARY_TEXT_BYTES.decisionDate),
   decisionType: nullableBoundedString(SUMMARY_TEXT_BYTES.decisionType),
   headnote: decisionHeadnotePreviewSchema,
-  citationCount: v.number(),
+  citationCount: v.nullable(v.number()),
   publication: nullableBoundedString(SUMMARY_TEXT_BYTES.publication),
 } satisfies Record<keyof CaseLawDecisionSummary, v.GenericSchema>);
 

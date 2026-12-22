@@ -15,7 +15,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
-    "test": "bun test --isolate src",
+    "test": "bun test --isolate",
     "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/markdown-editor",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/markdown-editor"
@@ -23,7 +23,7 @@
   "dependencies": {
     "@neftaly/editcontext-polyfill": "^0.1.1",
     "@stll/ui": "workspace:*",
-    "@vscode/markdown-editor": "0.0.2-201",
+    "@vscode/markdown-editor": "0.0.2-204",
     "@vscode/observables": "0.1.1-0",
     "better-result": "catalog:",
     "katex": "^0.19.1"

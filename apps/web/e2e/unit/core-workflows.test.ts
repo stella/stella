@@ -141,6 +141,12 @@ test.each([
         response: { ok, url: () => `http://localhost/v1${path}/?cache=off` },
         value: undefined,
       }));
+      if (tag === CORE_WORKFLOW.template) {
+        await readDownload(async () => ({
+          ok,
+          body: async () => await Promise.resolve(Buffer.from("bytes")),
+        }));
+      }
       if (tag === CORE_WORKFLOW.template || tag === CORE_WORKFLOW.taskName) {
         navigate();
       }
@@ -197,6 +203,7 @@ test("a second matter's write cannot finish the first matter's visibility round 
       "update-matter",
       "matter",
     ]);
+    await change("one");
     await change("one");
     workflow.navigation({ ok, url: () => "http://localhost/app" });
   } finally {

@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -8,6 +8,7 @@ import type { PublicCountrySurface } from "@stll/api-contract/public-country-cap
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { mapWithConcurrency } from "@stll/concurrency";
 
+import { allOf } from "@/api/db/predicates";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { readProvision } from "@/api/handlers/legislation/provision-text";
 import {
@@ -199,7 +200,7 @@ export const readProvisionHistoryHandler = async ({
         legislationSources,
         eq(legislationSources.id, legislationDocuments.sourceId),
       )
-      .where(and(...conditions))
+      .where(allOf(conditions))
       .orderBy(
         sql`${versionSortKey(legislationDocuments.versionValidFrom)} desc`,
         sql`${legislationDocuments.id} desc`,

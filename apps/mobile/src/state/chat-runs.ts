@@ -7,6 +7,7 @@ import {
   CHAT_THREAD_PIN_STATE,
 } from "@stll/api-contract/chat-thread-state";
 import type { ChatActiveRunState } from "@stll/api-contract/chat-thread-state";
+import { pushEach } from "@stll/collections";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
@@ -140,7 +141,7 @@ export const listActiveChatRuns = async ({
       const page: RunsPage = yield* Result.await(
         readRunsPage({ cursor, fetch, source }),
       );
-      runs.push(...knownRuns(page.items));
+      pushEach(runs, knownRuns(page.items));
       cursor = page.nextCursor;
     } while (cursor !== null);
     return Result.ok(runs);

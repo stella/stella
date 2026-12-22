@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { numberFromString } from "@stll/api-contract/http-input";
 
 import { entityContextId } from "@/api/db/entity-feature-policies";
+import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { entities, fields } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -96,12 +97,12 @@ const listFilesHandler = async function* ({
           ),
         )
         .where(
-          and(
+          allOf([
             eq(entities.workspaceId, workspaceId),
             eq(entities.kind, "document"),
             ...(cursorCondition ? [cursorCondition] : []),
             ...(searchCondition ? [searchCondition] : []),
-          ),
+          ]),
         )
         .orderBy(asc(entities.createdAt), asc(entities.id), asc(fields.id))
         .limit(limit + 1),

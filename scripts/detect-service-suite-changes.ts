@@ -332,7 +332,9 @@ const walkLocalImports = ({
       if (resolved === undefined) {
         return `Unresolved service-suite import: ${file}: ${specifier}`;
       }
-      pending.push(...resolved);
+      for (const item of resolved) {
+        pending.push(item);
+      }
     }
   }
   return undefined;

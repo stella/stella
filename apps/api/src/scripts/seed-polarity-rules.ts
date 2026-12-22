@@ -1,4 +1,4 @@
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 /**
  * Load the hand-written polarity rules into `case_law_polarity_rules`.
  *
@@ -17,6 +17,7 @@ import path from "node:path";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 import { Temporal } from "@stll/time";
 
+import { anyOf } from "@/api/db/predicates";
 import { caseLawPolarityRules } from "@/api/db/schema";
 import { resetRetiredRuleVerdicts } from "@/api/handlers/case-law/polarity/rule-retirement";
 import {
@@ -75,8 +76,8 @@ await runScriptWithErrorOutput(async () => {
           .update(caseLawPolarityRules)
           .set({ source: RULE_SOURCE.RETIRED })
           .where(
-            or(
-              ...RETIRED_SEED_RULES.map((rule) =>
+            anyOf(
+              RETIRED_SEED_RULES.map((rule) =>
                 and(
                   eq(caseLawPolarityRules.pattern, rule.pattern),
                   eq(caseLawPolarityRules.language, rule.language),

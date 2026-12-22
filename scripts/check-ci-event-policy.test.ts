@@ -396,6 +396,36 @@ test("main-push workflows require a group and publishing never cancels a running
   }
 });
 
+test("independent main runs require run identity, no cancellation and read-only publishing permissions", () => {
+  const group = `\${{ github.workflow }}-run-\${{ github.run_id }}`;
+  const check = (key: string, cancel: boolean, contents: string) =>
+    checkCiEventPolicies({
+      workflows: {
+        "fixture.yml": {
+          on: { push: { branches: ["main"] } },
+          jobs: { analyze: { permissions: { contents } } },
+          concurrency: { group: key, "cancel-in-progress": cancel },
+        },
+      },
+      policy: {
+        jobs: { "fixture.yml/analyze": "main" },
+        pushMain: {
+          "fixture.yml": { role: "per-run-analysis", cancelInProgress: false },
+        },
+      },
+    });
+  expect(check(group, false, "read")).toEqual([]);
+  expect(
+    check(`\${{ github.workflow }}-\${{ github.ref }}`, false, "read"),
+  ).toContain("fixture.yml: main push group must identify workflow and run");
+  expect(check(group, true, "read")).toContain(
+    "fixture.yml: main push cancellation differs from its policy",
+  );
+  expect(check(group, false, "write")).toContain(
+    "fixture.yml: publishing must serialize main pushes",
+  );
+});
+
 test("analysis cancellation is pinned to main and tag-only workflows do not consume its policy", () => {
   const workflow = {
     on: { push: { branches: ["main"] } },

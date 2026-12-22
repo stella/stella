@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   E_SBIRKA_ANCHORS,
   MAGYAR_KOZLONY_ANCHORS,
+  PL_SEJM_ANCHORS,
   SLOV_LEX_ANCHORS,
   US_CODE_ANCHORS,
 } from "@stll/legal-ast/statute-anchor-scheme";
@@ -35,6 +36,7 @@ describe("statute anchor schemes", () => {
     expect(statuteAnchorSchemeFor("CZE")).toBe(E_SBIRKA_ANCHORS);
     expect(statuteAnchorSchemeFor("svk")).toBe(SLOV_LEX_ANCHORS);
     expect(statuteAnchorSchemeFor("Hun")).toBe(MAGYAR_KOZLONY_ANCHORS);
+    expect(statuteAnchorSchemeFor("pol")).toBe(PL_SEJM_ANCHORS);
     expect(statuteAnchorSchemeFor(" usa ")).toBe(US_CODE_ANCHORS);
   });
 
@@ -73,7 +75,7 @@ describe("statute anchor schemes", () => {
       GBR: { type: "flat" },
       HUN: { type: "nested", separator: "-" },
       ITA: { type: "flat" },
-      POL: { type: "flat" },
+      POL: { type: "nested", separator: "-" },
       SVK: { type: "nested", separator: "." },
       USA: { type: "nested", separator: "/" },
     });

@@ -8,6 +8,7 @@ import {
   chatThreads,
   CORRESPONDENCE_REVIEW_RESET_SETTING,
   invoiceAdvanceDeductions,
+  organizationSettings,
   userFiles,
   workspaces,
 } from "@/api/db/schema";
@@ -39,7 +40,8 @@ export const REVIEW_RESET_KEPT_TABLES = {
   audit_logs: "Audit trail: append-only, and it records the reset itself.",
   account_exports:
     "Account-owned export ledger: an organization audit archive belongs to the requesting account and keeps no reference to the organization.",
-  organization_settings: "Organization settings, not reviewer content.",
+  organization_settings:
+    "Keep operator settings. The sweep clears document designs and uploaded stationery separately.",
   sso_provider: "Sign-in configuration set by operators, not reviewer content.",
   organization_sso_policy:
     "Sign-in policy set by operators, not reviewer content.",
@@ -143,6 +145,7 @@ export const REVIEW_RESET_KEPT_TABLES = {
  * against the schema). Workspace-only tables go with their matter.
  */
 export const REVIEW_RESET_CLEARED_TABLES = [
+  "agent_skill_grants",
   "agent_skill_comments",
   "agent_skill_proposals",
   "agent_skill_resources",
@@ -234,6 +237,7 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "office_file_evidence",
   "organization_data_exports",
   "organization_groups", // Group memberships cascade with their group.
+  "organization_letterheads",
   "pending_uploads",
   "playbook_definition_versions",
   "playbook_definitions",
@@ -289,9 +293,18 @@ export const REVIEW_RESET_CLEARED_TABLES = [
  */
 export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_RESET_CLEARED_TABLES)[number][])[] =
   [
+    // Include all-skills grants, which have no individual skill to cascade from.
+    ["agent_skill_grants", "agent_skill_comments"],
     // Clear both independent anonymization lists in one owner statement.
     ["anonymization_allowlist_entries", "anonymization_blacklist_entries"],
     ["clipboard_pin_envelopes", "dictation_learned_fixes"],
+    // Independent document review rows share the owner scope. Delete the
+    // runs afterwards so their cascades cannot affect the per-table counts.
+    [
+      "document_review_findings",
+      "document_review_parties",
+      "document_review_reference_passages",
+    ],
     // A desktop's presence and its runner rows: device bookkeeping the owner
     // removes directly, with the runs' commands and events by cascade.
     [
@@ -492,6 +505,16 @@ export const sweepReviewOrganization = async (
   }
   // audit: skip - the reset sweep; the run's totals go to the system audit
   const removed = new Map<string, number>();
+  // Clear references before deleting the named letterheads and style sets.
+  await tx
+    .update(organizationSettings)
+    .set({
+      savedDesigns: [],
+      letterheadDocx: null,
+      letterheadRevision: Bun.randomUUIDv7(),
+      updatedAt: new Date(),
+    })
+    .where(eq(organizationSettings.organizationId, organizationId));
   // Chat attachments name no organization; their rows hold their threads
   // (`user_files.thread_id` restricts), and the storage census already
   // recorded their objects. The organization deletion removes them the same way.

@@ -1,3 +1,4 @@
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Relaying a typed fetch failure preserves the accepted listing and its item decoder.
 // parser-output-unchanged: The checked page reader preserves accepted listing items and their ordering.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -34,6 +35,11 @@ import type {
   SyncPage,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  type ItemBuildFailure,
+  itemBuildFailureOf,
+  type ItemRewalk,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { readBodyTextWithIdleDeadline } from "@stll/fetch/body-reader";
 
@@ -214,10 +220,22 @@ type PagePaginationOptions<TResponse> = PageWalkDeclaration & {
     signal?: AbortSignal,
   ) => Promise<
     | IngestionItem
-    | { type: "item_build_failed"; decision: IngestionResult | null }
+    | {
+        type: "item_build_failed";
+        /** The typed rejected input, or `null` when nothing was built. */
+        decision: IngestionResult | null;
+        failure: ItemBuildFailure;
+      }
     | { type: "unread"; item: UnreadListedItem }
     | null
   >;
+  /**
+   * The reconciliation slices whose walk lists a raw item again, or the
+   * source's next walk window when the item states nothing that names one. A
+   * `parseItem` that rejects names no identity, so this is what recovers the
+   * item once its page moves on.
+   */
+  rewalkOf: (item: unknown) => ItemRewalk;
   /**
    * Max parallel parseItem calls within a single page.
    * Defaults to 1 (serial). Raise for adapters whose
@@ -640,7 +658,7 @@ type ParsedPageItems = {
   decisions: IngestionResult[];
   supplements: DecisionSupplement[];
   unreadItems: UnreadListedItem[];
-  itemsSkipped: number;
+  itemBuildFailures: ItemBuildFailure[];
   processedThroughIndex: number;
 };
 
@@ -650,6 +668,7 @@ type ParsePageItemsOptions = {
   itemConcurrency?: number | undefined;
   page: number;
   parseItem: PagePaginationOptions<unknown>["parseItem"];
+  rewalkOf: PagePaginationOptions<unknown>["rewalkOf"];
   signal?: AbortSignal | undefined;
 };
 
@@ -659,12 +678,13 @@ const parsePageItems = async ({
   itemConcurrency,
   page,
   parseItem,
+  rewalkOf,
   signal,
 }: ParsePageItemsOptions): Promise<ParsedPageItems> => {
   const decisions: IngestionResult[] = [];
   const supplements: DecisionSupplement[] = [];
   const unreadItems: UnreadListedItem[] = [];
-  let itemsSkipped = 0;
+  const itemBuildFailures: ItemBuildFailure[] = [];
   let processedThroughIndex = 0;
   const chunkSize = Math.max(1, itemConcurrency ?? 1);
   // Complete chunks sequentially so an abort can rewind to the last durable
@@ -682,7 +702,7 @@ const parsePageItems = async ({
     if (signal?.aborted) {
       break;
     }
-    for (const result of results) {
+    for (const [index, result] of results.entries()) {
       if (result.status === "fulfilled") {
         const item = result.value;
         switch (item?.type) {
@@ -698,7 +718,7 @@ const parsePageItems = async ({
             unreadItems.push(item.item);
             break;
           case "item_build_failed":
-            itemsSkipped++;
+            itemBuildFailures.push(item.failure);
             if (item.decision !== null) {
               decisions.push(item.decision);
             }
@@ -710,18 +730,20 @@ const parsePageItems = async ({
       } else {
         // A poison item is isolated from the rest of the page. The skip is
         // counted and logged below so it remains operator-visible.
-        itemsSkipped++;
+        itemBuildFailures.push(
+          itemBuildFailureOf(result.reason, null, rewalkOf(chunk[index])),
+        );
       }
     }
     processedThroughIndex = i + chunk.length;
   }
-  if (itemsSkipped > 0) {
+  if (itemBuildFailures.length > 0) {
     getIngestionDiagnosticsSink().warn(
       "case_law.ingestion.page_items_skipped",
       {
         adapterKey,
         page,
-        skipped: itemsSkipped,
+        skipped: itemBuildFailures.length,
         total: items.length,
       },
     );
@@ -730,7 +752,7 @@ const parsePageItems = async ({
     decisions,
     supplements,
     unreadItems,
-    itemsSkipped,
+    itemBuildFailures,
     processedThroughIndex,
   };
 };
@@ -998,13 +1020,14 @@ export const createPagePaginatedFetch = <TResponse>(
           itemConcurrency: opts.itemConcurrency,
           page,
           parseItem: opts.parseItem,
+          rewalkOf: opts.rewalkOf,
           signal,
         });
         const {
           decisions,
           supplements,
           unreadItems,
-          itemsSkipped,
+          itemBuildFailures,
           processedThroughIndex,
         } = parsedItems;
 
@@ -1019,7 +1042,7 @@ export const createPagePaginatedFetch = <TResponse>(
             decisions: decisions.length,
             supplements: supplements.length,
             items: items.length,
-            skipped: itemsSkipped,
+            skipped: itemBuildFailures.length,
             totalMs,
             fetchMs,
             ...(total !== undefined ? { sourceTotal: total } : {}),
@@ -1091,14 +1114,7 @@ export const createPagePaginatedFetch = <TResponse>(
 
         return Result.ok({
           decisions,
-          ...(itemsSkipped === 0
-            ? {}
-            : {
-                itemBuildFailures: {
-                  type: "item_build_failed" as const,
-                  count: itemsSkipped,
-                },
-              }),
+          ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
           ...(supplements.length === 0 ? {} : { supplements }),
           ...(unreadItems.length === 0 ? {} : { unreadItems }),
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,

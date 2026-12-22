@@ -32,6 +32,7 @@ import { sha256Bytes as hashSha256Bytes } from "@stll/sha256/bun";
 
 import { env } from "@/api/env";
 import { routes } from "@/api/http/route";
+import { status } from "@/api/http/status";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { logger } from "@/api/lib/observability/logger";
 import { releaseLoadAllowed } from "@/api/lib/scheduler/release-load-deployment";
@@ -45,7 +46,7 @@ import {
   readReleaseLoadJobRuns,
 } from "@/api/lib/smoke-session/store";
 
-const notAvailable = () => new Response("Not available", { status: 404 });
+const notAvailable = () => status(404, "Not available");
 
 const isAuthorizedSmokeCaller = (headerSecret: string | null): boolean => {
   const configured = env.SMOKE_SESSION_SECRET;
@@ -71,7 +72,7 @@ const mintSession = defineEndpoint.public(
       new URL(request.url).searchParams.get("principal"),
     );
     if (principal === null) {
-      return new Response("Unknown smoke principal", { status: 400 });
+      return status(400, "Unknown smoke principal");
     }
 
     const smokeSession = await mintSmokeSession(principal);
@@ -127,7 +128,7 @@ const bringScheduledLoadJobsForward = defineEndpoint.public(
   },
 );
 
-const unknownJourney = () => new Response("Unknown journey", { status: 400 });
+const unknownJourney = () => status(400, "Unknown journey");
 
 /**
  * The scheduled jobs a deployed journey depends on
@@ -177,7 +178,7 @@ const readJourneyPrerequisiteJobs = defineEndpoint.public(
     }
     const since = new Date(params.get("since") ?? "");
     if (Number.isNaN(since.getTime())) {
-      return new Response("since must be an ISO timestamp", { status: 400 });
+      return status(400, "since must be an ISO timestamp");
     }
     return { prerequisites: await readJourneyPrerequisites(journey, since) };
   },

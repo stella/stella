@@ -37,6 +37,8 @@ import { panic } from "better-result";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 import { assertOfflineCheckPreload } from "./offline-check-startup.ts";
 import { flattenWorkflowSteps } from "./workflow-steps.ts";
 
@@ -681,7 +683,7 @@ const stepCommands = (step: unknown, seen: Set<string>): string[] => {
   if (typeof uses === "string" && !seen.has(uses)) {
     seen.add(uses);
     for (const nested of localActionSteps(uses)) {
-      commands.push(...stepCommands(nested, seen));
+      pushEach(commands, stepCommands(nested, seen));
     }
   }
   return commands;

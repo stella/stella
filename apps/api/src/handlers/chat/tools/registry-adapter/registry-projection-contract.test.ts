@@ -45,9 +45,14 @@ import { env } from "@/api/env";
 import type { readGatedDecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { readGatedDecisionCitations } from "@/api/handlers/case-law/decisions/citation-passages";
 import type { readGatedDecisionWithDocument } from "@/api/handlers/case-law/decisions/get-deferred-document";
-import type { CaseLawSearchHandlerAnswer } from "@/api/handlers/case-law/decisions/search";
+import type {
+  CaseLawSearchHandlerAnswer,
+  searchDecisionsHandler,
+} from "@/api/handlers/case-law/decisions/search";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { CHAT_READ_SCRIPT_POLICY } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
+import type { readLegislationProvisionVersions } from "@/api/handlers/legislation/provision-versions";
+import type { searchLegislationHandler } from "@/api/handlers/legislation/search";
 import type { readWorkspaceHandler } from "@/api/handlers/workspaces/get";
 import type { readOverviewHandler } from "@/api/handlers/workspaces/read-overview";
 import type { readWorkspaceContactsHandler } from "@/api/handlers/workspaces/workspace-contacts-read";
@@ -68,7 +73,9 @@ import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import { FILE_DELIVERY_TEXT_MAX_BYTES } from "@/api/lib/file-delivery/text";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import type { readVersionBlocks } from "@/api/lib/legal-search/legislation-version-blocks";
+import type { LegalSearchDefaultProjection } from "@/api/lib/legal-search/search-projection";
 import {
   SOFT_LAW_DOCUMENT_CLASS,
   SOFT_LAW_NATURE_NOTICE,
@@ -98,6 +105,7 @@ import {
   reformatTemplateFixture,
 } from "@/api/tests/helpers/reformat-docx-fixtures";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
+import type { SearchHandlerFixture } from "@/api/tests/helpers/search-handler-fixture";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { savepointDouble } from "@/api/tests/helpers/test-transaction";
@@ -150,13 +158,23 @@ const readWorkspaceContactsHandlerMock = mock();
 const readWorkspaceMembersHandlerMock = mock();
 const describeStoredTemplateMock = mock();
 const searchProviderSearchMock = mock();
-const searchDecisionsHandlerMock = mock();
+const searchDecisionsHandlerMock =
+  mock<
+    SearchHandlerFixture<
+      typeof searchDecisionsHandler<LegalSearchDefaultProjection>
+    >
+  >();
 const readCaseLawCoverageHandlerMock = mock();
 const readGatedDecisionWithDocumentMock = mock();
 const readGatedDecisionCitationsMock = mock();
 const readGatedDecisionCitationDigestMock = mock();
 const withRedistributableSubjectMock = mock();
-const searchLegislationHandlerMock = mock();
+const searchLegislationHandlerMock =
+  mock<
+    SearchHandlerFixture<
+      typeof searchLegislationHandler<LegalSearchDefaultProjection>
+    >
+  >();
 const searchServedSoftLawMock = mock();
 const readServedSoftLawMock = mock();
 const resolveStatuteExpressionMock = mock();
@@ -164,7 +182,8 @@ const resolveStatuteWorkVersionMock = mock();
 const readPublicLegislationHandlerMock = mock();
 const listStatuteVersionsHandlerMock = mock();
 const readProvisionHistoryHandlerMock = mock();
-const readLegislationProvisionVersionsMock = mock();
+const readLegislationProvisionVersionsMock =
+  mock<typeof readLegislationProvisionVersions>();
 const readVersionBlocksMock = mock<typeof readVersionBlocks>();
 const searchConsolidatedLegislationMock = mock();
 const getLawTextBlockMock = mock();
@@ -310,14 +329,18 @@ const buildContext = (tx: ScriptedReads): AuthorizedMcpRequestContext => {
         readWorkspaceMembersHandler: readWorkspaceMembersHandlerMock,
         describeStoredTemplate: describeStoredTemplateMock,
         getSearchReader: () => asTestRaw({ search: searchProviderSearchMock }),
-        searchDecisionsHandler: searchDecisionsHandlerMock,
+        searchDecisionsHandler: asTestRaw<typeof searchDecisionsHandler>(
+          searchDecisionsHandlerMock,
+        ),
         readCaseLawCoverageHandler: readCaseLawCoverageHandlerMock,
         readGatedDecisionWithDocument: readGatedDecisionWithDocumentMock,
         readGatedDecisionCitations: readGatedDecisionCitationsMock,
         readDecisionReviews: async ({ decisionIds }) =>
           new Map(decisionIds.map((id) => [id, noDecisionReviewFound()])),
         readGatedDecisionCitationDigest: readGatedDecisionCitationDigestMock,
-        searchLegislationHandler: searchLegislationHandlerMock,
+        searchLegislationHandler: asTestRaw<typeof searchLegislationHandler>(
+          searchLegislationHandlerMock,
+        ),
         searchServedSoftLaw: searchServedSoftLawMock,
         readServedSoftLaw: readServedSoftLawMock,
         resolveStatuteExpression: resolveStatuteExpressionMock,
@@ -409,7 +432,7 @@ const recordOutboundFetches = async <TResult>(
  */
 const statuteDocumentFixture = (documentId: string) => ({
   wordingCheck: "dated_wording",
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
   id: documentId,
   eli: "/eli/cz/sb/2012/89",
   slug: "89-2012-sb-obcansky-zakonik",
@@ -432,7 +455,11 @@ const statuteDocumentFixture = (documentId: string) => ({
   documentUrl: null,
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   updatedAt: new Date("2026-01-01T00:00:00.000Z"),
-  citationCaseCount: 0,
+  citedBy: {
+    status: "counted" as const,
+    count: 0,
+    tracking: "partly_tracked" as const,
+  },
   allowsDerivedAi: true,
   documentAst: {
     blocks: provisionBlocksFixture(),
@@ -645,8 +672,8 @@ const storedDecisionFixture = () =>
       id: toSafeId<"caseLawSource">(uid(59)),
       name: "NS ČR",
       adapterKey: "cz-ns",
-      allowsDerivedAi: true,
     },
+    aiUse: { text: true, publisherFields: true },
     // GUID-bearing publisher URLs; see the statute fixture above.
     sourceUrl: `https://example.test/decision/${uid(93)}`,
     sourceAttributionUrl: `https://example.test/decision/${uid(94)}`,
@@ -1545,6 +1572,50 @@ const CONTRACT_CORPUS = {
       expectRefPaths: [],
     },
   ],
+  read_document_review: [
+    {
+      mode: "running review",
+      buildArgs: (registry) => ({
+        matter_id: matterRef(registry),
+        document_id: entityRef(registry, uid(16)),
+        run_id: uid(62),
+      }),
+      tx: () => ({
+        select: selectQueue([
+          [
+            {
+              id: uid(62),
+              entityId: uid(16),
+              status: "running",
+              executor: "worker",
+              errorCode: null,
+              total: 1,
+              completed: 0,
+              createdAt: new Date("2026-01-01"),
+              startedAt: new Date("2026-01-01"),
+              finishedAt: null,
+              basis: {
+                references: [],
+                playbook: {
+                  definitionId: null,
+                  versionId: null,
+                  provenance: "ephemeral",
+                  definitionSnapshot: {
+                    name: "Contract",
+                    scope: null,
+                    positions: { items: [{ id: uid(55), sources: [] }] },
+                  },
+                },
+              },
+            },
+          ],
+          [],
+        ]),
+      }),
+      expectRefPaths: ["matterId", "documentId"],
+      expectPayloadContains: ["running", uid(62)],
+    },
+  ],
   list_playbooks: [
     {
       mode: "list",
@@ -2223,6 +2294,8 @@ const CONTRACT_CORPUS = {
               status: "bounded",
               capped: { incoming: false, outgoing: false },
             },
+            incomingTracking: "partly_tracked",
+            outgoingTracking: "partly_tracked",
             incomingByYear: [],
           },
           topCiting: {
@@ -2266,6 +2339,8 @@ const CONTRACT_CORPUS = {
           type: "page",
           decisionId: toSafeId<"caseLawDecision">(uid(54)),
           page: {
+            tracking: "partly_tracked",
+            linkedOnlyByEcli: [],
             doctrineAvailability: "available",
             items: [
               {
@@ -2453,7 +2528,7 @@ const CONTRACT_CORPUS = {
         const decision = storedDecisionFixture();
         readGatedDecisionWithDocumentMock.mockResolvedValue({
           ...decision,
-          source: { ...decision.source, allowsDerivedAi: false },
+          aiUse: { text: false, publisherFields: false },
         });
       },
       expectRefPaths: [],
@@ -2466,9 +2541,11 @@ const CONTRACT_CORPUS = {
     setup: () => {
       searchLegislationHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         items: [
           {
             documentId: uid(70),
+            slug: null,
             eli: "/eli/cz/sb/2012/89",
             title: "89/2012 Sb., občanský zákoník",
             country: "CZE",
@@ -2641,6 +2718,7 @@ const CONTRACT_CORPUS = {
               expressionKind: "consolidation" as const,
               windowDisposition: "effective" as const,
               windowDispositionBasis: null,
+              amendedBy: AMENDMENTS_NOT_TRACKED,
             },
           ],
           nextCursor: null,
@@ -2669,11 +2747,12 @@ const CONTRACT_CORPUS = {
             eli: "/eli/cz/sb/2012/89",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
-            documentStatus: "current" as const,
-            expressionKind: "consolidation" as const,
-            windowDisposition: "effective" as const,
+            documentStatus: "current",
+            expressionKind: "consolidation",
+            windowDisposition: "effective",
             windowDispositionBasis: null,
             country: "CZE",
+            language: "cs",
             slug: "89-2012-sb-obcansky-zakonik",
             sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
             allowsDerivedAi: true,
@@ -3358,8 +3437,8 @@ describe("decision text in chat projection", () => {
         id: toSafeId<"caseLawSource">(uid(59)),
         name: "NS ČR",
         adapterKey: "cz-ns",
-        allowsDerivedAi: true,
       },
+      aiUse: { text: true, publisherFields: true },
       sourceUrl: "https://example.test/decision/source",
       sourceAttributionUrl: "https://example.test/decision/attribution",
       sourceLanguages: null,
@@ -3380,6 +3459,8 @@ describe("decision text in chat projection", () => {
         incoming: noCitations,
         outgoing: noCitations,
         precision: { status: "exact" },
+        incomingTracking: "partly_tracked",
+        outgoingTracking: "partly_tracked",
         incomingByYear: [],
       },
       topCiting: { precision: "exact", items: [] },

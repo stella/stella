@@ -1,9 +1,11 @@
-// Hands the server the client chunks of each boot chain module
-// (src/boot/chain-preloads.ts), so the document head can link them and
-// they download beside the entry instead of one after another.
 import { panic } from "better-result";
 import path from "node:path";
 import type { Plugin } from "vite";
+
+// Hands the server the client chunks of each boot chain module
+// (src/boot/chain-preloads.ts), so the document head can link them and
+// they download beside the entry instead of one after another.
+import { pushEach } from "@stll/collections";
 
 import type {
   BootChainModule,
@@ -44,7 +46,7 @@ const staticClosure = (
       const chunk =
         chunks.get(fileName) ??
         panic(`The client build imports ${fileName}, which it did not emit`);
-      pending.push(...chunk.imports);
+      pushEach(pending, chunk.imports);
     }
   }
   return reached;

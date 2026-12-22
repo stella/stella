@@ -1,0 +1,82 @@
+--- a/pdf/doc.rs
++++ b/pdf/doc.rs
+@@ -53,6 +53,8 @@
+ /// Cloning is cheap: sources are shared, the overlay holds only what changed.
+ #[derive(Clone)]
+ pub struct EditDoc {
++    /// A replayed desktop signing request must reproduce its trailer bytes.
++    pub signing_id: Option<[u8; 16]>,
+     pub(crate) sources: Vec<Arc<Source>>,
+     history: Vec<Op>,
+     redo: Vec<(Op, u64)>,
+@@ -252,15 +254,22 @@
+ }
+ 
+ impl EditDoc {
++    fn revision_id(&self) -> Result<Vec<u8>> {
++        match self.signing_id {
++            Some(id) => Ok(id.to_vec()),
++            None => random_id(),
++        }
++    }
++
+     pub fn open(source: Arc<Source>) -> EditDoc {
+-        let mut d = EditDoc { sources: vec![source], history: vec![], redo: vec![], marks: vec![], next_mark: 0, st: State::default(), initial: None, rev: 0, unrecorded: false, faces: Default::default() };
++        let mut d = EditDoc { signing_id: None, sources: vec![source], history: vec![], redo: vec![], marks: vec![], next_mark: 0, st: State::default(), initial: None, rev: 0, unrecorded: false, faces: Default::default() };
+         d.st = d.fresh_state();
+         d
+     }
+ 
+     /// A document with no source (built from new objects only).
+     pub fn blank() -> EditDoc {
+-        EditDoc { sources: vec![], history: vec![], redo: vec![], marks: vec![], next_mark: 0, st: State::default(), initial: None, rev: 0, unrecorded: false, faces: Default::default() }
++        EditDoc { signing_id: None, sources: vec![], history: vec![], redo: vec![], marks: vec![], next_mark: 0, st: State::default(), initial: None, rev: 0, unrecorded: false, faces: Default::default() }
+     }
+ 
+     /// Record the current state as the replay baseline for undo on a generated document.
+@@ -427,6 +436,7 @@
+ 
+     fn replay_from(&self, st: State, ops: &[Op]) -> Result<(State, Vec<Arc<Source>>)> {
+         let mut tmp = EditDoc {
++            signing_id: self.signing_id,
+             sources: self.sources.clone(),
+             history: Vec::new(),
+             redo: Vec::new(),
+@@ -1258,7 +1268,7 @@
+         if let Some(id) = &base.trailer.id
+             && let Some(first) = id.first()
+         {
+-            t.set("ID", Obj::Array(vec![Obj::Str(first.clone()), Obj::Str(random_id()?)]));
++            t.set("ID", Obj::Array(vec![Obj::Str(first.clone()), Obj::Str(self.revision_id()?)]));
+         }
+         t.set("Prev", Obj::Int(base.trailer.startxref.unwrap_or(0) as i64));
+         let next = m.next;
+@@ -1390,7 +1400,7 @@
+         // A new document's ID: random, or the save fails.
+         let id0: Vec<u8> = match base.and_then(|b| b.trailer.id.as_ref()).and_then(|i| i.first().cloned()) {
+             Some(id) => id,
+-            None => random_id()?,
++            None => self.revision_id()?,
+         };
+         let crypt = o.encrypt.as_ref().map(Encryptor::new).transpose()?;
+         let mut version = self.sources.iter().map(|s| s.version()).max().unwrap_or_else(|| "1.7".into());
+@@ -1520,7 +1530,7 @@
+             t.set("Encrypt", fixed(next, 0));
+             next += 1;
+         }
+-        t.set("ID", Obj::Array(vec![Obj::Str(id0), Obj::Str(random_id()?)]));
++        t.set("ID", Obj::Array(vec![Obj::Str(id0), Obj::Str(self.revision_id()?)]));
+         let (end, mut w) = wr.finish(next, t, packing, crypt.as_ref()).map_err(io)?;
+         w.flush().map_err(io)?;
+         Ok(end)
+--- a/edit/forms.rs
++++ b/edit/forms.rs
+@@ -1620,7 +1620,7 @@
+ /// Redraw the appearances of the named fields (all when `only` is None) from their values and
+ /// look, as authoring and edits do: both states of a check box, the caption of a push button, the
+ /// frame of a signature field. Returns how many widgets were drawn.
+-pub(crate) fn redraw(d: &mut EditDoc, only: Option<&[String]>) -> Result<usize> {
++pub fn redraw(d: &mut EditDoc, only: Option<&[String]>) -> Result<usize> {
+     let Some(af) = d.catalog().and_then(|c| d.dget(&c, b"AcroForm")).and_then(|a| a.as_dict().cloned()) else { return Ok(0) };
+     let mut n = 0;
+     for f in fields(d) {

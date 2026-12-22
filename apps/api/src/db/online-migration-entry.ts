@@ -70,12 +70,21 @@ type OnlineEntryOrder =
 export type OnlineMigrationEntry = {
   id: string;
   lifecycle: OnlineLifecycle;
-} & OnlineEntryOrder &
-  (
-    | { type: "indexes"; values: readonly OnlineIndex[] }
-    | { type: "cutovers"; values: readonly OnlineIndexCutover[] }
-    | { type: "replacements"; values: readonly OnlineIndexReplacement[] }
-    | { type: "repairs"; values: readonly OnlineRepair[] }
-    | { type: "maintenance"; values: readonly OnlineMaintenanceUnit[] }
-    | { type: "constraints"; values: readonly OnlineConstraintValidation[] }
-  );
+} & (
+  | (OnlineEntryOrder &
+      (
+        | { type: "indexes"; values: readonly OnlineIndex[] }
+        | { type: "cutovers"; values: readonly OnlineIndexCutover[] }
+        | { type: "replacements"; values: readonly OnlineIndexReplacement[] }
+        | { type: "repairs"; values: readonly OnlineRepair[] }
+        | { type: "constraints"; values: readonly OnlineConstraintValidation[] }
+      ))
+  // No rollout runs maintenance, so its age has to be readable: it always
+  // names the migration that introduced it.
+  | {
+      type: "maintenance";
+      introducedBy: string;
+      revision?: never;
+      values: readonly OnlineMaintenanceUnit[];
+    }
+);

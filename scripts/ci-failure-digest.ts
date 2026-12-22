@@ -1989,14 +1989,13 @@ export const tailSummaryMarkdown = (
 ): string => {
   const encoder = new TextEncoder();
   const bytes = (text: string): number => encoder.encode(text).length;
-  const fenceFor = (body: string): string =>
-    "`".repeat(
-      Math.max(
-        3,
-        1 +
-          Math.max(0, ...[...body.matchAll(/`+/gu)].map(([run]) => run.length)),
-      ),
-    );
+  const fenceFor = (body: string): string => {
+    let longest = 0;
+    for (const [run] of body.matchAll(/`+/gu)) {
+      longest = Math.max(longest, run.length);
+    }
+    return "`".repeat(Math.max(3, 1 + longest));
+  };
   const render = (body: string, marker: string, note: string): string =>
     `### Failing tests\n\n${marker}text\n${body}\n${marker}\n${note}`;
   const marker = fenceFor(tail);

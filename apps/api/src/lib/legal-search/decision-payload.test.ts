@@ -112,6 +112,19 @@ const signature = fc.constantFrom(
   "Apache/2.4.41 (Ubuntu)",
 );
 
+test("the canonical writer distinguishes long status pages from decisions quoting them", () => {
+  const page = Array.from({ length: 12 }, () => "503 Service Unavailable").join(
+    "\n",
+  );
+  const write = (fulltext: string) =>
+    caseLawCanonicalPayload({ fulltext, documentAst: EMPTY_AST });
+  expect(write(page).isErr()).toBe(true);
+  const quoted = `${page}\nThe court considered the response in the exhibit.`;
+  const retained = write(quoted).unwrap();
+  expect(retained.text).toBe(quoted);
+  expect(payloadCarriesDocument(retained)).toBe(true);
+});
+
 test("a server's default error page is refused as plain text or as a page shell", () => {
   assertProperty(
     "a server's default error page is refused as plain text or as a page shell",

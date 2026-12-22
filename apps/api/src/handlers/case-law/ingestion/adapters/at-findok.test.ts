@@ -15,6 +15,7 @@ import {
   decodeSourceRawEnvelope,
   PUBLISHER_REQUEST,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { ITEM_BUILD_FAILURE_KIND } from "@stll/case-law-ingestion-core/item-build-failure";
 import { listFindokDocumentFields } from "@stll/case-law-parsers/at-findok";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -195,10 +196,9 @@ describe("Austrian Findok adapter", () => {
       sleep: async () => {},
     });
     const page = (await adapter.fetchPage(null, {})).unwrap();
-    expect(page.itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 1,
-    });
+    expect(page.itemBuildFailures).toEqual([
+      { kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED, reference: poisonId },
+    ]);
     expect(
       page.decisions.filter(({ isListingOnly }) => !isListingOnly),
     ).toHaveLength(1);
@@ -1350,10 +1350,9 @@ describe("Austrian Findok adapter", () => {
       const page = (await adapter.fetchPage(null, {})).unwrap();
       expect(responses).toHaveLength(0);
       expect(page.decisions).toHaveLength(2);
-      expect(page.itemBuildFailures).toEqual({
-        type: "item_build_failed",
-        count: 1,
-      });
+      expect(page.itemBuildFailures).toEqual([
+        { kind: ITEM_BUILD_FAILURE_KIND.LISTING_INVALID, reference: null },
+      ]);
       for (const decision of page.decisions) {
         expect(
           Bun.deepEquals(

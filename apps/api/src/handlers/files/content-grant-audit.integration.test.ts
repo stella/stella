@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import {
   afterAll,
@@ -7,6 +6,7 @@ import {
   beforeEach,
   describe,
   expect,
+  onTestFinished,
   test,
 } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
@@ -40,6 +40,7 @@ import { STRUCTURED_DOCUMENT_FORMATS } from "@stll/api-contract/structured-docum
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { encodeDosCodePage } from "@stll/mojibake/dos-code-pages";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 import { dbClock } from "@stll/test-kit/db";
@@ -48,6 +49,7 @@ import { session } from "@/api/db/auth-schema";
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
+  anonymizationBlacklistEntries,
   auditLogs,
   correspondence,
   correspondenceAttachments,
@@ -65,6 +67,7 @@ import type { CurrentMembershipScope } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
 import asicPreviewEndpoint from "@/api/handlers/files/asic";
 import { cadesPreviewEndpoint } from "@/api/handlers/files/cades";
+import { readDocumentMask } from "@/api/handlers/files/document-mask";
 import { readDocumentProperties } from "@/api/handlers/files/document-properties";
 import { eInvoicePreviewEndpoint } from "@/api/handlers/files/e-invoice";
 import emailReadingEndpoint from "@/api/handlers/files/email-reading";
@@ -115,6 +118,7 @@ import {
 } from "@/api/lib/files/read-file";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
 import { createFileKey } from "@/api/lib/files/utils";
+import { resetWorkAdmissionForTesting } from "@/api/lib/load/work-admission";
 import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
@@ -214,7 +218,16 @@ beforeAll(async () => {
   ids = fixture.ids;
 });
 
-afterAll(async () => {
+afterAll(releaseRlsFixture);
+
+beforeEach(() => {
+  fake = startFakeS3();
+});
+
+afterEach(async () => {
+  fake.stop();
+  // Matter lookups can match by name as well as digest. Neither the rows
+  // nor their backing objects may outlive the test that supplied them.
   if (seededEntityIds.length > 0) {
     await testDb
       .update(entities)
@@ -235,6 +248,7 @@ afterAll(async () => {
       .delete(entityVersions)
       .where(inArray(entityVersions.entityId, seededEntityIds));
     await testDb.delete(entities).where(inArray(entities.id, seededEntityIds));
+    seededEntityIds.length = 0;
   }
   if (seededWorkspaceIds.length > 0) {
     await testDb
@@ -246,16 +260,8 @@ afterAll(async () => {
     await testDb
       .delete(workspaces)
       .where(inArray(workspaces.id, seededWorkspaceIds));
+    seededWorkspaceIds.length = 0;
   }
-  await releaseRlsFixture();
-});
-
-beforeEach(() => {
-  fake = startFakeS3();
-});
-
-afterEach(() => {
-  fake.stop();
 });
 
 type StoredFile = {
@@ -1328,9 +1334,9 @@ const docxBytes = async () => {
 };
 
 const pdfBytes = async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf.addPage({ size: "a4" }).drawText("Rozsudek", { x: 72, y: 700, size: 12 });
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 const seedStored = async (stored: StoredFile, bytes: Uint8Array) => {
@@ -3782,6 +3788,66 @@ const seedPdf = async () =>
     { fileName: "rozsudek.pdf", mimeType: PDF_MIME_TYPE, pdfFileId: null },
     await pdfBytes(),
   );
+
+test("document masking exposes only the live rendition alias and follows policy changes", async () => {
+  onTestFinished(() => resetWorkAdmissionForTesting());
+  const { fieldId, entityId, entityVersionId } = await seedPdf();
+  const id = createSafeId<"anonymizationBlacklistEntry">();
+  const read = async () =>
+    await readDocumentMask({
+      fieldId,
+      workspaceId: ids.wsA1,
+      organizationId: ids.orgA,
+      scopedDb: scopedDbA(),
+      recordAuditEvent: recorderA(),
+    });
+  await testDb.insert(anonymizationBlacklistEntries).values({
+    id,
+    organizationId: ids.orgA,
+    canonical: "North Pier Holdings",
+    variants: ["ROZSUDEK", "Other subsidiary"],
+    label: "organization",
+    createdBy: ids.userA1,
+    updatedBy: ids.userA1,
+    enabled: true,
+  });
+  try {
+    resetWorkAdmissionForTesting({
+      readRssBytes: () => Number.MAX_SAFE_INTEGER,
+    });
+    const deferred = await read();
+    expect(deferred.isErr() && deferred.error).toMatchObject({
+      status: 503,
+      retryable: true,
+      retryAfterMs: expect.any(Number),
+    });
+    resetWorkAdmissionForTesting({ readRssBytes: () => 0 });
+    const policy = (await read()).unwrap();
+    expect(policy).toEqual({
+      matches: [{ surface: "Rozsudek", label: "organization" }],
+      textSha256: sha256Hex("Rozsudek"),
+    });
+    expect(await auditRowsFor(entityId)).toHaveLength(2);
+    await testDb
+      .update(anonymizationBlacklistEntries)
+      .set({ enabled: false })
+      .where(eq(anonymizationBlacklistEntries.id, id));
+    expect((await read()).unwrap()).toEqual({
+      matches: [],
+      textSha256: policy.textSha256,
+    });
+    await testDb
+      .update(entityVersions)
+      .set({ deletedAt: dbClock.now() })
+      .where(eq(entityVersions.id, entityVersionId));
+    const withdrawn = await read();
+    expect(withdrawn.isErr() && withdrawn.error.status).toBe(404);
+  } finally {
+    await testDb
+      .delete(anonymizationBlacklistEntries)
+      .where(eq(anonymizationBlacklistEntries.id, id));
+  }
+});
 
 type StreamedPath = {
   name: string;

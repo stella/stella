@@ -4,7 +4,6 @@
  * the files. Run with a converter listening and
  * `STELLA_RUN_CONVERTER_TESTS=true GOTENBERG_URL=http://127.0.0.1:<port>`.
  */
-import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
@@ -18,6 +17,7 @@ import {
   wordPerfectFile,
 } from "@/api/tests/helpers/converted-document-fixtures";
 import { splitPng } from "@/api/tests/helpers/image-fixtures";
+import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
 const enabled = process.env["STELLA_RUN_CONVERTER_TESTS"] === "true";
@@ -37,8 +37,7 @@ const convertedText = async (
   if (Result.isError(converted)) {
     throw converted.error;
   }
-  const pdf = await PDF.load(new Uint8Array(converted.value.buffer));
-  const pages = pdf.getPages();
+  const pages = await inspectPdfPages(new Uint8Array(converted.value.buffer));
   return {
     // Image objects in the PDF; the converter writes each one uncompressed
     // in its dictionary, so the count is readable without decoding streams.
@@ -48,7 +47,7 @@ const convertedText = async (
         .split(/\/Subtype\s*\/Image\b/u).length - 1,
     pages: pages.length,
     text: pages
-      .map((page) => page.extractText().text)
+      .map((page) => page.text)
       .join(" ")
       .replace(/\s+/gu, " "),
   };

@@ -974,14 +974,14 @@ const earlyExitPipeFindings = ({
     });
   }
   for (const substitution of substitutions) {
-    findings.push(
-      ...earlyExitPipeFindings({
-        file,
-        lineOffset: lineOffset + substitution.line - 1,
-        source: substitution.source,
-        display,
-      }),
-    );
+    for (const item of earlyExitPipeFindings({
+      file,
+      lineOffset: lineOffset + substitution.line - 1,
+      source: substitution.source,
+      display,
+    })) {
+      findings.push(item);
+    }
   }
   return findings;
 };
@@ -1196,18 +1196,20 @@ const discardedGitFindings = ({
         COMMAND_STARTERS.has(previous.value))
     ) {
       const operands = tokens.slice(index + 1, endOfCommand(tokens, index + 1));
-      spans.push(...emptinessOperands(operands).filter(expandsGit));
+      for (const item of emptinessOperands(operands).filter(expandsGit)) {
+        spans.push(item);
+      }
     }
   }
   for (const conditional of conditionals) {
-    spans.push(
-      ...emptinessOperands(lexShell(conditional.source).tokens)
-        .filter(expandsGit)
-        .map(({ line, lastLine }) => ({
-          line: conditional.line - 1 + line,
-          lastLine: conditional.line - 1 + lastLine,
-        })),
-    );
+    for (const item of emptinessOperands(lexShell(conditional.source).tokens)
+      .filter(expandsGit)
+      .map(({ line, lastLine }) => ({
+        line: conditional.line - 1 + line,
+        lastLine: conditional.line - 1 + lastLine,
+      }))) {
+      spans.push(item);
+    }
   }
   return [
     ...spans.map((span) => {
@@ -1267,12 +1269,16 @@ const findShellRuleViolations = (
         continue;
       }
       for (const block of blocks) {
-        findings.push(...rule(block));
+        for (const item of rule(block)) {
+          findings.push(item);
+        }
       }
       continue;
     }
     if (SHELL_FILE.test(file) || BASH_SHEBANG.test(source)) {
-      findings.push(...rule({ file, lineOffset: 0, source }));
+      for (const item of rule({ file, lineOffset: 0, source })) {
+        findings.push(item);
+      }
     }
   }
   return findings;

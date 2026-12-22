@@ -47,6 +47,8 @@ const MATTER_SCOPED_TOOLS = [
   "add_matter_member",
   "remove_matter_member",
   "resolve_rate",
+  "read_document_review",
+  "run_document_review",
   "run_playbook",
   "save_document",
   "save_filled_template",

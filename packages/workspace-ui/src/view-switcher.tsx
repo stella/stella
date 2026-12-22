@@ -415,15 +415,13 @@ const WorkspaceViewTab = <View extends WorkspaceViewSwitcherItem>({
     }
 
     return combine(
-      ...(canReorder
-        ? [
-            draggable({
-              element: tabContainer,
-              canDrag,
-              getInitialData: initialData,
-            }),
-          ]
-        : []),
+      canReorder
+        ? draggable({
+            element: tabContainer,
+            canDrag,
+            getInitialData: initialData,
+          })
+        : () => undefined,
       dropTargetForElements({
         element: tabContainer,
         canDrop: ({ source }) =>

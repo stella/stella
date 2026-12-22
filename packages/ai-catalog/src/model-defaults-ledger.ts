@@ -1,3 +1,4 @@
+import type { MODEL_REASONING_EFFORTS } from "./capabilities.gen";
 import type {
   AIProvider,
   BYOKModelIdByProvider,
@@ -77,12 +78,16 @@ export const inheritedOverrideGroup = (
   return owner === group ? null : owner;
 };
 
+type GoogleEffort = NonNullable<
+  (typeof MODEL_REASONING_EFFORTS)[BYOKModelIdByProvider["google"]]
+>[number];
+
 /** A reasoning request is capability-clamped before it reaches the provider. */
 export type ModelMode =
   | {
       type: "google-thinking";
       requestedEffort: ReasoningEffort;
-      thinkingLevel: "MINIMAL" | "LOW" | "MEDIUM" | "HIGH";
+      thinkingLevel: Uppercase<GoogleEffort>;
       temperaturePolicy: TemperaturePolicy;
     }
   | { type: "provider-default"; temperaturePolicy: TemperaturePolicy }

@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, inArray, isNull, ne, not, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, not, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PgTable, PgUpdateSetSource } from "drizzle-orm/pg-core";
 
@@ -16,6 +16,7 @@ import {
   session as sessionTable,
   verification,
 } from "@/api/db/auth-schema";
+import { anyOf } from "@/api/db/predicates";
 import {
   desktopEditHandoffs,
   desktopEditSessions,
@@ -359,7 +360,7 @@ const MEMBER_CREDENTIAL_REVOCATION = {
       .where(
         and(
           eq(apikey.referenceId, userId),
-          or(...organizationScopes),
+          anyOf(organizationScopes),
           // Already-revoked rows are left alone so `updated_at` keeps pointing
           // at the revocation that actually happened.
           eq(apikey.enabled, true),

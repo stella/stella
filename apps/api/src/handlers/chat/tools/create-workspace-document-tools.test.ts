@@ -2,6 +2,9 @@ import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { compileLegalSourceDraftToDocx } from "@stll/docx-authoring/legal-source";
+import { validateLetterhead } from "@stll/docx-authoring/letterhead";
+import { readDocxZip } from "@stll/docx-core/zip";
 import { docxToMarkdown } from "@stll/folio-core/server";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -25,6 +28,7 @@ import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import type { CreateEntityFromBufferDependencies } from "@/api/lib/entities/create-from-buffer";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { OrganizationFileUsageError } from "@/api/lib/files/organization-file-usage";
+import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { memberDocumentWriteAccess } from "@/api/tests/helpers/document-write-access";
 import { entityVersionInsertResult } from "@/api/tests/helpers/entity-version-insert-mock";
@@ -241,6 +245,93 @@ describe("createCreateWorkspaceDocumentTools", () => {
       mention: "[Loan Agreement.docx](#stella-entity-ref=ent_1)",
     });
   });
+
+  test.each([
+    { label: "off", applyLetterhead: false },
+    { label: "on by default", applyLetterhead: undefined },
+  ])(
+    "stores the requested matter document with letterhead $label",
+    async ({ applyLetterhead }) => {
+      const draft = await compileLegalSourceDraftToDocx(
+        "# Private letterhead source",
+      );
+      if (draft.status !== "ok") {
+        expect.unreachable("Expected a legal draft");
+      }
+      const docx = (
+        await validateLetterhead(new Uint8Array(draft.buffer))
+      ).unwrap();
+      const { tx } = buildTx();
+      const { scopedDb } = createScopedDbMock(tx, {
+        siblingRows: [],
+        letterhead: { docx, revision: "a" },
+      });
+      const tools = createCreateWorkspaceDocumentTools({
+        scopedDb,
+        organizationId,
+        userId,
+        access,
+        recordAuditEvent: async () => {},
+        refRegistry: createChatRefRegistry(),
+        createEntityFromBuffer: createEntityForTest,
+      });
+      const execute = tools[CREATE_MATTER_DOCUMENT_TOOL_NAME].execute;
+      if (!execute) {
+        expect.unreachable("Expected a server tool");
+      }
+      await execute(
+        {
+          title: "Loan Agreement",
+          markdown,
+          ...(applyLetterhead === false ? { applyLetterhead } : {}),
+        },
+        asTestRaw<Parameters<typeof execute>[1]>({}),
+      );
+      expect(fake.objects.size).toBe(1);
+      const stored = [...fake.objects.values()].at(0);
+      if (!stored) {
+        expect.unreachable("Expected a saved file");
+      }
+      const zip = await readDocxZip(stored.bytes);
+      const content = await zip.entry("word/document.xml")?.text();
+      expect(content).toContain("Title Heading");
+      expect(content).not.toContain("Private letterhead source");
+      expect(content?.includes("footerReference")).toBe(
+        applyLetterhead !== false,
+      );
+    },
+  );
+
+  for (const committed of [false, true]) {
+    test(`starts extraction ${committed ? "once after commit" : "never after rollback"}`, async () => {
+      const { tx } = buildTx();
+      const { scopedDb } = createScopedDbMock(tx, { siblingRows: [] });
+      const tools = createCreateWorkspaceDocumentTools({
+        scopedDb,
+        organizationId,
+        userId,
+        access,
+        recordAuditEvent: async () => {},
+        refRegistry: createChatRefRegistry(),
+        createEntityFromBuffer: createEntityForTest,
+      });
+      const execute = tools[CREATE_MATTER_DOCUMENT_TOOL_NAME].execute;
+      if (!execute) {
+        expect.unreachable("Expected a server tool");
+      }
+      await withDeferredCommitEffects(
+        async () => {
+          await execute(
+            { title: "Draft", markdown },
+            asTestRaw<Parameters<typeof execute>[1]>({}),
+          );
+          expect(processExtractionMock).not.toHaveBeenCalled();
+        },
+        () => committed,
+      );
+      expect(processExtractionMock).toHaveBeenCalledTimes(committed ? 1 : 0);
+    });
+  }
 
   test("raises a chat tool error when the matter has no file property", async () => {
     const tx = {

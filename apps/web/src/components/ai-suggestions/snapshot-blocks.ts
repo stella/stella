@@ -12,16 +12,16 @@ export const snapshotPreconditionFailed = (
   anchors: FolioAIEditSnapshot["anchors"],
 ) =>
   operation.precondition !== undefined &&
-  operation.precondition.blockTextHash !==
-    anchors[folioOperationBlockId(operation)]?.textHash;
+  operation.precondition.blockContentHash !==
+    anchors[folioOperationBlockId(operation)]?.contentHash;
 
 /**
- * Snapshot blocks as sent to the model: each carries folio's normalized text
- * hash so the model can echo it as `precondition.blockTextHash` on a
+ * Snapshot blocks as sent to the model: each carries Folio's content
+ * hash so the model can echo it as `precondition.blockContentHash` on a
  * `suggest_changes` operation. folio then skips an edit whose block changed
- * between this snapshot and the apply instead of landing it on other text.
+ * between this snapshot and the apply even when its visible text stayed the same.
  */
-export const withBlockTextHashes = (snapshot: FolioAIEditSnapshot) =>
+export const withBlockContentHashes = (snapshot: FolioAIEditSnapshot) =>
   snapshot.blocks.flatMap((block) => {
     const { kind } = block;
     switch (kind) {
@@ -31,11 +31,11 @@ export const withBlockTextHashes = (snapshot: FolioAIEditSnapshot) =>
       case "heading":
       case "listItem":
       case "paragraph": {
-        const textHash = snapshot.anchors[block.id]?.textHash;
+        const contentHash = snapshot.anchors[block.id]?.contentHash;
         return [
-          textHash === undefined
+          contentHash === undefined
             ? { ...block, kind }
-            : { ...block, kind, blockTextHash: textHash },
+            : { ...block, kind, blockContentHash: contentHash },
         ];
       }
       default:

@@ -6,7 +6,10 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { jsonObjectSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { fillPreviewLogic } from "@/api/lib/templates/fill-preview-logic";
 
-const fillPreviewBodySchema = v.object({ values: jsonObjectSchema });
+const fillPreviewBodySchema = v.object({
+  values: jsonObjectSchema,
+  applyLetterhead: v.exactOptional(v.boolean()),
+});
 
 const fillPreviewParamsSchema = v.object({
   templateId: resourceIdSchema("template"),

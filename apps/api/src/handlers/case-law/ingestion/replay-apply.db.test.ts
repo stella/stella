@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import {
   afterAll,
@@ -44,6 +43,7 @@ import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { assertProperty } from "@stll/property-testing";
 import { createSha256 } from "@stll/sha256/node";
 
@@ -2093,13 +2093,13 @@ test("captured PDF replay decodes legacy dockets while metadata-only rows retain
     [uncapturedId, legacyPayloadFor("sk-guid-uncaptured")],
   ]);
   const memory = memorySkDocumentRawStorage();
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   const page = pdf.addPage({ size: "letter" });
   page.drawText("First paragraph of", { x: 72, y: 720, size: 12 });
   page.drawText("the judgment.", { x: 72, y: 706, size: 12 });
   page.drawText("Second paragraph of", { x: 72, y: 668, size: 12 });
   page.drawText("the judgment.", { x: 72, y: 654, size: 12 });
-  const bytes = await pdf.save();
+  const bytes = pdf.bytes();
   for (const id of [keyedId, docketKeyedId]) {
     const raw = payloads.get(id) ?? panic("Legacy raw fixture missing");
     // db-await-in-loop: capture each decision's PDF under its own durable identity.

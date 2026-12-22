@@ -14,6 +14,7 @@ import {
   mcpToolCallName,
   nativeToolCall,
   shownToolInput,
+  shownToolResult,
   stepOfSubagent,
   unsupportedItem,
 } from "./tool-parts";
@@ -144,6 +145,34 @@ describe("harness activity names", () => {
   });
 });
 
+describe("a moved file", () => {
+  test("names both paths relative to the run's folder, and one outside it whole", () => {
+    const changes = [
+      { path: "/run/a.md", kind: "move" as const, movedTo: "/run/b/a.md" },
+      { path: "/run/c.md", kind: "move" as const, movedTo: "/elsewhere/c.md" },
+    ];
+    const shown = [
+      { path: "a.md", kind: "move", movedTo: "b/a.md" },
+      { path: "c.md", kind: "move", movedTo: "/elsewhere/c.md" },
+    ];
+    const call = nativeToolCall("call-move", {
+      name: HARNESS_TOOL_NAMES.fileChange,
+      input: { changes },
+    });
+    expect(shownToolInput(call, "/run")).toEqual({ changes: shown });
+    expect(
+      JSON.parse(
+        shownToolResult(
+          call,
+          JSON.stringify({ changes, status: "completed" }),
+          false,
+          "/run",
+        ),
+      ),
+    ).toEqual({ changes: shown, status: "completed" });
+  });
+});
+
 describe("a step a subagent took", () => {
   const text = fc.string({ unit: "binary", maxLength: 1500 });
   const steps = fc.oneof(
@@ -155,7 +184,17 @@ describe("a step a subagent took", () => {
       name: fc.constant(HARNESS_TOOL_NAMES.fileChange),
       input: fc.record({
         changes: fc.array(
-          fc.record({ path: text, kind: fc.constantFrom("add", "update") }),
+          fc.oneof(
+            fc.record({
+              path: text,
+              kind: fc.constantFrom("add" as const, "update" as const),
+            }),
+            fc.record({
+              path: text,
+              kind: fc.constant("move" as const),
+              movedTo: text,
+            }),
+          ),
           { maxLength: 60 },
         ),
       }),

@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { listingExclusionErrorTag } from "@stll/case-law-ingestion-core/ingestion-types";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { printError } from "@stll/errors";
 import { Temporal } from "@stll/time";
@@ -341,6 +343,8 @@ const INGEST_OUTCOMES = {
   FAILED: "failed",
   /** The adapter would drop this item; a retry can never write it. */
   UNINGESTABLE: "uningestable",
+  /** Its document shows a record the source rule keeps out of the corpus. */
+  EXCLUDED: "excluded",
 } as const;
 
 type IngestOutcome = (typeof INGEST_OUTCOMES)[keyof typeof INGEST_OUTCOMES];
@@ -359,7 +363,19 @@ const ingestItem = async (
       console.error(`${docket}: no docket and court to key on; skipped`);
       return INGEST_OUTCOMES.UNINGESTABLE;
     }
-    if (built.type === "detail-unavailable") {
+    if (built.type === "excluded") {
+      console.error(
+        `${docket}: kept out of the corpus (${listingExclusionErrorTag(built)}); skipped`,
+      );
+      return INGEST_OUTCOMES.EXCLUDED;
+    }
+    if (built.type === "court-unread") {
+      console.error(
+        `${docket}: the document naming its court is unread; left for a retry`,
+      );
+      return INGEST_OUTCOMES.RETRYABLE;
+    }
+    if (built.type === "detail-unavailable" || built.type === "detail-unread") {
       // Deliberately not written: a listing-only row would make the identity
       // held, and the next walk would report the day as reconciled while the
       // document stayed unread. Left missing, it is found again.
@@ -436,6 +452,7 @@ const counts = {
   listed: 0,
   held: 0,
   missing: 0,
+  excluded: 0,
   uningestable: 0,
   duplicate: 0,
   processed: 0,
@@ -485,6 +502,10 @@ const recordOutcome = (item: unknown, outcome: IngestOutcome) => {
       break;
     case INGEST_OUTCOMES.UNINGESTABLE:
       counts.uningestable += 1;
+      consecutiveFailures = 0;
+      break;
+    case INGEST_OUTCOMES.EXCLUDED:
+      counts.excluded += 1;
       consecutiveFailures = 0;
       break;
     case INGEST_OUTCOMES.RETRYABLE:
@@ -554,7 +575,7 @@ try {
         counts.missing += diff.missing.length;
         counts.uningestable += diff.unidentifiable.length;
         counts.duplicate += diff.duplicate.length;
-        missingItems.push(...diff.missing);
+        pushEach(missingItems, diff.missing);
 
         if (sourceLease !== null) {
           for (const item of diff.missing) {
@@ -642,6 +663,7 @@ if (apply) {
   console.log(`written:           ${counts.written}`);
   console.log(`retryable:         ${counts.retryable}`);
 }
+console.log(`excluded:          ${counts.excluded}`);
 console.log(`uningestable:      ${counts.uningestable}`);
 if (failedItems.length > 0) {
   await Bun.write(failedOutPath, `${JSON.stringify(failedItems, null, 2)}\n`);

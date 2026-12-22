@@ -174,6 +174,7 @@ describe("buildChatCodeMode", () => {
     );
     expect(discovered).toContain("Returns:");
     expect(discovered).toContain("documentId");
+    expect(discovered).toContain("ent_N");
     expect(discovered).toContain("propertyId");
     expect(discovered).toContain("versions?");
     expect(discovered).toContain("diff");
@@ -189,6 +190,8 @@ describe("buildChatCodeMode", () => {
     expect(discoveredDocuments).toContain("Returns:");
     expect(discoveredDocuments).toContain("documents");
     expect(discoveredDocuments).toContain("parentId");
+    expect(discoveredDocuments).toContain("mat_N");
+    expect(discoveredDocuments).toContain("ent_N");
   });
 
   test("runs a projected read tool end-to-end through the sandbox with refs, no raw UUIDs", async () => {

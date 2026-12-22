@@ -24,6 +24,7 @@ import type {
   TranslationContextRow,
   TranslationLanguages,
 } from "@/api/lib/bilingual/ai";
+import { applyBilingualEdits } from "@/api/lib/bilingual/apply-edits";
 import {
   BILINGUAL_LIMITS,
   BILINGUAL_ROW_DISPOSITION,
@@ -37,7 +38,6 @@ import type {
   BilingualFormattedTranslation,
   FormattedBilingualUnit,
 } from "@/api/lib/bilingual/formatting";
-import { buildFormattingPreservingOperations } from "@/api/lib/bilingual/operations";
 import type { StoredRow } from "@/api/lib/bilingual/operations";
 import {
   detectGlossaryCandidates,
@@ -94,7 +94,6 @@ import {
   DocxTranslationError,
   extractDocxTranslationSegments,
 } from "@/api/lib/document-translation/segments";
-import { applyAiEditsToDocx } from "@/api/lib/docx-authoring/apply-ai-edits";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import {
   readEntityVersionFile,
@@ -1075,10 +1074,6 @@ const translateBilingualWithAI = async (
     );
     return Result.err("format_validation_failed");
   }
-  const operations = buildFormattingPreservingOperations(
-    rows,
-    new Set(formattedTranslations.keys()),
-  );
   // The formatting pass rewrote the package outside folio, so its output is
   // scanned before folio parses it again.
   const scannedFormatted = await scanUpload({
@@ -1096,7 +1091,10 @@ const translateBilingualWithAI = async (
     );
     return Result.err("format_validation_failed");
   }
-  const applied = await applyAiEditsToDocx(scannedFormatted.value, operations);
+  const applied = await applyBilingualEdits(scannedFormatted.value, rows, {
+    type: "formatted",
+    translatedRowIds: new Set(formattedTranslations.keys()),
+  });
   if (Result.isError(applied)) {
     captureError(
       applied.error,

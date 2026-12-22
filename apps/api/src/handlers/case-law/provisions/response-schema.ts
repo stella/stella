@@ -1,6 +1,7 @@
 import * as v from "valibot";
 
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
+import { CITATION_TRACKINGS } from "@stll/api-contract/citation-tracking";
 import { STATED_DATE_RELATIONS } from "@stll/api-contract/provision-applied-version";
 import { PROVISION_CITING_SNAPSHOT_LIMIT } from "@stll/api-contract/provision-citing-decisions";
 import type { ProvisionLinkCapability } from "@stll/api-contract/provision-link-capability";
@@ -263,6 +264,7 @@ export const citingDecisionsSuccessResponseSchema = v.object({
     }),
     v.null(),
   ]),
+  tracking: v.picklist(CITATION_TRACKINGS),
 });
 
 export const citationCountsSuccessResponseSchema = v.union([
@@ -270,6 +272,7 @@ export const citationCountsSuccessResponseSchema = v.union([
   v.object({ status: v.literal("unavailable") }),
   v.object({
     status: v.literal("ready"),
+    tracking: v.picklist(CITATION_TRACKINGS),
     provisions: v.pipe(
       v.array(
         v.object({

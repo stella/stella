@@ -22,6 +22,7 @@ import {
 } from "@stll/ui/icons";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { PreviewPane } from "@stll/ui/preview-pane";
+import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import type { ClipboardSourceAppVisual } from "../clipboard/clipboard-types";
@@ -112,12 +113,17 @@ const reportActivityError = (
   });
 };
 
+// The window never scrolls as a whole: the page scrolls below the strip the
+// window is dragged by, where macOS draws the window buttons, so nothing
+// passes under them and the sticky header stops below them.
 const ActivityShell = ({ children }: React.PropsWithChildren) => (
-  <main className="bg-background text-foreground min-h-dvh">
+  <main className="bg-background text-foreground flex h-dvh flex-col">
     <WindowDragRegion />
-    <div className="mx-auto flex max-w-5xl flex-col gap-6 px-6 pt-10 pb-8">
-      {children}
-    </div>
+    <ScrollArea className="mt-7 min-h-0 flex-1">
+      <div className="mx-auto flex max-w-5xl flex-col gap-6 px-6 pt-3 pb-8">
+        {children}
+      </div>
+    </ScrollArea>
   </main>
 );
 
@@ -675,7 +681,7 @@ const ActivityApp = () => {
 
   switch (view.type) {
     case "loading":
-      return <main className="bg-background min-h-dvh" />;
+      return <main className="bg-background h-dvh" />;
     case "failed":
       return (
         <ActivityShell>
@@ -707,7 +713,7 @@ const ActivityApp = () => {
     reviewStatus !== "editing" || snapshot.pendingBatch !== null;
   if (snapshot.persistence === "initializing" && !reviewVisible) {
     // The store announces itself with a change event once it is open.
-    return <main className="bg-background min-h-dvh" />;
+    return <main className="bg-background h-dvh" />;
   }
   if (snapshot.persistence === "deletionOnly" && !reviewVisible) {
     return (

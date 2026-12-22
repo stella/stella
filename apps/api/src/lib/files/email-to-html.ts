@@ -1,16 +1,3 @@
-/**
- * Email (.eml / .msg) to self-contained HTML for preview rendering.
- *
- * LibreOffice cannot read either format, so we parse the message
- * ourselves into a normalized {@link ParsedEmail}, then render a
- * single HTML document (header block + body) that the inspector can
- * render in a sandboxed iframe.
- *
- * `cid:` inline images are embedded as data URIs. Remote resources
- * and all active content (scripts, event handlers, plugin embeds,
- * meta-refresh, javascript: URLs) are stripped before the browser sees
- * the document: email HTML is untrusted input.
- */
 import { panic, Result, TaggedError } from "better-result";
 import PostalMime, { type Address } from "postal-mime";
 
@@ -35,6 +22,20 @@ import {
   TNEF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import { ownEntry } from "@stll/api-contract/own-key";
+/**
+ * Email (.eml / .msg) to self-contained HTML for preview rendering.
+ *
+ * LibreOffice cannot read either format, so we parse the message
+ * ourselves into a normalized {@link ParsedEmail}, then render a
+ * single HTML document (header block + body) that the inspector can
+ * render in a sandboxed iframe.
+ *
+ * `cid:` inline images are embedded as data URIs. Remote resources
+ * and all active content (scripts, event handlers, plugin embeds,
+ * meta-refresh, javascript: URLs) are stripped before the browser sees
+ * the document: email HTML is untrusted input.
+ */
+import { pushEach } from "@stll/collections";
 import type { Cheerio } from "@stll/html";
 import {
   loadEmailDocument,
@@ -685,7 +686,7 @@ const readNestedAttachmentCharsets = async (
         });
       }
     }
-    entries.push(...(await readNestedAttachmentCharsets(nested, depth + 1)));
+    pushEach(entries, await readNestedAttachmentCharsets(nested, depth + 1));
   }
   return entries;
 };
@@ -972,8 +973,8 @@ const expandTnefAttachments = (email: ParsedEmail): ParsedEmail => {
       continue;
     }
     const carried = tnefToParsedEmail(tnef.value);
-    attachments.push(...carried.attachments);
-    inlineImages.push(...carried.inlineImages);
+    pushEach(attachments, carried.attachments);
+    pushEach(inlineImages, carried.inlineImages);
     if (isEmptyBody(body)) {
       body = carried.body;
     }

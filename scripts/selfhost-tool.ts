@@ -3,6 +3,8 @@ import { panic } from "better-result";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 import { APPLICATION_RLS_ROLE_NAME } from "../apps/api/src/db/role-names";
 import {
   type ApiEnvironmentName,
@@ -428,14 +430,14 @@ const check = async () => {
       issues.push(`${artifact.path} is stale.`);
     }
   }
-  issues.push(
+  pushEach(issues, [
     ...existingSelfhostComposeViolations(
       path.join(REPO_ROOT, SELFHOST_COMPOSE_PATH),
     ),
     ...templateContractIssues(renderSelfhostEnvExample()),
     ...releaseContractIssues(),
     ...workflowContractIssues(repositoryWorkflowSources()),
-  );
+  ]);
   if (issues.length === 0) {
     console.log("Self-host production contract is valid.");
     return true;

@@ -44,6 +44,10 @@ import type {
   StoredRawReparseValue,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import type { ReadOutcome } from "@stll/case-law-ingestion-core/read-outcome";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
@@ -126,6 +130,7 @@ import {
 import { buildPlainTextItem } from "./item-build";
 import { PL_KIS_METADATA_URL_SCHEMA } from "./pl-kis.metadata-urls";
 // parser-output-unchanged: [pl-kis] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [pl-kis] a comment names the publisher gate instead of its former interval; code and parsed output are unchanged.
 // parser-output-unchanged: [pl-kis] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -2370,7 +2375,7 @@ const readBoundary = async (
 
 type Collected = {
   decisions: IngestionResult[];
-  itemBuildFailures: number;
+  itemBuildFailures: ItemBuildFailure[];
   aborted: boolean;
 };
 
@@ -2380,7 +2385,7 @@ const collectDecisions = async (
   signal?: AbortSignal,
 ): Promise<Result<Collected, AdapterFetchError>> => {
   const decisions: IngestionResult[] = [];
-  let itemBuildFailures = 0;
+  const itemBuildFailures: ItemBuildFailure[] = [];
   for (const row of rows) {
     if (signal?.aborted) {
       return Result.ok({ decisions, itemBuildFailures, aborted: true });
@@ -2394,7 +2399,10 @@ const collectDecisions = async (
       build: async () => await buildPlKisDecision(row, cursor, signal),
     });
     if (captured.type === "item_build_failed") {
-      itemBuildFailures += 1;
+      itemBuildFailures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        reference: captured.decision.sourceDocumentId ?? null,
+      });
       decisions.push(captured.decision);
       continue;
     }
@@ -2467,14 +2475,7 @@ const sweepPage = async (
       if (aborted) {
         return Result.ok({
           decisions,
-          ...(itemBuildFailures === 0
-            ? {}
-            : {
-                itemBuildFailures: {
-                  type: "item_build_failed" as const,
-                  count: itemBuildFailures,
-                },
-              }),
+          ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
           sourceUrl: url,
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           nextCursor: cursor,
@@ -2483,14 +2484,7 @@ const sweepPage = async (
       if ((page + 1) * CRAWL_PAGE_SIZE < totalHits) {
         return Result.ok({
           decisions,
-          ...(itemBuildFailures === 0
-            ? {}
-            : {
-                itemBuildFailures: {
-                  type: "item_build_failed" as const,
-                  count: itemBuildFailures,
-                },
-              }),
+          ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
           sourceUrl: url,
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           nextCursor: encodePlKisCursor({ ...start, month, page: page + 1 }),
@@ -2499,14 +2493,7 @@ const sweepPage = async (
       const after = nextMonth();
       return Result.ok({
         decisions,
-        ...(itemBuildFailures === 0
-          ? {}
-          : {
-              itemBuildFailures: {
-                type: "item_build_failed" as const,
-                count: itemBuildFailures,
-              },
-            }),
+        ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
         sourceUrl: url,
         publisherRequest: PUBLISHER_REQUEST.ANSWERED,
         nextCursor:
@@ -2596,14 +2583,7 @@ const tipPage = async (
   if (aborted) {
     return Result.ok({
       decisions,
-      ...(itemBuildFailures === 0
-        ? {}
-        : {
-            itemBuildFailures: {
-              type: "item_build_failed" as const,
-              count: itemBuildFailures,
-            },
-          }),
+      ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
       sourceUrl: url,
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       nextCursor: cursor,
@@ -2612,14 +2592,7 @@ const tipPage = async (
   if (reachedFrontier) {
     return Result.ok({
       decisions,
-      ...(itemBuildFailures === 0
-        ? {}
-        : {
-            itemBuildFailures: {
-              type: "item_build_failed" as const,
-              count: itemBuildFailures,
-            },
-          }),
+      ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
       sourceUrl: url,
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       nextCursor: caughtUp(),
@@ -2639,14 +2612,7 @@ const tipPage = async (
     );
     return Result.ok({
       decisions,
-      ...(itemBuildFailures === 0
-        ? {}
-        : {
-            itemBuildFailures: {
-              type: "item_build_failed" as const,
-              count: itemBuildFailures,
-            },
-          }),
+      ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
       sourceUrl: url,
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       nextCursor: caughtUp(),
@@ -2656,14 +2622,7 @@ const tipPage = async (
   // a row but cannot step over one.
   return Result.ok({
     decisions,
-    ...(itemBuildFailures === 0
-      ? {}
-      : {
-          itemBuildFailures: {
-            type: "item_build_failed" as const,
-            count: itemBuildFailures,
-          },
-        }),
+    ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
     sourceUrl: url,
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     nextCursor: encodePlKisCursor({
@@ -2714,14 +2673,7 @@ const undatedPage = async (
   if (aborted) {
     return Result.ok({
       decisions,
-      ...(itemBuildFailures === 0
-        ? {}
-        : {
-            itemBuildFailures: {
-              type: "item_build_failed" as const,
-              count: itemBuildFailures,
-            },
-          }),
+      ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
       sourceUrl: url,
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       nextCursor: cursor,
@@ -2729,14 +2681,7 @@ const undatedPage = async (
   }
   return Result.ok({
     decisions,
-    ...(itemBuildFailures === 0
-      ? {}
-      : {
-          itemBuildFailures: {
-            type: "item_build_failed" as const,
-            count: itemBuildFailures,
-          },
-        }),
+    ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
     sourceUrl: url,
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     nextCursor: encodePlKisCursor(

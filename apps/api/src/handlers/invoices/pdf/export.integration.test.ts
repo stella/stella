@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
@@ -37,6 +36,7 @@ import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 import { isRecord } from "@/api/lib/type-guards";
 import { redeemFileDeliveryLink } from "@/api/tests/file-delivery-links";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -470,8 +470,7 @@ describe("invoice document export", () => {
       throw new TypeError("the export stored no PDF bytes");
     }
     expect(new TextDecoder().decode(written.data)).toStartWith("%PDF-");
-    const text = (await PDF.load(written.data))
-      .extractText()
+    const text = (await inspectPdfPages(written.data))
       .map((page) => page.text)
       .join("\n");
     expect(text).toContain("Contract review");
@@ -555,8 +554,7 @@ describe("invoice document export", () => {
       if (written === undefined) {
         throw new Error("the export stored no PDF bytes");
       }
-      const text = (await PDF.load(written))
-        .extractText()
+      const text = (await inspectPdfPages(written))
         .map((page) => page.text)
         .join("\n");
       expect(text).toContain("Stored advice line");
@@ -595,8 +593,7 @@ describe("invoice document export", () => {
     if (pdf === undefined) {
       throw new Error("the export stored no PDF bytes");
     }
-    const text = (await PDF.load(pdf))
-      .extractText()
+    const text = (await inspectPdfPages(pdf))
       .map((page) => page.text)
       .join("\n");
     // English column headers, with the figures under them.

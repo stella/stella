@@ -6,8 +6,8 @@ const creationTransaction = contextStore<Transaction>(
 );
 
 /** Lifecycle hooks share the owner transaction that inserts the organization. */
-export const currentOrganizationCreationTransaction = () =>
-  creationTransaction.getStore();
+export const currentOrganizationCreationTransaction = ():
+  Transaction | undefined => creationTransaction.getStore();
 
 export const withOrganizationCreationTransaction = async <T>(
   tx: Transaction,

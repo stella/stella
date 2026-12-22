@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { allOf } from "@/api/db/predicates";
 import {
   desktopEditSessions,
   documentProcessingRuns,
@@ -74,11 +75,11 @@ export const validateEntityRemovalState = async ({
     .select({ id: desktopEditSessions.id })
     .from(desktopEditSessions)
     .where(
-      and(
+      allOf([
         eq(desktopEditSessions.workspaceId, workspaceId),
         inArray(desktopEditSessions.entityId, entityIds),
         ...liveDesktopEditSessionPredicates(now),
-      ),
+      ]),
     )
     .limit(1);
   if (desktop.at(0)) {
@@ -102,11 +103,11 @@ export const validateEntityRemovalState = async ({
     .select({ id: pdfSigningSessions.id })
     .from(pdfSigningSessions)
     .where(
-      and(
+      allOf([
         eq(pdfSigningSessions.workspaceId, workspaceId),
         inArray(pdfSigningSessions.entityId, entityIds),
         ...livePdfSigningSessionPredicates(now),
-      ),
+      ]),
     )
     .limit(1);
   if (signing.at(0)) {

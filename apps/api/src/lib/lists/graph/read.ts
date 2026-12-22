@@ -22,7 +22,9 @@ import { alias } from "drizzle-orm/pg-core";
 
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
+import { allOf, anyOf } from "@/api/db/predicates";
 import {
   entities,
   legalGraphEdges,
@@ -393,7 +395,7 @@ const touching = (nodes: readonly GraphNodeRef[]): SQL => {
           sql`${legalGraphEdges.toEntityId} IN (${idParams(entityIds)})`,
         ]),
   ];
-  return sides.length === 0 ? sql`false` : (or(...sides) ?? sql`false`);
+  return sides.length === 0 ? sql`false` : (anyOf(sides) ?? sql`false`);
 };
 
 /** The current, visible edges matching `filter` that `scope` selects, in id
@@ -413,14 +415,14 @@ const edgeQuery = ({
 }) =>
   selectEdges(tx)
     .where(
-      and(
+      allOf([
         eq(legalGraphEdges.workspaceId, workspaceId),
         scope,
         visibleEnds,
         currentCitation,
         ...filterSql(filter),
         ...(after === null ? [] : [sql`${legalGraphEdges.id} > ${after}`]),
-      ),
+      ]),
     )
     .orderBy(asc(legalGraphEdges.id));
 
@@ -571,13 +573,13 @@ export const readGraphNeighbourhood = async ({
       ),
     )
     .where(
-      and(
+      allOf([
         eq(legalGraphEdges.workspaceId, workspaceId),
         touching([node]),
         visibleEnds,
         currentCitation,
         ...filterSql(filter),
-      ),
+      ]),
     )
     .as("graph_neighbourhood_edges");
   const grouped = await readBounded(
@@ -651,11 +653,11 @@ const walkEdgeIds = ({
   depth: number;
   filter: GraphEdgeFilter;
 }): SQL => {
-  const step = and(
+  const step = allOf([
     eq(legalGraphEdges.workspaceId, workspaceId),
     currentCitation,
     ...filterSql(filter),
-  );
+  ]);
   const touchingNode = (nodeId: SQL) =>
     sql`(${legalGraphEdges.fromClaimId} = ${nodeId} OR ${legalGraphEdges.fromEntityId} = ${nodeId} OR ${legalGraphEdges.toEntityId} = ${nodeId})`;
   const farEnd = (nodeId: SQL) =>
@@ -751,7 +753,7 @@ export const walkGraph = async ({
         }
       }
     }
-    paths.push(...next);
+    pushEach(paths, next);
     frontier = paths.length > maxPaths ? [] : next;
   }
   return {

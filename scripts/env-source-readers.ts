@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 /**
  * stella modules that look up schema keys through an indirection the strict
  * lookup in `env:check` does not follow: a configuration passed in as a
@@ -5,7 +7,7 @@
  * entry cites the declarations that perform the lookup, and `env:check`
  * proves from their syntax that every key it covers is looked up there.
  */
-import { panic } from "better-result";
+import { pushEach } from "@stll/collections";
 
 import {
   type Node,
@@ -160,6 +162,12 @@ export const SOURCE_ENV_READERS = {
     file: `${API}/lib/push/apns-config.ts`,
     symbols: ["readApnsCredentials"],
     keys: schemaOf(`${API}/lib/push/apns-config.ts`, "ApnsSettings"),
+  },
+  "web session timing": {
+    type: "lookup",
+    file: `${API}/env-session.ts`,
+    symbols: ["webSessionPolicy"],
+    keys: schemaOf(`${API}/env-session.ts`, "webSessionSchema"),
   },
   "Apple sign-in": {
     type: "lookup",
@@ -344,7 +352,7 @@ const schemaKeys = (
       if (inner.type === "unreadable") {
         return inner;
       }
-      keys.push(...inner.keys);
+      pushEach(keys, inner.keys);
       continue;
     }
     const name = staticPropertyName(property);
@@ -924,7 +932,7 @@ const typedCoverage = ({
         ? node.arguments.at(parameter.position)
         : undefined;
     if (argument !== undefined) {
-      receivers.push(...parameterReceivers(argument, source.resolveKey));
+      pushEach(receivers, parameterReceivers(argument, source.resolveKey));
     }
   });
   if (receivers.length === 0) {

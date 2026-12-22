@@ -91,6 +91,8 @@ const SCRIPT_READ_AREA = {
   resolve_case_law_decision: "caseLaw",
   resolve_law_citation: "legislation",
   resolve_rate: "other",
+  read_document_review: "other",
+  run_document_review: "other",
   run_playbook: "other",
   save_clause: "other",
   save_contact: "other",

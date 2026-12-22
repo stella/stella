@@ -116,7 +116,9 @@ const scopedActionProblems = ({
   ) {
     problems.push(`${name}: ci-install action needs a retained failure log`);
   }
-  problems.push(...installDeadlineProblems({ name, job, step }));
+  for (const item of installDeadlineProblems({ name, job, step })) {
+    problems.push(item);
+  }
   const requested = inputs["installer-budget-ms"];
   if (requested !== undefined && typeof requested !== "string") {
     problems.push(
@@ -192,9 +194,14 @@ export const boundedInstallProblems = (
         continue;
       }
       if (isCiInstallAction(step)) {
-        problems.push(
-          ...scopedActionProblems({ name, job, step, windowsInstall }),
-        );
+        for (const item of scopedActionProblems({
+          name,
+          job,
+          step,
+          windowsInstall,
+        })) {
+          problems.push(item);
+        }
         continue;
       }
       if (typeof step["run"] !== "string") {
@@ -215,7 +222,9 @@ export const boundedInstallProblems = (
         if (!owner) {
           continue;
         }
-        problems.push(...installDeadlineProblems({ name, job, step }));
+        for (const item of installDeadlineProblems({ name, job, step })) {
+          problems.push(item);
+        }
         if (
           !uploads.some((upload) => steps.indexOf(upload) > index) ||
           !event.words.some((word) => word.includes("/bun-install/"))
@@ -253,7 +262,9 @@ export const compositeInstallProblems = (workflow: unknown) => {
             event.words.at(1)?.endsWith("/ci-install.ts") === true,
         )
       ) {
-        directProblems.push(...installDeadlineProblems({ name, job, step }));
+        for (const item of installDeadlineProblems({ name, job, step })) {
+          directProblems.push(item);
+        }
       }
     }
     const steps = flattened.filter(

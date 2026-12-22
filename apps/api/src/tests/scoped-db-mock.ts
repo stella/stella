@@ -13,6 +13,8 @@ import {
   featureEnrolments,
   fields,
   legalHolds,
+  libraryEditions,
+  organizationSettings,
 } from "@/api/db/schema";
 import { advisoryExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
@@ -65,6 +67,7 @@ type FeatureAccessMockOptions = {
 };
 
 type ScopedDbMockOptions = {
+  letterhead?: { docx: Uint8Array | null; revision: string };
   authorizedWorkspaceIds?: readonly string[];
   siblingRows?: { name: string; parentId: string | null }[];
   featureAccess?: FeatureAccessMockOptions;
@@ -129,6 +132,17 @@ const fixtureSelect =
       typeof selection === "object" && selection !== null
         ? Object.values(selection)
         : [];
+    if (columns.includes(organizationSettings.letterheadDocx)) {
+      const row = options?.letterhead;
+      return {
+        from: (table: unknown) => {
+          if (table !== organizationSettings) {
+            return panic("Letterhead must come from organization settings");
+          }
+          return createSelectQueryMock(row ? [row] : []).from();
+        },
+      };
+    }
     // Feature admission is infrastructure shared by every handler fixture.
     // Use schema columns, so a resource select with similar keys still delegates.
     if (
@@ -235,10 +249,14 @@ const fixtureSelect =
       !("select" in tx) ||
       typeof tx.select !== "function"
     ) {
-      // The double holds no legal holds, so a hold check needs no fixture.
+      // The double holds no legal holds and no library, so neither check
+      // needs a fixture.
       return {
         from: (table: unknown) =>
-          table === legalHolds
+          table === legalHolds ||
+          (table === libraryEditions &&
+            columns.length === 1 &&
+            columns.at(0) === libraryEditions.id)
             ? createSelectQueryMock([]).from()
             : panic("Missing fixture select"),
       };
@@ -258,7 +276,10 @@ const fixtureSelect =
             table === legalHolds ||
             (table === organization &&
               columns.length === 1 &&
-              columns.at(0) === organization.id)
+              columns.at(0) === organization.id) ||
+            (table === libraryEditions &&
+              columns.length === 1 &&
+              columns.at(0) === libraryEditions.id)
           ) {
             return createSelectQueryMock([]).from();
           }

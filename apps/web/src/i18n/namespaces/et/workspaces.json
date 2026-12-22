@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Salvestatud mustandeid ei saanud laadida.",
     "redlinePreview": "Jälitatud muudatused",
     "removeLabel": "Eemalda silt",
+    "restoredFromVersion": "Taastatud versioonist {version}",
     "saveComparison": "Salvesta võrdlus",
     "savingComparison": "Võrdluse salvestamine…",
     "selectVersion": "Vali versioon",
@@ -1532,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Kaasa AI kokkuvõtted",
         "completed": "Aruanne on valmis",
-        "customize": "Kohanda",
         "customized": "Kopeeritud teie mallidesse",
         "deliveryLabel": "Väljastus",
         "description": "Loo sellest vaatest aruandedokument aruandemalli abil.",

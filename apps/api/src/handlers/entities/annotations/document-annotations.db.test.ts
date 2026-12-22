@@ -1,10 +1,10 @@
-import { PDF } from "@libpdf/core";
 import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
 import { MATTER_DOCUMENT_ANNOTATION_REFUSALS } from "@stll/api-contract/legal-reader-annotations";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import {
@@ -72,14 +72,14 @@ afterEach(() => {
 
 /** One drawn line per page; an empty entry is a page without a text layer. */
 const pdfWithPages = async (pages: readonly string[]): Promise<Uint8Array> => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   for (const text of pages) {
     const page = pdf.addPage({ size: "letter" });
     if (text !== "") {
       page.drawText(text, { x: 72, y: 700, size: 12 });
     }
   }
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 type DocumentFile = {

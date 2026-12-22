@@ -10,6 +10,7 @@ import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
+  caseLawCorpusPackRefs,
   caseLawCorpusTombstones,
   caseLawCorpusUploadIntents,
   caseLawDecisions,
@@ -409,7 +410,7 @@ const inSharedPack = (address: string | null): string => {
     : panicMissing("packed address");
 };
 
-test("writes of an unchanged document leave a withdrawn row's intact members where they are", async () => {
+test("only the withdrawal owner restores an unchanged document after pack retirement", async () => {
   const stored = await confirmedInCorpus("withdrawal-end-7");
   expect(await stored.observeAgain(2n)).toBe(1);
   const shared = {
@@ -428,10 +429,49 @@ test("writes of an unchanged document leave a withdrawn row's intact members whe
     textWithdrawnAt: WITHDRAWN_AT,
   });
 
-  expect(await stored.observeAgain(4n, await ownerEndOf(stored.id))).toBe(1);
-  expect(await stored.pointers()).toEqual({ ...stored.settled, ...shared });
+  // A retired pack no longer has active tombstones. Its addresses
+  // alone cannot establish that the members are still readable.
   expect(await deniedAddresses(stored.id)).toEqual([]);
+  expect(await stored.observeAgain(4n, await ownerEndOf(stored.id))).toBe(2);
+  expect(await stored.pointers()).toEqual(stored.settled);
+  expect(await deniedAddresses(stored.id)).toEqual(addressesOf(shared));
+  expect(await stored.observeAgain(5n)).toBe(2);
+  expect(await stored.pointers()).toEqual(stored.settled);
   expect(await queuedCleanups(stored.id)).toEqual([]);
+});
+
+test("a published copy with a retired member is stored again once, even on a matching source hash", async () => {
+  const stored = await confirmedInCorpus("retired-copy", {
+    refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
+  });
+  const references = async () =>
+    (
+      await db
+        .select({ location: caseLawCorpusPackRefs.location })
+        .from(caseLawCorpusPackRefs)
+        .where(eq(caseLawCorpusPackRefs.decisionId, stored.id))
+    )
+      .map(({ location }) => location)
+      .toSorted();
+  const original = addressesOf(stored.settled);
+  expect(await references()).toEqual(original);
+  await db
+    .delete(caseLawCorpusPackRefs)
+    .where(
+      and(
+        eq(caseLawCorpusPackRefs.decisionId, stored.id),
+        eq(
+          caseLawCorpusPackRefs.location,
+          stored.settled.astS3Key ?? panicMissing("AST location"),
+        ),
+      ),
+    );
+  expect(await references()).toHaveLength(2);
+  expect(await deniedAddresses(stored.id)).toEqual([]);
+  expect(await stored.observeAgain(2n)).toBe(2);
+  expect(await references()).toEqual(original);
+  expect(await stored.observeAgain(3n)).toBe(2);
+  expect(await stored.pointers()).toEqual(stored.settled);
 });
 
 test("an owner's end stores an unchanged document again when a member is denied", async () => {

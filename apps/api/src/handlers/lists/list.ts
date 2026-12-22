@@ -1,9 +1,10 @@
 import { Result } from "better-result";
-import { and, desc, eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
+import { allOf } from "@/api/db/predicates";
 import { LEGAL_LIST_STATUSES, legalLists } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -106,7 +107,7 @@ const readLists = createSafeHandler(
               listCursorCodec.cursorValue.as("created_at_cursor"),
           })
           .from(legalLists)
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(desc(legalLists.createdAt), desc(legalLists.id))
           .limit(limit + 1),
       ),

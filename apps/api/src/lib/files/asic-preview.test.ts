@@ -1,4 +1,3 @@
-import { PDF, StandardFonts } from "@libpdf/core";
 import { expect, test } from "bun:test";
 
 import {
@@ -7,6 +6,7 @@ import {
 } from "@stll/api-contract/legal-file-formats";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { readAsicPreview } from "@/api/lib/files/archive-preview";
 import { extractFileTextResult } from "@/api/lib/search/extract-content";
@@ -24,17 +24,17 @@ test("reads ASiC-E payloads for preview and search from a legacy generic upload"
   const marker = "Text of the signed filing";
   const nested = new ZipArchive();
   nested.set("draft.txt", "Private draft inside an opaque ZIP");
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf.addPage({ width: 300, height: 200 }).drawText(marker, {
     x: 20,
     y: 60,
     size: 14,
-    font: StandardFonts.Helvetica,
+    font: "Helvetica",
   });
   const bytes = await makeAsicFixture({
     members: [
       { fileName: "filing.txt", bytes: "Sdělení č. 47" },
-      { fileName: "filing.pdf", bytes: await pdf.save() },
+      { fileName: "filing.pdf", bytes: pdf.bytes() },
       {
         fileName: "archive.docx",
         bytes: new Uint8Array(await nested.generate()),

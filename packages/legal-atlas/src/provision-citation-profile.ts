@@ -6,6 +6,7 @@ import {
   type CaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
 import type { AppliedProvisionVersion } from "@stll/api-contract/provision-applied-version";
+import { pushEach } from "@stll/collections";
 import {
   type ListedAnchorScheme,
   type StatuteAnchorLevel,
@@ -956,14 +957,14 @@ export const provisionProfileProblems = (
   if (profile.sectionTerms.length === 0) {
     problems.push("sectionTerms: none");
   }
-  problems.push(
+  pushEach(problems, [
     ...termProblems("sectionTerms", profile.sectionTerms, ({ unit }) => unit),
     ...termProblems(
       "subdivisionTerms",
       profile.subdivisionTerms,
       ({ level }) => level,
     ),
-  );
+  ]);
   const { kinds } = profile.anchor;
   for (const term of profile.subdivisionTerms) {
     if (term.level === "paragraph" && kinds.paragraph === undefined) {
@@ -982,11 +983,11 @@ export const provisionProfileProblems = (
       problems.push(`subdivisionTerms: "${term.text}" follows no unit`);
     }
   }
-  problems.push(
+  pushEach(problems, [
     ...designatorProblems(profile),
     ...wrapperProblems(profile),
     ...citationTermProblems(profile),
-  );
+  ]);
   const levelKinds = ANCHORED_SUBDIVISION_LEVELS.flatMap((level) => {
     const kind = kinds[level];
     return kind === undefined ? [] : [kind];

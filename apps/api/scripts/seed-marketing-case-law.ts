@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, or, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -7,6 +7,7 @@ import {
   createCaseLawDecisionPath,
   createCaseLawDecisionRouteParams,
 } from "@stll/api-contract/case-law-decision-route";
+import { pushEach } from "@stll/collections";
 import { decisionAnalysisSchema } from "@stll/legal-ast/analysis";
 import { persistedDocumentAstSchema } from "@stll/legal-ast/document-ast";
 import {
@@ -16,6 +17,7 @@ import {
 import { MARKETING_LOCALE_ACCOUNTS } from "@stll/playwright-tools/marketing-locales";
 import type { MarketingLocale } from "@stll/playwright-tools/marketing-locales";
 
+import { anyOf } from "@/api/db/predicates";
 import {
   caseLawDecisions,
   chatMessages,
@@ -121,8 +123,8 @@ const seedCorpusAnalyses = async (locale: MarketingLocale) => {
           })
           .from(caseLawDecisions)
           .where(
-            or(
-              ...resolvedScenes.map(({ fixture }) =>
+            anyOf(
+              resolvedScenes.map(({ fixture }) =>
                 and(
                   eq(caseLawDecisions.sourceId, fixture.sourceId),
                   eq(caseLawDecisions.caseNumber, fixture.case_number),
@@ -373,8 +375,9 @@ export const seedMarketingCaseLaw = async ({
           block: underline,
         },
       ] as const;
-      readerMarks.push(
-        ...marks.map((mark, index) => {
+      pushEach(
+        readerMarks,
+        marks.map((mark, index) => {
           const startOffset =
             mark.kind === "comment"
               ? Math.max(0, mark.block.plainText.length - 100)

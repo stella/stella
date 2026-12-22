@@ -13,6 +13,7 @@ import {
   timeEntrySourceSchema,
   timeEntryStatusSchema,
 } from "@/api/db/billing-validators";
+import { allOf } from "@/api/db/predicates";
 import { timeEntries } from "@/api/db/schema";
 import {
   timeEntryContextColumns,
@@ -297,7 +298,7 @@ const readTimeEntries = createSafeHandler(
         const rows = await tx
           .select({ ...timeEntryReadColumns, ...timeEntryContextColumns })
           .from(timeEntries)
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(asc(timeEntries.dateWorked), asc(timeEntries.id))
           .limit(limit + 1);
 

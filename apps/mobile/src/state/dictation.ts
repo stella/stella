@@ -443,8 +443,10 @@ type InsertDictationOptions = {
  * to what precedes it as `joinDictation` joins it (a comma or a full stop
  * takes back the spaces before it), with a space after it where a word
  * follows. A full stop before the sentence goes on after the cursor is
- * dropped. Also where the dictated text starts, and where the cursor ends
- * up: after it.
+ * dropped. A selection of the whole text is kept, with the dictated text
+ * after it: it is as often left from copying as meant to be replaced, and a
+ * replaced draft is gone. Also where the dictated text starts, and where the
+ * cursor ends up: after it.
  */
 export const insertDictation = ({
   draft,
@@ -452,8 +454,12 @@ export const insertDictation = ({
   dictated,
   locale,
 }: InsertDictationOptions): { text: string; start: number; caret: number } => {
-  const start = clampOffset(selection?.start ?? draft.length, draft);
-  const end = Math.max(start, clampOffset(selection?.end ?? start, draft));
+  const selected = clampOffset(selection?.start ?? draft.length, draft);
+  const end = Math.max(
+    selected,
+    clampOffset(selection?.end ?? selected, draft),
+  );
+  const start = selected === 0 && end === draft.length ? end : selected;
   const before = draft.slice(0, start);
   const after = draft.slice(end);
   const joined = joinDictation({

@@ -333,7 +333,10 @@ const routeExistsForPrefix = (routesDir: string, prefix: string): boolean => {
   }
   const segments = rel.split("/");
   for (let depth = 0; depth < segments.length; depth++) {
-    const parent = path.join(routesDir, ...segments.slice(0, depth));
+    const parent = path.join(
+      routesDir,
+      segments.slice(0, depth).filter(Boolean).join(path.sep),
+    );
     if (!isDirectory(parent)) {
       continue;
     }

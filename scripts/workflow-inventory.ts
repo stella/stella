@@ -6,10 +6,26 @@ import { existsSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
+import {
+  ACTION_KIND_COUNTED_BY,
+  ACTION_KINDS,
+  ACTION_SERVICE_CREDENTIALS,
+  BACKGROUND_ACTION_KIND,
+  QUEUED_ACTION_KIND,
+} from "../apps/api/src/lib/rate-limit/action-kinds";
 import {
   CORE_WORKFLOW,
   REQUIRED_EVIDENCE,
 } from "../apps/web/e2e/core/workflows";
+import {
+  isObjectLiteralProperty,
+  locator,
+  parseSource,
+  staticPropertyName,
+  walk,
+} from "../packages/scripts/src/syntax-tree";
 import {
   registeredWorkflow,
   workflowTest,
@@ -47,6 +63,121 @@ export const writeInventory = (
     return { id, paths, found, invalid };
   });
 
+// A registry entry with no direct reference still needs tracing through
+// aliases, queued work or dynamic dispatch. Never infer test coverage here.
+export const modelActionInventory = (
+  paths: readonly string[],
+  source: (file: string) => string,
+) => {
+  const parents = new Map<string, string>(
+    Object.entries(ACTION_KIND_COUNTED_BY),
+  );
+  const owners = new Map<string, Set<string>>();
+  for (const [kind, definition] of Object.entries(ACTION_KINDS)) {
+    if (
+      definition.serviceCredentials ===
+      ACTION_SERVICE_CREDENTIALS.organizationModel
+    ) {
+      owners.set(kind, new Set());
+    }
+  }
+  const unresolved: string[] = [];
+  const aliases = new Map<string, string>();
+  for (const [name, kinds] of Object.entries({
+    BACKGROUND_ACTION_KIND,
+    QUEUED_ACTION_KIND,
+  })) {
+    for (const [key, kind] of Object.entries(kinds)) {
+      aliases.set(`${name}.${key}`, kind);
+    }
+  }
+  for (const file of paths) {
+    if (file.endsWith(".test.ts")) {
+      continue;
+    }
+    const text = source(file);
+    if (!text.includes("actionKind")) {
+      continue;
+    }
+    const names = new Map(aliases);
+    const locate = locator(text);
+    walk(parseSource(file, text).program, (node, ancestors) => {
+      if (
+        node.type === "VariableDeclarator" &&
+        node.id.type === "Identifier" &&
+        node.id.name.endsWith("_ACTION_KIND") &&
+        node.init?.type === "Literal" &&
+        typeof node.init.value === "string"
+      ) {
+        names.set(node.id.name, node.init.value);
+      }
+      if (
+        !isObjectLiteralProperty(node, ancestors.at(-1)) ||
+        staticPropertyName(node) !== "actionKind"
+      ) {
+        return;
+      }
+      const value = node.value;
+      const kind =
+        value.type === "Literal" && typeof value.value === "string"
+          ? value.value
+          : names.get(text.slice(value.start, value.end));
+      if (kind === undefined || !Object.hasOwn(ACTION_KINDS, kind)) {
+        unresolved.push(`${file}:${String(locate(node.start).line)}`);
+      } else {
+        owners.get(kind)?.add(file);
+      }
+    });
+  }
+  const actions = [...owners].map(([kind, references]) => ({
+    kind,
+    parent: parents.get(kind) ?? kind,
+    references: [...references].toSorted(),
+  }));
+  return { actions, unresolved };
+};
+
+const modelActionReport = (
+  details: boolean,
+  section: (name: string, rows: string[]) => void,
+) => {
+  const { actions, unresolved } = modelActionInventory(
+    files("apps/api/src/{handlers,lib,mcp}/**/*.ts").filter(
+      (file) => !file.endsWith("/rate-limit/action-kinds.ts"),
+    ),
+    read,
+  );
+  const lines: string[] = [];
+  section(
+    "Model actions · apps/api/src/lib/rate-limit/action-kinds.ts",
+    actions.map(({ kind, parent, references }) =>
+      [
+        kind === parent ? kind : `${parent} → ${kind}`,
+        references.join(", ") || "trace indirect owner",
+      ].join(" | "),
+    ),
+  );
+  lines.push(
+    `${String(new Set(actions.map(({ parent }) => parent)).size)} parent actions. Static actionKind assignments are leads only. Computed dispatch may be absent. Verify each request and its downstream result separately.`,
+  );
+
+  const missingActions = actions.filter(({ references }) => !references.length);
+  lines.push(
+    `${String(missingActions.length)} actions without a static reference. ${String(unresolved.length)} actionKind sites require manual tracing.`,
+  );
+  if (!details) {
+    for (const { kind } of missingActions) {
+      lines.push(`- trace indirect owner for ${kind}`);
+    }
+  } else {
+    for (const path of unresolved) {
+      lines.push(`- unresolved actionKind at ${path}`);
+    }
+  }
+
+  return lines;
+};
+
 const inventory = (details: boolean) => {
   const lines = [
     "# Workflow inventory",
@@ -58,7 +189,10 @@ const inventory = (details: boolean) => {
     }
     lines.push("", `## ${name} (${String(rows.length)})`);
     if (details) {
-      lines.push(...rows.map((row) => `- ${row}`));
+      pushEach(
+        lines,
+        rows.map((row) => `- ${row}`),
+      );
     }
   };
 
@@ -96,7 +230,10 @@ const inventory = (details: boolean) => {
     )} spec files scanned. Static tag references include indexed candidates and can miss indirect bindings.`,
   );
   if (!details) {
-    lines.push(...core.filter((row) => row.includes("NO SPEC REFERENCE")));
+    pushEach(
+      lines,
+      core.filter((row) => row.includes("NO SPEC REFERENCE")),
+    );
   }
 
   const web = files("apps/web/src/routes/**/*.{ts,tsx}").filter(
@@ -113,12 +250,12 @@ const inventory = (details: boolean) => {
   const excluded =
     smoke.split("export const INTENTIONALLY_NOT_SMOKED =").at(1) ??
     panic("Missing web route smoke exclusions");
-  lines.push(
+  pushEach(lines, [
     "Explicit smoke exclusions",
     ...[...excluded.matchAll(/^[ \t]*"([^"]+)",/gmu)].map(
       (match) => `- ${match.at(1) ?? panic("Missing route")}`,
     ),
-  );
+  ]);
 
   section(
     "Expo screens · apps/mobile/src/app",
@@ -179,6 +316,10 @@ const inventory = (details: boolean) => {
   lines.push(
     "Includes curated tools and capability commands. No CLI invocation or MCP transport coverage inferred.",
   );
+
+  for (const line of modelActionReport(details, section)) {
+    lines.push(line);
+  }
 
   const writes = writeCapabilities(read(coverage));
   const rows = writeInventory(writes, (file) =>

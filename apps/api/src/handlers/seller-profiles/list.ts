@@ -1,9 +1,10 @@
 import { Result } from "better-result";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { desc, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
+import { allOf } from "@/api/db/predicates";
 import { sellerProfiles } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -141,7 +142,7 @@ export default createSafeRootHandler(
             createdAtCursor: cursorCodec.cursorValue.as("created_at_cursor"),
           })
           .from(sellerProfiles)
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(desc(sellerProfiles.createdAt), desc(sellerProfiles.id))
           .limit(limit + 1),
       ),

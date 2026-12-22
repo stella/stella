@@ -353,9 +353,15 @@ const usageOf = (
  * ends the turn on this result. `answering`: it read one and answers it now,
  * so only that answer's result ends the turn.
  */
-type HeldResult = {
+type HeldResult = SuccessfulResult & {
   type: "deciding" | "answering";
+};
+
+/** What a turn's successful result leaves to end the turn with. */
+type SuccessfulResult = {
   usage: HarnessUsage | null;
+  /** `undefined` when the result carried no structured answer. */
+  structuredOutput: unknown;
 };
 
 /** Two parts of one turn's usage; the context is the later part's. */
@@ -1373,9 +1379,40 @@ export class ClaudeCodeTurnSession {
       this.emit({ type: "turn.interrupted" });
       return;
     }
+    this.complete(held);
+  }
+
+  /** End the turn on a successful result, with its structured answer if asked. */
+  private complete({ usage, structuredOutput }: SuccessfulResult) {
+    if (this.structuredAnswer) {
+      if (structuredOutput === undefined) {
+        // The CLI can report success for a reply that stopped before its
+        // structured answer; the caller asked for that answer and nothing else.
+        this.emit({
+          type: "turn.failed",
+          failure: {
+            type: "provider_error",
+            message: "The harness ended without the structured answer.",
+            code: "structured_answer_missing",
+          },
+        });
+        return;
+      }
+      const text = JSON.stringify(structuredOutput);
+      this.emit({
+        type: "text.delta",
+        messageId: STRUCTURED_ANSWER_MESSAGE_ID,
+        delta: text,
+      });
+      this.emit({
+        type: "text.completed",
+        messageId: STRUCTURED_ANSWER_MESSAGE_ID,
+        text,
+      });
+    }
     this.emit({
       type: "turn.completed",
-      usage: held.usage,
+      usage,
       boundary: this.lastAssistantEntry,
     });
   }
@@ -1411,31 +1448,18 @@ export class ClaudeCodeTurnSession {
         // read, then answer that steer as its next turn. The turn waits to
         // own that answer: ending here would hand the steer back to be sent
         // again while the CLI still runs it.
-        this.held = { type: "deciding", usage };
+        this.held = {
+          type: "deciding",
+          usage,
+          structuredOutput: parsed.structured_output,
+        };
         this.heldTimer = setTimeout(() => {
           this.heldTimer = null;
           this.completeHeld();
         }, this.lifecycle.gracePeriodMs);
         return;
       }
-      if (this.structuredAnswer && parsed.structured_output !== undefined) {
-        const text = JSON.stringify(parsed.structured_output);
-        this.emit({
-          type: "text.delta",
-          messageId: STRUCTURED_ANSWER_MESSAGE_ID,
-          delta: text,
-        });
-        this.emit({
-          type: "text.completed",
-          messageId: STRUCTURED_ANSWER_MESSAGE_ID,
-          text,
-        });
-      }
-      this.emit({
-        type: "turn.completed",
-        usage,
-        boundary: this.lastAssistantEntry,
-      });
+      this.complete({ usage, structuredOutput: parsed.structured_output });
       return;
     }
     this.emit({

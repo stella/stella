@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { withCurrentDecisionFields } from "./body-resolution-ai-use";
 import {
   canonicalOracleJson,
   oracleComparableSurface,
@@ -75,3 +76,41 @@ test("an output without web views compares unchanged", () => {
   const notFound = { kind: "not_found", rawResponse: null };
   expect(oracleComparableSurface(notFound)).toBe(notFound);
 });
+
+test.each(["rawResponse", "wireResponse"] as const)(
+  "%s keeps positive citation counts and serves a recorded zero as unknown",
+  (field) => {
+    const source = { allowsDerivedAi: true };
+    const aiUse = { text: true, publisherFields: true };
+    for (const [recorded, served] of [
+      [0, null],
+      [3, 3],
+    ] as const) {
+      const response = { source, citationCount: recorded };
+      const expected = withCurrentDecisionFields({
+        rawResponse: response,
+        wireResponse: response,
+        web: [],
+      });
+      const current = {
+        rawResponse: { source: {}, aiUse, citationCount: served },
+        wireResponse: { source, aiUse, citationCount: served },
+        web: [],
+      };
+      const matches = (actual: unknown) =>
+        canonicalOracleJson(oracleComparableSurface(actual)) ===
+        canonicalOracleJson(oracleComparableSurface(expected));
+      expect(matches(current)).toBe(true);
+      const { citationCount, ...missing } = current[field];
+      expect(matches({ ...current, [field]: missing })).toBe(false);
+      for (const wrong of [0, 4, citationCount === null ? 3 : null]) {
+        expect(
+          matches({
+            ...current,
+            [field]: { ...missing, citationCount: wrong },
+          }),
+        ).toBe(false);
+      }
+    }
+  },
+);

@@ -11,14 +11,14 @@
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
-    "test": "bun test src",
+    "test": "bun test",
     "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/parameter-store",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/parameter-store",
     "format": "bun fmt ."
   },
   "dependencies": {
-    "@aws-sdk/client-ssm": "3.1190.0",
+    "@aws-sdk/client-ssm": "3.1191.0",
     "@stll/concurrency": "workspace:*",
     "better-result": "catalog:"
   },

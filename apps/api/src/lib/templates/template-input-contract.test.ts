@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { isFillableTemplateInputField } from "@stll/api-contract/template-recipe";
 import { assertProperty } from "@stll/property-testing";
 
 import {
   collectRawTemplateInputSources,
   collectTemplateInputKeys,
   findUnusedTemplateValueKeys,
-  isFillableTemplateInputField,
   type TemplateInputContract,
 } from "./template-input-contract";
 
@@ -25,13 +25,21 @@ const contractFor = (
 const DECLARED_CONTRACT = contractFor(DECLARED_KEYS);
 
 describe("template input contract", () => {
-  test("uses one fillable-field predicate for listing and strict input", () => {
+  test("explicit input excludes computed fields", () => {
     expect(isFillableTemplateInputField({})).toBe(true);
     expect(isFillableTemplateInputField({ formula: "rent * 12" })).toBe(false);
     expect(isFillableTemplateInputField({ condition: "client.type" })).toBe(
       false,
     );
-    expect(isFillableTemplateInputField({ conditionAst: {} })).toBe(false);
+    expect(
+      isFillableTemplateInputField({
+        conditionAst: {
+          type: "predicate",
+          op: "is_truthy",
+          operand: { type: "path", path: "paid_on" },
+        },
+      }),
+    ).toBe(false);
   });
 
   test("raw templates accept every live discovered path", () => {

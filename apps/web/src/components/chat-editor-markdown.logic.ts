@@ -10,6 +10,7 @@ import {
 } from "@stll/api-contract";
 import { referenceFromHref } from "@stll/api-contract/chat-reference-href";
 import type { ChatReference } from "@stll/api-contract/chat-reference-href";
+import { pushEach } from "@stll/collections";
 
 import { PASTED_TEXT_NODE_NAME } from "@/components/chat-pasted-text-extension";
 
@@ -149,7 +150,7 @@ export const createChatComposerDocument = (source: string): JSONContent => {
     if (index > 0) {
       content.push({ type: "hardBreak" });
     }
-    content.push(...parseInlineStrong(line));
+    pushEach(content, parseInlineStrong(line));
   }
 
   return {

@@ -15,6 +15,7 @@ import {
   createOrigin,
   runIn,
 } from "./blobless-clone.test-support";
+import type { GuardRollout } from "./guard-rollout-policy";
 
 const REPO_ROOT = path.dirname(import.meta.dirname);
 // The guard finds its repository from its own path, so it runs from a copy.
@@ -26,8 +27,15 @@ const GUARD_SOURCES = [
   "scripts/check-standalone-negated-shell.ts",
   "scripts/guard-rollout-policy.ts",
   "scripts/guard-rollouts.ts",
-  "scripts/guard-rollouts/no-discarded-git-status.json",
 ];
+// These fixtures exercise changed-line admission even after the live guard
+// graduates to the full repository.
+const ROLLOUT = {
+  id: "no-discarded-git-status",
+  type: "changed-lines",
+  expiresAt: "2026-12-26T00:00:00.000Z",
+  check: ["bun", "scripts/check-discarded-git-status.ts"],
+} as const satisfies GuardRollout;
 const WORKFLOW = ".github/workflows/fixture.yml";
 const roots: string[] = [];
 
@@ -56,13 +64,15 @@ const guard = (
     path.join(REPO_ROOT, "node_modules"),
     path.join(root, "node_modules"),
   );
-  const base = commitFiles(origin, before);
+  const base = commitFiles(origin, {
+    ...before,
+    [`scripts/guard-rollouts/${ROLLOUT.id}.json`]: JSON.stringify(ROLLOUT),
+  });
   commitFiles(origin, after);
-  return runIn(
-    origin,
-    ["bun", "--no-env-file", "scripts/check-discarded-git-status.ts"],
-    { RATCHET_BASE_REF: base, STELLA_GUARD_SCOPE: scope },
-  );
+  return runIn(origin, ["bun", "--no-env-file", ROLLOUT.check[1]], {
+    RATCHET_BASE_REF: base,
+    STELLA_GUARD_SCOPE: scope,
+  });
 };
 
 // A merge key copies the `run` key, so its steps cannot be mapped to lines.
@@ -88,7 +98,7 @@ test("an unchanged unreadable workflow is reported in the full scope only", () =
   const unchanged = guard(before, after);
   expect(unchanged.exitCode, unchanged.stderr).toBe(0);
   expect(unchanged.stderr).toBe("");
-  const full = guard(before, after, "no-discarded-git-status");
+  const full = guard(before, after, ROLLOUT.id);
   expect(full.exitCode, full.stderr).toBe(1);
   expect(full.stderr).toContain(`${WORKFLOW}: run values do not map`);
 });

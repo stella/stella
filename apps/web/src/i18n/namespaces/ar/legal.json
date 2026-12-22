@@ -334,6 +334,7 @@
     "searchLabel": "البحث في السوابق القضائية",
     "searchPlaceholder": "رقم القضية أو ECLI أو كلمات، مثل 22 Cdo 2653/2012",
     "searchStillSearching": "خدمة البحث مشغولة. لا يزال البحث جاريًا…",
+    "searchStopped": "توقف البحث قبل أن يكتمل، لذا قد تكون هناك نتائج لم يصل إليها. جرّب بحثًا أضيق.",
     "searchUnavailable": {
       "description": "تعذّر الوصول إلى بحث الاجتهاد القضائي. الاستعلام محفوظ في شريط العنوان، لذا أعد المحاولة بعد لحظات.",
       "title": "البحث غير متاح مؤقتًا"
@@ -414,6 +415,7 @@
       "paragraphReference": "الفقرة {number}",
       "popularName": "الاسم الشائع",
       "portraitCredit": "مصدر الصور: {source}",
+      "precedentialStatus": "صفة السابقة القضائية",
       "provisionMentions": "{count, number}×",
       "provisionMentionsLabel": "{count, plural, zero {لا إشارات} one {إشارة واحدة} two {إشارتان} few {# إشارات} many {# إشارة} other {# إشارة}}",
       "provisionsCited": "الأحكام المستشهد بها",
@@ -1209,6 +1211,7 @@
       "redLinePlaceholder": "صياغة غير مقبولة على الإطلاق",
       "referenceStandard": "من المرجع",
       "removeCheck": "إزالة الفحص",
+      "removeGuidance": "إزالة تعليمات المراجعة",
       "removeIdeal": "إزالة الصياغة المثالية",
       "removeSource": "إزالة المصدر {documentName}",
       "reorderPosition": "إعادة ترتيب الموقف",
@@ -1604,7 +1607,6 @@
     "citingDecisionShowSnippet": "إظهار المقطع كاملًا",
     "citingDecisionsCourtPlaceholder": "كل المحاكم",
     "citingDecisionsFilterPlaceholder": "تصفية الأحكام المحمَّلة",
-    "citingDecisionsNone": "لا يوجد قرار يستشهد بهذا الحكم بعد.",
     "citingDecisionsSnapshotCapped": "{count, plural, zero {# قرار معروض} one {قرار واحد (#) معروض} two {قراران (#) معروضان} few {# قرارات معروضة} many {# قرارًا معروضًا} other {# قرار معروض}} (ضمن أفضل {limit} قرارًا حسب عدد مرات ذكر هذا النص).",
     "citingDecisionsSortCitations": "مرات ذكر هذا الحكم لهذا النص",
     "citingDecisionsSortDate": "تاريخ القرار",

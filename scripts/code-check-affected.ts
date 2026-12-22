@@ -19,6 +19,8 @@ import { totalmem } from "node:os";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
+import { pushEach } from "@stll/collections";
+
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import {
   CODE_CHECK_LEGS,
@@ -59,10 +61,12 @@ export const CODE_CHECK_EXECUTION_BUDGET_MS =
     60) *
   1000;
 // Completed planning-phase bounds include Git and module startup as well as Turbo.
+let planningPhaseUpperBound = -Infinity;
+for (const seconds of configuredBudgets.planningPhaseUpperBoundsSeconds) {
+  planningPhaseUpperBound = Math.max(planningPhaseUpperBound, seconds);
+}
 const PLANNING_COMMAND_BUDGET_MS =
-  Math.ceil(
-    Math.max(...configuredBudgets.planningPhaseUpperBoundsSeconds) * 2 + 30,
-  ) * 1000;
+  Math.ceil(planningPhaseUpperBound * 2 + 30) * 1000;
 export const planningCommandTimeout = (
   remainingMs = PLANNING_COMMAND_BUDGET_MS,
 ) => Math.max(1, Math.min(PLANNING_COMMAND_BUDGET_MS, remainingMs));
@@ -117,6 +121,8 @@ export const OXLINT_CONFIGURATION_CACHE_INPUTS = [
   "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
   "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
   "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+  "$TURBO_ROOT$/scripts/submodule-paths.ts",
+  "$TURBO_ROOT$/.gitmodules",
   "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
   "$TURBO_ROOT$/scripts/guard-rollouts/**",
   "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -869,7 +875,7 @@ export const formatCheckFailure = ({
     `code-check: failed (exit ${summary.exitCode}): ${summary.command}`,
   ];
   for (const { task, errors } of summary.tasks) {
-    lines.push(`  ${task}`, ...errors.map((error) => `    ${error}`));
+    pushEach(lines, [`  ${task}`, ...errors.map((error) => `    ${error}`)]);
   }
   if (annotations) {
     for (const { task, errors } of summary.tasks) {
@@ -1192,11 +1198,13 @@ export const cgroupMemoryLimitFiles = (
     const file = version === 2 ? "memory.max" : "memory.limit_in_bytes";
     for (const mount of mountsFor(version)) {
       const inside = mountRelative(cgroupPath, mount.root);
-      files.push(
+      for (const item of [
         ...ancestry(inside).map((dir) => `${mount.mountpoint}${dir}/${file}`),
         // The mount root: a namespaced container sees its own cgroup there.
         `${mount.mountpoint}/${file}`,
-      );
+      ]) {
+        files.push(item);
+      }
     }
   }
   files.push(
@@ -1833,8 +1841,9 @@ const main = async (): Promise<Result<number, CommandFailedError>> => {
       process.stdout.write(trace);
     }
   }
-  commands.push(
-    ...scopedCommands(
+  pushEach(
+    commands,
+    scopedCommands(
       plan,
       leg === undefined ? undefined : { leg, workspaces: workspacePaths() },
     ),

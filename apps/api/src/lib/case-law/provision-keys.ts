@@ -25,6 +25,8 @@
 
 import { panic } from "better-result";
 
+import { PROVISION_TERM_MAX_BYTES } from "@stll/api-contract/provision-key";
+
 import {
   provisionAnchorLineage,
   provisionAnchorNesting,
@@ -50,7 +52,7 @@ export const PROVISION_KEYS_MAX_SERIALIZED_BYTES = 64 * 1024;
  * longer one is never written. Measured on the encoding, not on the text, so
  * an escaped character cannot take a key past what the budget assumes.
  */
-export const PROVISION_KEY_MAX_BYTES = 255;
+export const PROVISION_KEY_MAX_BYTES = PROVISION_TERM_MAX_BYTES;
 
 /**
  * Most keys one decision writes on each passage, derived so the worst case
@@ -140,6 +142,12 @@ export const provisionKey = (
 /** The bytes of a key as the projection sends it: JSON-encoded. */
 const encodedByteLength = (value: string): number =>
   Buffer.byteLength(JSON.stringify(value), "utf-8");
+
+/** Whole works have one exact term and no anchor lineage. */
+export const wholeWorkTerm = (workIdentifier: string) => {
+  const key = provisionKey(workIdentifier, "");
+  return encodedByteLength(key) <= PROVISION_KEY_MAX_BYTES ? key : null;
+};
 
 const compareText = (left: string, right: string): number => {
   if (left < right) {

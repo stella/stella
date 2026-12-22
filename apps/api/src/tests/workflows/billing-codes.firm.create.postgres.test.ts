@@ -21,7 +21,7 @@ testPostgresWriteWorkflow(
         } as const;
         const input = (type: "task" | "activity") =>
           createTestHandlerContext<Parameters<typeof createCode.handler>[0]>({
-            ...context("POST", "owner"),
+            ...context("PUT", "owner"),
             body: { ...task, type },
           });
         const codes = new Set([matter, firm]);
@@ -30,7 +30,8 @@ testPostgresWriteWorkflow(
           before: { codes, events: [] },
           refused: input(firm.type),
           refusal: duplicateBillingCode,
-          retry: input(task.type),
+          retry: () => input(task.type),
+          replay: "stored-response",
           seededIds: Array.from(codes, (code) => code.id),
           created: (id) => ({
             codes: new Set([

@@ -71,7 +71,7 @@ export const installNativeHost = ({
   if (profileFolders === null) {
     return Result.ok({ reason: "unsupported_platform", type: "skipped" });
   }
-  const profileRoot = path.join(home, ...profileFolders);
+  const profileRoot = path.join(home, profileFolders.join(path.sep));
   if (!existsSync(profileRoot)) {
     return Result.ok({ reason: "no_chrome", type: "skipped" });
   }

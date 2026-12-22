@@ -195,7 +195,9 @@ const exitsEarly = (statement: unknown): boolean => {
     }
     for (const [key, value] of Object.entries(current)) {
       if (key !== "parent" && typeof value === "object") {
-        pending.push(...(Array.isArray(value) ? value : [value]));
+        for (const item of Array.isArray(value) ? value : [value]) {
+          pending.push(item);
+        }
       }
     }
   }
@@ -2365,15 +2367,15 @@ const frameLoopReports = (
     if (bounded) {
       continue;
     }
-    reports.push(
-      ...loopOwnershipReports({
-        context,
-        kind: "frame",
-        cancels: cancels.frame,
-        starts: calls.map((node) => ({ node, loopBody: loop })),
-        effectInvocations,
-      }),
-    );
+    for (const item of loopOwnershipReports({
+      context,
+      kind: "frame",
+      cancels: cancels.frame,
+      starts: calls.map((node) => ({ node, loopBody: loop })),
+      effectInvocations,
+    })) {
+      reports.push(item);
+    }
   }
   return reports;
 };
@@ -2564,7 +2566,9 @@ const hasUncancelledRepeatedInvocation = ({
     ) {
       return true;
     }
-    paths.push(...nested);
+    for (const item of nested) {
+      paths.push(item);
+    }
   }
   for (let index = 0; index < paths.length; index += 1) {
     const left = paths[index];
@@ -2689,7 +2693,9 @@ export default {
               loopContext,
               calls.invocations,
             );
-            calls.effectInvocations.push(...effectRegistrations.keys());
+            for (const item of effectRegistrations.keys()) {
+              calls.effectInvocations.push(item);
+            }
             const reports = [
               ...frameLoopReports(loopContext, calls),
               ...intervalReports(loopContext, calls),

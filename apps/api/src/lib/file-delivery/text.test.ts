@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import {
   afterEach,
   beforeEach,
@@ -10,6 +9,7 @@ import {
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import {
   admitWork,
@@ -68,11 +68,11 @@ describe("file delivery text", () => {
   });
 
   test("reads PDF text and reports pages without a text layer", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     const read = async () =>
       await extractFileDeliveryText({
-        bytes: await pdf.save(),
+        bytes: pdf.bytes(),
         contentType: PDF_MIME_TYPE,
         includeText: true,
       });

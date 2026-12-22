@@ -23,6 +23,7 @@ import * as v from "valibot";
 import { ENTITY_NAME_MAX_LENGTH } from "@stll/api-contract/entity-options";
 import { LEGAL_LIST_SOURCE_QUOTE_MAX_LENGTH } from "@stll/api-contract/limits";
 import { PDF_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
+import { pushEach } from "@stll/collections";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { locateQuote } from "@stll/legal-ast/quote-locate";
 
@@ -317,7 +318,7 @@ export const extractFacts = async ({
               }),
             );
           }
-          resolved.push(...window.value);
+          pushEach(resolved, window.value);
         }
         // The same fact listed twice from the same words (two windows, or
         // again in a repair) is one fact. One passage can establish several

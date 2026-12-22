@@ -1,23 +1,3 @@
-// parser-output-unchanged: [cz-us] a failed source total keeps the refusal behind it; no decision it builds changes.
-// parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
-// parser-output-unchanged: the parallel citation bound keeps its value 32 under its own name.
-// parser-output-unchanged: Typed session refusal handling keeps the same accepted search rows and decision documents.
-// parser-output-unchanged: [cz-us] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
-// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
-// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
-// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
-// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
-// parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
-// parser-output-unchanged: Map and own-property refactor preserves identical runtime output
-// parser-output-unchanged: [cz-us] bounded response body reads preserve identical HTML text; only oversized responses are refused.
-// parser-output-unchanged: source-fields-cz: Inventory-only target changes leave parsed decisions unchanged.
-// parser-output-unchanged: source-exclusion-contract: Publisher schemas, raw retention and coverage checks do not change parsed decision projections.
-// parser-output-unchanged: Reconciliation exposes the existing reported listing count for the census; decision parsing and listed identities are unchanged.
-// parser-output-unchanged: imports ingestion bindings directly from their existing owner.
-// parser-output-unchanged: array partitions use the shared owner with identical items and boundaries; parsed content is unchanged.
-// parser-output-unchanged: Read scope passes through the gate; successful decision text and parsing are unchanged.
 import { panic, Result, TaggedError } from "better-result";
 
 import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
@@ -73,6 +53,10 @@ import type {
   StoredRawReparseOutcome,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
@@ -87,6 +71,29 @@ import {
   ownTableRows,
   visibleHtmlText,
 } from "@stll/case-law-parsers/shared-inlines";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+// parser-output-unchanged: [cz-us] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
+// parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
+// parser-output-unchanged: the parallel citation bound keeps its value 32 under its own name.
+// parser-output-unchanged: Typed session refusal handling keeps the same accepted search rows and decision documents.
+// parser-output-unchanged: [cz-us] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
+// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
+// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
+// parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
+// parser-output-unchanged: Map and own-property refactor preserves identical runtime output
+// parser-output-unchanged: [cz-us] bounded response body reads preserve identical HTML text; only oversized responses are refused.
+// parser-output-unchanged: source-fields-cz: Inventory-only target changes leave parsed decisions unchanged.
+// parser-output-unchanged: source-exclusion-contract: Publisher schemas, raw retention and coverage checks do not change parsed decision projections.
+// parser-output-unchanged: Reconciliation exposes the existing reported listing count for the census; decision parsing and listed identities are unchanged.
+// parser-output-unchanged: imports ingestion bindings directly from their existing owner.
+// parser-output-unchanged: array partitions use the shared owner with identical items and boundaries; parsed content is unchanged.
+// parser-output-unchanged: Read scope passes through the gate; successful decision text and parsing are unchanged.
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { classifyFailure } from "@stll/errors";
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
@@ -771,8 +778,9 @@ export const parseNalusDetail = (html: string): NalusDetailFields | null => {
     if (key === undefined) {
       return;
     }
-    fields[key].push(
-      ...(cells.eq(1).html() ?? "")
+    pushEach(
+      fields[key],
+      (cells.eq(1).html() ?? "")
         .split(DETAIL_VALUE_SEPARATOR)
         .map((part) =>
           detailText(visibleHtmlText(load(part, null, false).root())),
@@ -2766,7 +2774,7 @@ const fetchListedDecisions = async (
   signal: AbortSignal | undefined,
 ): Promise<CzUsPageItems> => {
   const decisions: IngestionResult[] = [];
-  let failed = 0;
+  const failed: ItemBuildFailure[] = [];
   for (const [batchIndex, batch] of chunkItems(
     listed,
     DOCUMENT_CONCURRENCY,
@@ -2786,9 +2794,12 @@ const fetchListedDecisions = async (
           }),
       ),
     );
-    for (const item of built) {
+    for (const [itemIndex, item] of built.entries()) {
       if (item.type === "item_build_failed") {
-        failed++;
+        failed.push({
+          kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+          reference: batch.at(itemIndex)?.sourceDocumentId ?? null,
+        });
         decisions.push(item.decision);
         continue;
       }
@@ -2800,7 +2811,7 @@ const fetchListedDecisions = async (
   }
   return {
     decisions,
-    itemBuildFailures: { type: "item_build_failed", count: failed },
+    itemBuildFailures: failed,
   };
 };
 

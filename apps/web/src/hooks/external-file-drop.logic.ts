@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 import { ClientOperationError } from "@/lib/errors/client";
 
 export type DroppedFileTreeFile = {
@@ -116,7 +118,7 @@ const readAllDirectoryEntries = async (
     if (batch.length === 0) {
       return entries;
     }
-    entries.push(...batch);
+    pushEach(entries, batch);
   }
 };
 

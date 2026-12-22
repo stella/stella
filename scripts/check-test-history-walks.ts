@@ -205,7 +205,9 @@ export const findHistoryWalks = (
     const walks = mightWalkHistory(source) ? scanSource(file, source) : [];
     const allowance = Object.hasOwn(allowed, file) ? allowed[file] : undefined;
     if (allowance === undefined || walks.length > allowance.walks) {
-      findings.push(...walks);
+      for (const item of walks) {
+        findings.push(item);
+      }
     } else if (walks.length < allowance.walks) {
       findings.push({
         file,

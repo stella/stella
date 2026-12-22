@@ -56,7 +56,12 @@ import {
 } from "@stll/auth-model";
 import { errorOutputLogger } from "@stll/errors";
 import { isUiLocale, type UiLocale } from "@stll/locales";
-import { ac, assignableRoles, roles } from "@stll/permissions";
+import {
+  ac,
+  assignableRoles,
+  isOrganizationManagementRole,
+  roles,
+} from "@stll/permissions";
 import { RUNTIME_MODE, type RuntimeMode } from "@stll/runtime-mode";
 import { isUuid } from "@stll/uuid-codec";
 
@@ -90,6 +95,7 @@ import {
 import type { TransactionOf } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import type { AppleSignIn } from "@/api/env-apple-sign-in";
+import { webSessionPolicy } from "@/api/env-session";
 import { appendSetCookieHeaders } from "@/api/http/context";
 import type { RequestContext, ResponseHeaders } from "@/api/http/context";
 import { status } from "@/api/http/status";
@@ -119,6 +125,7 @@ import {
   CredentialIssuanceFence,
   isPendingTwoFactorSignIn,
 } from "@/api/lib/auth-artifacts";
+import { observeMatterMiss } from "@/api/lib/auth/access-observation";
 import { revokeCredentialsForAccessReset } from "@/api/lib/auth/access-reset-revocation";
 import { ACCESS_TOKEN_EXPIRES_IN_SECONDS } from "@/api/lib/auth/access-token-lifetime";
 import {
@@ -399,7 +406,10 @@ import {
 } from "@/api/lib/db/member-authority";
 import type { OrganizationRefusal } from "@/api/lib/db/organization-refusal-audit";
 import { readBounded } from "@/api/lib/db/read-bounded";
-import { liveSessionPredicate } from "@/api/lib/db/session-liveness";
+import {
+  hasRecentAdministratorSignIn,
+  liveSessionPredicate,
+} from "@/api/lib/db/session-liveness";
 import {
   SSO_ACCESS_STATUS,
   ssoAccessColumn,
@@ -1294,14 +1304,10 @@ const SIGN_IN_METHOD_CONFIRMATION_FAILED = failureSink({
   expected: [],
 });
 
-/** Session lifetime in seconds (7 days). */
-const SESSION_LIFETIME_SECONDS = 60 * 60 * 24 * 7;
-
-/** How often the session expiry is refreshed, in seconds (1 day). */
-const SESSION_UPDATE_AGE_SECONDS = 60 * 60 * 24;
+const sessionPolicy = webSessionPolicy(env);
 
 /** Signed session snapshots bound credential acceptance without storage reads. */
-export const SESSION_COOKIE_CACHE_MAX_AGE_SECONDS = 60;
+export const SESSION_COOKIE_CACHE_MAX_AGE_SECONDS = sessionPolicy.cacheMaxAge;
 
 const { cookiePrefix, useSecureCookies } = authCookiePolicy();
 
@@ -1777,6 +1783,13 @@ export const mintWebHandoff = async (
   return null;
 };
 
+const refuseUntilSignIn = (): never => {
+  throw new APIError("FORBIDDEN", {
+    code: MCP_HANDOFF_STEP_UP_REQUIRED,
+    message: "Sign in again to continue.",
+  });
+};
+
 /** The answer an organization deletion gives when its storage teardown fails. */
 const organizationTeardownRefusal = (error: unknown): APIError => {
   if (LegalHoldActiveError.is(error)) {
@@ -1828,10 +1841,7 @@ export const createAuth = (
     frameworkApi: requestBudgetFrameworkApi,
   });
   const sessionLifetime = createSessionLifetime({
-    store: createDatabaseSessionLifetimeStore(rootDb, {
-      expiresIn: SESSION_LIFETIME_SECONDS,
-      updateAge: SESSION_UPDATE_AGE_SECONDS,
-    }),
+    store: createDatabaseSessionLifetimeStore(rootDb, sessionPolicy.timing),
   });
   const syntheticAuthHooks = createSyntheticPrincipalAuthHooks();
   const demoConfig = getDemoAccountConfig();
@@ -1981,6 +1991,12 @@ export const createAuth = (
         code: "member_role_not_assignable",
         message: "You cannot assign this membership role.",
       });
+    }
+    if (
+      isOrganizationManagementRole(role) &&
+      !hasRecentAdministratorSignIn(session.session, new Date())
+    ) {
+      refuseUntilSignIn();
     }
   };
 
@@ -2710,8 +2726,7 @@ export const createAuth = (
         ...SESSION_LIFETIME_FIELDS,
         ...SSO_SESSION_FIELDS,
       },
-      expiresIn: SESSION_LIFETIME_SECONDS,
-      updateAge: SESSION_UPDATE_AGE_SECONDS,
+      ...sessionPolicy.timing,
       ...AUTH_SESSION_STORAGE_OPTIONS,
       // Cached snapshots perform no database work. Their lifetime bounds
       // prior-credential acceptance; startup reads bypass this snapshot.
@@ -3568,10 +3583,7 @@ export const createAuth = (
         if (ctx.path !== "/" && requiresHandoffStepUpForAuthPath(ctx.path)) {
           const current = await getAuthoritativeSessionFromCtx(ctx);
           if (typeof current?.session["originConsentId"] === "string") {
-            throw new APIError("FORBIDDEN", {
-              code: MCP_HANDOFF_STEP_UP_REQUIRED,
-              message: "Sign in again to continue.",
-            });
+            refuseUntilSignIn();
           }
         }
         await assertSelfhostEmailOtpAllowed(ctx.path);
@@ -3794,7 +3806,7 @@ export const createAuth = (
 
 let _auth: ReturnType<typeof createAuth> | undefined;
 
-export const getAuth = () => {
+export const getAuth = (): ReturnType<typeof createAuth> => {
   if (_auth) {
     return _auth;
   }
@@ -5523,6 +5535,17 @@ export const authorizeWorkspace = async (
   admitted: WorkspaceStatusAccess,
 ): Promise<CallerOutcome<WorkspaceCaller>> => {
   const workspace = await memberCaller.getWorkspaceAccess(workspaceId);
+  if (!workspace) {
+    await observeMatterMiss(
+      {
+        userId: memberCaller.user.id,
+        organizationId: memberCaller.session.activeOrganizationId,
+        workspaceId,
+        surface: "http",
+      },
+      memberCaller.scopedDb,
+    );
+  }
   if (!admitsWorkspaceStatus(workspace?.status, admitted)) {
     return { ok: false, answer: status(404, AUTH_REJECTION_BODY[404]) };
   }
