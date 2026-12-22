@@ -1263,10 +1263,10 @@ describe("tanStackModelOptionsForTask", () => {
     const optionsFor = (
       provider: "anthropic" | "google" | "openai" | "openrouter",
       reasoningEffortDefault?: "low",
+      modelId: string = MODEL_DEFAULTS_LEDGER["short-text"][provider].candidate
+        .modelId,
     ) => {
       const config = orgConfigForProvider(provider);
-      const { modelId } =
-        MODEL_DEFAULTS_LEDGER["short-text"][provider].candidate;
       return getTanStackTextModelForTask(
         "short-text",
         {
@@ -1286,17 +1286,21 @@ describe("tanStackModelOptionsForTask", () => {
       ).modelOptions;
     };
 
-    expect(optionsFor("anthropic")).not.toHaveProperty("thinking");
-    expect(optionsFor("anthropic", "low")).toMatchObject({
-      thinking: { type: "adaptive" },
-      output_config: { effort: "low" },
-    });
     expect(optionsFor("openai")).not.toHaveProperty("reasoning");
     expect(optionsFor("openai", "low")).toMatchObject({
       reasoning: { effort: "low" },
     });
+    // A picked Claude model has no effort of its own, so the default applies.
+    const pickedClaude = "claude-haiku-5-5";
+    expect(optionsFor("anthropic", undefined, pickedClaude)).not.toHaveProperty(
+      "thinking",
+    );
+    expect(optionsFor("anthropic", "low", pickedClaude)).toMatchObject({
+      thinking: { type: "adaptive" },
+      output_config: { effort: "low" },
+    });
     // These tasks set their own effort, which stands.
-    for (const provider of ["google", "openrouter"] as const) {
+    for (const provider of ["anthropic", "google", "openrouter"] as const) {
       expect(optionsFor(provider, "low")).toEqual(optionsFor(provider));
     }
   });

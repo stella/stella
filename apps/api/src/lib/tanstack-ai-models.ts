@@ -3215,19 +3215,27 @@ const tanStackGoogleModelOptionsForTask = ({
   };
 };
 
+/**
+ * The effort a Claude default sets for its task. It is reviewed for that model
+ * alone; another model an admin picked runs at its own default.
+ */
+const anthropicTaskEffort = (
+  task: ModelTask,
+  modelId: string,
+): ReasoningEffort | undefined => {
+  const seed = MODEL_DEFAULTS_LEDGER[task].anthropic.candidate;
+  return seed.mode.type === "reasoning-effort" && modelId === seed.modelId
+    ? seed.mode.effort
+    : undefined;
+};
+
 const tanStackAnthropicModelOptionsForTask = ({
   task,
   modelId,
   reasoningEffort,
 }: TanStackModelOptionsForTaskInput<"anthropic">): StellaAnthropicTextProviderOptions => {
   const seed = MODEL_DEFAULTS_LEDGER[task].anthropic.candidate;
-  // The default's effort is reviewed for that model alone; another model an
-  // admin picked runs at its own default.
-  const requested =
-    reasoningEffort ??
-    (seed.mode.type === "reasoning-effort" && modelId === seed.modelId
-      ? seed.mode.effort
-      : undefined);
+  const requested = reasoningEffort ?? anthropicTaskEffort(task, modelId);
   if (requested !== undefined) {
     const options = anthropicEffortOptions({ modelId, requested });
     if (options !== null) {
@@ -3496,12 +3504,14 @@ type ReasoningEffortChoice = {
 };
 
 const chosenReasoningEffort = ({
+  modelId,
   provider,
   reasoningEffort,
   reasoningEffortDefault,
   task,
   useTaskReasoningDefault = true,
 }: ReasoningEffortChoice & {
+  modelId: string;
   provider: TanStackTextProvider;
   task: ModelTask;
   useTaskReasoningDefault?: boolean | undefined;
@@ -3517,7 +3527,10 @@ const chosenReasoningEffort = ({
   const { type } = entry.candidate.mode;
   const leftToProvider =
     type === "provider-default" ||
-    (type === "google-thinking" && !useTaskReasoningDefault);
+    (type === "google-thinking" && !useTaskReasoningDefault) ||
+    (provider === "anthropic" &&
+      type === "reasoning-effort" &&
+      anthropicTaskEffort(task, modelId) === undefined);
   return leftToProvider ? reasoningEffortDefault : undefined;
 };
 
@@ -3543,6 +3556,7 @@ const buildResolvedTextModel = ({
 } & ReasoningEffortChoice): ResolvedTanStackTextModel => {
   const reasoningEffort = chosenReasoningEffort({
     ...effort,
+    modelId,
     provider,
     task,
     useTaskReasoningDefault,
@@ -3717,6 +3731,7 @@ const buildResolvedAzureFoundryTextModel = ({
     organizationId,
     reasoningEffort: chosenReasoningEffort({
       ...effort,
+      modelId,
       provider: model.family,
       task,
     }),
