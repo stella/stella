@@ -335,6 +335,7 @@
         "notDelivered": "Nem kézbesítve: {addresses}",
         "notOpened": "Még nincs megnyitva",
         "opened": "Megnyitva: {date}",
+        "outcomeUnknown": "Nem egyértelmű, hogy a számlát elküldtük-e e-mailben. Mielőtt újra elküldi, kérdezze meg a címzetteket, vagy nézze meg a küldési előzményeket.",
         "recipients": "Címzettek",
         "recipientsHint": "Soronként egy cím vagy vesszővel elválasztva, legfeljebb {max, number}.",
         "recipientsInvalid": "Ellenőrizze az e-mail-címeket.",

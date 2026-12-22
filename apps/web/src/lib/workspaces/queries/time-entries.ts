@@ -1,11 +1,13 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import type { TimeEntrySource, TimeEntryStatus } from "@stll/api-contract";
 import type { TimeEntry } from "@stll/api-contract/time-entry-types";
 import { pushEach } from "@stll/collections";
 
 import { visitCursorPages } from "@/lib/infinite-query";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import {
   fetchTimeEntries,
   fetchTimeEntrySuggestions,
@@ -211,48 +213,60 @@ export const timeEntriesOptions = (
   userId: string,
   filters: TimeEntriesFilters = {},
 ) =>
-  queryOptions({
-    queryKey: timeEntriesKeys.list(workspaceId, userId, filters),
-    // Every page: a caller filtering a whole matter (approvals, pending
-    // counts) must not stop silently at the API's default page size.
-    queryFn: async ({ signal }) => {
-      const items: Awaited<ReturnType<typeof listTimeEntries>>["items"] = [];
-      await visitCursorPages({
-        getPage: async (cursor) =>
-          await listTimeEntries({
-            workspaceId,
-            filters,
-            ...(cursor !== undefined && { cursor }),
-            signal,
-          }),
-        visit: (page) => {
-          pushEach(items, page.items);
-        },
-      });
-      return items;
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: timeEntriesKeys.list(workspaceId, userId, filters),
+      // Every page: a caller filtering a whole matter (approvals, pending
+      // counts) must not stop silently at the API's default page size.
+      queryFn: async ({ signal }) => {
+        const items: Awaited<ReturnType<typeof listTimeEntries>>["items"] = [];
+        await visitCursorPages({
+          getPage: async (cursor) =>
+            await listTimeEntries({
+              workspaceId,
+              filters,
+              ...(cursor !== undefined && { cursor }),
+              signal,
+            }),
+          visit: (page) => {
+            pushEach(items, page.items);
+          },
+        });
+        return items;
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.TIME_ENTRY],
+      scope: { type: "workspace", workspaceId },
     },
-  });
+  );
 
 export const timeEntriesInfiniteOptions = (
   workspaceId: string,
   userId: string,
   filters: TimeEntriesFilters & { scope: "me" },
 ) =>
-  infiniteQueryOptions({
-    queryKey: [
-      ...timeEntriesKeys.list(workspaceId, userId, filters),
-      "infinite",
-    ],
-    initialPageParam: "",
-    queryFn: async ({ pageParam, signal }) =>
-      await listPersonalTimeEntries({
-        workspaceId,
-        filters,
-        cursor: pageParam.length > 0 ? pageParam : undefined,
-        signal,
-      }),
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
-  });
+  resourceQueryOptions(
+    infiniteQueryOptions({
+      queryKey: [
+        ...timeEntriesKeys.list(workspaceId, userId, filters),
+        "infinite",
+      ],
+      initialPageParam: "",
+      queryFn: async ({ pageParam, signal }) =>
+        await listPersonalTimeEntries({
+          workspaceId,
+          filters,
+          cursor: pageParam.length > 0 ? pageParam : undefined,
+          signal,
+        }),
+      getNextPageParam: (page) => page.nextCursor ?? undefined,
+    }),
+    {
+      resources: [RESOURCE_TYPE.TIME_ENTRY],
+      scope: { type: "workspace", workspaceId },
+    },
+  );
 
 export const timeEntrySummaryOptions = (
   workspaceId: string,
@@ -260,24 +274,30 @@ export const timeEntrySummaryOptions = (
   dateFrom: string,
   dateTo: string,
 ) =>
-  queryOptions({
-    queryKey: timeEntriesKeys.summary(workspaceId, userId, dateFrom, dateTo),
-    queryFn: async ({ signal }) => {
-      const summary = await fetchTimeEntrySummary({
-        workspaceId,
-        query: { dateFrom, dateTo },
-        signal,
-      });
-      if (summary.scope !== "personal") {
-        return panic("Expected a personal time-entry summary");
-      }
-      return {
-        entryCount: summary.entryCount,
-        totalMinutes: summary.totalMinutes,
-        billedMinutes: summary.billedMinutes,
-      } satisfies PersonalTimeEntrySummary;
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: timeEntriesKeys.summary(workspaceId, userId, dateFrom, dateTo),
+      queryFn: async ({ signal }) => {
+        const summary = await fetchTimeEntrySummary({
+          workspaceId,
+          query: { dateFrom, dateTo },
+          signal,
+        });
+        if (summary.scope !== "personal") {
+          return panic("Expected a personal time-entry summary");
+        }
+        return {
+          entryCount: summary.entryCount,
+          totalMinutes: summary.totalMinutes,
+          billedMinutes: summary.billedMinutes,
+        } satisfies PersonalTimeEntrySummary;
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.TIME_ENTRY],
+      scope: { type: "workspace", workspaceId },
     },
-  });
+  );
 
 export const timeEntryTeamSummaryOptions = (
   workspaceId: string,
@@ -285,40 +305,46 @@ export const timeEntryTeamSummaryOptions = (
   dateFrom: string,
   dateTo: string,
 ) =>
-  queryOptions({
-    queryKey: timeEntriesKeys.teamSummary(
-      workspaceId,
-      userId,
-      dateFrom,
-      dateTo,
-    ),
-    queryFn: async ({ signal }) => {
-      const summary = await fetchTimeEntrySummary({
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: timeEntriesKeys.teamSummary(
         workspaceId,
-        query: { dateFrom, dateTo, scope: "team" },
-        signal,
-      });
-      if (summary.scope !== "team") {
-        return panic("Expected a team time-entry summary");
-      }
-      return {
-        viewerTotalMinutes: summary.viewerTotalMinutes,
-        totalTeamMinutes: summary.totalTeamMinutes,
-        members: summary.members.map(
-          ({ daily, email, image, name, userId: memberUserId }) => ({
-            daily: daily.map(({ dateWorked, totalMinutes }) => ({
-              dateWorked,
-              totalMinutes,
-            })),
-            email,
-            image,
-            name,
-            userId: memberUserId,
-          }),
-        ),
-      } satisfies TeamTimeEntrySummary;
+        userId,
+        dateFrom,
+        dateTo,
+      ),
+      queryFn: async ({ signal }) => {
+        const summary = await fetchTimeEntrySummary({
+          workspaceId,
+          query: { dateFrom, dateTo, scope: "team" },
+          signal,
+        });
+        if (summary.scope !== "team") {
+          return panic("Expected a team time-entry summary");
+        }
+        return {
+          viewerTotalMinutes: summary.viewerTotalMinutes,
+          totalTeamMinutes: summary.totalTeamMinutes,
+          members: summary.members.map(
+            ({ daily, email, image, name, userId: memberUserId }) => ({
+              daily: daily.map(({ dateWorked, totalMinutes }) => ({
+                dateWorked,
+                totalMinutes,
+              })),
+              email,
+              image,
+              name,
+              userId: memberUserId,
+            }),
+          ),
+        } satisfies TeamTimeEntrySummary;
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.TIME_ENTRY],
+      scope: { type: "workspace", workspaceId },
     },
-  });
+  );
 
 export const timeEntrySuggestionsOptions = (
   workspaceId: string,
@@ -326,17 +352,23 @@ export const timeEntrySuggestionsOptions = (
   date: string,
   timezoneId: string,
 ) =>
-  queryOptions({
-    queryKey: timeEntriesKeys.suggestions(
-      workspaceId,
-      userId,
-      date,
-      timezoneId,
-    ),
-    queryFn: async ({ signal }) =>
-      await fetchTimeEntrySuggestions({
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: timeEntriesKeys.suggestions(
         workspaceId,
-        query: { date, timezoneId },
-        signal,
-      }),
-  });
+        userId,
+        date,
+        timezoneId,
+      ),
+      queryFn: async ({ signal }) =>
+        await fetchTimeEntrySuggestions({
+          workspaceId,
+          query: { date, timezoneId },
+          signal,
+        }),
+    }),
+    {
+      resources: [RESOURCE_TYPE.TIME_ENTRY],
+      scope: { type: "workspace", workspaceId },
+    },
+  );

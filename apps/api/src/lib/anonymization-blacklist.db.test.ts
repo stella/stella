@@ -1,14 +1,36 @@
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
+
+import { normalizeUnicode } from "@stll/text-normalize";
 
 import { organization, user } from "@/api/db/auth-schema";
-import { anonymizationBlacklistEntries, workspaces } from "@/api/db/schema";
+import { toSafeDbError } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
+  anonymizationAllowlistEntries,
+  anonymizationBlacklistEntries,
+  auditLogs,
+  workspaces,
+} from "@/api/db/schema";
+import createException from "@/api/handlers/workspaces/anonymization-allowlist/create";
+import deleteException from "@/api/handlers/workspaces/anonymization-allowlist/delete";
+import createMatterTerms from "@/api/handlers/workspaces/anonymization-terms/create";
+import deleteMatterTerm from "@/api/handlers/workspaces/anonymization-terms/delete";
+import {
+  anonymizationTermWriteError,
+  changeOrganizationAnonymizationBlacklist,
   normalizeAnonymizationBlacklistEntry,
-  replaceOrganizationAnonymizationBlacklist,
 } from "@/api/lib/anonymization-blacklist";
+import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { LIMITS } from "@/api/lib/limits";
+import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import {
+  createTestHandlerContext,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
@@ -21,7 +43,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
  *
  * The row a term already on the list keeps is the other property under test.
  * It carries `createdBy` and `createdAt` — who first asked for a name to be
- * masked, and when — so a replace that re-created the row instead of updating
+ * masked, and when — so a change that re-created the row instead of updating
  * it would quietly rewrite that history while looking correct from outside.
  *
  * What this cannot reach: the `isNull(workspace_id)` on the delete and the
@@ -53,14 +75,38 @@ const matterScopedId = createSafeId<"anonymizationBlacklistEntry">();
 
 const CREATED_AT = new Date("2026-01-02T03:04:05.000Z");
 
-const runReplace = async (terms: { canonical: string; label: string }[]) =>
+type RunChangeOptions = {
+  add: { canonical: string; label: string }[];
+  remove: string[];
+  by?: SafeId<"user">;
+};
+
+/** What the audit log says about this organization's list, oldest first. */
+const auditedEvents = async () =>
+  await testDb
+    .select({ changes: auditLogs.changes, metadata: auditLogs.metadata })
+    .from(auditLogs)
+    .where(eq(auditLogs.organizationId, organizationId))
+    .orderBy(asc(auditLogs.createdAt), asc(auditLogs.id));
+
+const runChange = async ({ add, remove, by = userId }: RunChangeOptions) =>
   await testDb.transaction(async (tx) => {
     await tx.execute(sql.raw("RESET ROLE"));
-    return await replaceOrganizationAnonymizationBlacklist({
-      entries: terms.map((term) => normalizeAnonymizationBlacklistEntry(term)),
+    return await changeOrganizationAnonymizationBlacklist({
+      add: add.map((term) => normalizeAnonymizationBlacklistEntry(term)),
       organizationId,
+      recordAuditEvent: createBackgroundAuditRecorder({
+        organizationId,
+        userId: by,
+        workspaceId: null,
+        execution: {
+          performer: { type: "user", id: by },
+          trigger: { type: "system", source: "anonymization_blacklist_test" },
+        },
+      }),
+      remove,
       tx: testTransaction(tx),
-      userId,
+      userId: by,
     });
   });
 
@@ -102,7 +148,7 @@ beforeAll(async () => {
       },
     ]);
     await tx.insert(user).values([
-      { id: userId, name: "Editor", email: `${userId}@test.local` },
+      { id: userId, name: "Editor", email: `${userId}@example.com` },
       {
         id: originalAuthorId,
         name: "First author",
@@ -117,18 +163,18 @@ beforeAll(async () => {
     });
     await tx.insert(anonymizationBlacklistEntries).values([
       {
-        // Stays on the submitted list, so its row has to survive intact.
+        // Never only removed, so its row has to survive every change.
         id: keptId,
         organizationId,
         label: "Client",
-        canonical: "Acme Holdings",
-        variants: ["Acme"],
+        canonical: "Project Juniper",
+        variants: ["Juniper"],
         createdBy: originalAuthorId,
         updatedBy: originalAuthorId,
         createdAt: CREATED_AT,
       },
       {
-        // Absent from the submitted list, so the replace drops it.
+        // Named for removal, so the change drops it.
         id: droppedId,
         organizationId,
         label: "Client",
@@ -142,7 +188,7 @@ beforeAll(async () => {
         id: otherOrgId,
         organizationId: otherOrganizationId,
         label: "Client",
-        canonical: "Acme Holdings",
+        canonical: "Project Juniper",
         variants: [],
         createdBy: originalAuthorId,
         updatedBy: originalAuthorId,
@@ -175,30 +221,197 @@ afterAll(async () => {
   await releaseTestDb();
 });
 
-test("a term already on the list keeps its row, and a new one is added", async () => {
-  const result = await runReplace([
-    // Same term, re-cased and relabelled: it must update the existing row
-    // rather than create a second one.
-    { canonical: "ACME Holdings", label: "Counterparty" },
-    { canonical: "Fresh Term", label: "Client" },
-  ]);
-
-  expect(result).toEqual({ deletedCount: 1 });
+test("a listed term is skipped, a new one is added and an unnamed one stays", async () => {
+  expect(
+    await runChange({
+      // The first differs from the listed term only in case.
+      add: [
+        { canonical: "PROJECT JUNIPER", label: "Counterparty" },
+        { canonical: "Fresh Term", label: "Client" },
+      ],
+      remove: ["  stale TERM "],
+    }),
+  ).toEqual({ type: "changed", added: 1, removed: 1, total: 2 });
 
   const rows = await orgWideRows(organizationId);
   expect(rows).toHaveLength(2);
+  expect(rows.find((row) => row.id === keptId)).toMatchObject({
+    canonical: "Project Juniper",
+    label: "Client",
+    updatedBy: originalAuthorId,
+  });
+  expect(rows.find((row) => row.canonical === "Fresh Term")?.createdBy).toBe(
+    userId,
+  );
 
-  const kept = rows.find((row) => row.id === keptId);
-  expect(kept?.canonical).toBe("ACME Holdings");
-  expect(kept?.label).toBe("Counterparty");
-  // The provenance of the original entry survives the replace.
-  expect(kept?.createdBy).toBe(originalAuthorId);
-  expect(kept?.createdAt).toEqual(CREATED_AT);
-  expect(kept?.updatedBy).toBe(userId);
+  // The log counts the terms that moved and never names one.
+  const events = await auditedEvents();
+  expect(events).toEqual([
+    {
+      changes: null,
+      metadata: expect.objectContaining({
+        field: "anonymizationBlacklist",
+        addedCount: 1,
+        deletedCount: 1,
+        entryCount: 2,
+      }),
+    },
+  ]);
+  const logged = JSON.stringify(events).toLowerCase();
+  for (const term of ["Project Juniper", "Fresh Term", "Stale Term"]) {
+    expect(logged).not.toContain(term.toLowerCase());
+  }
+});
 
-  const added = rows.find((row) => row.canonical === "Fresh Term");
-  expect(added?.createdBy).toBe(userId);
-  expect(rows.some((row) => row.id === droppedId)).toBe(false);
+test("repeating a change stores nothing twice and removes nothing more", async () => {
+  const change = {
+    add: [{ canonical: "Fresh Term", label: "Client" }],
+    remove: ["Stale Term"],
+  };
+  const before = await orgWideRows(organizationId);
+  const audited = await auditedEvents();
+  expect(await runChange(change)).toEqual({
+    type: "changed",
+    added: 0,
+    removed: 0,
+    total: 2,
+  });
+  expect(await orgWideRows(organizationId)).toEqual(before);
+  // Nothing changed, so nothing is recorded.
+  expect(await auditedEvents()).toEqual(audited);
+});
+
+test("a term named on both sides is rewritten and keeps its history", async () => {
+  expect(
+    await runChange({
+      add: [{ canonical: "PROJECT JUNIPER", label: "Counterparty" }],
+      remove: ["Project Juniper"],
+    }),
+  ).toEqual({ type: "changed", added: 1, removed: 1, total: 2 });
+  expect(
+    (await orgWideRows(organizationId)).find((row) => row.id === keptId),
+  ).toEqual({
+    id: keptId,
+    canonical: "PROJECT JUNIPER",
+    label: "Counterparty",
+    createdBy: originalAuthorId,
+    createdAt: CREATED_AT,
+    updatedBy: userId,
+  });
+});
+
+test("two administrators who started from one list both keep their term", async () => {
+  await runChange({
+    add: [{ canonical: "First Admin Term", label: "Client" }],
+    remove: [],
+  });
+  await runChange({
+    add: [{ canonical: "Second Admin Term", label: "Client" }],
+    remove: [],
+    by: originalAuthorId,
+  });
+  expect(
+    (await orgWideRows(organizationId)).map((row) => row.canonical).toSorted(),
+  ).toEqual([
+    "First Admin Term",
+    "Fresh Term",
+    "PROJECT JUNIPER",
+    "Second Admin Term",
+  ]);
+});
+
+test("a decomposed spelling is the same term and is stored composed", async () => {
+  const composed = "Dvo\u0159\u00E1k";
+  const decomposed = normalizeUnicode(composed, "NFD");
+  expect(decomposed).not.toBe(composed);
+  const spellings = async () =>
+    (await orgWideRows(organizationId))
+      .map(({ canonical }) => canonical)
+      .filter((canonical) => normalizeUnicode(canonical, "NFC") === composed);
+
+  await runChange({
+    add: [{ canonical: decomposed, label: "Client" }],
+    remove: [],
+  });
+  expect(await spellings()).toEqual([composed]);
+  expect(
+    await runChange({
+      add: [{ canonical: composed, label: "Client" }],
+      remove: [],
+    }),
+  ).toMatchObject({ type: "changed", added: 0 });
+  expect(await spellings()).toEqual([composed]);
+  expect(await runChange({ add: [], remove: [decomposed] })).toMatchObject({
+    type: "changed",
+    removed: 1,
+  });
+  expect(await spellings()).toEqual([]);
+});
+
+test("a spelling only the database matches is refused, and nothing is stored", async () => {
+  // Lower case here ends in a final sigma; in the database it does not.
+  const listed = "\u039F\u0394\u039F\u03A3";
+  const added = "\u03BF\u03B4\u03BF\u03C3";
+  await runChange({
+    add: [{ canonical: listed, label: "Client" }],
+    remove: [],
+  });
+  const before = await orgWideRows(organizationId);
+
+  const refused = await Result.tryPromise({
+    try: async () =>
+      await runChange({
+        add: [
+          { canonical: "Beside it", label: "Client" },
+          { canonical: added, label: "Client" },
+        ],
+        remove: [],
+      }),
+    catch: (error) => anonymizationTermWriteError(toSafeDbError(error)),
+  });
+  expect(refused).toMatchObject({
+    error: { status: 409, code: "anonymization_term_conflict" },
+  });
+  expect(await orgWideRows(organizationId)).toEqual(before);
+  await runChange({ add: [], remove: [listed] });
+});
+
+test("a change past the limit is refused whole, and a full list still takes removals", async () => {
+  const limit = LIMITS.anonymizationBlacklistEntriesPerOrganization;
+  const before = await orgWideRows(organizationId);
+  const filler = Array.from({ length: limit }, (_, index) => ({
+    canonical: `Filler ${index}`,
+    label: "Client",
+  }));
+  expect(await runChange({ add: filler, remove: ["Fresh Term"] })).toEqual({
+    type: "full",
+    adding: limit,
+    total: before.length - 1,
+  });
+  expect(await orgWideRows(organizationId)).toEqual(before);
+
+  const fitting = filler.slice(before.length);
+  expect(await runChange({ add: fitting, remove: [] })).toMatchObject({
+    type: "changed",
+    total: limit,
+  });
+  expect(
+    await runChange({
+      add: [{ canonical: "One More", label: "Client" }],
+      remove: [],
+    }),
+  ).toEqual({ type: "full", adding: 1, total: limit });
+  expect(
+    await runChange({
+      add: [],
+      remove: fitting.map(({ canonical }) => canonical),
+    }),
+  ).toEqual({
+    type: "changed",
+    added: 0,
+    removed: fitting.length,
+    total: before.length,
+  });
 });
 
 test("another organization's terms and this one's matter terms are untouched", async () => {
@@ -206,7 +419,7 @@ test("another organization's terms and this one's matter terms are untouched", a
   expect(otherRows).toEqual([
     expect.objectContaining({
       id: otherOrgId,
-      canonical: "Acme Holdings",
+      canonical: "Project Juniper",
       label: "Client",
       updatedBy: originalAuthorId,
     }),
@@ -225,10 +438,20 @@ test("another organization's terms and this one's matter terms are untouched", a
   ]);
 });
 
-test("an empty list clears this organization's firm-wide terms only", async () => {
-  const result = await runReplace([]);
-
-  expect(result).toEqual({ deletedCount: 2 });
+test("removing every term clears this organization's firm-wide terms only", async () => {
+  const listed = await orgWideRows(organizationId);
+  // Another firm's and a matter's term are named too, and stay.
+  expect(
+    await runChange({
+      add: [],
+      remove: [...listed.map((row) => row.canonical), "Matter Only"],
+    }),
+  ).toEqual({
+    type: "changed",
+    added: 0,
+    removed: listed.length,
+    total: 0,
+  });
   expect(await orgWideRows(organizationId)).toEqual([]);
   expect(await orgWideRows(otherOrganizationId)).toHaveLength(1);
 
@@ -237,4 +460,120 @@ test("an empty list clears this organization's firm-wide terms only", async () =
     .from(anonymizationBlacklistEntries)
     .where(eq(anonymizationBlacklistEntries.workspaceId, workspaceId));
   expect(matterRows).toEqual([{ id: matterScopedId }]);
+});
+
+test("matter terms and exceptions are logged as counts, never by name", async () => {
+  const canonical = "Matter Secret";
+  const label = "Confidential Witness";
+  const safeDb: SafeDb = async (run) =>
+    await Result.tryPromise({
+      try: async () =>
+        await testDb.transaction(async (tx) => {
+          await tx.execute(sql.raw("RESET ROLE"));
+          return await run(testTransaction(tx));
+        }),
+      catch: toSafeDbError,
+    });
+  const context = {
+    safeDb,
+    scopedDb: NO_DB,
+    workspaceId,
+    session: { activeOrganizationId: organizationId },
+    memberRole: sessionMemberRole("owner"),
+    user: { id: userId },
+    audit: createBackgroundAuditRecorder({
+      organizationId,
+      userId,
+      workspaceId,
+      execution: {
+        performer: { type: "user", id: userId },
+        trigger: { type: "system", source: "anonymization_blacklist_test" },
+      },
+    }),
+  };
+  const before = await auditedEvents();
+  expect(
+    await createMatterTerms.handler(
+      createTestHandlerContext<Parameters<typeof createMatterTerms.handler>[0]>(
+        {
+          ...context,
+          body: { entries: [{ canonical, label, variants: ["Alias Secret"] }] },
+        },
+      ),
+    ),
+  ).toEqual({ inserted: 1 });
+  const [created] = await testDb
+    .select({ id: anonymizationBlacklistEntries.id })
+    .from(anonymizationBlacklistEntries)
+    .where(
+      and(
+        eq(anonymizationBlacklistEntries.workspaceId, workspaceId),
+        eq(anonymizationBlacklistEntries.canonical, canonical),
+      ),
+    );
+  const termId = created?.id ?? panic("The matter term was not stored");
+  expect(
+    await deleteMatterTerm.handler(
+      createTestHandlerContext<Parameters<typeof deleteMatterTerm.handler>[0]>({
+        ...context,
+        params: { workspaceId, entryId: termId },
+      }),
+    ),
+  ).toEqual({ success: true });
+
+  const exception = "Exempt Secret";
+  expect(
+    await createException.handler(
+      createTestHandlerContext<Parameters<typeof createException.handler>[0]>({
+        ...context,
+        body: { canonical: exception, label, scope: "workspace" },
+      }),
+    ),
+  ).toEqual({ inserted: 1 });
+  const [exempted] = await testDb
+    .select({ id: anonymizationAllowlistEntries.id })
+    .from(anonymizationAllowlistEntries)
+    .where(eq(anonymizationAllowlistEntries.workspaceId, workspaceId));
+  const exceptionId =
+    exempted?.id ?? panic("The matter exception was not stored");
+  expect(
+    await deleteException.handler(
+      createTestHandlerContext<Parameters<typeof deleteException.handler>[0]>({
+        ...context,
+        params: { workspaceId, entryId: exceptionId },
+      }),
+    ),
+  ).toEqual({ success: true });
+
+  const events = (await auditedEvents()).slice(before.length);
+  const counted = (
+    field: string,
+    { addedCount, deletedCount }: { addedCount: number; deletedCount: number },
+  ) => ({
+    changes: null,
+    metadata: expect.objectContaining({
+      field,
+      addedCount,
+      deletedCount,
+    }),
+  });
+  const added = { addedCount: 1, deletedCount: 0 };
+  const deleted = { addedCount: 0, deletedCount: 1 };
+  expect(events).toEqual([
+    counted("anonymizationTerms", added),
+    counted("anonymizationTerms", deleted),
+    counted("anonymizationAllowlist", added),
+    counted("anonymizationAllowlist", deleted),
+  ]);
+  const logged = JSON.stringify(events);
+  for (const hidden of [
+    canonical,
+    label,
+    "Alias Secret",
+    termId,
+    exception,
+    exceptionId,
+  ]) {
+    expect(logged).not.toContain(hidden);
+  }
 });

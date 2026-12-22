@@ -101,9 +101,8 @@ const createWorkspaceAnonymizationAllowlistEntry = createSafeHandler(
           return { type: "limit-exceeded" as const };
         }
 
-        const id = createSafeId<"anonymizationAllowlistEntry">();
         const values = {
-          id,
+          id: createSafeId<"anonymizationAllowlistEntry">(),
           organizationId: session.activeOrganizationId,
           workspaceId,
           entityId: scope === "document" ? (body.entityId ?? null) : null,
@@ -122,19 +121,11 @@ const createWorkspaceAnonymizationAllowlistEntry = createSafeHandler(
             action: AUDIT_ACTION.UPDATE,
             resourceType: AUDIT_RESOURCE_TYPE.WORKSPACE,
             resourceId: workspaceId,
-            changes: {
-              anonymizationAllowlist: {
-                old: null,
-                new: {
-                  added: {
-                    id,
-                    scope,
-                    canonical,
-                    label: body.label,
-                    entityId: values.entityId,
-                  },
-                },
-              },
+            // Counts only: the log outlives an entry's removal.
+            metadata: {
+              field: "anonymizationAllowlist",
+              addedCount: inserted.length,
+              deletedCount: 0,
             },
           });
         }

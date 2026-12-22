@@ -41,10 +41,20 @@ testPostgresWriteWorkflow(
           read,
           before,
           refused: rename(sibling.path),
-          refusal: { code: 409, response: { message: "File already exists" } },
+          refusal: {
+            code: 409,
+            response: { code: "conflict", message: "File already exists" },
+          },
           retry: () => rename(file.path),
           replay: conflict,
-          success: { id: resourceId, skillId, ...file, updatedAt: next },
+          success: {
+            id: resourceId,
+            skillId,
+            ...file,
+            updatedAt: next,
+            moved: [{ id: resourceId, oldPath: target.path, path: file.path }],
+            rewrites: undefined,
+          },
           after: saved({
             file,
             changes: {

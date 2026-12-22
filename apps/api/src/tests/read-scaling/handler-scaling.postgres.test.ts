@@ -99,7 +99,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               ({ definition }) => definition === scenario.definition,
             ),
           ).toBe(true);
-          await scenario.prepare(db);
+          await scenario.prepare?.(db);
           const small = await scenario.seed(db, 10);
           const large = await scenario.seed(db, 200);
           try {

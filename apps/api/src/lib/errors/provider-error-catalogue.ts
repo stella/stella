@@ -137,6 +137,9 @@ const identifyAnthropicSetupError = (
   ) {
     return PROVIDER_SETUP_ERROR_CODE.anthropicWorkspaceRequired;
   }
+  if (message.includes("must have data retention enabled")) {
+    return PROVIDER_SETUP_ERROR_CODE.anthropicRetentionRequired;
+  }
   if (
     message.toLowerCase().includes("credit balance") &&
     message.toLowerCase().includes("too low")

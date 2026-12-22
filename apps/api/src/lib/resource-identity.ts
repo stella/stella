@@ -379,7 +379,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   },
   timeEntry: { type: "resource", resourceType: RESOURCE_TYPE.TIME_ENTRY },
   timeEntrySuggestion: { type: "non_resource", reason: "workflow" },
-  timeTimer: { type: "non_resource", reason: "workflow" },
+  timeTimer: { type: "resource", resourceType: RESOURCE_TYPE.TIME_TIMER },
   user: { type: "resource", resourceType: RESOURCE_TYPE.USER },
   userFile: { type: "resource", resourceType: RESOURCE_TYPE.USER_FILE },
   workspace: { type: "resource", resourceType: RESOURCE_TYPE.WORKSPACE },
