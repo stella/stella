@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { undeclared } from "./browser-response";
 import {
   CONTACT_IMPORT_FIELDS,
   CONTACT_IMPORT_SCHEMA_VERSION,
@@ -21,12 +22,40 @@ export const contactExportSchema = v.object({
 });
 export const CONTACT_EXPORT_HEADER = CONTACT_IMPORT_FIELDS.join(",");
 
+const exportQuery = v.object({
+  format: v.optional(v.picklist(CONTACT_EXPORT_FORMATS)),
+});
+
 export const contactExport = {
   method: "GET",
   path: "/v1/contacts/export",
-  query: v.object({
-    format: v.optional(v.picklist(CONTACT_EXPORT_FORMATS)),
-  }),
+  query: exportQuery,
+  reader: {
+    type: "file",
+    variants: CONTACT_EXPORT_FORMATS.map((format) => ({ format })),
+    bind: ({ validateCsv }: { validateCsv: (value: unknown) => boolean }) => ({
+      200: (query: URLSearchParams) => {
+        const parsed = v.safeParse(exportQuery, Object.fromEntries(query));
+        if (!parsed.success || query.getAll("format").length > 1) {
+          return undeclared;
+        }
+        const variant = resolveContactExportVariant(parsed.output);
+        return {
+          type: "allowed",
+          mediaTypes: [variant.mediaType],
+          validate:
+            variant.format === "json"
+              ? (value: unknown) => v.is(contactExportSchema, value)
+              : validateCsv,
+          accepts:
+            variant.format === "json"
+              ? matchesContactExportEnvelope
+              : (value: unknown) =>
+                  typeof value === "string" && value.length > 0,
+        } as const;
+      },
+    }),
+  },
   encodeJsonFile: (payload: v.InferOutput<typeof contactExportSchema>) =>
     JSON.stringify(payload),
   transport: {
