@@ -3104,12 +3104,7 @@ describe("capability executor call attribution", () => {
         mode: "advanced",
         run: async () => {
           setMcpMetricRequestBytes(REQUEST_BYTES);
-          return await handleMcpToolCall({
-            mode: "advanced",
-            toolName: uncheckedMcpToolName(
-              MCP_CAPABILITY_EXECUTORS.write,
-              "the arguments are built per case, one of them with an unknown capability id",
-            ),
+          return await handleCapabilityCall({
             args,
             context: createContext({ memberRole: "intern" }),
           });
