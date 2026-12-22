@@ -23,11 +23,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   BUFFER_INTENT_DELETE_TIMEOUT_MS,
   BUFFER_INTENT_WRITE_TIMEOUT_MS,
+  cleanupObjectAfterWriter,
   lockObjectCleanupIntentsForWriter,
-  objectWriterSettlementAfterCleanup,
   reserveObjectCleanupIntent,
   retirePublishedObjectCleanupIntentsInTransaction,
-  settleObjectCleanupIntentsAfterWriter,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { createBullMqJobId } from "@/api/lib/bullmq-job-id";
 import { BullMqWorker, createLazyBullMqQueue } from "@/api/lib/bullmq-queue";
@@ -169,6 +168,7 @@ const lockActiveWorkspaceForDerivative = async (
   return workspaceAcceptsWrites(workspaceRows.at(0)?.status);
 };
 
+/** Deletes the derivative unless a committed field already points to it. */
 const cleanupUnpublishedDerivative = async ({
   intentId,
   objectKey,
@@ -182,40 +182,40 @@ const cleanupUnpublishedDerivative = async ({
   telemetry: Record<string, string>;
   writeState: "confirmed" | "uncertain";
 }): Promise<void> => {
-  const cleanup = Result.flatten(
-    await Result.tryPromise({
-      try: async () =>
-        await withTimeout(
-          async (signal) =>
-            await deleteOrganizationFileWithSignal(objectKey, signal),
-          {
-            label: "file-derivative-compensating-delete",
-            timeoutMs: BUFFER_INTENT_DELETE_TIMEOUT_MS,
-          },
-        ),
-      catch: (cause) => cause,
-    }),
-  );
+  const cleanup = await cleanupObjectAfterWriter({
+    deleteObject: async () => {
+      const deleted = Result.flatten(
+        await Result.tryPromise({
+          try: async () =>
+            await withTimeout(
+              async (signal) =>
+                await deleteOrganizationFileWithSignal(objectKey, signal),
+              {
+                label: "file-derivative-compensating-delete",
+                timeoutMs: BUFFER_INTENT_DELETE_TIMEOUT_MS,
+              },
+            ),
+          catch: (cause) => cause,
+        }),
+      );
+      if (Result.isError(deleted)) {
+        captureError(
+          deleted.error,
+          handlerErrorContext(
+            "lib.cleanupUnpublishedDerivative.cleanup_error",
+            telemetry,
+          ),
+        );
+      }
+      return Result.isOk(deleted);
+    },
+    intentId,
+    safeDb,
+    writeState,
+  });
   if (Result.isError(cleanup)) {
     captureError(
       cleanup.error,
-      handlerErrorContext(
-        "lib.cleanupUnpublishedDerivative.cleanup_error",
-        telemetry,
-      ),
-    );
-  }
-  const settlement = await settleObjectCleanupIntentsAfterWriter({
-    intentIds: [intentId],
-    objectState: objectWriterSettlementAfterCleanup({
-      cleanupSucceeded: Result.isOk(cleanup),
-      writeState,
-    }),
-    safeDb,
-  });
-  if (Result.isError(settlement)) {
-    captureError(
-      settlement.error,
       handlerErrorContext(
         "lib.cleanupUnpublishedDerivative.settlement_error",
         telemetry,
@@ -438,11 +438,7 @@ export const initFileDerivativeWorker = () => {
 
   const worker = new BullMqWorker<FileDerivativeJobData>(
     QUEUE_NAME,
-    createFileDerivativeProcessor({
-      memory,
-      pausing,
-      processThumbnail: processImageThumbnailJob,
-    }),
+    createFileDerivativeProcessor({ memory, pausing }),
     {
       errorLog: { event: "file_derivative.worker_error" },
       connection: workerConnection,
@@ -574,13 +570,13 @@ export const createFileDerivativeProcessor =
     now = () => Temporal.Now.instant().epochMilliseconds,
     pausing,
     processPdf = processPdfDerivativeJob,
-    processThumbnail,
+    processThumbnail = processImageThumbnailJob,
   }: {
     memory: Pick<MemoryPressureGate, "read">;
     now?: () => number;
     pausing: Pick<PressurePause, "closed">;
     processPdf?: (data: FileDerivativeJobData) => Promise<void>;
-    processThumbnail: (data: FileDerivativeJobData) => Promise<void>;
+    processThumbnail?: (data: FileDerivativeJobData) => Promise<void>;
   }) =>
   async (job: FileDerivativeProcessorJob): Promise<void> => {
     // Reserve the full admitted input budget before claiming converter work.
