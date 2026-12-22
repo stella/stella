@@ -351,7 +351,6 @@
   "apps/web/src/routes/knowledge/-components/link-clause-dialog.tsx#LinkClauseDialog/handleLink PUT /v1/templates/:/clauses": 1,
   "apps/web/src/routes/knowledge/-components/skill-editor.tsx#SkillEditor DELETE /v1/skills/:/resources": 1,
   "apps/web/src/routes/knowledge/-components/skill-editor.tsx#SkillEditor PATCH /v1/skills/:": 2,
-  "apps/web/src/routes/knowledge/-components/skill-editor.tsx#SkillEditor PATCH /v1/skills/:/resources": 1,
   "apps/web/src/routes/knowledge/-components/skill-editor.tsx#SkillEditor POST /v1/skills/:/resources": 1,
   "apps/web/src/routes/knowledge/-components/skill-editor.tsx#SkillEditor POST /v1/skills/:/resources/rename": 1,
   "apps/web/src/routes/knowledge/-components/skill-editor.tsx#SkillEditor POST /v1/skills/:/resources/upload": 1,

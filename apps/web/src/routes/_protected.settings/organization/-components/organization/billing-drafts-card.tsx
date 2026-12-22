@@ -501,7 +501,7 @@ const BillingKnowledgeEditor = ({
   const [editorRevision, setEditorRevision] = useState(0);
   const queryClient = useQueryClient();
   const saveFile = resourceMutation({
-    mutation: "updateBillingKnowledgeFile",
+    mutation: "updateSkillResource",
     queryClient,
     scope: { type: "organization" },
     mutationFn: async ({ skillId, ...body }: KnowledgeSave) =>

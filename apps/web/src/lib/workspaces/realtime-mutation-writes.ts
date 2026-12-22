@@ -1001,7 +1001,7 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/sharepoint/capabilities",
     },
   ],
-  updateBillingKnowledgeFile: [
+  updateSkillResource: [
     {
       type: "handler-route",
       method: "PATCH",

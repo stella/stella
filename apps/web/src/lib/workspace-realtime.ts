@@ -559,8 +559,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   changeFeatureEnrolment: { resources: [RESOURCE_TYPE.USER] },
   // Turning SharePoint on may also let members save files to it.
   setSharepointEnablement: { resources: [RESOURCE_TYPE.ORGANIZATION] },
-  // A file of a skill, edited where the billing drafts settings attach it.
-  updateBillingKnowledgeFile: {
+  // A file of a skill, edited in its editor or where the billing drafts
+  // settings attach it.
+  updateSkillResource: {
     resources: [
       RESOURCE_TYPE.AGENT_SKILL,
       RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
