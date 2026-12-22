@@ -28,7 +28,42 @@ import {
 
 import { arrayOrEmpty } from "@/api/lib/array";
 import { stepLedgerProviderMiddleware } from "@/api/lib/chat/step-ledger-provider-copy";
+import { errorTag } from "@/api/lib/errors/utils";
+import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
+
+/** An engine message is fixed text; what comes with it is a provider's error,
+ *  which may quote the request, so only its class is recorded. */
+const logEngineFailure = (
+  message: string,
+  meta?: Record<string, unknown>,
+): void => {
+  logger.warn("ai.engine_failure", {
+    "ai.engine.event": message,
+    "ai.engine.error_class": errorTag(meta?.["error"]),
+  });
+};
+
+/** What every run asks of the engine, whatever its caller passes. */
+const ENGINE_OPTIONS = {
+  promptCache: "none",
+  debug: {
+    agentLoop: false,
+    config: false,
+    middleware: false,
+    output: false,
+    provider: false,
+    request: false,
+    sandbox: false,
+    tools: false,
+    logger: {
+      debug: () => undefined,
+      info: () => undefined,
+      warn: logEngineFailure,
+      error: logEngineFailure,
+    },
+  },
+} as const satisfies Partial<Parameters<typeof chat>[0]>;
 
 /** Internal snapshot evidence, consumed before persistence and client delivery. */
 export const SNAPSHOT_OWNERS_METADATA_KEY = "__stellaSnapshotOwners";
@@ -356,7 +391,7 @@ export const streamChatChunks = async function* (
   middleware.push(stepLedgerProviderMiddleware);
   for await (const chunk of chat({
     ...options,
-    promptCache: "none",
+    ...ENGINE_OPTIONS,
     messages,
     toolExecution: "sequential",
     middleware,
@@ -453,7 +488,7 @@ export const generateChatObject = async (
   options: ChatObjectOptions,
 ): Promise<unknown> => {
   refuseEngineResend(options);
-  return await chat({ ...options, promptCache: "none" });
+  return await chat({ ...options, ...ENGINE_OPTIONS });
 };
 
 type StructuredOutputStreamChunk =
@@ -470,5 +505,5 @@ export const streamChatObject = (
   options: ChatObjectOptions,
 ): AsyncIterable<PublicStructuredOutputChunk> => {
   refuseEngineResend(options);
-  return chat({ ...options, promptCache: "none", stream: true });
+  return chat({ ...options, ...ENGINE_OPTIONS, stream: true });
 };
