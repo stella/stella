@@ -15,7 +15,7 @@ export default {
     ],
     allowed: [
       {
-        path: "apps/api/src/handlers/case-law/ingestion/pipeline-document-canary.db.test.ts",
+        path: "apps/api/src/handlers/case-law/ingestion/pipeline-document-hold.db.test.ts",
         reason: "Checks the waits earned by real failed ingestion cycles.",
       },
       {
