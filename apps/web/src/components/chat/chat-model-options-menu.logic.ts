@@ -89,10 +89,13 @@ const isRecommendedProduct = ({
  */
 const catalogueLineage = (value: string): ModelLineage | undefined => {
   const selection = decodeModelSelection(value);
-  const metadata =
-    selection === null || isTanStackDeploymentAIProvider(selection.provider)
-      ? null
-      : getModelDisplayMetadata(selection.modelId);
+  if (
+    selection === null ||
+    isTanStackDeploymentAIProvider(selection.provider)
+  ) {
+    return undefined;
+  }
+  const metadata = getModelDisplayMetadata(selection.modelId);
   if (metadata === null) {
     return undefined;
   }
