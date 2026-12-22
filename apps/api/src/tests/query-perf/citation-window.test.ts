@@ -81,12 +81,13 @@ const BACKGROUND_OUTGOING_PER_CITING_VERSION = 25;
 const INSERT_BATCH_SIZE = 1000;
 
 /**
- * Shared-buffer ceilings per citation-page call on the 24-version fixture.
- * Today's per-row canonical rule probes far exceed these bounds in both
- * directions; the deduplicated window read stays well under them.
+ * Shared-buffer ceilings per citation-page request (`readDecisionWork` plus
+ * the citation-page statement) on the 24-version fixture: measured 1,479
+ * outgoing and 1,253 incoming blocks after batching work lookups and capping
+ * the outgoing window (vs ~56,000 outgoing and ~5,260 incoming before).
  */
-const OUTGOING_SHARED_BLOCK_BUDGET = 4000;
-const INCOMING_SHARED_BLOCK_BUDGET = 4000;
+const OUTGOING_SHARED_BLOCK_BUDGET = 1850;
+const INCOMING_SHARED_BLOCK_BUDGET = 1600;
 
 const SOURCE_ID = toSafeId<"caseLawSource">(
   "01990000-00f1-7000-8000-000000000001",
