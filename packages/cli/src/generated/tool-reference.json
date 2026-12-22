@@ -1525,7 +1525,7 @@
   {
     "access": "write",
     "command": ["capability", "fields", "upsert"],
-    "description": "Set a document's value for a property (a cell in the matter's table). Pass the document entityId, the propertyId (from list_properties), and a content object whose 'type' matches the property's value type: text (value: string), single-select (value: string or null), multi-select (value: array of strings), date (value: ISO YYYY-MM-DD or null), or int (value: integer, optional currency: 3-letter ISO code). An empty value clears the cell, as does null content.",
+    "description": "Set a document's value for a property (a cell in the matter's table). Pass the document entityId, the propertyId (from list_properties), and a content object whose 'type' matches the property's value type: text (value: string), single-select (value: string or null), multi-select (value: array of strings, replacing the options; or type multi-select-change with added and removed options, keeping the rest), date (value: ISO YYYY-MM-DD or null), or int (value: integer, optional currency: 3-letter ISO code). An empty value clears the cell, as does null content.",
     "name": "capability:fields.upsert",
     "title": "fields.upsert"
   },
@@ -2142,7 +2142,7 @@
   {
     "access": "write",
     "command": ["capability", "lists", "items-fact-details-update"],
-    "description": "Set the evidential detail of one fact item, replacing what it had: when it happened (a date with day, month or year precision; a partial date is stored as its first day), what kind of evidence and medium carry it, how unambiguous its meaning is (confidence; null when not stated), a note where that meaning is contested, and whether verifications may rely on it (`held` keeps it out until confirmed). Only `fact` items carry detail.",
+    "description": "Set evidential details of one fact item. Send at least one; a detail left out keeps its value and null clears it. The details are when it happened (a date with day, month or year precision; a partial date is stored as its first day), what kind of evidence and medium carry it, how unambiguous its meaning is (confidence; null when not stated), a note where that meaning is contested, and whether verifications may rely on it (`held` keeps it out until confirmed). Only `fact` items carry detail.",
     "name": "capability:lists.items.fact-details.update",
     "title": "lists.items.fact-details.update"
   },
@@ -4663,7 +4663,7 @@
   {
     "access": "write",
     "command": ["capability", "views", "update"],
-    "description": "Rename one view of a matter or replace its layout. The layout type cannot change here, use views.convert for that; duplicate sorts and multiple kind filters are refused, columns the new layout needs are created when your role may create columns, and references to deleted columns are dropped.",
+    "description": "Rename one view of a matter or change parts of its layout. Send the layout's current type and the parts to change, each whole; a part left out keeps its value and null clears an optional one. The layout type cannot change here, use views.convert for that; duplicate sorts and multiple kind filters are refused, columns the new layout needs are created when your role may create columns, and references to deleted columns are dropped.",
     "name": "capability:views.update",
     "title": "views.update"
   },
