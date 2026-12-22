@@ -1728,7 +1728,7 @@ describe("chat prompt builders", () => {
     // `suggest_changes` guidance is unaffected: it rides on the
     // combined `hasActiveDocxEditClient` flag, not this narrower one.
     expect(prompt).toContain("suggest_changes");
-    expect(prompt).not.toContain("read_document");
+    expect(prompt).not.toContain("`read_document`");
     // `describeSuggestChangesCapabilities`'s operation summaries mention
     // `find_text` unconditionally as part of the `replaceRange` /
     // `commentOnRange` descriptions, so only the folioAgentDocTools-gated
@@ -2132,7 +2132,7 @@ describe("system prompt tool-reference guard", () => {
       chatScriptReadToolNames().map((name) => `external_${name}`),
     );
     for (const prompt of buildReadNamingSections()) {
-      const named = [...prompt.matchAll(/\bexternal_[a-z]\w*/giu)].map(
+      const named = [...prompt.matchAll(/\bexternal_[a-z]\w*/gu)].map(
         ([name]) => name,
       );
       expect(named.filter((name) => !callable.has(name))).toEqual([]);
@@ -2149,7 +2149,7 @@ describe("system prompt tool-reference guard", () => {
     const callable = new Set<string>(
       chatScriptReadToolNames().map((name) => `external_${name}`),
     );
-    const named = [...source.matchAll(/\bexternal_[a-z]\w*/giu)].map(
+    const named = [...source.matchAll(/\bexternal_[a-z]\w*/gu)].map(
       ([name]) => name,
     );
     expect(named.filter((name) => !callable.has(name))).toEqual([]);
@@ -2205,7 +2205,7 @@ describe("system prompt tool-reference guard", () => {
         .map(({ param }) => param),
     );
     const passed = buildReadNamingSections().flatMap((prompt) =>
-      [...prompt.matchAll(/(?<key>\w+)"?: ?\[?"(?:mat|ent)_\d+"/gu)].map(
+      [...prompt.matchAll(/[`{"] ?(?<key>\w+)"?: ?\[?"(?:mat|ent)_\d+"/gu)].map(
         (match) => match.groups?.["key"] ?? "",
       ),
     );

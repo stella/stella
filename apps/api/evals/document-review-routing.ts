@@ -10,7 +10,8 @@
  * registry description and chat input schema and answers from a fixture, as
  * do the two reads a playbook review needs. Every other read is refused.
  *
- * Scoring reads which tools were called, never the wording of the reply
+ * A run stops at the first review that starts or edit that lands. Scoring
+ * reads which tools were called, never the wording of the reply
  * (`lib/document-review-routing-score.ts`).
  *
  * Usage (from apps/api):
@@ -18,7 +19,12 @@
  *   bun run eval:document-review-routing -- --models gpt-5.6-luna --scenario 'findings@*'
  *   bun run eval:document-review-routing -- --runs 3 --json out.json
  */
-import { EventType, maxIterations, toolDefinition } from "@tanstack/ai";
+import {
+  combineStrategies,
+  EventType,
+  maxIterations,
+  toolDefinition,
+} from "@tanstack/ai";
 import type { AnyServerTool } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import type * as v from "valibot";
@@ -393,7 +399,8 @@ const runScenario = async ({
     refs,
   });
   const caching = resolveCaching({
-    promptCachingEnabled: false,
+    // Every step resends the whole chat prompt, so it is read from the cache.
+    promptCachingEnabled: true,
     task: "chat",
     scopeKey: null,
   });
@@ -406,7 +413,12 @@ const runScenario = async ({
         abortController,
         adapter: model.adapter,
         messages: [{ role: "user", content: scenario.request }],
-        agentLoopStrategy: maxIterations(MAX_ITERATIONS),
+        // The route is known once a review ran or an edit landed; further
+        // steps would only resend the prompt.
+        agentLoopStrategy: combineStrategies([
+          maxIterations(MAX_ITERATIONS),
+          () => calls.reviewCalls === 0 && calls.landedEditCalls === 0,
+        ]),
         ...systemPromptsPatch({ caching, model, system }),
         modelOptions: mergeGenerationOptions({
           caching,
