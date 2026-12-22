@@ -547,6 +547,8 @@ const selectView = async (name: string) => {
 
 const openSettings = async () =>
   selectView(messages.knowledge.agentSkills.howItRuns);
+const openConfigure = async () =>
+  selectView(messages.organization.aiConfig.configure);
 
 const invocationControl = () =>
   screen.getByRole("combobox", {
@@ -1270,6 +1272,52 @@ test("text typed while a move runs stays and cannot replace the new links", asyn
     ]),
   );
   expect(screen.getByDisplayValue(draft)).toBeTruthy();
+});
+
+test("text typed before leaving the instructions cannot replace links a move rewrites", async () => {
+  mockEditor();
+  const move = Promise.withResolvers<undefined>();
+  const { patches, requests } = mount({
+    withFile: true,
+    body: linkedBody,
+    movedBody: relinkedBody,
+    holdMove: move.promise,
+  });
+  drag(screen.getByRole("button", { name: "references" }))();
+  await waitFor(() => expect(requests).toHaveLength(1));
+  const draft = `${linkedBody} Then sign.`;
+  fireEvent.change(screen.getByDisplayValue(linkedBody), {
+    target: { value: draft },
+  });
+  await openSettings();
+  expect(screen.queryByDisplayValue(draft)).toBeNull();
+  move.resolve(undefined);
+  await waitFor(() =>
+    expect(patches).toMatchObject([
+      { body: { body: draft, expectedUpdatedAt: reviewBase } },
+    ]),
+  );
+});
+
+test("the instructions reopen with the links a move rewrote while they were closed", async () => {
+  mockEditor();
+  const move = Promise.withResolvers<undefined>();
+  const read = Promise.withResolvers<undefined>();
+  const { client, requests } = mount({
+    withFile: true,
+    body: linkedBody,
+    movedBody: relinkedBody,
+    holdMove: move.promise,
+    holdDetailRead: read.promise,
+  });
+  drag(screen.getByRole("button", { name: "references" }))();
+  await waitFor(() => expect(requests).toHaveLength(1));
+  await openSettings();
+  move.resolve(undefined);
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  await openConfigure();
+  expect(await screen.findByDisplayValue(relinkedBody)).toBeTruthy();
+  read.resolve(undefined);
 });
 
 test("Collapse all leaves no hidden file in the selection", async () => {

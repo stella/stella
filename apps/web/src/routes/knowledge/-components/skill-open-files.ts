@@ -5,6 +5,7 @@ import {
   adoptReviewedBody,
   matchesSkillBuffers,
 } from "@/components/inspector/skill-history/skill-file-buffers";
+import { toEditorMarkdown } from "@/components/skill-body-markdown";
 
 import type { SkillPathMove } from "./skill-tree-paths.logic";
 
@@ -70,6 +71,8 @@ type ApplySkillMoveArgs = {
   skillId: string;
   /** SKILL.md before the move. */
   savedBody: string;
+  /** SKILL.md text on its way to a save, which outlives its open editor. */
+  unsavedBody: string | undefined;
   /** The version the move was made on, and the one it saved. */
   base: string;
   updatedAt: string;
@@ -92,6 +95,7 @@ type ApplySkillMoveArgs = {
 export const applySkillMove = ({
   skillId,
   savedBody,
+  unsavedBody,
   base,
   updatedAt,
   moves,
@@ -108,7 +112,10 @@ export const applySkillMove = ({
   );
   const body = rewrites?.body;
   const keepsBody =
-    body !== undefined && hasDraft(skillId, SKILL_FILE_NAME, savedBody);
+    body !== undefined &&
+    (hasDraft(skillId, SKILL_FILE_NAME, savedBody) ||
+      (unsavedBody !== undefined &&
+        toEditorMarkdown(unsavedBody) !== toEditorMarkdown(savedBody)));
   for (const tab of openSkillTabs(skillId)) {
     const to = moved.get(tab.resourcePath);
     const content =

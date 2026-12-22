@@ -827,6 +827,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
     onCancelFolderRename();
   };
 
+  const currentUnsavedBody = useLatestCallback(() => unsaved);
   const renameResource = useMutation({
     mutationFn: async ({
       moves,
@@ -863,12 +864,20 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
         const applied = applySkillMove({
           skillId,
           savedBody: before.body,
+          unsavedBody: currentUnsavedBody(),
           base: expectedUpdatedAt,
           updatedAt: data.updatedAt,
           moves,
           rewrites: data.rewrites,
           open: openResourceInInspector,
         });
+        const body = data.rewrites?.body;
+        if (applied.body === "current" && body !== undefined) {
+          // Instructions closed since the move began open on this text.
+          queryClient.setQueryData(detailOptions.queryKey, (current) =>
+            current ? { ...current, body } : current,
+          );
+        }
         // Staying on the old version makes the draft's save a conflict.
         return {
           updatedAt:
