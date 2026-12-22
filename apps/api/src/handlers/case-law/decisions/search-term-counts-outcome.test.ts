@@ -2,9 +2,11 @@ import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import {
+  caseLawPageOutcome,
   FACET_COUNT_TYPE,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
   SEARCH_TOTAL_NOT_COUNTED,
 } from "@stll/api-contract/search";
 
@@ -16,6 +18,7 @@ import {
   settledTermDecisionCounts,
 } from "@/api/handlers/case-law/decisions/search";
 import {
+  relaxedPhaseOutcome,
   relaxedTopUpOutcome,
   type TermDecisionCounts,
 } from "@/api/handlers/case-law/decisions/search-relaxed";
@@ -220,13 +223,38 @@ describe("a search answer kept for the next caller", () => {
       name: "requested counts not counted are read again",
       parts: countsNotCounted,
       runs: 2,
+      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
     },
     {
       name: "every requested part read is kept",
       parts: everyPartRead,
       runs: 1,
+      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
     },
-  ])("$name", async ({ parts, runs }) => {
+    {
+      name: "a partial scan that read empty is retried for the next caller",
+      parts: everyPartRead,
+      runs: 2,
+      paginationOutcome: caseLawPageOutcome({
+        scan: SEARCH_PAGINATION_COMPLETE,
+        partialMatches: relaxedPhaseOutcome(
+          {
+            provider: "index",
+            candidates: 0,
+            shown: 0,
+            nextCursor: {
+              score: 0,
+              id: "boundary",
+              sort: "relevance",
+              windowStart: 100,
+            },
+          },
+          SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+        ),
+      }),
+    },
+  ])("$name", async ({ parts, runs, paginationOutcome }) => {
+    const answer = { ...page, paginationOutcome };
     const answers = createCaseLawSearchAnswers(() => 0);
     let ran = 0;
     const search = async () =>
@@ -237,12 +265,12 @@ describe("a search answer kept for the next caller", () => {
         run: async (reportAnswerParts) => {
           ran += 1;
           reportAnswerParts(parts);
-          return await Promise.resolve(structuredClone(page));
+          return await Promise.resolve(structuredClone(answer));
         },
       });
 
-    expect(await search()).toEqual(page);
-    expect(await search()).toEqual(page);
+    expect(await search()).toEqual(answer);
+    expect(await search()).toEqual(answer);
     expect(ran).toBe(runs);
   });
 });

@@ -15,9 +15,10 @@ type CursorPrimitive = string | number | boolean | null;
  * cursor whose sub-positions are keyed rather than ordered (one per corpus
  * country, say): a positional array would make a key appearing or disappearing
  * a silent misalignment, while a keyed one just starts that source at its
- * first page.
+ * first page. A record nests, so a sub-position can itself be a record (a
+ * stopped part names its stop).
  */
-type CursorPart = CursorPrimitive | Readonly<Record<string, CursorPrimitive>>;
+type CursorPart = CursorPrimitive | { readonly [key: string]: CursorPart };
 
 type CursorPageOptions<T> = {
   rows: readonly T[];

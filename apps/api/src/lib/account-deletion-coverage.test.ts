@@ -209,6 +209,7 @@ const ACCOUNT_DELETION_KNOWN_GAPS: readonly KnownGap[] = [
       ["action_cost_records", "user_id", "set null"],
       ["agent_skill_comments", "author_id", "set null"],
       ["agent_skill_comments", "resolved_by", "set null"],
+      ["agent_skill_grants", "created_by", "set null"],
       ["agent_skill_proposals", "author_id", "set null"],
       ["agent_skill_proposals", "reviewer_id", "set null"],
       ["agent_skill_revisions", "created_by", "set null"],

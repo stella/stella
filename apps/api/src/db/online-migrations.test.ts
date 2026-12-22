@@ -89,6 +89,10 @@ import { drainPendingOnlineUnits } from "./pending-online-drain";
 import { isPendingRowRepair } from "./pending-row-backfill";
 import { SANCTIONS_MONITORING_CONSTRAINT_VALIDATIONS } from "./sanctions-monitoring-constraint-validation";
 import { caseLawPolarityRules } from "./schema/case-law";
+import {
+  SKILL_GRANT_TENANT_KEY,
+  skillGrantKeyRepair,
+} from "./skill-grant-backfill";
 import { USER_LOCALE_CONSTRAINT_VALIDATION } from "./user-locale-constraint-validation";
 
 const testClock = () => Date.parse("2026-10-01T12:00:00.000Z");
@@ -177,6 +181,7 @@ const reportOnlineMigrations = async (
 const TENANT_KEYS: readonly TenantKey[] = [
   INVOICE_TENANT_KEY,
   ...LIBRARY_USAGE_ORGANIZATION_KEYS,
+  SKILL_GRANT_TENANT_KEY,
 ];
 
 /** PostgreSQL's error for a statement that ran past `statement_timeout`. */
@@ -975,6 +980,7 @@ describe("online migrations", () => {
 
   test.each([
     { repair: CLIENT_INVOICE_TENANT_KEY, key: INVOICE_TENANT_KEY },
+    { repair: skillGrantKeyRepair, key: SKILL_GRANT_TENANT_KEY },
     ...LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS.map((repair, offset) => ({
       repair,
       key: LIBRARY_USAGE_ORGANIZATION_KEYS[offset],

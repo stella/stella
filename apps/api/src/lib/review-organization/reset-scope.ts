@@ -145,6 +145,7 @@ export const REVIEW_RESET_KEPT_TABLES = {
  * against the schema). Workspace-only tables go with their matter.
  */
 export const REVIEW_RESET_CLEARED_TABLES = [
+  "agent_skill_grants",
   "agent_skill_comments",
   "agent_skill_proposals",
   "agent_skill_resources",
@@ -292,6 +293,8 @@ export const REVIEW_RESET_CLEARED_TABLES = [
  */
 export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_RESET_CLEARED_TABLES)[number][])[] =
   [
+    // Include all-skills grants, which have no individual skill to cascade from.
+    ["agent_skill_grants", "agent_skill_comments"],
     // Clear both independent anonymization lists in one owner statement.
     ["anonymization_allowlist_entries", "anonymization_blacklist_entries"],
     ["clipboard_pin_envelopes", "dictation_learned_fixes"],

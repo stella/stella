@@ -3,7 +3,13 @@ import { describe, expect, mock, test } from "bun:test";
 import * as v from "valibot";
 
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
-import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
+import {
+  CASE_LAW_SEARCH_PAGINATION_OUTCOMES,
+  SEARCH_PAGE_REACH,
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+} from "@stll/api-contract/search";
 
 import {
   searchCaseLawSectionBodySchema,
@@ -72,6 +78,7 @@ const corpus = (
     hits: [corpusHit(body.country)],
     nextCursor: `${body.country}:${body.cursor ?? "0"}+1`,
     paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+    pageReach: SEARCH_PAGE_REACH.REACHED,
   }),
 ) => {
   const calls: SearchCall[] = [];
@@ -222,6 +229,7 @@ describe("the palette's case-law section", () => {
       hits: [corpusHit(country)],
       nextCursor: null,
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
     }));
     const answer = await searchCaseLawSectionHandler({
       body: body(),
@@ -231,7 +239,96 @@ describe("the palette's case-law section", () => {
       loadJurisdictions: practising([{ countryCode: "CZ", isPrimary: true }]),
     });
 
-    expect(answer).toMatchObject({ nextCursor: null });
+    expect(answer).toMatchObject({ nextCursor: null, stoppedCountries: [] });
+  });
+
+  for (const outcome of CASE_LAW_SEARCH_PAGINATION_OUTCOMES) {
+    const complete = outcome.type === SEARCH_PAGINATION_COMPLETE.type;
+    const restart =
+      outcome === SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET;
+    test(`reports the country's ${complete ? outcome.type : outcome.reason} outcome independently of its continuation`, async () => {
+      let recovered = false;
+      const { calls, search } = corpus(({ body: { country } }) => ({
+        hits:
+          !recovered && outcome === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE
+            ? []
+            : [corpusHit(country)],
+        nextCursor: recovered || restart ? null : "CZE:1",
+        paginationOutcome: recovered ? SEARCH_PAGINATION_COMPLETE : outcome,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
+      }));
+      const options = {
+        organizationId: ORGANIZATION_ID,
+        scopedDb,
+        search,
+        loadJurisdictions: practising([{ countryCode: "CZ", isPrimary: true }]),
+      };
+      const first = await searchCaseLawSectionHandler({
+        ...options,
+        body: body(),
+      });
+      expect(first).toMatchObject({
+        stoppedCountries: complete ? [] : ["CZE"],
+      });
+      const cursor =
+        "nextCursor" in first && typeof first.nextCursor === "string"
+          ? first.nextCursor
+          : panic("The country must remain resumable");
+      recovered = true;
+      const next = await searchCaseLawSectionHandler({
+        ...options,
+        body: body({ cursor }),
+      });
+      expect(calls.map((call) => call.body.cursor)).toEqual([
+        undefined,
+        restart ? undefined : "CZE:1",
+      ]);
+      expect(next).toMatchObject({
+        hits: [{ decisionId: DECISION_ID }],
+        nextCursor: null,
+        stoppedCountries: [],
+      });
+    });
+  }
+
+  test("names the country whose search stopped while another goes on, on every later page", async () => {
+    const { calls, search } = corpus(({ body: { country, cursor } }) => ({
+      hits: [],
+      // SVK has one more page, which ends it.
+      nextCursor: country === "SVK" && cursor === undefined ? "SVK:1" : null,
+      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach:
+        country === "CZE"
+          ? SEARCH_PAGE_REACH.SCAN_BUDGET
+          : SEARCH_PAGE_REACH.REACHED,
+    }));
+    const options = {
+      organizationId: ORGANIZATION_ID,
+      scopedDb,
+      search,
+      loadJurisdictions: practising([
+        { countryCode: "CZ", isPrimary: true },
+        { countryCode: "SK", isPrimary: false },
+      ]),
+    };
+    const answer = await searchCaseLawSectionHandler({
+      ...options,
+      body: body(),
+    });
+
+    const nextCursor =
+      "nextCursor" in answer && typeof answer.nextCursor === "string"
+        ? answer.nextCursor
+        : panic("The first page carries no cursor");
+    expect(answer).toMatchObject({ stoppedCountries: ["CZE"] });
+    calls.length = 0;
+    const next = await searchCaseLawSectionHandler({
+      ...options,
+      body: body({ cursor: nextCursor }),
+    });
+    // CZE is not asked again, and the last page still names it.
+    expect(calls.map(({ body: { country } }) => country)).toEqual(["SVK"]);
+    expect(next).toMatchObject({ nextCursor: null, stoppedCountries: ["CZE"] });
   });
 
   test("a country's refusal is the answer, not an empty section", async () => {
