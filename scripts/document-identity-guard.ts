@@ -202,6 +202,23 @@ const sourceReferences = ({
   };
 };
 
+/**
+ * What a citation chip opens on its card (`check`) is read apart from the row
+ * the chip stands in: a badge there names no row, so it neither covers one
+ * nor asks the chip's other kinds to draw one.
+ */
+const CITATION_CHIP_TAG =
+  /^(?:CitationChip|DecisionCitationChip|InlineDecisionCitation)$/u;
+const isCitationCardContent = (attribute: Node, file: SourceTree) => {
+  const element = file.parents.get(attribute);
+  return (
+    attribute.type === "JSXAttribute" &&
+    element?.type === "JSXOpeningElement" &&
+    nodeText(attribute.name, file) === "check" &&
+    CITATION_CHIP_TAG.test(nodeText(element.name, file))
+  );
+};
+
 type RendererReachabilityOptions = {
   id: string;
   renderers: ReadonlyMap<string, Renderer>;
@@ -635,7 +652,8 @@ export const checkDocumentIdentitySources = (
         }
         if (
           child.type === "JSXAttribute" &&
-          /^on[A-Z]/u.test(nodeText(child.name, file))
+          (/^on[A-Z]/u.test(nodeText(child.name, file)) ||
+            isCitationCardContent(child, file))
         ) {
           return;
         }

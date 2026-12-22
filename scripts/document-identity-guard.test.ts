@@ -171,6 +171,22 @@ describe("document identity ownership guard", () => {
     expect(result.violations).toEqual([]);
   });
 
+  test("a badge on the card a citation opens is not the row's own", () => {
+    const filename = "apps/web/src/features/statutes/rows.tsx";
+    const row = (citation: string) =>
+      checkDocumentIdentitySources(
+        fixture(
+          filename,
+          `${IMPORT}export const StatuteResults = ({ hits }: { hits: StatuteSearchHit[] }) => <ul>{hits.map(hit => <li>${citation}{hit.title}</li>)}</ul>;`,
+        ),
+      ).violations;
+    const badge = "<DocumentIdentityBadge identity={hit.identity} />";
+    expect(row(`<InlineDecisionCitation check={${badge}} />`)).toHaveLength(1);
+    expect(row(`<InlineDecisionCitation check={null} />${badge}`)).toEqual([]);
+    // Only a chip has such a card.
+    expect(row(`<StatuteLine check={${badge}} />`)).toEqual([]);
+  });
+
   test("follows a rendered adapter, rather than accepting an imported but unused badge", () => {
     const sources = fixture(
       "apps/web/src/features/statutes/rows.tsx",
