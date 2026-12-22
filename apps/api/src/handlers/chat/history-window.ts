@@ -20,6 +20,7 @@ import { chatMessageCursorCodec } from "@/api/lib/chat/message-cursor";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import type { TimestampIdCursor } from "@/api/lib/db-pagination";
 import { LIMITS } from "@/api/lib/limits";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 export type WindowedThreadMessage = {
   id: SafeId<"chatMessage">;
@@ -365,7 +366,12 @@ export const loadChatMessagePrefixOnTx = async ({
     // forked history; there is no smaller correct result.
     // oxlint-disable-next-line require-query-limit/require-query-limit -- a fork copies every row up to the target, so a limit would truncate it; see SAFETY above
     .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
-  return prefix.length === 0 ? null : prefix;
+  return prefix.length === 0
+    ? null
+    : prefix.map((row) => ({
+        ...row,
+        userId: brandPersistedUserId(row.userId),
+      }));
 };
 
 type ResolveTruncationTargetArgs = {
