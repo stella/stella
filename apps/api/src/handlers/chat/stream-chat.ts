@@ -2778,6 +2778,29 @@ type RunChatAttemptProps = {
   workspaceId: SafeId<"workspace"> | null;
 };
 
+/** Attaches what the provider said to each error chunk of its stream. */
+const withProviderDiagnostics = async function* (
+  stream: AsyncIterable<PublicStreamChunk>,
+  model: ResolvedTanStackTextModel,
+): AsyncIterable<PublicStreamChunk> {
+  for await (const chunk of stream) {
+    if (chunk.type !== EventType.RUN_ERROR) {
+      yield chunk;
+      continue;
+    }
+    const diagnostic = createProviderDiagnostic({
+      model,
+      evidence: providerDetailFromRunErrorChunk(chunk),
+    });
+    yield diagnostic === undefined
+      ? chunk
+      : {
+          ...chunk,
+          metadata: { ...chunk.metadata, providerDiagnostic: diagnostic },
+        };
+  }
+};
+
 const runChatAttempt = async function* (
   props: RunChatAttemptProps,
 ): AsyncIterable<PublicStreamChunk> {
@@ -2990,22 +3013,7 @@ const runChatAttempt = async function* (
     },
   });
 
-  for await (const chunk of stream) {
-    if (chunk.type !== EventType.RUN_ERROR) {
-      yield chunk;
-      continue;
-    }
-    const diagnostic = createProviderDiagnostic({
-      model,
-      evidence: providerDetailFromRunErrorChunk(chunk),
-    });
-    yield diagnostic === undefined
-      ? chunk
-      : {
-          ...chunk,
-          metadata: { ...chunk.metadata, providerDiagnostic: diagnostic },
-        };
-  }
+  yield* withProviderDiagnostics(stream, model);
 };
 
 /**
