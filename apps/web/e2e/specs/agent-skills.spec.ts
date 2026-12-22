@@ -6,6 +6,7 @@ import {
   AUDIT_RESOURCE_TYPE,
 } from "@stll/api-contract/audit-log";
 
+import { GUIDE_ANCHORS } from "../../src/features/guides/guide-anchors";
 import { CORE_WORKFLOW } from "../core/workflows";
 import { apiDelete, apiGet, apiStatus } from "../helpers/api";
 import { test } from "../helpers/member-test";
@@ -218,12 +219,19 @@ test(
         .click();
       await expect(composer).toContainText(teamSkillName);
       await composer.pressSequentially(" Review the indemnity clause.");
-      await page.getByRole("button", { name: "Send message" }).click();
+      // Inspector chats stay open across pages, so the build chat from before
+      // has a composer and a transcript of its own here.
+      await page
+        .locator(`[data-guide-anchor="${GUIDE_ANCHORS.chatComposer}"]`)
+        .getByRole("button", { name: "Send message" })
+        .click();
       await expect(page).toHaveURL(/\/chat\/[0-9a-f-]+$/u, {
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
       });
 
-      const transcript = page.getByRole("log");
+      const transcript = page
+        .getByRole("log")
+        .filter({ hasText: "Review the indemnity clause." });
       const retry = transcript.getByRole("button", { name: "Retry" });
       const resend = transcript.getByRole("button", { name: "Resend" });
       await expect(transcript.getByText(teamSkillName)).toBeVisible({
