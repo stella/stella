@@ -1778,6 +1778,7 @@ function SharedChatRendererSample() {
           value={createPlaygroundChatApproval("dev-active-organization")}
         >
           <ChatThreadMessages
+            threadAnonymization={{ status: "unknown" }}
             activitySession={activitySession}
             messages={SHARED_CHAT_RENDERER_MESSAGES}
             onAskUserSubmit={() => {

@@ -299,7 +299,7 @@ const packageLaunches = [
   "packages/scripts/src/web-generation-cache.test.ts:507",
   "packages/scripts/src/web-generation-cache.test.ts:568",
   "packages/scripts/src/workspace-hygiene.ts:168",
-  "packages/test-state/src/test-state.test.ts:34",
+  "packages/test-state/src/test-state.test.ts:36",
   "packages/typescript-config/bun-test-each.test.ts:80",
   "packages/ui/src/components/hex-color-picker.tsx:251",
 ];

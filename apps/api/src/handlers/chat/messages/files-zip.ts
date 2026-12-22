@@ -14,12 +14,12 @@ import {
   extractMessageUserFileIds,
   uniqueZipEntryName,
 } from "@/api/handlers/chat/messages/files-zip.logic";
-import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { storedUserFileKey } from "@/api/lib/file-key";

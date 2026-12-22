@@ -288,6 +288,7 @@ import {
   type ChatActivitySession,
   hasChatErrorCode,
 } from "@/features/chat/chat-runtime";
+import type { ChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { SuggestedFollowups } from "@/features/chat/components/suggested-followups";
 import type { SuggestedFollowupsProps } from "@/features/chat/components/suggested-followups";
@@ -616,6 +617,7 @@ type ChatMessageNodeProps = {
   rewriteNote: ChatMessageRewriteMark | null;
   shouldShowToolCalls: boolean;
   streamdownComponents: ChatThreadMessagesProps["streamdownComponents"];
+  threadAnonymization: ChatThreadMessagesProps["threadAnonymization"];
   threadRef: ChatThreadMessagesProps["threadRef"];
   turnRunning: boolean;
   userMessageEdit: UserMessageEditActions | undefined;
@@ -657,6 +659,7 @@ const ChatMessageNodeImpl = ({
   rewriteNote,
   shouldShowToolCalls,
   streamdownComponents,
+  threadAnonymization,
   threadRef,
   turnRunning,
   userMessageEdit,
@@ -699,6 +702,8 @@ const ChatMessageNodeImpl = ({
                       <ChatAnswerDecisionProvider
                         message={message}
                         isAwaitingUser={isAwaitingUser}
+                        threadAnonymization={threadAnonymization}
+                        turnStatus={turnRunning ? "running" : "finished"}
                       >
                         <AssistantMessageParts
                           turnConsult={turnConsult}
@@ -810,6 +815,7 @@ const areAssistantStatePropsEqual = (
   prev.revisionThreadId === next.revisionThreadId &&
   prev.shouldShowToolCalls === next.shouldShowToolCalls &&
   prev.streamdownComponents === next.streamdownComponents &&
+  prev.threadAnonymization === next.threadAnonymization &&
   prev.threadRef === next.threadRef &&
   prev.turnRunning === next.turnRunning &&
   prev.workspaceId === next.workspaceId;
@@ -875,6 +881,7 @@ export const ChatThreadMessages = ({
   onLoadOlder,
   onAnswerEdited,
   answerRewriteAvailability = "unknown",
+  threadAnonymization,
   scrollContainerRef,
   onResend,
   onSendWithoutAnonymization,
@@ -1016,6 +1023,7 @@ export const ChatThreadMessages = ({
         rewriteNote={isTextMessage ? rewrites.noteOf(message) : null}
         shouldShowToolCalls={shouldShowToolCalls}
         streamdownComponents={streamdownComponents}
+        threadAnonymization={threadAnonymization}
         threadRef={threadRef}
         turnRunning={activeTurnMessageIds.has(message.id)}
         userMessageEdit={rewriteAction(userMessageEdit)}
@@ -2346,6 +2354,10 @@ type ChatThreadMessagesProps = {
   onAnswerEdited?: ((messageId: string) => Promise<void>) | undefined;
   answerRewriteAvailability?:
     "available" | "anonymized" | "unknown" | undefined;
+  /** Whether what the transcript shows may hold values withheld from a model
+   *  (`useChatThreadAnonymization`), which hands every surface the thread a
+   *  citation check names. */
+  threadAnonymization: ChatThreadAnonymization;
   /** Explicit scroll container for surfaces that render outside a
    *  `Conversation`/StickToBottom provider (e.g. the file-chat overlay);
    *  falls back to the StickToBottom context when omitted. */

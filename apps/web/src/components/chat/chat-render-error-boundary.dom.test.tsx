@@ -66,6 +66,7 @@ const threadView = (threadMessages: ChatUIMessage[], analytics: Analytics) => (
               <ChatApprovalContext value={testChatApprovalContextValue}>
                 <ChatEditorProvider>
                   <ChatThreadMessages
+                    threadAnonymization={{ status: "unknown" }}
                     activitySession={{
                       reportedUnknownActivityTypes: new Set<string>(),
                     }}

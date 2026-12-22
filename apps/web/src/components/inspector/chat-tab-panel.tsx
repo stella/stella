@@ -105,6 +105,7 @@ import {
   type ChatSendDestination,
   THREAD_MESSAGE,
 } from "@/features/chat/chat-question-reply";
+import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { chatToolGrantsOptions } from "@/features/chat/chat-tool-grants";
 import { ChatActiveSkillIntro } from "@/features/chat/components/chat-active-skill-intro";
 import { ChatTitleSuggestButton } from "@/features/chat/components/chat-title-rename";
@@ -314,6 +315,7 @@ export const ChatTabPanel = ({
     data,
     key: threadRef,
   });
+  const threadAnonymization = useChatThreadAnonymization(chat, data);
 
   const {
     activitySession,
@@ -910,6 +912,7 @@ export const ChatTabPanel = ({
                   answerRewriteAvailability={
                     data.usedAnonymization ? "anonymized" : "available"
                   }
+                  threadAnonymization={threadAnonymization}
                   branchSource={{
                     contextMatterIds: tab.contextMatterIds,
                     threadRef,

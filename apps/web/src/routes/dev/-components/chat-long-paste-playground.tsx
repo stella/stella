@@ -81,6 +81,7 @@ const SentMessage = ({ state }: { state: "collapsed" | "expanded" }) => {
         value={createPlaygroundChatApproval("visual-long-paste")}
       >
         <ChatThreadMessages
+          threadAnonymization={{ status: "unknown" }}
           activitySession={activitySession}
           messages={[
             {

@@ -746,6 +746,36 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   deleteTimeEntry: {
     resources: [RESOURCE_TYPE.TIME_ENTRY],
   },
+  // Time of several matters at once: a person's week goes to its approvers,
+  // or an approver decides a selection.
+  submitTimeEntries: {
+    resources: [RESOURCE_TYPE.TIME_ENTRY],
+  },
+  approveTimeEntries: {
+    resources: [RESOURCE_TYPE.TIME_ENTRY],
+  },
+  returnTimeEntries: {
+    resources: [RESOURCE_TYPE.TIME_ENTRY],
+  },
+  // A person's running and paused timers. Only confirming one adds time.
+  startTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER],
+  },
+  pauseTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER],
+  },
+  resumeTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER],
+  },
+  updateTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER],
+  },
+  discardTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER],
+  },
+  confirmTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER, RESOURCE_TYPE.TIME_ENTRY],
+  },
   decideTimeSuggestion: {
     resources: [RESOURCE_TYPE.TIME_ENTRY],
   },
@@ -1376,6 +1406,8 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.TEMPLATE_CLAUSE]: [],
   [RESOURCE_TYPE.TEMPLATE_VERSION]: [],
   [RESOURCE_TYPE.TIME_ENTRY]: [RESOURCE_QUERY_SCOPE.TIME_ENTRIES],
+  // A person's own timers; only their registered reader holds them.
+  [RESOURCE_TYPE.TIME_TIMER]: [],
   [RESOURCE_TYPE.USER]: [],
   [RESOURCE_TYPE.USER_FILE]: [RESOURCE_QUERY_SCOPE.FILES],
   [RESOURCE_TYPE.WORKSPACE]: [

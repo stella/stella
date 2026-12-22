@@ -18,7 +18,6 @@ import {
   useResourceMutation,
 } from "@/lib/workspace-realtime";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
-import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeApprovalsKeys } from "@/lib/workspaces/queries/time-approvals";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 import {
@@ -56,6 +55,9 @@ const refreshReviewedTime =
     const workspaceIds = targets.flatMap(({ workspaceId }) =>
       workspaceId === null ? [] : [workspaceId],
     );
+    // The resource mutation refreshes the approval queue and the reviewer's
+    // own week; a selection also spans matters, each with its own lists. The
+    // rows stay pending until both are read back.
     await Promise.all([
       ...[...new Set(workspaceIds)].flatMap((workspaceId) => [
         queryClient.invalidateQueries({
@@ -65,9 +67,10 @@ const refreshReviewedTime =
           queryKey: invoicesKeys.all(workspaceId),
         }),
       ]),
-      queryClient.invalidateQueries({ queryKey: timeApprovalsKeys.root }),
-      // A reviewed entry can be the reviewer's own, shown in their week.
-      queryClient.invalidateQueries({ queryKey: myTimeEntriesKeys.root() }),
+      queryClient.invalidateQueries(
+        { queryKey: timeApprovalsKeys.root },
+        { cancelRefetch: false },
+      ),
     ]);
   };
 
@@ -79,9 +82,15 @@ const refreshReviewedTime =
 export const useApproveTimeEntries = () => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  return useMutation({
+  const approve = resourceMutation({
+    mutation: "approveTimeEntries",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async ({ targets }: ReviewSelection) =>
       await approveTimeEntries(targets.map(({ id }) => id)),
+  });
+  return useMutation({
+    mutationFn: async (selection: ReviewSelection) => await approve(selection),
     onSettled: refreshReviewedTime(queryClient),
     onError: (error) => {
       analytics.captureError(error, {
@@ -100,12 +109,19 @@ export const useApproveTimeEntries = () => {
 export const useReturnTimeEntries = () => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  return useMutation({
+  const returnToDraft = resourceMutation({
+    mutation: "returnTimeEntries",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async ({
       targets,
       comment,
     }: ReviewSelection & { comment: string }) =>
       await returnTimeEntries({ ids: targets.map(({ id }) => id), comment }),
+  });
+  return useMutation({
+    mutationFn: async (selection: ReviewSelection & { comment: string }) =>
+      await returnToDraft(selection),
     onSettled: refreshReviewedTime(queryClient),
     onError: (error) => {
       analytics.captureError(error, {
@@ -183,11 +199,16 @@ type UpdateTimeEntryVars = {
   activityCode: string | null;
 }>;
 
-export const useUpdateTimeEntry = () => {
+/**
+ * Saves of one entry reach the server in the order they were made. The id is
+ * null while no entry is open, when nothing can be saved.
+ */
+export const useUpdateTimeEntry = (editedId: string | null) => {
   const analytics = useAnalytics();
 
   return useResourceMutation({
     resource: { mutation: "updateTimeEntry" },
+    scope: { id: `time-entry:${editedId ?? "none"}` },
     mutationFn: async ({ workspaceId, ...body }: UpdateTimeEntryVars) => {
       const { id, workItemId, moveTo, ...restBody } = body;
       await updateTimeEntry(workspaceId, {

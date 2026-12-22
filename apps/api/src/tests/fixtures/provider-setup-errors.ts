@@ -38,6 +38,14 @@ export const PROVIDER_SETUP_ERROR_FIXTURES = {
       message: "Organization access restricted",
     },
   },
+  [PROVIDER_SETUP_ERROR_CODE.anthropicRetentionRequired]: {
+    provider: "anthropic",
+    error: {
+      type: "invalid_request_error",
+      message:
+        "In order to access this model, your organization or workspace must have data retention enabled.",
+    },
+  },
   [PROVIDER_SETUP_ERROR_CODE.openaiProjectOrganizationMismatch]: {
     provider: "openai",
     error: {

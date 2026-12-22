@@ -1,7 +1,6 @@
 import type {
-  EditableFactDetails,
+  FactDetailChanges,
   FactDetails,
-  FactDetailsBody,
   ListItem,
 } from "@/features/avt/types";
 
@@ -22,34 +21,22 @@ export const orderHeldFirst = <T extends Pick<ListItem, "factDetails">>(
       Number(a.factDetails?.scoring === "held"),
   );
 
-type FactDetailsBodyArgs = {
-  listId: FactDetailsBody["listId"];
-  itemEntityId: FactDetailsBody["itemEntityId"];
-  details: EditableFactDetails;
-};
+/** The details a fact has before anyone describes it. */
+export const UNDESCRIBED_FACT = {
+  occurredOn: null,
+  occurredOnPrecision: null,
+  evidenceKind: null,
+  medium: null,
+  interpretationNote: null,
+  scoring: "included",
+  confidence: null,
+} as const satisfies FactDetails;
 
-/**
- * The PUT body that stores `details` as the fact's whole detail. The endpoint
- * replaces every field, so each edit sends the full detail with one field
- * changed.
- */
-export const toFactDetailsBody = ({
-  listId,
-  itemEntityId,
-  details,
-}: FactDetailsBodyArgs): FactDetailsBody => ({
-  listId,
-  itemEntityId,
-  occurredOn:
-    details.occurredOn === null || details.occurredOnPrecision === null
-      ? null
-      : { date: details.occurredOn, precision: details.occurredOnPrecision },
-  evidenceKind: details.evidenceKind,
-  medium: details.medium,
-  confidence: details.confidence,
-  interpretationNote: details.interpretationNote,
-  scoring: details.scoring,
-});
+/** A fact's detail with one edit applied, as shown until the save settles. */
+export const withFactDetailChanges = (
+  details: FactDetails | null,
+  changes: FactDetailChanges,
+): FactDetails => ({ ...(details ?? UNDESCRIBED_FACT), ...changes });
 
 type ItemsPage = { items: Pick<ListItem, "id" | "factDetails">[] };
 

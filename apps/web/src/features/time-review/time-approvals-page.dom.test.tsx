@@ -18,7 +18,10 @@ const { cleanup, fireEvent, render, screen, waitFor, within } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
-const { myTimeEntriesKeys } =
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-queries");
+const { myTimeEntriesInfiniteOptions } =
   await import("@/lib/workspaces/queries/my-time-entries");
 const { stellaToast } = await import("@stll/ui/toast");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -201,6 +204,15 @@ const Harness = ({ member }: { member: string | undefined }) => {
 const mount = (member?: string) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(sessionOptions.queryKey, {
+    ...MEMBER_SESSION,
+    user: { ...MEMBER_SESSION.user, id: APPROVER_ID },
+    session: {
+      ...MEMBER_SESSION.session,
+      userId: APPROVER_ID,
+      activeOrganizationId: ORGANIZATION_ID,
+    },
   });
   render(
     <QueryClientProvider client={client}>
@@ -403,7 +415,12 @@ describe("approving time by person", () => {
         const client = mount();
         // The reviewer's own week, cached from My week: a returned entry of
         // theirs must come back editable there.
-        const ownWeek = myTimeEntriesKeys.all("organization-1");
+        const { queryKey: ownWeek, meta } = myTimeEntriesInfiniteOptions(
+          ORGANIZATION_ID,
+          APPROVER_ID,
+          { startDate: MONDAY, endDate: MONDAY },
+        );
+        client.getQueryCache().build(client, { queryKey: ownWeek, meta });
         client.setQueryData(ownWeek, { pages: [], pageParams: [] });
 
         const row = (await screen.findByText("Narrative adam-1")).closest("li");

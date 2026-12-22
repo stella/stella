@@ -165,6 +165,7 @@ import {
   type ChatSendDestination,
   THREAD_MESSAGE,
 } from "@/features/chat/chat-question-reply";
+import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -1526,6 +1527,7 @@ const FileChatOverlayInner = ({
     data,
     key: threadRef,
   });
+  const threadAnonymization = useChatThreadAnonymization(chat, data);
   // Until the user picks, the selection is the server's persisted set; for
   // a brand-new file thread (empty set) it is the file's own matter, so "the
   // matter this file lives in" is the default context. A global file preview
@@ -2758,6 +2760,7 @@ const FileChatOverlayInner = ({
               answerRewriteAvailability={
                 data.usedAnonymization ? "anonymized" : "available"
               }
+              threadAnonymization={threadAnonymization}
               activeFileName={activeFile?.fileName}
               textDensity="compact"
               error={error}

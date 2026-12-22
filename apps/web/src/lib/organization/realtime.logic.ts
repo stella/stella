@@ -6,6 +6,7 @@ import type { OrganizationRealtimeEvent } from "@stll/api-contract";
 import {
   allBillingCodesQueryRoot,
   allRatesQueryRoot,
+  allTimeEntriesQueryRoot,
   contactsQueryRoot,
   sellerProfilesQueryRoot,
 } from "@/lib/resource-query-roots.logic";
@@ -37,6 +38,12 @@ export const organizationEventQueryKeys = (
   if (event.resourceType === RESOURCE_TYPE.BILLING_CODE) {
     // Every matter's code list also lists the team's codes.
     return [allBillingCodesQueryRoot()];
+  }
+  if (event.resourceType === RESOURCE_TYPE.TIME_ENTRY) {
+    // Submitting, approving, returning and confirming a timer change time in
+    // any matter: its lists and totals. The person's own week and the approval
+    // queue refresh through their registered readers.
+    return [allTimeEntriesQueryRoot()];
   }
   if (event.resourceType === RESOURCE_TYPE.SELLER_PROFILE) {
     // The settings list, each profile and its logo.

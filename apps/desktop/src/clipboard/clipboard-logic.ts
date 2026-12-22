@@ -903,7 +903,7 @@ const clipboardSearchableText = (
     return cached;
   }
   const searchableText = foldSearchMatchTextWithOptions(
-    `${item.name ?? ""}\n${item.type === "image" ? "" : item.plainText}`,
+    `${item.name ?? ""}\n${item.type === "image" ? (item.imageText ?? "") : item.plainText}`,
     options,
   );
   folds.set(key, searchableText);
@@ -938,6 +938,41 @@ export const filterClipboardItems = (
       hasFoldedSearchMatch(searchableText, term, options),
     );
   });
+};
+
+/** The selected place, and the clip held there once history changed. */
+export type ClipboardCursor = { id: string | null; index: number };
+
+/** Where the cursor is in `items`: on its clip, or at its place without one. */
+export const clipboardCursorIndex = (
+  { id, index }: ClipboardCursor,
+  items: readonly ClipboardItem[],
+) => {
+  const held = id === null ? -1 : items.findIndex((item) => item.id === id);
+  return held === -1 ? Math.min(index, Math.max(0, items.length - 1)) : held;
+};
+
+type ClipboardHeldCursorOptions = {
+  cursor: ClipboardCursor;
+  items: readonly ClipboardItem[];
+  searching: boolean;
+};
+
+/**
+ * Holds the cursor on its clip before history changes, so a copy arriving or a
+ * picture turning up in the results never hands Enter or Delete another one. At
+ * the start of the unsearched timeline it stays first, on the newest copy.
+ */
+export const clipboardHeldCursor = ({
+  cursor,
+  items,
+  searching,
+}: ClipboardHeldCursorOptions): ClipboardCursor => {
+  const index = clipboardCursorIndex(cursor, items);
+  return {
+    id: index === 0 && !searching ? null : (items.at(index)?.id ?? null),
+    index,
+  };
 };
 
 export type ClipboardPointerPosition = {

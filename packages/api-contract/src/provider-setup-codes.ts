@@ -5,6 +5,7 @@ export const PROVIDER_SETUP_ERROR_CODE = {
   anthropicKeyDisabled: "ai_config_anthropic_key_disabled",
   anthropicOrganizationRestricted:
     "ai_config_anthropic_organization_restricted",
+  anthropicRetentionRequired: "ai_config_anthropic_retention_required",
   openaiProjectOrganizationMismatch:
     "ai_config_openai_project_organization_mismatch",
   openaiInsufficientQuota: "ai_config_openai_insufficient_quota",

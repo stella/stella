@@ -3,13 +3,11 @@ import { describe, expect, test } from "bun:test";
 import { factId } from "@/features/avt/avt.test-fixtures";
 import {
   orderHeldFirst,
-  toFactDetailsBody,
+  UNDESCRIBED_FACT,
+  withFactDetailChanges,
   withFactDetails,
 } from "@/features/avt/fact-details.logic";
-import type { EditableFactDetails, FactDetails } from "@/features/avt/types";
-import { toSafeId } from "@/lib/safe-id";
-
-const listId = toSafeId<"legalList">("0199a3c4-5b6d-7e8f-9a0b-000000009004");
+import type { FactDetails } from "@/features/avt/types";
 
 const details = {
   occurredOn: "2021-07-01",
@@ -19,7 +17,7 @@ const details = {
   confidence: "medium",
   interpretationNote: null,
   scoring: "included",
-} as const satisfies EditableFactDetails;
+} as const satisfies FactDetails;
 
 const item = (suffix: number, factDetails: FactDetails | null) => ({
   id: factId(suffix),
@@ -28,29 +26,18 @@ const item = (suffix: number, factDetails: FactDetails | null) => ({
 });
 
 describe("fact detail saves", () => {
-  test("send the whole detail, dated with its precision", () => {
-    expect(
-      toFactDetailsBody({ listId, itemEntityId: factId(1), details }),
-    ).toEqual({
-      listId,
-      itemEntityId: factId(1),
-      occurredOn: { date: "2021-07-01", precision: "month" },
-      evidenceKind: "Bank record",
-      medium: "Scanned",
-      confidence: "medium",
-      interpretationNote: null,
-      scoring: "included",
+  test("show the edited detail and keep the others", () => {
+    expect(withFactDetailChanges(details, { scoring: "held" })).toEqual({
+      ...details,
+      scoring: "held",
     });
   });
 
-  test("send no date when the fact has none", () => {
-    expect(
-      toFactDetailsBody({
-        listId,
-        itemEntityId: factId(1),
-        details: { ...details, occurredOn: null, occurredOnPrecision: null },
-      }).occurredOn,
-    ).toBeNull();
+  test("describe a fact nobody has described yet", () => {
+    expect(withFactDetailChanges(null, { confidence: "low" })).toEqual({
+      ...UNDESCRIBED_FACT,
+      confidence: "low",
+    });
   });
 
   test("replace only the saved fact's detail in the cached pages", () => {
