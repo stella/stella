@@ -39,8 +39,11 @@ testRlsWriteWorkflow(
     });
     // The missing link is named, so it is not taken for a missing template.
     deepStrictEqual(unwrapStatus(await handler.handler(input("owner"))), {
-      code: "template_clause_link_not_found",
-      message: "Link not found",
+      code: 404,
+      value: {
+        code: "template_clause_link_not_found",
+        message: "Link not found",
+      },
     });
   },
 );
