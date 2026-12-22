@@ -13,13 +13,18 @@
 import { lazy, Suspense, useState } from "react";
 import type { ReactNode } from "react";
 
+import { useTranslations } from "use-intl";
 import { useShallow } from "zustand/shallow";
 
+import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { cn } from "@stll/ui/utils";
 
+import { detached } from "@/lib/detached";
+
 import {
   nextDocxEditorSlotSequence,
+  retryDocxEditorRelease,
   selectDocxEditorHostKeys,
   useDocxEditorHostStore,
 } from "./docx-editor-host-store";
@@ -43,6 +48,12 @@ const LazyHostedDocxEditor = lazy(async () => {
  * editor chunk.
  */
 export const DocxEditorHost = () => {
+  const t = useTranslations();
+  const failedKey = useDocxEditorHostStore((state) =>
+    Object.keys(state.registry).find(
+      (key) => state.registry[key]?.releasedAt === "failed",
+    ),
+  );
   const hostKeys = useDocxEditorHostStore(useShallow(selectDocxEditorHostKeys));
 
   if (hostKeys.length === 0) {
@@ -51,6 +62,25 @@ export const DocxEditorHost = () => {
 
   return (
     <Suspense fallback={null}>
+      {failedKey && (
+        <div
+          role="alert"
+          className="bg-background fixed end-4 bottom-4 z-50 flex items-center gap-3 rounded-lg border p-3 text-sm shadow-md"
+        >
+          {t("folio.saveCheckpointFailedTitle")}
+          <Button
+            size="sm"
+            onClick={() =>
+              detached(
+                retryDocxEditorRelease(failedKey),
+                "docx-editor-host.retry",
+              )
+            }
+          >
+            {t("common.retry")}
+          </Button>
+        </div>
+      )}
       {hostKeys.map((hostKey) => (
         <LazyHostedDocxEditor hostKey={hostKey} key={hostKey} />
       ))}

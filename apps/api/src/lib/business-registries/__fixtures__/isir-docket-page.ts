@@ -26,6 +26,12 @@ export type IsirPageSections = Partial<
   Record<PageSection, readonly PageFiling[]>
 >;
 
+type PageDetails = {
+  trustees?: readonly { role: string; name: string }[] | undefined;
+  claimsDeadline?: string | undefined;
+  endedOn?: string | undefined;
+};
+
 const TITLES = {
   A: "Řízení do úpadku",
   B: "Řízení po úpadku",
@@ -148,14 +154,60 @@ const listing = (section: PageSection, filings: readonly PageFiling[]) => `
       }
     </div>`;
 
+const detailHeading = (title: string) => `
+  <tr>
+    <td colspan="2">
+      <a href="evidence_upadcu_detail.do?details&#61;13&amp;id&#61;0" ><img class="dkUpLineMinus" src="../common/images/dkUpLineMinus.bmp" alt="Skrýt sekci" ></a>
+    </td>
+    <td>
+      <h4 class="normal"><strong>${title}</strong></h4>
+    </td>
+  </tr>`;
+
+const detailRow = (label: string, value: string) => `
+  <tr>
+    <td width="3%"><div class="dkLeftLine"></div></td>
+    <td width="25%">${label}</td>
+    <td width="70%"><b>${value}</b></td>
+  </tr>`;
+
+const details = ({ trustees = [], claimsDeadline, endedOn }: PageDetails) =>
+  [
+    detailHeading("Insolvenční správce"),
+    ...trustees.flatMap(({ role, name }) => [
+      detailRow(
+        role,
+        `
+        <font color="#000000">
+          ${name}
+          <a href="/InsSpravci/public/detailFyzOs.jsp?osoba=1&adresa=2">(viz seznam insolvenčních správců)</a>
+        </font>
+      `,
+      ),
+      detailRow("- kancelář:", "Příbram, Jeřabinová 1, PSČ 261 01"),
+    ]),
+    `
+  <tr>
+    <td colspan="3">
+      &nbsp;
+    </td>
+  </tr>`,
+    detailHeading("Historie insolvenčního řízení"),
+    detailRow("Datum poslední zveřejněné události", "17.12.2026 (B-45)"),
+    detailRow("Konec lhůty pro přihlášení pohledávek", claimsDeadline ?? ""),
+    detailRow("Datum skončení insolvenčního řízení", endedOn ?? ""),
+    detailRow("", "<br><i>„Lhůta pro podání odvolání činí 15 dnů.“</i>"),
+  ].join("");
+
 export const isirDocketPageHtml = (
   fileNumber: string,
   sections: IsirPageSections,
+  stated: PageDetails = {},
 ) => `<!DOCTYPE html>
 <html>
 <head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head>
 <body>
-<table>
+<table cellspacing="0" cellpadding="0" width="900px" border="0" class="evidenceUpadcuDetail">
   <tr>
     <td colspan="2"><strong> <font color="#1f6734">Prohlášený konkurs</font> </strong></td>
   </tr>
@@ -167,7 +219,7 @@ export const isirDocketPageHtml = (
       </strong>
       vedená u <strong>Krajského soudu</strong>
     </td>
-  </tr>
+  </tr>${details(stated)}
 </table>${(["A", "B", "C", "D", "P"] as const)
   .map((section) => listing(section, sections[section] ?? []))
   .join("")}

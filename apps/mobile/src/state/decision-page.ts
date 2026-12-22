@@ -48,6 +48,11 @@ export const decisionPage = ({
   decided: string | null;
   labels: DecisionPageLabels;
 }): DecisionPage => {
+  // Some NSS PDFs encode the ampersand in a symbol font's private range.
+  // Limit the mapping to this publisher and to visible text, never link targets.
+  const nss = decision.ecli?.startsWith("ECLI:CZ:NSS:");
+  const displayText = (text: string) =>
+    nss ? text.replaceAll("\uF026", "&") : text;
   const reason = decision.bodyUnavailableReason;
   const unavailable =
     reason === undefined || reason === null
@@ -62,11 +67,11 @@ export const decisionPage = ({
     headnote:
       decision.headnote === null
         ? null
-        : { label: labels.headnote, text: decision.headnote },
+        : { label: labels.headnote, text: displayText(decision.headnote) },
     blocks:
       decision.blocks === null
-        ? plainTextBlocks(decision.fulltext ?? "")
-        : readerBlocks(decision.blocks, decision.sourceUrl),
+        ? plainTextBlocks(displayText(decision.fulltext ?? ""))
+        : readerBlocks(decision.blocks, decision.sourceUrl, displayText),
     unavailable,
     ...(decision.bodyUnavailableReason === undefined
       ? {}
@@ -88,13 +93,13 @@ export const decisionPage = ({
   if (decision.documentAst === null) {
     return legacy.blocks.length > 0
       ? legacy
-      : { ...legacy, blocks: plainTextBlocks(body.content.text) };
+      : { ...legacy, blocks: plainTextBlocks(displayText(body.content.text)) };
   }
   return {
     ...legacy,
     blocks: [
       ...legacy.blocks,
-      ...readerBlocks(body.fulltextBlocks, decision.sourceUrl),
+      ...readerBlocks(body.fulltextBlocks, decision.sourceUrl, displayText),
     ],
   };
 };

@@ -1,13 +1,6 @@
 import type { Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import type * as v from "valibot";
 
@@ -62,33 +55,12 @@ test.beforeAll(() => {
     { maxBuffer: 2 ** 30, stdio: "pipe" },
   );
   bundle = readFileSync(output, "utf-8");
-  writeFileSync(
-    path.join(directory, "index.html"),
-    '<!doctype html><link rel="stylesheet" href="../../src/styles/app.css">',
-  );
-  execFileSync(
-    "bun",
-    [
-      "run",
-      "--bun",
-      "vite",
-      "build",
-      directory,
-      "--config",
-      path.resolve(
-        import.meta.dirname,
-        "../../../../packages/ui/vite.config.ts",
-      ),
-      "--outDir",
-      "dist",
-    ],
-    { maxBuffer: 2 ** 30, stdio: "pipe" },
-  );
-  const assets = path.join(directory, "dist/assets");
-  styles = readdirSync(assets)
-    .filter((file) => file.endsWith(".css"))
-    .map((file) => readFileSync(path.join(assets, file), "utf-8"))
-    .join("\n");
+  styles = execFileSync("bun", ["run", "css:fixture"], {
+    cwd: path.resolve(import.meta.dirname, "../.."),
+    encoding: "utf-8",
+    maxBuffer: 2 ** 30,
+    stdio: "pipe",
+  });
 });
 test.afterAll(() => rmSync(directory, { recursive: true, force: true }));
 test.beforeEach(async ({ page }) => {

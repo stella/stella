@@ -18,6 +18,8 @@ type UnsavedWorkSurface =
   | "ai-provider-settings"
   | "chat-draft"
   | "chat-message-edit"
+  | "contact-notes"
+  | "contact-person-details"
   | "docx-edit-session"
   | "document-docx-editor"
   | "file-upload"
@@ -33,6 +35,8 @@ const useUnsavedWorkStore = create<
   "ai-provider-settings": 0,
   "chat-draft": 0,
   "chat-message-edit": 0,
+  "contact-notes": 0,
+  "contact-person-details": 0,
   "docx-edit-session": 0,
   "document-docx-editor": 0,
   "file-upload": 0,

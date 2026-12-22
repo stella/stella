@@ -7,9 +7,22 @@ import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 const originalFetch = globalThis.fetch;
+const originalUrl = import.meta.env["VITE_API_URL"];
+Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
+const writes: unknown[] = [];
 // Only the seeded matters are read; every other request is refused.
 globalThis.fetch = Object.assign(
-  async () => Response.json({ message: "No session" }, { status: 401 }),
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (
+      request.method === "POST" &&
+      new URL(request.url).pathname === "/v1/workspaces/matter-one"
+    ) {
+      writes.push(await request.json());
+      return Response.json({ message: "Unavailable" }, { status: 400 });
+    }
+    return Response.json({ message: "No session" }, { status: 401 });
+  },
   { preconnect: () => undefined },
 );
 
@@ -26,10 +39,18 @@ const { AuthenticatedUserProvider } =
 const { workspacesKeys } = await import("@/lib/workspaces/queries");
 const { MatterMetadataPanel } = await import("./matter-metadata-sheet");
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  writes.length = 0;
+});
 afterAll(async () => {
   cleanup();
   globalThis.fetch = originalFetch;
+  if (originalUrl === undefined) {
+    Reflect.deleteProperty(import.meta.env, "VITE_API_URL");
+  } else {
+    Object.assign(import.meta.env, { VITE_API_URL: originalUrl });
+  }
   await unregisterDomEnvironment();
 });
 
@@ -43,7 +64,7 @@ const matter = (name: string, reference: string) => ({
   visibility: "all_members",
 });
 
-test("the name follows the saved matter until edited, survives a failed refetch, and starts over on another matter", async () => {
+test("matter edits survive refused writes and failed reads until the user switches matters", async () => {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
@@ -171,10 +192,59 @@ test("the name follows the saved matter until edited, survives a failed refetch,
     expect(nameValue()).toBe("Draft name");
   });
 
+  fireEvent.blur(nameInput());
+  await waitFor(() => {
+    expect(writes).toEqual([{ name: "Draft name" }]);
+    expect(queryClient.isMutating()).toBe(0);
+  });
+  expect(nameValue()).toBe("Draft name");
+
+  await waitFor(() =>
+    expect(nameInput().getAttribute("aria-invalid")).toBe("true"),
+  );
+  const nameErrorId = nameInput().getAttribute("aria-describedby");
+  expect(nameErrorId).toBeTruthy();
+  expect(
+    nameErrorId !== null
+      ? view.container.querySelector(`[id="${nameErrorId}"]`)?.textContent
+      : null,
+  ).toBe(messages.errors.actionFailed);
+
+  const reference = view.getByPlaceholderText(
+    messages.workspaces.referencePlaceholder,
+  );
+  fireEvent.change(reference, { target: { value: "L-2" } });
+  fireEvent.blur(reference);
+  await waitFor(() => {
+    expect(writes).toEqual([{ name: "Draft name" }, { reference: "L-2" }]);
+    expect(queryClient.isMutating()).toBe(0);
+  });
+  await waitFor(() =>
+    expect(reference.getAttribute("aria-invalid")).toBe("true"),
+  );
+  const referenceErrorId = reference.getAttribute("aria-describedby");
+  expect(referenceErrorId).toBeTruthy();
+  expect(
+    referenceErrorId !== null
+      ? view.container.querySelector(`[id="${referenceErrorId}"]`)?.textContent
+      : null,
+  ).toBe(messages.errors.actionFailed);
+  expect(view.getByDisplayValue("L-2")).toBe(reference);
+  expect(nameValue()).toBe("Draft name");
+
+  // Editing a failed field clears its local error state and message.
+  fireEvent.change(nameInput(), { target: { value: "Draft name 2" } });
+  expect(nameInput().getAttribute("aria-invalid")).toBe("false");
+  expect(nameInput().getAttribute("aria-describedby")).toBeNull();
+  fireEvent.change(reference, { target: { value: "L-3" } });
+  expect(reference.getAttribute("aria-invalid")).toBe("false");
+  expect(reference.getAttribute("aria-describedby")).toBeNull();
+
   // Another matter starts from its own saved name.
   fireEvent.click(view.getByTestId("show-matter-two"));
   await waitFor(() => {
     expect(nameValue()).toBe("Merger");
+    expect(view.getByDisplayValue("M-2")).toBeDefined();
   });
   view.unmount();
   queryClient.clear();

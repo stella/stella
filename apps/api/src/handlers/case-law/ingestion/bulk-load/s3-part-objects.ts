@@ -11,6 +11,7 @@ import {
   addS3ObjectTag,
   headBucketObjectVersion,
   listS3ObjectKeys,
+  putCorpusS3ObjectWithSignal,
   readBucketObjectBoundedIfPresent,
   readBucketObjectVersionIfPresent,
 } from "@/api/lib/s3";
@@ -45,12 +46,15 @@ const BULK_OBJECT_DEADLINE_MS = {
   read: 15 * 60_000,
   list: 10 * 60_000,
   tag: 60_000,
+  put: 60_000,
 } as const;
 
 /**
  * The transform's output and its extract in one bucket, read and tagged
  * through the S3 owner (`lib/s3`). A missing object, or a missing version of
  * one, reads as null; every other failure throws, and stops the load.
+ * `putPrior` saves what a replacement writes over into the legal-corpus
+ * bucket, so a caller that reads the saves back names that bucket.
  */
 export const s3BulkPartObjects = ({
   bucket,
@@ -72,10 +76,19 @@ export const s3BulkPartObjects = ({
     key: string,
     versionId: string,
   ) => ReturnType<typeof addS3ObjectTag>;
+  putPrior: (
+    key: string,
+    bytes: Uint8Array,
+    chunkSignal: AbortSignal,
+  ) => Promise<void>;
 } => {
-  const within = (operation: keyof typeof BULK_OBJECT_DEADLINE_MS) => {
+  const within = (
+    operation: keyof typeof BULK_OBJECT_DEADLINE_MS,
+    ...signals: readonly AbortSignal[]
+  ) => {
     const operationSignal = AbortSignal.any([
       signal,
+      ...signals,
       AbortSignal.timeout(deadlinesMs[operation]),
     ]);
     return {
@@ -133,6 +146,13 @@ export const s3BulkPartObjects = ({
         versionId,
         tag: BULK_LOAD_LOADED_TAG,
         ...within("tag"),
+      }),
+    putPrior: async (key, bytes, chunkSignal) =>
+      await putCorpusS3ObjectWithSignal({
+        key,
+        bytes,
+        mimeType: "application/zstd",
+        ...within("put", chunkSignal),
       }),
   };
 };

@@ -96,13 +96,18 @@ const paste = (textbox: HTMLElement, text: string) => {
   fireEvent.paste(textbox, { clipboardData });
 };
 
-for (const { text, attached } of [
-  { text: "a".repeat(1500), attached: false },
-  { text: "a".repeat(1501), attached: true },
-  { text: Array.from({ length: 20 }).fill("line").join("\n"), attached: false },
-  { text: Array.from({ length: 21 }).fill("line").join("\n"), attached: true },
+const multiline = (lines: number) => ({
+  text: Array.from({ length: lines }).fill("line").join("\n"),
+  lines,
+});
+
+for (const { text, attached, lines } of [
+  { lines: 1, text: "a".repeat(1500), attached: false },
+  { lines: 1, text: "a".repeat(1501), attached: true },
+  { ...multiline(20), attached: false },
+  { ...multiline(21), attached: true },
 ]) {
-  test(`paste with ${text.length} characters and ${text.split("\n").length} lines ${attached ? "attaches" : "stays inline"}`, async () => {
+  test(`paste with ${text.length} characters and ${lines} lines ${attached ? "attaches" : "stays inline"}`, async () => {
     const { ui, controller, client } = await mount();
     paste(ui.getByRole("textbox"), text);
     if (attached) {

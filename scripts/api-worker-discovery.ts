@@ -24,6 +24,14 @@ const nodeCalls = new Set([
 ]);
 const moduleExtension = /\.[cm]?[jt]sx?$/u;
 
+const resolveParts = (dir: string, parts: readonly string[]) => {
+  let resolved = path.resolve(dir);
+  for (const part of parts) {
+    resolved = path.resolve(resolved, part);
+  }
+  return resolved;
+};
+
 // Local declarations bound with lexical scope, without loading dependencies.
 const resolver = (
   file: string,
@@ -161,9 +169,11 @@ const resolver = (
       if (name === "join" || name === "resolve") {
         const parts = expr.arguments.map(read);
         if (parts.every((part) => part !== undefined)) {
-          return name === "resolve"
-            ? path.resolve(dir, ...parts)
-            : path.join(...parts);
+          if (name === "join") {
+            const [first = "", ...rest] = parts.filter(Boolean);
+            return path.join(first, rest.join(path.sep));
+          }
+          return resolveParts(dir, parts);
         }
       }
     }

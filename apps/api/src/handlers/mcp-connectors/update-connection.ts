@@ -2,7 +2,10 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { mcpUserConnections } from "@/api/db/schema";
+import {
+  MCP_CONNECTION_WRITE_POLICIES,
+  mcpUserConnections,
+} from "@/api/db/schema";
 import { mcpConnectorRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -14,7 +17,16 @@ const routeParams = v.object({
   connectionId: resourceIdSchema("mcpUserConnection"),
 });
 
-const requestBody = v.object({ enabled: v.boolean() });
+const requestBody = v.pipe(
+  v.object({
+    enabled: v.optional(v.boolean()),
+    writePolicy: v.optional(v.picklist(MCP_CONNECTION_WRITE_POLICIES)),
+  }),
+  v.check(
+    (input) => input.enabled !== undefined || input.writePolicy !== undefined,
+    "At least one of enabled or writePolicy must be provided",
+  ),
+);
 
 const config = {
   effect: "write",
@@ -27,6 +39,19 @@ const config = {
   body: requestBody,
 } satisfies HandlerConfig;
 
+const resolveUpdateOperation = (body: {
+  enabled?: boolean | undefined;
+  writePolicy?: string | undefined;
+}): "set_enabled" | "set_write_policy" | "update_connection" => {
+  if (body.enabled !== undefined && body.writePolicy === undefined) {
+    return "set_enabled";
+  }
+  if (body.writePolicy !== undefined && body.enabled === undefined) {
+    return "set_write_policy";
+  }
+  return "update_connection";
+};
+
 const updateMcpConnection = createSafeRootHandler(
   config,
   async function* ({
@@ -37,12 +62,16 @@ const updateMcpConnection = createSafeRootHandler(
     session,
     user,
   }) {
+    const operation = resolveUpdateOperation(body);
     const updated = yield* Result.await(
       safeDb(async (tx) => {
         const rows = await tx
           .update(mcpUserConnections)
           .set({
-            enabled: body.enabled,
+            ...(body.enabled === undefined ? {} : { enabled: body.enabled }),
+            ...(body.writePolicy === undefined
+              ? {}
+              : { writePolicy: body.writePolicy }),
             updatedAt: new Date(),
           })
           .where(
@@ -60,6 +89,7 @@ const updateMcpConnection = createSafeRootHandler(
             connectorId: mcpUserConnections.connectorId,
             enabled: mcpUserConnections.enabled,
             status: mcpUserConnections.status,
+            writePolicy: mcpUserConnections.writePolicy,
           });
         const row = rows.at(0);
         if (row) {
@@ -70,8 +100,11 @@ const updateMcpConnection = createSafeRootHandler(
             workspaceId: null,
             metadata: {
               connectorId: row.connectorId,
-              enabled: row.enabled,
-              operation: "set_enabled",
+              ...(body.enabled === undefined ? {} : { enabled: row.enabled }),
+              ...(body.writePolicy === undefined
+                ? {}
+                : { writePolicy: row.writePolicy }),
+              operation,
             },
           });
         }
@@ -90,6 +123,7 @@ const updateMcpConnection = createSafeRootHandler(
       id: connection.id,
       enabled: connection.enabled,
       status: connection.status,
+      writePolicy: connection.writePolicy,
     });
   },
 );

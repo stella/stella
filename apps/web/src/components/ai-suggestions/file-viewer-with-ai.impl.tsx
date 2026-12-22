@@ -13,7 +13,7 @@
  * cards).
  */
 
-import type { ReactNode, RefObject } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 import { Fragment, startTransition, useRef } from "react";
 
 import { panic } from "better-result";
@@ -140,13 +140,19 @@ export type FileViewerWithAIProps = {
   docxEditSafety?: DocxEditSafety | undefined;
   /** Request editable DOCX mode before applying a confirmed AI edit. */
   requestDocxEditMode?: (() => Promise<DocxEditModeResult>) | undefined;
+  /** The file's review controls, mounted even before the first proposal. */
+  fileReviewBar?: ReactElement<{ entityId: string }>;
   /** The actual file viewer component. */
   children: ReactNode;
 };
 
 type FileChatOverlayHostProps = Omit<
   FileViewerWithAIProps,
-  "children" | "className" | "onChatThreadIdChange" | "overlayActivation"
+  | "children"
+  | "fileReviewBar"
+  | "className"
+  | "onChatThreadIdChange"
+  | "overlayActivation"
 > & {
   onChatThreadIdChange: (threadId: ChatThreadId) => void;
 };

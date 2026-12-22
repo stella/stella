@@ -1,4 +1,4 @@
-import { type Context, eslintCompatPlugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -111,7 +111,7 @@ const duplicateName = ({
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-hand-rolled-concurrency" },
   rules: {
     "no-hand-rolled-concurrency": {
@@ -263,4 +263,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

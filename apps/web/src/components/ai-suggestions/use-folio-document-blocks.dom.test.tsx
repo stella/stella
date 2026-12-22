@@ -35,7 +35,10 @@ test("blocks are read from the editor, and dropped in the render that disables t
   const renders: (readonly FolioAIBlock[])[] = [];
   const { result, rerender } = renderHook(
     ({ enabled }: { enabled: boolean }) => {
-      const value = useFolioDocumentBlocks(editor.ref, enabled);
+      const value = useFolioDocumentBlocks(
+        editor.ref,
+        enabled ? "document" : null,
+      );
       renders.push(value);
       return value;
     },
@@ -58,4 +61,61 @@ test("blocks are read from the editor, and dropped in the render that disables t
     expect(result.current).toBe(blocks);
   });
   expect(editor.snapshots()).toBe(readsBefore + 1);
+});
+
+test.each([
+  { source: "b", replaceRef: false },
+  { source: "a", replaceRef: true },
+  { source: "b", replaceRef: true },
+])(
+  "switching active reviews with %j clears the previous document before a new read",
+  async ({ source: nextSource, replaceRef }) => {
+    const editorFor = (id: string) => ({
+      ensureEditorView: () => undefined,
+      createAIEditSnapshot: () => ({
+        blocks: [
+          {
+            id,
+            text: id,
+            kind: "paragraph",
+            statedNumbering: { kind: "inherit" },
+          },
+        ] satisfies FolioAIBlock[],
+      }),
+    });
+    const first = { current: editorFor("first") };
+    const renders: string[][] = [];
+    const { result, rerender } = renderHook(
+      ({ source, ref }: { source: string; ref: typeof first }) => {
+        const ids = useFolioDocumentBlocks(ref, source).map(
+          (block) => block.id,
+        );
+        renders.push(ids);
+        return ids;
+      },
+      { initialProps: { source: "a", ref: first } },
+    );
+    await waitFor(() => expect(result.current).toEqual(["first"]));
+    renders.length = 0;
+    const ref = replaceRef ? { ...first } : first;
+    ref.current = editorFor("second");
+    rerender({ source: nextSource, ref });
+    expect(renders.flat()).not.toContain("first");
+    await waitFor(() => expect(result.current).toEqual(["second"]));
+  },
+);
+
+test("returning before a replacement editor answers starts a fresh read", async () => {
+  const first = fakeEditorRef();
+  const replacement = fakeEditorRef();
+  const { result, rerender } = renderHook(
+    ({ ref }: { ref: typeof first.ref }) => useFolioDocumentBlocks(ref, "a"),
+    { initialProps: { ref: first.ref } },
+  );
+  await waitFor(() => expect(result.current).toBe(blocks));
+  rerender({ ref: replacement.ref });
+  rerender({ ref: first.ref });
+  expect(result.current).not.toBe(blocks);
+  await waitFor(() => expect(result.current).toBe(blocks));
+  expect(first.snapshots()).toBe(2);
 });

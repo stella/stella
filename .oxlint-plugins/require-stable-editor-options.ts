@@ -37,7 +37,7 @@
 //     body (one level of local-binding resolution; aliased chains and
 //     values built in nested statements stay out of scope by design).
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   isAstNode,
@@ -176,7 +176,7 @@ const propertyKeyName = (property) => {
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-stable-editor-options" },
   rules: {
     "require-stable-editor-options": {
@@ -232,4 +232,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

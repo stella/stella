@@ -120,6 +120,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-chat-message-rewrites-kept-for",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-chat-turns-handed-over-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -250,6 +255,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-invoice-amount-credits",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-invoice-correction-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -331,6 +341,11 @@
   },
   {
     "id": "constraints-matter-visibility-constraint",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-mcp-connection-write-policy-constraint",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -973,7 +988,7 @@
   },
   {
     "id": "indexes-case-law-decisions-sitemap-content-month-idx",
-    "lifecycle": "pending",
+    "lifecycle": "finalized",
     "type": "indexes",
     "indexes": [
       {
@@ -1880,6 +1895,19 @@
     ]
   },
   {
+    "id": "indexes-invoice-amount-credits",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoice_lines_amount_credited_line_idx",
+        "tableName": "invoice_lines",
+        "isUnique": false,
+        "definitionBody": "ON public.invoice_lines USING btree (amount_credited_line_id) WHERE (amount_credited_line_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
     "id": "indexes-invoice-lines-credited-line-uidx",
     "lifecycle": "pending",
     "type": "indexes",
@@ -2765,11 +2793,6 @@
     ]
   },
   {
-    "id": "maintenance-corpus-projection-revision-space",
-    "lifecycle": "pending",
-    "type": "maintenance"
-  },
-  {
     "id": "maintenance-space-reclaim",
     "lifecycle": "pending",
     "type": "maintenance"
@@ -2931,6 +2954,11 @@
   },
   {
     "id": "repairs-chat-limit-reminder-on-reset-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-chat-message-rewrites-kept-for",
     "lifecycle": "pending",
     "type": "repairs"
   },
@@ -3120,6 +3148,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-invoice-amount-credits",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-invoice-correction-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
@@ -3236,6 +3269,11 @@
   },
   {
     "id": "repairs-matter-visibility-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-mcp-connection-write-policy-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },

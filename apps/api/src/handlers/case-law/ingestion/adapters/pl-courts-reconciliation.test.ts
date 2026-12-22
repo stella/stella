@@ -503,7 +503,14 @@ describe("pl-courts total probe", () => {
 
       expect(
         await plCourtsAdapter.getTotalCount(new AbortController().signal),
-      ).toEqual({ type: "probe-failed", errorTag });
+      ).toMatchObject({
+        type: "probe-failed",
+        errorTag,
+        refusal:
+          errorTag === "http-status"
+            ? { stopKind: "publisher_refusal" }
+            : undefined,
+      });
       expect(requestedUrls).toHaveLength(1);
     },
   );
@@ -518,7 +525,11 @@ describe("pl-courts total probe", () => {
 
     expect(
       await plCourtsAdapter.getTotalCount(new AbortController().signal),
-    ).toEqual({ type: "count", basis: "publisher-stated", total: 283 });
+    ).toEqual({
+      type: "count",
+      basis: "publisher-stated",
+      total: 283,
+    });
     expect(requestedUrls).toHaveLength(1);
   });
 });

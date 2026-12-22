@@ -2110,7 +2110,7 @@ describe("stored export access", () => {
     });
   });
 
-  test("a stored download link is not replayed to a caller who lost sight of a matter in the export", async () => {
+  test("a retained download follows current matter assignments without changing the receipt", async () => {
     await withAssignedOnlyMatter(async (matterId) => {
       await testDb
         .insert(workspaceMembers)
@@ -2120,7 +2120,14 @@ describe("stored export access", () => {
         requestedBy: ids.userAdmin,
         status: "ready",
         expiresAt: NOT_YET_EXPIRED,
-        parts: [readyPart([matterId])],
+        parts: [readyPart([ids.wsA1, matterId])],
+      });
+      const unaffected = await insertExport({
+        organizationId: ids.orgA,
+        requestedBy: ids.userAdmin,
+        status: "ready",
+        expiresAt: NOT_YET_EXPIRED,
+        parts: [readyPart([ids.wsA1])],
       });
       const key = Bun.randomUUIDv7();
       const route = "/v1/data-exports/:exportId/download";
@@ -2177,9 +2184,16 @@ describe("stored export access", () => {
           headers: { "Idempotency-Key": key },
         }),
       });
-      try {
+      const expectRetainedDownload = async () => {
         const replay = await invoke(downloadDataExport, context);
-        expect(replay).toBeInstanceOf(Response);
+        if (!(replay instanceof Response)) {
+          panic("Expected the retained download response");
+        }
+        expect(replay.status).toBe(200);
+        expect(await replay.json()).toEqual(responseBody);
+      };
+      try {
+        await expectRetainedDownload();
         await testDb
           .delete(workspaceMembers)
           .where(
@@ -2210,6 +2224,19 @@ describe("stored export access", () => {
             eq(requestIdempotencyReceipts.organizationId, ids.orgA),
           ),
         ).toBe(receiptsBefore);
+        expect(audits).toBe(0);
+        expect(
+          await invoke(readDataExport, {
+            ...ownerContext(),
+            params: { exportId: unaffected },
+          }),
+        ).toMatchObject({ id: unaffected, status: "ready" });
+
+        await testDb.insert(workspaceMembers).values({
+          workspaceId: matterId,
+          userId: ids.userAdmin,
+        });
+        await expectRetainedDownload();
         expect(audits).toBe(0);
       } finally {
         await testDb

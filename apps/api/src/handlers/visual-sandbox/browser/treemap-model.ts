@@ -4,6 +4,7 @@ import { isPlausibleLocale } from "@stll/agent-input/locale";
 import { courtTierLabelsForLanguage } from "@stll/api-contract/case-law-court-tier-locales";
 import type { CourtTierLabel } from "@stll/api-contract/case-law-court-tiers";
 import { ownEntry } from "@stll/api-contract/own-key";
+import { maxOf } from "@stll/collections";
 
 export const createTreemapNumberFormatter = (language: string) =>
   new Intl.NumberFormat(isPlausibleLocale(language) ? language : undefined);
@@ -165,13 +166,13 @@ export const treemapColorDomain = (
     case "citations":
       return [
         0,
-        Math.max(0, ...rows.map(({ citationSum }) => citationSum ?? 0)),
+        maxOf([0, ...rows.map(({ citationSum }) => citationSum ?? 0)]),
       ] as const;
     case "treatment": {
-      const extent = Math.max(
+      const extent = maxOf([
         0,
         ...rows.map(({ treatment }) => Math.abs(treatment ?? 0)),
-      );
+      ]);
       return extent === 0 ? ([0, 0] as const) : ([-extent, extent] as const);
     }
     default: {

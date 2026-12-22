@@ -28,7 +28,10 @@ import {
   RELEASE_SCRIPT,
   RENEW_SCRIPT,
 } from "./concurrency-lease";
-import { withMcpPublicReadAdmission } from "./mcp-public-read-admission";
+import {
+  PUBLIC_READ_RETRY_CAP_MS,
+  withMcpPublicReadAdmission,
+} from "./mcp-public-read-admission";
 
 const runValkeyTests = process.env["STELLA_RUN_VALKEY_TESTS"] === "true";
 const caller = () => ({
@@ -84,7 +87,9 @@ const expectBusy = (
   }
   expect(outcome.error.code).toBe("action_concurrency_busy");
   expect(outcome.error.retryAfterMs).toBeGreaterThan(0);
-  expect(outcome.error.retryAfterMs).toBeLessThanOrEqual(30_000);
+  expect(outcome.error.retryAfterMs).toBeLessThanOrEqual(
+    PUBLIC_READ_RETRY_CAP_MS,
+  );
   expect(actionAdmissionRefusal(outcome.error)).toMatchObject({
     code: "action_concurrency_busy",
     retryable: true,
@@ -253,6 +258,51 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
       });
     });
 
+    test("a read refused behind a renewed lease is told to come back soon, not at its expiry", async () => {
+      await withStore(async (redis) => {
+        const identity = caller();
+        const entered = Promise.withResolvers<undefined>();
+        const finish = Promise.withResolvers<undefined>();
+        const holder = withMcpPublicReadAdmission({
+          caller: identity,
+          redis,
+          limit: 1,
+          run: async () => {
+            entered.resolve(undefined);
+            await finish.promise;
+            return "held";
+          },
+        });
+        try {
+          await entered.promise;
+          for (const wait of [
+            { type: "none" },
+            { type: "bounded", maxMs: 300 },
+          ] as const) {
+            const refused = await withMcpPublicReadAdmission({
+              caller: identity,
+              redis,
+              limit: 1,
+              wait,
+              run: async () => panic("A refused read must not run"),
+            });
+            expectBusy(refused);
+            // The holder's lease expires about 30 s out; its read ends sooner.
+            // A waited read may answer before the store replies, so only the
+            // unwaited one is sure to carry the store's figure.
+            if (wait.type === "none") {
+              expect(
+                Result.isError(refused) ? refused.error : undefined,
+              ).toHaveProperty("retryAfterMs", PUBLIC_READ_RETRY_CAP_MS);
+            }
+          }
+        } finally {
+          finish.resolve(undefined);
+          expect(await holder).toEqual(leased("held"));
+        }
+      });
+    });
+
     test("reads sent together beyond the cap wait for the slots and all answer", async () => {
       await withStore(async (client) => {
         const identity = caller();
@@ -330,6 +380,8 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                 ),
                 read: fc.nat({ max: 5 }),
                 placeMs: fc.constantFrom(0, 1000, 1000),
+                // Under, between and over the lease and place expiries.
+                retryCapMs: fc.constantFrom(1, 500, 2000, 60_000),
                 passMs: fc.constantFrom(0, 0, 1, 300, 1000),
                 // What a failed script or a lost key leaves: no lease key, no
                 // line, no places, or a rank whose place alone is gone.
@@ -371,7 +423,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
               };
               const losses: Promise<void>[] = [];
               const replies = steps.map(
-                ({ script, read, placeMs, passMs, lost }) => {
+                ({ script, read, placeMs, retryCapMs, passMs, lost }) => {
                   now += passMs;
                   const id = ids.at(read) ?? panic("Missing read");
                   switch (lost) {
@@ -398,7 +450,14 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
                       case QUEUED_ACQUIRE_SCRIPT:
                         return {
                           keys: queueKeys,
-                          args: ["5000", "2", id, String(placeMs), "3"],
+                          args: [
+                            "5000",
+                            "2",
+                            id,
+                            String(placeMs),
+                            "3",
+                            String(retryCapMs),
+                          ],
                         };
                       case RENEW_SCRIPT:
                         return {
@@ -456,7 +515,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
           script,
           String(keys.length),
           ...keys,
-          ...["30000", String(slots), id, "1000", "4"],
+          ...["30000", String(slots), id, "1000", "4", "2000"],
         ]);
       return { keys, line, places, attempt };
     };

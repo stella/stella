@@ -47,6 +47,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
 import {
   MEMBER_RUN_QUEUES,
@@ -59,6 +60,7 @@ import {
   SCHEDULER_TASK_AUTHORITY,
 } from "../apps/api/src/lib/scheduler/task-authority.ts";
 import type { SchedulerTaskAuthorityEntry } from "../apps/api/src/lib/scheduler/task-authority.ts";
+import { workingTreePaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   type ArrowFunctionExpression,
   type CallExpression,
@@ -424,7 +426,7 @@ const resolveStrings = (
       if (resolved === null) {
         return null;
       }
-      values.push(...resolved);
+      pushEach(values, resolved);
     }
     return values;
   }
@@ -1205,32 +1207,15 @@ const treeInput = () => {
   }
   const workerQueues = new Map<string, readonly string[] | null>();
   const workerOwnershipErrors: string[] = [];
-  const sources = Bun.spawnSync(
-    [
-      "git",
-      "ls-files",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-      "-z",
-      "--",
-      "apps",
-      "packages",
-      "scripts",
-    ],
-    { cwd: ROOT },
-  );
-  if (sources.exitCode !== 0) {
-    return panic("Cannot enumerate BullMQ worker source files");
-  }
-  for (const file of sources.stdout
-    .toString()
-    .split("\0")
+  const sources = workingTreePaths(ROOT, {
+    pathspecs: ["apps", "packages", "scripts"],
+  });
+  for (const file of sources
     .filter((filename) => /\.[cm]?[jt]sx?$/u.test(filename))
     .filter(isProductionSource)
     .toSorted()) {
     const source = readRepoFile(file) ?? "";
-    workerOwnershipErrors.push(...rawWorkerImports(file, source));
+    pushEach(workerOwnershipErrors, rawWorkerImports(file, source));
     const queues = workerQueueNames(file, source, readRepoFile);
     if (queues !== undefined) {
       workerQueues.set(file, queues);
@@ -1525,7 +1510,7 @@ const selfTestSchedulerTasks = (): string[] => {
       );
     }
   }
-  failures.push(...selfTestTypedSchedulerTasks(readFile, expectedTasks));
+  pushEach(failures, selfTestTypedSchedulerTasks(readFile, expectedTasks));
   const task = (name: string, module = "m.ts") => ({ name, module });
   const automation = (module = "m.ts", reason = "r") =>
     ({ authority: "org-automation", module, reason }) as const;
@@ -1911,7 +1896,7 @@ const selfTest = (): number => {
       `swapped worker rows must fail as ${JSON.stringify(expectedSwap)}; got ${JSON.stringify(swapped.errors)}`,
     );
   }
-  failures.push(...selfTestWorkerConstructors());
+  pushEach(failures, selfTestWorkerConstructors());
   const unresolved = auditQueueAuthority({
     hostQueues: [],
     registry: {},
@@ -1957,7 +1942,7 @@ const selfTest = (): number => {
   if (JSON.stringify(keys) !== JSON.stringify(["a-b", "c"])) {
     failures.push(`host table keys must be read; got ${JSON.stringify(keys)}`);
   }
-  failures.push(...selfTestSchedulerTasks());
+  pushEach(failures, selfTestSchedulerTasks());
   for (const failure of failures) {
     console.error(`queue-authority --self-test: ${failure}`);
   }

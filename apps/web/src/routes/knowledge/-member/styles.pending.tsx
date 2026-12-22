@@ -1,41 +1,50 @@
 import type { ReactNode } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
-import { CogIcon, FileTextIcon, PlusIcon, UploadIcon } from "@stll/ui/icons";
+import { CogIcon, FileTextIcon, PlusIcon } from "@stll/ui/icons";
 import { InlineSkeleton } from "@stll/ui/skeleton";
 import { TruncatedTextFace } from "@stll/ui/truncated-text-face";
 import { cn } from "@stll/ui/utils";
 
 import { usePendingCache } from "@/components/pending-cache";
 import { PendingText } from "@/components/pending-text";
-import { ActionFace } from "@/features/knowledge/views/knowledge-list.pending";
 import { cachedRoleGrants } from "@/lib/organization/cached-permissions.logic";
 import { framePendingView } from "@/routes/-pending-view.logic";
 
-/** The house styles page: its header, with the create actions at its end,
- *  over the list of style sets, which each phase draws in its own box (the
- *  loaded page's scrolls). Both phases draw it. */
 export const StyleSetsShell = ({
-  actions,
   children,
   description,
   title,
 }: {
-  actions: ReactNode;
   children: ReactNode;
   description: ReactNode;
   title: ReactNode;
 }) => (
   <div className="flex min-h-0 flex-1 flex-col">
-    <div className="flex items-center justify-between border-b px-6 py-3">
-      <div>
-        <h1 className="text-sm font-semibold">{title}</h1>
-        <p className="text-muted-foreground text-xs">{description}</p>
-      </div>
-      {actions}
+    <div className="border-b px-6 py-3">
+      <h1 className="text-sm font-semibold">{title}</h1>
+      <p className="text-muted-foreground text-xs">{description}</p>
     </div>
     {children}
   </div>
+);
+
+export const StyleSetSection = ({
+  actions,
+  children,
+  title,
+}: {
+  actions?: ReactNode;
+  children: ReactNode;
+  title: ReactNode;
+}) => (
+  <section className="border-t py-4 first:border-t-0">
+    <div className="flex flex-wrap items-center justify-between gap-3 px-6">
+      <h2 className="text-sm font-semibold">{title}</h2>
+      {actions}
+    </div>
+    {children}
+  </section>
 );
 
 /** The list of style sets. */
@@ -63,7 +72,7 @@ export const StyleSetRow = ({
     aria-hidden={placeholder || undefined}
     className="flex items-center gap-3 px-6 py-4"
   >
-    <div className="bg-muted flex size-10 shrink-0 items-center justify-center rounded-lg">
+    <div className="bg-muted hidden size-10 shrink-0 items-center justify-center rounded-lg sm:flex">
       <FileTextIcon className="text-muted-foreground size-5" />
     </div>
     <div className="flex min-w-0 flex-1 flex-col">
@@ -92,83 +101,91 @@ export const StyleSetsPending = framePendingView(() => {
     cache !== null && cachedRoleGrants(cache, { styleSet: ["create"] });
   return (
     <StyleSetsShell
-      actions={
-        canCreate && (
-          <div className="flex items-center gap-2">
-            <ActionFace
-              icon={<UploadIcon />}
-              label="styleSets.import"
-              variant="outline"
-              width="w-12"
-            />
-            <ActionFace
-              icon={<PlusIcon />}
-              label="styleSets.create"
-              variant="default"
-              width="w-16"
-            />
-          </div>
-        )
-      }
       description={
-        <PendingText barClassName="w-72" id="styleSets.description" />
+        <PendingText barClassName="w-72" id="styleSets.compose.description" />
       }
-      title={<PendingText barClassName="w-28" id="styleSets.title" />}
+      title={<PendingText barClassName="w-28" id="styleSets.compose.library" />}
     >
       <div className="min-h-0 flex-1 overflow-hidden">
-        <StyleSetList>
-          <StyleSetRow
-            description={
-              <span className="text-muted-foreground text-xs">
-                <TruncatedTextFace>
-                  <PendingText
-                    barClassName="w-48"
-                    id="styleSets.stellaDescription"
-                  />
-                </TruncatedTextFace>
-              </span>
-            }
-            name={
-              <span className="text-sm font-medium">
-                <TruncatedTextFace>
-                  <PendingText barClassName="w-24" id="styleSets.stellaStyle" />
-                </TruncatedTextFace>
-              </span>
-            }
-            trailing={
-              <div className="flex items-center gap-2">
-                <StyleSetDefaultBadge>
-                  <PendingText
-                    barClassName="w-10"
-                    id="styleSets.defaultBadge"
-                  />
-                </StyleSetDefaultBadge>
-                {canCreate && (
-                  <ButtonFace size="icon-xs" variant="ghost">
-                    <CogIcon />
-                  </ButtonFace>
-                )}
-              </div>
-            }
-          />
-          {ROW_KEYS.map((key, index) => (
+        <StyleSetSection
+          title={
+            <PendingText barClassName="w-28" id="styleSets.compose.saved" />
+          }
+        >
+          <div className="px-6 pt-2">
+            <InlineSkeleton className="h-4 w-52" />
+          </div>
+        </StyleSetSection>
+        <StyleSetSection
+          title={<PendingText barClassName="w-24" id="styleSets.title" />}
+          actions={
+            canCreate && (
+              <ButtonFace size="xs" variant="ghost">
+                <PlusIcon />
+                <PendingText barClassName="w-8" id="common.add" />
+              </ButtonFace>
+            )
+          }
+        >
+          <StyleSetList>
             <StyleSetRow
               description={
-                <span className="flex h-4 items-center">
-                  <InlineSkeleton className="h-3 w-20" />
+                <span className="text-muted-foreground text-xs">
+                  <TruncatedTextFace>
+                    <PendingText
+                      barClassName="w-48"
+                      id="styleSets.stellaDescription"
+                    />
+                  </TruncatedTextFace>
                 </span>
               }
-              key={key}
               name={
-                <span className="flex h-5 items-center">
-                  <InlineSkeleton className={cn("h-3.5", NAME_WIDTHS[index])} />
+                <span className="text-sm font-medium">
+                  <TruncatedTextFace>
+                    <PendingText
+                      barClassName="w-24"
+                      id="styleSets.stellaStyle"
+                    />
+                  </TruncatedTextFace>
                 </span>
               }
-              placeholder
-              trailing={null}
+              trailing={
+                <div className="flex items-center gap-2">
+                  <StyleSetDefaultBadge>
+                    <PendingText
+                      barClassName="w-10"
+                      id="styleSets.compose.defaultStyle"
+                    />
+                  </StyleSetDefaultBadge>
+                  {canCreate && (
+                    <ButtonFace size="icon-xs" variant="ghost">
+                      <CogIcon />
+                    </ButtonFace>
+                  )}
+                </div>
+              }
             />
-          ))}
-        </StyleSetList>
+            {ROW_KEYS.map((key, index) => (
+              <StyleSetRow
+                description={
+                  <span className="flex h-4 items-center">
+                    <InlineSkeleton className="h-3 w-20" />
+                  </span>
+                }
+                key={key}
+                name={
+                  <span className="flex h-5 items-center">
+                    <InlineSkeleton
+                      className={cn("h-3.5", NAME_WIDTHS[index])}
+                    />
+                  </span>
+                }
+                placeholder
+                trailing={null}
+              />
+            ))}
+          </StyleSetList>
+        </StyleSetSection>
       </div>
     </StyleSetsShell>
   );

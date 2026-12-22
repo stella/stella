@@ -640,10 +640,9 @@ const collectPhoneLayoutProblems = (
             rgba(getComputedStyle(element).backgroundColor)?.alpha === 255,
         );
       // A dialog over the page is the page's own business while it is open.
-      if (
-        surface === undefined ||
-        surface.closest("[role='dialog'],[role='alertdialog']") !== null
-      ) {
+      const onPage =
+        surface?.closest("[role='dialog'],[role='alertdialog']") === null;
+      if (!onPage) {
         continue;
       }
       const color = rgba(getComputedStyle(surface).backgroundColor);

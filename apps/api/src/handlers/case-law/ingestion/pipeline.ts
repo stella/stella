@@ -90,8 +90,8 @@ import {
   writeUnavailableStreaks,
 } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import {
+  createPublisherServedReporter,
   extendPublisherRefusalHold,
-  publisherRefusalHoldUntil,
 } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import { sourceControlRefusal } from "@/api/handlers/case-law/ingestion/source-controls";
 import {
@@ -429,23 +429,12 @@ const PAGE_SLOT = {
 
 type PageSlot = (typeof PAGE_SLOT)[keyof typeof PAGE_SLOT];
 
-/**
- * A source declaring a publisher hold is not crawled while the hold runs. An
- * unknown adapter is left to the crawl, which refuses it.
- */
-const publisherHeldResult = (
-  source: PipelineInput["source"],
-): IngestionPipelineResult | undefined => {
-  const minimumHoldMs = getAdapter(source.adapterKey)?.reconciliation
-    .publisherRefusalHoldMs;
-  const heldUntilMs =
-    minimumHoldMs === undefined
-      ? undefined
-      : publisherRefusalHoldUntil(
-          source.config,
-          Temporal.Now.instant().epochMilliseconds,
-        );
-  return heldUntilMs === undefined
+/** A source is not crawled while its publisher hold runs. */
+const publisherHeldResult = ({
+  source,
+  sourceLease: { publisherHeldUntilMs: heldUntilMs },
+}: PipelineInput): IngestionPipelineResult | undefined =>
+  heldUntilMs === undefined
     ? undefined
     : {
         outcome: PUBLISHER_HELD_OUTCOME,
@@ -458,7 +447,6 @@ const publisherHeldResult = (
         pagesProcessed: 0,
         nextCursor: source.syncCursor,
       };
-};
 
 /**
  * A source row that does not meet its adapter's declared controls is not
@@ -515,7 +503,10 @@ const runScopedIngestionPipeline = async ({
   if (!adapter) {
     panic(`Unknown adapter: ${source.adapterKey}`);
   }
-  const minimumHoldMs = adapter.reconciliation.publisherRefusalHoldMs;
+  const publisherServed = createPublisherServedReporter({
+    lease: sourceLease,
+    scopedDb,
+  });
 
   const partRetries = crawlPartRetryOwner({
     scopedDb,
@@ -749,15 +740,11 @@ const runScopedIngestionPipeline = async ({
         `Page fetch failed: ${error.message}`,
         cooldownOf(error),
       );
-      if (
-        minimumHoldMs !== undefined &&
-        pageStopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
-      ) {
+      if (pageStopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL) {
         await extendPublisherRefusalHold({
           error,
           lease: sourceLease,
-          minimumHoldMs,
-          nowMs: Temporal.Now.instant().epochMilliseconds,
+          minimumHoldMs: adapter.reconciliation.publisherRefusalHoldMs,
           scopedDb,
         });
       }
@@ -783,6 +770,12 @@ const runScopedIngestionPipeline = async ({
           observedPageResult.value.error,
         ),
       } as const;
+    }
+    if (
+      observedPageResult.value.page.publisherRequest ===
+      PUBLISHER_REQUEST.ANSWERED
+    ) {
+      await publisherServed();
     }
     return observedPageResult.value;
   };
@@ -1738,6 +1731,6 @@ export const runIngestionPipeline = async (
     { type: "ingestion", adapterKey: input.source.adapterKey },
     async () =>
       sourceControlsRefusedResult(input) ??
-      publisherHeldResult(input.source) ??
+      publisherHeldResult(input) ??
       (await runScopedIngestionPipeline(input)),
   );

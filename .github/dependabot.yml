@@ -147,6 +147,8 @@ updates:
     directories:
       - "/apps/desktop/src-tauri"
       - "/packages/heic-decoder"
+      - "/packages/pdf-engine"
+      - "/packages/pdf-engine/editor"
       - "/packages/pst-reader"
       - "/packages/recording-wasm"
       - "/packages/scan-engine"
@@ -239,7 +241,16 @@ updates:
     # Group related updates so they validate together; unmatched updates receive
     # standalone PRs.
     groups:
-      # Executable installs derive this exact root version at build time.
+      # The adapters declare peer ranges on the core. Keep their updates
+      # together and out of the general batch when a core release is pending.
+      tanstack-ai:
+        patterns:
+          - "@tanstack/ai"
+          - "@tanstack/ai-*"
+          - "@tanstack/openai-base"
+        update-types:
+          - "minor"
+          - "patch"
       minor-and-patch:
         patterns:
           - "*"
@@ -301,7 +312,6 @@ updates:
       oxc:
         patterns:
           - "oxlint"
-          - "oxlint-tsgolint"
           - "oxfmt"
         update-types:
           - "major"
@@ -386,6 +396,11 @@ updates:
       # Expo SDK 58 requires react-native 0.88.x (`expo doctor` fails on
       # 0.89). Remove this guard when the SDK upgrade moves react-native.
       - dependency-name: "react-native"
+        update-types:
+          - "version-update:semver-minor"
+      # Expo SDK 58 requires react-native-web ~0.21.4. Remove this guard
+      # when the bundled range advances to 0.22 or newer.
+      - dependency-name: "react-native-web"
         update-types:
           - "version-update:semver-minor"
       # Expo SDK 58 requires react-native-svg 15.16.0 exactly (`expo doctor`

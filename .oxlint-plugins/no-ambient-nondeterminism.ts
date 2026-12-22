@@ -31,7 +31,7 @@
 // declarations terminate.
 // Adapted from https://github.com/typeonce-dev/ai-automation
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getImportedName,
@@ -2340,7 +2340,7 @@ const callbackArgumentsForCall = (
     : [node.arguments.at(0)];
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -2426,4 +2426,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

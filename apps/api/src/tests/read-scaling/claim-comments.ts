@@ -118,12 +118,8 @@ const requireOk = (result: unknown, scenario: string): void => {
   }
 };
 
-/** One matter with a completed run, one claim and `size` comments on it. */
-export const seedClaimCommentScaling = async ({
-  db,
-  size,
-  grantFeature,
-}: SeedClaimCommentScalingOptions): Promise<ClaimCommentScalingFixture> => {
+export const seedVerificationClaim = async (db: GatedTestDb) => {
+  const text = "The parties met on 4 March.";
   const ids = {
     organizationId: toSafeId<"organization">(`org_${Bun.randomUUIDv7()}`),
     userId: toSafeId<"user">(`usr_${Bun.randomUUIDv7()}`),
@@ -188,10 +184,27 @@ export const seedClaimCommentScaling = async ({
         type: "fact",
         framing: "asserted",
         state: "nocover",
-        text: "The parties met on 4 March.",
+        text,
         anchor: { type: "docx-block", blockId: "p1", start: 0, end: 27 },
       }),
   );
+  return {
+    ids,
+    text,
+    cleanup: async () => {
+      await deleteOrganizationsForTest(db, [ids.organizationId]);
+      await db.delete(user).where(eq(user.id, ids.userId));
+    },
+  };
+};
+
+/** One matter with a completed run, one claim and `size` comments on it. */
+export const seedClaimCommentScaling = async ({
+  db,
+  size,
+  grantFeature,
+}: SeedClaimCommentScalingOptions): Promise<ClaimCommentScalingFixture> => {
+  const { ids, cleanup } = await seedVerificationClaim(db);
   grantFeature(ids.organizationId);
   const tenant: ClaimCommentTenant = {
     ...ids,
@@ -217,10 +230,7 @@ export const seedClaimCommentScaling = async ({
     db,
     tenant,
     commentIds,
-    cleanup: async () => {
-      await deleteOrganizationsForTest(db, [tenant.organizationId]);
-      await db.delete(user).where(eq(user.id, tenant.userId));
-    },
+    cleanup,
   };
 };
 

@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -65,7 +65,7 @@ const isBrowserObject = (
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-browser-storage" },
   rules: {
     "no-raw-browser-storage": {
@@ -153,4 +153,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

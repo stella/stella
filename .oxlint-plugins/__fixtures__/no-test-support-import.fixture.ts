@@ -1,5 +1,5 @@
 // Passive regression fixture for `no-test-support-import/no-test-support-import`:
-// every load of a module under apps/api/src/tests/ is reported once.
+// every load of a test source is reported once.
 
 // expect-clean: no-test-support-import/no-test-support-import
 import { createSafeId } from "@/api/lib/branded-types";

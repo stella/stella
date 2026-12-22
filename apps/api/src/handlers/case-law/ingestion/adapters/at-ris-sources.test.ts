@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, it } from "bun:test";
 
 import { AT_ASYLGH_SOURCE } from "@stll/case-law-adapters/at-asylgh";
@@ -66,11 +67,11 @@ const SOURCES = [
   },
   {
     source: AT_UVS_SOURCE,
-    id: "JUT_WI_20131217_06FM463_2013_00",
+    id: "JUT_WI_20140801_06FM463_2013_00",
     caseNumber: "06/FM/46/3/2013",
     court: "Unabhängiger Verwaltungssenat Wien",
     courtField: "EntscheidendeBehoerde",
-    decisionDate: "2013-12-17",
+    decisionDate: "2014-08-01",
   },
   {
     source: AT_VERG_SOURCE,
@@ -240,6 +241,213 @@ describe("Austrian official RIS court sources", () => {
       expect(
         urls.filter((url) => new URL(url).pathname.startsWith("/Dokumente/")),
       ).toEqual([documentUrl(source.application, id, "xml")]);
+    }
+  });
+
+  it("reaches each stated decision month from the archive tip in both directions", () => {
+    const now = new Date("2026-02-01T00:00:00Z");
+    for (const { source, decisionDate } of SOURCES) {
+      const adapter = createAtRisSourceAdapter(source, { now: () => now });
+      const reconciliation = requireReconciliation(adapter);
+      const month = decisionDate.slice(0, 7);
+      let slice = reconciliation.sliceOf(now);
+      expect(reconciliation.nextSlice(slice)).toBeNull();
+      while (slice > month) {
+        const previous = reconciliation.previousSlice(slice);
+        if (previous === null || previous >= slice) {
+          panic(`Unreachable decision month for ${source.key}`);
+        }
+        expect(reconciliation.nextSlice(previous)).toBe(slice);
+        slice = previous;
+      }
+      expect(slice).toBe(month);
+    }
+  });
+
+  it("traverses the complete UVS extension and stops at August", () => {
+    const now = new Date("2026-02-01T00:00:00Z");
+    const reconciliation = requireReconciliation(
+      createAtRisSourceAdapter(AT_UVS_SOURCE, { now: () => now }),
+    );
+    let previous = "2013-12";
+    for (const month of [
+      "2014-01",
+      "2014-02",
+      "2014-03",
+      "2014-04",
+      "2014-05",
+      "2014-06",
+      "2014-07",
+      "2014-08",
+    ]) {
+      expect(reconciliation.nextSlice(previous)).toBe(month);
+      expect(reconciliation.previousSlice(month)).toBe(previous);
+      previous = month;
+    }
+    expect(reconciliation.sliceOf(now)).toBe(previous);
+    expect(reconciliation.nextSlice(previous)).toBeNull();
+  });
+
+  it("surfaces the exact UVS discrepancy in the terminal scan without changing its date", async () => {
+    const id = "JUT_VO_20010425_03202_00_00";
+    const decisionDate = "3001-04-25";
+    expect(AT_UVS_SOURCE.archive?.census?.discrepancies).toEqual([
+      {
+        type: "publisher-date-after-closure",
+        sourceDocumentId: id,
+        publisherDate: decisionDate,
+        reason: expect.stringMatching(/\S/u),
+      },
+    ]);
+    const adapter = createAtRisSourceAdapter(AT_UVS_SOURCE, {
+      now: () => new Date("2026-02-01T00:00:00Z"),
+      readText: async (url, init) => {
+        const { searchParams } = new URL(url);
+        expect(searchParams.get("EntscheidungsdatumVon")).toBe("2014-08-01");
+        expect(searchParams.has("EntscheidungsdatumBis")).toBe(false);
+        return await readGatedResponseText({
+          request: async () =>
+            listingResponse({
+              application: AT_UVS_SOURCE.application,
+              id,
+              decisionDate,
+              caseNumber: "03/202",
+              court: "UVS",
+              courtField: "EntscheidendeBehoerde",
+            }),
+          signal: init.signal ?? undefined,
+          refusalScope: init.refusalScope ?? "document",
+        });
+      },
+      sleep: async () => {},
+    });
+    const page = await adapter.reconciliation.listSlicePage({
+      slice: "2014-08",
+      page: 0,
+    });
+    expect(page.items.at(0)).toMatchObject({
+      identity: { type: "document", sourceDocumentId: id },
+      payload: {
+        Data: {
+          Metadaten: { Judikatur: { Entscheidungsdatum: decisionDate } },
+        },
+      },
+    });
+  });
+
+  it("keeps every terminal row when a date discrepancy fails the census", async () => {
+    const row = ({
+      id,
+      decisionDate,
+    }: {
+      id: string;
+      decisionDate: string | undefined;
+    }) => ({
+      Data: {
+        Metadaten: {
+          Technisch: { ID: id },
+          Judikatur:
+            decisionDate === undefined
+              ? {}
+              : { Entscheidungsdatum: decisionDate },
+        },
+      },
+    });
+    for (const { decisionDate, errorTag } of [
+      {
+        decisionDate: "2014-09-01",
+        errorTag: "unexpected-publisher-date-after-closure",
+      },
+      {
+        decisionDate: "3001-04-25",
+        errorTag: "unexpected-publisher-date-after-closure",
+      },
+      { decisionDate: undefined, errorTag: "missing-publisher-date" },
+    ]) {
+      const rows = [
+        row({ id: "JUT_VO_20010425_03202_00_00", decisionDate: "3001-04-25" }),
+        row({ id: "JUT_VO_20140901_00001_00_00", decisionDate }),
+        row({ id: "JUT_VO_20140801_00002_00_00", decisionDate: "2014-08-01" }),
+      ];
+      const adapter = createAtRisSourceAdapter(AT_UVS_SOURCE, {
+        now: () => new Date("2026-02-01T00:00:00Z"),
+        readText: async (url, init) => {
+          const { searchParams } = new URL(url);
+          expect(searchParams.has("EntscheidungsdatumBis")).toBe(false);
+          const isTotal = !searchParams.has("EntscheidungsdatumVon");
+          expect(searchParams.get("Sortierung.SortDirection")).toBe(
+            isTotal ? "Descending" : "Ascending",
+          );
+          return await readGatedResponseText({
+            request: async () =>
+              Response.json({
+                OgdSearchResult: {
+                  OgdDocumentResults: {
+                    Hits: {
+                      "@pageNumber": "1",
+                      "@pageSize": "100",
+                      "#text": String(rows.length),
+                    },
+                    OgdDocumentReference: isTotal ? rows : rows.toReversed(),
+                  },
+                },
+              }),
+            signal: init.signal ?? undefined,
+            refusalScope: init.refusalScope ?? "document",
+          });
+        },
+        sleep: async () => {},
+      });
+      const page = await adapter.reconciliation.listSlicePage({
+        slice: "2014-08",
+        page: 0,
+      });
+      expect(page.items.map(({ payload }) => payload)).toEqual(
+        rows.toReversed(),
+      );
+      expect(
+        await adapter.getTotalCount(new AbortController().signal),
+      ).toMatchObject({ type: "probe-failed", errorTag });
+    }
+  });
+
+  it("only opens terminal month bounds for archives with dated tail evidence", async () => {
+    for (const item of SOURCES) {
+      const { source } = item;
+      if (source.archive === undefined) {
+        continue;
+      }
+      const urls: URL[] = [];
+      const adapter = createAtRisSourceAdapter(source, {
+        now: () => new Date("2026-02-01T00:00:00Z"),
+        readText: async (url, init) => {
+          urls.push(new URL(url));
+          return await readGatedResponseText({
+            request: async () =>
+              listingResponse({ ...item, application: source.application }),
+            signal: init.signal ?? undefined,
+            refusalScope: init.refusalScope ?? "document",
+          });
+        },
+        sleep: async () => {},
+      });
+      const slice = source.archive.lastSlice;
+      await adapter.reconciliation.listSlicePage({ slice, page: 0 });
+      expect(
+        await adapter.getTotalCount(new AbortController().signal),
+      ).toMatchObject({ type: "count", total: 1 });
+      const end = urls.at(0)?.searchParams.get("EntscheidungsdatumBis");
+      const direction = urls
+        .at(1)
+        ?.searchParams.get("Sortierung.SortDirection");
+      if (source.archive.census === undefined) {
+        expect(end).toStartWith(slice);
+        expect(direction).toBe("Ascending");
+      } else {
+        expect(source.archive.census.checkedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+        expect(end).toBeNull();
+        expect(direction).toBe("Descending");
+      }
     }
   });
 

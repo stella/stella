@@ -1,4 +1,4 @@
-import "./styles.css";
+import "./compiled.css";
 import "@stll/folio-react/editor.css";
 import { createRoot } from "react-dom/client";
 

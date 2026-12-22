@@ -6,6 +6,7 @@ import * as v from "valibot";
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 import { numberFromString } from "@stll/api-contract/http-input";
 
+import { allOf } from "@/api/db/predicates";
 import {
   entities,
   fields,
@@ -304,7 +305,7 @@ const readListItems = createSafeHandler(config, async function* (context) {
           // Every source row has a document, so this matches whenever the
           // subquery found one, and the nested object carries the key.
           .leftJoinLateral(firstSource, isNotNull(firstSource.documentId))
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(asc(legalListItems.position), asc(legalListItems.entityId))
           .limit(limit + 1),
         readListPropertyIds({ tx, workspaceId, listId: params.listId }),

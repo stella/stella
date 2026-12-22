@@ -1,10 +1,11 @@
 import { panic } from "better-result";
-import { and, inArray, notInArray, or, sql } from "drizzle-orm";
+import { and, inArray, notInArray, sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 
 import { AUDIT_CHANGES_STATUS } from "@stll/api-contract/audit-log";
 import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-shares";
 
+import { anyOf } from "@/api/db/predicates";
 import { auditActivityActionSql, auditLogs } from "@/api/db/schema";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log.constants";
 import type { AuditResourceType } from "@/api/lib/audit-log.constants";
@@ -534,10 +535,10 @@ export const auditReadChangesSql = (
     }
   }
   const visible =
-    or(
+    anyOf([
       inArray(columns.resourceType, unrestrictedResources),
       ...operationConditions,
-    ) ?? sql`false`;
+    ]) ?? sql`false`;
   return sql<Record<
     string,
     unknown

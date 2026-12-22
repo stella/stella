@@ -1,80 +1,43 @@
-import { describe, expect, it } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 
-import { parseAttachments } from "@/lib/pdf/parse-attachments";
+import init, { PdfDocument } from "@stll/pdf-engine";
+import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
-describe("parseAttachments", () => {
-  it("returns empty array when getAttachments() returns null (pdfjs v5.5+)", () => {
-    expect(parseAttachments(null)).toEqual([]);
-  });
+import { portfolioFiles } from "@/lib/pdf/parse-attachments";
 
-  it("returns empty array when getAttachments() returns undefined (older pdfjs)", () => {
-    expect(parseAttachments()).toEqual([]);
-  });
+beforeAll(async () => {
+  await init({ module_or_path: await Bun.file(enginePath).arrayBuffer() });
+});
 
-  it("filters to PDF attachments with content and filename", () => {
-    const attachments = {
-      "file1.pdf": {
-        content: new Uint8Array([1, 2, 3]),
-        filename: "file1.pdf",
-      },
-      "image.png": {
-        content: new Uint8Array([4, 5]),
-        filename: "image.png",
-      },
-      broken: { filename: "no-content.pdf" },
-      "file2.PDF": {
-        content: new Uint8Array([6]),
-        filename: "file2.PDF",
-      },
-    };
+test("copies PDF children in name-tree order with original labels and bytes", () => {
+  const parent = new PdfFixture();
+  parent.addPage();
+  const child = new PdfFixture();
+  child.addPage();
+  const first = child.bytes();
+  child.addPage();
+  const second = child.bytes();
+  parent.addAttachment("z-žádost.PdF", second);
+  parent.addAttachment("notes.txt", new TextEncoder().encode("notes"));
+  parent.addAttachment("a-first.pdf", first);
+  using document = new PdfDocument(parent.bytes());
+  const files = portfolioFiles(document);
+  expect(files.map(({ filename }) => filename)).toEqual([
+    "a-first.pdf",
+    "z-žádost.PdF",
+  ]);
+  expect(files[0]?.content).toEqual(first);
+  expect(files[1]?.content).toEqual(second);
+});
 
-    const result = parseAttachments(attachments);
-
-    expect(result).toHaveLength(2);
-    expect(result[0]?.filename).toBe("file1.pdf");
-    expect(result[1]?.filename).toBe("file2.PDF");
-  });
-
-  it("filters PDF attachments when getAttachments() returns a Map (pdfjs v6.1+)", () => {
-    const attachments = new Map([
-      [
-        "file1.pdf",
-        {
-          content: new Uint8Array([1, 2, 3]),
-          filename: "file1.pdf",
-        },
-      ],
-      [
-        "image.png",
-        {
-          content: new Uint8Array([4, 5]),
-          filename: "image.png",
-        },
-      ],
-      [
-        "file2.PDF",
-        {
-          content: new Uint8Array([6]),
-          filename: "file2.PDF",
-        },
-      ],
-    ]);
-
-    const result = parseAttachments(attachments);
-
-    expect(result).toHaveLength(2);
-    expect(result[0]?.filename).toBe("file1.pdf");
-    expect(result[1]?.filename).toBe("file2.PDF");
-  });
-
-  it("returns empty array when attachments object has no PDF entries", () => {
-    const result = parseAttachments({
-      "readme.txt": {
-        content: new Uint8Array([1]),
-        filename: "readme.txt",
-      },
-    });
-
-    expect(result).toEqual([]);
-  });
+test("keeps the original pages when the document is not a portfolio", () => {
+  const root = new PdfFixture();
+  root.addPage();
+  using plain = new PdfDocument(root.bytes());
+  expect(portfolioFiles(plain)).toEqual([]);
+  root.addPage();
+  root.addAttachment("hidden.pdf", root.bytes());
+  using multi = new PdfDocument(root.bytes());
+  expect(portfolioFiles(multi)).toEqual([]);
 });

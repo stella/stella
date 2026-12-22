@@ -11,12 +11,11 @@ export const Preview = ({ children }: Props) => {
   if (/[\uD800-\uDBFF]$/u.test(text)) {
     text = text.slice(0, -1);
   }
+  const remaining = PREVIEW_MAX_LENGTH - text.length;
   return (
     <div style={HIDDEN} data-skip-in-text={true}>
       {text}
-      {text.length < PREVIEW_MAX_LENGTH ? (
-        <div>{PREVIEW_PADDING.repeat(PREVIEW_MAX_LENGTH - text.length)}</div>
-      ) : null}
+      {remaining > 0 ? <div>{PREVIEW_PADDING.repeat(remaining)}</div> : null}
     </div>
   );
 };

@@ -13,21 +13,20 @@ describe("server bundle build", () => {
     const registered = BUNDLED_CONSUMERS.filter(
       ({ file, command }) =>
         file === "apps/api/Dockerfile" &&
-        command.includes("--entry-naming server.js"),
+        command.includes("apps/api/src/server.ts"),
     ).map(({ command }) => command);
     expect(registered).toHaveLength(1);
     expect(serverBundleArgv(dockerfile, "/tmp/served-bundle")).toEqual(
       (registered[0] ?? "")
-        .replace("--outdir /app/bundles", "--outdir /tmp/served-bundle")
-        .replace("--public-path /app/", "--public-path /tmp/served-bundle/")
+        .replace("/app/bundles/server.aot", "/tmp/served-bundle/server.aot")
         .split(" "),
     );
   });
 
   test("refuses a Dockerfile without exactly one server build", () => {
     const withoutServer = dockerfile.replaceAll(
-      "--entry-naming server.js",
-      "--entry-naming other.js",
+      "apps/api/src/server.ts",
+      "apps/api/src/other.ts",
     );
     expect(() => serverBundleArgv(withoutServer, "/tmp/x")).toThrow(
       "exactly one server bundle build",
@@ -36,19 +35,19 @@ describe("server bundle build", () => {
 
   test("refuses a server build whose image output location moved", () => {
     const moved = dockerfile.replace(
-      "--outdir /app/bundles \\\n    --public-path /app/ \\\n    --entry-naming server.js",
-      "--outdir /srv/bundles \\\n    --public-path /app/ \\\n    --entry-naming server.js",
+      "--outfile /app/bundles/server.aot",
+      "--outfile /srv/bundles/server.aot",
     );
     expect(moved).not.toBe(dockerfile);
     expect(() => serverBundleArgv(moved, "/tmp/x")).toThrow(
-      "--outdir /app/bundles exactly once",
+      "--outfile /app/bundles/server.aot exactly once",
     );
   });
 
   test("refuses a server build a shell would reinterpret", () => {
     const quoted = dockerfile.replace(
-      "--entry-naming server.js \\\n    apps/api/src/server.ts",
-      '--entry-naming server.js \\\n    "apps/api/src/server.ts"',
+      "apps/api/src/server.ts",
+      '"apps/api/src/server.ts"',
     );
     expect(quoted).not.toBe(dockerfile);
     expect(() => serverBundleArgv(quoted, "/tmp/x")).toThrow(

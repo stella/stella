@@ -5,7 +5,7 @@
 // sockets only to a Unix socket path. Servers stay allowed: the bridge
 // listens on a Unix socket and the MCP endpoint on 127.0.0.1.
 
-import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import { createNetworkCallDetector } from "./network-call.ts";
 import {
@@ -86,7 +86,7 @@ const connectsToPath = (args: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "local-browser-no-network" },
   rules: {
     "local-browser-no-network": {
@@ -215,4 +215,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

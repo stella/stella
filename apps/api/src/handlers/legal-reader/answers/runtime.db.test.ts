@@ -8,7 +8,7 @@ import {
   setSystemTime,
   test,
 } from "bun:test";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
@@ -1325,6 +1325,60 @@ describe("reader answer turn lifecycle", () => {
       { role: "assistant", content: "Answer two regenerated" },
     ]);
     expect(await message(followUp)).toBeUndefined();
+  });
+
+  test("a skipped delete refuses regeneration without replacing the final answer or recording a change", async () => {
+    const first = await create();
+    await complete(first);
+    const before = await reloadThread(first);
+    expect(before?.messages).toHaveLength(2);
+    let audits = 0;
+    await database.execute(
+      sql`CREATE FUNCTION skip_reader_removal() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$`,
+    );
+    try {
+      await database.execute(
+        sql`CREATE TRIGGER skip_reader_removal BEFORE DELETE ON legal_reader_answer_messages FOR EACH ROW EXECUTE FUNCTION skip_reader_removal()`,
+      );
+      const result = await prepareReaderAnswer({
+        ...scope(),
+        recordAuditEvent: async () => {
+          audits++;
+        },
+        command: {
+          type: "regenerate",
+          answerId: first.answer.id,
+          body: { locale: "cs-CZ" },
+        },
+        readDecision: async () =>
+          Result.ok({
+            decisionId,
+            court: "Test court",
+            decisionDate: "2026-01-01",
+            language: "cs",
+            paragraphs: [{ paragraphId: "p-1", text: "The holding follows." }],
+          }),
+      });
+      expect(Result.isError(result) && result.error).toMatchObject({
+        status: 409,
+        message: "There is no assistant answer to regenerate",
+      });
+      expect(audits).toBe(0);
+      expect(await reloadThread(first)).toEqual(before);
+    } finally {
+      await database.execute(
+        sql`DROP TRIGGER IF EXISTS skip_reader_removal ON legal_reader_answer_messages`,
+      );
+      await database.execute(sql`DROP FUNCTION skip_reader_removal()`);
+    }
+    const retry = await prepare({
+      type: "regenerate",
+      answerId: first.answer.id,
+      body: { locale: "cs-CZ" },
+    });
+    await complete(retry);
+    expect(await message(first)).toBeUndefined();
+    expect(await message(retry)).toMatchObject({ status: "complete" });
   });
 
   test("follow-up preserves history and regeneration replaces the final assistant message", async () => {

@@ -7,7 +7,7 @@ import type { FieldMeta } from "@stll/docx-engine/types";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { filtersFromFieldConfig } from "@stll/template-conditions";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { ScopedDb } from "@/api/db/safe-db";
 import { createChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -60,11 +60,9 @@ const stubScopedDb = (
 /** safeDb stub: the metering callbacks only touch it on a model step, which
  *  these tool-registration tests never trigger (no orgAIConfig), so it is
  *  never invoked. */
-// SAFETY: test double — never called because no AI generation runs here.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double; see SAFETY above
-const stubSafeDb = (() => {
+const stubSafeDb = () => {
   throw new Error("safeDb stub must not be called");
-}) as unknown as SafeDb;
+};
 
 describe("createTemplateTools", () => {
   test("registers list, describe, read and fill template tools", () => {

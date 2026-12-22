@@ -4,12 +4,22 @@ import { invoke } from "@tauri-apps/api/core";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import {
+  DESKTOP_DICTATION_CLEANUP_STYLES,
+  DESKTOP_DICTATION_DEFAULT_CLEANUP_STYLE,
+  DESKTOP_DICTATION_TRANSLATION_LANGUAGES,
+} from "@stll/api-contract/desktop-dictation-cleanup";
+import type {
+  DesktopDictationCleanupStyle,
+  DesktopDictationTranslationLanguage,
+} from "@stll/api-contract/desktop-dictation-cleanup";
 import { MarkdownHybridEditor } from "@stll/markdown-editor";
 import {
   nextCleanupPart,
   parseCleanedMarkdown,
 } from "@stll/transcript/cleanup";
 import type { CleanedBlock, CleanedRun } from "@stll/transcript/cleanup";
+import { editsOf } from "@stll/transcript/corrections";
 import { Button } from "@stll/ui/button";
 import { CopyButton } from "@stll/ui/copy-button";
 import { DocumentMark } from "@stll/ui/document-mark";
@@ -17,11 +27,16 @@ import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 import { ChevronDownIcon, FileTextIcon, InfoIcon } from "@stll/ui/icons";
 import {
   Menu,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
   MenuSeparator,
+  MenuSub,
+  MenuSubPopup,
+  MenuSubTrigger,
   MenuTrigger,
 } from "@stll/ui/menu";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -47,6 +62,16 @@ type PartState = {
   result: CleanedPart | null;
 };
 
+export type CleanupForm = {
+  style: DesktopDictationCleanupStyle;
+  translateTo: DesktopDictationTranslationLanguage | null;
+};
+
+const DEFAULT_CLEANUP_FORM: CleanupForm = {
+  style: DESKTOP_DICTATION_DEFAULT_CLEANUP_STYLE,
+  translateTo: null,
+};
+
 export type RecordingCleanup = {
   parts: readonly PartState[];
   instructions: string[];
@@ -63,6 +88,11 @@ export type RecordingCleanup = {
   /** Whether cleanup runs: on its own, or once the speaker asked. */
   started: boolean;
   start: () => void;
+  /** Current cleanup style and target translation language. */
+  form: CleanupForm;
+  /** Re-runs cleanup in a different style or target language; `null` on past
+   *  history entries whose recording is no longer held. */
+  setForm: ((next: CleanupForm) => void) | null;
 };
 
 const isCleanedPart = (value: unknown): value is CleanedPart =>
@@ -78,10 +108,19 @@ const requestCleanup = async (
   job: number,
   transcript: string,
   previousText: string | null,
+  form: CleanupForm,
 ): Promise<CleanedPart | null> => {
   const result = await Result.tryPromise(async () =>
     invoke<unknown>("transcribe_clean_up", {
-      request: { job, transcript, previousText },
+      request: {
+        job,
+        transcript,
+        previousText,
+        ...(form.style === DESKTOP_DICTATION_DEFAULT_CLEANUP_STYLE
+          ? {}
+          : { style: form.style }),
+        ...(form.translateTo === null ? {} : { translateTo: form.translateTo }),
+      },
     }),
   );
   // An answer with neither text nor instructions lost the part: it is
@@ -116,7 +155,7 @@ export const useRecordingCleanup = ({
   const [runner] = useKeyedState(job, () =>
     createCleanupRunner({ job, autoStart }),
   );
-  const { parts, started } = useSyncExternalStore(
+  const { parts, started, form } = useSyncExternalStore(
     runner.subscribe,
     runner.getSnapshot,
   );
@@ -153,6 +192,8 @@ export const useRecordingCleanup = ({
     retry: runner.retry,
     started,
     start: runner.start,
+    form,
+    setForm: runner.setForm,
   };
 };
 
@@ -207,12 +248,18 @@ export const storedCleanup = (
     retry: null,
     started: cleaned !== null,
     start: NOTHING_TO_RUN,
+    form: DEFAULT_CLEANUP_FORM,
+    setForm: null,
   };
 };
 
 type CleanupInput = { paragraphs: readonly Paragraph[]; finished: boolean };
 
-type CleanupState = { parts: readonly PartState[]; started: boolean };
+type CleanupState = {
+  parts: readonly PartState[];
+  started: boolean;
+  form: CleanupForm;
+};
 
 type CleanupRunner = {
   subscribe: (onChange: () => void) => () => void;
@@ -222,6 +269,7 @@ type CleanupRunner = {
   attach: (input: CleanupInput) => () => void;
   retry: (index: number) => void;
   start: () => void;
+  setForm: (next: CleanupForm) => void;
 };
 
 /**
@@ -238,30 +286,50 @@ export const createCleanupRunner = ({
   autoStart: boolean;
   clean?: typeof requestCleanup;
 }): CleanupRunner => {
-  let state: CleanupState = { parts: [], started: autoStart };
+  let state: CleanupState = {
+    parts: [],
+    started: autoStart,
+    form: DEFAULT_CLEANUP_FORM,
+  };
   let input: CleanupInput = { paragraphs: [], finished: false };
   let attached = false;
+  let generation = 0;
   const listeners = new Set<() => void>();
 
-  const setParts = (
-    update: (parts: readonly PartState[]) => PartState[],
-  ): void => {
-    state = { ...state, parts: update(state.parts) };
+  const notify = (): void => {
     for (const listener of listeners) {
       listener();
     }
   };
 
-  const send = async (
-    index: number,
-    text: string,
-    previous: string | null,
-  ): Promise<void> => {
+  const setParts = (
+    update: (parts: readonly PartState[]) => PartState[],
+  ): void => {
+    state = { ...state, parts: update(state.parts) };
+    notify();
+  };
+
+  const send = async ({
+    index,
+    text,
+    previous,
+    form,
+    runGeneration,
+  }: {
+    index: number;
+    text: string;
+    previous: string | null;
+    form: CleanupForm;
+    runGeneration: number;
+  }): Promise<void> => {
     // A request that throws counts as a lost part: shown as transcribed,
     // with Try again, never left running.
     const result = await Result.tryPromise(async () =>
-      clean(job, text, previous),
+      clean(job, text, previous, form),
     );
+    if (runGeneration !== generation) {
+      return;
+    }
     const answer = Result.isOk(result) ? result.value : null;
     setParts((parts) =>
       parts.map((entry, at) =>
@@ -280,7 +348,7 @@ export const createCleanupRunner = ({
   // Sends the next ready part unless a part is running, cleanup has not
   // started, or nothing is attached.
   const sendNext = (): void => {
-    const { parts, started } = state;
+    const { parts, started, form } = state;
     if (
       !attached ||
       !started ||
@@ -304,7 +372,13 @@ export const createCleanupRunner = ({
       ...current,
       { ...part, status: "running", result: null },
     ]);
-    void send(index, part.text, previous);
+    void send({
+      index,
+      text: part.text,
+      previous,
+      form,
+      runGeneration: generation,
+    });
   };
 
   return {
@@ -324,7 +398,7 @@ export const createCleanupRunner = ({
       };
     },
     retry: (index) => {
-      const { parts } = state;
+      const { parts, form } = state;
       const part = parts[index];
       // One request at a time: a retry waits until the running part ends.
       if (
@@ -339,16 +413,33 @@ export const createCleanupRunner = ({
           at === index ? { ...entry, status: "running" } : entry,
         ),
       );
-      void send(index, part.text, previous);
+      void send({
+        index,
+        text: part.text,
+        previous,
+        form,
+        runGeneration: generation,
+      });
     },
     start: () => {
       if (state.started) {
         return;
       }
       state = { ...state, started: true };
-      for (const listener of listeners) {
-        listener();
+      notify();
+      sendNext();
+    },
+    setForm: (next) => {
+      if (
+        state.started &&
+        state.form.style === next.style &&
+        state.form.translateTo === next.translateTo
+      ) {
+        return;
       }
+      generation += 1;
+      state = { parts: [], started: true, form: next };
+      notify();
       sendNext();
     },
   };
@@ -542,6 +633,192 @@ const FailedPart = ({
   );
 };
 
+type FixCandidate = { from: string; to: string };
+
+type FixSaveState =
+  | { status: "idle" }
+  | { status: "saving"; key: string }
+  | { status: "failed"; key: string };
+
+type ComputedCandidates = {
+  base: string;
+  edited: string;
+  items: readonly FixCandidate[];
+};
+
+const FIX_SUGGESTION_DEBOUNCE_MS = 500;
+const LINE_BREAK = /\r?\n/u;
+
+const fixKey = ({ from, to }: FixCandidate) => `${from}\u0000${to}`;
+
+const nonEmptyLines = (text: string) =>
+  text.split(LINE_BREAK).filter((line) => line.trim().length > 0);
+
+const detectCorrections = (
+  base: string,
+  edited: string,
+): readonly FixCandidate[] => {
+  if (base === edited || base.length === 0 || edited.length === 0) {
+    return [];
+  }
+  const baseBlocks = nonEmptyLines(base);
+  const editedBlocks = nonEmptyLines(edited);
+  if (baseBlocks.length > 1 && baseBlocks.length === editedBlocks.length) {
+    const unmatchedBase = new Set<string>();
+    const unmatchedEdited = new Set<string>();
+    const diffs: (readonly [string, string])[] = [];
+    for (const [index, before] of baseBlocks.entries()) {
+      const after = editedBlocks.at(index);
+      if (after === undefined || before === after) {
+        continue;
+      }
+      unmatchedBase.add(before);
+      unmatchedEdited.add(after);
+      diffs.push([before, after]);
+    }
+    const seen = new Set<string>();
+    const results: FixCandidate[] = [];
+    for (const [before, after] of diffs) {
+      if (unmatchedEdited.has(before) || unmatchedBase.has(after)) {
+        continue;
+      }
+      for (const candidate of editsOf(
+        { text: before, start: 0, end: before.length },
+        after,
+      ).corrections) {
+        const key = fixKey(candidate);
+        if (!seen.has(key)) {
+          seen.add(key);
+          results.push(candidate);
+        }
+      }
+    }
+    return results;
+  }
+  return editsOf({ text: base, start: 0, end: base.length }, edited)
+    .corrections;
+};
+
+const FixSuggestionBar = ({
+  base,
+  edited,
+}: {
+  base: string;
+  edited: string;
+}) => {
+  const t = useTranslations("transcribe.cleaned");
+  const tFix = useTranslations("dictation.fixPanel");
+  const tNotice = useTranslations("dictation.notice");
+  const [computed, setComputed] = useState<ComputedCandidates>({
+    base: "",
+    edited: "",
+    items: [],
+  });
+  const [handled, setHandled] = useState<ReadonlySet<string>>(() => new Set());
+  const [saveState, setSaveState] = useState<FixSaveState>({ status: "idle" });
+
+  useExternalSyncEffect(() => {
+    const timer = globalThis.setTimeout(() => {
+      setComputed({
+        base,
+        edited,
+        items: detectCorrections(base, edited),
+      });
+    }, FIX_SUGGESTION_DEBOUNCE_MS);
+    return () => {
+      globalThis.clearTimeout(timer);
+    };
+  }, [base, edited]);
+
+  const fresh = computed.base === base && computed.edited === edited;
+  const current = fresh
+    ? (computed.items.find((candidate) => !handled.has(fixKey(candidate))) ??
+      null)
+    : null;
+  if (current === null) {
+    return null;
+  }
+  const currentKey = fixKey(current);
+  const isSaving =
+    saveState.status === "saving" && saveState.key === currentKey;
+  const hasFailed =
+    saveState.status === "failed" && saveState.key === currentKey;
+
+  const markHandled = (candidate: FixCandidate) => {
+    setHandled((previous) => {
+      const next = new Set(previous);
+      next.add(fixKey(candidate));
+      return next;
+    });
+  };
+
+  const saveFix = async (candidate: FixCandidate) => {
+    const key = fixKey(candidate);
+    setSaveState({ status: "saving", key });
+    const result = await Result.tryPromise(async () =>
+      invoke("transcribe_teach_fix", {
+        from: candidate.from,
+        to: candidate.to,
+      }),
+    );
+    if (Result.isError(result)) {
+      setSaveState((previous) =>
+        previous.status === "saving" && previous.key === key
+          ? { status: "failed", key }
+          : previous,
+      );
+      return;
+    }
+    setSaveState((previous) =>
+      previous.status === "saving" && previous.key === key
+        ? { status: "idle" }
+        : previous,
+    );
+    markHandled(candidate);
+  };
+
+  return (
+    <div
+      className="bg-muted border-border flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs"
+      role="status"
+    >
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-foreground-strong-muted">
+          {t("rememberFix", { from: current.from, to: current.to })}
+        </span>
+        {hasFailed ? (
+          <span className="text-destructive">{t("rememberFailed")}</span>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Button
+          disabled={isSaving}
+          disabledReason={tFix("saving")}
+          onClick={() => {
+            void saveFix(current);
+          }}
+          size="xs"
+          variant="default"
+        >
+          {tFix("save")}
+        </Button>
+        <Button
+          disabled={isSaving}
+          disabledReason={tFix("saving")}
+          onClick={() => {
+            setSaveState({ status: "idle" });
+            markHandled(current);
+          }}
+          size="xs"
+          variant="ghost"
+        >
+          {tNotice("dismiss")}
+        </Button>
+      </div>
+    </div>
+  );
+};
+
 /** The cleaned-up text: the dictation's instructions apart, then each part
  *  as formatted text, as transcribed where cleanup failed, or pending. Once
  *  every part is done, the text opens for editing; a failed part can be
@@ -576,19 +853,24 @@ export const CleanedText = ({
       ) : null}
       {editing.editable ? (
         <>
-          {editing.edited
-            ? null
-            : parts.map((part, index) =>
-                part.status === "failed" || part.result === null ? (
-                  <FailedPart
-                    cleanup={cleanup}
-                    excerpt
-                    index={index}
-                    key={`${part.from}:${part.to}`}
-                    text={part.text}
-                  />
-                ) : null,
-              )}
+          {editing.edited ? (
+            <FixSuggestionBar
+              base={cleanup.markdown}
+              edited={editing.markdown}
+            />
+          ) : (
+            parts.map((part, index) =>
+              part.status === "failed" || part.result === null ? (
+                <FailedPart
+                  cleanup={cleanup}
+                  excerpt
+                  index={index}
+                  key={`${part.from}:${part.to}`}
+                  text={part.text}
+                />
+              ) : null,
+            )
+          )}
           <MarkdownHybridEditor
             allowsImageSource={NO_IMAGES}
             // Copy and Save as read the text the moment they are pressed.
@@ -798,5 +1080,103 @@ export const PaneActions = ({
         </MenuPopup>
       </Menu>
     </div>
+  );
+};
+
+const NO_TRANSLATION = "off";
+
+const isCleanupStyle = (value: string): value is DesktopDictationCleanupStyle =>
+  DESKTOP_DICTATION_CLEANUP_STYLES.some((style) => style === value);
+
+const isTranslationLanguage = (
+  value: string,
+): value is DesktopDictationTranslationLanguage =>
+  DESKTOP_DICTATION_TRANSLATION_LANGUAGES.some((tag) => tag === value);
+
+const languageAutonym = (tag: DesktopDictationTranslationLanguage): string =>
+  Result.try(() =>
+    new Intl.DisplayNames([tag], { type: "language" }).of(tag),
+  ).unwrapOr(undefined) ?? tag;
+
+/** Style / tone and optional target language switcher for the Cleaned up pane. */
+export const CleanupStyleMenu = ({
+  form,
+  disabledReason,
+  onChange,
+}: {
+  form: CleanupForm;
+  disabledReason: string | undefined;
+  onChange: (next: CleanupForm) => void;
+}) => {
+  const tStyle = useTranslations("dictation.cleanupStyle");
+  const tTranslate = useTranslations("dictation.translateTo");
+  const currentLabel =
+    form.translateTo === null
+      ? tStyle(`${form.style}.title`)
+      : `${tStyle(`${form.style}.title`)} · ${form.translateTo.toUpperCase()}`;
+
+  return (
+    <Menu>
+      <MenuTrigger
+        disabled={disabledReason !== undefined}
+        render={
+          <Button
+            aria-label={tStyle("title")}
+            disabledReason={disabledReason}
+            size="xs"
+            variant="outline"
+          />
+        }
+      >
+        {currentLabel}
+        <ChevronDownIcon aria-hidden="true" className="text-muted-foreground" />
+      </MenuTrigger>
+      <MenuPopup align="end" className="w-60">
+        <MenuGroup>
+          <MenuGroupLabel>{tStyle("title")}</MenuGroupLabel>
+          <MenuRadioGroup
+            onValueChange={(value) => {
+              if (typeof value === "string" && isCleanupStyle(value)) {
+                onChange({ ...form, style: value });
+              }
+            }}
+            value={form.style}
+          >
+            {DESKTOP_DICTATION_CLEANUP_STYLES.map((style) => (
+              <MenuRadioItem key={style} value={style}>
+                {tStyle(`${style}.title`)}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuGroup>
+        <MenuSeparator />
+        <MenuSub>
+          <MenuSubTrigger>{tTranslate("title")}</MenuSubTrigger>
+          <MenuSubPopup className="max-h-72 w-48">
+            <MenuRadioGroup
+              onValueChange={(value) => {
+                onChange({
+                  ...form,
+                  translateTo:
+                    typeof value === "string" && isTranslationLanguage(value)
+                      ? value
+                      : null,
+                });
+              }}
+              value={form.translateTo ?? NO_TRANSLATION}
+            >
+              <MenuRadioItem value={NO_TRANSLATION}>
+                {tTranslate("off")}
+              </MenuRadioItem>
+              {DESKTOP_DICTATION_TRANSLATION_LANGUAGES.map((tag) => (
+                <MenuRadioItem key={tag} value={tag}>
+                  {languageAutonym(tag)}
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </MenuSubPopup>
+        </MenuSub>
+      </MenuPopup>
+    </Menu>
   );
 };

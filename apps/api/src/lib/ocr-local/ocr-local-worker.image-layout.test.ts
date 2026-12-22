@@ -20,6 +20,8 @@ import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { encodeRgbPng } from "@stll/png-encode";
+
 import { OCR_LOCAL_MODEL_FILES } from "@/api/lib/document-processing-contract";
 import { RUNTIME_WORKER_NATIVE_LOOKUPS } from "@/api/lib/runtime-worker-path";
 
@@ -34,13 +36,12 @@ const modelsPresent = await Promise.all(
   ),
 ).then((results) => results.every(Boolean));
 
-const BLANK_PAGE_PDF = [
-  "%PDF-1.4",
-  "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
-  "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
-  "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >> endobj",
-  "trailer << /Size 4 /Root 1 0 R >>",
-].join("\n");
+const blankPage = () =>
+  encodeRgbPng({
+    width: 612,
+    height: 792,
+    rgb: new Uint8Array(612 * 792 * 3).fill(255),
+  });
 
 describe.skipIf(!modelsPresent)("ocr-local-worker image layout", () => {
   test("the bundle runs with only the shipped assets and no install cache", async () => {
@@ -68,11 +69,6 @@ describe.skipIf(!modelsPresent)("ocr-local-worker image layout", () => {
       );
       expect(await build.exited).toBe(0);
 
-      // Worker-relative sidecars, as the Dockerfile copies them.
-      await cp(
-        path.join(REPO_ROOT, "node_modules/@embedpdf/pdfium/dist/pdfium.wasm"),
-        path.join(workersDir, "pdfium.wasm"),
-      );
       // Native lookups from the shared manifest.
       for (const dir of RUNTIME_WORKER_NATIVE_LOOKUPS.siblingDirs) {
         await cp(
@@ -85,10 +81,18 @@ describe.skipIf(!modelsPresent)("ocr-local-worker image layout", () => {
       const emptyBunInstall = path.join(root, "empty-bun-install");
       await mkdir(emptyBunInstall, { recursive: true });
       const subprocess = Bun.spawn(
-        ["bun", "run", path.join(workersDir, "ocr-local-worker.js"), MODEL_DIR],
+        [
+          "bun",
+          "run",
+          path.join(workersDir, "ocr-local-worker.js"),
+          MODEL_DIR,
+          "png",
+          "612",
+          "792",
+        ],
         {
           cwd: root,
-          stdin: new Blob([BLANK_PAGE_PDF]),
+          stdin: new Blob([blankPage()]),
           stdout: "pipe",
           stderr: "pipe",
           timeout: 120_000,
@@ -112,7 +116,9 @@ describe.skipIf(!modelsPresent)("ocr-local-worker image layout", () => {
       }
       const parsed: unknown = JSON.parse(stdout);
       expect(parsed).toMatchObject({
-        pages: [{ width: 612, height: 792, lines: [] }],
+        width: 612,
+        height: 792,
+        lines: [],
       });
     } finally {
       await rm(root, { recursive: true, force: true });

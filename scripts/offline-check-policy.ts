@@ -3,8 +3,10 @@ import { readFileSync, realpathSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   type Expression,
   type Node,
@@ -16,7 +18,9 @@ import {
   programWords,
   SOURCE_FILE,
 } from "./install-free-ci";
+import { readFileAtCommit } from "./ledger-membership";
 import { parseSyntax } from "./parse-memo";
+import { sourceLineNumber } from "./source-line-number.ts";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 export class OfflineCheckPolicyError extends TaggedError(
@@ -102,9 +106,6 @@ const directCheckEntry = (words: readonly string[], cwd: string) => {
     : path.resolve(cwd, entry);
 };
 
-const sourceLine = (source: string, offset: number) =>
-  source.slice(0, offset).split("\n").length;
-
 /** Find direct protected-check callers outside the workflow-only policy inventory. */
 export const protectedOfflineCheckCallerViolations = (
   protectedEntries: readonly string[],
@@ -136,7 +137,7 @@ export const protectedOfflineCheckCallerViolations = (
         !usesOfflineCheckPreload(words, cwd)
       ) {
         const offset = fileSource.indexOf(commandSource);
-        report(file, offset === -1 ? 1 : sourceLine(fileSource, offset));
+        report(file, offset === -1 ? 1 : sourceLineNumber(fileSource, offset));
       }
     }
   };
@@ -219,7 +220,7 @@ export const protectedOfflineCheckCallerViolations = (
         call.includes('"--check"') &&
         !call.includes("offline-network-preload.ts")
       ) {
-        report(file, sourceLine(source, node.start));
+        report(file, sourceLineNumber(source, node.start));
       }
     });
   }
@@ -228,11 +229,8 @@ export const protectedOfflineCheckCallerViolations = (
 
 export const trackedOfflineCheckCallerSources =
   (): OfflineCheckCallerSource[] => {
-    const tracked = Bun.spawnSync(
-      [
-        "git",
-        "ls-files",
-        "-z",
+    const tracked = trackedPaths(root, {
+      pathspecs: [
         "package.json",
         "apps/*/package.json",
         "packages/*/package.json",
@@ -243,32 +241,22 @@ export const trackedOfflineCheckCallerSources =
         "apps/**/*.test.ts",
         "packages/**/*.test.ts",
       ],
-      { cwd: root },
-    );
-    if (tracked.exitCode !== 0) {
-      throw new OfflineCheckPolicyError({
-        message: "Cannot enumerate offline check callers",
-      });
-    }
-    return tracked.stdout
-      .toString()
-      .split("\0")
-      .filter(Boolean)
-      .map((file) => {
-        let type: OfflineCheckCallerSource["type"] = "test";
-        if (file.endsWith("package.json")) {
-          type = "package";
-        } else if (file === "turbo.json") {
-          type = "turbo";
-        } else if (file.startsWith(".github/workflows/")) {
-          type = "workflow";
-        }
-        return {
-          file,
-          source: readFileSync(path.join(root, file), "utf-8"),
-          type,
-        };
-      });
+    });
+    return tracked.map((file) => {
+      let type: OfflineCheckCallerSource["type"] = "test";
+      if (file.endsWith("package.json")) {
+        type = "package";
+      } else if (file === "turbo.json") {
+        type = "turbo";
+      } else if (file.startsWith(".github/workflows/")) {
+        type = "workflow";
+      }
+      return {
+        file,
+        source: readFileSync(path.join(root, file), "utf-8"),
+        type,
+      };
+    });
   };
 
 const packageCheckEntry = (words: readonly string[]) => {
@@ -958,6 +946,8 @@ export const catalogGeneratorNetworkViolations = (
   );
 };
 
+const OFFLINE_CHECK_EXCEPTIONS_PATH = "scripts/offline-check-exceptions.json";
+
 export const offlineCheckExceptionGrowth = (
   current: readonly OfflineCheckException[],
   baseline: readonly OfflineCheckException[],
@@ -972,13 +962,35 @@ export const offlineCheckExceptionGrowth = (
     );
 };
 
+type ExceptionGrowthSinceOptions = {
+  repoRoot: string;
+  commit: string;
+  current: readonly OfflineCheckException[];
+};
+
+/** Growth since `commit`; none when it predates the exceptions file. */
+export const offlineCheckExceptionGrowthSince = ({
+  repoRoot,
+  commit,
+  current,
+}: ExceptionGrowthSinceOptions): string[] => {
+  const baseline = readFileAtCommit({
+    repoRoot,
+    commit,
+    file: OFFLINE_CHECK_EXCEPTIONS_PATH,
+  });
+  return baseline === null
+    ? []
+    : offlineCheckExceptionGrowth(
+        current,
+        parseOfflineCheckExceptions(JSON.parse(baseline)),
+      );
+};
+
 if (import.meta.main) {
   const exceptions = parseOfflineCheckExceptions(
     JSON.parse(
-      readFileSync(
-        path.join(root, "scripts/offline-check-exceptions.json"),
-        "utf-8",
-      ),
+      readFileSync(path.join(root, OFFLINE_CHECK_EXCEPTIONS_PATH), "utf-8"),
     ),
   );
   const workflow: unknown = Bun.YAML.parse(
@@ -994,43 +1006,38 @@ if (import.meta.main) {
     ),
   );
   const violations = offlineCheckViolations(checks, exceptions);
-  violations.push(
-    ...offlineCheckStartupViolations(
+  pushEach(
+    violations,
+    offlineCheckStartupViolations(
       checks.flatMap((check) =>
         check.protected && check.entry !== null ? [check.entry] : [],
       ),
     ),
   );
-  violations.push(
-    ...protectedOfflineCheckCallerViolations(
+  pushEach(
+    violations,
+    protectedOfflineCheckCallerViolations(
       checks.flatMap((check) =>
         check.protected && check.entry !== null ? [check.entry] : [],
       ),
       trackedOfflineCheckCallerSources(),
     ),
   );
-  const trackedBunfigs = Bun.spawnSync(
-    ["git", "ls-files", "-z", "*bunfig.toml"],
-    { cwd: root },
-  );
-  if (trackedBunfigs.exitCode !== 0) {
-    throw new OfflineCheckPolicyError({
-      message: "Cannot enumerate tracked bunfig.toml files",
-    });
-  }
-  violations.push(
-    ...bunfigRuntimePreloadViolations(
+  const trackedBunfigs = trackedPaths(root, { pathspecs: ["*bunfig.toml"] });
+  pushEach(
+    violations,
+    bunfigRuntimePreloadViolations(
       new Map(
-        trackedBunfigs.stdout
-          .toString()
-          .split("\0")
-          .filter(Boolean)
-          .map((file) => [file, readFileSync(path.join(root, file), "utf-8")]),
+        trackedBunfigs.map((file) => [
+          file,
+          readFileSync(path.join(root, file), "utf-8"),
+        ]),
       ),
     ),
   );
-  violations.push(
-    ...offlineImportGraphViolations({
+  pushEach(
+    violations,
+    offlineImportGraphViolations({
       entries: checks.flatMap((check) =>
         check.protected && check.entry !== null ? [check.entry] : [],
       ),
@@ -1048,7 +1055,7 @@ if (import.meta.main) {
       readFileSync(path.join(root, "packages/scripts/src", file), "utf-8"),
     ]),
   );
-  violations.push(...catalogGeneratorNetworkViolations(sources, exceptions));
+  pushEach(violations, catalogGeneratorNetworkViolations(sources, exceptions));
   const base = Bun.spawnSync(["git", "merge-base", "origin/main", "HEAD"], {
     cwd: root,
   });
@@ -1057,22 +1064,14 @@ if (import.meta.main) {
       message: "Offline check baseline unavailable",
     });
   }
-  const old = Bun.spawnSync(
-    [
-      "git",
-      "show",
-      `${base.stdout.toString().trim()}:scripts/offline-check-exceptions.json`,
-    ],
-    { cwd: root },
+  pushEach(
+    violations,
+    offlineCheckExceptionGrowthSince({
+      repoRoot: root,
+      commit: base.stdout.toString().trim(),
+      current: exceptions,
+    }),
   );
-  if (old.exitCode === 0) {
-    violations.push(
-      ...offlineCheckExceptionGrowth(
-        exceptions,
-        parseOfflineCheckExceptions(JSON.parse(old.stdout.toString())),
-      ),
-    );
-  }
   for (const violation of violations) {
     console.error(violation);
   }

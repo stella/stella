@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import {
   afterAll,
   beforeAll,
@@ -10,6 +9,7 @@ import {
 import { and, eq } from "drizzle-orm";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import {
@@ -67,11 +67,11 @@ describe("filesRoute mounted download boundary", () => {
       const fieldId = createSafeId<"field">();
       const fileId = Bun.randomUUIDv7();
 
-      const pdf = PDF.create();
+      const pdf = new PdfFixture();
       pdf
         .addPage({ size: "letter" })
         .drawText("Commercial Lease Agreement", { x: 72, y: 700, size: 12 });
-      const pdfBytes = await pdf.save();
+      const pdfBytes = pdf.bytes();
 
       const orgAId = toSafeId<"organization">(ownerA.organizationId);
       const userAId = toSafeId<"user">(ownerA.userId);

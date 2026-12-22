@@ -407,6 +407,14 @@ const stateAbsenceCoverage = async ({
   };
 };
 
+/** A read cut short anywhere leaves what it did not read unknown. */
+const anyReadCut = (rows: readonly DecisionIdentityRow[]) =>
+  rows.some(
+    ({ exactIdentityRead }) =>
+      exactIdentityRead === DECISION_IDENTITY_READ.TRUNCATED ||
+      exactIdentityRead === DECISION_IDENTITY_READ.FILE_TRUNCATED,
+  );
+
 /**
  * Every answer the resolver gives is typed `DecisionResolveResponse`, whose
  * resolved member only `admitResolvedDecision` can make; the exported entry
@@ -524,11 +532,7 @@ const resolveConstrainedDecision = async ({
   // The bare-docket read that finds the other holders may be cut on its own.
   const familyBasis = decisionBasis(
     constraints.country,
-    docketRows.some(
-      (row) => row.exactIdentityRead === DECISION_IDENTITY_READ.TRUNCATED,
-    )
-      ? "partial"
-      : "complete",
+    anyReadCut([...rows, ...docketRows]) ? "partial" : "complete",
   );
   if (namesUnrecognizedCourt(constraints) && family.length > 0) {
     return await withAbsenceCoverage({
@@ -597,7 +601,10 @@ const resolveConstrainedDecision = async ({
         });
       case "candidates":
         return withOtherCourts(
-          ambiguousDecisionCandidates(answered.candidates, "complete"),
+          ambiguousDecisionCandidates(
+            answered.candidates,
+            answered.reason === "candidate_limit" ? "truncated" : "complete",
+          ),
         );
       case "other_kind":
         return withOtherCourts({

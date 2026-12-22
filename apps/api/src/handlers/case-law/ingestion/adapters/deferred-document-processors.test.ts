@@ -29,19 +29,15 @@ describe("deferred-document adapters", () => {
       const failure = new ProcessorDatabaseProbeError({
         message: "Document database unavailable",
       });
-      const result = await Result.tryPromise({
-        try: async () =>
-          await processDocument({
-            decisionId: toSafeId<"caseLawDecision">("processor-probe"),
-            onDocumentObservation: ({ source }) => {
-              observedSources.add(source);
-            },
-            scopedDb: async () => {
-              throw failure;
-            },
-            signal: new AbortController().signal,
-          }),
-        catch: (error) => error,
+      const result = await processDocument({
+        decisionId: toSafeId<"caseLawDecision">("processor-probe"),
+        onDocumentObservation: ({ source }) => {
+          observedSources.add(source);
+        },
+        scopedDb: async () => {
+          throw failure;
+        },
+        signal: new AbortController().signal,
       });
       expect(Result.isError(result)).toBe(true);
       if (Result.isError(result)) {

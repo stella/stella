@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import * as v from "valibot";
 
@@ -9,6 +9,7 @@ import {
   documentProcessingEnvInvariantViolation,
   scheduledJobsModeSchema,
 } from "@/api/env-document-processing-worker-schema";
+import { webSessionPolicy, webSessionSchema } from "@/api/env-session";
 
 import {
   envApiInvariantViolation,
@@ -81,6 +82,7 @@ for (const name of [
 }
 
 const environment = {
+  ...v.parse(webSessionSchema, {}),
   BETTER_AUTH_URL: "https://example.test",
   FRONTEND_URL: "https://example.test",
   GOTENBERG_URL: "https://example.test",
@@ -89,6 +91,52 @@ const environment = {
   nodeEnv: "production",
   runtimeMode: { mode: "strict" },
 } as const satisfies Parameters<typeof envApiInvariantViolation>[0];
+
+test("web sessions use the existing seven-day lifetime and daily renewal by default", () => {
+  expect(v.parse(envApiServerSchema.SESSION_LIFETIME_SECONDS, undefined)).toBe(
+    604_800,
+  );
+  expect(
+    v.parse(envApiServerSchema.SESSION_UPDATE_AGE_SECONDS, undefined),
+  ).toBe(86_400);
+  expect(webSessionPolicy(environment).cacheMaxAge).toBe(60);
+});
+
+test.each(["SESSION_LIFETIME_SECONDS", "SESSION_UPDATE_AGE_SECONDS"] as const)(
+  "%s only accepts positive whole seconds within the absolute session age",
+  (key) => {
+    const schema = envApiServerSchema[key];
+    for (const invalid of ["0", "-1", "1.5", "1e2", "60s", "7776001"]) {
+      expect(v.safeParse(schema, invalid).success).toBe(false);
+    }
+    expect(v.parse(schema, "1")).toBe(1);
+    expect(v.parse(schema, "7776000")).toBe(7_776_000);
+  },
+);
+
+test("web session renewal must precede expiry after applying defaults", () => {
+  const check = (settings: v.InferInput<typeof webSessionSchema>) =>
+    envApiInvariantViolation({
+      ...environment,
+      ...v.parse(webSessionSchema, settings),
+    });
+  expect(check({ SESSION_LIFETIME_SECONDS: "7776000" })).toBeNull();
+  expect(
+    check({
+      SESSION_LIFETIME_SECONDS: "86400",
+      SESSION_UPDATE_AGE_SECONDS: "3600",
+    }),
+  ).toBeNull();
+  for (const settings of [
+    { SESSION_LIFETIME_SECONDS: "86400" },
+    { SESSION_UPDATE_AGE_SECONDS: "604801" },
+    { SESSION_LIFETIME_SECONDS: "300", SESSION_UPDATE_AGE_SECONDS: "300" },
+  ]) {
+    expect(check(settings)).toBe(
+      "SESSION_UPDATE_AGE_SECONDS must be shorter than SESSION_LIFETIME_SECONDS.",
+    );
+  }
+});
 
 test("scheduled jobs default to enabled and can be disabled only in local development and tests", () => {
   expect(v.parse(scheduledJobsModeSchema, undefined)).toBe("enabled");
@@ -729,4 +777,54 @@ test("deployment environment is optional and accepts only declared deployment ki
     expect(v.safeParse(schema, invalid).success).toBe(false);
   }
   expect(schema).toBe(envBaseServerSchema.DEPLOY_ENVIRONMENT);
+});
+
+describe("OPENAI_COMPATIBLE_PRIVATE_ORIGINS", () => {
+  const schema = envApiServerSchema.OPENAI_COMPATIBLE_PRIVATE_ORIGINS;
+
+  test("parses comma-separated origins and admits nothing by default", () => {
+    expect(v.parse(schema, undefined)).toBeUndefined();
+    expect(v.parse(schema, "")).toEqual([]);
+    expect(
+      v.parse(schema, " http://model-server:8000 ,https://llm.internal:8443"),
+    ).toEqual(["http://model-server:8000", "https://llm.internal:8443"]);
+  });
+
+  test("refuses anything but a bare HTTP or HTTPS origin", () => {
+    for (const invalid of [
+      "http://model-server:8000/",
+      "http://model-server:8000/v1",
+      "http://user:secret@model-server:8000",
+      "ftp://model-server",
+      "model-server:8000",
+      "http://model-server:8000?x=1",
+    ]) {
+      expect(v.safeParse(schema, invalid).success).toBe(false);
+    }
+  });
+
+  test("is refused where hosted usage is billed", () => {
+    const origins = ["http://model-server:8000"];
+    expect(
+      envApiInvariantViolation({
+        ...environment,
+        HOSTED_USAGE_PROVIDER: "polar",
+        OPENAI_COMPATIBLE_PRIVATE_ORIGINS: origins,
+      }),
+    ).toContain("OPENAI_COMPATIBLE_PRIVATE_ORIGINS");
+    expect(
+      envApiInvariantViolation({
+        ...environment,
+        HOSTED_USAGE_PROVIDER: "neutral",
+        OPENAI_COMPATIBLE_PRIVATE_ORIGINS: origins,
+      }),
+    ).toBeNull();
+    expect(
+      envApiInvariantViolation({
+        ...environment,
+        HOSTED_USAGE_PROVIDER: "polar",
+        OPENAI_COMPATIBLE_PRIVATE_ORIGINS: [],
+      }),
+    ).toBeNull();
+  });
 });

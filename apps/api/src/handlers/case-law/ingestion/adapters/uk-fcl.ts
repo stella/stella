@@ -1,3 +1,4 @@
+// parser-output-unchanged: [uk-fcl] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Atom feed checks retain the existing entry projection and document parser.
 // parser-output-unchanged: [uk-fcl] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -683,7 +684,10 @@ export const ukFclAdapter = defineSourceAdapter({
     );
     return counted.isOk()
       ? sourceTotalRead(counted.value)
-      : sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD);
+      : sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          counted.error,
+        );
   },
   reconciliation: {
     firstSlice: slice({ year: FIRST_YEAR, court: 0 }),

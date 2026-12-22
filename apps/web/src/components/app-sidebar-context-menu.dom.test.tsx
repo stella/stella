@@ -26,6 +26,16 @@ beforeEach(() => {
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const request = new Request(input, init);
         const { pathname } = new URL(request.url);
+        if (
+          pathname === "/v1/organization-settings" &&
+          request.method === "GET"
+        ) {
+          return Response.json({
+            declaredFeatureIds: [],
+            deploymentFeatures: { legalLists: false },
+            capabilities: {},
+          });
+        }
         if (pathname.endsWith(`/workspaces/${MATTER_ID}/activity`)) {
           return Response.json({
             items: [
@@ -60,7 +70,7 @@ beforeEach(() => {
   );
 });
 
-const { cleanup, fireEvent, render, screen, waitFor, within } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -74,7 +84,10 @@ const {
 const { IntlProvider } = await import("use-intl");
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
-const { rootKeys } = await import("@/lib/auth-query-options");
+const { stellaToast } = await import("@stll/ui/toast");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { rootKeys, sessionOptions } = await import("@/lib/auth-query-options");
 const { MatterItem } = await import("@/components/app-sidebar");
 const { SidebarProvider } = await import("@/components/sidebar");
 const { RouteProviderScopeBoundary } =
@@ -95,6 +108,8 @@ test("sidebar context menus delete only the row that was right-clicked", async (
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
   });
+  queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  const addToast = spyOn(stellaToast, "add").mockReturnValue("delete");
   queryClient.setQueryData(rootKeys.role, "owner");
   const root = createRootRoute();
   const protectedRoute = createRoute({
@@ -174,6 +189,13 @@ test("sidebar context menus delete only the row that was right-clicked", async (
   );
   const dialog = await screen.findByRole("alertdialog");
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+  const pending = addToast.mock.calls.at(-1)?.[0];
+  expect(pending?.action?.label).toBe("Undo");
+  expect(entityDeletes).toEqual([]);
+  await act(async () => {
+    pending?.onClose?.();
+  });
 
   await waitFor(() =>
     expect(entityDeletes).toEqual([

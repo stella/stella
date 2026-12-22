@@ -55,8 +55,7 @@
 // Reading a `Response` this process built itself is bounded by construction
 // but is reported when it arrives through a `Response`-typed parameter.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { ESTree } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -174,7 +173,7 @@ const isResponseReturnType = (annotation: unknown): boolean => {
   return params.length === 1 && isResponseType(params.at(0));
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-unbounded-response-body" },
   rules: {
     "no-unbounded-response-body": {
@@ -482,4 +481,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

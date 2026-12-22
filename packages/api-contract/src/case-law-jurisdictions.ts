@@ -1,3 +1,4 @@
+// parser-output-unchanged: The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: public admission metadata does not change parsed decision records.
 import { PUBLIC_COUNTRIES } from "./public-country-capability";
 
@@ -45,11 +46,14 @@ export const isCaseLawJurisdiction = (
 export const CASE_LAW_REGION_BY_JURISDICTION = {
   AUT: "AT",
   BRA: "BR",
+  // parser-output-unchanged: [at-findok] The Spanish region leaves Austria mapped to AT.
+  ESP: "ES",
   COE: null,
   CZE: "CZ",
   EU: "EU",
   GBR: "GB",
   HUN: "HU",
+  ITA: "IT",
   POL: "PL",
   SVK: "SK",
   USA: "US",

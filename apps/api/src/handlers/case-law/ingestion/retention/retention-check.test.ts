@@ -13,6 +13,7 @@ import {
   checkProjectedRetention,
   MAX_RETENTION_CHECKS_IN_FLIGHT,
   RETENTION_CHECK_BACKLOG,
+  RETENTION_SUSPECTED,
   RETENTION_UNCHECKED,
   RETENTION_UNVERIFIABLE,
   RETENTION_UNVERIFIABLE_REASON,
@@ -21,6 +22,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/retention/retention-check";
 import {
   RETENTION_PROJECTION_FAILURE,
+  RETENTION_SUSPECT,
   RETENTION_TEXT_ABSENCE,
   RETENTION_UNPARSED_REASON,
   type RetentionPolicy,
@@ -83,9 +85,12 @@ const decision = (sourceRaw: string | undefined): IngestionResult =>
     ...(sourceRaw === undefined ? {} : { sourceRaw }),
   });
 
-const checked = (
-  project: (sourceRaw: string) => Promise<RetentionProjection>,
-): RetentionPolicy => ({ type: "checked", project });
+type CheckedPolicy = Extract<RetentionPolicy, { type: "checked" }>;
+
+const checked = (project: CheckedPolicy["project"]): RetentionPolicy => ({
+  type: "checked",
+  project,
+});
 
 /** Every record the logger emitted while `run` ran. */
 const logged = async (run: () => Promise<void>): Promise<LogRecord[]> => {
@@ -129,6 +134,78 @@ describe("checkDecisionRetention", () => {
           source: buildValidationHtml([TEXT, LOST_PARAGRAPH]),
         })),
         result: decision("<p>stored</p>"),
+      }),
+    );
+    expect(records.map(({ message }) => message)).toContain(AST_CONTENT_LOST);
+  });
+
+  const withFurtherEdition = () => {
+    const edition = { ...paragraph(LOST_PARAGRAPH), id: "p2", anchorId: "p2" };
+    return {
+      ...decision("<p>stored</p>"),
+      documentAst: {
+        ...documentAst([paragraph(TEXT)]),
+        furtherEditions: [{ sourceRowId: "2", blocks: [edition] }],
+      },
+    };
+  };
+
+  test("a further edition is compared with its own row's text", async () => {
+    let rowIds: readonly string[] = [];
+    const records = await logged(async () =>
+      checkDecisionRetention({
+        adapterKey: "cz-regional",
+        policy: checked(async (_, { furtherEditionRowIds = new Set() }) => {
+          rowIds = [...furtherEditionRowIds];
+          return {
+            type: "source",
+            source: buildValidationHtml([TEXT]),
+            furtherEditions: [
+              {
+                sourceRowId: "2",
+                source: buildValidationHtml([LOST_PARAGRAPH]),
+              },
+            ],
+          };
+        }),
+        result: withFurtherEdition(),
+      }),
+    );
+    expect(rowIds).toEqual(["2"]);
+    expect(records.map(({ message }) => message)).not.toContain(
+      AST_CONTENT_LOST,
+    );
+  });
+
+  test("primary text only a further edition holds is lost", async () => {
+    const records = await logged(async () =>
+      checkDecisionRetention({
+        adapterKey: "cz-regional",
+        policy: checked(async () => ({
+          type: "source",
+          source: buildValidationHtml([TEXT, LOST_PARAGRAPH]),
+        })),
+        result: withFurtherEdition(),
+      }),
+    );
+    expect(records.map(({ message }) => message)).toContain(AST_CONTENT_LOST);
+  });
+
+  test("text a further edition lost is reported", async () => {
+    const records = await logged(async () =>
+      checkDecisionRetention({
+        adapterKey: "cz-regional",
+        policy: checked(async () => ({
+          type: "source",
+          source: buildValidationHtml([TEXT]),
+          furtherEditions: [
+            {
+              sourceRowId: "2",
+              source: buildValidationHtml([TEXT, LOST_PARAGRAPH]),
+            },
+          ],
+        })),
+        result: withFurtherEdition(),
       }),
     );
     expect(records.map(({ message }) => message)).toContain(AST_CONTENT_LOST);
@@ -399,6 +476,28 @@ describe("startDecisionRetentionCheck", () => {
           attributes?.["reason"] === RETENTION_TEXT_ABSENCE.SEPARATE_DOCUMENT,
       ),
     ).toHaveLength(MAX_RETENTION_CHECKS_IN_FLIGHT);
+  });
+
+  test("what may hide words from the check is counted beside its verdict", async () => {
+    const records = await logged(async () =>
+      checkDecisionRetention({
+        adapterKey: "us-courtlistener",
+        policy: checked(async () => ({
+          type: "source",
+          source: buildValidationHtml([TEXT]),
+          suspects: [{ suspect: RETENTION_SUSPECT.OVERLONG_TAG, count: 2 }],
+        })),
+        result: decision("{}"),
+      }),
+    );
+    expect(
+      records.filter(({ message }) => message === RETENTION_SUSPECTED),
+    ).toMatchObject([
+      {
+        severityText: "INFO",
+        attributes: { suspect: "overlong-tag", count: 2 },
+      },
+    ]);
   });
 
   test("a document over the projection's budget is logged unchecked", async () => {

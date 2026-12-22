@@ -15,12 +15,12 @@
 // - Release notes that embed changelog media the manifest does not name. The
 //   file itself is ignored by Git, so nothing else would report it missing.
 
-import { panic } from "better-result";
 import nodePath from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
 import { createSha256 } from "@stll/sha256/bun";
 
+import { workingTreePaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   CHANGELOG_MEDIA_PUBLIC_DIR,
   isManifestMediaFile,
@@ -244,30 +244,9 @@ export const findUnpinnedChangelogMedia = async ({
   return embeds.flat().filter(({ path }) => !pinnedPaths.has(path));
 };
 
-export const listRepositoryFiles = (rootDir: string): string[] => {
-  const result = Bun.spawnSync(
-    [
-      "git",
-      "ls-files",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-      "-z",
-      "--",
-    ],
-    { cwd: rootDir, stderr: "pipe", stdout: "pipe" },
-  );
-  if (result.exitCode !== 0) {
-    return panic(
-      `could not list repository files: ${result.stderr.toString().trim()}`,
-    );
-  }
-  return result.stdout.toString().split("\0").filter(Boolean);
-};
-
 const main = async (): Promise<number> => {
   const rootDir = nodePath.resolve(import.meta.dir, "..");
-  const files = listRepositoryFiles(rootDir);
+  const files = workingTreePaths(rootDir);
   const trackedMedia = files.filter(isManifestMediaFile);
   const [duplicates, unreferenced, unpinned] = await Promise.all([
     findDuplicateRasterAssets({ files, rootDir }),

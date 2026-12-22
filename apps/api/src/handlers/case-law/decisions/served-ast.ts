@@ -31,7 +31,15 @@ type ServedAst = {
   projectionDigest: string | null;
 };
 
-const normalizedProjections = new WeakMap<DocumentAst, Promise<ServedAst>>();
+/**
+ * Settled projections only, keyed by the cached AST they were made from: a
+ * caller that misses projects within its own request, and a projection that
+ * failed is not kept.
+ */
+const normalizedProjections = new WeakMap<
+  DocumentAst,
+  Omit<ServedAst, "source">
+>();
 
 type ReadServedAstOptions = {
   /** The row's availability columns: no copy is read unless it is shown. */
@@ -90,19 +98,15 @@ export const readServedDecisionAst = async ({
   const cached = normalizedProjections.get(resolved.payload);
   if (cached !== undefined) {
     recordReadWork("cacheHits");
-    return { ...(await cached), source: resolved.source };
+    return { ...cached, source: resolved.source };
   }
-  const projection = (async (): Promise<ServedAst> => {
-    const payload = parseCachedDecisionAst(resolved.payload);
-    return {
-      payload,
-      source: resolved.source,
-      projectionDigest:
-        payload === null ? null : await projectionDigest(payload),
-    };
-  })();
+  const payload = parseCachedDecisionAst(resolved.payload);
+  const projection = {
+    payload,
+    projectionDigest: payload === null ? null : await projectionDigest(payload),
+  };
   normalizedProjections.set(resolved.payload, projection);
-  return await projection;
+  return { ...projection, source: resolved.source };
 };
 
 /**

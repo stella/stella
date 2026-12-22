@@ -13,7 +13,7 @@
 // reading as ordinary code. Hence an AST rule, matching both the callback that
 // logs directly and the sink named through a binding.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import { isAstNode, isIdentifier, isStringLiteral } from "./utils.ts";
@@ -120,7 +120,7 @@ const collectStringConstants = (program: unknown): Map<string, string> => {
   return constants;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "queue-worker-error-sink" },
   rules: {
     "queue-worker-error-sink": {
@@ -173,4 +173,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

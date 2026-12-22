@@ -1,5 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 
 import {
   elementName,
@@ -49,7 +48,7 @@ const containsIndexIncrement = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-hand-built-step-marker" },
   rules: {
     "no-hand-built-step-marker": {
@@ -119,4 +118,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

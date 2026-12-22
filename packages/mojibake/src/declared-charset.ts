@@ -359,7 +359,10 @@ const documentDecoder = (bytes: Uint8Array): TextDecoder | null => {
   }
   // Every other declaration is ASCII, and every charset it can name writes
   // ASCII as ASCII, so a byte-per-character reading finds it.
-  const head = String.fromCodePoint(...bytes.subarray(0, PRESCAN_BYTES));
+  let head = "";
+  for (const byte of bytes.subarray(0, PRESCAN_BYTES)) {
+    head += String.fromCodePoint(byte);
+  }
   const label = XML_DECLARATION.exec(head)?.groups?.["label"] ?? prescan(head);
   const declared = label === null ? null : decoderFor(label);
   // A declaration of UTF-16 in ASCII bytes is not UTF-16; WHATWG reads such

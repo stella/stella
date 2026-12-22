@@ -70,6 +70,7 @@ const UNPROJECTED_USER_PROFILE_COLUMNS = [
   "emailUndeliverableAddress",
   "emailUndeliverableReason",
   "emailUndeliverableAt",
+  "accessPauseId",
 ] as const satisfies readonly (keyof UserRow)[];
 
 const USER_PROFILE_COLUMNS = {

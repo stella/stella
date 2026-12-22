@@ -39,7 +39,7 @@ jobs:
           ref: ${{ github.ref == 'refs/heads/main' && github.event.repository.default_branch || github.sha }}
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -73,7 +73,8 @@ jobs:
             latest=$(echo "$update" | jq -r '.latestRev')
             # The 40-hex SHA is unique in the manifest, so a targeted
             # replace keeps the diff to just the rev line.
-            sed -i "s/${current}/${latest}/" "$path"
+            sed "s/${current}/${latest}/" "$path" > "$RUNNER_TEMP/catalogue-manifest.json"
+            cat "$RUNNER_TEMP/catalogue-manifest.json" > "$path"
           done
           bun run --filter @stll/catalogue validate
           bun run --filter @stll/catalogue generate
@@ -127,7 +128,7 @@ jobs:
       # The app token lets the signed commit trigger pull request checks.
       - name: Open or update pull request
         if: steps.app-token.outcome == 'success'
-        uses: stella/.github/.github/actions/signed-commit@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/.github/actions/signed-commit@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           token: ${{ steps.app-token.outputs.token }}
           mode: refresh-pr

@@ -4,7 +4,10 @@ import { panic } from "better-result";
 import { parseStreamingXml, type XmlElement } from "@stll/docx-core/xml";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { readDownload } from "../core/evidence";
 import { apiGet } from "./api";
+import type { ApiOk } from "./route-mock";
+import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "./wait-budgets";
 
 type EntityFileField = {
   id: string;
@@ -23,6 +26,27 @@ export const readEntity = async (
     request,
     `/entities/${workspaceId}/entity/${entityId}`,
   );
+
+export const readDocumentHistory = async (
+  request: APIRequestContext,
+  entityPath: string,
+) => {
+  const history = await apiGet<
+    ApiOk<"v1/entities/:workspaceId/entity/:entityId/versions", "get">
+  >(request, `${entityPath}/versions`);
+  if (history.olderCursor !== null) {
+    return panic("Expected the complete document history on one page");
+  }
+  return history;
+};
+
+export const readDocumentVersionIds = async (
+  request: APIRequestContext,
+  entityPath: string,
+) => {
+  const history = await readDocumentHistory(request, entityPath);
+  return history.versions.map(({ id }) => id);
+};
 
 export const findFileFieldForProperty = (
   entity: EntityWithFields,
@@ -55,4 +79,32 @@ export const plainDocumentText = (xml: string) => {
     return children.map(text).join("");
   };
   return text(parsed.value);
+};
+
+export const readSavedTemplate = async (
+  request: APIRequestContext,
+  templateId: string,
+) => {
+  const saved = await apiGet<ApiOk<"v1/templates/:templateId", "get">>(
+    request,
+    `/templates/${templateId}`,
+  );
+  if (saved.id !== templateId) {
+    return panic("Saved template has a different id");
+  }
+  const bytes = await readDownload(async () => {
+    const response = await request.get(saved.download.downloadUrl, {
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
+    });
+    if (!response.ok()) {
+      return panic(
+        `Template download failed with status ${String(response.status())}`,
+      );
+    }
+    return response;
+  });
+  return {
+    fieldCount: saved.fieldCount,
+    text: plainDocumentText(await readDocumentXml(bytes)),
+  };
 };

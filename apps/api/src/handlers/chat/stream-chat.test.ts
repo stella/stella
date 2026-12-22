@@ -2631,6 +2631,8 @@ describe("native interrupt boundary persistence", () => {
       threadId: toSafeId<"chatThread">("44444444-4444-4444-8444-444444444444"),
       delegationDepth: 0,
       thirdPartyBoundary: { type: "raw" },
+      refRegistry: createChatRefRegistry(),
+      toolWorkspaceIds: [],
     });
     const spawnSubagents = applyChatToolPolicy(
       tools[SPAWN_SUBAGENTS_TOOL_NAME],

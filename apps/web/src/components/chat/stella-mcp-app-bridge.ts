@@ -13,7 +13,7 @@ import type {
 
 /**
  * The host half of the MCP Apps bridge for stella's own apps in chat. The
- * frame (`@mcp-ui/client`'s `AppRenderer`) speaks the protocol; these are the
+ * frame speaks the protocol; these are the
  * answers it gives: the call the app presents, the tool calls the app sends
  * back, and the links it opens.
  */
@@ -101,12 +101,17 @@ export const openStellaAppLink = (
 export const stellaAppHostContext = ({
   theme,
   locale,
+  toolName,
 }: {
+  toolName: string;
   theme: "light" | "dark";
   locale: string;
 }) => ({
   theme,
   locale,
+  toolInfo: {
+    tool: { name: toolName, inputSchema: { type: "object" as const } },
+  },
   displayMode: "inline" as const,
   availableDisplayModes: ["inline" as const],
 });

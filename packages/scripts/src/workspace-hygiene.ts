@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import {
@@ -11,6 +12,7 @@ import {
 } from "./api-typecheck-projects";
 import { childExitStatus } from "./child-exit-status";
 import { INSTALL_OWNED_IGNORED_GENERATED_OUTPUTS } from "./generated-files";
+import { locator } from "./syntax-tree";
 import { validateWorkspaceAppBoundaries } from "./workspace-app-boundaries";
 import type { AppBoundaryOptions } from "./workspace-app-boundaries";
 
@@ -124,13 +126,10 @@ const BABEL_TOOLCHAINS = [
  * The toolchain's versions live in the root package.json alone, so an update
  * edits one manifest. Hygiene holds each to an exact pin and to the oldest
  * major the repository is written against: oxlint.config.ts imports the API
- * of major 4 of the shared Oxlint config, and major 7 of oxlint-tsgolint is
- * the Go port that replaced the deprecated 0.x line.
+ * of major 4 of the shared Oxlint config. Bun runs the type-aware lint pass.
  */
 const TYPESCRIPT_TOOLCHAIN_PINS = [
   { field: "devDependencies", dependency: "@stll/oxlint-config", major: 4 },
-  { field: "devDependencies", dependency: "oxlint-tsgolint", major: 7 },
-  { field: "catalog", dependency: "oxlint", major: 1 },
 ] as const;
 // tsrs serves the TypeScript 7 compiler API; its major and minor are the
 // TypeScript 7 release it ports, with a tsrs counter on that release's beta or
@@ -454,7 +453,7 @@ const findResolvedPackageJson = (
     const candidate = path.join(
       cursor,
       "node_modules",
-      ...dependencyName.split("/"),
+      dependencyName,
       "package.json",
     );
     if (existsSync(candidate)) {
@@ -670,11 +669,13 @@ const validateTypeScriptToolchain = (rootDir: string): WorkspaceIssue[] => {
         !typecheck
           .split("&&")
           .some((command) =>
-            command.trim().startsWith("bun check --no-pretty --all --project="),
+            command
+              .trim()
+              .startsWith("bun check -i --no-pretty --all --project="),
           )
       ) {
         issues.push({
-          message: `scripts.typecheck must use bun check --no-pretty --all --project=<tsconfig>; found ${typecheck}`,
+          message: `scripts.typecheck must use bun check -i --no-pretty --all --project=<tsconfig>; found ${typecheck}`,
           path: relativePackagePath,
         });
       }
@@ -808,7 +809,7 @@ const findCssFiles = (directoryPath: string): string[] => {
         continue;
       }
 
-      cssFiles.push(...findCssFiles(path.join(directoryPath, entry.name)));
+      pushEach(cssFiles, findCssFiles(path.join(directoryPath, entry.name)));
       continue;
     }
 
@@ -819,9 +820,6 @@ const findCssFiles = (directoryPath: string): string[] => {
 
   return cssFiles;
 };
-
-const lineNumberForIndex = (content: string, index: number) =>
-  content.slice(0, index).split("\n").length;
 
 const stripCssComments = (content: string) =>
   content.replaceAll(CSS_COMMENT_PATTERN, (comment) =>
@@ -838,6 +836,7 @@ const validateCssImportOwnership = (
   for (const cssFilePath of findCssFiles(workspacePath)) {
     const content = stripCssComments(readFileSync(cssFilePath, "utf-8"));
 
+    const locate = locator(content);
     for (const match of content.matchAll(CSS_IMPORT_PATTERN)) {
       const specifier = match.groups?.["specifier"];
       if (!specifier) {
@@ -851,7 +850,7 @@ const validateCssImportOwnership = (
 
       issues.push({
         message: `CSS import ${specifier} resolves to package ${packageSpecifier}, but ${packageSpecifier} is not declared in this workspace package.json`,
-        path: `${relativeWorkspacePath}/${cssFilePath.slice(workspacePath.length + 1)}:${lineNumberForIndex(content, match.index)}`,
+        path: `${relativeWorkspacePath}/${cssFilePath.slice(workspacePath.length + 1)}:${locate(match.index).line}`,
       });
     }
   }
@@ -875,8 +874,9 @@ const findFiles = (
         continue;
       }
 
-      files.push(
-        ...findFiles(path.join(directoryPath, entry.name), shouldInclude),
+      pushEach(
+        files,
+        findFiles(path.join(directoryPath, entry.name), shouldInclude),
       );
       continue;
     }
@@ -939,12 +939,13 @@ const validateTurboInstallPins = (rootDir: string): WorkspaceIssue[] => {
 
   for (const filePath of findTurboInstallPinFiles(rootDir)) {
     const content = readFileSync(filePath, "utf-8");
+    const locate = locator(content);
     for (const match of content.matchAll(TURBO_INSTALL_PATTERN)) {
       // The pattern ends at the version, and `turbo@` is its only `@`.
       const installVersion = match[0].slice(match[0].lastIndexOf("@") + 1);
       issues.push({
         message: `turbo install version must derive from root package.json; found mirrored pin ${installVersion}`,
-        path: `${repoRelativePath(rootDir, filePath)}:${lineNumberForIndex(content, match.index)}`,
+        path: `${repoRelativePath(rootDir, filePath)}:${locate(match.index).line}`,
       });
     }
   }
@@ -1025,10 +1026,11 @@ const validateBunCwdRunForm = (rootDir: string): WorkspaceIssue[] =>
     .filter((filePath) => existsSync(filePath))
     .flatMap((filePath) => {
       const content = readFileSync(filePath, "utf-8");
+      const locate = locator(content);
       return [...content.matchAll(BUN_SPACED_CWD_RUN_PATTERN)].map((match) => ({
         message:
           "`bun --cwd <dir> run <script>` exits 0 without running the script; use `bun run --cwd <dir> <script>`",
-        path: `${repoRelativePath(rootDir, filePath)}:${lineNumberForIndex(content, match.index)}`,
+        path: `${repoRelativePath(rootDir, filePath)}:${locate(match.index).line}`,
       }));
     });
 
@@ -1119,7 +1121,7 @@ export const validateWorkspaceRoot = async (
         });
       }
 
-      issues.push(
+      pushEach(issues, [
         ...validateDeniedNpmDependencies(
           `${relativePath}/package.json`,
           readPackageJson(packageJsonPath),
@@ -1144,7 +1146,7 @@ export const validateWorkspaceRoot = async (
           `${relativePath}/package.json`,
           readPackageJson(packageJsonPath),
         ),
-      );
+      ]);
     }
   }
 

@@ -15,11 +15,11 @@ import { WORKSPACE_STATUSES } from "@stll/api-contract/workspace-status";
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
-import type { ApiError } from "@/state/api-request";
+import type { ApiError, PutIntent } from "@/state/api-request";
 
 /** One matter's own REST route, as the web's matter info reads it. */
 const matterPath = (matterId: string) =>
-  `/v1/workspaces/${encodeURIComponent(matterId)}`;
+  `/v1/workspaces/${encodeURIComponent(matterId)}` as const;
 
 type MatterRequest = {
   readonly fetch: Fetch;
@@ -205,7 +205,7 @@ export const addMatterMember = async ({
         body: { userId },
         fetch: request.fetch,
         method: "PUT",
-        path: `${matterPath(request.matterId)}/members`,
+        path: `${matterPath(request.matterId)}/members` as const,
         schema: emptySchema,
         source: request.source,
       }),
@@ -269,17 +269,17 @@ export const listMatterParties = async ({
   });
 
 /**
- * Links an address-book contact to the matter in `role`. `requestId` names
+ * Links an address-book contact to the matter in `role`. `intent` names
  * the write, so pressing again after a lost answer links it once.
  */
 export const addMatterParty = async ({
   contactId,
-  requestId,
+  intent,
   role,
   ...request
 }: MatterRequest & {
   readonly contactId: string;
-  readonly requestId: string;
+  readonly intent: PutIntent;
   readonly role: WorkspaceContactRole;
 }): Promise<Result<void, ApiError>> =>
   await Result.gen(async function* () {
@@ -287,9 +287,9 @@ export const addMatterParty = async ({
       requestApi({
         body: { contactId, role },
         fetch: request.fetch,
-        idempotencyKey: requestId,
+        intent,
         method: "PUT",
-        path: `${matterPath(request.matterId)}/contacts`,
+        path: `${matterPath(request.matterId)}/contacts` as const,
         schema: emptySchema,
         source: request.source,
       }),

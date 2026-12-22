@@ -51,6 +51,10 @@ const MUTATION_OWNERS = {
     replaceRowsTx: "replaceSettledDecisions",
     replaceSettledDecisions: "replaceSettledDecisions",
   },
+  "handlers/case-law/ingestion/pipeline/settled-decision-restorer.ts": {
+    restoreRowsTx: "restoreSettledDecisions",
+    restoreSettledDecisions: "restoreSettledDecisions",
+  },
   "handlers/case-law/ingestion/pipeline/settled-decision-writer.ts": {
     placeSettledRowsTx: "writeSettledDecisions",
     writeSettledDecisions: "writeSettledDecisions",

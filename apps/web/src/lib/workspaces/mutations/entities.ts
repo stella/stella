@@ -4,6 +4,8 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 import type { StoreApi } from "zustand";
 
+import { stellaToast } from "@stll/ui/toast";
+
 import type { InspectorTabsStore } from "@/components/inspector/inspector-store-types";
 import {
   closeInspectorTabsForEntities,
@@ -25,7 +27,12 @@ import {
   resourceMutation,
   useResourceMutation,
 } from "@/lib/workspace-realtime";
-import { invalidateDeletedEntityQueries } from "@/lib/workspaces/mutations/entities.logic";
+import type { DeleteEntitiesVars } from "@/lib/workspaces/mutations/entities.logic";
+import {
+  captureDeleteAttempt,
+  invalidateDeletedEntityQueries,
+  offerDeleteUndo,
+} from "@/lib/workspaces/mutations/entities.logic";
 
 type CreateEntitiesVars = {
   type: "manual-input";
@@ -63,16 +70,20 @@ export const useCreateEntities = () => {
   });
 };
 
-type DeleteEntitiesVars = {
-  workspaceId: string;
-  entityIds: string[];
-};
-
 export const useDeleteEntities = () => {
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
 
-  return useMutation({
+  const t = useTranslations();
+  const requestDelete = (selection: DeleteEntitiesVars): void => {
+    offerDeleteUndo(queryClient, selection, mutation.mutate);
+  };
+  const mutation = useMutation({
+    // An offline delete must not resume under a different account.
+    networkMode: "always",
+    retry: false,
+    onMutate: (selection: DeleteEntitiesVars) =>
+      captureDeleteAttempt(queryClient, selection),
     mutationFn: async ({ workspaceId, entityIds }: DeleteEntitiesVars) => {
       const response = await api
         .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
@@ -82,22 +93,44 @@ export const useDeleteEntities = () => {
 
       return unwrapApiResponse(response);
     },
-    onSuccess: async (_data, { workspaceId, entityIds }) => {
+    onSuccess: async (_data, { workspaceId, entityIds, name }, attempt) => {
+      if (!attempt.isCurrent()) {
+        return;
+      }
       closeInspectorTabsForEntities(entityIds);
+      stellaToast.add({
+        title:
+          name === null
+            ? t("common.deletedCount", { count: entityIds.length })
+            : t("workspaces.deletedItem", { name }),
+        type: "success",
+      });
       await invalidateDeletedEntityQueries({
         queryClient,
         workspaceId,
         entityIds,
       });
     },
-    onError: (error) => {
+    onError: (error, _selection, attempt): void => {
       analytics.captureError(error, {
         fingerprintKey: "useDeleteEntities:failure",
         scope: { type: "handler", handlerId: "useDeleteEntities:failure" },
       });
-      notifyUserError(error, getCoreTranslator()("errors.actionFailed"));
+      if (!attempt?.isCurrent()) {
+        return;
+      }
+      const onClick = attempt.retryAction(error, requestDelete);
+      notifyUserError(error, t("errors.failedToDeleteEntities"), {
+        action: onClick
+          ? {
+              label: t("common.retry"),
+              onClick,
+            }
+          : undefined,
+      });
     },
   });
+  return requestDelete;
 };
 
 type MoveEntityVars = {

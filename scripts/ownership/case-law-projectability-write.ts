@@ -18,6 +18,11 @@ export default {
           "A settled replacement writes rows that stay settled and projects them under the source lock its transaction took before the rows.",
       },
       {
+        path: "apps/api/src/handlers/case-law/ingestion/pipeline/settled-decision-restorer.ts",
+        reason:
+          "Restoring a replaced decision writes a row that stays settled and projects it under the source lock its transaction took before the rows.",
+      },
+      {
         path: "apps/api/src/handlers/case-law/erasure.ts",
         reason:
           "Erasure settles the scrubbed decision and projects it with the source lock it took before the rows, in the same transaction.",

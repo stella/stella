@@ -1,6 +1,7 @@
 import asicPreviewEndpoint from "@/api/handlers/files/asic";
 import { cadesPreviewEndpoint } from "@/api/handlers/files/cades";
 import dataBoxEndpoint from "@/api/handlers/files/data-box";
+import { documentMaskEndpoint } from "@/api/handlers/files/document-mask";
 import { eInvoicePreviewEndpoint } from "@/api/handlers/files/e-invoice";
 import emailReadingEndpoint from "@/api/handlers/files/email-reading";
 import { mailboxPreviewEndpoint } from "@/api/handlers/files/mailbox";
@@ -45,6 +46,7 @@ export const filesRoute = routes(
       GET: officeCitationEndpoint,
     },
     "/print-pdf/:fieldId": { GET: printPdfEndpoint },
+    "/document-mask/:fieldId": { GET: documentMaskEndpoint },
     "/stamped/:fieldId": { GET: stampedDownloadEndpoint },
     "/ocr-export/:fieldId": { GET: ocrExportEndpoint },
     "/document-properties/:fieldId": {

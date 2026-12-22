@@ -1,3 +1,4 @@
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
@@ -39,6 +40,7 @@ import type {
   SourceRawParts,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { listRisDocumentContentTypes } from "@stll/case-law-parsers/at-ris";
+import { pushEach } from "@stll/collections";
 
 import { isAdapterRecord as isRecord } from "./internal-helpers";
 
@@ -918,16 +920,17 @@ export const listAtRisSourceFields = (
   const data = isRecord(listing) ? listing["Data"] : undefined;
   const metadata = isRecord(data) ? data["Metadaten"] : undefined;
   if (isRecord(metadata)) {
-    names.push(
+    pushEach(names, [
       ...metadataGroupFields(metadata["Technisch"], "Technisch/"),
       ...metadataGroupFields(metadata["Allgemein"], "Allgemein/"),
-    );
+    ]);
     const judicial = metadata["Judikatur"];
     if (isRecord(judicial)) {
       for (const key of Object.keys(judicial)) {
         if (key === profile.application) {
-          names.push(
-            ...metadataGroupFields(
+          pushEach(
+            names,
+            metadataGroupFields(
               judicial[key],
               `Judikatur/${profile.application}/`,
             ),
@@ -939,12 +942,13 @@ export const listAtRisSourceFields = (
     }
   }
   if (isRecord(data)) {
-    names.push(...documentListFields(data["Dokumentliste"]));
+    pushEach(names, documentListFields(data["Dokumentliste"]));
   }
   const xml = parts[AT_RIS_PART.DOCUMENT_XML];
   if (xml !== undefined) {
-    names.push(
-      ...listRisDocumentContentTypes(xml).map(
+    pushEach(
+      names,
+      listRisDocumentContentTypes(xml).map(
         (contentType) => `${DOCUMENT_FIELD_PREFIX}${contentType}`,
       ),
     );

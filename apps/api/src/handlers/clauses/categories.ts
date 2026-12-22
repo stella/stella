@@ -9,6 +9,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
+import { withCategorySlot } from "@/api/lib/db/category-creation";
 import {
   isTreeParentGuardError,
   lockTree,
@@ -111,47 +112,14 @@ export const createCategoryHandler = async function* ({
   body,
   recordAuditEvent,
 }: CreateCategoryProps) {
-  const existingCount = yield* Result.await(
-    safeDb((tx) =>
-      tx.$count(
-        clauseCategories,
-        eq(clauseCategories.organizationId, organizationId),
-      ),
-    ),
-  );
-
-  if (existingCount >= LIMITS.clauseCategoriesCount) {
-    return Result.err(
-      new HandlerError({ status: 400, message: "Category limit reached" }),
-    );
-  }
-
-  const parentId = body.parentId;
-  if (parentId) {
-    const parent = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.clauseCategories.findFirst({
-          where: {
-            id: { eq: parentId },
-            organizationId: { eq: organizationId },
-          },
-          columns: { id: true },
-        }),
-      ),
-    );
-
-    if (!parent) {
-      return Result.err(
-        new HandlerError({
-          status: 404,
-          message: "Parent category not found",
-        }),
-      );
-    }
-  }
-
-  const inserted = yield* Result.await(
-    safeDb(async (tx) => {
+  return yield* withCategorySlot(
+    {
+      safeDb,
+      organizationId,
+      tree: "clauseCategories",
+      parentId: body.parentId,
+    },
+    async (tx) => {
       const [row] = await tx
         .insert(clauseCategories)
         .values({
@@ -170,33 +138,27 @@ export const createCategoryHandler = async function* ({
           createdAt: clauseCategories.createdAt,
         });
 
-      if (row) {
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.CREATE,
-          resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_CATEGORY,
-          resourceId: row.id,
-          changes: {
-            created: {
-              old: null,
-              new: {
-                name: row.name,
-                parentId: row.parentId,
-                description: row.description,
-              },
+      if (!row) {
+        return panic("Failed to create clause category");
+      }
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.CREATE,
+        resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_CATEGORY,
+        resourceId: row.id,
+        changes: {
+          created: {
+            old: null,
+            new: {
+              name: row.name,
+              parentId: row.parentId,
+              description: row.description,
             },
           },
-        });
-      }
-
+        },
+      });
       return row;
-    }),
+    },
   );
-
-  if (!inserted) {
-    panic("Failed to create clause category");
-  }
-
-  return Result.ok(inserted);
 };
 
 // ── Update ──────────────────────────────────────────
@@ -400,7 +362,7 @@ export const deleteCategoryHandler = async function* ({
           id: { eq: categoryId },
           organizationId: { eq: organizationId },
         },
-        columns: { id: true, name: true, parentId: true },
+        columns: { parentId: true },
       });
       if (!existing) {
         return Result.err(
@@ -424,26 +386,34 @@ export const deleteCategoryHandler = async function* ({
 
       // clauses.categoryId FK has onDelete: "set null", so
       // no manual nullification needed.
-      await tx
+      const [deleted] = await tx
         .delete(clauseCategories)
         .where(
           and(
             eq(clauseCategories.id, categoryId),
             eq(clauseCategories.organizationId, organizationId),
           ),
-        );
+        )
+        .returning({
+          id: clauseCategories.id,
+          name: clauseCategories.name,
+          parentId: clauseCategories.parentId,
+        });
+      if (!deleted || deleted.parentId !== existing.parentId) {
+        return panic("Clause category changed while holding the tree lock");
+      }
 
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.DELETE,
         resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_CATEGORY,
-        resourceId: categoryId,
+        resourceId: deleted.id,
         changes: {
           deleted: {
-            old: { name: existing.name, parentId: existing.parentId },
+            old: { name: deleted.name, parentId: deleted.parentId },
             new: null,
           },
         },
-        metadata: { reparentedChildrenTo: existing.parentId ?? null },
+        metadata: { reparentedChildrenTo: deleted.parentId },
       });
       return Result.ok(undefined);
     },

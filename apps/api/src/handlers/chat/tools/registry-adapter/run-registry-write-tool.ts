@@ -30,11 +30,15 @@ import { READER_ANNOTATION_TOOL_HANDLERS } from "@/api/mcp/reader-annotation-too
 import { RESEARCH_ADMIN_TOOL_HANDLERS } from "@/api/mcp/research-admin-tools";
 import { SITE_NOTES_TOOL_HANDLERS } from "@/api/mcp/site-notes-tools";
 import {
-  getStaticMcpToolDefinition,
+  getChatRegistryToolDefinition,
   getStaticMcpToolOutputContract,
 } from "@/api/mcp/static-tool-definitions";
 import { STELLA_TOOL_HANDLERS } from "@/api/mcp/stella-tools";
 import { TEMPLATE_TOOL_HANDLERS } from "@/api/mcp/template-tools";
+import {
+  chatToolCallEnvelope,
+  runToolHandlerCall,
+} from "@/api/mcp/tool-handler-call";
 import { runToolWithRealtime } from "@/api/mcp/tool-realtime";
 import type { McpToolHandler } from "@/api/mcp/tool-types";
 import {
@@ -85,6 +89,7 @@ export const REGISTRY_WRITE_TOOL_HANDLERS = {
   save_clause: KNOWLEDGE_TOOL_HANDLERS.save_clause,
   save_playbook: KNOWLEDGE_TOOL_HANDLERS.save_playbook,
   delete_clause: KNOWLEDGE_TOOL_HANDLERS.delete_clause,
+  run_document_review: KNOWLEDGE_TOOL_HANDLERS.run_document_review,
   run_playbook: KNOWLEDGE_TOOL_HANDLERS.run_playbook,
   create_reader_annotation:
     READER_ANNOTATION_TOOL_HANDLERS.create_reader_annotation,
@@ -195,7 +200,7 @@ export const runRegistryWriteTool = async (
     );
   }
   const staticDefinition =
-    getStaticMcpToolDefinition(toolName) ??
+    getChatRegistryToolDefinition(toolName) ??
     panic(`Write tool ${toolName} is missing from the static registry`);
   // The tool's declared account access, as its REST counterpart declares it.
   if (
@@ -363,14 +368,18 @@ export const runRegistryWriteTool = async (
     return Result.err(toRegistryChatToolError(needsMatter.error));
   }
 
-  const response = await runToolWithRealtime({
-    args: applyChatApprovalConfirmation({
-      args: normalized.value,
-      toolName,
-    }),
-    context: authorizedContext,
-    handler: REGISTRY_WRITE_TOOL_HANDLERS[toolName],
-    toolName,
+  const response = await runToolHandlerCall({
+    ...chatToolCallEnvelope(authorizedContext, toolName),
+    run: async () =>
+      await runToolWithRealtime({
+        args: applyChatApprovalConfirmation({
+          args: normalized.value,
+          toolName,
+        }),
+        context: authorizedContext,
+        handler: REGISTRY_WRITE_TOOL_HANDLERS[toolName],
+        toolName,
+      }),
   });
   const finished = await finalizeToolEgress({
     outputSchema:

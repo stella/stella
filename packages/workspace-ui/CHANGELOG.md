@@ -1,5 +1,59 @@
 # @stll/workspace-ui
 
+## 0.27.24
+
+### Patch Changes
+
+- Updated dependencies [[`5dded1a`](https://github.com/stella/stella/commit/5dded1a20594eaab95ad63eee2273f665ea36951)]:
+  - @stll/ui@0.125.0
+
+## 0.27.23
+
+### Patch Changes
+
+- [#11725](https://github.com/stella/stella/pull/11725) [`c28a4f0`](https://github.com/stella/stella/commit/c28a4f067429c28194b718def0f480ac9b369f2a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh fuzzy search, DOCX processing, link detection and icon dependencies. The UI packages now require @atlaskit/pragmatic-drag-and-drop 4.0.1 or later within version 4.
+- Updated dependencies [[`c28a4f0`](https://github.com/stella/stella/commit/c28a4f067429c28194b718def0f480ac9b369f2a)]:
+  - @stll/ui@0.124.2
+
+## 0.27.22
+
+### Patch Changes
+
+- [#11654](https://github.com/stella/stella/pull/11654) [`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build the ESM entry points and their TypeScript declarations with Bun 1.5.
+- Updated dependencies [[`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999)]:
+  - @stll/money@0.5.1
+  - @stll/calculations@0.1.8
+  - @stll/conditions@0.4.4
+  - @stll/ui@0.124.1
+
+## 0.27.21
+
+### Patch Changes
+
+- Updated dependencies [[`52f2ea8`](https://github.com/stella/stella/commit/52f2ea8d2efd5209055d3e49955dac263f42713d), [`c0a6c8f`](https://github.com/stella/stella/commit/c0a6c8fdb9e0c79c9e611c5ae083920ae4b6f186)]:
+  - @stll/ui@0.124.0
+
+## 0.27.20
+
+### Patch Changes
+
+- Updated dependencies [[`0f4b9ab`](https://github.com/stella/stella/commit/0f4b9ab16bc7e2e439f369d1fa8b129280f2aa8b)]:
+  - @stll/ui@0.123.0
+
+## 0.27.19
+
+### Patch Changes
+
+- Updated dependencies [[`d8a0864`](https://github.com/stella/stella/commit/d8a0864df63f12f1a86cae01eb4e73408519b372), [`fa7eb50`](https://github.com/stella/stella/commit/fa7eb5011643dd0117d4362038a11367e7264d1d)]:
+  - @stll/ui@0.122.0
+
+## 0.27.18
+
+### Patch Changes
+
+- Updated dependencies [[`333b930`](https://github.com/stella/stella/commit/333b930fb4044d8ac9c49c16648ce66c1da384d9)]:
+  - @stll/ui@0.121.0
+
 ## 0.27.17
 
 ### Patch Changes

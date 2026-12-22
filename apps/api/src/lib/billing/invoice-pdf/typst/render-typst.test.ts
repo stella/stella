@@ -1,13 +1,15 @@
-import { PDF, PdfArray, PdfDict, PdfName, PdfStream } from "@libpdf/core";
 import { afterAll, describe, expect, test } from "bun:test";
+import { inflateSync } from "node:zlib";
 import { encode } from "uqr";
 
 import { INVOICE_LAYOUTS } from "@stll/api-contract";
 import type { InvoiceLayout } from "@stll/api-contract";
 import { INVOICE_PDF_LABELS } from "@stll/invoicing";
+import { invoicePaymentState } from "@stll/invoicing/payment-amounts";
 import { cents } from "@stll/money";
 
-import { invoicePaymentState } from "@/api/lib/billing/invoice-payment-amounts";
+import { readDarklineProperties } from "@/api/lib/files/darkline-page-editor";
+import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 
 import { buildInvoicePaymentPayload } from "../render-helpers";
 import type { RenderInvoicePdfOptions } from "../render-helpers";
@@ -70,10 +72,10 @@ const renderInvoice = async (invoice: RenderInvoicePdfOptions) => {
   if (outcome.status !== "rendered") {
     throw new Error(outcome.diagnostics.join("\n"));
   }
-  const pdf = await PDF.load(outcome.pdf);
+  const pdf = await inspectPdfPages(outcome.pdf);
   return {
-    pdf,
-    pages: pdf.extractText().map(({ text }) => spaces(text)),
+    bytes: outcome.pdf,
+    pages: pdf.map(({ text }) => spaces(text)),
   };
 };
 const render = async (lineCount: number, layout: InvoiceLayout) =>
@@ -129,11 +131,8 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
       if (outcome.status !== "rendered") {
         throw new Error(outcome.diagnostics.join("\n"));
       }
-      const pdf = await PDF.load(outcome.pdf);
-      const text = pdf
-        .extractText()
-        .map(({ text: pageText }) => spaces(pageText))
-        .join("\n");
+      const pdf = await inspectPdfPages(outcome.pdf);
+      const text = pdf.map(({ text: pageText }) => spaces(pageText)).join("\n");
       // Matter headings print in small capitals.
       expect(text.indexOf("CONTRACT REVIEW")).toBeLessThan(
         text.indexOf("First consultation"),
@@ -229,8 +228,8 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
       const data = buildInvoiceTemplateData(
         invoiceFixture(60, layout),
       ).unwrap();
-      const { pdf, pages } = await render(60, layout);
-      expect(pdf.getPageCount()).toBeGreaterThan(2);
+      const { pages } = await render(60, layout);
+      expect(pages.length).toBeGreaterThan(2);
       const header = data.labels.description;
       const lineTotal = spaces(
         (data.lines.layout === "single"
@@ -245,7 +244,7 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
           header.toLocaleLowerCase("cs"),
         );
       }
-      const count = String(pdf.getPageCount());
+      const count = String(pages.length);
       expect(pages.at(-1)).toContain(
         `${data.labels.page} ${count} ${data.labels.pageOf} ${count}`,
       );
@@ -276,47 +275,35 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
     });
 
     test("writes PDF/A-3b identification, an sRGB output intent and the ISDOC attachment", async () => {
-      const { pdf } = await render(1, layout);
-      const resolve = (ref: Parameters<typeof pdf.getObject>[0]) =>
-        pdf.getObject(ref);
-      const catalog = pdf.getCatalog();
-
-      const metadata = catalog.get("Metadata", resolve);
-      expect(metadata).toBeInstanceOf(PdfStream);
-      const xmp = new TextDecoder().decode(
-        metadata instanceof PdfStream ? metadata.data : new Uint8Array(),
-      );
+      const { bytes } = await render(1, layout);
+      const serialized = Buffer.from(bytes).toString("latin1");
+      expect(serialized).toMatch(/\/Metadata\s+\d+ 0 R/u);
+      const xmp = new TextDecoder().decode(bytes);
       expect(xmp).toContain("<pdfaid:part>3</pdfaid:part>");
       expect(xmp).toContain("<pdfaid:conformance>B</pdfaid:conformance>");
       expect(xmp).toContain(`<pdf:Producer>${PDFA_PRODUCER}</pdf:Producer>`);
-      expect(pdf.getProducer()).toBe(PDFA_PRODUCER);
-      expect(pdf.getCreationDate()?.toISOString()).toBe(
-        CREATED_AT.toISOString(),
-      );
-
-      const intent = catalog.getArray("OutputIntents", resolve)?.at(0, resolve);
-      expect(intent).toBeInstanceOf(PdfDict);
-      expect(
-        intent instanceof PdfDict ? intent.getName("S")?.value : undefined,
-      ).toBe("GTS_PDFA1");
-
-      expect(
-        new TextDecoder().decode(
-          pdf.attachments.get(isdoc.name) ?? new Uint8Array(),
-        ),
-      ).toBe(DUMMY_ISDOC);
-      const associated = catalog.getArray("AF", resolve);
-      expect(associated).toBeInstanceOf(PdfArray);
-      const spec = associated?.at(0, resolve);
-      expect(spec).toBeInstanceOf(PdfDict);
-      if (spec instanceof PdfDict) {
-        expect(spec.getName("AFRelationship")?.value).toBe("Alternative");
-        const file = spec.getDict("EF", resolve)?.get("F", resolve);
-        expect(file).toBeInstanceOf(PdfStream);
-        if (file instanceof PdfStream) {
-          expect(file.get("Subtype")).toEqual(PdfName.of("application/xml"));
-        }
+      using info = await readDarklineProperties(bytes);
+      expect(info.producer).toBe(PDFA_PRODUCER);
+      expect(info.created).toBe("2026-09-30T08:00:00Z");
+      expect(serialized).toMatch(/\/OutputIntents\s*\[\s*\d+ 0 R/u);
+      expect(serialized).toMatch(/\/S\s*\/GTS_PDFA1/u);
+      expect(serialized).toMatch(/\/AF\s*\[\s*\d+ 0 R/u);
+      expect(serialized).toContain(`/F(${isdoc.name})`);
+      expect(serialized).toMatch(/\/AFRelationship\s*\/Alternative/u);
+      // The writer stores the associated XML in one Flate stream.
+      const attachment =
+        /\/Type\/EmbeddedFile\/Subtype\/application#2Fxml[^\n]*\/Filter\/FlateDecode\/Length (\d+)>>\nstream\n/u.exec(
+          serialized,
+        );
+      if (!attachment) {
+        throw new TypeError("Expected the embedded ISDOC stream");
       }
+      const start = attachment.index + attachment[0].length;
+      expect(
+        inflateSync(
+          bytes.subarray(start, start + Number(attachment[1])),
+        ).toString(),
+      ).toBe(DUMMY_ISDOC);
     });
   });
 
@@ -388,11 +375,8 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
       if (result.status !== "rendered") {
         throw new TypeError(result.diagnostics.join("\n"));
       }
-      const pdf = await PDF.load(result.pdf);
-      const printed = pdf
-        .extractText()
-        .map(({ text }) => spaces(text))
-        .join("\n");
+      const pdf = await inspectPdfPages(result.pdf);
+      const printed = pdf.map(({ text }) => spaces(text)).join("\n");
       const labels = INVOICE_PDF_LABELS[input.invoice.language];
       for (const demand of [
         labels.amountDue,
@@ -437,8 +421,7 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
         if (outcome.status !== "rendered") {
           throw new Error(outcome.diagnostics.join("\n"));
         }
-        const text = (await PDF.load(outcome.pdf))
-          .extractText()
+        const text = (await inspectPdfPages(outcome.pdf))
           .map((page) => page.text)
           .join("\n");
         expect(text).toContain("Prenesenie daňovej povinnosti.");
@@ -477,8 +460,7 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
       if (outcome.status !== "rendered") {
         throw new Error(outcome.diagnostics.join("\n"));
       }
-      const text = (await PDF.load(outcome.pdf))
-        .extractText()
+      const text = (await inspectPdfPages(outcome.pdf))
         .map((page) => page.text)
         .join("\n");
       expect(text).toContain("Dodanie je oslobodené od dane.");
@@ -532,11 +514,8 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
     if (outcome.status !== "rendered") {
       throw new Error(outcome.diagnostics.join("\n"));
     }
-    const pdf = await PDF.load(outcome.pdf);
-    return pdf
-      .extractText()
-      .map(({ text }) => spaces(text))
-      .join("\n");
+    const pdf = await inspectPdfPages(outcome.pdf);
+    return pdf.map(({ text }) => spaces(text)).join("\n");
   };
 
   const nonPayerFixture = () => {

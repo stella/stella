@@ -145,9 +145,63 @@ export type InvoiceLineDraft = LineVat & {
   billingPurpose: (typeof invoiceLines.$inferSelect)["billingPurpose"];
   timeEntryId: SafeId<"timeEntry"> | null;
   expenseId: SafeId<"expense"> | null;
-  /** The original line a `credited_line` credits in full; null otherwise. */
-  creditedLineId: SafeId<"invoiceLine"> | null;
+  credit: { type: LineCredit["type"]; lineId: SafeId<"invoiceLine"> } | null;
   recordedDescription?: string;
+};
+
+type RecordedLineColumns = Pick<
+  typeof invoiceLines.$inferSelect,
+  | "recordedDescription"
+  | "recordedQuantity"
+  | "recordedUnit"
+  | "recordedUnitPrice"
+  | "recordedNetAmount"
+  | "description"
+  | "quantity"
+  | "unit"
+  | "unitPrice"
+  | "netAmount"
+>;
+
+export const recordedLineValues = (line: RecordedLineColumns) => ({
+  recordedDescription: line.recordedDescription ?? line.description,
+  recordedQuantity: line.recordedQuantity ?? line.quantity,
+  recordedUnit:
+    line.recordedDescription === null ? line.unit : line.recordedUnit,
+  recordedUnitPrice: line.recordedUnitPrice ?? line.unitPrice,
+  recordedNetAmount: line.recordedNetAmount ?? cents(Math.abs(line.netAmount)),
+});
+
+type CreditColumns = Pick<
+  typeof invoiceLines.$inferSelect,
+  "creditedLineId" | "amountCreditedLineId"
+>;
+
+export const storedLineCredit = ({
+  creditedLineId,
+  amountCreditedLineId,
+}: CreditColumns): InvoiceLineDraft["credit"] => {
+  if (creditedLineId !== null) {
+    return { type: "full", lineId: creditedLineId };
+  }
+  return amountCreditedLineId === null
+    ? null
+    : { type: "amount", lineId: amountCreditedLineId };
+};
+
+const creditColumns = (credit: InvoiceLineDraft["credit"]): CreditColumns => {
+  if (credit === null) {
+    return { creditedLineId: null, amountCreditedLineId: null };
+  }
+  switch (credit.type) {
+    case "full":
+      return { creditedLineId: credit.lineId, amountCreditedLineId: null };
+    case "amount":
+      return { creditedLineId: null, amountCreditedLineId: credit.lineId };
+    default:
+      credit.type satisfies never;
+      return panic("Unknown credit line kind");
+  }
 };
 
 type PricedLine = InvoiceLineDraft & {
@@ -210,7 +264,7 @@ export const timeEntryLineDraft = (
   billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
   timeEntryId: entry.id,
   expenseId: null,
-  creditedLineId: null,
+  credit: null,
 });
 
 type ExpenseForLine = {
@@ -249,7 +303,7 @@ export const expenseLineDraft = (
     billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
     timeEntryId: null,
     expenseId: expense.id,
-    creditedLineId: null,
+    credit: null,
   };
 };
 
@@ -310,7 +364,7 @@ export const manualLineDraft = (
     billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
     timeEntryId: null,
     expenseId: null,
-    creditedLineId: null,
+    credit: null,
   });
 };
 
@@ -354,7 +408,7 @@ export const creditLineDraft = (
         billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
         timeEntryId: null,
         expenseId: null,
-        creditedLineId: original.id,
+        credit: { type: credit.type, lineId: original.id },
       };
     case "amount":
       return {
@@ -368,7 +422,7 @@ export const creditLineDraft = (
         billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
         timeEntryId: null,
         expenseId: null,
-        creditedLineId: null,
+        credit: { type: credit.type, lineId: original.id },
       };
     default:
       credit satisfies never;
@@ -602,7 +656,7 @@ export const insertInvoiceLines = async (
         billingPurpose: line.billingPurpose,
         timeEntryId: line.timeEntryId,
         expenseId: line.expenseId,
-        creditedLineId: line.creditedLineId,
+        ...creditColumns(line.credit),
       })),
     )
     .returning({
@@ -1031,7 +1085,9 @@ export const readInvoiceTotals = (invoice: InvoiceForReadTotals) =>
  */
 export const recalculateInvoiceTotals = async (
   tx: Transaction,
-  scope: Omit<InvoiceScope, "organizationId">,
+  scope: Omit<InvoiceScope, "organizationId"> & {
+    lineChange?: "changed" | "unchanged";
+  },
   now: Date,
   recordAuditEvent: AuditRecorder,
 ): Promise<Result<InvoiceTotals, HandlerError>> => {
@@ -1163,10 +1219,6 @@ export const recalculateInvoiceTotals = async (
     vatAmount: totals.vatAmountMinor,
     totalAmount: totals.grossAmountMinor,
   };
-  await tx
-    .update(invoices)
-    .set({ ...next, updatedAt: now })
-    .where(invoiceScope);
   const changeEntries = new Map<string, { old: unknown; new: unknown }>();
   for (const field of ["netAmount", "vatAmount", "totalAmount"] as const) {
     const old = stored[field] ?? null;
@@ -1174,6 +1226,15 @@ export const recalculateInvoiceTotals = async (
       changeEntries.set(field, { old, new: next[field] });
     }
   }
+  // Replays still validate the whole draft and repair stale totals. Keep the
+  // invoice edit time when neither the line nor its aggregate changed.
+  if (scope.lineChange === "unchanged" && changeEntries.size === 0) {
+    return Result.ok(totals);
+  }
+  await tx
+    .update(invoices)
+    .set({ ...next, updatedAt: now })
+    .where(invoiceScope);
   const changes: FieldDiffs = Object.fromEntries(changeEntries);
   if (changeEntries.size > 0) {
     await recordAuditEvent(tx, {
@@ -1224,6 +1285,8 @@ const INVOICE_LINE_OMITTED_COLUMNS = [
   "invoiceId",
   // The credit link is read where it is shown: the invoice detail.
   "creditedLineId",
+  // Internal reservation for amount credits. Only full credits release work.
+  "amountCreditedLineId",
   "createdAt",
   "updatedAt",
 ] as const satisfies readonly (keyof typeof invoiceLines.$inferSelect)[];

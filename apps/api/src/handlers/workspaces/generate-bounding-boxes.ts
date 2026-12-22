@@ -2,6 +2,8 @@ import { Result } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
 import { justifications } from "@/api/db/schema";
 import type { BoundingBox } from "@/api/db/schema-validators";
 import { workspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -92,6 +94,7 @@ const generateBoundingBoxes = createSafeHandler(
     }
 
     const preparedData = preparedDataResult.value;
+    using pdf = preparedData.pdf;
 
     // Same rule as chat: an organization's own key answers for real.
     const generateFn = mockAnswersForOrganization(orgAIConfig)
@@ -114,7 +117,7 @@ const generateBoundingBoxes = createSafeHandler(
         promptCachingEnabled,
         workspaceId,
         data: {
-          pdf: preparedData.pdf,
+          pdf,
           pageNumber,
           prompt: preparedData.prompt,
           fieldContent: preparedData.fieldContent,
@@ -146,7 +149,7 @@ const generateBoundingBoxes = createSafeHandler(
         );
       }
 
-      boxes.push(...pageBoxesResult.value);
+      pushEach(boxes, pageBoxesResult.value);
     }
 
     yield* Result.await(

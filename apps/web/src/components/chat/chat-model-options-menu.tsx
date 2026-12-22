@@ -41,10 +41,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
-import {
-  PROVIDER_LABELS,
-  type ProviderValue,
-} from "@/components/ai-config-role-models.logic";
+import type { ProviderValue } from "@/components/ai-config-role-models.logic";
 import { AIProviderIcon } from "@/components/ai-provider-icons";
 import {
   EFFORT_LABEL_KEY,
@@ -72,6 +69,7 @@ import {
   useFocusSearchOnOpen,
 } from "@/components/chat/composer-submenu-search";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { useProviderLabel } from "@/components/use-provider-label";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
   localRunnersOptions,
@@ -642,6 +640,7 @@ const ModelOptionRow = ({
   tradeoff: ModelTradeoff | null;
 }) => {
   const t = useTranslations();
+  const providerLabel = useProviderLabel();
   const displayedEffort = selected ? selectedReasoningEffort : null;
   const routedProviderDiffers = option.provider !== option.iconProvider;
 
@@ -673,7 +672,7 @@ const ModelOptionRow = ({
             {routedProviderDiffers && (
               <span className="text-muted-foreground text-2xs">
                 {t("chat.modelSelector.viaProvider", {
-                  provider: PROVIDER_LABELS[option.provider],
+                  provider: providerLabel(option.provider),
                 })}
               </span>
             )}

@@ -1,5 +1,11 @@
 import * as v from "valibot";
 
+export {
+  AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
+  AI_CLIENT_SETTINGS_REFUSAL_CODE,
+  type AiClientSettingsRefusalCode,
+} from "./ai-client-access-codes";
+
 /**
  * Who in an organization may connect an AI assistant to the organization's
  * data: Claude, ChatGPT, Claude Code, Codex, the stella CLI, any other app
@@ -24,13 +30,6 @@ export type OrganizationAiClientAccessMode =
 export const DEFAULT_ORGANIZATION_AI_CLIENT_ACCESS_MODE =
   "all_members" satisfies OrganizationAiClientAccessMode;
 
-/**
- * The error code a refused AI assistant receives: at consent, at the token
- * endpoint, and on every MCP request. Only this organization refuses; the
- * member's own sign-in and other organizations are unaffected.
- */
-export const AI_CLIENT_ACCESS_NOT_ALLOWED_CODE = "ai_client_access_not_allowed";
-
 /** What a refused member is told to do next, wherever the refusal reaches them. */
 export const AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE =
   "Your organization lets only selected members connect AI assistants to its data. Ask an owner or admin of the organization to allow you under Settings, Organization, Members in stella, then connect again.";
@@ -52,19 +51,6 @@ export const AI_CLIENT_ACCESS_STATUS = {
 } as const;
 export type AiClientAccessStatus =
   (typeof AI_CLIENT_ACCESS_STATUS)[keyof typeof AI_CLIENT_ACCESS_STATUS];
-
-/** Refusals of the settings writes, for clients and agents to branch on. */
-export const AI_CLIENT_SETTINGS_REFUSAL_CODE = {
-  /** The member is not in this organization. */
-  memberNotFound: "ai_client_access_member_not_found",
-  /**
-   * The administrator no longer holds the permission the change needs: their
-   * role changed while the request was on its way.
-   */
-  actorNotPermitted: "ai_client_access_actor_not_permitted",
-} as const;
-export type AiClientSettingsRefusalCode =
-  (typeof AI_CLIENT_SETTINGS_REFUSAL_CODE)[keyof typeof AI_CLIENT_SETTINGS_REFUSAL_CODE];
 
 export const updateOrganizationAiClientPolicyBodySchema =
   /* @__PURE__ */ v.strictObject({

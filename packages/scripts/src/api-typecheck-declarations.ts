@@ -12,6 +12,7 @@ import path from "node:path";
 import { API, formatDiagnosticsWithColorAndContext } from "tsrs/async";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import {
@@ -379,7 +380,7 @@ export const emitApiTypecheckDeclarations = async (project: string) => {
           outputCharacters,
           diagnostics: result.diagnostics.length,
         });
-        diagnostics.push(...result.diagnostics);
+        pushEach(diagnostics, result.diagnostics);
       }
       if (diagnostics.length > 0) {
         return { diagnostics, files: [...emitted] };

@@ -1,5 +1,4 @@
 import { panic, Result } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import { type CoordinationKey, coordinationKey } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
@@ -10,6 +9,7 @@ import type {
   AdmissionRedisClient,
   AdmissionRedisReady,
 } from "@/api/lib/admission-redis";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import type { SafeId } from "@/api/lib/branded-types";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import {
@@ -212,7 +212,9 @@ type AdmissionScope = {
   queuedIdentity: AdmittedActionIdentity | undefined;
 };
 
-const admissionScope = new AsyncLocalStorage<AdmissionScope>();
+const admissionScope = contextStore<AdmissionScope>(
+  "rate-limit.action-admission",
+);
 
 type AdmissionExecutorOptions = {
   keys: AdmissionKeys;
@@ -832,6 +834,7 @@ const createPeriodReservationScope = ({
   let reservation:
     | {
         identity: AdmittedActionIdentity;
+        // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one admission's own phase reservation: only that admission's steps share it, so the budget is charged once
         result: Promise<Result<void, ActionAdmissionError>>;
       }
     | undefined =

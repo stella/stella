@@ -24,6 +24,7 @@ import {
   countryLabel,
   defaultCaseLawCountry,
   listDecisions,
+  readNextDecisions,
 } from "@/state/case-law";
 import type { CaseLawCountry, DecisionsPage } from "@/state/case-law";
 import { useAppColors } from "@/theme";
@@ -159,13 +160,11 @@ const DecisionTimeline = ({
       return;
     }
     setMore("loading");
-    const next = await listDecisions({
-      country,
+    const next = await readNextDecisions(
       cursor,
-      fetch,
-      query,
-      serverUrl,
-    });
+      async (at) =>
+        await listDecisions({ country, cursor: at, fetch, query, serverUrl }),
+    );
     if (Result.isOk(next)) {
       setDecisions((loaded) =>
         appendDecisionsPage(loaded, next.value.decisions),
@@ -187,7 +186,7 @@ const DecisionTimeline = ({
       keyboardDismissMode="on-drag"
       ListEmptyComponent={
         failure === undefined ? (
-          <EmptyCard description={t("noResultsHint")} title={t("noResults")} />
+          <NoDecisions nextCursor={cursor} />
         ) : (
           <LoadFailedCard
             error={failure}
@@ -248,4 +247,12 @@ const DecisionTimeline = ({
       renderItem={({ item }) => <DecisionRow decision={item} />}
     />
   );
+};
+
+/** An empty page with a next one is not an empty list; the end reader loads on past it. */
+const NoDecisions = ({ nextCursor }: { nextCursor: string | null }) => {
+  const t = useTranslations("law");
+  return nextCursor === null ? (
+    <EmptyCard description={t("noResultsHint")} title={t("noResults")} />
+  ) : null;
 };

@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { MarkdownHybridEditor } from "@stll/markdown-editor";
 import { isKnownBinaryResourcePath } from "@stll/skills/format";
+import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { useLatestCallback } from "@stll/ui/effects";
 import { PencilIcon, SaveIcon, XIcon } from "@stll/ui/icons";
@@ -25,6 +26,7 @@ import {
   toStoredMarkdown,
 } from "@/components/skill-body-markdown";
 import Tooltip from "@/components/tooltip";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isMarkdownFile } from "@/lib/consts";
@@ -85,7 +87,16 @@ export const SkillResourcePanel = ({
   tab.origin === BUILT_IN_SKILL_ORIGIN ? (
     <BuiltInSkillResourcePanel onClose={onClose} tab={tab} />
   ) : (
-    <InstalledSkillResourcePanel onClose={onClose} tab={tab} />
+    <InstalledSkillResourcePanel
+      key={JSON.stringify([
+        tab.skillId,
+        tab.id,
+        tab.target,
+        tab.editorGeneration,
+      ])}
+      onClose={onClose}
+      tab={tab}
+    />
   );
 
 type SkillResourceTabMatterProps = {
@@ -174,6 +185,107 @@ const useSavedFile = () => {
   };
   return { user, saved };
 };
+type RawResourceDraft = {
+  content: string;
+  base: string;
+  expectedUpdatedAt: string | undefined;
+};
+
+const useRawResourceDraft = (
+  tab: InstalledSkillResourceTab,
+  matchingDetailVersion: string | undefined,
+  saved: ReturnType<typeof useSavedFile>["saved"],
+) => {
+  const t = useTranslations();
+  // Every edit has a distinct identity, even when the user types A → B → A.
+  // Refreshes may update the preview but cannot replace a live draft's base.
+  const [rawDraft, setRawDraft] = useState<RawResourceDraft | null>(null);
+  const { pending: saving, run } = useSingleFlight();
+
+  const save = async () => {
+    if (saving || rawDraft === null) {
+      return;
+    }
+    // A sibling file write advances the skill revision. Rebase only over
+    // an exact copy of our original text, and never regress on a stale read.
+    let version = rawDraft.expectedUpdatedAt;
+    if (tab.content === rawDraft.base) {
+      for (const candidate of [tab.updatedAt, matchingDetailVersion]) {
+        if (
+          candidate &&
+          (!version || Temporal.Instant.compare(candidate, version) > 0)
+        ) {
+          version = candidate;
+        }
+      }
+    }
+    if (!version) {
+      notifyUserProblem("expected", t("errors.apiCodes.versionConflict"));
+      return;
+    }
+    const nextContent = rawDraft.content;
+    const skill = api.skills({ skillId: toSafeId<"agentSkill">(tab.skillId) });
+    // The SKILL.md body lives on the skill row; companion files are separate
+    // resource rows. Same panel, two save endpoints.
+    const response =
+      tab.target === "body"
+        ? await skill.patch({ body: nextContent, expectedUpdatedAt: version })
+        : await skill.resources.patch({
+            path: tab.resourcePath,
+            content: nextContent,
+            expectedUpdatedAt: version,
+          });
+    if (response.error) {
+      const error = toAPIError(response.error);
+      notifyUserError(error, t("common.unexpectedError"), {
+        description: error.message,
+      });
+      return;
+    }
+    const updatedAt = response.data.updatedAt;
+    // A replacement may reuse the same tab id while the PATCH is pending.
+    const currentTab = useInspectorTabsStore
+      .getState()
+      .tabs.find((item) => item.id === tab.id);
+    if (
+      currentTab?.type !== "skill-resource" ||
+      currentTab.skillId !== tab.skillId ||
+      currentTab.target !== tab.target ||
+      currentTab.editorGeneration !== tab.editorGeneration
+    ) {
+      return;
+    }
+    // A refetch of this owner can arrive before its PATCH. Advance the text
+    // and version together unless an even newer revision already arrived.
+    if (
+      currentTab.updatedAt &&
+      Temporal.Instant.compare(currentTab.updatedAt, updatedAt) > 0
+    ) {
+      notifyUserProblem("expected", t("errors.apiCodes.versionConflict"));
+      return;
+    }
+    useInspectorTabsStore
+      .getState()
+      .updateSkillResourceTabContent(tab.id, nextContent, updatedAt);
+    saved(tab.skillId, tab.target, version, updatedAt);
+    setRawDraft((current) =>
+      current === rawDraft || current === null
+        ? null
+        : {
+            content: current.content,
+            base: nextContent,
+            expectedUpdatedAt: updatedAt,
+          },
+    );
+    stellaToast.add({
+      title: t("common.save"),
+      type: "success",
+    });
+  };
+
+  return { rawDraft, setRawDraft, saving, save: async () => await run(save) };
+};
+
 const InstalledSkillResourcePanel = ({
   tab,
   onClose,
@@ -213,67 +325,20 @@ const InstalledSkillResourcePanel = ({
   // Other text files keep the raw editor below.
   const useHybridEditor = renderMode === "markdown" && isEditable;
 
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(tab.content);
+  const { rawDraft, setRawDraft, saving, save } = useRawResourceDraft(
+    tab,
+    source === tab.content ? data?.updatedAt : undefined,
+    saved,
+  );
+  const editing = rawDraft !== null;
+  const draft = rawDraft?.content ?? tab.content;
   const editor = useSkillFileBuffer(
     tab.skillId,
     tab.target === "resource" ? tab.resourcePath : "",
-    editing ? draft : tab.content,
+    draft,
   );
-  const [saving, setSaving] = useState(false);
-
-  // Reset the editor when the underlying tab identity or server content
-  // changes (a key-reset belongs on the parent panel, outside this batch).
-  // Adjusting state during render avoids the extra commit + cascading render.
-  const tabSyncKey = `${tab.id}\0${tab.content}`;
-  const [prevTabSyncKey, setPrevTabSyncKey] = useState(tabSyncKey);
-  if (prevTabSyncKey !== tabSyncKey) {
-    setPrevTabSyncKey(tabSyncKey);
-    setEditing(false);
-    setDraft(tab.content);
-  }
-
-  const save = async () => {
-    if (saving) {
-      return;
-    }
-    if (!expectedUpdatedAt) {
-      notifyUserProblem("expected", t("errors.apiCodes.versionConflict"));
-      return;
-    }
-    setSaving(true);
-    const nextContent = draft;
-    const skill = api.skills({ skillId: toSafeId<"agentSkill">(tab.skillId) });
-    // The SKILL.md body lives on the skill row; companion files are separate
-    // resource rows. Same panel, two save endpoints.
-    const response =
-      tab.target === "body"
-        ? await skill.patch({ body: nextContent, expectedUpdatedAt })
-        : await skill.resources.patch({
-            path: tab.resourcePath,
-            content: nextContent,
-            expectedUpdatedAt,
-          });
-    setSaving(false);
-    if (response.error) {
-      const error = toAPIError(response.error);
-      notifyUserError(error, t("common.unexpectedError"), {
-        description: error.message,
-      });
-      return;
-    }
-    saved(tab.skillId, tab.target, expectedUpdatedAt, response.data.updatedAt);
-    updateSkillResourceTabContent(tab.id, nextContent, response.data.updatedAt);
-    setEditing(false);
-    stellaToast.add({
-      title: t("common.save"),
-      type: "success",
-    });
-  };
-
   const cancelEdit = () => {
-    setDraft(tab.content);
-    setEditing(false);
+    setRawDraft(null);
   };
 
   // Keep the tab snapshot for the whole batch: a save can outlive a tab switch.
@@ -368,7 +433,9 @@ const InstalledSkillResourcePanel = ({
           draft={draft}
           editing={editing}
           editLabel={t("common.edit")}
-          onDraftChange={setDraft}
+          onDraftChange={(content) =>
+            setRawDraft((current) => current && { ...current, content })
+          }
           pdfPlaceholder={t("knowledge.agentSkills.pdfPreviewSoon")}
           renderMode={renderMode}
         />
@@ -426,7 +493,7 @@ const InstalledSkillResourcePanel = ({
                           </Button>
                           <Button
                             aria-label={t("common.save")}
-                            disabled={saving || draft === tab.content}
+                            disabled={saving || draft === rawDraft.base}
                             disabledReason={
                               saving
                                 ? t("common.saving")
@@ -445,8 +512,11 @@ const InstalledSkillResourcePanel = ({
                         <Button
                           aria-label={t("common.edit")}
                           onClick={() => {
-                            setDraft(tab.content);
-                            setEditing(true);
+                            setRawDraft({
+                              content: tab.content,
+                              base: tab.content,
+                              expectedUpdatedAt,
+                            });
                           }}
                           size="xs"
                           variant="ghost"

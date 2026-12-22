@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { sourceLineNumber } from "./source-line-number.ts";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 class WorkflowShellInvariantError extends Error {
@@ -19,7 +20,7 @@ const record = (value: unknown): value is Record<string, unknown> =>
 
 const lineOf = (source: string, needle: string): number => {
   const index = source.indexOf(needle);
-  return index === -1 ? 1 : source.slice(0, index).split("\n").length;
+  return index === -1 ? 1 : sourceLineNumber(source, index);
 };
 
 type RunDefaults = {

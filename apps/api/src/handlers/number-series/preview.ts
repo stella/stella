@@ -1,15 +1,17 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { renderMatterReference } from "@stll/api-contract";
 import { API_CALENDAR_DATE_CHECK } from "@stll/api-contract/api-date";
+import { nextNumberSequence } from "@stll/api-contract/number-sequence";
 
 import { numberSeriesAllocations, numberSeriesCounters } from "@/api/db/schema";
 import { numberSeriesParams } from "@/api/handlers/number-series/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { toNumberPatternScopeKey } from "@/api/lib/billing/number-pattern";
+import { numberSeriesExhausted } from "@/api/lib/billing/number-series";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
@@ -59,7 +61,7 @@ export default createSafeRootHandler(
           },
         });
         if (!series) {
-          return null;
+          return { status: "not_found" } as const;
         }
         const periodKey = toNumberPatternScopeKey({
           pattern: series.pattern,
@@ -80,11 +82,15 @@ export default createSafeRootHandler(
             ),
           )
           .limit(1);
+        const seq = nextNumberSequence(counter.at(0)?.lastValue ?? 0);
+        if (seq === null) {
+          return { status: "exhausted" } as const;
+        }
         const number = renderMatterReference({
           now: issuedAt,
           pattern: series.pattern,
           padding: series.padding,
-          seq: (counter.at(0)?.lastValue ?? 0) + 1,
+          seq,
           timeZone: "UTC",
         });
         const existing = await tx
@@ -102,18 +108,28 @@ export default createSafeRootHandler(
           )
           .limit(1);
         return {
-          seriesId: series.id,
-          number,
-          availability:
-            existing.length === 0 ? "available" : "already_allocated",
+          status: "preview" as const,
+          value: {
+            seriesId: series.id,
+            number,
+            availability:
+              existing.length === 0 ? "available" : "already_allocated",
+          },
         };
       }),
     );
-    if (!preview) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Number series not found" }),
-      );
+    switch (preview.status) {
+      case "not_found":
+        return Result.err(
+          new HandlerError({ status: 404, message: "Number series not found" }),
+        );
+      case "exhausted":
+        return Result.err(numberSeriesExhausted());
+      case "preview":
+        return Result.ok(preview.value);
+      default:
+        preview satisfies never;
+        return panic("Unhandled number series preview status");
     }
-    return Result.ok(preview);
   },
 );

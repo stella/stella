@@ -63,6 +63,7 @@ export const WRITE_TOOL_REALTIME = {
   save_clause: NO_ROUTE_REALTIME,
   save_playbook: NO_ROUTE_REALTIME,
   delete_clause: NO_ROUTE_REALTIME,
+  run_document_review: NO_ROUTE_REALTIME,
   run_playbook: [playbookRunRealtimeUpdates],
   create_reader_annotation: NO_ROUTE_REALTIME,
   update_reader_annotation: NO_ROUTE_REALTIME,

@@ -1,14 +1,20 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { deferred, settledWithin } from "@stll/test-kit";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import { auditLogs, flowDefinitions, schedulerJobs } from "@/api/db/schema";
-import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
+import {
+  auditLogs,
+  flowDefinitions,
+  schedulerJobs,
+  workspaceMembers,
+  workspaces,
+} from "@/api/db/schema";
+import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import { HttpStatusResponse } from "@/api/http/status";
 import { AUDIT_ACTION, createAuditRecorder } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -18,6 +24,7 @@ import {
   FLOW_RUN_TASK,
   flowScheduleJobId,
 } from "@/api/lib/scheduler/flow-schedule-identity";
+import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type {
   GatedTestClientScope,
@@ -35,9 +42,12 @@ import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-del
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 import { writeScalingViolations } from "@/api/tests/read-scaling/measurement";
 
+import createFlowDefinition from "./create";
 import getFlowDefinition from "./get";
-import { updateFlowDefinitionBodySchema } from "./schema";
-import type { flowDefinitionBodySchema } from "./schema";
+import {
+  flowDefinitionBodySchema,
+  updateFlowDefinitionBodySchema,
+} from "./schema";
 import updateFlowDefinition from "./update";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -92,18 +102,23 @@ if (!runPostgres || !databaseUrl) {
           email: `${userId}@example.test`,
           emailVerified: true,
         });
+        const createdAt = new Date("2026-01-01T00:00:00.000Z");
         await db.insert(organization).values({
           id: organizationId,
           name: "Workflow editing",
           slug: organizationId,
-          createdAt: new Date("2026-01-01T00:00:00.000Z"),
+          createdAt,
+        });
+        await recordNewOrganizationAccessState(db, {
+          organizationId,
+          now: createdAt,
         });
         await db.insert(member).values({
           id: mintAuthProviderIdValue(),
           organizationId,
           userId,
           role: "owner",
-          createdAt: new Date("2026-01-01T00:00:00.000Z"),
+          createdAt,
         });
         await db.insert(flowDefinitions).values({
           id,
@@ -182,6 +197,199 @@ if (!runPostgres || !databaseUrl) {
       }
     });
   };
+
+  test("a scheduled workflow receipt repairs its job only while access remains", async () => {
+    await withFixture(async ({ db, organizationId, userId, audit }) => {
+      const workspaceId = createSafeId<"workspace">();
+      await db.insert(workspaces).values({
+        id: workspaceId,
+        organizationId,
+        name: "Workflow target",
+        reference: workspaceId,
+      });
+      await db.insert(workspaceMembers).values({ workspaceId, userId });
+      const body = v.parse(flowDefinitionBodySchema, {
+        ...original,
+        name: "Enabled workflow",
+        enabled: true,
+        trigger: {
+          type: "schedule",
+          workspaceId,
+          schedule: { frequency: "daily", hourUtc: 12 },
+        },
+      });
+      const submit = async (key: string, scope = [workspaceId]) =>
+        await createFlowDefinition.handler(
+          createTestHandlerContext<
+            Parameters<typeof createFlowDefinition.handler>[0]
+          >({
+            session: { activeOrganizationId: organizationId },
+            user: { id: userId },
+            body,
+            safeDb: createSafeDb(
+              markRlsDatabase(db),
+              scope,
+              organizationId,
+              userId,
+            ),
+            scopedDb: createScopedDb(
+              markRlsDatabase(db),
+              scope,
+              organizationId,
+              userId,
+            ),
+            audit,
+            route: "/v1/flows",
+            request: new Request("https://example.test/v1/flows", {
+              method: "POST",
+              headers: { "Idempotency-Key": key },
+            }),
+          }),
+        );
+      const enabled = async () =>
+        await db
+          .select({ id: flowDefinitions.id })
+          .from(flowDefinitions)
+          .where(
+            and(
+              eq(flowDefinitions.organizationId, organizationId),
+              eq(flowDefinitions.enabled, true),
+            ),
+          );
+      const jobs = async () =>
+        await db
+          .select({
+            id: schedulerJobs.id,
+            task: schedulerJobs.task,
+            payload: schedulerJobs.payload,
+          })
+          .from(schedulerJobs)
+          .where(
+            inArray(
+              schedulerJobs.id,
+              (await enabled()).map(({ id }) => flowScheduleJobId(id)),
+            ),
+          );
+
+      try {
+        const first = await submit("first-workflow");
+        if (first instanceof HttpStatusResponse) {
+          panic("Creating a workflow must succeed");
+        }
+        const jobId = flowScheduleJobId(first.id);
+        const scheduled = [
+          {
+            id: jobId,
+            task: FLOW_RUN_TASK,
+            payload: { definitionId: first.id },
+          },
+        ];
+        expect(await jobs()).toEqual(scheduled);
+        const retry = async () => {
+          const answer = await submit("first-workflow");
+          if (!(answer instanceof Response)) {
+            panic("Retry must return the persisted response");
+          }
+          expect(answer.headers.get("Idempotency-Replayed")).toBe("true");
+          expect(await answer.json()).toEqual(first);
+          expect(await enabled()).toEqual([first]);
+          expect(await jobs()).toEqual(scheduled);
+        };
+        await retry();
+        // Simulate losing the process between receipt commit and scheduler registration.
+        await db.delete(schedulerJobs).where(eq(schedulerJobs.id, jobId));
+        await retry();
+        expect(
+          await db
+            .select()
+            .from(auditLogs)
+            .where(eq(auditLogs.resourceId, first.id)),
+        ).toHaveLength(1);
+
+        const next = await submit("another-workflow");
+        if (next instanceof HttpStatusResponse) {
+          panic("A separate workflow intent must succeed");
+        }
+        expect(next.id).not.toBe(first.id);
+        expect(await enabled()).toHaveLength(2);
+        expect(await jobs()).toHaveLength(2);
+        // An older receipt must not reactivate a schedule after a later edit.
+        await db
+          .update(flowDefinitions)
+          .set({ enabled: false })
+          .where(eq(flowDefinitions.id, next.id));
+        expect(await submit("another-workflow")).toBeInstanceOf(Response);
+        expect(
+          await db
+            .select()
+            .from(schedulerJobs)
+            .where(eq(schedulerJobs.id, flowScheduleJobId(next.id))),
+        ).toEqual([]);
+        await db.delete(flowDefinitions).where(eq(flowDefinitions.id, next.id));
+        expect(await submit("another-workflow")).toMatchObject({ code: 404 });
+
+        await db.delete(schedulerJobs).where(eq(schedulerJobs.id, jobId));
+        await db
+          .delete(workspaceMembers)
+          .where(eq(workspaceMembers.workspaceId, workspaceId));
+        expect(await submit("first-workflow", [])).toMatchObject({ code: 400 });
+        const retainedOwnerId = mintAuthProviderId<"user">();
+        try {
+          await db.insert(user).values({
+            id: retainedOwnerId,
+            name: "Retained owner",
+            email: `${retainedOwnerId}@example.test`,
+            emailVerified: true,
+          });
+          await db.insert(member).values({
+            id: mintAuthProviderIdValue(),
+            organizationId,
+            userId: retainedOwnerId,
+            role: "owner",
+            createdAt: new Date("2026-01-01T00:00:00.000Z"),
+          });
+          await db
+            .update(member)
+            .set({ role: "intern" })
+            .where(
+              and(
+                eq(member.organizationId, organizationId),
+                eq(member.userId, userId),
+              ),
+            );
+          expect(await submit("first-workflow", [])).toMatchObject({
+            code: 403,
+          });
+          expect(await jobs()).toEqual([]);
+        } finally {
+          await db
+            .update(member)
+            .set({ role: "owner" })
+            .where(
+              and(
+                eq(member.organizationId, organizationId),
+                eq(member.userId, userId),
+              ),
+            );
+          await db
+            .delete(member)
+            .where(
+              and(
+                eq(member.organizationId, organizationId),
+                eq(member.userId, retainedOwnerId),
+              ),
+            );
+          await db.delete(user).where(eq(user.id, retainedOwnerId));
+        }
+      } finally {
+        for (const { id } of await enabled()) {
+          await db
+            .delete(schedulerJobs)
+            .where(eq(schedulerJobs.id, flowScheduleJobId(id)));
+        }
+      }
+    });
+  });
 
   describe("workflow replacement versions", () => {
     test("read, schema admission, replacement and read-back share one advancing editor token", async () => {

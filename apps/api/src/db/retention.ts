@@ -14,6 +14,10 @@ export const TABLE_RETENTION = {
     boundedBy:
       "One receipt per authenticated account, organization and idempotency key; cascade-deleted with its account or organization.",
   },
+  time_timers: {
+    boundedBy:
+      "Member timers are removed on confirmation or discard and cascade-deleted with the account or organization.",
+  },
   time_entries: {
     boundedBy: "Matter-owned billing history, deleted with its matter.",
   },
@@ -28,6 +32,10 @@ export const TABLE_RETENTION = {
   user_files: {
     boundedBy:
       "One row per file a member attached to, or a local run handed back in, a chat thread; deleted with its thread and cascade-deleted with its account.",
+  },
+  chat_subagent_runs: {
+    ttlColumn: "updated_at",
+    sweeper: "chat.sweepSubagentRuns",
   },
   chat_secrets: {
     boundedBy:
@@ -142,6 +150,10 @@ export const TABLE_RETENTION = {
     ttlColumn: "occurred_at",
     sweeper: "library.recountUsage",
   },
+  clipboard_pin_envelopes: {
+    boundedBy:
+      "One encrypted envelope per organization and user, replaced on explicit sync and deleted on organization offboarding, account deletion or organization deletion.",
+  },
   dictation_learned_fixes: {
     boundedBy:
       "One row of at most 30 fixes per organization and user, deleted on organization offboarding, account deletion or with its organization or user.",
@@ -175,6 +187,10 @@ export const TABLE_RETENTION = {
   agent_skill_original_cleanup_requests: {
     boundedBy:
       "Durable erasure queue of skill file originals; agentSkills.cleanOriginalObjects deletes each row once its objects are erased.",
+  },
+  matter_deletion_remainders: {
+    boundedBy:
+      "One row per deleted matter with records a legal hold on another matter retains; legalHolds.finishMatterDeletions deletes it with the last of them, and the organization's deletion cascades it.",
   },
   entity_deletion_cleanup_requests: {
     boundedBy: "Durable deletion queue drained by entity deletion cleanup.",

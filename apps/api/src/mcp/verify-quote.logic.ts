@@ -1,5 +1,4 @@
 import { panic } from "better-result";
-import { diffArrays } from "diff";
 
 import { LIMITS } from "@/api/lib/limits";
 
@@ -206,7 +205,7 @@ const closestSpan = (text: string, query: string) => {
       1 - best.distance / Math.max(width, passageWords.length),
     ),
     // Direction is stored passage -> supplied quote: removed means dropped by the quote.
-    differences: diffArrays(passageWords, quote).map((change) => {
+    differences: Bun.diff.arrays(passageWords, quote).map((change) => {
       if (change.added) {
         return { type: "added" as const, words: change.value };
       }

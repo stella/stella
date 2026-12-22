@@ -2,6 +2,10 @@ import { Result } from "better-result";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { LIBRARY_SECTION_NOT_FOUND_CODE } from "@stll/api-contract/library";
+import {
+  euProvisionSourceUrl,
+  parseEuProvisionAnchor,
+} from "@stll/legal-atlas/eu-provision-citations";
 
 import {
   caseLawDecisions,
@@ -31,7 +35,6 @@ const UNPROJECTED_CITATION_OCCURRENCE_COLUMNS = [
   "noteId",
   "evidence",
   "resolutionStatus",
-  "targetReferenceLabel",
   "actContextBasis",
   "temporalBasis",
   "createdAt",
@@ -42,6 +45,7 @@ const CITATION_OCCURRENCE_COLUMNS = {
   targetKind: libraryCitationOccurrences.targetKind,
   targetJurisdiction: libraryCitationOccurrences.targetJurisdiction,
   targetEli: libraryCitationOccurrences.targetEli,
+  targetReferenceLabel: libraryCitationOccurrences.targetReferenceLabel,
   targetProvisionAnchor: libraryCitationOccurrences.targetProvisionAnchor,
   targetDecisionId: libraryCitationOccurrences.targetDecisionId,
   rawText: libraryCitationOccurrences.rawText,
@@ -102,6 +106,7 @@ type ResolvedDecisionTarget = {
 };
 
 type GroupedStatuteCitation = {
+  sourceUrl: string | null;
   targetEli: string;
   targetJurisdiction: string | null;
   targetProvisionAnchor: string | null;
@@ -254,7 +259,17 @@ const listLibrarySectionCitations = createSafeRootHandler(
     const statutesByKey = new Map<string, GroupedStatuteCitation>();
     const decisionsByKey = new Map<string, GroupedDecisionCitation>();
 
-    const occurrences = loaded.rows.map((row) => {
+    const occurrences = loaded.rows.map(({ targetReferenceLabel, ...row }) => {
+      const euReference =
+        row.targetJurisdiction === "EU" &&
+        row.targetKind === "statute_provision" &&
+        row.targetProvisionAnchor
+          ? parseEuProvisionAnchor(row.targetProvisionAnchor)
+          : null;
+      const sourceUrl =
+        euReference && targetReferenceLabel
+          ? euProvisionSourceUrl(targetReferenceLabel, euReference)
+          : null;
       const statuteTarget =
         row.targetEli !== null
           ? (loaded.statuteByEli.get(row.targetEli) ?? null)
@@ -274,6 +289,7 @@ const listLibrarySectionCitations = createSafeRootHandler(
           }
         } else {
           statutesByKey.set(key, {
+            sourceUrl,
             targetEli: row.targetEli,
             targetJurisdiction: row.targetJurisdiction,
             targetProvisionAnchor: row.targetProvisionAnchor,
@@ -305,6 +321,7 @@ const listLibrarySectionCitations = createSafeRootHandler(
 
       return {
         ...row,
+        sourceUrl,
         statuteTarget,
         decisionTarget,
       };

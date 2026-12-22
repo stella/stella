@@ -312,6 +312,16 @@ test("selects loader, transitive, spec, and shared harness changes", () => {
   ).toEqual([]);
 });
 
+test("changes to the PDF geometry assertions select their consuming spec", () => {
+  const spec = "apps/web/e2e/ui-playground/pdf-fit-width.geometry.spec.ts";
+  const { files, complete } = staticImportClosure(spec, ROOT);
+  expect(complete).toBe(true);
+  expect(files.size).toBeGreaterThan(1);
+  for (const file of files) {
+    expect(selectGeometrySpecs([file], ROOT), file).toContain(spec);
+  }
+});
+
 test("the planner reads NUL-delimited changed paths from a file", () => {
   const root = mkdtempSync(path.join(tmpdir(), "ui-playground-paths-"));
   try {

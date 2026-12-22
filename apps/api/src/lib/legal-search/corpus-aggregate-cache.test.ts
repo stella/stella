@@ -13,6 +13,7 @@ import {
 import {
   type CorpusAggregate,
   type CorpusSearchFacetName,
+  isReadableCorpusAggregation,
   readCorpusSearchFacets,
 } from "@/api/lib/legal-search/corpus-index-search-facets";
 
@@ -90,9 +91,13 @@ const deferredEngine = () => {
 
 const COUNT_AGGREGATION = { cardinality: { field: "document_id" } };
 
+/** Every answer readable, unless a test says otherwise. */
+const READ_EVERY_ANSWER = () => true;
+
 type ReadOptions = {
   cache: ReturnType<typeof testCache>["cache"];
   load: CorpusAggregate;
+  readable?: (name: string, answer: unknown) => boolean;
   target?: Target;
   scope?: CorpusAggregateScope;
   query?: string;
@@ -106,8 +111,9 @@ const read = async ({
   scope = PUBLIC,
   query = "text:promlčení",
   aggs = { total: COUNT_AGGREGATION },
+  readable = READ_EVERY_ANSWER,
 }: ReadOptions) => {
-  const reader = cache.reader({ target, scope, load });
+  const reader = cache.reader({ target, scope, load, readable });
   const answer = await reader.aggregate({ query, aggs });
   return { answer, outcome: reader.outcome() };
 };
@@ -174,11 +180,7 @@ describe("what an aggregation is keyed by", () => {
             aggs: { total: { cardinality: { field } } },
           });
           expect(engine.calls).toHaveLength(1);
-          expect(same.outcome).toEqual({
-            hits: 1,
-            misses: 0,
-            sharedFlights: 0,
-          });
+          expect(same.outcome).toEqual({ hits: 1, misses: 0 });
 
           const dropped = filterIndex % filters.length;
           const changed = ((): typeof base => {
@@ -215,11 +217,7 @@ describe("what an aggregation is keyed by", () => {
           })();
           const other = await read({ cache, load: engine.load, ...changed });
           expect(engine.calls).toHaveLength(2);
-          expect(other.outcome).toEqual({
-            hits: 0,
-            misses: 1,
-            sharedFlights: 0,
-          });
+          expect(other.outcome).toEqual({ hits: 0, misses: 1 });
         },
       ),
       { numRuns: 200 },
@@ -258,15 +256,11 @@ describe("what an entry is served for", () => {
 
     expect(valueOf(first.answer)).toEqual({ value: 1 });
     expect(valueOf(warm.answer)).toEqual({ value: 1 });
-    expect(warm.outcome).toEqual({ hits: 1, misses: 0, sharedFlights: 0 });
+    expect(warm.outcome).toEqual({ hits: 1, misses: 0 });
     expect(valueOf(changed.answer)).toEqual({ value: 2 });
-    expect(changed.outcome).toEqual({ hits: 0, misses: 1, sharedFlights: 0 });
+    expect(changed.outcome).toEqual({ hits: 0, misses: 1 });
     expect(valueOf(changedWarm.answer)).toEqual({ value: 2 });
-    expect(changedWarm.outcome).toEqual({
-      hits: 1,
-      misses: 0,
-      sharedFlights: 0,
-    });
+    expect(changedWarm.outcome).toEqual({ hits: 1, misses: 0 });
     expect(engine.calls).toHaveLength(2);
     expect(engine.calls.map(({ query }) => query)).toEqual([
       "text:promlčení",
@@ -308,53 +302,47 @@ describe("what an entry is served for", () => {
   });
 });
 
-describe("single flight", () => {
-  const CONCURRENT_REQUESTS = 8;
-
-  test("concurrent identical requests make one engine call", async () => {
+describe("settled answers only", () => {
+  test("concurrent identical misses each make their own engine call, and one answer is kept", async () => {
     const { cache } = testCache();
     const engine = deferredEngine();
 
-    const reads = Array.from(
-      { length: CONCURRENT_REQUESTS },
-      async () => await read({ cache, load: engine.load }),
-    );
+    const reads = [
+      read({ cache, load: engine.load }),
+      read({ cache, load: engine.load }),
+    ];
     engine.answer(Result.ok({ total: { value: 42 } }));
     const results = await Promise.all(reads);
 
-    expect(engine.calls).toHaveLength(1);
-    for (const { answer } of results) {
+    expect(engine.calls).toHaveLength(2);
+    for (const { answer, outcome } of results) {
       expect(valueOf(answer)).toEqual({ value: 42 });
+      expect(outcome).toEqual({ hits: 0, misses: 1 });
     }
-    const shared = results.reduce(
-      (total, { outcome }) => total + outcome.sharedFlights,
-      0,
-    );
-    expect(shared).toBe(CONCURRENT_REQUESTS - 1);
-  });
-
-  test("a failed flight reaches its own waiters only and is never cached", async () => {
-    const { cache } = testCache();
-    const engine = deferredEngine();
-    const failure = new CorpusIndexError({ message: "aggregation timed out" });
-
-    const reads = Array.from(
-      { length: 3 },
-      async () => await read({ cache, load: engine.load }),
-    );
-    engine.answer(Result.err(failure));
-    for (const { answer } of await Promise.all(reads)) {
-      expect(valueOf(answer)).toBe(failure);
-    }
-
-    const retry = read({ cache, load: engine.load });
-    engine.answer(Result.ok({ total: { value: 7 } }));
-
-    expect(valueOf((await retry).answer)).toEqual({ value: 7 });
+    const later = await read({ cache, load: engine.load });
+    expect(later.outcome).toEqual({ hits: 1, misses: 0 });
     expect(engine.calls).toHaveLength(2);
   });
 
-  test("a flight that throws is released for the next request", async () => {
+  test("a failed call is never cached", async () => {
+    const { cache } = testCache();
+    const failure = new CorpusIndexError({ message: "aggregation timed out" });
+    let calls = 0;
+    const load: CorpusAggregate = async () => {
+      calls += 1;
+      return calls === 1
+        ? Result.err(failure)
+        : Result.ok({ total: { value: 7 } });
+    };
+
+    expect(valueOf((await read({ cache, load })).answer)).toBe(failure);
+    expect(valueOf((await read({ cache, load })).answer)).toEqual({
+      value: 7,
+    });
+    expect(calls).toBe(2);
+  });
+
+  test("a call that throws leaves nothing behind", async () => {
     const { cache } = testCache();
     let calls = 0;
     const load: CorpusAggregate = async () => {
@@ -375,36 +363,6 @@ describe("single flight", () => {
     expect(calls).toBe(2);
   });
 
-  test("a request that stops waiting does not cancel the flight others share", async () => {
-    const { cache } = testCache();
-    const engine = deferredEngine();
-    const leaving = new AbortController();
-
-    // The request that started the flight gives up on it, as a reader whose
-    // connection closed would.
-    const abandoned = Promise.race([
-      read({ cache, load: engine.load }),
-      new Promise<never>((_resolve, reject) => {
-        leaving.signal.addEventListener("abort", () => {
-          reject(new Error("reader left"));
-        });
-      }),
-    ]);
-    const staying = read({ cache, load: engine.load });
-    leaving.abort();
-    expect(await rejectionOf(abandoned)).toHaveProperty(
-      "message",
-      "reader left",
-    );
-    engine.answer(Result.ok({ total: { value: 9 } }));
-
-    expect(valueOf((await staying).answer)).toEqual({ value: 9 });
-    // The flight's answer was kept even though its starter left.
-    const later = await read({ cache, load: engine.load });
-    expect(later.outcome.hits).toBe(1);
-    expect(engine.calls).toHaveLength(1);
-  });
-
   test("an aggregation the engine did not answer is not cached", async () => {
     const { cache } = testCache();
     const engine = countingEngine();
@@ -416,6 +374,24 @@ describe("single flight", () => {
     await read({ cache, load });
     await read({ cache, load });
 
+    expect(engine.calls).toHaveLength(2);
+  });
+
+  test("an answer the reader cannot read is handed back and never kept", async () => {
+    const { cache } = testCache();
+    const engine = countingEngine(() => ({}));
+    const readable = (_name: string, answer: unknown) =>
+      isReadableCorpusAggregation({
+        name: "courtYear",
+        answer,
+        currentYear: 2026,
+      });
+
+    const first = await read({ cache, load: engine.load, readable });
+    const second = await read({ cache, load: engine.load, readable });
+
+    expect(valueOf(first.answer)).toEqual({});
+    expect(second.outcome).toEqual({ hits: 0, misses: 1 });
     expect(engine.calls).toHaveLength(2);
   });
 });
@@ -514,7 +490,13 @@ describe("cross-filter reuse", () => {
     load: CorpusAggregate,
     courtFilter: boolean,
   ) => {
-    const reader = cache.reader({ target: TARGET, scope: PUBLIC, load });
+    const reader = cache.reader({
+      target: TARGET,
+      scope: PUBLIC,
+      load,
+      readable: (name, answer) =>
+        isReadableCorpusAggregation({ name, answer, currentYear: 2026 }),
+    });
     const filtered = courtFilter ? `(${QUERY}) AND ${COURT_FILTER}` : QUERY;
     const result = await readCorpusSearchFacets({
       aggregate: reader.aggregate,
@@ -551,49 +533,6 @@ describe("cross-filter reuse", () => {
         names: ["decisionType", "language", "source", "total", "year"],
       },
     ]);
-    expect(filtered.outcome).toEqual({ hits: 1, misses: 5, sharedFlights: 0 });
+    expect(filtered.outcome).toEqual({ hits: 1, misses: 5 });
   });
-});
-
-test("cancellable readers isolate flights and reuse settled answers", async () => {
-  const { cache } = testCache();
-  const firstController = new AbortController();
-  const secondController = new AbortController();
-  const firstEngine = deferredEngine();
-  const secondEngine = deferredEngine();
-  const first = cache.reader({
-    target: TARGET,
-    scope: PUBLIC,
-    load: firstEngine.load,
-    signal: firstController.signal,
-  });
-  const second = cache.reader({
-    target: TARGET,
-    scope: PUBLIC,
-    load: secondEngine.load,
-    signal: secondController.signal,
-  });
-  const input = { query: "text:promlčení", aggs: { total: COUNT_AGGREGATION } };
-  const cancelled = first.aggregate(input);
-  const surviving = second.aggregate(input);
-  expect(firstEngine.calls).toHaveLength(1);
-  expect(secondEngine.calls).toHaveLength(1);
-  firstController.signal.addEventListener(
-    "abort",
-    () => {
-      firstEngine.answer(
-        Result.err(new CorpusIndexError({ message: "Cancelled aggregation" })),
-      );
-    },
-    { once: true },
-  );
-  firstController.abort();
-  secondEngine.answer(Result.ok({ total: { value: 42 } }));
-  expect((await cancelled).isErr()).toBe(true);
-  expect(valueOf(await surviving)).toEqual({ value: 42 });
-  expect(second.outcome()).toEqual({ hits: 0, misses: 1, sharedFlights: 0 });
-  const engine = countingEngine();
-  const warm = await read({ cache, load: engine.load });
-  expect(valueOf(warm.answer)).toEqual({ value: 42 });
-  expect(engine.calls).toHaveLength(0);
 });

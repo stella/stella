@@ -1,4 +1,5 @@
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: lists are appended one element at a time and the least index and longest reach read in loops (from Infinity and -Infinity) instead of spread call arguments; same values.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: replacing static Record lookup tables with Map preserves identical parser output.
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
@@ -64,6 +65,7 @@ import {
   type WalkInlinesOptions,
 } from "@stll/case-law-parsers/shared-inlines";
 import { validateAst } from "@stll/case-law-parsers/validate-ast";
+import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
@@ -101,6 +103,18 @@ export type ParseEcjDecisionInput = {
   celex: string;
   /** Cellar XHTML manifestation. */
   html: string;
+  /**
+   * The same manifestation as `loadEcjDocument` loaded it for a check made
+   * before the parse, so the parse does not load it again. Used only when it
+   * holds exactly the markup the parse would load.
+   */
+  loaded?: EcjLoadedDocument | undefined;
+};
+
+/** A manifestation loaded once, for a caller that reads it before the parse. */
+export type EcjLoadedDocument = {
+  readonly source: string;
+  readonly $: ReturnType<typeof load>;
 };
 
 export type ParseEcjDecisionOutput = {
@@ -108,6 +122,19 @@ export type ParseEcjDecisionOutput = {
   fulltext: string;
   /** Keyword chain from the `coj-index` line, one entry per segment. */
   keywords: string[];
+  /**
+   * The chain sets a hyphen-like character between spaces that is not its
+   * one separator, so it was kept whole there rather than split on a guess.
+   * The adapter counts it.
+   */
+  keywordChainKeptWhole: boolean;
+  /**
+   * What the suspended-compound rule decided, where a segment after a spaced
+   * hyphen-like character opens with a listed joining word; null where none
+   * does. The rule reads a typographic ambiguity, so every case it decides is
+   * counted by the adapter.
+   */
+  keywordJoiningDecision: KeywordJoiningDecision | null;
   /**
    * What bounded the parse. A caller storing the result needs it:
    * `document` says the response carried none of the converter's
@@ -137,15 +164,28 @@ const UNSET_LEADING_LABEL =
 const withoutUnsetLeadingLabel = (html: string): string =>
   html.replace(UNSET_LEADING_LABEL, "$1");
 
+/**
+ * Load a manifestation as it is, for a check that must come before its parse.
+ * The parse reuses the load unless it removes an unset leading label first.
+ */
+export const loadEcjDocument = (html: string): EcjLoadedDocument => ({
+  source: html,
+  $: load(html),
+});
+
 export const parseEcjDecisionHtml = (
   input: ParseEcjDecisionInput,
 ): ParseEcjDecisionOutput => {
   const html = withoutUnsetLeadingLabel(input.html);
-  const $ = load(html);
+  const $ = input.loaded?.source === html ? input.loaded.$ : load(html);
   const { boundary, root: $document } = ecjDocumentRoot($);
   const blocks = buildBlocks($, $document);
   resolveNoteCallLinks(blocks);
-  const keywords = extractKeywords($document);
+  const {
+    keywords,
+    keptWhole: keywordChainKeptWhole,
+    joining: keywordJoiningDecision,
+  } = extractKeywords($document);
 
   const validationHtml = documentSource($, $document, html);
   // Measured, not logged: the adapter uses the verdict to fall back to the
@@ -178,6 +218,8 @@ export const parseEcjDecisionHtml = (
     },
     fulltext: toFulltext(blocks),
     keywords,
+    keywordChainKeptWhole,
+    keywordJoiningDecision,
     boundary,
     validationIssues: validation.issues.map((issue) => issue.code),
   };
@@ -237,6 +279,11 @@ const CLASS_PREFIX = "coj-";
 /** Selector matching a class in either converter's spelling. */
 const sel = (name: string): string => `.${CLASS_PREFIX}${name}, .${name}`;
 
+/** The keyword line of the Court's own HTML and of its GENDOC XHTML. */
+const COURT_KEYWORD_CLASS = "C71Indicateur";
+
+const NO_BREAK_SPACE = String.fromCodePoint(0xa0);
+
 /** Sub-heading depth, e.g. `coj-title-grseq-2`. */
 const GRSEQ_CLASS = /^title-grseq-(?<depth>\d+)$/u;
 /** Signature block wrappers: `signaturecase`, `signatory3left`, … */
@@ -263,6 +310,17 @@ const classSelector = (prefix: string): string =>
 
 /** The oldest layout's wrapper, the only structure it annotates. */
 const LEGACY_DOCUMENT_CONTAINER = "div.texte";
+
+/**
+ * Whether an XHTML item is the simplified rendition, which its converter
+ * labels in the content type it declares. Such an item can leave out the
+ * title and closing matter its source HTML prints.
+ */
+export const ecjIsSimplifiedHtml = (html: string): boolean =>
+  html.includes("html-simplified;") &&
+  (
+    load(html)('head > meta[http-equiv="content-type" i]').attr("content") ?? ""
+  ).startsWith("html-simplified;");
 
 /**
  * Selectors that mark converter output, most specific first.
@@ -500,6 +558,23 @@ const classDepth = (
 // ── Inline walking ─────────────────────────────────────────
 
 /**
+ * The Court's own HTML calls a note with `<a href="#Footnote*"
+ * name="Footref*">` and names the note `<a name="Footnote*">`; the mark is
+ * a number or one or more asterisks.
+ */
+const COURT_NOTE_CALL = /^#Footnote(?:\d+|\*+)$/u;
+
+/**
+ * A note of the Court's own HTML: the language note (`C40FootnoteLangue`,
+ * `C42FootnoteLangue`, `C49FootnoteLangue`) and every other (`Cfootnotetext`).
+ */
+const COURT_FOOTNOTE_CLASS = /^C(?:\d{2})?footnote/iu;
+
+/** Whether a fragment is a footnote call, in the converter's or the Court's HTML. */
+const isNoteCallHref = (href: string): boolean =>
+  href.startsWith("#t-") || COURT_NOTE_CALL.test(href);
+
+/**
  * A footnote call (`<a id="c-…" href="#t-…">`) names its note by the
  * note's anchor, which is the note's `noteId`; it becomes a placeholder
  * that `resolveNoteCallLinks` points at the note's block. Every other
@@ -507,7 +582,7 @@ const classDepth = (
  * `sanitizeUrl` keeps external ECLI/OJ references (http/https).
  */
 const ecjHref = (href: string): string | undefined =>
-  href.startsWith("#t-") ? noteCallHref(href.slice(1)) : sanitizeUrl(href);
+  isNoteCallHref(href) ? noteCallHref(href.slice(1)) : sanitizeUrl(href);
 
 /**
  * Cellar XHTML carries emphasis on classed `<span>`s and uses `<a>` both
@@ -660,32 +735,201 @@ const CHAIN_DELIMITERS =
   /^[\p{Ps}\p{Pe}\p{Pi}\p{Pf}]|[\p{Ps}\p{Pe}\p{Pi}\p{Pf}]$/gu;
 
 /**
- * Keyword separator: a non-breaking space, an en or em dash, then an
+ * The dashes a chain separates keywords with: en dash and em dash. They never
+ * stand between spaces inside a keyword except to close a range (below).
+ */
+const KEYWORD_DASH = "[\\u2013\\u2014]";
+
+/**
+ * Hyphen-like characters a translation may also set between keywords:
+ * hyphen, non-breaking hyphen, figure dash, horizontal bar. The Romanian
+ * chain of T-691/14 separates its keywords with a no-break space, a
+ * non-breaking hyphen and a space. Between spaces they are ambiguous: a
+ * Finnish suspended compound (`Privacy Shield ‑ ja Safe Harbour ‑järjestely`)
+ * sets one inside a keyword. The ASCII hyphen-minus is never a separator.
+ */
+const AMBIGUOUS_KEYWORD_DASH = "[\\u2010\\u2011\\u2012\\u2015]";
+
+/** Every hyphen-like character between whitespace, with its spacing. */
+const SPACED_AMBIGUOUS_DASH = new RegExp(
+  `\\s${AMBIGUOUS_KEYWORD_DASH}\\s`,
+  "gu",
+);
+
+/**
+ * The words for "and" and "or" in the Court's languages: what joins the
+ * halves of a suspended compound (`Privacy Shield ‑ ja Safe Harbour
+ * ‑järjestely`). The one list of them; nothing else names these words.
+ *
+ * `a`, `e`, `in` and `et` also open Latin terms the Court prints in lower
+ * case (`a fortiori`, `e contrario`, `in dubio pro reo`, `et al.`). The word
+ * alone therefore never decides: see {@link SUSPENDED_HALF}.
+ */
+export const KEYWORD_JOINING_WORDS: ReadonlyMap<string, readonly string[]> =
+  new Map([
+    ["bg", ["и", "или"]],
+    ["cs", ["a", "i", "nebo", "či"]],
+    ["da", ["og", "eller"]],
+    ["de", ["und", "oder"]],
+    ["el", ["και", "ή"]],
+    ["en", ["and", "or"]],
+    ["es", ["y", "e", "o", "u"]],
+    ["et", ["ja", "ning", "või"]],
+    ["fi", ["ja", "sekä", "tai"]],
+    ["fr", ["et", "ou"]],
+    ["ga", ["agus", "nó"]],
+    ["hr", ["i", "ili"]],
+    ["hu", ["és", "vagy"]],
+    ["it", ["e", "ed", "o", "od"]],
+    ["lt", ["ir", "ar", "arba"]],
+    ["lv", ["un", "vai"]],
+    ["mt", ["u", "jew"]],
+    ["nl", ["en", "of"]],
+    ["pl", ["i", "oraz", "lub", "albo"]],
+    ["pt", ["e", "ou"]],
+    ["ro", ["și", "sau"]],
+    ["sk", ["a", "i", "alebo"]],
+    ["sl", ["in", "ali"]],
+    ["sv", ["och", "eller"]],
+  ]);
+
+const JOINING_WORD = new RegExp(
+  `^(?:${[...new Set([...KEYWORD_JOINING_WORDS.values()].flat())].join("|")})\\s`,
+  "u",
+);
+
+/**
+ * The first half of a suspended compound left open: a hyphen-like character
+ * after a space and directly before a letter, as in `Harbour ‑järjestely`.
+ * A Latin term never carries one, so a joining word followed by it is a
+ * compound and a joining word without it is the start of a keyword.
+ */
+const SUSPENDED_HALF = new RegExp(`\\s${AMBIGUOUS_KEYWORD_DASH}\\p{L}`, "u");
+
+/** A hyphen-like character between spaces, an ordinary one before it. */
+const SPACED_AMBIGUOUS_DASH_AFTER_SPACE = new RegExp(
+  `[^\\S\\u00a0]${AMBIGUOUS_KEYWORD_DASH}\\s`,
+  "u",
+);
+
+/**
+ * Keyword separator: a non-breaking space, a keyword dash, then an
  * ordinary space. The trailing space must not be non-breaking — that
  * form ("Regula (ES) 2016/679 – 2. panta 2. punkts" in Latvian) is a
  * dash *inside* one keyword, and splitting on it would invent a
  * keyword boundary the court did not draw.
  */
-const KEYWORD_SEPARATOR = /\u00a0[–—] /u;
+const KEYWORD_SEPARATOR = new RegExp(`\u00a0${KEYWORD_DASH} `, "u");
 
 /** Fallback for documents whose separator carries ordinary spaces. */
-const LOOSE_KEYWORD_SEPARATOR = /\s[–—]\s/u;
+const LOOSE_KEYWORD_SEPARATOR = new RegExp(`\\s${KEYWORD_DASH}\\s`, "u");
 
 /**
- * The `coj-index` line is a bracketed chain of subject-matter keywords,
- * the same list the publisher marks up as `INDEX/KEYWORD` in Formex.
+ * The separator a chain sets between its keywords, and whether a
+ * hyphen-like character between spaces was left inside a keyword.
+ *
+ * An en or em dash separates as it always has. A hyphen-like character
+ * separates only when it is the chain's one separator: no en or em dash
+ * separates the chain, and every hyphen-like character standing between
+ * whitespace is the same character in the Court's separator spacing, a
+ * no-break space before it and an ordinary space after. One inside a word
+ * (`într‑un`, `COVID‑19`, `‑järjestely`) has no space on one side and is
+ * not a candidate. Any other spaced one is kept inside its keyword and
+ * reported: the chain is not split on a guess.
  */
-const extractKeywords = ($document: cheerio.Cheerio<AnyNode>): string[] => {
+const keywordSeparatorOf = (
+  inner: string,
+): { separator: RegExp | null; keptWhole: boolean; joinsAtWord: boolean } => {
+  const matches = Array.from(inner.matchAll(SPACED_AMBIGUOUS_DASH));
+  const spaced = matches.map(([dash]) => dash);
+  // A suspended compound reads `Privacy Shield ‑ ja Safe Harbour ‑järjestely`
+  // with the same spacing as a separator. The segment after such a hyphen,
+  // up to the next one, is a compound's second half when it opens with a
+  // joining word and leaves a half open, and the start of a keyword otherwise.
+  const segments = matches.map(({ 0: dash, index }, position) =>
+    inner.slice(
+      index + dash.length,
+      matches.at(position + 1)?.index ?? inner.length,
+    ),
+  );
+  const joinsAtWord = segments.some((segment) => JOINING_WORD.test(segment));
+  const joinsCompound = segments.some(
+    (segment) => JOINING_WORD.test(segment) && SUSPENDED_HALF.test(segment),
+  );
+  if (KEYWORD_SEPARATOR.test(inner)) {
+    return {
+      separator: KEYWORD_SEPARATOR,
+      keptWhole: spaced.length > 0,
+      joinsAtWord: false,
+    };
+  }
+  if (LOOSE_KEYWORD_SEPARATOR.test(inner)) {
+    return {
+      separator: LOOSE_KEYWORD_SEPARATOR,
+      keptWhole: spaced.length > 0,
+      joinsAtWord: false,
+    };
+  }
+  const [first] = spaced;
+  if (first === undefined) {
+    return { separator: null, keptWhole: false, joinsAtWord };
+  }
+  const courtSpacing =
+    first.startsWith(NO_BREAK_SPACE) &&
+    first.endsWith(" ") &&
+    spaced.every((dash) => dash === first) &&
+    !joinsCompound;
+  return courtSpacing
+    ? { separator: new RegExp(first, "u"), keptWhole: false, joinsAtWord }
+    : { separator: null, keptWhole: true, joinsAtWord };
+};
+
+/** What the suspended-compound rule did with a chain it had to decide. */
+export type KeywordJoiningDecision = "kept-whole" | "split";
+
+const joiningDecisionOf = ({
+  keptWhole,
+  joinsAtWord,
+}: {
+  keptWhole: boolean;
+  joinsAtWord: boolean;
+}): KeywordJoiningDecision | null => {
+  if (!joinsAtWord) {
+    return null;
+  }
+  return keptWhole ? "kept-whole" : "split";
+};
+
+/** The keyword line in either markup: `coj-index`, or the Court's `C71Indicateur`. */
+const KEYWORD_CHAIN_SELECTOR = `${sel(CLASS.index)}, .${COURT_KEYWORD_CLASS}`;
+
+/**
+ * The keyword line is a bracketed chain of subject-matter keywords, the
+ * same list the publisher marks up as `INDEX/KEYWORD` in Formex.
+ */
+const extractKeywords = (
+  $document: cheerio.Cheerio<AnyNode>,
+): {
+  keywords: string[];
+  keptWhole: boolean;
+  joining: KeywordJoiningDecision | null;
+} => {
   // Read the raw text rather than `textOf`: the separator is defined by
   // its exact spacing, which whitespace collapsing would destroy.
-  const raw = visibleHtmlText($document.find(sel(CLASS.index)).first()).trim();
+  const raw = visibleHtmlText(
+    $document.find(KEYWORD_CHAIN_SELECTOR).first(),
+  ).trim();
   if (!raw) {
-    return [];
+    return { keywords: [], keptWhole: false, joining: null };
   }
   const inner = raw.replace(CHAIN_DELIMITERS, "");
-  const separator = KEYWORD_SEPARATOR.test(inner)
-    ? KEYWORD_SEPARATOR
-    : LOOSE_KEYWORD_SEPARATOR;
+  const chain = keywordSeparatorOf(inner);
+  const { separator, keptWhole } = chain;
+  const joining = joiningDecisionOf(chain);
+  if (separator === null) {
+    const whole = inner.replace(/\s+/gu, " ").trim();
+    return { keywords: whole.length > 0 ? [whole] : [], keptWhole, joining };
+  }
 
   const keywords: string[] = [];
   let previousSeparator = "";
@@ -707,9 +951,13 @@ const extractKeywords = ($document: cheerio.Cheerio<AnyNode>): string[] => {
       keywords.push(piece);
     }
   }
-  return keywords
-    .map((part) => part.replace(/\s+/gu, " ").trim())
-    .filter((part) => part.length > 0);
+  return {
+    keywords: keywords
+      .map((part) => part.replace(/\s+/gu, " ").trim())
+      .filter((part) => part.length > 0),
+    keptWhole,
+    joining,
+  };
 };
 
 /** A number with nothing else: the end of a range, not a keyword. */
@@ -728,18 +976,51 @@ const BARE_NUMBER = /^\d{1,4}$/u;
  * modern one would declare every pre-version-9 document as stating no
  * keywords while the parser reads them.
  */
-export const ecjStatesKeywordChain = (html: string): boolean =>
-  new RegExp(`class="(?:${CLASS_PREFIX})?${CLASS.index}"`, "u").test(html);
+const KEYWORD_CLASS_TOKEN = `(?:(?:${CLASS_PREFIX})?${CLASS.index}|${COURT_KEYWORD_CLASS})`;
+const KEYWORD_CLASS_ATTR = new RegExp(
+  `\\bclass\\s*=\\s*(?:"(?:[^"]*\\s)?${KEYWORD_CLASS_TOKEN}(?:\\s[^"]*)?"|'(?:[^']*\\s)?${KEYWORD_CLASS_TOKEN}(?:\\s[^']*)?')`,
+  "u",
+);
 
-export const ecjKeywordSpacingNeedsVerbatim = (html: string): boolean => {
-  const $ = load(html);
-  const raw = visibleHtmlText($(sel(CLASS.index)).first()).trim();
-  return (
-    raw.length > 0 &&
-    !KEYWORD_SEPARATOR.test(raw) &&
-    LOOSE_KEYWORD_SEPARATOR.test(raw)
+const RESTORE_AMBIGUOUS_DASH_SPACING = new RegExp(
+  `[^\\S\\u00a0](${AMBIGUOUS_KEYWORD_DASH})\\s`,
+  "gu",
+);
+
+export const ecjStatesKeywordChain = (html: string): boolean =>
+  KEYWORD_CLASS_ATTR.test(html);
+
+const keywordSpacingLost = (raw: string): boolean => {
+  if (raw.length === 0 || KEYWORD_SEPARATOR.test(raw)) {
+    return false;
+  }
+  if (LOOSE_KEYWORD_SEPARATOR.test(raw)) {
+    return true;
+  }
+  if (!SPACED_AMBIGUOUS_DASH_AFTER_SPACE.test(raw)) {
+    return false;
+  }
+  // A flattened chain only lost its boundary when restoring the Court's
+  // no-break spacing would actually split it.
+  const inner = raw.replace(CHAIN_DELIMITERS, "");
+  const restored = inner.replaceAll(
+    RESTORE_AMBIGUOUS_DASH_SPACING,
+    (_match, dash: string) => `${NO_BREAK_SPACE}${dash} `,
   );
+  return keywordSeparatorOf(restored).separator !== null;
 };
+
+/**
+ * Whether a copy whose no-break spaces were flattened lost the chain's
+ * separators. Read from a document loaded once, so a caller that checks
+ * before parsing can hand the same load to the parse.
+ */
+export const ecjKeywordSpacingNeedsVerbatim = (
+  document: EcjLoadedDocument,
+): boolean =>
+  keywordSpacingLost(
+    visibleHtmlText(document.$(KEYWORD_CHAIN_SELECTOR).first()).trim(),
+  );
 
 // ── Block building ─────────────────────────────────────────
 
@@ -777,6 +1058,50 @@ type BlockBuilder = {
   printedNumbers: PrintedNumbering;
   /** A printed report page marker waiting for the block it precedes. */
   pendingPage: string | undefined;
+  /** The lines of the Court's own HTML that set the decision title. */
+  courtTitleLines: ReadonlySet<AnyNode>;
+  /** `pointN` anchors already given to a block of the Court's own HTML. */
+  courtPointAnchors: Set<string>;
+  /**
+   * The older layout's rows its own table of contents proves to be headings.
+   * Empty where the document prints none.
+   */
+  contentsHeadings: ReadonlyMap<AnyNode, HeadingLevel>;
+};
+
+/**
+ * The plain centred line the Court's own HTML sets its title lines in:
+ * `C19Centre` in judgments and orders, `C36Centre` in opinions. The bold
+ * and spaced centred lines (`C37Centregras`, the case and the parties) are
+ * not the title.
+ */
+const COURT_TITLE_CLASS = /^C\d{2}Centre$/u;
+
+/**
+ * The decision title of the Court's own HTML: its first run of consecutive
+ * plain centred lines (`JUDGMENT OF THE COURT (Fifth Chamber)` / `1 October
+ * 2026 (*)`). A line ahead of the run (`Provisional text`, the summary
+ * the oldest documents open with) is not part of it, and the later centred
+ * lines (`v`, `THE COURT,`) come after other paragraphs.
+ */
+const courtTitleLinesOf = (
+  $: cheerio.CheerioAPI,
+  children: readonly AnyNode[],
+): ReadonlySet<AnyNode> => {
+  const isTitleLine = (child: AnyNode): boolean =>
+    classListOf($(child)).some((name) => COURT_TITLE_CLASS.test(name)) &&
+    visibleHtmlText($(child)).trim().length > 0;
+  // The source's indentation between the lines is no line of its own.
+  const lines = children.filter(
+    (child) => !(isText(child) && child.data.trim() === ""),
+  );
+  const first = lines.findIndex((child) => isTitleLine(child));
+  const end = lines.findIndex(
+    (child, index) => index > first && !isTitleLine(child),
+  );
+  return new Set(
+    first === -1 ? [] : lines.slice(first, end === -1 ? undefined : end),
+  );
 };
 
 /**
@@ -908,7 +1233,7 @@ const flattenChildren = (
       if (sectionAnchorZone(element) !== undefined) {
         flat.push(element);
       }
-      flat.push(...flattenChildren($, $element.contents().toArray()));
+      pushEach(flat, flattenChildren($, $element.contents().toArray()));
       continue;
     }
     flat.push(element);
@@ -931,6 +1256,8 @@ const buildBlocks = (
   const layout =
     $document.find(LEGACY_DOCUMENT_CONTAINER).length > 0 ? "legacy" : "classed";
   const pointsAreNumbering = new Set(pointIds).size === pointIds.length;
+  const courtTitleLines = courtTitleLinesOf($, children);
+  const contentsHeadings = contentsHeadingsOf($, $document);
 
   // The operative part is everything between the last numbered
   // paragraph and the signature/footnote tail. Locating its start needs
@@ -955,6 +1282,9 @@ const buildBlocks = (
       pointsAreNumbering,
       printedNumbers,
       pendingPage: undefined,
+      courtTitleLines,
+      courtPointAnchors: new Set(),
+      contentsHeadings,
     };
     for (const [index, child] of children.entries()) {
       visitChild({ $, builder, $el: $(child), index, lastPointIndex });
@@ -994,13 +1324,13 @@ const classListOf = (el: cheerio.Cheerio<AnyNode>): string[] =>
  * date): the line joins the decision title before it, its printed lines kept
  * apart. Returns whether the line was folded.
  */
-const foldTitleLine = (builder: BlockBuilder, inlines: Inline[]): boolean => {
+const foldTitleLine = (builder: BlockBuilder, inlines: Inline[]): boolean =>
+  builder.inTitleRun && joinTitleLine(builder, inlines);
+
+/** The line joined to the decision title just before it, if there is one. */
+const joinTitleLine = (builder: BlockBuilder, inlines: Inline[]): boolean => {
   const previous = builder.blocks.at(-1);
-  if (
-    !builder.inTitleRun ||
-    previous?.type !== "heading" ||
-    previous.role !== "decision-title"
-  ) {
+  if (previous?.type !== "heading" || previous.role !== "decision-title") {
     return false;
   }
   const folded: Inline[] = [
@@ -1019,8 +1349,253 @@ const foldTitleLine = (builder: BlockBuilder, inlines: Inline[]): boolean => {
   return true;
 };
 
-/** A table-of-contents entry, `coj-NTOC2`, `coj-NTOC3`, …, at any depth. */
-const CONTENTS_ENTRY_CLASS = /^NTOC\d+$/u;
+/**
+ * A table-of-contents entry at any depth: `coj-NTOC2`, `coj-NTOC3`, … in the
+ * converter's current layout, `CTOC1`, `CTOC2`, … in the Court's older one.
+ */
+const CONTENTS_ENTRY_CLASS = /^[CN]TOC(?<depth>\d+)$/u;
+
+/** The container the Court's older layout sets its table of contents in. */
+const CONTENTS_CONTAINER_CLASS = "toc";
+
+/**
+ * The one reading of a contents entry, by its class whatever holds it: what
+ * it names is walked as a contents line and proves the headings it lists.
+ */
+const contentsEntryDepth = (
+  $el: cheerio.Cheerio<AnyNode>,
+): ReturnType<typeof classDepth> =>
+  classDepth(classListOf($el), CONTENTS_ENTRY_CLASS);
+
+const isContentsEntry = ($el: cheerio.Cheerio<AnyNode>): boolean =>
+  contentsEntryDepth($el) !== undefined;
+
+/**
+ * Whether an element is a line of the Court's own table of contents. Its
+ * older layout sets the contents in a `div.toc`; the walk unwraps the
+ * container, so each of its lines is asked here. The Court's other HTML
+ * prints the same entries with no container, under a centred line of their
+ * own, which is not one of the decision title's.
+ */
+const isCourtContentsLine = (
+  $: cheerio.CheerioAPI,
+  { courtTitleLines }: Pick<BlockBuilder, "courtTitleLines">,
+  $el: cheerio.Cheerio<AnyNode>,
+): boolean => {
+  if (isContentsEntry($el)) {
+    return true;
+  }
+  if (
+    $el
+      .parents("div")
+      .toArray()
+      .some(
+        (container) =>
+          classListOf($(container)).includes(CONTENTS_CONTAINER_CLASS) &&
+          $(container)
+            .find("p")
+            .toArray()
+            .some((paragraph) => isContentsEntry($(paragraph))),
+      )
+  ) {
+    return true;
+  }
+  const node = $el.get(0);
+  if (
+    node === undefined ||
+    courtTitleLines.has(node) ||
+    !classListOf($el).some((name) => COURT_TITLE_CLASS.test(name))
+  ) {
+    return false;
+  }
+  const next = $el
+    .nextAll()
+    .toArray()
+    .find((sibling) => textOf($(sibling)) !== "");
+  return next !== undefined && isContentsEntry($(next));
+};
+
+/** Text compared without whitespace, so a line break or a no-break space never decides. */
+const comparableTitle = (text: string): string => text.replaceAll(/\s+/gu, "");
+
+/** The page number a contents entry closes on. */
+const CONTENTS_PAGE_NUMBER = / ?\d{1,4}$/u;
+
+/** A heading's text as one side prints it: an entry or a row can have two readings. */
+type ContentsTitles = readonly string[];
+
+type ContentsEntry = { titles: ContentsTitles; level: HeadingLevel };
+
+/**
+ * The entries of the document's own table of contents, in the order printed,
+ * with a container around them or without. An entry closes on its page number,
+ * but a heading may itself end in digits where the contents print no pages, so
+ * both readings are kept.
+ */
+const contentsEntriesOf = (
+  $: cheerio.CheerioAPI,
+  $document: cheerio.Cheerio<AnyNode>,
+): ContentsEntry[] =>
+  $document
+    .find("[class*='TOC']")
+    .toArray()
+    .flatMap((line) => {
+      const depth = contentsEntryDepth($(line));
+      if (depth === undefined) {
+        return [];
+      }
+      const text = textOf($(line));
+      return [
+        {
+          titles: [
+            comparableTitle(text.replace(CONTENTS_PAGE_NUMBER, "")),
+            comparableTitle(text),
+          ],
+          level: toHeadingLevel(depth),
+        },
+      ];
+    });
+
+/** The cell's text without its footnote calls, which a table of contents leaves out. */
+const textWithoutNoteCalls = (
+  $: cheerio.CheerioAPI,
+  $cell: cheerio.Cheerio<AnyNode>,
+): string => {
+  const $copy = $cell.clone();
+  $copy.find("a[href]").each((_, anchor) => {
+    const $anchor = $(anchor);
+    if (isNoteCallHref($anchor.attr("href") ?? "")) {
+      $anchor.remove();
+    }
+  });
+  return textOf($copy);
+};
+
+type MarkerRow = { row: AnyNode; titles: ContentsTitles };
+
+/** The older layout's marker rows, in document order, as a contents entry would print each. */
+const olderLayoutMarkerRows = (
+  $: cheerio.CheerioAPI,
+  $document: cheerio.Cheerio<AnyNode>,
+): MarkerRow[] =>
+  $document
+    .find(`.${CLASS.count}`)
+    .toArray()
+    .flatMap((marker) => {
+      const row = $(marker).closest("tr").get(0);
+      const [markerCell, contentCell] =
+        row === undefined ? [] : $(row).children("td, th").toArray();
+      if (
+        row === undefined ||
+        markerCell === undefined ||
+        contentCell === undefined ||
+        $(marker).closest("td, th").get(0) !== markerCell
+      ) {
+        return [];
+      }
+      const printed = textOf($(markerCell));
+      return [
+        {
+          row,
+          titles: [
+            comparableTitle(`${printed}${textOf($(contentCell))}`),
+            comparableTitle(
+              `${printed}${textWithoutNoteCalls($, $(contentCell))}`,
+            ),
+          ],
+        },
+      ];
+    });
+
+type Titled = { titles: ContentsTitles };
+
+const sharesTitle = (left: Titled, right: Titled): boolean =>
+  left.titles.some((title) => right.titles.includes(title));
+
+/**
+ * How many entries the first `i` entries and the first `j` rows match in
+ * order, for every `i` and `j`.
+ */
+const matchedInOrder = (
+  entries: readonly Titled[],
+  rows: readonly Titled[],
+): ((entryCount: number, rowCount: number) => number) => {
+  const lengths: number[][] = [rows.map(() => 0)];
+  const lengthAt = (entryCount: number, rowCount: number): number =>
+    rowCount === 0 ? 0 : (lengths[entryCount]?.[rowCount - 1] ?? 0);
+  for (const [entryIndex, entry] of entries.entries()) {
+    const current: number[] = [];
+    lengths.push(current);
+    for (const [rowIndex, row] of rows.entries()) {
+      current.push(
+        sharesTitle(entry, row)
+          ? lengthAt(entryIndex, rowIndex) + 1
+          : Math.max(
+              lengthAt(entryIndex, rowIndex + 1),
+              lengthAt(entryIndex + 1, rowIndex),
+            ),
+      );
+    }
+  }
+  return lengthAt;
+};
+
+/**
+ * The marker rows the document's own table of contents proves to be its
+ * headings, each at the depth its entry gives.
+ *
+ * The contents and the headings run in one order, so the two are matched as
+ * sequences, each entry and each row once. The contents repeat titles
+ * ("Findings of the Court"), and a quoted statute sets headings of its own in
+ * the same rows; its place in the order tells one from another. An entry whose
+ * heading the body prints differently is passed over. A row is taken only
+ * where every best match takes it: two rows that fit one place in the order
+ * are told apart by nothing in the document, so neither becomes a heading.
+ *
+ * A document that prints no contents proves no heading, and its rows stay as
+ * they are read.
+ */
+const contentsHeadingsOf = (
+  $: cheerio.CheerioAPI,
+  $document: cheerio.Cheerio<AnyNode>,
+): ReadonlyMap<AnyNode, HeadingLevel> => {
+  const headings = new Map<AnyNode, HeadingLevel>();
+  const entries = contentsEntriesOf($, $document);
+  if (entries.length === 0) {
+    return headings;
+  }
+  const listed = new Set(entries.flatMap(({ titles }) => titles));
+  const rows = olderLayoutMarkerRows($, $document).filter(({ titles }) =>
+    titles.some((title) => listed.has(title)),
+  );
+  const before = matchedInOrder(entries, rows);
+  const after = matchedInOrder(entries.toReversed(), rows.toReversed());
+  const total = before(entries.length, rows.length);
+
+  // Every best match takes one pair at each place in the order.
+  const fitting = entries.flatMap((entry, entryIndex) =>
+    rows.flatMap((row, rowIndex) => {
+      const place = before(entryIndex, rowIndex);
+      const rest = after(
+        entries.length - entryIndex - 1,
+        rows.length - rowIndex - 1,
+      );
+      return sharesTitle(entry, row) && place + 1 + rest === total
+        ? [{ place, row: row.row, level: entry.level }]
+        : [];
+    }),
+  );
+  for (const pairs of Map.groupBy(fitting, ({ place }) => place).values()) {
+    const [pair] = pairs;
+    if (
+      pair !== undefined &&
+      pairs.every(({ row, level }) => row === pair.row && level === pair.level)
+    ) {
+      headings.set(pair.row, pair.level);
+    }
+  }
+  return headings;
+};
 
 /** A table whose every paragraph is a contents entry. */
 const isContentsTable = (
@@ -1030,14 +1605,24 @@ const isContentsTable = (
   const paragraphs = $el.find("p").toArray();
   return (
     paragraphs.length > 0 &&
-    paragraphs.every((paragraph) =>
-      classListOf($(paragraph)).some((name) => CONTENTS_ENTRY_CLASS.test(name)),
-    )
+    paragraphs.every((paragraph) => isContentsEntry($(paragraph)))
   );
 };
 
-/** Leading printed paragraph number in a CURIA `C01PointnumeroteAltN` paragraph. */
-const CURIA_LEADING_NUMBER_RE = /^\s*\d+[\s\u00a0]+/u;
+/**
+ * Leading printed paragraph number of a numbered point: `1 ` in judgments
+ * (`C01PointnumeroteAltN`), `1. ` in opinions (`C01PointAltN`).
+ */
+const CURIA_LEADING_NUMBER_RE = /^\s*(?<number>\d+)\.?[\s\u00a0]+/u;
+
+/** A numbered point of the Court's own HTML, in either spelling. */
+const COURT_POINT_CLASS = /^c\d{2}point(?:numerote)?altn$/u;
+
+/** The sentence introducing the ruling: `C41DispositifIntroduction`. */
+const COURT_RULING_INTRODUCTION = /^c\d{2}dispositifintroduction$/u;
+
+/** A ruling line: `C08Dispositif`, or `C30Dispositifalinea` for an unnumbered one. */
+const COURT_RULING = /^c\d{2}dispositif(?:alinea)?$/u;
 
 type CuriaParagraphOptions = {
   builder: BlockBuilder;
@@ -1080,9 +1665,24 @@ const visitCuriaClassedParagraph = ({
     });
     return true;
   }
+  const node = $el.get(0);
+  if (node !== undefined && builder.courtTitleLines.has(node)) {
+    // The title over several lines is one heading, its lines kept apart.
+    if (joinTitleLine(builder, inlines)) {
+      return true;
+    }
+    pushHeading(builder, {
+      level: 1,
+      role: "decision-title",
+      inlines,
+      plainText,
+    });
+    return true;
+  }
   if (
     (lowerClasses.includes("c19centre") ||
       lowerClasses.includes("s73alineacentregras")) &&
+    builder.courtTitleLines.size === 0 &&
     builder.zone === "header" &&
     builder.blocks.length === 0
   ) {
@@ -1094,15 +1694,25 @@ const visitCuriaClassedParagraph = ({
     });
     return true;
   }
-  if (lowerClasses.includes("c08dispositif")) {
+  if (lowerClasses.some((name) => COURT_RULING_INTRODUCTION.test(name))) {
+    // `On those grounds,` opens the operative part as its heading, as the
+    // converter's unmarked opening row does; the lines that finish the
+    // sentence (`THE GENERAL COURT`, `hereby:`) are unmarked after the walk.
+    builder.zone = "operative";
+    pushHeading(builder, {
+      level: 1,
+      role: "section-heading",
+      inlines,
+      plainText,
+    });
+    return true;
+  }
+  if (lowerClasses.some((name) => COURT_RULING.test(name))) {
     builder.zone = "operative";
     pushParagraph(builder, { ...roleOf("operative"), inlines, plainText });
     return true;
   }
-  if (
-    lowerClasses.includes("c77signatures") ||
-    lowerClasses.includes("c77signaturesalinea")
-  ) {
+  if (lowerClasses.some((name) => name.startsWith("c77signatures"))) {
     pushParagraph(builder, {
       ...roleOf(builder.zone, true),
       inlines,
@@ -1110,20 +1720,44 @@ const visitCuriaClassedParagraph = ({
     });
     return true;
   }
-  if (!lowerClasses.includes("c01pointnumerotealtn")) {
+  if (!lowerClasses.some((name) => COURT_POINT_CLASS.test(name))) {
     return false;
   }
   builder.zone = "body";
-  const anchorName = $el.find("a[name]").first().attr("name") ?? "";
-  const curiaPoint = POINT_ID.exec(anchorName)?.groups?.["number"];
+  // The class numbers the paragraph; the oldest documents print the number
+  // without a `pointN` anchor. Where both are there they must agree: a
+  // paragraph whose marker says otherwise keeps its words and no number.
+  const printed = CURIA_LEADING_NUMBER_RE.exec(plainText)?.groups?.["number"];
+  const anchored = $el
+    .find("a[name]")
+    .toArray()
+    .map((anchor) =>
+      POINT_ID.exec(isTag(anchor) ? (anchor.attribs["name"] ?? "") : ""),
+    )
+    .find((match) => match !== null)?.groups?.["number"];
+  const curiaPoint = anchored ?? printed;
   if (curiaPoint !== undefined) {
     const pointNum = parseIntegerToken(curiaPoint).unwrapOr(0);
     const { line } = stripInlineLinePrefix(
       normalizeInlineLine(inlines),
       CURIA_LEADING_NUMBER_RE,
     );
-    if (pointNum > 0 && line.inlines.length > 0 && line.plainText.length > 0) {
+    if (
+      pointNum > 0 &&
+      printed === String(pointNum) &&
+      line.inlines.length > 0 &&
+      line.plainText.length > 0
+    ) {
+      // A number that names two passages names none of them: the second
+      // keeps its number and takes a sequenced anchor.
+      const sequenced = nextAnchor(builder, "p");
+      const pointAnchor = `point${pointNum}`;
+      const anchorId = builder.courtPointAnchors.has(pointAnchor)
+        ? sequenced
+        : pointAnchor;
+      builder.courtPointAnchors.add(pointAnchor);
       pushParagraph(builder, {
+        anchorId,
         number: pointNum,
         inlines: line.inlines,
         plainText: line.plainText,
@@ -1176,6 +1810,17 @@ const visitChild = ({
     const resumed = builder.zone;
     builder.zone = "contents";
     visitTable($, builder, $el);
+    builder.zone = resumed;
+    builder.inTitleRun = false;
+    return;
+  }
+
+  if (builder.zone !== "contents" && isCourtContentsLine($, builder, $el)) {
+    // The Court's own table of contents, after the signatures too: each
+    // line is read in the contents zone and the zone it interrupts resumes.
+    const resumed = builder.zone;
+    builder.zone = "contents";
+    visitChild({ $, builder, $el, index, lastPointIndex });
     builder.zone = resumed;
     builder.inTitleRun = false;
     return;
@@ -1328,8 +1973,25 @@ const emitRemainingParagraph = ({
     return;
   }
 
+  if (
+    builder.zone === "footnotes" &&
+    (classes.some((name) => COURT_FOOTNOTE_CLASS.test(name)) ||
+      (tag === "dl" && classes.length === 0))
+  ) {
+    pushCourtFootnote(builder, $el, inlines);
+    return;
+  }
+
+  // The Court's own HTML sets the line stating the delivery in the class of
+  // any plain line. The ruling ends where the judges sign, so a plain line
+  // after a signature goes on with the signing.
+  const previous = builder.blocks.at(-1);
+  const signing =
+    builder.zone === "operative" &&
+    previous?.type === "paragraph" &&
+    previous.role === "signature";
   pushParagraph(builder, {
-    ...roleOf(builder.zone),
+    ...roleOf(builder.zone, signing),
     inlines,
     plainText,
   });
@@ -1370,6 +2032,35 @@ const pushFootnote = (
   pushParagraph(builder, {
     anchorId: firstOfNote && noteId !== undefined ? noteId : sequenced,
     note,
+    inlines,
+    plainText,
+  });
+};
+
+/**
+ * One note of the Court's own HTML (`<p class="C42FootnoteLangue"><a
+ * href="#Footref*" name="Footnote*">*</a> Language of the case: …`): keyed
+ * by the name its call points at, its mark as the label, read as a
+ * `coj-note` entry is. A note without that anchor stays a plain paragraph.
+ */
+const pushCourtFootnote = (
+  builder: BlockBuilder,
+  $el: cheerio.Cheerio<AnyNode>,
+  inlines: Inline[],
+): void => {
+  const plainText = inlinesToPlainText(inlines);
+  const anchor = $el.find("a[name]").first();
+  const noteId = anchor.attr("name") ?? "";
+  const label = visibleHtmlText(anchor).trim();
+  if (!COURT_NOTE_CALL.test(`#${noteId}`) || label.length === 0) {
+    pushParagraph(builder, { inlines, plainText });
+    return;
+  }
+  // Keyed by the call's target; the entry still takes its sequence place.
+  nextAnchor(builder, "p");
+  pushParagraph(builder, {
+    anchorId: noteId,
+    note: { type: "footnote", label, noteId },
     inlines,
     plainText,
   });
@@ -1517,7 +2208,10 @@ const settlePrintedNumbers = (
       numbers.set(chosen.index, expected);
       after = chosen.index;
     } else {
-      after = Math.min(...pool.map((candidate) => candidate.index));
+      after = Infinity;
+      for (const candidate of pool) {
+        after = Math.min(after, candidate.index);
+      }
     }
   }
 };
@@ -1563,7 +2257,10 @@ const preferredCandidates = ({
   courtMarker: PrintedNumberCandidate["marker"] | undefined;
   open: readonly ReachedCandidate[];
 }): PrintedNumberCandidate[] => {
-  const longest = Math.max(...open.map((entry) => entry.reach));
+  let longest = -Infinity;
+  for (const entry of open) {
+    longest = Math.max(longest, entry.reach);
+  }
   return preferring(
     preferring(
       open
@@ -1599,10 +2296,12 @@ const HEADING_START = /^(?:\(\p{L}{1,3}\)\s*)?\p{L}/u;
 const legacyHeadingLevel = (text: string): HeadingLevel =>
   /^(?:\(\p{L}{1,3}\)|\p{Ll}{1,3}\))\s/u.test(text) ? 3 : 2;
 
+/** A bare phrase: opens on a word and ends as no sentence or clause does. */
+const isBarePhrase = (text: string): boolean =>
+  HEADING_START.test(text) && !SENTENCE_END.test(text);
+
 const isLegacyHeading = (text: string): boolean =>
-  text.length <= LEGACY_HEADING_MAX_LENGTH &&
-  HEADING_START.test(text) &&
-  !SENTENCE_END.test(text);
+  text.length <= LEGACY_HEADING_MAX_LENGTH && isBarePhrase(text);
 
 /**
  * One bare paragraph of the oldest layout.
@@ -1710,6 +2409,37 @@ const opensWithUnmarkedRow = (
     textOf($(marker)) === "" &&
     $(content).find("table").length === 0
   );
+};
+
+/**
+ * The older layout sets its sub-headings in the numbered-paragraph table, a
+ * marker beside the title, exactly as it sets a quoted list item or a quoted
+ * statute's own headings. The caller passes only a row the document's table of
+ * contents proves (`contentsHeadingsOf`); where that row built one paragraph,
+ * the paragraph is the heading.
+ */
+const promoteListedHeading = (
+  builder: BlockBuilder,
+  before: number,
+  level: HeadingLevel,
+): void => {
+  const block = builder.blocks[before];
+  if (
+    builder.blocks.length !== before + 1 ||
+    block?.type !== "paragraph" ||
+    block.number !== undefined
+  ) {
+    return;
+  }
+  builder.blocks[before] = {
+    id: block.id,
+    anchorId: block.anchorId,
+    type: "heading",
+    level,
+    role: "section-heading",
+    inlines: block.inlines,
+    plainText: block.plainText,
+  };
 };
 
 /**
@@ -1974,9 +2704,16 @@ const visitTable = (
       } else {
         // Unanchored markers ("–", "(22)", "1.") belong to the text: they
         // number a quoted recital or an operative-part item.
-        visitCell($, builder, $(contentCell), {
-          marker: textOf($(markerCell)),
-        });
+        const marker = textOf($(markerCell));
+        const before = builder.blocks.length;
+        const listedLevel = builder.contentsHeadings.get(tr);
+        if (listedLevel !== undefined && builder.zone === "header") {
+          builder.zone = "body";
+        }
+        visitCell($, builder, $(contentCell), { marker });
+        if (listedLevel !== undefined && builder.zone === "body") {
+          promoteListedHeading(builder, before, listedLevel);
+        }
       }
     } else {
       builder.zone = builder.zone === "header" ? "body" : builder.zone;
@@ -2123,7 +2860,7 @@ const visitCell = (
     // Untrimmed: the run's edges are trimmed once, in `flushRun`, so a
     // span's own leading space still separates it from the text before.
     if (INLINE_TAGS.has(tag)) {
-      run.push(...walkInlines($, $child, inlineOptions));
+      pushEach(run, walkInlines($, $child, inlineOptions));
       return;
     }
 

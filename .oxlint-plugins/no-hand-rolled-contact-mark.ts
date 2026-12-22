@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // A contact is marked by ContactMark from `@stll/ui/contact-mark`: initials on
 // a neutral tile, a circle for a person and a rounded square for an
 // organization. Seven surfaces (the contacts list, the contact header, both
@@ -60,7 +60,7 @@ const draws = (branch: unknown, glyphs: ReadonlySet<string>): boolean =>
     return name !== null && glyphs.has(name);
   });
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-hand-rolled-contact-mark" },
   rules: {
     "no-hand-rolled-contact-mark": {
@@ -124,4 +124,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

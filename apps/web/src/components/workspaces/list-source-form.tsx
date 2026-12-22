@@ -14,11 +14,14 @@ import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 import { Textarea } from "@stll/ui/textarea";
 
+import {
+  BlockingFields,
+  useBlockingSubmission,
+} from "@/components/blocking-form";
 import { MatterDocumentPicker } from "@/components/workspaces/matter-document-picker";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
@@ -177,8 +180,8 @@ export const ListSourceForm = ({
       schema,
       defaultValues: { sourceEntityId: "", page: "", quote: "" },
       submitValues: "schema-output",
-      onSubmit: ({ value }) => {
-        create.mutate(value);
+      onSubmit: async ({ value }) => {
+        await create.mutateAsync(value);
       },
     }),
   );
@@ -190,6 +193,10 @@ export const ListSourceForm = ({
       dirty: !state.isDefaultValue,
     }),
   );
+  const submission = useBlockingSubmission({
+    busy: create.isPending,
+    onSubmit: async () => await form.handleSubmit(),
+  });
   const isPdf =
     files.find((file) => file.entityId === sourceEntityId)?.mimeType ===
     PDF_MIME_TYPE;
@@ -199,49 +206,74 @@ export const ListSourceForm = ({
       errors={formErrors}
       dirty={dirty}
       onDiscard={() => form.reset()}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (create.isPending) {
-          return;
-        }
-        detached(form.handleSubmit(), "list-source.submit");
-      }}
+      aria-busy={submission.pending}
+      onSubmit={submission.submit}
     >
-      <form.Field name="sourceEntityId">
-        {(field) => (
-          <Field name={field.name} invalid={field.state.meta.errors.length > 0}>
-            <MatterDocumentPicker
-              workspaceId={workspaceId}
-              pickedEntityIds={
-                field.state.value === "" ? [] : [field.state.value]
-              }
-              maxPicked={1}
-              disabled={create.isPending}
-              label={t("common.document")}
-              onChange={(ids) => {
-                field.handleChange(ids.at(0) ?? "");
-                form.setFieldValue("page", "");
-              }}
-            />
-            <FieldError role="alert" match={field.state.meta.errors.length > 0}>
-              {formErrors?.["sourceEntityId"]}
-            </FieldError>
-          </Field>
-        )}
-      </form.Field>
-      {isPdf && (
-        <form.Field name="page">
+      <BlockingFields pending={submission.pending}>
+        <form.Field name="sourceEntityId">
           {(field) => (
             <Field
               name={field.name}
               invalid={field.state.meta.errors.length > 0}
             >
-              <FieldLabel>{t("lists.sources.page")}</FieldLabel>
-              <Input
-                inputMode="numeric"
-                dir="ltr"
+              <MatterDocumentPicker
+                workspaceId={workspaceId}
+                pickedEntityIds={
+                  field.state.value === "" ? [] : [field.state.value]
+                }
+                maxPicked={1}
+                disabled={submission.pending}
+                label={t("common.document")}
+                onChange={(ids) => {
+                  field.handleChange(ids.at(0) ?? "");
+                  form.setFieldValue("page", "");
+                }}
+              />
+              <FieldError
+                role="alert"
+                match={field.state.meta.errors.length > 0}
+              >
+                {formErrors?.["sourceEntityId"]}
+              </FieldError>
+            </Field>
+          )}
+        </form.Field>
+        {isPdf && (
+          <form.Field name="page">
+            {(field) => (
+              <Field
+                name={field.name}
+                invalid={field.state.meta.errors.length > 0}
+              >
+                <FieldLabel>{t("lists.sources.page")}</FieldLabel>
+                <Input
+                  inputMode="numeric"
+                  dir="ltr"
+                  value={field.state.value}
+                  disabled={submission.pending}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                  onBlur={field.handleBlur}
+                />
+                <FieldError
+                  role="alert"
+                  match={field.state.meta.errors.length > 0}
+                >
+                  {formErrors?.["page"]}
+                </FieldError>
+              </Field>
+            )}
+          </form.Field>
+        )}
+        <form.Field name="quote">
+          {(field) => (
+            <Field
+              name={field.name}
+              invalid={field.state.meta.errors.length > 0}
+            >
+              <FieldLabel>{t("lists.sources.quote")}</FieldLabel>
+              <Textarea
                 value={field.state.value}
-                disabled={create.isPending}
+                disabled={submission.pending}
                 onChange={(event) => field.handleChange(event.target.value)}
                 onBlur={field.handleBlur}
               />
@@ -249,49 +281,33 @@ export const ListSourceForm = ({
                 role="alert"
                 match={field.state.meta.errors.length > 0}
               >
-                {formErrors?.["page"]}
+                {formErrors?.["quote"]}
               </FieldError>
             </Field>
           )}
         </form.Field>
-      )}
-      <form.Field name="quote">
-        {(field) => (
-          <Field name={field.name} invalid={field.state.meta.errors.length > 0}>
-            <FieldLabel>{t("lists.sources.quote")}</FieldLabel>
-            <Textarea
-              value={field.state.value}
-              disabled={create.isPending}
-              onChange={(event) => field.handleChange(event.target.value)}
-              onBlur={field.handleBlur}
-            />
-            <FieldError role="alert" match={field.state.meta.errors.length > 0}>
-              {formErrors?.["quote"]}
-            </FieldError>
-          </Field>
-        )}
-      </form.Field>
-      <div className="flex gap-2">
-        <Button
-          className="min-h-11"
-          type="submit"
-          size="sm"
-          loading={create.isPending}
-        >
-          {t("common.save")}
-        </Button>
-        <Button
-          className="min-h-11"
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={create.isPending}
-          disabledReason={t("common.creating")}
-          onClick={onClose}
-        >
-          {t("common.cancel")}
-        </Button>
-      </div>
+        <div className="flex gap-2">
+          <Button
+            className="min-h-11"
+            type="submit"
+            size="sm"
+            loading={create.isPending}
+          >
+            {t("common.save")}
+          </Button>
+          <Button
+            className="min-h-11"
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={submission.pending}
+            disabledReason={t("common.creating")}
+            onClick={onClose}
+          >
+            {t("common.cancel")}
+          </Button>
+        </div>
+      </BlockingFields>
     </Form>
   );
 };

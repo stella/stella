@@ -8,7 +8,7 @@
  *
  * Syntax only: a push reached through an alias of `history` is not seen.
  */
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { getPropertyName, isAstNode, isIdentifier } from "./utils.ts";
 
@@ -28,7 +28,7 @@ const isHistory = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-e2e-router-push" },
   rules: {
     "no-raw-e2e-router-push": {
@@ -56,4 +56,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

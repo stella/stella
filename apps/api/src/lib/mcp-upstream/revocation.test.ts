@@ -49,6 +49,7 @@ const oauthConnection = (
 ): LoadedMcpConnection => ({
   type: "oauth2",
   responseDisposition: "normal",
+  writePolicy: "ask_before_writing",
   allowedTools: null,
   connectorId: toSafeId<"mcpConnector">("connector_1"),
   description: "",
@@ -270,6 +271,7 @@ describe("upstream token revocation on disconnect", () => {
     const bearer: LoadedMcpConnection = {
       type: "bearer",
       responseDisposition: "normal",
+      writePolicy: "ask_before_writing",
       allowedTools: null,
       connectorId: toSafeId<"mcpConnector">("connector_1"),
       description: "",

@@ -42,7 +42,12 @@ export type AuditRecorderFactory = (opts?: {
 export type MemberCaller = {
   /** Lazily resolves organization AI settings once per caller when an AI path needs them. */
   readonly getOrgAISettings: () => Promise<Readonly<OrgSettingsForAuth>>;
-  readonly user: { readonly id: SafeId<"user">; readonly email: string };
+  readonly user: {
+    readonly id: SafeId<"user">;
+    readonly email: string;
+    readonly image?: string | null | undefined;
+    readonly name?: string | null | undefined;
+  };
   readonly session: {
     /** The browser session, or `null` for a credential that has none (MCP). */
     readonly id: string | null;

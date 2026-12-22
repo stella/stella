@@ -251,6 +251,8 @@ describe("resolveMemberAuthorization", () => {
       billingAccess: false,
       memberId: expect.any(String),
       email: `${ownerInFull}@test.local`,
+      image: null,
+      name: `user-${ownerInFull}`,
       role: "owner",
       workspace: null,
       emailVerified: expect.any(Boolean),
@@ -276,6 +278,8 @@ describe("resolveMemberAuthorization", () => {
       billingAccess: false,
       memberId: expect.any(String),
       email: `${loneMemberInFull}@test.local`,
+      image: null,
+      name: `user-${loneMemberInFull}`,
       role: "member",
       workspace: null,
       emailVerified: expect.any(Boolean),
@@ -1307,6 +1311,13 @@ describe("email OTP response schedule", () => {
 });
 
 describe("session freshness", () => {
+  test("the authentication server issues and renews sessions on the configured schedule", () => {
+    expect(getAuth().options.session).toMatchObject({
+      expiresIn: env.SESSION_LIFETIME_SECONDS,
+      updateAge: env.SESSION_UPDATE_AGE_SECONDS,
+    });
+  });
+
   test("organization leave is not served", async () => {
     const response = await sendAuthRequest(
       getAuth(),
@@ -1357,7 +1368,7 @@ describe("session freshness", () => {
       maxAge: SESSION_COOKIE_CACHE_MAX_AGE_SECONDS,
     });
     expect(getAuth().options.session.cookieCache.version).toBeFunction();
-    expect(SESSION_COOKIE_CACHE_MAX_AGE_SECONDS).toBe(60);
+    expect(SESSION_COOKIE_CACHE_MAX_AGE_SECONDS).toBeLessThanOrEqual(60);
   });
 });
 

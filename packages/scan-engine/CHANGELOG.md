@@ -1,5 +1,19 @@
 # @stll/scan-engine
 
+## 0.1.9
+
+### Patch Changes
+
+- [#11725](https://github.com/stella/stella/pull/11725) [`c28a4f0`](https://github.com/stella/stella/commit/c28a4f067429c28194b718def0f480ac9b369f2a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Rebuild the scanner WebAssembly module with updated Rust dependencies.
+
+## 0.1.8
+
+### Patch Changes
+
+- [#11654](https://github.com/stella/stella/pull/11654) [`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build the ESM entry points and their TypeScript declarations with Bun 1.5.
+- Updated dependencies [[`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999)]:
+  - @stll/fetch@0.3.1
+
 ## 0.1.7
 
 ### Patch Changes

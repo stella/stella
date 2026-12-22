@@ -40,6 +40,7 @@ import {
 } from "@stll/api-contract/chat-ask-user";
 import { chatConsultRequestSchema } from "@stll/api-contract/chat-consult";
 import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
+import { createDocxEditSnapshotSchema } from "@stll/api-contract/chat-docx-suggestions";
 import {
   isApprovedClientCallAwaitingResult,
   memberWaitsOf,
@@ -55,6 +56,7 @@ import {
   CHAT_TURN_INTENT,
   type ChatRunMode,
 } from "@stll/api-contract/chat-turn-request";
+import { pushEach } from "@stll/collections";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { StoredFileRef } from "@/api/handlers/chat/attachment-validation";
@@ -154,22 +156,7 @@ const userContextSchema = v.object({
   wordEditShortcut: v.exactOptional(boundedText(64)),
 });
 
-const docxEditSnapshotSchema = v.object({
-  canApplyEdits: v.exactOptional(v.boolean()),
-  blocks: v.pipe(
-    v.array(
-      v.object({
-        id: boundedText(128),
-        kind: v.picklist(["heading", "listItem", "paragraph"]),
-        text: boundedText(LIMITS.chatDocxSnapshotBlockTextMaxChars),
-        displayLabel: v.exactOptional(boundedText(256)),
-        styleId: v.exactOptional(boundedText(256)),
-        blockTextHash: v.exactOptional(boundedText(128)),
-      }),
-    ),
-    v.maxLength(LIMITS.chatDocxSnapshotBlocksMax),
-  ),
-});
+const docxEditSnapshotSchema = createDocxEditSnapshotSchema(LIMITS);
 
 /**
  * One active document the chat can be bound to.
@@ -2910,8 +2897,9 @@ export const parseMessage = ({
       const remainingMentionCapacity =
         CHAT_RICH_PART_LIMITS.mentionsMax - mentions.length;
       if (remainingMentionCapacity > 0) {
-        mentions.push(
-          ...normalizedText.mentions.slice(0, remainingMentionCapacity),
+        pushEach(
+          mentions,
+          normalizedText.mentions.slice(0, remainingMentionCapacity),
         );
       }
       normalizedParts.push({

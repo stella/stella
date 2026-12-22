@@ -137,24 +137,16 @@ const chatStepRefSchema = v.variant("type", [
  * - `nothingFound`: its answer itself states that nothing matched: a
  *   complete answer with no results, no passage holding the words, no
  *   requested item there.
- * - `running`: it was still running when the step went on, so a later call
- *   collects its answer; `found` names what had finished by then.
  * - `error`: it did not go through, or its answer answered nothing that was
  *   asked: a country whose law is not served here, a batch none of whose
  *   entries could be read.
  */
-const CHAT_STEP_CALL_OUTCOMES = [
-  "ok",
-  "nothingFound",
-  "running",
-  "error",
-] as const;
+const CHAT_STEP_CALL_OUTCOMES = ["ok", "nothingFound", "error"] as const;
 
 /** Whether a read with each outcome went through. */
 export const CHAT_STEP_CALL_ANSWERED = {
   ok: true,
   nothingFound: true,
-  running: true,
   error: false,
 } as const satisfies Record<(typeof CHAT_STEP_CALL_OUTCOMES)[number], boolean>;
 

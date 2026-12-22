@@ -3,6 +3,8 @@ import { Schema } from "@tiptap/pm/model";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { createFolioAIEditSnapshot } from "@stll/folio-core/ai-edits";
+import { schema as folioSchema } from "@stll/folio-core/prosemirror";
 import {
   buildPositionalText,
   resolveSuggestionAnchor,
@@ -15,7 +17,13 @@ import {
   extractCompletedStreamingOperations,
   extractFieldMarkerPath,
   operationFingerprint,
+  placeStudioOperations,
+  prepareStudioPreview,
+  replaceStudioPreviews,
   resolveStudioSuggestions,
+  reviewableStudioSuggestions,
+  streamedStudioOperations,
+  toTemplateEditOperation,
 } from "./template-studio-suggestions";
 import type {
   BuildReplaceSpecArgs,
@@ -86,6 +94,7 @@ const spec = (partial: Partial<ReplacementSpec>): ReplacementSpec => ({
   suggestedText: partial.suggestedText ?? "",
   topic: partial.topic ?? "t",
   rationale: partial.rationale ?? "",
+  ...(partial.target === undefined ? {} : { target: partial.target }),
   ...(partial.scopeText === undefined ? {} : { scopeText: partial.scopeText }),
   ...(partial.display === undefined ? {} : { display: partial.display }),
   ...(partial.registerMeta === undefined
@@ -400,11 +409,344 @@ const buildReplaceSpec = (args: BuildReplaceSpecArgs): ReplacementSpec =>
     literalText: args.find,
     suggestedText: args.replace,
     topic: args.area,
-    ...(args.scopeText === undefined ? {} : { scopeText: args.scopeText }),
   });
 
+const studioDoc = (...texts: string[]) =>
+  folioSchema.node(
+    "doc",
+    undefined,
+    texts.map((text, index) =>
+      folioSchema.node("paragraph", { paraId: `B${index + 1}` }, [
+        folioSchema.text(text),
+      ]),
+    ),
+  );
+
+const studioReplacement = {
+  id: "seller",
+  type: "replaceInBlock",
+  blockId: "B1",
+  find: "Silverbrook",
+  replace: "{{seller.name}}",
+  severity: "low",
+  area: "Names",
+} as const;
+
+test("completed streamed operations and final placements both require the sent document and a matching precondition", () => {
+  const live = createFolioAIEditSnapshot(studioDoc("Silverbrook"));
+  const stale = {
+    ...studioReplacement,
+    precondition: { blockContentHash: "0123456789abcdef0123456789abcdef" },
+  };
+  const streamed = extractCompletedStreamingOperations({
+    operations: [stale, {}],
+  });
+  const final = toTemplateEditOperation(stale);
+  if (!final) {
+    throw new TypeError("Expected a text replacement");
+  }
+  for (const operations of [streamed, [final]]) {
+    const result = buildOperationSpecs({
+      operations,
+      sent: live,
+      live,
+      buildReplaceSpec,
+    });
+    expect(result.specs).toEqual([]);
+    expect(result.skipped).toEqual([
+      { id: "seller", reason: "preconditionFailed" },
+    ]);
+  }
+  const missing = buildOperationSpecs({
+    operations: [studioReplacement],
+    sent: null,
+    live,
+    buildReplaceSpec,
+  });
+  expect(missing.specs).toEqual([]);
+  expect(missing.skipped).toEqual([{ id: "seller", reason: "changedBlock" }]);
+});
+
+test("a refused preview frees its span for a valid sibling in the final batch", () => {
+  const doc = studioDoc("Seller: Silverbrook");
+  const options = {
+    doc,
+    sent: createFolioAIEditSnapshot(doc),
+    toolCallId: "call",
+    buildReplaceSpec,
+  };
+  const sibling = {
+    ...studioReplacement,
+    id: "buyer",
+    replace: "{{buyer.name}}",
+  };
+  const prior = prepareStudioPreview(
+    { ...options, operations: [studioReplacement, sibling], decorations: [] },
+    undefined,
+  );
+  if (!prior) {
+    throw new TypeError("Expected initial preview");
+  }
+  expect(prior.decorations.map((item) => item.suggestedText)).toEqual([
+    "{{seller.name}}",
+  ]);
+  expect(reviewableStudioSuggestions(prior.decorations)).toEqual([]);
+  const final = placeStudioOperations({
+    ...options,
+    operations: [
+      {
+        ...studioReplacement,
+        precondition: { blockContentHash: "0123456789abcdef0123456789abcdef" },
+      },
+      sibling,
+    ],
+    decorations: prior.decorations,
+  });
+  expect(final.skipped).toEqual([
+    { id: "seller", reason: "preconditionFailed" },
+  ]);
+  expect(final.queued).toEqual([{ id: "buyer" }]);
+  const ready = replaceStudioPreviews(
+    prior.decorations,
+    "call",
+    final.suggestions,
+  );
+  expect(
+    reviewableStudioSuggestions(ready).map((item) => item.suggestedText),
+  ).toEqual(["{{buyer.name}}"]);
+});
+
+test("a validated call displaces overlapping sibling previews without inheriting their metadata", () => {
+  const doc = studioDoc("Silverbrook Pinecroft Harborstone");
+  const registered: string[] = [];
+  const options = {
+    doc,
+    sent: createFolioAIEditSnapshot(doc),
+    buildReplaceSpec: (args: BuildReplaceSpecArgs) => ({
+      ...buildReplaceSpec(args),
+      registerMeta: (id: string) => {
+        registered.push(id);
+      },
+    }),
+  };
+  const existing = placeStudioOperations({
+    ...options,
+    toolCallId: "existing",
+    decorations: [],
+    operations: [{ ...studioReplacement, id: "keep", find: "Harborstone" }],
+  });
+  const provisional = [
+    { ...studioReplacement, id: "silverbrook" },
+    { ...studioReplacement, id: "pinecroft", find: "Pinecroft" },
+  ];
+  const first = prepareStudioPreview(
+    {
+      ...options,
+      toolCallId: "first",
+      decorations: existing.suggestions,
+      operations: provisional,
+    },
+    undefined,
+  );
+  if (!first) {
+    throw new TypeError("Expected first call previews");
+  }
+  expect(first.decorations.map((item) => item.originalText)).toEqual([
+    "Silverbrook",
+    "Pinecroft",
+  ]);
+  const before = replaceStudioPreviews(
+    existing.suggestions,
+    "first",
+    first.decorations,
+  );
+  const second = {
+    ...options,
+    toolCallId: "second",
+    decorations: before,
+    operations: [
+      { ...studioReplacement, id: "claim", find: "brook" },
+      { ...studioReplacement, id: "blocked", find: "Harborstone" },
+    ],
+  };
+  const blocked = prepareStudioPreview(second, undefined);
+  expect(blocked?.decorations).toEqual([]);
+  expect(
+    prepareStudioPreview(
+      {
+        ...second,
+        decorations: replaceStudioPreviews(before, "first", []),
+      },
+      blocked?.preview,
+    )?.decorations.map((item) => item.originalText),
+  ).toEqual(["brook"]);
+  expect(registered).toEqual(existing.suggestions.map((item) => item.id));
+  const result = placeStudioOperations(second);
+  expect(result.queued).toEqual([{ id: "claim" }]);
+  expect(result.skipped).toEqual([{ id: "blocked", reason: "missingFind" }]);
+  const after = replaceStudioPreviews(before, "second", result.suggestions);
+  expect(after.filter((item) => item.previewCallId === "first")).toEqual(
+    first.decorations.slice(1),
+  );
+  const ready = [...existing.suggestions, ...result.suggestions];
+  expect(reviewableStudioSuggestions(after)).toEqual(ready);
+  expect(registered).toEqual(ready.map((item) => item.id));
+  expect(replaceStudioPreviews(after, "first", [])).toEqual(ready);
+});
+
+test("streamed call prefixes never overlap and a shifted paragraph is reprojected", () => {
+  assertProperty(
+    "streamed call prefixes never overlap and a shifted paragraph is reprojected",
+    fc.property(
+      fc.array(fc.boolean(), { minLength: 1, maxLength: 6 }),
+      fc.integer({ min: 1, max: 32 }),
+      (deltas, width) => {
+        const doc = studioDoc("A", "Silverbrook");
+        const sent = createFolioAIEditSnapshot(doc);
+        const operations = deltas.map((stale, index) => ({
+          ...studioReplacement,
+          id: String(index),
+          blockId: "B2",
+          ...(stale && {
+            precondition: {
+              blockContentHash: "0123456789abcdef0123456789abcdef",
+            },
+          }),
+        }));
+        const options = {
+          sent,
+          toolCallId: "call",
+          buildReplaceSpec,
+          operations,
+        };
+        const first = prepareStudioPreview(
+          {
+            ...options,
+            doc,
+            operations: operations.slice(0, 1),
+            decorations: [],
+          },
+          undefined,
+        );
+        if (!first) {
+          throw new TypeError("Expected first prefix");
+        }
+        const extended =
+          prepareStudioPreview(
+            { ...options, doc, decorations: first.decorations },
+            first.preview,
+          ) ?? first;
+        const expected = deltas.every(Boolean) ? 0 : 1;
+        expect(extended.decorations).toHaveLength(expected);
+        expect(
+          prepareStudioPreview(
+            { ...options, doc, decorations: extended.decorations },
+            extended.preview,
+          ),
+        ).toBeNull();
+        const shifted = studioDoc("A".repeat(width + 1), "Silverbrook");
+        const rebuilt = prepareStudioPreview(
+          { ...options, doc: shifted, decorations: extended.decorations },
+          extended.preview,
+        );
+        expect(rebuilt?.decorations.map((item) => item.range.from)).toEqual(
+          expected === 0 ? [] : [shifted.child(0).nodeSize + 1],
+        );
+        expect(replaceStudioPreviews(extended.decorations, "call", [])).toEqual(
+          [],
+        );
+      },
+    ),
+  );
+});
+
+test("a preceding edit shifts the final placement even if the target text stays unchanged", () => {
+  const oldDoc = studioDoc("Seller", "Silverbrook");
+  const sent = createFolioAIEditSnapshot(oldDoc);
+  const operation = { ...studioReplacement, blockId: "B2" };
+  for (const doc of [oldDoc, studioDoc("Seller and buyer", "Silverbrook")]) {
+    const live = createFolioAIEditSnapshot(doc);
+    const { specs } = buildOperationSpecs({
+      operations: [operation],
+      sent,
+      live,
+      buildReplaceSpec,
+    });
+    const { suggestions } = buildReplacementSuggestions(doc, specs);
+    expect(suggestions.map((item) => item.range.from)).toEqual([
+      doc.child(0).nodeSize + 1,
+    ]);
+  }
+});
+
+test("a whole paragraph in a table cell remains inside its target bounds", () => {
+  const cell = folioSchema.node("tableCell", undefined, [
+    studioDoc("Silverbrook").child(0),
+  ]);
+  const row = folioSchema.node("tableRow", undefined, [cell]);
+  const doc = folioSchema.node("doc", undefined, [
+    folioSchema.node("table", undefined, [row]),
+  ]);
+  const live = createFolioAIEditSnapshot(doc);
+  const { specs } = buildOperationSpecs({
+    operations: [studioReplacement],
+    sent: live,
+    live,
+    buildReplaceSpec,
+  });
+  const { suggestions } = buildReplacementSuggestions(doc, specs);
+  expect(
+    suggestions.map((item) => doc.textBetween(item.range.from, item.range.to)),
+  ).toEqual(["Silverbrook"]);
+});
+
+test("an edit stays in the addressed paragraph even with identical text elsewhere", () => {
+  const doc = studioDoc("Silverbrook delivers.", "Silverbrook delivers.");
+  const snapshot = createFolioAIEditSnapshot(doc);
+  const { specs } = buildOperationSpecs({
+    operations: [
+      {
+        type: "replaceInBlock",
+        blockId: "B2",
+        find: "Silverbrook",
+        replace: "Pinecroft",
+      },
+    ],
+    sent: snapshot,
+    live: snapshot,
+    buildReplaceSpec,
+  });
+  const { suggestions } = buildReplacementSuggestions(doc, specs);
+  expect(suggestions.map((item) => item.range.from)).toEqual([
+    doc.child(0).nodeSize + 1,
+  ]);
+});
+
+test("a changed block cannot borrow a matching literal from another paragraph", () => {
+  const sent = createFolioAIEditSnapshot(
+    studioDoc("Silverbrook", "Silverbrook"),
+  );
+  const doc = studioDoc("Pinecroft", "Silverbrook");
+  const live = createFolioAIEditSnapshot(doc);
+  const operation = {
+    type: "replaceInBlock",
+    id: "seller",
+    blockId: "B1",
+    find: "Silverbrook",
+    replace: "Harborstone",
+  } as const;
+  const { specs, skipped } = buildOperationSpecs({
+    operations: [operation],
+    sent,
+    live,
+    buildReplaceSpec,
+  });
+  expect(skipped).toEqual([{ id: "seller", reason: "changedBlock" }]);
+  expect(buildReplacementSuggestions(doc, specs).suggestions).toEqual([]);
+});
+
 describe("buildOperationSpecs", () => {
-  test("replaceInBlock with an unknown blockId degrades to a whole-document literal search", () => {
+  test("replaceInBlock with an unknown blockId cannot target another paragraph", () => {
     const doc = makeDoc(["KRS register.", "Company KRS no. 0001952764."]);
     const operation: DocxEditOperation = {
       type: "replaceInBlock",
@@ -417,27 +759,16 @@ describe("buildOperationSpecs", () => {
 
     const { specs, skipped } = buildOperationSpecs({
       operations: [operation],
-      blockTextById: new Map(),
+      sent: { blocks: [], anchors: {} },
+      live: { blocks: [], anchors: {} },
       buildReplaceSpec,
     });
 
-    expect(skipped).toHaveLength(0);
-    expect(specs).toHaveLength(1);
-    expect(specs[0]?.scopeText).toBeUndefined();
-
-    const { suggestions, placedSpecIds } = buildReplacementSuggestions(
-      doc,
-      specs,
-    );
-    expect(placedSpecIds.has("tpl-edit-1-not-in-any-snapshot")).toBe(true);
-    expect(suggestions).toHaveLength(1);
-    expect(
-      doc.textBetween(
-        suggestions[0]?.range.from ?? 0,
-        suggestions[0]?.range.to ?? 0,
-        "\n",
-      ),
-    ).toBe("0001952764");
+    expect(skipped).toEqual([
+      { id: "tpl-edit-1-not-in-any-snapshot", reason: "missingBlock" },
+    ]);
+    expect(specs).toEqual([]);
+    expect(buildReplacementSuggestions(doc, specs).suggestions).toEqual([]);
   });
 
   test("replaceBlock and deleteBlock still need the snapshot block for their literal", () => {
@@ -457,7 +788,8 @@ describe("buildOperationSpecs", () => {
           area: "General",
         },
       ],
-      blockTextById: new Map(),
+      sent: { blocks: [], anchors: {} },
+      live: { blocks: [], anchors: {} },
       buildReplaceSpec,
     });
 
@@ -474,19 +806,23 @@ describe("buildOperationSpecs", () => {
         {
           type: "replaceInBlock",
           blockId: "B1",
-          find: "Acme",
+          find: "Silverbrook",
           replace: "{{seller.name}}",
           severity: "low",
           area: "Names",
         },
       ],
       startIndex: 4,
-      blockTextById: new Map([["B1", "Acme delivers."]]),
+      sent: createFolioAIEditSnapshot(studioDoc("Silverbrook delivers.")),
+      live: createFolioAIEditSnapshot(studioDoc("Silverbrook delivers.")),
       buildReplaceSpec,
     });
 
     expect(specs[0]?.id).toBe("tpl-edit-5-B1");
-    expect(specs[0]?.scopeText).toBe("Acme delivers.");
+    expect(specs.at(0)?.target).toEqual({
+      from: 0,
+      to: studioDoc("Silverbrook delivers.").content.size,
+    });
   });
 });
 
@@ -508,6 +844,25 @@ describe("buildReplacementSuggestions occupiedRanges", () => {
   });
 });
 
+test("a late batch refusal removes only its previews and never exposes them for acceptance", () => {
+  const { suggestions } = buildReplacementSuggestions(makeDoc(["A B C"]), [
+    spec({ id: "a", literalText: "A", suggestedText: "Alpha" }),
+    spec({ id: "b", literalText: "B", suggestedText: "Beta" }),
+    spec({ id: "c", literalText: "C", suggestedText: "Gamma" }),
+  ]);
+  expect(suggestions).toHaveLength(3);
+  const pending = suggestions.map((item, index) =>
+    index === 0 ? item : { ...item, previewCallId: String(index) },
+  );
+  expect(reviewableStudioSuggestions(pending)).toEqual(suggestions.slice(0, 1));
+  const declined = replaceStudioPreviews(pending, "1", []);
+  expect(declined).toEqual(pending.filter((_, index) => index !== 1));
+  // An OK tool with no executed batch supplies no final suggestions.
+  const unplaced = replaceStudioPreviews(declined, "2", []);
+  expect(unplaced).toEqual(suggestions.slice(0, 1));
+  expect(replaceStudioPreviews(unplaced, "2", [])).toBe(unplaced);
+});
+
 describe("extractCompletedStreamingOperations", () => {
   const completeOp: DocxEditOperation = {
     type: "replaceInBlock",
@@ -518,6 +873,49 @@ describe("extractCompletedStreamingOperations", () => {
     area: "Names",
   };
 
+  const streaming = { status: "streaming", turnAbandoned: false } as const;
+  const preview = (input: unknown) =>
+    streamedStudioOperations(
+      streaming,
+      { state: "input-streaming", input, arguments: "" },
+      false,
+    );
+  test("a completed preview retires on stop or idle unless a live executor still owns it", () => {
+    const complete = { state: "input-complete", arguments: "{}" } as const;
+    const ready = { status: "ready", turnAbandoned: false } as const;
+    expect(streamedStudioOperations(ready, complete, false)).toBeNull();
+    expect(streamedStudioOperations(ready, complete, true)).toEqual([]);
+    expect(
+      streamedStudioOperations(
+        { ...streaming, turnAbandoned: true },
+        complete,
+        true,
+      ),
+    ).toBeNull();
+    expect(
+      streamedStudioOperations(
+        { status: "error", turnAbandoned: false },
+        complete,
+        true,
+      ),
+    ).toBeNull();
+  });
+  test("partial strings preserve earlier previews until the scope changes", () => {
+    const prefix = `{"operations":[${JSON.stringify(completeOp)},`;
+    expect(preview(`${prefix}{"type":"rep`)).toEqual([completeOp]);
+    expect(
+      streamedStudioOperations(
+        streaming,
+        { state: "input-streaming", arguments: `${prefix}{"type":"rep` },
+        false,
+      ),
+    ).toEqual([completeOp]);
+    expect(preview("{")).toEqual([]);
+    expect(preview(`${prefix}{}],"story":{"type":"hea`)).toBeNull();
+    expect(
+      preview({ operations: [completeOp, {}], existingRevisions: "allow" }),
+    ).toBeNull();
+  });
   test("returns every element except the trailing (possibly partial) one", () => {
     const operations = extractCompletedStreamingOperations({
       operations: [

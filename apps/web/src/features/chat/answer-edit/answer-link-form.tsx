@@ -58,13 +58,14 @@ export const AnswerLinkForm = ({
       submitValues: "schema-output",
       onSubmit: ({ value }) => {
         if (value.url === existingUrl) {
-          return;
+          return "local";
         }
         onAction({
           format: "link",
           intent: CHAT_MESSAGE_LINK_INTENT.set,
           url: value.url,
         });
+        return "local";
       },
     }),
   );

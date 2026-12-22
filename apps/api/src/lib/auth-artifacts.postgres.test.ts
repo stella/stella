@@ -13,6 +13,7 @@ import {
   entities,
   entityVersions,
   folioCollabRoomTokens,
+  legalHolds,
   mcpOAuthState,
   mcpUserConnections,
   mcpWebHandoff,
@@ -51,6 +52,8 @@ const tables = [
   bufferObjectCleanupIntents,
   // The member's desktop keys take their runner sockets with them.
   desktopRunners,
+  // The signing sessions a legal hold retains stay.
+  legalHolds,
   workspaces,
   workspaceMembers,
   member,

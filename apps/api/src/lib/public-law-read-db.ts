@@ -274,10 +274,12 @@ export const assertPublicLawDatabaseRolePermissions = ({
 
 type ExternalPublicLawDatabase = {
   database: typeof rootDb;
-  roleValidation:
-    | { status: "idle" }
-    | { status: "pending"; promise: Promise<void> }
-    | { status: "validated" };
+  /**
+   * Only a validation that succeeded is kept. Until one has, every caller
+   * validates under its own deadline: none waits on another caller's check
+   * or inherits its failure.
+   */
+  roleValidation: { status: "unvalidated" } | { status: "validated" };
 };
 
 let externalPublicLawDatabase: ExternalPublicLawDatabase | null = null;
@@ -566,12 +568,28 @@ type ConfigurableReadTransaction = {
  * What every public read runs under.
  *
  * Read-only is set here rather than with `SET TRANSACTION` so the whole guard
- * set fits in one statement. Role and isolation setup may precede it; no
- * consumer query runs before these guards.
+ * set fits in one statement. Only isolation setup may precede it; no consumer
+ * query runs before these guards.
  */
 const PUBLIC_LAW_READ_GUARDS = [
   ["transaction_read_only", "on"],
   ["statement_timeout", "30s"],
+] as const satisfies readonly PublicLawReadGuard[];
+
+/**
+ * A read on the shared pool drops to the public-law reader in the guard
+ * statement itself, transaction-local. A role the login cannot take fails
+ * the statement, so the read never runs as the login.
+ */
+export const PUBLIC_LAW_READER_ROLE_GUARD = [
+  "role",
+  stellaPublicLawReader.name,
+] as const satisfies PublicLawReadGuard;
+
+/** What a read on the shared pool runs under: the reader role and the guards. */
+export const SHARED_PUBLIC_LAW_READ_GUARDS = [
+  PUBLIC_LAW_READER_ROLE_GUARD,
+  ...PUBLIC_LAW_READ_GUARDS,
 ] as const satisfies readonly PublicLawReadGuard[];
 
 /** What a read against the separate public-law database adds. */
@@ -598,12 +616,16 @@ export const configureReadTransaction = async (
       sql`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`,
     );
   }
+  let role: string | undefined;
   let statementTimeoutMs: number | undefined;
   let lockTimeoutMs: number | undefined;
   let idleInTransactionTimeoutMs: number | undefined;
   let readOnly = false;
   for (const [setting, value] of guards) {
     switch (setting) {
+      case "role":
+        role = value;
+        break;
       case "transaction_read_only":
         readOnly = value === "on";
         break;
@@ -641,6 +663,7 @@ export const configureReadTransaction = async (
     provenance.transactionDeadline = requestDeadlineMs > 0;
   }
   await setSharedReadTransactionGuards(tx, {
+    ...(role === undefined ? {} : { role }),
     statementTimeoutMs: statementCapMs,
     ...(lockTimeoutMs === undefined ? {} : { lockTimeoutMs }),
     ...(idleInTransactionTimeoutMs === undefined
@@ -652,25 +675,19 @@ export const configureReadTransaction = async (
   });
 };
 
-/** Shared-pool reads downgrade their role before any query binds a snapshot. */
-export const setSharedPublicLawReaderRole = async (
-  tx: ConfigurableReadTransaction,
-): Promise<void> => {
-  await tx.execute(
-    sql`SET LOCAL ROLE ${sql.identifier(stellaPublicLawReader.name)}`,
-  );
-};
-
-/** A separate database is reached over a network the shared one is not. */
+/**
+ * A separate database is reached over a network the shared one is not, and
+ * its login is the reader already; the shared pool's login drops to it.
+ */
 const publicLawReadGuards = (): readonly PublicLawReadGuard[] =>
   envBase.PUBLIC_LAW_DATABASE_URL === undefined
-    ? PUBLIC_LAW_READ_GUARDS
+    ? SHARED_PUBLIC_LAW_READ_GUARDS
     : EXTERNAL_PUBLIC_LAW_READ_GUARDS;
 
-const startRoleValidation = async (
+const validateRole = async (
   external: ExternalPublicLawDatabase,
 ): Promise<void> => {
-  const validation = withPublicReadIo("database", async (io) => {
+  await withPublicReadIo("database", async (io) => {
     const resource = await openPublicReadDatabase(external.database, io.signal);
     try {
       await io.readTransaction(resource.database, async (tx) => {
@@ -686,32 +703,15 @@ const startRoleValidation = async (
       await resource.close();
     }
   });
-  const promise = Promise.allSettled([validation]).then(
-    async ([settlement]) => {
-      if (settlement.status === "fulfilled") {
-        external.roleValidation = { status: "validated" };
-        return undefined;
-      }
-      // Reset the cache so the next caller retries from `idle`, then hand
-      // back the rejected attempt itself. Every awaiter of the shared promise
-      // sees the original failure, unwrapped and unreclassified.
-      external.roleValidation = { status: "idle" };
-      return await validation;
-    },
-  );
-  external.roleValidation = { status: "pending", promise };
-  await promise;
+  external.roleValidation = { status: "validated" };
 };
 
 const ensureRoleValidated = async (
   external: ExternalPublicLawDatabase,
 ): Promise<void> => {
   switch (external.roleValidation.status) {
-    case "idle":
-      await startRoleValidation(external);
-      return;
-    case "pending":
-      await external.roleValidation.promise;
+    case "unvalidated":
+      await validateRole(external);
       return;
     case "validated":
       return;
@@ -751,7 +751,7 @@ const getPublicLawDatabase = async (): Promise<typeof rootDb> => {
     });
     externalPublicLawDatabase = {
       database,
-      roleValidation: { status: "idle" },
+      roleValidation: { status: "unvalidated" },
     };
   }
 
@@ -829,9 +829,6 @@ export const publicLawReadDb = async <T>(
         resource.database,
         async (transaction) => {
           const tx = observePublicLawReadTransaction(transaction);
-          if (envBase.PUBLIC_LAW_DATABASE_URL === undefined) {
-            await setSharedPublicLawReaderRole(tx);
-          }
           await configureReadTransaction(
             tx,
             isolation,

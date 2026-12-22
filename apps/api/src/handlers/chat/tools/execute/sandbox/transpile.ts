@@ -17,6 +17,8 @@ const buildSandboxTransformSource = (rawCode: string): string =>
 
 const messageForImportKind = (kind: Bun.ImportKind): string => {
   switch (kind) {
+    case "composes-from":
+      return "CSS composition imports are not allowed in the sandbox";
     case "import-statement":
       return "Import statements are not allowed in the sandbox";
     case "require-call":

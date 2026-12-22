@@ -78,6 +78,9 @@ test("the routing primitives are called by the declaration, the write side, the 
     "scripts/corpus-index-query-diff-report.ts",
   ]);
   expect(modulesMatching(/\bcorpusIndexIdFromManifest\(/u)).toEqual([
+    // The date-walk gate: which routes a generation walks by date before id
+    // seeding. It serves no read from them.
+    "lib/legal-search/corpus-index-date-walk-gate.ts",
     // The guarded flip: which index of each generation holds a country an
     // operator gives up. It serves no read from it.
     "lib/legal-search/corpus-index-flip-give-up.ts",
@@ -143,6 +146,9 @@ test("the SQL acceptance of an indexed hit resolves its generation through the p
   // And the callers hand it the serving generation, never a route of their own.
   expect(modulesMatching(/\bservedCaseLawCorpusProjection\(/u)).toEqual([
     "handlers/case-law/decisions/search.ts",
+    // The copies of decisions an index is asked about by name, which refuses
+    // when the generation handed to it no longer serves them.
+    "lib/legal-search/case-law-corpus-projection.ts",
     "lib/legal-search/corpus-index-provider.ts",
   ]);
   expect(modulesMatching(/\bcurrentCaseLawCorpusProjection\(/u)).toEqual([

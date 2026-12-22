@@ -9,6 +9,7 @@ import { panic } from "better-result";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { runLedgerMembershipGuard } from "./ledger-membership.ts";
 import { isRecord, matches } from "./oxlint-config-scopes.ts";
 import {
@@ -254,17 +255,7 @@ export const evaluateRustTestBaseline = ({
 };
 
 if (import.meta.main) {
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z"], {
-    cwd: ROOT,
-    stderr: "pipe",
-  });
-  if (tracked.exitCode !== 0) {
-    panic(
-      `Could not enumerate tracked Rust sources: ${tracked.stderr.toString()}`,
-    );
-  }
-  const trackedFiles = tracked.stdout.toString().split("\0").filter(Boolean);
-  const sources = discoverRustTestFiles(ROOT, trackedFiles);
+  const sources = discoverRustTestFiles(ROOT, trackedPaths(ROOT));
   const sourceText = new Map(
     sources.map(({ file }) => [
       file,

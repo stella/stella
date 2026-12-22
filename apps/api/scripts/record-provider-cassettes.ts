@@ -434,7 +434,7 @@ const installRecorder = ({
     sdkHeaders.delete("content-encoding");
     sdkHeaders.delete("content-length");
     return new Response(bytes, {
-      headers: sdkHeaders,
+      headers: [...sdkHeaders],
       status: response.status,
     });
   };

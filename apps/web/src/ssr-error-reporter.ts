@@ -39,7 +39,7 @@ export const createSsrErrorReporter = ({
 const SERVER_ERROR_STATUS = 500;
 
 type SsrRouteMatch = {
-  readonly routeId: string;
+  readonly routeId: unknown;
   readonly status: string;
   readonly error?: unknown;
 };
@@ -72,8 +72,9 @@ export const describeSsrRouteFailure = ({
   }
   const failed = matches.find((match) => match.status === "error");
   const error = failed?.error;
+  const routeId = failed?.routeId ?? matches.at(-1)?.routeId;
   return {
-    route: failed?.routeId ?? matches.at(-1)?.routeId ?? "unknown",
+    route: typeof routeId === "string" ? routeId : "unknown",
     status,
     error: failed === undefined ? "UnknownError" : errorClass(error),
     ...(APIError.is(error) && {

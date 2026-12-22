@@ -274,6 +274,7 @@ const markOn = (overrides: Partial<DocumentMark>): DocumentMark => {
     endOffset: startOffset + "deliver the goods".length,
     fieldId: FIELD_ID,
     pageNumber: 1,
+    pdfOffsetVersion: null,
     pageTextSha256: "page-digest",
     quote: "deliver the goods",
     quotePrefix: "",
@@ -333,6 +334,70 @@ test("the comment preview shows its author and avatar outside the page layer", a
   expect(view.getByText("Check the delivery term.")).toBeDefined();
   expect(view.getByText("Alex Novák")).toBeDefined();
   expect(view.baseElement.querySelector('[data-slot="avatar"]')).not.toBeNull();
+});
+
+test("a PDF comment keeps its panel and passage until the write succeeds", async () => {
+  const first = Promise.withResolvers<never>();
+  const writes: Parameters<DocumentMarks["create"]>[0][] = [];
+  let closed = 0;
+  const span = {
+    pageNumber: 1,
+    startOffset: 0,
+    endOffset: 5,
+    quote: "shall",
+    pageTextSha256: "a".repeat(64),
+  };
+  const view = render(
+    <Providers>
+      <DocumentMarksPanel
+        activeId={null}
+        composing={{ quote: span.quote, spans: [span] }}
+        marks={{
+          available: true,
+          marks: [],
+          create: async (input) => {
+            writes.push(input);
+            if (writes.length === 1) {
+              await first.promise;
+            }
+          },
+          locate: async () => ({ type: "located", spans: [span] }),
+          remove: async () => undefined,
+          update: async () => undefined,
+        }}
+        onActivate={() => undefined}
+        onClose={() => {
+          closed += 1;
+        }}
+        onComposed={() => {
+          closed += 1;
+        }}
+      />
+    </Providers>,
+  );
+  const editor = () =>
+    view.getByRole("textbox", { name: messages.folio.comment });
+  const close = view.getByRole("button", { name: messages.common.close });
+  fireEvent.change(editor(), { target: { value: "Check the term." } });
+  fireEvent.keyDown(editor(), { key: "Enter" });
+  expect(close.closest("fieldset")?.disabled).toBe(true);
+  await act(async () => {
+    first.reject(new TypeError("Unavailable"));
+  });
+  expect(closed).toBe(0);
+  expect(close.closest("fieldset")?.disabled).toBe(false);
+  expect(editor()).toHaveProperty("value", "Check the term.");
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: messages.common.save }));
+  });
+  expect(writes).toHaveLength(2);
+  expect(writes.at(1)).toEqual({
+    body: "Check the term.",
+    spans: [span],
+    kind: "comment",
+    visibility: "private",
+  });
+  expect(closed).toBe(1);
 });
 
 test("a placed mark is drawn on its page, a detached one is listed with its quote, and the author removes a comment", async () => {

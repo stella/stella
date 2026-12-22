@@ -813,11 +813,24 @@ test("manual regeneration uses the existing App only after target and output che
   );
   const workflow: unknown = Bun.YAML.parse(source);
   const steps = workflowJobSteps(workflow, "regenerate-requested-files");
+  const controls = workflowStepByName(steps, "Checkout regeneration controls");
+  const preserve = workflowStepByName(steps, "Preserve regeneration controls");
+  expect(controls).toHaveProperty(
+    "with.sparse-checkout",
+    expect.stringContaining("packages/scripts/src/git-tracked-paths.ts"),
+  );
+  expect(preserve).toHaveProperty(
+    "run",
+    expect.stringMatching(
+      /bun build .+pr-regeneration\.ts .+--outfile "\$RUNNER_TEMP\/pr-regeneration\.ts".+sha256sum "\$RUNNER_TEMP\/pr-regeneration\.ts"/su,
+    ),
+  );
   const request = workflowStepByName(steps, "Verify regeneration request");
   const checkout = workflowStepByName(steps, "Checkout regeneration head");
   const outputs = workflowStepByName(steps, "Verify generated outputs");
   const current = workflowStepByName(steps, "Verify current regeneration head");
   const push = workflowStepByName(steps, "Push regenerated files");
+  expect(steps.indexOf(preserve)).toBeLessThan(steps.indexOf(request));
   expect(steps.indexOf(request)).toBeLessThan(steps.indexOf(checkout));
   expect(steps.indexOf(outputs)).toBeLessThan(steps.indexOf(current));
   expect(steps.indexOf(current)).toBeLessThan(steps.indexOf(push));

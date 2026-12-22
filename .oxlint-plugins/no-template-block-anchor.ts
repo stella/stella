@@ -12,7 +12,7 @@
 // property: a block's `id` is the parse's own identity, which ingestion
 // keeps. The analysis is syntactic: a kind letter held in a constant
 // (`${KIND}-${n}`) is outside it.
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import { filenameForContext, getPropertyName, isAstNode } from "./utils.ts";
@@ -44,7 +44,7 @@ const isIdValue = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-template-block-anchor" },
   rules: {
     "no-template-block-anchor": {
@@ -94,4 +94,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -21,7 +21,12 @@ import {
   getModelUnratedReason,
   getTypicalCallCostUsd,
 } from "./benchmarks";
-import { BYOK_MODEL_OPTIONS, TANSTACK_AI_PROVIDERS } from "./index";
+import {
+  BYOK_MODEL_OPTIONS,
+  MODEL_RATE_UNITS_PER_USD,
+  MODEL_RATES,
+  TANSTACK_AI_PROVIDERS,
+} from "./index";
 
 const point = ({
   cost,
@@ -206,8 +211,14 @@ describe("premium cost", () => {
 
 describe("typical call cost", () => {
   test("prices 20k input and 2k output tokens at the standard list rate", () => {
-    // gemini-3.8-flash lists USD 0.75 input and USD 3.75 output per 1M tokens.
-    expect(getTypicalCallCostUsd("gemini-3.8-flash")).toBeCloseTo(0.0225, 10);
+    for (const [modelId, rate] of Object.entries(MODEL_RATES)) {
+      const standard = rate.kind === "flat" ? rate : rate.standard;
+      // 20k and 2k tokens are 1/50 and 1/500 of the listed million-token prices.
+      const expectedUsd =
+        (standard.inputPerMTok / 50 + standard.outputPerMTok / 500) /
+        MODEL_RATE_UNITS_PER_USD;
+      expect(getTypicalCallCostUsd(modelId)).toBeCloseTo(expectedUsd, 10);
+    }
   });
 
   test("is unknown for an unrated model", () => {

@@ -47,7 +47,11 @@ jobs:
         run: |
           set -euo pipefail
 
-          mapfile -d '' inert_files < <(git ls-files -z 'scripts/ratchet-allowances/*.json')
+          git ls-files -z 'scripts/ratchet-allowances/*.json' > "$RUNNER_TEMP/inert-allowances"
+          inert_files=()
+          while IFS= read -r -d '' file; do
+            inert_files+=("$file")
+          done < "$RUNNER_TEMP/inert-allowances"
           if ((${#inert_files[@]} == 0)); then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "No inert ratchet allowances on main." >> "$GITHUB_STEP_SUMMARY"
@@ -87,7 +91,7 @@ jobs:
         id: removal-pr
         if: steps.decision.outputs.outcome == 'write'
         timeout-minutes: 3
-        uses: stella/.github/.github/actions/signed-commit@6addb5b2b11b202554eee18beedcc84fadd09fee
+        uses: stella/.github/.github/actions/signed-commit@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           token: ${{ steps.app-token.outputs.token }}
           mode: refresh-pr

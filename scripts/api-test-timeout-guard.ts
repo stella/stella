@@ -121,9 +121,12 @@ export const scanApiTestTimeouts = async () => {
   const violations: string[] = [];
   const glob = new Bun.Glob(TEST_GLOB);
   for await (const path of glob.scan({ cwd: ".", onlyFiles: true })) {
-    violations.push(
-      ...findApiTestTimeoutViolations(await readFile(path, "utf-8"), path),
-    );
+    for (const item of findApiTestTimeoutViolations(
+      await readFile(path, "utf-8"),
+      path,
+    )) {
+      violations.push(item);
+    }
   }
   return violations;
 };

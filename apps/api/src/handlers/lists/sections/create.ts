@@ -1,5 +1,4 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { Temporal } from "@stll/time";
@@ -13,7 +12,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
-import { LIMITS } from "@/api/lib/limits";
+import { lockListCapacity } from "@/api/lib/lists/lock-list-capacity";
 
 const bodySchema = v.object({
   listId: resourceIdSchema("legalList"),
@@ -46,29 +45,15 @@ const createSection = createSafeHandler(
   async function* ({ safeDb, workspaceId, body, recordAuditEvent }) {
     const result = yield* Result.await(
       safeDb(async (tx) => {
-        const list = await tx.query.legalLists.findFirst({
-          where: {
-            id: { eq: body.listId },
-            workspaceId: { eq: workspaceId },
-            status: { eq: "active" },
-          },
-          columns: { id: true },
+        const capacity = await lockListCapacity({
+          tx,
+          workspaceId,
+          listId: body.listId,
+          kind: "section",
         });
-        if (!list) {
-          return { status: "missing" as const };
+        if (capacity.status !== "available") {
+          return capacity;
         }
-
-        const count = await tx.$count(
-          legalListSections,
-          and(
-            eq(legalListSections.workspaceId, workspaceId),
-            eq(legalListSections.listId, body.listId),
-          ),
-        );
-        if (count >= LIMITS.legalListSectionsPerList) {
-          return { status: "limit" as const };
-        }
-
         const id = createSafeId<"legalListSection">();
         await tx.insert(legalListSections).values({
           id,

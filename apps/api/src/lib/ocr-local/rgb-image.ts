@@ -64,7 +64,7 @@ type ResizeRgbRegionOptions = RgbImage & {
  *
  * PP-OCR's reference preprocessing uses linear interpolation. Keeping this
  * primitive in tensor space avoids an image codec and native-addon boundary:
- * PDFium already provides decoded pixels, and the model consumes raw pixels.
+ * Darkline already provides decoded pixels, and the model consumes raw pixels.
  */
 export const resizeRgbRegion = ({
   data,

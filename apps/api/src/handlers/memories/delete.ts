@@ -11,6 +11,8 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { AI_MEMORY_FEATURE_ID } from "@/api/lib/feature-access/registry";
+import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
+import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 
 const config = {
   effect: "write",
@@ -73,6 +75,14 @@ const deleteMemory = createSafeRootHandler(
         ) {
           return { type: "forbidden" } as const;
         }
+        const hold = await requireNoHold({
+          tx,
+          organizationId: session.activeOrganizationId,
+          target: { type: "memory", memoryId: params.memoryId },
+        });
+        if (hold.isErr()) {
+          return { type: "held", error: hold.error } as const;
+        }
 
         // Recheck every ownership field in the mutation so authorization and
         // deletion agree even if the row changes after the read.
@@ -122,6 +132,8 @@ const deleteMemory = createSafeRootHandler(
         return Result.err(
           new HandlerError({ status: 403, message: "Forbidden" }),
         );
+      case "held":
+        return Result.err(legalHoldRefusal(outcome.error));
       default: {
         outcome satisfies never;
         return panic("Unhandled memory deletion outcome");

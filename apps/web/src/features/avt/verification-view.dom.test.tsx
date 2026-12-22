@@ -17,6 +17,7 @@ import {
 import * as v from "valibot";
 
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { FolioScrollEventDetail } from "@/lib/folio-scroll-event";
@@ -139,7 +140,6 @@ const { workspaceFilesOptions } =
 const { useInspectorCommandStore } =
   await import("@/components/inspector/inspector-command-store");
 const { PDF_CLAIM_BOX_ATTRIBUTE } = await import("./original-pdf-claim-box");
-const { PDF } = await import("@libpdf/core");
 const { VerificationView } = await import("./verification-view");
 const { STATE_META } = await import("./types");
 const { EMPTY_CLAIM_REVIEW } = await import("./claim-review.logic");
@@ -1306,8 +1306,8 @@ const seedPdfFile = async (
   );
 };
 
-const onePagePdf = async () => {
-  const pdf = PDF.create();
+const onePagePdf = () => {
+  const pdf = new PdfFixture();
   pdf
     .addPage({ size: "letter" })
     .drawText("The parties signed the agreement in July.", {
@@ -1315,7 +1315,7 @@ const onePagePdf = async () => {
       y: 700,
       size: 12,
     });
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 const openOriginal = () => {
@@ -1347,7 +1347,7 @@ test("the original PDF mounts its viewer and claim boxes inside the PDF store", 
   try {
     const run = seededPdfRun();
     const { client } = await mount(run);
-    await seedPdfFile(client, run, await onePagePdf());
+    await seedPdfFile(client, run, onePagePdf());
     openOriginal();
     // The viewer mounts once the seeded file is read, which can take more than
     // a couple of frames on a loaded runner.
@@ -2864,5 +2864,100 @@ test("a claim's own re-check from its notice goes through the run's re-check of 
   ]);
   expect(requests.at(0)?.body).toMatchObject({
     claims: [{ claimId: claimFixtures.supported.claim.id }],
+  });
+});
+
+test("a rejected note stays editable and a late retry only acknowledges the submitted text", async () => {
+  const { run } = await mount();
+  selectClaim(2);
+  const claim = run.claims.at(1) ?? panic("Missing seeded claim");
+  const label = messages.avt.claimDetail.note;
+  fireEvent.click(screen.getByRole("button", { name: label.add }));
+  const saveButton = () =>
+    screen.getByRole("button", { name: label.saveCorrection });
+  const submit = () => fireEvent.click(saveButton());
+  const input = screen.getByRole("textbox", { name: label.add });
+  const note = "Check the signed copy.";
+  fireEvent.change(input, { target: { value: note } });
+  answers.push(Response.json({ message: "Unavailable" }, { status: 500 }));
+  submit();
+  await screen.findByText(messages.avt.save.failed);
+  expect(screen.queryByDisplayValue(note) === input).toBe(true);
+  const retry = Promise.withResolvers<Response>();
+  answers.push(retry.promise);
+  submit();
+  await waitFor(() => expect(requests).toHaveLength(2));
+  expect(requests.at(1)?.body).toEqual({
+    runId: run.id,
+    claimId: claim.id,
+    event: { kind: "note", note },
+  });
+  expect(saveButton().getAttribute("aria-disabled")).toBe("true");
+  submit();
+  const updated = "Check the signed copy and the appendix.";
+  fireEvent.change(input, { target: { value: updated } });
+  const saved = (text: string) =>
+    Response.json({
+      claimId: claim.id,
+      review: { ...EMPTY_CLAIM_REVIEW, note: text, noteSavedAt: at },
+    });
+  retry.resolve(saved(note));
+  await waitFor(() =>
+    expect(saveButton().getAttribute("aria-disabled")).toBeNull(),
+  );
+  expect(requests).toHaveLength(2);
+  expect(screen.queryByDisplayValue(updated) === input).toBe(true);
+  answers.push(saved(updated));
+  submit();
+  await waitFor(() =>
+    expect(screen.queryByRole("textbox", { name: label.add }) === null).toBe(
+      true,
+    ),
+  );
+  expect(screen.getByText(updated)).toBeTruthy();
+  expect(requests.at(2)?.body).toEqual({
+    runId: run.id,
+    claimId: claim.id,
+    event: { kind: "note", note: updated },
+  });
+});
+
+test("a rejected governing reason remains available for an unchanged retry", async () => {
+  const { run } = await mount();
+  selectClaim(5);
+  const claim = run.claims.at(4) ?? panic("Missing seeded conflict");
+  const govern =
+    screen
+      .getAllByRole("button", {
+        name: messages.avt.claimDetail.recordConflict.treatAsGoverningRecord,
+      })
+      .at(0) ?? panic("Missing record");
+  fireEvent.click(govern);
+  const reason = "The original register governs.";
+  const label = messages.avt.reason.govern;
+  answers.push(Response.json({ message: "Unavailable" }, { status: 500 }));
+  giveReason(label, reason);
+  await screen.findByText(messages.avt.save.failed);
+  expect(screen.queryByDisplayValue(reason) !== null).toBe(true);
+  const resolution = { kind: "governed", factEntityId: factId(5) };
+  answers.push(
+    Response.json({
+      claimId: claim.id,
+      review: {
+        ...EMPTY_CLAIM_REVIEW,
+        recordConflictResolution: resolution,
+        decidedAt: at,
+        decidedBy: actorId,
+      },
+    }),
+  );
+  fireEvent.keyDown(screen.getByLabelText(label), { key: "Enter" });
+  await waitFor(() =>
+    expect(screen.queryByLabelText(label) === null).toBe(true),
+  );
+  expect(requests.at(1)?.body).toEqual({
+    runId: run.id,
+    claimId: claim.id,
+    event: { kind: "record-conflict", resolution, reason },
   });
 });

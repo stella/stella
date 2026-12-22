@@ -3,6 +3,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import { readMutationMatrix } from "../packages/scripts/src/chat-matrix-scenarios";
 import {
   affectedPackages,
   readSelectionGraph,
@@ -46,6 +47,15 @@ export const rootCheckInputs = (graph: SelectionGraph) =>
     Object.entries(ROOT_CHECK_INPUTS).flatMap(([job, checks]) =>
       Object.entries(checks).map(([name, inputs]) => {
         const sources = inputs.flatMap((input) => {
+          if (input === "@mutation-targets") {
+            return readMutationMatrix().flatMap(({ status, file, scenario }) =>
+              status === "active"
+                ? [file, scenario.file].map((target) =>
+                    path.posix.join("apps/api", target),
+                  )
+                : [],
+            );
+          }
           if (!input.startsWith("@task/")) {
             return [input];
           }

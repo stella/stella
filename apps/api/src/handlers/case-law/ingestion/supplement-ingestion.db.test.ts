@@ -34,6 +34,7 @@ import { authRelationsPart } from "@/api/db/auth-schema";
 import type { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawCitations,
   caseLawCorpusPackRefs,
   caseLawDecisionAliases,
@@ -1705,6 +1706,7 @@ describe("the reasons' stored payload", () => {
     await db.insert(caseLawDecisionAliases).values({
       retiredDecisionId: aliasReasons.id,
       canonicalDecisionId: canonicalReasons.id,
+      pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
     });
     const result = await redactCaseLawDecisionWithSupplementHolders({
       reason: "takedown",

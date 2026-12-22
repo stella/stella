@@ -21,7 +21,7 @@
 //
 // Scoped by the config's file globs to the reader modules.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { getPropertyName, isStringLiteral } from "./utils.ts";
 
@@ -64,7 +64,7 @@ const MESSAGE =
   "Justification stretches the word spaces around long unbreakable tokens " +
   "(case numbers, file references, citations); drop this justified alignment.";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-justified-reader-text" },
   rules: {
     "no-justified-reader-text": {
@@ -97,4 +97,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

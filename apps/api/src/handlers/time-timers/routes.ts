@@ -9,6 +9,7 @@ import confirm from "./confirm";
 import discard from "./discard";
 import list from "./list";
 import pause from "./pause";
+import quick from "./quick";
 import resume from "./resume";
 import start from "./start";
 import update from "./update";
@@ -18,6 +19,7 @@ export const timeTimersRoute = routes(
     "/": { GET: list },
     "/admin": { GET: adminList },
     "/admin/:id/stop": { POST: adminStop },
+    "/quick": { POST: quick },
     "/start": { POST: start },
     "/:id/pause": { POST: pause },
     "/:id/resume": { POST: resume },

@@ -4,6 +4,7 @@ import type { RefObject } from "react";
 import type { EditorView } from "@tiptap/pm/view";
 
 import type { Document } from "@stll/folio-react";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { useAutocompleteStream } from "@/components/autocomplete/use-autocomplete-stream";
 import type { DocxEditorRef } from "@/components/docx/app-docx-editor";
@@ -13,6 +14,8 @@ import {
   useDocxAnonymizationHighlights,
   useDocxAnonymizationSelection,
 } from "./use-docx-anonymization";
+import { useDocxBlockScroll } from "./use-docx-block-scroll";
+import { useDocxSelectionMenu } from "./use-docx-selection-menu";
 
 type UseDocxEditorViewOptions = {
   editorRef: RefObject<DocxEditorRef | null>;
@@ -38,6 +41,13 @@ export const useDocxEditorView = ({
   // term list whenever it (or the view) changes.
   const [editorView, setEditorView] = useState<EditorView | null>(null);
 
+  const scroll = useDocxBlockScroll(fieldId);
+  useExternalSyncEffect(() => {
+    if (editorView) {
+      scroll.ready();
+    }
+  }, [scroll, editorView]);
+
   // Inline autocomplete (ghost-text + "stella" caret). Behind a
   // dev gate while the feature is shaking out; promotes to a real
   // toggle once retrieval grounding is wired and the audit-log
@@ -62,7 +72,14 @@ export const useDocxEditorView = ({
     onSelectionTextChange: anonymizationSelectionProps.onSelectionTextChange,
   });
 
+  const menu = useDocxSelectionMenu({
+    fieldId,
+    getDocument: () =>
+      editorRef.current?.getEditorRef()?.getActiveView()?.state.doc,
+    existing: citationCheck.editorProps,
+  });
   return {
+    attachScroll: scroll.attach,
     editorView,
     /**
      * The editor's `onChange`, locked or not: it notes each change for
@@ -82,7 +99,8 @@ export const useDocxEditorView = ({
       anonymizationTerms: anonymization.anonymizationTerms,
       onAnonymizationMatchesChange: anonymization.onAnonymizationMatchesChange,
       ...anonymizationSelectionProps,
-      ...citationCheck.editorProps,
+      onSelectionTextChange: citationCheck.editorProps.onSelectionTextChange,
+      ...menu,
       onEditorViewReady: setEditorView,
     },
     /** Rendered over the editor; null unless a citation check has run. */

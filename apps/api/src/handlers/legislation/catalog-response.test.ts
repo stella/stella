@@ -44,7 +44,7 @@ const identity = (text: string) => ({
 const shelfItem = (text: string) => ({
   ...identity(text),
   documentType: text,
-  status: text,
+  status: "historical" as const,
   versionValidFrom: text,
 });
 
@@ -84,7 +84,11 @@ test("statute listing bounds serialized Unicode metadata", () => {
           versionValidTo: text,
           sourceUrl: text,
           documentUrl: text,
-          citationCaseCount: Number.MAX_VALUE,
+          citedBy: {
+            status: "counted",
+            count: Number.MAX_VALUE,
+            tracking: "partly_tracked",
+          },
           firstVersionValidFrom: text,
           amendmentCount: -Number.MAX_VALUE,
           lastAmendedOn: text,
@@ -149,6 +153,7 @@ test("statute resolver bounds serialized Unicode matches and echoes", () => {
             statute: {
               wordingCheck: "dated_wording",
               ...identity(text),
+              status: "historical",
               versionValidFrom: text,
               versionValidTo: text,
               expressionKind: "consolidation",

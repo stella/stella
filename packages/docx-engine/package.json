@@ -116,7 +116,7 @@
     "clean": "git clean -xdf .cache .turbo node_modules",
     "test": "bun test src",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/docx-engine",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/docx-engine"
   },
@@ -124,13 +124,13 @@
     "@stll/agent-input": "workspace:*",
     "@stll/api-contract": "workspace:*",
     "@stll/collation": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/concurrency": "workspace:*",
     "@stll/docx-core": "catalog:",
     "@stll/docx-utils": "workspace:*",
     "@stll/template-conditions": "workspace:*",
     "@stll/text-normalize": "workspace:*",
     "better-result": "catalog:",
-    "diff": "catalog:",
     "slimdom": "^4.3.5",
     "valibot": "catalog:"
   },

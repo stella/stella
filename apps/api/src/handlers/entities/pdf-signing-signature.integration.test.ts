@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 import {
   afterAll,
@@ -10,6 +9,8 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 import crypto from "node:crypto";
+
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import { entityVersions, pdfSigningSessions } from "@/api/db/schema";
@@ -93,7 +94,7 @@ const seedPreparedSession = async () => {
     notAfter: new Date(signingTime.getTime() + 3_600_000),
     notBefore: new Date(signingTime.getTime() - 3_600_000),
   });
-  const created = PDF.create();
+  const created = new PdfFixture();
   created.addPage({ width: 300, height: 400 });
   const placeholderSize = signaturePlaceholderSize({
     certificate: der,
@@ -102,7 +103,7 @@ const seedPreparedSession = async () => {
   });
   const { digestHex, signedAttributes } = await settled(
     captureSigningDigest({
-      basePdf: await created.save(),
+      basePdf: created.bytes(),
       certificate: der,
       certificateChain: [],
       keyType: "RSA",

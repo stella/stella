@@ -11,7 +11,9 @@ import { panic, Result } from "better-result";
  * options here (see `requiredFields`).
  */
 
+import { isFillableTemplateInputField } from "@stll/api-contract/template-recipe";
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { loopContext } from "@stll/docx-engine/block-directives";
 import { manifestNamedConditions } from "@stll/docx-engine/manifest-conditions";
 import {
@@ -81,6 +83,7 @@ import {
 import { applyManifestFillSteps } from "@/api/lib/docx/manifest-fill-steps";
 import {
   fillTemplate,
+  prepareFilledDocument,
   renderedClauseSlotOccurrences,
   renderedTemplateMarkers,
 } from "@/api/lib/docx/patch-template";
@@ -113,7 +116,6 @@ import {
   collectRawTemplateInputSources,
   collectTemplateInputKeys,
   findUnusedTemplateValueKeys,
-  isFillableTemplateInputField,
 } from "./template-input-contract";
 import {
   applyOmittedOptionalPlaceholderDefaults,
@@ -563,6 +565,7 @@ export type AiFillAdmission<TRejection> = <T>(
 >;
 
 type FillServiceOptions<TRejection = never> = {
+  applyLetterhead?: boolean | undefined;
   templateId: SafeId<"template">;
   values: FillValues;
   scopedDb: ScopedDb;
@@ -1248,13 +1251,13 @@ const prepareClauseOccurrences = async ({
       documentText,
       generate: generateAiValue,
     });
-    aiFieldErrors.push(...scopedDrafted.errors);
+    pushEach(aiFieldErrors, scopedDrafted.errors);
     const scopedDecided = await resolveAiConditions({
       values: scopedDrafted.values,
       fields,
       decide: decideAiCondition,
     });
-    conditionDecisions.push(...scopedDecided.conditions);
+    pushEach(conditionDecisions, scopedDecided.conditions);
     if (!isTemplateData(scopedDecided.values)) {
       return panic(
         "Prepared clause scope holds values outside the template data model",
@@ -1800,6 +1803,7 @@ const fillTemplateDocxWithPolicy = async <TRejection = never>(
   const {
     source,
     values,
+    applyLetterhead,
     scopedDb,
     organizationId,
     thirdPartyOutboundPermit,
@@ -1927,8 +1931,8 @@ const fillTemplateDocxWithPolicy = async <TRejection = never>(
     if (prepared.type === "refused") {
       return prepared.rejection;
     }
-    aiFieldErrors.push(...prepared.aiFieldErrors);
-    conditionDecisions.push(...prepared.conditionDecisions);
+    pushEach(aiFieldErrors, prepared.aiFieldErrors);
+    pushEach(conditionDecisions, prepared.conditionDecisions);
 
     const settled = await settleRenderedFill({
       file: fillSource,
@@ -1969,15 +1973,23 @@ const fillTemplateDocxWithPolicy = async <TRejection = never>(
       };
     }
     const { result } = rendered.value;
-    const clauseWarnings = [
-      ...settled.clauseWarnings,
-      ...rendered.value.clauseWarnings,
-    ];
+    const authored = await prepareFilledDocument({
+      scopedDb,
+      organizationId,
+      file: result.file,
+      applyLetterhead,
+    });
+    if (Result.isError(authored)) {
+      return {
+        error: authored.error.message,
+        storedTemplateError: authored.error,
+      };
+    }
 
     return {
       templateName: source.name,
       fileName: source.fileName,
-      file: result.file,
+      file: authored.value,
       unmatchedPlaceholders: result.unmatchedPlaceholders,
       unusedValues: unusedFilledValues({
         unusedValues: result.unusedValues,
@@ -1990,7 +2002,10 @@ const fillTemplateDocxWithPolicy = async <TRejection = never>(
       structureErrors: result.structureErrors,
       aiFieldErrors,
       conditionDecisions,
-      clauseWarnings,
+      clauseWarnings: [
+        ...settled.clauseWarnings,
+        ...rendered.value.clauseWarnings,
+      ],
     };
   };
 

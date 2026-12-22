@@ -69,6 +69,7 @@ test.each(BACKFILL_OUTCOMES)(
         )) satisfies ScopedDb;
       const sourceLease = {
         source,
+        publisherHeldUntilMs: undefined,
         purpose: "ingestion",
         leaseToken: createSafeId<"caseLawSourceIngestionLease">(),
         beforeDatabaseMark: async () => {

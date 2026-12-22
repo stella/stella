@@ -1,5 +1,59 @@
 # @stll/business-registries
 
+## 0.17.5
+
+### Patch Changes
+
+- Updated dependencies [[`4ae8ffe`](https://github.com/stella/stella/commit/4ae8ffe6785a3617cd80535c3b46c5397940e165)]:
+  - @stll/agent-input@0.7.4
+
+## 0.17.4
+
+### Patch Changes
+
+- [#11849](https://github.com/stella/stella/pull/11849) [`d170022`](https://github.com/stella/stella/commit/d170022e35eed739c2329e67382d6850796e2490) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the ERÚ facility parser and CLI file argument generator compatible with Bun 1.5 lint checks while preserving how they handle missing input.
+- Updated dependencies [[`d170022`](https://github.com/stella/stella/commit/d170022e35eed739c2329e67382d6850796e2490)]:
+  - @stll/agent-input@0.7.3
+
+## 0.17.3
+
+### Patch Changes
+
+- Updated dependencies [[`9d6ff6a`](https://github.com/stella/stella/commit/9d6ff6aa6544315a0761a2123c57bb3d90f61bad)]:
+  - @stll/html@0.3.0
+
+## 0.17.2
+
+### Patch Changes
+
+- Updated dependencies [[`c28a4f0`](https://github.com/stella/stella/commit/c28a4f067429c28194b718def0f480ac9b369f2a)]:
+  - @stll/agent-input@0.7.2
+
+## 0.17.1
+
+### Patch Changes
+
+- [#11654](https://github.com/stella/stella/pull/11654) [`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build the ESM entry points and their TypeScript declarations with Bun 1.5.
+- Updated dependencies [[`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999)]:
+  - @stll/text-normalize@0.9.2
+  - @stll/country-codes@0.2.1
+  - @stll/fetch@0.3.1
+  - @stll/html@0.2.1
+  - @stll/agent-input@0.7.1
+
+## 0.17.0
+
+### Minor Changes
+
+- [#11522](https://github.com/stella/stella/pull/11522) [`f94e99b`](https://github.com/stella/stella/commit/f94e99ba91593b6b95cac466984f0427b3de58b1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Read an insolvency court by its code or its name, and name the refused input and the reason for every entity check input refusal. `EntityCheckInputError` now requires `input` and `reason` when constructed.
+
+## 0.16.9
+
+### Patch Changes
+
+- Updated dependencies [[`d77bdd3`](https://github.com/stella/stella/commit/d77bdd35b71bb6e0eb0fb3fe072c4ceb8547d087)]:
+  - @stll/html@0.2.0
+
 ## 0.16.8
 
 ### Patch Changes

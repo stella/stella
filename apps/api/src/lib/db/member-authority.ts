@@ -9,6 +9,7 @@ import { workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
+import { accountAllowsAccess } from "@/api/lib/db/account-access-predicate";
 import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
@@ -50,7 +51,11 @@ export const resolveWorkspaceMemberAuthority = async (
       ),
     )
     .where(
-      and(eq(member.userId, userId), eq(member.organizationId, organizationId)),
+      and(
+        eq(member.userId, userId),
+        eq(member.organizationId, organizationId),
+        accountAllowsAccess(member),
+      ),
     )
     .limit(1)
     .then((rows) => rows.at(0));

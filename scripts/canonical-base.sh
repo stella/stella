@@ -17,18 +17,26 @@ is_canonical_url() {
 }
 
 canonical_base_ref() {
-  local origin_url remote
-  origin_url="$(git remote get-url origin 2>/dev/null || true)"
+  local origin_status=0 origin_url remote remotes url
+  remotes="$(git remote)" || return 1
+  # Exit 2 means that no remote is named origin, which is a valid clone.
+  origin_url="$(git remote get-url origin 2>/dev/null)" || origin_status=$?
+  if ((origin_status != 0 && origin_status != 2)); then
+    echo "Cannot read the URL of the remote origin (git exit $origin_status)." >&2
+    return 1
+  fi
   if is_canonical_url "$origin_url"; then
     echo "origin/main"
     return 0
   fi
   while read -r remote; do
-    if is_canonical_url "$(git remote get-url "$remote")"; then
+    [[ -n "$remote" ]] || continue
+    url="$(git remote get-url "$remote")" || return 1
+    if is_canonical_url "$url"; then
       echo "$remote/main"
       return 0
     fi
-  done < <(git remote)
+  done <<< "$remotes"
   echo "No remote points at github.com/$CANONICAL_REPOSITORY; add one with" >&2
   echo "  git remote add upstream https://github.com/$CANONICAL_REPOSITORY.git && git fetch upstream" >&2
   echo "or pass --base <ref>." >&2

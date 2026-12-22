@@ -2,7 +2,6 @@ import type { AnyServerTool } from "@tanstack/ai";
 import type { MCPClient } from "@tanstack/ai-mcp";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
-import type { SafeDb } from "@/api/db/safe-db";
 import { loadExternalMcpToolsForUser } from "@/api/handlers/chat/tools/external-mcp-tools";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -50,12 +49,9 @@ const loadExternalMcpToolsForUserForTest = async (
 
 const orgId = toSafeId<"organization">("org-test");
 const userId = toSafeId<"user">("user-test");
-// SAFETY: test double — every call this suite exercises is mocked at the
-// `mcp-upstream/connections` module boundary, so `safeDb` is never touched.
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double; see SAFETY above
-const stubSafeDb = (() => {
+const stubSafeDb = () => {
   throw new Error("safeDb stub must not be called");
-}) as unknown as SafeDb;
+};
 
 type FakeMcpClient = {
   close: ReturnType<typeof mock<() => Promise<void>>>;
@@ -64,6 +60,7 @@ type FakeMcpClient = {
 
 const buildRow = (): LoadedMcpConnection => ({
   responseDisposition: "normal",
+  writePolicy: "ask_before_writing",
   allowedTools: null,
   connectorId: toSafeId<"mcpConnector">("connector-test"),
   description: "Test connector",

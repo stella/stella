@@ -39,12 +39,14 @@ const allowedModules = new Set([
   "lib/docx-archive.ts",
   // Request-local byte/work telemetry has no database or document-access dependency.
   "lib/observability/request-work.ts",
+  // The request and process stores that telemetry lives in; no data access.
+  "lib/async-context/context-stores.ts",
   "lib/docx/discover-clause-slots.ts",
   "lib/docx/discover-template.ts",
   "lib/docx/extract-text.ts",
   "lib/docx/render-template-preview.ts",
   // Parsers take a `ScannedFile`; bundled bytes get one from the security
-  // scan, whose graph reads its YARA rules from disk and nothing else.
+  // scan, which uses embedded signatures.
   "lib/file-scan/archive.ts",
   "lib/file-scan/attached-template.ts",
   "lib/file-scan/document-parsers.ts",
@@ -58,13 +60,12 @@ const allowedModules = new Set([
   "lib/file-scan/scanner.ts",
   "lib/file-scan/verdict.ts",
   "lib/file-scan/warnings.ts",
-  "lib/file-scan/yara.ts",
+  "lib/file-scan/signatures.ts",
   "lib/file-scan/zip.ts",
   // The scan recognises a password-protected Office upload from its bytes
   // alone: a bounded compound-file reader and the encrypted layout check.
   "lib/files/compound-file.ts",
   "lib/files/encrypted-ooxml.ts",
-  "lib/runtime-worker-path.ts",
   "lib/sanitize-filename.ts",
   "lib/type-guards.ts",
   "lib/workflow/starter-playbooks.ts",
@@ -72,7 +73,6 @@ const allowedModules = new Set([
 ]);
 
 const allowedExternal = new Set([
-  "@litko/yara-x",
   "@stll/agent-input",
   "@stll/api-contract",
   // The warning text the scan records for content it could not read, and the
@@ -81,6 +81,8 @@ const allowedExternal = new Set([
   // Named MIME type values; no storage or data access.
   "@stll/api-contract/mime-types",
   "@stll/collation",
+  // Array operations only, with no runtime imports or data access.
+  "@stll/collections",
   "@stll/docx-core/zip",
   "@stll/docx-engine/block-directives",
   "@stll/docx-engine/clause-slots",
@@ -94,6 +96,8 @@ const allowedExternal = new Set([
   "@stll/docx-utils",
   // Pure error classifications do not expose storage or data access.
   "@stll/errors/fingerprint-fields",
+  // The request's exception scopes, which the context stores leave behind.
+  "@stll/errors/exception-scope-context",
   "@stll/folio-core",
   "@stll/folio-core/server",
   "@stll/template-conditions",
@@ -258,6 +262,7 @@ test("public Knowledge runtime graph is limited to static readers and parsers", 
   visit(routeFile);
   expect([...reached].filter((file) => !allowedModules.has(file))).toEqual([]);
   expect([...unexpectedExternal]).toEqual([]);
+  expect(importsOf(Bun.resolveSync("@stll/collections", apiRoot))).toEqual([]);
 
   // The package export resolves to these runtime files. Keep their
   // dependencies explicit too, so a later package import cannot add storage.

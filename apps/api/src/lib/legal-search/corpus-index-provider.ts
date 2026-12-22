@@ -441,7 +441,7 @@ const searchResult = async (
     jurisdiction: query.jurisdiction,
     language: query.language,
   });
-  const resolved = await resolveExpandedCorpusQuery({
+  const resolved = resolveExpandedCorpusQuery({
     build: (expand) =>
       caseLawCorpusQuery({
         jurisdiction: query.jurisdiction,

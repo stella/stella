@@ -1,4 +1,4 @@
-import { lazy, useRef } from "react";
+import { lazy, type Ref, useRef } from "react";
 
 import type { DocxEditorRef } from "@stll/folio-react";
 import { useComposedRefs } from "@stll/ui/effects-refs";
@@ -32,20 +32,59 @@ export const ReadOnlyDocxDocument = ({
   fileName: string;
   scaleOffset: number;
 }) => {
-  const editorRef = useRef<DocxEditorRef>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
   const { containerRef: fitZoomRef, fitZoom: targetZoom } = useDocxFitZoom({
     fit: { type: "editor" },
     scaleOffset,
   });
+  return (
+    <ReadOnlyDocxViewport
+      documentBuffer={documentBuffer}
+      fileName={fileName}
+      targetZoom={targetZoom}
+      fitZoomRef={fitZoomRef}
+    />
+  );
+};
+
+export const ReadOnlyDocxViewport = ({
+  documentBuffer,
+  fileName,
+  targetZoom,
+  fitZoomRef,
+  onWheelZoom,
+}: {
+  documentBuffer: ArrayBuffer;
+  fileName: string;
+  targetZoom: number;
+  fitZoomRef?: Ref<HTMLDivElement>;
+  onWheelZoom?: (delta: number) => void;
+}) => {
+  const editorRef = useRef<DocxEditorRef>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   // A stable ref callback, so React does not detach and re-attach the
   // fit-zoom observer every render.
   const composedContainerRef = useComposedRefs(containerRef, fitZoomRef);
 
   useLayoutSyncEffect(() => {
-    editorRef.current?.setZoom(targetZoom);
-  }, [targetZoom]);
-  useDocxWheelZoom(containerRef, editorRef);
+    const editor = editorRef.current;
+    if (!editor || editor.getZoom() === targetZoom) {
+      return undefined;
+    }
+    const root = editor.getScrollRoot();
+    const atStart = root?.scrollTop === 0;
+    editor.setZoom(targetZoom);
+    // Folio anchors zoom at the viewport center. Keep the first lines of a
+    // short design visible until the reader has scrolled into the document.
+    if (!onWheelZoom || !root || !atStart) {
+      return undefined;
+    }
+    const frame = requestAnimationFrame(() => {
+      root.scrollTop = 0;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [targetZoom, onWheelZoom]);
+  // The host handles each pinch once, including the scale shown by its controls.
+  useDocxWheelZoom(containerRef, editorRef, onWheelZoom);
 
   return (
     <div ref={composedContainerRef} className="h-full overflow-auto">
@@ -55,6 +94,7 @@ export const ReadOnlyDocxDocument = ({
         className="folio-docx-preview h-full"
         autoOpenReviewSidebar={false}
         documentBuffer={documentBuffer}
+        enableWheelZoom={false}
         initialZoom={targetZoom}
         mode="viewing"
         preserveDocumentWhileLoading

@@ -4,6 +4,7 @@ import { panic } from "better-result";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { workingTreePaths } from "../packages/scripts/src/git-tracked-paths";
 import {
   findFutureMigrationStamps,
   findMigrationTimestampViolations,
@@ -70,7 +71,9 @@ const trackedReferenceFiles = (cwd: string, name: string) => {
     { cwd, stdout: "pipe", stderr: "pipe" },
   );
   if (result.exitCode !== 0 && result.exitCode !== 1) {
-    panic(`git grep failed (${result.exitCode}): ${result.stderr.toString()}`);
+    panic(
+      `git grep failed (${result.exitCode ?? result.signalCode ?? "unknown"}): ${result.stderr.toString()}`,
+    );
   }
   return result.stdout
     .toString()
@@ -95,32 +98,16 @@ const trackedReferenceFiles = (cwd: string, name: string) => {
  * `<migration name>.json`): the name lives in the path, not the contents, so
  * the reference search cannot see them and they move with the migration.
  */
-const trackedNamedFiles = (cwd: string, name: string) => {
-  const result = Bun.spawnSync(
-    ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-    { cwd, stdout: "pipe", stderr: "pipe" },
-  );
-  if (result.exitCode !== 0) {
-    panic(
-      `git ls-files failed (${result.exitCode}): ${result.stderr.toString()}`,
-    );
-  }
-  return [
-    ...new Set(
-      result.stdout
-        .toString()
-        .split("\0")
-        .filter(Boolean)
-        .filter((file) => {
-          const base = path.posix.basename(file);
-          return (
-            base.slice(0, base.length - path.posix.extname(base).length) ===
-            name
-          );
-        }),
-    ),
-  ];
-};
+const trackedNamedFiles = (cwd: string, name: string) => [
+  ...new Set(
+    workingTreePaths(cwd).filter((file) => {
+      const base = path.posix.basename(file);
+      return (
+        base.slice(0, base.length - path.posix.extname(base).length) === name
+      );
+    }),
+  ),
+];
 
 export const verifyRestampedMigrations = ({
   baseRef,

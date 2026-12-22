@@ -551,8 +551,8 @@ export const DESKTOP_EDIT_SESSION_STATUSES = [
   "open",
   "finalized",
   "cancelled",
-  // Set by the scheduler sweep when a session's token TTL lapses while
-  // still "open"; treated as closed everywhere "open" is required.
+  // Only an involuntary membership removal can leave a recoverable closed draft.
+  "revoked",
   "expired",
 ] as const;
 
@@ -610,6 +610,11 @@ export const desktopEditSessions = p.pgTable(
       .defaultNow()
       .$onUpdate(() => new Date()),
     closedAt: timestamptz("closed_at"),
+    // A browser has no local file to recover after a crash.
+    onExpiry: p
+      .text("on_expiry", { enum: ["expire", "finalize"] })
+      .notNull()
+      .default("expire"),
     expiryNotificationPublishedAt: timestamptz(
       "expiry_notification_published_at",
     ),

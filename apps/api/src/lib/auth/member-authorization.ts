@@ -77,6 +77,8 @@ export type CredentialMemberAuthorizationLookup = Omit<
 export type MemberAuthorization = {
   memberId: string;
   email: string;
+  image?: string | null | undefined;
+  name?: string | null | undefined;
   /** Raw DB value; callers validate it with isMemberRole. */
   role: string;
   billingAccess: boolean;

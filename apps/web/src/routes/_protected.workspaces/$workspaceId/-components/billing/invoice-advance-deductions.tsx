@@ -10,7 +10,10 @@ import { formatCurrencyAmount } from "@/components/billing/format-currency";
 import { usePermissions } from "@/hooks/use-permissions";
 import type { InvoiceStatus } from "@/lib/workspaces/queries/invoices";
 
-import { AdvanceDeductionDialog } from "./advance-deduction-dialog";
+import {
+  AdvanceDeductionDialog,
+  type DeductionDetail,
+} from "./advance-deduction-dialog";
 import { InvoiceStatusBadge } from "./invoice-status-badge";
 
 type BoundedRows<Row> =
@@ -59,12 +62,13 @@ const listedAdvances = (listing: BoundedRows<DeductibleAdvance>) => {
 
 /** Opens the advance deductions of a draft final invoice that was never issued. */
 export const DeductAdvanceAction = ({
-  invoice,
+  detail,
   workspaceId,
 }: {
-  invoice: DeductingInvoice;
+  detail: DeductionDetail<DeductingInvoice>;
   workspaceId: string;
 }) => {
+  const { data: invoice } = detail;
   const t = useTranslations();
   const [open, setOpen] = useState(false);
   const canUpdateInvoice = usePermissions({ invoice: ["update"] });
@@ -85,7 +89,7 @@ export const DeductAdvanceAction = ({
       </Button>
       <AdvanceDeductionDialog
         advances={advances}
-        invoice={invoice}
+        detail={detail}
         onOpenChange={setOpen}
         open={open}
         workspaceId={workspaceId}

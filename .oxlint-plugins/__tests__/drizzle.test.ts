@@ -52,8 +52,9 @@ const lintDeleteAcrossFiles = async (sources: readonly string[]) => {
     const spawned = Bun.spawn(
       [
         process.execPath,
-        "--bun",
-        "oxlint",
+        "lint",
+        "--no-script",
+        "--flavor=oxlint",
         "-c",
         configPath,
         "-f",

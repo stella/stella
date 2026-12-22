@@ -95,42 +95,57 @@ export const CANONICAL_CANCEL_STEP = {
   },
 } as const;
 
+export const MERGE_GROUP_CANCEL_IF =
+  "failure() && github.event_name == 'merge_group'";
+
 export const isCanonicalFailureCancellation = (step: unknown) =>
   isDeepStrictEqual(step, {
     ...CANONICAL_CANCEL_STEP,
-    if: "failure() && github.event_name == 'merge_group'",
+    if: MERGE_GROUP_CANCEL_IF,
   });
 
+/** ci-result recognises a separate cancelling job by this suffix. */
+type CancelJobs = Record<`${string}-cancel`, string>;
+
+// These jobs leave the cancellation to a job of their own, which checks
+// nothing out and starts once every leg of the job it follows has ended.
+export const MERGE_GROUP_CANCEL_JOBS = {
+  "ci-browser-cancel": "ci-browser",
+  "ci-checks-generated-cancel": "ci-checks-generated",
+  "marketing-screenshots-cancel": "marketing-screenshots",
+} as const satisfies CancelJobs;
+
 // Lint and typecheck failures are the commonest reason a pull request run
-// fails, and every other job's result is moot once one is found. The code
-// quality jobs therefore stop the rest of a failed pull request run too,
-// freeing its runners, with the same failed-step evidence. Fork pull
-// requests get a read-only token that cannot cancel the run, so they skip it.
-export const PR_CODE_QUALITY_CANCEL_STEP = {
-  name: "Cancel pull request run after code quality failure",
+// fails, and every other job's result is moot once one is found. A code
+// quality failure therefore stops the rest of a pull request run too, as it
+// does a merge group, freeing its runners with the same failed-step evidence.
+// Fork pull requests get a read-only token that cannot cancel the run, so
+// they skip it.
+export const CODE_QUALITY_CANCEL_STEP = {
+  name: "Cancel the run after code quality failure",
   uses: CANONICAL_CANCEL_STEP.uses,
   with: {
     retries: 0,
     script: CANCEL_FAILURE_SCRIPT.replaceAll(
       "cancelling failed merge group",
-      "cancelling the pull request run after a code quality failure",
+      "cancelling the run after a code quality failure",
     ).replace("Merge group failed:", "Code quality failed:"),
   },
 } as const;
 
-/** Jobs whose failure ends the rest of a pull request run. */
-export const PR_CODE_QUALITY_JOBS = [
-  "code-quality-api",
-  "code-quality-web-rest",
-] as const;
-
-export const PR_CODE_QUALITY_CANCEL_JOBS = {
+export const CODE_QUALITY_CANCEL_JOBS = {
   "code-quality-api-cancel": "code-quality-api",
   "code-quality-web-rest-cancel": "code-quality-web-rest",
-} as const;
+} as const satisfies CancelJobs;
 
-export const PR_CODE_QUALITY_CANCEL_IF =
-  "failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository";
+export const CODE_QUALITY_CANCEL_IF =
+  "failure() && (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))";
+
+/** Every separate cancelling job and the job it follows. */
+export const CANCEL_JOBS = {
+  ...MERGE_GROUP_CANCEL_JOBS,
+  ...CODE_QUALITY_CANCEL_JOBS,
+} as const;
 
 /** How long the dispatched run waits for the failed job to end. */
 export const CANCEL_AFTER_JOB_WAIT_MS = 120_000;

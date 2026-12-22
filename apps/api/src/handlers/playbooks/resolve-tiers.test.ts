@@ -100,6 +100,22 @@ describe("resolveTiers — clause ideal", () => {
     ]);
   });
 
+  test("a missing historical pin never substitutes the latest body or variants", () => {
+    const resolved = resolveTiers(
+      gradedWith({
+        acceptable: {
+          rules: [],
+          ideal: { source: "clause", clauseId: CLAUSE_ID, clauseVersion: 4 },
+        },
+        fallback: { entries: [{ id: "e-1", text: "Explicit entry." }] },
+        notAcceptable: { rules: [] },
+      }),
+      snapshots,
+    );
+    expect(resolved.ideal).toBeUndefined();
+    expect(resolved.fallbacks).toEqual([{ rank: 0, text: "Explicit entry." }]);
+  });
+
   test("pins to the requested clause version", () => {
     const resolved = resolveTiers(
       gradedWith({

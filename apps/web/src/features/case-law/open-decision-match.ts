@@ -140,7 +140,11 @@ export const decisionMatchToOpen = <THit>(
   | undefined => {
   switch (resolution.status) {
     case "unique":
-      return { decision: resolution.decision, fileMayHoldOthers: false };
+      // The only decision of the kind named still sits in a file of others.
+      return {
+        decision: resolution.decision,
+        fileMayHoldOthers: resolution.basis === "kind",
+      };
     case "incomplete_identifier":
       return { decision: resolution.decision, fileMayHoldOthers: true };
     case "ambiguous":

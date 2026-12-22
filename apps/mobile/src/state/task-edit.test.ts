@@ -1,6 +1,8 @@
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { Temporal } from "temporal-polyfill/full";
 
+import { SignedOutError } from "@/connection/errors";
 import type { Fetch } from "@/connection/http";
 import {
   createAccessTokenSource,
@@ -8,11 +10,19 @@ import {
   type StoredSession,
 } from "@/connection/session";
 
+import { pickedDay, pickerDate } from "./picked-day";
+import {
+  settleTaskEdit,
+  taskDraft,
+  taskDueControl,
+  taskNameChange,
+} from "./task-edit";
 import {
   deleteTask,
   dueChoiceOf,
   readTask,
   taskChangeBody,
+  taskDueCalendar,
   taskLinks,
   updateTask,
 } from "./tasks";
@@ -117,6 +127,266 @@ describe("changing a task", () => {
         : "saved",
     ).toEqual({ status: 409, detail: "Task is read-only" });
   });
+});
+
+describe("edits in the task sheet", () => {
+  const initial = taskDraft({
+    name: "Original",
+    status: "open",
+    priority: "none",
+    dueDate: null,
+  });
+  const taskId = "task-1";
+
+  const iosDue = (dueDate: () => string | null) => {
+    let picking = false;
+    const selections: (string | null)[] = [];
+    const row = (disabled = false) => {
+      const field = taskDueControl({
+        platform: "ios",
+        today: Temporal.PlainDate.from("2028-03-25"),
+        disabled,
+        dueDate: dueDate(),
+        picking,
+        setPicking: (open) => {
+          picking = open;
+        },
+        onChange: (day) => {
+          selections.push(day);
+        },
+      });
+      return field.type === "inline"
+        ? field
+        : panic("Due must open the calendar directly on iOS");
+    };
+    return { row, selections };
+  };
+
+  test("the first iOS Due tap opens the calendar, another tap dismisses it without writing", () => {
+    const { row, selections } = iosDue(() => null);
+    row(true).onPress();
+    expect(row().calendar).toBeNull();
+    row().onPress();
+    expect(row().calendar?.day).toBe("2028-03-25");
+    expect(row().shortcuts.map(({ key }) => key)).not.toContain("none");
+    row().onPress();
+    expect(row().calendar).toBeNull();
+    expect(selections).toEqual([]);
+  });
+
+  test("iOS Due selections and clearing survive reopening the task", async () => {
+    const { request } = server({});
+    const clock = { timeZone: "Europe/Prague", plainTime: "12:00" };
+    const stored = { id: taskId, dueDate: initial.saved.dueDate };
+    const writes: unknown[] = [];
+    const fetch: Fetch = async (input, init) => {
+      if (init?.method === "PATCH") {
+        expect(input).toBe(`${SESSION.serverUrl}/v1/tasks/matter%2F1`);
+        if (typeof init.body !== "string") {
+          return Response.json({}, { status: 400 });
+        }
+        const body: unknown = JSON.parse(init.body);
+        writes.push(body);
+        if (
+          typeof body !== "object" ||
+          body === null ||
+          !("taskId" in body) ||
+          body.taskId !== taskId ||
+          !("dueDate" in body) ||
+          (body.dueDate !== null && typeof body.dueDate !== "string")
+        ) {
+          return Response.json({}, { status: 400 });
+        }
+        stored.dueDate = body.dueDate;
+        return Response.json({});
+      }
+      expect(input).toBe(`${SESSION.serverUrl}/v1/tasks/matter%2F1/${taskId}`);
+      return Response.json(stored);
+    };
+    const target = { ...request, taskId, fetch };
+    let draft = initial;
+    const { row, selections } = iosDue(() => draft.saved.dueDate);
+    for (const day of ["2028-03-25", "2028-03-26", "2028-04-04", null]) {
+      row().onPress();
+      const open = row();
+      const calendar = open.calendar ?? panic("Expected an open calendar");
+      expect(calendar.day).toBe(stored.dueDate ?? "2028-03-25");
+      if (day === null || day === "2028-03-25") {
+        const key = day === null ? "none" : "today";
+        open.shortcuts.find((choice) => choice.key === key)?.choose();
+      } else {
+        calendar.onChange(pickedDay(pickerDate(day, clock), clock));
+      }
+      expect(row().calendar).toBeNull();
+      expect(selections).toEqual([day]);
+      const value = selections.pop();
+      if (value === undefined) {
+        panic("The picker did not emit a date");
+      }
+      const change = { type: "dueDate", value } as const;
+      const saved = await updateTask({ ...target, change });
+      expect(saved.isOk()).toBe(true);
+      draft = settleTaskEdit(draft, { saved, submitted: draft.name, change });
+      expect(draft.saved.dueDate).toBe(day);
+      const reopened = await readTask(target);
+      if (reopened.isErr()) {
+        throw reopened.error;
+      }
+      expect(reopened.value.dueDate).toBe(day);
+    }
+    expect(writes).toEqual([
+      { taskId, dueDate: "2028-03-25" },
+      { taskId, dueDate: "2028-03-26" },
+      { taskId, dueDate: "2028-04-04" },
+      { taskId, dueDate: null },
+    ]);
+  });
+
+  test("a rejected calendar edit leaves the original overdue date selectable", async () => {
+    const draft = taskDraft({ ...initial.saved, dueDate: "2026-10-01" });
+    const { request } = server({ message: "Read-only" }, 409);
+    const change = { type: "dueDate", value: null } as const;
+    const saved = await updateTask({ ...request, taskId, change });
+    expect(saved.isErr()).toBe(true);
+    const result = settleTaskEdit(draft, {
+      change,
+      submitted: draft.name,
+      saved,
+    });
+    expect(
+      taskDueCalendar(
+        result.saved.dueDate,
+        Temporal.PlainDate.from("2026-10-28"),
+      ),
+    ).toEqual({
+      day: "2026-10-01",
+      earliest: "2026-10-01",
+    });
+  });
+
+  test("a session expiry preserves the attempted name in the current draft", () => {
+    const submitted = { text: "Revised", issue: null };
+    const error = new SignedOutError({ message: "Session ended" });
+    const expired = settleTaskEdit(
+      { ...initial, name: submitted },
+      {
+        change: { type: "name", value: submitted.text },
+        submitted,
+        saved: Result.err(error),
+      },
+    );
+    expect(expired.name).toEqual({ text: "Revised", issue: error });
+    expect(expired.saved.name).toBe("Original");
+  });
+
+  test.each(["  Revised  ", ""])(
+    "a refused rename to %s survives a status save and retries the same PATCH",
+    async (text) => {
+      const submitted = { text, issue: null };
+      const change = taskNameChange({ saved: initial.saved.name, text });
+      if (change === null) {
+        throw new Error("Expected an edit");
+      }
+      const refused = server({ message: "Temporarily unavailable" }, 503);
+      const failed = settleTaskEdit(
+        { ...initial, name: submitted },
+        {
+          change,
+          submitted,
+          saved: await updateTask({ ...refused.request, taskId, change }),
+        },
+      );
+      expect(failed.saved.name).toBe("Original");
+      expect(failed.name.text).toBe(text);
+      expect(failed.name.issue).toMatchObject({ _tag: "ApiRequestError" });
+
+      const online = server({});
+      const status = { type: "status", value: "in_review" } as const;
+      const updated = settleTaskEdit(failed, {
+        change: status,
+        submitted: failed.name,
+        saved: await updateTask({ ...online.request, taskId, change: status }),
+      });
+      expect(updated.name).toEqual(failed.name);
+      const retry = taskNameChange({
+        saved: updated.saved.name,
+        text: updated.name.text,
+      });
+      if (retry === null) {
+        throw new Error("Expected a retry");
+      }
+      const retried = settleTaskEdit(updated, {
+        change: retry,
+        submitted: updated.name,
+        saved: await updateTask({ ...online.request, taskId, change: retry }),
+      });
+      expect(online.sent.at(-1)).toEqual(refused.sent.at(0));
+      expect(retried.saved.status).toBe("in_review");
+      expect(retried.saved.name).toBe(text.trim());
+      expect(retried.name).toEqual({ text: text.trim(), issue: null });
+      expect(taskNameChange({ saved: retried.saved.name, text })).toBeNull();
+    },
+  );
+
+  test.each([200, 409])(
+    "a second blur before the first PATCH settles (%i) leaves the latest rename retryable",
+    async (status) => {
+      const first = server({}, status);
+      const submitted = { text: "First", issue: null };
+      const change = { type: "name", value: submitted.text } as const;
+      const pending = updateTask({ ...first.request, taskId, change });
+      const typed = { text: "Second", issue: null };
+      const next = settleTaskEdit(
+        { ...initial, name: typed },
+        {
+          change,
+          submitted,
+          saved: await pending,
+        },
+      );
+      expect(next.name).toEqual({ text: "Second", issue: "unsaved" });
+      const retry = taskNameChange({
+        saved: next.saved.name,
+        text: next.name.text,
+      });
+      if (retry === null) {
+        throw new Error("Expected the newer name to need saving");
+      }
+      const online = server({});
+      const final = settleTaskEdit(next, {
+        change: retry,
+        submitted: next.name,
+        saved: await updateTask({ ...online.request, taskId, change: retry }),
+      });
+      expect(online.sent.map(({ body }) => body)).toEqual([
+        { taskId, name: "Second" },
+      ]);
+      expect(final.saved.name).toBe("Second");
+      expect(final.name.issue).toBeNull();
+    },
+  );
+
+  test.each([200, 409])(
+    "an earlier rename returning %i cannot replace later input, even the same text",
+    async (status) => {
+      const submitted = { text: "  Revised ", issue: null };
+      const { request } = server({}, status);
+      const change = { type: "name", value: "Revised" } as const;
+      const pending = updateTask({ ...request, taskId, change });
+      const later = { ...submitted };
+      const settled = settleTaskEdit(
+        { ...initial, name: later },
+        {
+          submitted,
+          change,
+          saved: await pending,
+        },
+      );
+      expect(settled.name.text).toBe(later.text);
+      expect(settled.name.issue).toBe(status === 200 ? null : "unsaved");
+      expect(settled.saved.name).toBe(status === 200 ? "Revised" : "Original");
+    },
+  );
 });
 
 describe("deleting a task", () => {

@@ -1,6 +1,9 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
 
+import { pushEach } from "@stll/collections";
+
+import { anyOf } from "@/api/db/predicates";
 import {
   chatThreads,
   desktopEditSessions,
@@ -223,8 +226,8 @@ const dueCandidateSelection = ({
   },
   where: and(
     unsettledObject,
-    or(
-      ...candidates.map((candidate) =>
+    anyOf(
+      candidates.map((candidate) =>
         and(
           eq(organizationFileObjects.objectKey, candidate.objectKey),
           eq(organizationFileObjects.writeId, candidate.writeId ?? ""),
@@ -385,7 +388,7 @@ export const reconcileAbandonedOrganizationFileReservations = async ({
         signal ?? AbortSignal.timeout(30_000),
         { fileUsageDb: db },
       );
-      toRelease.push(...toDelete);
+      pushEach(toRelease, toDelete);
       deleted += toDelete.length;
     }
     if (mismatchedObjectKeys.length > 0) {

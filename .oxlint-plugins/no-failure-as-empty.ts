@@ -18,16 +18,22 @@
 // - `result-error-returns-empty`: `if (Result.isError(x))` / `x.isErr()`
 //   inside an async function, whose branch returns an empty value.
 //
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   type AstNode,
+  filenameForContext,
   getPropertyName,
   isAstNode,
   isIdentifier,
+  isIdentifierReference,
   isMemberAccess,
   memberPropertyName,
   repoRelativeFilename,
+  resolveVariable,
+  type ScopeContext,
+  stableInitializer,
   unwrapExpression,
 } from "./utils.ts";
 
@@ -49,6 +55,7 @@ type Shape =
   | "promise-catch-empty"
   | "result-catch-empty"
   | "not-ok-returns-empty"
+  | "database-error-as-empty"
   | "result-error-returns-empty";
 
 const children = (node: AstNode): AstNode[] =>
@@ -272,6 +279,59 @@ const isResultErrorTest = (test: unknown): boolean => {
   );
 };
 
+// A conditional can discard a read failure before a downstream check
+// interprets the empty value as absence. Only follow stable database
+// results, leaving synchronous parsers and stated absence alone.
+const emptyDatabaseFailure = (
+  node: AstNode,
+  context: ScopeContext,
+): boolean => {
+  let test = unwrapExpression(node.test);
+  const negated = test?.type === "UnaryExpression" && test.operator === "!";
+  if (negated) {
+    test = unwrapExpression(test?.argument);
+  }
+  if (test?.type !== "CallExpression") {
+    return false;
+  }
+  const callee = unwrapExpression(test.callee);
+  if (callee?.type !== "MemberExpression") {
+    return false;
+  }
+  const method = memberPropertyName(callee);
+  const helper = isIdentifier(callee.object, "Result");
+  if (method !== "isOk" && method !== (helper ? "isError" : "isErr")) {
+    return false;
+  }
+  const failureFirst = (method !== "isOk") !== negated;
+  if (!isEmptyValue(failureFirst ? node.consequent : node.alternate)) {
+    return false;
+  }
+  const target = unwrapExpression(
+    helper && Array.isArray(test.arguments)
+      ? test.arguments.at(0)
+      : callee.object,
+  );
+  if (!isIdentifierReference(target)) {
+    return false;
+  }
+  const binding = resolveVariable(context, target);
+  const init = binding && unwrapExpression(stableInitializer(binding));
+  if (init?.type !== "AwaitExpression") {
+    return false;
+  }
+  const call = unwrapExpression(init.argument);
+  if (call?.type !== "CallExpression") {
+    return false;
+  }
+  const reader = unwrapExpression(call.callee);
+  return (
+    isIdentifier(reader, "safeDb") ||
+    (reader?.type === "MemberExpression" &&
+      memberPropertyName(reader) === "safeDb")
+  );
+};
+
 const isFunction = (node: unknown): node is AstNode =>
   isAstNode(node) && FUNCTION_TYPES.has(node.type);
 
@@ -459,7 +519,7 @@ const findingFor = (node: AstNode): Finding | null => {
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -487,6 +547,29 @@ export default eslintCompatPlugin({
           },
           CatchClause: collect,
           IfStatement: collect,
+          ConditionalExpression(node) {
+            if (!isAstNode(node) || !emptyDatabaseFailure(node, context)) {
+              return;
+            }
+            const start = context.sourceCode.getLocFromIndex(
+              node.range[0],
+            ).line;
+            const end = context.sourceCode.getLocFromIndex(
+              node.range[1] - 1,
+            ).line;
+            for (let line = start; line <= end; line += 1) {
+              if (
+                guardEnforcesLine({
+                  guard: "database-error-as-empty",
+                  file: filenameForContext(context),
+                  line,
+                })
+              ) {
+                findings.push({ node, shape: "database-error-as-empty" });
+                return;
+              }
+            }
+          },
           CallExpression: collect,
           "Program:exit"() {
             const file = repoRelativeFilename(context);
@@ -510,4 +593,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -26,7 +26,7 @@
 // Analysis boundary: this reads class strings (string literals and template
 // chunks), not the DOM, so a reach composed at run time is not seen.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { classTokens, filenameForContext } from "./utils.ts";
 
@@ -111,7 +111,7 @@ const containsReach = (value: string): boolean => {
   });
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "touch-target-owner" },
   rules: {
     "touch-target-owner": {
@@ -144,4 +144,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

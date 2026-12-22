@@ -33,6 +33,7 @@ import {
   corpusIndexRouteProofs,
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
+import { CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT } from "@/api/lib/legal-search/case-law-index-groups";
 import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
 import { registeredCorpusIndexGroups } from "@/api/lib/legal-search/corpus-index-group-contract";
 import {
@@ -977,7 +978,11 @@ describe("route readiness proof", () => {
     ).toBe(true);
 
     for (const group of registeredCorpusIndexGroups(MANIFEST)) {
-      if (group.indexGroup === COE_GROUP) {
+      if (
+        CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT.some(
+          (name) => name === group.indexGroup,
+        )
+      ) {
         continue;
       }
       // db-await-in-loop: one attestation per registered group
@@ -993,7 +998,9 @@ describe("route readiness proof", () => {
         });
       });
     }
-    for (const { indexId } of verdict.routes) {
+    // Binding an optional group adds its routes to the generation.
+    const enrolled = notReadyVerdict(await readVerdict());
+    for (const { indexId } of enrolled.routes) {
       incarnations.set(indexId, `${indexId}:01JFIRST`);
       // db-await-in-loop: one short pass per declared route
       await advanceUntilProven({ ...ROUTE, indexId });
@@ -1009,7 +1016,7 @@ describe("route readiness proof", () => {
     );
     const ready = allCurrentVerdict(await readVerdict());
     expect(ready.routes.map(({ indexId }) => indexId)).toEqual(
-      verdict.routes.map(({ indexId }) => indexId),
+      enrolled.routes.map(({ indexId }) => indexId),
     );
     expect(ready.undeclared).toEqual(["case_law_v10_xyz"]);
     const check = async () =>

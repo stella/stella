@@ -2,7 +2,7 @@
 // intentionally syntax-based because the native operation and the equivalent
 // mark-removal expressions must remain visible even without type information.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { filenameForContext, getPropertyName, isAstNode } from "./utils.ts";
 
@@ -58,7 +58,7 @@ const isEmptyStringLiteral = (node: unknown): boolean =>
           quasi.value.cooked === "",
       )));
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-direct-unicode-normalize" },
   rules: {
     "no-direct-unicode-normalize": {
@@ -159,4 +159,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

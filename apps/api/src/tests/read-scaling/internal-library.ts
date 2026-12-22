@@ -56,6 +56,30 @@ const SAMPLE_ANCHOR = "par_1729";
 const SAMPLE_SECTION_TEXT =
   "Komentář k předsmluvní odpovědnosti podle § 1729 odst. 1 občanského zákoníku.";
 
+const sampleSection = (anchorId: string) => ({
+  sectionIndex: 0,
+  slug: "par-1729",
+  title: "§ 1729 Předsmluvní odpovědnost",
+  headingLevel: 1,
+  plainText: SAMPLE_SECTION_TEXT,
+  searchVector: sql`to_tsvector('simple', ${SAMPLE_SECTION_TEXT})`,
+  blocks: [
+    {
+      id: anchorId,
+      anchorId,
+      type: "paragraph" as const,
+      plainText: SAMPLE_SECTION_TEXT,
+      inlines: [
+        {
+          type: "text" as const,
+          text: SAMPLE_SECTION_TEXT,
+        },
+      ],
+    },
+  ],
+  notes: [],
+});
+
 export const seedInternalLibraryScaling = async (
   db: GatedTestDb,
   size: number,
@@ -132,7 +156,7 @@ export const seedInternalLibraryScaling = async (
       id: revisionIds[index] ?? panic("revisionId"),
       organizationId,
       editionId: editionIds[index] ?? panic("editionId"),
-      revisionNumber: 1,
+      revisionNumber: 2,
       processorVersion: 1,
       extractorVersion: 1,
       parseStatus: "ready" as const,
@@ -167,27 +191,7 @@ export const seedInternalLibraryScaling = async (
       organizationId,
       editionId: editionIds[index] ?? panic("editionId"),
       revisionId: revisionIds[index] ?? panic("revisionId"),
-      sectionIndex: 0,
-      slug: "par-1729",
-      title: "§ 1729 Předsmluvní odpovědnost",
-      headingLevel: 1,
-      plainText: SAMPLE_SECTION_TEXT,
-      searchVector: sql`to_tsvector('simple', ${SAMPLE_SECTION_TEXT})`,
-      blocks: [
-        {
-          id: "b-1",
-          anchorId: "b-1",
-          type: "paragraph" as const,
-          plainText: SAMPLE_SECTION_TEXT,
-          inlines: [
-            {
-              type: "text" as const,
-              text: SAMPLE_SECTION_TEXT,
-            },
-          ],
-        },
-      ],
-      notes: [],
+      ...sampleSection("b-1"),
     })),
   );
 
@@ -242,29 +246,47 @@ export const seedInternalLibraryScaling = async (
   const safeDb = createSafeDb(markRlsDatabase(db), [], targetOrgId, userId);
 
   const targetEditionId = editionIds[0] ?? panic("target editionId");
-  const targetRevisionId = revisionIds[0] ?? panic("target revisionId");
+  const previousRevisionId = createSafeId<"libraryRevision">();
+  const previousSectionId = createSafeId<"librarySection">();
   const targetSectionId = sectionIds[0] ?? panic("target sectionId");
 
+  // Exercise the historical projection, including its single section read,
+  // at both tenant sizes. Publication has already advanced the edition.
+  await db.insert(libraryRevisions).values({
+    id: previousRevisionId,
+    organizationId: targetOrgId,
+    editionId: targetEditionId,
+    revisionNumber: 1,
+    parseStatus: "ready",
+  });
+  await db.insert(librarySections).values({
+    id: previousSectionId,
+    organizationId: targetOrgId,
+    editionId: targetEditionId,
+    revisionId: previousRevisionId,
+    ...sampleSection("b-4"),
+  });
+  const historicalAnnotation = {
+    id: createSafeId<"legalReaderAnnotation">(),
+    organizationId: targetOrgId,
+    userId,
+    targetType: "library-edition" as const,
+    targetId: targetEditionId,
+    libraryRevisionId: previousRevisionId,
+    librarySectionId: previousSectionId,
+    kind: "highlight" as const,
+    visibility: "shared" as const,
+    color: "yellow" as const,
+    style: "highlight" as const,
+    blockAnchorId: "b-4",
+    startOffset: 0,
+    endOffset: 8,
+    quote: "Komentář",
+    quotePrefix: "",
+    quoteSuffix: " k předsmluvní",
+  };
   const seededAnnotation = await safeDb(async (tx) => {
-    await tx.insert(legalReaderAnnotations).values({
-      id: createSafeId<"legalReaderAnnotation">(),
-      organizationId: targetOrgId,
-      userId,
-      targetType: "library-edition" as const,
-      targetId: targetEditionId,
-      libraryRevisionId: targetRevisionId,
-      librarySectionId: targetSectionId,
-      kind: "highlight" as const,
-      visibility: "shared" as const,
-      color: "yellow" as const,
-      style: "highlight" as const,
-      blockAnchorId: "b-1",
-      startOffset: 0,
-      endOffset: 8,
-      quote: "Komentář",
-      quotePrefix: "",
-      quoteSuffix: " k předsmluvní",
-    });
+    await tx.insert(legalReaderAnnotations).values(historicalAnnotation);
   });
   if (Result.isError(seededAnnotation)) {
     return panic(
@@ -278,6 +300,8 @@ export const seedInternalLibraryScaling = async (
     workId: workIds[0] ?? panic("target workId"),
     editionId: targetEditionId,
     sectionId: targetSectionId,
+    revisionId: revisionIds.at(0) ?? panic("target revisionId"),
+    historicalAnnotation,
     safeDb,
     cleanup: async () => {
       await db

@@ -22,6 +22,7 @@ import {
 } from "./generated/mcp-contract.js";
 import { generatedRouteMap } from "./generated/route-map.js";
 import { generatedToolAnnotations } from "./generated/tool-annotations.js";
+import { validateAgainstSchema } from "./json-schema-validate.js";
 import {
   MAX_ENUM,
   MAX_LISTING_BYTES,
@@ -517,6 +518,47 @@ describe("validateFetchedToolsList: the committed registry clears every cap", ()
     );
     const tools = await Bun.file(snapshotUrl).json();
     expect(validateFetchedToolsList(body(tools)).ok).toBe(true);
+  });
+
+  test("the installed registry accepts exact playbook version pins and rejects ambiguous ideals", async () => {
+    const tools: unknown = await Bun.file(
+      new URL("generated/registry-snapshot.json", import.meta.url),
+    ).json();
+    if (!Array.isArray(tools)) {
+      throw new TypeError("Expected the tool registry");
+    }
+    const result = validateFetchedToolsList(body(tools));
+    if (!result.ok) {
+      throw new TypeError(result.violation);
+    }
+    const tool = result.listings.find(({ name }) => name === "save_playbook");
+    if (!tool) {
+      throw new TypeError("Expected save_playbook");
+    }
+    const accepts = (ideal: unknown) =>
+      validateAgainstSchema(tool.inputSchema, {
+        name: "Library terms",
+        positions: [
+          {
+            mode: "graded",
+            issue: "Notice",
+            severity: "high",
+            tiers: { acceptable: [{ text: "Use written notice" }], ideal },
+          },
+        ],
+      }).valid;
+    const link = {
+      source: "clause",
+      clause_id: "0c7a3f52-1b6e-4d8a-b2c4-9e5f7a1d3b68",
+    };
+    expect(accepts("Ten days")).toBe(true);
+    expect(accepts(link)).toBe(true);
+    expect(accepts({ ...link, clause_version: 3 })).toBe(true);
+    expect(accepts({ source: "clear" })).toBe(true);
+    for (const version of [0, 1.25, "3", 2_147_483_648]) {
+      expect(accepts({ ...link, clause_version: version })).toBe(false);
+    }
+    expect(accepts({ ...link, source: "clear" })).toBe(false);
   });
 });
 

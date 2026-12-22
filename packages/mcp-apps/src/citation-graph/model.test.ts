@@ -7,6 +7,7 @@ import { DECISION_TEXT_WITHHELD_REASON } from "@stll/api-contract/case-law-text-
 import { GRAPH_TEST_CITATION_TREATMENTS } from "./citation-treatments.test-support";
 import {
   canExpand,
+  citationsReadToEnd,
   createGraph,
   EXPANSION_LIMIT,
   graphElements,
@@ -216,6 +217,26 @@ describe("citation graph model", () => {
     expect(
       graph.nodes.filter(({ id }) => id === "synthetic-shared-target"),
     ).toHaveLength(1);
+  });
+
+  test("an empty page with a cursor is not the end of the citations", () => {
+    const empty = createGraph({
+      ...citationPage(),
+      nextCursor: "synthetic-cursor",
+    });
+    const last = mergePage(empty, citationPage());
+
+    expect(graphElements(empty).edges).toEqual([]);
+    expect(citationsReadToEnd(empty)).toBe(false);
+    expect(citationsReadToEnd(last)).toBe(true);
+    expect(
+      citationsReadToEnd(
+        mergePage(createGraph(citationPage()), {
+          ...citationPage({ decisionId: "synthetic-expanded" }),
+          nextCursor: "synthetic-cursor",
+        }),
+      ),
+    ).toBe(false);
   });
 
   test("does not merge a page from the opposite direction", () => {

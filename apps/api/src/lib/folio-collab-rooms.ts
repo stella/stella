@@ -13,6 +13,7 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import { member, user } from "@/api/db/auth-schema";
+import { allOf } from "@/api/db/predicates";
 import type { Transaction } from "@/api/db/root";
 import { rootDb } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -625,12 +626,12 @@ export const touchFolioCollabRoom = async (
       .select({ id: desktopEditSessions.id })
       .from(desktopEditSessions)
       .where(
-        and(
+        allOf([
           eq(desktopEditSessions.entityId, value.entityId),
           eq(desktopEditSessions.propertyId, value.propertyId),
           eq(desktopEditSessions.workspaceId, value.workspaceId),
           ...liveDesktopEditSessionPredicates(touchedAt),
-        ),
+        ]),
       )
       .limit(1);
     if (desktopSessions.at(0)) {

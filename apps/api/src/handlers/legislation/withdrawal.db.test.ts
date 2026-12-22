@@ -20,7 +20,9 @@ import {
 } from "@/api/handlers/legislation/ingestion";
 import {
   LEGISLATION_WITHDRAWAL_BATCH_LIMIT,
+  type LegislationDocumentWithdrawal,
   type LegislationWithdrawal,
+  withdrawLegislationDocuments,
   withdrawLegislationVersions,
 } from "@/api/handlers/legislation/withdrawal";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
@@ -342,6 +344,112 @@ test("a withdrawal names its version by id only, in bounded batches", async () =
     message: expect.stringContaining("too many legislation withdrawals"),
   });
   expect(await stateOf(stored.id)).toEqual(listed);
+});
+
+/** A version with no publisher id, as a legacy-window source stores it. */
+const unidentifiedVersion = (
+  act: string,
+  sourceId: SafeId<"legislationSource"> = SOURCE_ID,
+) =>
+  ({
+    sourceId,
+    eli: `eli/cz/sb/${act}`,
+    title: `Act ${act}`,
+    country: "CZE",
+    language: "cs",
+    version: {
+      type: "consolidation",
+      validFrom: "2020-01-01",
+      end: { type: "exclusive", on: "2024-01-01" },
+    },
+    fulltext: `§ 1 Act ${act}`,
+    rawHash: `raw-${act}`,
+  }) satisfies LegislationDocumentInput;
+
+const byId = (
+  id: SafeId<"legislationDocument">,
+  observed: { payloadRevision: bigint; sourceHash: string | null },
+): LegislationDocumentWithdrawal => ({
+  sourceId: SOURCE_ID,
+  id,
+  basis: "publisher-unlisted",
+  observedPayloadRevision: observed.payloadRevision,
+  observedSourceHash: observed.sourceHash,
+});
+
+test("a version with no publisher id is withdrawn by its own id, its projection erased in the same transaction", async () => {
+  const stored = await store(unidentifiedVersion("2021/98"));
+  const publisherId = (
+    await db
+      .select({ id: legislationDocuments.publisherExpressionId })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.id, stored.id))
+  ).at(0)?.id;
+  const listed = await stateOf(stored.id);
+
+  const [stale] = await withdrawLegislationDocuments(
+    [byId(stored.id, { ...listed, sourceHash: "read-before-a-change" })],
+    scopedDb,
+    await allocateLegislationObservation(SOURCE_ID, scopedDb),
+  );
+  const afterStale = await stateOf(stored.id);
+  const [withdrawn] = await withdrawLegislationDocuments(
+    [byId(stored.id, listed)],
+    scopedDb,
+    await allocateLegislationObservation(SOURCE_ID, scopedDb),
+  );
+  const tombstone = await stateOf(stored.id);
+  const [replayed] = await withdrawLegislationDocuments(
+    [byId(stored.id, listed)],
+    scopedDb,
+    await allocateLegislationObservation(SOURCE_ID, scopedDb),
+  );
+
+  expect(publisherId).toBeNull();
+  expect(listed).toMatchObject({ disposition: "effective", action: "upsert" });
+  expect(stale).toMatchObject({ type: "stale", id: stored.id });
+  expect(afterStale).toEqual(listed);
+  expect(withdrawn).toEqual({ type: "withdrawn", id: stored.id });
+  expect(tombstone).toMatchObject({
+    disposition: "withdrawn",
+    basis: "publisher-unlisted",
+    validFrom: listed.validFrom,
+    validTo: listed.validTo,
+    payloadRevision: listed.payloadRevision + 1n,
+    action: "erase",
+    epoch: listed.epoch + 1n,
+    fingerprint: null,
+  });
+  expect(replayed).toEqual({ type: "unchanged", id: stored.id });
+  expect(await stateOf(stored.id)).toEqual(tombstone);
+});
+
+test("a withdrawal by id reaches only its own source's rows", async () => {
+  const otherSourceId = toSafeId<"legislationSource">(
+    "0198e331-e578-7000-8000-000000000e02",
+  );
+  await db.insert(legislationSources).values({
+    id: otherSourceId,
+    adapterKey: "withdrawal-test-other",
+    name: "Withdrawal test, other source",
+  });
+  const foreign = await store(unidentifiedVersion("2021/99", otherSourceId));
+  const listed = await stateOf(foreign.id);
+
+  const outcomes = await withdrawLegislationDocuments(
+    [
+      byId(foreign.id, listed),
+      byId(
+        toSafeId<"legislationDocument">("0198e331-e578-7000-8000-0000000000ff"),
+        listed,
+      ),
+    ],
+    scopedDb,
+    await allocateLegislationObservation(SOURCE_ID, scopedDb),
+  );
+
+  expect(outcomes).toEqual([{ type: "missing" }, { type: "missing" }]);
+  expect(await stateOf(foreign.id)).toEqual(listed);
 });
 
 test.each(["live", "withdrawal"] as const)(

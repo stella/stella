@@ -19,8 +19,7 @@
 // code no longer reaches, until the row is lowered or removed. Regenerate
 // with `bun scripts/refusal-code-ledger.ts --write`.
 
-import type { ESTree } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 
 import ledger from "../scripts/refusal-code-ledger.json" with { type: "json" };
 import { createBudgetLedger, staleReportNode } from "./budget-ledger.ts";
@@ -120,7 +119,7 @@ const codelessRefusal = (node: AstNode): string | null => {
     : `status ${[...new Set(refused)].toSorted((left, right) => left - right).join("|")}`;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "refusal-code" },
   rules: {
     [RULE]: {
@@ -161,4 +160,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

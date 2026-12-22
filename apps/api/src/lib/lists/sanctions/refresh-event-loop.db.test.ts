@@ -124,6 +124,9 @@ const bufferedStream = (
   };
 };
 
+// When the cache props say the edition was confirmed; no assertion reads it.
+const VERIFIED_AT = "2026-09-01T00:00:00.000Z";
+
 const activeEdition = async (): Promise<SanctionsActiveEdition> =>
   (await readSanctionsFreshness({ db: scopedDb })).find(
     (item) => item.source === "us-sdn",
@@ -135,7 +138,7 @@ test(
     const indexCache = createSanctionsIndexCache();
     // This process already screens against the source's previous edition, so
     // the refresh rebuilds its index ahead of the next check.
-    const warm = await indexCache.get({
+    const warm = await indexCache.getEdition({
       db: scopedDb,
       source: "us-sdn",
       edition: {
@@ -144,6 +147,7 @@ test(
         fileId: DOWNLOAD_URL,
         entryCount: 0,
       },
+      verifiedAt: VERIFIED_AT,
     });
     expect(warm.isOk()).toBe(true);
 
@@ -161,7 +165,12 @@ test(
         }),
     });
     const edition = await activeEdition();
-    await indexCache.refresh({ db: scopedDb, source: "us-sdn", edition });
+    await indexCache.refresh({
+      db: scopedDb,
+      source: "us-sdn",
+      edition,
+      verifiedAt: VERIFIED_AT,
+    });
     const report = await probe.stop();
 
     expect(outcome).toEqual({
@@ -171,16 +180,17 @@ test(
     });
     // The next screening answers from the index the refresh built.
     let reads = 0;
-    const index = await indexCache.get({
+    const index = indexCache.get({
       db: async (fn) => {
         reads += 1;
         return await scopedDb(fn);
       },
       source: "us-sdn",
       edition,
+      verifiedAt: VERIFIED_AT,
     });
     expect(reads).toBe(0);
-    const built = index.unwrap("The refreshed index was not built");
+    const built = index.unwrap("The refreshed index was not built").index;
     expect(built.entries).toHaveLength(ENTRY_COUNT);
     expect(built.identifierEntries.get("P101234")).toBeDefined();
     expectEventLoopResponsive(report, { budgetMs: LOOP_BUDGET_MS });
@@ -195,16 +205,17 @@ test(
     const edition = await activeEdition();
     const indexCache = createSanctionsIndexCache();
     const probe = startEventLoopLagProbe();
-    const index = await indexCache.get({
+    const index = await indexCache.getEdition({
       db: scopedDb,
       source: "us-sdn",
       edition,
+      verifiedAt: VERIFIED_AT,
     });
     const report = await probe.stop();
 
-    expect(index.unwrap("The cold index was not built").entries).toHaveLength(
-      ENTRY_COUNT,
-    );
+    expect(
+      index.unwrap("The cold index was not built").index.entries,
+    ).toHaveLength(ENTRY_COUNT);
     expectEventLoopResponsive(report, { budgetMs: LOOP_BUDGET_MS });
   },
   TEST_TIMEOUT_MS,

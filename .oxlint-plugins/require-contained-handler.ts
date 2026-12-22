@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 // Require event handlers on ref-tracked containers to be wrapped in a
 // containment helper from `@stll/ui/use-contained-handler`.
@@ -217,7 +217,7 @@ const findRefDisplayName = (attributes) => {
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-contained-handler" },
   rules: {
     "no-portal-under-interactive-ancestor": {
@@ -303,4 +303,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

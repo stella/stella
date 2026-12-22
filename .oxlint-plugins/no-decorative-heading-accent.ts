@@ -3,7 +3,7 @@
 // part of a link. The narrow meaning allowlist is `lang`, `aria-label`, and
 // `aria-labelledby`: each changes how the fragment is understood or announced.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   classBaseName,
@@ -151,7 +151,7 @@ const enclosingHeadingUnlessLinked = (node: AstNode): AstNode | null => {
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-decorative-heading-accent" },
   rules: {
     "no-decorative-heading-accent": {
@@ -184,4 +184,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

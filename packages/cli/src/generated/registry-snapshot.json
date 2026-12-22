@@ -6,7 +6,7 @@
       "scope": "search"
     },
     "name": "search",
-    "description": "Search knowledge across accessible matters using the OpenAI-compatible search tool shape. Where this deployment enables the public legal corpus, the same query also returns case-law decisions and statutes from every jurisdiction the corpus holds, the organization's practice jurisdictions first. An id is a bare UUID (a matter document), `decision:<uuid>` (a case-law decision), or `statute:<eli>` (a statute). Pass an id back to fetch verbatim. Use legal citation `url` for the reader and `source_url` for the publisher.",
+    "description": "Search knowledge across accessible matters (OpenAI-compatible search shape). With the public legal corpus enabled, it also returns case-law decisions and statutes from practice jurisdictions and the EU first, the rest if those answer thin (all if none set); jurisdictionsNotSearched lists any skipped. An id is a bare UUID (a matter document), `decision:<uuid>` (a case-law decision), or `statute:<eli>` (a statute). Pass an id back to fetch verbatim. Legal citations: `url` opens the reader, `source_url` the publisher.",
     "inputSchema": {
       "type": "object",
       "required": ["query"],
@@ -21,7 +21,7 @@
         "cursor": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 26987,
+          "maxLength": 26935,
           "description": "nextCursor from the previous page"
         }
       }
@@ -79,6 +79,29 @@
             }
           },
           "required": ["type"]
+        },
+        "jurisdictionsNotSearched": {
+          "type": "object",
+          "properties": {
+            "caseLaw": {
+              "type": "array",
+              "items": {
+                "examples": ["CZE", "EU", "HUN", "POL", "SVK"],
+                "type": "string"
+              }
+            },
+            "legislation": {
+              "type": "array",
+              "items": {
+                "examples": ["CZE", "SVK"],
+                "type": "string"
+              }
+            },
+            "hint": {
+              "type": "string"
+            }
+          },
+          "required": ["caseLaw", "legislation", "hint"]
         }
       },
       "required": ["results"]
@@ -189,6 +212,16 @@
               "examples": ["pending", "retry", "unavailable"],
               "type": "string",
               "description": "Why text is empty. pending: not stored yet, fetch again later; retry: it changed or could not be checked during this read, fetch again; unavailable: this corpus has none. source_url opens the decision at the publisher."
+            },
+            "documentStatus": {
+              "examples": [
+                "current",
+                "historical",
+                "repealed",
+                "draft",
+                "unknown"
+              ],
+              "type": "string"
             },
             "wordingCheck": {
               "examples": [
@@ -418,7 +451,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "search_case_law",
-    "description": "Search case law. `queries` merges phrasings; matchedQueries names each hit's phrasings. `limit` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Under load it may answer status \"running\": not a failure. After retryAfterMs, repeat the call with continuation_token; \"partial\" is never the full answer. Reader: `url`; publisher: `source_url`.",
+    "description": "Search case law. `queries` merges phrasings; matchedQueries names each hit's phrasings. `limit` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Reader: `url`; publisher: `source_url`. In Apps, finish with preview_case_law_results once.",
     "inputSchema": {
       "type": "object",
       "required": ["country"],
@@ -450,7 +483,7 @@
           },
           "minItems": 1,
           "maxItems": 5,
-          "description": "Several phrasings of ONE question, at most 5. Their pages are merged and deduplicated within the page, so a reformulation costs no extra round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total."
+          "description": "Several phrasings of ONE question, at most 5. One phrasing is valid. Results merge and deduplicate within each page. Omit queries and pass provision to list decisions with a recorded link to the provision, by authority or date, paged without a total."
         },
         "limit": {
           "type": "integer",
@@ -466,13 +499,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 12450,
-          "description": "Prior search_case_law cursor; same queries/order. Tracks each query's position, not prior output: overlapping queries can repeat decisions across pages. Key results by decisionId."
-        },
-        "continuation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32,
-          "description": "From a status \"running\" answer; collects that work."
+          "description": "Same queries/order. Deduplicate overlapping pages by decisionId."
         },
         "court": {
           "type": "string",
@@ -501,7 +528,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "Exact metadata.category, e.g. \"A\"/\"B\"; does not imply Sbírka publication. Filters live rows in the bounded candidate scan; corpus-index facets/total unavailable. Omit it to search without this filter; a placeholder such as \"all\" or \"-\" reads as no filter.",
+          "description": "Exact metadata.category (\"A\"/\"B\"), independent of Sbírka publication. Bounded scan without facets or total. Omit it to search without this filter; a placeholder such as \"all\" or \"-\" reads as no filter.",
           "x-stella-agent-input": {
             "kind": "filter"
           }
@@ -515,7 +542,7 @@
           },
           "minItems": 1,
           "maxItems": 8,
-          "description": "Only decisions whose Czech or Slovak docket carries one of these registers, case-insensitive: [\"Cdo\"] keeps Supreme Court civil appeals and leaves out \"Tdo\" criminal ones. Applied to live rows within the bounded candidate scan; corpus-index facets and total are unavailable. Other countries have no register to filter by and refuse it; a docket without one (Constitutional Court) never matches. Use a JSON array of strings; a single string is read as a one-item list.",
+          "description": "CZ/SK only. Match any register, ignoring case, e.g. [\"Cdo\"]. Unregistered dockets never match. Bounded scan without facets or total. Use a JSON array of strings; a single string is read as a one-item list.",
           "x-stella-agent-input": {
             "kind": "string-list"
           }
@@ -524,17 +551,17 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 999,
-          "description": "The senate number a Czech or Slovak docket opens with, for example 21 in \"21 Cdo 641/2018\". Same limits as docket_registers."
+          "description": "CZ/SK docket prefix, e.g. 21 in \"21 Cdo 641/2018\". Same limits as docket_registers."
         },
         "provision": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Only decisions citing this provision, as a lawyer writes it: \"§ 316 odst. 2 ZP\", \"§ 52 písm. g) zákoníku práce\", \"čl. 10 Listiny\". EU acts such as GDPR have no recorded links yet: use queries. A section includes its subsections. Abbreviations name the act in force today; cite an earlier act by number (č. 65/1965 Sb.). With queries: topic decisions applying it. Without: every citing decision, paged, no total."
+          "description": "Cites this provision or a subsection, e.g. \"§ 316 odst. 2 ZP\", \"čl. 10 Listiny\". Abbreviations mean current acts. Cite earlier acts by number (č. 65/1965 Sb.). EU acts have no recorded links. Use queries instead."
         },
         "has_legal_sentence": {
           "type": "boolean",
-          "description": "True: nonempty stored legal sentence (právní věta); false: none. Filters live rows in the bounded candidate scan; corpus-index facets/total unavailable."
+          "description": "Has a stored legal sentence (právní věta). Bounded scan without facets or total."
         },
         "country": {
           "type": "string",
@@ -562,7 +589,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 8,
-          "description": "A language code such as cs or en, read before your organization's languages and English: each result is its decision's version in the first of these it has, its snippet in the language that matched. Ignored with language. Omit it to search without this filter; a placeholder such as \"all\" or \"-\" reads as no filter.",
+          "description": "Prefer this version (cs, en, etc.) before organization languages and English. Snippets keep the matched language. Ignored with language. Omit it to search without this filter; a placeholder such as \"all\" or \"-\" reads as no filter.",
           "x-stella-agent-input": {
             "kind": "filter"
           }
@@ -585,7 +612,7 @@
           "type": "string",
           "format": "date",
           "maxLength": 10,
-          "description": "Filter decisions from this ISO date (YYYY-MM-DD). Use ISO YYYY-MM-DD; a bare year or year-month reads as its first day.",
+          "description": "From YYYY-MM-DD. Use ISO YYYY-MM-DD; a bare year or year-month reads as its first day.",
           "x-stella-agent-input": {
             "kind": "date",
             "bound": "start"
@@ -595,7 +622,7 @@
           "type": "string",
           "format": "date",
           "maxLength": 10,
-          "description": "Filter decisions up to this ISO date (YYYY-MM-DD). Use ISO YYYY-MM-DD; a bare year or year-month reads as its last day.",
+          "description": "Through YYYY-MM-DD. Use ISO YYYY-MM-DD; a bare year or year-month reads as its last day.",
           "x-stella-agent-input": {
             "kind": "date",
             "bound": "end"
@@ -604,12 +631,12 @@
         "sort": {
           "enum": ["relevance", "newest"],
           "type": "string",
-          "description": "relevance blends text match, citation authority and court rank; newest sorts by decision date, undated last. Docket/ECLI queries use identity lookup and ignore sort.",
+          "description": "relevance weighs text, citations and court rank. newest puts undated last. Docket/ECLI lookups ignore sort.",
           "default": "relevance"
         },
         "strict": {
           "type": "boolean",
-          "description": "Require every query word, including function words. Off, because questions include words absent from judgments; `searches[].queryUsed` reports required words. Set true when every word matters.",
+          "description": "Require every word including function words. searches[].queryUsed reports required words.",
           "default": false
         }
       }
@@ -622,7 +649,7 @@
           "type": "string"
         },
         "status": {
-          "examples": ["unavailable", "running"],
+          "examples": ["unavailable"],
           "type": "string"
         },
         "domain": {
@@ -633,11 +660,13 @@
           "examples": [
             "AUT",
             "BRA",
+            "ESP",
             "COE",
             "CZE",
             "EU",
             "GBR",
             "HUN",
+            "ITA",
             "POL",
             "SVK",
             "USA"
@@ -949,46 +978,138 @@
         },
         "nextStep": {
           "type": "string"
-        },
-        "continuationToken": {
-          "type": "string"
-        },
-        "retryAfterMs": {
-          "type": "number"
-        },
-        "phase": {
-          "examples": ["queued", "running", "not_started"],
-          "type": "string"
-        },
-        "partial": {
-          "type": ["object", "null"],
-          "properties": {
-            "finishedQueries": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "pendingQueries": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "decisions": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            }
-          },
-          "required": ["finishedQueries", "pendingQueries", "decisions"]
         }
       }
     },
     "annotations": {
       "title": "Search case law",
+      "destructiveHint": false,
+      "readOnlyHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "cli": {
+      "command": ["case-law", "preview"],
+      "excluded": true,
+      "scope": "search",
+      "feature": "FEATURE_PUBLIC_LAW"
+    },
+    "name": "preview_case_law_results",
+    "description": "In MCP Apps call once per answer after all search_case_law calls. Group decisionIds by legal issue, not search attempt. Use short labels without names or matter details. All merges duplicates.",
+    "inputSchema": {
+      "type": "object",
+      "required": ["groups"],
+      "additionalProperties": false,
+      "properties": {
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Short topic in the user’s language."
+              },
+              "decision_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "decisionId"
+                },
+                "minItems": 1,
+                "maxItems": 20,
+                "description": "Copy decisionId values from search hits, best first."
+              }
+            },
+            "required": ["label", "decision_ids"],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 5,
+          "description": "One tab per legal issue. Combine alternate phrasings."
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "decisionIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["label", "decisionIds"]
+          }
+        },
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "decisionId": {
+                "type": "string"
+              },
+              "court": {
+                "type": "string"
+              },
+              "courtAbbreviation": {
+                "type": ["string", "null"]
+              },
+              "caseNumber": {
+                "type": "string"
+              },
+              "ecli": {
+                "type": ["string", "null"]
+              },
+              "decisionDate": {
+                "type": ["string", "null"]
+              },
+              "url": {
+                "type": ["string", "null"]
+              },
+              "source_url": {
+                "type": ["string", "null"]
+              },
+              "headnote": {
+                "type": ["object", "null"],
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "decisionId",
+              "court",
+              "courtAbbreviation",
+              "caseNumber",
+              "ecli",
+              "decisionDate",
+              "url",
+              "source_url",
+              "headnote"
+            ]
+          }
+        },
+        "unavailableCount": {
+          "type": "number"
+        }
+      },
+      "required": ["groups", "results", "unavailableCount"]
+    },
+    "annotations": {
+      "title": "Show case-law results",
       "destructiveHint": false,
       "readOnlyHint": true,
       "openWorldHint": false
@@ -1003,7 +1124,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "case_law_coverage",
-    "description": "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
+    "description": "Check case-law years, sync, pending text, courts and reconciled knownGaps before flagging gaps. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -1021,11 +1142,13 @@
               "admitted": [
                 "AUT",
                 "BRA",
+                "ESP",
                 "COE",
                 "CZE",
                 "EU",
                 "GBR",
                 "HUN",
+                "ITA",
                 "POL",
                 "SVK",
                 "USA"
@@ -1056,11 +1179,13 @@
           "examples": [
             "AUT",
             "BRA",
+            "ESP",
             "COE",
             "CZE",
             "EU",
             "GBR",
             "HUN",
+            "ITA",
             "POL",
             "SVK",
             "USA"
@@ -1356,7 +1481,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "description": "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id."
+          "description": "nextMatchesCursor; reuse with the same single decision id, query, section, preferred_language."
         },
         "section": {
           "enum": ["court_reasoning"],
@@ -2313,7 +2438,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "open_case_law_decision",
-    "description": "Open a decision the user asks to read/open: metadata, outline, small target window. paragraphs uses court-printed numbers (48 or 48-53); url opens that range in the web reader. Once per answer at most.",
+    "description": "Open a selected decision in the embedded reader. Returns metadata, outline and a text window. paragraphs uses court-printed numbers (48 or 48-53); url opens that range in the web reader.",
     "inputSchema": {
       "type": "object",
       "required": ["decision_id"],
@@ -2416,6 +2541,43 @@
             },
             "url": {
               "type": ["string", "null"]
+            },
+            "sourceAttribution": {
+              "type": "object",
+              "properties": {
+                "publisher": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "licence": {
+                  "anyOf": [
+                    {
+                      "examples": [
+                        "AEBOE-IV.2",
+                        "CC0-1.0",
+                        "CC-BY-4.0",
+                        "CC-BY-SA-3.0",
+                        "CC-BY-SA-4.0"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "adaptation": {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                "exceptionNote": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                }
+              },
+              "required": ["publisher", "licence", "adaptation"]
             }
           },
           "required": [
@@ -2711,6 +2873,10 @@
               "type": "string"
             },
             "text": {
+              "type": "string"
+            },
+            "kind": {
+              "examples": ["image"],
               "type": "string"
             },
             "anonymized": {
@@ -3062,7 +3228,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "search_legislation",
-    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; `total` is not counted, so page with nextCursor. A hit is metadata only: pass its `eli` to read_statute for the text, the outline of anchors and the consolidated versions. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source. Under load it may answer status \"running\": not a failure. After retryAfterMs, repeat the call with continuation_token.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; `total` is not counted, so page with nextCursor. A hit is metadata only: pass its `eli` to read_statute for the text, the outline of anchors and the consolidated versions. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
     "inputSchema": {
       "type": "object",
       "required": ["query", "country"],
@@ -3160,12 +3326,6 @@
           "minLength": 1,
           "maxLength": 5364,
           "description": "Opaque cursor from a previous search_legislation call"
-        },
-        "continuation_token": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32,
-          "description": "From a status \"running\" answer; collects that work."
         }
       }
     },
@@ -3177,7 +3337,7 @@
           "type": "string"
         },
         "status": {
-          "examples": ["unavailable", "running"],
+          "examples": ["unavailable"],
           "type": "string"
         },
         "domain": {
@@ -3188,11 +3348,13 @@
           "examples": [
             "AUT",
             "BRA",
+            "ESP",
             "COE",
             "CZE",
             "EU",
             "GBR",
             "HUN",
+            "ITA",
             "POL",
             "SVK",
             "USA"
@@ -3336,19 +3498,6 @@
             }
           },
           "required": ["type"]
-        },
-        "continuationToken": {
-          "type": "string"
-        },
-        "retryAfterMs": {
-          "type": "number"
-        },
-        "phase": {
-          "examples": ["queued", "running", "not_started"],
-          "type": "string"
-        },
-        "partial": {
-          "type": "null"
         }
       }
     },
@@ -3701,6 +3850,16 @@
                 ],
                 "type": "string"
               },
+              "documentStatus": {
+                "examples": [
+                  "current",
+                  "historical",
+                  "repealed",
+                  "draft",
+                  "unknown"
+                ],
+                "type": "string"
+              },
               "wordingCheck": {
                 "examples": [
                   "dated_wording",
@@ -3810,6 +3969,7 @@
               },
               "reason": {
                 "examples": [
+                  "public_country_unavailable",
                   "before_first_wording",
                   "wording_gap",
                   "after_last_wording",
@@ -3937,6 +4097,16 @@
               "versionValidTo": {
                 "type": ["string", "null"]
               },
+              "documentStatus": {
+                "examples": [
+                  "current",
+                  "historical",
+                  "repealed",
+                  "draft",
+                  "unknown"
+                ],
+                "type": "string"
+              },
               "expressionKind": {
                 "examples": [
                   "consolidation",
@@ -4009,6 +4179,7 @@
               "resourceName",
               "versionValidFrom",
               "versionValidTo",
+              "documentStatus",
               "expressionKind",
               "windowDisposition",
               "windowDispositionBasis",
@@ -4412,7 +4583,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "resolve_case_law_decision",
-    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court narrows lookup; otherCourtCandidates: distinct decisions, ask which court. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, identityMatch (only_held: case's sole stored decision), appealReviews (not_read: check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. Missing stella:read needs OAuth consent.",
+    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court narrows lookup; otherCourtCandidates: distinct decisions, ask which court. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, identityMatch (only_held: case's sole stored decision; sheet_unchecked: stored sheet unknown), appealReviews (not_read: check court records). Text: read_case_law_decision. ambiguous: add court/ECLI. incomplete_identifier: missing parts. Missing stella:read needs OAuth consent.",
     "inputSchema": {
       "type": "object",
       "required": ["country", "identifier"],
@@ -4490,9 +4661,14 @@
               }
             },
             "identityMatch": {
-              "examples": ["exact", "only_held", "sheet_unchecked"],
+              "examples": [
+                "exact",
+                "only_held",
+                "only_of_kind",
+                "sheet_unchecked"
+              ],
               "type": "string",
-              "description": "sheet_unchecked: sheet not stored"
+              "description": "only_of_kind: others held"
             },
             "readerUrl": {
               "type": "string"
@@ -4584,6 +4760,12 @@
             "section": {
               "type": "string"
             },
+            "versionValidFrom": {
+              "type": ["string", "null"]
+            },
+            "versionValidTo": {
+              "type": ["string", "null"]
+            },
             "inForce": {
               "type": "object",
               "properties": {
@@ -4595,6 +4777,16 @@
                 }
               },
               "required": ["from", "to"]
+            },
+            "documentStatus": {
+              "examples": [
+                "current",
+                "historical",
+                "repealed",
+                "draft",
+                "unknown"
+              ],
+              "type": "string"
             },
             "wordingCheck": {
               "examples": [
@@ -4610,7 +4802,8 @@
                 "current",
                 "not_yet_in_force",
                 "outdated",
-                "date_unchecked"
+                "date_unchecked",
+                "status_unknown"
               ],
               "type": "string"
             },
@@ -4803,9 +4996,38 @@
             "required": ["decisionId", "identifier", "label", "readerUrl"]
           }
         },
+        "provisionCandidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "consolidationId": {
+                "type": "string"
+              },
+              "eli": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "section": {
+                "type": "string"
+              },
+              "readerUrl": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "consolidationId",
+              "eli",
+              "title",
+              "section",
+              "readerUrl"
+            ]
+          }
+        },
         "candidateSet": {
           "examples": ["truncated"],
-          "description": "More exist: add court or ECLI.",
           "type": "string"
         },
         "missing": {
@@ -4831,10 +5053,10 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "resolve_law_citation",
-    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; unrecognized or unsupported countries return country_unavailable. Omit as_of for today. Returns the legal resolve API envelope: resolved carries a provision, readerUrl, dates, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
+    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
     "inputSchema": {
       "type": "object",
-      "required": ["country", "source", "section"],
+      "required": ["country", "source"],
       "additionalProperties": false,
       "properties": {
         "country": {
@@ -4906,7 +5128,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "Section or article, e.g. 1729, § 5a or čl. 38."
+          "description": "Section or article. Omit for a complete US law citation."
         },
         "as_of": {
           "type": "string",
@@ -4971,9 +5193,14 @@
               }
             },
             "identityMatch": {
-              "examples": ["exact", "only_held", "sheet_unchecked"],
+              "examples": [
+                "exact",
+                "only_held",
+                "only_of_kind",
+                "sheet_unchecked"
+              ],
               "type": "string",
-              "description": "sheet_unchecked: sheet not stored"
+              "description": "only_of_kind: others held"
             },
             "readerUrl": {
               "type": "string"
@@ -5065,6 +5292,12 @@
             "section": {
               "type": "string"
             },
+            "versionValidFrom": {
+              "type": ["string", "null"]
+            },
+            "versionValidTo": {
+              "type": ["string", "null"]
+            },
             "inForce": {
               "type": "object",
               "properties": {
@@ -5076,6 +5309,16 @@
                 }
               },
               "required": ["from", "to"]
+            },
+            "documentStatus": {
+              "examples": [
+                "current",
+                "historical",
+                "repealed",
+                "draft",
+                "unknown"
+              ],
+              "type": "string"
             },
             "wordingCheck": {
               "examples": [
@@ -5091,7 +5334,8 @@
                 "current",
                 "not_yet_in_force",
                 "outdated",
-                "date_unchecked"
+                "date_unchecked",
+                "status_unknown"
               ],
               "type": "string"
             },
@@ -5284,9 +5528,38 @@
             "required": ["decisionId", "identifier", "label", "readerUrl"]
           }
         },
+        "provisionCandidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "consolidationId": {
+                "type": "string"
+              },
+              "eli": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "section": {
+                "type": "string"
+              },
+              "readerUrl": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "consolidationId",
+              "eli",
+              "title",
+              "section",
+              "readerUrl"
+            ]
+          }
+        },
         "candidateSet": {
           "examples": ["truncated"],
-          "description": "More exist: add court or ECLI.",
           "type": "string"
         },
         "missing": {
@@ -7055,7 +7328,7 @@
       "scope": "read"
     },
     "name": "reformat_into_template_download",
-    "description": "Apply an organisation template's house style to a stored DOCX. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused. Returns a DOCX download and a formatting note. Use read_file_delivery_text for more text pages. Use fill_template to populate a template from field values. To file the reformatted DOCX into a matter, pass download.downloadUrl as download_url to save_document.",
+    "description": "Apply the house style, numbering, headers and footers to a stored DOCX. Preserve text, link definite cross-references and refuse text changes. Ask about tracked_changes. Returns a DOCX download and formatting notes. Use read_file_delivery_text for more pages. To file in a matter pass download.downloadUrl as download_url to save_document. Use fill_template for field values.",
     "inputSchema": {
       "type": "object",
       "required": ["document_id"],
@@ -7069,27 +7342,27 @@
         "version_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Reformat this version instead of the current one"
+          "description": "Version ID (default current)"
         },
         "template_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Template ID from list_templates; omit to use the organisation's template tagged \"house-style\" that fits the document"
+          "description": "ID from list_templates. Default is the matching \"house-style\" template"
         },
         "numbering": {
           "enum": ["keep_source", "house_scheme"],
           "type": "string",
-          "description": "keep_source keeps every number the document shows; house_scheme renumbers in the template's scheme",
+          "description": "Keep visible numbering or renumber per template",
           "default": "keep_source"
         },
         "accept_suggested_decisions": {
           "type": "boolean",
-          "description": "Link a cross-reference whose target the rules clearly prefer instead of leaving it as text",
+          "description": "Link clearly preferred cross-reference targets",
           "default": false
         },
         "ask_role_questions": {
           "type": "boolean",
-          "description": "Also return the paragraphs whose role was uncertain, with the roles each may take"
+          "description": "Return uncertain paragraphs and possible roles"
         },
         "role_decisions": {
           "type": "array",
@@ -7121,19 +7394,19 @@
                   "body"
                 ],
                 "type": "string",
-                "description": "One of the roles the question offered"
+                "description": "An offered role"
               }
             },
             "required": ["block_id", "role"],
             "additionalProperties": false
           },
           "maxItems": 500,
-          "description": "Answers to the role questions of an earlier call; any other answer is ignored"
+          "description": "Only answers to prior role questions apply"
         },
         "tracked_changes": {
           "enum": ["keep", "accept", "reject"],
           "type": "string",
-          "description": "For a document with tracked changes: keep carries them over; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+          "description": "Required for tracked changes. Ask the user whether to preserve, accept all or reject all."
         },
         "include_text": {
           "type": "boolean",
@@ -7375,7 +7648,7 @@
       "scope": "documents_write"
     },
     "name": "reformat_into_template",
-    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings. Deprecated. Use reformat_into_template_download then save_document.",
+    "description": "Apply the house style, numbering, headers and footers to a stored DOCX. Save a separate document and return it with formatting notes. Preserves source and text, links definite cross-references and refuses text changes. Ask about tracked_changes. Deprecated. Use reformat_into_template_download then save_document.",
     "inputSchema": {
       "type": "object",
       "required": ["document_id"],
@@ -7389,27 +7662,27 @@
         "version_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Reformat this version instead of the current one"
+          "description": "Version ID (default current)"
         },
         "template_id": {
           "type": "string",
           "format": "uuid",
-          "description": "Template ID from list_templates; omit to use the organisation's template tagged \"house-style\" that fits the document"
+          "description": "ID from list_templates. Default is the matching \"house-style\" template"
         },
         "numbering": {
           "enum": ["keep_source", "house_scheme"],
           "type": "string",
-          "description": "keep_source keeps every number the document shows; house_scheme renumbers in the template's scheme",
+          "description": "Keep visible numbering or renumber per template",
           "default": "keep_source"
         },
         "accept_suggested_decisions": {
           "type": "boolean",
-          "description": "Link a cross-reference whose target the rules clearly prefer instead of leaving it as text",
+          "description": "Link clearly preferred cross-reference targets",
           "default": false
         },
         "ask_role_questions": {
           "type": "boolean",
-          "description": "Also return the paragraphs whose role was uncertain, with the roles each may take"
+          "description": "Return uncertain paragraphs and possible roles"
         },
         "role_decisions": {
           "type": "array",
@@ -7441,19 +7714,19 @@
                   "body"
                 ],
                 "type": "string",
-                "description": "One of the roles the question offered"
+                "description": "An offered role"
               }
             },
             "required": ["block_id", "role"],
             "additionalProperties": false
           },
           "maxItems": 500,
-          "description": "Answers to the role questions of an earlier call; any other answer is ignored"
+          "description": "Only answers to prior role questions apply"
         },
         "tracked_changes": {
           "enum": ["keep", "accept", "reject"],
           "type": "string",
-          "description": "For a document with tracked changes: keep carries them over; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+          "description": "Required for tracked changes. Ask the user whether to preserve, accept all or reject all."
         }
       }
     },
@@ -10708,18 +10981,18 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "GLEIF name search: ISO country or subdivision code."
+          "description": "GLEIF name search: ISO country or subdivision code"
         },
         "location": {
           "type": "string",
           "minLength": 1,
           "maxLength": 256,
-          "description": "FDIC name search: HQ city, state code or both."
+          "description": "us-fdic name search: HQ city and/or state code"
         },
         "detail": {
           "enum": ["standard", "full"],
           "type": "string",
-          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator.",
+          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, us-fdic history, regulator.",
           "default": "standard"
         },
         "facility": {
@@ -10937,7 +11210,7 @@
       "scope": "read"
     },
     "name": "lookup_court_proceeding",
-    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for an insolvency case: status, filings with links and incidental disputes. For published decision texts use search_case_law. To screen a person or company use check_counterparty.",
+    "description": "Look up a Czech court proceeding by file number. Use cz-infosoud for civil, criminal or other proceedings: status, events, hearings and related cases. Use cz-isir for insolvency: status, trustee, claims deadline, filings, disputes and, by document_url, filing text. For published decisions use search_case_law. To screen a party use check_counterparty.",
     "inputSchema": {
       "type": "object",
       "required": ["source"],
@@ -10951,20 +11224,19 @@
               "properties": {
                 "type": {
                   "enum": ["cz-infosoud"],
-                  "description": "Czech courts (InfoSoud)",
                   "type": "string"
                 },
                 "court": {
                   "type": "string",
                   "maxLength": 160,
                   "pattern": "\\S",
-                  "description": "Official court code, such as 'NS', or the full Czech court name, such as 'Nejvyšší soud'."
+                  "description": "Court code ('NS') or full Czech court name ('Nejvyšší soud')."
                 },
                 "file_number": {
                   "type": "string",
                   "maxLength": 64,
                   "pattern": "^(?<cisloSenatu>\\d{1,15})\\s*(?<druhVeci>[A-Za-z]+)\\s*(?<bcVec>\\d{1,15})\\s*(?:[/_]\\s*|\\s+)(?<rocnik>[1-9]\\d{3})$",
-                  "description": "Spisová značka as one string, for example '21 C 123/2024'. Omit any court suffix."
+                  "description": "Spisová značka, such as '21 C 123/2024', without a court suffix."
                 }
               },
               "required": ["type", "court", "file_number"],
@@ -10975,25 +11247,28 @@
               "properties": {
                 "type": {
                   "enum": ["cz-isir"],
-                  "description": "Czech insolvency register (ISIR)",
                   "type": "string"
                 },
                 "court": {
                   "type": "string",
-                  "maxLength": 16,
-                  "description": "Court code, such as KSPH, if file_number does not start with it."
+                  "maxLength": 160,
+                  "description": "Court code (KSPH) or name, if not in file_number."
                 },
                 "file_number": {
                   "type": "string",
-                  "minLength": 1,
                   "maxLength": 64,
                   "description": "For example 'KSPH 38 INS 1234/2024'."
+                },
+                "document_url": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "description": "A filing's documentUrl or attachmentUrl, to read."
                 },
                 "cursor": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 512,
-                  "description": "nextCursor, for older filings."
+                  "description": "nextCursor, for older filings or more text."
                 }
               },
               "required": ["type", "file_number"],
@@ -11096,11 +11371,16 @@
               "type": "object",
               "properties": {
                 "status": {
-                  "examples": ["listed", "unavailable"],
+                  "examples": ["listed", "document", "unavailable"],
                   "type": "string"
                 },
                 "readAt": {
                   "type": "string"
+                },
+                "details": {
+                  "description": "What the register states about the proceeding; a null value is not stated. Null as a whole when it could not be read: open source_url.",
+                  "type": ["object", "null"],
+                  "additionalProperties": true
                 },
                 "disputes": {
                   "description": "Incidental disputes (ICm), on the first page only. Look one up with cz-infosoud, passing this proceeding's court (the name, not courtCode).",
@@ -11116,7 +11396,7 @@
                     "type": "object",
                     "additionalProperties": true
                   },
-                  "description": "Filings of sections A to D, newest first. Creditors' claims (section P) are only at source_url."
+                  "description": "Filings of sections A to D, newest first. Read one with document_url. Creditors' claims (section P) are only at source_url."
                 },
                 "filingsTotal": {
                   "type": "number"
@@ -11124,11 +11404,39 @@
                 "nextCursor": {
                   "type": ["string", "null"]
                 },
+                "documentUrl": {
+                  "type": "string"
+                },
+                "filing": {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                "pageCount": {
+                  "type": "number"
+                },
+                "pages": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "pagesNotFullyRead": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Pages of the whole document whose text is missing or incomplete, such as '3' or '4-100', mostly scans. Tell the user; saving the file to a matter may make scans readable."
+                },
                 "reason": {
                   "examples": [
                     "daily_limit_reached",
                     "register_unavailable",
-                    "page_not_readable"
+                    "page_not_readable",
+                    "document_not_readable",
+                    "too_large",
+                    "server_busy",
+                    "read_interrupted"
                   ],
                   "type": "string"
                 },
@@ -11742,6 +12050,7 @@
                       "access-denied",
                       "stale",
                       "load-failed",
+                      "warming",
                       "company-not-found",
                       "registry-unavailable",
                       "registry-not-configured"
@@ -12261,6 +12570,240 @@
   },
   {
     "cli": {
+      "command": ["document", "start-review"],
+      "scope": "knowledge_write"
+    },
+    "name": "run_document_review",
+    "description": "Review one DOCX against a playbook, as in the document review panel. Uses enabled positions from the latest approval, or the draft if never approved. Does not edit the file or create matter columns. Pass matter_id, document_id and playbook_id. Poll read_document_review using the returned runId and the same matter and document.",
+    "inputSchema": {
+      "type": "object",
+      "required": ["matter_id", "document_id", "playbook_id"],
+      "additionalProperties": false,
+      "properties": {
+        "matter_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Matter containing the document."
+        },
+        "document_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "One DOCX document in this matter."
+        },
+        "playbook_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Playbook ID from list_playbooks."
+        }
+      }
+    },
+    "outputSchema": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "matterId": {
+              "type": "string"
+            },
+            "documentId": {
+              "type": "string"
+            },
+            "runId": {
+              "type": "string"
+            },
+            "playbookId": {
+              "type": "string"
+            }
+          },
+          "required": ["matterId", "documentId", "runId", "playbookId"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "applied": {
+              "examples": [true],
+              "type": "boolean"
+            },
+            "resultOmitted": {
+              "examples": [true],
+              "type": "boolean"
+            },
+            "reason": {
+              "examples": ["result_too_large"],
+              "type": "string"
+            }
+          },
+          "required": ["applied", "resultOmitted", "reason"]
+        }
+      ],
+      "type": "object"
+    },
+    "annotations": {
+      "title": "Start document review",
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    }
+  },
+  {
+    "cli": {
+      "command": ["document", "read-review"],
+      "scope": "read"
+    },
+    "name": "read_document_review",
+    "description": "Read status and findings of a single-document review by matter_id, document_id and run_id. Findings are ordered by severity. While queued or running they are incomplete. Only completed indicates a finished review. Fixes are suggestions.",
+    "inputSchema": {
+      "type": "object",
+      "required": ["matter_id", "document_id", "run_id"],
+      "additionalProperties": false,
+      "properties": {
+        "matter_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Matter containing the document."
+        },
+        "document_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "One DOCX document in this matter."
+        },
+        "run_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "runId from run_document_review."
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "matterId": {
+          "type": "string"
+        },
+        "documentId": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "status": {
+          "examples": ["queued", "running", "completed", "failed", "cancelled"],
+          "type": "string"
+        },
+        "playbookProvenance": {
+          "examples": ["approved", "draft", "ephemeral"],
+          "type": "string"
+        },
+        "errorCode": {
+          "anyOf": [
+            {
+              "examples": [
+                "pin_unresolved",
+                "pin_content_changed",
+                "unsupported_format",
+                "ai_unavailable",
+                "document_too_large",
+                "playbook_check_failed",
+                "reference_check_failed",
+                "enqueue_failed",
+                "internal"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "completed": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "positionId": {
+                "type": "string"
+              },
+              "positionTitle": {
+                "type": "string"
+              },
+              "severity": {
+                "examples": ["blocker", "high", "medium", "low"],
+                "type": "string"
+              },
+              "verdict": {
+                "anyOf": [
+                  {
+                    "examples": [
+                      "compliant",
+                      "fallback",
+                      "deviation",
+                      "missing",
+                      "additional",
+                      "not-applicable"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "extracted": {
+                "type": ["object", "null"],
+                "additionalProperties": true
+              },
+              "rationale": {
+                "type": ["string", "null"]
+              },
+              "recommendation": {
+                "type": ["string", "null"]
+              },
+              "fix": {
+                "type": ["object", "null"],
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "positionId",
+              "positionTitle",
+              "severity",
+              "verdict",
+              "extracted",
+              "rationale",
+              "recommendation",
+              "fix"
+            ]
+          }
+        }
+      },
+      "required": [
+        "matterId",
+        "documentId",
+        "runId",
+        "status",
+        "playbookProvenance",
+        "errorCode",
+        "completed",
+        "total",
+        "findings"
+      ]
+    },
+    "annotations": {
+      "title": "Read document review",
+      "destructiveHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    }
+  },
+  {
+    "cli": {
       "command": ["clause", "list"],
       "scope": "read",
       "itemsKey": "clauses"
@@ -12728,7 +13271,7 @@
       "itemsKey": "items"
     },
     "name": "list_playbooks",
-    "description": "List the review playbooks in this organization (newest first). detail \"full\" adds the playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language) and scope.",
+    "description": "List review playbooks before reviewing a contract, even if the request does not mention a playbook. detail \"full\" adds the playbook's positions (the issues it reviews, their questions, tiered rules, and ideal language) and scope.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -12809,9 +13352,15 @@
         },
         "nextCursor": {
           "type": ["string", "null"]
+        },
+        "whenToUse": {
+          "type": "string"
+        },
+        "whenNotToUse": {
+          "type": "string"
         }
       },
-      "required": ["items", "nextCursor"]
+      "required": ["items", "nextCursor", "whenToUse", "whenNotToUse"]
     },
     "annotations": {
       "title": "List playbooks",
@@ -12826,7 +13375,7 @@
       "scope": "knowledge_write"
     },
     "name": "save_playbook",
-    "description": "Create a review playbook or change its positions. Omit playbook_id to create (name required); to update, pass it with expected_updated_at. positions is a patch: source_id replaces one position, while no source_id adds one. Invalid entries return in issues; valid entries are saved. The result is a draft for human approval and returns the id, updatedAt for the next update, and written sourceIds.",
+    "description": "Draft a playbook for approval. Create with name; update with playbook_id and expected_updated_at. Entry issues allow partial saves; invalid links block all. Returns id, updatedAt and sourceIds. Use the editor for deterministic checks, manual graded questions and answer types, single-select options, mode changes, reference standards or conversion to rules, reordering and clearing document type or perspective.",
     "inputSchema": {
       "type": "object",
       "required": [],
@@ -12839,7 +13388,7 @@
         },
         "expected_updated_at": {
           "type": "string",
-          "description": "The playbook's updatedAt, copied from the last list_playbooks read or save_playbook result; required when updating"
+          "description": "On update copy updatedAt from list_playbooks or save_playbook"
         },
         "name": {
           "type": "string",
@@ -12859,12 +13408,12 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 128,
-              "description": "Key read from the document-types.list capability; omit it otherwise, a guessed key is refused"
+              "description": "Only from document-types.list; never guess"
             },
             "perspective": {
               "enum": ["buyer", "seller", "neutral"],
               "type": "string",
-              "description": "Side the review takes. Set only for a buyer, seller, or neutral side; a recipient, controller, or customer has none, so omit it. Use an advertised value; case and surrounding whitespace are normalized.",
+              "description": "Omit for other roles such as recipient, controller or customer. Use an advertised value; case and surrounding whitespace are normalized.",
               "x-stella-agent-input": {
                 "kind": "enum"
               }
@@ -12872,7 +13421,7 @@
           },
           "required": [],
           "additionalProperties": false,
-          "description": "What the playbook targets; a field left out keeps its stored value"
+          "description": "Omit fields to retain"
         },
         "positions": {
           "type": "array",
@@ -12883,38 +13432,38 @@
                 "properties": {
                   "mode": {
                     "enum": ["extract"],
-                    "description": "Captures a value from each document; no grading",
+                    "description": "Extract only",
                     "type": "string"
                   },
                   "source_id": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "sourceId of the stored position to replace; omit to add a position"
+                    "description": "Replace this sourceId; omit to append"
                   },
                   "issue": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
-                    "description": "Short name of the term under review; unique within the playbook"
+                    "description": "Unique term name"
                   },
                   "guidance": {
                     "type": "string",
                     "maxLength": 2000,
-                    "description": "What a reviewer examines in the clause"
+                    "description": "Review focus"
                   },
                   "sources": {
                     "type": "array",
                     "items": {
                       "type": "string",
                       "format": "uuid",
-                      "description": "Document id from list_documents or a search"
+                      "description": "Id from list_documents or search"
                     },
                     "maxItems": 20,
-                    "description": "Documents this position was taken or revised from; never name a document, matter, or counterparty in a text field. Omit on a replace to keep the stored sources"
+                    "description": "Source documents; omit to retain. Never name documents, matters or parties in text"
                   },
                   "enabled": {
                     "type": "boolean",
-                    "description": "false skips the position in runs. Defaults to true; omit on a replace to keep the stored value"
+                    "description": "False skips runs; omit to retain (new: true)"
                   },
                   "ask": {
                     "type": "object",
@@ -12923,12 +13472,12 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 1000,
-                        "description": "Question answered from each document"
+                        "description": "Question per document"
                       },
                       "answer_type": {
                         "enum": ["text", "date", "int"],
                         "type": "string",
-                        "description": "Defaults to text; omit on a replace to keep the stored type. Use an advertised value; case and surrounding whitespace are normalized.",
+                        "description": "Omit to retain (new: text). Use an advertised value; case and surrounding whitespace are normalized.",
                         "x-stella-agent-input": {
                           "kind": "enum"
                         }
@@ -12946,43 +13495,43 @@
                 "properties": {
                   "mode": {
                     "enum": ["graded"],
-                    "description": "Grades each document's clause against tiers. Its question is derived from them, so it takes no ask",
+                    "description": "Grade tiers; retain manual questions and checks",
                     "type": "string"
                   },
                   "source_id": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "sourceId of the stored position to replace; omit to add a position"
+                    "description": "Replace this sourceId; omit to append"
                   },
                   "issue": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 256,
-                    "description": "Short name of the term under review; unique within the playbook"
+                    "description": "Unique term name"
                   },
                   "guidance": {
                     "type": "string",
                     "maxLength": 2000,
-                    "description": "What a reviewer examines in the clause"
+                    "description": "Review focus"
                   },
                   "sources": {
                     "type": "array",
                     "items": {
                       "type": "string",
                       "format": "uuid",
-                      "description": "Document id from list_documents or a search"
+                      "description": "Id from list_documents or search"
                     },
                     "maxItems": 20,
-                    "description": "Documents this position was taken or revised from; never name a document, matter, or counterparty in a text field. Omit on a replace to keep the stored sources"
+                    "description": "Source documents; omit to retain. Never name documents, matters or parties in text"
                   },
                   "enabled": {
                     "type": "boolean",
-                    "description": "false skips the position in runs. Defaults to true; omit on a replace to keep the stored value"
+                    "description": "False skips runs; omit to retain (new: true)"
                   },
                   "severity": {
                     "enum": ["blocker", "high", "medium", "low"],
                     "type": "string",
-                    "description": "Weight of a deviation; blocker is a walk-away term. Use an advertised value; case and surrounding whitespace are normalized.",
+                    "description": "Blocker means walk away. Use an advertised value; case and surrounding whitespace are normalized.",
                     "x-stella-agent-input": {
                       "kind": "enum"
                     }
@@ -12990,7 +13539,7 @@
                   "purpose": {
                     "type": "string",
                     "maxLength": 240,
-                    "description": "One sentence on what the term is for, from the reviewing side"
+                    "description": "Reviewing side’s goal"
                   },
                   "tiers": {
                     "type": "object",
@@ -13011,12 +13560,51 @@
                           "additionalProperties": false
                         },
                         "maxItems": 50,
-                        "description": "What an acceptable clause provides"
+                        "description": "Acceptable terms"
                       },
                       "ideal": {
-                        "type": "string",
-                        "maxLength": 10000,
-                        "description": "Preferred wording, inserted when a document deviates"
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "enum": ["clause"],
+                                "description": "Library link",
+                                "type": "string"
+                              },
+                              "clause_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "description": "Clause id from list_clauses"
+                              },
+                              "clause_version": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2147483647,
+                                "description": "Pin number; omit for latest"
+                              }
+                            },
+                            "required": ["source", "clause_id"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "enum": ["clear"],
+                                "description": "Remove ideal",
+                                "type": "string"
+                              }
+                            },
+                            "required": ["source"],
+                            "additionalProperties": false
+                          }
+                        ],
+                        "description": "Wording, link or clear. Omission keeps links only"
                       },
                       "fallback": {
                         "type": "array",
@@ -13062,7 +13650,7 @@
                     },
                     "required": [],
                     "additionalProperties": false,
-                    "description": "The grading ladder; a tier left out is empty, and at least one rule, fallback entry, or ideal is required"
+                    "description": "Include a rule, fallback or ideal. Omitted tiers reset"
                   },
                   "negotiation": {
                     "type": "object",
@@ -13070,7 +13658,7 @@
                       "rationale": {
                         "type": "string",
                         "maxLength": 2000,
-                        "description": "Why the organization holds this position"
+                        "description": "Reason for position"
                       },
                       "talking_points": {
                         "type": "array",
@@ -13099,7 +13687,7 @@
             ]
           },
           "maxItems": 200,
-          "description": "Only the positions to add or change. One with source_id replaces that stored position whole; one without is added. Stored positions not listed are untouched."
+          "description": "Each source_id replaces one whole position. Unlisted positions stay"
         },
         "remove_source_ids": {
           "type": "array",
@@ -13224,7 +13812,7 @@
       "scope": "knowledge_write"
     },
     "name": "run_playbook",
-    "description": "Run a review playbook over a matter's documents. Materializes the playbook's extraction and verdict columns onto the matter's table and starts the AI review; findings populate asynchronously. Pass matter_id and playbook_id. Returns the number of columns queued for review.",
+    "description": "Run a matter-wide playbook review. For one document use run_document_review. Adds columns to the matter table and starts asynchronous reviews. Returns counts of matched documents (including active and over-limit), reviews started and skips by reason.",
     "inputSchema": {
       "type": "object",
       "required": ["matter_id", "playbook_id"],
@@ -13249,9 +13837,47 @@
           "properties": {
             "runPropertyCount": {
               "type": "number"
+            },
+            "documentsMatched": {
+              "type": "number"
+            },
+            "reviewsStarted": {
+              "type": "number"
+            },
+            "skipped": {
+              "type": "object",
+              "properties": {
+                "notDocx": {
+                  "type": "number"
+                },
+                "unclassified": {
+                  "type": "number"
+                },
+                "typeMismatch": {
+                  "type": "number"
+                },
+                "activeReview": {
+                  "type": "number"
+                },
+                "overLimit": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "notDocx",
+                "unclassified",
+                "typeMismatch",
+                "activeReview",
+                "overLimit"
+              ]
             }
           },
-          "required": ["runPropertyCount"]
+          "required": [
+            "runPropertyCount",
+            "documentsMatched",
+            "reviewsStarted",
+            "skipped"
+          ]
         },
         {
           "type": "object",

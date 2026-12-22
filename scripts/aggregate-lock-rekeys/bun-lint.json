@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/lib/auth.ts",
+    "from": "93f02f053635a2b9da1d223e93a26f63e9dabe3b58b5a67743388ebe790df978",
+    "to": "860c81f68a923c929494b9aa13dba580dde7905cd1e4f84cb1660350140e988d",
+    "reason": "The session update shares the existing organization grant check with the SSO decision. Its session and client checks, write order and transaction locks are unchanged."
+  }
+]

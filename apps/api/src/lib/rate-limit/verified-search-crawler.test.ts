@@ -121,7 +121,7 @@ describe("search crawler identity", () => {
     expect(forwardCalls).toBe(1);
   });
 
-  test("coalesces concurrent DNS work and expires successful identity checks", async () => {
+  test("concurrent first checks each look up, and a settled answer is kept until it expires", async () => {
     let now = 0;
     let queries = 0;
     const verify = createSearchCrawlerVerifier({
@@ -138,13 +138,15 @@ describe("search crawler identity", () => {
     });
     expect(
       await Promise.all(
-        Array.from({ length: 10 }, async () => await verify("66.249.66.1")),
+        Array.from({ length: 3 }, async () => await verify("66.249.66.1")),
       ),
-    ).toEqual(Array.from({ length: 10 }, () => true));
-    expect(queries).toBe(1);
+    ).toEqual(Array.from({ length: 3 }, () => true));
+    expect(queries).toBe(3);
+    expect(await verify("66.249.66.1")).toBe(true);
+    expect(queries).toBe(3);
     now = 60_000;
     expect(await verify("66.249.66.1")).toBe(true);
-    expect(queries).toBe(2);
+    expect(queries).toBe(4);
   });
 
   test("a crawler UA and a spoofed forwarded address do not verify the socket peer", async () => {
@@ -258,7 +260,11 @@ test("DNS concurrency stays bounded and capacity refusals do not poison identiti
   expect(await Promise.all(active)).toEqual(
     Array.from({ length: 8 }, () => true),
   );
-  expect(await duplicate).toBe(true);
+  // The duplicate did not wait on the first check: it met the full pool and
+  // was refused, and that refusal is not kept.
+  expect(await duplicate).toBe(false);
+  expect(await verify("192.0.2.1")).toBe(true);
+  expect(created).toBe(8);
   expect(await verify("192.0.2.9")).toBe(true);
   expect(created).toBe(9);
   expect(reverseCalls).toBe(9);

@@ -191,9 +191,14 @@ export const buildMemoryPromptParts = async ({
         if (first === undefined) {
           return [];
         }
-        return await (second === undefined
-          ? first
-          : unionAll(first, second, ...rest));
+        if (second === undefined) {
+          return await first;
+        }
+        let merged = unionAll(first, second);
+        for (const branch of rest) {
+          merged = unionAll(first, branch);
+        }
+        return await merged;
       }),
     );
 

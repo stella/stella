@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
+import { locator } from "@stll/scripts/src/syntax-tree";
+
 const API_ROOT = path.resolve(import.meta.dir, "../../..");
 const OWNER = "src/lib/tasks/work-task.ts";
 
@@ -31,9 +33,10 @@ const DIRECT_TASK_KIND = [
 
 const directTaskKindLines = (source: string): number[] => {
   const lines = new Set<number>();
+  const locate = locator(source);
   for (const pattern of DIRECT_TASK_KIND) {
     for (const match of source.matchAll(pattern)) {
-      lines.add(source.slice(0, match.index).split("\n").length);
+      lines.add(locate(match.index).line);
     }
   }
   return [...lines].toSorted((left, right) => left - right);

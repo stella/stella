@@ -27,21 +27,29 @@ const { stellaToast } = await import("@stll/ui/toast");
 const { AnalyticsContext } = await import("@/lib/analytics/provider");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { organizationKeys } = await import("@/lib/organization/queries");
 const { createAppQueryClient } = await import("@/lib/react-query");
 const { InviteMemberDialog } = await import("./invite-member-dialog");
 
-const renderDialog = (suggestedEmail?: string) => {
-  const queryClient = createAppQueryClient();
+const dialogTree = (
+  queryClient: ReturnType<typeof createAppQueryClient>,
+  suggestedEmail?: string,
+) => (
+  <QueryClientProvider client={queryClient}>
+    <AnalyticsContext value={noopAnalytics}>
+      <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
+        <InviteMemberDialog suggestedEmail={suggestedEmail} />
+      </IntlProvider>
+    </AnalyticsContext>
+  </QueryClientProvider>
+);
+
+const renderDialog = (
+  suggestedEmail?: string,
+  queryClient = createAppQueryClient(),
+) => {
   queryClient.setQueryData(roleOptions.queryKey, "owner");
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <AnalyticsContext value={noopAnalytics}>
-        <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
-          <InviteMemberDialog suggestedEmail={suggestedEmail} />
-        </IntlProvider>
-      </AnalyticsContext>
-    </QueryClientProvider>,
-  );
+  return render(dialogTree(queryClient, suggestedEmail));
 };
 
 const openDialog = async (view: ReturnType<typeof renderDialog>) => {
@@ -61,11 +69,24 @@ const addressField = (view: ReturnType<typeof renderDialog>) => {
   return field;
 };
 
-const submitInvite = async (view: ReturnType<typeof renderDialog>) => {
-  await openDialog(view);
-  fireEvent.change(view.getByRole("textbox"), {
-    target: { value: "person@example.com" },
+const discardDialog = async (view: ReturnType<typeof renderDialog>) => {
+  for (const closeAttempt of ["holds", "discards"]) {
+    const close = view
+      .getAllByRole("button", { name: englishMessages.common.cancel })
+      .at(-1);
+    if (close === undefined) {
+      throw new TypeError(`Expected a close button: ${closeAttempt}`);
+    }
+    await act(async () => {
+      fireEvent.click(close);
+    });
+  }
+  await waitFor(() => {
+    expect(view.queryByRole("dialog") === null).toBe(true);
   });
+};
+
+const sendInvite = async (view: ReturnType<typeof renderDialog>) => {
   await act(async () => {
     fireEvent.click(
       view.getByRole("button", {
@@ -73,6 +94,14 @@ const submitInvite = async (view: ReturnType<typeof renderDialog>) => {
       }),
     );
   });
+};
+
+const submitInvite = async (view: ReturnType<typeof renderDialog>) => {
+  await openDialog(view);
+  fireEvent.change(view.getByRole("textbox"), {
+    target: { value: "person@example.com" },
+  });
+  await sendInvite(view);
 };
 
 afterEach(async () => {
@@ -116,20 +145,7 @@ test("a refusal that arrives after the dialog closed reaches a toast", async () 
 
   await submitInvite(view);
   // Unsaved changes hold back the first close; the second one discards.
-  for (const closeAttempt of ["holds", "discards"]) {
-    const close = view
-      .getAllByRole("button", { name: englishMessages.common.cancel })
-      .at(-1);
-    if (close === undefined) {
-      throw new TypeError(`Expected a close button: ${closeAttempt}`);
-    }
-    await act(async () => {
-      fireEvent.click(close);
-    });
-  }
-  await waitFor(() => {
-    expect(view.queryByRole("dialog") === null).toBe(true);
-  });
+  await discardDialog(view);
 
   await act(async () => {
     release(undefined);
@@ -199,31 +215,93 @@ test("each opening takes the search text of that moment", async () => {
   fireEvent.change(addressField(view), {
     target: { value: "typed@example.com" },
   });
-  for (const closeAttempt of ["holds", "discards"]) {
-    const close = view
-      .getAllByRole("button", { name: englishMessages.common.cancel })
-      .at(-1);
-    if (close === undefined) {
-      throw new TypeError(`Expected a close button: ${closeAttempt}`);
-    }
-    await act(async () => {
-      fireEvent.click(close);
-    });
-  }
-  await waitFor(() => {
-    expect(view.queryByRole("dialog") === null).toBe(true);
-  });
+  await discardDialog(view);
 
-  view.rerender(
-    <QueryClientProvider client={createAppQueryClient()}>
-      <AnalyticsContext value={noopAnalytics}>
-        <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
-          <InviteMemberDialog suggestedEmail="second@example.com" />
-        </IntlProvider>
-      </AnalyticsContext>
-    </QueryClientProvider>,
-  );
+  view.rerender(dialogTree(createAppQueryClient(), "second@example.com"));
   await openDialog(view);
 
   expect(addressField(view).value).toBe("second@example.com");
+});
+
+test("rerendering a pending invitation keeps its refusal beside the original email", async () => {
+  const invite = Promise.withResolvers<Response>();
+  answer = async () => await invite.promise;
+  const addToast = spyOn(stellaToast, "add");
+  const client = createAppQueryClient();
+  const view = renderDialog(undefined, client);
+  await submitInvite(view);
+  view.rerender(dialogTree(client, "different-search@example.com"));
+  await act(async () => {
+    invite.resolve(memberRefusal());
+    await invite.promise;
+  });
+  await view.findByText(
+    englishMessages.errors.apiCodes.alreadyOrganizationMember,
+  );
+  expect(addressField(view).value).toBe("person@example.com");
+  expect(addToast).not.toHaveBeenCalled();
+});
+
+test.each(
+  ["success", "refusal"].flatMap((result) =>
+    ["edited", "reopened", "reselected"].map((visit) => [result, visit]),
+  ),
+)("an earlier invitation %s preserves the %s draft", async (result, visit) => {
+  const first = Promise.withResolvers<Response>();
+  let requests = 0;
+  answer = async () => {
+    requests += 1;
+    if (requests === 1) {
+      return await first.promise;
+    }
+    return Response.json({ id: "new-invitation" });
+  };
+  const addToast = spyOn(stellaToast, "add");
+  const client = createAppQueryClient();
+  const organization = organizationKeys.byOrganization("org");
+  client.setQueryData(organization, { invitations: [] });
+  const view = renderDialog(undefined, client);
+  await submitInvite(view);
+  await waitFor(() => expect(requests).toBe(1));
+  if (visit === "reopened") {
+    await discardDialog(view);
+    await openDialog(view);
+  }
+  fireEvent.change(addressField(view), {
+    target: { value: "next@example.com" },
+  });
+  if (visit === "reselected") {
+    fireEvent.change(addressField(view), {
+      target: { value: "person@example.com" },
+    });
+  }
+  const next =
+    visit === "reselected" ? "person@example.com" : "next@example.com";
+  expect(addressField(view).value).toBe(next);
+
+  await act(async () => {
+    first.resolve(
+      result === "success"
+        ? Response.json({ id: "first-invitation" })
+        : memberRefusal(),
+    );
+    await first.promise;
+  });
+  await waitFor(() => expect(addToast).toHaveBeenCalledTimes(1));
+  expect(addToast).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: result === "success" ? "success" : "error",
+    }),
+  );
+  expect(
+    view.queryByText(englishMessages.errors.apiCodes.alreadyOrganizationMember),
+  ).toBeNull();
+  expect(addressField(view).value).toBe(next);
+
+  expect(client.getQueryState(organization)?.isInvalidated).toBe(
+    result === "success",
+  );
+  await sendInvite(view);
+  await waitFor(() => expect(view.queryByRole("dialog") === null).toBe(true));
+  expect(requests).toBe(2);
 });

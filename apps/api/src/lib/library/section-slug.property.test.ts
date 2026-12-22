@@ -6,6 +6,18 @@ import { CountedMap } from "@stll/property-testing/counted-map";
 
 import { claimSectionSlug } from "./section-slug";
 
+const countedIndex = () => {
+  const cursor = new CountedMap<string, number>();
+  const index = {
+    get: (name: string) => cursor.get(name),
+    has: (name: string) => cursor.has(name),
+    set: (name: string, suffix: number) => {
+      cursor.set(name, suffix);
+    },
+  };
+  return { cursor, index };
+};
+
 test("library section slug allocation", () => {
   assertProperty(
     "library section slug allocation",
@@ -15,10 +27,10 @@ test("library section slug allocation", () => {
         maxLength: 64,
       }),
       (titles) => {
-        const cursor = new CountedMap<string, number>();
+        const { cursor, index } = countedIndex();
         const assigned = new Set<string>();
         for (const title of titles) {
-          const name = claimSectionSlug(cursor, {
+          const name = claimSectionSlug(index, {
             title,
             fallback: "section",
             maxLength: 120,
@@ -39,9 +51,9 @@ test("library section slug allocation", () => {
 
 test("numbered headings share a cursor across the whole book", () => {
   for (const size of [16, 64, 256, 1024]) {
-    const cursor = new CountedMap<string, number>();
+    const { cursor, index } = countedIndex();
     const claim = (title: string) =>
-      claimSectionSlug(cursor, { title, fallback: "section", maxLength: 120 });
+      claimSectionSlug(index, { title, fallback: "section", maxLength: 120 });
     for (let n = 2; n <= size; n += 1) {
       claim(`part-${String(n)}`);
     }

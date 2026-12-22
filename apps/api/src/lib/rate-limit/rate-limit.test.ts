@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { settledWithin, waitFor } from "@stll/test-kit";
 
 import { createHttpApp } from "@/api/http/app";
 import { toResponse } from "@/api/http/respond";
@@ -46,6 +47,7 @@ import { consumeSignupOtpRateLimit } from "@/api/lib/signup-abuse";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const WINDOW_MS = 1000;
 
@@ -634,7 +636,7 @@ describe("RedisRateLimitContext", () => {
     context.kill();
   });
 
-  test("creates and connects the client only on first use", async () => {
+  test("the process makes and connects the client once, before any command", async () => {
     let clientCreations = 0;
     let connectCalls = 0;
     const context = new RedisRateLimitContext({
@@ -650,14 +652,20 @@ describe("RedisRateLimitContext", () => {
       failurePolicy: "fail_open_local",
     });
     expect(clientCreations).toBe(0);
-    expect(connectCalls).toBe(0);
+    expect(context.storeStatus()).toBe("absent");
 
     context.init(RATE_LIMIT_OPTIONS);
-    expect((await context.increment("api:client", WINDOW_MS, 1000)).count).toBe(
-      1,
+    context.connect();
+    context.connect();
+    await waitFor(
+      () => (context.storeStatus() === "ready" ? true : undefined),
+      { description: "the startup connect completes" },
     );
     expect(clientCreations).toBe(1);
     expect(connectCalls).toBe(1);
+    expect((await context.increment("api:client", WINDOW_MS, 1000)).count).toBe(
+      1,
+    );
     expect((await context.increment("api:client", WINDOW_MS, 1000)).count).toBe(
       1,
     );
@@ -667,39 +675,112 @@ describe("RedisRateLimitContext", () => {
   });
 
   for (const failurePolicy of ["fail_open_local", "fail_closed"] as const) {
-    test(`awaits the first connection before sending with ${failurePolicy}`, async () => {
-      let connected = false;
+    test(`a command during a pending connect answers at once with ${failurePolicy}`, async () => {
+      const connect = Promise.withResolvers<undefined>();
       let sendCalls = 0;
-      let finishConnect: () => void = () => undefined;
       const context = new RedisRateLimitContext({
         createRedis: () => ({
           connect: async () => {
-            await new Promise<void>((resolve) => {
-              finishConnect = resolve;
-            });
-            connected = true;
+            await connect.promise;
           },
           send: async () => {
             sendCalls += 1;
-            if (!connected) {
-              throw new TypeError("Redis is not connected");
-            }
             return [7, WINDOW_MS];
           },
         }),
         failurePolicy,
+        onRedisError: () => undefined,
       });
       context.init(RATE_LIMIT_OPTIONS);
 
+      // A first use connects too, but never waits for it.
       const increment = context.increment("api:client", WINDOW_MS, 1000);
-      for (let turn = 0; turn < 20; turn += 1) {
-        await Promise.resolve();
+      if (failurePolicy === "fail_open_local") {
+        expect((await increment).count).toBe(1);
+      } else {
+        expect(await rejectionOf(increment)).toBeInstanceOf(
+          LimiterStoreUnavailableError,
+        );
+      }
+      expect(context.storeStatus()).toBe("connecting");
+      expect(sendCalls).toBe(0);
+
+      connect.resolve(undefined);
+      await waitFor(
+        () => (context.storeStatus() === "ready" ? true : undefined),
+        { description: "the process finishes its connect" },
+      );
+      expect(
+        (await context.increment("api:client", WINDOW_MS, 1000)).count,
+      ).toBe(7);
+      expect(sendCalls).toBe(1);
+      context.kill();
+    });
+  }
+
+  for (const failurePolicy of ["fail_open_local", "fail_closed"] as const) {
+    test(`a command on a dropped connection answers at once with ${failurePolicy} while the process reconnects`, async () => {
+      let connected = false;
+      let connectCalls = 0;
+      let sendCalls = 0;
+      const context = new RedisRateLimitContext({
+        createRedis: () => ({
+          get connected() {
+            return connected;
+          },
+          connect: async () => {
+            connectCalls += 1;
+            if (connectCalls === 1) {
+              connected = true;
+              return;
+            }
+            // The reconnect stays pending for the whole test.
+            await new Promise<never>(() => {});
+          },
+          send: async () => {
+            sendCalls += 1;
+            return [7, WINDOW_MS];
+          },
+        }),
+        failurePolicy,
+        onRedisError: () => undefined,
+        // No timer fires: a command that waited on the reconnect or on a
+        // command timeout would never answer.
+        scheduleTimeout: () => () => undefined,
+      });
+      context.init(RATE_LIMIT_OPTIONS);
+      context.connect();
+      await waitFor(
+        () => (context.storeStatus() === "ready" ? true : undefined),
+        { description: "the startup connect completes" },
+      );
+
+      connected = false;
+      for (const expectedCount of [1, 2]) {
+        const increment = settledWithin(
+          Result.tryPromise({
+            try: async () =>
+              await context.increment("api:client", WINDOW_MS, 1000),
+            catch: (error: unknown) => error,
+          }),
+          {
+            description: "a command on a dropped connection",
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+          },
+        );
+        const answered = await increment;
+        if (failurePolicy === "fail_open_local") {
+          expect(answered.isOk() && answered.value.count).toBe(expectedCount);
+        } else {
+          expect(answered.isErr() && answered.error).toBeInstanceOf(
+            LimiterStoreUnavailableError,
+          );
+        }
       }
       expect(sendCalls).toBe(0);
-      finishConnect();
-
-      expect((await increment).count).toBe(7);
-      expect(sendCalls).toBe(1);
+      // One reconnect, the process's, for both commands.
+      expect(connectCalls).toBe(2);
+      expect(context.storeStatus()).toBe("connecting");
       context.kill();
     });
   }
@@ -733,31 +814,29 @@ describe("RedisRateLimitContext", () => {
         },
       });
       context.init(RATE_LIMIT_OPTIONS);
-
-      const increment = context.increment("api:client", WINDOW_MS, 1000);
-      if (failurePolicy === "fail_open_local") {
-        expect((await increment).count).toBe(1);
-      } else {
-        expect(await rejectionOf(increment)).toBeInstanceOf(
-          LimiterStoreUnavailableError,
-        );
-      }
-      expect(operations).toEqual(
-        failurePolicy === "fail_open_local" ? ["increment"] : [],
+      context.connect();
+      await waitFor(
+        () => (context.storeStatus() === "failed" ? true : undefined),
+        { description: "the startup connect times out" },
       );
-      expect(clientCreations).toBe(1);
-      const nextIncrement = context.increment("api:client", WINDOW_MS, 1000);
-      if (failurePolicy === "fail_open_local") {
-        expect((await nextIncrement).count).toBe(2);
-      } else {
-        expect(await rejectionOf(nextIncrement)).toBeInstanceOf(
-          LimiterStoreUnavailableError,
-        );
+      expect(operations).toEqual(["connect"]);
+
+      for (const expectedCount of [1, 2]) {
+        const increment = context.increment("api:client", WINDOW_MS, 1000);
+        if (failurePolicy === "fail_open_local") {
+          expect((await increment).count).toBe(expectedCount);
+        } else {
+          expect(await rejectionOf(increment)).toBeInstanceOf(
+            LimiterStoreUnavailableError,
+          );
+        }
       }
       expect(clientCreations).toBe(1);
-      expect(sendCalls).toBe(1);
+      expect(sendCalls).toBe(2);
       expect(operations).toEqual(
-        failurePolicy === "fail_open_local" ? ["increment", "increment"] : [],
+        failurePolicy === "fail_open_local"
+          ? ["connect", "increment", "increment"]
+          : ["connect"],
       );
 
       context.kill();
@@ -775,7 +854,7 @@ describe("RedisRateLimitContext", () => {
         clientCreations += 1;
         return {
           connect: async () => {
-            throw new Error("connect ECONNREFUSED");
+            throw new TypeError("connect ECONNREFUSED");
           },
           send: async () => {
             sendCalls += 1;
@@ -796,22 +875,21 @@ describe("RedisRateLimitContext", () => {
       },
     });
     context.init(RATE_LIMIT_OPTIONS);
+    context.connect();
+    await waitFor(
+      () => (context.storeStatus() === "failed" ? true : undefined),
+      { description: "the startup connect fails" },
+    );
+    expect(timeoutCalls).toBe(1);
+    expect(operations).toEqual(["connect"]);
 
     expect((await context.increment("api:client", WINDOW_MS, 1000)).count).toBe(
       1,
     );
     expect(clientCreations).toBe(1);
-    expect(sendCalls).toBe(0);
-    expect(timeoutCalls).toBe(1);
-    expect(operations).toEqual(["increment"]);
-
-    expect((await context.increment("api:client", WINDOW_MS, 1000)).count).toBe(
-      2,
-    );
-    expect(clientCreations).toBe(1);
     expect(sendCalls).toBe(1);
     expect(timeoutCalls).toBe(2);
-    expect(operations).toEqual(["increment", "increment"]);
+    expect(operations).toEqual(["connect", "increment"]);
 
     connected = true;
     expect((await context.increment("api:client", WINDOW_MS, 1000)).count).toBe(

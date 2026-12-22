@@ -2,6 +2,9 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import type { Element, Root } from "hast";
 
+import { isKnownCourtAbbreviation } from "@stll/api-contract/case-law-court-abbreviations";
+import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
+
 import {
   CITATION_ABSORBED_COURT_PROPERTY,
   CITATION_LEAD_IN_PROPERTY,
@@ -108,6 +111,76 @@ describe("rehypeCitationLeadIn", () => {
       expect(link.properties[CITATION_ABSORBED_COURT_PROPERTY]).toBe(abbr);
       expect(link.properties[CITATION_LEAD_IN_PROPERTY]).toBe("Podle ");
     }
+  });
+
+  test("uses each decision link's court vocabulary and the shared vocabulary for unresolved links", () => {
+    for (const { country, href } of [
+      ...CASE_LAW_JURISDICTIONS.map((jurisdiction) => ({
+        country: jurisdiction,
+        href: `/law/${jurisdiction.toLowerCase()}/cases/court/1`,
+      })),
+      { country: "CZE", href: "/law/cze/cases/court/25%20Cdo%203528/2016" },
+      { country: undefined, href: "/law/unknown/cases/court/1" },
+      { country: undefined, href: "#stella-decision=unknown" },
+      { country: undefined, href: "https://example.org" },
+    ]) {
+      for (const token of ["NS", "SCOTUS", "TC"]) {
+        const before = `Podle ${token} `;
+        const tree = transform(paragraphWithLink({ before, href, label: "1" }));
+        const { properties } = firstLink(tree);
+        const absorbed = isKnownCourtAbbreviation({ country, token });
+        const expected = absorbed ? "Podle " : before;
+        expect(paragraphTextBeforeLink(tree), href).toBe(expected);
+        expect(properties[CITATION_LEAD_IN_PROPERTY], href).toBe(expected);
+        expect(properties[CITATION_ABSORBED_COURT_PROPERTY], href).toBe(
+          absorbed ? token : undefined,
+        );
+      }
+    }
+  });
+
+  test("keeps a Czech court abbreviation in prose before an Italian decision", () => {
+    const tree = transform(
+      paragraphWithLink({
+        before: "Podle NS ",
+        href: "/law/ita/cases/court/1",
+        label: "1",
+      }),
+    );
+    expect(paragraphTextBeforeLink(tree)).toBe("Podle NS ");
+    expect(
+      firstLink(tree).properties[CITATION_ABSORBED_COURT_PROPERTY],
+    ).toBeUndefined();
+  });
+
+  test("reserves TC for Spanish decision links", () => {
+    for (const [abbr, href] of [
+      ["TC", "/law/cze/cases/ns/1"],
+      ["NS", "/law/esp/cases/tc/1"],
+      ["TC", "/law/esp/statutes/1"],
+      ["TC", "https://example.org/law/esp/cases/tc/1"],
+      ["TC", "#stella-decision=unknown"],
+      ["TC", "/law/unknown/cases/tc/1"],
+    ] as const) {
+      const before = `Podle ${abbr} `;
+      const tree = transform(paragraphWithLink({ before, href, label: "1" }));
+      const { properties } = firstLink(tree);
+      expect(paragraphTextBeforeLink(tree)).toBe(before);
+      expect(properties[CITATION_LEAD_IN_PROPERTY]).toBe(before);
+      expect(properties[CITATION_ABSORBED_COURT_PROPERTY]).toBeUndefined();
+    }
+
+    const tree = transform(
+      paragraphWithLink({
+        before: "Según TC ",
+        href: "/law/esp/cases/tc/es/1#p1",
+        label: "1",
+      }),
+    );
+    expect(paragraphTextBeforeLink(tree)).toBe("Según ");
+    expect(firstLink(tree).properties[CITATION_ABSORBED_COURT_PROPERTY]).toBe(
+      "TC",
+    );
   });
 
   test("absorbs a bare abbreviation right after an opening parenthesis", () => {

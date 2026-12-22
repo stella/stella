@@ -9,7 +9,7 @@
 //   <TableCell><Tooltip content={formatFullTimestamp(date)} render={<span />}>{formatter.dateTime(date)}</Tooltip></TableCell>
 //   <TableCell>{formatter.dateTime(plainDateEpoch(entry.dateWorked), SHORT_DATE)}</TableCell>
 
-import { eslintCompatPlugin, type Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import { filenameForContext, isAstNode, jsxName } from "./utils.ts";
@@ -89,7 +89,7 @@ const insideContainerWithoutTooltip = (node: unknown): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -125,4 +125,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

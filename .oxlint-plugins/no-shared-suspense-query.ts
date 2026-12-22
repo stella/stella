@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // Ban `useSuspenseQuery` in shared chrome.
 //
 // `useSuspenseQuery` is appropriate in route/page content where the route
@@ -11,7 +11,7 @@ import { getImportedName, isFileIn, isIdentifier } from "./utils.ts";
 
 const QUERY_MODULE = "@tanstack/react-query";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-shared-suspense-query" },
   rules: {
     "no-shared-suspense-query": {
@@ -92,4 +92,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

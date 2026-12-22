@@ -3,6 +3,8 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as v from "valibot";
 
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+import { pushEach } from "@stll/collections";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type {
@@ -111,7 +113,7 @@ export const openBulkShard = (identity: ShardIdentity) => {
         planned satisfies never;
         panic("Unhandled bulk plan");
     }
-    members.push(...placed);
+    pushEach(members, placed);
     memberBytes = end;
   };
 

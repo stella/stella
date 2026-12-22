@@ -126,7 +126,9 @@ requires (request it at `stella auth login --scopes`).
 | document | `stella document properties list` | read | paginated |
 | document | `stella document read` | read |  |
 | document | `stella document read-delivery-text` | read |  |
+| document | `stella document read-review` | read |  |
 | document | `stella document save` | documents_write | destructive (needs `--yes` off a TTY) |
+| document | `stella document start-review` | knowledge_write |  |
 | feedback | `stella feedback prepare` | feedback |  |
 | feedback | `stella feedback submit` | feedback |  |
 | guidance | `stella guidance read` | read | paginated |
@@ -224,7 +226,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--identifier` — Docket (sheet if known) or ECLI; CZ/SK court name/alias constrains it. For descriptions: search_case_law. (string)
 - `stella case-law search`
   - `--country` — Required corpus country. Admitted: CZE, EU, HUN, POL, SVK. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read. (string)
-  - optional: --facets (court|decisionType|source|language|year|courtYear), --queries, --continuation-token, --court, --courts, --category, --docket-registers, --senate, --provision, --has-legal-sentence, --language, --preferred-language, --decision-type, --source-id, --date-from, --date-to, --sort (relevance|newest), --strict
+  - optional: --facets (court|decisionType|source|language|year|courtYear), --queries, --court, --courts, --category, --docket-registers, --senate, --provision, --has-legal-sentence, --language, --preferred-language, --decision-type, --source-id, --date-from, --date-to, --sort (relevance|newest), --strict
 - `stella case-law verify-quote`
   - `--decision-id` — ID from search_case_law or resolve_case_law_decision. (string)
   - `--text` — Quote: max 4000 chars, 128 word/punctuation tokens, 16 nonempty ordered segments split by ..., …, […] or (...). Preserve case/diacritics. (string)
@@ -297,8 +299,16 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella document read-delivery-text`
   - `--download-url` — The downloadUrl returned by a stella file tool. Use it before expiresAt. (string)
   - `--text-cursor` — Pass the prior FileDelivery text.nextCursor, or 0 to start at the beginning. (int 0..9007199254740991)
+- `stella document read-review`
+  - `--matter-id` — Matter containing the document. (string)
+  - `--document-id` — One DOCX document in this matter. (string)
+  - `--run-id` — runId from run_document_review. (string)
 - `stella document save`
   - optional: --download-url, --document-id, --matter-id, --name, --parent-id, --kind (document|folder), --move-to-root, --version-id, --label, --description
+- `stella document start-review`
+  - `--matter-id` — Matter containing the document. (string)
+  - `--document-id` — One DOCX document in this matter. (string)
+  - `--playbook-id` — Playbook ID from list_playbooks. (string)
 - `stella feedback prepare`
   - `--kind` — bug (it behaved wrongly), idea (it could be better), missing_capability (there is no way to do this), docs (the reference or description is wrong or missing). (enum: bug, idea, missing_capability, docs)
   - `--area` — Which part of stella the report is about. (enum: matters, documents, templates, case_law, legislation, contacts, tasks, billing, chat, mcp_cli, web_app, desktop, other)
@@ -331,14 +341,13 @@ are omitted here. Input union keys are required unless marked `?`.
   - optional: --language, --as-of, --query
 - `stella legislation resolve`
   - `--country` — Country of the cited law; alpha-2, alpha-3 or country name. Unrecognized or unsupported countries return country_unavailable. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read. (string)
-  - `--section` — Section or article, e.g. 1729, § 5a or čl. 38. (string)
-  - optional: --as-of
+  - optional: --section, --as-of
   - via `--input` only: source
   - source: type="citation": citation:string; type="structured": collection:string, year:string, number:string. Example: `--input '{"source":{"type":"citation","citation":"x"}}'`
 - `stella legislation search`
   - `--query` — Search query (string)
   - `--country` — Required corpus country. Admitted: CZE, SVK. An ISO 3166-1 alpha-3 or alpha-2 code, or the country's name, is read. (string)
-  - optional: --document-type, --status, --language, --date-from, --date-to, --as-of, --continuation-token
+  - optional: --document-type, --status, --language, --date-from, --date-to, --as-of
 - `stella matter add-member`
   - `--matter-id` — Matter ID (string)
   - `--user-id` — Existing organization member ID (string)
@@ -350,7 +359,7 @@ are omitted here. Input union keys are required unless marked `?`.
 - `stella matter list`
   - optional: --ids, --detail (summary|full), --status (active|all)
 - `stella matter lookup-court-proceeding` — no flags; pass `--input` with source
-  - source: type="cz-infosoud": court:string, file_number:string; type="cz-isir": file_number:string. Example: `--input '{"source":{"type":"cz-isir","file_number":"x"}}'`
+  - source: type="cz-infosoud": court:string, file_number:string; type="cz-isir": file_number:string. Example: `--input '{"source":{"type":"cz-isir","file_number":"xxxxx"}}'`
 - `stella matter remove-member`
   - `--matter-id` — Matter ID (string)
   - `--user-id` — Matter member ID (string)

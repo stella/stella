@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   factoriesWhere,
@@ -171,7 +171,7 @@ const isAnonymousCallback = (
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-tenant-page-limit" },
   rules: {
     "require-tenant-page-limit": {
@@ -266,4 +266,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

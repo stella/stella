@@ -207,7 +207,6 @@
     "indexes-workspace-views-correspondence-uidx": 640,
     "indexes-workspaces-id-org-unq": 550,
     "indexes-workspaces-org-all-members-idx": 1603,
-    "maintenance-corpus-projection-revision-space": 1630,
     "repairs-account-audit-constraint-validation": 940,
     "repairs-agent-skill-binding-constraint-validations": 1010,
     "repairs-better-auth-oauth-resource-repair": 1190,

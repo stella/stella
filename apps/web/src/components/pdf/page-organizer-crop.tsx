@@ -32,7 +32,7 @@ import type { BoxDragAdjustment } from "@/hooks/use-box-drag";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import type { PageInfo } from "@/lib/pdf/pdf-context";
-import { getCanvasSize, getCanvasTransform } from "@/lib/pdf/utils";
+import { getCanvasSize } from "@/lib/pdf/utils";
 
 import {
   adjustCropBox,
@@ -357,7 +357,6 @@ const CropPreview = ({
           task = pageInfo.proxy.render({
             canvas,
             viewport: preview,
-            transform: getCanvasTransform(),
           });
           await task.promise;
         });

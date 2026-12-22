@@ -18,6 +18,7 @@ import type { Logger } from "drizzle-orm";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getCallSites } from "node:util";
 
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import {
   currentRequestWork,
   emptyReadWork,
@@ -32,8 +33,8 @@ export type { QueryCounter } from "@/api/lib/observability/request-work";
 export const DB_QUERY_COUNT_HEADER = "x-db-queries";
 export const DB_TRANSACTION_COUNT_HEADER = "x-db-transactions";
 
-const queryCounterStore = new AsyncLocalStorage<QueryCounter>();
-const queryOriginStore = new AsyncLocalStorage<string | undefined>();
+const queryCounterStore = contextStore<QueryCounter>("db.query-counter");
+const queryOriginStore = contextStore<string | undefined>("db.query-origin");
 
 /**
  * Run `fn` inside a fresh counter store. Every query logged through
@@ -306,23 +307,23 @@ export const instrumentQueryOrigins = <TTarget extends object>(
               .filter((part) => part !== undefined)
               .join(" -> ") ||
               undefined);
-          const parameters =
-            property === "transaction"
-              ? args.map((argument) =>
-                  typeof argument === "function"
-                    ? (transaction: object) => {
-                        const result: unknown = Reflect.apply(
-                          argument,
-                          undefined,
-                          [wrap(transaction)],
-                        );
-                        return result;
-                      }
-                    : argument,
-                )
-              : args;
+          const wrapArgument = (argument: unknown) => {
+            if (property !== "transaction" || typeof argument !== "function") {
+              return argument;
+            }
+            return (transaction: object) => {
+              const result: unknown = Reflect.apply(argument, undefined, [
+                wrap(transaction),
+              ]);
+              return result;
+            };
+          };
           const result: unknown = queryOriginStore.run(source, () => {
-            const returned: unknown = Reflect.apply(method, value, parameters);
+            const returned: unknown = Reflect.apply(
+              method,
+              value,
+              args.map(wrapArgument),
+            );
             return returned;
           });
           if (
@@ -561,10 +562,13 @@ export const instrumentDedicatedSqlCounts = <TClient extends object>(
             });
           };
           const operation = async () => {
-            const result: unknown = await Reflect.apply(value, target, [
-              ...args.slice(0, -1),
-              wrapped,
-            ]);
+            const result: unknown = await Reflect.apply(
+              value,
+              target,
+              args.map((arg, index) =>
+                index === args.length - 1 ? wrapped : arg,
+              ),
+            );
             return result;
           };
           return property === "savepoint"

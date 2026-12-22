@@ -4,6 +4,7 @@ import type {
   ReaderAnnotationTargetType,
   ReaderDocumentTargetType,
 } from "@stll/api-contract/legal-reader-annotations";
+import type { PdfOffsetVersion } from "@stll/api-contract/pdf-page-lines";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { legalReaderAnnotations } from "@/api/db/schema";
@@ -68,6 +69,7 @@ export type AnnotationPlacement =
   | ({ type: "verification-claim" } & VerificationClaimRef)
   | ({
       type: "matter-document";
+      pdfOffsetVersion: PdfOffsetVersion;
       pageTextSha256ByAnchorId: ReadonlyMap<string, string>;
     } & MatterDocumentRef)
   | ({ type: "library-edition" } & LibrarySectionRef);

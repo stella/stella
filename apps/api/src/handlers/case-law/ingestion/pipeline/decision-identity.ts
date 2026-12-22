@@ -7,10 +7,14 @@ import {
   type StatedEcliIdentity,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+import { pushEach } from "@stll/collections";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import {
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND,
   caseLawDecisionAliases,
+  caseLawDecisionAliasMovedIdentities,
   caseLawDecisionFallbackIdentities,
   caseLawDecisionJudges,
   caseLawDecisions,
@@ -255,7 +259,7 @@ export const readObservedDecision = ({
     }
     const identities = [observed.sourceDocumentId];
     if (observed.sourceDocumentIdAliases !== undefined) {
-      identities.push(...observed.sourceDocumentIdAliases);
+      pushEach(identities, observed.sourceDocumentIdAliases);
     }
     return [...new Set(identities)].toSorted();
   })();
@@ -827,8 +831,7 @@ const findExistingDecisionTx = async (
   const repairClaimIsCurrent =
     exactClaimedDecisionId !== undefined ||
     repairClaimedDecisionId === undefined ||
-    (provisionalIdentified !== undefined &&
-      provisionalIdentified.sourceDocumentId !== null &&
+    (typeof provisionalIdentified?.sourceDocumentId === "string" &&
       repairSourceIdentityCandidates.includes(
         provisionalIdentified.sourceDocumentId,
       ));
@@ -983,7 +986,91 @@ export const DECISION_IDENTITY_OUTCOME = {
   RESOLVED: "resolved",
   /** The observation's identity names a decision another source owns. */
   FOREIGN_OWNER,
+  /**
+   * The observed document is a twin retired into another document of its own
+   * source: the decision that answers for both holds that document's text, so
+   * this one writes nothing.
+   */
+  ABSORBED: "absorbed",
 } as const;
+
+type ObservedDocument = {
+  sourceId: SafeId<"caseLawSource">;
+  /** Every exact publisher id the observation states. */
+  sourceDocumentIds: readonly string[];
+  /** The decision the observed document's identity resolved to. */
+  holder: {
+    id: SafeId<"caseLawDecision">;
+    sourceDocumentId: string | null;
+  };
+};
+
+/**
+ * Whether the observed document is a twin retired into another document of
+ * its source: one of its exact ids (its own, or an earlier one the publisher
+ * still lists beside a new one) is the retired row's own document, or an
+ * identity the twin held when it was linked, which the link moved to the
+ * decision that now holds it.
+ */
+const isRetiredTwinTx = async (
+  tx: Transaction,
+  { sourceId, sourceDocumentIds: stated, holder }: ObservedDocument,
+): Promise<boolean> => {
+  // The holder's own document is never its retired twin's.
+  const sourceDocumentIds = stated.filter(
+    (identity) => identity !== holder.sourceDocumentId,
+  );
+  if (sourceDocumentIds.length === 0) {
+    return false;
+  }
+  const moved = await tx
+    .select({ id: caseLawDecisionAliasMovedIdentities.retiredDecisionId })
+    .from(caseLawDecisionAliasMovedIdentities)
+    .innerJoin(
+      caseLawDecisionAliases,
+      eq(
+        caseLawDecisionAliases.retiredDecisionId,
+        caseLawDecisionAliasMovedIdentities.retiredDecisionId,
+      ),
+    )
+    .where(
+      and(
+        eq(caseLawDecisionAliases.canonicalDecisionId, holder.id),
+        eq(
+          caseLawDecisionAliases.pairKind,
+          CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+        ),
+        eq(caseLawDecisionAliasMovedIdentities.sourceId, sourceId),
+        inArray(
+          caseLawDecisionAliasMovedIdentities.sourceDocumentId,
+          sourceDocumentIds,
+        ),
+      ),
+    )
+    .limit(1);
+  if (moved.length > 0) {
+    return true;
+  }
+  const retired = await tx
+    .select({ id: caseLawDecisions.id })
+    .from(caseLawDecisions)
+    .innerJoin(
+      caseLawDecisionAliases,
+      eq(caseLawDecisionAliases.retiredDecisionId, caseLawDecisions.id),
+    )
+    .where(
+      and(
+        eq(caseLawDecisions.sourceId, sourceId),
+        inArray(caseLawDecisions.sourceDocumentId, sourceDocumentIds),
+        eq(
+          caseLawDecisionAliases.pairKind,
+          CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+        ),
+      ),
+    )
+    .limit(1);
+  return retired.length > 0;
+};
 
 type ResolveDecisionIdentityOptions = ObservedDecision & {
   sourceId: SafeId<"caseLawSource">;
@@ -1150,6 +1237,23 @@ const resolveDecisionIdentityOnceTx = async (
     // decision another source owns. Nothing is bound or reserved for it
     // here: the identity stays as the link left it.
     return { type: DECISION_IDENTITY_OUTCOME.FOREIGN_OWNER, ...foreignOwned };
+  }
+  // Only an observation that reached a row stored under another document can
+  // be a retired twin's, so the usual replay asks nothing more.
+  if (
+    existing !== undefined &&
+    observed.sourceDocumentId !== undefined &&
+    existing.sourceDocumentId !== observed.sourceDocumentId &&
+    (await isRetiredTwinTx(tx, {
+      sourceId,
+      sourceDocumentIds: exactSourceIdentityCandidates,
+      holder: existing,
+    }))
+  ) {
+    return {
+      type: DECISION_IDENTITY_OUTCOME.ABSORBED,
+      decisionId: existing.id,
+    };
   }
   // The row was read without a lock. Lock it, and resolve again if a removal
   // deleted it or another writer re-keyed, redacted or withdrew it since the

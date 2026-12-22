@@ -32,12 +32,12 @@ import {
 import type { TimerOwner } from "@/api/lib/billing/time-timers";
 import {
   deleteLegacyTimerDraft,
-  lockTimerOwner,
   ownedTimers,
   readOwnedTimer,
   timerNotFound,
   timerSeconds,
 } from "@/api/lib/billing/time-timers";
+import { lockTimerOwner } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type {

@@ -14,6 +14,21 @@ afterEach(() => {
 });
 
 describe("HTTP request deadline", () => {
+  test("a transport that ignores abort cannot hold the request open before headers", async () => {
+    jest.useFakeTimers();
+    const stalled = Promise.withResolvers<Response>();
+    const request = fetchWithTimeout(
+      async () => await stalled.promise,
+      "https://example.com",
+    );
+    const result = request.catch((error: unknown) => error);
+    jest.advanceTimersByTime(20_000);
+    await flush();
+    stalled.resolve(new Response(null));
+    expect(await result).toMatchObject({ name: "AbortError" });
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
   test("rejects when headers arrive but the response body stalls", async () => {
     jest.useFakeTimers();
     const fetch = async (): Promise<Response> =>

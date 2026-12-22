@@ -531,6 +531,7 @@ const buildIndex = (
   const headingIndexByAnchor = new Map<string, number>();
   const headingOf: number[] = [];
   const units: Unit[] = [];
+  const unitsByStem = new Map<string, number[]>();
   let heading = -1;
   let pending: { blockIndex: number; texts: string[] } | null = null;
   const closeUnit = () => {
@@ -539,19 +540,31 @@ const buildIndex = (
     }
     const opening =
       blocks[pending.blockIndex] ?? panic("A unit lost its heading");
+    const ordinal = units.length;
+    const stems: string[] = [];
+    for (const token of corpusTokens(pending.texts.join("\n"))) {
+      const stem = stemLegalTerm(token, language);
+      stems.push(stem);
+      // Units arrive in order, so only the last posting can repeat.
+      const postings = unitsByStem.get(stem);
+      if (postings === undefined) {
+        unitsByStem.set(stem, [ordinal]);
+      } else if (postings.at(-1) !== ordinal) {
+        postings.push(ordinal);
+      }
+    }
     units.push({
       anchor: opening.anchorId,
       blockIndex: pending.blockIndex,
       group: headingPathOf(paths, opening.anchorId)
         .slice(0, USAGE_GROUP_DEPTH)
         .map((entry) => entry.title.trim()),
-      stems: corpusTokens(pending.texts.join("\n")).map((token) =>
-        stemLegalTerm(token, language),
-      ),
+      stems,
     });
   };
-  for (const [index, block] of blocks.entries()) {
+  for (const block of blocks) {
     if (block.type === "heading") {
+      const index = headingOf.length;
       closeUnit();
       heading = index;
       pending = { blockIndex: index, texts: [block.plainText] };
@@ -564,13 +577,6 @@ const buildIndex = (
     headingOf.push(heading);
   }
   closeUnit();
-
-  const unitsByStem = new Map<string, number[]>();
-  for (const [ordinal, unit] of units.entries()) {
-    for (const stem of new Set(unit.stems)) {
-      appendTo(unitsByStem, stem, ordinal);
-    }
-  }
 
   const candidates = definitionsOf({
     blocks,

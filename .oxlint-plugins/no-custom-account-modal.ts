@@ -48,7 +48,7 @@
 // renders both an ordinary dialog and an unrelated sign-in link, which is
 // reported. The rule catches the shape the account gate once shipped.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import {
@@ -185,7 +185,7 @@ const jsxAttributeString = (value: unknown): string | null =>
 
 type Signal = { label: string; statement: AstNode };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-custom-account-modal" },
   rules: {
     "no-custom-account-modal": {
@@ -340,7 +340,7 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;
 
 type ModalReachOptions = {
   modalStatements: ReadonlySet<AstNode>;

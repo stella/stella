@@ -11,9 +11,7 @@ import { useTranslations } from "use-intl";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { DocxCompatibility } from "@stll/folio-react";
-import { Button } from "@stll/ui/button";
 import type { ContextMenuSurfaceOpenEvent } from "@stll/ui/entity-actions";
-import { CheckIcon, GitCommitHorizontalIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import type { FileChatOverlayActivation } from "@/components/ai-suggestions/file-viewer-with-ai-config";
@@ -63,7 +61,6 @@ import { useEmailAttachmentSelection } from "@/components/inspector/use-email-at
 import { useFileTabEntity } from "@/components/inspector/use-file-tab-entity";
 import { useMarkdownFileDraft } from "@/components/inspector/use-markdown-file-draft";
 import { PeekSuspenseFallback } from "@/components/pdf/peek/peek-pdf-viewer";
-import { env } from "@/env";
 import type { getDesktopEditFileType } from "@/lib/desktop-edit-formats";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -168,10 +165,6 @@ const getFileTabEditorState = ({
     isNativeDocxDisplay &&
     editingDocxTabId === tab.id &&
     filePropertyId !== undefined;
-  const isCollaboratingNativeDocx =
-    isEditingNativeDocx &&
-    env.VITE_FEATURE_FOLIO_COLLAB &&
-    env.VITE_COLLAB_URL !== undefined;
   // Both desktop hand-offs write a new version of the property's current
   // file, so neither is offered while the panel shows an older version.
   const isCurrentFileField =
@@ -188,7 +181,6 @@ const getFileTabEditorState = ({
       : null;
   return {
     desktopEditTarget,
-    isCollaboratingNativeDocx,
     isEditingNativeDocx,
     isMetadataLaneExpanded,
     sharedHeaderActions: fileTabHeaderActions({
@@ -335,7 +327,8 @@ export const FileTabPanel = ({
   if (minimized) {
     return null;
   }
-  if (!mountedPdfIds.has(tab.id)) {
+  // A hidden DOCX tab must release its slot so the host can finish the session.
+  if (!mountedPdfIds.has(tab.id) || (isNativeDocxDisplay && !isActive)) {
     return null;
   }
   // DOCX files always render via Folio so the AI keeps
@@ -348,7 +341,6 @@ export const FileTabPanel = ({
   // DOCX, but the doc itself remains editable.
   const {
     desktopEditTarget,
-    isCollaboratingNativeDocx,
     isEditingNativeDocx,
     isMetadataLaneExpanded,
     sharedHeaderActions,
@@ -370,29 +362,12 @@ export const FileTabPanel = ({
     tab,
   });
 
-  // Entering edit mode happens in the document itself: clicking or typing
-  // into a locked DOCX unlocks it. The header carries only the exit — Save
-  // or Create version — while editing. It is gated on the Preview facet
-  // because switching facets unmounts the editor.
   const { canOpenFullView } = display;
   const isPreviewFacet = (tab.facet ?? "preview") === "preview";
   const isPreviewOverlayVisible =
     isPreviewFacet &&
     !isEditingNativeDocx &&
     (requiresPdfMeasurement || isNativeDocxDisplay);
-  const editExit = isMarkdownDisplay ? (
-    <MarkdownDraftActions draft={markdown} />
-  ) : (
-    isEditingNativeDocx && (
-      <DocxFinalizeButton
-        docxActionsRef={docxActionsRef}
-        isCollaborating={isCollaboratingNativeDocx}
-        isCollaborationPublishable={docxEditor.isCollaborationPublishable}
-        tabId={tab.id}
-      />
-    )
-  );
-
   const tabHeader = getFileTabHeaderProps({
     commitRename,
     editingTabId,
@@ -488,11 +463,11 @@ export const FileTabPanel = ({
 
   const sidepeekFacet = tab.facet ?? "preview";
   const sidepeekHeaderActions = [...sharedHeaderActions];
-  if (isPreviewFacet && editExit !== false) {
+  if (isPreviewFacet && isMarkdownDisplay) {
     sidepeekHeaderActions.push({
       id: "edit-exit",
       requires: AVAILABLE_EVERYWHERE,
-      render: () => editExit,
+      render: () => <MarkdownDraftActions draft={markdown} />,
     });
   }
   if (canOpenFullView) {
@@ -542,44 +517,6 @@ export const FileTabPanel = ({
       tab={tab}
       viewer={viewerContent}
     />
-  );
-};
-
-type DocxFinalizeButtonProps = {
-  docxActionsRef: RefObject<Map<string, DocxBrowserEditorActions>>;
-  isCollaborating: boolean;
-  isCollaborationPublishable: boolean;
-  tabId: string;
-};
-
-/** The exit from DOCX editing: Save, or Create version while collaborating. */
-const DocxFinalizeButton = ({
-  docxActionsRef,
-  isCollaborating,
-  isCollaborationPublishable,
-  tabId,
-}: DocxFinalizeButtonProps) => {
-  const t = useTranslations();
-  return (
-    <Button
-      className={cn(isCollaborating && "min-h-11")}
-      disabled={isCollaborating && !isCollaborationPublishable}
-      disabledReason={t("folio.syncing")}
-      onClick={() => {
-        const finalize = docxActionsRef.current.get(tabId)?.finalize();
-        if (finalize) {
-          detached(finalize, "file-tab-panel.finalize-docx");
-        }
-      }}
-      size="xs"
-    >
-      {isCollaborating ? (
-        <GitCommitHorizontalIcon className="size-3.5" />
-      ) : (
-        <CheckIcon className="size-3.5" />
-      )}
-      {isCollaborating ? t("folio.createVersion") : t("common.save")}
-    </Button>
   );
 };
 

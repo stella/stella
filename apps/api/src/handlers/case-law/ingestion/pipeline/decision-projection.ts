@@ -1,11 +1,3 @@
-/**
- * What a write stores for a decision's own row, decided from the observation
- * alone: the prepared result, its citations and identifiers, its docket and
- * language columns, and the quality of the document it stores.
- *
- * Apart from the write's storage and database steps, so an offline plan
- * reads it without storage or database settings.
- */
 import { panic, Result } from "better-result";
 import type { InferOk } from "better-result";
 
@@ -30,6 +22,16 @@ import {
   AST_MARKUP_RESIDUE,
   storedDecisionSignal,
 } from "@stll/case-law-parsers/validate-ast";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+/**
+ * What a write stores for a decision's own row, decided from the observation
+ * alone: the prepared result, its citations and identifiers, its docket and
+ * language columns, and the quality of the document it stores.
+ *
+ * Apart from the write's storage and database steps, so an offline plan
+ * reads it without storage or database settings.
+ */
+import { pushEach } from "@stll/collections";
 import { isDocumentAstInAnyBlockOrder } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
@@ -185,7 +187,7 @@ export const storedDocumentQuality = ({
     url: result.sourceUrl ?? result.documentUrl ?? "",
   };
   if (encoding) {
-    warnings.push(...encoding.warnings);
+    pushEach(warnings, encoding.warnings);
   }
   switch (encoding?.type) {
     case undefined:

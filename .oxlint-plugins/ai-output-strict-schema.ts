@@ -9,7 +9,7 @@
 // ai-output-schema.ts) is the same conversion with the marker pinned
 // on every object node.
 
-import { eslintCompatPlugin, type Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 
 import {
   type ImportedFromOptions,
@@ -99,7 +99,7 @@ const findValibotSchemaCalls = (
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "ai-output-strict-schema" },
   rules: {
     "ai-output-strict-schema": {
@@ -136,4 +136,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

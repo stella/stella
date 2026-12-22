@@ -37,7 +37,7 @@
 
 // Extension is required, not stylistic: plugin sources load under Node's ESM
 // resolver as well as Bun's, and Node does not infer one.
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 // Class strings arrive as one attribute, a template, or a helper argument;
 // splitting on whitespace and the punctuation around interpolations leaves the
@@ -139,7 +139,7 @@ const truncates = (
     return isTruncatingUtility(utility) && !allowedTokens.has(token);
   });
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-truncated-text" },
   rules: {
     "require-truncated-text": {
@@ -210,4 +210,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

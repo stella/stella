@@ -404,39 +404,103 @@ export const resolveDockerTarget = ({
 export type DockerTarget = InferOk<ReturnType<typeof resolveDockerTarget>>;
 
 export type DockerCommandArguments =
-  | readonly ["compose", ...string[]]
   | readonly ["info", ...string[]]
   | readonly ["ps", ...string[]]
   | readonly ["version", ...string[]]
   | readonly ["volume", "ls", ...string[]];
 
-const COMPOSE_VALUE_OPTIONS = new Set([
-  "--project-name",
-  "--file",
-  "--profile",
-]);
-const composeAction = (args: readonly string[]) => {
-  let index = 1;
-  while (COMPOSE_VALUE_OPTIONS.has(args.at(index) ?? "")) {
-    index += 2;
-  }
-  return args.at(index);
+export const SHARED_DOCKER_HEALTHY_SERVICES = [
+  "postgres",
+  "valkey",
+  "rustfs",
+  "gotenberg",
+] as const;
+export const SHARED_DOCKER_COMPLETED_SERVICES = ["rustfs-setup"] as const;
+export const SHARED_DOCKER_SERVICES = [
+  ...SHARED_DOCKER_HEALTHY_SERVICES,
+  ...SHARED_DOCKER_COMPLETED_SERVICES,
+] as const;
+type ComposeService = (typeof SHARED_DOCKER_SERVICES)[number];
+
+const PS_ACTIONS = {
+  services: ["ps", "--all", "--format", "json"],
+  postgres: ["ps", "-q", "postgres"],
+} as const;
+const COMPOSE_ACTIONS = {
+  up: ["up", "-d", "--build"],
+  down: ["down", "--remove-orphans"],
+  ...PS_ACTIONS,
+} as const;
+const logAction = (service: ComposeService) =>
+  ["logs", "--no-color", "--timestamps", "--tail", "1", service] as const;
+const allowedActions = [
+  ...Object.values(COMPOSE_ACTIONS),
+  ...SHARED_DOCKER_SERVICES.map(logAction),
+];
+type ComposeAction = (typeof allowedActions)[number];
+
+type ComposeOptions = {
+  dockerTarget: DockerTarget;
+  dockerProject: string;
+  composeFile: string;
 };
 
-const COMPOSE_ACTIONS = ["up", "down", "ps"] as const;
-export type DevComposeAction = (typeof COMPOSE_ACTIONS)[number];
+type ComposeCommandArguments = readonly [
+  "compose",
+  "--project-name",
+  string,
+  "--file",
+  string,
+  "--profile",
+  "dev",
+  ...ComposeAction,
+];
+
+const composeArguments = (
+  project: string,
+  file: string,
+  action: ComposeAction,
+): ComposeCommandArguments => [
+  "compose",
+  "--project-name",
+  project,
+  "--file",
+  file,
+  "--profile",
+  "dev",
+  ...action,
+];
+
+// Reconstruct the complete invocation from known actions. No extra flags,
+// alternate profiles or arbitrary service names are accepted at runtime.
+const composeAllowed = (args: readonly string[]) => {
+  const project = args.at(2);
+  const file = args.at(4);
+  if (
+    !project ||
+    !/^[a-z0-9][a-z0-9_-]*$/u.test(project) ||
+    !file ||
+    !path.isAbsolute(file)
+  ) {
+    return false;
+  }
+  return allowedActions.some((action) => {
+    const allowed = composeArguments(project, file, action);
+    return (
+      args.length === allowed.length &&
+      allowed.every((item, index) => args[index] === item)
+    );
+  });
+};
 
 const DOCKER_COMMAND_POLICY = {
-  compose: (args) => {
-    const action = composeAction(args);
-    return COMPOSE_ACTIONS.some((allowed) => allowed === action);
-  },
+  compose: composeAllowed,
   info: (_args) => true,
   ps: (_args) => true,
   version: (_args) => true,
   volume: (args) => args.at(1) === "ls",
 } satisfies Record<
-  DockerCommandArguments[0],
+  DockerCommandArguments[0] | "compose",
   (args: readonly string[]) => boolean
 >;
 
@@ -450,7 +514,9 @@ const assertDockerCommand = (args: readonly string[]) => {
   const valueOptions = new Set([
     "--format",
     "--filter",
-    ...COMPOSE_VALUE_OPTIONS,
+    "--project-name",
+    "--file",
+    "--profile",
   ]);
   let unsafeOption = false;
   for (let index = 1; index < args.length; index += 1) {
@@ -488,15 +554,23 @@ const assertDockerCommand = (args: readonly string[]) => {
     !DOCKER_COMMAND_POLICY[command](args) ||
     unsafeOption
   ) {
+    const invocation = command === "compose" ? args.slice(7) : [];
+    const action = invocation.at(0) ?? command;
+    let service: string | undefined;
+    if (action === "logs") {
+      service = invocation.at(5);
+    } else if (action === "ps" && invocation.at(1) === "-q") {
+      service = invocation.at(2);
+    }
     panic(
-      "Development Docker command is outside the pinned, mount-safe command policy.",
+      `Development Docker command is outside the pinned, mount-safe command policy. Action: ${action ?? "unknown"}${service ? `, service: ${service}` : ""}.`,
     );
   }
 };
 
-export const dockerCommand = (
+const pinnedDockerCommand = (
   target: DockerTarget,
-  args: DockerCommandArguments,
+  args: DockerCommandArguments | ComposeCommandArguments,
 ) => {
   assertDockerCommand(args);
   return {
@@ -504,6 +578,56 @@ export const dockerCommand = (
     env: target.env,
   };
 };
+
+export const dockerCommand = (
+  target: DockerTarget,
+  args: DockerCommandArguments,
+) => pinnedDockerCommand(target, args);
+
+const compose = (
+  { dockerTarget, dockerProject, composeFile }: ComposeOptions,
+  action: ComposeAction,
+) =>
+  pinnedDockerCommand(
+    dockerTarget,
+    composeArguments(dockerProject, composeFile, action),
+  );
+
+export const dockerCompose = {
+  up: (options: ComposeOptions) => compose(options, COMPOSE_ACTIONS.up),
+  down: (options: ComposeOptions) => compose(options, COMPOSE_ACTIONS.down),
+  ps: (options: ComposeOptions, view: keyof typeof PS_ACTIONS) =>
+    compose(options, PS_ACTIONS[view]),
+  logs: (options: ComposeOptions, service: ComposeService) =>
+    compose(options, logAction(service)),
+};
+
+const RUNNER_COMMANDS = {
+  engine: ["ps"],
+  info: ["info"],
+  portOwners: [
+    "ps",
+    "--format",
+    '{{.Names}}\t{{.Label "com.docker.compose.project"}}\t{{.Ports}}',
+  ],
+  projectOwners: [
+    "ps",
+    "--all",
+    "--format",
+    '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}',
+  ],
+  volumeProjects: [
+    "volume",
+    "ls",
+    "--format",
+    '{{.Label "com.docker.compose.project"}}',
+  ],
+} as const satisfies Record<string, DockerCommandArguments>;
+export type RunnerDockerCommand = keyof typeof RUNNER_COMMANDS;
+export const runnerDockerCommand = (
+  target: DockerTarget,
+  name: RunnerDockerCommand,
+) => dockerCommand(target, RUNNER_COMMANDS[name]);
 
 type ResolveDevDockerKeeperOptions = {
   target: Pick<DockerTarget, "host" | "env">;

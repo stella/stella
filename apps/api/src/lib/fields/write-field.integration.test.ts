@@ -10,6 +10,8 @@ import {
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { REVIEW_FLAG } from "@stll/api-contract";
+
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   auditLogs,
@@ -24,6 +26,7 @@ import {
 import type { CellMetadata } from "@/api/db/schema-validators";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { createWorkspaceTools } from "@/api/handlers/chat/tools/workspace-tools";
+import updateCellMetadata from "@/api/handlers/fields/cell-metadata/update";
 import upsertField from "@/api/handlers/fields/upsert";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -144,17 +147,17 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
-const safeDb = () =>
-  asTestRaw<SafeDb>(createSafeDb(db, [workspaceId], ids.orgA, userId()));
+const safeDb = (actor = userId()) =>
+  asTestRaw<SafeDb>(createSafeDb(db, [workspaceId], ids.orgA, actor));
 const scopedDb = () =>
   driverScopedDb(createScopedDb(db, [workspaceId], ids.orgA, userId()));
 // One recorder shape for every surface, bound the way a request binds it, so
 // the rows the surfaces write can be compared column for column.
-const recorder = () =>
+const recorder = (actor = userId()) =>
   createAuditRecorder({
     organizationId: ids.orgA,
     workspaceId,
-    userId: userId(),
+    userId: actor,
     request: new Request("https://example.test/fields"),
     server: null,
   });
@@ -177,7 +180,7 @@ const writeContentOverRest = async (
       user: { id: userId() },
       safeDb: safeDb(),
       audit: recorder(),
-      createAuditRecorder: recorder,
+      createAuditRecorder: () => recorder(),
       body: { entityId, propertyId, content },
     }),
   );
@@ -592,5 +595,121 @@ describe("writing a field value", () => {
     expect(
       (await cellState(restPropertyId)).metadata?.override,
     ).toBeUndefined();
+  });
+});
+
+type MetadataContext = Parameters<typeof updateCellMetadata.handler>[0];
+
+const patchCell = async (
+  actor: SafeId<"user">,
+  patch: Pick<
+    MetadataContext["body"],
+    "baseManualFlags" | "manualFlags" | "locked"
+  >,
+) => {
+  const result = await updateCellMetadata.handler(
+    createTestHandlerContext<MetadataContext>({
+      scopedDb: NO_DB,
+      workspaceId,
+      memberRole:
+        actor === ids.userAdmin ? editor : sessionMemberRole("member"),
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: actor },
+      safeDb: safeDb(actor),
+      audit: recorder(actor),
+      body: {
+        entityId,
+        propertyId: restPropertyId,
+        ...patch,
+      } satisfies MetadataContext["body"],
+    }),
+  );
+  expect(result).toEqual({ success: true });
+  return (await cellState(restPropertyId)).metadata;
+};
+
+describe("reviewing a cell", () => {
+  test("disjoint changes from the same empty base survive until each reviewer removes their flag", async () => {
+    const { IMPORTANT, FOLLOW_UP } = REVIEW_FLAG;
+    const first = await patchCell(ids.userAdmin, {
+      baseManualFlags: [],
+      manualFlags: [IMPORTANT],
+    });
+    expect(first?.manualFlags).toEqual([IMPORTANT]);
+    expect(first?.flagProvenance?.[IMPORTANT]?.addedBy).toBe(ids.userAdmin);
+
+    const both = await patchCell(ids.userA1, {
+      baseManualFlags: [],
+      manualFlags: [FOLLOW_UP],
+    });
+    expect(both?.manualFlags).toEqual([FOLLOW_UP, IMPORTANT]);
+    expect(both?.flagProvenance?.[IMPORTANT]).toEqual(
+      first?.flagProvenance?.[IMPORTANT],
+    );
+    expect(both?.flagProvenance?.[FOLLOW_UP]?.addedBy).toBe(ids.userA1);
+
+    const remaining = await patchCell(ids.userAdmin, {
+      baseManualFlags: [IMPORTANT],
+      manualFlags: [],
+    });
+    expect(remaining?.manualFlags).toEqual([FOLLOW_UP]);
+    expect(remaining?.flagProvenance).toEqual({
+      [FOLLOW_UP]:
+        both?.flagProvenance?.[FOLLOW_UP] ?? panic("Missing follow-up author"),
+    });
+
+    const empty = await patchCell(ids.userA1, {
+      baseManualFlags: [FOLLOW_UP],
+      manualFlags: [],
+    });
+    expect(empty).toBeUndefined();
+  });
+
+  test("adding and removing a flag restores the locked cell, and removing verification alone keeps the lock", async () => {
+    const { IMPORTANT, VERIFIED } = REVIEW_FLAG;
+    const verified = await patchCell(ids.userAdmin, {
+      baseManualFlags: [],
+      manualFlags: [VERIFIED],
+      locked: true,
+    });
+    expect(verified).toMatchObject({
+      manualFlags: [VERIFIED],
+      locked: true,
+      lockProvenance: { lockedBy: ids.userAdmin, reason: "explicit" },
+    });
+
+    const both = await patchCell(ids.userA1, {
+      baseManualFlags: [],
+      manualFlags: [IMPORTANT],
+    });
+    expect(both?.manualFlags).toEqual([IMPORTANT, VERIFIED]);
+    expect(both?.locked).toBe(true);
+    expect(both?.lockProvenance).toEqual(verified?.lockProvenance);
+
+    const restored = await patchCell(ids.userA1, {
+      baseManualFlags: [IMPORTANT],
+      manualFlags: [],
+    });
+    expect(restored).toEqual(verified);
+
+    const locked = await patchCell(ids.userAdmin, {
+      baseManualFlags: [VERIFIED],
+      manualFlags: [],
+    });
+    expect(locked).toEqual({
+      version: 1,
+      manualFlags: [],
+      flagProvenance: {},
+      locked: true,
+      lockProvenance:
+        verified?.lockProvenance ?? panic("Missing verification lock owner"),
+    });
+
+    const unlocked = await patchCell(ids.userAdmin, {
+      baseManualFlags: [],
+      manualFlags: [],
+      locked: false,
+    });
+    expect(unlocked).toBeUndefined();
   });
 });

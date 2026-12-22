@@ -396,6 +396,113 @@ describe("mark column flag metadata planning", () => {
     });
   });
 
+  test.each([...REVIEW_FLAGS])(
+    "undo of %s checks flag and lock owners independently",
+    (flag) => {
+      const target = createTarget("ent_same_time", "ver_same_time");
+      const lockProvenance = {
+        lockedBy: "another-reviewer",
+        lockedAt: ADDED_AT,
+        reason: "explicit" as const,
+      };
+      const plan = (addedBy: string, mode: "undo" | "clear") =>
+        buildColumnFlagMutation({
+          workspaceId: WORKSPACE_ID,
+          propertyId: PROPERTY_ID,
+          flag,
+          set: false,
+          ...(mode === "undo" && { onlyAddedAt: ADDED_AT }),
+          targets: [target],
+          existingRows: [
+            {
+              entityVersionId: target.entityVersionId,
+              metadata: {
+                version: 1,
+                manualFlags: [flag],
+                flagProvenance: { [flag]: { addedBy, addedAt: ADDED_AT } },
+                locked: true,
+                lockProvenance,
+              },
+            },
+          ],
+          userId: USER_ID,
+          addedAt: ADDED_AT,
+        });
+      expect(plan(lockProvenance.lockedBy, "undo")).toEqual({
+        auditEvents: [],
+        insertValues: [],
+        updatedCount: 0,
+      });
+      for (const change of [
+        plan(USER_ID, "undo"),
+        plan(lockProvenance.lockedBy, "clear"),
+      ]) {
+        expect(change.insertValues.at(0)?.metadata).toEqual({
+          version: 1,
+          manualFlags: [],
+          flagProvenance: {},
+          locked: true,
+          lockProvenance,
+        });
+      }
+    },
+  );
+
+  test("undo leaves unattributed marks, another reviewer's lock and manual edits untouched", () => {
+    const target = createTarget("ent_other", "ver_other");
+    const args = {
+      workspaceId: WORKSPACE_ID,
+      propertyId: PROPERTY_ID,
+      set: false,
+      targets: [target],
+      userId: USER_ID,
+      addedAt: ADDED_AT,
+    };
+    const untouched = { auditEvents: [], insertValues: [], updatedCount: 0 };
+    for (const provenance of [
+      {},
+      {
+        lockProvenance: {
+          lockedAt: ADDED_AT,
+          lockedBy: "other",
+          reason: "explicit" as const,
+        },
+      },
+      {
+        lockProvenance: {
+          lockedAt: ADDED_AT,
+          lockedBy: USER_ID,
+          reason: "manual-edit" as const,
+        },
+      },
+    ]) {
+      const existingRows = [
+        {
+          entityVersionId: target.entityVersionId,
+          metadata: {
+            version: 1 as const,
+            manualFlags: ["verified" as const],
+            locked: true,
+            ...provenance,
+          },
+        },
+      ];
+      const precise = { ...args, existingRows, onlyAddedAt: ADDED_AT };
+      expect(buildColumnFlagMutation({ ...precise, flag: "verified" })).toEqual(
+        untouched,
+      );
+      expect(buildColumnLockMutation(precise)).toEqual(untouched);
+      expect(
+        buildColumnLockMutation({ ...args, existingRows }).insertValues.at(0)
+          ?.metadata,
+      ).toEqual({
+        version: 1,
+        manualFlags: ["verified"],
+        flagProvenance: {},
+      });
+    }
+  });
+
   test("onlyAddedAt undo removes the flag and the auto-lock that op added", () => {
     const target = createTarget("ent_undo_op", "ver_undo_op");
     const mutation = buildColumnFlagMutation({

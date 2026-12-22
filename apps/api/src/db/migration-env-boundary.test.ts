@@ -32,9 +32,13 @@ const DATABASE_ENV_MODULES = ["env-db-load-gate.ts", "env-db-timeouts.ts"];
 /** Every top-level env module that validates its settings on evaluation. */
 const VALIDATING_ENV_MODULES = readdirSync(SRC)
   .filter((file) => /^env[\w-]*\.ts$/u.test(file) && !file.endsWith(".test.ts"))
-  .filter((file) =>
-    readFileSync(nodePath.join(SRC, file), "utf-8").includes("createEnv("),
-  )
+  .filter((file) => {
+    const content = readFileSync(nodePath.join(SRC, file), "utf-8");
+    return (
+      content.includes("createServerEnv(") ||
+      content.includes("createClientEnv(")
+    );
+  })
   .toSorted();
 
 const APPLICATION_ENV_MODULES = VALIDATING_ENV_MODULES.filter(

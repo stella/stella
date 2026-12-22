@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
+import { allOf } from "@/api/db/predicates";
 import {
   cellMetadata,
   desktopEditSessions,
@@ -175,12 +176,12 @@ const hasOpenDesktopEditSession = async ({
     .select({ id: desktopEditSessions.id })
     .from(desktopEditSessions)
     .where(
-      and(
+      allOf([
         eq(desktopEditSessions.entityId, entityId),
         eq(desktopEditSessions.propertyId, filePropertyId),
         eq(desktopEditSessions.workspaceId, workspaceId),
         ...liveDesktopEditSessionPredicates(now),
-      ),
+      ]),
     )
     .limit(1);
   return liveDesktopSessions.at(0) !== undefined;
@@ -222,6 +223,27 @@ export const hasOpenDocxEditSession = async ({
     .limit(1);
   return activeCollabRooms.at(0) !== undefined;
 };
+
+const FILE_PROPERTY_LOCK = {
+  "replace-current-file": "none",
+  "replace-current-file-from-version": "none",
+  "append-derived-file-from-version": "source",
+  "automatic-docx-edit": "update",
+  "linked-file-pull": "update",
+  "collaboration-room-publish": "update",
+  "pdf-signature": "update",
+} as const satisfies Record<
+  FileVersionWritePolicy["type"],
+  "none" | "source" | "update"
+>;
+
+const isAutomaticRoomPublication = (
+  writePolicy: FileVersionWritePolicy,
+  metadata: WriteFileVersionInput["versionMetadata"],
+) =>
+  writePolicy.type === "collaboration-room-publish" &&
+  (metadata === undefined ||
+    (metadata.label === undefined && metadata.description === undefined));
 
 type ComparisonReplayResult =
   | Extract<WriteFileVersionResult, { status: "replayed" }>
@@ -360,11 +382,7 @@ export const writeFileVersion = async ({
   afterWrite,
 }: WriteFileVersionInput): Promise<WriteFileVersionResult> => {
   await authorizeBufferWrite(authority, tx);
-  const locksFileProperty =
-    writePolicy.type === "automatic-docx-edit" ||
-    writePolicy.type === "linked-file-pull" ||
-    writePolicy.type === "collaboration-room-publish" ||
-    writePolicy.type === "pdf-signature";
+  const locksFileProperty = FILE_PROPERTY_LOCK[writePolicy.type] === "update";
   const lockedWorkspace = await lockFileVersionParents({
     tx,
     organizationId,
@@ -433,9 +451,7 @@ export const writeFileVersion = async ({
     }
   }
 
-  const targetsFileProperty =
-    locksFileProperty ||
-    writePolicy.type === "append-derived-file-from-version";
+  const targetsFileProperty = "filePropertyId" in writePolicy;
   if (
     lockedWorkspace === null ||
     !workspaceAcceptsWrites(lockedWorkspace.status)
@@ -532,6 +548,23 @@ export const writeFileVersion = async ({
       );
   if (targetsFileProperty && !fileField) {
     return { status: "target-file-not-found" };
+  }
+  // Two collaborators can leave the same room in succession. Compare the
+  // bytes under the entity lock, after checking the base and write policy.
+  // An explicitly labelled publication still records its requested metadata.
+  if (
+    isAutomaticRoomPublication(writePolicy, versionMetadata) &&
+    fileField?.content.type === "file" &&
+    fileField.content.sha256Hex === sha256Hex
+  ) {
+    return {
+      status: "replayed",
+      entityVersionId: currentVersionId,
+      fieldId: fileField.id,
+      filePropertyId: fileField.propertyId,
+      fileName: fileField.content.fileName,
+      versionNumber: fieldSourceVersion.versionNumber,
+    };
   }
   const systemFileProperty = fileField
     ? undefined

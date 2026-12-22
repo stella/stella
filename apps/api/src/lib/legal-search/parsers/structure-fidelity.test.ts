@@ -21,6 +21,66 @@ const sentenceCuts = (texts: readonly string[]): string[] =>
     .filter(({ rule }) => rule === STRUCTURE_FIDELITY_RULES.SENTENCE_CUT)
     .map(({ anchorId }) => anchorId);
 
+type StatedParagraph = Pick<ParagraphBlock, "number" | "role"> & {
+  text: string;
+};
+
+const statedCuts = (stated: readonly StatedParagraph[]): string[] =>
+  structureFidelityIn(
+    stated.map(({ text, ...rest }, index) => ({
+      id: `b${String(index)}`,
+      anchorId: `p-${String(index)}`,
+      type: "paragraph",
+      inlines: [{ type: "text", text }],
+      plainText: text,
+      ...rest,
+    })),
+  )
+    .filter(({ rule }) => rule === STRUCTURE_FIDELITY_RULES.SENTENCE_CUT)
+    .map(({ anchorId }) => anchorId);
+
+test("a sentence that goes on in the paragraph numbered next is still a cut sentence", () => {
+  // A source can number the items a sentence runs over, so a number excuses
+  // no cut, whatever letter or script the rest opens on.
+  for (const [text, rest] of [
+    [
+      "wpływające na decyzje polityczne (mające prawo zmian projektów),",
+      "słabe (pozbawione możliwości zmiany projektów).",
+    ],
+    [
+      "320 Der Antrag der Klägerin richtet sich allein gegen die Entscheidung der",
+      "321 Kommission und nicht gegen die Verordnung des Rates.",
+    ],
+    [
+      "320 Η προσφυγή στρέφεται αποκλειστικά κατά της αποφάσεως που εξέδωσε η",
+      "321 Επιτροπή και όχι κατά του κανονισμού του Συμβουλίου.",
+    ],
+  ] as const) {
+    expect(
+      statedCuts([
+        { text, number: 320 },
+        { text: rest, number: 321 },
+      ]),
+      text,
+    ).toEqual(["p-0"]);
+  }
+});
+
+test("a publisher's note that goes on in the next paragraph is still a cut sentence", () => {
+  expect(
+    statedCuts([
+      {
+        text: "The summary names the conditions the Court set out in recital 109",
+        role: "publisher-note",
+      },
+      {
+        text: "ii) and the exception the Court read into them in recital 112",
+        role: "publisher-note",
+      },
+    ]),
+  ).toEqual(["p-0"]);
+});
+
 test("a separator word between two labelled party lines is not a cut sentence", () => {
   expect(
     sentenceCuts([

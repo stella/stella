@@ -11,6 +11,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema } from "@/api/lib/custom-schema";
+import { singleDeletedRow } from "@/api/lib/db/single-deletion";
 import { LIMITS } from "@/api/lib/limits";
 
 // ── Schemas ─────────────────────────────────────────
@@ -154,38 +155,31 @@ export const deleteTemplateRecipeHandler = async ({
   organizationId,
   recipeId,
   recordAuditEvent,
-}: DeleteProps) => {
-  const existing = await scopedDb((tx) =>
-    tx.query.templateRecipes.findFirst({
-      where: { id: { eq: recipeId }, organizationId: { eq: organizationId } },
-      columns: { id: true, name: true },
-    }),
-  );
-
-  if (!existing) {
-    return status(404, { message: "Recipe not found" });
-  }
-
+}: DeleteProps) =>
   await scopedDb(async (tx) => {
-    await tx
-      .delete(templateRecipes)
-      .where(
-        and(
-          eq(templateRecipes.id, recipeId),
-          eq(templateRecipes.organizationId, organizationId),
-        ),
-      );
-
+    const removed = singleDeletedRow(
+      await tx
+        .delete(templateRecipes)
+        .where(
+          and(
+            eq(templateRecipes.id, recipeId),
+            eq(templateRecipes.organizationId, organizationId),
+          ),
+        )
+        .returning({ id: templateRecipes.id, name: templateRecipes.name }),
+      recipeId,
+    );
+    if (!removed) {
+      return status(404, { message: "Recipe not found" });
+    }
     await recordAuditEvent(tx, {
       action: AUDIT_ACTION.DELETE,
       resourceType: AUDIT_RESOURCE_TYPE.TEMPLATE,
-      resourceId: recipeId,
+      resourceId: removed.id,
       metadata: {
         kind: "template-recipe",
-        name: existing.name,
+        name: removed.name,
       },
     });
+    return {};
   });
-
-  return {};
-};

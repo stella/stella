@@ -119,19 +119,24 @@ export const refreshSanctionsSourcesTask: SchedulerTask = async ({
   const freshness = await readSanctionsFreshness({ db });
   // Scheduled jobs run inside the API process, so a list this process already
   // screens against gets the new edition's index here rather than on the next
-  // check's request path. Other replicas build theirs on their next check.
-  // One index at a time bounds the memory held while building.
+  // check's request path; other replicas start theirs on their next check.
+  // Waiting for each build in turn bounds the memory held while building.
   const prepareNextIndex = async (index: number): Promise<void> => {
     const source = freshness.at(index);
     if (source === undefined) {
       return;
     }
-    if (activated.has(source.source) && source.edition !== null) {
+    if (
+      activated.has(source.source) &&
+      source.edition !== null &&
+      source.lastSuccessfulVerifiedAt !== null
+    ) {
       signal.throwIfAborted();
       await sharedSanctionsIndexCache.refresh({
         db,
         source: source.source,
         edition: source.edition,
+        verifiedAt: source.lastSuccessfulVerifiedAt.toISOString(),
       });
     }
     await prepareNextIndex(index + 1);

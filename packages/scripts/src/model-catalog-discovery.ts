@@ -52,8 +52,12 @@ const MODEL_FAMILY_PARSERS = {
       : null;
   },
   google: (modelId) => {
+    // The initial Helium release has no version and precedes numbered releases.
+    if (modelId === "gemini-helium") {
+      return { family: "helium", generation: [0, 0] };
+    }
     const match =
-      /^gemini-(\d{1,3})(?:\.(\d{1,3}))?-(flash-lite|flash|pro|argon|carbon|hydrogen|neon)(?:-preview)?$/u.exec(
+      /^gemini-(\d{1,3})(?:\.(\d{1,3}))?-(flash-lite|flash|pro|argon|carbon|hydrogen|neon|helium)(?:-preview)?$/u.exec(
         modelId,
       );
     return match?.[3] !== undefined && match[1] !== undefined
@@ -67,8 +71,18 @@ const MODEL_FAMILY_PARSERS = {
       /^mistral-(large|medium|small)-(\d{1,2})(?:-(\d{1,2})(?:-\d{1,2})?)?$/u.exec(
         modelId,
       );
-    return match?.[1] !== undefined && match[2] !== undefined
-      ? { family: match[1], generation: parseGeneration(match[2], match[3]) }
+    if (match?.[1] !== undefined && match[2] !== undefined) {
+      return {
+        family: match[1],
+        generation: parseGeneration(match[2], match[3]),
+      };
+    }
+    // Generation-first tiers (mistral-5-flash).
+    const tiered = /^mistral-(\d{1,2})(?:-(\d{1,2}))?-(flash|nano)$/u.exec(
+      modelId,
+    );
+    return tiered?.[1] !== undefined && tiered[3] !== undefined
+      ? { family: tiered[3], generation: parseGeneration(tiered[1], tiered[2]) }
       : null;
   },
   openai: (modelId) => {

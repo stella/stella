@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // Timestamp cursor SQL must come from db-pagination's projection and boundary
 // helpers. Several list implementations repeated the PostgreSQL format
 // without the canonical UTC marker and rebuilt the re-anchor expression at
@@ -46,7 +46,7 @@ const textForLiteralNode = (node: unknown): string | null => {
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-inline-timestamp-cursor-sql" },
   rules: {
     "no-inline-timestamp-cursor-sql": {
@@ -101,4 +101,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

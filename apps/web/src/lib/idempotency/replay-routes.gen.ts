@@ -2,6 +2,14 @@
 import type { RequestReplayRoute } from "@stll/api-client";
 
 export const REPLAY_CAPABLE_ROUTES = [
+  {
+    method: "PATCH",
+    path: "/v1/docx-suggestions/:workspaceId/entity/:entityId/suggestion/:suggestionId/resolve",
+  },
+  {
+    method: "PATCH",
+    path: "/v1/docx-suggestions/:workspaceId/entity/:entityId/suggestion/:suggestionId/revert",
+  },
   { method: "POST", path: "/v1/case/matter-links/:workspaceId" },
   { method: "POST", path: "/v1/case/matter-links/:workspaceId/batch" },
   { method: "POST", path: "/v1/chat/browser-site-grants" },
@@ -12,8 +20,10 @@ export const REPLAY_CAPABLE_ROUTES = [
     path: "/v1/entities/:workspaceId/entity/:entityId/field/:fieldId/annotations",
   },
   { method: "POST", path: "/v1/entities/:workspaceId/folder-from-selection" },
+  { method: "POST", path: "/v1/flows" },
   { method: "POST", path: "/v1/invoices/:workspaceId/:invoiceId/corrections" },
   { method: "POST", path: "/v1/invoices/:workspaceId/:invoiceId/lines" },
+  { method: "POST", path: "/v1/invoices/:workspaceId/:invoiceId/payments" },
   { method: "POST", path: "/v1/legislation/matter-links/:workspaceId" },
   { method: "POST", path: "/v1/legislation/matter-links/:workspaceId/batch" },
   {
@@ -62,6 +72,10 @@ export const REPLAY_CAPABLE_ROUTES = [
   {
     method: "POST",
     path: "/v1/workspaces/:workspaceId/deadlines/:deadlineId/dismissals",
+  },
+  {
+    method: "POST",
+    path: "/v1/workspaces/:workspaceId/document-translations/runs",
   },
   {
     method: "POST",

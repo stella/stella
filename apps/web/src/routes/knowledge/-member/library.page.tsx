@@ -73,6 +73,7 @@ import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { BlockingForm } from "@/components/blocking-form";
 import {
   COLLECTION_SEARCH_FIELD_CLASS,
   CollectionMenuTriggerContent,
@@ -115,6 +116,10 @@ import {
   libraryKeys,
   libraryWorksOptions,
 } from "@/features/library/library-queries";
+import {
+  type EditionUploadInput,
+  useEditionUpload,
+} from "@/features/library/use-edition-upload";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -244,7 +249,7 @@ const CreateWorkDialog = ({
     authorsInput.trim().length > 0 ||
     primaryActEli.trim().length > 0;
 
-  const submit = () => {
+  const submit = async () => {
     const trimmedTitle = title.trim();
     if (trimmedTitle.length === 0 || createWorkMutation.isPending) {
       return;
@@ -253,7 +258,7 @@ const CreateWorkDialog = ({
       .split(",")
       .map((author) => author.trim())
       .filter((author) => author.length > 0);
-    createWorkMutation.mutate({
+    await createWorkMutation.mutateAsync({
       trimmedTitle,
       authors,
       trimmedJurisdiction: jurisdiction.trim(),
@@ -270,15 +275,12 @@ const CreateWorkDialog = ({
             {t("internalLibrary.createWorkManuallyHint")}
           </DialogDescription>
         </DialogHeader>
-        <Form
+        <BlockingForm
           density="compact"
           layout="stack"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submit();
-          }}
+          dirty={dirty}
+          onSubmit={submit}
         >
-          <DialogFormState dirty={dirty} />
           <DialogPanel>
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-1.5">
@@ -346,34 +348,25 @@ const CreateWorkDialog = ({
               {t("common.save")}
             </Button>
           </DialogFooter>
-        </Form>
+        </BlockingForm>
       </DialogPopup>
     </Dialog>
   );
 };
 
 const UploadEditionDialog = ({
-  work,
-  onClose,
+  upload,
   onUploaded,
 }: {
-  work: LibraryInspectorWork | null;
-  onClose: () => void;
+  upload: ReturnType<typeof useEditionUpload>;
   onUploaded: () => Promise<void>;
 }) => {
   const t = useTranslations();
-  const [editionLabel, setEditionLabel] = useState("");
-  const [sourceFile, setSourceFile] = useState<File | null>(null);
+  const { work, editionLabel = "", sourceFile = null } = upload.draft ?? {};
   const editionLabelInputId = useId();
   const fileLabelId = useId();
 
   const dirty = editionLabel.trim().length > 0 || sourceFile !== null;
-
-  const handleClose = () => {
-    setEditionLabel("");
-    setSourceFile(null);
-    onClose();
-  };
 
   const uploadEditionMutation = useResourceMutation({
     resource: {
@@ -381,15 +374,7 @@ const UploadEditionDialog = ({
       reason:
         "Uploads a library edition source file and invalidates organization-scoped libraryKeys in onSuccess.",
     },
-    mutationFn: async ({
-      workId,
-      trimmedLabel,
-      file,
-    }: {
-      workId: string;
-      trimmedLabel: string;
-      file: File;
-    }) => {
+    mutationFn: async ({ workId, trimmedLabel, file }: EditionUploadInput) => {
       await invokeCapability("library.editions.create", async (request) =>
         unwrapApiResponse(
           await api.library
@@ -406,7 +391,6 @@ const UploadEditionDialog = ({
       return trimmedLabel;
     },
     onSuccess: async (uploadedLabel) => {
-      handleClose();
       await onUploaded();
       stellaToast.success(uploadedLabel);
     },
@@ -415,29 +399,14 @@ const UploadEditionDialog = ({
     },
   });
 
-  const submit = () => {
-    if (!work || !sourceFile || uploadEditionMutation.isPending) {
-      return;
-    }
-    const trimmedLabel = editionLabel.trim();
-    if (trimmedLabel.length === 0) {
-      return;
-    }
-    uploadEditionMutation.mutate({
-      workId: work.id,
-      trimmedLabel,
-      file: sourceFile,
-    });
-  };
-
   return (
     <Dialog
       onOpenChange={(open) => {
         if (!open) {
-          handleClose();
+          upload.close();
         }
       }}
-      open={work !== null}
+      open={upload.draft !== null}
     >
       <DialogPopup>
         <DialogHeader>
@@ -449,7 +418,10 @@ const UploadEditionDialog = ({
           layout="stack"
           onSubmit={(event) => {
             event.preventDefault();
-            submit();
+            detached(
+              upload.submit(uploadEditionMutation.mutate),
+              "library.upload-edition",
+            );
           }}
         >
           <DialogFormState dirty={dirty} />
@@ -462,7 +434,9 @@ const UploadEditionDialog = ({
                 <Input
                   id={editionLabelInputId}
                   maxLength={LIBRARY_EDITION_LABEL_MAX_LENGTH}
-                  onChange={(event) => setEditionLabel(event.target.value)}
+                  onChange={(event) =>
+                    upload.edit({ editionLabel: event.target.value })
+                  }
                   placeholder={t("internalLibrary.editionLabelPlaceholder")}
                   required
                   value={editionLabel}
@@ -478,7 +452,7 @@ const UploadEditionDialog = ({
                   chooseLabel={t("common.chooseFile")}
                   emptyLabel={t("common.noFileChosen")}
                   file={sourceFile}
-                  onFileChange={setSourceFile}
+                  onFileChange={(file) => upload.edit({ sourceFile: file })}
                 />
               </div>
             </div>
@@ -489,7 +463,7 @@ const UploadEditionDialog = ({
             </DialogClose>
             <Button
               disabled={
-                uploadEditionMutation.isPending ||
+                upload.pending ||
                 editionLabel.trim().length === 0 ||
                 sourceFile === null
               }
@@ -1630,9 +1604,7 @@ const MemberLibraryPage = () => {
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [uploadTarget, setUploadTarget] = useState<LibraryInspectorWork | null>(
-    null,
-  );
+  const editionUpload = useEditionUpload();
   const [deleteTarget, setDeleteTarget] = useState<LibraryInspectorWork | null>(
     null,
   );
@@ -1840,7 +1812,7 @@ const MemberLibraryPage = () => {
               }}
               onSelectInspect={(workId) => setSelectedWorkId(workId)}
               onToggleCollection={handleToggleWorkCollection}
-              onUploadEdition={(work) => setUploadTarget(work)}
+              onUploadEdition={editionUpload.open}
               selectedWorkId={selectedWorkId}
               showJurisdiction={jurisdictions.length > 1}
               worksView={worksView}
@@ -1855,7 +1827,7 @@ const MemberLibraryPage = () => {
             isUpdatingCollections={isUpdatingCollections}
             onClose={() => setSelectedWorkId(null)}
             onToggleCollection={handleToggleWorkCollection}
-            onUploadEdition={(work) => setUploadTarget(work)}
+            onUploadEdition={editionUpload.open}
             showJurisdiction={jurisdictions.length > 1}
             work={selectedWork}
           />
@@ -1887,11 +1859,7 @@ const MemberLibraryPage = () => {
         open={createOpen}
       />
 
-      <UploadEditionDialog
-        onClose={() => setUploadTarget(null)}
-        onUploaded={invalidate}
-        work={uploadTarget}
-      />
+      <UploadEditionDialog onUploaded={invalidate} upload={editionUpload} />
 
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}

@@ -89,6 +89,7 @@ import { operatorRoute } from "@/api/handlers/operator/routes";
 import { organizationSettingsRoute } from "@/api/handlers/organization-settings/routes";
 import { organizationsRoute } from "@/api/handlers/organizations/routes";
 import { outboundActionsRoute } from "@/api/handlers/outbound-actions/routes";
+import { pinSyncRoute } from "@/api/handlers/pin-sync/routes";
 import { playbooksRoute } from "@/api/handlers/playbooks/routes";
 import { playbookRunsRoute } from "@/api/handlers/playbooks/run-route";
 import { propertiesRoute } from "@/api/handlers/properties/routes";
@@ -387,6 +388,7 @@ export const apiRoutes = mount([
     },
   ),
   desktopPresenceRoute,
+  pinSyncRoute,
   desktopFeatureAccessRoute,
   desktopTimeEntriesRoute,
   desktopDictationRoute,

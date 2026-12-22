@@ -46,7 +46,7 @@ type RenderPolicyOptions = {
   locale: keyof typeof catalogs;
 };
 const renderPolicy = async ({ role, locale }: RenderPolicyOptions) => {
-  const { TimePolicyForm } = await import("./time-policy-card");
+  const { TimePolicySession } = await import("./time-policy-card");
   const { authClient } = await import("@/lib/auth-client");
   const canEdit = authClient.organization.checkRolePermission({
     role,
@@ -58,7 +58,11 @@ const renderPolicy = async ({ role, locale }: RenderPolicyOptions) => {
       <IntlProvider locale={locale} messages={catalogs[locale]} timeZone="UTC">
         <FormattingProvider locale={locale} timeZone="UTC">
           <AuthenticatedUserProvider user={USER}>
-            <TimePolicyForm settings={SETTINGS} canEdit={canEdit} />
+            <TimePolicySession
+              settings={SETTINGS}
+              updatedAt={1}
+              canEdit={canEdit}
+            />
           </AuthenticatedUserProvider>
         </FormattingProvider>
       </IntlProvider>

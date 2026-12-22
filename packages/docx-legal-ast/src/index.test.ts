@@ -156,3 +156,37 @@ describe("inferImplicitLegalHeadingLevel", () => {
     expect(isLegalProvisionHeadingText("§ 2 odst. 3, § 6 odst. 2")).toBe(false);
   });
 });
+
+test("a hyperlink retains the displayed result of a field in reading order", () => {
+  const paragraph: FolioParagraph = {
+    type: "paragraph",
+    content: [
+      {
+        type: "hyperlink",
+        href: "https://example.org/contents",
+        children: [
+          { type: "run", content: [{ type: "text", text: "Introduction " }] },
+          {
+            type: "complexField",
+            instruction: "PAGEREF intro",
+            fieldType: "PAGEREF",
+            fieldCode: [],
+            fieldResult: [
+              { type: "run", content: [{ type: "text", text: "12" }] },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  expect(extractDocxParagraphInlines(paragraph, [], new Map())).toEqual([
+    {
+      type: "link",
+      href: "https://example.org/contents",
+      children: [
+        { type: "text", text: "Introduction " },
+        { type: "text", text: "12" },
+      ],
+    },
+  ]);
+});

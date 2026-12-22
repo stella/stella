@@ -39,24 +39,26 @@ const standInResponse = ({ fault, mime }: StandInResponseOptions): Response => {
     case "challenge-body":
       return new Response(
         '<html><body><script src="/_Incapsula_Resource"></script></body></html>',
-        { headers },
+        { headers: [...headers] },
       );
     case "challenge-header":
       headers.set("CF-Mitigated", "challenge");
-      return new Response(null, { headers });
+      return new Response(null, { headers: [...headers] });
     case "retry-after-empty":
       headers.set("Retry-After", "60");
-      return new Response(null, { headers });
+      return new Response(null, { headers: [...headers] });
     case "empty-shell":
-      return new Response("<html><body></body></html>", { headers });
+      return new Response("<html><body></body></html>", {
+        headers: [...headers],
+      });
     case "truncated-json":
       headers.set("content-type", "application/json");
-      return new Response('{"items":[', { headers });
+      return new Response('{"items":[', { headers: [...headers] });
     case "unavailable":
       return new Response(
         "<html><body><h1>Przerwa techniczna</h1></body></html>",
         {
-          headers,
+          headers: [...headers],
         },
       );
     default:

@@ -26,7 +26,6 @@ const TRIGGERS_NOT_INSTALLED_IN_TESTS = [
   "case_law_decisions.case_law_decisions_legacy_corpus_mirror_settle",
   "case_law_decisions.case_law_decisions_legacy_redaction_fence",
   "case_law_decisions.case_law_decisions_projection_epoch_monotonic",
-  "case_law_index_jobs.case_law_index_jobs_legacy_redaction_tombstone",
   "case_law_search_documents.case_law_search_documents_clear_preview_generation",
   "case_law_search_documents.case_law_search_documents_redaction_fence",
   "case_law_sources.case_law_sources_descriptor_shape",
@@ -48,7 +47,6 @@ const TRIGGERS_NOT_INSTALLED_IN_TESTS = [
   "properties.properties_derive_kinds",
   "search_documents.search_documents_clear_preview_generation",
   "workspace_search_documents.workspace_search_documents_clear_preview_generation",
-  "workspaces.stella_delete_source_matter_memories",
 ] as const;
 
 const NAME = String.raw`"?(\w+)"?`;

@@ -49,6 +49,7 @@ import type {
 import type { Position } from "@/api/lib/workflow/playbook-positions";
 import {
   canonicalRulesInput,
+  gradingGuidance,
   isTierStandard,
 } from "@/api/lib/workflow/position-runtime";
 
@@ -78,14 +79,19 @@ const comparisonKey = ({ positionId }: CarryOverFinding): string => positionId;
  *
  * Tier rules are compared on their inputs rather than on `computeRulesHash`:
  * that hash decides when to re-derive a question, and a change to derivation
- * must not reopen a lawyer's decision. A reference or extract position compares
- * by kind alone, because a finding's citations already cover what it read.
+ * must not reopen a lawyer's decision. Citations identify the evidence but
+ * cannot tell us whether the instructions for interpreting it changed.
  */
 const positionStandard = (position: Position): string => {
-  if (isTierStandard(position)) {
-    return stableStringify(canonicalRulesInput(position));
+  if (position.mode === "extract") {
+    return position.mode;
   }
-  return position.mode === "graded" ? position.standard.source : position.mode;
+  return stableStringify({
+    standard: isTierStandard(position)
+      ? canonicalRulesInput(position)
+      : { source: position.standard.source, issue: position.issue },
+    guidance: gradingGuidance(position),
+  });
 };
 
 const positionsById = (

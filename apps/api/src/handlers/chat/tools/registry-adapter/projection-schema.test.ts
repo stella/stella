@@ -80,6 +80,7 @@ describe("projectForChat", () => {
     dehydratedEntityRefs: new Map(),
     resolvedEntityParams: {},
     resolvedMatterParams: {},
+    inputTargets: [],
   });
 
   type ProjectArgs = {

@@ -8,11 +8,9 @@
 
 import { panic } from "better-result";
 
-import type { SafeId } from "@/api/lib/branded-types";
-
-export type DrainMemoryLifecyclePhaseOptions<TRow> = {
+export type DrainMemoryLifecyclePhaseOptions<TSelected, TRow> = {
   /** Rows still matching the phase predicate, capped at `batchSize`. */
-  selectBatch: () => Promise<readonly { id: SafeId<"aiMemory"> }[]>;
+  selectBatch: () => Promise<readonly TSelected[]>;
   /** Maximum rows one batch may select. */
   batchSize: number;
   /**
@@ -22,9 +20,7 @@ export type DrainMemoryLifecyclePhaseOptions<TRow> = {
   maxBatches: number;
   signal: AbortSignal;
   /** Applies the phase transition, returning the rows it actually changed. */
-  transitionBatch: (
-    ids: readonly SafeId<"aiMemory">[],
-  ) => Promise<readonly TRow[]>;
+  transitionBatch: (batch: readonly TSelected[]) => Promise<readonly TRow[]>;
 };
 
 /**
@@ -48,13 +44,13 @@ export type DrainMemoryLifecyclePhaseOptions<TRow> = {
  *
  * Returns the number of rows actually transitioned.
  */
-export const drainMemoryLifecyclePhase = async <TRow>({
+export const drainMemoryLifecyclePhase = async <TSelected, TRow>({
   batchSize,
   maxBatches,
   selectBatch,
   signal,
   transitionBatch,
-}: DrainMemoryLifecyclePhaseOptions<TRow>): Promise<number> => {
+}: DrainMemoryLifecyclePhaseOptions<TSelected, TRow>): Promise<number> => {
   if (signal.aborted) {
     panic("SchedulerAborted");
   }
@@ -67,7 +63,7 @@ export const drainMemoryLifecyclePhase = async <TRow>({
     return 0;
   }
 
-  const transitioned = await transitionBatch(batch.map(({ id }) => id));
+  const transitioned = await transitionBatch(batch);
   // An empty transition means the predicates disagree (or a concurrent run
   // won the rows); either way, recursing would re-select the same batch.
   if (transitioned.length === 0 || batch.length < batchSize) {

@@ -14,6 +14,7 @@ import { panic } from "better-result";
 import * as slimdom from "slimdom";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import type { ZipArchive } from "@stll/docx-core/zip";
 import {
   parseBlockTree,
@@ -661,8 +662,9 @@ const collectContainerStructure = ({
 
     const paragraph = paragraphs[i];
     if (paragraph) {
-      warnings.push(
-        ...collectParagraphWarnings({
+      pushEach(
+        warnings,
+        collectParagraphWarnings({
           loops: activeArrays,
           paragraphIndex: authoredIndices[i] ?? i,
           text: paragraphOwnText(paragraph),
@@ -1168,8 +1170,8 @@ const mergeAnalysis = (
     primary.fieldMarkers.set(paragraph, markers);
   }
   mergeClauseSlotScopes(primary.clauseSlotScopes, secondary.clauseSlotScopes);
-  primary.errors.push(...secondary.errors);
-  primary.warnings.push(...secondary.warnings);
+  pushEach(primary.errors, secondary.errors);
+  pushEach(primary.warnings, secondary.warnings);
   for (const [alias, paths] of secondary.loopAliases) {
     for (const path of paths) {
       recordLoopAlias(primary.loopAliases, alias, path);
@@ -1217,6 +1219,7 @@ const mergeAnalysis = (
  */
 const analyzeHeadersAndFooters = async (
   zip: ZipArchive,
+  mainDocument: slimdom.Document,
   slots: Map<string, ClauseSlot>,
 ): Promise<AnalysisResult> => {
   const result: AnalysisResult = {
@@ -1234,7 +1237,7 @@ const analyzeHeadersAndFooters = async (
 
   // Sort entries alphabetically to match the order used by
   // extractText (which assigns globally sequential indices).
-  const entries = templateContentPartPaths(zip.paths()).filter(
+  const entries = (await templateContentPartPaths(zip, mainDocument)).filter(
     (path) => path !== MAIN_DOCUMENT_PART_PATH,
   );
 
@@ -1332,7 +1335,7 @@ export const discoverTemplate = async (
 
   // Headers and footers are merged after the clauses, but the clause slots
   // they hold place clause bodies too.
-  const hfAnalysis = await analyzeHeadersAndFooters(zip, slots);
+  const hfAnalysis = await analyzeHeadersAndFooters(zip, doc, slots);
   const slotScopes = new Map(primary.clauseSlotScopes);
   mergeClauseSlotScopes(slotScopes, hfAnalysis.clauseSlotScopes);
 

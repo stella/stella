@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -6,6 +6,8 @@ import {
   isAstNode,
   isIdentifier,
   memberPropertyName,
+  resolveImportedExpressionForEnforcement,
+  type ScopeContext,
   staticStringValue,
 } from "./utils.ts";
 
@@ -558,9 +560,10 @@ const expressionHelper = (node: AstNode, name: string) => {
 };
 
 // `...items.map((item) => and(...))` stands for each mapped predicate.
-const mappedOperand = (operand: AstNode): AstNode => {
-  const spread =
-    operand.type === "SpreadElement" && isAstNode(operand.argument)
+const mappedOperand = (operand: AstNode, arrayInput: boolean): AstNode => {
+  const spread = arrayInput
+    ? operand
+    : operand.type === "SpreadElement" && isAstNode(operand.argument)
       ? operand.argument
       : null;
   const callback =
@@ -578,18 +581,31 @@ const mappedOperand = (operand: AstNode): AstNode => {
 // key)`, `inArray(table.col, keys)`, and `and` / `or` of those. Every existing
 // row it names stays locked whatever happens to its state, so no other row can
 // move into it after the lock.
-const isKeyShaped = (scope: AstNode, node: AstNode, table: string): boolean => {
+const isKeyShaped = (
+  {
+    context,
+    scope,
+    table,
+  }: { context: ScopeContext; scope: AstNode; table: string },
+  node: AstNode,
+): boolean => {
   if (node.type !== "CallExpression" || !isIdentifier(node.callee)) {
     return false;
   }
   const operator = node.callee.name;
-  if (operator === "and" || operator === "or") {
-    const operands = argumentsOf(node).filter(isAstNode).map(mappedOperand);
+  const binding = resolveImportedExpressionForEnforcement(context, node.callee);
+  const arrayInput =
+    binding?.source === "@/api/db/predicates" &&
+    (binding.imported === "anyOf" || binding.imported === "allOf");
+  if (operator === "and" || operator === "or" || arrayInput) {
+    const operands = argumentsOf(node)
+      .filter(isAstNode)
+      .map((operand) => mappedOperand(operand, arrayInput));
     return (
       operands.length > 0 &&
       operands.every((operand) =>
         conjunctsOf(scope, operand).every((part) =>
-          isKeyShaped(scope, part, table),
+          isKeyShaped({ context, scope, table }, part),
         ),
       )
     );
@@ -600,7 +616,7 @@ const isKeyShaped = (scope: AstNode, node: AstNode, table: string): boolean => {
     return (
       helper !== null &&
       isAstNode(helper.body) &&
-      isKeyShaped(helper, helper.body, table)
+      isKeyShaped({ context, scope: helper, table }, helper.body)
     );
   }
   const [column, value] = argumentsOf(node);
@@ -742,7 +758,7 @@ const isLockedWhere = (where: AstNode | null, names: ReadonlySet<string>) => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -883,8 +899,10 @@ export default eslintCompatPlugin({
               lockConjuncts.length > 0 &&
               lockConjuncts.every(
                 (node) =>
-                  isKeyShaped(lock.owner, node, lock.table) &&
-                  writeConjuncts.has(normalized(text(node))),
+                  isKeyShaped(
+                    { context, scope: lock.owner, table: lock.table },
+                    node,
+                  ) && writeConjuncts.has(normalized(text(node))),
               );
             // One row by primary key: the lock read exactly that row.
             const keepsRowKey = lockPins.some(
@@ -956,4 +974,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

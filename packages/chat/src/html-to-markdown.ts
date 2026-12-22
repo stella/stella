@@ -1,3 +1,5 @@
+import * as v from "valibot";
+
 import { load } from "@stll/html";
 import { isTag, isText } from "@stll/html/nodes";
 import type { AnyNode, Element } from "@stll/html/nodes";
@@ -205,14 +207,115 @@ const renderMixed = (nodes: AnyNode[]): string => {
 
 const renderListItem = (li: Element): string => renderMixed(li.children).trim();
 
+// CommonMark caps an ordered list's start number at nine digits.
+const MAX_ORDERED_LIST_START = 999_999_999;
+const ORDERED_LIST_START = v.pipe(
+  v.string(),
+  v.trim(),
+  v.digits(),
+  v.toNumber(),
+  v.maxValue(MAX_ORDERED_LIST_START),
+);
+
+/** Where an `<ol>` starts counting: its `start` attribute, else 1. */
+const orderedListStart = (el: Element): number => {
+  const start = v.safeParse(ORDERED_LIST_START, el.attribs["start"]);
+  return start.success ? start.output : 1;
+};
+
+/** `<ol type>` numbering styles other than decimal. */
+const LETTER_TYPES: Readonly<Record<string, { case: "lower" | "upper" }>> = {
+  a: { case: "lower" },
+  A: { case: "upper" },
+};
+const ROMAN_TYPES: Readonly<Record<string, { case: "lower" | "upper" }>> = {
+  i: { case: "lower" },
+  I: { case: "upper" },
+};
+
+/** 1 → a, 26 → z, 27 → aa, as browsers count `type="a"`. */
+const letterLabel = (n: number): string => {
+  let label = "";
+  for (let rest = n; rest > 0; rest = Math.floor((rest - 1) / 26)) {
+    label = String.fromCodePoint(97 + ((rest - 1) % 26)) + label;
+  }
+  return label;
+};
+
+const ROMAN_DIGITS = [
+  [1000, "m"],
+  [900, "cm"],
+  [500, "d"],
+  [400, "cd"],
+  [100, "c"],
+  [90, "xc"],
+  [50, "l"],
+  [40, "xl"],
+  [10, "x"],
+  [9, "ix"],
+  [5, "v"],
+  [4, "iv"],
+  [1, "i"],
+] as const;
+
+/** Roman numerals stop at 3999; browsers count on in decimal past it. */
+const MAX_ROMAN = 3999;
+
+const romanLabel = (n: number): string => {
+  let label = "";
+  let rest = n;
+  for (const [value, digits] of ROMAN_DIGITS) {
+    for (; rest >= value; rest -= value) {
+      label += digits;
+    }
+  }
+  return label;
+};
+
+/**
+ * The item label an `<ol type>` asks for, or null for decimal numbering.
+ * Markdown numbers ordered lists only in decimal, so lettered and Roman
+ * lists keep their labels as text in a bullet list.
+ */
+const orderedListLabel = (el: Element, n: number): string | null => {
+  const type = el.attribs["type"]?.trim() ?? "";
+  const letters = LETTER_TYPES[type];
+  const roman = ROMAN_TYPES[type];
+  let label: string | null = null;
+  if (letters !== undefined && n >= 1) {
+    label = letterLabel(n);
+  } else if (roman !== undefined && n >= 1 && n <= MAX_ROMAN) {
+    label = romanLabel(n);
+  }
+  const style = letters ?? roman;
+  if (label === null || style === undefined) {
+    return null;
+  }
+  return style.case === "upper" ? label.toUpperCase() : label;
+};
+
+const listMarker = (
+  el: Element,
+  n: number,
+): { marker: string; indent: string } => {
+  const label = orderedListLabel(el, n);
+  if (label !== null) {
+    return { marker: `- ${label}. `, indent: "  " };
+  }
+  const marker = `${n}. `;
+  return { marker, indent: " ".repeat(marker.length) };
+};
+
 const renderList = (el: Element, ordered: boolean): string => {
   const items = el.children.filter(
     (c): c is Element => isTag(c) && tagNameOf(c) === "li",
   );
+  const start = ordered ? orderedListStart(el) : 1;
   return items
     .map((li, index) => {
-      const marker = ordered ? `${index + 1}. ` : "- ";
-      const indent = " ".repeat(marker.length);
+      const { marker, indent } = ordered
+        ? listMarker(el, start + index)
+        : { marker: "- ", indent: "  " };
       const content = renderListItem(li);
       return marker + content.replace(/\n/g, () => `\n${indent}`);
     })
@@ -233,7 +336,9 @@ const collectTableRows = (parent: Element): string[][] => {
     }
     const tag = tagNameOf(child);
     if (tag === "thead" || tag === "tbody" || tag === "tfoot") {
-      rows.push(...collectTableRows(child));
+      for (const row of collectTableRows(child)) {
+        rows.push(row);
+      }
       continue;
     }
     if (tag !== "tr") {
@@ -265,7 +370,10 @@ const renderTable = (el: Element): string => {
   if (rows.length === 0) {
     return "";
   }
-  const colCount = Math.max(...rows.map((r) => r.length));
+  let colCount = -Infinity;
+  for (const row of rows) {
+    colCount = Math.max(colCount, row.length);
+  }
   const padded = rows.map((row) => {
     const copy = Array.from(row);
     while (copy.length < colCount) {

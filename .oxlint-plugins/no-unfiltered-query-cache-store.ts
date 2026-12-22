@@ -2,7 +2,7 @@
 // cache event in the application, causing redundant snapshot reads and renders.
 // Filter by query key with subscribeQueryCacheKey() or inspect event.query.
 
-import { type Context, eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
+import type { Context, ESTree, Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -96,7 +96,7 @@ const enforcesCall = (context: Context, node: ESTree.CallExpression) => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -130,4 +130,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

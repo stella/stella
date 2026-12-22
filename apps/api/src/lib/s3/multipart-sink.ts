@@ -57,22 +57,27 @@ export const createMultipartSink = ({
   let uploadId: string | null = null;
   let chunks: Uint8Array[] = [];
   let bufferedBytes = 0;
-  let status: "open" | "closed" = "open";
+  let status: "open" | "writing" | "closed" = "open";
   const parts: CompletedPart[] = [];
   const flush = async () => {
     const partNumber = parts.length + 1;
-    uploadId ??= await start();
     const data = Buffer.concat(chunks, bufferedBytes);
-    const etag = await sendPart({ uploadId, partNumber, data });
-    parts.push({ PartNumber: partNumber, ETag: etag });
     chunks = [];
     bufferedBytes = 0;
+    const id = uploadId ?? (await start());
+    uploadId = id;
+    const etag = await sendPart({ uploadId: id, partNumber, data });
+    parts.push({ PartNumber: partNumber, ETag: etag });
   };
   return {
     write: async (chunk: Uint8Array): Promise<void> => {
+      if (status === "writing") {
+        panic("Await the current multipart write before writing again");
+      }
       if (status !== "open") {
         panic("Cannot write to a completed multipart upload");
       }
+      status = "writing";
       for (let offset = 0; offset < chunk.byteLength;) {
         const length = Math.min(
           partBytes - bufferedBytes,
@@ -86,8 +91,12 @@ export const createMultipartSink = ({
           await flush();
         }
       }
+      status = "open";
     },
     end: async (): Promise<void> => {
+      if (status === "writing") {
+        panic("Await the current multipart write before completing");
+      }
       if (status !== "open") {
         panic("Cannot complete a multipart upload twice");
       }

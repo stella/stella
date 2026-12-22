@@ -44,6 +44,7 @@ const { openChatThreadDomPage } =
   await import("@/components/chat/chat-thread-dom-page");
 const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
+const { useChatDraftStore } = await import("@/lib/chat-draft-store");
 const { chatKeys } = await import("@/features/chat/chat-query-contract");
 const { useChatEditor } = await import("@/components/chat-editor-provider");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
@@ -63,6 +64,7 @@ afterEach(async () => {
   mock.restore();
   await act(async () => cleanup());
   routeRequest = undefined;
+  useChatDraftStore.setState({ draftsByThreadKey: {} });
   __resetChatRequestStateForTests();
 });
 afterAll(async () => {
@@ -191,7 +193,13 @@ const beforeIdOf = (body: string): string | null => {
   return typeof beforeId === "string" ? beforeId : null;
 };
 
-const serve = ({ waiting }: { waiting: boolean }) => {
+const serve = ({
+  waiting,
+  readGate,
+}: {
+  waiting: boolean;
+  readGate?: Promise<void>;
+}) => {
   const state: Server = {
     hold: null,
     order: [FIRST, SECOND, THIRD],
@@ -291,6 +299,7 @@ const serve = ({ waiting }: { waiting: boolean }) => {
     };
     // The message whole, as Edit reads it before removing it.
     if (method === "GET") {
+      await readGate;
       return Response.json({ message, revision: 0 });
     }
     if (method === "DELETE") {
@@ -547,6 +556,26 @@ test("Move, Remove and Edit change the server's queue, and Edit hands the messag
   // Each removal names the revision the page read, so one edited since stays.
   expect(server.removedRevisions).toEqual(["0", "0"]);
   expect(server.unexpected).toEqual([]);
+});
+
+test("Edit leaves the message queued when the composer closes during the read", async () => {
+  const gate = Promise.withResolvers<undefined>();
+  const server = serve({ waiting: false, readGate: gate.promise });
+  const shown = spyOn(stellaToast, "info").mockReturnValue("notice");
+  const { page, view } = await openPage();
+
+  await chooseAction(view, textOf(FIRST), messages.common.edit);
+  await waitFor(() => {
+    expect(server.requests).toEqual([`GET ${QUEUE_PATH}/${FIRST}`]);
+  });
+  page.view.unmount();
+  gate.resolve(undefined);
+
+  await waitFor(() => {
+    expect(shown).toHaveBeenCalledWith(messages.chat.queue.editNeedsComposer);
+  });
+  expect(server.requests).toEqual([`GET ${QUEUE_PATH}/${FIRST}`]);
+  expect(server.order).toEqual([FIRST, SECOND, THIRD]);
 });
 
 test("Edit with no composer of the chat on screen leaves the message queued", async () => {

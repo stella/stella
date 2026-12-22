@@ -15,7 +15,6 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { panic } from "better-result";
-import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { Temporal } from "@stll/time";
@@ -27,6 +26,7 @@ import {
 } from "@stll/ui/breadcrumb";
 import { Button } from "@stll/ui/button";
 import {
+  useDebouncedCallback,
   useExternalSyncEffect,
   useLatestCallback,
   useMountEffect,
@@ -1328,120 +1328,116 @@ export const FilesystemRow = ({
       return undefined;
     }
     const cleanup = combine(
-      ...(!isEditing
-        ? [
-            draggable({
-              element: el,
-              getInitialData: () => {
-                const sel = getCurrentSelectedIds();
-                const isMulti = sel.size > 1 && sel.has(node.entityId);
-                // When the dragged item is part of a multi-selection,
-                // include all selected entity IDs in the drag data.
-                const entityIds = isMulti ? [...sel] : [node.entityId];
-                // Include metadata for each entity so drop targets
-                // (e.g. the chat panel) can create mentions for all.
-                const entities = isMulti
-                  ? getCurrentSelectedEntities(sel).map((e) => ({
-                      entityId: e.entityId,
-                      name: getEntityName(e),
-                      kind: e.kind,
-                      mimeType: getFirstFile(e)?.mimeType ?? null,
-                      parentId: e.parentId ?? null,
-                      ancestorIds: getCurrentAncestorIds(e.entityId),
-                    }))
-                  : [
-                      {
-                        entityId: node.entityId,
-                        name,
-                        kind: node.kind,
-                        mimeType: file?.mimeType ?? null,
-                        parentId: node.parentId ?? null,
-                        ancestorIds: getCurrentAncestorIds(node.entityId),
-                      },
-                    ];
-                return withDragAnnouncementData(
-                  {
-                    type: ENTITY_DRAG_TYPE,
-                    entityId: node.entityId,
-                    entityIds,
-                    entities,
-                    parentId: node.parentId ?? null,
-                    name,
-                    kind: node.kind,
-                    mimeType: file?.mimeType ?? null,
-                  },
-                  isMulti
-                    ? t("common.dragAndDrop.selectedItems", {
-                        count: entityIds.length,
-                      })
-                    : name,
-                  entityIds.length,
-                );
-              },
-              onGenerateDragPreview: ({ nativeSetDragImage }) => {
-                setCustomNativeDragPreview({
-                  nativeSetDragImage,
-                  render: ({ container }) => {
-                    const sel = getCurrentSelectedIds();
-                    if (sel.size > 1 && sel.has(node.entityId)) {
-                      const items = getCurrentSelectedDragItems(sel);
-                      return renderMultiDragPreview(container, items);
-                    }
-                    return renderDragPreview(container, {
+      !isEditing
+        ? draggable({
+            element: el,
+            getInitialData: () => {
+              const sel = getCurrentSelectedIds();
+              const isMulti = sel.size > 1 && sel.has(node.entityId);
+              // When the dragged item is part of a multi-selection,
+              // include all selected entity IDs in the drag data.
+              const entityIds = isMulti ? [...sel] : [node.entityId];
+              // Include metadata for each entity so drop targets
+              // (e.g. the chat panel) can create mentions for all.
+              const entities = isMulti
+                ? getCurrentSelectedEntities(sel).map((e) => ({
+                    entityId: e.entityId,
+                    name: getEntityName(e),
+                    kind: e.kind,
+                    mimeType: getFirstFile(e)?.mimeType ?? null,
+                    parentId: e.parentId ?? null,
+                    ancestorIds: getCurrentAncestorIds(e.entityId),
+                  }))
+                : [
+                    {
+                      entityId: node.entityId,
                       name,
                       kind: node.kind,
                       mimeType: file?.mimeType ?? null,
-                    });
-                  },
-                });
-              },
-            }),
-          ]
-        : []),
+                      parentId: node.parentId ?? null,
+                      ancestorIds: getCurrentAncestorIds(node.entityId),
+                    },
+                  ];
+              return withDragAnnouncementData(
+                {
+                  type: ENTITY_DRAG_TYPE,
+                  entityId: node.entityId,
+                  entityIds,
+                  entities,
+                  parentId: node.parentId ?? null,
+                  name,
+                  kind: node.kind,
+                  mimeType: file?.mimeType ?? null,
+                },
+                isMulti
+                  ? t("common.dragAndDrop.selectedItems", {
+                      count: entityIds.length,
+                    })
+                  : name,
+                entityIds.length,
+              );
+            },
+            onGenerateDragPreview: ({ nativeSetDragImage }) => {
+              setCustomNativeDragPreview({
+                nativeSetDragImage,
+                render: ({ container }) => {
+                  const sel = getCurrentSelectedIds();
+                  if (sel.size > 1 && sel.has(node.entityId)) {
+                    const items = getCurrentSelectedDragItems(sel);
+                    return renderMultiDragPreview(container, items);
+                  }
+                  return renderDragPreview(container, {
+                    name,
+                    kind: node.kind,
+                    mimeType: file?.mimeType ?? null,
+                  });
+                },
+              });
+            },
+          })
+        : () => undefined,
       // Only folders are drop targets.
-      ...(isFolder
-        ? [
-            dropTargetForElements({
-              element: el,
-              canDrop: ({ source }) => {
-                if (source.data["type"] !== ENTITY_DRAG_TYPE) {
-                  return false;
-                }
+      isFolder
+        ? dropTargetForElements({
+            element: el,
+            canDrop: ({ source }) => {
+              if (source.data["type"] !== ENTITY_DRAG_TYPE) {
+                return false;
+              }
 
-                const entityId = getDragEntityId(source.data);
-                return (
-                  entityId !== null &&
-                  entityId !== node.entityId &&
-                  !isAncestor(entityId)
-                );
-              },
-              getData: () =>
-                withDropAnnouncementData(
-                  { entityId: node.entityId },
-                  { type: "container", name },
-                ),
-              onDragEnter: () => {
-                setIsFolderDropTarget(true);
-                if (!isExpanded()) {
-                  scheduleAutoExpand();
-                }
-              },
-              onDragLeave: () => {
-                setIsFolderDropTarget(false);
-                scheduleAutoExpand.cancel();
-              },
-              onDrop: ({ source }) => {
-                setIsFolderDropTarget(false);
-                scheduleAutoExpand.cancel();
-                const entityIds = getDragEntityIds(source.data);
-                if (!entityIds) {
-                  return;
-                }
-                moveEntitiesToFolder(entityIds);
-              },
-            }),
-          ]
-        : []),
+              const entityId = getDragEntityId(source.data);
+              return (
+                entityId !== null &&
+                entityId !== node.entityId &&
+                !isAncestor(entityId)
+              );
+            },
+            getData: () =>
+              withDropAnnouncementData(
+                { entityId: node.entityId },
+                { type: "container", name },
+              ),
+            onDragEnter: () => {
+              setIsFolderDropTarget(true);
+              if (!isExpanded()) {
+                scheduleAutoExpand();
+              }
+            },
+            onDragLeave: () => {
+              setIsFolderDropTarget(false);
+              scheduleAutoExpand.cancel();
+            },
+            onDrop: ({ source }) => {
+              setIsFolderDropTarget(false);
+              scheduleAutoExpand.cancel();
+              const entityIds = getDragEntityIds(source.data);
+              if (!entityIds) {
+                return;
+              }
+              moveEntitiesToFolder(entityIds);
+            },
+          })
+        : () => undefined,
     );
     return () => {
       cleanup();

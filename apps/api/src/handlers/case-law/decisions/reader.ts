@@ -354,6 +354,9 @@ export const readDecisionReaderSource = defineWindowedRead(
       status: "read" as const,
       decision: {
         extractionWarnings: decision.extractionWarnings,
+        ...(decision.sourceAttribution === undefined
+          ? {}
+          : { sourceAttribution: decision.sourceAttribution }),
         bodySource: decision.bodySource,
         id: decision.id,
         caseNumber: decision.caseNumber,

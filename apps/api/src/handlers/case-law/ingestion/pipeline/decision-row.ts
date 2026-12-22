@@ -25,6 +25,7 @@ import {
   findFallbackDecisionTx,
   lockSourceIdentitiesTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import { writeDecisionMassime } from "@/api/handlers/case-law/ingestion/pipeline/decision-massime";
 import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import { newDecisionRowColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-columns";
 import {
@@ -466,6 +467,7 @@ const refreshDecisionRowTx = async (
       identifiers: write.plan.identifierRows,
     });
     await writeDecisionJudges(tx, write, existing.id);
+    await writeDecisionMassime(tx, write.plan.massime, existing.id);
   }
   return null;
 };
@@ -493,6 +495,7 @@ const finishInsertedRowTx = async (
   });
 
   await writeDecisionJudges(tx, write, insertedId);
+  await writeDecisionMassime(tx, write.plan.massime, insertedId);
 
   switch (citations.disposition) {
     case "annotation-only":

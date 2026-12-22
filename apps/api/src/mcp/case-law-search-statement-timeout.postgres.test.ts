@@ -13,11 +13,9 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { runWithPublicReadStatementTimeout } from "@/api/lib/legal-search/public-read-timeout-context";
 import { publicLawReadDb } from "@/api/lib/public-law-read-db";
 import { isRecord } from "@/api/lib/type-guards";
-import { createCaseLawContinuation } from "@/api/mcp/stella-tools";
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { answeredCaseLawSearchPage } from "@/api/tests/helpers/case-law-search-page";
-import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
@@ -46,17 +44,7 @@ const cancelledStatement = async () =>
       }),
   );
 
-type ContextOptions = {
-  continuation: ReturnType<typeof createCaseLawContinuation>;
-  responseDeadlineMs?: number;
-  search: (query: string) => Promise<unknown>;
-};
-
-const contextFor = ({
-  continuation,
-  responseDeadlineMs,
-  search,
-}: ContextOptions) => {
+const contextFor = (search: (query: string) => Promise<unknown>) => {
   const { safeDb, scopedDb } = createScopedDbMock({
     query: { organizationSettings: { findFirst: async () => undefined } },
   });
@@ -73,11 +61,7 @@ const contextFor = ({
     scopedDb,
     thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
     testDependencies: {
-      caseLawSearchContinuation: continuation,
       readCaseLawCourtNames: async () => [],
-      ...(responseDeadlineMs === undefined
-        ? {}
-        : { publicReadResponseDeadlineMs: responseDeadlineMs }),
       searchDecisionsHandler: asTestRaw(
         async ({ body: { query } }: { body: { query: string } }) =>
           await search(query),
@@ -109,15 +93,11 @@ if (!databaseUrl || !runPostgres) {
       try {
         const result = await handleMcpToolCall({
           args: { country: "CZE", queries: QUERIES },
-          context: contextFor({
-            continuation: createCaseLawContinuation({
-              store: createFakeContinuationStore().store,
-            }),
-            search: async (query) =>
-              query === SLOW_PHRASING
-                ? await cancelledStatement()
-                : answeredCaseLawSearchPage(query),
-          }),
+          context: contextFor(async (query) =>
+            query === SLOW_PHRASING
+              ? await cancelledStatement()
+              : answeredCaseLawSearchPage(query),
+          ),
           mode: "default",
           toolName: "search_case_law",
         });
@@ -161,55 +141,23 @@ if (!databaseUrl || !runPostgres) {
       }
     });
 
-    test("a statement cancelled in every phrasing ends in a typed timeout its token hears without a rerun, repeated once at most", async () => {
+    test("a statement cancelled in every phrasing ends in the narrowing timeout inside the call", async () => {
       state.setConfig("FEATURE_PUBLIC_LAW", true);
-      const continuation = createCaseLawContinuation({
-        store: createFakeContinuationStore().store,
-      });
       let searches = 0;
-      const search = async () => {
-        searches += 1;
-        return await cancelledStatement();
-      };
-      const call = async (
-        responseDeadlineMs: number,
-        continuationToken?: string,
-      ) =>
-        await handleMcpToolCall({
-          args: {
-            country: "CZE",
-            queries: QUERIES,
-            ...(continuationToken === undefined
-              ? {}
-              : { continuation_token: continuationToken }),
-          },
-          context: contextFor({ continuation, responseDeadlineMs, search }),
-          mode: "default",
-          toolName: "search_case_law",
-        });
-
-      const first = payloadOf(await call(0));
-      if (!isRecord(first) || typeof first["continuationToken"] !== "string") {
-        throw new Error("Expected a running answer with a token");
-      }
-      const token = first["continuationToken"];
-      const told = await call(5000, token);
-      expect(told.isError).toBe(true);
-      expect(payloadOf(told)).toMatchObject({
-        error: { code: "public_read_timeout", retryable: true },
+      const result = await handleMcpToolCall({
+        args: { country: "CZE", queries: QUERIES },
+        context: contextFor(async () => {
+          searches += 1;
+          return await cancelledStatement();
+        }),
+        mode: "default",
+        toolName: "search_case_law",
       });
-      // Polling heard the timeout without running the search again.
+      expect(result.isError).toBe(true);
+      expect(payloadOf(result)).toMatchObject({
+        error: { code: "public_read_timeout", retryable: false },
+      });
       expect(searches).toBe(QUERIES.length);
-      // The next call is the one repeat; after it nothing runs, however often
-      // the token asks.
-      for (let poll = 0; poll < 3; poll += 1) {
-        const polled = await call(5000, token);
-        expect(polled.isError).toBe(true);
-        expect(payloadOf(polled)).toMatchObject({
-          error: { code: "public_read_timeout", retryable: false },
-        });
-      }
-      expect(searches).toBe(QUERIES.length * 2);
     });
   });
 }

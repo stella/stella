@@ -39,6 +39,7 @@ type DocumentWindowContext = {
   observations: DocumentFetchObservation[];
 };
 
+// context-store: case-law-ingestion.document-window
 const documentWindow = new AsyncLocalStorage<DocumentWindowContext>();
 
 /**

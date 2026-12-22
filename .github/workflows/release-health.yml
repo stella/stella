@@ -60,6 +60,7 @@ jobs:
           sparse-checkout: |
             package.json
             scripts/gh-retry.sh
+            scripts/gh-dispatch-workflow.sh
             scripts/retry.sh
             scripts/release-health.ts
             apps/api/src/lib/observability/release-failure-contract.ts
@@ -154,11 +155,51 @@ jobs:
             -o "$RUNNER_TEMP/result.json" \
             "${POSTHOG_API_HOST}/api/projects/${POSTHOG_PROJECT_ID}/query/"
 
+      - name: Mint runtime check token
+        id: runtime-token
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.STELLA_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.STELLA_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ vars.STAGING_DEPLOY_REPOSITORY }}
+          permission-actions: write
+
+      - name: Verify the deployed runtime
+        id: runtime
+        if: steps.runtime-token.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ steps.runtime-token.outputs.token }}
+          STORE: ${{ github.repository_owner }}/${{ vars.STAGING_DEPLOY_REPOSITORY }}
+        run: |
+          set -euo pipefail
+          check_id="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$(openssl rand -hex 16)"
+          title="Release runtime $check_id"
+          # Keep private workflow names, URLs and responses out of public logs.
+          exec >/dev/null 2>&1
+          bash scripts/gh-dispatch-workflow.sh "$STORE" release-runtime.yml main "$title" "check_id=$check_id"
+          for _ in {1..36}; do
+            response="$(bash "$GH_RETRY_SCRIPT" api "repos/$STORE/actions/workflows/release-runtime.yml/runs?event=workflow_dispatch&branch=main&per_page=100")"
+            run="$(jq -ce --arg title "$title" '[.workflow_runs[] | select(.display_title == $title and .head_branch == "main" and .event == "workflow_dispatch")] | if length > 1 then error("ambiguous run") else .[0] // {} end' <<<"$response")"
+            if [[ "$(jq -r '.status' <<<"$run")" == completed ]]; then
+              run_id="$(jq -er 'select(.conclusion == "success") | .id | numbers' <<<"$run")"
+              bash "$GH_RETRY_SCRIPT" api "repos/$STORE/actions/runs/$run_id/jobs" |
+                jq -e '[.jobs[] | select(.conclusion == "success") | .steps[] | select(.name == "Verify release runtime" and .conclusion == "success")] | length == 1'
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+
       - name: Evaluate the release
         id: evaluate
         env:
           PREVIOUS_REF: ${{ steps.release.outputs.previous }}
           PREVIOUS_PUBLISHED_AT: ${{ steps.release.outputs.previous_published_at }}
+          RUNTIME_OUTCOME: ${{ steps.runtime.outcome }}
           QUERY_OUTCOME: ${{ steps.query.outcome }}
           WINDOW_END: ${{ steps.release.outputs.window_end }}
         run: |
@@ -168,6 +209,7 @@ jobs:
             result_args=(--result "$RUNNER_TEMP/result.json")
           fi
           bun scripts/release-health.ts evaluate \
+            --runtime "$RUNTIME_OUTCOME" \
             --release "$RELEASE_REF" \
             --previous "$PREVIOUS_REF" \
             --until "$WINDOW_END" \

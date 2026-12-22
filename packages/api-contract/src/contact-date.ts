@@ -34,24 +34,35 @@ const daySchema = v.pipe(
   v.maxValue(DAY_MAX),
 );
 
-const contactDateShapeSchema = v.variant("precision", [
-  v.strictObject({ precision: v.literal("year"), year: yearSchema }),
-  v.strictObject({
-    precision: v.literal("month"),
-    year: yearSchema,
-    month: monthSchema,
-  }),
-  v.strictObject({
-    precision: v.literal("day"),
-    year: yearSchema,
-    month: monthSchema,
-    day: daySchema,
-  }),
-]);
+const contactDateShape = <TYear extends v.GenericSchema<number>>(year: TYear) =>
+  v.variant("precision", [
+    v.strictObject({ precision: v.literal("year"), year }),
+    v.strictObject({ precision: v.literal("month"), year, month: monthSchema }),
+    v.strictObject({
+      precision: v.literal("day"),
+      year,
+      month: monthSchema,
+      day: daySchema,
+    }),
+  ]);
 
+const contactDateShapeSchema = contactDateShape(yearSchema);
 export type ContactDate = v.InferOutput<typeof contactDateShapeSchema>;
 
 const pad = (value: number) => String(value).padStart(2, "0");
+
+const isCalendarDate = (value: ContactDate) =>
+  value.precision !== "day" ||
+  isApiDate(`${value.year}-${pad(value.month)}-${pad(value.day)}`);
+
+// The stored calendar spans four-digit years. The narrower chronology
+// policy applies when accepting a new value, never when reading a row.
+export const persistedContactDateSchema = v.pipe(
+  contactDateShape(
+    v.pipe(v.number(), v.integer(), v.minValue(1000), v.maxValue(9999)),
+  ),
+  v.check(isCalendarDate),
+);
 
 export const isValidContactBirthDate = (
   value: ContactDate,
@@ -75,10 +86,7 @@ export const isValidContactBirthDate = (
   ) {
     return false;
   }
-  if (
-    value.precision === "day" &&
-    !isApiDate(`${value.year}-${pad(value.month)}-${pad(value.day)}`)
-  ) {
+  if (!isCalendarDate(value)) {
     return false;
   }
   for (const [index, part] of parts.entries()) {

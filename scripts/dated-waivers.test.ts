@@ -546,7 +546,7 @@ test("all waiver kinds retain their keys when unrelated lines shift their locato
     original.map(({ kind }) => kind).toSorted(),
   );
   assertProperty(
-    "dated-waiver-line-independent-identity",
+    "all waiver kinds retain their keys when unrelated lines shift their locators",
     fc.property(fc.integer({ min: 1, max: 30 }), (lines) => {
       const shifted = entriesAt("\n".repeat(lines));
       expect(shifted.map(waiverKey)).toEqual(original.map(waiverKey));

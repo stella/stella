@@ -1,4 +1,5 @@
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: lists are appended one element at a time and minima read in a loop (from Infinity) instead of spread call arguments; same values.
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
 // parser-output-unchanged: replacing static Record lookup tables with Map preserves identical parser output.
 // parser-output-unchanged: [pl-sn] the PDF reader moved here from pl-sn.ts; the Supreme Court page reading is the same code, reached the same way.
@@ -44,8 +45,13 @@ import {
   buildFontStyleRanges,
   normalizeSpanText,
   readPdfTextPages,
-} from "@stll/case-law-parsers/libpdf-utils";
-import type { PdfSpan, PdfTextPage } from "@stll/case-law-parsers/libpdf-utils";
+  readStandalonePdfTextPages,
+} from "@stll/case-law-parsers/court-pdf-text";
+import type {
+  PdfSpan,
+  PdfTextPage,
+} from "@stll/case-law-parsers/court-pdf-text";
+import { minOf, pushEach } from "@stll/collections";
 import type { Inline } from "@stll/legal-ast/document-ast";
 import {
   continuesSentence,
@@ -264,7 +270,8 @@ const isRunningHeader = (
  * about 6% down and starts the body near 12%; a tenth keeps the two apart.
  */
 const RUNNING_HEADER_ZONE_RATIO = 0.1;
-const SMALL_TYPE_RATIO = 0.86;
+// parser-output-unchanged: book pages reuse the same small-type threshold, mode calculation and plain superscript test.
+export const SMALL_TYPE_RATIO = 0.86;
 
 const bodyFontSizeOf = (
   lines: readonly {
@@ -596,7 +603,9 @@ export const assemblePdfParagraphs = (
     if (current === undefined || line.indented) {
       current = [];
       paragraphs.push(current);
-      current.push(...line.runs.map(copyRun));
+      for (const run of line.runs) {
+        current.push(copyRun(run));
+      }
       continue;
     }
 
@@ -606,7 +615,9 @@ export const assemblePdfParagraphs = (
     }
     const previous = current.at(-1);
     if (previous === undefined) {
-      current.push(copyRun(head), ...tail.map(copyRun));
+      for (const run of line.runs) {
+        current.push(copyRun(run));
+      }
       continue;
     }
 
@@ -637,7 +648,9 @@ export const assemblePdfParagraphs = (
       }
       current.push(copyRun(head));
     }
-    current.push(...tail.map(copyRun));
+    for (const run of tail) {
+      current.push(copyRun(run));
+    }
   }
 
   return paragraphs.filter((runs) =>
@@ -754,7 +767,7 @@ const TYPOGRAPHIC_SPACE_EM = 0.25;
 const SPACE_GLYPH = " ";
 
 /** The most common value, or `undefined` for none. */
-const modeOf = (values: readonly number[]): number | undefined => {
+export const pdfTypeMode = (values: readonly number[]): number | undefined => {
   const counts = new Map<number, number>();
   for (const value of values) {
     counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -814,10 +827,11 @@ const spaceWidthsOf = (lines: readonly PdfTextLine[]): SpaceWidths => {
       }
     }
   }
-  const fallback = modeOf([...widths.values()].flat()) ?? TYPOGRAPHIC_SPACE_EM;
+  const fallback =
+    pdfTypeMode([...widths.values()].flat()) ?? TYPOGRAPHIC_SPACE_EM;
   const byFont = new Map<string, number>();
   for (const [fontName, ems] of widths) {
-    byFont.set(fontName, modeOf(ems) ?? fallback);
+    byFont.set(fontName, pdfTypeMode(ems) ?? fallback);
   }
   return { byFont, fallback };
 };
@@ -846,7 +860,7 @@ const letterSpacingOf = (line: PdfTextLine): number[] => {
     let gaps: number[] = [];
     let last: PdfTextChar | undefined;
     const close = () => {
-      const tracking = gaps.length >= 2 ? Math.max(0, Math.min(...gaps)) : 0;
+      const tracking = gaps.length >= 2 ? Math.max(0, minOf(gaps)) : 0;
       spacing.fill(tracking, start);
       gaps = [];
       last = undefined;
@@ -967,9 +981,11 @@ const baselineOf = (line: PdfTextLine, bodySize: number): number => {
   const body = printed.filter(
     ({ fontSize }) => fontSize > bodySize * SMALL_TYPE_RATIO,
   );
-  return Math.min(
-    ...(body.length > 0 ? body : printed).map(({ baseline }) => baseline),
-  );
+  let lowest = Infinity;
+  for (const { baseline } of body.length > 0 ? body : printed) {
+    lowest = Math.min(lowest, baseline);
+  }
+  return lowest;
 };
 
 /**
@@ -1082,7 +1098,7 @@ const liftSuperscripts = (
   for (const [index, line] of lines.entries()) {
     const marks = marksOver(line, lines[index + 1]);
     if (marks !== undefined) {
-      pending.push(...marks);
+      pushEach(pending, marks);
       continue;
     }
     if (inlineMarks) {
@@ -1149,7 +1165,10 @@ const withoutInlineMarks = (
   if (body.length === 0) {
     return unchanged;
   }
-  const baseline = Math.min(...body.map((character) => character.baseline));
+  let baseline = Infinity;
+  for (const character of body) {
+    baseline = Math.min(baseline, character.baseline);
+  }
   const raisedSmall = ({
     chars,
     fontSize,
@@ -1385,6 +1404,20 @@ const BARCODE_LINE = /^\*(?<payload>[\dA-Z\-. $/+%]+)\*$/iu;
 const inEdgeZone = (line: PdfTextLine, height: number): boolean =>
   line.bbox.y < height * EDGE_ZONE_RATIO ||
   line.bbox.y > height * (1 - EDGE_ZONE_RATIO);
+
+/** How far `line` sits from the nearest other line; Infinity when alone. */
+const nearestLineGap = (
+  line: PdfTextLine,
+  lines: readonly PdfTextLine[],
+): number => {
+  let nearest = Infinity;
+  for (const other of lines) {
+    if (other !== line) {
+      nearest = Math.min(nearest, Math.abs(other.bbox.y - line.bbox.y));
+    }
+  }
+  return nearest;
+};
 
 /**
  * Where each page's bands stand: its printed lines outside its notes from the
@@ -1687,11 +1720,7 @@ const withoutRepeatedFurniture = (
         ? [
             {
               line,
-              gap: Math.min(
-                ...printedLines
-                  .filter((other) => other !== line)
-                  .map((other) => Math.abs(other.bbox.y - line.bbox.y)),
-              ),
+              gap: nearestLineGap(line, printedLines),
             },
           ]
         : [];
@@ -1818,6 +1847,9 @@ const medianNotePitch = (pitches: readonly number[]): number | undefined => {
  */
 const EXPONENT_UNIT = /(?:^|[^\p{L}])(?:mm|cm|dm|m|km|ha)$/u;
 
+export const isPlainPdfNoteReference = (before: string) =>
+  !/\d$/u.test(before) && !EXPONENT_UNIT.test(before);
+
 /**
  * The superscripts of a line, each with whether it reads as a footnote's
  * reference on its own. One after a word or a mark does; one after a unit
@@ -1853,9 +1885,7 @@ const noteReferencesOf = (
             text,
             mark,
             plain:
-              mark.type === "superscript" &&
-              !/\d$/u.test(before) &&
-              !EXPONENT_UNIT.test(before),
+              mark.type === "superscript" && isPlainPdfNoteReference(before),
           },
         ];
       });
@@ -2110,15 +2140,15 @@ const readSetPages = ({
       read = page.read;
       for (const note of page.notes) {
         const footnote = footnoteReferenceOf(note.label);
-        notes.push(
-          { type: "text", runs: note.runs, indented: true, footnote },
-          ...note.lines.map((line): PdfLine => ({
+        notes.push({ type: "text", runs: note.runs, indented: true, footnote });
+        for (const line of note.lines) {
+          notes.push({
             type: "text",
             runs: runsOfLine(line),
             indented: false,
             footnote,
-          })),
-        );
+          });
+        }
       }
     }
     const start = lines.findIndex(({ text }) => text.length > 0);
@@ -2165,12 +2195,11 @@ const readSetPages = ({
  * `readSetPages` describes. Each note's first line is marked indented, so
  * `assemblePdfParagraphs` reads every note as a paragraph of its own.
  */
-export const extractPdfBodyAndNotes = async (
-  pdfBytes: Uint8Array,
+const bodyAndNotesOf = (
+  textPages: PdfTextPage[],
   paragraphStart: PdfParagraphStart,
-): Promise<PdfBodyAndNotes> => {
-  const textPages = await readPdfTextPages(pdfBytes);
-  return readSetPages({
+): PdfBodyAndNotes =>
+  readSetPages({
     textPages,
     pages: withoutRepeatedFurniture(
       textPages,
@@ -2179,4 +2208,17 @@ export const extractPdfBodyAndNotes = async (
     paragraphStart,
     reading: LETTERHEAD_READING,
   });
+
+export const extractPdfBodyAndNotes = async (
+  pdfBytes: Uint8Array,
+  paragraphStart: PdfParagraphStart,
+) => bodyAndNotesOf(await readPdfTextPages(pdfBytes), paragraphStart);
+
+// parser-output-unchanged: All readers use the original body and footnote logic. Only ISIR opts into the existing portfolio exclusion.
+export const extractStandalonePdfBodyAndNotes = async (
+  pdfBytes: Uint8Array,
+  paragraphStart: PdfParagraphStart,
+) => {
+  const pages = await readStandalonePdfTextPages(pdfBytes);
+  return pages === null ? null : bodyAndNotesOf(pages, paragraphStart);
 };

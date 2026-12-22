@@ -27,9 +27,20 @@ describe("decisionMatchToOpen", () => {
   test("one decision found in a file that may hold more opens with the note", () => {
     expect(
       decisionMatchToOpen<Hit>({
+        basis: "docket",
         decision: first,
         missing: ["sheet"],
         status: "incomplete_identifier",
+      }),
+    ).toEqual({ decision: first, fileMayHoldOthers: true });
+  });
+
+  test("the only decision of the kind named opens with the note", () => {
+    expect(
+      decisionMatchToOpen<Hit>({
+        basis: "kind",
+        decision: first,
+        status: "unique",
       }),
     ).toEqual({ decision: first, fileMayHoldOthers: true });
   });

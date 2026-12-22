@@ -425,8 +425,7 @@ const prepareCheckoutStart = async ({
   // front rather than accepting money we cannot apply.
   if (policy.kind === "addon") {
     const consumable =
-      entitlement !== undefined &&
-      entitlement.hostedAccountRef !== null &&
+      typeof entitlement?.hostedAccountRef === "string" &&
       isEntitlementConsumableAt(entitlement);
     if (!consumable) {
       return { kind: "addon_requires_subscription" as const };

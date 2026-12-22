@@ -187,7 +187,7 @@ export const createConnectMcpConnectorHandler = ({
       const registrationMode = clientRegistrationMode(
         metadata.authorizationServer,
       );
-      if (registrationMode === "unsupported") {
+      if (registrationMode.type === "unsupported") {
         return Result.ok<ConnectMcpConnectorResult>({
           type: "bearer",
           requiresToken: true,
@@ -247,7 +247,7 @@ export const createConnectMcpConnectorHandler = ({
             authorizationServerUrl: metadata.authorizationServer.issuer,
             authorizationResponseBinding: createAuthorizationResponseBinding({
               authorizationServer: metadata.authorizationServer,
-              registrationMode,
+              registrationMode: registrationMode.type,
             }),
           });
         }),
@@ -481,7 +481,7 @@ type EnsureOAuthClientOptions = {
   connectorSlug: string;
   organizationId: NonNullable<typeof mcpConnectors.$inferSelect.organizationId>;
   redirectUri: string;
-  registrationMode: Exclude<McpClientRegistrationMode, "unsupported">;
+  registrationMode: Exclude<McpClientRegistrationMode, { type: "unsupported" }>;
   requestedScopes: string[];
   safeDb: SafeDb;
 };
@@ -530,7 +530,7 @@ const ensureOAuthClient = async ({
     // CIMD: the document URL is the client_id; the authorization server
     // fetches the metadata itself, so no registration round-trip happens.
     const registered =
-      registrationMode === "cimd"
+      registrationMode.type === "cimd"
         ? {
             clientId: getMcpClientMetadataDocumentUrl(),
             clientSecret: null,
@@ -544,6 +544,7 @@ const ensureOAuthClient = async ({
               permit,
               connectorSlug,
               redirectUri,
+              registrationEndpoint: registrationMode.registrationEndpoint,
               requestedScopes,
             }),
           );

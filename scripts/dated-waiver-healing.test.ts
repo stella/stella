@@ -1,9 +1,18 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { cacheArtifactPaths } from "oxlint-tailwindcss";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
@@ -33,6 +42,7 @@ import {
   HealingRunError,
   healingWriteNeeded,
   lapsedProbeSelection,
+  prepareProbeInputs,
   ProbeUnansweredError,
   readReport,
   redactProbeOutput,
@@ -61,6 +71,63 @@ import {
   dueWaivers,
   RECHECK_INSTRUCTIONS,
 } from "./dated-waivers";
+
+test("an isolated guard probe reads the same workspace theme snapshot and owns its CSS edits", () => {
+  const temp = realpathSync(
+    mkdtempSync(path.join(tmpdir(), "dated-waiver-theme-")),
+  );
+  const source = path.join(temp, "source");
+  const checkout = path.join(temp, "checkout");
+  const entry = "app.css";
+  const theme = "packages/ui/theme.css";
+  try {
+    for (const root of [source, checkout]) {
+      mkdirSync(path.join(root, "packages/ui"), { recursive: true });
+      writeFileSync(path.join(root, ".git"), "gitdir: fixture");
+      writeFileSync(
+        path.join(root, "package.json"),
+        JSON.stringify({ workspaces: ["packages/*"] }),
+      );
+      writeFileSync(
+        path.join(root, "packages/ui/package.json"),
+        JSON.stringify({
+          name: "@fixture/ui",
+          version: "1.0.0",
+          exports: { "./theme.css": "./theme.css" },
+        }),
+      );
+      writeFileSync(path.join(root, entry), '@import "@fixture/ui/theme.css";');
+      writeFileSync(path.join(root, theme), "@theme { --color-fixture: red; }");
+    }
+    mkdirSync(path.join(source, "node_modules/@fixture"), { recursive: true });
+    symlinkSync(
+      "../../packages/ui",
+      path.join(source, "node_modules/@fixture/ui"),
+      "dir",
+    );
+    const snapshot = (directory: string) =>
+      path.basename(cacheArtifactPaths(path.join(directory, entry)).json);
+    const key = snapshot(source);
+    mkdirSync(path.join(source, ".tailwind-cache"));
+    writeFileSync(path.join(source, ".tailwind-cache", key), "fixture");
+    prepareProbeInputs(source, checkout);
+    expect(snapshot(checkout)).toBe(key);
+    expect(
+      readFileSync(
+        path.join(checkout, ".tailwind-cache", snapshot(checkout)),
+        "utf-8",
+      ),
+    ).toBe("fixture");
+    writeFileSync(
+      path.join(checkout, theme),
+      "@theme { --color-fixture: blue; }",
+    );
+    expect(snapshot(checkout)).not.toBe(key);
+    expect(snapshot(source)).toBe(key);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
 
 const entry = {
   source: "bunfig.toml",

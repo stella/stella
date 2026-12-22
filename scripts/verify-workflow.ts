@@ -5,7 +5,12 @@ import { VerifyError } from "./verify-error";
 import { flattenWorkflowSteps } from "./workflow-steps";
 
 export type VerifyWorkflowMode = "verify" | "autofix";
-export type VerifyWorkflowPhase = "prepare" | "check";
+/**
+ * A `regenerate` step rebuilds the outputs of the generated families it owns
+ * and compares them, so a local run takes it alone, and only when one of those
+ * families is affected.
+ */
+export type VerifyWorkflowPhase = "prepare" | "regenerate" | "check";
 export type VerifyWorkflowStep = {
   job: string;
   name: string;
@@ -26,10 +31,88 @@ const LOCAL_CONTEXT_KEYS = new Set([
   "CHECK_BASE_REF",
   "RATCHET_BASE_REF",
   "MERGE_GROUP_BASE_SHA",
+  "GENERATED_CHECKS_IN_OTHER_JOBS",
+  "GENERATED_CHECKS_UNCHANGED",
   "GREEN_BASE",
   "REPOSITORY",
+  "GH_RETRY_SCRIPT",
   "GH_TOKEN",
 ]);
+
+export type UnmarkedVerifyStep = {
+  job: string;
+  name: string;
+  phase: Exclude<VerifyWorkflowPhase, "prepare">;
+  /** Lines of CI's script that enter or leave a checkout only CI has. */
+  ciOnly?: readonly string[];
+  /** Supplies what CI gives the step through its job or an earlier step. */
+  before?: string;
+};
+/**
+ * The CI steps without a marker that a local run takes too. An entry names the
+ * step and never repeats its command: the script comes from CI's own step, and
+ * an entry without one is an error.
+ */
+export const UNMARKED_VERIFY_STEPS: readonly UnmarkedVerifyStep[] = [
+  {
+    job: "ci-checks-generated",
+    name: "CLI sharded registry and derived runtime guard",
+    phase: "regenerate",
+  },
+  {
+    job: "ci-checks-generated",
+    name: "Visual sandbox document tests",
+    phase: "regenerate",
+  },
+  {
+    job: "ci-checks-generated",
+    name: "Route tree drift guard",
+    phase: "regenerate",
+  },
+  {
+    job: "web-build",
+    name: "Supported browser API check",
+    phase: "regenerate",
+    before: "bash .github/actions/build-e2e-web/build.sh",
+  },
+  {
+    job: "pr-heavy-gate",
+    name: "Check workflow job classifications",
+    phase: "check",
+    ciOnly: [
+      `trap 'rm -rf "$GITHUB_WORKSPACE/.workflow-tooling"' EXIT`,
+      "cd .workflow-tooling",
+    ],
+  },
+  {
+    job: "ci-checks-policy",
+    name: "Published package API reports",
+    phase: "check",
+  },
+  {
+    job: "ci-checks-rest",
+    name: "Published package lists match the release policy",
+    phase: "check",
+  },
+  {
+    job: "ci-checks-rest",
+    name: "Generated files manifest guard",
+    phase: "check",
+  },
+  { job: "ci-checks-rest", name: "Design token docs", phase: "check" },
+  {
+    job: "ci-checks-rest",
+    name: "Model catalog snapshot drift check",
+    phase: "check",
+  },
+  {
+    job: "database-migrations-check",
+    name: "Check migration coverage",
+    phase: "check",
+    // A local BASE_REF names the base branch, not the commit the change left.
+    before: 'export BASE_REF="$BASE_SHA"',
+  },
+];
 const VERIFY_MARKER = "STELLA_VERIFY";
 const AUTOFIX_MARKER = "STELLA_LOCAL_AUTOFIX";
 
@@ -147,24 +230,55 @@ const isMarked = ({ step, marker, label }: MarkedStepOptions): boolean =>
   step["env"] !== undefined &&
   Object.hasOwn(record(step["env"], `${label} env`), marker);
 
-/** Step markers select commands; workflow and job env remain CI-only context. */
+/** The script of an unmarked CI step as a local run executes it. */
+const unmarkedScript = (
+  { job, name, ciOnly = [], before }: UnmarkedVerifyStep,
+  run: string,
+): string => {
+  const lines = run.split("\n");
+  for (const line of ciOnly) {
+    if (!lines.includes(line)) {
+      throw new VerifyError(`${job} / ${name} no longer runs: ${line}`);
+    }
+  }
+  const kept = lines.filter((line) => !ciOnly.includes(line));
+  return [...(before === undefined ? [] : [before]), ...kept].join("\n");
+};
+
+/**
+ * Step markers and `unmarked` select commands; workflow and job env remain
+ * CI-only context.
+ */
 export const parseVerifyWorkflow = (
   source: string,
   mode: VerifyWorkflowMode,
+  unmarked: readonly UnmarkedVerifyStep[] = [],
 ): VerifyWorkflowStep[] => {
   const marker = modeMarker(mode);
   const { workflow, jobs } = parseWorkflowJobs(source);
   const selected: VerifyWorkflowStep[] = [];
+  const missing = new Set(unmarked);
   for (const { job, definition, steps } of jobs) {
     for (const [index, step] of steps.entries()) {
       const label = `Job ${job} step ${index + 1}`;
-      if (!isMarked({ step, marker, label })) {
+      const marked = isMarked({ step, marker, label });
+      const entry = unmarked.find(
+        (candidate) => candidate.job === job && candidate.name === step["name"],
+      );
+      if (!marked && entry === undefined) {
         continue;
       }
-      const environment = record(step["env"], `${label} env`);
-      const phase = phaseFromMarker(environment[marker], mode, label);
+      if (entry !== undefined && (marked || !missing.delete(entry))) {
+        throw new VerifyError(
+          `${job} / ${entry.name} is selected more than once`,
+        );
+      }
+      const environment = record(step["env"] ?? {}, `${label} env`);
+      const phase =
+        entry?.phase ?? phaseFromMarker(environment[marker], mode, label);
       const name = staticString(step["name"], `${label} name`);
-      const run = staticString(step["run"], `${label} run`);
+      const script = staticString(step["run"], `${label} run`);
+      const run = entry === undefined ? script : unmarkedScript(entry, script);
       if (step["uses"] !== undefined) {
         throw new VerifyError(`${label} marked steps must use run, not uses`);
       }
@@ -202,8 +316,14 @@ export const parseVerifyWorkflow = (
       selected.push({ job, name, run, cwd, env, phase });
     }
   }
+  if (missing.size > 0) {
+    throw new VerifyError(
+      `The workflow has no step ${[...missing].map(({ job, name }) => `${job} / ${name}`).join(", ")}`,
+    );
+  }
   return [
     ...selected.filter(({ phase }) => phase === "prepare"),
+    ...selected.filter(({ phase }) => phase === "regenerate"),
     ...selected.filter(({ phase }) => phase === "check"),
   ];
 };
@@ -217,11 +337,13 @@ const CI_ONLY_ARM =
  * same job touches first. In CI the unmarked step creates the entry; the
  * local runner skips unmarked steps, so it must create the entry itself.
  * The `else` arm of an exact `STELLA_VERIFY_LOCAL` branch never runs locally,
- * so it is ignored; everything else in a marked step is scanned.
+ * so it is ignored; everything else in a marked step is scanned. A step in
+ * `unmarked` runs locally, so it counts as marked.
  */
 export const parseHarnessRunnerTempEntries = (
   source: string,
   mode: VerifyWorkflowMode,
+  unmarked: readonly UnmarkedVerifyStep[] = [],
 ): string[] => {
   const marker = modeMarker(mode);
   const entries = new Set<string>();
@@ -233,11 +355,11 @@ export const parseHarnessRunnerTempEntries = (
       if (typeof run !== "string") {
         continue;
       }
-      const marked = isMarked({
-        step,
-        marker,
-        label: `Job ${job} step ${index + 1}`,
-      });
+      const marked =
+        isMarked({ step, marker, label: `Job ${job} step ${index + 1}` }) ||
+        unmarked.some(
+          (entry) => entry.job === job && entry.name === step["name"],
+        );
       const scanned = marked ? run.replaceAll(CI_ONLY_ARM, "$2") : run;
       for (const match of scanned.matchAll(RUNNER_TEMP_ENTRY)) {
         const name = match[1];
@@ -276,9 +398,21 @@ const readWorkflowSource = ({ root, mode }: ReadVerifyWorkflowOptions) =>
     "utf-8",
   );
 
+const unmarkedSteps = (mode: VerifyWorkflowMode) =>
+  mode === "verify" ? UNMARKED_VERIFY_STEPS : [];
+
 export const readVerifyWorkflow = (options: ReadVerifyWorkflowOptions) =>
-  parseVerifyWorkflow(readWorkflowSource(options), options.mode);
+  parseVerifyWorkflow(
+    readWorkflowSource(options),
+    options.mode,
+    unmarkedSteps(options.mode),
+  );
 
 export const readHarnessRunnerTempEntries = (
   options: ReadVerifyWorkflowOptions,
-) => parseHarnessRunnerTempEntries(readWorkflowSource(options), options.mode);
+) =>
+  parseHarnessRunnerTempEntries(
+    readWorkflowSource(options),
+    options.mode,
+    unmarkedSteps(options.mode),
+  );

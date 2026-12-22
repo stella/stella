@@ -5,6 +5,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import type {
   AzureFoundryProviderDraft,
+  OpenAICompatibleProviderDraft,
   ProviderCredentialDraft,
 } from "@/components/ai-config-role-models.logic";
 import messages from "@/i18n/langs/en.json";
@@ -81,7 +82,7 @@ const mount = ({
   return { changes, removed, view };
 };
 const workspaceIdOf = (draft: ProviderCredentialDraft | undefined) =>
-  draft?.provider === "azure_foundry" ? undefined : draft?.anthropicWorkspaceId;
+  draft?.provider === "anthropic" ? draft.anthropicWorkspaceId : undefined;
 const enterKey = (value = VALID_KEY) =>
   fireEvent.change(screen.getByLabelText(labels.apiKey), { target: { value } });
 describe("BYOK provider rows", () => {
@@ -444,5 +445,148 @@ describe("Azure AI Foundry row", () => {
     expect(screen.getByLabelText(labels.apiKey)).toBeDefined();
     expect(screen.getByLabelText(labels.endpoint)).toBeDefined();
     expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+describe("OpenAI-compatible server row", () => {
+  const ENDPOINT = "https://llm.internal.test/v1";
+  const QWEN = {
+    id: "qwen3:32b",
+    toolCalling: "supported",
+    replyStart: "reasoning",
+    contextWindowTokens: 40_960,
+  } as const;
+  const LLAMA = {
+    id: "meta-llama/Llama-3.1-8B-Instruct",
+    toolCalling: "supported",
+    replyStart: "answer",
+    contextWindowTokens: 131_072,
+  } as const;
+  const oac = labels.openAICompatible;
+  const storedServer = (
+    overrides: Partial<Omit<OpenAICompatibleProviderDraft, "provider">> = {},
+  ): OpenAICompatibleProviderDraft => ({
+    provider: "openai_compatible",
+    apiKey: "",
+    endpoint: ENDPOINT,
+    models: [QWEN],
+    savedModels: "validated",
+    region: "global",
+    replacingKey: false,
+    ...overrides,
+  });
+  const serverDraftOf = (draft: ProviderCredentialDraft | undefined) =>
+    draft?.provider === "openai_compatible" ? draft : undefined;
+  const addModel = (id: string) => {
+    fireEvent.change(screen.getByLabelText(oac.modelIdPlaceholder), {
+      target: { value: id },
+    });
+    fireEvent.click(screen.getByRole("button", { name: oac.addModel }));
+  };
+
+  test("a new server offers its address and models beside an optional key", () => {
+    mount({ initial: [createProviderCredentialDraft("openai_compatible")] });
+    expect(screen.getByLabelText(labels.apiKey)).toBeDefined();
+    expect(screen.getByLabelText(labels.baseUrl)).toBeDefined();
+    expect(screen.getByText(oac.keyOptional)).toBeDefined();
+    expect(screen.getByText(oac.noModels)).toBeDefined();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  test("a model is added with the server's id, defaults to calling tools and waits for its context window", () => {
+    const { changes } = mount({ initial: [storedServer()] });
+    addModel("  meta-llama/Llama-3.1-8B-Instruct  ");
+    expect(serverDraftOf(changes.at(-1)?.at(0))?.models).toEqual([
+      QWEN,
+      {
+        id: LLAMA.id,
+        toolCalling: "supported",
+        replyStart: "answer",
+        contextWindowTokens: null,
+      },
+    ]);
+    expect(
+      screen.getByText(
+        oac.contextWindowInvalid
+          .replace("{model}", () => LLAMA.id)
+          .replace("{min}", "2,048")
+          .replace("{max}", "10,000,000"),
+      ),
+    ).toBeDefined();
+    expect(screen.getByText(messages.common.unsavedChanges)).toBeDefined();
+  });
+
+  test("a model id the server could not serve, or one already listed, is not added", () => {
+    const { changes } = mount({ initial: [storedServer()] });
+    addModel("with space");
+    expect(screen.getByRole("alert").textContent).toBe(oac.modelInvalid);
+    addModel(QWEN.id);
+    expect(screen.getByRole("alert").textContent).toBe(
+      oac.modelDuplicate.replace("{model}", () => QWEN.id),
+    );
+    expect(changes).toEqual([]);
+  });
+
+  test("a declared tool calling answer can change", async () => {
+    const { changes } = mount({ initial: [storedServer()] });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("combobox", {
+          name: oac.toolCallingFor.replace("{model}", () => QWEN.id),
+        }),
+      );
+    });
+    await act(async () => {
+      const option = screen.getByRole("option", {
+        name: oac.toolCalling.unsupported,
+      });
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+    });
+    expect(serverDraftOf(changes.at(-1)?.at(0))?.models).toEqual([
+      { ...QWEN, toolCalling: "unsupported" },
+    ]);
+  });
+
+  test("removing a model stages the shorter list", () => {
+    const { changes } = mount({
+      initial: [storedServer({ models: [QWEN, LLAMA] })],
+    });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: messages.common.removeNamed.replace("{name}", () => LLAMA.id),
+      }),
+    );
+    expect(serverDraftOf(changes.at(-1)?.at(0))?.models).toEqual([QWEN]);
+  });
+
+  test("a server saved without a key is a saved provider: its provider is fixed and removal asks first", async () => {
+    const { removed } = mount({ initial: [storedServer()] });
+    expect(
+      screen.getByRole("combobox", { name: labels.provider }),
+    ).toHaveProperty("disabled", true);
+    fireEvent.click(
+      screen.getByRole("button", { name: labels.removeProvider }),
+    );
+    expect(removed).toEqual([]);
+    expect(await screen.findByRole("alertdialog")).toBeDefined();
+  });
+
+  test("replacing a stored key with an empty field says the key is removed on save", () => {
+    const { changes } = mount({
+      initial: [storedServer({ apiKeyMasked: "sk-l****9f2c" })],
+    });
+    expect(screen.queryByText(oac.keyRemovedOnSave)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: labels.replaceKey }));
+    expect(screen.getByText(oac.keyRemovedOnSave)).toBeDefined();
+    expect(screen.getByText(messages.common.unsavedChanges)).toBeDefined();
+    enterKey("sk-local-2");
+    expect(screen.queryByText(oac.keyRemovedOnSave)).toBeNull();
+    expect(serverDraftOf(changes.at(-1)?.at(0))?.apiKey).toBe("sk-local-2");
+  });
+
+  test("a server whose address is no longer allowed says so", () => {
+    mount({ initial: [storedServer({ savedModels: "needs-validation" })] });
+    expect(screen.getByRole("status").textContent).toBe(oac.needsValidation);
   });
 });

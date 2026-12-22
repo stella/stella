@@ -567,17 +567,27 @@ describe("oauthScopeRecoveryHint", () => {
   });
 });
 
+// Never executed: a validation_error that names no issue leaves the caller
+// without the field to fix and the operator without the reason to count.
+// Exported so the compiler keeps checking code nothing calls.
+export const checkValidationErrorNamesAnIssue = () => {
+  // @ts-expect-error a validation_error names at least one issue
+  structuredErrorResult({ code: "validation_error", message: "bad arg" });
+  // @ts-expect-error an empty list names none
+  structuredErrorResult({ code: "validation_error", message: "", issues: [] });
+};
+
 describe("structuredErrorResult", () => {
   test("serializes a minimal envelope and marks isError", () => {
     const result = structuredErrorResult({
-      code: "validation_error",
+      code: "conflict",
       message: "bad arg",
     });
 
     expect(result.status).toBe("error");
     expect(errorText(result)).toBe(
       JSON.stringify({
-        error: { code: "validation_error", message: "bad arg" },
+        error: { code: "conflict", message: "bad arg" },
       }),
     );
   });
@@ -631,7 +641,7 @@ describe("structuredErrorResult", () => {
   test("omits an empty issues array so the shape stays minimal", () => {
     const text = errorText(
       structuredErrorResult({
-        code: "validation_error",
+        code: "conflict",
         message: "bad arg",
         issues: [],
       }),

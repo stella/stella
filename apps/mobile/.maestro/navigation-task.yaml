@@ -1,0 +1,26 @@
+appId: app.stll.mobile.dev
+name: Leave a linked task without creating it
+---
+- openLink: "app.stll.dev:///task/new"
+- assertVisible: "New task"
+- assertVisible: "Task name"
+- assertVisible: "Add"
+- tapOn: "Close"
+- assertNotVisible: "Task name"
+- assertVisible: "Tasks"
+- tapOn: "Tasks"
+- openLink: "app.stll.dev:///task/new"
+- assertVisible: "New task"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+      - back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Close"
+- assertNotVisible: "Task name"
+- assertVisible: "Tasks"

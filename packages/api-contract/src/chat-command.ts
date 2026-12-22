@@ -1,5 +1,9 @@
 import { DAY_IN_MS } from "@stll/time";
 
+import { CHAT_COMMAND_ERROR_CODE } from "./chat-command-codes";
+
+export { CHAT_COMMAND_ERROR_CODE } from "./chat-command-codes";
+
 /**
  * Commands a chat client sends with an id of its own, so a retry after a lost
  * response learns what became of the first attempt instead of acting twice.
@@ -18,19 +22,6 @@ export const CHAT_COMMAND_ID_HEADER = "x-stella-chat-command-id";
 /** What a receipt records a command as. */
 export const CHAT_COMMAND_TYPES = ["send", "answer"] as const;
 export type ChatCommandType = (typeof CHAT_COMMAND_TYPES)[number];
-
-export const CHAT_COMMAND_ERROR_CODE = {
-  /**
-   * The command was accepted earlier: the turn header names the turn it
-   * started or continued. Not a refusal: the client reads the thread and
-   * joins that turn.
-   */
-  replayed: "chat_command_replayed",
-  /** The id is a receipt of another thread or of another kind of command. */
-  conflict: "chat_command_conflict",
-  /** The command id is not a UUID. */
-  invalidId: "chat_command_id_invalid",
-} as const;
 
 /** How long a receipt answers a retry; older ones are deleted. */
 export const CHAT_COMMAND_RECEIPT_RETENTION_MS = DAY_IN_MS;

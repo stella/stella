@@ -8,6 +8,7 @@ import { libraryCollectionParamsSchema } from "@/api/handlers/library/schemas";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { lockTree } from "@/api/lib/db/tree-parent-guard";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
@@ -42,6 +43,10 @@ const deleteLibraryCollection = createSafeRootHandler(
 
     const deleted = yield* Result.await(
       safeDb(async (tx) => {
+        await lockTree(tx, {
+          tree: "libraryCollections",
+          scopeId: organizationId,
+        });
         const [row] = await tx
           .delete(libraryCollections)
           .where(

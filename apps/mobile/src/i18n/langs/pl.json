@@ -87,6 +87,7 @@
       "passed": "Sprawdzono na podstawie źródeł",
       "revised": "Sprawdzono na podstawie źródeł. Poprawiona wersja znajduje się poniżej."
     },
+    "draftStorageFailed": "Na tym urządzeniu nie można odzyskać wersji roboczych.",
     "edit": {
       "action": "Edytuj",
       "cancel": "Anuluj",
@@ -122,8 +123,9 @@
     },
     "elsewhereBrowser": "Ten krok działa w Twojej przeglądarce na komputerze, przez rozszerzenie stella. Otwórz tam tę rozmowę w aplikacji stella, aby go dokończyć.",
     "elsewhereConnector": "Ten krok łączy aplikację. Ze względów bezpieczeństwa aplikacje łączy się w aplikacji stella na komputerze, nie w aplikacji mobilnej.",
-    "elsewhereOther": "Na ten krok nie można odpowiedzieć w tej wersji aplikacji. Dokończ go w aplikacji stella na komputerze.",
+    "elsewhereReview": "Sprawdź proponowane zmiany w edytorze dokumentów. Następnie wróć tutaj i odśwież czat.",
     "elsewhereSecret": "Ten krok wymaga klucza. Ze względów bezpieczeństwa klucze dodaje się w aplikacji stella na komputerze, nie w aplikacji mobilnej.",
+    "elsewhereUnreadable": "Aplikacja nie mogła wczytać kolejnego kroku. Odśwież czat lub otwórz go w przeglądarce, aby kontynuować.",
     "emptyDescription": "Tutaj pojawią się nowe rozmowy i ostatnie wątki.",
     "emptyTitle": "Brak rozmów",
     "failure": {
@@ -248,6 +250,7 @@
     "newChat": "Nowa rozmowa",
     "noMatchesDescription": "Żaden tytuł czatu ani sprawa nie zawiera „{search}”.",
     "noMatchesTitle": "Brak pasujących czatów",
+    "openChatWeb": "Otwórz czat w przeglądarce",
     "pickDescription": "Wybierz wątek z listy lub rozpocznij nowy przyciskiem +.",
     "pickFailed": "Nie udało się otworzyć wyboru plików. Spróbuj ponownie.",
     "pickTitle": "Wybierz rozmowę",
@@ -302,6 +305,7 @@
       "sendNow": "Wyślij teraz"
     },
     "reasoning": "Rozumowanie",
+    "refreshChat": "Odśwież czat",
     "removeAttachment": "Usuń {name}",
     "resend": "Wyślij ponownie",
     "retry": "Spróbuj ponownie",
@@ -485,6 +489,7 @@
       "resolve_comment": "Rozwiązywanie komentarza",
       "review_folder_consistency": "Sprawdzanie spójności folderu",
       "run-stella-query": "Odczytywanie danych sprawy",
+      "run_document_review": "Rozpocznij przegląd dokumentu",
       "run_playbook": "Uruchom playbook",
       "save_clause": "Zapisz klauzulę",
       "save_contact": "Zapisz kontakt",
@@ -556,27 +561,43 @@
     },
     "details": "Szczegóły",
     "edit": {
+      "cancel": "Zachowaj bieżący tryb",
+      "closeUnconfirmed": "Nie ma zmian do zapisania. Nie udało się potwierdzić zakończenia sesji edycji.",
       "done": "Gotowe",
-      "finishFailed": "Zmiany są zapisane, ale nie powstała z nich jeszcze nowa wersja. Stuknij ponownie Gotowe albo wyjdź: następna edycja będzie je kontynuować.",
+      "finishFailed": "Zmiany są zapisane. Nie udało się potwierdzić, czy powstała nowa wersja. Stuknij Gotowe, aby spróbować ponownie, lub otwórz dokument jeszcze raz, aby to sprawdzić.",
+      "leaseLost": "Edycja została zatrzymana. Otwórz dokument ponownie, aby kontynuować. Jeśli wyjdziesz, utracisz niezapisane zmiany.",
       "leave": "Wyjdź",
+      "mode": "Tryb edycji",
       "newerVersion": "W międzyczasie zapisano nowszą wersję tego dokumentu, więc edycja jest kontynuowana od niej. To, co przed chwilą wpisano, nie zostało zachowane.",
       "notSaved": "Jeszcze nie zapisano",
       "notStored": "Nie udało się zapisać ostatnich zmian. Zostań, aby spróbować ponownie, albo wyjdź bez nich.",
       "openFailed": "Tego dokumentu nie można teraz edytować",
+      "read": "Tylko do odczytu",
+      "releaseRequest": "Ktoś inny chce edytować ten dokument. Czy chcesz zakończyć edycję, aby ta osoba mogła zacząć?",
       "resumed": "Masz niedokończoną edycję tego dokumentu, więc jest ona kontynuowana. To, co przed chwilą wpisano, nie zostało zachowane.",
       "saved": "Zapisano",
       "saving": "Zapisywanie…",
+      "start": "Edytuj bezpośrednio",
       "stay": "Zostań",
-      "takenOver": "Ktoś inny edytuje teraz ten dokument. Zmiany od ostatniego zapisu nie zostały zachowane."
+      "takenOver": "Ktoś inny edytuje teraz ten dokument. Jeśli wyjdziesz, utracisz niezapisane zmiany.",
+      "track": "Śledź zmiany"
     },
     "failedTitle": "Nie udało się otworzyć tego dokumentu",
     "failure": {
-      "android": "W aplikacji na Androida nie można jeszcze otwierać dokumentów.",
+      "android": "Podgląd tego pliku jest niedostępny w systemie Android.",
       "dataBoxUnreadable": "Nie można odczytać tego pliku jako wiadomości ze skrzynki danych ani jako potwierdzenia doręczenia.",
       "failed": "Podczas otwierania coś poszło nie tak. Spróbuj ponownie za chwilę.",
       "noFile": "Ten dokument nie ma jeszcze pliku.",
       "offline": "Jesteś offline. Połącz się z internetem i spróbuj ponownie.",
-      "unsupported": "Zaktualizuj aplikację, aby otwierać dokumenty."
+      "unsupported": "Zaktualizuj aplikację stella, aby otwierać pliki na tym urządzeniu."
+    },
+    "find": {
+      "close": "Zamknij wyszukiwanie",
+      "failed": "Wyszukiwanie nie powiodło się",
+      "next": "Następne wystąpienie",
+      "noMatches": "Brak wyników",
+      "previous": "Poprzednie wystąpienie",
+      "title": "Znajdź w dokumencie"
     },
     "fit": "Szerokość",
     "openOriginal": "Otwórz oryginał",
@@ -585,7 +606,7 @@
     "previewDescription": "Ten plik otworzy się w podglądzie systemowym.",
     "retry": "Spróbuj ponownie",
     "title": "Dokument",
-    "unrendered": "Tego dokumentu nie można tu wyświetlić, ale podgląd systemowy może go otworzyć.",
+    "unrendered": "Nie udało się wyświetlić dokumentu. Spróbuj otworzyć go ponownie.",
     "unscannedContent": {
       "encrypted": "Niektóre pliki w środku są chronione hasłem, dlatego nie zostały sprawdzone pod kątem zagrożeń.",
       "unsupportedCompression": "Niektóre pliki w środku są skompresowane w formacie, którego stella nie potrafi odczytać, dlatego nie zostały sprawdzone pod kątem zagrożeń."
@@ -705,13 +726,19 @@
     "languageAuto": "Automatycznie",
     "languageAutoShort": "Auto",
     "letters": "Litery",
+    "model": "Model dyktowania",
+    "modelDefault": "Domyślny serwera",
     "moreSymbols": "Więcej symboli",
     "newLine": "Nowy wiersz",
     "nextKeyboard": "Następna klawiatura",
-    "openToDictate": "Stuknij, aby dyktować. Otworzy się aplikacja stella i włączy mikrofon.",
+    "noEmoji": "Brak pasujących emoji",
+    "openToDictate": "Dyktuj w aplikacji stella",
     "paste": "Wklej dyktowanie",
+    "pins": "Zsynchronizowane przypięte elementy",
+    "pinsExpired": "stella → Więcej → Zsynchronizowane przypięte elementy → Używaj na klawiaturze przez 5 minut",
     "ready": "Stuknij, aby dyktować, lub przytrzymaj, aby mówić",
     "recording": "Słucham… stuknij, aby zatrzymać",
+    "searchEmoji": "Szukaj emoji",
     "shift": "Shift",
     "silent": "Nic nie było słychać.",
     "space": "spacja",
@@ -719,17 +746,34 @@
     "starting": "Uruchamiam…",
     "stop": "Zatrzymaj",
     "symbols": "Cyfry i symbole",
-    "transcribing": "Przepisuję…"
+    "timerChoose": "Wybierz licznik w aplikacji stella",
+    "timerDenied": "Odmowa dostępu do liczników czasu",
+    "timerFailed": "Nie udało się wykonać operacji na liczniku",
+    "timerOffline": "Sprawdź połączenie",
+    "timerPaused": "Wstrzymano licznik",
+    "timerResumed": "Wznowiono licznik",
+    "timerSetup": "Otwórz aplikację stella, aby włączyć liczniki",
+    "timerStarted": "Uruchomiono licznik",
+    "timerUnknown": "Przed ponowną próbą sprawdź liczniki czasu",
+    "transcribing": "Przepisuję…",
+    "undo": "Cofnij"
   },
   "keyboardDictation": {
     "androidSetupEnable": "Dotknij Otwórz ustawienia klawiatury i włącz stella.",
     "androidSetupMic": "Zezwól na dostęp do mikrofonu, aby klawiatura mogła nagrywać bezpośrednio.",
     "androidSetupSwitch": "Dotknij Zmień klawiaturę lub ikonę klawiatury w dowolnej aplikacji i wybierz stella.",
-    "fullAccessBody": "Klawiatura nie może używać mikrofonu, więc nagrywa i przepisuje za nią aplikacja stella, tak jak w rozmowie. Pełny dostęp pozwala klawiaturze i aplikacji na tym iPhonie przekazywać sobie początek i koniec dyktowania oraz jego tekst. Klawiatura nie zachowuje niczego, co piszesz, i sama nie łączy się z siecią.",
+    "fullAccessBody": "Pełny dostęp pozwala klawiaturze wysyłać do aplikacji stella polecenia sterujące licznikami czasu, korzystać z udostępnionych przez Ciebie przypiętych elementów i komunikować się z aplikacją podczas dyktowania. Gdy mikrofon pozostaje w gotowości lub dyktujesz w aplikacji, dźwięk jest wysyłany na serwer do transkrypcji. Gdy mikrofon jest wyłączony, wybierz „Dyktuj w aplikacji stella”, aby rozpocząć dyktowanie w aplikacji. Klawiatura nie zapisuje tego, co wpisujesz.",
     "fullAccessNotSeen": "Klawiatura nie działała jeszcze z pełnym dostępem.",
     "fullAccessOn": "Klawiatura działa z pełnym dostępem.",
     "fullAccessTitle": "Dlaczego pełny dostęp",
-    "layoutHint": "Litery, które pisze klawiatura stella. Przytrzymaj literę, aby wybrać znak diakrytyczny: ě š č ř ž ý á í é ú ů ď ť ň oraz słowackie ä ô ľ ĺ ŕ. Bez pełnego dostępu litery nadal działają; potrzebuje go tylko dyktowanie, a klawiatura używa wtedy układu języka Twojego iPhone’a.",
+    "handoffFailed": "Otwórz klawiaturę i ponownie stuknij mikrofon.",
+    "hapticsHint": "Wibracje klawiszy i dyktowania. Wyłączone wyłącza wszystkie wibracje.",
+    "hapticsLight": "Lekka",
+    "hapticsMedium": "Średnia",
+    "hapticsOff": "Wyłączone",
+    "hapticsStrong": "Silna",
+    "hapticsTitle": "Wibracje klawiatury",
+    "layoutHint": "Przytrzymaj literę, aby wybrać znak diakrytyczny. Bez pełnego dostępu możesz pisać w układzie klawiatury odpowiadającym językowi iPhone’a.",
     "layoutQwerty": "Angielski (QWERTY)",
     "layoutQwertz": "Czeski (QWERTZ)",
     "layoutTitle": "Układ klawiatury",
@@ -747,7 +791,7 @@
     "switchKeyboard": "Zmień klawiaturę",
     "title": "Klawiatura stella",
     "warmActive": "Mikrofon pozostaje gotowy do {time}.",
-    "warmHint": "Przez wybrany czas aplikacja stella po dyktowaniu trzyma mikrofon otwarty w tle, więc kolejne zaczyna się od razu z klawiatury. iOS pokazuje w tym czasie wskaźnik mikrofonu. Nic nie jest nagrywane ani wysyłane, dopóki nie stukniesz mikrofonu na klawiaturze. Gdy opcja jest wyłączona, klawiatura otwiera aplikację stella przy każdym dyktowaniu.",
+    "warmHint": "Przez wybrany czas aplikacja stella po dyktowaniu trzyma mikrofon otwarty w tle, więc kolejne zaczyna się od razu z klawiatury. iOS pokazuje w tym czasie wskaźnik mikrofonu. Nic nie jest nagrywane ani wysyłane, dopóki nie stukniesz mikrofonu na klawiaturze. Gdy mikrofon jest wyłączony, wybierz „Dyktuj w aplikacji stella”, aby rozpocząć dyktowanie w aplikacji.",
     "warmHours": "{hours, plural, one {# godzina} few {# godziny} many {# godzin} other {# godziny}}",
     "warmMinutes": "{minutes, plural, one {# minuta} few {# minuty} many {# minut} other {# minuty}}",
     "warmOff": "Wyłączone",
@@ -804,6 +848,20 @@
     "documents": "Dokumenty",
     "emptyDescription": "Tu pojawią się dokumenty i zadania tej sprawy.",
     "emptyTitle": "Na razie nic tu nie ma",
+    "fileActions": {
+      "current": "Bieżąca lokalizacja",
+      "loadFailed": "Nie udało się wczytać folderów.",
+      "move": "Przenieś…",
+      "moveHere": "Przenieś tutaj",
+      "name": "Nazwa pliku",
+      "rename": "Zmień nazwę",
+      "root": "Najwyższy poziom"
+    },
+    "filters": {
+      "all": "Wszystko",
+      "empty": "Brak pasujących elementów",
+      "reset": "Pokaż wszystko"
+    },
     "kind": {
       "document": "Dokument",
       "folder": "Folder",
@@ -933,6 +991,9 @@
   "more": {
     "timers": "Stopery"
   },
+  "network": {
+    "offline": "Offline · zmiany zsynchronizują się po połączeniu"
+  },
   "palette": {
     "noResults": "Nic nie pasuje do „{query}”",
     "placeholder": "Szukaj spraw i rozmów lub uruchom polecenie"
@@ -941,18 +1002,37 @@
     "hideList": "Ukryj listę",
     "showList": "Pokaż listę"
   },
+  "pinSync": {
+    "disable": "Usuń z klawiatury",
+    "enable": "Używaj na klawiaturze przez 5 minut",
+    "enabled": "Te przypięte elementy są dostępne na klawiaturze stella przez maksymalnie 5 minut.",
+    "failed": "Nie udało się wczytać zsynchronizowanych przypiętych elementów. Spróbuj ponownie udostępnić grupy z aplikacji komputerowej.",
+    "keyboardFailed": "Nie udało się zmienić dostępu klawiatury.",
+    "unavailable": "Nie zsynchronizowano żadnych grup."
+  },
   "quickDictation": {
     "activityReady": "Dyktowanie gotowe",
     "activityReadyDetail": "Stuknij, aby przejrzeć tekst w aplikacji stella",
     "activityRecording": "Dyktujesz",
     "activityRecordingDetail": "Stuknij Gotowe, aby przejrzeć tekst",
+    "cleanupFailed": "Nie udało się poprawić tekstu. Wersja robocza pozostała bez zmian.",
     "copied": "Skopiowano",
     "copy": "Kopiuj",
+    "copyFailed": "Nie udało się skopiować tekstu.",
+    "discardFailed": "Nie udało się usunąć nagrania. Spróbuj ponownie.",
     "documentName": "Dyktowanie {when}",
+    "export": "Eksportuj",
+    "exportMarkdown": "Plik Markdown (.md)",
+    "exportText": "Plik tekstowy (.txt)",
     "none": "Żadne dyktowanie nie czeka. Zacznij przyciskiem czynności, Siri lub w centrum sterowania.",
     "noneTitle": "Nie ma czego przejrzeć",
+    "openFailed": "Nie udało się otworzyć nagrania. Spróbuj ponownie.",
+    "raw": "Bez zmian",
+    "record": "Nagraj dyktowanie",
+    "saveDocx": "Dokument Word (.docx)",
     "saveFailed": "Nie udało się przygotować tekstu do zapisania. Spróbuj ponownie.",
     "sendToChat": "Wyślij do czatu",
+    "shareFailed": "Nie udało się udostępnić tekstu.",
     "text": "Podyktowany tekst"
   },
   "role": {
@@ -1173,6 +1253,7 @@
     "loadMoreFailed": "Nie udało się wczytać kolejnych zadań.",
     "loadOneFailed": "Nie udało się wczytać tego zadania.",
     "markDone": "Oznacz jako wykonane",
+    "markedDone": "Zadanie ukończone",
     "matterTitle": "Sprawa",
     "mattersFailed": "Nie udało się wczytać Twoich spraw.",
     "membersFailed": "Nie udało się wczytać członków sprawy.",
@@ -1192,6 +1273,7 @@
     "priorityTitle": "Priorytet",
     "readOnly": "To zadanie pochodzi z połączonego kalendarza i nie można go tu zmienić.",
     "reopen": "Otwórz ponownie",
+    "reopened": "Zadanie otwarte ponownie",
     "retry": "Spróbuj ponownie",
     "saveFailed": "Nie udało się zapisać zmiany. Spróbuj ponownie.",
     "show": {
@@ -1228,6 +1310,10 @@
     "startTimer": "Uruchom licznik",
     "title": "Liczniki czasu",
     "unavailable": "Rejestrowanie czasu nie jest włączone w Twojej organizacji."
+  },
+  "updates": {
+    "ready": "Aktualizacja jest gotowa",
+    "restart": "Uruchom ponownie"
   },
   "writes": {
     "consentNeeded": "Aby wprowadzać zmiany z aplikacji, stella potrzebuje Twojej zgody. Zaloguj się ponownie, aby jej udzielić.",

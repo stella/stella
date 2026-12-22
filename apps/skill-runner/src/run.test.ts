@@ -8,20 +8,15 @@ import * as v from "valibot";
 
 import type { SkillRunnerInput } from "@stll/api-contract/skill-runner";
 import { ZipArchive } from "@stll/docx-core/zip";
-import { sha256Hex } from "@stll/sha256/node";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { runCommand } from "./command";
 import { type ArchiveTransport, runSkillCommand } from "./run";
 
 const BUN = process.execPath;
 
-const zipOf = async (files: Record<string, string>) => {
-  const archive = new ZipArchive();
-  for (const [name, content] of Object.entries(files)) {
-    archive.set(name, content);
-  }
-  return await archive.generate();
-};
+const zipOf = async (files: Record<string, string>) =>
+  await new Bun.Archive(files, { format: "zip" }).bytes();
 
 const filesOf = async (bytes: Uint8Array) => {
   const archive = await ZipArchive.read(bytes);
@@ -238,25 +233,32 @@ describe("the command process", () => {
     const fifo = path.join(folder, "held");
     expect(Bun.spawnSync(["mkfifo", fifo]).exitCode).toBe(0);
     const reader = createReadStream(fifo);
-    const released = new Promise<void>((resolve) => {
-      reader.on("end", resolve);
+    const released = new Promise<void>((resolve, reject) => {
+      reader.once("end", resolve);
+      reader.once("error", reject);
     });
     reader.resume();
-    const outcome = await runCommand({
-      argv: [
-        BUN,
-        "-e",
-        // Exits only once the descendant holds the FIFO.
-        'const held = Bun.spawn(["sh", "-c", "exec 3>\\"$0\\"; echo held; exec sleep 30", process.argv.at(-1)], { stdin: "ignore", stdout: "pipe", stderr: "ignore" }); await held.stdout.getReader().read(); process.exit(0);',
-        fifo,
-      ],
-      cwd: process.cwd(),
-      env: { PATH: process.env["PATH"] ?? "" },
-      timeoutMs: 20_000,
-    });
-    expect(outcome.outcome).toBe("exited");
-    await released;
-    await rm(folder, { recursive: true, force: true });
+    try {
+      const [outcome] = await Promise.all([
+        runCommand({
+          argv: [
+            BUN,
+            "-e",
+            // Exits only once the descendant holds the FIFO.
+            'const held = Bun.spawn(["sh", "-c", "exec 3>\\"$0\\"; echo held; exec sleep 30", process.argv.at(-1)], { stdin: "ignore", stdout: "pipe", stderr: "ignore" }); await held.stdout.getReader().read(); process.exit(0);',
+            fifo,
+          ],
+          cwd: process.cwd(),
+          env: { PATH: process.env["PATH"] ?? "" },
+          timeoutMs: 20_000,
+        }),
+        released,
+      ]);
+      expect(outcome.outcome).toBe("exited");
+    } finally {
+      reader.destroy();
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 
   // The descendant starts its own session, out of the command's group, and

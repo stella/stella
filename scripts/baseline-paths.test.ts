@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { BASELINE_PATHS, isSeededBaselineFile } from "./baseline-paths";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
@@ -13,13 +14,9 @@ const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const TRACKED_BASELINE = /(?:baseline|bailouts)[^/]*\.json$/u;
 
 const trackedFiles = (): readonly string[] => {
-  const result = Bun.spawnSync(["git", "ls-files"], {
-    cwd: REPO_ROOT,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  expect(result.exitCode).toBe(0);
-  return result.stdout.toString().split("\n").filter(Boolean);
+  const files = trackedPaths(REPO_ROOT);
+  expect(files).toContain("package.json");
+  return files;
 };
 
 // The list cannot be derived, so this is what stops it from going stale: a new

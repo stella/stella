@@ -42,6 +42,7 @@ mod clipboard;
 mod clipboard_commands;
 #[cfg(target_os = "macos")]
 mod clipboard_image_export;
+mod clipboard_pin_commands;
 mod clipboard_screen_capture;
 mod clipboard_settings;
 mod clipboard_shortcut;
@@ -141,6 +142,7 @@ mod onboarding;
 mod outcome_page;
 mod pdf_signing;
 mod permissions;
+mod pin_transport;
 mod pkcs11_module_setting;
 mod pkcs11_signing;
 mod presence;

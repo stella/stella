@@ -1,9 +1,10 @@
 import { Result } from "better-result";
-import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
+import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { clauses } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -168,21 +169,24 @@ export const listClausesHandler = async function* ({
     updatedAt: clauses.updatedAt,
     ...LIBRARY_EDITOR_COLUMNS,
   };
-  const editorJoins = libraryEditorJoins(clauses.updatedBy, organizationId);
+  const {
+    member: [editorMember, editorMemberCondition],
+    user: [editorUser, editorUserCondition],
+  } = libraryEditorJoins(clauses.updatedBy, organizationId);
 
   const rows = yield* Result.await(
     safeDb((tx) =>
       tx
         .select(selectColumns)
         .from(clauses)
-        .leftJoin(...editorJoins.member)
-        .leftJoin(...editorJoins.user)
-        .where(and(...conditions))
-        .orderBy(
+        .leftJoin(editorMember, editorMemberCondition)
+        .leftJoin(editorUser, editorUserCondition)
+        .where(allOf(conditions))
+        .orderBy(() => [
           ...(isSearching
             ? [asc(clauses.title)]
             : [desc(clauses.createdAt), desc(clauses.id)]),
-        )
+        ])
         .limit(limit + 1),
     ),
   );

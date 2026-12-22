@@ -1,10 +1,10 @@
 import { panic, Result } from "better-result";
-import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { CATEGORY_NOT_FOUND_ERROR_CODE } from "@stll/api-contract/error";
 import { CLAUSE_LANGUAGE_MAX_LENGTH } from "@stll/api-contract/limits";
 
-import type { SafeDb } from "@/api/db/safe-db-types";
+import { resultTx, type SafeDb } from "@/api/db/safe-db";
 import { clauses, clauseVersions } from "@/api/db/schema";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -22,9 +22,9 @@ import {
   withDescription,
 } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
+import { lockClauseCapacity } from "./capacity";
 import { normalizeClauseMetadata } from "./metadata";
 import { updateSearchVector } from "./search-vector";
 
@@ -74,44 +74,35 @@ export const createClauseHandler = async function* ({
 }: CreateClauseProps) {
   yield* validateClauseBodyDirectives(body.body);
 
-  const existingCount = yield* Result.await(
-    safeDb((tx) =>
-      tx.$count(clauses, eq(clauses.organizationId, organizationId)),
-    ),
-  );
+  const clauseId = createSafeId<"clause">();
+  const versionId = createSafeId<"clauseVersion">();
 
-  if (existingCount >= LIMITS.clausesPerOrganization) {
-    return Result.err(
-      new HandlerError({ status: 400, message: "Clause limit reached" }),
-    );
-  }
-
-  const categoryId = body.categoryId;
-  if (categoryId) {
-    const category = yield* Result.await(
-      safeDb((tx) =>
-        tx.query.clauseCategories.findFirst({
+  const inserted = yield* Result.await(
+    resultTx(safeDb, async (tx) => {
+      const capacity = await lockClauseCapacity(tx, organizationId);
+      if (capacity.isErr()) {
+        return capacity;
+      }
+      const { categoryId } = body;
+      if (categoryId) {
+        const category = await tx.query.clauseCategories.findFirst({
           where: {
             id: { eq: categoryId },
             organizationId: { eq: organizationId },
           },
           columns: { id: true },
-        }),
-      ),
-    );
+        });
+        if (!category) {
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              code: CATEGORY_NOT_FOUND_ERROR_CODE,
+              message: "Category not found",
+            }),
+          );
+        }
+      }
 
-    if (!category) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Category not found" }),
-      );
-    }
-  }
-
-  const clauseId = createSafeId<"clause">();
-  const versionId = createSafeId<"clauseVersion">();
-
-  const inserted = yield* Result.await(
-    safeDb(async (tx) => {
       const [row] = await tx
         .insert(clauses)
         .values({
@@ -161,7 +152,7 @@ export const createClauseHandler = async function* ({
         },
       });
 
-      return row;
+      return Result.ok(row ?? panic("Failed to create clause"));
     }),
   );
 
@@ -183,10 +174,6 @@ export const createClauseHandler = async function* ({
         { clauseId },
       ),
     );
-  }
-
-  if (!inserted) {
-    panic("Failed to create clause");
   }
 
   return Result.ok(inserted);

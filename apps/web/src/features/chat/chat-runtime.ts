@@ -68,6 +68,7 @@ import {
   chatResumeSnapshotSchema,
   chatTurnResumeProbeSchema,
 } from "@stll/chat/resume-contract";
+import { pushEach } from "@stll/collections";
 import { sleep } from "@stll/concurrency/sleep";
 import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 import { fetchWithTimeout } from "@stll/fetch";
@@ -82,6 +83,7 @@ import {
   getAwaitedAssistantMessageId,
   hasRunningToolCallInLatestAssistantMessage,
   isChatClientRequestActive,
+  openMemberWaitKeys,
 } from "@/components/chat/chat-ui-tools";
 import {
   browserTurnLevel,
@@ -529,12 +531,17 @@ type CreateChatRuntimeProps = {
   /** Whether that turn takes a message mid-turn; absent where the thread's
    *  turns run on stella and take none. */
   activeTurnSteering?: ChatTurnSteering | undefined;
-  context: ChatThreadOptionsContext | undefined;
+  /** A registry-owned runtime reads the attached surface at send time. */
+  context:
+    | ChatThreadOptionsContext
+    | undefined
+    | (() => ChatThreadOptionsContext | undefined);
   initialMessages: PersistedChatMessage[];
   key: ChatThreadKey;
   /** Hears each error the page shows; the runtime then reloads the thread. */
   onError: (error: Error) => void;
   onFinish: () => void;
+  onMemberWait?: () => void;
   /** Reload the thread from what the server stored: once a stop has settled,
    *  once the page has left a turn that was still running, or once a request
    *  failed. */
@@ -712,11 +719,13 @@ export const createChatRuntime = ({
   key,
   onError,
   onFinish,
+  onMemberWait,
   reloadThread,
   scheduleEmit = scheduleStreamEmit,
   storedRunTarget,
   turnsStarted = 0,
 }: CreateChatRuntimeProps): ChatRuntime => {
+  const readContext = typeof context === "function" ? context : () => context;
   const observeTurnTimings = createChatTurnTimingObserver();
   observeTurnTimings(initialMessages, performance.now());
   const sendTiming = createChatSendTiming(getAnalytics);
@@ -1194,7 +1203,7 @@ export const createChatRuntime = ({
       const prepared = Result.try({
         try: () =>
           buildSendRequestBody({
-            context,
+            context: readContext(),
             key,
             messages: toPersistedChatMessages(messages),
             run: runContext,
@@ -1246,7 +1255,7 @@ export const createChatRuntime = ({
           {
             scope: {
               type: "handler",
-              handlerId: `chat-provider-diagnostic.${key.scope}.${getChatRuntimeContextKind(context)}`,
+              handlerId: `chat-provider-diagnostic.${key.scope}.${getChatRuntimeContextKind(readContext())}`,
             },
             onDiagnostic: (diagnostic) => {
               providerDiagnostic = diagnostic;
@@ -1481,6 +1490,9 @@ export const createChatRuntime = ({
         loadingGeneration += 1;
         requestAnswered = Promise.withResolvers<undefined>();
       } else {
+        if (snapshot.isLoading && openMemberWaitKeys(snapshot).length > 0) {
+          onMemberWait?.();
+        }
         requestAnswered.resolve(undefined);
         settleOpenSteers();
       }
@@ -1610,7 +1622,7 @@ export const createChatRuntime = ({
       };
       interruptSubmissionWaiter = waiter;
     }
-    waiter.resolutions.push(...resolutions);
+    pushEach(waiter.resolutions, resolutions);
     try {
       for (const resolution of resolutions) {
         resolution.apply();
@@ -2494,7 +2506,7 @@ export const createChatRuntime = ({
       turnIntent: _turnIntent,
       ...send
     } = buildSendRequestBody({
-      context,
+      context: readContext(),
       key,
       messages: toPersistedChatMessages([
         {
@@ -2532,6 +2544,9 @@ const toChatSendDocxEditSnapshot = (
     id: block.id,
     kind: block.kind,
     text: block.text,
+    ...(block.blockContentHash === undefined
+      ? {}
+      : { blockContentHash: block.blockContentHash }),
     ...(block.displayLabel === undefined
       ? {}
       : { displayLabel: block.displayLabel }),

@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 
-import { printError, sanitizeErrorAttributesForOutput } from "@stll/errors";
+import { printError } from "@stll/errors";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import { resolveDatabaseUrl, resolveMaintenanceDatabase } from "../db-url";
@@ -136,11 +136,6 @@ const runMaintenance = async (unit: string) => {
         indexGate: { ebs, hold: createOnlineIndexHold() },
         readFreeStorage: createRdsFreeStorageReader(ebs.instanceIdentifier),
         reserveObserver,
-        reportWriterWindowDiagnostic: (diagnostic) => {
-          process.stderr.write(
-            `${JSON.stringify(sanitizeErrorAttributesForOutput(diagnostic))}\n`,
-          );
-        },
       });
     },
     catch: (cause: unknown): OnlineMaintenanceTerminal => ({

@@ -18,8 +18,7 @@ const abortError = () =>
   new DOMException("PDF page text extraction cancelled", "AbortError");
 
 /**
- * The search text of the given pages, extracted off the main thread: LibPDF
- * parses the whole document, which a long PDF must not cost the UI thread.
+ * The search text of the given pages, extracted off the main thread: using Darkline.
  * One worker per call, ended when it answers or the call is aborted. The
  * bytes are transferred, so callers pass a copy they no longer need.
  */
@@ -86,7 +85,10 @@ export const extractPDFPageSearchTextsInWorker = async ({
       },
       { once: true, signal: controller.signal },
     );
-    const request: PDFPageTextWorkerRequest = { bytes, pageNumbers };
+    const request: PDFPageTextWorkerRequest = {
+      bytes,
+      pageNumbers,
+    };
     const sendRequest = worker.postMessage.bind(worker);
     sendRequest(request, [bytes]);
   });

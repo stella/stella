@@ -12,6 +12,7 @@ import { panic } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { parseRomanNumeral } from "@stll/api-contract/magyar-kozlony-designation";
+import { maxOf } from "@stll/collections";
 
 import {
   closeNumberParts,
@@ -539,12 +540,12 @@ export const levelOfPlaceholder = (digit: string | undefined): number =>
 /** The deepest level a pattern prints the counter of besides its own; -1
  *  for none. */
 const deepestNamedLevel = ({ lvlText }: LabelPattern): number =>
-  Math.max(
+  maxOf([
     -1,
     ...[...lvlText.matchAll(/%(\d)/gu)].map((match) =>
       levelOfPlaceholder(match[1]),
     ),
-  );
+  ]);
 
 /**
  * The level a group of displaced paragraphs takes. A bullet counts nothing:

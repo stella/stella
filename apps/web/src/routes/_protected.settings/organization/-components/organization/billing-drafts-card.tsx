@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
-import type { RefObject } from "react";
+import type { ReactNode } from "react";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -15,9 +16,9 @@ import { Field, FieldLabel } from "@stll/ui/field";
 import { List, ListItem, ListItemContent, ListItemTitle } from "@stll/ui/list";
 import { ListItemSkeleton } from "@stll/ui/list-shell";
 import { SearchField } from "@stll/ui/search-field";
-import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 
+import { BlockingFields } from "@/components/blocking-form";
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import type { SearchQuery } from "@/components/collection-empty.logic";
@@ -25,19 +26,21 @@ import { ContactPicker } from "@/components/contact-picker";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
-import { useResourceQuery } from "@/lib/workspace-realtime";
+import { resourceMutation, useResourceQuery } from "@/lib/workspace-realtime";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
   BillingDraftsCardFrame,
-  BillingDraftsCardPending,
+  BillingDraftsControlsPending,
 } from "./billing-drafts-card.pending";
 import {
   useBillingDraftSession,
@@ -69,8 +72,9 @@ type KnowledgeFile = Extract<
   { items: unknown }
 >["items"][number];
 type KnowledgeSave = {
-  file: KnowledgeFile;
-  source: string;
+  skillId: KnowledgeFile["skillId"];
+  path: string;
+  content: string;
   expectedUpdatedAt: string;
 };
 
@@ -183,6 +187,7 @@ const useBillingDraftsQueries = ({
 export const BillingDraftsCard = () => {
   const t = useTranslations();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
+  const queryClient = useQueryClient();
   const canEdit = usePermissions({ organizationSettings: ["update"] });
   const [client, setClient] = useState<{
     id: NonNullable<BillingConfigurationUpdate["clientId"]>;
@@ -197,9 +202,6 @@ export const BillingDraftsCard = () => {
     open: setEditing,
     revision: editingRevision,
   } = useBillingDraftSession<KnowledgeFile>();
-  const editorHandle = useRef<MarkdownHybridEditorHandle>(null);
-  const [editorRevision, setEditorRevision] = useState(0);
-  const [content, setContent] = useState<string | undefined>();
   const { config, files, editor } = useBillingDraftsQueries({
     activeOrganizationId,
     userId,
@@ -209,11 +211,10 @@ export const BillingDraftsCard = () => {
     editingId: editing?.id,
     editingRevision,
   });
-  const mutation = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "organization-settings.billing-drafts.update",
-    },
+  const saveBillingDrafts = resourceMutation({
+    mutation: "updateBillingDraftSettings",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (body: BillingConfigurationUpdate) =>
       await invokeCapability(
         "organization-settings.billing-drafts.update",
@@ -230,42 +231,37 @@ export const BillingDraftsCard = () => {
             ),
           ),
       ),
-    invalidate: billingDraftKeys.all(),
-    errorToast: { title: t("errors.actionFailed") },
   });
-  const save = useSettingsMutation({
+  const mutation = useSettingsMutation({
     exceptionScope: {
       type: "handler",
-      handlerId: "skills.resources.update",
+      handlerId: "organization-settings.billing-drafts.update",
     },
-    mutationFn: async ({ file, source, expectedUpdatedAt }: KnowledgeSave) =>
-      await invokeCapability("skills.resources.update", async (request) =>
-        unwrapApiResponse(
-          await api
-            .skills({ skillId: file.skillId })
-            .resources.patch(
-              { path: file.path, content: source, expectedUpdatedAt },
-              request,
-            ),
-        ),
-      ),
+    mutationFn: saveBillingDrafts,
     invalidate: billingDraftKeys.all(),
     errorToast: { title: t("errors.actionFailed") },
-    onSuccess: () => setEditing(null),
-    onError: () => setEditorRevision((revision) => revision + 1),
   });
+  const card = (controls: ReactNode) => (
+    <BillingDraftsCardFrame>
+      {controls}
+      {editing && editor.data && (
+        <BillingKnowledgeEditor
+          key={editingRevision}
+          canEdit={canEdit}
+          initial={editor.data}
+          file={editing}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </BillingDraftsCardFrame>
+  );
   if (config.isError) {
-    return (
-      <SettingsSection>
-        <SettingsPanel>
-          <QueryViewFeedback view={queryView(config)} />
-        </SettingsPanel>
-      </SettingsSection>
-    );
+    return card(<QueryViewFeedback view={queryView(config)} />);
   }
   if (!config.data) {
-    return <BillingDraftsCardPending />;
+    return card(<BillingDraftsControlsPending />);
   }
+  const updating = mutation.isPending || config.isFetching;
   const attachedIds = config.data.files
     .filter((file) => file.clientId === (client?.id ?? null))
     .map((file) => file.fileId);
@@ -275,8 +271,8 @@ export const BillingDraftsCard = () => {
     ? t("common.saving")
     : t("errors.api.forbidden");
 
-  return (
-    <BillingDraftsCardFrame>
+  return card(
+    <>
       {(files.isError || editor.isError) &&
         (files.isError ? (
           <QueryViewFeedback view={queryView(files)} />
@@ -286,7 +282,7 @@ export const BillingDraftsCard = () => {
       <Field layout="inline">
         <Switch
           checked={config.data.mode === "enabled"}
-          disabled={!canEdit || mutation.isPending}
+          disabled={!canEdit || updating}
           disabledReason={disabledReason}
           onCheckedChange={(enabled) =>
             mutation.mutate({ mode: enabled ? "enabled" : "disabled" })
@@ -329,7 +325,7 @@ export const BillingDraftsCard = () => {
                 timeBillingFormat: enabled ? "ledes" : "categories",
               })
             }
-            disabled={!canEdit || mutation.isPending}
+            disabled={!canEdit || updating}
             disabledReason={disabledReason}
           />
           <FieldLabel>
@@ -361,14 +357,13 @@ export const BillingDraftsCard = () => {
             attached={attachedIds.includes(file.id)}
             canEdit={canEdit}
             file={file}
-            mutationPending={mutation.isPending}
-            savePending={save.isPending}
+            mutationPending={updating}
+            editingPath={editor.data && editing?.path}
             onEdit={() => {
-              if (editing?.id === file.id) {
+              if (editor.data || editing?.id === file.id) {
                 return;
               }
               setEditing(file);
-              setContent(undefined);
             }}
             onToggle={(attach) => {
               let resourceIds = attachedIds.filter((id) => id !== file.id);
@@ -422,41 +417,15 @@ export const BillingDraftsCard = () => {
           )}
         </div>
       )}
-      {editing && editor.data && (
-        <BillingKnowledgeEditor
-          canEdit={canEdit}
-          key={editing.id}
-          initial={editor.data}
-          content={content}
-          editorHandle={editorHandle}
-          editorRevision={editorRevision}
-          file={editing}
-          saving={save.isPending}
-          onClose={() => {
-            setEditing(null);
-            setContent(undefined);
-          }}
-          onContentChange={setContent}
-          onSave={(source, snapshot) => {
-            setContent(source);
-            save.mutate({
-              file: { ...editing, path: snapshot.path },
-              source,
-              expectedUpdatedAt: snapshot.updatedAt,
-            });
-          }}
-        />
-      )}
-    </BillingDraftsCardFrame>
+    </>,
   );
 };
-
 type BillingKnowledgeFileRowProps = {
   attached: boolean;
   canEdit: boolean;
   file: KnowledgeFile;
   mutationPending: boolean;
-  savePending: boolean;
+  editingPath: string | undefined;
   onEdit: () => void;
   onToggle: (attach: boolean) => void;
 };
@@ -466,7 +435,7 @@ const BillingKnowledgeFileRow = ({
   canEdit,
   file,
   mutationPending,
-  savePending,
+  editingPath,
   onEdit,
   onToggle,
 }: BillingKnowledgeFileRowProps) => {
@@ -492,8 +461,16 @@ const BillingKnowledgeFileRow = ({
       <Button
         type="button"
         variant="ghost"
-        disabled={!canEdit || savePending}
-        disabledReason={disabledReason}
+        disabled={!canEdit || editingPath !== undefined}
+        disabledReason={
+          canEdit && editingPath !== undefined ? (
+            <>
+              {t("common.editing")} <BidiText>{editingPath}</BidiText>
+            </>
+          ) : (
+            disabledReason
+          )
+        }
         onClick={onEdit}
       >
         {t("common.edit")}
@@ -505,72 +482,102 @@ const BillingKnowledgeFileRow = ({
 type BillingKnowledgeEditorProps = {
   canEdit: boolean;
   initial: { path: string; content: string; updatedAt: string };
-  content: string | undefined;
-  editorHandle: RefObject<MarkdownHybridEditorHandle | null>;
-  editorRevision: number;
   file: KnowledgeFile;
-  saving: boolean;
   onClose: () => void;
-  onContentChange: (value: string) => void;
-  onSave: (
-    source: string,
-    snapshot: BillingKnowledgeEditorProps["initial"],
-  ) => void;
 };
 
 const BillingKnowledgeEditor = ({
   canEdit,
   initial,
-  content,
-  editorHandle,
-  editorRevision,
   file,
-  saving,
   onClose,
-  onContentChange,
-  onSave,
 }: BillingKnowledgeEditorProps) => {
   const snapshot = useBillingDraftSnapshot(initial);
+  const [content, setContent] = useState(snapshot.content);
+  const editorHandle = useRef<MarkdownHybridEditorHandle>(null);
   const t = useTranslations();
+  const flight = useSingleFlight();
+  const [editorRevision, setEditorRevision] = useState(0);
+  const save = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "skills.resources.update",
+    },
+    mutationFn: async ({ skillId, ...body }: KnowledgeSave) =>
+      await invokeCapability("skills.resources.update", async (request) =>
+        unwrapApiResponse(
+          await api.skills({ skillId }).resources.patch(body, request),
+        ),
+      ),
+    invalidate: billingDraftKeys.all(),
+    errorToast: { title: t("errors.actionFailed") },
+    onSuccess: onClose,
+    onError: () => setEditorRevision((revision) => revision + 1),
+  });
+  const close = () => {
+    if (!flight.isPending()) {
+      onClose();
+    }
+  };
+  const submit = () => {
+    detached(
+      flight.runSettled((onSettled) => {
+        const editor =
+          editorHandle.current ??
+          panic("Knowledge editor save requires a mounted editor");
+        const source = editor.captureForSave();
+        setContent(source);
+        save.mutate(
+          {
+            skillId: file.skillId,
+            path: snapshot.path,
+            content: source,
+            expectedUpdatedAt: snapshot.updatedAt,
+          },
+          { onSettled },
+        );
+      }),
+      "billing-drafts-card.save",
+    );
+  };
   return (
-    <div className="flex flex-col gap-3 rounded-md border p-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-medium">
-          <BidiText>{file.path}</BidiText>
-        </span>
-        <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-          {t("common.close")}
-        </Button>
-      </div>
-      <MarkdownHybridEditor
-        ref={editorHandle}
-        key={`${file.id}:${editorRevision}`}
-        markdown={content ?? snapshot.content}
-        onMarkdownChange={onContentChange}
-        allowsImageSource={isSafeMarkdownPreviewImageSrc}
-        label={t("markdownEditor.rawLabel")}
-        onOpenLink={openIsolatedWindow}
-      />
-      <div className="flex items-center justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-          {t("common.cancel")}
-        </Button>
-        <Button
-          type="button"
-          disabled={!canEdit || saving}
-          disabledReason={
-            canEdit ? t("common.saving") : t("errors.api.forbidden")
-          }
-          onClick={() => {
-            if (!editorHandle.current) {
-              panic("Knowledge editor save requires a mounted editor");
+    <BlockingFields pending={flight.pending}>
+      <div className="flex flex-col gap-3 rounded-md border p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium">
+            <BidiText>{snapshot.path}</BidiText>
+          </span>
+          <Button type="button" variant="ghost" size="sm" onClick={close}>
+            {t("common.close")}
+          </Button>
+        </div>
+        <MarkdownHybridEditor
+          ref={editorHandle}
+          key={editorRevision}
+          markdown={content}
+          onMarkdownChange={setContent}
+          changeEmission="immediate"
+          readOnly={!canEdit || flight.pending}
+          allowsImageSource={isSafeMarkdownPreviewImageSrc}
+          label={t("markdownEditor.rawLabel")}
+          onOpenLink={openIsolatedWindow}
+        />
+        <div className="flex items-center justify-end gap-2">
+          <Button type="button" variant="ghost" size="sm" onClick={close}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="button"
+            disabled={!canEdit || flight.pending}
+            disabledReason={
+              canEdit ? t("common.saving") : t("errors.api.forbidden")
             }
-            onSave(editorHandle.current.captureForSave(), snapshot);
-          }}
-        >
-          {t("common.save")}
-        </Button>
+            onClick={submit}
+          >
+            {t("common.save")}
+          </Button>
+        </div>
       </div>
-    </div>
+    </BlockingFields>
   );
 };

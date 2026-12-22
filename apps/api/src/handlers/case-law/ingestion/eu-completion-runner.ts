@@ -4,6 +4,7 @@ import { TransformStream } from "node:stream/web";
 
 import { EU_ECJ_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/eu-ecj.metadata-urls";
 import { withPublisherRequestRateLimit } from "@stll/case-law-adapters/publisher-policy";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   decodeSourceRawEnvelope,
   decodeSourceRawEnvelopeObjects,
@@ -38,6 +39,10 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import {
+  extendPublisherRefusalHold,
+  settlePublisherRefusalHold,
+} from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import { printedDecisionJudgesForStorage } from "@/api/handlers/case-law/judges/decision-judges";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import {
@@ -125,7 +130,8 @@ const loadDecisionTx = async (tx: Transaction, receipt: EuCompletionReceipt) =>
           }),
       ),
     );
-    if (row === undefined || row.redactedAt !== null) {
+    const unredacted = row?.redactedAt === null;
+    if (!unredacted) {
       return Result.err(
         new CompletionReviewRequired({
           message: "Decision missing or redacted",
@@ -202,13 +208,15 @@ type CompletionRunnerOptions = {
   raiseFailure: (error: unknown) => never;
   onRequest: () => void;
   isEnabled: () => boolean;
+  now: () => number;
   beforeWriteFence?: () => Promise<void>;
 };
 type CompletionPublisherState = {
   requests: number;
   publisherSuccess: boolean;
   bytes: number;
-  refused: boolean;
+  /** The run's first refusal; its error is absent when a reader settled it. */
+  refusal: { error: unknown } | null;
   publisherFailure: { error: unknown; kind: "transport" | "guard" } | null;
 };
 type CompletionContext = CompletionRunnerOptions &
@@ -529,7 +537,7 @@ const fetchCompletionCandidate = async (
           type: "unchanged",
         } satisfies EuCompletionRowOutcome);
       case "rate-limited":
-        state.refused = true;
+        state.refusal ??= { error: undefined };
         return Result.err(
           new EuCompletionStop({
             message: "Publisher refused completion",
@@ -896,6 +904,7 @@ const createGuardedLease = ({
   raiseFailure,
 }: GuardedLeaseOptions): CaseLawSourceIngestionLease => ({
   source: lease.source,
+  publisherHeldUntilMs: lease.publisherHeldUntilMs,
   leaseToken: lease.leaseToken,
   purpose: lease.purpose,
   release: lease.release,
@@ -1298,7 +1307,7 @@ const completionResponseLimiter =
     return new Response(body, {
       status: response.status,
       statusText: response.statusText,
-      headers: response.headers,
+      headers: [...response.headers],
     });
   };
 const chargeCompletionRequest = async (context: CompletionContext) =>
@@ -1339,7 +1348,7 @@ const chargeCompletionRequest = async (context: CompletionContext) =>
 const checkCompletionBeforeSend = (
   context: CompletionContext,
 ): Result<void, unknown> => {
-  if (context.state.refused) {
+  if (context.state.refusal !== null) {
     return Result.err(
       new EuCompletionStop({
         message: "Publisher refused this run",
@@ -1397,8 +1406,8 @@ const runControlledCompletionRow = async (
                 rememberStop(checkCompletionBeforeSend(context)),
               chargeRequest: async () =>
                 rememberStop(await chargeCompletionRequest(context)),
-              onRefusal: () => {
-                state.refused = true;
+              onRefusal: (error) => {
+                state.refusal ??= { error };
               },
               onFailure: (error) => {
                 state.publisherFailure = context.signal.aborted
@@ -1540,7 +1549,7 @@ export const createEuCompletionRunner = (options: CompletionRunnerOptions) => {
     requests: 0,
     publisherSuccess: false,
     bytes: 0,
-    refused: false,
+    refusal: null,
     publisherFailure: null,
   };
   const runRow = async (
@@ -1556,7 +1565,7 @@ export const createEuCompletionRunner = (options: CompletionRunnerOptions) => {
       );
       const ensure = async () =>
         await Result.gen(async function* () {
-          if (state.refused) {
+          if (state.refusal !== null) {
             return Result.err(
               new EuCompletionStop({
                 message: "Publisher refused this run",
@@ -1585,7 +1594,36 @@ export const createEuCompletionRunner = (options: CompletionRunnerOptions) => {
         receipt.sourceId,
         async () => await runControlledCompletionRow(context),
       );
-      if (state.refused) {
+      const { refusal } = state;
+      if (refusal === null && state.publisherSuccess) {
+        yield* Result.await(
+          legacyOperation(
+            async () =>
+              await settlePublisherRefusalHold({
+                source: {
+                  id: receipt.sourceId,
+                  adapterKey: ADAPTER_KEYS.EU_ECJ,
+                },
+                scopedDb: options.ingestionDb,
+              }),
+          ),
+        );
+      }
+      if (refusal !== null) {
+        yield* Result.await(
+          legacyOperation(
+            async () =>
+              await extendPublisherRefusalHold({
+                error: refusal.error,
+                source: {
+                  id: receipt.sourceId,
+                  adapterKey: ADAPTER_KEYS.EU_ECJ,
+                },
+                minimumHoldMs: undefined,
+                scopedDb: options.ingestionDb,
+              }),
+          ),
+        );
         yield* Result.await(
           legacyOperation(
             async () =>

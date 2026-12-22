@@ -343,6 +343,7 @@ if (!databaseUrl || !runPostgresTests) {
           now,
           indexCache: createSanctionsIndexCache(),
           resultMode: "complete",
+          indexEdition: "active",
         });
         if (screened.isErr()) {
           panic("Concurrent subject rejected");

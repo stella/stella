@@ -2,6 +2,7 @@ import { expect } from "@playwright/test";
 import type { ConsoleMessage, Page } from "@playwright/test";
 
 import { RENDER_STORM_CANARY_TAG } from "../../src/lib/render-storm-canary";
+import { watchWorkflow } from "../core/evidence";
 import { isRetriedBusyNavigationError } from "./busy-navigation";
 import { installRecoverableErrorEcho } from "./recoverable-error-echo";
 import { test as base } from "./storm-watch-fixture";
@@ -217,13 +218,15 @@ export const createBrowserErrorCollector = (
 
 export const test = base.extend<BrowserErrorFixtures>({
   browserErrors: [
-    async ({ page }, runFixture) => {
+    async ({ page }, runFixture, testInfo) => {
       const browserErrors = createBrowserErrorCollector();
       const detachPage = browserErrors.trackPage(page);
+      const stopWatching = watchWorkflow(page, testInfo);
 
       try {
         await runFixture(browserErrors);
       } finally {
+        await stopWatching?.();
         detachPage();
       }
 

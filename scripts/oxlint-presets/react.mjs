@@ -1,10 +1,9 @@
 // Vendored from ultracite 7.12.0 (MIT); preserve upstream preset behavior.
-import { defineConfig } from "oxlint";
 
 // Every non-nursery react, react-perf, and jsx-a11y rule oxlint implements
 // is listed explicitly (mirroring the core config's philosophy), with
 // decisions matching the ESLint react preset.
-export default defineConfig({
+export default {
   plugins: ["react", "react-perf", "jsx-a11y"],
   rules: {
     "jsx-a11y/alt-text": "error",
@@ -153,4 +152,4 @@ export default defineConfig({
     "react/void-dom-elements-no-children": "error",
     "react/void-use-memo": "error",
   },
-});
+};

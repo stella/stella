@@ -2,14 +2,12 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import {
-  correspondenceAllowedSenderMatters,
-  correspondenceAllowedSenders,
-} from "@/api/db/schema";
+import { correspondenceAllowedSenderMatters } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockSharedMailboxSender } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const bodySchema = v.object({ matterId: resourceIdSchema("workspace") });
@@ -36,23 +34,16 @@ const removeAllowedSenderMatter = createSafeRootHandler(
   async function* ({ body, params, safeDb, session, recordAuditEvent }) {
     const result = yield* Result.await(
       safeDb(async (tx) => {
-        const senderRows = await tx
-          .select({ id: correspondenceAllowedSenders.id })
-          .from(correspondenceAllowedSenders)
-          .where(
-            and(
-              eq(correspondenceAllowedSenders.id, params.senderId),
-              eq(
-                correspondenceAllowedSenders.organizationId,
-                session.activeOrganizationId,
-              ),
-              eq(correspondenceAllowedSenders.kind, "shared_mailbox"),
-            ),
-          )
-          .for("update");
-        const sender = senderRows.at(0);
+        const sender = await lockSharedMailboxSender(tx, {
+          organizationId: session.activeOrganizationId,
+          senderId: params.senderId,
+        });
         if (!sender) {
           return { kind: "missing_sender" as const };
+        }
+
+        if (sender.scope !== "matters") {
+          return { kind: "organization_scope" as const };
         }
 
         const removed = await tx
@@ -68,7 +59,20 @@ const removeAllowedSenderMatter = createSafeRootHandler(
             ),
           )
           .returning({ id: correspondenceAllowedSenderMatters.id });
-        if (removed.length > 0) {
+        if (removed.length === 0) {
+          // A hidden grant and an already removed grant both return no rows.
+          // Only a visible matter can confirm the idempotent result.
+          const workspace = await tx.query.workspaces.findFirst({
+            where: {
+              id: { eq: body.matterId },
+              organizationId: { eq: session.activeOrganizationId },
+            },
+            columns: { id: true },
+          });
+          if (!workspace) {
+            return { kind: "missing_workspace" as const };
+          }
+        } else {
           await recordAuditEvent(tx, {
             action: AUDIT_ACTION.UPDATE,
             resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
@@ -87,6 +91,25 @@ const removeAllowedSenderMatter = createSafeRootHandler(
     if (result.kind === "missing_sender") {
       return Result.err(
         new HandlerError({ status: 404, message: "Allowed sender not found" }),
+      );
+    }
+    if (result.kind === "organization_scope") {
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          code: "conflict",
+          message:
+            "Organization-scoped senders do not have matter-specific scope",
+        }),
+      );
+    }
+    if (result.kind === "missing_workspace") {
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          code: "not_found",
+          message: "Matter not found",
+        }),
       );
     }
     return Result.ok({ removed: true });

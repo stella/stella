@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { EditSession } from "./use-edit-session";
+import type { CheckpointOutcome } from "./use-edit-session.logic";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 
@@ -44,6 +45,7 @@ test("a settled edit checkpoints without requestIdleCallback", async () => {
         hasSessionChangesRef,
         isCollaborativeEditing: false,
         isUnlocked: true,
+        sessionId: "session-1",
         markDirty: mock(() => {}),
         saveCheckpoint,
         setAutosaveStatus,
@@ -66,4 +68,273 @@ test("a settled edit checkpoints without requestIdleCallback", async () => {
       Reflect.deleteProperty(window, "requestIdleCallback");
     }
   }
+});
+
+test("continuous typing checkpoints before the user pauses", async () => {
+  jest.useFakeTimers();
+  const save = mock(async () => new ArrayBuffer(4));
+  const { result } = renderHook(() =>
+    useDocxCheckpointAutosave({
+      editorRef: { current: { save } },
+      hasSessionChangesRef: { current: false },
+      isCollaborativeEditing: false,
+      isUnlocked: true,
+      sessionId: "session-1",
+      markDirty: () => {},
+      saveCheckpoint: async () => ({ type: "saved" }),
+      setAutosaveStatus: () => {},
+      timingSurface: "full-view",
+    }),
+  );
+  for (let second = 0; second < 13; second++) {
+    act(() => result.current.handleChange());
+    await act(async () => jest.advanceTimersByTime(1000));
+  }
+  expect(save).toHaveBeenCalledTimes(1);
+});
+
+test("moving to full view while opening cannot checkpoint the preview over a resumed draft", async () => {
+  const preview = new ArrayBuffer(4);
+  const draft = new ArrayBuffer(8);
+  const save = mock(async () => preview);
+  const saveCheckpoint = mock(async (): Promise<CheckpointOutcome> => ({
+    type: "saved",
+  }));
+  const setAutosaveStatus = mock(() => {});
+  const { result, rerender } = renderHook(
+    (editing: boolean) =>
+      useDocxCheckpointAutosave({
+        editorRef: { current: { save } },
+        hasSessionChangesRef: { current: false },
+        isCollaborativeEditing: false,
+        isUnlocked: editing,
+        sessionId: editing ? "session-1" : null,
+        markDirty: () => {},
+        saveCheckpoint,
+        setAutosaveStatus,
+        timingSurface: "inspector",
+      }),
+    { initialProps: false },
+  );
+
+  await act(async () => await result.current.flushPendingChanges());
+  expect(save).not.toHaveBeenCalled();
+  expect(saveCheckpoint).not.toHaveBeenCalled();
+  expect(setAutosaveStatus).not.toHaveBeenCalled();
+
+  save.mockImplementation(async () => draft);
+  rerender(true);
+  await act(async () => await result.current.flushPendingChanges());
+  expect(saveCheckpoint).toHaveBeenCalledTimes(1);
+  expect(saveCheckpoint).toHaveBeenCalledWith(draft);
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("synced");
+});
+
+const offline = () =>
+  ({
+    type: "unreachable",
+    error: new TypeError("offline"),
+  }) satisfies CheckpointOutcome;
+
+const delayedUpload = (retry?: CheckpointOutcome) => {
+  const started = Promise.withResolvers<undefined>();
+  const response = Promise.withResolvers<CheckpointOutcome>();
+  const save = mock(async () => new ArrayBuffer(4));
+  const editorRef: { current: { save: typeof save } | null } = {
+    current: { save },
+  };
+  const setAutosaveStatus = mock(() => {});
+  const saveCheckpoint = mock(async (): Promise<CheckpointOutcome> => ({
+    type: "saved",
+  }))
+    .mockImplementationOnce(async () => {
+      started.resolve(undefined);
+      return await response.promise;
+    })
+    .mockImplementationOnce(async () => retry ?? { type: "saved" });
+  const hook = renderHook(
+    (sessionId: string) =>
+      useDocxCheckpointAutosave({
+        editorRef,
+        hasSessionChangesRef: { current: false },
+        isCollaborativeEditing: false,
+        isUnlocked: true,
+        markDirty: () => {},
+        saveCheckpoint,
+        sessionId,
+        setAutosaveStatus,
+        timingSurface: "full-view",
+      }),
+    { initialProps: "session-1" },
+  );
+  act(() => hook.result.current.handleChange());
+  return {
+    ...hook,
+    editorRef,
+    response,
+    started,
+    save,
+    saveCheckpoint,
+    setAutosaveStatus,
+  };
+};
+
+test.each([true, false])(
+  "a reconnect before failure retries once (retry succeeds: %s)",
+  async (succeeds) => {
+    const {
+      response,
+      started,
+      save,
+      saveCheckpoint,
+      result,
+      setAutosaveStatus,
+    } = delayedUpload(succeeds ? { type: "saved" } : offline());
+    await act(async () => {
+      const flush = result.current.flushPendingChanges();
+      await started.promise;
+      window.dispatchEvent(new Event("online"));
+      window.dispatchEvent(new Event("online"));
+      expect(save).toHaveBeenCalledTimes(1);
+      response.resolve(offline());
+      await flush;
+    });
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(saveCheckpoint).toHaveBeenCalledTimes(2);
+    expect(setAutosaveStatus).toHaveBeenLastCalledWith(
+      succeeds ? "synced" : "failed",
+    );
+  },
+);
+
+test("a missing editor leaves the failed checkpoint available for a later reconnect", async () => {
+  const {
+    result,
+    editorRef,
+    response,
+    started,
+    save,
+    saveCheckpoint,
+    setAutosaveStatus,
+  } = delayedUpload();
+  await act(async () => {
+    const flush = result.current.flushPendingChanges();
+    await started.promise;
+    response.resolve(offline());
+    await flush;
+    editorRef.current = null;
+    window.dispatchEvent(new Event("online"));
+  });
+  expect(saveCheckpoint).toHaveBeenCalledTimes(1);
+  editorRef.current = { save };
+  await act(async () => {
+    window.dispatchEvent(new Event("online"));
+  });
+  expect(saveCheckpoint).toHaveBeenCalledTimes(2);
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("synced");
+});
+
+test("an already queued save consumes the reconnect without another upload", async () => {
+  const { result, response, started, saveCheckpoint, setAutosaveStatus } =
+    delayedUpload();
+  await act(async () => {
+    const flush = result.current.flushPendingChanges();
+    await started.promise;
+    const trailing = result.current.flushPendingChanges();
+    window.dispatchEvent(new Event("online"));
+    response.resolve(offline());
+    await Promise.all([flush, trailing]);
+  });
+  expect(saveCheckpoint).toHaveBeenCalledTimes(2);
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("synced");
+});
+
+test("a pending close owns the final snapshot even after a missed reconnect", async () => {
+  const { result, response, started, save } = delayedUpload();
+  const finish = mock(async () => true);
+  await act(async () => {
+    const flush = result.current.flushPendingChanges();
+    await started.promise;
+    window.dispatchEvent(new Event("online"));
+    const close = result.current.finishAfterCheckpoints(finish);
+    response.resolve(offline());
+    await flush;
+    expect(await close).toBe(true);
+  });
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(finish).toHaveBeenCalledTimes(1);
+});
+
+test("a final snapshot serialized for a replaced session is never uploaded", async () => {
+  const { result, rerender, saveCheckpoint, response } = delayedUpload();
+  const started = Promise.withResolvers<undefined>();
+  const serialized = Promise.withResolvers<ArrayBuffer>();
+  // Settle even an erroneous upload so the assertion detects it directly.
+  response.resolve({ type: "saved" });
+  const leaving = result.current.finishAfterCheckpoints(async (prepare) => {
+    const write = prepare();
+    expect(write).not.toBeNull();
+    started.resolve(undefined);
+    const outcome = await write?.(await serialized.promise);
+    return outcome?.type === "saved";
+  });
+  await started.promise;
+  rerender("session-2");
+  await act(async () => {
+    serialized.resolve(new ArrayBuffer(4));
+    expect(await leaving).toBe(false);
+  });
+  expect(saveCheckpoint).not.toHaveBeenCalled();
+});
+
+test("a replacement session cannot inherit a pending reconnect or late failure", async () => {
+  const { result, response, started, rerender, save, setAutosaveStatus } =
+    delayedUpload();
+  const flush = result.current.flushPendingChanges();
+  await started.promise;
+  act(() => {
+    window.dispatchEvent(new Event("online"));
+  });
+  rerender("session-2");
+  await act(async () => {
+    response.resolve(offline());
+    await flush;
+    window.dispatchEvent(new Event("online"));
+  });
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(setAutosaveStatus).not.toHaveBeenCalledWith("failed");
+});
+
+test("reconnecting retries a lost checkpoint once without waiting for another edit", async () => {
+  let online = false;
+  const setAutosaveStatus = mock(() => {});
+  const save = mock(async () => new ArrayBuffer(4));
+  const { result } = renderHook(() =>
+    useDocxCheckpointAutosave({
+      editorRef: { current: { save } },
+      hasSessionChangesRef: { current: false },
+      isCollaborativeEditing: false,
+      isUnlocked: true,
+      sessionId: "session-1",
+      markDirty: () => {},
+      saveCheckpoint: async () =>
+        online
+          ? { type: "saved" }
+          : { type: "unreachable", error: new TypeError("offline") },
+      setAutosaveStatus,
+      timingSurface: "full-view",
+    }),
+  );
+  act(() => result.current.handleChange());
+  await act(async () => await result.current.flushPendingChanges());
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("failed");
+  online = true;
+  await act(async () => {
+    window.dispatchEvent(new Event("online"));
+  });
+  expect(setAutosaveStatus).toHaveBeenLastCalledWith("synced");
+  act(() => {
+    window.dispatchEvent(new Event("online"));
+  });
+  expect(save).toHaveBeenCalledTimes(2);
 });

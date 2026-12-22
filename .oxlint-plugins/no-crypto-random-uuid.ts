@@ -3,7 +3,7 @@
 // UUID generation belongs behind the runtime's UUIDv7 owner so generated
 // identifiers are time ordered and callers do not choose their own primitive.
 
-import { type Context, eslintCompatPlugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
 import {
   type FilenameContext,
@@ -67,7 +67,7 @@ const isAmbientCryptoRandomUuidCall = (
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-crypto-random-uuid" },
   rules: {
     "no-crypto-random-uuid": {
@@ -198,4 +198,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

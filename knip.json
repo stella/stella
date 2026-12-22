@@ -8,17 +8,13 @@
     ".": {
       // Include compiler-only ambient types from the tooling/test projects.
       "typescript": { "config": ["tsconfig*.json", "package.json"] },
-      "entry": [
-        "scripts/*.ts",
-        "oxlint.design.config.ts",
-        "oxlint.tailwind.config.ts"
-      ],
+      // Bun reads Oxlint configs directly, so Knip cannot infer the plugin from dependencies.
+      "oxlint": { "config": ["oxlint.config.ts", "lint/*/oxlint.config.ts"] },
+      "entry": ["scripts/*.ts"],
       "ignoreDependencies": [
         // Read from the root by @astrojs/astro2tsx, which declares only the core.
         "@emnapi/core",
         "@emnapi/runtime",
-        // tsc-native.ts constructs this compiler binary path dynamically.
-        "tsrs",
         "squawk-cli"
       ]
     },
@@ -70,6 +66,9 @@
       "entry": ["src/**/*.test.ts"]
     },
     "packages/case-law-parsers": {
+      "entry": ["src/**/*.test.ts"]
+    },
+    "packages/collections": {
       "entry": ["src/**/*.test.ts"]
     },
     "packages/docx-legal-ast": {
@@ -216,7 +215,7 @@
       "entry": ["src/load.ts", "src/**/*.test.ts"]
     },
     "packages/legal-atlas": {
-      "entry": ["src/**/*.test.ts"]
+      "entry": ["src/**/*.test.ts", "scripts/*.ts"]
     },
     "packages/legal-ast": {
       "entry": ["src/**/*.test.ts"]
@@ -321,7 +320,6 @@
       "entry": ["emails/*.tsx", "map/*.test.ts", "render/*.test.tsx"]
     },
     "packages/ui": {
-      // Browser fixture CSS imports Tailwind; the Vite plugin consumes its peer.
       // The React Native renderers (src/components/*.native.tsx) import React
       // Native, uniwind, react-native-svg and lucide-react-native as optional
       // peers: the app that renders them installs them, and declaring them for
@@ -331,14 +329,14 @@
         "lucide-react-native",
         "react-native",
         "react-native-svg",
-        "tailwindcss",
         "uniwind"
       ],
+      // scripts/build-ui-library.ts emits a separate entry for each source module.
       "entry": [
-        "src/components/*.tsx",
-        "src/hooks/*.ts",
-        "src/inspector/*.{ts,tsx}",
-        "src/lib/*.ts",
+        "src/**/*.{ts,tsx}",
+        "!src/**/*.test.{ts,tsx}",
+        "!src/**/*.playwright.spec.{ts,tsx}",
+        "!src/**/fixtures/**",
         "scripts/*.ts"
       ]
     },
@@ -362,6 +360,8 @@
   },
   "ignore": [".oxlint-plugins/**", ".claude/**"],
   "ignoreIssues": {
+    // This submodule installs its own dependencies from .ai/shared/package.json.
+    ".ai/shared/**": ["unlisted"],
     "packages/infosoud/src/constants.ts": ["duplicates"],
     // The web's whole icon module, regenerated for the app from
     // packages/ui/src/icons.ts; the app draws only some of its glyphs.

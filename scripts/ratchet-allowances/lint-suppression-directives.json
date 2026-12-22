@@ -1,5 +1,0 @@
-{
-  "metric": "lint-suppression-directives",
-  "delta": 2,
-  "reason": "Hardening no-failure-as-empty and widening no-object-url-leak to browserBundleFiles surfaced two intentional owners (patch-template.ts early stop after markerError capture, and shown-pdf-reader.ts where releaseKeptBytes owns revocation)."
-}

@@ -8,7 +8,7 @@
 //   <Switch disabled={!canEdit} disabledReason={t("...")} />
 //   <SwitchField disabled={!canEdit} disabledReason={reason} label="Require SSO" />
 
-import { eslintCompatPlugin, type Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -38,7 +38,7 @@ const isLiteralFalse = (value: unknown): boolean => {
   return isAstNode(expr) && expr.type === "Literal" && expr.value === false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -94,4 +94,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

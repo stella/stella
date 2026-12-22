@@ -6,6 +6,7 @@ import {
   isPathInside,
   repoRelativePath,
 } from "../packages/portable-path/src/index.ts";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import { canonicalBaseRef } from "./canonical-base.ts";
 import { GUARD_ROLLOUTS, type GuardRollout } from "./guard-rollout-policy.ts";
 
@@ -25,7 +26,15 @@ export const changedLineNumbers = (diff: string): ReadonlySet<number> => {
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const FIXTURE_ROOT = path.join(ROOT, ".oxlint-plugins", "__fixtures__");
-const lineCache = new Map<string, ReadonlySet<number>>();
+
+/**
+ * The lines a file gained. A file that only lost lines gained none, and an
+ * unchanged file has no entry at all.
+ */
+type ChangedLines = ReadonlySet<number> | undefined;
+
+const EVERY_LINE: ReadonlySet<number> = new Set([Number.POSITIVE_INFINITY]);
+const lineCache = new Map<string, ChangedLines>();
 let mergeBase: string | undefined;
 const comparisonBaseRef = (): string => {
   const override = process.env["RATCHET_BASE_REF"];
@@ -37,10 +46,9 @@ const comparisonBaseRef = (): string => {
     ? canonical.ref
     : panic(`${canonical.detail} (the lint takes RATCHET_BASE_REF first)`);
 };
-const changedLinesFor = (file: string): ReadonlySet<number> => {
-  const cached = lineCache.get(file);
-  if (cached !== undefined) {
-    return cached;
+const changedLinesFor = (file: string): ChangedLines => {
+  if (lineCache.has(file)) {
+    return lineCache.get(file);
   }
   mergeBase ??= execFileSync(
     "git",
@@ -51,14 +59,10 @@ const changedLinesFor = (file: string): ReadonlySet<number> => {
       maxBuffer: 2 ** 30,
     },
   ).trim();
-  const tracked = execFileSync("git", ["ls-files", "--", file], {
-    cwd: ROOT,
-    encoding: "utf-8",
-    maxBuffer: 2 ** 30,
-  }).trim();
+  const tracked = trackedPaths(ROOT, { pathspecs: [file] });
   // Untracked files (including isolated lint fixtures) are entirely new.
-  if (tracked === "") {
-    return new Set([Number.POSITIVE_INFINITY]);
+  if (tracked.length === 0) {
+    return EVERY_LINE;
   }
   const diff = execFileSync(
     "git",
@@ -69,16 +73,15 @@ const changedLinesFor = (file: string): ReadonlySet<number> => {
       maxBuffer: 2 ** 30,
     },
   );
-  const lines = changedLineNumbers(diff);
+  const lines = diff === "" ? undefined : changedLineNumbers(diff);
   lineCache.set(file, lines);
   return lines;
 };
 
-type GuardLineOptions = {
+type GuardFileOptions = {
   guard: string;
   rollouts?: readonly GuardRollout[];
   file: string;
-  line: number;
   changedLines?: ReadonlyMap<string, ReadonlySet<number>>;
 };
 
@@ -105,37 +108,46 @@ const isFullScope = (
 // A passing deadline does not widen the scope: that would fail changes that
 // never touched the guarded line. scripts/dated-waivers.ts owns the deadline,
 // and healing restores `type: "full"` once the full check passes.
-export const guardEnforcesLine = ({
+const enforcedLines = ({
   guard,
   rollouts = GUARD_ROLLOUTS,
   file,
-  line,
   changedLines,
-}: GuardLineOptions): boolean => {
+}: GuardFileOptions): ChangedLines => {
   const rollout = rollouts.find(({ id }) => id === guard);
   if (rollout === undefined) {
     return panic(`Unregistered guard rollout: ${guard}`);
   }
   if (rollout.type !== "changed-lines" || isFullScope(guard, rollouts)) {
-    return true;
+    return EVERY_LINE;
   }
   // Expected-violation directives must remain used even in unchanged fixtures.
   if (isPathInside(FIXTURE_ROOT, path.resolve(ROOT, file))) {
-    return true;
+    return EVERY_LINE;
   }
   // Files outside the checkout have no merge-base history (isolated lint fixtures).
   if (
     changedLines === undefined &&
     !isPathInside(ROOT, path.resolve(ROOT, file))
   ) {
-    return true;
+    return EVERY_LINE;
   }
   const relative = path.isAbsolute(file) ? repoRelativePath(ROOT, file) : file;
-  const lines =
-    changedLines === undefined
-      ? changedLinesFor(relative)
-      : changedLines.get(relative);
+  return changedLines === undefined
+    ? changedLinesFor(relative)
+    : changedLines.get(relative);
+};
+
+export const guardEnforcesLine = ({
+  line,
+  ...options
+}: GuardFileOptions & { line: number }): boolean => {
+  const lines = enforcedLines(options);
   return (
     lines?.has(Number.POSITIVE_INFINITY) === true || lines?.has(line) === true
   );
 };
+
+/** For a finding about a whole file: any change to the file enforces it. */
+export const guardEnforcesFile = (options: GuardFileOptions): boolean =>
+  enforcedLines(options) !== undefined;

@@ -32,6 +32,12 @@ type DeleteBillingCodeOptions = {
   recordAuditEvent: AuditRecorder;
 };
 
+const MISSING_CODE_ERROR = {
+  status: 404,
+  code: "billing_code_not_found",
+  message: "Billing code not found",
+} as const;
+
 const REFERENCED_CODE_ERROR = {
   status: 409,
   code: "billing_code_referenced",
@@ -62,13 +68,7 @@ export const deleteBillingCodeInTx = async ({
     ownerCondition,
   });
   if (!existing) {
-    return Result.err(
-      new HandlerError({
-        status: 404,
-        code: "billing_code_not_found",
-        message: "Billing code not found",
-      }),
-    );
+    return Result.err(new HandlerError(MISSING_CODE_ERROR));
   }
   // A firm code can be named by lines in matters the caller cannot read; the
   // foreign key refuses those deletes (billingCodeDeleteFailure).
@@ -80,19 +80,28 @@ export const deleteBillingCodeInTx = async ({
   if (references.length > 0) {
     return Result.err(new HandlerError(REFERENCED_CODE_ERROR));
   }
-  await tx
+  const [removed] = await tx
     .delete(billingCodes)
-    .where(and(eq(billingCodes.id, body.id), ownerCondition));
+    .where(and(eq(billingCodes.id, body.id), ownerCondition))
+    .returning({
+      id: billingCodes.id,
+      type: billingCodes.type,
+      code: billingCodes.code,
+      label: billingCodes.label,
+    });
+  if (!removed) {
+    return Result.err(new HandlerError(MISSING_CODE_ERROR));
+  }
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.DELETE,
     resourceType: AUDIT_RESOURCE_TYPE.BILLING_CODE,
-    resourceId: body.id,
+    resourceId: removed.id,
     changes: {
       deleted: {
         old: {
-          type: existing.type,
-          code: existing.code,
-          label: existing.label,
+          type: removed.type,
+          code: removed.code,
+          label: removed.label,
         },
         new: null,
       },

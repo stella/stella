@@ -74,6 +74,7 @@ const ECLI_COURT_CODES = {
     exact: { C: "CJEU", T: "GC" },
     families: [],
   },
+  IT: { exact: { COST: ECLI_COURT_REGISTRY.IT.COST.shortCode }, families: [] },
   PL: {
     exact: { NSA: "NSA", SN: "SN", TK: "TK" },
     families: [
@@ -104,6 +105,7 @@ const ECLI_COURT_CODES = {
  * to derive from a name that an ECLI did not already answer.
  */
 export const COURT_NAME_REGISTRY = {
+  ESP: [],
   COE: [],
   AUT: [
     { pattern: /verfassungsgerichtshof|^vfgh$/iu, shortCode: "VfGH" },
@@ -161,6 +163,7 @@ export const COURT_NAME_REGISTRY = {
     { pattern: /kúria/iu, shortCode: "Kúria" },
     { pattern: /legfelsőbb\s+bíróság/iu, shortCode: "LB" },
   ],
+  ITA: [],
   POL: [
     { pattern: /trybunał\s+konstytucyjny/iu, shortCode: "TK" },
     { pattern: /naczelny\s+sąd\s+administracyjny/iu, shortCode: "NSA" },
@@ -237,9 +240,10 @@ const abbreviationFromEcliCode = (
 };
 
 /** The abbreviation an ECLI states, or none when it states no known court. */
-const courtAbbreviationFromEcli = (
-  ecli: string | null | undefined,
-): string | undefined => {
+const courtAbbreviationFromEcli = ({
+  country,
+  ecli,
+}: CourtAbbreviationInput): string | undefined => {
   const groups =
     ecli === null || ecli === undefined
       ? undefined
@@ -247,6 +251,14 @@ const courtAbbreviationFromEcli = (
   const jurisdiction = groups?.["jurisdiction"];
   const code = groups?.["code"];
   if (jurisdiction === undefined || code === undefined) {
+    return undefined;
+  }
+  // Existing issuers take precedence across publishers. Spain's TC code
+  // is local to Spanish records, including when a foreign record cites it.
+  if (
+    jurisdiction === "ES" &&
+    country.toUpperCase() !== COUNTRY_BY_ECLI_JURISDICTION.ES
+  ) {
     return undefined;
   }
   return abbreviationFromEcliCode(jurisdiction, code);
@@ -298,12 +310,25 @@ const registeredCourtNames = new Map<string, ReadonlyMap<string, string>>(
   ]),
 );
 
-const ECLI_JURISDICTION_BY_COUNTRY = {
-  COE: "CE",
-  CZE: "CZ",
-  SVK: "SK",
+const COUNTRY_BY_ECLI_JURISDICTION = {
+  ES: "ESP",
+  IT: "ITA",
+  PL: "POL",
+  CE: "COE",
+  CZ: "CZE",
+  SK: "SVK",
   EU: "EU",
-} as const;
+} as const satisfies Record<
+  keyof typeof ECLI_COURT_CODES | keyof typeof ECLI_COURT_REGISTRY,
+  CaseLawJurisdiction
+>;
+
+const ecliJurisdictionByCountry = new Map<string, string>(
+  Object.entries(COUNTRY_BY_ECLI_JURISDICTION).map(([code, country]) => [
+    country,
+    code,
+  ]),
+);
 
 const registeredSlovakCourtTypes = Object.entries(SK_COURT_TIERS).toSorted(
   ([left], [right]) => right.length - left.length,
@@ -313,9 +338,7 @@ const registeredCourtFromName = ({
   country,
   court,
 }: CourtAbbreviationInput): string | undefined => {
-  const jurisdiction = Object.entries(ECLI_JURISDICTION_BY_COUNTRY)
-    .find(([candidate]) => candidate === country.toUpperCase())
-    ?.at(1);
+  const jurisdiction = ecliJurisdictionByCountry.get(country.toUpperCase());
   const registered =
     jurisdiction === undefined
       ? undefined
@@ -338,31 +361,70 @@ const registeredCourtFromName = ({
  * placeholder: the court name carries the meaning on its own, and the chip is
  * the shorthand beside it.
  */
-export const courtAbbreviation = ({
+export const courtAbbreviation = (
+  input: CourtAbbreviationInput,
+): string | undefined =>
+  courtAbbreviationFromEcli(input) ??
+  registeredCourtFromName(input) ??
+  courtAbbreviationFromName(input.country, input.court);
+
+const courtShortCodesByCountry = new Map(
+  [...apexCourtPatterns].map(([country, patterns]) => {
+    const codes = new Set(patterns.map(({ shortCode }) => shortCode));
+    const jurisdiction = ecliJurisdictionByCountry.get(country);
+    if (jurisdiction !== undefined) {
+      const ecli = ecliCourtCodes.get(jurisdiction);
+      for (const code of Object.values(ecli?.exact ?? {})) {
+        codes.add(code);
+      }
+      for (const [, code] of ecli?.families ?? []) {
+        codes.add(code);
+      }
+      for (const code of registeredCourtNames.get(jurisdiction)?.values() ??
+        []) {
+        codes.add(code);
+      }
+    }
+    if (country === "SVK") {
+      for (const [, tier] of registeredSlovakCourtTypes) {
+        codes.add(tier.shortCode);
+      }
+    }
+    return [country, codes] as const;
+  }),
+);
+
+// Existing links can carry a foreign court token or no parseable route.
+// Keep their shared vocabulary fixed as new jurisdictions join.
+const sharedCourtCountries: ReadonlySet<string> = new Set([
+  "AUT",
+  "BRA",
+  "COE",
+  "CZE",
+  "EU",
+  "GBR",
+  "HUN",
+  "POL",
+  "SVK",
+  "USA",
+] satisfies CaseLawJurisdiction[]);
+const sharedCourtCodes = new Set(
+  [...courtShortCodesByCountry].flatMap(([country, codes]) =>
+    sharedCourtCountries.has(country) ? [...codes] : [],
+  ),
+);
+
+export const isKnownCourtAbbreviation = ({
   country,
-  court,
-  ecli,
-}: CourtAbbreviationInput): string | undefined =>
-  courtAbbreviationFromEcli(ecli) ??
-  registeredCourtFromName({ country, court }) ??
-  courtAbbreviationFromName(country, court);
-
-const knownCourtShortCodes = new Set<string>([
-  ...Object.values(ECLI_COURT_CODES).flatMap((entry) => [
-    ...Object.values(entry.exact),
-    ...entry.families.map(([, shortCode]) => shortCode),
-  ]),
-  ...Object.values(COURT_NAME_REGISTRY).flatMap((entries) =>
-    entries.map((entry) => entry.shortCode),
-  ),
-  ...Object.values(ECLI_COURT_REGISTRY).flatMap((courts) =>
-    Object.values<RegisteredCourt>(courts).map((court) => court.shortCode),
-  ),
-  ...Object.values(SK_COURT_TIERS).map((tier) => tier.shortCode),
-]);
-
-/** Whether `token` is a known court abbreviation in the shared registry. */
-export const isKnownCourtAbbreviation = (token: string): boolean => {
-  const trimmed = token.trim();
-  return trimmed !== "" && knownCourtShortCodes.has(trimmed);
+  token,
+}: {
+  country: string | undefined;
+  token: string;
+}): boolean => {
+  const jurisdiction = country?.toUpperCase();
+  const local =
+    jurisdiction === undefined || sharedCourtCountries.has(jurisdiction)
+      ? undefined
+      : courtShortCodesByCountry.get(jurisdiction);
+  return (local ?? sharedCourtCodes).has(token.trim());
 };

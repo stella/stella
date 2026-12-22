@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import type { AgentInputRefusalReason } from "@stll/agent-input";
 import {
   AGENT_INPUT_REFUSAL_REASON,
@@ -11,6 +13,7 @@ import {
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
+import { VALIDATION_ERROR_STATUSES } from "@/api/mcp/validation-statuses";
 
 /**
  * Machine-readable error codes for the MCP tool-error envelope. The MCP server
@@ -76,10 +79,6 @@ export const MCP_ERROR_CODES = [
    * same call once the index is back succeeds.
    */
   "search_index_unavailable",
-  /** A continuation_token is unknown or expired; repeat the original call. */
-  "continuation_expired",
-  /** A continued read ran out of attempts without an answer; nothing returned. */
-  "public_read_unfinished",
   /** No tool with the given name is exposed on this surface. */
   "unknown_tool",
   /**
@@ -111,11 +110,10 @@ export const isMcpErrorCode = (code: unknown): code is McpErrorCode =>
  * detail must not leak, so it falls through to `internal_error`.
  */
 export const statusCodeToErrorCode = (status: number): McpErrorCode => {
+  if (VALIDATION_ERROR_STATUSES.some((validation) => validation === status)) {
+    return "validation_error";
+  }
   switch (status) {
-    case 400:
-    case 413:
-    case 422:
-      return "validation_error";
     case 401:
     case 403:
       return "permission_denied";
@@ -171,6 +169,30 @@ export type McpValidationIssue = {
   code?: string | undefined;
 };
 
+/**
+ * The issues of a `validation_error`: at least one. The refusal is the
+ * caller's to fix, and the issue names what to fix and the reason an operator
+ * counts it by, so an envelope without one leaves both blind.
+ */
+export type McpValidationIssues = readonly [
+  McpValidationIssue,
+  ...McpValidationIssue[],
+];
+
+/** Whether a collected list holds an issue, so it can carry a refusal. */
+export const hasIssues = (
+  issues: readonly McpValidationIssue[],
+): issues is McpValidationIssues => issues.length > 0;
+
+/**
+ * The issues of a refusal its producer only makes with one: a reader's
+ * failed reading, a merge that refused every entry. Empty there is a bug.
+ */
+export const refusalIssues = (
+  issues: readonly McpValidationIssue[],
+): McpValidationIssues =>
+  hasIssues(issues) ? issues : panic("A validation refusal named no issue");
+
 /** A file the caller must choose between, by the id to pass back and its name. */
 export type McpErrorAttachment = {
   attachmentId: string;
@@ -190,14 +212,18 @@ type McpRefusalOptions = {
 
 /** A refusal ready for the structured envelope; absent fields are omitted. */
 export type McpRefusal = {
-  code: McpErrorCode;
   message: string;
-  issues: McpValidationIssue[];
   attachments?: McpErrorAttachment[];
   hint?: string;
   retryable?: boolean;
   retryAfterMs?: number;
-};
+} & (
+  | { code: "validation_error"; issues: McpValidationIssues }
+  | {
+      code: Exclude<McpErrorCode, "validation_error">;
+      issues: McpValidationIssue[];
+    }
+);
 
 const errorAttachmentsOf = (
   attachments: unknown,
@@ -262,21 +288,20 @@ export const projectMcpRefusal = ({
       })
     : [];
   const choices = errorAttachmentsOf(attachments);
-  return {
-    code: classifyHandlerRefusal(status, code),
+  const refused =
+    code !== undefined && !isMcpErrorCode(code)
+      ? [
+          {
+            path: "",
+            code,
+            message,
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+          },
+          ...detailedIssues,
+        ]
+      : detailedIssues;
+  const common = {
     message,
-    issues:
-      code !== undefined && !isMcpErrorCode(code)
-        ? [
-            {
-              path: "",
-              code,
-              message,
-              reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
-            },
-            ...detailedIssues,
-          ]
-        : detailedIssues,
     ...(choices === undefined ? {} : { attachments: choices }),
     ...(resolvedHint === undefined ? {} : { hint: resolvedHint }),
     ...(resolvedRetryable === undefined
@@ -284,4 +309,19 @@ export const projectMcpRefusal = ({
       : { retryable: resolvedRetryable }),
     ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
   };
+  const resolved = classifyHandlerRefusal(status, code);
+  if (resolved !== "validation_error") {
+    return { ...common, code: resolved, issues: refused };
+  }
+  // A handler refusal that names no field refuses the request as a whole:
+  // the envelope says so at the root, in the handler's own words.
+  const [
+    first = {
+      path: "",
+      message,
+      reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+    },
+    ...rest
+  ] = refused;
+  return { ...common, code: resolved, issues: [first, ...rest] };
 };

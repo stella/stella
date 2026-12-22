@@ -1,6 +1,6 @@
 import { pdfFillColor } from "@/api/lib/files/pdf-color";
 import { STAMP_BRAND_BLUE } from "@/api/lib/files/pdf-signing/stamp-colors";
-import { pdfNumber } from "@/api/lib/files/pdf-signing/stamp-glyphs";
+import { pdfNumber } from "@/api/lib/files/pdf-text-operators";
 
 /**
  * The stella mark, from the two paths of

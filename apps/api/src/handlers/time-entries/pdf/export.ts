@@ -1,5 +1,4 @@
 import { Result } from "better-result";
-import { and } from "drizzle-orm";
 
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -8,6 +7,7 @@ import { MoneyTotals, timeEntryAmount } from "@stll/money";
 import { withBillingRead } from "@stll/permissions";
 import { Temporal, todayFor } from "@stll/time";
 
+import { allOf } from "@/api/db/predicates";
 import { timeEntries } from "@/api/db/schema";
 import {
   loadTimekeeperNames,
@@ -52,7 +52,7 @@ export const exportPdfHandler = async ({
         status: timeEntries.status,
       })
       .from(timeEntries)
-      .where(and(...conditions))
+      .where(allOf(conditions))
       .orderBy(timeEntries.dateWorked)
       .limit(LIMITS.exportPdfRowLimit),
   }));
@@ -235,6 +235,7 @@ const buildMinimalPdf = (lines: readonly string[]): Uint8Array => {
 const config = {
   effect: "unverified",
   moneyResponse: moneyExportSchema,
+  responseMediaType: PDF_MIME_TYPE,
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.standard,
   featureAccess: { featureId: "time-billing", type: "required" },
@@ -253,7 +254,7 @@ const config = {
   access: "read",
   transport: {
     type: "file-response",
-    response: { mediaTypes: [PDF_MIME_TYPE] },
+    response: { mediaTypes: [PDF_MIME_TYPE] as const },
     alternative: {
       type: "partial",
       // One sufficient call, not a sequence: `via` is an ordered list of calls

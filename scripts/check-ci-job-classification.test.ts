@@ -123,6 +123,56 @@ test("the classification input paths load alone, without packages or siblings", 
   }
 });
 
+const gitAt =
+  (root: string) =>
+  (...args: string[]) =>
+    Bun.spawnSync(
+      [
+        "git",
+        "-c",
+        "user.name=Classification Test",
+        "-c",
+        "user.email=classification-test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "-C",
+        root,
+        ...args,
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+
+test("a base classifies without the content of other files, and fails without an input's", () => {
+  // CI's sparse, blobless checkout holds only the classification inputs.
+  const root = mkdtempSync(path.join(tmpdir(), "classification-sparse-"));
+  try {
+    writeClassificationFixtureInputs(root);
+    const workflow = ".github/workflows/ci.yml";
+    const unrelated = ".github/CODEOWNERS";
+    writeFileSync(path.join(root, workflow), "jobs: {check: {steps: []}}");
+    writeFileSync(path.join(root, unrelated), "* @example\n");
+    const git = gitAt(root);
+    expect(git("init", "--quiet").exitCode).toBe(0);
+    expect(git("add", ".").exitCode).toBe(0);
+    expect(git("commit", "--quiet", "-m", "base").exitCode).toBe(0);
+    const dropContent = (file: string) => {
+      const object = git("rev-parse", `HEAD:${file}`).stdout.toString().trim();
+      rmSync(
+        path.join(root, ".git/objects", object.slice(0, 2), object.slice(2)),
+      );
+    };
+    const classify = () =>
+      generateClassification(readClassificationInputsAtRevision(root, "HEAD"));
+
+    dropContent(unrelated);
+    expect(classify().isOk()).toBe(true);
+    dropContent(workflow);
+    expect(classify).toThrow("This clone lacks the content of 1 files at HEAD");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a revision from before the global rule manifest still classifies, and records it", () => {
   const root = mkdtempSync(path.join(tmpdir(), "classification-revision-"));
   try {
@@ -133,22 +183,7 @@ test("a revision from before the global rule manifest still classifies, and reco
       path.join(root, ".github/workflows/ci.yml"),
       "jobs: {check: {steps: []}}",
     );
-    const git = (...args: string[]) =>
-      Bun.spawnSync(
-        [
-          "git",
-          "-c",
-          "user.name=Classification Test",
-          "-c",
-          "user.email=classification-test@example.invalid",
-          "-c",
-          "commit.gpgsign=false",
-          "-C",
-          root,
-          ...args,
-        ],
-        { stdout: "pipe", stderr: "pipe" },
-      );
+    const git = gitAt(root);
     expect(git("init", "--quiet").exitCode).toBe(0);
     expect(git("add", ".").exitCode).toBe(0);
     expect(git("commit", "--quiet", "-m", "base").exitCode).toBe(0);

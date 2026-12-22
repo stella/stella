@@ -1,20 +1,45 @@
 import { panic, Result } from "better-result";
 import { eq } from "drizzle-orm";
+import * as v from "valibot";
 
 import { flowDefinitions } from "@/api/db/schema";
 import { flowDefinitionBodySchema } from "@/api/handlers/flows/schema";
-import { parseAndValidateFlowDefinition } from "@/api/handlers/flows/validate-definition";
+import {
+  collectTriggerWorkspaceIds,
+  parseAndValidateFlowDefinition,
+  validateFlowTriggerAccess,
+} from "@/api/handlers/flows/validate-definition";
+import { detached } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { syncFlowScheduleTrigger } from "@/api/lib/flows/sync-flow-schedule-trigger";
+import {
+  afterCommit,
+  hasUncommittedWrites,
+} from "@/api/lib/idempotency/commit-effects";
+import { authorizeOrganizationPermissionReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 import { LIMITS } from "@/api/lib/limits";
+
+const createdFlow = v.object({ id: resourceIdSchema("flowDefinition") });
+
+const readStoredFlow = (stored: unknown) => {
+  const parsed = v.safeParse(createdFlow, stored);
+  if (!parsed.success) {
+    panic("Stored workflow receipt must contain its definition id");
+  }
+  return parsed.output;
+};
 
 const config = {
   effect: "write",
+  idempotency: { type: "replay" },
   contract: "patch",
+  aggregateMutation: { type: "aggregate", aggregates: ["orgFeatureAdmission"] },
   description:
     "Create an automation flow definition in the organization: name, " +
     "description, ordered steps, a trigger, and whether it is enabled. The " +
@@ -40,28 +65,25 @@ const createFlowDefinition = createSafeRootHandler(
       parseAndValidateFlowDefinition({ safeDb, organizationId, body }),
     );
 
-    const existingCount = yield* Result.await(
-      safeDb((tx) =>
-        tx.$count(
-          flowDefinitions,
-          eq(flowDefinitions.organizationId, organizationId),
-        ),
-      ),
-    );
-    if (existingCount >= LIMITS.flowDefinitionsCount) {
-      return Result.err(
-        new HandlerError({ status: 400, message: "Flow limit reached" }),
-      );
-    }
-
-    const flowId = createSafeId<"flowDefinition">();
-
     const inserted = yield* Result.await(
       safeDb(async (tx) => {
+        // Distinct requests compete for the same organization-wide capacity.
+        await withAggregateLock({
+          aggregate: "orgFeatureAdmission",
+          id: { organizationId, featureId: "flows" },
+          tx,
+        });
+        const existingCount = await tx.$count(
+          flowDefinitions,
+          eq(flowDefinitions.organizationId, organizationId),
+        );
+        if (existingCount >= LIMITS.flowDefinitionsCount) {
+          return null;
+        }
         const [row] = await tx
           .insert(flowDefinitions)
           .values({
-            id: flowId,
+            id: createSafeId<"flowDefinition">(),
             organizationId,
             name: input.name,
             description: input.description,
@@ -72,10 +94,13 @@ const createFlowDefinition = createSafeRootHandler(
           })
           .returning({ id: flowDefinitions.id });
 
+        if (!row) {
+          return panic("Failed to create flow definition");
+        }
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.CREATE,
           resourceType: AUDIT_RESOURCE_TYPE.FLOW_DEFINITION,
-          resourceId: flowId,
+          resourceId: row.id,
           changes: {
             created: {
               old: null,
@@ -93,18 +118,55 @@ const createFlowDefinition = createSafeRootHandler(
       }),
     );
 
-    if (!inserted) {
-      panic("Failed to create flow definition");
+    if (inserted === null) {
+      return Result.err(
+        new HandlerError({ status: 400, message: "Flow limit reached" }),
+      );
     }
 
-    // Keep the scheduler row in sync with the trigger (post-commit reconcile;
-    // never throws).
-    await syncFlowScheduleTrigger({
-      id: flowId,
-      organizationId,
-    });
-
     return Result.ok({ id: inserted.id });
+  },
+  {
+    authorize: async (context) =>
+      await authorizeOrganizationPermissionReplay(context, config.permissions),
+    authorizeReplay: async ({ scopedDb, session, body }, stored) => {
+      const { id } = readStoredFlow(stored);
+      const organizationId = session.activeOrganizationId;
+      return await scopedDb(async (tx) => {
+        const current = await tx.query.flowDefinitions.findFirst({
+          where: { id: { eq: id }, organizationId: { eq: organizationId } },
+          columns: { trigger: true },
+        });
+        if (!current) {
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              code: "not_found",
+              message: "Flow not found",
+            }),
+          );
+        }
+        return await validateFlowTriggerAccess({
+          tx,
+          organizationId,
+          workspaceIds: [body.trigger, current.trigger].flatMap(
+            collectTriggerWorkspaceIds,
+          ),
+        });
+      });
+    },
+    reconcileWrite: async ({ session }, stored) => {
+      const { id } = readStoredFlow(stored);
+      const organizationId = session.activeOrganizationId;
+      const reconcile = async () =>
+        await syncFlowScheduleTrigger({ id, organizationId });
+      // A surrounding transaction can still roll back an unkeyed call.
+      if (hasUncommittedWrites()) {
+        afterCommit(() => detached(reconcile, "flows.create-schedule"));
+      } else {
+        await reconcile();
+      }
+    },
   },
 );
 

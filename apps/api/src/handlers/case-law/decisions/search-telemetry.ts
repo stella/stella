@@ -1,10 +1,11 @@
 import { panic, Result } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { DecisionQueryIntent } from "@stll/api-contract/decision-query-intent";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
+import { maxOf } from "@stll/collections";
 
 import type { SearchCallProfile } from "@/api/handlers/case-law/decisions/search-call-shape";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import type { CorpusAggregateCacheOutcome } from "@/api/lib/legal-search/corpus-aggregate-cache";
 import {
   CORPUS_ENGINE_REQUEST_KIND,
@@ -386,7 +387,9 @@ const createCaseLawSearchStageTimer = (): CaseLawSearchStageTimer => {
 };
 
 /** The stage timer of the search the current code runs in, if any. */
-const searchStageStore = new AsyncLocalStorage<CaseLawSearchStageTimer>();
+const searchStageStore = contextStore<CaseLawSearchStageTimer>(
+  "case-law.search-stage",
+);
 
 /**
  * Which stage the search the current code runs in is in: a stage, `unstaged`
@@ -686,7 +689,7 @@ type PhrasingRecordFacts = Omit<
 
 /**
  * Where the slowest phrasing's answer came from: its own search wrote a
- * record, another search's flight served it (no record of its own), or it
+ * record, a kept answer served it (no record of its own), or it
  * wrote none (it failed before its search began).
  */
 const SLOWEST_PHRASING_SOURCE = {
@@ -719,7 +722,7 @@ type CaseLawSearchCall = {
    * `undefined` keys a record written outside a timed phrasing.
    */
   readonly recordByPhrasing: Map<number | undefined, PhrasingRecordSummary>;
-  /** Phrasings another search's flight served. */
+  /** Phrasings a kept answer served. */
   readonly coalescedIndexes: Set<number>;
   /** The country each phrasing of a `countries` call searched. */
   readonly countryByPhrasing: Map<number, string>;
@@ -738,9 +741,8 @@ type CaseLawSearchCall = {
   /** Phrasing records written inside the call, completed or not. */
   phrasingRecords: number;
   /**
-   * Phrasings whose own search never ran, so they write no record: another
-   * search's answer served them, that search failed them, or they left
-   * while waiting on it.
+   * Phrasings whose own search never ran, so they write no record: a kept
+   * answer served them, or they had left or run out of time before it.
    */
   coalescedPhrasings: number;
   firstPhrasingStartedAt: number | null;
@@ -756,8 +758,8 @@ type CaseLawSearchCall = {
   readonly work: CaseLawSearchPhrasingWork;
 };
 
-const searchCallStore = new AsyncLocalStorage<CaseLawSearchCall>();
-const searchPhrasingStore = new AsyncLocalStorage<number>();
+const searchCallStore = contextStore<CaseLawSearchCall>("case-law.search-call");
+const searchPhrasingStore = contextStore<number>("case-law.search-phrasing");
 
 /**
  * The index of the phrasing the current code runs in, if any: which of a
@@ -783,7 +785,9 @@ export const caseLawSearchCallPhrasings = (): number | undefined => {
  * The wait for the caller's fleet-wide read slot, set by the run that holds
  * the slot around the work it admits; a call started inside reports it.
  */
-const callerSlotWaitStore = new AsyncLocalStorage<number>();
+const callerSlotWaitStore = contextStore<number>(
+  "case-law.search-caller-slot-wait",
+);
 
 export const runWithSearchCallerSlotWait = async <TValue>(
   waitedMs: number,
@@ -914,20 +918,20 @@ const noteCoalescedCaseLawSearchPhrasing = (): void => {
 };
 
 /**
- * Runs a phrasing's search through a coalescer: `search` hands the coalescer
- * the phrasing's own `run`. A phrasing whose own run never started ran
- * nothing and writes no record, whether another search's answer served it,
- * that search failed it, or it left while waiting; the call counts it.
+ * Runs a phrasing's search through the kept answers: `search` hands them the
+ * phrasing's own `run`. A phrasing whose own run never started ran nothing
+ * and writes no record, whether a kept answer served it or its time had run
+ * out; the call counts it.
  */
 export const searchCoalescedCaseLawPhrasing = async <TAnswer>(
-  search: (run: (signal: AbortSignal) => Promise<TAnswer>) => Promise<TAnswer>,
-  run: (signal: AbortSignal) => Promise<TAnswer>,
+  search: (run: () => Promise<TAnswer>) => Promise<TAnswer>,
+  run: () => Promise<TAnswer>,
 ): Promise<TAnswer> => {
-  // Set by the phrasing's own run, which the coalescer may never start.
+  // Set by the phrasing's own run, which a kept answer makes unnecessary.
   const own = { ran: false };
-  const running = search(async (signal) => {
+  const running = search(async () => {
     own.ran = true;
-    return await run(signal);
+    return await run();
   });
   await settle(running);
   if (!own.ran) {
@@ -1086,7 +1090,7 @@ const reportCaseLawSearchIncomplete = (
     ...(trace.country === undefined ? {} : { country: trace.country }),
     ...dbAttributes(db),
     dbUnfinishedReads: unfinished.map(({ read }) => read).join(","),
-    dbUnfinishedMs: Math.round(Math.max(0, ...unfinished.map(({ ms }) => ms))),
+    dbUnfinishedMs: Math.round(maxOf([0, ...unfinished.map(({ ms }) => ms)])),
     engineRequests: trace.engineRequests,
     scanSettled: trace.scanSettled,
     facetMs: Math.round(trace.facetMs),
@@ -1366,7 +1370,6 @@ export const reportCaseLawSearchCompleted = ({
     facetMs: Math.round(facetMs),
     facetCacheHits: facetCache.hits,
     facetCacheMisses: facetCache.misses,
-    facetCacheSharedFlights: facetCache.sharedFlights,
     rankedCountsStart,
     rankedCountsEarlyReads,
     ...timeAttributes(time),

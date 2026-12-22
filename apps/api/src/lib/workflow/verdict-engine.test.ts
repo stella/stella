@@ -1,5 +1,6 @@
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import * as v from "valibot";
 
 import type { AiCellSettlement } from "@stll/api-contract";
 import {
@@ -13,14 +14,17 @@ import type {
   DocxFolioJustificationBlock,
   JustificationContent,
 } from "@/api/db/schema";
+import { playbookVerdictToolSchema } from "@/api/db/schema-validators";
 import type { FieldContent } from "@/api/db/schema-validators";
 import { toSafeId } from "@/api/lib/branded-types";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
+import * as modelTransport from "@/api/lib/tanstack-ai-generate";
 import type { VerdictBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import type {
   PositionRule,
   ResolvedTiers,
 } from "@/api/lib/workflow/playbook-positions";
+import { resolveTiers } from "@/api/lib/workflow/resolve-standards";
 import {
   buildTierMatchPrompt,
   buildTierMatchUserMessage,
@@ -29,6 +33,7 @@ import {
   gradeTierMatch,
   gradeTierMatches,
   resolveMatchedRef,
+  tierMatchSchema,
 } from "@/api/lib/workflow/verdict-engine";
 import type { GradeTierMatchArgs } from "@/api/lib/workflow/verdict-engine";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
@@ -473,12 +478,115 @@ describe("computeVerdictBatch — passages for the grader", () => {
   });
 });
 
+describe("review instructions from a playbook position", () => {
+  const resolved = (guidance?: string) =>
+    resolveTiers(
+      {
+        mode: "graded",
+        sourceId: "11111111-1111-4111-8111-111111111111",
+        issue: "Governing law",
+        severity: "high",
+        standard: {
+          source: "tiers",
+          tiers: {
+            acceptable: {
+              rules: [
+                {
+                  id: "22222222-2222-4222-8222-222222222222",
+                  text: "English law governs.",
+                },
+              ],
+            },
+            fallback: { entries: [] },
+            notAcceptable: { rules: [] },
+          },
+        },
+        ask: { mode: "auto" },
+        guidance,
+        enabled: true,
+      },
+      new Map(),
+    );
+
+  test("a verdict column retains the instructions through JSON storage and validation", async () => {
+    const guidance =
+      "Verificare che il contratto preveda la competenza esclusiva del tribunale concordato tra le parti e che la scelta della legge applicabile sia espressamente indicata.";
+    const tool = v.parse(
+      v.pipe(v.string(), v.parseJson(), playbookVerdictToolSchema),
+      JSON.stringify({
+        version: 1,
+        type: "playbook-verdict",
+        askPropertyId: "33333333-3333-4333-8333-333333333333",
+        rule: { kind: "positionMatch" },
+        severity: "high",
+        tiers: resolved(guidance),
+      }),
+    );
+    const model = spyOn(modelTransport, "generateTanStackObjectForTask");
+    try {
+      const verdict = v.parse(tierMatchSchema, {
+        tier: "deviation",
+        rationale: "Different jurisdiction.",
+      });
+      model.mockResolvedValue(verdict);
+      const organizationId = toSafeId<"organization">("org_1");
+      const result = await gradeTierMatch({
+        tiers: tool.tiers,
+        askValue: "Delaware.",
+        passages: [],
+        abortSignal: new AbortController().signal,
+        organizationId,
+        admission: testModelAdmission(organizationId),
+        workspaceId: toSafeId<"workspace">("ws_1"),
+        entityVersionId: toSafeId<"entityVersion">("ev_1"),
+        propertyId: toSafeId<"property">("prop_1"),
+        orgAIConfig: null,
+        managedAIResidency: "eu",
+        promptCachingEnabled: false,
+        serviceTier: "standard",
+      });
+      expect(result.unwrap()).toEqual(verdict);
+      expect(model).toHaveBeenCalledTimes(1);
+      const call = model.mock.calls.at(0)?.at(0);
+      expect(call?.prompt).toContain(guidance);
+      expect(call?.prompt).toContain("Reviewer language: Italian");
+      expect(call?.system).toContain("ranks, item numbers or passage labels");
+      expect(call?.system).toContain("ranks only in matched");
+    } finally {
+      model.mockRestore();
+    }
+  });
+});
+
 describe("buildTierMatchPrompt — shared passages", () => {
   const ruleTiers = {
     fallbacks: [],
     acceptableRules: [{ id: "a", text: "A rule." }],
     notAcceptableRules: [],
   };
+
+  test("without guidance the rules set the language, independently of the contract", () => {
+    const prompt = buildTierMatchPrompt(
+      [
+        {
+          askValue:
+            "The parties agree that this agreement is governed by the laws of England and Wales.",
+          tiers: {
+            ...ruleTiers,
+            acceptableRules: [
+              {
+                id: "a",
+                text: "Il contratto deve indicare espressamente la legge applicabile e il tribunale competente per le controversie tra le parti.",
+              },
+            ],
+          },
+          passages: [],
+        },
+      ],
+      "unnumbered",
+    );
+    expect(prompt).toContain("Reviewer language: Italian");
+  });
 
   test("a block cited by two items is sent once and named by both", () => {
     const prompt = buildTierMatchPrompt(

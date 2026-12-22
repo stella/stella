@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { UPLOAD_DOCUMENT_MAX_BYTES } from "../packages/api-contract/src/document-version-upload.ts";
 import { filenameForContext, isAstNode } from "./utils.ts";
@@ -54,7 +54,7 @@ const literalProduct = (node: unknown): number | undefined => {
   return undefined;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-literal-document-byte-limit" },
   rules: {
     "no-literal-document-byte-limit": {
@@ -98,4 +98,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

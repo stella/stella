@@ -9,9 +9,13 @@ import {
 } from "@stll/api-contract";
 import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 import type { Money } from "@stll/api-contract/billing-money";
+import {
+  type SafeErrorBody,
+  safeHandlerErrorResponseSchema,
+  safeHandlerErrorResponseSchemas,
+} from "@stll/api-contract/handler-refusal";
 import type { ACCOUNT_EXPORT_SCOPES } from "@stll/api-contract/mcp";
 import type { ORGANIZATION_CREATE_SCOPE } from "@stll/api-contract/organization-create";
-import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 import { resourceMutationDigest } from "@stll/api-contract/realtime-mutation-digest";
 import type { FailureGrade } from "@stll/errors";
 import type { CentsAmount } from "@stll/money";
@@ -81,14 +85,8 @@ import {
   HandlerError,
 } from "@/api/lib/errors/tagged-errors";
 import type {
-  HandlerErrorAttachment,
-  HandlerErrorClaim,
   HandlerErrorCode,
-  HandlerErrorConfirmationDetail,
-  HandlerErrorMatter,
-  HandlerErrorMissingRequiredField,
   HandlerErrorStatusCode,
-  HandlerErrorValidationIssue,
 } from "@/api/lib/errors/tagged-errors";
 import { errorTag, unredactedErrorFields } from "@/api/lib/errors/utils";
 import {
@@ -345,98 +343,10 @@ type SafeHandlerError =
   | HandlerError
   | UnhandledException;
 
-type SafeErrorBody = {
-  providerDiagnostic?: ProviderDiagnostic;
-  code?: HandlerErrorCode;
-  message: string;
-  /** Corrective next step for programmatic clients. */
-  hint?: string;
-  clause?: HandlerError["clause"];
-  contactUrl?: string;
-  retryable?: boolean;
-  /** Advised wait before retrying, in milliseconds. */
-  retryAfterMs?: number;
-  /** Field-scoped reasons the request was rejected. */
-  issues?: HandlerErrorValidationIssue[];
-  /** Matter destination for a scope correction the caller may follow. */
-  workspaceId?: string;
-  /**
-   * Structured fields surfaced on specific error responses. Today
-   * only the 402 UsageLimitExceeded path uses them so the
-   * frontend can render an "x of y units left" modal without
-   * parsing the human-readable message. Optional everywhere so
-   * other handlers don't have to populate them.
-   */
-  reason?: string;
-  required?: number;
-  available?: number;
-  /**
-   * Structured 409 detail when a queued run's estimated consumption
-   * needs an explicit go-ahead (see HandlerErrorConfirmationDetail).
-   */
-  confirmation?: HandlerErrorConfirmationDetail;
-  /**
-   * OAuth-style machine-readable error identifier surfaced on the
-   * agent-auth ID-JAG path (e.g. `login_required`,
-   * `interaction_required`, `issuer_not_enabled`). Optional everywhere.
-   */
-  error?: string;
-  /**
-   * Step-up ceremony fields on an ID-JAG `interaction_required`. Per the
-   * pinned guide `claim` carries ceremony fields only; the registration
-   * handles below ride at the top level (spread from the error's `stepUp`),
-   * mirroring the `service_auth` registration envelope. Optional everywhere.
-   */
-  claim?: HandlerErrorClaim;
-  registration_id?: string;
-  registration_type?: string;
-  claim_url?: string;
-  claim_token?: string;
-  claim_token_expires?: string;
-  post_claim_scopes?: string[];
-  /** Every required field a rejected fill was missing, in full (see
-   *  HandlerErrorMissingRequiredField). Optional everywhere. */
-  requiredFields?: HandlerErrorMissingRequiredField[];
-  /** The matters a refusal is about, by id and name (see HandlerErrorMatter).
-   *  Optional everywhere. */
-  matters?: HandlerErrorMatter[];
-  /** The files a request must choose between (see HandlerErrorAttachment).
-   *  Optional everywhere. */
-  attachments?: HandlerErrorAttachment[];
-};
-
-const safeHandlerErrorResponseSchema = v.looseObject({
-  message: v.string(),
-  code: v.optional(v.string()),
-});
-
 const safeHandlerErrorOrStatusTextResponseSchema = v.union([
   safeHandlerErrorResponseSchema,
   v.string(),
 ]);
-
-type SafeHandlerErrorResponseSchemas<TErrorSchema extends AnySchema> = Readonly<
-  Record<HandlerErrorStatusCode, TErrorSchema>
->;
-
-const safeHandlerErrorResponseSchemas = <TErrorSchema extends AnySchema>(
-  errorSchema: TErrorSchema,
-): SafeHandlerErrorResponseSchemas<TErrorSchema> => ({
-  400: errorSchema,
-  401: errorSchema,
-  402: errorSchema,
-  403: errorSchema,
-  404: errorSchema,
-  409: errorSchema,
-  413: errorSchema,
-  422: errorSchema,
-  426: errorSchema,
-  428: errorSchema,
-  429: errorSchema,
-  500: errorSchema,
-  502: errorSchema,
-  503: errorSchema,
-});
 
 const SAFE_HANDLER_ERROR_RESPONSE_SCHEMAS = safeHandlerErrorResponseSchemas(
   safeHandlerErrorResponseSchema,
@@ -1180,6 +1090,8 @@ export const admitFiniteAction = async function* <
 
 type HandlerAdmissionDependencies<TContext> = {
   authorize?: (ctx: TContext) => Promise<Result<void, HandlerError>>;
+  /** Reconcile current state after successful writes and authorized replays. Must be idempotent and capture failures without throwing. */
+  reconcileWrite?: (ctx: TContext, body: unknown) => Promise<void>;
   /**
    * Runs before a stored response is replayed, with that response's body,
    * for a replay whose answer depends on what the stored response names.
@@ -1211,6 +1123,7 @@ type ScopedOperationInput<
   admit: typeof withActionAdmission;
   authorize?: HandlerAdmissionDependencies<TContext>["authorize"];
   authorizeReplay?: HandlerAdmissionDependencies<TContext>["authorizeReplay"];
+  reconcileWrite?: HandlerAdmissionDependencies<TContext>["reconcileWrite"];
 };
 
 export const runCheckedScopedHandler = async <
@@ -1231,8 +1144,15 @@ export const runCheckedScopedHandler = async <
   /** The live request's response state; the proof's copy by default. */
   responseSet: ResponseSet = scratch.ctx.set,
 ): Promise<SafeHandlerResult<TResult>> => {
-  const { ctx, config, handler, admit, authorize, authorizeReplay } =
-    cloneOperationInput(proof.input.value);
+  const {
+    ctx,
+    config,
+    handler,
+    admit,
+    authorize,
+    authorizeReplay,
+    reconcileWrite,
+  } = cloneOperationInput(proof.input.value);
   const admission = config.actionAdmission;
   const run = async (handlerContext: TContext) =>
     await runSafeHandler({
@@ -1266,7 +1186,15 @@ export const runCheckedScopedHandler = async <
         );
       }
     }
-    return await run(ctx);
+    const result = await run(ctx);
+    if (reconcileWrite !== undefined) {
+      const { code, value } = unwrapStatus(result);
+      const statusCode = code ?? responseSet.status ?? 200;
+      if (statusCode >= 200 && statusCode < 300) {
+        await reconcileWrite(ctx, value);
+      }
+    }
+    return result;
   }
   if (config.idempotency === undefined) {
     return await runSafeHandler({
@@ -1303,6 +1231,12 @@ export const runCheckedScopedHandler = async <
                 : {
                     authorizeReplay: async (body: unknown) =>
                       await authorizeReplay(ctx, body),
+                  }),
+              ...(reconcileWrite === undefined
+                ? {}
+                : {
+                    reconcileReceipt: async (body: unknown) =>
+                      await reconcileWrite(ctx, body),
                   }),
               checkResponse: (body) => {
                 const memberRole = readAuthorizedMemberRole(ctx);
@@ -1489,6 +1423,7 @@ const createSafeScopedHandler = <
   {
     authorize,
     authorizeReplay,
+    reconcileWrite,
     admit = withActionAdmission,
     checkAccountOperation = checkRestrictedAccountOperation,
     announce = announceResourceSetUpdates,
@@ -1574,6 +1509,7 @@ const createSafeScopedHandler = <
             admit,
             ...(authorize === undefined ? {} : { authorize }),
             ...(authorizeReplay === undefined ? {} : { authorizeReplay }),
+            ...(reconcileWrite === undefined ? {} : { reconcileWrite }),
           },
           check: async ({
             ctx: checkedContext,

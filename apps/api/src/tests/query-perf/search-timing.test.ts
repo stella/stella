@@ -1,6 +1,5 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -22,6 +21,7 @@ import {
   SEARCH_CALL_SURFACE,
   timeCaseLawSearchPhrasing,
 } from "@/api/handlers/case-law/decisions/search-telemetry";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
 import {
   type CaseLawCountrySearch,
@@ -262,7 +262,7 @@ const CONCURRENT_CALLERS = (process.env["SEARCH_TIMING_CONCURRENT"] ?? "")
   .map(Number);
 
 /** Which of a round's concurrent calls the current code belongs to. */
-const concurrentCall = new AsyncLocalStorage<number>();
+const concurrentCall = contextStore<number>("tests.search-timing-call");
 
 type ConcurrentAdmission = {
   call: number;

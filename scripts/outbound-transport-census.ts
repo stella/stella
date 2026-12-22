@@ -414,7 +414,7 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     path: "apps/api/src/lib/tanstack-ai-models.ts",
     class: "vendor-sdk",
     reason:
-      "Creates configured Anthropic, Bedrock, Gemini, Mistral, and OpenAI adapters.",
+      "Creates configured Anthropic, Bedrock, Gemini, Mistral, OpenAI, and OpenAI-compatible adapters.",
     transports: [
       "module:@google/genai",
       "module:@smithy/fetch-http-handler",
@@ -424,6 +424,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
       "module:@tanstack/ai-mistral",
       "module:@tanstack/ai-openai",
     ],
+  },
+  {
+    path: "apps/api/src/lib/openai-compatible/transport.ts",
+    class: "vendor-sdk",
+    reason:
+      "Creates the OpenAI-compatible adapter for an organization's own server, sending through safe outbound fetch.",
+    transports: ["module:@tanstack/ai-openai/compatible"],
   },
   {
     path: "apps/api/src/lib/s3-presign.ts",
@@ -655,6 +662,19 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     path: "apps/web/src/components/autocomplete/use-autocomplete-stream.ts",
     class: "operator-configured-infrastructure",
     reason: "Streams autocomplete responses from the configured API.",
+    transports: ["module:@stll/fetch"],
+  },
+  {
+    path: "apps/web/src/components/chat/mcp-app-message-transport.ts",
+    class: "package-owned-client",
+    reason:
+      "Parses MCP JSON-RPC messages for a frame-local MessagePort. No HTTP client is opened.",
+    transports: ["module:@modelcontextprotocol/client"],
+  },
+  {
+    path: "apps/web/src/components/docx/use-docx-session-events.ts",
+    class: "operator-configured-infrastructure",
+    reason: "Reads edit-session events from the configured API.",
     transports: ["module:@stll/fetch"],
   },
   {
@@ -1094,12 +1114,22 @@ export const OUTBOUND_PERMIT_GRANT_OWNERS = [
     reason: "Native chat tool boundary for a scoped connector request.",
   },
   {
+    path: "apps/api/src/handlers/chat/tools/web-search-tools.ts",
+    reason:
+      "Native chat tool boundary for reading one page the turn offered (a search result or a URL in the user's message).",
+  },
+  {
     path: "apps/api/src/handlers/catalogue/install.ts",
     reason: "Issues request authority for catalogue skill installation.",
   },
   {
     path: "apps/api/src/handlers/ai-config/validate-provider.ts",
     reason: "Issues request authority for provider credential validation.",
+  },
+  {
+    path: "apps/api/src/lib/openai-compatible/transport.ts",
+    reason:
+      "Issues request authority for model requests to the organization's own OpenAI-compatible server, whose origin comes only from its validated AI settings.",
   },
   {
     path: "apps/api/src/handlers/organization-settings/sso/create-provider.ts",

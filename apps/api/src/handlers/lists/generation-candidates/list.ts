@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 import { numberFromString } from "@stll/api-contract/http-input";
 
+import { allOf } from "@/api/db/predicates";
 import {
   legalListGenerationCandidates,
   legalListGenerationCandidateSources,
@@ -156,7 +157,7 @@ const readGenerationCandidates = createSafeHandler(
             acceptedEntityId: legalListGenerationCandidates.acceptedEntityId,
           })
           .from(legalListGenerationCandidates)
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(
             asc(legalListGenerationCandidates.position),
             asc(legalListGenerationCandidates.id),

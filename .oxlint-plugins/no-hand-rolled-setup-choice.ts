@@ -18,7 +18,7 @@
 // Syntax only: a role or type assembled at runtime is out of reach. Scoped
 // by the config's file globs to apps/desktop/src/onboarding.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isAstNode, jsxName } from "./utils.ts";
 
@@ -68,7 +68,7 @@ const ownerName = (attribute: { parent?: unknown }): string | null => {
     : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-hand-rolled-setup-choice" },
   rules: {
     "no-hand-rolled-setup-choice": {
@@ -107,4 +107,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

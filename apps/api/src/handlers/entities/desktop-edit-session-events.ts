@@ -13,6 +13,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { isDesktopEditSessionCloseSignal } from "@/api/lib/desktop-edit-session-notifications";
 import {
   authorizeDesktopEditSession,
+  BROWSER_EDIT_LEASE_MS,
   DESKTOP_EDIT_SESSION_LIVENESS_REFRESH_INTERVAL_MS,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_CODE,
   DESKTOP_EDIT_SESSION_TAKEN_OVER_MESSAGE,
@@ -268,7 +269,9 @@ export const desktopEditSessionEventsHandler = async (
     start(controller) {
       livenessRefreshTimer = setInterval(
         scheduleLivenessRefresh,
-        dependencies.livenessRefreshIntervalMs,
+        authorized.value.onExpiry === "finalize"
+          ? BROWSER_EDIT_LEASE_MS / 6
+          : dependencies.livenessRefreshIntervalMs,
       );
 
       conn = { cleanup: cleanupLivenessRefresh, controller, sessionId };

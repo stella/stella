@@ -1,7 +1,7 @@
 // A mounted <div hidden={!active}> still runs useQuery(options). Require
 // enabled: active (or defer mounting). An open prop alone does not establish
 // a closed overlay. Trace it to a local false state or one same-file caller.
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseSync, visitorKeys } from "oxc-parser";
@@ -1597,7 +1597,7 @@ const findings = (file: string, text: string) => {
   return [...reports].map((site) => ({ start: site.start, end: site.end }));
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -1636,4 +1636,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

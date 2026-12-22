@@ -105,7 +105,7 @@ const getChatLimitReminder = createSafeRootHandler(
           .select({ id: chatTurns.id })
           .from(chatTurns)
           .where(eq(chatTurns.threadId, threadId))
-          .orderBy(...NEWEST_CHAT_TURN_FIRST)
+          .orderBy(() => [...NEWEST_CHAT_TURN_FIRST])
           .limit(1);
         return {
           reminder: latest?.id === reminder.turnId ? reminder : undefined,

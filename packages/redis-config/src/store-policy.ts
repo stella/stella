@@ -44,6 +44,9 @@ export const readStorePolicyReply = (
 export const STORE_POLICY_MESSAGE =
   "Coordination storage requires maxmemory-policy noeviction. Set maxmemory-policy noeviction in the Redis/Valkey server configuration.";
 
+const STORE_NOT_CONNECTED_MESSAGE =
+  "The coordination store is not connected; the process is reconnecting.";
+
 export class StoreUnavailableError extends TaggedError(
   "StoreUnavailableError",
 )<{
@@ -65,14 +68,24 @@ const POLICY_TIMEOUT_MS = 250;
  */
 const CONNECT_BUDGET_MS = 1000;
 
+/**
+ * The connection an inspection opens first, within its own budget: a
+ * connection still being established (at boot, over TLS) is not a store that
+ * failed to answer INFO.
+ */
+type StorePolicyConnection = {
+  open: () => Promise<void>;
+  isOpen: () => boolean;
+  /**
+   * Runs a reopen that no caller awaits: the owner's process work, outside
+   * any caller's scope, with its failures reported there.
+   */
+  reopenInBackground: (reopen: () => Promise<void>) => void;
+};
+
 type StorePolicyOptions = {
   storeClass: StoreClass;
-  /**
-   * Opens the connection before the inspection, within its own budget: a
-   * connection still being established (at boot, over TLS) is not a store
-   * that failed to answer INFO.
-   */
-  connect?: () => Promise<void>;
+  connection?: StorePolicyConnection;
   /** Sends `INFO memory` on an open connection and returns the raw reply. */
   inspect: () => Promise<unknown>;
   observe: (observation: StorePolicyObservation) => void;
@@ -97,7 +110,7 @@ const within = async <T>(step: () => Promise<T>, budgetMs: number) => {
 /** One inspection per connection and refresh interval, shared by concurrent commands. */
 export const createStorePolicy = ({
   storeClass,
-  connect,
+  connection,
   inspect,
   observe,
   now = () => Temporal.Now.instant().epochMilliseconds,
@@ -106,14 +119,21 @@ export const createStorePolicy = ({
   let inspectedAt = Number.NEGATIVE_INFINITY;
   let checking: Promise<void> | undefined;
   let generation = 0;
+  // Once a connection has been opened or tried, a closed one is a store that
+  // dropped or never came up: a command then answers unavailable at once
+  // and only the process waits for the reopen.
+  let opened = false;
 
   const refresh = async () => {
     const inspectedGeneration = generation;
     const attempt = (async () => {
+      if (connection !== undefined) {
+        opened = true;
+      }
       const connected =
-        connect === undefined
+        connection === undefined
           ? Result.ok(undefined)
-          : await within(connect, CONNECT_BUDGET_MS);
+          : await within(connection.open, CONNECT_BUDGET_MS);
       // Opening the connection fires its open event, which supersedes this
       // attempt; the next one inspects the open connection.
       if (generation !== inspectedGeneration) {
@@ -158,6 +178,17 @@ export const createStorePolicy = ({
     assertAllowed: async () => {
       if (storeClass === "cache") {
         return;
+      }
+      if (opened && connection !== undefined && !connection.isOpen()) {
+        if (checking === undefined) {
+          connection.reopenInBackground(refresh);
+        }
+        await Promise.reject(
+          new StoreUnavailableError({
+            message: STORE_NOT_CONNECTED_MESSAGE,
+            reason: "unavailable",
+          }),
+        );
       }
       while (now() - inspectedAt >= POLICY_REFRESH_MS) {
         await (checking ?? refresh());

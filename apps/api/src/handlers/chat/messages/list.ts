@@ -4,6 +4,8 @@ import * as v from "valibot";
 
 import {
   CHAT_RUN_TARGET_KIND,
+  type ChatContextEstimate,
+  type ChatContextUsage,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
 import {
@@ -30,10 +32,6 @@ import {
   resolveChatScope,
 } from "@/api/handlers/chat/chat-scope";
 import { computeThreadContextUsage } from "@/api/handlers/chat/compaction";
-import type {
-  ThreadContextMeter,
-  ThreadContextUsage,
-} from "@/api/handlers/chat/compaction";
 import { loadWindowedThreadMessages } from "@/api/handlers/chat/history-window";
 import { loadChatMessagePage } from "@/api/handlers/chat/message-page";
 import { readLatestChatCompactionOnTx } from "@/api/handlers/chat/persistent-compaction";
@@ -287,7 +285,7 @@ const getMessages = createSafeRootHandler(
       } | null;
       threadChatModel: string | null;
       webResearch: boolean;
-    }): ThreadContextUsage => {
+    }): ChatContextEstimate => {
       const { promptTokens, toolTokens } = estimateChatContextPromptTokens({
         toolAvailability: {
           docxEditMode: null,
@@ -613,7 +611,7 @@ const getMessages = createSafeRootHandler(
     // opt-in), and (unlike template studio) the standalone read path never
     // carries template-authoring tools. The trigger denominator resolves the
     // same model the next send uses.
-    const context: ThreadContextMeter =
+    const context: ChatContextUsage =
       localRunContextUsage({
         target: chatRunTargetOf(thread),
         messages: persistedMessages,

@@ -2,7 +2,7 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -91,9 +91,11 @@ import {
 import { useLocalRunSubtitleText } from "@/components/chat/local-run-subtitle";
 import { findMcpConnectorIconHref } from "@/components/chat/mcp-connector-icon";
 import {
+  canGrantExternalMcpTool,
   describeProposedDocxEdits,
   describeSuggestChangesApplyOutcome,
   hasAutomaticApproval,
+  type ProposedDocxInput,
 } from "@/components/chat/tool-approval-card.logic";
 import {
   buildRegistryWriteSummaryRows,
@@ -133,7 +135,10 @@ import { DOCX_EDIT_REPRESENTATION } from "@/lib/chat-edit-mode";
 import { detached } from "@/lib/detached";
 import { sharepointRefusalMessage } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { mcpConnectorsOptions } from "@/lib/knowledge/queries";
+import {
+  mcpConnectionsOptions,
+  mcpConnectorsOptions,
+} from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { subscribeQueryCacheKey } from "@/lib/react-query";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -204,17 +209,17 @@ const UpdateSummary = ({ input }: UpdateSummaryProps) => {
 // -- Active DOCX edit summary --
 
 type SuggestChangesSummaryProps = {
-  operations: readonly unknown[];
+  input: ProposedDocxInput;
   /** The active file the batch targets, when the surface knows it. */
   activeFileName?: string | undefined;
 };
 
 const SuggestChangesSummary = ({
   activeFileName,
-  operations,
+  input,
 }: SuggestChangesSummaryProps) => {
   const t = useTranslations("chat.tool");
-  const edits = describeProposedDocxEdits(operations);
+  const edits = describeProposedDocxEdits(input);
   const previewEdits = edits.slice(0, 3);
   // Only describable operations can be "more"; the count line above still
   // reports every operation the model sent.
@@ -231,7 +236,7 @@ const SuggestChangesSummary = ({
         </TruncatedText>
       )}
       <div className="text-muted-foreground">
-        {t("docxEditSummary", { count: operations.length })}
+        {t("docxEditSummary", { count: input.operations.length })}
       </div>
       {previewEdits.map((edit, index) => (
         <div
@@ -691,14 +696,14 @@ const AlwaysAllowSiteButton = ({
   approve,
   site,
 }: {
-  allow: (origin: string) => Promise<void>;
+  allow: ReturnType<typeof useBrowserSiteGrants>["allow"];
   /** Answers the card; false when it was already answered. */
   approve: () => boolean;
   site: string;
 }) => {
   const t = useTranslations();
   const allowSite = async () => {
-    const stored = await Result.tryPromise(async () => await allow(site));
+    const stored = await allow(site);
     if (stored.isErr()) {
       notifyUserError(stored.error, t("chat.approval.browser.allowSiteFailed"));
     }
@@ -860,6 +865,10 @@ export const ToolApprovalCard = ({
   const [unconfirmedGrantApprovalId, setUnconfirmedGrantApprovalId] = useState<
     string | null
   >(null);
+  const canGrantExternalMcp = useCanGrantExternalMcpTool({
+    activeOrganizationId,
+    name,
+  });
 
   const {
     canAllowInConversation,
@@ -876,6 +885,7 @@ export const ToolApprovalCard = ({
     showsExternalInput,
   } = getToolApprovalState({
     blockedApprovalTools,
+    canGrantExternalMcp,
     defaultLabel: t(approvalTitleKey(name, part)),
     name,
     part,
@@ -909,6 +919,7 @@ export const ToolApprovalCard = ({
     approvalId !== unconfirmedGrantApprovalId &&
     hasAutomaticApproval({
       alwaysApprovedTools,
+      canAllowInConversation,
       canAlwaysAllow,
       conversationApprovedTools,
       name,
@@ -1158,7 +1169,7 @@ const ToolApprovalSummary = ({
       {part.name === "suggest_changes" && part.input !== undefined && (
         <SuggestChangesSummary
           activeFileName={activeFileName}
-          operations={part.input.operations}
+          input={part.input}
         />
       )}
       {part.name === "suggest_changes" &&
@@ -1312,8 +1323,37 @@ const useCachedReaderAnnotationMark = (
   return findReaderAnnotationMark({ annotationId, rows });
 };
 
+const useCanGrantExternalMcpTool = ({
+  activeOrganizationId,
+  name,
+}: {
+  activeOrganizationId: string | null | undefined;
+  name: ApprovalToolName;
+}): boolean => {
+  const user = useMaybeAuthenticatedUser();
+  const userId = user?.id ?? null;
+  const isExternal = isExternalMcpToolName(name);
+  const connectionsQuery = useQuery({
+    ...mcpConnectionsOptions(
+      activeOrganizationId ?? SIGNED_OUT_QUERY_OWNER,
+      userId ?? SIGNED_OUT_QUERY_OWNER,
+    ),
+    enabled:
+      isExternal &&
+      activeOrganizationId !== null &&
+      activeOrganizationId !== undefined &&
+      userId !== null,
+  });
+  const view = queryView(connectionsQuery);
+  return canGrantExternalMcpTool({
+    connections: view.type === "items" ? view.items.connections : undefined,
+    toolName: name,
+  });
+};
+
 const getToolApprovalState = ({
   blockedApprovalTools,
+  canGrantExternalMcp,
   defaultLabel,
   name,
   isTurnActive,
@@ -1323,6 +1363,7 @@ const getToolApprovalState = ({
   blockedApprovalTools: ReturnType<
     typeof useChatApproval
   >["blockedApprovalTools"];
+  canGrantExternalMcp: boolean;
   defaultLabel: string;
   name: ApprovalToolName;
   part: ApprovalToolPart;
@@ -1359,7 +1400,8 @@ const getToolApprovalState = ({
   const canAllowInConversation =
     !requiresPerCallChatApproval(name) &&
     !isApprovalOnce &&
-    !isNonPersistentGrantChatToolName(name);
+    !isNonPersistentGrantChatToolName(name) &&
+    (!isExternalMcpApproval || canGrantExternalMcp);
   const externalMcpProviderName = getExternalMcpProviderName(name);
 
   return {

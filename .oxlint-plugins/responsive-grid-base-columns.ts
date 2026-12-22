@@ -27,7 +27,7 @@
 // or an inline `gridTemplateColumns` style are not seen; a grid built that
 // way names its narrow columns in the same place.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { classTokens } from "./utils.ts";
 
@@ -112,7 +112,7 @@ const leavesNarrowColumnsImplicit = (value: string): boolean => {
   return responsive && !narrowNamed;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "responsive-grid-base-columns" },
   rules: {
     "responsive-grid-base-columns": {
@@ -148,4 +148,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

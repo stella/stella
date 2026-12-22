@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { sleep } from "bun";
 
 import { parseGeminiBBoxes } from "@/api/lib/bbox/generate-b-boxes-shared";
@@ -12,11 +12,7 @@ export const generateBBoxesMock = async ({
 }: GenerateBBoxesProps): Promise<GenerateBBoxesResult> => {
   await sleep(3000);
 
-  const page = pdf.getPage(pageNumber - 1);
-
-  if (!page) {
-    panic(`Page ${pageNumber} not found`);
-  }
+  const page = pdf.extractPage(pageNumber);
 
   return Result.ok(
     parseGeminiBBoxes([{ yMin: 100, xMin: 100, yMax: 300, xMax: 900 }], {

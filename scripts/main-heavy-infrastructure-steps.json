@@ -17,6 +17,7 @@
       "Derive heavy jobs",
       "Derive pilot fast prerequisites",
       "Fetch GitHub API tooling",
+      "Fetch comparison blobs",
       "Gate API test planners on installed dependencies",
       "Install planner dependencies",
       "Log out of GitHub Container Registry",
@@ -115,6 +116,8 @@
       "Checkout",
       "Checkout workflow classification tooling",
       "Configure flaky-test quarantine",
+      "Fetch classification comparison blobs",
+      "Fetch comparison blobs",
       "Install dependencies",
       "Setup Bun",
       "Upload failed Bun install logs",
@@ -174,12 +177,13 @@
   "ci-checks-generated": {
     "displayName": { "prefix": "ci-checks-generated", "suffix": "" },
     "declaredStepNames": [
+      "Bun library declarations and entry points",
       "CLI sharded registry and derived runtime guard",
-      "Cancel merge group after failure in this job",
       "Capability catalog drift guard",
       "Checkout",
       "Configure flaky-test quarantine",
       "Download generated sources",
+      "Fetch comparison blobs",
       "Generated API type review diff",
       "Generated route tree review diff",
       "Install dependencies",
@@ -211,6 +215,11 @@
       "Setup Bun"
     ]
   },
+  "ci-checks-generated-cancel": {
+    "displayName": { "prefix": "ci-checks-generated-cancel", "suffix": "" },
+    "declaredStepNames": ["Cancel merge group after failure in this job"],
+    "steps": []
+  },
   "ci-checks-policy": {
     "displayName": { "prefix": "ci-checks-policy", "suffix": "" },
     "declaredStepNames": [
@@ -218,6 +227,7 @@
       "Checkout",
       "Compute affected flag",
       "Download generated sources",
+      "Fetch comparison blobs",
       "Install dependencies",
       "Prepare environment",
       "Publish static check receipts",
@@ -252,6 +262,7 @@
       "Checkout",
       "Configure flaky-test quarantine",
       "Download generated sources",
+      "Fetch comparison blobs",
       "Install dependencies",
       "Load release policy",
       "Lockfile release-age guard",
@@ -290,8 +301,10 @@
       "Compute affected flag",
       "Configure flaky-test quarantine",
       "Download planned API test durations",
+      "Fetch comparison blobs",
       "Install dependencies",
       "Install pinned harness CLIs",
+      "Install the docs MCP server",
       "Prepare environment",
       "Repeat changed tests",
       "Report route effect proofs",
@@ -354,12 +367,12 @@
   "ci-browser": {
     "displayName": { "prefix": "ci-browser", "suffix": "" },
     "declaredStepNames": [
-      "Cancel merge group after failure in this job",
       "Check UI browser test scope",
       "Check desktop browser test scope",
       "Check extension browser test scope",
       "Checkout",
       "Configure flaky-test quarantine",
+      "Fetch comparison blobs",
       "Install UI browser test runtime",
       "Install dependencies",
       "Login to GitHub Container Registry for browser images",
@@ -386,13 +399,18 @@
       "Setup Bun"
     ]
   },
+  "ci-browser-cancel": {
+    "displayName": { "prefix": "ci-browser-cancel", "suffix": "" },
+    "declaredStepNames": ["Cancel merge group after failure in this job"],
+    "steps": []
+  },
   "code-quality-api": {
     "displayName": { "prefix": "code-quality-api", "suffix": "" },
     "declaredStepNames": [
-      "Cancel merge group after failure in this job",
       "Checkout",
       "Code quality",
       "Download generated sources",
+      "Fetch comparison blobs",
       "Install dependencies",
       "Prepare environment",
       "Restore generated sources",
@@ -411,15 +429,16 @@
   },
   "code-quality-api-cancel": {
     "displayName": { "prefix": "code-quality-api-cancel", "suffix": "" },
-    "declaredStepNames": ["Cancel pull request run after code quality failure"],
+    "declaredStepNames": ["Cancel the run after code quality failure"],
     "steps": []
   },
   "code-quality-web-rest": {
     "displayName": { "prefix": "code-quality-web-rest", "suffix": "" },
     "declaredStepNames": [
-      "Cancel merge group after failure in this job",
       "Checkout",
       "Download generated sources",
+      "Fetch comparison blobs",
+      "Generate API typecheck declarations",
       "Install dependencies",
       "Install the docs MCP server",
       "Prepare environment",
@@ -440,7 +459,7 @@
   },
   "code-quality-web-rest-cancel": {
     "displayName": { "prefix": "code-quality-web-rest-cancel", "suffix": "" },
-    "declaredStepNames": ["Cancel pull request run after code quality failure"],
+    "declaredStepNames": ["Cancel the run after code quality failure"],
     "steps": []
   },
   "query-perf": {
@@ -610,6 +629,7 @@
       "Changed tests fail on the base source",
       "Checkout",
       "Fetch GitHub API tooling",
+      "Fetch comparison blobs",
       "Install dependencies",
       "Prepare environment",
       "Preserve GitHub API tooling across source checkouts",
@@ -1111,18 +1131,12 @@
   "dependency-review": {
     "displayName": { "prefix": "dependency-review", "suffix": "" },
     "declaredStepNames": [
-      "Checkout",
       "Compare workflow action dependencies",
       "Dependency Review",
       "Derive dependency changes",
       "Setup workflow YAML parser"
     ],
-    "steps": [
-      "Checkout",
-      "Post Checkout",
-      "Post Setup workflow YAML parser",
-      "Setup workflow YAML parser"
-    ]
+    "steps": ["Post Setup workflow YAML parser", "Setup workflow YAML parser"]
   },
   "dependency-malware": {
     "displayName": { "prefix": "dependency-malware", "suffix": "" },
@@ -1153,6 +1167,8 @@
       "Checkout",
       "Checkout workflow classification tooling",
       "Configure flaky-test quarantine",
+      "Fetch classification comparison blobs",
+      "Fetch comparison blobs",
       "Install dependencies",
       "Setup Bun",
       "Upload failed Bun install logs",

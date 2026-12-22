@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { sha256Hex } from "../../packages/sha256/src/node";
+import { sha256Hex } from "../../packages/sha256/src/bun";
 
 const readyScript = '<script>parent.postMessage({kind: "ready"}, "*")</script>';
 
@@ -48,17 +48,12 @@ const previews: Preview[] = [
   },
 ];
 
-const skill = (): Smoke => {
-  const zip = Bun.spawnSync([
-    "python3",
-    "-c",
-    `
-import sys, zipfile
-with zipfile.ZipFile(sys.stdout.buffer, "w") as archive:
-    archive.writestr("SKILL.md", "Example")
-`,
-  ]);
-  assert.equal(zip.exitCode, 0);
+const skill = async (): Promise<Smoke> => {
+  assert.ok(Bun.which("python3"));
+  const zip = await new Bun.Archive(
+    { "SKILL.md": "Example" },
+    { format: "zip" },
+  ).bytes();
   let uploaded = false;
   const store = Bun.serve({
     hostname: "127.0.0.1",
@@ -69,7 +64,7 @@ with zipfile.ZipFile(sys.stdout.buffer, "w") as archive:
     },
     async fetch(request) {
       if (request.method === "GET") {
-        return new Response(zip.stdout);
+        return new Response(zip);
       }
       assert.equal(request.method, "PUT");
       const data = await request.bytes();
@@ -92,7 +87,7 @@ with zipfile.ZipFile(sys.stdout.buffer, "w") as archive:
       skill: {
         name: "example",
         getUrl: url,
-        sha256: sha256Hex(zip.stdout),
+        sha256: sha256Hex(zip),
       },
       egressProxyUrl: null,
     },
@@ -126,7 +121,7 @@ assert.ok(app);
 assert.equal(Bun.which("node"), null);
 const cases: Smoke[] =
   app === "skill-runner"
-    ? [skill()]
+    ? [await skill()]
     : previews.map((preview): Smoke => ({
         name: preview.name,
         event: { document: preview.document, viewport: { width: 1200 } },

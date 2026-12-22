@@ -1,5 +1,37 @@
 # @stll/docx-utils
 
+## 0.4.6
+
+### Patch Changes
+
+- [#12078](https://github.com/stella/stella/pull/12078) [`9bf5a57`](https://github.com/stella/stella/commit/9bf5a57c8aedfaa47f4b10e17277a2b3ae29e6f3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use @stll/docx-core 0.59.2 for DOCX package operations.
+
+## 0.4.5
+
+### Patch Changes
+
+- [#11939](https://github.com/stella/stella/pull/11939) [`5cb3e31`](https://github.com/stella/stella/commit/5cb3e315deccd9b6ab55799c875cd4acd78b70ac) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use @stll/docx-core 0.59.0 for DOCX package operations.
+
+## 0.4.4
+
+### Patch Changes
+
+- [#11699](https://github.com/stella/stella/pull/11699) [`dd954aa`](https://github.com/stella/stella/commit/dd954aa33c808581a06d408c4b7258bbecd6e0a4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `loadDocxArchive` now supports `entryValidation: "on-read"` to validate each member as it is read while enforcing the archive’s total decompression budget.
+
+- [#11841](https://github.com/stella/stella/pull/11841) [`8f83c77`](https://github.com/stella/stella/commit/8f83c77f4e0e49c681f7d81136b595f49f017928) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use @stll/docx-core 0.58.1 for DOCX processing.
+
+## 0.4.3
+
+### Patch Changes
+
+- [#11725](https://github.com/stella/stella/pull/11725) [`c28a4f0`](https://github.com/stella/stella/commit/c28a4f067429c28194b718def0f480ac9b369f2a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh fuzzy search, DOCX processing, link detection and icon dependencies. The UI packages now require @atlaskit/pragmatic-drag-and-drop 4.0.1 or later within version 4.
+
+## 0.4.2
+
+### Patch Changes
+
+- [#11654](https://github.com/stella/stella/pull/11654) [`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build the ESM entry points and their TypeScript declarations with Bun 1.5.
+
 ## 0.4.1
 
 ### Patch Changes

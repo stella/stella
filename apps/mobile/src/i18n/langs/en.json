@@ -87,6 +87,7 @@
       "passed": "Checked against the sources",
       "revised": "Checked against the sources. A corrected version follows."
     },
+    "draftStorageFailed": "Draft recovery is unavailable on this device.",
     "edit": {
       "action": "Edit",
       "cancel": "Cancel",
@@ -122,8 +123,9 @@
     },
     "elsewhereBrowser": "This step runs in your browser on your computer, through the stella extension. Open this conversation in stella there to finish it.",
     "elsewhereConnector": "This step connects an app. For safety, apps are connected in stella on your computer, not in the app.",
-    "elsewhereOther": "This step cannot be answered in this version of the app. Open this conversation in stella on your computer to finish it.",
+    "elsewhereReview": "Review the proposed changes in the document editor. Then return here and refresh the chat.",
     "elsewhereSecret": "This step needs a key. For safety, keys are added in stella on your computer, not in the app.",
+    "elsewhereUnreadable": "The app couldn’t load the next step. Refresh the chat or open it on the web to continue.",
     "emptyDescription": "New conversations and recent threads will appear here.",
     "emptyTitle": "No conversations yet",
     "failure": {
@@ -248,6 +250,7 @@
     "newChat": "New conversation",
     "noMatchesDescription": "No chat title or matter contains “{search}”.",
     "noMatchesTitle": "No matching chats",
+    "openChatWeb": "Open chat on the web",
     "pickDescription": "Choose a thread from the list, or start a new one with +.",
     "pickFailed": "The file picker could not be opened. Try again.",
     "pickTitle": "Pick a conversation",
@@ -302,6 +305,7 @@
       "sendNow": "Send now"
     },
     "reasoning": "Reasoning trace",
+    "refreshChat": "Refresh chat",
     "removeAttachment": "Remove {name}",
     "resend": "Resend",
     "retry": "Try again",
@@ -485,6 +489,7 @@
       "resolve_comment": "Resolving comment",
       "review_folder_consistency": "Reviewing folder consistency",
       "run-stella-query": "Reading workspace data",
+      "run_document_review": "Start document review",
       "run_playbook": "Run playbook",
       "save_clause": "Save clause",
       "save_contact": "Save contact",
@@ -556,27 +561,43 @@
     },
     "details": "Details",
     "edit": {
+      "cancel": "Keep current mode",
+      "closeUnconfirmed": "There were no changes to save. We couldn’t confirm that the editing session ended.",
       "done": "Done",
-      "finishFailed": "Your changes are saved, but they could not become a new version yet. Tap Done again, or leave: the next edit continues from them.",
+      "finishFailed": "Your changes are saved. We couldn’t confirm whether a new version was created. Tap Done to retry, or reopen the document to check.",
+      "leaseLost": "Editing stopped. Reopen the document to continue. If you leave, you’ll lose any unsaved changes.",
       "leave": "Leave",
+      "mode": "Editing mode",
       "newerVersion": "A newer version of this document was saved meanwhile, so the edit continues from it. What you typed just now was not kept.",
       "notSaved": "Not saved yet",
       "notStored": "Your latest changes could not be saved. Stay to try again, or leave without them.",
       "openFailed": "This document cannot be edited right now",
+      "read": "Read only",
+      "releaseRequest": "Someone else wants to edit this document. Finish editing so they can start?",
       "resumed": "You have an unfinished edit of this document, so it continues from there. What you typed just now was not kept.",
       "saved": "Saved",
       "saving": "Saving…",
+      "start": "Edit directly",
       "stay": "Stay",
-      "takenOver": "Someone else is now editing this document. Your changes since the last save were not kept."
+      "takenOver": "Someone else is now editing this document. If you leave, you’ll lose your unsaved changes.",
+      "track": "Track changes"
     },
     "failedTitle": "This document could not be opened",
     "failure": {
-      "android": "Documents cannot be opened in the Android app yet.",
+      "android": "This file cannot be previewed on Android.",
       "dataBoxUnreadable": "This file could not be read as a data-box message or delivery receipt.",
       "failed": "Something went wrong while opening it. Try again in a moment.",
       "noFile": "This document has no file yet.",
       "offline": "You are offline. Connect to the internet and try again.",
-      "unsupported": "Update the app to open documents."
+      "unsupported": "Update stella to open files on this device."
+    },
+    "find": {
+      "close": "Close search",
+      "failed": "Search failed",
+      "next": "Next match",
+      "noMatches": "No matches",
+      "previous": "Previous match",
+      "title": "Find in document"
     },
     "fit": "Fit",
     "openOriginal": "Open original",
@@ -585,7 +606,7 @@
     "previewDescription": "This file opens in the system preview.",
     "retry": "Try again",
     "title": "Document",
-    "unrendered": "This document cannot be shown here, but the system preview may open it.",
+    "unrendered": "The document could not be displayed. Try opening it again.",
     "unscannedContent": {
       "encrypted": "Some files inside are password-protected, so they weren’t checked for threats.",
       "unsupportedCompression": "Some files inside are compressed in a format stella can’t read, so they weren’t checked for threats."
@@ -705,13 +726,19 @@
     "languageAuto": "Automatic",
     "languageAutoShort": "Auto",
     "letters": "Letters",
+    "model": "Dictation model",
+    "modelDefault": "Server default",
     "moreSymbols": "More symbols",
     "newLine": "Return",
     "nextKeyboard": "Next keyboard",
-    "openToDictate": "Tap to dictate. stella opens to start the microphone.",
+    "noEmoji": "No matching emoji",
+    "openToDictate": "Dictate in stella",
     "paste": "Paste dictation",
+    "pins": "Synced pins",
+    "pinsExpired": "stella → More → Synced pins → Use in keyboard for 5 minutes",
     "ready": "Tap to dictate, or hold to talk",
     "recording": "Listening… tap to stop",
+    "searchEmoji": "Search emoji",
     "shift": "Shift",
     "silent": "Nothing was heard.",
     "space": "space",
@@ -719,17 +746,34 @@
     "starting": "Starting…",
     "stop": "Stop",
     "symbols": "Numbers and symbols",
-    "transcribing": "Transcribing…"
+    "timerChoose": "Choose a timer in stella",
+    "timerDenied": "Timer access denied",
+    "timerFailed": "Timer action failed",
+    "timerOffline": "Check your connection",
+    "timerPaused": "Timer paused",
+    "timerResumed": "Timer resumed",
+    "timerSetup": "Open stella to enable timers",
+    "timerStarted": "Timer started",
+    "timerUnknown": "Check Timers before retrying",
+    "transcribing": "Transcribing…",
+    "undo": "Undo"
   },
   "keyboardDictation": {
     "androidSetupEnable": "Tap Open keyboard settings and turn on stella.",
     "androidSetupMic": "Allow microphone access so the keyboard can record directly.",
     "androidSetupSwitch": "Tap Switch keyboard or the keyboard icon in any app and choose stella.",
-    "fullAccessBody": "A keyboard may not use the microphone, so the stella app records and transcribes for it, as it does in a chat. Full Access lets the keyboard and the app on this iPhone pass the start and end of a dictation, and its text, to each other. The keyboard keeps nothing you type and makes no network connection of its own.",
+    "fullAccessBody": "Full Access lets the keyboard send timer commands to stella, use pins you enable and communicate with the app for dictation. When the microphone is kept warm or you dictate in the app, audio goes to the server for transcription. When the microphone is off, choose Dictate in stella to start in the app. The keyboard never stores what you type.",
     "fullAccessNotSeen": "The keyboard has not run with Full Access yet.",
     "fullAccessOn": "The keyboard runs with Full Access.",
     "fullAccessTitle": "Why Full Access",
-    "layoutHint": "The letters the stella keyboard types. Hold a letter for its accents: ě š č ř ž ý á í é ú ů ď ť ň, and Slovak ä ô ľ ĺ ŕ. Without Full Access the letters still type; only dictation needs it, and the keyboard then uses the layout of your iPhone’s language.",
+    "handoffFailed": "Open the keyboard and tap the microphone again.",
+    "hapticsHint": "Key and dictation vibrations. Off disables all haptic feedback.",
+    "hapticsLight": "Light",
+    "hapticsMedium": "Balanced",
+    "hapticsOff": "Off",
+    "hapticsStrong": "Strong",
+    "hapticsTitle": "Haptic feedback",
+    "layoutHint": "Hold a letter for accents. Without Full Access, you can still type using the layout for your iPhone’s language.",
     "layoutQwerty": "English (QWERTY)",
     "layoutQwertz": "Czech (QWERTZ)",
     "layoutTitle": "Keyboard layout",
@@ -747,7 +791,7 @@
     "switchKeyboard": "Switch keyboard",
     "title": "stella keyboard",
     "warmActive": "The microphone is warm until {time}.",
-    "warmHint": "While warm, stella keeps the microphone open in the background after a dictation, so the next one starts right from the keyboard. iOS shows the microphone indicator meanwhile. Nothing is recorded or sent until you tap the keyboard’s microphone. Off, the keyboard opens stella for every dictation.",
+    "warmHint": "While warm, stella keeps the microphone open in the background after a dictation, so the next one starts right from the keyboard. iOS shows the microphone indicator meanwhile. Nothing is recorded or sent until you tap the keyboard’s microphone. When the microphone is off, choose Dictate in stella to start in the app.",
     "warmHours": "{hours, plural, one {# hour} other {# hours}}",
     "warmMinutes": "{minutes, plural, one {# minute} other {# minutes}}",
     "warmOff": "Off",
@@ -804,6 +848,20 @@
     "documents": "Documents",
     "emptyDescription": "Documents and tasks in this matter will appear here.",
     "emptyTitle": "Nothing here yet",
+    "fileActions": {
+      "current": "Current location",
+      "loadFailed": "Couldn’t load folders.",
+      "move": "Move…",
+      "moveHere": "Move here",
+      "name": "File name",
+      "rename": "Rename",
+      "root": "Top level"
+    },
+    "filters": {
+      "all": "All",
+      "empty": "No matching items",
+      "reset": "Show all"
+    },
     "kind": {
       "document": "Document",
       "folder": "Folder",
@@ -933,6 +991,9 @@
   "more": {
     "timers": "Timers"
   },
+  "network": {
+    "offline": "Offline · changes will sync when back online"
+  },
   "palette": {
     "noResults": "Nothing matches “{query}”",
     "placeholder": "Search matters and chats, or run a command"
@@ -941,18 +1002,37 @@
     "hideList": "Hide the list",
     "showList": "Show the list"
   },
+  "pinSync": {
+    "disable": "Remove from keyboard",
+    "enable": "Use in keyboard for 5 minutes",
+    "enabled": "These pins are available in the stella keyboard for up to 5 minutes.",
+    "failed": "Couldn’t load your synced pins. Try sharing the groups again from desktop.",
+    "keyboardFailed": "Could not change keyboard access.",
+    "unavailable": "No groups have been synced."
+  },
   "quickDictation": {
     "activityReady": "Dictation ready",
     "activityReadyDetail": "Tap to review the text in stella",
     "activityRecording": "Dictating",
     "activityRecordingDetail": "Tap Done to review the text",
+    "cleanupFailed": "Couldn’t clean up the text. Your draft is unchanged.",
     "copied": "Copied",
     "copy": "Copy",
+    "copyFailed": "Couldn’t copy the text.",
+    "discardFailed": "Couldn’t delete the recording. Try again.",
     "documentName": "Dictation {when}",
+    "export": "Export",
+    "exportMarkdown": "Markdown (.md)",
+    "exportText": "Text file (.txt)",
     "none": "No dictation is waiting. Start one with the Action Button, Siri or Control Center.",
     "noneTitle": "Nothing to review",
+    "openFailed": "Couldn’t open the recording. Try again.",
+    "raw": "Raw",
+    "record": "Record dictation",
+    "saveDocx": "Word document (.docx)",
     "saveFailed": "The text could not be prepared for saving. Try again.",
     "sendToChat": "Send to chat",
+    "shareFailed": "Couldn’t share the text.",
     "text": "Dictated text"
   },
   "role": {
@@ -1173,6 +1253,7 @@
     "loadMoreFailed": "More tasks could not be loaded.",
     "loadOneFailed": "This task could not be loaded.",
     "markDone": "Mark as done",
+    "markedDone": "Task completed",
     "matterTitle": "Matter",
     "mattersFailed": "Your matters could not be loaded.",
     "membersFailed": "The matter's members could not be loaded.",
@@ -1192,6 +1273,7 @@
     "priorityTitle": "Priority",
     "readOnly": "This task comes from a connected calendar and cannot be changed here.",
     "reopen": "Reopen",
+    "reopened": "Task reopened",
     "retry": "Try again",
     "saveFailed": "The change could not be saved. Try again.",
     "show": {
@@ -1228,6 +1310,10 @@
     "startTimer": "Start a timer",
     "title": "Timers",
     "unavailable": "Time tracking is not turned on for your organization."
+  },
+  "updates": {
+    "ready": "An update is ready",
+    "restart": "Restart"
   },
   "writes": {
     "consentNeeded": "To make changes from the app, stella needs your permission. Sign in again to give it.",

@@ -9,6 +9,11 @@ import {
   US_COURTS,
 } from "@stll/api-contract/us-courts";
 import { US_CODE_READER_REVISION } from "@stll/legal-atlas/us-code-citations";
+import {
+  US_CODE_SECTION_LIST_DIGEST,
+  US_CODE_SECTION_LIST_RELEASE,
+} from "@stll/legal-atlas/us-code-section-list";
+import { US_REGULATION_PARTS } from "@stll/legal-atlas/us-regulation-parts";
 
 import { usKeyBuilderDigest } from "@/api/lib/case-law/us-provision-keys";
 import {
@@ -95,9 +100,11 @@ test("every group declared before a group contract keeps its manifest's exact co
     "bra",
     "coe",
     "cs_sk",
+    "esp",
     "eu",
     "gbr",
     "hun",
+    "ita",
     "pol",
   ]);
   for (const manifest of CASE_LAW_MANIFESTS) {
@@ -387,6 +394,8 @@ test("a global read names created groups exactly and bridges a later group until
       `${id("pol")}2`,
       id("usa"),
       id("coe"),
+      id("esp"),
+      id("ita"),
       `${id("usa")}_shadow`,
     ]) {
       expect([stray, matchesIndexTarget(bridged.route.indexId, stray)]).toEqual(
@@ -411,16 +420,28 @@ test("a global read names created groups exactly and bridges a later group until
 
     // Attested: HUN by its exact id, and USA once it is attested too.
     const attested = globalTarget(manifest, {
-      attested: ["bra", "coe", "gbr", "hun", "usa"],
-      enrolled: ["bra", "coe", "gbr", "hun", "usa"],
+      attested: ["bra", "coe", "gbr", "hun", "ita", "usa"],
+      enrolled: ["bra", "coe", "gbr", "hun", "ita", "usa"],
     });
     expect(attested.route.indexId.split(",")).toEqual(
-      ["aut", "bra", "coe", "cs_sk", "eu", "gbr", "hun", "pol", "usa"].map(id),
+      [
+        "aut",
+        "bra",
+        "coe",
+        "cs_sk",
+        "eu",
+        "gbr",
+        "hun",
+        "ita",
+        "pol",
+        "usa",
+      ].map(id),
     );
     for (const stray of [
       `${id("hun")}_shadow`,
       `${id("usa")}_shadow`,
       `${id("coe")}_shadow`,
+      `${id("ita")}_shadow`,
     ]) {
       expect(matchesIndexTarget(attested.route.indexId, stray)).toBe(false);
     }
@@ -509,7 +530,9 @@ test("v8 vouches for the groups it was created with, Hungary among them", () => 
     ["aut", "base"],
     ["bra", "base"],
     ["coe", "base"],
+    ["esp", "base"],
     ["gbr", "base"],
+    ["ita", "base"],
     ["usa", "court_partition_v1"],
   ]);
   const bridged = globalTarget(manifest, { attested: [], enrolled: [] });
@@ -533,8 +556,10 @@ test("the registry records exactly the groups a manifest cannot vouch for", () =
     ).toEqual([
       ["bra", "base"],
       ["coe", "base"],
+      ["esp", "base"],
       ["gbr", "base"],
       ["hun", "base"],
+      ["ita", "base"],
       ["usa", "court_partition_v1"],
     ]);
   }
@@ -584,9 +609,11 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
       "bra",
       "coe",
       "cs_sk",
+      "esp",
       "eu",
       "gbr",
       "hun",
+      "ita",
       "pol",
       "usa",
     ]);
@@ -599,9 +626,11 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
     "bra",
     "coe",
     "cze",
+    "esp",
     "eu",
     "gbr",
     "hun",
+    "ita",
     "pol",
     "cs_sk",
     "usa",
@@ -610,9 +639,11 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
     "AUT",
     "BRA",
     "COE",
+    "ESP",
     "EU",
     "GBR",
     "HUN",
+    "ITA",
     "POL",
     "SVK",
     "USA",
@@ -633,11 +664,13 @@ test("the group map is per generation: Czech keeps cs_sk until v9 and every othe
     aut: "base",
     bra: "base",
     coe: "base",
+    esp: "base",
     cs_sk: "base",
     cze: "provision_keys_v1",
     eu: "base",
     gbr: "base",
     hun: "base",
+    ita: "base",
     pol: "base",
     usa: "court_partition_v1",
   });
@@ -757,6 +790,14 @@ test("a provision keys group states where its keys come from, and how they are r
   const source = {
     type: "us_code_reader",
     readerRevision: US_CODE_READER_REVISION,
+    sectionList: {
+      releasePoint: US_CODE_SECTION_LIST_RELEASE,
+      digest: US_CODE_SECTION_LIST_DIGEST,
+    },
+    regulationParts: {
+      date: US_REGULATION_PARTS.date,
+      digest: US_REGULATION_PARTS.digest,
+    },
     keyBuilderDigest: usKeyBuilderDigest(),
   } as const;
   expect(us.keySource).toEqual(source);
@@ -765,6 +806,14 @@ test("a provision keys group states where its keys come from, and how they are r
   for (const other of [
     { ...source, readerRevision: US_CODE_READER_REVISION + 1 },
     { ...source, keyBuilderDigest: "0".repeat(64) },
+    {
+      ...source,
+      sectionList: { ...source.sectionList, digest: "0".repeat(64) },
+    },
+    {
+      ...source,
+      regulationParts: { ...source.regulationParts, digest: "0".repeat(64) },
+    },
   ]) {
     expect(
       corpusIndexContractDigest({

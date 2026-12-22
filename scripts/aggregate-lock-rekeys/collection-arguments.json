@@ -1,0 +1,20 @@
+[
+  {
+    "file": "apps/api/src/lib/chat/run-log.ts",
+    "from": "9414e3e1cb65f74c280fce4bacd12f63744d9fef3af730850d8d60a8fcab03eb",
+    "reason": "The lock and its ordering stay unchanged. The update uses the same keys through the array predicate owner.",
+    "to": "53fd273f2d00819104b7a879c4d4c0e4d8b6fbe58d04b98a1d123d540e0998e4"
+  },
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts",
+    "from": "e7402b15ad69e354ec1fa956ae1512cdb2c1e6d2e710b0006350b7e148b7f4ca",
+    "reason": "The projection join combines the same conditions in order through the array predicate owner.",
+    "to": "2450bd2e6fa150375284880e0295d48ad731eeb2e4a819b899c9d3ec30551633"
+  },
+  {
+    "file": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts",
+    "from": "4aea8686d9c32761e3c57591f9694b940d8e64112dd03998c78ad474aba09779",
+    "reason": "The same lock order is returned by the Drizzle orderBy callback.",
+    "to": "3edebeeb55a0ced3cbcaefa77b73dbf993f2b9cabfc170f19c1b684d8144384e"
+  }
+]

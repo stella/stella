@@ -289,6 +289,7 @@
         "refundDue": "Refund due",
         "summary": "Paid {paid}, outstanding {outstanding}",
         "title": "Payments",
+        "unconfirmed": "This payment may already be recorded. Check the payments on this invoice before trying again.",
         "void": "Void payment",
         "voided": "Voided"
       },
@@ -656,7 +657,7 @@
       "value": "Field value"
     },
     "datePrecision": "Date precision",
-    "deleteBlockedByMattersCount": "This contact is still assigned as a client on matters. Reassign or delete those matters before deleting the contact.",
+    "deleteBlockedByMattersCount": "Contacts that are clients on matters or invoices cannot be deleted. Reassign or delete those matters and delete those invoices first. If an invoice cannot be deleted, its client stays on record too.",
     "deleteBlockedCount": "Contacts not removed: {count}",
     "deleteContact": "Delete contact",
     "deleteContactBlockedByMatters": "This contact is still assigned as a client on matters. Reassign or delete those matters before deleting the contact.",

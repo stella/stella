@@ -33,6 +33,20 @@ export type ModelReasoningCapabilities = {
 // Native Anthropic currently emits signed thinking only; redacted blocks are
 // not exposed by the installed adapter, so they are not admitted for replay.
 export const MODEL_REASONING_CAPABILITIES = {
+  "gemini-helium": {
+    support: "supported",
+    emittedFormats: ["google-thought-signature"],
+    openAIIncludeEncryptedContent: false,
+    openAIStore: null,
+    anthropicThinking: "none",
+    replayCompatibility: [
+      {
+        provider: "google",
+        model: "gemini-helium",
+        format: "google-thought-signature",
+      },
+    ],
+  },
   "gemini-4-neon": {
     support: "supported",
     emittedFormats: ["google-thought-signature"],
@@ -219,6 +233,14 @@ export const MODEL_REASONING_CAPABILITIES = {
     anthropicThinking: "none",
     replayCompatibility: [],
   },
+  "google/gemini-helium": {
+    support: "supported",
+    emittedFormats: ["none"],
+    openAIIncludeEncryptedContent: false,
+    openAIStore: null,
+    anthropicThinking: "none",
+    replayCompatibility: [],
+  },
   "google/gemini-4-neon": {
     support: "supported",
     emittedFormats: ["none"],
@@ -332,6 +354,22 @@ export const MODEL_REASONING_CAPABILITIES = {
     replayCompatibility: [],
   },
   "openai/gpt-5.4-mini": {
+    support: "supported",
+    emittedFormats: ["none"],
+    openAIIncludeEncryptedContent: false,
+    openAIStore: null,
+    anthropicThinking: "none",
+    replayCompatibility: [],
+  },
+  "mistralai/mistral-5-flash": {
+    support: "supported",
+    emittedFormats: ["none"],
+    openAIIncludeEncryptedContent: false,
+    openAIStore: null,
+    anthropicThinking: "none",
+    replayCompatibility: [],
+  },
+  "mistralai/mistral-5-nano": {
     support: "supported",
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
@@ -788,6 +826,22 @@ export const MODEL_REASONING_CAPABILITIES = {
     replayCompatibility: [],
   },
   "openai.gpt-oss-20b-1:0": {
+    support: "supported",
+    emittedFormats: ["none"],
+    openAIIncludeEncryptedContent: false,
+    openAIStore: null,
+    anthropicThinking: "none",
+    replayCompatibility: [],
+  },
+  "mistral-5-flash": {
+    support: "supported",
+    emittedFormats: ["none"],
+    openAIIncludeEncryptedContent: false,
+    openAIStore: null,
+    anthropicThinking: "none",
+    replayCompatibility: [],
+  },
+  "mistral-5-nano": {
     support: "supported",
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,

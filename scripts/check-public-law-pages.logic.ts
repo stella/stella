@@ -1,5 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 /** Findings carry counts and URLs only, never page text, so reports are safe to share. */
 
 export const CHECK_NAMES = [
@@ -517,14 +519,18 @@ export const renderMarkdown = (report: Report): string => {
     if (failingUrls.length === 0) {
       continue;
     }
-    lines.push("", `## Failing: ${check}`, ...failingUrls.map((u) => `- ${u}`));
+    pushEach(lines, [
+      "",
+      `## Failing: ${check}`,
+      ...failingUrls.map((u) => `- ${u}`),
+    ]);
   }
   if (report.fetchErrors.length > 0) {
-    lines.push(
+    pushEach(lines, [
       "",
       "## Fetch errors",
       ...report.fetchErrors.map((url) => `- ${url}`),
-    );
+    ]);
   }
   return `${lines.join("\n")}\n`;
 };

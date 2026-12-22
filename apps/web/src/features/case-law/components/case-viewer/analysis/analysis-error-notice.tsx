@@ -8,6 +8,7 @@ import { Button } from "@stll/ui/button";
 import { SparklesIcon } from "@stll/ui/icons";
 
 import { ProviderSetupGuidanceNotice } from "@/components/provider-diagnostic-content";
+import { useProviderLabel } from "@/components/use-provider-label";
 import {
   type AnalysisErrorMessage,
   analysisErrorMessage,
@@ -109,7 +110,8 @@ export const AnalysisErrorNotice = ({
 }) => {
   const t = useTranslations();
   const format = useFormatter();
-  const text = useAnalysisErrorText(analysisErrorMessage(error));
+  const labelProvider = useProviderLabel();
+  const text = useAnalysisErrorText(analysisErrorMessage(error, labelProvider));
   const sourceHref = sourceUrl ? sanitizeHref(sourceUrl) : undefined;
   const retryAt = analysisRetryAt(error);
   const retryTimePassed = useTimePassed(retryAt);

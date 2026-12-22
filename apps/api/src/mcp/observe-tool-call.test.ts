@@ -29,7 +29,10 @@ import {
   setMcpMetricProtocolPath,
   setMcpMetricToolName,
 } from "@/api/mcp/request-metrics";
-import { getStaticMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
+import {
+  ALL_MCP_TOOL_DEFINITIONS,
+  getStaticMcpToolDefinition,
+} from "@/api/mcp/static-tool-definitions";
 import { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
 import {
   MCP_TOOL_CALL_PHASE,
@@ -369,7 +372,10 @@ test("a call's log line carries the phases its tool timed, whole, added up, fail
 });
 
 describe("MCP tool refusal logs", () => {
-  const completedRecord = async (callResult: CallToolResult) => {
+  const completedRecord = async (
+    callResult: CallToolResult,
+    toolName = "search_case_law",
+  ) => {
     const logRecords: LogRecord[] = [];
     setLogSinkForTesting((record) => {
       logRecords.push(record);
@@ -377,7 +383,7 @@ describe("MCP tool refusal logs", () => {
     await observeMcpToolCall({
       context: customerContext(),
       mode: "default",
-      toolName: "search_case_law",
+      toolName,
       run: async () => callResult,
     });
     return logRecords.find(
@@ -441,9 +447,75 @@ describe("MCP tool refusal logs", () => {
     expect(attributes).toMatchObject({
       refused_fields: "queries,courts",
       refused_reasons:
-        "queries:too_long,courts:unclassified,(undeclared):unknown_parameter,(root):conflict",
+        "queries/too_long,courts/unclassified,(undeclared)/unknown_parameter,(root)/conflict",
     });
     expect(JSON.stringify(attributes)).not.toContain(marker);
+  });
+
+  const validationRefusal = (issues: unknown[]): CallToolResult => ({
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          error: { code: "validation_error", message: "Refused", issues },
+        }),
+      },
+    ],
+    isError: true,
+  });
+
+  test("an unknown parameter is logged by name when some tool declares it, under its parent", async () => {
+    const marker = "PRIVATE_KEY_MARKER_4b1a";
+    const unknown = "unknown_parameter";
+    const attributes = await completedRecord(
+      validationRefusal([
+        { path: "matter_id", message: marker, reason: unknown },
+        { path: marker, message: marker, reason: unknown },
+        { path: "source.query", message: marker, reason: unknown },
+        { path: `source.${marker}.query`, message: marker, reason: unknown },
+      ]),
+      "lookup_court_proceeding",
+    );
+    expect(attributes).toMatchObject({
+      refused_fields: "source",
+      refused_reasons:
+        "matter_id/unknown_parameter,(undeclared)/unknown_parameter,source.query/unknown_parameter,source.(undeclared)/unknown_parameter",
+    });
+    expect(JSON.stringify(attributes)).not.toContain(marker);
+  });
+
+  test("a refusal of any argument any tool declares reaches the log line as written", async () => {
+    // The log sanitizer drops whole values that read as query text; an
+    // argument such as `query` must not take its tool's reasons with it.
+    const mangled: string[] = [];
+    for (const { name, inputSchema } of ALL_MCP_TOOL_DEFINITIONS) {
+      for (const argument of Object.keys(inputSchema.properties ?? {})) {
+        const expected = `${argument}/${AGENT_INPUT_REFUSAL_REASON.notAdmitted}`;
+        const attributes = await completedRecord(
+          validationRefusal([
+            {
+              path: argument,
+              message: "Refused",
+              reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+            },
+          ]),
+          name,
+        );
+        if (attributes?.["refused_reasons"] !== expected) {
+          mangled.push(`${name}.${argument}`);
+        }
+      }
+    }
+    expect(mangled).toEqual([]);
+  });
+
+  test("a validation refusal without a readable issue still logs a reason", async () => {
+    for (const issues of [[], [{ path: 7, message: "Refused" }]]) {
+      expect(await completedRecord(validationRefusal(issues))).toMatchObject({
+        "error.code": "validation_error",
+        refused_reasons: "(root)/unclassified",
+      });
+    }
   });
 
   test("no caller value reaches a refusal log line", async () => {
@@ -527,8 +599,10 @@ describe("MCP tool refusal logs", () => {
           for (const pair of typeof pairs === "string"
             ? pairs.split(",")
             : []) {
-            const [field = "", reason = ""] = pair.split(":");
-            expect(fieldTokens.has(field)).toBe(true);
+            const [field = "", reason = ""] = pair.split("/");
+            for (const token of field.split(".")) {
+              expect(fieldTokens.has(token)).toBe(true);
+            }
             expect(reasonTokens.has(reason)).toBe(true);
           }
         },

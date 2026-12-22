@@ -184,6 +184,7 @@ const Row = ({
       <CatalogueEntryIcon
         icon={entry.icon}
         iconUrl={entry.iconUrl ?? null}
+        kind={entry.kind}
         size={20}
         slug={entry.slug}
         tone={tone === "baseline" ? "foreground" : "muted"}

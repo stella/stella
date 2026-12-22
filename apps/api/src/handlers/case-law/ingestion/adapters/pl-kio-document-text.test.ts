@@ -67,11 +67,19 @@ const superscriptsOf = (decision: IngestionResult): string[] =>
   });
 
 /** Line breaks the reading kept inside paragraphs. */
-const lineBreaksOf = (decision: IngestionResult): number =>
-  paragraphsOf(decision).reduce(
-    (count, text) => count + text.split("\n").length - 1,
-    0,
-  );
+const lineBreaksOf = (decision: IngestionResult): number => {
+  let count = 0;
+  for (const text of paragraphsOf(decision)) {
+    for (
+      let lf = text.indexOf("\n");
+      lf !== -1;
+      lf = text.indexOf("\n", lf + 1)
+    ) {
+      count += 1;
+    }
+  }
+  return count;
+};
 
 describe("rulings converted from the printed page", () => {
   test("a page number is no text, and a paragraph runs on across the page break", async () => {

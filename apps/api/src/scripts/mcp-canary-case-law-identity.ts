@@ -16,7 +16,6 @@ import {
   PUBLIC_COUNTRY_SURFACE_OPEN,
 } from "@stll/api-contract/public-country-capability";
 import { mapWithConcurrency } from "@stll/concurrency";
-import { sleep } from "@stll/concurrency/sleep";
 
 /** The jurisdictions whose courts the probe samples. */
 const CASE_LAW_IDENTITY_PROBE_COUNTRIES = ["CZE", "SVK", "AUT"] as const;
@@ -37,10 +36,6 @@ const FACET_SEED_QUERY = {
 /** Matches the default per-caller public read admission. */
 const TOOL_CALL_CONCURRENCY = 4;
 const FAILURES_REPORTED_MAX = 5;
-/** How many times one search follows its continuation before giving up. */
-const SEARCH_CONTINUATIONS_MAX = 10;
-/** The longest a follow-up waits, whatever retryAfterMs asks. */
-const SEARCH_CONTINUATION_WAIT_MAX_MS = 5000;
 
 type CaseLawToolOutcome =
   { type: "ok"; payload: unknown } | { type: "error"; detail: string };
@@ -50,9 +45,6 @@ export type CallCaseLawTool = (
   name: "resolve_case_law_decision" | "search_case_law",
   args: Record<string, unknown>,
 ) => Promise<CaseLawToolOutcome>;
-
-/** How the probe waits before following a running search. */
-type WaitFor = (milliseconds: number) => Promise<void>;
 
 type CaseLawIdentityProbeOutcome =
   | { status: "passed"; detail: string }
@@ -75,13 +67,6 @@ const searchPayloadSchema = v.object({
     }),
   ),
   results: v.array(searchHitSchema),
-});
-
-/** A search the deployment is still running: follow it, it is not an answer. */
-const runningSearchSchema = v.object({
-  status: v.literal("running"),
-  continuationToken: v.string(),
-  retryAfterMs: v.number(),
 });
 
 const resolvePayloadSchema = v.variant("status", [
@@ -185,37 +170,14 @@ const resolutionFailure = async (
 
 const searchOf = async (
   callTool: CallCaseLawTool,
-  wait: WaitFor,
   args: Record<string, unknown>,
 ): Promise<v.InferOutput<typeof searchPayloadSchema> | string> => {
-  let callArgs = args;
-  for (let attempt = 0; attempt <= SEARCH_CONTINUATIONS_MAX; attempt++) {
-    const outcome = await callTool("search_case_law", callArgs);
-    if (outcome.type === "error") {
-      return outcome.detail;
-    }
-    const running = v.safeParse(runningSearchSchema, outcome.payload);
-    if (!running.success) {
-      const parsed = v.safeParse(searchPayloadSchema, outcome.payload);
-      return parsed.success ? parsed.output : "unreadable search payload";
-    }
-    if (attempt === SEARCH_CONTINUATIONS_MAX) {
-      // No follow-up comes after the last one, so its wait is not spent.
-      break;
-    }
-    // The same arguments plus the token collect the work already running.
-    callArgs = {
-      ...args,
-      continuation_token: running.output.continuationToken,
-    };
-    await wait(
-      Math.min(
-        Math.max(0, running.output.retryAfterMs),
-        SEARCH_CONTINUATION_WAIT_MAX_MS,
-      ),
-    );
+  const outcome = await callTool("search_case_law", args);
+  if (outcome.type === "error") {
+    return outcome.detail;
   }
-  return `search still running after ${String(SEARCH_CONTINUATIONS_MAX)} continuations`;
+  const parsed = v.safeParse(searchPayloadSchema, outcome.payload);
+  return parsed.success ? parsed.output : "unreadable search payload";
 };
 
 /**
@@ -251,11 +213,10 @@ const SEARCH_CLOSED: CaseLawIdentityProbeOutcome = {
 
 const probeCountry = async (
   callTool: CallCaseLawTool,
-  wait: WaitFor,
   country: ProbeCountry,
 ): Promise<CaseLawIdentityProbeOutcome> => {
   // Facets are opt-in: a search that does not name them returns none.
-  const seeded = await searchOf(callTool, wait, {
+  const seeded = await searchOf(callTool, {
     country,
     facets: ["court"],
     limit: 1,
@@ -281,7 +242,7 @@ const probeCountry = async (
     limit: TOOL_CALL_CONCURRENCY,
     operation: async (court) => ({
       court,
-      sample: await searchOf(callTool, wait, {
+      sample: await searchOf(callTool, {
         country,
         court,
         limit: 1,
@@ -353,7 +314,6 @@ const probeCountry = async (
  */
 export const sampleCaseLawIdentities = async (
   callTool: CallCaseLawTool,
-  { wait = sleep }: { wait?: WaitFor } = {},
 ): Promise<{ country: ProbeCountry; outcome: CaseLawIdentityProbeOutcome }[]> =>
   // One country at a time: each already runs TOOL_CALL_CONCURRENCY calls,
   // the caller's whole per-caller read admission.
@@ -365,7 +325,7 @@ export const sampleCaseLawIdentities = async (
       outcome: PUBLIC_COUNTRY_SURFACE_OPEN.search[
         PUBLIC_COUNTRY_CAPABILITIES[country].caseLaw
       ]
-        ? await probeCountry(callTool, wait, country)
+        ? await probeCountry(callTool, country)
         : SEARCH_CLOSED,
     }),
   });

@@ -2738,6 +2738,49 @@ export const chatSecretPolicies = () => [
   }),
 ];
 
+// A subagent run is its starter's own, in a thread they may write and still
+// read under the thread's matter and data scope: another member of a shared
+// thread, or the starter after losing the matter, neither sees nor continues it.
+const chatSubagentRunScopeCheck = sql`(
+  ${userCheck} AND ${organizationCheck} AND
+  (workspace_id IS NULL OR ${workspaceCheck}) AND
+  ${chatDerivedThreadWriteCheck(sql`chat_subagent_runs.thread_id`)}
+)`;
+
+const chatSubagentRunOwnerCheck = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_subagent_runs'::regclass)`;
+
+export const chatSubagentRunPolicies = () => [
+  // Row security is forced on this table, so its owner role (the retention
+  // sweep, cascades) needs its own policy.
+  p.pgPolicy("chat_subagent_runs_owner_access", {
+    for: "all",
+    to: "public",
+    using: chatSubagentRunOwnerCheck,
+    withCheck: chatSubagentRunOwnerCheck,
+  }),
+  p.pgPolicy("chat_subagent_run_select", {
+    for: "select",
+    to: stella,
+    using: chatSubagentRunScopeCheck,
+  }),
+  p.pgPolicy("chat_subagent_run_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: chatSubagentRunScopeCheck,
+  }),
+  p.pgPolicy("chat_subagent_run_update", {
+    for: "update",
+    to: stella,
+    using: chatSubagentRunScopeCheck,
+    withCheck: chatSubagentRunScopeCheck,
+  }),
+  p.pgPolicy("chat_subagent_run_delete", {
+    for: "delete",
+    to: stella,
+    using: chatSubagentRunScopeCheck,
+  }),
+];
+
 const chatLocalRunStepContentOwnerCheck = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_local_run_step_contents'::regclass)`;
 
 // What a local run's steps produced is thread content: a member reads a step

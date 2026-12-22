@@ -19,7 +19,7 @@
 // branches of a ternary, object keys and template text. A class held in a
 // variable is not, and `no-imported-class-constant` covers the imported ones.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -181,7 +181,7 @@ const attributeValue = (attribute: Attribute | undefined): unknown => {
   return isAstNode(node) ? node.value : undefined;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -245,4 +245,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

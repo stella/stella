@@ -113,6 +113,13 @@ test("state-column ownership covers every scoped runtime transition", () => {
         stateColumn: "state",
       },
       organizationAccessState,
+      // A chat's working summary goes stale once, by its checkpoint row.
+      {
+        tableName: "chatThreadCompactions",
+        key: "id",
+        scope: [],
+        stateColumn: "status",
+      },
       // The population seed advances one singleton row through its phases.
       {
         tableName: "caseLawCalendarSeedState",

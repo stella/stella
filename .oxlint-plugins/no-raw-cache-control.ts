@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { filenameForContext, isStringLiteral } from "./utils.ts";
 
@@ -30,7 +30,7 @@ const isCacheControlLiteral = (value: string): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-cache-control" },
   rules: {
     "no-raw-cache-control": {
@@ -67,4 +67,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

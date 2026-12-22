@@ -32,7 +32,7 @@ const config = {
   mcp: { type: "internal", reason: "native_tool_ui" },
   transport: {
     type: "file-response",
-    response: { mediaTypes: [OCTET_STREAM_MIME_TYPE] },
+    response: { mediaTypes: [OCTET_STREAM_MIME_TYPE] as const },
     alternative: {
       type: "none",
       reason: "the response is a transient Folio rendering input for the UI",

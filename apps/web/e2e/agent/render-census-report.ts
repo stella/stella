@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { pushEach } from "@stll/collections";
 import { RENDER_CAUSES, type RenderSnapshot } from "@stll/render-probe";
 
 import type { RenderActionMeasurement } from "../helpers/render-probe";
@@ -209,7 +210,7 @@ export const formatCensusReport = (
         ? []
         : [`Renders per text delta: ${distribution(action.rendersPerDelta)}.`]),
     ];
-    lines.push(
+    pushEach(lines, [
       "",
       `## ${cell(action.flow)} / ${cell(action.label)}`,
       "",
@@ -222,7 +223,7 @@ export const formatCensusReport = (
         (component) =>
           `| ${cell(component.name)} | ${distribution(component.renders)} | ${RENDER_CAUSES.map((cause) => distribution(component.causes[cause])).join(" | ")} |`,
       ),
-    );
+    ]);
   }
   return `${lines.join("\n")}\n`;
 };

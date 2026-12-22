@@ -866,6 +866,7 @@ export const loadCorpusProjectionPayload = async (
   material: CorpusProjectionMaterial,
 ) =>
   await Result.gen(async function* () {
+    // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one projection step's own reread, under that step's transaction
     let currentPromise: Promise<CorpusProjectionMaterial | null> | undefined;
     const current = async () => {
       currentPromise ??= rereadMaterial(runInTransaction, material.lease);

@@ -1,7 +1,7 @@
 // Keep validation timing and submission normalization at one owner. Require
 // a direct helper call so spreading or mutating its result cannot silently
 // replace the validator, submit handler, or revalidation logic.
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 import path from "node:path";
 
 import {
@@ -102,7 +102,7 @@ const isHelperSource = (source: string, context): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-schema-form-options" },
   rules: {
     "require-schema-form-options": {
@@ -160,4 +160,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

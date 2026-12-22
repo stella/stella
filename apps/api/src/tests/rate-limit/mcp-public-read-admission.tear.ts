@@ -31,12 +31,11 @@ const OFFER_MS = 2 * 125;
 
 type ReadStatus = "waiting" | "running" | "answered" | "refused" | "failed";
 
-type Wait = "bounded" | "brief" | "until_aborted";
+type Wait = "bounded" | "brief";
 
 const MAX_WAIT_MS = {
   bounded: WAIT_MS,
   brief: BRIEF_WAIT_MS,
-  until_aborted: Number.POSITIVE_INFINITY,
 } as const satisfies Record<Wait, number>;
 
 type ReadView = {
@@ -124,10 +123,7 @@ const arrive = (app: App, wait: Wait) => {
         read.unleased = true;
         run();
       }, delayMs),
-    wait:
-      wait === "until_aborted"
-        ? { type: "until_aborted" }
-        : { type: "bounded", maxMs: MAX_WAIT_MS[wait] },
+    wait: { type: "bounded", maxMs: MAX_WAIT_MS[wait] },
     onWaited: (waitedMs) => {
       read.waitedMs = waitedMs;
     },
@@ -227,7 +223,6 @@ export default test<Act, Record<string, never>, { slots: typeof slotsHost }>({
     const { reads } = w.snapshots.slots;
     return [
       choice<Act>({ op: "arrive", wait: "bounded" }, 9),
-      choice<Act>({ op: "arrive", wait: "until_aborted" }, 2),
       choice<Act>({ op: "stall", held: "attempts", wait: "bounded" }, 1),
       choice<Act>({ op: "stall", held: "attempts", wait: "brief" }, 1),
       choice<Act>({ op: "stall", held: "replies", wait: "brief" }, 2),
@@ -263,8 +258,7 @@ export default test<Act, Record<string, never>, { slots: typeof slotsHost }>({
       "the line holds a place no read waits in, or a read waits without one",
     );
     assert(
-      waitingReads.filter((read) => reads[read]?.wait !== "until_aborted")
-        .length <= LINE_LENGTH,
+      waitingReads.length <= LINE_LENGTH,
       "line-bound",
       "more request-held reads wait than the line admits",
     );

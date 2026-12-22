@@ -12,6 +12,7 @@ import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
 import { ChatAttachmentChip } from "@/components/chat-attachment-chip";
+import { DeliveredReader } from "@/components/document-viewer/read-only-pages";
 import { ThreadSteps } from "@/components/thread-steps";
 import { UnscannedContentMark } from "@/components/unscanned-content-notice";
 import { useOpenDeliveredFile } from "@/components/use-open-delivered-file";
@@ -204,7 +205,7 @@ const fittedStyle = (fit: PreviewFit | null): ImageStyle => {
 /**
  * A file a sent message carries: its thumbnail as a card when the server
  * made one, its chip otherwise, or when the thumbnail cannot be loaded.
- * Either opens the stored file in the system preview where this build can.
+ * Either opens the stored file in the reader or system preview where this build can.
  */
 export const SentAttachment = ({
   file,
@@ -221,7 +222,7 @@ export const SentAttachment = ({
   const thread =
     use(ThreadSteps) ?? panic("A sent file's preview needs its thread");
   const t = useTranslations("chat");
-  const opener = useOpenStoredFile(thread.links);
+  const opener = useOpenStoredFile(thread.links, file.mimeType);
   // Which file's thumbnail failed; another file shown here tries its own.
   const [failedFileId, setFailedFileId] = useState<string | null>(null);
   const look = attachmentLook({
@@ -251,7 +252,12 @@ export const SentAttachment = ({
   );
   switch (look.type) {
     case "chip":
-      return chip;
+      return (
+        <>
+          {chip}
+          <DeliveredReader {...opener.reader} />
+        </>
+      );
     case "card": {
       const card = (image: CardImage | null) => (
         <ChatAttachmentPreviewCard
@@ -275,13 +281,16 @@ export const SentAttachment = ({
         />
       );
       return (
-        <StoredThumbnail
-          chip={chip}
-          fileId={look.fileId}
-          key={look.fileId}
-          links={thread.links}
-          render={card}
-        />
+        <>
+          <StoredThumbnail
+            chip={chip}
+            fileId={look.fileId}
+            key={look.fileId}
+            links={thread.links}
+            render={card}
+          />
+          <DeliveredReader {...opener.reader} />
+        </>
       );
     }
     default:
@@ -291,10 +300,10 @@ export const SentAttachment = ({
 };
 
 /**
- * Opens a stored chat file in the system preview: its storage link is had
+ * Opens a stored chat file in the reader or system preview: its storage link is had
  * through the thread's links, downloaded and shown, one file at a time.
  */
-const useOpenStoredFile = (links: UserFileLinks) => {
+const useOpenStoredFile = (links: UserFileLinks, mimeType: string) => {
   const t = useTranslations("document");
   const showPreview = async (opened: OpenedFile) => {
     const shown = await previewOpenedFile(opened);
@@ -303,14 +312,15 @@ const useOpenStoredFile = (links: UserFileLinks) => {
       Alert.alert(t("failedTitle"), t("failure.failed"));
     }
   };
-  const { opening, open } = useOpenDeliveredFile(showPreview);
+  const { opening, open, reader } = useOpenDeliveredFile(showPreview);
   return {
     opening,
+    reader,
     open: (fileId: string, fileName: string) => {
       void open(fileId, async () =>
         (
           await links.link({ fileId, rendition: USER_FILE_RENDITION.content })
-        ).map((presignedUrl) => ({ presignedUrl, fileName })),
+        ).map((presignedUrl) => ({ presignedUrl, fileName, mimeType })),
       );
     },
   };

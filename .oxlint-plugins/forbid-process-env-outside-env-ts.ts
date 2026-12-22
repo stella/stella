@@ -30,7 +30,7 @@
 // count as the environment object for both rules. It also follows aliases of the environment object
 // (`const runtimeEnv = process.env; runtimeEnv.NODE_ENV`).
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -309,7 +309,7 @@ const createEnvironmentMatcher = ({
   };
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "forbid-process-env-outside-env-ts" },
   rules: {
     "forbid-process-env-outside-env-ts": {
@@ -558,4 +558,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

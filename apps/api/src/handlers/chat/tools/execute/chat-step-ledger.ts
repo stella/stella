@@ -1,5 +1,4 @@
 import { panic, Result } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 import type * as v from "valibot";
 
 import {
@@ -20,6 +19,7 @@ import {
   type RegistryReadToolName,
 } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import type { RegistryReadAnswer } from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { DECISION_READ_STATUS } from "@/api/lib/case-law/decision-read-vocabulary";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { parseStrippingUndeclaredKeys } from "@/api/lib/chat/tool-output-degrade";
@@ -130,8 +130,6 @@ type StepReading =
    * answer. It names what it holds and states nothing about the rest.
    */
   | { type: "part"; items: readonly FoundItem[] }
-  /** Still running when the step went on: what had finished by then. */
-  | { type: "running"; items: readonly FoundItem[] }
   /**
    * An answer that answers nothing that was asked: a search declined for a
    * country whose law is not served here, or a batch none of whose entries
@@ -158,8 +156,8 @@ type DecisionIdentity = Omit<
 
 /**
  * A decision as an answer names it, from whatever the answer carries: a
- * search hit names its court and links, a read that left out the details
- * and a search still running name its id and case number alone.
+ * search hit names its court and links, and a read that left out the
+ * details names its id and case number alone.
  */
 const decisionIdentity = (decision: {
   decisionId: string;
@@ -315,8 +313,7 @@ const pageReading = (
   },
   items: readonly FoundItem[],
 ): StepReading => {
-  const firstPage =
-    isAbsent(args["cursor"]) && isAbsent(args["continuation_token"]);
+  const firstPage = isAbsent(args["cursor"]);
   const readToTheEnd =
     page.paginationOutcome === undefined ||
     page.paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type;
@@ -391,24 +388,9 @@ export const STEP_RECORD_READERS = {
           ),
         );
       }
-      switch (data.status) {
-        case "running":
-          // Nothing had finished yet: no partial answer to name from.
-          if (data.partial === null) {
-            return { type: "running", items: [] };
-          }
-          return {
-            type: "running",
-            items: data.partial.decisions.map((decision) =>
-              foundDecision(decisionIdentity(decision), null),
-            ),
-          };
-        case "unavailable":
-          return { type: "unanswered" };
-        default:
-          data satisfies never;
-          return panic("Unhandled case-law search answer");
-      }
+      // The one answer with a status: a country not served here.
+      data.status satisfies "unavailable";
+      return { type: "unanswered" };
     },
   ),
   read_case_law_decision: stepReader(
@@ -446,15 +428,9 @@ export const STEP_RECORD_READERS = {
       if (!("status" in data)) {
         return pageReading(args, data, data.results.map(foundStatute));
       }
-      switch (data.status) {
-        case "running":
-          return { type: "running", items: [] };
-        case "unavailable":
-          return { type: "unanswered" };
-        default:
-          data satisfies never;
-          return panic("Unhandled legislation search answer");
-      }
+      // The one answer with a status: a country not served here.
+      data.status satisfies "unavailable";
+      return { type: "unanswered" };
     },
   ),
   read_statute: stepReader(
@@ -589,6 +565,7 @@ export const STEP_RECORD_READERS = {
   check_counterparty: null,
   lookup_court_proceeding: null,
   list_clauses: null,
+  read_document_review: null,
   list_playbooks: null,
   list_reader_annotations: null,
   read_site_notes: null,
@@ -605,6 +582,7 @@ export const STEP_RECORD_READERS = {
   list_capabilities: null,
   describe_capability: null,
   [MCP_CAPABILITY_EXECUTORS.read]: null,
+  preview_case_law_results: null,
   open_case_law_decision: null,
   read_case_law_decision_blocks: null,
   preview_cited_provision: null,
@@ -718,8 +696,6 @@ const outcomeOf = (
       return "ok";
     case "complete":
       return reading.items.length === 0 ? "nothingFound" : "ok";
-    case "running":
-      return "running";
     default:
       reading satisfies never;
       return panic("Unhandled step reading");
@@ -787,7 +763,7 @@ export const createChatStepLedgerRecorder = (
 };
 
 /** The read in flight on this async path, inside a recorded step. */
-const currentStepCall = new AsyncLocalStorage<ChatStepCallSink>();
+const currentStepCall = contextStore<ChatStepCallSink>("chat.step-call");
 
 /**
  * Run one read of a recorded step, settling its ledger entry by how it

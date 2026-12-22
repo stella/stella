@@ -1,6 +1,7 @@
 import type { BrowserContext, Page, TestInfo } from "@playwright/test";
 import { TaggedError } from "better-result";
 
+import { pushEach } from "@stll/collections";
 import { DEFAULT_QUIESCENCE_LIMITS } from "@stll/render-probe/storm-ledger";
 
 import { e2eEnv } from "./env";
@@ -254,10 +255,9 @@ export const checkStormWatch = async (
     if (check.failures.length === 0) {
       continue;
     }
-    failures.push(
-      ...check.failures.map(
-        (failure) => `page ${String(check.page)}: ${failure}`,
-      ),
+    pushEach(
+      failures,
+      check.failures.map((failure) => `page ${String(check.page)}: ${failure}`),
     );
     await testInfo.attach(`storm-watch-page-${String(check.page)}.json`, {
       body: JSON.stringify(check.evidence, null, 2),

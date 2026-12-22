@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { AppBridge } from "@mcp-ui/client";
+import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge";
 import { afterAll, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -32,18 +32,12 @@ const recordingTransport = () => {
 };
 
 test("a host context set before the bridge connects is sent at initialization", async () => {
-  const bridge = new AppBridge(null, HOST_INFO, {});
-  const notified: Promise<void>[] = [];
-  const notification = bridge.notification.bind(bridge);
-  bridge.notification = async (...args) => {
-    const sent = notification(...args);
-    notified.push(sent);
-    await sent;
-  };
-
-  bridge.setHostContext({ theme: "dark", locale: "cs" });
-  expect(await Promise.allSettled(notified)).toEqual([]);
-
+  const bridge = new AppBridge(
+    null,
+    HOST_INFO,
+    {},
+    { hostContext: { theme: "dark", locale: "cs" } },
+  );
   const { sent, nextSend, transport } = recordingTransport();
   await bridge.connect(transport);
   const replied = nextSend();
@@ -66,8 +60,12 @@ test("a host context set before the bridge connects is sent at initialization", 
 });
 
 test("a connected bridge sends only the changed host context fields", async () => {
-  const bridge = new AppBridge(null, HOST_INFO, {});
-  bridge.setHostContext({ theme: "dark", locale: "cs" });
+  const bridge = new AppBridge(
+    null,
+    HOST_INFO,
+    {},
+    { hostContext: { theme: "dark", locale: "cs" } },
+  );
   const { sent, nextSend, transport } = recordingTransport();
   await bridge.connect(transport);
 

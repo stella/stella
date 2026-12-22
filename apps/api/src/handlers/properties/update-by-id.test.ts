@@ -235,65 +235,69 @@ describe("updateProperty", () => {
     });
   });
 
-  test("keeps an unchanged AI column fresh after resolving its implicit input", async () => {
-    const fileId = fileProperty.id;
-    const content = { version: 1, type: "text" } satisfies PropertyContent;
-    const storedTool = {
-      version: 1,
-      type: "ai-model",
-      prompt: "Summarize\n",
-    } satisfies PropertyTool;
-    const oldDependencies = [{ dependsOnPropertyId: fileId, condition: null }];
-    let updatePatch: unknown;
-    const { safeDb, scopedDb } = createScopedDbMock({
-      select: () => ({
-        from: () => ({
-          where: () => ({
-            for: async () => [
-              {
-                id: toSafeId<"property">("property_test"),
-                name: "Summary",
-                content,
-                tool: storedTool,
-                role: null,
-                status: "fresh",
-                playbookSourceId: null,
-              },
-            ],
-          }),
-        }),
-      }),
-      query: {
-        propertyDependencies: { findMany: async () => oldDependencies },
-        properties: {
-          findMany: async () => [fileProperty],
-        },
-      },
-      update: () => ({
-        set: (patch: unknown) => {
-          updatePatch = patch;
-          return { where: async () => undefined };
-        },
-      }),
-      delete: () => ({ where: async () => undefined }),
-      insert: () => ({ values: async () => undefined }),
-    });
-
-    expect(
-      await updateProperty.handler(
-        createContext({
-          safeDb,
-          scopedDb,
-          body: {
-            name: "Summary",
-            content,
-            tool: { ...storedTool, prompt: "Summarize", dependencies: [] },
+  test.each(["fresh", "stale"])(
+    "leaves a %s AI column untouched after resolving its implicit input",
+    async (status) => {
+      const fileId = fileProperty.id;
+      const content = { version: 1, type: "text" } satisfies PropertyContent;
+      const storedTool = {
+        version: 1,
+        type: "ai-model",
+        prompt: "Summarize\n",
+      } satisfies PropertyTool;
+      const oldDependencies = [
+        { dependsOnPropertyId: fileId, condition: null },
+      ];
+      const writes: unknown[] = [];
+      const { safeDb, scopedDb } = createScopedDbMock({
+        update: () => ({
+          set: (patch: unknown) => {
+            writes.push(patch);
+            return { where: async () => undefined };
           },
         }),
-      ),
-    ).toEqual({});
-    expect(updatePatch).toMatchObject({ status: "fresh" });
-  });
+        select: () => ({
+          from: () => ({
+            where: () => ({
+              for: async () => [
+                {
+                  id: toSafeId<"property">("property_test"),
+                  name: "Summary",
+                  content,
+                  tool: storedTool,
+                  role: null,
+                  status,
+                  kinds: ["document"],
+                  playbookSourceId: null,
+                },
+              ],
+            }),
+          }),
+        }),
+        query: {
+          propertyDependencies: { findMany: async () => oldDependencies },
+          properties: {
+            findMany: async () => [fileProperty],
+          },
+        },
+      });
+
+      expect(
+        await updateProperty.handler(
+          createContext({
+            safeDb,
+            scopedDb,
+            body: {
+              name: "Summary",
+              content,
+              tool: { ...storedTool, prompt: "Summarize", dependencies: [] },
+            },
+          }),
+        ),
+      ).toEqual({});
+      expect(writes).toEqual([]);
+    },
+  );
 
   test("rejects updates that would create a second document type classifier", async () => {
     let updateCalled = false;

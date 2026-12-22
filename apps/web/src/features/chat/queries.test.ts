@@ -34,7 +34,10 @@ import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { selectCreateDocumentDrafts } from "@/components/chat/create-document-draft.logic";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import { chatKeys } from "@/features/chat/chat-query-contract";
-import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
+import type {
+  ActiveFileContext,
+  ChatThreadOptionsContext,
+} from "@/features/chat/chat-query-contract";
 import { findChatRequestError } from "@/features/chat/chat-request-error";
 import {
   ACTIVE_DOCUMENT_SEND_FIELD,
@@ -992,14 +995,25 @@ describe("buildSendRequestBody", () => {
 
   test("normalizes context values at the transport boundary", () => {
     const threadId = toChatThreadId("thread-A");
+    // Adding a block attribute requires proving that it survives the same
+    // transport projection as all the existing preconditions.
+    type Block = NonNullable<
+      ActiveFileContext["docxEditSnapshot"]
+    >["blocks"][number];
+    const completeBlock = {
+      blockContentHash: "abc0000000000000000000000001a2b3",
+      displayLabel: "1.",
+      id: "draft-block",
+      kind: "heading",
+      styleId: "Heading1",
+      text: "Draft title",
+    } as const satisfies Required<Block>;
     const body = buildSendRequestBody({
       context: {
         getActiveDecision: () => ({ decisionId: "decision-A" }),
         getActiveDraft: () => ({
           docxEditSnapshot: {
-            blocks: [
-              { id: "draft-block", kind: "heading", text: "Draft title" },
-            ],
+            blocks: [completeBlock],
           },
           fileName: "draft.docx",
           originChatMessageId: "message-origin",
@@ -1015,6 +1029,7 @@ describe("buildSendRequestBody", () => {
           docxEditSnapshot: {
             blocks: [
               {
+                blockContentHash: undefined,
                 displayLabel: undefined,
                 id: "block-A",
                 kind: "paragraph",
@@ -1050,7 +1065,7 @@ describe("buildSendRequestBody", () => {
       },
       activeDraft: {
         docxEditSnapshot: {
-          blocks: [{ id: "draft-block", kind: "heading", text: "Draft title" }],
+          blocks: [completeBlock],
         },
         fileName: "draft.docx",
         originChatMessageId: "message-origin",
@@ -1059,7 +1074,13 @@ describe("buildSendRequestBody", () => {
       },
       activeFile: {
         docxEditSnapshot: {
-          blocks: [{ id: "block-A", kind: "paragraph", text: "Text" }],
+          blocks: [
+            {
+              id: "block-A",
+              kind: "paragraph",
+              text: "Text",
+            },
+          ],
         },
         entityId: "entity-A",
         fileName: "document.docx",
@@ -1067,6 +1088,9 @@ describe("buildSendRequestBody", () => {
       activeSkill: { skillName: "Review" },
       message: { id: "message-A" },
     });
+    expect(body.activeFile?.docxEditSnapshot?.blocks.at(0)).not.toHaveProperty(
+      "blockContentHash",
+    );
     expect(body.activeFile).not.toHaveProperty("fileFieldId");
     expect(body.activeFile).not.toHaveProperty("supportsDocxEdits");
     expect(body.activeExternal).not.toHaveProperty("connectorSlug");

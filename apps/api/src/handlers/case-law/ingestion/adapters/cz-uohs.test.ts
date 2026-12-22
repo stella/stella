@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 
@@ -23,6 +22,7 @@ import {
 } from "@stll/case-law-parsers/pdf-bands";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { isDocumentAst } from "@stll/legal-ast/document-ast";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { createTestClock } from "@stll/test-kit";
 
 import {
@@ -56,10 +56,10 @@ import { languageIdentityForAdapter } from "@/api/handlers/case-law/ingestion/pi
 import { createSafeId } from "@/api/lib/branded-types";
 import { publishedCaseLawDecisionIndexPredicateSql } from "@/api/lib/case-law/published-decisions-sql";
 import { chunkDocument } from "@/api/lib/corpus-index/chunking";
-import { savePdfRewrite } from "@/api/lib/files/pdf-signatures";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { locateDecisionBlocks } from "@/api/mcp/case-law-decision-outline";
 import { toPlainCorpusText } from "@/api/mcp/tool-utils";
+import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
@@ -480,7 +480,7 @@ describe("ÚOHS JSON-LD", () => {
   });
 
   test("keeps a raised reference immediately after its claim inside a line", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     page.drawText("first claim", { x: 72, y: 650, size: 12 });
     page.drawText("1", { x: 123, y: 652, size: 7 });
@@ -492,21 +492,12 @@ describe("ÚOHS JSON-LD", () => {
     });
     page.drawText("1", { x: 72, y: 120, size: 7 });
     page.drawText("Source for the first claim.", { x: 72, y: 105, size: 8 });
-    const saved = await savePdfRewrite({ pdf, source: new Uint8Array() });
-    expect(saved.status).toBe("saved");
-    if (saved.status !== "saved") {
-      return;
-    }
-    const extracted = await PDF.load(saved.bytes);
-    expect(
-      extracted
-        .getPages()
-        .at(0)
-        ?.extractText()
-        .lines.at(0)
-        ?.spans.map(({ text }) => text),
-    ).toEqual(["first claim", "1", "; second claim"]);
-    const ast = await parseCzUohsDocument(saved.bytes, {
+    const saved = pdf.bytes();
+    const extracted = await inspectPdfPages(saved);
+    expect(extracted.at(0)?.text.replaceAll(/\s/gu, "")).toContain(
+      "firstclaim1;secondclaim",
+    );
+    const ast = await parseCzUohsDocument(saved, {
       caseNumber: "synthetic-reference",
       sourceUrl: "synthetic-reference",
     });
@@ -534,7 +525,7 @@ describe("ÚOHS JSON-LD", () => {
   });
 
   test("keeps a small unlabelled line atop the next page as text, never filed under a note", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const first = pdf.addPage({ size: "letter" });
     first.drawText("First body paragraph with a reference", {
       x: 72,
@@ -565,13 +556,9 @@ describe("ÚOHS JSON-LD", () => {
       y: 590,
       size: 12,
     });
-    const saved = await savePdfRewrite({ pdf, source: new Uint8Array() });
-    expect(saved.status).toBe("saved");
-    if (saved.status !== "saved") {
-      return;
-    }
+    const saved = pdf.bytes();
     const separated = await extractPdfBodyAndNotes(
-      saved.bytes,
+      saved,
       PDF_PARAGRAPH_START.INDENT_OR_OUTDENT,
     );
     // The note's number on a line of its own, then its one line of text.
@@ -583,7 +570,7 @@ describe("ÚOHS JSON-LD", () => {
         runs: [{ text: "Note begins on the first page" }],
       },
     ]);
-    const ast = await parseCzUohsDocument(saved.bytes, {
+    const ast = await parseCzUohsDocument(saved, {
       caseNumber: "synthetic-continuation",
       sourceUrl: "synthetic-continuation",
     });

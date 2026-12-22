@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { beforeEach, expect, test } from "bun:test";
 import { PgDialect } from "drizzle-orm/pg-core";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import {
   courtWeightFromMap,
   createCourtWeightCache,
@@ -91,16 +93,40 @@ const heldRead = () => {
   };
 };
 
-test("concurrent misses share one read", async () => {
-  const held = heldRead();
-  const shared = createCourtWeightCache(held.read);
+test("concurrent misses each read, and neither waits on the other", async () => {
+  const first = heldRead();
+  const second = heldRead();
+  const shared = createCourtWeightCache(first.read);
 
-  const first = shared.load();
-  const second = shared.load();
-  held.release();
+  const queued = shared.load();
+  const own = shared.loadWithin(second.read);
+  second.release();
 
-  expect(await second).toBe(await first);
-  expect(held.started()).toBe(1);
+  // The second caller is answered by its own read while the first one is
+  // still held.
+  expect((await own).get("CZE")).toHaveLength(1);
+  expect(first.started()).toBe(1);
+  expect(second.started()).toBe(1);
+  first.release();
+  await queued;
+});
+
+test("a failed read is not kept: the next caller reads again", async () => {
+  let calls = 0;
+  const flaky = createCourtWeightCache(async () => {
+    calls += 1;
+    if (calls === 1) {
+      throw new Error("registry read failed");
+    }
+    return ROWS;
+  });
+
+  expect(await rejectionOf(flaky.load())).toHaveProperty(
+    "message",
+    "registry read failed",
+  );
+  expect((await flaky.load()).get("CZE")).toHaveLength(1);
+  expect(calls).toBe(2);
 });
 
 test("a miss inside a caller's transaction reads on it, not on the source", async () => {
@@ -116,27 +142,6 @@ test("a miss inside a caller's transaction reads on it, not on the source", asyn
   expect(within.started()).toBe(1);
   // And it fills the one cache the source's callers read.
   expect(await shared.load()).toBe(await map);
-});
-
-// A read still queued for a pool connection can wait on the very connection
-// the transaction holder has; a read on another holder's transaction cannot.
-test("a transaction holder waits on another holder's read, never on the source's", async () => {
-  const source = heldRead();
-  const firstHolder = heldRead();
-  const secondHolder = heldRead();
-  const shared = createCourtWeightCache(source.read);
-
-  const queued = shared.load();
-  const ownRead = shared.loadWithin(firstHolder.read);
-  const joined = shared.loadWithin(secondHolder.read);
-  firstHolder.release();
-
-  expect(await joined).toBe(await ownRead);
-  expect(firstHolder.started()).toBe(1);
-  expect(secondHolder.started()).toBe(0);
-
-  source.release();
-  await queued;
 });
 
 /**

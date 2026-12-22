@@ -105,6 +105,12 @@ import {
   SPAWN_SUBAGENTS_TOOL_NAME,
   SUBAGENT_DELEGATION_DEPTH_CAP,
 } from "@/api/handlers/chat/tools/spawn-subagents-tool";
+import type { SubagentTurnModel } from "@/api/handlers/chat/tools/spawn-subagents-tool";
+import {
+  holdToolsToSubagentDocuments,
+  type SubagentDocumentScope,
+} from "@/api/handlers/chat/tools/subagent-document-scope";
+import type { SubagentReadSink } from "@/api/handlers/chat/tools/subagent-read-attribution";
 import { projectToolMapForSubagent } from "@/api/handlers/chat/tools/subagent-tools";
 import {
   createTemplateAuthoringTools,
@@ -174,7 +180,7 @@ import {
 } from "@/api/lib/usage/action-costs/context";
 import type { ResolvedWebSearchProviders } from "@/api/lib/web-search/select-provider";
 import { isMcpDescriptorFeatureEnabled } from "@/api/mcp/feature-access";
-import { getStaticMcpToolDefinition } from "@/api/mcp/static-tool-definitions";
+import { getChatRegistryToolDefinition } from "@/api/mcp/static-tool-definitions";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/tool-feature";
 import { isAccountAuthorizedForMcpTool } from "@/api/mcp/write-tool-authority";
 
@@ -413,7 +419,7 @@ const withAccountAuthorizedTemplateFill = (
 ) => {
   const { [FILL_TEMPLATE_TOOL_NAME]: fillTemplate, ...readTools } = tools;
   const definition =
-    getStaticMcpToolDefinition(FILL_TEMPLATE_TOOL_NAME) ??
+    getChatRegistryToolDefinition(FILL_TEMPLATE_TOOL_NAME) ??
     panic(`${FILL_TEMPLATE_TOOL_NAME} is missing from the static registry`);
   return {
     ...readTools,
@@ -686,6 +692,19 @@ export type GetChatToolsProps = {
    */
   mentionedEntities?: readonly MentionedEntity[] | undefined;
   /**
+   * The web addresses the user wrote in the turn's latest message, which
+   * `fetch_url` may read without a search first. Run set only, like
+   * `sourceScopes`; subagents inherit them through the props re-spread.
+   */
+  latestUserMessageUrls?: readonly string[] | undefined;
+  /**
+   * What a subagent's set may read (`spawn_subagents` sets it per run):
+   * listed documents hold every script read to them and drop direct reads.
+   */
+  subagentDocumentScope?: SubagentDocumentScope | undefined;
+  /** A subagent run's record of what its script reads showed its model. */
+  subagentReads?: SubagentReadSink | undefined;
+  /**
    * The loaded external connectors behind `externalTools`, so a scoped turn
    * keeps a named connector's tools by that connector's own tool list.
    */
@@ -736,6 +755,11 @@ export type GetChatToolsProps = {
    * `SUBAGENT_DELEGATION_DEPTH_CAP`.
    */
   delegationDepth?: number | undefined;
+  /**
+   * The parent turn's model; a `deep` subagent runs on it. Absent: the
+   * chat role's default.
+   */
+  subagentTurnModel?: SubagentTurnModel | undefined;
   /**
    * Narrows the finished tool set before it is returned (a subagent's
    * projection). Applied here rather than by the caller so what a code-mode
@@ -1272,6 +1296,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     disabledNativeToolSlugs,
     sourceScopes = [],
     mentionedEntities = [],
+    latestUserMessageUrls,
     externalConnectors = [],
     registryDispatch,
     skillMetadata,
@@ -1347,6 +1372,8 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     ...turnApps.codeMode,
     sourceScopes,
     mentionedEntities,
+    subagentDocumentScope: props.subagentDocumentScope,
+    subagentReads: props.subagentReads,
     featureAccessSnapshot,
     testDependencies,
     documentedReads: skillDeclarations.documentedChatReads,
@@ -1463,6 +1490,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       ? createWebSearchTools({
           webSearchProvider,
           urlFetcher,
+          latestUserMessageUrls,
           observeWebSearch: actionRequestObserver(
             organizationId,
             ACTION_COST_CALL_KIND.webSearchRequest,
@@ -1745,7 +1773,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     excludedChatTools: skillDeclarations.excludedChatTools,
   })
     ? createSpawnSubagentsTool({
-        buildSubagentToolset: (proposalSink) =>
+        buildSubagentToolset: ({ proposalSink, documentScope, reads }) =>
           getChatTools({
             ...props,
             browserExtension: undefined,
@@ -1753,8 +1781,13 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
             appTools: undefined,
             hasActiveDocxEditClient: false,
             delegationDepth: delegationDepth + 1,
+            subagentDocumentScope: documentScope,
+            subagentReads: reads,
             projectToolSet: (tools) =>
-              projectToolMapForSubagent(tools, proposalSink),
+              holdToolsToSubagentDocuments(
+                projectToolMapForSubagent(tools, { proposalSink, reads }),
+                documentScope,
+              ),
           }),
         organizationId,
         organizationAIInstructions: props.organizationAIInstructions,
@@ -1767,6 +1800,9 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
         workspaceId: requestWorkspaceId,
         threadId,
         delegationDepth,
+        refRegistry,
+        toolWorkspaceIds,
+        turnModel: props.subagentTurnModel,
       })
     : {};
 
@@ -1815,7 +1851,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   const toolFeatureId = (name: string) =>
     CHAT_ONLY_FEATURE_TOOL_DEFINITIONS.find(
       (definition) => definition.name === name,
-    )?.featureId ?? getStaticMcpToolDefinition(name)?.featureId;
+    )?.featureId ?? getChatRegistryToolDefinition(name)?.featureId;
   const sourceScope = {
     scopes: sourceScopes,
     externalToolNames: Object.keys(externalTools),

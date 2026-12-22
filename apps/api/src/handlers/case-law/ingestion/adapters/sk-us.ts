@@ -1,3 +1,4 @@
+// parser-output-unchanged: [sk-us] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [sk-us] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -3506,11 +3507,14 @@ export const skUsAdapter = defineSourceAdapter({
       signal,
     });
     if (Result.isError(searched)) {
-      return { type: "probe-failed", errorTag: errorTag(searched.error) };
+      return sourceTotalProbeFailed(errorTag(searched.error), searched.error);
     }
     // A 204 carries no count; it is the endpoint declining, not an empty court.
     return searched.value.type === "unavailable"
-      ? sourceTotalProbeFailed(SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD)
+      ? sourceTotalProbeFailed(
+          SOURCE_TOTAL_PROBE_FAILURE.UNREADABLE_PAYLOAD,
+          null,
+        )
       : sourceTotalRead(searched.value.data.numFound);
   },
 

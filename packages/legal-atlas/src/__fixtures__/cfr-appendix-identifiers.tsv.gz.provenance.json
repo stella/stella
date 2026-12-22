@@ -1,0 +1,8 @@
+{
+  "capture": "recorded",
+  "sha256": "992e06c5c18571f0ca8e36f9088a6fc5f8b5e635054fcc4bed0631b946091674",
+  "sourceUrl": "https://www.ecfr.gov/api/versioner/v1/versions/title-{1..50}.json",
+  "capturedAt": "2026-12-20T18:41:00.000Z",
+  "query": "every page of the version list of each title, as served for 2026-12-17; rows of type appendix",
+  "note": "The publisher's appendix identifiers (public US government data): one line per distinct title, part and identifier, the part left empty where the publisher files the appendix above every part. Sorted, no other fields."
+}

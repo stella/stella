@@ -30,6 +30,7 @@ export const PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT = {
   caseLawDecisionAnchorRedirects: "case_law_decision_anchor_redirects",
   caseLawDecisionIdentifiers: "case_law_decision_identifiers",
   caseLawDecisionJudges: "case_law_decision_judges",
+  caseLawDecisionMassime: "case_law_decision_massime",
   caseLawDecisionReviews: "case_law_decision_reviews",
   publishedCaseLawDecisions: "case_law_published_decisions",
   unredactedCaseLawDecisions: "case_law_unredacted_decisions",
@@ -149,6 +150,15 @@ export const LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION = {
 } as const satisfies PublicLawColumnGrantsByRelation;
 
 /**
+ * Expansion release: permit when a legislation source was last read before a
+ * later release grants the column and its readers return it. This release
+ * neither grants the column nor reads it.
+ */
+export const LEGISLATION_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION = {
+  legislation_sources: { last_sync_at: "permitted" },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
+/**
  * Expansion release: tolerate these future public census grants without
  * requiring the relation or reading it. Deploy this declaration before the
  * follow-up migration grants the columns and its readers require them.
@@ -257,6 +267,15 @@ export const CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION = {
   case_law_sources: {
     reported_total_read_at: "permitted",
     reported_total_unreadable_since: "permitted",
+  },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
+// The column grant follows once deployed readers accept these columns.
+export const CASE_LAW_MASSIME_COLUMN_GRANTS_BY_RELATION = {
+  case_law_decision_massime: {
+    decision_id: "permitted",
+    massima_id: "permitted",
+    payload: "permitted",
   },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
@@ -598,6 +617,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     normalized_value: "required",
     created_at: "required",
   },
+  ...CASE_LAW_MASSIME_COLUMN_GRANTS_BY_RELATION,
   // The judges a decision names. `name_key` is the roster join and is not
   // read by the projection, which renders the printed name.
   case_law_decision_judges: {
@@ -1006,6 +1026,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
   legislation_sources: {
     id: "required",
     descriptor: "required",
+    ...LEGISLATION_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION.legislation_sources,
   },
   legislation_work_identifiers: {
     source_id: "required",

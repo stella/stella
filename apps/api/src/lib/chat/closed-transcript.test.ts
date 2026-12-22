@@ -2,11 +2,13 @@ import type { WebSearchToolResultBlockParam } from "@anthropic-ai/sdk/resources/
 import type { ModelMessage } from "@tanstack/ai";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import {
   BYOK_MODEL_OPTIONS,
   getModelReasoningCapabilities,
 } from "@stll/ai-catalog";
+import { assertProperty } from "@stll/property-testing";
 
 import {
   buildClosedTranscript,
@@ -401,6 +403,70 @@ describe("continuing a tool-use turn whose reasoning was not replayed", () => {
     toolCallId: "call-1",
     content: JSON.stringify({ status: "completed" }),
   } satisfies ModelMessage;
+  test("Anthropic replay is scoped to the latest user turn across tool steps", () => {
+    assertProperty(
+      "Anthropic replay is scoped to the latest user turn across tool steps",
+      fc.property(
+        fc.array(fc.integer({ min: 1, max: 4 }), {
+          minLength: 1,
+          maxLength: 5,
+        }),
+        fc.integer({ min: 0, max: 4 }),
+        (history, activeSteps) => {
+          const turn = (steps: number, turnIndex: number): ModelMessage[] => [
+            { role: "user", content: String(turnIndex) },
+            ...Array.from({ length: steps }, (_, step): ModelMessage[] => {
+              const id = `call-${turnIndex}-${step}`;
+              const thinking = {
+                content: "Plan",
+                signature: id,
+                provenance: {
+                  provider: "anthropic",
+                  model: anthropic.modelId,
+                  format: "anthropic-thinking-signature",
+                },
+              };
+              return [
+                {
+                  ...call,
+                  toolCalls: call.toolCalls.map((tool) => ({ ...tool, id })),
+                  thinking: [thinking],
+                },
+                { ...result, toolCallId: id },
+              ];
+            }).flat(),
+          ];
+          const prior = history.flatMap(turn);
+          const active = turn(activeSteps, history.length);
+          const messages = [...prior, ...active];
+          const drops: unknown[] = [];
+          const closed = buildClosedTranscript({
+            target: anthropic,
+            messages,
+            onReasoningDropped: (drop) => {
+              drops.push(drop);
+            },
+          });
+          expect([...closed]).toEqual([
+            ...prior.map(({ thinking: _thinking, ...kept }) => kept),
+            ...active,
+          ]);
+          expect(drops).toEqual([
+            {
+              fromProvider: "anthropic",
+              toProvider: "anthropic",
+              reason: "incompatible-provenance",
+              count: history.reduce((a, b) => a + b, 0),
+            },
+          ]);
+          expect(
+            buildClosedTranscript({ messages: closed, target: anthropic }),
+          ).toEqual(closed);
+        },
+      ),
+    );
+  });
+
   const decide = (
     messages: readonly ModelMessage[],
     decisionTarget: { provider: "anthropic" | "openai"; modelId: string },

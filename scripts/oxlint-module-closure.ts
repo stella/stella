@@ -8,7 +8,7 @@ import { parseSource } from "../packages/scripts/src/syntax-tree.ts";
 /** The configs every workspace lint runs with. */
 const OXLINT_CONFIG_PATHS = [
   "oxlint.config.ts",
-  "oxlint.result-boundary.config.ts",
+  "lint/result-boundary/oxlint.config.ts",
 ] as const;
 const OXLINT_PLUGIN_DIRECTORY = ".oxlint-plugins";
 

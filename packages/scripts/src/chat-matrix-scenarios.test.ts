@@ -13,6 +13,7 @@ import {
   activeMatrixScenarios,
   matrixScenariosToCheck,
   missingMatrixScenarios,
+  missingMutationOutcomes,
   type MutationEntry,
   type MutationScenario,
   narrowsTestSelection,
@@ -196,7 +197,7 @@ describe("verifyMatrixScenarios", () => {
       [
         "1 active mutation matrix entry names a scenario test that did not run:",
         `  renamed-entry: ${SCENARIO_FILE}: "keeps the call" matches no test`,
-        "Point the entry's scenario.test at the test that now covers its behaviour, or set its status to retired with a reason.",
+        "Point the entry's scenario.test at the test that now covers its behaviour, or retire it with a reason if its target was removed.",
       ].join("\n"),
     );
   });
@@ -247,6 +248,39 @@ describe("matrixScenariosToCheck", () => {
     scenario: { file, test: `${id} test` },
     search: "a",
     status,
+  });
+
+  test("an active oracle survives refactoring and cannot be traded for a different check", () => {
+    const active = entry("preserve", "src/scenario.test.ts", "active");
+    const retired = entry("preserve", "src/scenario.test.ts", "retired");
+    const check = (entries: MutationEntry[], exists = true) =>
+      missingMutationOutcomes([active], entries, () => exists);
+    expect(
+      check([
+        {
+          ...active,
+          file: "moved.ts",
+          scenario: { file: "new.test.ts", test: "renamed" },
+        },
+      ]),
+    ).toEqual([]);
+    expect(check([])).toHaveLength(1);
+    expect(check([{ ...active, id: "replacement" }])).toHaveLength(1);
+    expect(check([{ ...active, oracle: "another.oracle" }])).toHaveLength(1);
+    expect(check([{ ...retired, status: "pending" }])).toHaveLength(1);
+    const moved = { ...retired, file: "moved.ts" };
+    expect(
+      missingMutationOutcomes([active], [moved], (file) => file === moved.file),
+    ).toHaveLength(1);
+    const revised = { ...active, search: "revised" };
+    expect(check([revised])).toEqual([]);
+    expect(
+      check([{ ...revised, scenario: { file: "other.ts", test: "other" } }]),
+    ).toHaveLength(1);
+    expect(check([retired])).toHaveLength(1);
+    expect(check([{ ...retired, reason: " " }], false)).toHaveLength(1);
+    expect(check([retired], false)).toEqual([]);
+    expect(missingMutationOutcomes([retired], [], () => true)).toEqual([]);
   });
 
   test("splits active entries between the api and the web runner, web paths relative to apps/web", () => {

@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseSync } from "oxc-parser";
 
-import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+import { pushEach } from "@stll/collections";
+
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   type ArrayExpression,
   type ArrayExpressionElement,
@@ -1032,7 +1034,7 @@ const volumeCreateArrayFailures = (
   if (command === "unresolved") {
     failures.push("Docker command options must be statically resolvable");
   } else if (command?.kind === "volume-create") {
-    failures.push(...volumeCreateFailures(command.args));
+    pushEach(failures, volumeCreateFailures(command.args));
   } else if (
     command?.kind === "run" &&
     // A scalar argv value cannot inject options; a spread can add arbitrary words.
@@ -1063,7 +1065,7 @@ const shellLineFailures = (line: string): string[] => {
       continue;
     }
     if (command?.kind === "volume-create") {
-      failures.push(...volumeCreateFailures(command.args));
+      pushEach(failures, volumeCreateFailures(command.args));
     }
     if (command?.kind !== "run") {
       continue;
@@ -1247,7 +1249,7 @@ export const inspectDockerHelper = (source: string): string[] => {
   // Docker command lines; TypeScript parsing alone does not see shell flags.
   const commands = source.replaceAll(/\\\r?\n/gu, " ");
   for (const line of commands.split("\n")) {
-    failures.push(...shellLineFailures(line));
+    pushEach(failures, shellLineFailures(line));
   }
   if (
     /\bBinds\b/u.test(source) ||
@@ -1267,7 +1269,7 @@ export const inspectDockerHelper = (source: string): string[] => {
     // checked as text above, and their quoted strings are read as the
     // literals they would be in a script.
     for (const match of source.matchAll(QUOTED_TEXT)) {
-      failures.push(...literalFailures(match[2] ?? ""));
+      pushEach(failures, literalFailures(match[2] ?? ""));
     }
     return failures;
   }
@@ -1290,7 +1292,7 @@ export const inspectDockerHelper = (source: string): string[] => {
         ? source.slice(node.start, node.end)
         : stringLiteralText(node);
     if (value !== undefined) {
-      failures.push(...literalFailures(value));
+      pushEach(failures, literalFailures(value));
     }
     const parent = parents.get(node);
     const property =
@@ -1340,12 +1342,12 @@ export const inspectDockerHelper = (source: string): string[] => {
         );
       }
     }
-    failures.push(
+    pushEach(failures, [
       ...apiCreateConfigFailures(node),
       ...apiVolumeCreateFailures(node),
-    );
+    ]);
     if (node.type === "ArrayExpression") {
-      failures.push(...volumeCreateArrayFailures(node, tree));
+      pushEach(failures, volumeCreateArrayFailures(node, tree));
       for (const [index, element] of node.elements.entries()) {
         if (stringLiteralText(element) !== "--mount") {
           continue;
@@ -1381,13 +1383,8 @@ export const isDockerMountGuardInput = (
 
 if (import.meta.main) {
   const root = path.resolve(import.meta.dir, "..");
-  const tracked = Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root });
-  const status = childExitStatus(tracked);
-  if (status !== 0) {
-    process.exit(status);
-  }
   const failures: string[] = [];
-  for (const file of tracked.stdout.toString().split("\0")) {
+  for (const file of trackedPaths(root)) {
     if (!isDockerMountGuardCandidate(file)) {
       continue;
     }

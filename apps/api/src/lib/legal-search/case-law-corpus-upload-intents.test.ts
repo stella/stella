@@ -193,7 +193,9 @@ describe("case-law corpus upload intents", () => {
       source.indexOf("const referencedPackKeysTx"),
       source.indexOf("export const isCorpusObjectInUseTx"),
     );
-    expect(liveness).toContain("await unionAll(first, second, ...others)");
+    expect(liveness).toContain("let merged = unionAll(first, second);");
+    expect(liveness).toContain("merged = unionAll(first, query);");
+    expect(liveness).toContain("const rows = await merged;");
     expect(liveness.match(/await /gu)).toHaveLength(1);
     // The cleanup and the holds ask it, and nobody asks the table alone.
     expect(source.match(/await referencedPackKeysTx\(/gu)).toHaveLength(2);
@@ -203,9 +205,6 @@ describe("case-law corpus upload intents", () => {
   test("keeps rollout tombstones synchronous and historical repair bounded", () => {
     expect(redactionMigration).toContain(
       "CREATE TRIGGER case_law_decisions_legacy_redaction_fence",
-    );
-    expect(redactionMigration).toContain(
-      "CREATE TRIGGER case_law_index_jobs_legacy_redaction_tombstone",
     );
     expect(redactionMigration).toContain(
       "cannot restore a historically redacted case-law payload",

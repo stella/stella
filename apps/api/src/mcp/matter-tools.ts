@@ -5,6 +5,8 @@ import * as v from "valibot";
 import {
   AGENT_INPUT_ABSENCE,
   AGENT_INPUT_NORMALIZATION_KIND,
+  AGENT_INPUT_REFUSAL_REASON,
+  type AgentInputRefusalReason,
 } from "@stll/agent-input";
 import {
   BUSINESS_REGISTRY_LOOKUP_DETAILS,
@@ -49,6 +51,7 @@ import { member, user } from "@/api/db/auth-schema";
 import {
   abortableTx,
   abortTransaction,
+  resultTx,
   safeDbFromScoped,
 } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
@@ -81,6 +84,7 @@ import {
   BUSINESS_REGISTRY_SLUGS,
   describeRegistrySelection,
   LOOKUP_DETAIL_DESCRIPTION,
+  type RegistrySelectionFields,
   validateRegistryLookupSelection,
 } from "@/api/lib/business-registries/dispatch";
 import {
@@ -112,6 +116,7 @@ import {
   SAVE_MATTER_PROJECTION,
   SAVE_TASK_PROJECTION,
 } from "@/api/lib/chat/projections";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import {
   emailColumnMatches,
   normalizeEmail,
@@ -401,6 +406,18 @@ const handleSaveMatterTool: TypedMcpToolHandler<
     return notFoundResult("Matter not found or not accessible");
   }
 
+  const changes = {
+    ...(input.name === undefined ? {} : { name: input.name }),
+    ...(input.client_id === undefined
+      ? {}
+      : { clientId: brandPersistedContactId(input.client_id) }),
+    ...(input.reference === undefined ? {} : { reference: input.reference }),
+    ...(input.billing_reference === undefined
+      ? {}
+      : { billingReference: input.billing_reference }),
+    ...(input.visibility === undefined ? {} : { visibility: input.visibility }),
+  };
+  const editsMatter = Object.keys(changes).length > 0;
   // Archived matters are read-only except for an unarchive. The only save_matter
   // request allowed on an archived matter is a pure status:"active" flip
   // (mirrors the HTTP unarchive route, which is the sole mutation mounted
@@ -408,12 +425,7 @@ const handleSaveMatterTool: TypedMcpToolHandler<
   // already-archived matter, is rejected before touching the backing handlers.
   if (!workspaceAcceptsWrites(getWorkspaceStatus({ context, workspaceId }))) {
     const isPureUnarchive =
-      input.status === WORKSPACE_STATUS.active &&
-      input.name === undefined &&
-      input.client_id === undefined &&
-      input.reference === undefined &&
-      input.billing_reference === undefined &&
-      input.visibility === undefined;
+      input.status === WORKSPACE_STATUS.active && !editsMatter;
     if (!isPureUnarchive) {
       if (input.status === WORKSPACE_STATUS.archived) {
         return errorResult("Matter is already archived");
@@ -424,79 +436,54 @@ const handleSaveMatterTool: TypedMcpToolHandler<
 
   const recordAuditEvent = bindWorkspaceRecorder(context, workspaceId);
 
-  if (
-    input.name !== undefined ||
-    input.client_id !== undefined ||
-    input.reference !== undefined ||
-    input.billing_reference !== undefined ||
-    input.visibility !== undefined
-  ) {
-    const updated = await Result.gen(() =>
-      updateWorkspaceHandler({
-        actor: {
-          userId: context.userId,
-          authority: mcpMemberAuthority(context),
-        },
-        safeDb: context.safeDb,
-        organizationId: context.organizationId,
-        workspaceId,
-        recordAuditEvent,
-        body: {
-          ...(input.name === undefined ? {} : { name: input.name }),
-          ...(input.client_id === undefined
-            ? {}
-            : { clientId: brandPersistedContactId(input.client_id) }),
-          ...(input.reference === undefined
-            ? {}
-            : { reference: input.reference }),
-          ...(input.billing_reference === undefined
-            ? {}
-            : { billingReference: input.billing_reference }),
-          ...(input.visibility === undefined
-            ? {}
-            : { visibility: input.visibility }),
-          ...(input.confirm_widening === undefined
-            ? {}
-            : { confirmWidening: true }),
-        },
-      }),
-    );
-    if (Result.isError(updated)) {
-      return internalFailureResult(
-        updated.error,
-        "mcp.handleSaveMatterTool.updated_error",
+  const applyChanges = async (safeDb: SafeDb) => {
+    const write = { safeDb, workspaceId, recordAuditEvent };
+    if (editsMatter) {
+      const updated = await Result.gen(() =>
+        updateWorkspaceHandler({
+          actor: {
+            userId: context.userId,
+            authority: mcpMemberAuthority(context),
+          },
+          ...write,
+          organizationId: context.organizationId,
+          body: {
+            ...changes,
+            ...(input.confirm_widening === undefined
+              ? {}
+              : { confirmWidening: true }),
+          },
+        }),
       );
+      if (updated.isErr()) {
+        return updated;
+      }
     }
-  }
+    if (input.status === WORKSPACE_STATUS.archived) {
+      return await Result.gen(() => archiveWorkspaceHandler(write));
+    }
+    if (input.status === WORKSPACE_STATUS.active) {
+      return await Result.gen(() => unarchiveWorkspaceHandler(write));
+    }
+    return Result.ok(undefined);
+  };
 
-  if (input.status === WORKSPACE_STATUS.archived) {
-    const archived = await Result.gen(() =>
-      archiveWorkspaceHandler({
-        safeDb: context.safeDb,
-        workspaceId,
-        recordAuditEvent,
-      }),
+  const saved =
+    editsMatter && input.status !== undefined
+      ? await resultTx(context.safeDb, async (tx) => {
+          // Archive checks timers after taking the lifecycle key. Take it before
+          // the metadata update locks the same matter row.
+          await lockWorkspaceLifecycle(tx, workspaceId);
+          return await applyChanges(
+            safeDbFromScoped(async (run) => await run(tx)),
+          );
+        })
+      : await applyChanges(context.safeDb);
+  if (saved.isErr()) {
+    return internalFailureResult(
+      saved.error,
+      "mcp.handleSaveMatterTool.updated_error",
     );
-    if (Result.isError(archived)) {
-      return internalFailureResult(
-        archived.error,
-        "mcp.handleSaveMatterTool.archived_error",
-      );
-    }
-  } else if (input.status === WORKSPACE_STATUS.active) {
-    const unarchived = await Result.gen(() =>
-      unarchiveWorkspaceHandler({
-        safeDb: context.safeDb,
-        workspaceId,
-        recordAuditEvent,
-      }),
-    );
-    if (Result.isError(unarchived)) {
-      return internalFailureResult(
-        unarchived.error,
-        "mcp.handleSaveMatterTool.unarchived_error",
-      );
-    }
   }
 
   return toolDataResult(
@@ -1167,13 +1154,13 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
     legal_jurisdiction: v.optional(
       v.pipe(
         businessRegistryQuerySchema,
-        v.description("GLEIF name search: ISO country or subdivision code."),
+        v.description("GLEIF name search: ISO country or subdivision code"),
       ),
     ),
     location: v.optional(
       v.pipe(
         businessRegistryQuerySchema,
-        v.description("FDIC name search: HQ city, state code or both."),
+        v.description("us-fdic name search: HQ city and/or state code"),
       ),
     ),
     detail: v.optional(
@@ -1204,11 +1191,15 @@ const handleLookupBusinessRegistryTool = withThirdPartyOutbound<
     return validationErrorResult(parsed.issues);
   }
 
-  const invalidRegistrySelection = validateRegistryLookupSelection(
-    parsed.output.registry,
-    parsed.output.detail,
-    parsed.output.query,
-  );
+  const invalidRegistrySelection = validateRegistryLookupSelection({
+    registry: parsed.output.registry,
+    detail: parsed.output.detail,
+    query: parsed.output.query,
+    fields: {
+      query: "query",
+      detail: "detail",
+    } satisfies RegistrySelectionFields<typeof parsed.output>,
+  });
   if (invalidRegistrySelection) {
     return internalFailureResult(
       invalidRegistrySelection,
@@ -1377,9 +1368,26 @@ export const CHECK_COUNTERPARTY_ARGS_SCHEMA = nullAsAbsent(
   checkCounterpartyInputSchema,
 );
 
-const invalidCounterpartySubject = (message: string, hint: string) =>
+/** A refused subject names the `subject` property it refuses and why. */
+const invalidCounterpartySubject = ({
+  property,
+  reason,
+  message,
+  hint,
+}: {
+  property: "country" | "nationality_codes";
+  reason: AgentInputRefusalReason;
+  message: string;
+  hint: string;
+}) =>
   Result.err(
-    new HandlerError({ status: 400, code: "validation_error", message, hint }),
+    new HandlerError({
+      status: 400,
+      code: "validation_error",
+      message,
+      hint,
+      issues: [{ path: `subject.${property}`, message, reason }],
+    }),
   );
 
 /** The subject as the shared check reads it, from the tool's snake_case input. */
@@ -1395,10 +1403,12 @@ export const toCounterpartyCheckSubject = (
             value: subject.company_id,
             country,
           })
-        : invalidCounterpartySubject(
-            `Company IDs from ${country} are not read`,
-            "Send a CZ, SK, PL or GB company ID, or the company's name as an organization subject.",
-          );
+        : invalidCounterpartySubject({
+            property: "country",
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+            message: `Company IDs from ${country} are not read`,
+            hint: "Send a CZ, SK, PL or GB company ID, or the company's name as an organization subject.",
+          });
     }
     case "tax-id": {
       return Result.ok({ type: "tax-id", value: subject.tax_id });
@@ -1407,10 +1417,12 @@ export const toCounterpartyCheckSubject = (
       const codes = subject.nationality_codes ?? [];
       const nationalityCodes = codes.filter(isCountryCode);
       if (nationalityCodes.length !== codes.length) {
-        return invalidCounterpartySubject(
-          "Nationalities must be ISO 3166-1 alpha-2 country codes",
-          'Send each nationality as a two-letter code, e.g. "CZ".',
-        );
+        return invalidCounterpartySubject({
+          property: "nationality_codes",
+          reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+          message: "Nationalities must be ISO 3166-1 alpha-2 country codes",
+          hint: 'Send each nationality as a two-letter code, e.g. "CZ".',
+        });
       }
       return personDateOfBirth({
         birthDate: subject.birth_date,
@@ -1948,10 +1960,22 @@ const saveTaskArgsSchema = nullAsAbsent(
       ["name"],
     ),
     v.partialCheck(
-      [["task_id"], ["description"]],
-      ({ task_id, description }) =>
-        task_id === undefined || description === undefined,
-      "description applies when creating",
+      [["task_id"], ["list_id"], ["list_section_id"], ["description"]],
+      ({ task_id, list_id, list_section_id, description }) =>
+        task_id === undefined ||
+        (list_id === undefined &&
+          list_section_id === undefined &&
+          description === undefined),
+      "list_id, list_section_id and description apply only when creating a task",
+    ),
+    v.forward(
+      v.partialCheck(
+        [["list_id"], ["list_section_id"]],
+        ({ list_id, list_section_id }) =>
+          list_section_id === undefined || list_id !== undefined,
+        "list_section_id requires list_id",
+      ),
+      ["list_section_id"],
     ),
     v.forward(
       v.partialCheck(

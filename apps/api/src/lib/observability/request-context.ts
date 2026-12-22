@@ -1,6 +1,5 @@
 // parser-output-unchanged: records declared request scopes for exception capture only; parser inputs and outputs are unchanged.
 import { panic } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import type {
   FailureGrade,
@@ -10,6 +9,7 @@ import type {
 } from "@stll/errors";
 import type { UiLocale } from "@stll/locales";
 
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import type { ClientAddress, ClientAddressSource } from "@/api/lib/client-ip";
 
 type RequestContext = {
@@ -87,7 +87,9 @@ type AmbientRequestState = {
   clientAddress?: ClientAddress | null;
 };
 
-const requestStore = new AsyncLocalStorage<AmbientRequestState>();
+const requestStore = contextStore<AmbientRequestState>(
+  "observability.request-context",
+);
 
 /**
  * Open an empty request scope for `fn` and its continuations. The HTTP layer

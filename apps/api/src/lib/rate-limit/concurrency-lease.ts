@@ -167,7 +167,12 @@ const WAITING_REPLY = 2;
 /**
  * One pool whose callers may wait for a slot. KEYS, in one hash slot: the
  * leases, the line, and until when each place in it lives. ARGV: lease ms,
- * slots, lease id, place ms, line length.
+ * slots, lease id, place ms, line length, retry cap ms.
+ *
+ * A refusal's retry is the time until the oldest entry expires, never more than
+ * the retry cap. A held lease is renewed while its work runs, so its expiry
+ * stays about a lease ahead and says nothing about when the work ends; the cap
+ * is the pool's own estimate of that.
  *
  * The store hands out the order: a first attempt stands behind everyone in the
  * line, so arrival does not depend on any caller's clock or id. An attempt
@@ -209,7 +214,7 @@ if active == 0 then
   held = KEYS[3]
 end
 local oldest = redis.call("ZRANGE", held, 0, 0, "WITHSCORES")
-local retry = math.max(1, (tonumber(oldest[2]) or now) - now)
+local retry = math.max(1, math.min(tonumber(ARGV[6]), (tonumber(oldest[2]) or now) - now))
 if tonumber(ARGV[4]) > 0 and (rank or length < tonumber(ARGV[5])) then
   redis.call("ZADD", KEYS[3], now + tonumber(ARGV[4]), ARGV[3])
   redis.call("PEXPIRE", KEYS[3], ARGV[4])
@@ -330,6 +335,7 @@ export const withAcquiredConcurrencyLease = async <T>({
   let renewalFailure: ActionAdmissionError | null = null;
   let stopped = false;
   let cancelScheduled: () => void = () => undefined;
+  // oxlint-disable-next-line no-retained-promise/no-retained-promise -- one lease's own renewal; only that lease's holder awaits it
   let renewal: Promise<void> | null = null;
 
   const loseLease = () => {

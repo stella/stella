@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { checkBudgetMinutes, readCheckBudgets } from "./ci-check-pool-registry";
 import { CI_INSTALL_PREINSTALL_FILES } from "./ci-install-preinstall-files";
 import {
@@ -1351,7 +1352,7 @@ describe("Docker source closure", () => {
         }
         for (const spelling of ["separate", "equals"]) {
           let value = "value.ts";
-          if (policy === "preload") {
+          if (policy === "preload" || policy === "asset") {
             value = "preload.ts";
           } else if (policy === "cwd") {
             value = "/app";
@@ -1370,13 +1371,40 @@ describe("Docker source closure", () => {
             ),
             `${mode}/${argument}`,
           ).toEqual(
-            policy === "preload"
+            policy === "preload" || policy === "asset"
               ? ["/app/preload.ts", "/app/entry.ts"]
               : ["/app/entry.ts"],
           );
         }
       }
     }
+  });
+
+  test("Bun build assets require staged files or directories and remain opaque", () => {
+    const entry = put("embed/entry.ts", "export const value = 1;");
+    const asset = put("embed/data/example.ts", 'import "./unavailable";');
+    const context: SourceTree = new Map([
+      [`/${entry}`, entry],
+      [`/${asset}`, asset],
+    ]);
+    const check = (copy: string) =>
+      checkDockerSource(
+        root,
+        [
+          "FROM bun",
+          "WORKDIR /app",
+          "COPY embed/entry.ts embed/entry.ts",
+          copy,
+          "RUN bun build --cwd /app/embed --compile --aot --asset data entry.ts --asset=data/example.ts",
+        ].join("\n"),
+        context,
+        new Map(),
+      );
+    expect(check("")).toEqual([
+      "Missing Bun build asset: /app/embed/data",
+      "Missing Bun build asset: /app/embed/data/example.ts",
+    ]);
+    expect(check("COPY embed/data/ embed/data/")).toEqual([]);
   });
 
   test("Bun preloads enter the stage closure and cwd changes source resolution", () => {
@@ -1765,12 +1793,10 @@ describe("Docker source closure", () => {
 
   test("every tracked tsconfig alias and custom alias requires its stage source", () => {
     const repositoryRoot = path.resolve(import.meta.dir, "..");
-    const listed = Bun.spawnSync(
-      ["git", "ls-files", "-z", "--", "*tsconfig*.json"],
-      { cwd: repositoryRoot },
-    );
-    expect(listed.exitCode, listed.stderr.toString()).toBe(0);
-    const configurations = listed.stdout.toString().split("\0").filter(Boolean);
+    const configurations = trackedPaths(repositoryRoot, {
+      pathspecs: ["*tsconfig*.json"],
+    });
+    expect(configurations).toContain("tsconfig.json");
     expect(configurations.length).toBeGreaterThan(0);
     const patterns = new Set<string>();
     for (const configuration of configurations) {
@@ -1934,6 +1960,21 @@ describe("Docker source closure", () => {
     expect(
       sourceClosureProblems(root, tree(files), ["/app/worker-entry.ts"]),
     ).toEqual(["worker.ts imports ./missing, unavailable in Docker stage"]);
+  });
+
+  test("requires Vite inlined PDFs to be present in the stage", () => {
+    const files = [
+      put(
+        "inline-entry.ts",
+        'import "./present.pdf?url&inline"; import "./absent.pdf?url&inline";',
+      ),
+      put("present.pdf", "asset"),
+    ];
+    expect(
+      sourceClosureProblems(root, tree(files), ["/app/inline-entry.ts"]),
+    ).toEqual([
+      "inline-entry.ts imports ./absent.pdf?url&inline, unavailable in Docker stage",
+    ]);
   });
 
   test("resolves a workspace export without checkout symlinks", () => {

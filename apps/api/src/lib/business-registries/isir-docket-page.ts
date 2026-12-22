@@ -1,7 +1,12 @@
+import { Result, TaggedError } from "better-result";
+import { decodeHTML } from "entities";
+
+import type { CzInsolvencyFileNumber } from "@stll/business-registries/entity-checks";
 /**
  * The insolvency register's public page of one proceeding, read as its docket:
- * the published filings with their documents, and the incidental disputes
- * (incidenční spory, ICm) they belong to.
+ * the published filings with their documents, the incidental disputes
+ * (incidenční spory, ICm) they belong to, and what the page states about the
+ * proceeding itself.
  *
  * The page lists a file in five sections. A to D are read; P, the creditors'
  * claims, names individual creditors and is never read into a value. A page
@@ -9,10 +14,7 @@
  * is an error and never a shorter docket: each section states how many filings
  * it holds, and the rows read must be exactly that many.
  */
-import { Result, TaggedError } from "better-result";
-import { decodeHTML } from "entities";
-
-import type { CzInsolvencyFileNumber } from "@stll/business-registries/entity-checks";
+import { pushEach } from "@stll/collections";
 import { declareFingerprintFields } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -24,6 +26,16 @@ const REGISTER_ZONE = "Europe/Prague";
 const SECTIONS = ["A", "B", "C", "D"] as const;
 type Section = (typeof SECTIONS)[number];
 const DISPUTE_SECTION = "C" satisfies Section;
+
+/** The table above the sections: the proceeding's own details. */
+const DETAILS = "table.evidenceUpadcuDetail";
+const TRUSTEES_HEADING = "Insolvenční správce";
+/** Starts a label of something about the trustee above it, such as an office. */
+const TRUSTEE_DETAIL = "-";
+/** Starts the link after a trustee's name, to the list of trustees. */
+const TRUSTEE_LINK = "(viz ";
+const CLAIMS_DEADLINE = "Konec lhůty pro přihlášení pohledávek";
+const ENDED_ON = "Datum skončení insolvenčního řízení";
 
 const SECTION_HEADING = 'h4[id^="zalozka_a_nadpis_oddil_"]';
 const LISTING = "table.evidenceUpadcuDetailTable";
@@ -87,7 +99,19 @@ type IsirDispute = {
   filings: number;
 };
 
+type IsirDetails = {
+  /**
+   * Everyone named as a trustee, with the role the register prints. Null when
+   * the page has no section for them.
+   */
+  trustees: { role: string; name: string }[] | null;
+  claimsDeadline: string | null;
+  proceedingEndedOn: string | null;
+};
+
 export type IsirDocket = {
+  /** Null when the page's details are not laid out as known. */
+  details: IsirDetails | null;
   /** Newest first. */
   filings: IsirFiling[];
   /** Most recently active first. */
@@ -96,7 +120,13 @@ export type IsirDocket = {
 
 /** The part of a page that did not match the layout. */
 type UnreadablePart =
-  "file-number" | "section" | "columns" | "count" | "row" | "dispute";
+  | "file-number"
+  | "section"
+  | "columns"
+  | "count"
+  | "row"
+  | "dispute"
+  | "details";
 
 export class IsirDocketPageError extends TaggedError("IsirDocketPageError")<{
   message: string;
@@ -142,11 +172,13 @@ const inParts = (page: Uint8Array): ReadableStream<Uint8Array> => {
 
 const readListings = async (page: Uint8Array) => {
   const headings: Cell[] = [];
+  const details: Cell[][] = [];
   const listings = new Map<Section, Listing>();
   let isRepeated = false;
   let listing: Listing | null = null;
   let row: Cell[] = [];
   let cell: Cell | null = null;
+  let detail: Cell | null = null;
   let reachedSections = false;
 
   const collect = (into: Cell[], element: HTMLRewriterTypes.Element) => {
@@ -164,6 +196,21 @@ const readListings = async (page: Uint8Array) => {
         if (!reachedSections) {
           collect(headings, element);
         }
+      },
+    })
+    .on(`${DETAILS} tr`, {
+      element: () => {
+        details.push([]);
+      },
+    })
+    .on(`${DETAILS} td`, {
+      element: (element) => {
+        const opened: Cell = { text: "", links: [], isReplaced: false };
+        details.at(-1)?.push(opened);
+        detail = opened;
+        element.onEndTag(() => {
+          detail = null;
+        });
       },
     })
     .on(SECTION_HEADING, {
@@ -223,6 +270,9 @@ const readListings = async (page: Uint8Array) => {
     })
     .onDocument({
       text: ({ text }) => {
+        if (detail !== null) {
+          detail.text += text;
+        }
         if (cell !== null) {
           cell.text += text;
         } else if (listing !== null) {
@@ -231,7 +281,7 @@ const readListings = async (page: Uint8Array) => {
       },
     });
   await rewriter.transform(new Response(inParts(page))).arrayBuffer();
-  return { headings, listings, isRepeated };
+  return { headings, details, listings, isRepeated };
 };
 
 const readDate = (text: string): string | null =>
@@ -258,13 +308,66 @@ const readMoment = (date: string, time: string): Moment | null => {
       }).unwrapOr(null);
 };
 
+/** A day the details print, null where they print none. */
+const readDetailDate = (text: string): string | null | undefined =>
+  text === "" ? null : (readDate(text) ?? undefined);
+
+/**
+ * The proceeding's details. Their history is printed for every proceeding,
+ * each label with or without a value, so a label that is missing means
+ * another layout and never an unstated date. A page without the trustees'
+ * heading states none, which is not the same as having none.
+ */
+const readDetails = (rows: readonly Cell[][]): IsirDetails | null => {
+  let trustees: IsirDetails["trustees"] = null;
+  const values = new Map<string, string>();
+  let heading = "";
+  for (const row of rows) {
+    const texts = row.map((cell) => lines(cell).join(" "));
+    if (texts.length !== 3) {
+      heading = texts.at(-1) ?? "";
+      if (heading === TRUSTEES_HEADING) {
+        trustees ??= [];
+      }
+      continue;
+    }
+    const [, label = "", value = ""] = texts;
+    if (label === "") {
+      continue;
+    }
+    values.set(label, value);
+    const name = value.split(TRUSTEE_LINK, 1).join("").trim();
+    if (
+      heading === TRUSTEES_HEADING &&
+      !label.startsWith(TRUSTEE_DETAIL) &&
+      name !== ""
+    ) {
+      trustees?.push({ role: label, name });
+    }
+  }
+  const deadline = values.get(CLAIMS_DEADLINE);
+  const ended = values.get(ENDED_ON);
+  if (deadline === undefined || ended === undefined) {
+    return null;
+  }
+  const claimsDeadline = readDetailDate(deadline);
+  const proceedingEndedOn = readDetailDate(ended);
+  return claimsDeadline === undefined || proceedingEndedOn === undefined
+    ? null
+    : { trustees, claimsDeadline, proceedingEndedOn };
+};
+
+/** Whether a path is a document's at the register. */
+export const isIsirDocumentPath = (path: string): boolean =>
+  DOCUMENT_PATH.test(path);
+
 /** The cell's document, null without one, undefined when it is not readable. */
 const readDocument = ({ links }: Cell): string | null | undefined => {
   const [path, ...others] = links;
   if (path === undefined) {
     return null;
   }
-  return others.length === 0 && DOCUMENT_PATH.test(path)
+  return others.length === 0 && isIsirDocumentPath(path)
     ? `${ISIR_ORIGIN}${path}`
     : undefined;
 };
@@ -479,7 +582,7 @@ const earlierEntries = ({ row, replaced }: CurrentRow): IsirEntry[] => {
 
 const assembleDocket = (
   rows: readonly FilingRow[],
-): Result<IsirDocket, IsirDocketPageError> => {
+): Result<Omit<IsirDocket, "details">, IsirDocketPageError> => {
   if (rows.length === 0) {
     return unreadable("count", "The page lists no filings");
   }
@@ -557,7 +660,7 @@ export const readIsirDocketPage = async (
   if (read.isErr()) {
     return unreadable("section", "The page is not readable HTML");
   }
-  const { headings, listings, isRepeated } = read.value;
+  const { headings, details, listings, isRepeated } = read.value;
   if (
     !headings.some((heading) =>
       isFileNumberOf(lines(heading).join(" "), docket),
@@ -578,7 +681,10 @@ export const readIsirDocketPage = async (
     if (filings.isErr()) {
       return Result.err(filings.error);
     }
-    rows.push(...filings.value);
+    pushEach(rows, filings.value);
   }
-  return assembleDocket(rows);
+  return assembleDocket(rows).map((listed) => ({
+    details: readDetails(details),
+    ...listed,
+  }));
 };

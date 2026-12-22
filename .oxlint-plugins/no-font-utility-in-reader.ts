@@ -28,7 +28,7 @@
 // Scoped by the config's file globs to the reader modules; the rest of the
 // app names its face freely.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 // Class strings arrive as one attribute, a template, or a helper argument;
 // splitting on whitespace and the punctuation around interpolations leaves
@@ -63,7 +63,7 @@ const namesFontFamily = (value: string): boolean =>
     .filter(Boolean)
     .some((token) => FONT_FAMILY_UTILITIES.has(baseClass(token)));
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-font-utility-in-reader" },
   rules: {
     "no-font-utility-in-reader": {
@@ -97,4 +97,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

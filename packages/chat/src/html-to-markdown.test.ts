@@ -96,6 +96,45 @@ describe("htmlToMarkdown", () => {
     );
   });
 
+  test("an ordered list keeps the number its start attribute gives", () => {
+    expect(htmlToMarkdown('<ol start="4"><li>x</li><li>y</li></ol>')).toBe(
+      "4. x\n5. y\n",
+    );
+    expect(
+      htmlToMarkdown('<ol start="9"><li>x</li><li>y<p>z</p></li></ol>'),
+    ).toBe("9. x\n10. y\n    \n    z\n");
+    expect(htmlToMarkdown('<ol start="-2"><li>x</li></ol>')).toBe("1. x\n");
+    expect(htmlToMarkdown('<ol start=" 7 "><li>x</li></ol>')).toBe("7. x\n");
+    expect(htmlToMarkdown('<ol start="3x"><li>x</li></ol>')).toBe("1. x\n");
+    // CommonMark reads at most nine digits as a list number.
+    expect(htmlToMarkdown('<ol start="999999999"><li>x</li></ol>')).toBe(
+      "999999999. x\n",
+    );
+    expect(htmlToMarkdown('<ol start="1000000000"><li>x</li></ol>')).toBe(
+      "1. x\n",
+    );
+  });
+
+  test("a lettered or Roman ordered list keeps its labels", () => {
+    expect(htmlToMarkdown('<ol type="a"><li>x</li><li>y</li></ol>')).toBe(
+      "- a. x\n- b. y\n",
+    );
+    expect(
+      htmlToMarkdown('<ol type="A" start="26"><li>x</li><li>y</li></ol>'),
+    ).toBe("- Z. x\n- AA. y\n");
+    expect(
+      htmlToMarkdown(
+        '<ol type="i" start="3"><li>x</li><li>y<p>z</p></li></ol>',
+      ),
+    ).toBe("- iii. x\n- iv. y\n  \n  z\n");
+    expect(htmlToMarkdown('<ol type="I" start="1994"><li>x</li></ol>')).toBe(
+      "- MCMXCIV. x\n",
+    );
+    expect(htmlToMarkdown('<ol type="i" start="4000"><li>x</li></ol>')).toBe(
+      "4000. x\n",
+    );
+  });
+
   test("blockquote prefixes each line with '> '", () => {
     expect(htmlToMarkdown("<blockquote><p>quoted</p></blockquote>")).toBe(
       "> quoted\n",

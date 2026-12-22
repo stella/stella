@@ -1,5 +1,8 @@
 import { requireOptionalNativeModule } from "expo";
+import * as Linking from "expo-linking";
 import { Platform } from "react-native";
+
+import type { PinGroups } from "@stll/api-contract/pin-sync";
 
 import { KEYBOARD_DICTATION } from "@/env";
 import {
@@ -8,16 +11,21 @@ import {
 } from "@/state/dictation-chunks";
 import type { DictationMicrophone } from "@/state/dictation-preferences";
 import {
+  keyboardTimerHost,
   parseKeyboardPieces,
   parseKeyboardStatus,
 } from "@/state/keyboard-dictation";
 import type {
   KeepWarm,
+  KeyboardCloudModel,
+  KeyboardHaptics,
   KeyboardLanguage,
   KeyboardLayout,
   KeyboardOutcome,
   KeyboardPiece,
   KeyboardStatus,
+  KeyboardTimerHost,
+  KeyboardTimerNotice,
 } from "@/state/keyboard-dictation";
 
 type KeyboardDictationEvents = {
@@ -25,6 +33,7 @@ type KeyboardDictationEvents = {
   onCapture: () => void;
   /** The session's state changed. */
   onStatus: () => void;
+  onTimerRequest: () => void;
 };
 
 /**
@@ -36,9 +45,21 @@ type KeyboardDictationModule = {
     event: keyof KeyboardDictationEvents,
     listener: () => void,
   ) => { remove: () => void };
+  takeTimerRequest?: () => string | null;
+  finishTimerRequest?: (
+    id: string,
+    notice: KeyboardTimerNotice,
+    chooser: string | null,
+  ) => boolean;
   configure: (group: string) => boolean;
   setKeepWarm: (seconds: number) => boolean;
+  setLanguage?: (language: KeyboardLanguage) => boolean;
   setLayout: (layout: string) => boolean;
+  setHaptics?: (haptics: string) => boolean;
+  setCloudModels?: (
+    models: readonly KeyboardCloudModel[],
+    selectedModelId: string | null,
+  ) => boolean;
   setMicrophone?: (microphone: string) => boolean;
   start: (
     warmSeconds: number,
@@ -49,10 +70,22 @@ type KeyboardDictationModule = {
       pauseMs: number;
       totalMaxMs: number;
     },
+    handoffJobId?: string | null,
   ) => string;
   end: () => void;
+  openPins?: (
+    code: string,
+    ciphertext: string,
+    context: string,
+  ) => Promise<string | null>;
+  setPins?: (json: string | null) => boolean;
+  pinsActive?: () => boolean;
   claimHandoff: (jobId: string, language: string) => boolean;
-  startCapture: (jobId: string, language: string) => boolean;
+  startCapture: (
+    jobId: string,
+    language: string,
+    modelId?: string | null,
+  ) => boolean;
   stopCapture: (jobId: string) => boolean;
   cancelCapture: (jobId: string) => boolean;
   deliver: (jobId: string, outcome: string, text: string | null) => boolean;
@@ -102,11 +135,16 @@ export type KeyboardSessionStart = "started" | "denied" | "failed";
  */
 export const startKeyboardSession = (
   keepWarm: KeepWarm,
+  handoffJobId?: string,
 ): KeyboardSessionStart => {
-  const started = keyboardDictation()?.start(keepWarm, {
+  const rules = {
     ...DICTATION_CHUNK_RULES,
     totalMaxMs: DICTATION_TOTAL_MAX_MS,
-  });
+  };
+  const started =
+    Platform.OS === "ios"
+      ? keyboardDictation()?.start(keepWarm, rules, handoffJobId ?? null)
+      : keyboardDictation()?.start(keepWarm, rules);
   return started === "started" || started === "denied" ? started : "failed";
 };
 
@@ -127,7 +165,9 @@ export const claimKeyboardHandoff = (
 export const startKeyboardCapture = (
   jobId: string,
   language: KeyboardLanguage,
-): boolean => keyboardDictation()?.startCapture(jobId, language) ?? false;
+  modelId?: string,
+): boolean =>
+  keyboardDictation()?.startCapture(jobId, language, modelId ?? null) ?? false;
 
 export const stopKeyboardCapture = (jobId: string): boolean =>
   keyboardDictation()?.stopCapture(jobId) ?? false;
@@ -158,13 +198,56 @@ export const readKeyboardStatus = (): KeyboardStatus | null => {
   return native === null ? null : parseKeyboardStatus(native.status());
 };
 
+export const openPins = async ({
+  code,
+  ciphertext,
+  additionalData,
+}: {
+  code: string;
+  ciphertext: string;
+  additionalData: string;
+}) =>
+  (await keyboardDictation()?.openPins?.(code, ciphertext, additionalData)) ??
+  null;
+
+export const keyboardPinsAvailable = () =>
+  keyboardDictation()?.openPins !== undefined &&
+  keyboardDictation()?.setPins !== undefined;
+export const keyboardPinsActive = () =>
+  keyboardDictation()?.pinsActive?.() ?? false;
+export const setKeyboardPins = (
+  offer: {
+    label: string;
+    groups: PinGroups;
+  } | null,
+) =>
+  keyboardDictation()?.setPins?.(
+    offer === null
+      ? null
+      : JSON.stringify(Platform.OS === "android" ? offer : offer.groups),
+  ) ?? false;
+
 /** Keeps the choice in the App Group; a session under way takes it at once. */
 export const setKeepWarm = (seconds: KeepWarm): boolean =>
   keyboardDictation()?.setKeepWarm(seconds) ?? false;
 
+export const setKeyboardLanguage = (language: KeyboardLanguage): boolean =>
+  keyboardDictation()?.setLanguage?.(language) ?? false;
+
 /** Keeps the keyboard's letter layout, for it to read as it next appears. */
 export const setKeyboardLayout = (layout: KeyboardLayout): boolean =>
   keyboardDictation()?.setLayout(layout) ?? false;
+
+/** Sets the keyboard's haptic feedback strength (`off` disables all haptics). */
+export const setKeyboardHaptics = (haptics: KeyboardHaptics): boolean =>
+  keyboardDictation()?.setHaptics?.(haptics) ?? false;
+
+/** Syncs Stella's offered cloud dictation models and the active choice into the App Group. */
+export const setKeyboardCloudModels = (
+  models: readonly KeyboardCloudModel[],
+  selectedModelId: string | null,
+): boolean =>
+  keyboardDictation()?.setCloudModels?.(models, selectedModelId) ?? false;
 
 /** Selects whether keyboard dictation pins the built-in mic or follows system routing. */
 export const setKeyboardMicrophone = (
@@ -184,8 +267,44 @@ export const onKeyboardDictation = (
   event: keyof KeyboardDictationEvents,
   listener: () => void,
 ): (() => void) => {
-  const subscription = keyboardDictation()?.addListener(event, listener);
+  const native = keyboardDictation();
+  if (native === null) {
+    return () => undefined;
+  }
+  const subscription = native.addListener(event, listener);
   return () => {
-    subscription?.remove();
+    subscription.remove();
+  };
+};
+
+/** Android owns the tap, the signed-in host owns the request and credentials. */
+export const onKeyboardTimer = (run: KeyboardTimerHost["run"]) => {
+  const native = keyboardDictation();
+  if (native === null) {
+    return () => undefined;
+  }
+  if (
+    native.takeTimerRequest === undefined ||
+    native.finishTimerRequest === undefined
+  ) {
+    return () => undefined;
+  }
+  const finish = native.finishTimerRequest.bind(native);
+  const host = keyboardTimerHost({
+    take: native.takeTimerRequest.bind(native),
+    finish: (id, notice) =>
+      finish(
+        id,
+        notice,
+        notice === "timerChoose" ? Linking.createURL("/timers") : null,
+      ),
+    run,
+  });
+  const unsubscribe = onKeyboardDictation("onTimerRequest", () => {
+    void host.drain();
+  });
+  return () => {
+    host.close();
+    unsubscribe();
   };
 };

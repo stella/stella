@@ -384,10 +384,14 @@ export const evaluatePublisherRobots = (
       ...rule,
       specificity: rule.compiled.specificity,
     }));
-  const longest = Math.max(
-    -1,
-    ...matches.map(({ specificity }) => specificity),
-  );
+  let longest = -1;
+  for (const { specificity } of matches) {
+    longest = Math.max(longest, specificity);
+  }
+  let crawlDelayMs = 0;
+  for (const group of selected) {
+    crawlDelayMs = Math.max(crawlDelayMs, group.crawlDelayMs ?? 0);
+  }
   const winners = matches.filter(({ specificity }) => specificity === longest);
   const allowed = longest < 0 || winners.some(({ type }) => type === "allow");
   const agentExcluded =
@@ -397,10 +401,7 @@ export const evaluatePublisherRobots = (
   return {
     allowed,
     agentExcluded,
-    crawlDelayMs: Math.max(
-      0,
-      ...selected.map(({ crawlDelayMs }) => crawlDelayMs ?? 0),
-    ),
+    crawlDelayMs,
   };
 };
 

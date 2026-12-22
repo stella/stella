@@ -31,6 +31,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { toRouteJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
 import { wordingCheck } from "@/api/lib/legal-search/legal-answer-basis";
 import { legislationAmendmentEffectSchema } from "@/api/lib/legal-search/legislation-amendment-effect";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import type { LegislationAmendmentRelation } from "@/api/lib/legal-search/legislation-ingestion-types";
 import { effectOpensVersion } from "@/api/lib/legal-search/legislation-validity-window";
 import { LIMITS } from "@/api/lib/limits";
@@ -74,7 +75,7 @@ const version = (text: string) =>
     country: text,
     language: text,
     documentType: text,
-    status: text,
+    status: "historical",
     effectiveDate: text,
     versionValidFrom: text,
     versionValidTo: text,
@@ -84,6 +85,7 @@ const version = (text: string) =>
     sourceUrl: text,
     documentUrl: text,
     isDefault: true,
+    amendedBy: AMENDMENTS_NOT_TRACKED,
   }) as const;
 
 test("reader metadata is byte bounded while complete official text survives", () => {
@@ -91,12 +93,21 @@ test("reader metadata is byte bounded while complete official text survives", ()
     "reader metadata is byte bounded while complete official text survives",
     fc.property(hostileText, (fragment) => {
       const text = fragment.repeat(8000);
-      const { isDefault: _isDefault, ...metadata } = version(text);
+      const {
+        isDefault: _isDefault,
+        amendedBy: _amendedBy,
+        ...metadata
+      } = version(text);
       const body = {
         ...metadata,
         createdAt: new Date(0),
+        pendingChanges: AMENDMENTS_NOT_TRACKED,
         updatedAt: new Date(0),
-        citationCaseCount: 0,
+        citedBy: {
+          status: "counted" as const,
+          count: 0,
+          tracking: "partly_tracked" as const,
+        },
         allowsDerivedAi: true,
         sections: [{ index: 0, type: "unknown" as const, title: text, text }],
         documentAst: {},
@@ -184,6 +195,7 @@ test("provision history pages keep each preview wording inside its byte budget",
       const row = {
         documentId: id,
         allowsDerivedAi: true,
+        documentStatus: "historical",
         versionValidFrom: text,
         versionValidTo: text,
         expressionKind: "consolidation",
@@ -312,6 +324,7 @@ test("reader plain text keeps literal markup and entities as text", () => {
           sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
           documentId: id,
           allowsDerivedAi: true,
+          documentStatus: "unknown",
           versionValidFrom: null,
           versionValidTo: null,
           expressionKind: "consolidation",
@@ -371,12 +384,17 @@ test("reader response serialization preserves the complete official AST and text
       },
     ],
   } satisfies DocumentAst;
-  const { isDefault: _isDefault, ...metadata } = version(officialText);
+  const {
+    isDefault: _isDefault,
+    amendedBy: _amendedBy,
+    ...metadata
+  } = version(officialText);
   const projected = projectStatuteReader({
     ...metadata,
     createdAt: new Date(0),
+    pendingChanges: AMENDMENTS_NOT_TRACKED,
     updatedAt: new Date(0),
-    citationCaseCount: 0,
+    citedBy: { status: "counted", count: 0, tracking: "partly_tracked" },
     allowsDerivedAi: true,
     documentAst,
     fulltext: officialText,
@@ -477,7 +495,7 @@ test("amendment previews preserve same-day actors, staged starts, and source gap
   } as const;
   const result = projectStatuteAmendments({ page, snapshot });
   expect(
-    result?.items.map(({ amendingEli, effectiveDate }) => [
+    result.items.map(({ amendingEli, effectiveDate }) => [
       amendingEli,
       effectiveDate,
     ]),
@@ -486,11 +504,18 @@ test("amendment previews preserve same-day actors, staged starts, and source gap
     ["/eli/cz/sb/2026/160", "2027-01-01"],
     ["/eli/cz/sb/2026/159", "2027-07-01"],
   ]);
-  expect(result?.coverage).toEqual(snapshot.coverage);
-  expect(projectStatuteAmendments({ page, snapshot: null })).toBeNull();
+  expect(result.coverage).toEqual(snapshot.coverage);
+  // Nothing was read for the act: the answer says so instead of an empty list
+  // that reads as no amendment.
+  expect(projectStatuteAmendments({ page, snapshot: null })).toEqual({
+    items: [],
+    observedAt: null,
+    coverage: { type: "not-tracked" },
+    truncated: false,
+  });
   expect(
     projectStatuteAmendments({ page: { ...page, items: [] }, snapshot })
-      ?.coverage.type,
+      .coverage.type,
   ).toBe("partial");
   // A stored coverage carrying a key the closed response schema refuses
   // projects to its known fields only.
@@ -499,7 +524,7 @@ test("amendment previews preserve same-day actors, staged starts, and source gap
     coverage: { ...snapshot.coverage, publisherNote: "extra" },
   };
   expect(
-    projectStatuteAmendments({ page, snapshot: widened })?.coverage,
+    projectStatuteAmendments({ page, snapshot: widened }).coverage,
   ).toEqual(snapshot.coverage);
 });
 
@@ -568,11 +593,11 @@ test.each(["ř", "漢", "🧑"] as const)(
         projected,
       ),
     ).toBe(true);
-    expect(projected?.items.at(0)?.effective).toMatchObject({
+    expect(projected.items.at(0)?.effective).toMatchObject({
       type: "conditional",
       condition: { text: glyph },
     });
-    expect(projected?.items.at(0)?.observations.at(0)).toMatchObject({
+    expect(projected.items.at(0)?.observations.at(0)).toMatchObject({
       relation: {
         effective: { type: "conditional", condition: { text: glyph } },
       },
@@ -605,7 +630,7 @@ test.each(["ř", "漢", "🧑"] as const)(
         coverage: { type: "complete" },
       },
     });
-    expect(ordinaryPage?.items.at(0)?.effective).toMatchObject({
+    expect(ordinaryPage.items.at(0)?.effective).toMatchObject({
       type: "conditional",
       condition: { text: ordinary.condition.text },
     });
@@ -657,7 +682,7 @@ test("an instruction the publisher restates under several links reads once and k
   } as const;
   const result = projectStatuteAmendments({ page, snapshot });
   expect(
-    result?.items.map(
+    result.items.map(
       ({ publisherId, duplicatePublisherIds, affectedAnchor, changeKind }) => [
         publisherId,
         duplicatePublisherIds,
@@ -677,7 +702,7 @@ test("an instruction the publisher restates under several links reads once and k
   ]);
   // Every stored link is still named.
   expect(
-    result?.items.flatMap(({ publisherId, duplicatePublisherIds }) => [
+    result.items.flatMap(({ publisherId, duplicatePublisherIds }) => [
       publisherId,
       ...duplicatePublisherIds,
     ]),

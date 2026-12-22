@@ -1,0 +1,4 @@
+{
+  "add-column": "The nullable text column has no default and requires no backfill or table rewrite. The catalog change uses a one-second lock timeout and a five-second statement timeout.",
+  "add-constraint": "The replacement audit check only expands allowed values. NOT VALID avoids scanning existing audit rows and enforces the check on new writes. The transactional replacement uses a one-second lock timeout and a five-second statement timeout."
+}

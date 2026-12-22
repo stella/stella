@@ -9,7 +9,10 @@ import type {
   UrlFetcher,
   UrlFetcherArgs,
 } from "@/api/lib/web-search/types";
-import { WebSearchProviderError } from "@/api/lib/web-search/types";
+import {
+  FETCH_URL_STATUS,
+  WebSearchProviderError,
+} from "@/api/lib/web-search/types";
 
 const JINA_READER_BASE = "https://r.jina.ai";
 const VALIDATE_TIMEOUT_MS = 15_000;
@@ -83,11 +86,13 @@ export const createJinaFetcher = ({
     });
     if (!response.ok) {
       discardResponseBody(response);
-      throw new WebSearchProviderError({
+      return {
+        status: FETCH_URL_STATUS.httpError,
+        url,
         provider: "jina",
-        status: response.status,
-        message: `Jina Reader failed (${response.status}) for ${url.slice(0, 200)}`,
-      });
+        httpStatus: response.status,
+        hint: `The page reader answered HTTP ${response.status} for this page. Use another result, or tell the user it could not be read.`,
+      };
     }
     const { content, truncated } = await readResponseTextPrefix(response, {
       maxChars,
@@ -98,6 +103,7 @@ export const createJinaFetcher = ({
     const publishedAt = parseJinaHeader(response, "x-published-time");
     const canonicalUrl = parseJinaHeader(response, "x-url") ?? url;
     return {
+      status: FETCH_URL_STATUS.ok,
       url: canonicalUrl,
       content,
       truncated,

@@ -36,12 +36,13 @@ import { panic, Result } from "better-result";
  * tries `pg_try_advisory_lock` and sleeps in the process between tries (see
  * `db/advisory-lock-poll.ts`), so its session stays idle. Polling loses the
  * server's arrival order, so the lane keeps a line of its own: a waiter that
- * was refused holds the line key shared while it polls, and every *first*
- * try of an entry is refused while somebody else is in line. A pass that
- * releases the lane and comes straight back (a batch loop, a reusable
- * session) therefore joins the back of the line instead of taking the lane
- * again ahead of a waiter; waiters already in line take their turns without
- * deferring, so the line never blocks itself.
+ * was refused holds the line key shared and an arrival ticket while it polls,
+ * and every *first* try of an entry is refused while somebody else is in
+ * line. A pass that releases the lane and comes straight back (a batch loop,
+ * a reusable session) therefore joins the back of the line instead of taking
+ * the lane again ahead of a waiter. Waiters already in line defer only to a
+ * lower ticket, so they take the lane in the order they arrived; the lowest
+ * ticket defers to nobody, so the line never blocks itself.
  *
  * This is a different lock from the citation-graph transaction owner. That one
  * is transaction-scoped and serializes the standing walk's batches against
@@ -74,12 +75,9 @@ import {
 } from "@/api/lib/db/advisory-lock-poll";
 import {
   CASE_LAW_MAINTENANCE_LANE_CHANNEL,
+  caseLawMaintenanceLaneLine,
   type CaseLawMaintenanceLaneSession,
-  joinCaseLawMaintenanceLaneLine,
-  leaveCaseLawMaintenanceLaneLine,
   releaseCaseLawMaintenanceLane,
-  tryCaseLawMaintenanceLane,
-  tryCaseLawMaintenanceLaneBehindLine,
 } from "@/api/lib/db/aggregate-lock";
 import { CASE_LAW_MAINTENANCE_LANE } from "@/api/lib/db/case-law-maintenance-lane-key";
 
@@ -212,14 +210,7 @@ const waitForMaintenanceLane = async ({
     ...(onQueued === undefined ? {} : { onQueued }),
     captureLineFailure: captureLaneLineFailure,
     line: {
-      tryBehindLine: async () =>
-        await tryCaseLawMaintenanceLaneBehindLine(connection),
-      tryInLine: async () => await tryCaseLawMaintenanceLane(connection),
-      enter: async () => await joinCaseLawMaintenanceLaneLine(connection),
-      leave: async () => {
-        await leaveCaseLawMaintenanceLaneLine(connection);
-      },
-      retire,
+      ...caseLawMaintenanceLaneLine(connection, retire),
       ...(listen === null ? {} : { listen }),
     },
   });
@@ -348,6 +339,81 @@ const loadWriteHandles = async (
   };
 };
 
+type SessionEndingOutcome = Result<void, { readonly error: Error }>;
+
+type SessionEnding =
+  | { status: "ending"; waiters: ((outcome: SessionEndingOutcome) => void)[] }
+  | { status: "ended"; outcome: SessionEndingOutcome };
+
+/** Where a hold's session stands. Only "retired" carries its one ending. */
+type LaneSessionState =
+  | { status: "waiting" }
+  | { status: "held" }
+  | { status: "retired"; ending: SessionEnding };
+
+const unwrapEndingOutcome = async (
+  outcome: SessionEndingOutcome,
+): Promise<void> => {
+  if (outcome.isErr()) {
+    await Promise.reject(outcome.error.error);
+  }
+};
+
+/**
+ * The one owner of a hold's lock session. The line retires a session that
+ * could not join or leave it, and the hold retires one it no longer needs;
+ * both come here, so the session is ended once and both see that ending.
+ */
+const ownLaneSession = (session: MaintenanceLaneSql) => {
+  let state: LaneSessionState = { status: "waiting" };
+  // Statements only: nothing handed this can end the session itself.
+  const statements: CaseLawMaintenanceLaneSession = session;
+  return {
+    session: statements,
+    status: () => state.status,
+    hold: () => {
+      if (state.status !== "waiting") {
+        panic(
+          `A ${state.status} maintenance lane session cannot take the lane`,
+        );
+      }
+      state = { status: "held" };
+    },
+    retire: async () => {
+      if (state.status !== "retired") {
+        const waiters: ((outcome: SessionEndingOutcome) => void)[] = [];
+        state = { status: "retired", ending: { status: "ending", waiters } };
+        const result = await Result.tryPromise(async () => await session.end());
+        const outcome: SessionEndingOutcome = result.isOk()
+          ? Result.ok(undefined)
+          : Result.err({
+              error:
+                result.error.cause instanceof Error
+                  ? result.error.cause
+                  : result.error,
+            });
+        state = { status: "retired", ending: { status: "ended", outcome } };
+        for (const wake of waiters) {
+          wake(outcome);
+        }
+        await unwrapEndingOutcome(outcome);
+        return;
+      }
+      if (state.ending.status === "ended") {
+        await unwrapEndingOutcome(state.ending.outcome);
+        return;
+      }
+      const { waiters } = state.ending;
+      const outcome = await new Promise<SessionEndingOutcome>((resolve) => {
+        waiters.push(resolve);
+      });
+      await unwrapEndingOutcome(outcome);
+    },
+  };
+};
+
+type LaneSessionOwner = ReturnType<typeof ownLaneSession>;
+
 /**
  * Take the lane on a dedicated connection and hold it until released or the
  * process ends. The lock half of `enterCaseLawMaintenanceLane`, separate so
@@ -372,31 +438,27 @@ export const holdCaseLawMaintenanceLane = async ({
       "maintenanceLane.waitMs": now() - startedAt,
     });
   }, MAINTENANCE_LANE_WAIT_LOG_MS);
-  let lock: MaintenanceLaneSql | undefined;
-  let acquisition: "waiting" | "held" = "waiting";
+  let owner: LaneSessionOwner | undefined;
   try {
-    lock = providedSql ?? (await openConnection());
+    owner = ownLaneSession(providedSql ?? (await openConnection()));
     // No budget: a script waits for the lane as long as it takes, idle.
-    const session = lock;
     await waitForMaintenanceLane({
-      connection: session,
+      connection: owner.session,
       waitMs: null,
       now,
       sleep: pause,
       random,
       listen,
-      retire: async () => {
-        await session.end();
-      },
+      retire: owner.retire,
     });
-    acquisition = "held";
+    owner.hold();
   } finally {
     clearTimeout(warnTimer);
-    if (lock && acquisition === "waiting") {
-      await lock.end();
+    if (owner !== undefined && owner.status() !== "held") {
+      await owner.retire();
     }
   }
-  const heldLock = lock;
+  const { session, retire } = owner;
   const waitedMs = now() - startedAt;
   if (waitedMs >= MAINTENANCE_LANE_WAIT_LOG_MS) {
     logger.info("case_law.maintenance_lane.acquired", {
@@ -407,9 +469,9 @@ export const holdCaseLawMaintenanceLane = async ({
     waitedMs,
     release: async () => {
       try {
-        await releaseMaintenanceLock(heldLock);
+        await releaseMaintenanceLock(session);
       } finally {
-        await heldLock.end();
+        await retire();
       }
     },
   };
@@ -597,6 +659,10 @@ type LaneHolderRow = {
 /** A reserved session: one that cannot leave the line is closed, never released. */
 type LaneConnection = Pick<ReservedSQL, "unsafe" | "close" | "release">;
 
+const retireLaneConnection = (connection: LaneConnection) => async () => {
+  await terminateReserved(connection);
+};
+
 const readLaneHolder = async (
   connection: LaneConnection,
 ): Promise<MaintenanceLaneHolder | null> => {
@@ -676,9 +742,7 @@ const waitForLane = async ({
       onQueued: async () => {
         queuedBehind = await readLaneHolder(connection);
       },
-      retire: async () => {
-        await terminateReserved(connection);
-      },
+      retire: retireLaneConnection(connection),
     });
   } finally {
     clearTimeout(warnTimer);
@@ -712,7 +776,12 @@ const acquireScopedLane = async ({
 }: AcquireScopedLaneOptions): Promise<LaneAcquisition> => {
   switch (mode) {
     case "periodic": {
-      if (await tryCaseLawMaintenanceLaneBehindLine(connection)) {
+      if (
+        await caseLawMaintenanceLaneLine(
+          connection,
+          retireLaneConnection(connection),
+        ).tryBehindLine()
+      ) {
         return { status: "held" };
       }
       const holder = await readLaneHolder(connection);

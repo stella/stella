@@ -197,9 +197,8 @@ const InvoiceDetail = ({
   const [recordPaymentOpen, setRecordPaymentOpen] = useState(false);
   const canUpdateInvoice = usePermissions({ invoice: ["update"] });
 
-  const { data: invoice } = useSuspenseQuery(
-    invoiceByIdOptions(workspaceId, invoiceId),
-  );
+  const detail = useSuspenseQuery(invoiceByIdOptions(workspaceId, invoiceId));
+  const { data: invoice } = detail;
 
   const invalidateAll = () => {
     detached(
@@ -357,7 +356,7 @@ const InvoiceDetail = ({
             />
           )}
           <IssueCreditNoteAction invoice={invoice} workspaceId={workspaceId} />
-          <DeductAdvanceAction invoice={invoice} workspaceId={workspaceId} />
+          <DeductAdvanceAction detail={detail} workspaceId={workspaceId} />
           <InvoiceActions
             hasUnsavedLineEdits={hasUnsavedLineEdits}
             invoiceStatus={invoiceStatus}

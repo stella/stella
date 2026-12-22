@@ -24,7 +24,7 @@ export const searchPostgresDecisions = async () => {
 };
 
 // oxlint-disable-next-line public-law-read-boundary/require-language-alternate-counts -- fixture: a nested callback does not prove this search path invokes the shared reader
-export const searchCorpusIndexDecisions = () => {
+export const answerCorpusIndexSearch = () => {
   const deferredRead = async () =>
     await readPublicDecisionLanguageAlternatesByGroup();
   return deferredRead;

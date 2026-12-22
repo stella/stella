@@ -11,6 +11,8 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import { validateClauseBodyDirectives } from "@/api/lib/clauses/clause-directives";
 import { defaultVarcharSchema } from "@/api/lib/custom-schema";
+import { lockClauseVariantForEdit } from "@/api/lib/db/aggregate-lock";
+import { singleDeletedRow } from "@/api/lib/db/single-deletion";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { pickDefined } from "@/api/lib/pick-defined";
 
@@ -194,39 +196,32 @@ export const updateVariantHandler = async function* ({
     );
   }
 
-  const existing = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.clauseVariants.findFirst({
-        where: {
-          id: { eq: variantId },
-          clauseId: { eq: clauseId },
-          organizationId: { eq: organizationId },
-        },
-        columns: { id: true, label: true, body: true, sortOrder: true },
-      }),
-    ),
-  );
-
-  if (!existing) {
-    return Result.err(
-      new HandlerError({ status: 404, message: "Variant not found" }),
-    );
-  }
-
-  const updates = {
-    ...pickDefined(body, ["label", "body", "sortOrder"]),
-    updatedAt: new Date(),
-  };
-
   const updated = yield* Result.await(
     safeDb(async (tx) => {
+      const locked = await lockClauseVariantForEdit({
+        tx,
+        organizationId,
+        clauseId,
+        variantId,
+      });
+      const [existing] = locked.rows;
+      if (!existing) {
+        return null;
+      }
+
+      const updates = {
+        ...pickDefined(body, ["label", "body", "sortOrder"]),
+        updatedAt: new Date(),
+      };
       const [row] = await tx
         .update(clauseVariants)
         .set(updates)
         .where(
-          and(
-            eq(clauseVariants.id, variantId),
-            eq(clauseVariants.clauseId, clauseId),
+          locked.where(
+            and(
+              eq(clauseVariants.organizationId, organizationId),
+              eq(clauseVariants.clauseId, clauseId),
+            ),
           ),
         )
         .returning({
@@ -236,6 +231,9 @@ export const updateVariantHandler = async function* ({
           updatedAt: clauseVariants.updatedAt,
         });
 
+      if (!row) {
+        return panic("Locked clause variant was not updated");
+      }
       const changes: FieldDiffs = {};
       addFieldDiff(changes, "label", existing.label, updates.label);
       addFieldDiff(changes, "body", existing.body, updates.body);
@@ -253,7 +251,9 @@ export const updateVariantHandler = async function* ({
   );
 
   if (!updated) {
-    panic("Failed to update clause variant");
+    return Result.err(
+      new HandlerError({ status: 404, message: "Variant not found" }),
+    );
   }
 
   return Result.ok(updated);
@@ -287,65 +287,52 @@ export const deleteVariantHandler = async function* ({
   variantId,
   recordAuditEvent,
 }: DeleteVariantProps) {
-  const clauseResult = await verifyClauseOwnership(
-    safeDb,
-    clauseId,
-    organizationId,
+  const deleted = yield* Result.await(
+    safeDb(async (tx) => {
+      const removed = singleDeletedRow(
+        await tx
+          .delete(clauseVariants)
+          .where(
+            and(
+              eq(clauseVariants.id, variantId),
+              eq(clauseVariants.clauseId, clauseId),
+              eq(clauseVariants.organizationId, organizationId),
+            ),
+          )
+          .returning({
+            id: clauseVariants.id,
+            clauseId: clauseVariants.clauseId,
+            label: clauseVariants.label,
+          }),
+        variantId,
+      );
+      if (!removed) {
+        return false;
+      }
+      const { id, ...old } = removed;
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.DELETE,
+        resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_VARIANT,
+        resourceId: id,
+        changes: { deleted: { old, new: null } },
+      });
+      return true;
+    }),
   );
-
-  if (Result.isError(clauseResult)) {
-    return yield* Result.err(clauseResult.error);
-  }
-
-  if (!clauseResult.value) {
-    return Result.err(
-      new HandlerError({ status: 404, message: "Clause not found" }),
+  if (!deleted) {
+    // The composite foreign key scopes the deletion. Distinguish a missing
+    // parent only when no variant matched.
+    const parent = yield* Result.await(
+      verifyClauseOwnership(safeDb, clauseId, organizationId),
     );
-  }
-
-  const existing = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.clauseVariants.findFirst({
-        where: {
-          id: { eq: variantId },
-          clauseId: { eq: clauseId },
-          organizationId: { eq: organizationId },
-        },
-        columns: { id: true, label: true },
-      }),
-    ),
-  );
-
-  if (!existing) {
+    if (!parent) {
+      return Result.err(
+        new HandlerError({ status: 404, message: "Clause not found" }),
+      );
+    }
     return Result.err(
       new HandlerError({ status: 404, message: "Variant not found" }),
     );
   }
-
-  yield* Result.await(
-    safeDb(async (tx) => {
-      await tx
-        .delete(clauseVariants)
-        .where(
-          and(
-            eq(clauseVariants.id, variantId),
-            eq(clauseVariants.clauseId, clauseId),
-          ),
-        );
-
-      await recordAuditEvent(tx, {
-        action: AUDIT_ACTION.DELETE,
-        resourceType: AUDIT_RESOURCE_TYPE.CLAUSE_VARIANT,
-        resourceId: variantId,
-        changes: {
-          deleted: {
-            old: { clauseId, label: existing.label },
-            new: null,
-          },
-        },
-      });
-    }),
-  );
-
   return Result.ok({});
 };

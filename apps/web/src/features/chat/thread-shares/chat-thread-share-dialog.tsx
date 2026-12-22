@@ -131,6 +131,7 @@ const ChatThreadShareDialogBody = ({
     threadRef,
   });
   const submitOnce = useSingleFlight();
+  const busy = changeShares.isPending || submitOnce.pending;
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [pendingFirstShare, setPendingFirstShare] =
     useState<PendingFirstShare | null>(null);
@@ -264,17 +265,14 @@ const ChatThreadShareDialogBody = ({
         </DialogHeader>
         <DialogFooter>
           <Button
-            disabled={changeShares.isPending}
+            disabled={busy}
             disabledReason={t("chat.share.sharing")}
             onClick={() => setPendingFirstShare(null)}
             variant="outline"
           >
             {t("common.back")}
           </Button>
-          <Button
-            loading={changeShares.isPending}
-            onClick={() => share(pendingFirstShare)}
-          >
+          <Button loading={busy} onClick={() => share(pendingFirstShare)}>
             {t("chat.share.action")}
           </Button>
         </DialogFooter>
@@ -297,6 +295,7 @@ const ChatThreadShareDialogBody = ({
       case "items":
         return (
           <MemberCombobox
+            disabled={busy}
             size={inviteControlSize}
             autoFocus
             choice={{ type: MEMBER_CHOICE.member }}
@@ -339,7 +338,7 @@ const ChatThreadShareDialogBody = ({
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">{picker}</div>
             <ShareRoleSelect
-              disabled={changeShares.isPending}
+              disabled={busy}
               label={t("chat.share.newShareRole")}
               size={inviteControlSize}
               onChange={setNewShareRole}
@@ -347,11 +346,9 @@ const ChatThreadShareDialogBody = ({
             />
             {candidates.type === "items" ? (
               <Button
-                disabled={selectedUserId === null || changeShares.isPending}
+                disabled={selectedUserId === null || busy}
                 disabledReason={
-                  changeShares.isPending
-                    ? t("chat.share.sharing")
-                    : t("chat.share.selectPerson")
+                  busy ? t("chat.share.sharing") : t("chat.share.selectPerson")
                 }
                 size={inviteControlSize}
                 onClick={addSelectedMember}
@@ -369,7 +366,7 @@ const ChatThreadShareDialogBody = ({
         {isMatterChat && shares !== null && shares.matterShare === null ? (
           <Button
             className="self-start"
-            disabled={changeShares.isPending}
+            disabled={busy}
             disabledReason={t("chat.share.sharing")}
             onClick={() => requestShare({ type: "matter", role: newShareRole })}
             variant="outline"
@@ -387,7 +384,7 @@ const ChatThreadShareDialogBody = ({
             onRemove={removeAccess}
             onRoleChange={changeRole}
             owner={{ image: user.image ?? null, name: user.name ?? user.email }}
-            removing={changeShares.isPending}
+            removing={busy}
             sharesView={sharesView}
           />
         </section>

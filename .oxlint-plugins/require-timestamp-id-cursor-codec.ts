@@ -8,7 +8,7 @@
 // logic, and heterogeneous three-part cursors cannot use the two-column
 // codec.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -50,7 +50,7 @@ const countBoundaryCalls = (
   return count;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-timestamp-id-cursor-codec" },
   rules: {
     "require-timestamp-id-cursor-codec": {
@@ -116,4 +116,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

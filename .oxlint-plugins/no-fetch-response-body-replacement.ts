@@ -3,7 +3,7 @@
 // can replace the native body and make it unreadable to non-native consumers.
 // Test files remain free to construct fixtures.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { filenameForContext } from "./utils.ts";
 
@@ -13,7 +13,7 @@ const RULE_FIXTURE =
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 const FORBIDDEN_CONSTRUCTORS = new Set(["ReadableStream", "Response"]);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-fetch-response-body-replacement" },
   rules: {
     "no-fetch-response-body-replacement": {
@@ -41,4 +41,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

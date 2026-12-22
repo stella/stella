@@ -36,6 +36,7 @@ import type {
 import type { readDecisionReaderSource } from "@/api/handlers/case-law/decisions/reader";
 import type {
   listCaseLawProvisionDecisions,
+  readCaseLawServingTarget,
   searchDecisionsHandler,
 } from "@/api/handlers/case-law/decisions/search";
 import type { CountedCourtVocabulary } from "@/api/handlers/case-law/decisions/shelf-courts";
@@ -99,6 +100,7 @@ import type {
 } from "@/api/lib/business-registries/dispatch";
 import type { runSanctionsCheck } from "@/api/lib/business-registries/sanctions-check";
 import type { readDecisionReviews } from "@/api/lib/case-law/decision-reviews";
+import type { readPublicDecisionSummaries } from "@/api/lib/case-law/decision-summaries";
 import type { readPreferredLanguageVersionIds } from "@/api/lib/case-law/language-alternates";
 import type {
   readCaseLawProvisionScope,
@@ -112,6 +114,7 @@ import type {
 import { aiClientRefuses } from "@/api/lib/db/ai-client-access";
 import { twoFactorRefuses } from "@/api/lib/db/two-factor-access";
 import type { loadLatestApprovedVersion } from "@/api/lib/document-review/approved-playbook-versions";
+import type { enqueueDocumentReviewRun } from "@/api/lib/document-review/run-queue";
 import type { createPlaybookTableRuns } from "@/api/lib/document-review/table-run-create";
 import type { createEntityFromBufferOnce } from "@/api/lib/entities/create-from-buffer";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
@@ -125,12 +128,14 @@ import type {
   searchServedSoftLaw,
 } from "@/api/lib/legal-search/soft-law-read";
 import type { SoftLawReadSurface } from "@/api/lib/legal-search/soft-law-serving";
+import type { LegalSearchEngine } from "@/api/lib/legal-search/types";
 import { getDisabledNativeToolSlugsFromSettingsRow } from "@/api/lib/mcp-connectors/catalog-metadata";
 import { isMemberRole } from "@/api/lib/member-roles";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
+import type { ModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import {
   brandActorSessionIdentity,
   brandPersistedWorkspaceId,
@@ -163,12 +168,9 @@ import type { anonymizeTextFields } from "@/api/mcp/anonymization";
 import type { McpCredentialType, McpSession } from "@/api/mcp/auth";
 import type { LoadCapabilityEndpoint } from "@/api/mcp/capability-endpoint-types";
 import type { consumeInvokeCapabilityRateLimit } from "@/api/mcp/capability-rate-limit";
-import type { CompatCorpusContinuation } from "@/api/mcp/compat-corpus";
 import { McpOrganizationAccessError } from "@/api/mcp/errors";
 import type { McpFeatureAccessBindings } from "@/api/mcp/feature-access";
-import type { LegislationContinuation } from "@/api/mcp/legislation-tools";
 import type { ReformatIntoTemplateDependencies } from "@/api/mcp/reformat-into-template-tool";
-import type { CaseLawContinuation } from "@/api/mcp/stella-tools";
 import type {
   claimTemplatePersistenceRequest,
   fingerprintTemplatePersistenceRequest,
@@ -229,6 +231,8 @@ export type McpRequestContext = {
     listShippedSkillMetadata?: typeof listSkillMetadata;
     materializePlaybookRun?: typeof materializePlaybookRun;
     startWorkflow?: typeof startWorkflow;
+    enqueueDocumentReviewRun?: typeof enqueueDocumentReviewRun;
+    admitDocumentReview?: ModelActionAdmitter;
     loadLatestApprovedVersion?: typeof loadLatestApprovedVersion;
     createPlaybookTableRuns?: typeof createPlaybookTableRuns;
     createTimeEntryHandler?: typeof createTimeEntryHandler;
@@ -244,12 +248,8 @@ export type McpRequestContext = {
     caseLawPublicReadDb?: Parameters<
       typeof searchDecisionsHandler
     >[0]["caseLawDb"];
-    caseLawSearchContinuation?: CaseLawContinuation;
-    compatCorpusContinuation?: CompatCorpusContinuation;
-    publicReadResponseDeadlineMs?: number;
-    /** The clock a continued run is timed on; the engine queue's in tests. */
-    publicReadRunClock?: () => number;
-    legislationSearchContinuation?: LegislationContinuation;
+    /** The clock a public search is timed on; the engine queue's in tests. */
+    publicSearchClock?: () => number;
     listCaseLawProvisionDecisions?: typeof listCaseLawProvisionDecisions;
     /** Reads a provision's citing set once per agent search. */
     readCaseLawProvisionScope?: (
@@ -258,6 +258,12 @@ export type McpRequestContext = {
         "idSetMax" | "linkScanMax"
       >,
     ) => ReturnType<typeof readCaseLawProvisionScope>;
+    /** The search provider, which decides whether a serving target is read. */
+    legalSearchProvider?: LegalSearchEngine;
+    /** The generation serving a country, as the search reads it. */
+    readCaseLawServingTarget?: (
+      country: string,
+    ) => ReturnType<typeof readCaseLawServingTarget>;
     /** Whether any recorded link names the provision's act. */
     readProvisionWorkLinked?: (
       scope: Parameters<typeof readProvisionWorkLinked>[1],
@@ -284,6 +290,7 @@ export type McpRequestContext = {
     readDecisionReviews?: typeof readDecisionReviews;
     resolveLawCitation?: typeof resolveLawCitation;
     readGatedDecisionWithDocument?: typeof readGatedDecisionWithDocument;
+    readPublicDecisionSummaries?: typeof readPublicDecisionSummaries;
     readPreferredLanguageVersionIds?: typeof readPreferredLanguageVersionIds;
     readDecisionReaderSource?: typeof readDecisionReaderSource;
     readProvisionPreviewHandler?: typeof readProvisionPreviewHandler;

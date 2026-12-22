@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { ENTITY_FIND_TERM_MIN_LENGTH, isEntityKind } from "@stll/api-contract";
@@ -22,6 +22,7 @@ import {
 import { foldLikePostgresSearch } from "@stll/text-normalize/postgres-search-fold";
 
 import { member, user } from "@/api/db/auth-schema";
+import { allOf, anyOf } from "@/api/db/predicates";
 import { entities, entityVersions, fields, properties } from "@/api/db/schema";
 import type { EntityKind, FieldContent } from "@/api/db/schema-validators";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -530,7 +531,7 @@ const compilePropertyPredicate = (
     case "contains_all": {
       const wanted = asValueArray(node.value);
       const clauses = wanted.map((want) => same((v) => sql`${v} = ${want}`));
-      return and(...clauses) ?? null;
+      return allOf(clauses) ?? null;
     }
     case "in": {
       const values = asValueArray(node.value);
@@ -640,7 +641,7 @@ const conditionFoldHandlers: FoldHandlers<SQL> = {
     node.type === "compare" ? compileCompare(node) : compilePredicate(node),
   group: (node, children) => {
     const combined =
-      node.combinator === "and" ? and(...children) : or(...children);
+      node.combinator === "and" ? allOf(children) : anyOf(children);
     if (!combined) {
       return null;
     }

@@ -49,7 +49,7 @@
 //   // oxlint-disable-next-line require-query-limit/require-query-limit
 //   // SAFETY: writes are capped at LIMITS.fooPerOrg, so this cannot grow unbounded.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 import { panic } from "better-result";
 import { readFileSync } from "node:fs";
 
@@ -411,7 +411,7 @@ const scanRelationalWith = (
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-query-limit" },
   rules: {
     "require-query-limit": {
@@ -490,4 +490,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

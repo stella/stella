@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -46,6 +46,7 @@ import {
   fileSchema,
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
+import { lockFileChatThreadLinks } from "@/api/lib/db/aggregate-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { allocateEntityStamp } from "@/api/lib/document-counter";
 import { insertNamedEntity } from "@/api/lib/entities/sibling-name-insert";
@@ -646,29 +647,15 @@ const linkGeneratedDocumentDraftChatThread = async ({
     .onConflictDoNothing()
     .returning({ id: fileChatThreads.id });
   if (inserted.length === 0) {
-    const existingLinks = await tx
-      .select({
-        chatThreadId: fileChatThreads.chatThreadId,
-        entityId: fileChatThreads.entityId,
-        fieldId: fileChatThreads.fieldId,
-        organizationId: fileChatThreads.organizationId,
-        userId: fileChatThreads.userId,
-        workspaceId: fileChatThreads.workspaceId,
-      })
-      .from(fileChatThreads)
-      .where(
-        or(
-          eq(fileChatThreads.chatThreadId, generatedDraft.draftChatThreadId),
-          and(
-            eq(fileChatThreads.organizationId, organizationId),
-            eq(fileChatThreads.workspaceId, workspaceId),
-            eq(fileChatThreads.userId, userId),
-            eq(fileChatThreads.entityId, entityId),
-            eq(fileChatThreads.fieldId, fieldId),
-          ),
-        ),
-      )
-      .for("update");
+    const existingLinks = await lockFileChatThreadLinks({
+      chatThreadId: generatedDraft.draftChatThreadId,
+      entityId,
+      fieldId,
+      organizationId,
+      tx,
+      userId,
+      workspaceId,
+    });
     if (
       hasExactGeneratedDocumentDraftThreadLink({
         existingLinks,

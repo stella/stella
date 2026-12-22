@@ -8,7 +8,10 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
 import { LIMITS } from "@/api/lib/limits";
-import { isDeferredServiceTierAvailableForTask } from "@/api/lib/tanstack-ai-models";
+import {
+  isDeferredServiceTierAvailableForTask,
+  requireTanStackAIAvailableForTask,
+} from "@/api/lib/tanstack-ai-models";
 import { startWorkflow } from "@/api/lib/workflow-queue";
 import { isReportedWorkflowStartStatus } from "@/api/lib/workflow/workflow-start-disposition";
 
@@ -78,6 +81,14 @@ export const createWorkflowStart = (
       if (accessError) {
         return Result.err(accessError);
       }
+      // Every extraction a run makes is a request on the PDF task, which an
+      // organization may leave without a model: refuse before any item runs.
+      yield* requireTanStackAIAvailableForTask({
+        configStatus: orgAIConfigStatus,
+        orgConfig: orgAIConfig,
+        task: "pdf",
+        dataClass: "customer",
+      });
       if (
         body.serviceTier === "flex" &&
         !isDeferredServiceTierAvailableForTask("pdf", orgAIConfig)

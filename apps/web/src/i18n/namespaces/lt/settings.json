@@ -227,6 +227,35 @@
       "newApiKeyDescription": "Išsaugojus pakeitimus jis pakeis išsaugotą raktą.",
       "noModelResults": "Nėra atitinkančių siūlomų modelių",
       "noProviders": "Teikėjų raktų dar nepridėta.",
+      "openAICompatible": {
+        "addModel": "Pridėti modelį",
+        "checkFailed": "Serveris nepraėjo patikros. Patikrinkite jo bazinį URL, raktą ir modelius.",
+        "contextWindowFor": "Modelio {model} konteksto langas, žetonais",
+        "contextWindowInvalid": "Įveskite modelio {model} konteksto langą nuo {min} iki {max} žetonų.",
+        "endpointHint": "Serverio API šaknis, besibaigianti /v1. Privačiame tinkle esantis serveris pasiekiamas tik savarankiškai talpinamame egzemplioriuje, kurio operatorius leidžia jo adresą.",
+        "keyOptional": "API raktas neprivalomas. Jei serveriui rakto nereikia, palikite lauką tuščią.",
+        "keyRemovedOnSave": "Išsaugojus su tuščiu rakto lauku, išsaugotas raktas pašalinamas.",
+        "modelDuplicate": "{model} jau yra sąraše.",
+        "modelIdPlaceholder": "Modelio ID",
+        "modelInvalid": "Modelio ID prasideda raide arba skaitmeniu ir gali turėti tik raides, skaitmenis ir simbolius . _ : / @ + -, ne daugiau kaip 256 simbolius.",
+        "modelLimit": "Sąrašas pilnas. Pašalinkite modelį, kad galėtumėte pridėti kitą.",
+        "models": "Šio serverio modeliai",
+        "modelsHint": "Kiekvieno modelio ID įveskite tiksliai taip, kaip jį pateikia serveris.",
+        "needsValidation": "Šio serverio adresas nebeleidžiamas. Įveskite leidžiamą bazinį URL ir išsaugokite, kad jis būtų patikrintas. Iki tol DI užklausos šiam serveriui nepavyks.",
+        "noModels": "Modelių dar nenurodyta.",
+        "provider": "Su OpenAI suderinamas serveris",
+        "replyStart": {
+          "answer": "Pradeda atsakymu",
+          "reasoning": "Pradeda mąstymu"
+        },
+        "replyStartFor": "Kur modelis {model} pradeda atsakymą",
+        "replyStartHint": "Kai kurie mąstymo modeliai atveria mąstymo bloką jau pačiame raginime, todėl jų atsakymai prasideda mąstymu.",
+        "toolCalling": {
+          "supported": "Iškviečia įrankius",
+          "unsupported": "Įrankių neiškviečia"
+        },
+        "toolCallingFor": "Modelio {model} įrankių iškvietimai"
+      },
       "openaiInsufficientQuota": "Patikrinkite OpenAI projekto biudžetą ir API atsiskaitymo nustatymus. Papildykite kreditų likutį arba padidinkite atitinkamą limitą ir bandykite dar kartą.",
       "openaiProjectOrganizationMismatch": "Naudokite reikiamo OpenAI projekto ir organizacijos API raktą. Patikrinkite jų prieigos nustatymus ir bandykite dar kartą.",
       "openrouterNoCredits": "Papildykite kreditų likutį OpenRouter atsiskaitymo skiltyje ir bandykite dar kartą.",
@@ -614,7 +643,12 @@
       "privateCredentialOnly": "Tik privatūs prisijungimo duomenys",
       "searchPlaceholder": "Ieškoti ryšių",
       "title": "Ryšiai",
-      "turnedOff": "Išjungta"
+      "turnedOff": "Išjungta",
+      "writePolicyAllowWrites": "Leisti rašyti",
+      "writePolicyAskBeforeWriting": "Klausti prieš rašant",
+      "writePolicyLabel": "Rašymo prieiga: {name}",
+      "writePolicyReadOnly": "Tik skaitymui",
+      "writePolicyUpdateError": "Nepavyko atnaujinti rašymo prieigos"
     },
     "organization": {
       "activeMembers": "Aktyvūs nariai",
@@ -987,7 +1021,6 @@
           "certificateLoaded": "Įkeltas",
           "clientIdLabel": "Kliento ID",
           "clientSecretLabel": "Kliento slaptasis raktas",
-          "importPhotos": "Importuoti profilio nuotraukas pirmą kartą prisijungus (User.Read)",
           "connectionCheck": "Jūsų tapatybės teikėjas turi turėti būtent šias reikšmes. Jose yra šio ryšio ID, kurį išlaiko iš kito administratoriaus nuorodos tęsiama sąranka.",
           "connectionIdLabel": "Ryšio ID",
           "discoveryEndpointLabel": "Discovery adresas (neprivaloma)",
@@ -1002,6 +1035,7 @@
           "idpCertLabel": "X.509 pasirašymo sertifikatas (PEM)",
           "idpEntityIdLabel": "Tapatybės teikėjo Entity ID",
           "idpSignInUrlLabel": "Tapatybės teikėjo prisijungimo URL",
+          "importPhotos": "Importuoti profilio nuotraukas pirmą kartą prisijungus (User.Read)",
           "issuerLabel": "Išdavėjo URL",
           "keepPrevious": "Palikti ankstesnius duomenis",
           "load": "Įkelti",

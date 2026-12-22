@@ -1,3 +1,5 @@
+// Bun follows type imports when emitting declarations. Import codes from
+// their definitions so unrelated feature schemas stay out of every response.
 import type { ChatTransportErrorCode } from "@stll/anonymize-chat";
 
 import type { ActionAdmissionCode } from "./action-admission";
@@ -6,6 +8,8 @@ import type {
   SKILL_FROM_CHAT_REFUSAL_CODE,
   SKILL_PACKAGE_REFUSAL_CODE,
   SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
+  SKILL_PROPOSAL_NOT_FOUND_CODE,
+  SKILL_PROPOSAL_SELF_REVIEW_CODE,
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
   SkillProposalReviewRefusal,
@@ -13,28 +17,27 @@ import type {
 import type {
   AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
   AiClientSettingsRefusalCode,
-} from "./ai-client-access";
+} from "./ai-client-access-codes";
 import type { AIFailureCode } from "./ai-errors";
-import type { AutoConnectSettingsRefusalCode } from "./auto-connect";
+import type { AutoConnectSettingsRefusalCode } from "./auto-connect-codes";
 import type { InvoiceIssueBlockerCode } from "./billing";
-import type { MEMBER_BILLING_ACCESS_REFUSAL_CODE } from "./billing-money";
-import type { BrowserControlErrorCode } from "./browser-control";
-import type { BROWSER_DOWNLOAD_REFUSAL_CODE } from "./browser-downloads";
-import type { BROWSER_SITE_GRANT_REFUSAL_CODE } from "./browser-site-grants";
-import type { BrowserSiteNoteRefusalCode } from "./browser-site-notes";
+import type { MEMBER_BILLING_ACCESS_REFUSAL_CODE } from "./billing-money-codes";
+import type { BrowserControlErrorCode } from "./browser-control-codes";
+import type { BROWSER_DOWNLOAD_REFUSAL_CODE } from "./browser-downloads-codes";
+import type { BrowserSiteNoteRefusalCode } from "./browser-site-notes-codes";
 import type { CAPABILITY_REQUEST_ERROR_CODE } from "./capability-request";
 import type {
   CaseLawAnalysisFailureCode,
   CaseLawAnalysisUnavailableCode,
-} from "./case-law-analysis";
-import type { CHAT_COMMAND_ERROR_CODE } from "./chat-command";
-import type { CONNECT_CONNECTOR_NOT_CONNECTED_CODE } from "./chat-connector";
-import type { ChatLocalFilesUndoRefusal } from "./chat-local-files-undo";
+} from "./case-law-analysis-codes";
+import type { CHAT_COMMAND_ERROR_CODE } from "./chat-command-codes";
+import type { CONNECT_CONNECTOR_NOT_CONNECTED_CODE } from "./chat-connector-codes";
+import type { ChatLocalFilesUndoRefusal } from "./chat-local-files-undo-codes";
 import type {
   CHAT_LOCAL_RUN_STEP_CONTENT_CONFLICT_CODE,
   CHAT_LOCAL_RUN_STEP_CONTENT_INVALID_CODE,
   ChatLocalRunAwaitedStepRefusal,
-} from "./chat-local-run-step-content";
+} from "./chat-local-run-step-content-codes";
 import type {
   CHAT_QUEUE_SEND_REFUSAL,
   ChatQueueErrorCode,
@@ -42,24 +45,25 @@ import type {
 } from "./chat-queue";
 import type {
   CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE,
-  ChatLocalRunRefusal,
   ChatLocalRunSteerRefusal,
-} from "./chat-run-target";
+} from "./chat-run-target-codes";
 import type { CHAT_THREAD_SCOPE_MISMATCH_CODE } from "./chat-thread-scope";
 import type { ChatThreadShareRefusalCode } from "./chat-thread-shares";
 import type { ChatTurnFailureCode } from "./chat-turn-errors";
-import type { CONFLICT_CHECK_REFUSAL_CODE } from "./conflict-checks";
-import type { CORRESPONDENCE_SOURCE_CHANGED_CODE } from "./correspondence";
-import type { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "./data-box";
-import type { DESKTOP_BILLING_DRAFT_REFUSAL_CODE } from "./desktop-billing-drafts";
-import type { DesktopRunnerFolderRestoreRefusal } from "./desktop-runner";
-import type { DESKTOP_DAY_ENTRIES_TOO_MANY_CODE } from "./desktop-time-entries";
+import type { CONFLICT_CHECK_REFUSAL_CODE } from "./conflict-checks-codes";
+import type { CORRESPONDENCE_SOURCE_CHANGED_CODE } from "./correspondence-codes";
+import type { ORGANIZATION_DATA_BOX_REFUSAL_CODE } from "./data-box-codes";
+import type { DESKTOP_BILLING_DRAFT_REFUSAL_CODE } from "./desktop-billing-drafts-codes";
+import type { DesktopRunnerFolderRestoreRefusal } from "./desktop-runner-stored";
+import type { DESKTOP_DAY_ENTRIES_TOO_MANY_CODE } from "./desktop-time-entries-codes";
 import type { MATTER_REFERENCE_RETIRED_CODE } from "./document-reference";
 import type { DocumentTranslationRunErrorCode } from "./document-translation";
 import type {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
   API_VALIDATION_ERROR_CODE,
   API_VERSION_CONFLICT_ERROR_CODE,
+  CATEGORY_LIMIT_REACHED_CODE,
+  CATEGORY_NOT_FOUND_ERROR_CODE,
   CHAT_CONTINUATION_REJECTED_ERROR_CODE,
   CHAT_HISTORY_CHANGED_ERROR_CODE,
   CHAT_MESSAGE_EMPTY_ERROR_CODE,
@@ -68,6 +72,7 @@ import type {
   ChatInputRefusalCode,
   ChatMessageEditErrorCode,
   CLAUSE_DIRECTIVES_INVALID_CODE,
+  CLAUSE_LIMIT_ERROR_CODE,
   CLAUSE_VERSION_LIMIT_ERROR_CODE,
   DOCUMENT_TOO_LARGE_ERROR_CODE,
   DOCX_SUGGESTIONS_PENDING_LIMIT_ERROR_CODE,
@@ -82,7 +87,7 @@ import type { FEATURE_ENROLMENT_REFUSAL_CODE } from "./feature-enrolments";
 import type {
   FOLIO_COLLAB_RECORD_REFUSAL,
   FOLIO_COLLAB_SEED_PREPARING_CODE,
-} from "./folio-collab";
+} from "./folio-collab-codes";
 import type { HOSTED_CHECKOUT_REFUSAL_CODE } from "./hosted-checkout";
 import type {
   LEGAL_HOLD_ACTIVE,
@@ -108,38 +113,46 @@ import type {
 } from "./matter-visibility";
 import type { ModelRunCapCode } from "./model-run-caps";
 import type { OAuthCallbackErrorCode } from "./oauth-callback-error";
-import type { ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE } from "./organization-create";
+import type { ORGANIZATION_EVALUATION_LIMIT_REACHED_CODE } from "./organization-create-codes";
 import type { ORGANIZATION_GROUP_ERROR } from "./organization-groups";
-import type { OUTBOUND_ACTION_REFUSAL_CODE } from "./outbound-action";
+import type { LETTERHEAD_NOT_APPLIED_CODE } from "./organization-letterhead";
+import type { OUTBOUND_ACTION_REFUSAL_CODE } from "./outbound-action-codes";
 import type { PROFESSIONAL_USE_REQUIRED_CODE } from "./professional-use";
 import type {
   AI_MONEY_COLUMN_UNAVAILABLE_CODE,
   CELL_OVERRIDE_ABSENT_CODE,
   FILE_PROPERTY_TYPE_IMMUTABLE_CODE,
 } from "./property-policy";
-import type { ProviderSetupErrorCode } from "./provider-setup";
-import type { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "./public-country-capability";
+import type { ProviderSetupErrorCode } from "./provider-setup-codes";
+import type { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "./public-country-capability-codes";
 import type {
   READER_ANSWER_ANCHOR_MISMATCH_CODE,
   ReaderAnswerErrorCode,
-} from "./reader-answers";
+} from "./reader-answers-codes";
 import type { RecordingTranscriptionRunErrorCode } from "./recording-transcription";
+import type {
+  BROWSER_SITE_GRANT_REFUSAL_CODE,
+  ChatLocalRunRefusal,
+  TIME_ENTRY_RATE_REQUIRED_CODE,
+} from "./refusal-constants";
 import type { SellerLogoRefusalCode } from "./seller-logo";
 import type { SharepointRefusalCode } from "./sharepoint";
 import type { SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE } from "./sharepoint-access";
-import type { SSO_SIGN_IN_REQUIRED_CODE, SsoCallbackErrorCode } from "./sso";
+import type {
+  SSO_SIGN_IN_REQUIRED_CODE,
+  SsoCallbackErrorCode,
+} from "./sso-entry";
 import type { STATUTE_LIST_SORT_NEEDS_YEAR_CODE } from "./statute-list-sort";
 import type {
-  TIME_ENTRY_RATE_REQUIRED_CODE,
   TimeApprovalRefusal,
   TimeReturnRefusal,
   TimeSubmitRefusal,
-} from "./time-entries";
-import type { TIME_ENTRY_REPORT_TOO_LARGE_CODE } from "./time-entry-report";
+} from "./time-entries-codes";
+import type { TIME_ENTRY_REPORT_TOO_LARGE_CODE } from "./time-entry-report-codes";
 import type {
   TWO_FACTOR_SETUP_REQUIRED_CODE,
   TwoFactorSettingsRefusalCode,
-} from "./two-factor-policy";
+} from "./two-factor-policy-codes";
 import type { VerificationScopeRefusal } from "./verification-scope";
 import type { MATTER_CONTACT_CAPACITY_CODE } from "./workspace-contacts";
 
@@ -223,6 +236,9 @@ export type DomainApiRefusalCode =
   | typeof CHAT_THREAD_NOT_FOUND_ERROR_CODE
   | typeof CHAT_THREAD_SCOPE_MISMATCH_CODE
   | typeof CHAT_TURN_NOT_OWNED_ERROR_CODE
+  | typeof CLAUSE_LIMIT_ERROR_CODE
+  | typeof CATEGORY_LIMIT_REACHED_CODE
+  | typeof CATEGORY_NOT_FOUND_ERROR_CODE
   | typeof CLAUSE_DIRECTIVES_INVALID_CODE
   | typeof CLAUSE_VERSION_LIMIT_ERROR_CODE
   | typeof CONNECT_CONNECTOR_NOT_CONNECTED_CODE
@@ -246,6 +262,7 @@ export type DomainApiRefusalCode =
   | typeof LIBRARY_WORK_NOT_FOUND_CODE
   | typeof LEGAL_HOLD_REASON_ISSUE_CODE
   | typeof LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE
+  | typeof LETTERHEAD_NOT_APPLIED_CODE
   | typeof MATTER_REFERENCE_RETIRED_CODE
   | typeof MATTER_STEWARD_HANDOVER_REQUIRED_CODE
   | typeof MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE
@@ -259,6 +276,8 @@ export type DomainApiRefusalCode =
   | typeof SHAREPOINT_ACCESS_WARNING_UNCONFIRMED_CODE
   | typeof SKILL_EXPORT_TOO_LARGE_CODE
   | typeof SKILL_PACKAGE_SKILL_NOT_FOUND_CODE
+  | typeof SKILL_PROPOSAL_NOT_FOUND_CODE
+  | typeof SKILL_PROPOSAL_SELF_REVIEW_CODE
   | typeof SKILL_SOURCE_UNREACHABLE_CODE
   | typeof SSO_SIGN_IN_REQUIRED_CODE
   | typeof STATUTE_LIST_SORT_NEEDS_YEAR_CODE
@@ -452,10 +471,15 @@ export type StructuralApiRefusalCode =
   | "max_tokens"
   | "mcp_authorization_approval_required"
   | "mcp_oauth_binding_invalid"
+  | "mcp_oauth_client_auth_unsupported"
+  | "mcp_oauth_client_metadata_rejected"
+  | "mcp_oauth_code_grant_unsupported"
   | "mcp_oauth_discovery_failed"
   | "mcp_oauth_discovery_timeout"
   | "mcp_oauth_invalid_grant"
+  | "mcp_oauth_redirect_uri_refused"
   | "mcp_oauth_registration_refused"
+  | "mcp_oauth_registration_unusable"
   | "missing_file_field"
   | "missing_scope"
   | "model_output_invalid"

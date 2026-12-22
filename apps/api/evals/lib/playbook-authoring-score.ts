@@ -6,6 +6,8 @@
 
 import { panic } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 import { isRecord } from "@/api/lib/type-guards";
 import type {
   PlaybookScope,
@@ -347,8 +349,9 @@ export const scorePlaybookRun = ({
     defects.push("two positions share an issue");
   }
   if (finalPositions !== null) {
-    defects.push(
-      ...expectation.checks.flatMap((check) =>
+    pushEach(
+      defects,
+      expectation.checks.flatMap((check) =>
         positionDefects(check, finalPositions),
       ),
     );

@@ -20,7 +20,7 @@
 // these tables for an operation other than a member's cell edit is added to
 // the list below with the reason, where review sees it.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -72,7 +72,7 @@ const isApiTestSupportFile = (filename: string): boolean =>
   filename.includes("apps/api/src/test/") ||
   filename.endsWith("rls-helpers.ts");
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-direct-field-write" },
   rules: {
     "no-direct-field-write": {
@@ -140,4 +140,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

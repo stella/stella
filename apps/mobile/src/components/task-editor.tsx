@@ -1,7 +1,15 @@
-import { Suspense, use, useState, useTransition } from "react";
+import type { Dispatch, SetStateAction } from "react";
+import {
+  Suspense,
+  use,
+  useOptimistic,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 
 import { Result } from "better-result";
-import { Alert, Platform, View } from "react-native";
+import { ActionSheetIOS, Alert, Platform, View } from "react-native";
 import { useFormatter, useTimeZone, useTranslations } from "use-intl";
 
 import {
@@ -14,29 +22,44 @@ import {
 import { Button } from "@stll/ui/button";
 import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
+import { Separator } from "@stll/ui/separator";
 import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
-import { Text } from "@stll/ui/text";
+import { Text, textFontFamily } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
-import { ChoiceChip } from "@/components/choice-chip";
 import { DueDatePicker } from "@/components/due-date-picker";
 import { SectionTitle } from "@/components/matter-team";
+import { PickerRow } from "@/components/picker-row";
 import { RoleFailureNotice, useCan } from "@/components/role";
 import { TaskAssignees } from "@/components/task-assignees";
+import { TaskFieldRow } from "@/components/task-field-row";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
-import { CircleCheckIcon, CircleIcon, LinkIcon } from "@/icons.gen";
+import {
+  CalendarIcon,
+  CheckIcon,
+  CircleCheckIcon,
+  CircleIcon,
+  FlagIcon,
+  LinkIcon,
+} from "@/icons.gen";
+import type { LucideIcon } from "@/icons.gen";
 import type { ApiError } from "@/state/api-request";
 import { pickerDate } from "@/state/picked-day";
+import type { TaskDraft } from "@/state/task-edit";
 import {
-  chosenDueDate,
+  applyTaskChange,
+  settleTaskEdit,
+  taskDraft,
+  taskDueControl,
+  taskNameChange,
+} from "@/state/task-edit";
+import {
   dayAt,
   deleteTask,
-  DUE_CHOICES,
-  dueChoiceOf,
   isTaskClosed,
   readTask,
   taskLinks,
@@ -56,13 +79,15 @@ type TaskProps = {
 /**
  * A task as the web's task panel keeps it: its name, status, priority and
  * due date, who works on it, its subtasks and linked items, and deleting
- * it. Each change saves on its own, shows at once and goes back with why if
- * it does not save; the tasks lists load afresh after. A role that cannot
+ * it. Picker changes roll back on failure. A typed name stays available
+ * to correct or retry until saved. A role that cannot
  * edit tasks, or a task synced from an outside calendar, shows read-only.
  */
 export const TaskEditor = (props: TaskProps) => {
   const { end } = useSession();
   const { matterId, source, taskId } = props;
+  // The draft belongs to this sheet, above the task's loading boundary.
+  const [draft, setDraft] = useState<TaskDraft | null>(null);
   const [load] = useState(async () => {
     const result = await readTask({ fetch, matterId, source, taskId });
     if (Result.isError(result) && result.error._tag === "SignedOutError") {
@@ -73,15 +98,21 @@ export const TaskEditor = (props: TaskProps) => {
 
   return (
     <Suspense fallback={<Loader />}>
-      <LoadedTask load={load} {...props} />
+      <LoadedTask load={load} draft={draft} setDraft={setDraft} {...props} />
     </Suspense>
   );
+};
+
+type DraftProps = {
+  draft: TaskDraft | null;
+  setDraft: Dispatch<SetStateAction<TaskDraft | null>>;
 };
 
 const LoadedTask = ({
   load,
   ...props
-}: TaskProps & { readonly load: Promise<Result<TaskDetail, ApiError>> }) => {
+}: TaskProps &
+  DraftProps & { readonly load: Promise<Result<TaskDetail, ApiError>> }) => {
   const t = useTranslations("tasks");
   const loaded = use(load);
   if (Result.isError(loaded)) {
@@ -92,48 +123,53 @@ const LoadedTask = ({
   return <TaskFields task={loaded.value} {...props} />;
 };
 
-/** The fields a change can move, as last saved or shown. */
-type TaskValues = {
-  readonly name: string;
-  readonly status: string;
-  readonly priority: string;
-  readonly dueDate: string | null;
-};
-
-const applyChange = (values: TaskValues, change: TaskChange): TaskValues => ({
-  ...values,
-  [change.type]: change.value,
-});
-
 const TaskFields = ({
+  draft: stored,
+  setDraft,
   matterId,
   onDeleted,
   source,
   task,
   taskId,
-}: TaskProps & { readonly task: TaskDetail }) => {
+}: TaskProps & DraftProps & { readonly task: TaskDetail }) => {
   const t = useTranslations("tasks");
   const matter = useTranslations("matter");
   const { end } = useSession();
   const changed = useChanged();
   const editable = useCan({ entity: ["update"] }) && task.readOnly !== true;
   const deletable = useCan({ entity: ["delete"] }) && task.readOnly !== true;
-  const [values, setValues] = useState<TaskValues>({
-    name: task.name ?? "",
-    status: task.status ?? TASK_STATUS.OPEN,
-    priority: task.priority ?? "none",
-    dueDate: task.dueDate ?? null,
-  });
+  const draft =
+    stored ??
+    taskDraft({
+      name: task.name ?? "",
+      status: task.status ?? TASK_STATUS.OPEN,
+      priority: task.priority ?? "none",
+      dueDate: task.dueDate ?? null,
+    });
+  const [values, show] = useOptimistic(draft.saved, applyTaskChange);
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [saving, startSaving] = useTransition();
   const displayName = useTaskDisplayName(values.name);
+  const placeholder = useTaskDisplayName("");
+  const savingName = useRef(false);
+  const { issue } = draft.name;
+  const nameFailure = () => {
+    switch (issue) {
+      case null:
+        return null;
+      case "unsaved":
+        return { kind: "failed", detail: undefined } as const;
+      default:
+        return writeFailure(issue);
+    }
+  };
+  const notice = nameFailure();
 
-  /** Shows `change` at once and saves it; one that does not save goes back. */
-  const save = (change: TaskChange) => {
-    const before = values;
-    setValues(applyChange(values, change));
+  const save = (change: TaskChange, name?: TaskDraft["name"]) => {
+    const submitted = name ?? draft.name;
     startSaving(async () => {
       setFailure(null);
+      show(change);
       const saved = await updateTask({
         change,
         fetch,
@@ -141,17 +177,51 @@ const TaskFields = ({
         source,
         taskId,
       });
-      if (Result.isOk(saved)) {
-        changed("tasks");
-        return;
+      if (change.type === "name") {
+        savingName.current = false;
       }
-      setValues(before);
-      if (saved.error._tag === "SignedOutError") {
-        end(source);
-        return;
-      }
-      setFailure(writeFailure(saved.error));
+      startSaving(() => {
+        setDraft((current) =>
+          settleTaskEdit(current ?? draft, { change, submitted, saved }),
+        );
+        if (Result.isOk(saved)) {
+          changed("tasks");
+        } else if (saved.error._tag === "SignedOutError") {
+          end(source);
+        } else if (change.type !== "name") {
+          setFailure(writeFailure(saved.error));
+        }
+      });
     });
+  };
+
+  const saveName = (text: string) => {
+    // Blur and a press on Retry can arrive before the transition renders.
+    if (!editable) {
+      return;
+    }
+    if (savingName.current) {
+      setDraft((current) => {
+        const latest = current ?? draft;
+        return latest.name.text === text
+          ? latest
+          : {
+              ...latest,
+              name: { text, issue: "unsaved" },
+            };
+      });
+      return;
+    }
+    const change = taskNameChange({ saved: draft.saved.name, text });
+    const submitted = {
+      text: change === null ? draft.saved.name : text,
+      issue: null,
+    };
+    setDraft((current) => ({ ...(current ?? draft), name: submitted }));
+    if (change !== null) {
+      savingName.current = true;
+      save(change, submitted);
+    }
   };
 
   const remove = () => {
@@ -190,79 +260,110 @@ const TaskFields = ({
   };
 
   return (
-    <View className="gap-5">
+    <View className="gap-4 pb-4">
       <RoleFailureNotice />
-      <TaskNameInput
-        // A saved or restored name starts the field afresh.
-        key={values.name}
+      <Input
+        accessibilityLabel={t("name")}
+        className="min-h-11 text-xl"
         disabled={!editable || saving}
-        name={values.name}
-        onSave={(name) => {
-          save({ type: "name", value: name });
+        multiline
+        onChangeText={(text) => {
+          setDraft((current) => ({
+            ...(current ?? draft),
+            name: { text, issue: null },
+          }));
         }}
+        onEndEditing={({ nativeEvent }) => {
+          saveName(nativeEvent.text);
+        }}
+        placeholder={placeholder.label}
+        returnKeyType="done"
+        scrollEnabled={false}
+        style={{ fontFamily: textFontFamily("title") }}
+        textAlignVertical="top"
+        unstyled
+        submitBehavior="blurAndSubmit"
+        value={draft.name.text}
       />
+      {issue !== null ? (
+        <View className="gap-2">
+          <WriteFailureNotice failure={notice} message={t("saveFailed")} />
+          {editable && notice?.kind === "failed" ? (
+            <Button
+              disabled={saving}
+              onPress={() => {
+                saveName(draft.name.text);
+              }}
+              variant="outline"
+            >
+              {t("retry")}
+            </Button>
+          ) : null}
+        </View>
+      ) : null}
       {task.readOnly === true ? (
         <Text variant="caption">{t("readOnly")}</Text>
       ) : null}
       <WriteFailureNotice failure={failure} message={t("saveFailed")} />
-      <View className="gap-2">
-        <SectionTitle title={t("statusTitle")} />
-        <View className="flex-row flex-wrap gap-2">
-          {TASK_STATUSES.map((status) => (
-            <ChoiceChip
-              disabled={!editable || saving}
-              key={status}
-              label={matter(`status.${status}`)}
-              onPress={() => {
-                if (status !== values.status) {
-                  save({ type: "status", value: status });
-                }
-              }}
-              selected={status === values.status}
-            />
-          ))}
-          {/* A status this build does not know shows as it is. */}
-          {isTaskStatus(values.status) ? null : (
-            <Text variant="caption">{values.status}</Text>
-          )}
-        </View>
-      </View>
-      <View className="gap-2">
-        <SectionTitle title={t("priorityTitle")} />
-        <View className="flex-row flex-wrap gap-2">
-          {ENTITY_PRIORITIES.map((priority) => (
-            <ChoiceChip
-              disabled={!editable || saving}
-              key={priority}
-              label={t(`priority.${priority}`)}
-              onPress={() => {
-                if (priority !== values.priority) {
-                  save({ type: "priority", value: priority });
-                }
-              }}
-              selected={
-                priority ===
-                (isEntityPriority(values.priority) ? values.priority : "none")
-              }
-            />
-          ))}
-        </View>
-      </View>
-      <TaskDue
-        disabled={!editable || saving}
-        dueDate={values.dueDate}
-        onChange={(dueDate) => {
-          if (dueDate !== values.dueDate) {
-            save({ type: "dueDate", value: dueDate });
+      <View className="bg-secondary overflow-hidden rounded-xl">
+        <TaskChoiceRow
+          disabled={!editable || saving}
+          icon={isTaskClosed(values.status) ? CircleCheckIcon : CircleIcon}
+          label={t("statusTitle")}
+          value={
+            isTaskStatus(values.status)
+              ? matter(`status.${values.status}`)
+              : values.status
           }
-        }}
-      />
-      <TaskAssignees
-        initial={task.assignees}
-        matterId={matterId}
-        source={source}
-        taskId={taskId}
-      />
+          choices={TASK_STATUSES.map((status) => ({
+            key: status,
+            label: matter(`status.${status}`),
+            selected: status === values.status,
+            choose: () => {
+              if (status !== values.status) {
+                save({ type: "status", value: status });
+              }
+            },
+          }))}
+        />
+        <Separator />
+        <TaskChoiceRow
+          disabled={!editable || saving}
+          icon={FlagIcon}
+          label={t("priorityTitle")}
+          value={
+            isEntityPriority(values.priority)
+              ? t(`priority.${values.priority}`)
+              : values.priority
+          }
+          choices={ENTITY_PRIORITIES.map((priority) => ({
+            key: priority,
+            label: t(`priority.${priority}`),
+            selected: priority === values.priority,
+            choose: () => {
+              if (priority !== values.priority) {
+                save({ type: "priority", value: priority });
+              }
+            },
+          }))}
+        />
+        <Separator />
+        <TaskDue
+          disabled={!editable || saving}
+          dueDate={values.dueDate}
+          onChange={(dueDate) => {
+            save({ type: "dueDate", value: dueDate });
+          }}
+        />
+        <Separator />
+        <TaskAssignees
+          disabled={!editable || saving}
+          initial={task.assignees}
+          matterId={matterId}
+          source={source}
+          taskId={taskId}
+        />
+      </View>
       <Subtasks
         editable={editable}
         initial={task.children}
@@ -271,11 +372,7 @@ const TaskFields = ({
       />
       <LinkedItems task={task} />
       {deletable ? (
-        <Button
-          disabled={saving}
-          onPress={remove}
-          variant="destructive-outline"
-        >
+        <Button disabled={saving} onPress={remove} variant="destructive-ghost">
           {t("delete")}
         </Button>
       ) : null}
@@ -283,38 +380,79 @@ const TaskFields = ({
   );
 };
 
-/** The task's name, saved when the field is left. */
-const TaskNameInput = ({
+const TaskChoiceRow = ({
+  choices,
   disabled,
-  name,
-  onSave,
+  icon,
+  label,
+  value,
 }: {
+  choices: readonly {
+    key: string;
+    label: string;
+    selected: boolean;
+    choose: () => void;
+  }[];
   disabled: boolean;
-  name: string;
-  onSave: (name: string) => void;
+  icon: LucideIcon;
+  label: string;
+  value: string;
 }) => {
   const t = useTranslations("tasks");
-  const placeholder = useTaskDisplayName("");
-  const [typed, setTyped] = useState(name);
-  return (
-    <Input
-      accessibilityLabel={t("name")}
-      disabled={disabled}
-      multiline
-      onChangeText={setTyped}
-      onEndEditing={() => {
-        const next = typed.trim();
-        if (next === name) {
-          setTyped(name);
-          return;
+  const ui = useUiColors();
+  const [expanded, setExpanded] = useState(false);
+  const open = () => {
+    if (Platform.OS !== "ios") {
+      setExpanded((current) => !current);
+      return;
+    }
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        title: label,
+        message: value,
+        options: [...choices.map((choice) => choice.label), t("cancel")],
+        cancelButtonIndex: choices.length,
+      },
+      (index) => {
+        if (index >= 0 && index < choices.length) {
+          choices.at(index)?.choose();
         }
-        onSave(next);
-      }}
-      placeholder={placeholder.label}
-      returnKeyType="done"
-      submitBehavior="blurAndSubmit"
-      value={typed}
-    />
+      },
+    );
+  };
+  return (
+    <>
+      <TaskFieldRow
+        disabled={disabled}
+        {...(Platform.OS === "ios" ? {} : { expanded })}
+        icon={icon}
+        label={label}
+        onPress={open}
+        value={value}
+      />
+      {expanded && !disabled ? (
+        <View className="px-3">
+          {choices.map((choice) => (
+            <Button
+              accessibilityRole="radio"
+              accessibilityState={{ checked: choice.selected }}
+              key={choice.key}
+              onPress={() => {
+                setExpanded(false);
+                choice.choose();
+              }}
+              size="row"
+              variant="ghost"
+            >
+              <Text className="flex-1">{choice.label}</Text>
+              {choice.selected ? (
+                <CheckIcon color={ui.foreground} size={18} />
+              ) : null}
+            </Button>
+          ))}
+        </View>
+      ) : null}
+    </>
   );
 };
 
@@ -335,67 +473,64 @@ const TaskDue = ({
   const format = useFormatter();
   const timeZone = useTimeZone() ?? "UTC";
   const today = dayAt(epochMilliseconds(), timeZone);
-  const shown = dueChoiceOf(dueDate, today);
-  // The calendar opens on the task's own day, or tomorrow for an undated one.
   const [picking, setPicking] = useState(false);
-  const pickedOn = dueDate ?? today.add({ days: 1 }).toString();
-
+  const control = taskDueControl({
+    disabled,
+    dueDate,
+    onChange,
+    picking,
+    platform: Platform.OS,
+    setPicking,
+    today,
+  });
+  const { shown } = control;
+  const value =
+    shown === "pick" && dueDate !== null
+      ? format.dateTime(pickerDate(dueDate, { timeZone, plainTime: "12:00" }), {
+          day: "numeric",
+          month: "short",
+          timeZone,
+          weekday: "short",
+        })
+      : t(`dueChoice.${shown}`);
+  const row = { icon: CalendarIcon, label: t("dueTitle"), value, disabled };
+  if (control.type === "menu") {
+    return (
+      <TaskChoiceRow
+        {...row}
+        choices={control.choices.map((choice) => ({
+          ...choice,
+          label: t(`dueChoice.${choice.key}`),
+        }))}
+      />
+    );
+  }
   return (
-    <View className="gap-2">
-      <SectionTitle title={t("dueTitle")} />
-      <View className="flex-row flex-wrap gap-2">
-        {DUE_CHOICES.map((choice) => (
-          <ChoiceChip
-            disabled={disabled}
-            key={choice.key}
-            label={t(`dueChoice.${choice.key}`)}
-            onPress={() => {
-              setPicking(false);
-              onChange(
-                chosenDueDate({ days: choice.days, picked: null }, today),
-              );
-            }}
-            selected={!picking && shown === choice.key}
-          />
-        ))}
-        {Platform.OS === "web" ? null : (
-          <ChoiceChip
-            disabled={disabled}
-            label={
-              shown === "pick" && dueDate !== null
-                ? format.dateTime(
-                    pickerDate(dueDate, { timeZone, plainTime: "12:00" }),
-                    {
-                      day: "numeric",
-                      month: "short",
-                      timeZone,
-                      weekday: "short",
-                    },
-                  )
-                : t("dueChoice.pick")
-            }
-            onPress={() => {
-              setPicking((open) => !open);
-            }}
-            selected={picking || shown === "pick"}
-          />
-        )}
-      </View>
-      {picking && !disabled ? (
-        <DueDatePicker
-          day={pickedOn}
-          // A task already overdue keeps its day pickable.
-          earliest={
-            dueDate !== null && dueDate < today.toString()
-              ? dueDate
-              : today.toString()
-          }
-          onChange={(day) => {
-            setPicking(false);
-            onChange(day);
-          }}
-        />
-      ) : null}
+    <View>
+      <TaskFieldRow
+        {...row}
+        expanded={control.calendar !== null}
+        onPress={control.onPress}
+      />
+      {control.calendar === null ? null : (
+        <>
+          <DueDatePicker {...control.calendar} />
+          {control.shortcuts.length === 0 ? null : (
+            <View className="flex-row flex-wrap justify-evenly px-2 pb-2">
+              {control.shortcuts.map((choice) => (
+                <Button
+                  key={choice.key}
+                  onPress={choice.choose}
+                  size="touch"
+                  variant="ghost"
+                >
+                  {t(`dueChoice.${choice.key}`)}
+                </Button>
+              ))}
+            </View>
+          )}
+        </>
+      )}
     </View>
   );
 };
@@ -468,7 +603,7 @@ const Subtasks = ({
         {initial.map((child, index) => {
           const done = isTaskClosed(statuses.get(child.id) ?? TASK_STATUS.OPEN);
           return (
-            <Button
+            <PickerRow
               accessibilityRole="checkbox"
               accessibilityState={{ checked: done }}
               disabled={!editable || saving}
@@ -476,27 +611,20 @@ const Subtasks = ({
               onPress={() => {
                 toggle(child.id);
               }}
-              size="row"
-              variant="ghost"
+              last={index === initial.length - 1}
             >
-              <View
-                className={`flex-1 flex-row items-center gap-3 ${
-                  index === 0 ? "" : "border-border border-t"
-                }`}
-              >
-                {done ? (
-                  <CircleCheckIcon color={ui.successForeground} size={18} />
-                ) : (
-                  <CircleIcon color={ui.mutedForeground} size={18} />
-                )}
-                <TaskName
-                  className="flex-1"
-                  name={child.name}
-                  numberOfLines={2}
-                  variant="rowTitle"
-                />
-              </View>
-            </Button>
+              {done ? (
+                <CircleCheckIcon color={ui.successForeground} size={18} />
+              ) : (
+                <CircleIcon color={ui.mutedForeground} size={18} />
+              )}
+              <TaskName
+                className="flex-1"
+                name={child.name}
+                numberOfLines={2}
+                variant="rowTitle"
+              />
+            </PickerRow>
           );
         })}
       </View>

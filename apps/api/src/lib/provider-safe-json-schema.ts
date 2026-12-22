@@ -614,6 +614,18 @@ const mergeJsonSchemaKeyword = ({
   }
 
   const existing = Object.hasOwn(target, key) ? target[key] : undefined;
+  // Descriptions annotate a constraint. Different wording on a parent
+  // and a union branch must never discard the branch's type or pattern.
+  if (
+    key === "description" &&
+    typeof existing === "string" &&
+    typeof value === "string"
+  ) {
+    if (existing !== value) {
+      target["description"] = `${existing}\n${value}`;
+    }
+    return true;
+  }
   if (existing === undefined) {
     Object.defineProperty(target, key, {
       value,

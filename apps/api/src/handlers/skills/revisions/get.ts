@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import { agentSkillRevisions } from "@/api/db/schema";
 import { toAgentSkillRevisionResponse } from "@/api/handlers/skills/response";
 import { loadVisibleSkill } from "@/api/lib/agent-skills/access";
@@ -38,11 +38,14 @@ const getSkillRevision = createSafeRootHandler(
   config,
   async function* ({ params, safeDb, session }) {
     const revision = yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        await loadVisibleSkill(tx, {
+      resultTx(safeDb, async (tx) => {
+        const skill = await loadVisibleSkill(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
+        if (skill.isErr()) {
+          return Result.err(skill.error);
+        }
 
         const rows = await tx
           .select({
@@ -70,13 +73,15 @@ const getSkillRevision = createSafeRootHandler(
 
         const row = rows.at(0);
         if (!row) {
-          throw new HandlerError({
-            status: 404,
-            message: "Revision not found",
-          });
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              message: "Revision not found",
+            }),
+          );
         }
 
-        return row;
+        return Result.ok(row);
       }),
     );
 

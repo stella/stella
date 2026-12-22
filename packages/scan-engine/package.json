@@ -1,6 +1,6 @@
 {
   "name": "@stll/scan-engine",
-  "version": "0.1.7",
+  "version": "0.1.9",
   "description": "Document scan cleanup engine (Rust, WebAssembly): deskew, content crop and binarization off the main thread, plus a per-page review state machine",
   "keywords": [
     "binarization",
@@ -39,11 +39,11 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist target .cache .turbo node_modules",
-    "build": "bun --bun tsdown",
+    "build": "rm -rf dist && bun scripts/build.ts",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun run test:bun && bash ../../scripts/cargo-test.sh",
     "test:bun": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/scan-engine",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/scan-engine",
     "format:rust": "cargo fmt",
@@ -60,7 +60,6 @@
   },
   "devDependencies": {
     "@stll/typescript-config": "workspace:*",
-    "bun-types": "catalog:",
-    "tsdown": "catalog:"
+    "bun-types": "catalog:"
   }
 }

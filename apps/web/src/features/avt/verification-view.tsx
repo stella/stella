@@ -459,7 +459,7 @@ export const VerificationView = ({
               contested={contested}
               factsById={claimFactsById(run, selectedClaim)}
               key={selectedClaim.id}
-              onReviewEvent={(event) => recordEvent(selectedClaim.id, event)}
+              onReviewEvent={recordEvent(selectedClaim.id)}
               recheckRun={bulkRecheck.forClaim(selectedClaim.id)}
               run={run}
               workspaceId={workspaceId}

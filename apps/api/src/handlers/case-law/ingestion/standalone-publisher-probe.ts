@@ -3,7 +3,6 @@ import { eq } from "drizzle-orm";
 
 import { ingestionStopKindOf } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
-import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -31,7 +30,7 @@ export const runStandalonePublisherProbe = async <T>({
   const [
     { caseLawSources },
     { withCaseLawSourceIngestionLease },
-    { extendPublisherRefusalHold, publisherRefusalHoldUntil },
+    { extendPublisherRefusalHold, settlePublisherRefusalHold },
   ] = await Promise.all([
     import("@/api/db/schema"),
     import("@/api/lib/legal-search/case-law-source-ingestion-lease"),
@@ -77,10 +76,7 @@ export const runStandalonePublisherProbe = async <T>({
           }),
         );
       }
-      const heldUntil = publisherRefusalHoldUntil(
-        lease.source.config,
-        Temporal.Now.instant().epochMilliseconds,
-      );
+      const heldUntil = lease.publisherHeldUntilMs;
       if (heldUntil !== undefined) {
         return Result.err(
           new StandalonePublisherProbeDeferred({
@@ -106,12 +102,14 @@ export const runStandalonePublisherProbe = async <T>({
           error,
           lease,
           minimumHoldMs,
-          nowMs: Temporal.Now.instant().epochMilliseconds,
           scopedDb: db,
         });
       }
       // Only a completed remote effect renews the lease on return.
       if (answer.isOk()) {
+        if (!(answer.value instanceof Err)) {
+          await settlePublisherRefusalHold({ lease, scopedDb: db });
+        }
         await lease.beforeDatabaseMark();
       }
       return answer;

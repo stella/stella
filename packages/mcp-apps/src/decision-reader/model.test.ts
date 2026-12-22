@@ -80,6 +80,19 @@ const accept = (state: ReaderPager, next: ReaderPage) => {
 };
 
 describe("MCP decision reader paging", () => {
+  test("the opening credit survives every block page without being repeated", () => {
+    const sourceAttribution = {
+      publisher: "Archiv",
+      licence: null,
+      adaptation: { type: "unmodified" },
+    } as const;
+    const first = accept(
+      createReaderPager({ ...metadata, sourceAttribution }),
+      page({ items: [paragraph(1)], nextCursor: "second" }),
+    );
+    const last = accept(first, page({ items: [paragraph(2)] }));
+    expect(last.metadata.sourceAttribution).toEqual(sourceAttribution);
+  });
   test("reader pages retain a single disclosure per further edition", () => {
     const primary = accept(
       createReaderPager(metadata),

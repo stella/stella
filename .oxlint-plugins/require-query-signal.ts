@@ -54,12 +54,7 @@
 // race (e.g. a one-shot dev-only probe) or the signal already reaches the
 // call through an opaque context identifier instead of a destructure.
 
-import {
-  eslintCompatPlugin,
-  type ESTree,
-  type Ranged,
-  type Variable,
-} from "@oxlint/plugins";
+import type { ESTree, Plugin, Ranged, Variable } from "@oxlint/plugins";
 
 import { resolveApiClientReceiverRoot } from "./api-client-chain.ts";
 import {
@@ -310,7 +305,7 @@ const callThreadsSignal = ({
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-query-signal" },
   rules: {
     "require-query-signal": {
@@ -475,4 +470,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

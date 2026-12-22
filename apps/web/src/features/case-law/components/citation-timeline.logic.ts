@@ -1,3 +1,5 @@
+import { maxOf } from "@stll/collections";
+
 import {
   CITATION_TREATMENT_ORDER,
   totalCitations,
@@ -146,7 +148,7 @@ export const citationTimelineColumns = ({
 /** The busiest year in view, and never zero: the bars scale against it. */
 export const citationTimelinePeak = (
   columns: readonly TimelineColumn[],
-): number => Math.max(1, ...columns.map((column) => column.total));
+): number => maxOf([1, ...columns.map((column) => column.total)]);
 
 /** The busiest year, for the one count the chart labels directly. */
 export const peakTimelineColumn = (

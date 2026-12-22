@@ -56,7 +56,6 @@ export const COORDINATION_SCOPES = {
   "mcp-gateway-ratelimit": { expiry: "ttl", identities: ["api"] },
   "action-admission": { expiry: "ttl", identities: ["api"] },
   "mcp-read-fence": { expiry: "ttl", identities: ["api"] },
-  "public-read-continuation": { expiry: "ttl", identities: ["api"] },
   "feedback-intake": { expiry: "ttl", identities: ["api"] },
   "sign-in-code-delivery": { expiry: "ttl", identities: ["api"] },
   // A sealed file delivery grant, under the hash of its link's token; the
@@ -66,6 +65,7 @@ export const COORDINATION_SCOPES = {
   // keeps under this scope is its Redlock key, whose lockTimeout supplies its
   // TTL.
   [FOLIO_COLLAB_REDIS_SCOPE]: { expiry: "ttl", identities: ["collaboration"] },
+  "access-observation": { expiry: "ttl", identities: ["api"] },
   "security-canary": { expiry: "ttl", identities: ["api"] },
   // Written by the document-processing worker; the API reads it to report
   // whether OCR is available.

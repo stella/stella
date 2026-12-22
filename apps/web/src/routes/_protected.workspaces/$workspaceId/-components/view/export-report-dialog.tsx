@@ -583,7 +583,7 @@ const CustomizeReportTemplateButton = ({
       type="button"
       variant="ghost"
     >
-      {t("workspaces.views.reportExport.customize")}
+      {t("common.customize")}
     </Button>
   );
 };

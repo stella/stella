@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // getInitials and getDisplayName have one canonical implementation under the
 // web lib directory. A workspace component redeclared both names with
 // different token selection and fallback behavior, and another component
@@ -57,7 +57,7 @@ const isModuleLevel = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-shadowed-user-name-helpers" },
   rules: {
     "no-shadowed-user-name-helpers": {
@@ -110,4 +110,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

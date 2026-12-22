@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import type {
   BUSINESS_REGISTRY_SEARCH_CAPABILITIES,
   BusinessRegistryLookupDetail,
@@ -166,6 +167,7 @@ import {
   ViesValidationError,
 } from "@stll/business-registries/vies";
 import { PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-gates";
+import { pushEach } from "@stll/collections";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import type { CountryCode } from "@stll/country-codes";
 import { classifyFailure } from "@stll/errors";
@@ -362,7 +364,7 @@ export type RegistryLookupResponse =
 
 /** Agent-facing wording of the lookup `detail` input, shared by every tool. */
 export const LOOKUP_DETAIL_DESCRIPTION =
-  "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator.";
+  "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, us-fdic history, regulator.";
 
 const RPO_REGISTRY_GUIDANCE = "Use rpo for ordinary Slovak company lookups.";
 const ORSR_REGISTRY_GUIDANCE =
@@ -389,26 +391,70 @@ export const describeRegistrySelection = (
     .filter(Boolean)
     .join(" ");
 
+/**
+ * A surface's own names for the inputs an ORSR selection refusal points at:
+ * the identifier, and what asks for the full record (`detail`, or a template
+ * preview's `purpose`). Typed against the surface's input so a name it does
+ * not declare does not compile.
+ */
+export type RegistrySelectionFields<TInput> = {
+  query: keyof TInput & string;
+  detail: keyof TInput & string;
+};
+
+type RegistryLookupSelection = {
+  registry: BusinessRegistrySlug;
+  detail: BusinessRegistryLookupDetail | undefined;
+  query: string | undefined;
+  purpose?: "commercial-register-extract" | undefined;
+  fields: { query: string; detail: string };
+};
+
 /** An ordinary Slovak lookup must use RPO. A current ORSR extract needs its own request. */
-export const validateRegistryLookupSelection = (
-  registry: BusinessRegistrySlug,
-  detail: BusinessRegistryLookupDetail | undefined,
-  query: string | undefined,
-  purpose?: "commercial-register-extract",
-): HandlerError | undefined =>
-  registry === "orsr" &&
-  ((detail !== "full" && purpose !== "commercial-register-extract") ||
-    !validateOrsrIco(normalizeOrsrIco(query ?? "")))
-    ? new HandlerError({
+export const validateRegistryLookupSelection = ({
+  registry,
+  detail,
+  query,
+  purpose,
+  fields,
+}: RegistryLookupSelection): HandlerError | undefined => {
+  if (registry !== "orsr") {
+    return undefined;
+  }
+  const message =
+    purpose === "commercial-register-extract"
+      ? "ORSR requires a valid Slovak IČO"
+      : "ORSR requires a Slovak IČO and full detail";
+  const issues = [
+    ...(detail !== "full" && purpose !== "commercial-register-extract"
+      ? [
+          {
+            path: fields.detail,
+            message,
+            reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+          },
+        ]
+      : []),
+    ...(validateOrsrIco(normalizeOrsrIco(query ?? ""))
+      ? []
+      : [
+          {
+            path: fields.query,
+            message,
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+          },
+        ]),
+  ];
+  return issues.length === 0
+    ? undefined
+    : new HandlerError({
         status: 400,
         code: "validation_error",
-        message:
-          purpose === "commercial-register-extract"
-            ? "ORSR requires a valid Slovak IČO"
-            : "ORSR requires a Slovak IČO and full detail",
+        message,
         hint: SLOVAK_REGISTRY_GUIDANCE,
-      })
-    : undefined;
+        issues,
+      });
+};
 
 type RegistryLookupOptions = {
   observer: RegistryRequestObservation;
@@ -1308,7 +1354,7 @@ const readCompaniesHouseSection = async <T>({
       }
     }
     total = parsed.total;
-    items.push(...parsed.items);
+    pushEach(items, parsed.items);
     if (items.length === total) {
       return total === 0
         ? { status: "not-registered", sourceUrl }

@@ -15,7 +15,7 @@
 // Detection is single-file: a mark built in another component and passed in
 // as children goes unreported.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import type { AstNode } from "./utils.ts";
@@ -60,7 +60,7 @@ const localNamesOf = (
   return names;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -117,4 +117,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

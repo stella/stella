@@ -1,3 +1,4 @@
+import { maxOf } from "@stll/collections";
 /** A VAT rate in force from `validFrom` until `validTo` (exclusive), as ISO dates. */
 export type VatRatePeriod = {
   validFrom: string;
@@ -21,5 +22,5 @@ export const standardVatRateOn = (
         (period.validTo === null || period.validTo > date),
     )
     .map((period) => period.rateBps);
-  return rates.length === 0 ? null : Math.max(...rates);
+  return rates.length === 0 ? null : maxOf(rates);
 };

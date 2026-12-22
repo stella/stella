@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { filenameForContext, isStringLiteral } from "./utils.ts";
 
@@ -21,7 +21,7 @@ const VIEWER_HEADER_OWNERS = [
 
 const VIEWER_HEADER = /^cloudfront-viewer-/iu;
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-cloudfront-viewer-header" },
   rules: {
     "no-raw-cloudfront-viewer-header": {
@@ -57,4 +57,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

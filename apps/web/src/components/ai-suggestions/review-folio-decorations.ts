@@ -98,14 +98,10 @@ const resolveBlockReplacement = ({
 };
 
 const resolveTextualSuggestion = (
-  item: ReviewSuggestion,
+  item: Pick<ReviewSuggestion, "snapshot" | "preview">,
+  operation: NonNullable<ReviewSuggestion["pendingOperation"]>,
   doc: ProseMirrorNode,
 ): TextualSuggestion | null => {
-  const operation = item.pendingOperation;
-  if (operation === null) {
-    return null;
-  }
-
   switch (operation.type) {
     case "replaceInBlock": {
       const range = resolvePassageRange({
@@ -221,20 +217,35 @@ export const buildFolioReviewDecorations = (
     if (item.status !== "pending") {
       return [];
     }
-    const textual = resolveTextualSuggestion(item, doc);
-    if (textual === null) {
-      return [];
-    }
-    return [
-      {
+    const decorations: AISuggestion[] = [];
+    const operations = item.reviewBatch ?? [item.pendingOperation];
+    for (const [index, operation] of operations.entries()) {
+      const preview = item.reviewBatch
+        ? item.reviewPreviews?.at(index)
+        : item.preview;
+      if (!operation || !preview) {
+        return [];
+      }
+      const textual = resolveTextualSuggestion(
+        { preview, snapshot: item.snapshot },
+        operation,
+        doc,
+      );
+      // Do not suggest a subset inline when the reviewer decides the entire batch.
+      if (textual === null) {
+        return [];
+      }
+      decorations.push({
         ...textual,
-        id: item.id,
+        // Focus the first range by row id. Folio keys the other ranges separately.
+        id: index === 0 ? item.id : `${item.id}:${operation.id}`,
         rationale: item.comment ?? item.summary,
         severity: severityForFolio(item.severity),
         status: "pending",
         topic: item.area,
-      },
-    ];
+      });
+    }
+    return decorations;
   });
 
 type ResolveFolioReviewFocusIdOptions = {

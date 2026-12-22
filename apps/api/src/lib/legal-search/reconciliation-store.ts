@@ -46,6 +46,7 @@ import { UNAVAILABLE_CYCLES_BEFORE_MARKING } from "@stll/case-law-ingestion-core
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { DAY_IN_MS } from "@stll/time";
 
+import { allOf } from "@/api/db/predicates";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   caseLawReconciliationItems,
@@ -2019,7 +2020,7 @@ export const listReconciliationItems = async (
         })
         .from(caseLawReconciliationItems)
         .where(
-          and(
+          allOf([
             eq(caseLawReconciliationItems.sourceId, sourceId),
             ...(slice === undefined
               ? []
@@ -2027,7 +2028,7 @@ export const listReconciliationItems = async (
             ...(after === undefined
               ? []
               : [gt(caseLawReconciliationItems.identityKey, after)]),
-          ),
+          ]),
         )
         .orderBy(caseLawReconciliationItems.identityKey)
         .limit(limit),
@@ -2062,7 +2063,7 @@ export const resetTerminalReconciliationItems = async (
       .select({ id: caseLawReconciliationItems.id })
       .from(caseLawReconciliationItems)
       .where(
-        and(
+        allOf([
           eq(caseLawReconciliationItems.sourceId, sourceId),
           eq(
             caseLawReconciliationItems.status,
@@ -2071,7 +2072,7 @@ export const resetTerminalReconciliationItems = async (
           ...(slice === undefined
             ? []
             : [eq(caseLawReconciliationItems.slice, slice)]),
-        ),
+        ]),
       )
       .orderBy(caseLawReconciliationItems.firstSeenAt)
       .limit(limit);

@@ -1,6 +1,11 @@
+import { useRef, useState } from "react";
+
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+
+import { createSerializedSaver } from "@/components/inspector/skill-history/serialized-save";
 import { toAPIError, type ToAPIErrorProps } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -13,7 +18,7 @@ type ClausePersistResponse = {
 };
 
 type UseClauseFieldSaveOptions = {
-  /** Current persisted value; a save that matches it is skipped. */
+  /** Current server value. DetailContent remounts for each clause. */
   value: string | null;
   /**
    * Persists the normalized value and returns the API client response. The typed
@@ -22,53 +27,50 @@ type UseClauseFieldSaveOptions = {
    */
   persist: (next: string | null) => Promise<ClausePersistResponse>;
   onRefresh: () => void;
-  /** Optional failure side effect, e.g. reverting the local draft. */
-  onError?: () => void;
 };
 
-/**
- * Shared autosave sequence for inline clause metadata fields: trim (sending
- * `null` when empty), skip when unchanged, persist, surface a localized error
- * toast (with an optional revert), and refresh on success. Returns the save
- * callback; pass it the raw draft text.
- */
+/** Each field serializes its own blur and debounced writes. A later input
+ * can undo an in-flight write even when it matches the last query result. */
 export const useClauseFieldSave = ({
   value,
   persist,
   onRefresh,
-  onError,
 }: UseClauseFieldSaveOptions) => {
   const t = useTranslations();
+  const acknowledged = useRef<string | null | undefined>(value);
+  // A fresh server delivery supersedes our prior acknowledgement, even
+  // when another writer restores an earlier value.
+  useExternalSyncEffect(() => {
+    acknowledged.current = value;
+  }, [value]);
 
-  // Single funnel for both failure channels: a thrown `persist` (network
-  // failure) and an `.error` API response both revert the draft and show
-  // the same localized toast.
-  const fail = (error: unknown, description: string) => {
-    onError?.();
-    notifyUserError(error, t("clauses.saveFailed"), { description });
-  };
-
-  return async (rawText: string) => {
-    const next = rawText.trim() || null;
-    if (next === (value ?? null)) {
+  const write = useLatestCallback(async (_key: string, next: string | null) => {
+    if (next === acknowledged.current) {
       return;
     }
 
+    // A lost response leaves the server value unknown. Keep the local text
+    // and send the next intent even when it restores the original value.
+    acknowledged.current = undefined;
     const result = await Result.tryPromise(async () => await persist(next));
     if (Result.isError(result)) {
-      fail(result.error, t("common.unexpectedError"));
+      notifyUserError(result.error, t("clauses.saveFailed"), {
+        description: t("common.unexpectedError"),
+      });
+      return;
+    }
+    const { error } = result.value;
+    if (error) {
+      notifyUserError(toAPIError(error), t("clauses.saveFailed"), {
+        description: userErrorMessage(error, t("common.unexpectedError")),
+      });
       return;
     }
 
-    const response = result.value;
-    if (response.error) {
-      fail(
-        toAPIError(response.error),
-        userErrorMessage(response.error, t("common.unexpectedError")),
-      );
-      return;
-    }
-
+    acknowledged.current = next;
     onRefresh();
-  };
+  });
+
+  const [enqueue] = useState(() => createSerializedSaver(write));
+  return (rawText: string) => enqueue("field", rawText.trim() || null);
 };

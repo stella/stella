@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // The find shortcut has exactly one listener in apps/web: the registry in
 // `@/lib/find-owner` resolves the owning surface and calls it back. Two panes
 // once matched Cmd/Ctrl+F themselves, drifted apart from the remappable
@@ -62,7 +62,7 @@ const isFindKeyComparison = (left: unknown, right: unknown): boolean =>
   FIND_KEY_LITERALS.has(right.value) &&
   isKeyRead(left);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-ad-hoc-find-shortcut" },
   rules: {
     "no-ad-hoc-find-shortcut": {
@@ -107,4 +107,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

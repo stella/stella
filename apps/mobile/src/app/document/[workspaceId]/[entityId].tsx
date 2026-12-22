@@ -28,7 +28,10 @@ import {
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
-import DocumentView from "@/components/document-viewer/document-view.dom";
+import { DocumentView } from "@/components/document-viewer/document-view";
+import type { DocumentMode } from "@/components/document-viewer/edit-transfer";
+import { useDocumentFind } from "@/components/document-viewer/find-bar";
+import { DeliveredReader } from "@/components/document-viewer/read-only-pages";
 import { FIT_ZOOM, pageAppearance } from "@/components/document-viewer/zoom";
 import type { ViewerAppearance } from "@/components/document-viewer/zoom";
 import { EInvoiceDetails } from "@/components/e-invoice-details";
@@ -41,10 +44,15 @@ import {
   FilePartRow,
 } from "@/components/file-part-list";
 import { LegalFilePreviewText } from "@/components/legal-file-preview-text";
+import { LinkedScreenHeader } from "@/components/linked-screen-header";
 import { MailboxMessages } from "@/components/mailbox-messages";
 import { LucideGlyphs } from "@/components/ui/lucide-glyphs";
 import { UnscannedContentNotice } from "@/components/unscanned-content-notice";
-import { useDocumentEditing } from "@/components/use-document-editing";
+import {
+  type EditingPhase,
+  type SaveState,
+  useDocumentEditing,
+} from "@/components/use-document-editing";
 import { useOpenDeliveredFile } from "@/components/use-open-delivered-file";
 import {
   viewerBarClearance,
@@ -54,12 +62,14 @@ import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import {
   canOpenFiles,
+  canPreviewFiles,
   discardOpenedFile,
   downloadDocument,
   previewOpenedFile,
   readOpenedFile,
 } from "@/native/document-files";
 import type { OpenedFile } from "@/native/document-files";
+import { readPdfEngine } from "@/native/pdf-engine";
 import {
   isOffline,
   readDocumentEmailPart,
@@ -135,11 +145,14 @@ const openDocument = async ({
   ) {
     return { status: "legalPreview", file: file.value };
   }
-  if (!canOpenFiles()) {
-    // An older iPhone build gains the viewer by updating; Android has none.
+  if (
+    !canOpenFiles() ||
+    (file.value.viewer === "quick-look" && !canPreviewFiles())
+  ) {
     return {
       status: "failed",
-      failure: Platform.OS === "android" ? "android" : "unsupported",
+      failure:
+        canOpenFiles() && Platform.OS === "android" ? "android" : "unsupported",
     };
   }
   const opened = await downloadDocument(file.value.url, file.value.fileName);
@@ -164,7 +177,7 @@ const UNANSWERED = new Promise<never>(() => {
 
 /**
  * One document of a matter, opened from its row. A Word document is laid out
- * by folio, a PDF drawn by pdf.js, and a data box export shown as source
+ * by folio, a PDF drawn by Darkline, and a data box export shown as source
  * text. Other files open in Quick Look. Downloaded files are temporary.
  */
 const DocumentScreen = () => {
@@ -173,17 +186,54 @@ const DocumentScreen = () => {
     entityId: string;
     name?: string;
   }>();
+  // A late viewer callback must never target another document or sign-in.
+  const { state } = useSession();
+  const signInId =
+    state.status === "signed-in" ? state.source.session()?.signInId : null;
   const [attempt, setAttempt] = useState(0);
   return (
     <OpenedDocument
       entityId={entityId}
-      key={attempt}
+      key={JSON.stringify([workspaceId, entityId, signInId, attempt])}
       name={name}
       onRetry={() => {
         setAttempt((count) => count + 1);
       }}
       workspaceId={workspaceId}
     />
+  );
+};
+
+const DocumentPreviewFallback = ({
+  fileName,
+  unrendered,
+  onPreview,
+  onRetry,
+}: {
+  fileName: string;
+  unrendered: boolean;
+  onPreview: () => void;
+  onRetry: () => void;
+}) => {
+  const t = useTranslations("document");
+  return (
+    <View style={screenStyles.content}>
+      <EmptyCard
+        description={unrendered ? t("unrendered") : t("previewDescription")}
+        title={fileName}
+      >
+        {unrendered ? null : (
+          <Button className="mt-4" onPress={onPreview} variant="outline">
+            {t("preview")}
+          </Button>
+        )}
+        {unrendered ? (
+          <Button className="mt-2" onPress={onRetry}>
+            {t("retry")}
+          </Button>
+        ) : null}
+      </EmptyCard>
+    </View>
   );
 };
 
@@ -208,6 +258,7 @@ const OpenedDocument = ({
   const [phase, setPhase] = useState<Phase>({ status: "opening" });
   const [ready, setReady] = useState(false);
   const insets = useSafeAreaInsets();
+  const search = useDocumentFind();
   const [zoom, setZoom] = useState(FIT_ZOOM);
   const [appearance, setAppearance] = useState<ViewerAppearance>("system");
   // The viewer's web view may still ask for bytes, or be answered, after this
@@ -228,7 +279,16 @@ const OpenedDocument = ({
     let current = true;
     let opened: OpenedFile | null = null;
     const open = async () => {
-      const next = await openDocument({ source, workspaceId, entityId });
+      const result = await Result.tryPromise(
+        async () => await openDocument({ source, workspaceId, entityId }),
+      );
+      if (result.isErr()) {
+        if (current) {
+          setPhase({ status: "failed", failure: "failed" });
+        }
+        return;
+      }
+      const next = result.value;
       if (next.status === "open") {
         opened = next.opened;
       }
@@ -268,8 +328,7 @@ const OpenedDocument = ({
     }
   }, [quickLook, preview]);
 
-  // A Word document is editable from the start; the first tap into its
-  // text opens it for editing.
+  const [editMode, setEditMode] = useState<"editing" | "suggesting">("editing");
   const editableProperty =
     phase.status === "open" && phase.file.viewer === "docx"
       ? phase.file.propertyId
@@ -288,6 +347,20 @@ const OpenedDocument = ({
     // The edit is the document's new version: open it afresh.
     onFinished: onRetry,
   });
+  const mode = editing.canEdit ? editMode : "viewing";
+  const chooseMode = (next: DocumentMode) => {
+    if (!mounted.current || next === mode) {
+      return;
+    }
+    if (next === "viewing") {
+      editing.requestFinish();
+      return;
+    }
+    setEditMode(next);
+    if (mode === "viewing") {
+      editing.requestEdit();
+    }
+  };
   const editingFile =
     editing.phase.status === "editing" || editing.phase.status === "finishing"
       ? editing.phase.file
@@ -303,6 +376,11 @@ const OpenedDocument = ({
       ? phase.file.unscannedContent
       : [];
 
+  const searchable =
+    ready &&
+    phase.status === "open" &&
+    !phase.unrendered &&
+    phase.file.viewer !== "quick-look";
   const body = (() => {
     if (source === null || phase.status === "opening") {
       return <Loader style={styles.center} />;
@@ -342,35 +420,28 @@ const OpenedDocument = ({
     const opened = editingFile ?? phase.opened;
     if (file.viewer === "quick-look" || phase.unrendered) {
       return (
-        <View style={screenStyles.content}>
-          <EmptyCard
-            description={
-              phase.unrendered ? t("unrendered") : t("previewDescription")
-            }
-            title={file.fileName}
-          >
-            <Button
-              className="mt-4"
-              onPress={() => {
-                void showPreview(opened);
-              }}
-              variant="outline"
-            >
-              {t("preview")}
-            </Button>
-          </EmptyCard>
-        </View>
+        <DocumentPreviewFallback
+          fileName={file.fileName}
+          unrendered={phase.unrendered}
+          onRetry={onRetry}
+          onPreview={() => {
+            void showPreview(opened);
+          }}
+        />
       );
     }
     return (
       <View style={screenStyles.screen}>
         <DocumentView
+          find={search.find}
+          onFound={search.onFound}
           appearance={pageAppearance(
             appearance,
             scheme === "dark" ? "dark" : "light",
           )}
           dom={{ style: { flex: 1 } }}
-          editable={editing.canEdit}
+          mode={mode}
+          readEngine={readPdfEngine}
           // A new file, or a reload that drops what was typed, remounts it.
           fileName={file.fileName}
           key={`${opened.uri}#${String(editing.revision)}`}
@@ -378,16 +449,21 @@ const OpenedDocument = ({
           locale={locale}
           onFailed={() => {
             if (mounted.current) {
+              if (file.viewer === "docx") {
+                editing.viewerFailed();
+              }
               setPhase({ ...phase, unrendered: true });
             }
           }}
-          onEditRequest={() => {
+          onEditDirty={(generation) => {
             if (mounted.current) {
-              editing.requestEdit();
+              editing.editDirty(generation);
             }
           }}
-          onEditSaved={async (size: number | null, final: boolean) =>
-            mounted.current ? await editing.editSaved(size, final) : false
+          onEditSaved={async (receipt, final, generation) =>
+            mounted.current
+              ? await editing.editSaved(receipt, final, generation)
+              : false
           }
           onReady={() => {
             if (mounted.current) {
@@ -411,6 +487,12 @@ const OpenedDocument = ({
         />
         {ready ? (
           <ViewerControls
+            modePicker={
+              editableProperty !== null &&
+              (editing.phase.status === "viewing" || editing.canEdit)
+                ? { mode, select: chooseMode }
+                : undefined
+            }
             appearance={appearance}
             onAppearance={setAppearance}
             onZoom={setZoom}
@@ -419,11 +501,7 @@ const OpenedDocument = ({
         ) : (
           <View
             pointerEvents="none"
-            style={[
-              StyleSheet.absoluteFill,
-              styles.center,
-              { backgroundColor: colors.background },
-            ]}
+            style={[StyleSheet.absoluteFill, styles.center]}
           >
             <Loader />
           </View>
@@ -434,35 +512,41 @@ const OpenedDocument = ({
 
   return (
     <View style={[screenStyles.screen, { backgroundColor: colors.background }]}>
+      <LinkedScreenHeader title={title} fallback="/matters" />
       <Stack.Screen
         options={{
-          headerRight: () =>
-            editing.phase.status === "viewing" ? (
-              <Button
-                accessibilityLabel={t("details")}
-                hitSlop={8}
-                onPress={() => {
-                  router.push({
-                    pathname: "/matter/[workspaceId]/[entityId]",
-                    params: { workspaceId, entityId },
-                  });
-                }}
-                size="icon-sm"
-                variant="ghost"
-              >
-                <LucideGlyphs color={colors.text} name="info" size={22} />
-              </Button>
-            ) : (
-              <EditingStatus
-                onDone={editing.requestFinish}
-                phase={editing.phase.status}
-                saveState={editing.saveState}
-              />
-            ),
+          headerRight: () => (
+            <View className="flex-row items-center gap-2">
+              {searchable ? search.button : null}
+              {editing.phase.status === "viewing" ? (
+                <Button
+                  accessibilityLabel={t("details")}
+                  hitSlop={8}
+                  onPress={() => {
+                    router.push({
+                      pathname: "/matter/[workspaceId]/[entityId]",
+                      params: { workspaceId, entityId },
+                    });
+                  }}
+                  size="icon-sm"
+                  variant="ghost"
+                >
+                  <LucideGlyphs color={colors.text} name="info" size={22} />
+                </Button>
+              ) : (
+                <EditingStatus
+                  onDone={editing.requestFinish}
+                  phase={editing.phase.status}
+                  saveState={editing.saveState}
+                />
+              )}
+            </View>
+          ),
           title,
         }}
       />
       <UnscannedContentNotice reasons={unscannedContent} />
+      {searchable ? search.bar : null}
       {body}
     </View>
   );
@@ -589,28 +673,22 @@ const SignaturePreviewBody = ({
   );
 };
 
-const LegalFilePreview = ({
-  file,
-  onRetry,
-  showPreview,
+const useDocumentParts = ({
   source,
   workspaceId,
+  fieldId,
+  showPreview,
 }: {
-  file: LegalDocumentFile;
-  onRetry: () => void;
-  showPreview: (file: OpenedFile) => Promise<void>;
   source: AccessTokenSource;
   workspaceId: string;
+  fieldId: string;
+  showPreview: (file: OpenedFile) => Promise<void>;
 }) => {
-  const t = useTranslations("document");
-  const common = useTranslations("common");
-  const signedFile = useTranslations("signedFile");
-  const structuredDocument = useTranslations("structuredDocument");
-  const eInvoice = useTranslations("eInvoice");
-  const fileParts = useTranslations("fileParts");
-  const mailbox = useTranslations("mailbox");
-  const { fieldId, preview, viewer } = file;
-  const { opening, open: openDelivered } = useOpenDeliveredFile(showPreview);
+  const {
+    opening,
+    reader,
+    open: openDelivered,
+  } = useOpenDeliveredFile(showPreview);
   const openOriginal = async () => {
     await openDelivered(
       ORIGINAL,
@@ -645,6 +723,36 @@ const LegalFilePreview = ({
           }),
       }
     : null;
+  return { opening, reader, openOriginal, partOpener };
+};
+
+const LegalFilePreview = ({
+  file,
+  onRetry,
+  showPreview,
+  source,
+  workspaceId,
+}: {
+  file: LegalDocumentFile;
+  onRetry: () => void;
+  showPreview: (file: OpenedFile) => Promise<void>;
+  source: AccessTokenSource;
+  workspaceId: string;
+}) => {
+  const t = useTranslations("document");
+  const common = useTranslations("common");
+  const signedFile = useTranslations("signedFile");
+  const structuredDocument = useTranslations("structuredDocument");
+  const eInvoice = useTranslations("eInvoice");
+  const fileParts = useTranslations("fileParts");
+  const mailbox = useTranslations("mailbox");
+  const { fieldId, preview, viewer } = file;
+  const { opening, reader, openOriginal, partOpener } = useDocumentParts({
+    source,
+    workspaceId,
+    fieldId,
+    showPreview,
+  });
   const savePart = usePartSave({ workspaceId, fieldId });
 
   const previewBody = (() => {
@@ -876,6 +984,7 @@ const LegalFilePreview = ({
       contentContainerStyle={screenStyles.content}
       contentInsetAdjustmentBehavior="automatic"
     >
+      <DeliveredReader {...reader} />
       {canOpenFiles() ? (
         <Button
           loading={opening === ORIGINAL}
@@ -903,8 +1012,8 @@ const EditingStatus = ({
   saveState,
   onDone,
 }: {
-  phase: "opening" | "editing" | "finishing";
-  saveState: "saved" | "saving" | "notSaved";
+  phase: Exclude<EditingPhase["status"], "viewing">;
+  saveState: SaveState;
   onDone: () => void;
 }) => {
   const t = useTranslations("document.edit");

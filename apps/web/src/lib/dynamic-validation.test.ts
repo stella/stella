@@ -38,6 +38,7 @@ const createHarness = (
     submitValues: "raw",
     onSubmit: ({ value }) => {
       submittedValues.push(value);
+      return "local";
     },
   });
   const form = new FormApi({

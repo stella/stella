@@ -1,8 +1,8 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import { agentSkillComments } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
@@ -13,6 +13,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockSkillComment } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const deleteSkillCommentParamsSchema = v.object({
@@ -49,40 +50,23 @@ const deleteSkillComment = createSafeRootHandler(
     user,
   }) {
     yield* Result.await(
-      abortableTx(safeDb, async (tx) => {
-        const skill = await loadVisibleSkill(tx, {
+      resultTx(safeDb, async (tx) => {
+        const existing = await lockSkillComment(tx, {
+          organizationId: session.activeOrganizationId,
+          skillId: params.skillId,
+          commentId: params.commentId,
+        });
+        const loaded = await loadVisibleSkill(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
         });
-
-        const rows = await tx
-          .select({
-            id: agentSkillComments.id,
-            authorId: agentSkillComments.authorId,
-            revisionId: agentSkillComments.revisionId,
-            proposalId: agentSkillComments.proposalId,
-          })
-          .from(agentSkillComments)
-          .where(
-            and(
-              eq(agentSkillComments.id, params.commentId),
-              eq(agentSkillComments.skillId, params.skillId),
-              eq(
-                agentSkillComments.organizationId,
-                session.activeOrganizationId,
-              ),
-            ),
-          )
-          .limit(1);
-
-        const existing = rows.at(0);
-        if (!existing) {
-          throw new HandlerError({
-            status: 404,
-            message: "Comment not found",
-          });
+        if (loaded.isErr()) {
+          return Result.err(loaded.error);
         }
+        const skill = loaded.value;
+
         if (
+          existing &&
           existing.authorId !== user.id &&
           !canManageSkill({
             skill,
@@ -91,23 +75,38 @@ const deleteSkillComment = createSafeRootHandler(
             spends: "update",
           })
         ) {
-          throw new HandlerError({ status: 403, message: "Forbidden" });
+          return Result.err(
+            new HandlerError({ status: 403, message: "Forbidden" }),
+          );
         }
 
-        await tx
-          .delete(agentSkillComments)
-          .where(eq(agentSkillComments.id, existing.id));
+        const [changed] = existing
+          ? await tx
+              .delete(agentSkillComments)
+              .where(eq(agentSkillComments.id, existing.id))
+              .returning({ id: agentSkillComments.id })
+          : [];
+        if (!existing || !changed) {
+          return Result.err(
+            new HandlerError({
+              status: 404,
+              message: "Comment not found",
+            }),
+          );
+        }
 
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.DELETE,
           resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL_COMMENT,
-          resourceId: existing.id,
+          resourceId: changed.id,
           metadata: {
             skillId: params.skillId,
             revisionId: existing.revisionId,
             proposalId: existing.proposalId,
           },
         });
+
+        return Result.ok();
       }),
     );
 

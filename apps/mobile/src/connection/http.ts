@@ -6,6 +6,43 @@ export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 /** A phone on a bad network must give up rather than leave a screen spinning. */
 const REQUEST_TIMEOUT_MS = 20_000;
 
+/** TypeScript otherwise narrows the readonly flag across awaits and callbacks that can abort. */
+export const isAborted = (signal: AbortSignal): boolean => signal.aborted;
+
+/**
+ * A native transport can ignore abort until more bytes arrive. Detach the
+ * listener after every read so a long stream does not retain prior chunks.
+ */
+export const readBeforeAbort = async <T>(
+  read: Promise<T>,
+  signal: AbortSignal,
+): Promise<T> => {
+  let detach: (() => void) | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    const abort = () => {
+      const reason: unknown = signal.reason;
+      reject(
+        reason instanceof Error
+          ? reason
+          : new DOMException("The operation was aborted", "AbortError"),
+      );
+    };
+    if (signal.aborted) {
+      abort();
+      return;
+    }
+    signal.addEventListener("abort", abort, { once: true });
+    detach = () => {
+      signal.removeEventListener("abort", abort);
+    };
+  });
+  try {
+    return await Promise.race([deadline, read]);
+  } finally {
+    detach?.();
+  }
+};
+
 /**
  * `fetch` that aborts after `timeoutMs`, `REQUEST_TIMEOUT_MS` unless a slow
  * transfer names a longer one. Built on a controller and a timer rather than
@@ -33,10 +70,13 @@ export const fetchWithTimeout = async (
     clearTimeout(timer);
   };
   let receivedHeaders = false;
-  const response = await fetch(input, {
-    ...init,
-    signal: controller.signal,
-  })
+  const response = await readBeforeAbort(
+    fetch(input, {
+      ...init,
+      signal: controller.signal,
+    }),
+    controller.signal,
+  )
     .then((value) => {
       receivedHeaders = true;
       return value;
@@ -50,33 +90,6 @@ export const fetchWithTimeout = async (
     clear();
     return response;
   }
-  // The abort's own reason (an `AbortError`), or one named the same way on a
-  // runtime whose reason is not an Error.
-  const abortReason = (): Error => {
-    const reason: unknown = controller.signal.reason;
-    if (reason instanceof Error) {
-      return reason;
-    }
-    const aborted = new Error("The operation was aborted.");
-    aborted.name = "AbortError";
-    return aborted;
-  };
-  const deadline = async () =>
-    await new Promise<never>((_resolve, reject) => {
-      if (controller.signal.aborted) {
-        reject(abortReason());
-        return;
-      }
-      controller.signal.addEventListener(
-        "abort",
-        () => {
-          reject(abortReason());
-        },
-        { once: true },
-      );
-    });
-  const raced = async <T>(read: Promise<T>): Promise<T> =>
-    await Promise.race([read, deadline()]);
   // The response and each clone of it is one body still open; the timer
   // stops when the last of them has been read, failed or been cancelled.
   let open = 0;
@@ -117,7 +130,11 @@ export const fetchWithTimeout = async (
           stop = reject;
         });
         const next = await Result.tryPromise(
-          async () => await Promise.race([raced(reader.read()), stopped]),
+          async () =>
+            await Promise.race([
+              readBeforeAbort(reader.read(), controller.signal),
+              stopped,
+            ]),
         );
         stop = null;
         if (cancelled) {
@@ -165,7 +182,7 @@ export const fetchWithTimeout = async (
   const bind = (platform: Response): Response => {
     const settle = opened();
     const bounded = async <T>(read: Promise<T>): Promise<T> =>
-      await raced(read).finally(settle);
+      await readBeforeAbort(read, controller.signal).finally(settle);
     const readers = {
       arrayBuffer: async () => await bounded(platform.arrayBuffer()),
       blob: async () => await bounded(platform.blob()),

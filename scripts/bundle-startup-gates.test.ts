@@ -838,7 +838,7 @@ describe("merge-base comparison", () => {
 
   test("only a change's own growth past the noise fails an over-budget total", () => {
     assertProperty(
-      "bundle-startup-gates.own-growth",
+      "only a change's own growth past the noise fails an over-budget total",
       fc.property(
         fc.integer({ min: 0, max: 2_000_000 }),
         fc.integer({ min: 0, max: 64 * 1024 }),

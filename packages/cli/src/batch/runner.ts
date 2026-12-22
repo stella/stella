@@ -17,8 +17,21 @@ import { sha256Hex } from "../sha256.js";
 
 export const DEFAULT_BATCH_CONCURRENCY = 6;
 export const MAX_BATCH_CONCURRENCY = 16;
-const MAX_RATE_LIMIT_RETRIES = 5;
+const MAX_RETRY_LATER_RETRIES = 5;
 const DEFAULT_RETRY_DELAY_MS = 1000;
+
+/**
+ * Refusals that ran nothing and pass with time: the batch waits them out
+ * (honouring the server's delay) and sends the item again.
+ */
+const RETRY_LATER_EXHAUSTED = {
+  rate_limited: "Rate limit retry budget exhausted",
+  action_concurrency_busy:
+    "Retry budget exhausted while the server stayed busy",
+} as const;
+type RetryLaterCode = keyof typeof RETRY_LATER_EXHAUSTED;
+export const isRetryLaterCode = (code: unknown): code is RetryLaterCode =>
+  typeof code === "string" && Object.hasOwn(RETRY_LATER_EXHAUSTED, code);
 
 const BatchInputErrorBase: TaggedErrorClass<"BatchInputError"> =
   TaggedError("BatchInputError");
@@ -38,7 +51,11 @@ export type BatchResponse =
   | { status: "ok"; result: unknown }
   | { status: "error"; error: unknown }
   | { status: "unknown"; reason: string }
-  | { status: "rate_limited"; retryAfter: string | undefined };
+  | {
+      status: "retry_later";
+      code: RetryLaterCode;
+      retryAfter: string | undefined;
+    };
 
 export type BatchResult =
   | { id: string; line: number; status: "ok"; result: unknown }
@@ -293,8 +310,8 @@ const runGroups = async ({
         const { item } = entry;
         if (completed.has(item.id)) {
           if (
-            response.status === "rate_limited" &&
-            attempt < MAX_RATE_LIMIT_RETRIES
+            response.status === "retry_later" &&
+            attempt < MAX_RETRY_LATER_RETRIES
           ) {
             retry.push(entry);
           }
@@ -325,19 +342,19 @@ const runGroups = async ({
               reason: response.reason,
             });
             break;
-          case "rate_limited":
+          case "retry_later":
             cooldownUntil = Math.max(
               cooldownUntil,
               now() + retryDelay(response.retryAfter, now(), attempt),
             );
-            if (attempt >= MAX_RATE_LIMIT_RETRIES) {
+            if (attempt >= MAX_RETRY_LATER_RETRIES) {
               storePending({
                 id: item.id,
                 line: item.line,
                 status: "error",
                 error: {
-                  code: "rate_limited",
-                  message: "Rate limit retry budget exhausted",
+                  code: response.code,
+                  message: RETRY_LATER_EXHAUSTED[response.code],
                 },
               });
             } else {

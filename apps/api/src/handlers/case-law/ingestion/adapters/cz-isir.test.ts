@@ -5,7 +5,6 @@
  * The transport and its documents are `tests/helpers/cz-isir-fixture.ts`'s;
  * every name and date in them is synthetic.
  */
-import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 import * as v from "valibot";
@@ -19,6 +18,7 @@ import type {
   PublisherProceedingStrikeOff,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { CZ_ISIR_METADATA_KEY } from "@stll/legal-ast/cz-isir-decision";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import {
   czIsirAdapter,
@@ -328,10 +328,20 @@ describe("readCzIsirDocumentParagraphs", () => {
     ).toBe(true);
   });
 
-  test("a PDF with nothing on its text layer is a scan", async () => {
-    const pdf = PDF.create();
+  test("any attachment takes precedence over the text layer, even on a multi-page file", async () => {
+    const pdf = new PdfFixture();
     pdf.addPage({ size: "a4" });
-    expect(await readCzIsirDocumentParagraphs(await pdf.save())).toEqual(
+    pdf.addPage({ size: "a4" });
+    pdf.addAttachment("note.txt", new TextEncoder().encode("note"));
+    expect(await readCzIsirDocumentParagraphs(pdf.bytes())).toEqual(
+      Result.err("portfolio"),
+    );
+  });
+
+  test("a PDF with nothing on its text layer is a scan", async () => {
+    const pdf = new PdfFixture();
+    pdf.addPage({ size: "a4" });
+    expect(await readCzIsirDocumentParagraphs(pdf.bytes())).toEqual(
       Result.err("no-text-layer"),
     );
   });

@@ -13,7 +13,7 @@
  * not tracked. Capture calls are identified by method/function name; this
  * detection is not a runtime guarantee that every captured error is normalized.
  */
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { ImportedFromOptions } from "./utils.ts";
 import {
@@ -127,7 +127,7 @@ const originOf = (
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-api-error-telemetry" },
   rules: {
     "no-raw-api-error-telemetry": {
@@ -165,4 +165,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -6,8 +6,8 @@ import {
   type ImageInputCapability,
   type TanStackAIProvider,
 } from "@stll/ai-catalog";
-import { resolveAzureFoundryCapability } from "@stll/ai-catalog/deployment-capabilities";
-import type { AzureFoundryDeploymentModel } from "@stll/ai-catalog/deployment-capabilities";
+import { resolveDeploymentCapability } from "@stll/ai-catalog/deployment-capabilities";
+import type { DeploymentModel } from "@stll/ai-catalog/deployment-capabilities";
 import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
@@ -174,7 +174,7 @@ const prepareBedrockImage = async (
 
 /**
  * Whether the model behind a request reads images: the catalog's row for a
- * catalog model, the family's declaration for a deployment.
+ * catalog model, the deployment's declaration for a deployment.
  */
 const imageInputCapabilityOf = ({
   provider,
@@ -183,11 +183,11 @@ const imageInputCapabilityOf = ({
 }: {
   provider: TanStackAIProvider;
   modelId: string;
-  deployment?: AzureFoundryDeploymentModel | undefined;
+  deployment?: DeploymentModel | undefined;
 }): ImageInputCapability | undefined =>
   deployment === undefined
     ? getModelImageInputCapability({ provider, modelId })
-    : resolveAzureFoundryCapability(deployment, "image-input");
+    : resolveDeploymentCapability(deployment, "image-input");
 
 type PrepareProviderImageMessagesOptions = {
   messages: ModelMessage[];
@@ -195,7 +195,7 @@ type PrepareProviderImageMessagesOptions = {
   /** The catalog provider whose API the adapter speaks. */
   provider: TanStackAIProvider;
   /** Present when `modelId` names an organization's deployment. */
-  deployment?: AzureFoundryDeploymentModel | undefined;
+  deployment?: DeploymentModel | undefined;
   preparedImages?: PreparedBedrockImages;
 };
 
@@ -264,7 +264,7 @@ export const prepareProviderImageMessages = async ({
 export const withProviderImageInput = (
   adapter: AnyTextAdapter,
   provider: TanStackAIProvider,
-  deployment?: AzureFoundryDeploymentModel,
+  deployment?: DeploymentModel,
 ): AnyTextAdapter => {
   // Factories create fresh adapters per turn. Nothing is retained by the shared
   // factory or across tenants; the bounded LRU dies with this adapter.

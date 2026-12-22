@@ -1,5 +1,0 @@
-{
-  "metric": "no-network-await-in-loop-suppressions",
-  "delta": 2,
-  "reason": "Canonicalizing network-call module resolution surfaced the two intentionally sequential gated-year publisher reads in cz-regional.ts (stopping on the first refusal)."
-}

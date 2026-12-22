@@ -4,6 +4,7 @@
  * matched against, so they are built whether or not anything can be painted.
  */
 
+import { pushEach } from "@stll/collections";
 import { findBodyPmSpans } from "@stll/folio-core/layout-bridge/dom/findBodyPmSpans";
 import {
   createTextStreamRange,
@@ -34,7 +35,7 @@ export type HighlightApi = {
 };
 
 /** The part of a highlight the view sets. */
-type PaintedHighlight = { priority: number };
+type PaintedHighlight = { priority: number; add: (range: Range) => unknown };
 
 /** The part of `CSS.highlights` the view calls, for its highlight type. */
 type PaintRegistry<H extends PaintedHighlight> = {
@@ -48,7 +49,7 @@ type PaintRegistry<H extends PaintedHighlight> = {
  * highlights its own constructor makes.
  */
 type HighlightEnv<H extends PaintedHighlight> = {
-  Highlight?: (new (...ranges: Range[]) => H) | undefined;
+  Highlight?: (new () => H) | undefined;
   CSS?: { highlights?: PaintRegistry<H> | undefined } | undefined;
 };
 
@@ -67,7 +68,10 @@ export const resolveHighlightApi = <H extends PaintedHighlight>(
   }
   return {
     set: (name, ranges, priority) => {
-      const highlight = new HighlightConstructor(...ranges);
+      const highlight = new HighlightConstructor();
+      for (const range of ranges) {
+        highlight.add(range);
+      }
       highlight.priority = priority;
       registry.set(name, highlight);
     },
@@ -134,7 +138,7 @@ export const paintClaimRanges = ({
       ranges: [],
       priority: MARK_PRIORITY[mark],
     };
-    entry.ranges.push(...claimRanges);
+    pushEach(entry.ranges, claimRanges);
     byName.set(name, entry);
   }
   if (api !== null) {

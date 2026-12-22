@@ -968,7 +968,6 @@
       "notRecorded": "Esta etapa foi executada antes de a stella registrar o que cada etapa consulta.",
       "nothingFound": "Nenhum resultado.",
       "passagesMatched": "{count, plural, one {# trecho correspondente} many {# trechos correspondentes} other {# trechos correspondentes}}",
-      "stillRunning": "Ainda em andamento. Uma consulta posterior traz os resultados.",
       "technicalDetails": "Detalhes técnicos",
       "usedInAnswer": "Usada na resposta",
       "versionFrom": "Versão desde {date}"
@@ -980,6 +979,19 @@
     "subagentRun": {
       "browseWeb": "Navegando na web",
       "generic": "Trabalhando em uma subtarefa"
+    },
+    "subagentTask": {
+      "continued": "Continuação",
+      "effort": {
+        "deep": "Aprofundado",
+        "quick": "Rápido",
+        "standard": "Padrão"
+      },
+      "question": "Pergunta para o assistente",
+      "status": {
+        "budgetExhausted": "Não concluído",
+        "needsInput": "Tem uma pergunta"
+      }
     },
     "suggestTitle": "Sugerir um título",
     "suggestTitleUnavailableAnonymized": "Sugestões de título não estão disponíveis para conversas anonimizadas.",
@@ -1112,6 +1124,7 @@
       "show_app": "Exibindo visualização interativa",
       "show_in_document": "Mostrando no documento",
       "spawn_subagents": "Delegando para subagentes",
+      "run_document_review": "Iniciar revisão do documento",
       "suggestChangesApplied": "{applied, plural, one {# edição aplicada} other {# edições aplicadas} many {# edições aplicadas}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# edição aplicada} other {# edições aplicadas} many {# edições aplicadas}} ({skipped, plural, one {# ignorada} other {# ignoradas} many {# ignoradas}})",
       "suggestChangesAuthorNameDialogDescription": "As edições automáticas do documento são atribuídas a você como autor das alterações controladas. Defina um nome de preferência para continuar.",
@@ -1260,7 +1273,6 @@
     }
   },
   "skillHistory": {
-    "acceptStale": "Aceitar e sobrescrever edições mais recentes",
     "backToCurrent": "Voltar à versão atual",
     "basedOnCurrent": "Baseada na revisão atual",
     "clearComparison": "Limpar comparação",
@@ -1284,7 +1296,7 @@
     "reviewAlreadyDecided": "Outra pessoa já decidiu sobre esta proposta",
     "reviewAlreadyDecidedDescription": "O status atual dela é mostrado agora.",
     "reviewBaseChanged": "A habilidade mudou enquanto você analisava esta proposta",
-    "reviewBaseChangedDescription": "Confira as edições mais recentes e aceite novamente para sobrescrevê-las.",
+    "reviewBaseChangedDescription": "Atualize a proposta para a versão atual e confira as edições mais recentes antes de aceitá-la.",
     "reviewNotSubmitted": "O autor retirou esta proposta para editá-la",
     "reviewNotSubmittedDescription": "Você poderá analisá-la quando ela for enviada novamente.",
     "revisionLabel": "Revisão {number} · {author} · {date}",
@@ -1300,7 +1312,8 @@
     "suggestImprovements": "Sugerir melhorias",
     "suggestingImprovements": "Sugerindo…",
     "summaryLabel": "Resumo",
-    "summaryPlaceholder": "O que muda?"
+    "summaryPlaceholder": "O que muda?",
+    "updateToCurrent": "Atualizar para a versão atual"
   },
   "webSearch": {
     "settings": {

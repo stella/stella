@@ -40,6 +40,7 @@ import { SITEMAP_RANGE_ROWS } from "@/api/lib/case-law/sitemap-shard-budget";
 import {
   invalidateCaseLawSitemapShardsTx,
   refreshCaseLawSitemapShards,
+  sitemapCountryMonthsSql,
   sitemapMonthCountSql,
   sitemapPendingMonthsSql,
   sitemapRefreshBudget,
@@ -63,6 +64,7 @@ import {
   PARTIAL_OBSERVATION_FIELD,
   PARTIAL_OBSERVATION_KEY,
 } from "@/api/lib/legal-search/partial-observation-sql";
+import { listingOnlyBackfillComplete } from "@/api/lib/scheduler/tasks/case-law-listing-only-backfill-job";
 import { isRecord } from "@/api/lib/type-guards";
 import { admitEveryLiveRead } from "@/api/tests/helpers/admit-live-read";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
@@ -455,6 +457,28 @@ test("country generation writes log the TypeScript whole-country marker", async 
     { year: SITEMAP_WHOLE_COUNTRY, month: SITEMAP_WHOLE_COUNTRY },
     { year: SITEMAP_WHOLE_COUNTRY, month: SITEMAP_WHOLE_COUNTRY },
   ]);
+});
+
+test("month discovery waits for a completed and disabled publication backfill", async () => {
+  expect(listingOnlyBackfillComplete(undefined)).toBe(false);
+  for (const enabled of [false, true]) {
+    for (const completed of [false, true]) {
+      expect(listingOnlyBackfillComplete({ enabled, completed })).toBe(
+        !enabled && completed,
+      );
+    }
+  }
+  // Inserts derive the flag immediately. The fixture spans dated, undated,
+  // unpublished and multiple-range months as well as an empty country.
+  const months = async (country: string, publication: "typed" | "legacy") =>
+    executedRows(
+      await db.execute(sitemapCountryMonthsSql(country, publication)),
+    );
+  for (const country of ["CZE", "XAA", "XXX"]) {
+    expect(await months(country, "typed")).toEqual(
+      await months(country, "legacy"),
+    );
+  }
 });
 
 test(

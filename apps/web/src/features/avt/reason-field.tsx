@@ -14,6 +14,8 @@ import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Textarea } from "@stll/ui/textarea";
 
+import { useTextSubmission } from "@/hooks/use-text-submission";
+
 /** The field starts at two lines and grows to six before it scrolls. */
 const REASON_FIRST_ROWS = 2;
 const REASON_GROWN_ROWS = 6;
@@ -25,7 +27,7 @@ type ReasonFieldProps = {
   submitLabel: string;
   disabled: boolean;
   disabledReason?: string | undefined;
-  onSubmit: (reason: string) => void;
+  onSubmit: (reason: string) => Promise<boolean>;
   onCancel: () => void;
 };
 
@@ -38,7 +40,7 @@ export const ReasonField = ({
   onCancel,
 }: ReasonFieldProps) => {
   const t = useTranslations();
-  const [reason, setReason] = React.useState("");
+  const draft = useTextSubmission({ onSubmit, onAcknowledged: onCancel });
   const [missing, setMissing] = React.useState(false);
 
   return (
@@ -49,12 +51,12 @@ export const ReasonField = ({
           if (disabled) {
             return;
           }
-          const trimmed = reason.trim();
+          const trimmed = draft.text.trim();
           if (trimmed === "") {
             setMissing(true);
             return;
           }
-          onSubmit(trimmed);
+          draft.save();
         }}
       >
         <Field className="w-full" invalid={missing}>
@@ -64,7 +66,7 @@ export const ReasonField = ({
             className="w-full"
             maxRows={REASON_GROWN_ROWS}
             onChange={(event) => {
-              setReason(event.target.value);
+              draft.edit(event.target.value);
               setMissing(false);
             }}
             onKeyDown={(event) => {
@@ -88,14 +90,16 @@ export const ReasonField = ({
             placeholder={t("avt.reason.placeholder")}
             rows={REASON_FIRST_ROWS}
             size="sm"
-            value={reason}
+            value={draft.text}
           />
           {missing && <FieldError match>{t("avt.reason.required")}</FieldError>}
           <div className="flex items-center gap-1.5">
             <Button
-              disabled={disabled}
+              disabled={disabled || draft.saving}
               disabledReason={
-                disabledReason ?? t("avt.review.permissionRequired")
+                draft.saving
+                  ? t("common.saving")
+                  : (disabledReason ?? t("avt.review.permissionRequired"))
               }
               size="sm"
               type="submit"

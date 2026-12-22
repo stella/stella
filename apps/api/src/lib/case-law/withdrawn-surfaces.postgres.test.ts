@@ -6,6 +6,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 
 import { GLOBAL_SEARCH_CHAT_COVERAGE } from "@stll/api-contract/search";
 import { compareCodeUnit } from "@stll/collation";
+import { documentToDocx } from "@stll/docx-authoring/document";
 import { markdownToStellaDocument } from "@stll/docx-authoring/markdown";
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -24,6 +25,7 @@ import {
   chatMessages,
   chatMessageSearchDocuments,
   chatRunLogs,
+  chatSubagentRuns,
   chatThreadCompactions,
   chatThreads,
   chatThreadSearchDocuments,
@@ -40,7 +42,6 @@ import { listMatterLinksHandler } from "@/api/handlers/case-law/matter-links/lis
 import { readResearchAnswers } from "@/api/handlers/case-law/research/answers-lookup";
 import { normalizePersistedChatMessageContent } from "@/api/handlers/chat/chat-message-parts";
 import { readChatRevisionContextChanges } from "@/api/handlers/chat/chat-revision-context";
-import { createChatExportDocx } from "@/api/handlers/chat/export/create-chat-export-docx";
 import { assembleMessageMarkdown } from "@/api/handlers/chat/export/export-shared";
 import { loadWindowedThreadMessages } from "@/api/handlers/chat/history-window";
 import { loadChatMessagePage } from "@/api/handlers/chat/message-page";
@@ -48,8 +49,14 @@ import { readChatMessageRevisionsOnTx } from "@/api/handlers/chat/messages/revis
 import { prepareSpanRewrite } from "@/api/handlers/chat/messages/revisions/prepare-span-rewrite";
 import { readEditableMessageOnTx } from "@/api/handlers/chat/messages/revisions/read-message";
 import { readLatestChatCompaction } from "@/api/handlers/chat/persistent-compaction";
+import {
+  claimSubagentRun,
+  settleSubagentRun,
+  startSubagentRun,
+} from "@/api/handlers/chat/subagent-runs";
 import { loadRecapMessageWindow } from "@/api/handlers/chat/thread-recap-window";
 import { readThreadTitleInput } from "@/api/handlers/chat/thread-title-input";
+import { SUBAGENT_ALL_DOCUMENTS } from "@/api/handlers/chat/tools/subagent-document-scope";
 import { listReaderAnswersHandler } from "@/api/handlers/legal-reader/answers/list";
 import { prepareReaderAnswer } from "@/api/handlers/legal-reader/answers/operation";
 import { exportAccountRows } from "@/api/lib/account-export/pages";
@@ -58,6 +65,7 @@ import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { decisionReferencesIn } from "@/api/lib/case-law/withdrawn-copy-projection";
 import { readChatExportSource } from "@/api/lib/chat/export-source";
 import { proveTextOnlyPersistedChatMessageContent } from "@/api/lib/chat/persisted-message-content";
+import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import {
   createChatRunLog,
   createChatRunLogReplay,
@@ -628,7 +636,7 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
         );
         expect(markdown).toBe(marker);
         const docx = await ZipArchive.read(
-          await createChatExportDocx(markdownToStellaDocument(markdown)),
+          await documentToDocx(markdownToStellaDocument(markdown)),
         );
         const documentXml = await docx.entry("word/document.xml")?.text();
         expect(documentXml).toContain(marker);
@@ -770,6 +778,65 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
           chatThreadSearchDocuments: authored,
           chatThreadSearchPreviewPassages: preview,
         };
+      },
+
+    "a continued subagent run replays its transcript with the marker":
+      async () => {
+        const owner = { organizationId, userId, threadId };
+        const started = (
+          await startSubagentRun({
+            safeDb,
+            owner,
+            workspaceId,
+            effort: "standard",
+            modelId: null,
+            documentScope: SUBAGENT_ALL_DOCUMENTS,
+          })
+        ).unwrap();
+        // A run that read the decision before it was withdrawn stored it.
+        const settled = (
+          await settleSubagentRun({
+            safeDb,
+            owner,
+            run: started,
+            status: "completed",
+            documentScope: started.documentScope,
+            reads: started.reads,
+            transcript: [
+              {
+                id: Bun.randomUUIDv7(),
+                role: "assistant",
+                parts: [
+                  {
+                    type: "text",
+                    content: `${secret} [decision](#stella-decision=${decisionId})`,
+                  },
+                ],
+              },
+            ],
+            refRegistry: createChatRefRegistry(),
+          })
+        ).unwrap();
+        expect(settled).toBe(true);
+        const stored = await scopedDb(
+          async (tx) =>
+            await tx
+              .select({ transcript: chatSubagentRuns.transcript })
+              .from(chatSubagentRuns)
+              .where(eq(chatSubagentRuns.id, started.id))
+              .limit(1),
+        );
+        expect(JSON.stringify(stored)).toContain(secret);
+        const claim = (
+          await request(async () =>
+            claimSubagentRun({ safeDb, owner, runId: started.id }),
+          )
+        ).unwrap();
+        const claimed =
+          claim.type === "claimed"
+            ? claim.run
+            : panic(`The run was not claimed: ${claim.type}`);
+        return { chatSubagentRuns: claimed.transcript };
       },
 
     "durable stream replay keeps offsets and SDK completion while replacing derived payloads":

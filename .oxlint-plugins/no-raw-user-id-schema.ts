@@ -1,5 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 // Disallow user ID request schemas typed as raw strings.
 // User IDs are auth-provider strings, but handlers should still read them
 // through the shared `userIdSchema` (or the branded `resourceIdSchema("user")`)
@@ -88,7 +87,7 @@ const containsRawStringSchema = (node: unknown): boolean => {
   return childExpressions(node).some(containsRawStringSchema);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-user-id-schema" },
   rules: {
     "no-raw-user-id-schema": {
@@ -159,4 +158,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

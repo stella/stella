@@ -13,6 +13,7 @@ import {
   featureEnrolments,
   fields,
   legalHolds,
+  organizationSettings,
 } from "@/api/db/schema";
 import { advisoryExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
@@ -65,6 +66,7 @@ type FeatureAccessMockOptions = {
 };
 
 type ScopedDbMockOptions = {
+  letterhead?: { docx: Uint8Array | null; revision: string };
   authorizedWorkspaceIds?: readonly string[];
   siblingRows?: { name: string; parentId: string | null }[];
   featureAccess?: FeatureAccessMockOptions;
@@ -129,6 +131,17 @@ const fixtureSelect =
       typeof selection === "object" && selection !== null
         ? Object.values(selection)
         : [];
+    if (columns.includes(organizationSettings.letterheadDocx)) {
+      const row = options?.letterhead;
+      return {
+        from: (table: unknown) => {
+          if (table !== organizationSettings) {
+            return panic("Letterhead must come from organization settings");
+          }
+          return createSelectQueryMock(row ? [row] : []).from();
+        },
+      };
+    }
     // Feature admission is infrastructure shared by every handler fixture.
     // Use schema columns, so a resource select with similar keys still delegates.
     if (

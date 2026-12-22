@@ -1,0 +1,3 @@
+{
+  "add-column": "Adding nullable text without a default to legal_reader_annotations changes only the catalog. Existing marks remain unversioned. A 1s lock timeout bounds the wait for the exclusive lock."
+}

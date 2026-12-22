@@ -7,6 +7,10 @@
 
 no_auto_install: true
 
+# The repository tracks nothing with Git LFS, and its pre-push step asks the
+# server about locks before every push.
+skip_lfs: true
+
 pre-commit:
   parallel: false
   # Stop at the first failing hook: the deps check gates every other hook,
@@ -67,26 +71,24 @@ pre-commit:
 
 # Pre-push keeps only focused checks whose failure would cost a full CI round
 # trip. Lint, format, i18n, cli-contract (which derives both revisions'
-# capability catalogs without CI's cache), and the
-# query-cache type check run in CI only (pre-commit already formats staged
-# files and syncs i18n); run `bun run verify` locally when you want them
-# earlier. Typecheck runs only for touched TypeScript packages, sequentially;
-# documentation-only pushes skip compiler work. scripts/pre-push-policy.test.ts
-# guards this boundary.
+# capability catalogs without CI's cache), and every type check run in CI only
+# (pre-commit already formats staged files and syncs i18n); run
+# `bun run verify:fast` or `bun run verify` locally when you want them earlier.
+# scripts/pre-push-policy.test.ts and scripts/hooks-no-type-aware.test.ts guard
+# this boundary.
 pre-push:
   parallel: true
   commands:
     # Same rule and pathspecs as CI (scripts/changeset-policy.json), two git
-    # diffs. Skips silently on a branch that touches no released package.
+    # diffs. Skips silently on a branch that touches no released package. It
+    # names no base: only the default one may be missing (an offline clone
+    # without origin/main), and the guard then says it skipped.
     changeset:
-      run: bun scripts/changeset-guard.ts --base origin/main
-    # Checks each touched TypeScript package once, sequentially.
-    typecheck:
-      run: bun scripts/pre-push-typecheck.ts --base origin/main
+      run: bun scripts/changeset-guard.ts
     # Same check as merge-queue admission: a branch that merged main must stamp
     # its new migrations after main's newest one. Reads git only.
     migration-order:
-      files: git diff --name-only origin/main...HEAD
+      files: git diff --no-renames --name-only origin/main...HEAD
       glob: "{apps/api/drizzle/**,apps/api/src/lib/db/migration-alias-inventory.json,apps/api/src/lib/db/migration-ledger.ts,scripts/check-migration-order.ts}"
       run: bun scripts/check-migration-order.ts origin/main
     secrets:
@@ -100,7 +102,7 @@ pre-push:
       use_stdin: true
       run: bash scripts/check-pushed-signatures.sh
     ai-skills:
-      files: git diff --name-only origin/main...HEAD
+      files: git diff --no-renames --name-only origin/main...HEAD
       glob: "{.ai/**,.agents/skills/**,.claude/skills/**,.claude/commands/**,.gitmodules,.coderabbit.yaml,scripts/check-ai-skill-sync.sh,scripts/check-ai-skill-sources.sh,AGENTS.md,GEMINI.md,**/AGENTS.md,**/GEMINI.md}"
       run: bash scripts/check-ai-skill-sources.sh
     # Every lockfile besides the root bun.lock needs the release-age
@@ -109,8 +111,9 @@ pre-push:
       run: bun run check:standalone-lockfiles
     # Runs only when the pushed commits touch a job classification input
     # (pinned to CLASSIFICATION_INPUT_GLOBS in scripts/pre-push-policy.test.ts).
-    # Removes stale decisions and fails on privileged jobs needing review.
+    # Removes stale decisions and fails on privileged jobs needing review. The
+    # check never fetches; the script first fetches what a partial clone lacks.
     job-classification:
-      files: git diff --name-only origin/main...HEAD
-      glob: "{.github/workflows/**,.github/actions/**,.github/ci-job-classification-decisions/**,.github/ci-job-classification-sources.json,.github/global-rule-inputs.json,scripts/check-ci-job-classification.ts,scripts/ci-job-classification/**,packages/collation/src/collation.ts,packages/sha256/src/node.ts}"
-      run: bun scripts/check-ci-job-classification.ts --pre-push
+      files: git diff --no-renames --name-only origin/main...HEAD
+      glob: "{.github/workflows/**,.github/actions/**,.github/ci-job-classification-decisions/**,.github/ci-job-classification-sources.json,.github/global-rule-inputs.json,scripts/check-ci-job-classification.ts,scripts/ci-job-classification/**,packages/collation/src/collation.ts,packages/scripts/src/git-objects.ts,packages/sha256/src/node.ts}"
+      run: bash scripts/pre-push-job-classification.sh
