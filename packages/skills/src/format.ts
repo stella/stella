@@ -214,6 +214,29 @@ export const isOsMetadataPath = (path: string): boolean => {
   );
 };
 
+export const SKILL_PATH_EXCLUSIONS = [
+  "binary_extension",
+  "os_metadata",
+  "reserved_folder",
+] as const;
+export type SkillPathExclusion = (typeof SKILL_PATH_EXCLUSIONS)[number];
+
+/**
+ * Why a skill holds no text at `path` (relative to its folder), or null when
+ * it may. Readers of a package and writers of a skill both decide by this,
+ * so nothing is saved that an export and an import would not carry. A file
+ * kept with its original bytes may have a binary extension.
+ */
+export const skillPathExclusion = (path: string): SkillPathExclusion | null => {
+  if (isReservedSkillPackagePath(path)) {
+    return "reserved_folder";
+  }
+  if (isOsMetadataPath(path)) {
+    return "os_metadata";
+  }
+  return isKnownBinaryResourcePath(path) ? "binary_extension" : null;
+};
+
 /**
  * Key two paths collide under: case-insensitive file systems (macOS, Windows)
  * and Unicode normalization would unpack them onto the same file.
@@ -438,11 +461,12 @@ const collectPackageResources = ({
       file.path.slice(prefix.length).replaceAll("\\", "/"),
       "NFC",
     );
+    const exclusion = skillPathExclusion(path);
     // The manifest is read by the package reader; it is no file of the skill.
-    if (isOsMetadataPath(path) || isReservedSkillPackagePath(path)) {
+    if (exclusion === "os_metadata" || exclusion === "reserved_folder") {
       continue;
     }
-    const skipReason = binarySkipReason({ content: file.content, path });
+    const skipReason = binarySkipReason({ content: file.content, exclusion });
     if (skipReason !== null) {
       skipped.push({ path, reason: skipReason });
       continue;
@@ -485,12 +509,12 @@ const collectPackageResources = ({
 
 const binarySkipReason = ({
   content,
-  path,
+  exclusion,
 }: {
   content: string;
-  path: string;
+  exclusion: "binary_extension" | null;
 }): SkillPackageSkipReason | null => {
-  if (isKnownBinaryResourcePath(path)) {
+  if (exclusion !== null) {
     return "extension";
   }
   return content.includes("\0") ? "binary" : null;

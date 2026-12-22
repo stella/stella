@@ -7,6 +7,7 @@ import {
   API_VERSION_CONFLICT_ERROR_CODE,
   SKILL_DRAFT_CONFLICT_CODE,
   SKILL_NOTHING_TO_PUBLISH_CODE,
+  SKILL_RESOURCE_REFUSAL_CODE,
 } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
 
@@ -223,6 +224,34 @@ describe("a published skill's draft", () => {
         }),
       ),
     ).toMatchObject({ code: 409, refusal: API_VERSION_CONFLICT_ERROR_CODE });
+  });
+
+  test("a file no package carries is refused, whichever way it is placed", async () => {
+    const skillId = await seed();
+    expectOk(await addFile(skillId, "notes.md", "Notes."));
+    const refusal = {
+      code: 400,
+      refusal: SKILL_RESOURCE_REFUSAL_CODE.pathInvalid,
+    };
+    for (const path of ["Thumbs.db", "references/scan.pdf"]) {
+      expect(
+        handlerFailure(await addFile(skillId, path, "Text.")),
+      ).toMatchObject(refusal);
+      expect(
+        handlerFailure(
+          await call(renameSkillResource.handler, {
+            body: { expectedUpdatedAt: await base(skillId), path },
+            params: {
+              resourceId: await fileIdAt(skillId, "notes.md"),
+              skillId,
+            },
+          }),
+        ),
+      ).toMatchObject(refusal);
+    }
+    expect(textsOf(await view(skillId, "draft"))).toEqual({
+      "notes.md": "Notes.",
+    });
   });
 
   test("nothing to publish is refused", async () => {

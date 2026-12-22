@@ -6,7 +6,7 @@ import {
   SKILL_RESOURCE_REFUSAL_CODE,
 } from "@stll/api-contract";
 import { sha256Hex } from "@stll/sha256/bun";
-import { SKILL_PACKAGE_LIMITS } from "@stll/skills/format";
+import { SKILL_PACKAGE_LIMITS, skillPathExclusion } from "@stll/skills/format";
 
 import {
   agentSkillDraftFiles,
@@ -192,6 +192,35 @@ type WriteSkillFolderOptions = AuditedWrite & {
   prepared?: PreparedCitations | undefined;
 };
 
+/**
+ * A path the skill had no file at yet must be one its package carries. What
+ * is already stored elsewhere stays editable where it is.
+ */
+const placementRefusal = (
+  before: ReadonlyMap<string, SkillFileFacts>,
+  after: ReadonlyMap<string, SkillFileFacts>,
+): HandlerError | null => {
+  for (const [path, file] of after) {
+    const exclusion = before.has(path) ? null : skillPathExclusion(path);
+    if (
+      exclusion === null ||
+      (exclusion === "binary_extension" && file.originalSizeBytes > 0)
+    ) {
+      continue;
+    }
+    return new HandlerError({
+      status: 400,
+      code: SKILL_RESOURCE_REFUSAL_CODE.pathInvalid,
+      message: `A skill cannot keep this file at ${path}`,
+      hint:
+        exclusion === "binary_extension"
+          ? "The file is text: give it a text extension such as .md."
+          : "Give the file another name or folder.",
+    });
+  }
+  return null;
+};
+
 const folderRefusal = (
   files: ReadonlyMap<string, SkillFileFacts>,
 ): HandlerError | null => {
@@ -243,7 +272,7 @@ export const writeSkillFolder = async (
     changes,
   );
   const files = workingSkillFiles(folder.publishedFiles, changed);
-  const refusal = folderRefusal(files);
+  const refusal = placementRefusal(folder.files, files) ?? folderRefusal(files);
   if (refusal !== null) {
     return Result.err(refusal);
   }

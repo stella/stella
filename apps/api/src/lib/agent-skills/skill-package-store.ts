@@ -173,6 +173,7 @@ export const checkPackageChanges = (
           type: "text" as const,
         })),
       ],
+      savedPaths: new Set(saved.resources.map(({ path }) => path)),
       skillMd: changes.skillMd ?? saved.skill.skillMd,
     }),
     deleted: saved.resources

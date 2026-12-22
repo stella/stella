@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
+import { ZipArchive } from "@stll/docx-core/zip";
+import { assertProperty } from "@stll/property-testing";
 import { SKILL_PACKAGE_LIMITS } from "@stll/skills/format";
+
+import { parseUploadedSkillPackage } from "@/api/lib/skills/skill-package";
+import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
 import {
   blockingSkillPackageDiagnostics,
@@ -125,5 +131,64 @@ describe("checkSkillPackage", () => {
     expect(
       blockingSkillPackageDiagnostics(check).map(({ type }) => type),
     ).toEqual(["resource_duplicate"]);
+  });
+
+  test("an import keeps exactly the text files a save accepts", async () => {
+    const folder = fc.constantFrom(
+      "",
+      "references/",
+      ".stella/",
+      ".Stella/",
+      "a/.stella/",
+      "__MACOSX/",
+    );
+    const name = fc.constantFrom(
+      "notes",
+      "notes.md",
+      ".DS_Store",
+      "._notes.md",
+      "Thumbs.db",
+      "desktop.ini",
+      "table.xlsx",
+      "scan.PDF",
+      ".pdf",
+      "archive.pdf.md",
+    );
+    await assertProperty(
+      "agent-skills/package-check/import-keeps-what-a-save-accepts",
+      fc.asyncProperty(fc.tuple(folder, name), async (parts) => {
+        const path = parts.join("");
+        const instructions = skillMd({ body: "No references." });
+        const check = checkSkillPackage({
+          resources: [text(path, "Plain text.")],
+          skillMd: instructions,
+        });
+        const zip = new ZipArchive();
+        const encoder = new TextEncoder();
+        zip.set("czech-contracts/SKILL.md", encoder.encode(instructions));
+        zip.set(`czech-contracts/${path}`, encoder.encode("Plain text."));
+        const imported = await parseUploadedSkillPackage(
+          testScannedFile({
+            bytes: (await zip.generate()).buffer,
+            mimeType: "application/zip",
+            path: "czech-contracts.zip",
+          }),
+        );
+
+        expect(
+          blockingSkillPackageDiagnostics(check).length === 0 ? [path] : [],
+        ).toEqual(imported.unwrap().resources.map((file) => file.path));
+      }),
+    );
+  });
+
+  test("a file already stored under a binary name stays editable", () => {
+    const check = checkSkillPackage({
+      resources: [text("references/scan.pdf", "Extracted text.")],
+      savedPaths: new Set(["references/scan.pdf"]),
+      skillMd: skillMd({ body: "No references." }),
+    });
+
+    expect(blockingSkillPackageDiagnostics(check)).toEqual([]);
   });
 });
