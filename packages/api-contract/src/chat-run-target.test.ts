@@ -3,12 +3,16 @@ import * as v from "valibot";
 
 import { leavesQuestionsUnanswered } from "./chat-local-run-question";
 import {
+  answerRunTarget,
   approvalModeWithin,
+  CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_DEFAULT_MAX_APPROVALS,
+  chatCloudRunTarget,
   chatLocalRunAnswersRefusal,
   type ChatLocalRunQuestion,
   chatLocalRunQuestionSchema,
   chatLocalRunQuestionsSchema,
+  type ChatRunTarget,
   isApprovalModeWithin,
 } from "./chat-run-target";
 import {
@@ -173,6 +177,47 @@ describe("local run question answers", () => {
         { ...passphrase, allowsFreeText: false },
       ]),
     ).toBe(false);
+  });
+});
+
+describe("where an answer to a turn that waits goes", () => {
+  const computer = {
+    kind: "local",
+    harness: "codex",
+    model: "model",
+    approvals: "full_auto",
+    reasoningEffort: null,
+  } as const satisfies ChatRunTarget;
+
+  test("the lowest of the turn's level, the one picked now and the ceiling", () => {
+    const limits = [undefined, ...DESKTOP_RUNNER_APPROVAL_MODES];
+    for (const ran of DESKTOP_RUNNER_APPROVAL_MODES) {
+      for (const level of limits) {
+        for (const ceiling of limits) {
+          const { kind, approvals } = answerRunTarget({
+            turn: chatCloudRunTarget(ran),
+            picked: level === undefined ? computer : chatCloudRunTarget(level),
+            ceiling,
+          });
+          expect(kind).toBe("cloud");
+          const given = [ran, level, ceiling].filter(
+            (mode) => mode !== undefined,
+          );
+          expect(given).toContain(approvals);
+          expect(
+            given.every((mode) => isApprovalModeWithin(approvals, mode)),
+          ).toBe(true);
+        }
+      }
+    }
+  });
+
+  test("a turn whose level on stella is not known goes on at the default", () => {
+    for (const turn of [undefined, computer]) {
+      expect(
+        answerRunTarget({ turn, picked: chatCloudRunTarget("full_auto") }),
+      ).toEqual(CHAT_CLOUD_RUN_TARGET);
+    }
   });
 });
 

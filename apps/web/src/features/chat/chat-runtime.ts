@@ -19,7 +19,6 @@ import {
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
 } from "@stll/api-contract";
 import type { ChatSendRequest } from "@stll/api-contract";
-import { isHarnessChatToolCall } from "@stll/api-contract/chat";
 import type { AskUserOutput } from "@stll/api-contract/chat-ask-user";
 import { CHAT_COMMAND_MAX_RETRIES } from "@stll/api-contract/chat-command";
 import {
@@ -35,6 +34,7 @@ import {
 } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
+  answerRunTarget,
   CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_COMPUTER_EVENT,
   CHAT_LOCAL_RUN_STEER_EVENT,
@@ -341,8 +341,8 @@ export type ToolApprovalResponse = {
 /**
  * What a chat's browser steps are decided by besides what the extension
  * reported: the chat, and the permission level of the turn a tool call
- * belongs to (the one it was sent with), so a later pick in the composer
- * applies to the next turn only.
+ * belongs to (the one it was last sent with), so a later pick in the composer
+ * applies to the next turn, or to this one from an answer that lowers it.
  */
 export type ChatBrowserGate = {
   threadId: string;
@@ -589,6 +589,9 @@ type CreateChatRuntimeProps = {
   /** Where the thread's turns run, as the server stored it when read: what
    *  a turn not sent from this page, or sent naming no target, runs at. */
   storedRunTarget?: ChatRunTarget | undefined;
+  /** The organization's permission ceiling, once the page has read it. */
+  readApprovalCeiling?:
+    (() => DesktopRunnerApprovalMode | undefined) | undefined;
 };
 
 type ActiveToolResultOperation = {
@@ -843,6 +846,7 @@ export const createChatRuntime = ({
   reloadThread,
   scheduleEmit = scheduleStreamEmit,
   storedRunTarget,
+  readApprovalCeiling,
   turnsStarted = 0,
 }: CreateChatRuntimeProps): ChatRuntime => {
   const readContext = typeof context === "function" ? context : () => context;
@@ -901,8 +905,8 @@ export const createChatRuntime = ({
   /** The server turn the latest request runs; null from a new message until
    *  the server names its turn. */
   let turnId = activeTurnId;
-  /** Where the turn the page last sent, or loaded, runs. Its answers go there
-   *  whatever the composer has chosen since, which the next turn takes. */
+  /** Where the turn the page last sent, answered or loaded runs, which its
+   *  next answer goes by (`answerRunTarget`). */
   let turnRunTarget = storedRunTarget;
   let postedRunTarget: ChatRunTarget | undefined;
   /** The turn the user last stopped. Its continuations never leave the page:
@@ -1208,6 +1212,9 @@ export const createChatRuntime = ({
     }
     return {
       settle: (failure) => {
+        if (failure === null) {
+          turnRunTarget = postedRunTarget;
+        }
         // A refusal that kept the answers comes back as a response
         // (`refusedChatResponse`) or names the boundary; every other one put
         // them back.
@@ -1445,6 +1452,7 @@ export const createChatRuntime = ({
             run: runContext,
             requestBody: normalizeChatContinuationRequestBody(data),
             turnRunTarget,
+            approvalCeiling: readApprovalCeiling?.(),
           }),
         catch: (cause) =>
           new ChatRequestError({
@@ -1454,14 +1462,17 @@ export const createChatRuntime = ({
           }),
       });
       const requestBody = readQueryResult(prepared);
-      // A new turn keeps the level it is sent with: a later pick in the
-      // composer applies to the next turn, never to this one's browser
-      // steps. A send that names no target runs where the thread runs.
-      if (requestBody.message.role === "user") {
-        postedRunTarget = requestBody.runTarget ?? storedRunTarget;
+      // The turn's browser steps run at the level it was last sent with: a
+      // later pick reaches them only with an answer that lowers it. A send
+      // that names no target runs where the thread runs.
+      postedRunTarget = requestBody.runTarget ?? storedRunTarget;
+      const turnMessageId = messages.findLast(
+        ({ role }) => role === "user",
+      )?.id;
+      if (turnMessageId !== undefined) {
         recordBrowserTurnLevel(
           key.threadId,
-          requestBody.message.id,
+          turnMessageId,
           requestBody.runTarget?.approvals ?? storedApprovals,
         );
       }
@@ -2983,6 +2994,7 @@ export const buildSendRequestBody = ({
   run,
   requestBody,
   turnRunTarget,
+  approvalCeiling,
 }: {
   context: ChatThreadOptionsContext | undefined;
   key: ChatThreadKey;
@@ -2993,8 +3005,9 @@ export const buildSendRequestBody = ({
     "parentRunId" | "resume" | "runId" | "threadId"
   >;
   requestBody?: ChatContinuationRequestBody | undefined;
-  /** Where the turn a continuation resumes runs; see `continuationRunTarget`. */
+  /** Where the turn a continuation resumes runs; see `answerRunTarget`. */
   turnRunTarget?: ChatRunTarget | undefined;
+  approvalCeiling?: DesktopRunnerApprovalMode | undefined;
 }): ChatSendRequest => {
   const message = messages.at(-1);
   if (!message) {
@@ -3062,8 +3075,11 @@ export const buildSendRequestBody = ({
     messageRole: message.role,
     requestedTarget:
       message.role === "assistant"
-        ? (continuationRunTarget(message, turnRunTarget) ??
-          requestBody?.runTarget)
+        ? answerRunTarget({
+            turn: turnRunTarget,
+            picked: context?.getRunTarget?.(),
+            ceiling: approvalCeiling,
+          })
         : requestBody?.runTarget,
     resumesRun: run.resume !== undefined,
   });
@@ -3155,28 +3171,6 @@ export const ACTIVE_DOCUMENT_SEND_FIELD = {
   Extract<keyof ChatThreadOptionsContext, `getActive${string}`>,
   keyof ChatSendRequestDraft
 >;
-
-/**
- * Where an answer to `message` goes: to the turn that asked, never to a
- * target picked since. The server takes a computer's calls back only for a
- * computer, and stella's own only for stella, so a thread read after the
- * pick, which names the new target, is held to whose calls they are.
- */
-const continuationRunTarget = (
-  message: PersistedChatMessage,
-  turnRunTarget: ChatRunTarget | undefined,
-): ChatRunTarget | undefined => {
-  if (turnRunTarget === undefined) {
-    return undefined;
-  }
-  const asked = message.parts.some((part) => isHarnessChatToolCall(part))
-    ? "local"
-    : "cloud";
-  if (turnRunTarget.kind === asked) {
-    return turnRunTarget;
-  }
-  return asked === "cloud" ? CHAT_CLOUD_RUN_TARGET : undefined;
-};
 
 const applyConsultAndRunTarget = ({
   body,

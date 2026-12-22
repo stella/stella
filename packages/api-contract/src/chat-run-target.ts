@@ -251,6 +251,42 @@ export const chatCloudRunTarget = (
 ): ChatCloudRunTarget => ({ kind: CHAT_RUN_TARGET_KIND.cloud, approvals });
 
 /**
+ * Where an answer to a turn that waits goes. Only a turn on stella's own
+ * models waits to be resumed (a computer's run takes its answers beside the
+ * running turn), so that is always stella, whatever was picked since.
+ *
+ * The turn goes on at the level it ran at, or lower: never above the level
+ * picked now for stella's models, nor above the organization's ceiling. A
+ * computer picked since says nothing about stella's level.
+ */
+export const answerRunTarget = ({
+  turn,
+  picked,
+  ceiling,
+}: {
+  /** Where the turn that asked ran, as far as the client knows. */
+  turn: ChatRunTarget | undefined;
+  picked?: ChatRunTarget | undefined;
+  /** The organization's ceiling, once the client has read it. */
+  ceiling?: DesktopRunnerApprovalMode | undefined;
+}): ChatCloudRunTarget => {
+  let approvals: DesktopRunnerApprovalMode =
+    turn?.kind === CHAT_RUN_TARGET_KIND.cloud
+      ? turn.approvals
+      : DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE;
+  if (picked?.kind === CHAT_RUN_TARGET_KIND.cloud) {
+    approvals = approvalModeWithin({
+      mode: approvals,
+      ceiling: picked.approvals,
+    });
+  }
+  if (ceiling !== undefined) {
+    approvals = approvalModeWithin({ mode: approvals, ceiling });
+  }
+  return chatCloudRunTarget(approvals);
+};
+
+/**
  * Why a send bound for a computer was refused before anything of it was
  * stored. The send answers with one of these as its error `code`; nothing
  * falls back to cloud. Each depends on the request and the member alone. What

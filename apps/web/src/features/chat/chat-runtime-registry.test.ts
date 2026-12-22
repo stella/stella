@@ -5,10 +5,12 @@ import {
   CHAT_EDIT_APPLY_MODE,
   DOCX_EDIT_REPRESENTATION,
 } from "@stll/api-contract";
+import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
 import { DOCX_SUGGESTION_SURFACE } from "@stll/api-contract/chat-docx-suggestions";
 import { CHAT_LOCAL_RUN_QUESTION_TOOL } from "@stll/api-contract/chat-local-run-question";
 import {
   CHAT_CLOUD_RUN_TARGET,
+  CHAT_LOCAL_RUN_REFUSAL,
   type ChatLocalRunTarget,
 } from "@stll/api-contract/chat-run-target";
 
@@ -46,7 +48,10 @@ import {
   TOOL_CALL_ID,
   USER_INPUT_WAITS,
 } from "@/features/chat/member-wait-test-fixtures";
-import { nextChatThreadTick } from "@/features/chat/queries";
+import {
+  localRunnersOptions,
+  nextChatThreadTick,
+} from "@/features/chat/queries";
 import type { ChatThreadFetched } from "@/features/chat/queries";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -94,6 +99,88 @@ describe("the runtime a surface shows now", () => {
       key: threadRef,
       queryClient,
     });
+
+  test("an answer refused above the ceiling reads it again, and the next is held to it", async () => {
+    const queryClient = new QueryClient();
+    const { queryKey } = localRunnersOptions(activeOrganizationId);
+    queryClient.setQueryData(queryKey, {
+      status: "hidden",
+      maxApprovals: "full_auto",
+    });
+    const posted: unknown[] = [];
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        if (request.method === "POST") {
+          posted.push(await request.json());
+        }
+        return Response.json(
+          {
+            code: CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit,
+            message: "Above the organization's limit",
+          },
+          { status: 403 },
+        );
+      },
+      { preconnect: previousFetch.preconnect },
+    );
+    const input = { questions: [{ question: "Which side?", reason: "Law." }] };
+    const runtime = acquireFor(
+      queryClient,
+      buildThreadData({
+        messages: [
+          {
+            id: "22222222-2222-4222-8222-2222222222e1",
+            role: "user",
+            parts: [{ type: "text", content: "Draft it." }],
+          },
+          {
+            id: assistantMessageId,
+            role: "assistant",
+            parts: [
+              {
+                type: "tool-call",
+                id: "call-ask",
+                name: ASK_USER_TOOL_NAME,
+                arguments: JSON.stringify(input),
+                input,
+                state: "input-complete",
+              },
+            ],
+          },
+        ],
+        runTarget: { kind: "cloud", approvals: "full_auto" },
+      }),
+      // A computer picked since says nothing about stella's level.
+      localComposer,
+    );
+    const unsubscribe = runtime.subscribe(() => undefined);
+    const answer = async () =>
+      await runtime.answerAskUser({
+        toolCallId: "call-ask",
+        output: { answers: [{ question: "Which side?", answer: "Buyer" }] },
+      });
+    try {
+      expect(await answer()).toBe("not_sent");
+      expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
+      queryClient.setQueryData(queryKey, {
+        status: "hidden",
+        maxApprovals: "ask",
+      });
+      expect(await answer()).toBe("not_sent");
+      expect(posted).toMatchObject([
+        {
+          forwardedProps: {
+            runTarget: { kind: "cloud", approvals: "full_auto" },
+          },
+        },
+        { forwardedProps: { runTarget: CHAT_CLOUD_RUN_TARGET } },
+      ]);
+    } finally {
+      unsubscribe();
+      queryClient.clear();
+    }
+  });
 
   test.each([true, false])(
     "an inspector keeps its send settings across a delayed read (allowMissingThread=%s)",

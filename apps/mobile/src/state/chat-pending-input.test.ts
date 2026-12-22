@@ -202,7 +202,7 @@ describe("a turn waiting for an approval", () => {
     expect(pending.type).toBe("steps");
     expect(pending.owner).toEqual({
       type: "cloud",
-      runTarget: undefined,
+      runTarget: CHAT_CLOUD_RUN_TARGET,
     });
     expect(pending.parentRunId).toBe("run-recorded-1");
     expect(
@@ -410,7 +410,7 @@ describe("a turn waiting for the model's questions", () => {
     const pending = answerable(pendingOfPage(exchange(askUser, 0)));
     expect(pending.owner).toEqual({
       type: "cloud",
-      runTarget: undefined,
+      runTarget: CHAT_CLOUD_RUN_TARGET,
     });
     expect(pending.parentRunId).toBe("run-recorded-1");
     expect(
@@ -558,11 +558,14 @@ describe("a message sent while the turn waits", () => {
 
   test("goes to the cloud turn that asked, though the thread's next turn runs on the computer", () => {
     const asked = exchange(recorded("ask-user"), 0);
-    const auto = { kind: "cloud", approvals: "auto" } as const;
+    const plan = { kind: "cloud", approvals: "plan" } as const;
+    // A level above Ask may be above the organization's ceiling, which the
+    // phone does not read; the server would refuse the answer.
     for (const [threadTarget, answered] of [
       [LOCAL_TARGET, CHAT_CLOUD_RUN_TARGET],
-      [auto, auto],
-      [undefined, undefined],
+      [{ kind: "cloud", approvals: "full_auto" }, CHAT_CLOUD_RUN_TARGET],
+      [plan, plan],
+      [undefined, CHAT_CLOUD_RUN_TARGET],
     ] as const) {
       expect(answerable(pendingOfPage(asked, threadTarget)).owner).toEqual({
         type: "cloud",

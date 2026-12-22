@@ -43,7 +43,8 @@ import {
 import { memberWaitPartsOf } from "@stll/api-contract/chat-member-wait";
 import { createQuestionDrafts } from "@stll/api-contract/chat-question-drafts";
 import {
-  CHAT_CLOUD_RUN_TARGET,
+  answerRunTarget,
+  CHAT_LOWEST_APPROVAL_CEILING,
   type ChatCloudRunTarget,
   chatCloudRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
@@ -204,10 +205,7 @@ export type AnswerRunTarget = LocalRunTarget | ChatCloudRunTarget;
 type PendingOwner =
   | {
       readonly type: "cloud";
-      /** The thread's own, or stella's default once the thread has moved to a
-       *  computer: the turn that asked still runs in the cloud. `undefined`
-       *  where the thread names no target the phone can read. */
-      readonly runTarget: ChatCloudRunTarget | undefined;
+      readonly runTarget: ChatCloudRunTarget;
     }
   | { readonly type: "harness"; readonly runTarget: LocalRunTarget };
 
@@ -530,15 +528,15 @@ function ownerOf(
   const harness = calls.filter((call) => isHarnessChatToolCall(call));
   if (harness.length === 0) {
     const own = v.safeParse(chatCloudRunTargetSchema, runTarget);
-    if (own.success) {
-      return { type: "cloud", runTarget: own.output };
-    }
+    // The level decides only the steps a turn takes in the browser, which the
+    // phone has none of, and the phone does not read the organization's
+    // ceiling: it answers within what every organization allows.
     return {
       type: "cloud",
-      runTarget:
-        localRunTargetOf(runTarget) === undefined
-          ? undefined
-          : CHAT_CLOUD_RUN_TARGET,
+      runTarget: answerRunTarget({
+        turn: own.success ? own.output : undefined,
+        ceiling: CHAT_LOWEST_APPROVAL_CEILING,
+      }),
     };
   }
   if (harness.length !== calls.length) {

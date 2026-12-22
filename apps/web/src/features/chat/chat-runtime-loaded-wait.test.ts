@@ -1,18 +1,17 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
+import * as v from "valibot";
 
 import { CHAT_CONTINUATION_REJECTED_ERROR_CODE } from "@stll/api-contract";
-import {
-  ASK_USER_TOOL_NAME,
-  CHAT_TOOL_EXECUTOR,
-  CHAT_TOOL_EXECUTOR_METADATA_KEY,
-} from "@stll/api-contract/chat";
+import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import {
   CHAT_CLOUD_RUN_TARGET,
+  CHAT_LOCAL_RUN_REFUSAL,
   type ChatLocalRunTarget,
   type ChatRunTarget,
 } from "@stll/api-contract/chat-run-target";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import {
@@ -264,20 +263,23 @@ const twoCards: PersistedChatMessage[] = [
  *  the interrupts the turn waits on. Each continues the turn its own way. */
 const TWO_CARDS_PAGES = [{ restored: false }, { restored: true }];
 
+/** Where turns run, read at each send, so a test can change it. */
+type Targets = {
+  picked?: ChatRunTarget;
+  stored?: ChatRunTarget;
+  ceiling?: DesktopRunnerApprovalMode;
+};
+
 /** A page on a turn that waits on both cards, and what it posts. */
 const openTwoCards = async (
   restored: boolean,
   respond: () => Response,
   {
     earlier = [],
-    steps = [],
     targets,
   }: {
     earlier?: PersistedChatMessage[];
-    /** What the answer did before it asked. */
-    steps?: readonly PersistedChatMessage["parts"][number][];
-    /** Read at each send, so a test can pick another. */
-    targets?: { picked?: ChatRunTarget; stored?: ChatRunTarget };
+    targets?: Targets;
   } = {},
 ) => {
   const posted: string[] = [];
@@ -300,15 +302,9 @@ const openTwoCards = async (
   const runtime = createChatRuntime({
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
     context: { getRunTarget: () => targets?.picked },
+    readApprovalCeiling: () => targets?.ceiling,
     storedRunTarget: targets?.stored,
-    initialMessages: [
-      ...earlier,
-      ...twoCards.map((message) =>
-        message.role === "assistant"
-          ? { ...message, parts: [...steps, ...message.parts] }
-          : message,
-      ),
-    ],
+    initialMessages: [...earlier, ...twoCards],
     key: { scope: "global", threadId: THREAD_ID },
     onError: () => undefined,
     onFinish: () => undefined,
@@ -565,40 +561,61 @@ const FULL_AUTO_CLOUD = {
   approvals: "full_auto",
 } as const satisfies ChatRunTarget;
 
-/** A call the member's computer ran in the answer that asks. */
-const computerStep = {
-  ...askCall("call-computer"),
-  metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: CHAT_TOOL_EXECUTOR.harness },
-  output: ASK_ANSWER,
-  state: "complete",
-} satisfies PersistedChatMessage["parts"][number];
+const AUTO_CLOUD = {
+  kind: "cloud",
+  approvals: "auto",
+} as const satisfies ChatRunTarget;
 
-test.each([
+/** Where an answer to a turn that ran at Full auto goes, by what changed. */
+const SINCE_FULL_AUTO = [
+  { since: "nothing", now: { picked: FULL_AUTO_CLOUD }, sent: FULL_AUTO_CLOUD },
   {
-    case: "stella's models at a level that is not the default",
-    ran: FULL_AUTO_CLOUD,
-    picked: CHAT_CLOUD_RUN_TARGET,
-    steps: [],
+    since: "the level was lowered",
+    now: { picked: AUTO_CLOUD },
+    sent: AUTO_CLOUD,
   },
   {
-    case: "the member's computer at a level that is not the default",
-    ran: { ...LOCAL_TARGET, approvals: "auto" },
-    picked: LOCAL_TARGET,
-    steps: [computerStep],
+    since: "the ceiling was lowered",
+    now: { picked: FULL_AUTO_CLOUD, ceiling: "auto" },
+    sent: AUTO_CLOUD,
   },
   {
-    case: "the member's computer, with stella's models picked since",
-    ran: { ...LOCAL_TARGET, approvals: "auto" },
-    picked: CHAT_CLOUD_RUN_TARGET,
-    steps: [computerStep],
+    since: "a computer was picked",
+    now: { picked: LOCAL_TARGET, ceiling: "full_auto" },
+    sent: FULL_AUTO_CLOUD,
   },
-] as const)(
-  "an answer goes on where its turn ran: $case",
-  async ({ ran, picked, steps }) => {
-    const { answer, posted, unsubscribe } = await openTwoCards(
+  {
+    since: "a computer was picked, before the ceiling is read",
+    now: { picked: LOCAL_TARGET },
+    sent: FULL_AUTO_CLOUD,
+  },
+  {
+    since: "a computer was picked and the ceiling was lowered",
+    now: { picked: LOCAL_TARGET, ceiling: "auto" },
+    sent: AUTO_CLOUD,
+  },
+] as const satisfies readonly {
+  since: string;
+  now: Targets;
+  sent: ChatRunTarget;
+}[];
+
+const runTargetsOf = (posted: readonly string[]) =>
+  posted.map(
+    (body) =>
+      v.parse(
+        v.object({ forwardedProps: v.object({ runTarget: v.unknown() }) }),
+        JSON.parse(body),
+      ).forwardedProps.runTarget,
+  );
+
+test.each(SINCE_FULL_AUTO)(
+  "an answer on a page opened on the turn never exceeds what is allowed now: $since",
+  async ({ now, sent }) => {
+    const { answer, posted, runtime, unsubscribe } = await openTwoCards(
       true,
       finishedRun,
-      { steps, targets: { picked, stored: ran } },
+      { targets: { stored: FULL_AUTO_CLOUD, ...now } },
     );
     try {
       const first = answer(FIRST_CALL_ID, "Buyer words");
@@ -607,47 +624,116 @@ test.each([
         "sent",
         "sent",
       ]);
-      expect(posted).toHaveLength(1);
-      expect(JSON.parse(posted[0] ?? "{}")).toHaveProperty(
-        "forwardedProps.runTarget",
-        ran,
-      );
+      expect(runTargetsOf(posted)).toEqual([sent]);
+      // The turn's steps in the browser go on at the level it was sent.
+      expect(runtime.browserGate.levelFor(NEXT_CALL_ID)).toBe(sent.approvals);
     } finally {
       unsubscribe();
     }
   },
 );
 
-test("an answer to a turn this page sent keeps the level it was sent at", async () => {
-  const targets: { picked: ChatRunTarget; stored: ChatRunTarget } = {
-    picked: FULL_AUTO_CLOUD,
-    stored: CHAT_CLOUD_RUN_TARGET,
+/** Sends a message at `sentAt`, then answers the card its turn shows. */
+const answerOwnTurn = async (sentAt: ChatRunTarget, now: Targets) => {
+  const targets: Targets = { picked: sentAt, stored: CHAT_CLOUD_RUN_TARGET };
+  const page = await openTwoCards(false, finishedRun, { targets });
+  await sendThreadChatMessage(page.runtime, {
+    content: "Something else",
+    id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000e2"),
+  });
+  const show = (callId: string) => {
+    showLocalChatMessages(page.runtime, () => [
+      question,
+      { id: ANSWER_ID, parts: [askCall(callId)], role: "assistant" },
+    ]);
   };
-  const { answer, posted, runtime, unsubscribe } = await openTwoCards(
-    false,
-    finishedRun,
-    { targets },
+  show(FIRST_CALL_ID);
+  Object.assign(targets, now);
+  expect(await page.answer(FIRST_CALL_ID, "Buyer words").delivery).toBe("sent");
+  return { ...page, show, targets };
+};
+
+test.each(SINCE_FULL_AUTO)(
+  "an answer to a turn this page sent never exceeds what is allowed now: $since",
+  async ({ now, sent }) => {
+    const { posted, runtime, unsubscribe } = await answerOwnTurn(
+      FULL_AUTO_CLOUD,
+      now,
+    );
+    try {
+      expect(runTargetsOf(posted)).toEqual([FULL_AUTO_CLOUD, sent]);
+      expect(runtime.browserGate.levelFor(FIRST_CALL_ID)).toBe(sent.approvals);
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+test("a level raised since does not raise the turn, nor one an answer lowered", async () => {
+  const { answer, posted, show, targets, unsubscribe } = await answerOwnTurn(
+    AUTO_CLOUD,
+    { picked: FULL_AUTO_CLOUD },
   );
   try {
-    await sendThreadChatMessage(runtime, {
-      content: "Something else",
-      id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000e2"),
-    });
-    showLocalChatMessages(runtime, () => [
-      question,
-      { id: ANSWER_ID, parts: [askCall(FIRST_CALL_ID)], role: "assistant" },
-    ]);
+    show(NEXT_CALL_ID);
     targets.picked = CHAT_CLOUD_RUN_TARGET;
-    expect(await answer(FIRST_CALL_ID, "Buyer words").delivery).toBe("sent");
-    const sentTo = { forwardedProps: { runTarget: FULL_AUTO_CLOUD } };
-    expect(posted.map((body): unknown => JSON.parse(body))).toMatchObject([
-      sentTo,
-      sentTo,
+    expect(await answer(NEXT_CALL_ID, "Seller words").delivery).toBe("sent");
+    show(FIRST_CALL_ID);
+    targets.picked = FULL_AUTO_CLOUD;
+    expect(await answer(FIRST_CALL_ID, "Tenant words").delivery).toBe("sent");
+    expect(runTargetsOf(posted)).toEqual([
+      AUTO_CLOUD,
+      AUTO_CLOUD,
+      CHAT_CLOUD_RUN_TARGET,
+      CHAT_CLOUD_RUN_TARGET,
     ]);
   } finally {
     unsubscribe();
   }
 });
+
+test.each(TWO_CARDS_PAGES)(
+  "an answer refused above the ceiling keeps its question, answered again at a lower level (restored: $restored)",
+  async ({ restored }) => {
+    const targets: Targets = {
+      picked: FULL_AUTO_CLOUD,
+      stored: FULL_AUTO_CLOUD,
+    };
+    const { answer, cardStates, posted, unsubscribe } = await openTwoCards(
+      restored,
+      () =>
+        posted.length > 1
+          ? finishedRun()
+          : Response.json(
+              {
+                code: CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit,
+                message: "Above the organization's limit",
+              },
+              { status: 403 },
+            ),
+      { targets },
+    );
+    const answerBoth = async () =>
+      await Promise.all([
+        answer(FIRST_CALL_ID, "Buyer words").delivery,
+        answer(NEXT_CALL_ID, "Seller words").delivery,
+      ]);
+    try {
+      expect(await answerBoth()).toEqual(["not_sent", "not_sent"]);
+      await settle();
+      expect(cardStates()).toEqual(["input-complete", "input-complete"]);
+
+      targets.picked = CHAT_CLOUD_RUN_TARGET;
+      expect(await answerBoth()).toEqual(["sent", "sent"]);
+      expect(runTargetsOf(posted)).toEqual([
+        FULL_AUTO_CLOUD,
+        CHAT_CLOUD_RUN_TARGET,
+      ]);
+    } finally {
+      unsubscribe();
+    }
+  },
+);
 
 test("the next message goes where the member picked, not where the last turn ran", async () => {
   const { posted, runtime, unsubscribe } = await openTwoCards(
