@@ -1870,12 +1870,12 @@ export const copyEntities = async ({
 /**
  * Whether the rows of this copy are stored. A repeat under the same target id
  * can own the entity id, so the version this copy minted is what identifies it.
- * Withdrawn versions count: their rows still name the copied files.
  */
 export const isEntityCopyStored = async (
   tx: Transaction,
   { rootVersionId }: Pick<CopyEntitiesResult, "rootVersionId">,
 ): Promise<boolean> =>
+  // Withdrawn versions count: their rows still name the copied files.
   (
     await tx
       .select({ id: entityVersions.id })
