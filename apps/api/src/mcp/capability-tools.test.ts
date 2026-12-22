@@ -2796,7 +2796,8 @@ describe("handlerCtx capability authorization lifetime", () => {
     for (const entry of capabilityCatalog) {
       const endpoint = await loadCapabilityEndpoint(entry.id);
       expect(endpoint).not.toBeNull();
-      expect(entry.idempotency).toEqual(endpoint?.config.idempotency);
+      // The catalog tells callers that a repeat is safe, not who commits it.
+      expect(entry.idempotency?.type).toBe(endpoint?.config.idempotency?.type);
     }
   });
 

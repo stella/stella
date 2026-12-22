@@ -65,9 +65,6 @@ const activateTab = (tabId: string) => {
 const closeTab = (tabId: string) => {
   useInspectorTabsStore.getState().closeTab(tabId);
 };
-const setMinimized = (minimized: boolean) => {
-  useInspectorTabsStore.getState().setMinimized(minimized);
-};
 
 const ConnectedRail = () => {
   const tabs = useInspectorTabsStore((s) => s.tabs);
@@ -81,7 +78,6 @@ const ConnectedRail = () => {
       onActivateTab={activateTab}
       onCloseTab={closeTab}
       onOpenChat={() => undefined}
-      onSetMinimized={setMinimized}
       tabs={tabs}
     />
   );

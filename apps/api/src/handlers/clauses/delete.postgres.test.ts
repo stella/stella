@@ -58,6 +58,10 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             expect(results.find((result) => result.isErr())).toMatchObject({
               error: {
                 status: 404,
+                code:
+                  kind === "clause"
+                    ? "clause_not_found"
+                    : "clause_variant_not_found",
                 message:
                   kind === "clause" ? "Clause not found" : "Variant not found",
               },

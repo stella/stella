@@ -152,7 +152,8 @@ testPostgresWriteWorkflow(
               code: 404,
               response: { message: "Workspace not found" },
             },
-            retry: input(matter.id),
+            retry: () => input(matter.id),
+            replay: "stored-response",
             seededIds: scope,
             createdResponse: {
               idKey: "workspaceId",

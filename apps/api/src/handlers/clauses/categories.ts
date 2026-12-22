@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { CATEGORY_NOT_FOUND_ERROR_CODE } from "@stll/api-contract/error";
+
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { clauseCategories } from "@/api/db/schema";
 import type { AuditRecorder, FieldDiffs } from "@/api/lib/audit-log";
@@ -366,7 +368,11 @@ export const deleteCategoryHandler = async function* ({
       });
       if (!existing) {
         return Result.err(
-          new HandlerError({ status: 404, message: "Category not found" }),
+          new HandlerError({
+            status: 404,
+            code: CATEGORY_NOT_FOUND_ERROR_CODE,
+            message: "Category not found",
+          }),
         );
       }
 

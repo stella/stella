@@ -150,6 +150,14 @@ export const RESOURCE_AUTHORIZATION_DISPOSITION = {
     type: "domain_policy",
     owner: "templates",
   },
+  [RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT]: {
+    type: "domain_policy",
+    owner: "templates",
+  },
+  [RESOURCE_TYPE.TEMPLATE_RECIPE]: {
+    type: "domain_policy",
+    owner: "templates",
+  },
   [RESOURCE_TYPE.TEMPLATE_VERSION]: {
     type: "domain_policy",
     owner: "templates",

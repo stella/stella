@@ -21,9 +21,9 @@ import {
 import {
   buildMemoryReadPredicate,
   MEMORY_CHAT_READABLE_STATUSES,
+  MEMORY_CURRENT_STATUSES,
   resolveEffectiveMatterIds,
 } from "@/api/lib/memory/memory-read-scope";
-import type { MemoryChatReadableStatus } from "@/api/lib/memory/memory-read-scope";
 import { stripPromptUnsafeChars } from "@/api/lib/prompt-safety";
 
 export { SEARCH_MEMORY_TOOL_NAME } from "@/api/lib/feature-access/registry";
@@ -54,7 +54,7 @@ const searchMemoryInputSchema = v.strictObject({
     v.pipe(
       v.boolean(),
       v.description(
-        "When true, also searches archived memories in addition to active and stale memories.",
+        "When true, also searches archived memories in addition to current memories.",
       ),
     ),
     false,
@@ -121,7 +121,7 @@ export const createSearchMemoryTool = ({
   toolDefinition({
     name: SEARCH_MEMORY_TOOL_NAME,
     description:
-      "Search saved memories beyond the always-loaded memory block (including overflow, stale, or optionally archived memories) within this chat's authorized scope. Never returns unapproved suggested memories or memories derived from other matters.",
+      "Search saved memories beyond the always-loaded memory block (including memories that did not fit in it and, optionally, archived memories) within this chat's authorized scope. Never returns unapproved suggested memories or memories derived from other matters.",
     inputSchema: toTanStackToolSchema(searchMemoryInputSchema),
     outputSchema: toTanStackToolSchema(searchMemoryOutputSchema),
   }).server(
@@ -174,12 +174,9 @@ export const createSearchMemoryTool = ({
           contextMatterIds,
           workspaceId,
         });
-        const statuses: readonly [
-          MemoryChatReadableStatus,
-          ...MemoryChatReadableStatus[],
-        ] = includeArchived
-          ? ["active", "stale", "archived"]
-          : ["active", "stale"];
+        const statuses = includeArchived
+          ? MEMORY_CHAT_READABLE_STATUSES
+          : MEMORY_CURRENT_STATUSES;
 
         const rowsResult = await safeDb(async (tx) => {
           const visibilityPredicate = buildMemoryReadPredicate({
@@ -213,7 +210,6 @@ export const createSearchMemoryTool = ({
             )
             .orderBy(
               desc(aiMemories.pinned),
-              desc(aiMemories.lastUsedAt),
               desc(aiMemories.createdAt),
               desc(aiMemories.id),
             )

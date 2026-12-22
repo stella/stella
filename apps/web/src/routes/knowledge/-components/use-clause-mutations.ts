@@ -4,6 +4,7 @@ import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { INLINE_FIELD_SAVE } from "@/routes/knowledge/-components/use-last-field-save";
 
 type ClausePost = Parameters<ReturnType<typeof api.clauses>["post"]>[0];
 
@@ -12,6 +13,10 @@ export type ClauseFieldsPatch = Omit<
   NonNullable<ClausePost>,
   "body" | "expectedBody" | "snapshotVersion"
 >;
+
+/** The one queue of a clause's field saves, from every view. */
+export const clauseFieldsScopeId = (clauseId: string) =>
+  `clause-fields:${clauseId}`;
 
 /**
  * Saves a clause's category, language, description or usage notes, or its
@@ -39,7 +44,8 @@ export const useUpdateClause = (clauseId: string) => {
     mutationFn: postFields,
   });
   return useMutation({
-    scope: { id: `clause-fields:${clauseId}` },
+    scope: { id: clauseFieldsScopeId(clauseId) },
+    meta: INLINE_FIELD_SAVE,
     mutationFn: async (patch: ClauseFieldsPatch) =>
       await (patch.title === undefined ? updateClause : renameClause)(patch),
   });

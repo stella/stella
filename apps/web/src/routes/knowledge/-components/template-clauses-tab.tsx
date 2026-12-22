@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -32,11 +33,13 @@ import type {
   VersionDiffSegment,
 } from "@/components/versions/version-list";
 import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
-import { userErrorMessage } from "@/lib/errors/user-safe";
+import { deletedOrGone, unwrapApiResponse } from "@/lib/errors/api";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 // ── Types ────────────────────────────────────────────
 
@@ -178,34 +181,47 @@ export const OutdatedChanges = ({
 type UnlinkButtonProps = {
   linkId: string;
   templateId: string;
-  onChanged: () => void;
   destructive?: boolean;
 };
 
 export const UnlinkButton = ({
   linkId,
   templateId,
-  onChanged,
   destructive = false,
 }: UnlinkButtonProps) => {
   const t = useTranslations();
+  const queryClient = useQueryClient();
   const [unlinkOpen, setUnlinkOpen] = useState(false);
   const [unlinking, setUnlinking] = useState(false);
+
+  const unlinkClause = resourceMutation({
+    mutation: "unlinkTemplateClause",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async () =>
+      await deletedOrGone("template_clause_link_not_found", async () =>
+        unwrapApiResponse(
+          await invokeCapability("templates.clauses.unlink", async (request) =>
+            api
+              .templates({ templateId: toSafeId<"template">(templateId) })
+              .clauses({ linkId: toSafeId<"templateClause">(linkId) })
+              .delete(undefined, request),
+          ),
+        ),
+      ),
+  });
 
   const handleUnlink = async () => {
     setUnlinking(true);
 
-    const response = await api
-      .templates({ templateId: toSafeId<"template">(templateId) })
-      .clauses({ linkId: toSafeId<"templateClause">(linkId) })
-      .delete();
+    const unlinked = await Result.tryPromise(async () => await unlinkClause());
 
     setUnlinking(false);
 
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("clauses.unlinkFailed"), {
-        description: userErrorMessage(
-          response.error,
+    if (unlinked.isErr()) {
+      notifyUserError(unlinked.error.cause, t("clauses.unlinkFailed"), {
+        description: userErrorFromThrown(
+          unlinked.error,
           t("common.unexpectedError"),
         ),
       });
@@ -217,7 +233,6 @@ export const UnlinkButton = ({
       title: t("clauses.unlinked"),
     });
     setUnlinkOpen(false);
-    onChanged();
   };
 
   return (

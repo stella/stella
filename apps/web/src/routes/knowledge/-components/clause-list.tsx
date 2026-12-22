@@ -23,7 +23,7 @@ import {
   invokeCapability,
 } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { deletedOrGone, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { exportBlob } from "@/lib/files/export-blob";
@@ -391,9 +391,11 @@ const useClauseCategoryOps = (): CategoryOps => {
     queryClient,
     scope: { type: "organization" },
     mutationFn: async (id: string) =>
-      unwrapApiResponse(
-        await invokeCapability("clauses.categories.delete", async (request) =>
-          clauseCategories({ categoryId: id }).delete(undefined, request),
+      await deletedOrGone("category_not_found", async () =>
+        unwrapApiResponse(
+          await invokeCapability("clauses.categories.delete", async (request) =>
+            clauseCategories({ categoryId: id }).delete(undefined, request),
+          ),
         ),
       ),
   });

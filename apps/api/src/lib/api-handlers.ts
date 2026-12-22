@@ -104,6 +104,7 @@ import {
   fingerprintHttpRequest,
   runWithRequestReceipt,
 } from "@/api/lib/idempotency/request-receipts";
+import type { HandlerRequestReceipt } from "@/api/lib/idempotency/request-receipts";
 import {
   publicReadTimeoutError,
   runPublicReadRequest,
@@ -328,6 +329,8 @@ type BaseHandlerContext<TConfig extends HandlerConfig = HandlerConfig> =
       actionSignal?: AbortSignal;
       /** Proof a model dispatch needs; set only for admitted finite work. */
       modelAdmission?: ModelDispatchAdmission;
+      /** Set for a keyed request whose handler commits its own receipt. */
+      requestReceipt?: HandlerRequestReceipt;
     };
 
 type RootHandlerContext<TConfig extends HandlerConfig = HandlerConfig> =
@@ -1270,11 +1273,13 @@ export const runCheckedScopedHandler = async <
                 params: ctx.params,
                 query: ctx.query,
               }),
-              run: async (scopedDb) =>
+              commit: config.idempotency?.commit ?? "receipt",
+              run: async (scopedDb, requestReceipt) =>
                 await run({
                   ...ctx,
                   scopedDb,
                   safeDb: safeDbFromScoped(scopedDb),
+                  ...(requestReceipt === undefined ? {} : { requestReceipt }),
                 }),
               responseStatus: () => responseSet.status ?? 200,
             }),

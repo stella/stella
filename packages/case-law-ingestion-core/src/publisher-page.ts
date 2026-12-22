@@ -14,6 +14,7 @@
 // parser-output-unchanged: challenge detection removes the same script/style/noscript nodes before checking visible text.
 // parser-output-unchanged: Validation rejects invalid publisher responses without transforming parsed decision content.
 // parser-output-unchanged: a bot-management challenge is rejected as a refusal; accepted pages and parsed records are unchanged.
+// parser-output-unchanged: a closed gate is reported before any request leaves; accepted pages are unchanged.
 import { panic, Result } from "better-result";
 import { parseXmlDocument } from "slimdom";
 
@@ -48,6 +49,7 @@ import {
 } from "./publisher-policy";
 import {
   getPublisherRequestGate,
+  type PublisherGateClosedError,
   type PublisherRequestGateConfig,
   type PublisherRequestGateImplementation,
   type PublisherRequestSlot,
@@ -285,6 +287,24 @@ const publisherSessionCooldownError = ({
       failure instanceof PublisherPageError
         ? failure.responseStatus
         : failure?.httpStatus,
+  });
+};
+
+/**
+ * The publisher's gate sent nothing, so its source waits until it opens again
+ * without counting as refused.
+ */
+export const publisherGateClosedPageError = (
+  adapterKey: string,
+  closed: PublisherGateClosedError,
+): PublisherPageError => {
+  const cooldownUntil = new Date(closed.opensAtEpochMs).toISOString();
+  return pageFailure({
+    adapterKey,
+    cursor: null,
+    reason: "interstitial",
+    cooldownUntil,
+    message: `Publisher requests resume at ${cooldownUntil} (${closed.reason})`,
   });
 };
 

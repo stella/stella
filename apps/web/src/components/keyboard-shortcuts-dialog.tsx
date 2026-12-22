@@ -14,6 +14,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { isEditableEventTarget } from "@stll/ui/editable-target";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { PencilIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
@@ -22,11 +23,7 @@ import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import {
-  formatShortcutBinding,
-  isEditableEventTarget,
-  SHOW_SHORTCUTS_KEY,
-} from "@/lib/hotkeys";
+import { formatShortcutBinding, SHOW_SHORTCUTS_KEY } from "@/lib/hotkeys";
 import type {
   ShortcutBinding,
   ShortcutDescriptor,
