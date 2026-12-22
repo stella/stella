@@ -964,13 +964,14 @@ describe("records no court decided are excluded on their document's word", () =>
     const refused = await documentWithMetadata(APPELLATE_DOCUMENT, {
       courtCode: 7,
     });
-    const { page, ministry } = await crawlMinistryDay(
-      () => new Response(refused),
-    );
+    const { page } = await crawlMinistryDay(() => new Response(refused));
 
     expect(page.excludedItems).toBeUndefined();
     expect(page.itemBuildFailures).toEqual([
-      { kind: "build_failed", reference: ministry.jednaciCislo ?? null },
+      {
+        kind: "build_failed",
+        reference: "71b92d91-2b8f-4011-aeb3-2757f9cad2a4",
+      },
     ]);
   });
 
@@ -1646,7 +1647,10 @@ describe("the crawl keeps a refused row as its listing", () => {
 
     const decisions = page.unwrap().decisions;
     expect(page.unwrap().itemBuildFailures).toEqual([
-      { kind: "build_failed", reference: "18 C 130/2024-27" },
+      {
+        kind: "build_failed",
+        reference: "e21716f9-8855-4a85-a7e6-9af23622661b",
+      },
     ]);
     expect(
       Bun.deepEquals(

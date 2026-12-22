@@ -176,7 +176,6 @@ import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { logger } from "@/api/lib/observability/logger";
 import { MissingCorpusObjectError } from "@/api/lib/s3";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
-import { readPgliteTestSnapshotPath } from "@/api/tests/env";
 import {
   AT_FINDOK_DECISION_XML,
   AT_FINDOK_HEADNOTE_XML,
@@ -218,11 +217,11 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 let scopedDb: ScopedDb;
 let fakeS3: FakeS3;
-let standaloneRereadSnapshot: Blob | undefined;
 
-const bindIngestionDatabase = (connection: typeof client) => {
+beforeAll(async () => {
+  client = await createTestPglite();
   db = drizzle({
-    client: connection,
+    client,
     relations: { ...relations, ...authRelationsPart },
   });
   // The pipeline runs as the deployment's ingestion role.
@@ -231,20 +230,10 @@ const bindIngestionDatabase = (connection: typeof client) => {
       await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
       return await callback(testTransaction(tx));
     });
-};
-
-beforeAll(async () => {
-  client = await createTestPglite();
-  if (!readPgliteTestSnapshotPath("PGLITE_TEST_SNAPSHOT")) {
-    // Standalone runs have no runner snapshot. Save the clean corpus once.
-    standaloneRereadSnapshot = await client.dumpDataDir();
-  }
-  bindIngestionDatabase(client);
   fakeS3 = startFakeS3();
 }, 120_000);
 
 afterAll(async () => {
-  standaloneRereadSnapshot = undefined;
   fakeS3.stop();
   await client.close();
 });
@@ -265,7 +254,6 @@ const originalFetchPage = czNsAdapter.fetchPage;
 const testFetchState = createTestFetch();
 
 afterEach(() => {
-  bindIngestionDatabase(client);
   czNsAdapter.fetchPage = originalFetchPage;
   testFetchState.restore();
   setSystemTime();
@@ -2057,7 +2045,7 @@ describe("regional recovery from a parked crawl", () => {
     return { ...item, odkaz: item.odkaz };
   };
 
-  const documentWithCourt = async (courtCode: string) => {
+  const documentWithCourt = async (courtCode: string | number) => {
     const doc: unknown = JSON.parse(
       await fixtureText("cz-regional-finaldoc-appellate.json.gz"),
     );
@@ -2070,54 +2058,70 @@ describe("regional recovery from a parked crawl", () => {
     });
   };
 
-  test("distinct regional documents on one docket keep both failure records on replay", async () => {
-    const sourceId = await crawlSource(ADAPTER_KEYS.CZ_REGIONAL, cursor);
-    const item = await appellateItem();
-    const ids = [documentId, "f53d0e6b-949a-44b1-8224-5a3d63a27571"];
-    const items = ids.map((id) => ({
-      ...item,
-      soud: "(nezadán)",
-      ecli: null,
-      odkaz: item.odkaz.replace(documentId, () => id),
-    }));
-    const documents = new Map([
-      [items[0]?.odkaz, await documentWithCourt("ZZZZ")],
-      [items[1]?.odkaz, await documentWithCourt("YYYY")],
-    ]);
-    testFetchState.set(
-      asFetchMock(
-        async (input: string) =>
-          new Response(
-            documents.get(input) ?? JSON.stringify({ items, totalPages: 1 }),
-          ),
-      ),
-    );
-    for (const replay of [false, true]) {
-      if (replay) {
-        // db-await-in-loop: replay the same page after losing the checkpoint
-        await db
-          .update(caseLawSources)
-          .set({ syncCursor: cursor })
-          .where(eq(caseLawSources.id, sourceId));
+  test.each([
+    { kind: "unknown codes", listed: false, first: "ZZZZ", second: "YYYY" },
+    {
+      kind: "malformed codes without a listed court",
+      listed: false,
+      first: 7,
+      second: 7,
+    },
+    {
+      kind: "malformed codes with a listed court",
+      listed: true,
+      first: 7,
+      second: 7,
+    },
+  ])(
+    "distinct regional documents on one docket keep both failure records on replay for $kind",
+    async ({ listed, first, second }) => {
+      const sourceId = await crawlSource(ADAPTER_KEYS.CZ_REGIONAL, cursor);
+      const item = await appellateItem();
+      const ids = [documentId, "f53d0e6b-949a-44b1-8224-5a3d63a27571"];
+      const items = ids.map((id) => ({
+        ...item,
+        ...(listed ? {} : { soud: "(nezadán)", ecli: null }),
+        odkaz: item.odkaz.replace(documentId, () => id),
+      }));
+      const documents = new Map([
+        [items[0]?.odkaz, await documentWithCourt(first)],
+        [items[1]?.odkaz, await documentWithCourt(second)],
+      ]);
+      testFetchState.set(
+        asFetchMock(
+          async (input: string) =>
+            new Response(
+              documents.get(input) ?? JSON.stringify({ items, totalPages: 1 }),
+            ),
+        ),
+      );
+      for (const replay of [false, true]) {
+        if (replay) {
+          // db-await-in-loop: replay the same page after losing the checkpoint
+          await db
+            .update(caseLawSources)
+            .set({ syncCursor: cursor })
+            .where(eq(caseLawSources.id, sourceId));
+        }
+        for (
+          let attempt = 0;
+          attempt < UNAVAILABLE_CYCLES_BEFORE_MARKING;
+          attempt++
+        ) {
+          // db-await-in-loop: reacquire the source for each attempt
+          await runSourceCycle(sourceId, { caseLawCorpus: postgresOnly });
+        }
+        // db-await-in-loop: check the ledger after each pass
+        expect(
+          await db
+            .select({ reference: caseLawIngestionFailures.caseNumber })
+            .from(caseLawIngestionFailures)
+            .where(eq(caseLawIngestionFailures.sourceId, sourceId))
+            .orderBy(caseLawIngestionFailures.caseNumber),
+        ).toEqual(ids.map((reference) => ({ reference })));
       }
-      for (
-        let attempt = 0;
-        attempt < UNAVAILABLE_CYCLES_BEFORE_MARKING;
-        attempt++
-      ) {
-        // db-await-in-loop: reacquire the source for each attempt
-        await runSourceCycle(sourceId, { caseLawCorpus: postgresOnly });
-      }
-      // db-await-in-loop: check the ledger after each pass
-      expect(
-        await db
-          .select({ reference: caseLawIngestionFailures.caseNumber })
-          .from(caseLawIngestionFailures)
-          .where(eq(caseLawIngestionFailures.sourceId, sourceId))
-          .orderBy(caseLawIngestionFailures.caseNumber),
-      ).toEqual(ids.map((reference) => ({ reference })));
-    }
-  });
+    },
+  );
 
   test.each([
     "listed court",
@@ -4894,27 +4898,16 @@ describe("a listed item whose read stays unavailable", () => {
   )(unreadDetailTestName, verifyRepeatedUnreadDetail);
 
   describe("identical rereads in an isolated corpus", () => {
-    let rereadClient: typeof client | undefined;
     beforeAll(async () => {
-      // The attachment cases install hosts for these captures in the shared corpus.
-      // Both rereads can use one clean corpus because their decisions are distinct.
-      rereadClient = await createTestPglite(standaloneRereadSnapshot);
-      standaloneRereadSnapshot = undefined;
-    });
-    afterAll(async () => {
-      await rereadClient?.close();
-      rereadClient = undefined;
+      // The attachment cases installed hosts for these captures. Both
+      // rereads need a clean corpus and use distinct decision identities.
+      await client.exec("TRUNCATE case_law_sources CASCADE");
     });
     test.each(
       unreadDetailFixtures.filter(
         ({ recovery }) => recovery === "identical reread",
       ),
-    )(unreadDetailTestName, async (fixture) => {
-      bindIngestionDatabase(
-        rereadClient ?? panic("Expected the reread corpus"),
-      );
-      await verifyRepeatedUnreadDetail(fixture);
-    });
+    )(unreadDetailTestName, verifyRepeatedUnreadDetail);
   });
 
   test.each(["served", "refused"] as const)(

@@ -2982,7 +2982,7 @@ const courtUnreadFailure = ({
         httpStatus,
         rewalk,
       }
-    : itemBuildFailureOf(refusal, item.jednaciCislo ?? null, rewalk);
+    : itemBuildFailureOf(refusal, regionalFailureReference(item), rewalk);
 
 const buildCzRegionalPageItems = async ({
   slice,
@@ -3163,7 +3163,7 @@ const buildCzRegionalPageItems = async ({
         await pushListingRow({ item, raw }, undefined, error);
         if (failures.length === failuresBeforeFallback) {
           failures.push(
-            itemBuildFailureOf(error, item.jednaciCislo ?? null, rewalk),
+            itemBuildFailureOf(error, regionalFailureReference(item), rewalk),
           );
         }
         continue;
