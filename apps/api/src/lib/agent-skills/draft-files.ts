@@ -181,14 +181,13 @@ export const applyDraftFileChanges = (
           );
     };
     const existing = at(file.path) ?? removed();
+    const resourceId = existing?.resourceId ?? null;
     const base =
-      existing === undefined || existing.resourceId === null
-        ? undefined
-        : publishedById.get(existing.resourceId);
+      resourceId === null ? undefined : publishedById.get(resourceId);
     put({
       id: existing?.id ?? createSafeId<"agentSkillResource">(),
       path: file.path,
-      resourceId: existing?.resourceId ?? null,
+      resourceId,
       text:
         base !== undefined &&
         file.original === null &&

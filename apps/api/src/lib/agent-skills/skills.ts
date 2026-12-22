@@ -525,10 +525,7 @@ export const loadAvailableChatSkills = async ({
     > => {
       const loaded: [string, LoadedChatSkill][] = [];
       for (const { id, slug } of rows) {
-        const state =
-          activeSkill !== undefined && activeSkill.id === id
-            ? activeSkill.state
-            : "published";
+        const state = activeSkill?.id === id ? activeSkill.state : "published";
         const copy = await readSkillCopy(
           tx,
           { organizationId, skillId: id, state },
@@ -645,10 +642,7 @@ export const readAvailableChatSkillResource = async ({
       await readSkillFolderFiles(tx, {
         selection: { path },
         skillId: row.id,
-        state:
-          activeSkill !== undefined && activeSkill.id === row.id
-            ? activeSkill.state
-            : "published",
+        state: activeSkill?.id === row.id ? activeSkill.state : "published",
       }),
   );
   if (Result.isError(resources)) {

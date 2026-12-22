@@ -108,7 +108,7 @@ const context = <TContext>(fields: {
   body?: unknown;
   params?: unknown;
   query?: unknown;
-}) =>
+}): TContext =>
   skillHandlerContext<TContext>({
     featureAccessSnapshot: buildFeatureAccessSnapshot({
       enrolments: [

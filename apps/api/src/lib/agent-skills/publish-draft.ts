@@ -115,14 +115,14 @@ export const publishSkillFolder = async (
     action: AUDIT_ACTION.UPDATE,
     changes: {
       publication: { old: published.publication, new: "published" },
-      ...(draft === null || draft.body === null
-        ? {}
-        : {
+      ...(typeof draft?.body === "string"
+        ? {
             body: {
               old: auditedSkillBody(published.body),
               new: auditedSkillBody(draft.body),
             },
-          }),
+          }
+        : {}),
     },
     metadata: {
       slug: published.slug,

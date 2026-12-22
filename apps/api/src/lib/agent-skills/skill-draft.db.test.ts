@@ -74,13 +74,13 @@ afterAll(async () => {
 
 type Fields = { body?: unknown; params?: unknown; query?: unknown };
 
-const call = async <TContext>(
-  handler: (context: TContext) => unknown,
+const call = async (
+  handler: (context: never) => unknown,
   fields: Fields,
   userId = ids.userA1,
 ): Promise<unknown> =>
   await handler(
-    skillHandlerContext<TContext>({
+    skillHandlerContext<never>({
       organizationId: ids.orgA,
       testDb,
       userId,
