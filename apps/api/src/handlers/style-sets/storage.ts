@@ -22,6 +22,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { assertUnchangedSince } from "@/api/lib/optimistic-concurrency";
 import {
   enqueueStyleSetPackageCleanup,
+  eraseStyleSetPackage,
   STYLE_SET_PACKAGE_ABANDON_DELAY_MS,
 } from "@/api/lib/style-set-package-cleanup-queue";
 import {
@@ -52,9 +53,8 @@ type CreateStoredStyleSetOptions = {
  * it. A cleanup that cannot be claimed fails the request before anything is
  * written, which leaves nothing behind either.
  *
- * The job is also the only cleanup. A request whose row was refused leaves the
- * package to it, because a request that got no answer to its commit cannot
- * tell a refused row from a stored one.
+ * The job alone collects the package of a save that did not answer: such a
+ * request cannot tell a refused row from a stored one.
  */
 const claimPackageCleanup = async (
   s3Key: string,
@@ -75,6 +75,30 @@ const claimPackageCleanup = async (
         cause,
       }),
   });
+
+/**
+ * Delete a package whose row the database answered it did not store. Only for
+ * an answered refusal; a failure costs a delay, since the claimed job remains.
+ */
+const discardRefusedPackage = async (s3Key: string) => {
+  const discarded = Result.flatten(
+    await Result.tryPromise({
+      try: async () => await eraseStyleSetPackage(s3Key),
+      catch: (cause) =>
+        new HandlerError({
+          status: 500,
+          message: "Could not clean up the refused style set package.",
+          cause,
+        }),
+    }),
+  );
+  if (Result.isError(discarded)) {
+    captureError(
+      discarded.error,
+      handlerErrorContext("stylesets.discardRefusedPackage.discarded_error"),
+    );
+  }
+};
 
 export const createStoredStyleSet = async ({
   safeDb,
@@ -159,6 +183,7 @@ export const createStoredStyleSet = async ({
     );
 
     if (!inserted) {
+      await discardRefusedPackage(s3Key);
       return Result.err(
         new HandlerError({ status: 400, message: "Style set limit reached" }),
       );
@@ -355,6 +380,9 @@ export const replaceStoredStyleSet = async ({
       }),
     );
 
+    if (replaced?.type !== "replaced") {
+      await discardRefusedPackage(s3Key);
+    }
     if (!replaced) {
       return Result.err(
         new HandlerError({ status: 404, message: "Style set not found" }),

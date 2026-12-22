@@ -161,6 +161,29 @@ describe("style set package and row", () => {
     expect(isStored(s3Key)).toBe(true);
   });
 
+  test("a replacement refused as outdated deletes its own package at once", async () => {
+    const created = (await createStyleSet(null)).unwrap();
+    const replaced = await replaceStoredStyleSet({
+      safeDb: safeDbFromScoped(scopedDb),
+      organizationId: ids.orgA,
+      styleSetId: created.id,
+      replacementName: { type: "preserve" },
+      file: packageFile("druhý styl"),
+      expectedUpdatedAt: new Date(
+        created.updatedAt.getTime() - 1,
+      ).toISOString(),
+      editorId: ids.userA1,
+      recordAuditEvent: async () => undefined,
+      enqueueCleanup,
+    });
+
+    expect(Result.isError(replaced)).toBe(true);
+    const [row] = await storedRows();
+    expect([...fake.objects.keys()]).toEqual([
+      `${envBase.S3_BUCKET}/${row?.s3Key}`,
+    ]);
+  });
+
   test("the claimed cleanup removes the package of a refused create", async () => {
     const created = await createStyleSet("write-refused");
 

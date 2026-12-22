@@ -3,7 +3,7 @@
  * everything between the two writes is a window where a crash strands the
  * object. What is asserted here is that the window is covered by a durable
  * record rather than by the request surviving: the cleanup is claimed before
- * the write, and the claimed job is the only one that deletes the package.
+ * the write, and a save that did not answer leaves the package to that job.
  */
 
 import { panic, Result } from "better-result";
