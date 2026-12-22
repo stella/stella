@@ -223,6 +223,7 @@ import {
 import { ResumedAnswers } from "@/api/handlers/chat/resumed-answers";
 import {
   compactMessagesForContext,
+  historyForStepCompaction,
   markChatCompactionDue,
   selectMessagesForContextInput,
 } from "@/api/handlers/chat/send-message-compaction";
@@ -4657,9 +4658,10 @@ type CompactBeforeResponseOptions = {
 
 /**
  * A harness and a consult's participants read the history as the send hands it
- * over, so their turns compact it before the response starts. Every other turn
- * brings it within budget at its own model steps, the first included, inside
- * the open response, where a summary has the time it needs.
+ * over, and an anonymized turn masks all of it, so these turns compact it
+ * before the response starts. Every other turn brings it within budget at its
+ * own model steps, the first included, inside the open response, where a
+ * summary has the time it needs.
  */
 const compactBeforeResponse = async ({
   body,
@@ -4668,9 +4670,11 @@ const compactBeforeResponse = async ({
 }: CompactBeforeResponseOptions): ReturnType<
   SendMessageDependencies["compactMessagesForContext"]
 > =>
-  turnRunModeOf(body) === CHAT_RUN_MODE.agent || body.consult !== undefined
+  turnRunModeOf(body) === CHAT_RUN_MODE.agent ||
+  body.consult !== undefined ||
+  input.boundary.type !== "raw"
     ? await compact(input)
-    : { messages: input.messages, notice: null };
+    : historyForStepCompaction(input);
 
 type PrepareChatContextProps = {
   /** What the turn may draw on that is one person's own. */
