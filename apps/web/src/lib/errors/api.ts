@@ -230,6 +230,21 @@ export function unwrapApiResponse<T>(response: ApiResponse<T>): T {
   return response.data;
 }
 
+/**
+ * Runs a delete. Finding nothing to delete is the outcome the person asked for:
+ * someone else, or an earlier attempt whose reply was lost, already removed the
+ * item.
+ */
+export const deletedOrGone = async <T>(
+  run: () => Promise<T>,
+): Promise<T | null> =>
+  await run().catch((error: unknown) => {
+    if (APIError.is(error) && error.status === 404) {
+      return null;
+    }
+    throw error;
+  });
+
 export const toAPIError = (error: ToAPIErrorProps): APIError => {
   if (error.kind !== undefined) {
     const t = getCoreTranslator();

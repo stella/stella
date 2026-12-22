@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import {
+  useMutation,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
@@ -57,10 +58,15 @@ import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  deletedOrGone,
+  isUnconfirmedWriteError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { fieldIssueOrToast, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
+import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import { localISODate } from "@/lib/local-iso-date";
 import { roleTranslationKeys } from "@/lib/organization/consts";
 import { organizationOptions } from "@/lib/organization/queries";
@@ -100,7 +106,6 @@ type RateTableLabels = {
   empty: TranslationKey;
   firstIsDefault: TranslationKey;
   onlyDefaultApplies: TranslationKey;
-  noLongerAvailable: TranslationKey;
 };
 
 const CARD_LABELS = {
@@ -109,7 +114,6 @@ const CARD_LABELS = {
   empty: "billing.rates.noRateCards",
   firstIsDefault: "billing.rates.firstCardIsDefault",
   onlyDefaultApplies: "billing.rates.onlyDefaultCardApplies",
-  noLongerAvailable: "billing.rates.rateCardNoLongerAvailable",
 } as const satisfies RateTableLabels;
 
 /** A matter keeps rate tables; the team and each client keep rate cards. */
@@ -120,7 +124,6 @@ const RATE_TABLE_LABELS = {
     empty: "billing.rates.noRateTables",
     firstIsDefault: "billing.rates.firstTableIsDefault",
     onlyDefaultApplies: "billing.rates.onlyDefaultApplies",
-    noLongerAvailable: "billing.rates.rateTableNoLongerAvailable",
   },
   organization: CARD_LABELS,
   client: CARD_LABELS,
@@ -229,6 +232,15 @@ const useReadTablesBack = (owner: RateOwner) => {
   };
 };
 
+/** The default being saved; it outlives a dialog closed during the save. */
+const useChosenDefaultId = (mutationKey: readonly string[]) => {
+  const chosen = useObservedMutationState({
+    filters: { mutationKey, exact: true, status: "pending" },
+    select: ({ variables }) => variables,
+  }).at(-1);
+  return typeof chosen === "string" ? chosen : null;
+};
+
 const MatterRateManagementDialog = ({
   workspaceId,
   ...dialog
@@ -280,16 +292,23 @@ const MatterRateManagementDialog = ({
     resource: { mutation: "deleteRateTable" },
     scope: tableEditScope,
     mutationFn: async ({ id }: InMatter<{ id: string }>) =>
-      await invokeCapability("rates.delete", async (request) =>
-        unwrapApiResponse(
-          await matterRates.delete({ id: toSafeId<"rateTable">(id) }, request),
-        ),
+      await invokeCapability(
+        "rates.delete",
+        async (request) =>
+          await deletedOrGone(async () =>
+            unwrapApiResponse(
+              await matterRates.delete(
+                { id: toSafeId<"rateTable">(id) },
+                request,
+              ),
+            ),
+          ),
       ),
     onError: capture("RateTablesView:failure-2"),
   });
-  const updateTable = useResourceMutation({
-    resource: { mutation: "updateRateTable" },
-    scope: tableEditScope,
+  const saveDefaultTable = resourceMutation({
+    mutation: "updateRateTable",
+    queryClient,
     mutationFn: async ({ id }: InMatter<{ id: string }>) =>
       await invokeCapability("rates.update", async (request) =>
         unwrapApiResponse(
@@ -299,9 +318,17 @@ const MatterRateManagementDialog = ({
           ),
         ),
       ),
+  });
+  const defaultTableKey = ["rate-table-default", tableEditScope.id];
+  const updateTable = useMutation({
+    mutationKey: defaultTableKey,
+    scope: tableEditScope,
+    mutationFn: async (id: string) =>
+      await saveDefaultTable({ id, workspaceId }),
     onSettled: readTablesBack,
     onError: capture("RateTablesView:failure-3"),
   });
+  const chosenDefaultId = useChosenDefaultId(defaultTableKey);
   const createEntry = useIdempotentMutation({
     mutationFn: resourceMutation({
       mutation: "createRateEntry",
@@ -336,12 +363,16 @@ const MatterRateManagementDialog = ({
       rateTableId,
       id,
     }: InMatter<{ rateTableId: string; id: string }>) =>
-      await invokeCapability("rates.entries.delete", async (request) =>
-        unwrapApiResponse(
-          await matterRates({
-            rateTableId: toSafeId<"rateTable">(rateTableId),
-          }).entries.delete({ id: toSafeId<"rateEntry">(id) }, request),
-        ),
+      await invokeCapability(
+        "rates.entries.delete",
+        async (request) =>
+          await deletedOrGone(async () =>
+            unwrapApiResponse(
+              await matterRates({
+                rateTableId: toSafeId<"rateTable">(rateTableId),
+              }).entries.delete({ id: toSafeId<"rateEntry">(id) }, request),
+            ),
+          ),
       ),
     onError: capture("RateEntriesView:failure-2"),
   });
@@ -356,11 +387,8 @@ const MatterRateManagementDialog = ({
       writes={{
         createTable: async (values) =>
           await createTable.mutateAsync({ ...values, workspaceId }),
-        setDefaultTable: (id) =>
-          updateTable.mutate({ id, workspaceId }, { onError }),
-        chosenDefaultId: updateTable.isPending
-          ? updateTable.variables.id
-          : null,
+        setDefaultTable: (id) => updateTable.mutate(id, { onError }),
+        chosenDefaultId,
         deleteTable: (id) =>
           deleteTable.mutate({ id, workspaceId }, { onError }),
         createEntry: async (values) =>
@@ -423,18 +451,25 @@ const RateCardManagementDialog = ({
     resource: { mutation: "deleteRateCard", scope: { type: "organization" } },
     scope: cardEditScope,
     mutationFn: async (id: string) =>
-      await invokeCapability("rates.cards.delete", async (request) =>
-        unwrapApiResponse(
-          await api["rate-cards"].delete(
-            { id: toSafeId<"rateTable">(id) },
-            request,
+      await invokeCapability(
+        "rates.cards.delete",
+        async (request) =>
+          await deletedOrGone(async () =>
+            unwrapApiResponse(
+              await api["rate-cards"].delete(
+                { id: toSafeId<"rateTable">(id) },
+                request,
+              ),
+            ),
           ),
-        ),
       ),
     onError: capture,
   });
+  const defaultCardKey = ["rate-table-default", cardEditScope.id];
+  const chosenDefaultId = useChosenDefaultId(defaultCardKey);
   const updateTable = useResourceMutation({
     resource: { mutation: "updateRateCard", scope: { type: "organization" } },
+    mutationKey: defaultCardKey,
     scope: cardEditScope,
     mutationFn: async (id: string) =>
       await invokeCapability("rates.cards.update", async (request) =>
@@ -485,12 +520,16 @@ const RateCardManagementDialog = ({
       rateTableId: string;
       id: string;
     }) =>
-      await invokeCapability("rates.cards.entries.delete", async (request) =>
-        unwrapApiResponse(
-          await api["rate-cards"]({
-            rateTableId: toSafeId<"rateTable">(rateTableId),
-          }).entries.delete({ id: toSafeId<"rateEntry">(id) }, request),
-        ),
+      await invokeCapability(
+        "rates.cards.entries.delete",
+        async (request) =>
+          await deletedOrGone(async () =>
+            unwrapApiResponse(
+              await api["rate-cards"]({
+                rateTableId: toSafeId<"rateTable">(rateTableId),
+              }).entries.delete({ id: toSafeId<"rateEntry">(id) }, request),
+            ),
+          ),
       ),
     onError: capture,
   });
@@ -505,7 +544,7 @@ const RateCardManagementDialog = ({
       writes={{
         createTable: async (values) => await createTable.mutateAsync(values),
         setDefaultTable: (id) => updateTable.mutate(id, { onError }),
-        chosenDefaultId: updateTable.isPending ? updateTable.variables : null,
+        chosenDefaultId,
         deleteTable: (id) => deleteTable.mutate(id, { onError }),
         createEntry: async (values) => await createEntry.mutateAsync(values),
         deleteEntry: (values) => deleteEntry.mutate(values, { onError }),
@@ -535,24 +574,49 @@ const RateEditorDialog = ({
       <DialogPopup className="max-w-lg">
         <BlockingSubmissionGroup>
           <div className="p-4">
-            {selectedTableId ? (
-              <RateEntriesView
-                onBack={() => setSelectedTableId(null)}
-                owner={owner}
-                rateTableId={selectedTableId}
-                writes={writes}
-              />
-            ) : (
-              <RateTablesView
-                onSelectTable={setSelectedTableId}
-                owner={owner}
-                writes={writes}
-              />
-            )}
+            <RateTablesEditor
+              onSelectTable={setSelectedTableId}
+              owner={owner}
+              selectedTableId={selectedTableId}
+              writes={writes}
+            />
           </div>
         </BlockingSubmissionGroup>
       </DialogPopup>
     </Dialog>
+  );
+};
+
+/** The open table, or the list when none is open or the open one is gone. */
+const RateTablesEditor = ({
+  owner,
+  writes,
+  selectedTableId,
+  onSelectTable,
+}: {
+  owner: RateOwner;
+  writes: RateWrites;
+  selectedTableId: string | null;
+  onSelectTable: (id: string | null) => void;
+}) => {
+  const { data: tables } = useSuspenseQuery(rateTablesOptions(owner));
+  const table = tables.find(({ id }) => id === selectedTableId);
+  if (table === undefined) {
+    return (
+      <RateTablesView
+        onSelectTable={onSelectTable}
+        owner={owner}
+        writes={writes}
+      />
+    );
+  }
+  return (
+    <RateEntriesView
+      onBack={() => onSelectTable(null)}
+      owner={owner}
+      table={table}
+      writes={writes}
+    />
   );
 };
 
@@ -1002,20 +1066,19 @@ export const CreateRateTableForm = ({
 const RateEntriesView = ({
   owner,
   writes,
-  rateTableId,
+  table,
   onBack,
 }: {
   owner: RateOwner;
   writes: RateWrites;
-  rateTableId: string;
+  table: { id: string; name: string; currency: string };
   onBack: () => void;
 }) => {
   const t = useTranslations();
-  const labels = RATE_TABLE_LABELS[owner.scope];
+  const rateTableId = table.id;
   const [showForm, setShowForm] = useState(false);
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
 
-  const { data: tables } = useSuspenseQuery(rateTablesOptions(owner));
   const entriesQuery = useQuery(rateEntriesOptions({ owner, rateTableId }));
   const entriesView = queryView(entriesQuery);
   const entries = entriesView.type === "items" ? entriesView.items : undefined;
@@ -1023,7 +1086,6 @@ const RateEntriesView = ({
     organizationOptions(activeOrganizationId),
   );
 
-  const table = tables.find((tbl) => tbl.id === rateTableId);
   const members = org.members;
 
   const submitRateEntry = async (values: RateEntryBody) => {
@@ -1054,18 +1116,12 @@ const RateEntriesView = ({
         >
           <DirectionalIcon className="size-4" icon={ArrowLeftIcon} />
         </Button>
-        <h3 className="text-sm font-medium">
-          {table?.name ?? t("billing.rates.rateEntries")}
-        </h3>
-        {table && (
-          <span className="text-muted-foreground text-xs">{`(${table.currency})`}</span>
-        )}
+        <h3 className="text-sm font-medium">{table.name}</h3>
+        <span className="text-muted-foreground text-xs">{`(${table.currency})`}</span>
       </div>
 
       <Button
         className="self-end"
-        disabled={!table}
-        disabledReason={t(labels.noLongerAvailable)}
         onClick={() => setShowForm(!showForm)}
         size="sm"
         variant="outline"
@@ -1074,7 +1130,7 @@ const RateEntriesView = ({
         {t("billing.rates.addRate")}
       </Button>
 
-      {showForm && table && (
+      {showForm && (
         <CreateRateEntryForm
           currency={table.currency}
           owner={owner}
@@ -1085,7 +1141,7 @@ const RateEntriesView = ({
         />
       )}
 
-      {entries && table && entries.length > 0 ? (
+      {entries && entries.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           {entries.map((entry) => (
             <div

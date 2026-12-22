@@ -1,4 +1,4 @@
-import { type ReactNode, Suspense } from "react";
+import { type ReactNode, Suspense, useState } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
@@ -44,7 +44,7 @@ const USER = "00000000-0000-7000-8000-0000000000ff";
 const OWNER = { scope: "matter", workspaceId: WORKSPACE } as const;
 const OTHER_OWNER = { scope: "matter", workspaceId: OTHER_WORKSPACE } as const;
 
-type Outcome = "saved" | "lost" | "refused";
+type Outcome = "saved" | "lost" | "missing" | "refused";
 const outcomes: { outcome: Outcome }[] = [
   { outcome: "saved" },
   { outcome: "lost" },
@@ -85,6 +85,10 @@ const serve = ({ path, items, outcome }: ServeOptions) => {
         return pathname === path
           ? Response.json({ items: written ? items.after : items.before })
           : Response.json({ items: [], arrangement: null });
+      }
+      if (outcome === "missing") {
+        written = true;
+        return Response.json({ message: "Not found" }, { status: 404 });
       }
       if (outcome === "refused") {
         return Response.json({ message: "Refused" }, { status: 409 });
@@ -152,7 +156,7 @@ const settled = async (client: InstanceType<typeof QueryClient>) =>
     expect(client.isFetching()).toBe(0);
   });
 
-test.each(outcomes)(
+test.each([...outcomes, { outcome: "missing" as const }])(
   "deleting a matter's billing code updates its list ($outcome)",
   async ({ outcome }) => {
     const code = {
@@ -493,3 +497,117 @@ test.each(rateOwners)(
     await settled(client);
   },
 );
+
+test("a code being saved keeps its choice when the dialog opens again", async () => {
+  const code = {
+    id: "00000000-0000-7000-8000-00000000c001",
+    scope: "matter",
+    type: "task",
+    code: "L120",
+    label: "Analysis",
+    active: true,
+    sortOrder: 0,
+  };
+  const writes = serveHeld(() => ({ items: [code] }));
+  const Reopening = () => {
+    const [shown, setShown] = useState(true);
+    return (
+      <>
+        <button onClick={() => setShown((current) => !current)} type="button">
+          {messages.common.close}
+        </button>
+        {shown && (
+          <BillingCodesDialog
+            onOpenChange={() => undefined}
+            open
+            owner={OWNER}
+          />
+        )}
+      </>
+    );
+  };
+  const client = mount(<Reopening />);
+  await screen.findByText("Analysis");
+  const press = async () =>
+    await act(async () => {
+      const [input] = checkboxInputs();
+      if (input === undefined) {
+        throw new TypeError("No checkbox");
+      }
+      fireEvent.click(input);
+    });
+  const checked = () =>
+    screen
+      .getByRole("checkbox", { name: messages.common.active })
+      .getAttribute("aria-checked");
+  await press();
+  await waitFor(() => expect(checked()).toBe("false"));
+
+  const toggle = screen.getByText(messages.common.close);
+  await act(async () => {
+    fireEvent.click(toggle);
+  });
+  expect(screen.queryByText("Analysis")).toBeNull();
+  await act(async () => {
+    fireEvent.click(toggle);
+  });
+  await screen.findByText("Analysis");
+  expect(checked()).toBe("false");
+
+  // The next change still waits for the one sent before the dialog closed.
+  await press();
+  await waitFor(() => expect(checked()).toBe("true"));
+  expect(writes.map((write) => write.body)).toEqual([
+    { id: code.id, active: false },
+  ]);
+  writes[0]?.answer();
+  await waitFor(() => expect(writes).toHaveLength(2));
+  expect(writes[1]?.body).toEqual({ id: code.id, active: true });
+  writes[1]?.answer();
+  await settled(client);
+});
+
+test("a rate table deleted elsewhere while open returns to the list", async () => {
+  const table = {
+    id: "00000000-0000-7000-8000-00000000f006",
+    name: "Standard",
+    currency: "EUR",
+    isDefault: true,
+    entryCount: 0,
+  };
+  const kept = { ...table, id: `${table.id.slice(0, -1)}7`, name: "Partner" };
+  const lists = { before: [table, kept], after: [kept] };
+  let deleted = false;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { pathname } = new URL(new Request(input, init).url);
+      if (pathname.endsWith("/get-full-organization")) {
+        return Response.json({ id: ORGANIZATION, name: "Org", members: [] });
+      }
+      return pathname === `/v1/rates/${WORKSPACE}`
+        ? Response.json({ items: deleted ? lists.after : lists.before })
+        : Response.json({ items: [], arrangement: null });
+    },
+    { preconnect: () => undefined },
+  );
+  const client = mount(
+    <RateManagementDialog onOpenChange={() => undefined} open owner={OWNER} />,
+  );
+  const row = await screen.findByText("Standard");
+  await act(async () => {
+    fireEvent.click(row);
+  });
+  await screen.findByRole("button", { name: messages.billing.rates.addRate });
+
+  deleted = true;
+  await act(async () => {
+    await client.invalidateQueries({
+      queryKey: rateTablesOptions(OWNER).queryKey,
+    });
+  });
+  await screen.findByText("Partner");
+  expect(screen.queryByText("Standard")).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: messages.billing.rates.addRate }),
+  ).toBeNull();
+});

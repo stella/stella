@@ -36,10 +36,15 @@ import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { useScreenAction } from "@/lib/capabilities/screen-actions";
-import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  deletedOrGone,
+  isUnconfirmedWriteError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
+import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import { toSafeId } from "@/lib/safe-id";
 import {
   requiredTrimmedStringSchema,
@@ -367,10 +372,17 @@ const useCodeEdits = ({
       notifyUserError(error, t("common.somethingWentWrong"));
     },
   };
-  const update = useMutation({ ...lifecycle, mutationFn: save });
+  // The choice belongs to the code: a row mounted again during a save, after a
+  // tab change or a closed dialog, still shows it.
+  const mutationKey = ["billing-code-active", code.id];
+  const chosen = useObservedMutationState({
+    filters: { mutationKey, exact: true, status: "pending" },
+    select: ({ variables }) => variables,
+  }).at(-1);
+  const update = useMutation({ ...lifecycle, mutationKey, mutationFn: save });
   const remove = useMutation({ ...lifecycle, mutationFn: drop });
   return {
-    active: update.isPending ? update.variables : code.active,
+    active: typeof chosen === "boolean" ? chosen : code.active,
     setActive: (active) => update.mutate(active),
     remove: () => remove.mutate(),
   };
@@ -419,8 +431,12 @@ const MatterBillingCodeRow = ({
     mutation: "deleteBillingCode",
     queryClient,
     mutationFn: async (_matter: { workspaceId: string }) =>
-      await invokeCapability("billing-codes.delete", async (request) =>
-        unwrapApiResponse(await endpoint.delete({ id }, request)),
+      await invokeCapability(
+        "billing-codes.delete",
+        async (request) =>
+          await deletedOrGone(async () =>
+            unwrapApiResponse(await endpoint.delete({ id }, request)),
+          ),
       ),
   });
   const edits = useCodeEdits({
@@ -457,8 +473,12 @@ const TeamBillingCodeRow = ({
     queryClient,
     scope: { type: "organization" },
     mutationFn: async () =>
-      await invokeCapability("billing-codes.firm.delete", async (request) =>
-        unwrapApiResponse(await endpoint.delete({ id }, request)),
+      await invokeCapability(
+        "billing-codes.firm.delete",
+        async (request) =>
+          await deletedOrGone(async () =>
+            unwrapApiResponse(await endpoint.delete({ id }, request)),
+          ),
       ),
   });
   const edits = useCodeEdits({
