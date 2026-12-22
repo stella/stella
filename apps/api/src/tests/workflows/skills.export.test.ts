@@ -11,19 +11,14 @@ import {
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
-import {
-  getRlsFixture,
-  releaseRlsFixture,
-} from "@/api/tests/security/rls-fixture";
+import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 
-testWriteWorkflow(
+testRlsWriteWorkflow(
   exportSkill,
   "exporting a private skill delivers its files to the owner alone and leaves the skill unchanged",
-  async (verify) => {
+  async (verify, { testDb, ids }) => {
     const body = "Compare the lease with `references/checklist.md`.";
     const checklist = "- strany\n- lhůta\n";
-    const { testDb, ids } = await getRlsFixture();
     const { orgA: organizationId, userA1: userId } = ids;
     const slug = `export-${Bun.randomUUIDv7().slice(-10)}`;
     const skillId = await insertTestSkill(testDb, {
@@ -120,7 +115,6 @@ testWriteWorkflow(
     } finally {
       store.stop();
       await testDb.delete(agentSkills).where(eq(agentSkills.id, skillId));
-      await releaseRlsFixture();
     }
   },
 );
