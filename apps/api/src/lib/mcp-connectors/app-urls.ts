@@ -15,10 +15,6 @@ import type { SafeId } from "@/api/lib/branded-types";
 /** The deployment's frontend origin, without a trailing slash. */
 export const getAppBaseUrl = () => env.FRONTEND_URL.replace(/\/$/u, "");
 
-/** The origins this deployment's own pages are served from. */
-export const getAppOrigins = (): ReadonlySet<string> =>
-  new Set([new URL(getAppBaseUrl()).origin]);
-
 type BuildDocumentUrlOptions = {
   entityId: string;
   fieldId: string;

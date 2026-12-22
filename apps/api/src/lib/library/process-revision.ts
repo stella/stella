@@ -23,6 +23,7 @@ import {
   libraryWorks,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { getAppOrigins } from "@/api/lib/app-origins";
 import { arrayOrEmpty } from "@/api/lib/array";
 import {
   AUDIT_ACTION,
@@ -41,7 +42,6 @@ import {
   LIBRARY_REVISION_PARSE_LIFECYCLE,
   NOOP_LIBRARY_TRANSITION_AUDIT,
 } from "@/api/lib/library/revision-transitions";
-import { getAppOrigins } from "@/api/lib/mcp-connectors/app-urls";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 

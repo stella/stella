@@ -4,7 +4,7 @@ import type { LibraryCitationResolutionReason } from "@stll/api-contract/library
 import { LIBRARY_MARKDOWN_MAX_LISTED_LINKS } from "@stll/api-contract/library-markdown";
 import type { Temporal } from "@stll/time";
 
-import { getAppOrigins } from "@/api/lib/mcp-connectors/app-urls";
+import { getAppOrigins } from "@/api/lib/app-origins";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 

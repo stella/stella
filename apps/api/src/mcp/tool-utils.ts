@@ -61,10 +61,7 @@ import {
 } from "@/api/lib/legal-search/search-index-unavailable";
 import { LIMITS } from "@/api/lib/limits";
 import { findRequestBudgetExpiry } from "@/api/lib/load/request-latency-budget";
-import {
-  getAppBaseUrl,
-  getAppOrigins,
-} from "@/api/lib/mcp-connectors/app-urls";
+import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { StableExceptionKey } from "@/api/lib/observability/exception-fingerprint";
 import { failureSink } from "@/api/lib/observability/failure";
