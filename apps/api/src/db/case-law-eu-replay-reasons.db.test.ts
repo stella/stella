@@ -23,7 +23,7 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const MIGRATION_PATH = path.resolve(
   import.meta.dir,
-  "../../drizzle/20261222015821_case_law_eu_replay_reasons/migration.sql",
+  "../../drizzle/20261222034041_case_law_eu_replay_reasons/migration.sql",
 );
 const RAW_KEY = "raw/current";
 const EARLIER_RAW_KEY = "raw/earlier";
