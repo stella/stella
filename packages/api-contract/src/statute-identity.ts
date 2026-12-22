@@ -347,7 +347,10 @@ const nameMentions = (folded: string): LocatedMention[] =>
 const INITIALS_SOURCE = [...CODE_BY_INITIALS.keys()]
   .toSorted((left, right) => right.length - left.length)
   .flatMap((initials) => [
-    [...initials].map((letter) => String.raw`${letter}\.`).join(" ?"),
+    initials
+      .split("")
+      .map((letter) => String.raw`${letter}\.`)
+      .join(" ?"),
     initials,
   ])
   .join("|");

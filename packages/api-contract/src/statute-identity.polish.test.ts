@@ -277,6 +277,8 @@ describe("codes", () => {
   });
 });
 
+const POLISH_LETTERS = "aąbcćdeęfghijklłmnńoóprsśtuwyzźż".split("");
+
 describe("an act is selected only when all of the text is accounted for", () => {
   type Reference = { eli: string; texts: readonly string[] };
 
@@ -386,7 +388,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
           "rozporządzenie",
         ),
         fc
-          .array(fc.constantFrom(..."aąbcćdeęfghijklłmnńoóprsśtuwyzźż"), {
+          .array(fc.constantFrom(...POLISH_LETTERS), {
             minLength: 1,
             maxLength: 12,
           })
@@ -518,7 +520,7 @@ describe("an act is selected only when all of the text is accounted for", () => 
         fc.oneof(
           fc.constantFrom("KC", "pzp", "UPZP", "Prawa wodnego", "ustawa"),
           fc
-            .array(fc.constantFrom(..."aąbcćdeęfghijklłmnńoóprsśtuwyzźż"), {
+            .array(fc.constantFrom(...POLISH_LETTERS), {
               minLength: 1,
               maxLength: 12,
             })
