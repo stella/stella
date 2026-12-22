@@ -123,13 +123,6 @@ export const prefetchSharepointAccess = ({
  */
 const SHAREPOINT_BROWSE_STALE_TIME_MS = 60_000;
 
-/** What a listing answers follows the organization's SharePoint settings. */
-const browseReads = ({ organizationId, userId }: SharepointViewer) =>
-  ({
-    resources: [RESOURCE_TYPE.ORGANIZATION],
-    scope: { type: "organization", organizationId, userId },
-  }) as const;
-
 type PageRequest = { cursor: string | undefined; signal: AbortSignal };
 
 const cursorQuery = (cursor: string | undefined) =>
@@ -150,6 +143,8 @@ const fetchSitesPage = async ({
     }),
   );
 
+// Every listing follows the organization's SharePoint settings.
+
 /** Followed sites, or the sites a search finds. */
 export const sharepointSitesOptions = (
   { organizationId, userId }: SharepointViewer,
@@ -168,7 +163,10 @@ export const sharepointSitesOptions = (
         await fetchSitesPage({ search, cursor: pageParam, signal }),
       getNextPageParam: (page) => page.nextCursor ?? undefined,
     }),
-    browseReads({ organizationId, userId }),
+    {
+      resources: [RESOURCE_TYPE.ORGANIZATION],
+      scope: { type: "organization", organizationId, userId },
+    },
   );
 
 const fetchDrivesPage = async ({
@@ -204,7 +202,10 @@ export const sharepointDrivesOptions = (
         await fetchDrivesPage({ siteId, cursor: pageParam, signal }),
       getNextPageParam: (page) => page.nextCursor ?? undefined,
     }),
-    browseReads({ organizationId, userId }),
+    {
+      resources: [RESOURCE_TYPE.ORGANIZATION],
+      scope: { type: "organization", organizationId, userId },
+    },
   );
 
 type FolderLocation = {
@@ -254,7 +255,10 @@ export const sharepointChildrenOptions = (
         }),
       getNextPageParam: (page) => page.nextCursor ?? undefined,
     }),
-    browseReads({ organizationId, userId }),
+    {
+      resources: [RESOURCE_TYPE.ORGANIZATION],
+      scope: { type: "organization", organizationId, userId },
+    },
   );
 
 type ReadLinkFn = ReturnType<ReturnType<typeof api.sharepoint.links>>["get"];
