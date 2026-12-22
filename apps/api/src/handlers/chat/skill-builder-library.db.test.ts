@@ -165,6 +165,7 @@ const builderTurn = async ({ organizationId, userId, workspaceId }: Author) => {
       skillBindingScope: NO_SKILL_BINDING_SCOPE,
       threadId,
       toolAvailability: {
+        documentReview: false,
         docxEditMode: null,
         folioAgentDocTools: false,
         library: libraryToolsOffered({
