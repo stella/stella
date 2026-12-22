@@ -1584,7 +1584,7 @@
       "reason": "A mark anchors to a decision or statute passage, so the call carries the target, quoted passages with their anchors, and the visibility rules."
     },
     "discover_tools": {
-      "maxTokens": 1310,
+      "maxTokens": 1420,
       "reason": "Its description lists every sandbox API the model can discover; that list is what keeps those APIs out of the eager tool set."
     },
     "normattiva_get_act": {
