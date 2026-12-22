@@ -1,5 +1,13 @@
 # @stll/cli
 
+## 9.14.0
+
+### Minor Changes
+
+- [#11901](https://github.com/stella/stella/pull/11901) [`e724de4`](https://github.com/stella/stella/commit/e724de47029382a372bba155ecdb0a04606d0bff) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `read_case_law_citations` names in `linkedOnlyByEcli` the courts whose citations link to a decision only where they print an ECLI.
+
+- [#11901](https://github.com/stella/stella/pull/11901) [`e724de4`](https://github.com/stella/stella/commit/e724de47029382a372bba155ecdb0a04606d0bff) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `search_case_law` warns agents with `citation_counts_unread` when a zero stands for an unknown count. `read_case_law_citations` lists recorded citations. Positive counts are lower bounds.
+
 ## 9.13.1
 
 ### Patch Changes
