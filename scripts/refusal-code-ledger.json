@@ -595,18 +595,8 @@
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
-    "id": "require-refusal-code::apps/api/src/handlers/clauses/categories.ts::deleteCategoryHandler::status 404",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
     "id": "require-refusal-code::apps/api/src/handlers/clauses/categories.ts::updateCategoryHandler::status 404",
     "count": 2,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/clauses/delete.ts::deleteClauseHandler::status 404",
-    "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
@@ -652,11 +642,6 @@
   {
     "id": "require-refusal-code::apps/api/src/handlers/clauses/variant-insert.ts::insertClauseVariants::status 404",
     "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/clauses/variants.ts::deleteVariantHandler::status 404",
-    "count": 2,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
@@ -2295,11 +2280,6 @@
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
-    "id": "require-refusal-code::apps/api/src/handlers/organization-settings/practice-jurisdictions/update.ts::<module>::status 400",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
     "id": "require-refusal-code::apps/api/src/handlers/organization-settings/preview.ts::previewOrganizationSettingsHandler::status 400",
     "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
@@ -2740,21 +2720,6 @@
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
-    "id": "require-refusal-code::apps/api/src/handlers/skills/resources/rename.ts::<module>::status 400",
-    "count": 2,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/skills/resources/rename.ts::<module>::status 404",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/skills/resources/rename.ts::<module>::status 409",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
     "id": "require-refusal-code::apps/api/src/handlers/skills/resources/update.ts::<module>::status 404",
     "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
@@ -2792,11 +2757,6 @@
   {
     "id": "require-refusal-code::apps/api/src/handlers/skills/update.ts::validateRequestedCommand::status 400",
     "count": 2,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/style-sets/delete.ts::<module>::status 404",
-    "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
@@ -2965,22 +2925,12 @@
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
-    "id": "require-refusal-code::apps/api/src/handlers/templates/delete.ts::deleteTemplateHandler::status 404",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
     "id": "require-refusal-code::apps/api/src/handlers/templates/discover.ts::discoverHandler::status 400",
     "count": 2,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
     "id": "require-refusal-code::apps/api/src/handlers/templates/document/update.ts::<module>::status 400",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/templates/document/update.ts::<module>::status 404",
     "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
@@ -3011,11 +2961,6 @@
   },
   {
     "id": "require-refusal-code::apps/api/src/handlers/templates/lookup-formats/create.ts::<module>::status 400",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/templates/lookup-formats/default/update.ts::<module>::status 404",
     "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
@@ -3077,11 +3022,6 @@
   {
     "id": "require-refusal-code::apps/api/src/handlers/time-entries/delete.ts::deleteTimeEntryHandler::status 400",
     "count": 2,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/handlers/time-entries/delete.ts::deleteTimeEntryHandler::status 404",
-    "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
@@ -3810,11 +3750,6 @@
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
-    "id": "require-refusal-code::apps/api/src/lib/billing/time-timers.ts::timerNotFound::status 404",
-    "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
     "id": "require-refusal-code::apps/api/src/lib/billing/vat-rates.ts::checkVatRateOverlap::status 400",
     "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
@@ -4012,11 +3947,6 @@
   {
     "id": "require-refusal-code::apps/api/src/lib/flows/flow-executor.ts::resolveFlowReviewGate::status 404",
     "count": 1,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/lib/flows/flow-executor.ts::resolveFlowReviewGate::status 409",
-    "count": 2,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {
@@ -4372,11 +4302,6 @@
   {
     "id": "require-refusal-code::apps/api/src/lib/templates/fill-preview-logic.ts::fillPreviewLogic::status 400",
     "count": 3,
-    "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
-  },
-  {
-    "id": "require-refusal-code::apps/api/src/lib/templates/lookup-formats/set-user-default.ts::setLookupFormatUserDefault::status 404",
-    "count": 1,
     "reason": "Predates the rule: a client refusal without a code; give it a stable code and, when a person acts on it, a web message."
   },
   {

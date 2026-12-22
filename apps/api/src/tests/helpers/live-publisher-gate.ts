@@ -3,11 +3,15 @@ import {
   registerPublisherRequestGate,
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
-import { createPublisherRequestSlot } from "@/api/lib/rate-limit/publisher-request-gate";
+import {
+  createPublisherRequestSlot,
+  openPublisherConnection,
+} from "@/api/lib/rate-limit/publisher-request-gate";
 
 const LIVE_PUBLISHER_GATE = {
   createPublisherRequestSlot,
   publisherGateReserves: () => true,
+  openPublisherConnection,
 };
 
 /**

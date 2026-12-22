@@ -70,6 +70,7 @@ const View = (props: ThreadProps) => (
             <FormattingProvider locale="en" timeZone="UTC">
               <ChatEditorProvider>
                 <ChatThreadMessages
+                  threadAnonymization={{ status: "unknown" }}
                   {...props}
                   activitySession={{
                     reportedUnknownActivityTypes: new Set<string>(),

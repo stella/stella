@@ -28,6 +28,7 @@ test("a development re-parse waits for the publisher's slot before its one reque
         events.push(key);
       }, UNPACED_PUBLISHER_GATE.createPublisherRequestSlot()),
     publisherGateReserves: () => true,
+    openPublisherConnection: UNPACED_PUBLISHER_GATE.openPublisherConnection,
   });
   testFetch.set(
     asFetchMock(

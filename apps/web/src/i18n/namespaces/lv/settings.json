@@ -153,6 +153,7 @@
       "anthropicKeyDisabled": "Izveidojiet aktīvu API atslēgu Anthropic konsolē un aizstājiet šo atslēgu.",
       "anthropicNoCredits": "Papildiniet API kredītu atlikumu Anthropic konsoles norēķinu sadaļā un mēģiniet vēlreiz.",
       "anthropicOrganizationRestricted": "Lūdziet Anthropic organizācijas administratoram piešķirt piekļuvi vai izmantojiet atļautas organizācijas atslēgu.",
+      "anthropicRetentionRequired": "Šim modelim nepieciešams, lai Anthropic glabātu datus 30 dienas. Ieslēdziet glabāšanu savai darbvietai Anthropic konsolē vai izvēlieties citu modeli.",
       "anthropicSubscriptionToken": "Izmantojiet Anthropic konsolē izveidotu API atslēgu, nevis Claude abonementa piekļuves pilnvaru.",
       "anthropicWorkspaceId": "Darbvietas ID",
       "anthropicWorkspaceRequired": "Šai Anthropic atslēgai nepieciešama darbvieta. Ievadiet tās ID no Anthropic konsoles un saglabājiet vēlreiz.",

@@ -2,12 +2,15 @@
  * A plain request for a fixture recorder: the bytes as served, with every
  * request it takes to get them waiting for its own publisher's slot. Only the
  * host the caller named may have no slot: a redirect to any other host without
- * one is refused.
+ * one is refused, and so is a publisher that admits one connection at a time.
  */
 import { panic } from "better-result";
 
 import { reservePublisherGateSlot } from "@stll/case-law-adapters/publisher-policy";
-import { publisherGateForUrl } from "@stll/case-law-ingestion-core/publisher-gates";
+import {
+  isExclusivePublisherGate,
+  publisherGateForUrl,
+} from "@stll/case-law-ingestion-core/publisher-gates";
 
 const MAX_REDIRECTS = 10;
 
@@ -53,6 +56,11 @@ export const fetchAtPublisherPace = async ({
     if (gateId === undefined && target.host !== url.host) {
       return panic(
         `${url.href} redirects to ${target.host}, which no publisher gate lists. Add the host to its publisher in PUBLISHER_GATES, or capture the target's own address.`,
+      );
+    }
+    if (gateId !== undefined && isExclusivePublisherGate(gateId)) {
+      return panic(
+        `${target.host} admits requests only within its hours and on its one connection, which this recorder does not hold. Capture it through its adapter.`,
       );
     }
     if (gateId !== undefined) {

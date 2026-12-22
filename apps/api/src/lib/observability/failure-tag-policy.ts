@@ -327,6 +327,7 @@ export const TAGGED_FAILURE_REASON = {
   FreshLoginDeadlineError: "tagged_failure",
   GeneratedFileWriteError: "tagged_failure",
   GenerationLockTimeoutError: "tagged_failure",
+  GitIdentityError: "tagged_failure",
   GithubDeliveryError: "tagged_failure",
   GithubWriteError: "tagged_failure",
   GoldenQueryFileError: "tagged_failure",
@@ -511,6 +512,9 @@ export const TAGGED_FAILURE_REASON = {
   PublicLawStatementError: "tagged_failure",
   PublicReadAdmissionCoordinationError: "tagged_failure",
   PublicReadCleanupError: "tagged_failure",
+  // A caller outside the gate's hours or in a pause waits; the page error
+  // built from it carries the time.
+  PublisherGateClosedError: "tagged_failure",
   PublisherGateReplyError: "tagged_failure",
   PublisherTargetError: "tagged_failure",
   PushDeliveryRejectedError: "tagged_failure",

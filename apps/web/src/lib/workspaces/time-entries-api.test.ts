@@ -289,3 +289,27 @@ test.each(cases)(
     );
   },
 );
+
+test.each([
+  { status: 404, code: "time_entry_not_found", outcome: "deleted" },
+  // Billing is switched off for this person; the entry still exists.
+  { status: 404, code: undefined, outcome: "refused" },
+  { status: 409, code: undefined, outcome: "refused" },
+])("a delete answered $status $code counts as $outcome", async (answer) => {
+  globalThis.fetch = Object.assign(
+    async () =>
+      Response.json(
+        { code: answer.code, message: "Answer" },
+        { status: answer.status },
+      ),
+    { preconnect: originalFetch.preconnect },
+  );
+  const outcome = await deleteTimeEntry("matter", "entry").then(
+    () => "deleted",
+    (error: unknown) =>
+      APIError.is(error) && error.status === answer.status
+        ? "refused"
+        : "unknown",
+  );
+  expect(outcome).toBe(answer.outcome);
+});

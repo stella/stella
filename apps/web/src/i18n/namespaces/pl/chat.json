@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Zapomnij",
       "referenced": "Użyto",
-      "title": "Pamięć użyta w tej odpowiedzi",
+      "title": "Pamięć wyszukana lub zapisana na potrzeby tej odpowiedzi",
       "trigger": "Pamięć ({count})",
       "unavailable": "Ta pamięć nie jest już dostępna."
     },
@@ -1271,7 +1271,7 @@
       "mine": "Moje notatki"
     },
     "useInAnswers": "Używaj pamięci w odpowiedziach",
-    "useInAnswersDescription": "Asystent korzysta z zapisanej pamięci i może zapisywać lub proponować nowe wpisy. Po wyłączeniu nie robi ani jednego, ani drugiego.",
+    "useInAnswersDescription": "Asystent korzysta z zapisanej pamięci i może zapisywać lub proponować nowe wpisy. Po wyłączeniu nie robi ani jednego, ani drugiego, ale nadal stosuje się do instrukcji kancelarii.",
     "views": {
       "archived": "Zarchiwizowane"
     }

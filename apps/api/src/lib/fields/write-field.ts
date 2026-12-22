@@ -146,6 +146,23 @@ export const upsertFieldContentSchema = v.pipe(
 
 export type FieldWriteContent = v.InferOutput<typeof upsertFieldContentSchema>;
 
+/**
+ * An edit to a multi-select cell as the options added and removed. It applies
+ * to the options the cell holds when it is locked, so options someone else
+ * changed meanwhile stay as they left them.
+ */
+export const multiSelectChangeSchema = v.strictObject({
+  version: v.literal(1),
+  type: v.pipe(
+    v.literal("multi-select-change"),
+    v.description("Adds and removes options of a multi-select property"),
+  ),
+  added: v.array(v.pipe(v.string(), v.minLength(1))),
+  removed: v.array(v.pipe(v.string(), v.minLength(1))),
+});
+
+type MultiSelectChange = v.InferOutput<typeof multiSelectChangeSchema>;
+
 type MarkManualEditArgs = {
   tx: Transaction;
   workspaceId: SafeId<"workspace">;
@@ -315,6 +332,37 @@ const isEmptyContent = (content: FieldWriteContent): boolean => {
   }
 };
 
+/** The value a write stores in the cell it locked; `null` clears the cell. */
+const resolveStoredContent = (
+  content: FieldWriteContent | MultiSelectChange | null,
+  current: FieldContent | undefined,
+): FieldWriteContent | null => {
+  if (content === null) {
+    return null;
+  }
+  if (content.type !== "multi-select-change") {
+    return isEmptyContent(content) ? null : content;
+  }
+  const options = new Set(
+    current?.type === "multi-select" ? current.value : [],
+  );
+  for (const option of content.removed) {
+    options.delete(option);
+  }
+  for (const option of content.added) {
+    options.add(option);
+  }
+  return options.size === 0
+    ? null
+    : { version: 1, type: "multi-select", value: [...options] };
+};
+
+/** The property type a write needs, when it names one. */
+const requiredPropertyType = (
+  content: FieldWriteContent | MultiSelectChange | null,
+): FieldWriteContent["type"] | undefined =>
+  content?.type === "multi-select-change" ? "multi-select" : content?.type;
+
 const isCalendarDate = (value: string): boolean => {
   const parsed = Result.try(() => Temporal.PlainDate.from(value));
   return Result.isOk(parsed) && parsed.value.toString() === value;
@@ -331,9 +379,10 @@ export type WriteFieldValueProps = {
   propertyId: SafeId<"property">;
   /**
    * The value to store. An empty value, or `null`, clears the cell; `null`
-   * clears a cell whose type has no empty value (an `int`).
+   * clears a cell whose type has no empty value (an `int`). A multi-select
+   * change stores the cell's current options with the change applied.
    */
-  content: FieldWriteContent | null;
+  content: FieldWriteContent | MultiSelectChange | null;
   /**
    * The value type the caller named, when it named one. A `null` clear that
    * names a type must still match the property, so a request about an int
@@ -384,13 +433,10 @@ export const writeFieldValue = async function* ({
   expectedFieldId,
   flushSearchRepairs = true,
 }: WriteFieldValueProps) {
-  const requestedType = content?.type ?? expectedType;
+  const requestedType = requiredPropertyType(content) ?? expectedType;
   if (!hasMemberPermission(authority, FIELD_VALUE_WRITE_PERMISSIONS)) {
     return Result.err(new HandlerError({ status: 403, message: "Forbidden" }));
   }
-
-  const storedContent =
-    content === null || isEmptyContent(content) ? null : content;
 
   const writeResult = yield* Result.await(
     safeDb(async (tx) => {
@@ -467,6 +513,10 @@ export const writeFieldValue = async function* ({
       ) {
         return { status: "cell-changed" as const };
       }
+      const storedContent = resolveStoredContent(
+        content,
+        existingField?.content,
+      );
       const override = await markCellManuallyEdited({
         tx,
         workspaceId,

@@ -1106,6 +1106,12 @@ const FIXTURE_PUBLISHER_GATE = {
       observe: async () => await Promise.resolve(null),
     }),
   publisherGateReserves: () => false,
+  openPublisherConnection: async () =>
+    await Promise.resolve({
+      reserve: async () => await Promise.resolve(),
+      pause: async () => await Promise.resolve(),
+      release: async () => await Promise.resolve(),
+    }),
 } as const satisfies PublisherRequestGateImplementation;
 
 export const collectParserOutputs = async (

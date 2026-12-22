@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -9,6 +9,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/" });
 const originalFetch = globalThis.fetch;
 const copying = Promise.withResolvers<Response>();
 const transfers: unknown[] = [];
+const lostReplies = { remaining: 0 };
 const reads: string[] = [];
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
@@ -18,6 +19,10 @@ globalThis.fetch = Object.assign(
       transfers.push(await request.json());
       if (transfers.length === 1) {
         return await copying.promise;
+      }
+      if (lostReplies.remaining > 0) {
+        lostReplies.remaining -= 1;
+        throw new TypeError("Copy reply lost");
       }
       return Response.json({
         entityId: "copy-id",
@@ -69,12 +74,35 @@ const { useInspectorGroupTransfer } =
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false } },
 });
+afterEach(cleanup);
 afterAll(async () => {
   cleanup();
   client.clear();
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
 });
+
+const openSource = (id: string) => {
+  useInspectorTabsStore.getState().openFile({
+    id,
+    entityId: "entity-1",
+    label: "Document",
+    fileName: "Document.pdf",
+    mimeType: "application/pdf",
+    pdfFileId: "pdf-1",
+    propertyId: "property-1",
+    workspaceId: "source",
+  });
+};
+const click = async (label: HTMLElement) => {
+  await act(async () => {
+    fireEvent.click(label);
+  });
+};
+const copyButton = () =>
+  screen.getByText(messages.inspector.groups.copyIntoMatter);
+const blocked = (label: HTMLElement) =>
+  label.closest("button")?.matches(':disabled, [aria-disabled="true"]');
 
 const Source = () => {
   const { requestMove, dialog } = useInspectorGroupTransfer();
@@ -114,35 +142,18 @@ const surface = (activeOrganizationId: string) => (
 );
 
 test("returning to an organization starts a fresh transfer even while its previous copy settles", async () => {
-  useInspectorTabsStore.getState().openFile({
-    id: "field-1",
-    entityId: "entity-1",
-    label: "Document",
-    fileName: "Document.pdf",
-    mimeType: "application/pdf",
-    pdfFileId: "pdf-1",
-    propertyId: "property-1",
-    workspaceId: "source",
-  });
-  const click = async (label: HTMLElement) => {
-    await act(async () => {
-      fireEvent.click(label);
-    });
-  };
+  openSource("field-1");
   const view = render(surface("first"));
   await click(screen.getByText(messages.common.next));
-  const copy = () => screen.getByText(messages.inspector.groups.copyIntoMatter);
-  const blocked = (label: HTMLElement) =>
-    label.closest("button")?.matches(':disabled, [aria-disabled="true"]');
-  await click(copy());
+  await click(copyButton());
   await waitFor(() => expect(transfers).toHaveLength(1));
-  expect(blocked(copy())).toBeTrue();
+  expect(blocked(copyButton())).toBeTrue();
   view.rerender(surface("other"));
   const retained =
     screen.queryByText(messages.inspector.groups.copyIntoMatter) !== null;
   view.rerender(surface("first"));
   await click(screen.getByText(messages.common.next));
-  expect(blocked(copy())).toBeFalse();
+  expect(blocked(copyButton())).toBeFalse();
   const cancel = screen.getByText(messages.common.cancel);
   expect(blocked(cancel)).toBeFalse();
   await click(cancel);
@@ -158,14 +169,49 @@ test("returning to an organization starts a fresh transfer even while its previo
     );
     await copying.promise;
   });
-  await waitFor(() => expect(blocked(copy())).toBeFalse());
+  await waitFor(() => expect(blocked(copyButton())).toBeFalse());
   expect({ retained, reads }).toEqual({ retained: false, reads: [] });
   expect(transfers).toHaveLength(1);
 
-  await click(copy());
+  await click(copyButton());
   await waitFor(() =>
     expect(useInspectorTabsStore.getState().activeId).toBe("fresh-field"),
   );
   expect(transfers).toHaveLength(2);
   expect(reads).toEqual(["/v1/entities/target/entity/copy-id"]);
+});
+
+test("copying again after a lost reply names the same copy, and a finished copy frees the id", async () => {
+  openSource("field-1");
+  render(surface("third"));
+  const sent = transfers.length;
+  lostReplies.remaining = 1;
+  await click(screen.getByText(messages.common.next));
+  await click(copyButton());
+  await waitFor(() => expect(transfers).toHaveLength(sent + 1));
+  await waitFor(() => expect(blocked(copyButton())).toBeFalse());
+  await click(screen.getByText(messages.common.cancel));
+  await waitFor(() =>
+    expect(
+      screen.queryByText(messages.inspector.groups.copyIntoMatter) === null,
+    ).toBeTrue(),
+  );
+
+  await click(screen.getByText(messages.common.next));
+  await click(copyButton());
+  await waitFor(() => expect(transfers).toHaveLength(sent + 2));
+  const [lost, repeated] = transfers.slice(sent);
+  expect(lost).toMatchObject({ targetEntityId: expect.any(String) });
+  expect(repeated).toEqual(lost);
+
+  await waitFor(() =>
+    expect(
+      screen.queryByText(messages.inspector.groups.copyIntoMatter) === null,
+    ).toBeTrue(),
+  );
+  openSource("field-1");
+  await click(screen.getByText(messages.common.next));
+  await click(copyButton());
+  await waitFor(() => expect(transfers).toHaveLength(sent + 3));
+  expect(transfers.at(-1)).not.toEqual(lost);
 });

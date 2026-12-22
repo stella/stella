@@ -28,6 +28,7 @@ import {
   ManualTimeEntryForm,
   type ManualTimeEntryValues,
 } from "@/components/billing/manual-time-entry-form";
+import { changedTimeEntryValues } from "@/components/billing/manual-time-entry.logic";
 import {
   timeEntryActionLabel,
   timeEntryNarrativeExcerpt,
@@ -69,7 +70,8 @@ type PersonalTimesheetDayProps = {
 type DayDialog =
   | { type: "closed" }
   | { type: "create" }
-  | { type: "edit"; id: string }
+  /** The values the form opened with: a live update must not look edited. */
+  | { type: "edit"; id: string; opened: ManualTimeEntryValues }
   | { type: "accept"; suggestion: TimeEntrySuggestion; narrative: string };
 
 export const PersonalTimesheetDay = ({
@@ -114,7 +116,9 @@ export const PersonalTimesheetDay = ({
 
   const createEntry = useCreateTimeEntry();
   const submitGuard = useSingleFlight();
-  const updateEntry = useUpdateTimeEntry();
+  const updateEntry = useUpdateTimeEntry(
+    dialog.type === "edit" ? dialog.id : null,
+  );
   const deleteEntry = useDeleteTimeEntry();
   const decideSuggestion = useDecideTimeSuggestion();
 
@@ -187,12 +191,15 @@ export const PersonalTimesheetDay = ({
   const submit = async (values: ManualTimeEntryValues) => {
     try {
       if (dialog.type === "edit") {
-        await updateEntry.mutateAsync({
-          workspaceId,
-          id: dialog.id,
-          timezoneId,
-          ...values,
-        });
+        const changed = changedTimeEntryValues(dialog.opened, values);
+        if (Object.keys(changed).length > 0) {
+          await updateEntry.mutateAsync({
+            workspaceId,
+            id: dialog.id,
+            timezoneId,
+            ...changed,
+          });
+        }
       } else if (dialog.type === "accept") {
         await acceptSuggestion(dialog.suggestion, values);
       } else {
@@ -234,22 +241,32 @@ export const PersonalTimesheetDay = ({
         return panic("Unhandled timesheet dialog state");
     }
   })();
-  const formDefaults: ManualTimeEntryValues =
-    dialog.type === "accept"
-      ? {
+  const formDefaults = ((): ManualTimeEntryValues => {
+    switch (dialog.type) {
+      case "edit":
+        return dialog.opened;
+      case "accept":
+        return {
           dateWorked: date,
           durationMinutes: dialog.suggestion.durationMinutes,
           narrative: dialog.narrative,
           narrativeLanguage: null,
           billable: dialog.suggestion.billableByDefault,
-        }
-      : {
-          dateWorked: editingEntry?.dateWorked ?? date,
-          durationMinutes: editingEntry?.durationMinutes ?? 0,
-          narrative: editingEntry?.narrative ?? "",
-          narrativeLanguage: editingEntry?.narrativeLanguage ?? null,
-          billable: editingEntry?.billable ?? false,
         };
+      case "create":
+      case "closed":
+        return {
+          dateWorked: date,
+          durationMinutes: 0,
+          narrative: "",
+          narrativeLanguage: null,
+          billable: false,
+        };
+      default:
+        dialog satisfies never;
+        return panic("Unhandled timesheet dialog state");
+    }
+  })();
 
   return (
     <PersonalTimesheetDayLayout
@@ -317,7 +334,17 @@ export const PersonalTimesheetDay = ({
                         )}
                         className="size-11"
                         onClick={() =>
-                          setDialog({ type: "edit", id: entry.id })
+                          setDialog({
+                            type: "edit",
+                            id: entry.id,
+                            opened: {
+                              dateWorked: entry.dateWorked,
+                              durationMinutes: entry.durationMinutes,
+                              narrative: entry.narrative,
+                              narrativeLanguage: entry.narrativeLanguage,
+                              billable: entry.billable,
+                            },
+                          })
                         }
                         size="icon"
                         variant="ghost"

@@ -15,7 +15,9 @@ const config = {
   description:
     "Resolve a flow run waiting at a review gate: pass decision approved or " +
     "rejected, with an optional note. The run continues or stops " +
-    "accordingly, and its id and new status come back.",
+    "accordingly, and its id and new status come back. Send as stepIndex " +
+    "the index that flows.runs.get lists for the step under review; " +
+    "a decision on a step the run no longer waits on is refused.",
   permissions: { flow: ["review"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: flowRunRealtimeUpdates,
@@ -46,6 +48,7 @@ const reviewFlowRun = createSafeHandler(
         workspaceId,
         organizationId: session.activeOrganizationId,
         runId: params.runId,
+        stepIndex: body.stepIndex,
         userId: user.id,
         decision: body.decision,
         note: body.note ?? null,

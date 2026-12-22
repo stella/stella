@@ -83,6 +83,8 @@ const PORTAL = "https://eur-lex.europa.eu/legal-content/x";
 const OTHER = "https://fixture.example/decision";
 const DATASET = "https://huggingface.co/datasets/x";
 const DATASET_CDN = "https://cdn.hf.co/x";
+/** A publisher that admits one connection at a time. */
+const EXCLUSIVE = "https://ogd.ris.bka.gv.at/x";
 
 /** The addresses a page is served over, and the slots and requests in order. */
 type RedirectChain = { chain: string[]; sent: string[] };
@@ -115,6 +117,7 @@ test.each<RedirectChain>([
         events.push(key);
       }, UNPACED_PUBLISHER_GATE.createPublisherRequestSlot()),
     publisherGateReserves: () => true,
+    openPublisherConnection: UNPACED_PUBLISHER_GATE.openPublisherConnection,
   });
   try {
     await captureParserFixture({
@@ -157,6 +160,34 @@ test.each([OTHER, "https://nothf.co/x"])(
       message: expect.stringContaining("which no publisher gate lists"),
     });
     expect(sent).toEqual([REPOSITORY]);
+  },
+);
+
+test.each([
+  { chain: [EXCLUSIVE], sent: [] },
+  { chain: [OTHER, EXCLUSIVE], sent: [OTHER] },
+])(
+  "a publisher with one connection is refused unsent over $chain",
+  async ({ chain, sent }) => {
+    const requested: string[] = [];
+    const response = fetchAtPublisherPace({
+      url: new URL(chain[0] ?? ""),
+      headers: {},
+      timeoutMs: 1000,
+      fetchPage: async ({ href }) => {
+        requested.push(href);
+        return await Promise.resolve(
+          new Response(null, {
+            status: 302,
+            headers: { location: EXCLUSIVE },
+          }),
+        );
+      },
+    });
+    expect(await rejectionOf(response)).toMatchObject({
+      message: expect.stringContaining("on its one connection"),
+    });
+    expect(requested).toEqual(sent);
   },
 );
 

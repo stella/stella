@@ -10,6 +10,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import { jurisdictionChange } from "@/lib/jurisdictions";
 import type { PracticeJurisdiction } from "@/lib/jurisdictions";
 import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
 import { queryView } from "@/lib/query-view.logic";
@@ -57,11 +58,11 @@ export const OrganizationJurisdictionsCard = () => {
     mutation: "updatePracticeJurisdictions",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async (next: PracticeJurisdiction[]) =>
+    mutationFn: async (change: ReturnType<typeof jurisdictionChange>) =>
       unwrapApiResponse(
-        await api["organization-settings"]["practice-jurisdictions"].post({
-          practiceJurisdictions: next,
-        }),
+        await api["organization-settings"]["practice-jurisdictions"].post(
+          change,
+        ),
       ),
   });
   const updateMutation = useSettingsMutation({
@@ -92,6 +93,7 @@ export const OrganizationJurisdictionsCard = () => {
         onChange={(next) => {
           const generation = selectionGenerationRef.current + 1;
           selectionGenerationRef.current = generation;
+          const change = jurisdictionChange({ from: selected, to: next });
           setImmediateSelected(next);
           startSelectionTransition(async () => {
             applyOptimisticSelection(next);
@@ -99,7 +101,7 @@ export const OrganizationJurisdictionsCard = () => {
             // Settling as a Result lets the transition resolve, and React
             // reverts `optimisticSelected` to the server value.
             const result = await Result.tryPromise({
-              try: async () => await updateMutation.mutateAsync(next),
+              try: async () => await updateMutation.mutateAsync(change),
               catch: (error) => error,
             });
             result.unwrapOr(undefined);

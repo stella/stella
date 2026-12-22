@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -24,7 +24,6 @@ import { TemplateForm } from "@/components/templates/template-form";
 import { useTemplateFillSchema } from "@/components/templates/use-template-fill-schema";
 import { detached } from "@/lib/detached";
 import { templatesOptions } from "@/lib/knowledge/queries";
-import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { useWorkspaceViewParams } from "@/lib/workspaces/use-workspace-view-params";
 
 import { filterTemplatesByName } from "./new-document-from-template-dialog.logic";
@@ -220,7 +219,6 @@ const FillStep = ({
   onCreated: () => void;
 }) => {
   const t = useTranslations();
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const viewParams = useWorkspaceViewParams(workspaceId);
   const fill = useTemplateFillSchema(template.id);
@@ -252,14 +250,6 @@ const FillStep = ({
         parentId,
         onCreated: (created) => {
           const { entityId } = created;
-          detached(
-            invalidateChangedEntities({
-              queryClient,
-              workspaceId,
-              entityIds: [entityId],
-            }),
-            "new-document-from-template-dialog.invalidate",
-          );
           onCreated();
           switch (created.type) {
             case "document":

@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { timeReviewRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { approveTimeEntryBatch } from "@/api/lib/billing/time-entry-approval";
 import { resourceIdSchema, uniqueItems } from "@/api/lib/custom-schema";
@@ -15,6 +16,7 @@ const approveTimeEntries = createSafeRootHandler(
     permissions: { timeEntry: ["read"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },
+    realtime: timeReviewRealtimeUpdates,
     mcp: {
       type: "capability",
       reason: "billing_admin",

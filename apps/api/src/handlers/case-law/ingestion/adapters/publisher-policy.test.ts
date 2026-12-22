@@ -16,10 +16,12 @@ import { fetchPublisher, fetchWithRetry } from "@stll/case-law-adapters/retry";
 import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/case-law-consts";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { PublisherTargetError } from "@stll/case-law-ingestion-core/publisher-target";
+import { Temporal } from "@stll/time";
 
 import {
   publisherGateKeys,
   registerSharedPublisherGate,
+  withPublisherGateFixture,
 } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { rejectionOf } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
@@ -62,10 +64,14 @@ import { readPublisher } from "@stll/case-law-adapters/publisher-read";
 import { fetchPublisher } from "@stll/case-law-adapters/retry";
 let sent = 0;
 globalThis.fetch = Object.assign(async () => { sent += 1; return new Response("body"); }, { preconnect() {} });
-const init = { adapterKey: "eu-ecj", fetchStage: "document", timeoutMs: 1000 };
-const url = "https://publications.europa.eu/resource/celex/62021CJ0128";
+const options = { fetchStage: "document", timeoutMs: 1000 };
+// The second admits one connection at a time, so it takes the other path.
+const requests = [
+  ["https://publications.europa.eu/resource/celex/62021CJ0128", { ...options, adapterKey: "eu-ecj" }],
+  ["https://ogd.ris.bka.gv.at/x", { ...options, adapterKey: "at-courts" }],
+];
 const stopped = [];
-for (const send of [readPublisher, fetchPublisher]) {
+for (const [url, init] of requests) for (const send of [readPublisher, fetchPublisher]) {
   stopped.push(await send(url, init).then(() => false, (error) => error.message.startsWith("No publisher request gate is registered")));
 }
 process.stdout.write(JSON.stringify({ stopped, sent }));
@@ -80,7 +86,7 @@ process.stdout.write(JSON.stringify({ stopped, sent }));
 
     expect(run.stderr.toString()).toBe("");
     expect(JSON.parse(run.stdout.toString())).toEqual({
-      stopped: [true, true],
+      stopped: [true, true, true, true],
       sent: 0,
     });
   });
@@ -88,7 +94,7 @@ process.stdout.write(JSON.stringify({ stopped, sent }));
   it("reserves three ready requests with one Redis command each", async () => {
     const commands: string[][] = [];
     const sleeps: number[] = [];
-    const reserve = createPublisherSlot(ADAPTER_KEYS.AT_COURTS, {
+    const reserve = createPublisherSlot(ADAPTER_KEYS.AT_FINDOK, {
       redis: () => ({
         send: async (_command, args) => {
           commands.push(args);
@@ -107,10 +113,10 @@ process.stdout.write(JSON.stringify({ stopped, sent }));
     for (const args of commands) {
       expect(args.slice(1)).toEqual([
         "3",
-        "case-law:publisher-gate:ris-bka",
-        "{case-law:publisher-gate:ris-bka}:cooldown",
-        "{case-law:publisher-gate:ris-bka}:dispatch",
-        "5000",
+        "case-law:publisher-gate:findok-bmf",
+        "{case-law:publisher-gate:findok-bmf}:cooldown",
+        "{case-law:publisher-gate:findok-bmf}:dispatch",
+        "1500",
       ]);
     }
   });
@@ -144,34 +150,68 @@ process.stdout.write(JSON.stringify({ stopped, sent }));
     }
   });
 
+  it("sends every adapter of one host through one gate", () => {
+    const gatesByHost = new Map<string, Set<string>>();
+    for (const gateId of Object.values(ADAPTER_PUBLISHER_GATES)) {
+      for (const host of PUBLISHER_GATES[gateId].hosts) {
+        const gates = gatesByHost.get(host) ?? new Set<string>();
+        gatesByHost.set(host, gates.add(gateId));
+      }
+    }
+    for (const [host, gates] of gatesByHost) {
+      expect([host, gates.size]).toEqual([host, 1]);
+    }
+    expect(ADAPTER_PUBLISHER_GATES[ADAPTER_KEYS.AT_VFGH]).toBe("ris-bka");
+    expect(ADAPTER_PUBLISHER_GATES[ADAPTER_KEYS.AT_BKS]).toBe("ris-bka");
+  });
+
   it("spends one budget for every adapter naming the same publisher", async () => {
-    const keys: string[] = [];
-    const reserveFor = (
-      adapterKey: Parameters<typeof createPublisherSlot>[0],
-    ) =>
-      createPublisherSlot(adapterKey, {
-        redis: () => ({
-          send: (_command, args) => {
-            keys.push(args[2] ?? "");
-            return 0;
-          },
-        }),
-        sleep: async () => {},
-      });
-
-    await reserveFor(ADAPTER_KEYS.AT_VFGH)();
-    await reserveFor(ADAPTER_KEYS.AT_BKS)();
-    await reserveFor(ADAPTER_KEYS.AT_FINDOK)();
-
-    expect(keys).toEqual([
-      "case-law:publisher-gate:ris-bka",
-      "case-law:publisher-gate:ris-bka",
-      "case-law:publisher-gate:findok-bmf",
-    ]);
+    const holiday = Temporal.Instant.from(
+      "2026-01-01T11:00:00Z",
+    ).epochMilliseconds;
+    let now = holiday;
+    const store = publisherGateRedisFixture(() => now);
+    testFetchState.set(
+      asFetchMock(mock(async () => new Response("<risdok/>"))),
+    );
+    const sentAt: number[] = [];
+    await withPublisherGateFixture(
+      {
+        redis: () => store.redis,
+        sleep: async (durationMs) => {
+          now += durationMs;
+          await Promise.resolve();
+        },
+        now: () => now,
+      },
+      async () => {
+        for (const [adapterKey, url] of [
+          [ADAPTER_KEYS.AT_VFGH, "https://ogd.ris.bka.gv.at/x"],
+          [ADAPTER_KEYS.AT_BKS, "https://ogd.ris.bka.gv.at/x"],
+          [ADAPTER_KEYS.AT_FINDOK, "https://findok.bmf.gv.at/x"],
+        ] as const) {
+          await fetchPublisher(url, {
+            adapterKey,
+            fetchStage: "listing",
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+          });
+          sentAt.push(now - holiday);
+        }
+      },
+    );
+    testFetchState.restore();
+    // The second adapter waits out the first one's slot, the third has its own.
+    expect(sentAt).toEqual([0, 2000, 2000]);
+    expect(new Set(store.bookings.map((args) => args[2]))).toEqual(
+      new Set([
+        publisherGateKeys("ris-bka").key,
+        publisherGateKeys("findok-bmf").key,
+      ]),
+    );
   });
 
   it("keeps the Austrian and Polish intervals", () => {
-    expect(publisherRequestIntervalMs(ADAPTER_KEYS.AT_COURTS)).toBe(5000);
+    expect(publisherRequestIntervalMs(ADAPTER_KEYS.AT_COURTS)).toBe(2000);
     expect(publisherRequestIntervalMs(ADAPTER_KEYS.AT_FINDOK)).toBe(1500);
     expect(publisherRequestIntervalMs(ADAPTER_KEYS.PL_SN)).toBe(1500);
   });
@@ -189,28 +229,35 @@ process.stdout.write(JSON.stringify({ stopped, sent }));
     expect(publisherRequestsPerDay("nalus-usoud")).toBeLessThan(5000);
   });
 
-  it("fails closed when Redis returns an invalid reservation", async () => {
-    const reserve = createPublisherSlot(ADAPTER_KEYS.AT_COURTS, {
-      redis: () => ({ send: async () => "not-a-number" }),
-      sleep: async () => {
-        throw new Error("invalid reservations must not reach sleep");
-      },
-    });
+  // A pause answers only a caller that sent a longest one, and this one did not.
+  it.each([
+    ["not a number", "not-a-number"],
+    ["a pause", [-1, 0]],
+  ])(
+    "fails closed when Redis answers a reservation with %s",
+    async (_, reply) => {
+      const reserve = createPublisherSlot(ADAPTER_KEYS.AT_FINDOK, {
+        redis: () => ({ send: async () => await Promise.resolve(reply) }),
+        sleep: async () => {
+          throw new Error("invalid reservations must not reach sleep");
+        },
+      });
 
-    const rejection = await rejectionOf(reserve());
-    expect(rejection).toBeInstanceOf(Error);
-    expect(rejection).toMatchObject({
-      code: "limiter_store_unavailable",
-      cause: {
-        message: expect.stringContaining("invalid wait"),
-        _tag: "PublisherGateReplyError",
-      },
-    });
-  });
+      const rejection = await rejectionOf(reserve());
+      expect(rejection).toBeInstanceOf(Error);
+      expect(rejection).toMatchObject({
+        code: "limiter_store_unavailable",
+        cause: {
+          message: expect.stringContaining("invalid wait"),
+          _tag: "PublisherGateReplyError",
+        },
+      });
+    },
+  );
 
   it("abandons a Redis reservation when the ingestion signal aborts", async () => {
     const controller = new AbortController();
-    const reserve = createPublisherSlot(ADAPTER_KEYS.AT_COURTS, {
+    const reserve = createPublisherSlot(ADAPTER_KEYS.AT_FINDOK, {
       redis: () => ({ send: async () => await new Promise(() => {}) }),
       sleep: async () => {
         throw new Error("an unreserved request must not sleep");
@@ -250,9 +297,9 @@ describe("a publisher's rate-limit refusal", () => {
       );
 
       const error = await rejectionOf(
-        fetchWithRetry("https://ris.bka.gv.at/x", undefined, {
+        fetchWithRetry("https://findok.bmf.gv.at/x", undefined, {
           fetchStage: "listing",
-          adapterKey: ADAPTER_KEYS.AT_COURTS,
+          adapterKey: ADAPTER_KEYS.AT_FINDOK,
           maxRetries: 2,
           refusalMode: "stop-refusal",
         }),
@@ -281,11 +328,11 @@ describe("a publisher's rate-limit refusal", () => {
         ),
       );
       const response = await fetchWithRetry(
-        "https://ris.bka.gv.at/x",
+        "https://findok.bmf.gv.at/x",
         undefined,
         {
           fetchStage: "listing",
-          adapterKey: ADAPTER_KEYS.AT_COURTS,
+          adapterKey: ADAPTER_KEYS.AT_FINDOK,
         },
       );
       expect(response.status).toBe(status);
@@ -311,9 +358,9 @@ describe("a publisher's rate-limit refusal", () => {
             }),
           ),
         );
-        const pending = fetchPublisher("https://ris.bka.gv.at/x", {
+        const pending = fetchPublisher("https://findok.bmf.gv.at/x", {
           fetchStage: "listing",
-          adapterKey: ADAPTER_KEYS.AT_COURTS,
+          adapterKey: ADAPTER_KEYS.AT_FINDOK,
           retryPolicy: "publisher-backoff",
           timeoutMs: HAPPY_PATH_TIMEOUT_MS,
           refusalMode,
@@ -343,9 +390,9 @@ describe("a publisher's rate-limit refusal", () => {
       ),
     );
     const caught = await rejectionOf(
-      fetchWithRetry("https://ris.bka.gv.at/x", undefined, {
+      fetchWithRetry("https://findok.bmf.gv.at/x", undefined, {
         fetchStage: "listing",
-        adapterKey: ADAPTER_KEYS.AT_COURTS,
+        adapterKey: ADAPTER_KEYS.AT_FINDOK,
         maxRetries: 0,
       }),
     );
@@ -365,11 +412,11 @@ describe("a publisher's rate-limit refusal", () => {
     Bun.sleep = async () => {};
 
     const response = await fetchWithRetry(
-      "https://ris.bka.gv.at/x",
+      "https://findok.bmf.gv.at/x",
       undefined,
       {
         fetchStage: "listing",
-        adapterKey: ADAPTER_KEYS.AT_COURTS,
+        adapterKey: ADAPTER_KEYS.AT_FINDOK,
         maxRetries: 2,
       },
     );

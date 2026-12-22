@@ -1,6 +1,7 @@
 import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import {
+  noResourceSetUpdates,
   organizationResourceSetUpdates,
   workspaceResourceSetUpdates,
 } from "@/api/lib/resource-set-realtime";
@@ -71,6 +72,27 @@ export const templateCategoryDeleteRealtimeUpdates =
     RESOURCE_TYPE.TEMPLATE,
     RESOURCE_TYPE.TEMPLATE_CATEGORY,
   ]);
+
+export const templateRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TEMPLATE,
+);
+
+/** A stored document is the template's next version and its field list. */
+export const templateDocumentRealtimeUpdates = organizationResourceSetUpdates([
+  RESOURCE_TYPE.TEMPLATE,
+  RESOURCE_TYPE.TEMPLATE_VERSION,
+]);
+
+export const templateClauseRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TEMPLATE_CLAUSE,
+);
+
+export const templateLookupFormatRealtimeUpdates =
+  organizationResourceSetUpdates(RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT);
+
+export const templateRecipeRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TEMPLATE_RECIPE,
+);
 
 export const documentVersionRealtimeUpdates = workspaceResourceSetUpdates([
   RESOURCE_TYPE.ENTITY,
@@ -166,6 +188,10 @@ export const skillRealtimeUpdates = organizationResourceSetUpdates([
   RESOURCE_TYPE.AGENT_SKILL_REVISION,
 ]);
 
+export const styleSetRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.STYLE_SET,
+);
+
 export const taskCreateRealtimeUpdates = workspaceResourceSetUpdates([
   RESOURCE_TYPE.ENTITY,
   RESOURCE_TYPE.LEGAL_LIST,
@@ -173,6 +199,25 @@ export const taskCreateRealtimeUpdates = workspaceResourceSetUpdates([
 
 export const taskRealtimeUpdates = workspaceResourceSetUpdates(
   RESOURCE_TYPE.ENTITY,
+);
+
+/** Timers are personal: only their owner's own devices show them. */
+export const timerRealtimeUpdates = noResourceSetUpdates(
+  "Personal timers: the owner's devices learn of it from the timers.changed user event `announceTimerChange` sends.",
+);
+
+/**
+ * A timer that ends as a time entry changes the time of its matter and of
+ * its owner's week. The timer itself reaches its owner's devices as every
+ * other timer change does.
+ */
+export const timerCompletionRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TIME_ENTRY,
+);
+
+/** Submitted, approved and returned time spans matters in one call. */
+export const timeReviewRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.TIME_ENTRY,
 );
 
 export const timeEntryRealtimeUpdates = workspaceResourceSetUpdates(

@@ -2,7 +2,6 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type { SafeDb } from "@/api/db/safe-db";
-import { transactionAbortError } from "@/api/db/safe-db";
 import type { FieldContent } from "@/api/db/schema-validators";
 import {
   collectFileCopySources,
@@ -14,6 +13,7 @@ import {
   type EntitySnapshot,
   folderSubtreeWhere,
   getFolderSubtree,
+  isEntityCopyStored,
   remapFileIds,
   rollbackS3Copies,
   snapshotOfCurrentVersion,
@@ -36,11 +36,13 @@ import {
   enqueueImageThumbnailOrMarkFailed,
   enqueuePdfDerivativeOrMarkFailed,
 } from "@/api/lib/file-derivative-queue";
+import { commitFileCopy } from "@/api/lib/files/commit-file-copy";
 import {
   abortCopyPublicationTransaction,
   lockCopyPublicationIntentsInTransaction,
   retirePublishedCopyIntentsInTransaction,
 } from "@/api/lib/files/copy-organization-files";
+import type { deleteOrganizationFilesWithSignal } from "@/api/lib/files/delete-organization-file";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -90,6 +92,7 @@ const duplicateReplayPayload = ({
 };
 
 export type DuplicateEntityDependencies = CopyEntitiesDependencies & {
+  deleteCopiedObjects?: typeof deleteOrganizationFilesWithSignal;
   enqueueDocumentProcessingRun: typeof enqueueDocumentProcessingRun;
   fileUsageDb?: Parameters<typeof copyFileObjects>[0]["fileUsageDb"];
   flushEntitySearchRepairs: typeof flushEntitySearchRepairs;
@@ -268,7 +271,7 @@ const duplicateEntityHandler = async function* ({
       : { fileUsageDb: dependencies.fileUsageDb }),
   });
   if (Result.isError(fileMappings)) {
-    await rollbackS3Copies(copiedS3Keys);
+    await rollbackS3Copies(copiedS3Keys, dependencies.deleteCopiedObjects);
     captureError(
       fileMappings.error,
       handlerErrorContext(
@@ -285,8 +288,8 @@ const duplicateEntityHandler = async function* ({
 
   // The copies land in the source's own matter.
   const publication = { organizationId, workspaceIds: [workspaceId] };
-  const txResultResult = (
-    await safeDb(async (tx) => {
+  const written = await commitFileCopy(
+    async (tx) => {
       const copyCleanupIntentIds = fileMappings.value.flatMap(
         ({ cleanupIntentIds }) => cleanupIntentIds,
       );
@@ -326,13 +329,18 @@ const duplicateEntityHandler = async function* ({
         }),
       );
       return copied;
-    })
-  )
-    .mapError(transactionAbortError)
-    .andThen((copied) => copied);
-
-  if (Result.isError(txResultResult)) {
+    },
+    {
+      safeDb,
+      isStored: async (tx, copy) => await isEntityCopyStored(tx, copy),
+      deleteCopiedFiles: async () => {
+        await rollbackS3Copies(copiedS3Keys, dependencies.deleteCopiedObjects);
+      },
+    },
+  );
+  if (Result.isError(written)) {
     if (targetEntityId) {
+      // Another request may have made the copy under this target id.
       const replayed = await findDuplicateReplay({
         safeDb,
         workspaceId,
@@ -340,22 +348,14 @@ const duplicateEntityHandler = async function* ({
         sourceEntityId,
         targetEntityId,
       });
-      if (Result.isError(replayed)) {
-        // The transaction outcome and the ownership of its objects are both
-        // unknown. Retain them until a replay can prove whether they are
-        // referenced; deleting here could corrupt a committed duplicate.
-        return Result.err(txResultResult.error);
-      }
-      if (replayed.value) {
+      if (replayed.isOk() && replayed.value) {
         return Result.ok(duplicateReplayPayload(replayed.value));
       }
     }
-    // The transaction is confirmed absent, so every copied object is orphaned.
-    await rollbackS3Copies(copiedS3Keys);
-    return Result.err(txResultResult.error);
+    return Result.err(written.error);
   }
 
-  const txResult = txResultResult.value;
+  const txResult = written.value;
 
   // Acceleration only: the marks are already committed, and the standing
   // drain repairs whatever a lost flush leaves behind.

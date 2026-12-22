@@ -24,7 +24,7 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import {
   answerCitedReads,
-  CITATION_RELATION_CRITERIA,
+  CITATION_RELATION_RUBRICS,
   readCitationRelation,
   readCitedDecision,
   statedKindOfCitation,
@@ -762,7 +762,11 @@ describe("shaping what the decision model answered", () => {
     });
     expect(
       undecided({ reason: "failed", failureReason: "network_timeout" }),
-    ).toEqual({ type: "failed", reason: "failed" });
+    ).toEqual({
+      type: "failed",
+      reason: "failed",
+      failureReason: "network_timeout",
+    });
   });
 
   test("a reading resting on no listed passage carries none", () => {
@@ -789,8 +793,10 @@ describe("shaping what the decision model answered", () => {
 
 describe("the relation vocabulary", () => {
   test("every relation is written up for the lawyer reading the answer", () => {
-    expect(Object.keys(CITATION_RELATION_CRITERIA).toSorted()).toEqual(
-      [...CITATION_RELATIONS].toSorted(),
-    );
+    for (const { criteria } of Object.values(CITATION_RELATION_RUBRICS)) {
+      expect(Object.keys(criteria).toSorted()).toEqual(
+        [...CITATION_RELATIONS].toSorted(),
+      );
+    }
   });
 });

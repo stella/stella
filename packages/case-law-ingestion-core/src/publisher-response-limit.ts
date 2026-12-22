@@ -1,4 +1,5 @@
 // parser-output-unchanged: copying the publisher's header entries preserves repeated fields and leaves the decoded body and byte ceiling unchanged.
+// parser-output-unchanged: an exclusive connection reads the same body before it is released.
 import { TransformStream } from "node:stream/web";
 
 import { BodyByteLimitError } from "@stll/fetch/body-reader";
@@ -8,7 +9,7 @@ export const PUBLISHER_BODY_MAX_BYTES = 64 * 1024 * 1024;
 
 const copyResponse = (
   response: Response,
-  body: ReadableStream<Uint8Array>,
+  body: ReadableStream<Uint8Array> | ArrayBuffer,
 ): Response => {
   const wrapped = new Response(body, {
     status: response.status,
@@ -55,3 +56,14 @@ export const limitPublisherResponse = (
   );
   return copyResponse(response, body);
 };
+
+/** The response with its whole body in memory, under the same byte ceiling. */
+export const bufferPublisherResponse = async (
+  response: Response,
+): Promise<Response> =>
+  response.body === null
+    ? response
+    : copyResponse(
+        response,
+        await limitPublisherResponse(response).arrayBuffer(),
+      );

@@ -1,0 +1,3 @@
+{
+  "add-constraint": "The replacement CHECK admits every existing notification target. NOT VALID avoids scanning notifications while holding the exclusive lock. The transaction limits lock acquisition to one second and each statement to five seconds. Online validation checks existing rows separately."
+}

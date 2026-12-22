@@ -90,6 +90,7 @@ test.each([{}, { retryPolicy: "publisher-backoff" }] as const)(
           sleep: async () => {},
         }),
       publisherGateReserves: () => true,
+      openPublisherConnection: UNPACED_PUBLISHER_GATE.openPublisherConnection,
     });
     try {
       const error = await rejectionOf(

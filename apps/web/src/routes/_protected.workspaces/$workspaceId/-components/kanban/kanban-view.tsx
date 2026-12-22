@@ -105,7 +105,6 @@ import {
 } from "@/lib/workspaces/queries/entities";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
-import { mergeLayout } from "@/lib/workspaces/view-layout";
 import { moveKanbanCards } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card-moves.logic";
 import { KanbanColumn } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column";
 import type { KanbanCalculations } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column";
@@ -415,7 +414,7 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
     onChange: (next) => {
       updateView.mutate({
         viewId: view.id,
-        layout: mergeLayout(view.layout, { calculations: next }),
+        layout: { type: view.layout.type, calculations: next },
       });
     },
   };

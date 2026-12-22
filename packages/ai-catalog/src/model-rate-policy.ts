@@ -88,15 +88,4 @@ type ReviewedModelRateCorrection = {
  */
 export const MODELS_DEV_RATE_CORRECTIONS: Readonly<
   Record<string, readonly ReviewedModelRateCorrection[]>
-> = {
-  "anthropic:claude-sonnet-5-5": [
-    {
-      field: "cache_read",
-      upstreamUsd: 0.1,
-      correctedUsd: 0.2,
-      reason: "2026-10-07: models.dev lists half the provider cache-read price",
-      sourceUrl:
-        "https://platform.claude.com/docs/en/models/sonnet-5-5/overview",
-    },
-  ],
-};
+> = {};

@@ -234,12 +234,16 @@ pub async fn fit_static_dialog(
   let max_width = area.map_or(720.0, |area| (area.width - 64.0).min(720.0));
   let max_height = area.map_or(960.0, |area| (area.height - 64.0).min(960.0));
   let size = tauri::LogicalSize::new(width.min(max_width), height.min(max_height));
-  window.set_size(size).map_err(|error| error.to_string())?;
-  if let Some(area) = area {
-    window
-      .set_position(crate::window_placement::centered_origin(area, size))
-      .map_err(|error| error.to_string())?;
+  match area {
+    Some(area) => crate::window_placement::place_window(
+      &window,
+      area,
+      crate::window_placement::centered_origin(area, size),
+      size,
+    ),
+    None => window.set_size(size),
   }
+  .map_err(|error| error.to_string())?;
   Ok(StaticDialogBounds {
     max_width,
     max_height,
