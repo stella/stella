@@ -9,6 +9,7 @@ import {
   type DecisionListSort,
   DEFAULT_DECISION_LIST_SORT,
 } from "@stll/api-contract/search";
+import { compareCodeUnit } from "@stll/collation";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import {
@@ -16,7 +17,11 @@ import {
   seededCourtWeightEntries,
 } from "@/api/handlers/case-law/court-weight-seed";
 import { readLatestDecisionsByCourt } from "@/api/handlers/case-law/decisions/latest";
-import { listDecisionsHandler } from "@/api/handlers/case-law/decisions/list";
+import {
+  listDecisionsHandler,
+  readBrowsePage,
+  readDecisionBandPage,
+} from "@/api/handlers/case-law/decisions/list";
 import { searchDecisionsHandler } from "@/api/handlers/case-law/decisions/search";
 import { readShelfCourts } from "@/api/handlers/case-law/decisions/shelf-courts";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -24,8 +29,11 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import { decisionTypeKeysOf } from "@/api/lib/case-law/decision-type-kind";
+import { DECISION_WORK_MANIFESTATIONS_MAX } from "@/api/lib/case-law/decision-work";
 import type { LegalBrowseFacets } from "@/api/lib/legal-search/types";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { fixtureWorkVersionIds } from "@/api/tests/helpers/decision-work-oracle";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -56,6 +64,7 @@ type Seed = {
   decisionDate: string | null;
   language: string;
   languageGroupKey: string | null;
+  decisionType?: string;
   metadata?: Record<string, unknown>;
 };
 
@@ -65,14 +74,16 @@ const day = (offset: number) => new Date(2026, 0, 1, 12, 0, offset);
  * Ten dated decisions, three undated, a CJEU judgment in three languages, and
  * a judgment whose first version is undated and whose later one is dated.
  */
+const sharedDocket = "7 Cdo 7/2024";
 const seeds: Seed[] = [
   ...Array.from({ length: 10 }, (_, i) => ({
-    caseNumber: `${i + 1} Cdo ${i + 1}/2024`,
+    caseNumber:
+      i === 6 || i === 7 ? sharedDocket : `${i + 1} Cdo ${i + 1}/2024`,
     court: "Nejvyšší soud",
     createdAt: day(i),
     decisionDate: `2024-03-${String(i + 1).padStart(2, "0")}`,
     language: "cs",
-    languageGroupKey: null,
+    languageGroupKey: i === 6 || i === 7 ? sharedDocket : null,
     metadata:
       i === 0
         ? {
@@ -113,6 +124,17 @@ const seeds: Seed[] = [
     languageGroupKey: "ECLI:EU:C:2014:317",
     metadata: { procedureLanguage: [{ code: "FRA" }] },
   })),
+  // Two Czech namesakes outrank both versions. German is the first
+  // eligible translation of the Slovak row, after both namesakes.
+  ...["cs", "cs", "de", "sk"].map((language, index) => ({
+    country: "POL",
+    caseNumber: "II K 123/2024",
+    court: "Sąd Najwyższy",
+    createdAt: day(70 + index),
+    decisionDate: `2024-04-0${index + 1}`,
+    language,
+    languageGroupKey: "mixed-docket",
+  })),
   // A second jurisdiction whose busiest court is a district court: six newer
   // district judgments against one supreme judgment.
   ...Array.from({ length: 6 }, (_, i) => ({
@@ -129,6 +151,7 @@ const seeds: Seed[] = [
     court: "Najvyšší súd Slovenskej republiky",
     country: "SVK",
     createdAt: day(50),
+    decisionType: "usnesení",
     decisionDate: "2024-12-01",
     language: "sk",
     languageGroupKey: null,
@@ -155,12 +178,38 @@ const seeds: Seed[] = [
   },
 ];
 
+const judgmentKeys = decisionTypeKeysOf("judgment", "HUN");
+const oversized = Array.from(
+  {
+    length: Math.max(
+      DECISION_WORK_MANIFESTATIONS_MAX + 1,
+      33,
+      judgmentKeys.length,
+    ),
+  },
+  (_, index) => ({
+    id: createSafeId<"caseLawDecision">(),
+    language: `hu-${String(index).padStart(3, "0")}`,
+    decisionType:
+      judgmentKeys[index % judgmentKeys.length] ??
+      panic("Expected judgment types"),
+  }),
+);
+
+const reads: { query: string; params: unknown[] }[] = [];
 let client: PGlite;
 let caseLawDb: CaseLawPublicReadDb;
 
 beforeAll(async () => {
   client = await createTestPglite();
-  const db = drizzle({ client });
+  const db = drizzle({
+    client,
+    logger: {
+      logQuery(query, params) {
+        reads.push({ query, params });
+      },
+    },
+  });
   const readDb = async <T>(
     fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
   ) =>
@@ -184,6 +233,7 @@ beforeAll(async () => {
       id: createSafeId<"caseLawDecision">(),
       sourceId,
       caseNumber: seed.caseNumber,
+      decisionType: seed.decisionType ?? "rozsudek",
       court: seed.court,
       country: seed.country ?? "CZE",
       language: seed.language,
@@ -192,6 +242,32 @@ beforeAll(async () => {
       createdAt: seed.createdAt,
       metadata: seed.metadata ?? {},
     })),
+  );
+  await db.insert(caseLawDecisions).values(
+    oversized.map((row) => ({
+      ...row,
+      sourceId,
+      country: "HUN",
+      court: "Kúria",
+      caseNumber: "K 100/2024",
+      languageGroupKey: "oversized",
+      decisionDate: null,
+    })),
+  );
+  // The first preferred version is beyond 30 times the two rows requested.
+  await db.insert(caseLawDecisions).values(
+    Array.from({ length: 63 }, (_, i) =>
+      ["cs", "de"].map((language) => ({
+        id: createSafeId<"caseLawDecision">(),
+        sourceId,
+        country: "EU",
+        court: "Court of Justice",
+        language,
+        caseNumber: `C-${i + 1}/20`,
+        languageGroupKey: `batch-${i}`,
+        decisionDate: language === "de" ? "2021-01-01" : "2022-01-01",
+      })),
+    ).flat(),
   );
 }, DB_TEST_TIMEOUT_MS);
 
@@ -202,6 +278,7 @@ afterAll(async () => {
 const walk = async (
   limit: number,
   sort: DecisionListSort = DEFAULT_DECISION_LIST_SORT,
+  decisionType?: string,
 ) => {
   const items = [];
   let cursor: string | undefined;
@@ -211,6 +288,7 @@ const walk = async (
         country: "CZE",
         limit,
         sort,
+        decisionType,
         readingLanguages: UNDATED_VERSIONS_FIRST,
         ...(cursor === undefined ? {} : { cursor }),
       },
@@ -232,7 +310,11 @@ const walk = async (
 };
 
 /** The walk paged by number instead of by cursor. */
-const walkByOffset = async (limit: number, sort: DecisionListSort) => {
+const walkByOffset = async (
+  limit: number,
+  sort: DecisionListSort,
+  decisionType?: string,
+) => {
   const items = [];
   for (let offset = 0; offset < 40; offset += limit) {
     const result = await listDecisionsHandler(
@@ -241,6 +323,7 @@ const walkByOffset = async (limit: number, sort: DecisionListSort) => {
         limit,
         offset,
         sort,
+        decisionType,
         readingLanguages: UNDATED_VERSIONS_FIRST,
       },
       caseLawDb,
@@ -315,6 +398,185 @@ test.each(DECISION_LIST_SORTS)(
   DB_TEST_TIMEOUT_MS,
 );
 
+const walkLimits = () =>
+  reads.flatMap(({ query, params }) =>
+    query.includes('from "case_law_published_decisions"') &&
+    !query.includes("work_key(key)")
+      ? [params.at(-2)]
+      : [],
+  );
+
+test("an entirely undated country fills the page in one undated walk", async () => {
+  reads.length = 0;
+  const result = await listDecisionsHandler(
+    { country: "HUN", limit: 2 },
+    caseLawDb,
+    async () => courtWeightMapFromSeed(),
+  );
+  if (!("items" in result)) {
+    panic("Expected an undated page");
+  }
+  expect(result.items).toHaveLength(2);
+  expect(walkLimits()).toEqual([3, 3]);
+});
+
+test("only the shown judgment offers versions, even when the next one was read", async () => {
+  const read = async (limit: number) =>
+    await caseLawDb(
+      async (tx) =>
+        await readBrowsePage({
+          tx,
+          query: { country: "EU", readingLanguages: "de" },
+          limit,
+          offset: 0,
+          position: undefined,
+          sort: "newest",
+        }),
+    );
+  const { page, alternatesByGroupKey } = await read(1);
+  const next =
+    (await read(2)).page.items.at(1) ?? panic("Expected another judgment");
+  expect(
+    alternatesByGroupKey.alternatesFor(
+      page.items.at(0) ?? panic("Expected a judgment"),
+    ),
+  ).not.toHaveLength(0);
+  expect(alternatesByGroupKey.alternatesFor(next)).toEqual([]);
+});
+
+test("the walk batches distinct groups until the page and its continuation are both known", async () => {
+  reads.length = 0;
+  const page = await listDecisionsHandler(
+    { country: "EU", limit: 1, readingLanguages: "de" },
+    caseLawDb,
+    async () => courtWeightMapFromSeed(),
+  );
+  if (!("items" in page)) {
+    panic("Expected the EU page");
+  }
+  expect(page.items.map((row) => row.language)).toEqual(["de"]);
+  expect(page.nextCursor).not.toBeNull();
+  const steps = reads.flatMap(({ query, params }) => {
+    if (query.includes("work_key(key)")) {
+      return ["groups"];
+    }
+    if (query.includes('from "case_law_published_decisions"')) {
+      return [String(params.at(-2))];
+    }
+    return [];
+  });
+  expect(steps[0]).toBe("2");
+  let previous = 2;
+  let capacity = 0;
+  for (let index = 0; index < steps.length; index += 2) {
+    const take = Number(steps[index]);
+    expect(take).toBeGreaterThan(0);
+    expect(take).toBeLessThanOrEqual(Math.min(4 * previous, 60));
+    expect(steps[index + 1]).toBe("groups");
+    previous = take;
+    capacity += take;
+  }
+  expect(capacity).toBeGreaterThanOrEqual(65);
+  reads.length = 0;
+  const solo = await listDecisionsHandler(
+    { country: "SVK", limit: 1 },
+    caseLawDb,
+    async () => courtWeightMapFromSeed(),
+  );
+  if (!("items" in solo)) {
+    panic("Expected the Slovak page");
+  }
+  expect(solo.items).toHaveLength(1);
+  expect(reads.some(({ query }) => query.includes("work_key(key)"))).toBe(
+    false,
+  );
+});
+
+test.each(DECISION_LIST_SORTS)(
+  "an oversized group stays separate across all judgment ranges, %s first",
+  async (sort) => {
+    expect(judgmentKeys.length).toBeGreaterThanOrEqual(3);
+    expect(fixtureWorkVersionIds(oversized)).toEqual([]);
+    const ids = oversized.map(({ id }) => id).toSorted(compareCodeUnit);
+    if (sort === "newest") {
+      ids.reverse();
+    }
+    for (const decisionType of [undefined, "judgment"]) {
+      // db-await-in-loop: compare the two walks over the same fixture.
+      const page = await listDecisionsHandler(
+        { country: "HUN", limit: 50, sort, decisionType },
+        caseLawDb,
+        async () => courtWeightMapFromSeed(),
+      );
+      if (!("items" in page)) {
+        return panic("Expected the undated judgments");
+      }
+      expect(page.items.map(({ id }) => id)).toEqual(ids);
+    }
+  },
+);
+
+test.each(DECISION_LIST_SORTS)(
+  "typed %s pages preserve the joined order across the band boundary",
+  async (sort) => {
+    const query = { country: "SVK", readingLanguages: UNDATED_VERSIONS_FIRST };
+    const original = await caseLawDb(async (tx) => {
+      const rows = [];
+      for (const band of ["dated", "undated"] as const) {
+        // db-await-in-loop: one ordered reference read per band.
+        const bandRows = await readDecisionBandPage({
+          query,
+          tx,
+          sort,
+          band,
+          take: 50,
+          position: undefined,
+        });
+        for (const row of bandRows) {
+          rows.push(row.id);
+        }
+      }
+      return rows;
+    });
+    const whole = await listDecisionsHandler(
+      { ...query, sort, limit: 50 },
+      caseLawDb,
+      async () => courtWeightMapFromSeed(),
+    );
+    if (!("items" in whole)) {
+      panic("Expected the Slovak page");
+    }
+    expect(whole.items.map((row) => row.id)).toEqual(original);
+    const expected = whole.items.filter(
+      (row) => row.decisionType === "rozsudek",
+    );
+    expect(expected).toHaveLength(7);
+    expect(whole.items).toHaveLength(8);
+    const read = async (position: { cursor: string } | { offset: number }) => {
+      const page = await listDecisionsHandler(
+        { ...query, sort, limit: 4, decisionType: "rozsudek", ...position },
+        caseLawDb,
+        async () => courtWeightMapFromSeed(),
+      );
+      if (!("items" in page)) {
+        return panic("Expected a typed page");
+      }
+      return page;
+    };
+    const first = await read({ offset: 0 });
+    const next = await read({
+      cursor: first.nextCursor ?? panic("Expected continuation"),
+    });
+    const direct = await read({ offset: 4 });
+    expect([...first.items, ...next.items].map((row) => row.id)).toEqual(
+      expected.map((row) => row.id),
+    );
+    expect(direct).toEqual(next);
+    expect(next.items.some((row) => row.decisionDate === null)).toBe(true);
+    expect(next.items.some((row) => row.decisionDate !== null)).toBe(true);
+  },
+);
+
 test("oldest first is newest first with each band reversed, the undated band staying last", async () => {
   const newest = await walk(50, "newest");
   const oldest = await walk(50, "oldest");
@@ -335,7 +597,20 @@ test("oldest first is newest first with each band reversed, the undated band sta
 test.each(DECISION_LIST_SORTS)(
   "%s first pages to the same walk at every page size, across the dated/undated boundary",
   async (sort) => {
-    const expected = (await walk(50, sort)).map((item) => item.id);
+    const whole = await walk(50, sort);
+    expect(
+      whole.filter((item) => item.caseNumber === sharedDocket),
+    ).toHaveLength(2);
+    expect(whole.filter((item) => item.caseNumber === "C-131/12")).toHaveLength(
+      1,
+    );
+    const expected = whole.map((item) => item.id);
+    expect((await walk(4, sort, "judgment")).map(({ id }) => id)).toEqual(
+      expected,
+    );
+    expect(
+      (await walkByOffset(4, sort, "judgment")).map(({ id }) => id),
+    ).toEqual(expected);
     for (let limit = 1; limit <= LISTED; limit += 1) {
       expect((await walk(limit, sort)).map((item) => item.id)).toEqual(
         expected,
@@ -368,6 +643,7 @@ test.each(DECISION_LIST_SORTS)(
       throw new Error("list failed");
     }
     expect(first.items.at(-1)?.decisionDate).not.toBeNull();
+    reads.length = 0;
     const next = await listDecisionsHandler(
       {
         country: "CZE",
@@ -382,6 +658,7 @@ test.each(DECISION_LIST_SORTS)(
     if (!("items" in next)) {
       throw new Error("list failed");
     }
+    expect(walkLimits()).toEqual([2, 2]);
     const firstUndated = all.at(datedCount);
     if (firstUndated === undefined) {
       throw new Error("the walk listed no undated decision");
@@ -549,6 +826,9 @@ test(
     const supreme = byCourt.get("Nejvyšší soud");
     const cjeu = byCourt.get("Court of Justice");
 
+    expect(
+      supreme?.filter((item) => item.caseNumber === sharedDocket),
+    ).toHaveLength(2);
     expect(supreme?.map((d) => d.decisionDate)).toEqual([
       "2024-03-10",
       "2024-03-09",
@@ -565,37 +845,41 @@ test(
 // A multilingual judgment is one row in the listing and one on the shelf,
 // whatever filters it: the version the reader reads first (their languages,
 // then the language of the case), never merely the version stored first.
-// timeout: six reads through the embedded Postgres under the reader role.
+// timeout: repeated reads through the embedded Postgres under the reader role.
 test(
   "a court filter lists a multilingual judgment once, in the reader's version",
   async () => {
-    const listed = async (readingLanguages?: string) => {
-      const result = await listDecisionsHandler(
-        {
-          country: "CZE",
-          court: "Court of Justice",
-          limit: 10,
-          ...(readingLanguages === undefined ? {} : { readingLanguages }),
-        },
-        caseLawDb,
-        async () => courtWeightMapFromSeed(),
-      );
-      if (!("items" in result)) {
-        throw new Error("list failed");
-      }
-      return result.items.map(({ caseNumber, language }) => [
-        caseNumber,
-        language,
-      ]);
+    const checkListing = async (decisionType?: string) => {
+      const listed = async (readingLanguages?: string) => {
+        const result = await listDecisionsHandler(
+          {
+            country: "CZE",
+            decisionType,
+            court: "Court of Justice",
+            limit: 10,
+            ...(readingLanguages === undefined ? {} : { readingLanguages }),
+          },
+          caseLawDb,
+          async () => courtWeightMapFromSeed(),
+        );
+        if (!("items" in result)) {
+          throw new Error("list failed");
+        }
+        return result.items.map(({ caseNumber, language }) => [
+          caseNumber,
+          language,
+        ]);
+      };
+
+      // English ends every order: a request that states no language, or only
+      // languages the decision lacks, lists the English version.
+      expect(await listed()).toEqual([["C-131/12", "en"]]);
+      expect(await listed("cs,fr")).toEqual([["C-131/12", "cs"]]);
+      expect(await listed("fr,cs")).toEqual([["C-131/12", "fr"]]);
+      expect(await listed("de,el")).toEqual([["C-131/12", "en"]]);
     };
-
-    // English ends every order: a request that states no language, or only
-    // languages the decision lacks, lists the English version.
-    expect(await listed()).toEqual([["C-131/12", "en"]]);
-    expect(await listed("cs,fr")).toEqual([["C-131/12", "cs"]]);
-    expect(await listed("fr,cs")).toEqual([["C-131/12", "fr"]]);
-    expect(await listed("de,el")).toEqual([["C-131/12", "en"]]);
-
+    await checkListing();
+    await checkListing("judgment");
     const shelfVersion = async (readingLanguages?: readonly string[]) => {
       const shelf = await readLatestDecisionsByCourt({
         caseLawDb,
@@ -610,6 +894,55 @@ test(
   },
   DB_TEST_TIMEOUT_MS,
 );
+
+test("a better version after two namesakes still represents its judgment unless filtered out", async () => {
+  const readingLanguages = ["cs", "de", "sk"];
+  const checkListing = async (decisionType?: string) => {
+    const listed = async (dateFrom?: string) => {
+      const page = await listDecisionsHandler(
+        {
+          country: "POL",
+          decisionType,
+          readingLanguages: readingLanguages.join(","),
+          ...(dateFrom === undefined ? {} : { dateFrom }),
+        },
+        caseLawDb,
+        async () => courtWeightMapFromSeed(),
+      );
+      if (!("items" in page)) {
+        return panic("Expected the Polish docket");
+      }
+      return page.items.map(({ language }) => language);
+    };
+    const docket = seeds.filter(
+      (row) => row.languageGroupKey === "mixed-docket",
+    );
+    const versions = fixtureWorkVersionIds(
+      docket.map(({ language }, id) => ({ id, language })),
+    );
+    expect(versions.map((id) => docket.at(id)?.language)).toEqual(["de", "sk"]);
+    expect(await listed()).toEqual(
+      docket
+        .filter((row, id) => !versions.includes(id) || row.language === "de")
+        .toReversed()
+        .map((row) => row.language),
+    );
+    expect(await listed("2024-04-04")).toEqual(["sk"]);
+    // A hidden namesake still makes the remaining Czech row a separate judgment.
+    expect(await listed("2024-04-02")).toEqual(["de", "cs"]);
+  };
+  await checkListing();
+  await checkListing("judgment");
+  const shelf = await readLatestDecisionsByCourt({
+    caseLawDb,
+    country: "POL",
+    courts: [{ court: "Sąd Najwyższy", tierLabel: "supreme" }],
+    readingLanguages,
+  });
+  expect(
+    shelf.flatMap(({ decisions }) => decisions.map(({ language }) => language)),
+  ).toEqual(["de", "cs", "cs"]);
+});
 
 /** The facets a jurisdiction has none of; the shelf orders by name instead. */
 const noFacets = async (): Promise<LegalBrowseFacets> => ({

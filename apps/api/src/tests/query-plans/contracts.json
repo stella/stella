@@ -268,12 +268,6 @@
         "relation": "case_law_decisions",
         "nodeType": "Index Scan",
         "index": "case_law_decisions_country_date_listed_idx"
-      },
-      {
-        "position": "root/0/0/0/0/0",
-        "relation": "case_law_decisions",
-        "nodeType": "Index Scan",
-        "index": "case_law_decisions_language_group_published_idx"
       }
     ]
   },
@@ -284,12 +278,6 @@
         "relation": "case_law_decisions",
         "nodeType": "Index Scan",
         "index": "case_law_decisions_country_date_listed_idx"
-      },
-      {
-        "position": "root/0/0/0/0/0",
-        "relation": "case_law_decisions",
-        "nodeType": "Index Scan",
-        "index": "case_law_decisions_language_group_published_idx"
       }
     ]
   },
@@ -300,12 +288,6 @@
         "relation": "case_law_decisions",
         "nodeType": "Index Scan",
         "index": "case_law_decisions_country_date_listed_idx"
-      },
-      {
-        "position": "root/0/0/0/0/0",
-        "relation": "case_law_decisions",
-        "nodeType": "Index Scan",
-        "index": "case_law_decisions_language_group_published_idx"
       }
     ]
   },
@@ -316,12 +298,26 @@
         "relation": "case_law_decisions",
         "nodeType": "Index Scan",
         "index": "case_law_decisions_country_date_listed_idx"
-      },
+      }
+    ]
+  },
+  "case-law.decisions-list-rare": {
+    "scans": [
       {
-        "position": "root/0/0/0/0/0",
+        "position": "root/0/0",
         "relation": "case_law_decisions",
         "nodeType": "Index Scan",
-        "index": "case_law_decisions_language_group_published_idx"
+        "index": "case_law_decisions_country_date_listed_idx"
+      }
+    ]
+  },
+  "case-law.decisions-list-rare-oldest": {
+    "scans": [
+      {
+        "position": "root/0/0",
+        "relation": "case_law_decisions",
+        "nodeType": "Index Scan",
+        "index": "case_law_decisions_country_date_listed_idx"
       }
     ]
   },
@@ -332,12 +328,6 @@
         "relation": "case_law_decisions",
         "nodeType": "Index Scan",
         "index": "case_law_decisions_country_language_date_listed_idx"
-      },
-      {
-        "position": "root/0/0/0/0/0",
-        "relation": "case_law_decisions",
-        "nodeType": "Bitmap Heap Scan",
-        "index": "case_law_decisions_language_group_published_idx"
       }
     ]
   },
@@ -348,12 +338,6 @@
         "relation": "case_law_decisions",
         "nodeType": "Bitmap Heap Scan",
         "index": "case_law_decisions_country_language_date_listed_idx"
-      },
-      {
-        "position": "root/0/0/0/1/1/0/0",
-        "relation": "case_law_decisions",
-        "nodeType": "Bitmap Heap Scan",
-        "index": "case_law_decisions_language_group_published_idx"
       }
     ]
   },
@@ -364,12 +348,6 @@
         "relation": "case_law_decisions",
         "nodeType": "Index Scan",
         "index": "case_law_decisions_country_language_date_listed_idx"
-      },
-      {
-        "position": "root/0/0/0/0/0",
-        "relation": "case_law_decisions",
-        "nodeType": "Bitmap Heap Scan",
-        "index": "case_law_decisions_language_group_published_idx"
       }
     ]
   },
@@ -380,12 +358,6 @@
         "relation": "case_law_decisions",
         "nodeType": "Bitmap Heap Scan",
         "index": "case_law_decisions_country_language_date_listed_idx"
-      },
-      {
-        "position": "root/0/0/0/1/1/0/0",
-        "relation": "case_law_decisions",
-        "nodeType": "Bitmap Heap Scan",
-        "index": "case_law_decisions_language_group_published_idx"
       }
     ]
   },

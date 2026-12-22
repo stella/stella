@@ -1142,7 +1142,10 @@ test(
       () => ({ id: createSafeId<"caseLawDecision">() }),
     );
     await db.insert(caseLawDecisions).values(
-      owners.map(({ id }) => ({
+      owners.map(({ id }, index) => ({
+        // The first two owners share the docket key and language. Both
+        // count towards the limit because they are distinct judgments.
+        languageGroupKey: index < 2 ? "lookup-docket-namesakes" : null,
         id,
         sourceId: openSourceId,
         country: "CZE",

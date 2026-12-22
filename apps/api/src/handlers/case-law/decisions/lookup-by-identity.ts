@@ -1342,16 +1342,16 @@ export const lookupDecisionsByIdentity = async ({
     const registry = await readCourtRegistry(
       async () => await loadPublicCourtWeightsWithin(tx),
     );
+    // Only collapse versions the reader can switch between. Namesakes
+    // share a docket key but have no alternates in that work.
     const groupById = new Map(
-      decisions.map(({ id, languageGroupKey }) => [
-        String(id),
-        languageGroupKey,
+      decisions.map((decision) => [
+        String(decision.id),
+        alternates.alternatesFor(decision).length > 0
+          ? decision.languageGroupKey
+          : null,
       ]),
     );
-    // Translations share one decision identity; distinct language groups still
-    // require the caller to choose between decisions. The version that stands
-    // for a group is the one the caller's reading order picks, never merely
-    // the translation that sorted first.
     const { representatives } = collapseByLanguageGroup(
       caseLawLanguageVersionsFirst(
         decisions.map(({ authenticLanguageCode, ...decision }) => ({
