@@ -2,13 +2,18 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
 import {
+  type CaseLawSearchPaginationOutcome,
   DECISION_SEARCH_MATCHES,
-  SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   SEARCH_TOTAL_NOT_COUNTED,
 } from "@stll/api-contract/search";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import { PUBLIC_LAW_PAGE_REST } from "@/components/public-law-table/public-law-pagination.logic";
+import { caseLawPageRest } from "@/features/case-law/case-law-pages.logic";
 
 import type { DecisionListFilters, SearchFacets } from "./decisions";
 
@@ -46,7 +51,10 @@ type SearchRequest = { offset: number | undefined; limit: unknown };
  * request's offset and limit name, and records every request it was sent.
  * Its description endpoint answers the facets given and the whole count.
  */
-const installSearch = (searchFacets: SearchFacets | null = null) => {
+const installSearch = (
+  searchFacets: SearchFacets | null = null,
+  paginationOutcome: CaseLawSearchPaginationOutcome = SEARCH_PAGINATION_COMPLETE,
+) => {
   const requests: SearchRequest[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -88,22 +96,25 @@ const installSearch = (searchFacets: SearchFacets | null = null) => {
         (_, index) => start + index,
       );
       return Response.json({
-        paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        paginationOutcome,
         pageReach: SEARCH_PAGE_REACH.REACHED,
-        hits: ranks.map((rank) => ({
-          match: DECISION_SEARCH_MATCHES.at(
-            rank % DECISION_SEARCH_MATCHES.length,
-          ),
-          decisionId: decisionIdAt(rank),
-          caseNumber: caseNumberAt(rank),
-          court: "Nejvyšší soud",
-          country: "CZ",
-          language: "cs",
-          languageAlternates: [],
-          identifiers: [],
-          citationCount: 0,
-          createdAt: "2026-01-01T00:00:00.000Z",
-        })),
+        hits:
+          paginationOutcome === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE
+            ? []
+            : ranks.map((rank) => ({
+                match: DECISION_SEARCH_MATCHES.at(
+                  rank % DECISION_SEARCH_MATCHES.length,
+                ),
+                decisionId: decisionIdAt(rank),
+                caseNumber: caseNumberAt(rank),
+                court: "Nejvyšší soud",
+                country: "CZ",
+                language: "cs",
+                languageAlternates: [],
+                identifiers: [],
+                citationCount: 0,
+                createdAt: "2026-01-01T00:00:00.000Z",
+              })),
         facets: null,
         nextCursor: start + PAGE_SIZE < RESULTS ? "next" : null,
         total: SEARCH_TOTAL_NOT_COUNTED,
@@ -150,7 +161,11 @@ const ResultsPage = ({ page }: { page: number }) => {
   );
   usePrefetchedDecisionPage({
     filters: FILTERS,
-    page: data?.end === SEARCH_PAGE_END.MORE ? page + 1 : null,
+    page:
+      caseLawPageRest({ page: data, rows: "rows" }) ===
+      PUBLIC_LAW_PAGE_REST.more
+        ? page + 1
+        : null,
     pageSize: PAGE_SIZE,
   });
   return (
@@ -288,6 +303,18 @@ describe("a page of case-law results", () => {
         caseNumberAt(6 * PAGE_SIZE + index),
       ),
     );
+  });
+
+  test.each([
+    SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+    SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  ])("the query keeps the $reason stop beside the cursor", async (outcome) => {
+    installSearch(null, outcome);
+    const page = await makeClient().query(
+      decisionsPageOptions({ filters: FILTERS, page: 1, pageSize: PAGE_SIZE }),
+    );
+    expect(page.nextCursor).toBe("next");
+    expect(page.stopReason).toBe(outcome.reason);
   });
 
   test("the first page asks for no offset", async () => {

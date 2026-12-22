@@ -1,6 +1,10 @@
 import { panic } from "better-result";
 
-import { SEARCH_PAGE_END } from "@stll/api-contract/search";
+import {
+  SEARCH_PAGE_END,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  type SearchStopReason,
+} from "@stll/api-contract/search";
 
 import { PUBLIC_LAW_PAGE_REST } from "@/components/public-law-table/public-law-pagination.logic";
 import type { PublicLawPageRest } from "@/components/public-law-table/public-law-pagination.logic";
@@ -10,6 +14,7 @@ export * from "@/features/case-law/case-law-route-pages.logic";
 
 type CaseLawPageAnswer = {
   nextCursor: string | null;
+  stopReason: SearchStopReason | null;
   end: (typeof SEARCH_PAGE_END)[keyof typeof SEARCH_PAGE_END];
 };
 
@@ -47,7 +52,10 @@ export const caseLawPageRest = ({
     case SEARCH_PAGE_END.COMPLETE:
       return PUBLIC_LAW_PAGE_REST.end;
     case SEARCH_PAGE_END.STOPPED:
-      return page.nextCursor === null
+      // An empty scan can resume by cursor, but advancing by offset would
+      // skip a page of hits that the scan never read.
+      return page.nextCursor === null ||
+        page.stopReason === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason
         ? PUBLIC_LAW_PAGE_REST.unknown
         : PUBLIC_LAW_PAGE_REST.more;
     default:
