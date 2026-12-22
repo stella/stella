@@ -272,12 +272,23 @@ const receiptInProgress = () =>
     message: "This request is still in progress.",
   });
 
-const releasePendingReceipt = async ({ scopedDb, id }: ReceiptIdentity) => {
+/** Keep a pending claim young, or give its key back. A finished one stays. */
+const changePendingClaim = async (
+  { scopedDb, id }: ReceiptIdentity,
+  change: "renew" | "release",
+) => {
   await scopedDb(async (tx) => {
-    // audit: skip - Rollback leaves no resource; completed receipts remain replayable.
+    // audit: skip - A claim is request coordination; the handler audits its own write.
+    const pending = and(eq(receipts.id, id), eq(receipts.state, "pending"));
+    if (change === "release") {
+      await tx.delete(receipts).where(pending);
+      return;
+    }
+    const write = replayWrite(receipts, { claimedAt: new Date() });
     await tx
-      .delete(receipts)
-      .where(and(eq(receipts.id, id), eq(receipts.state, "pending")));
+      .update(receipts)
+      .set(write.set)
+      .where(and(pending, write.setWhere));
   });
 };
 
@@ -300,21 +311,7 @@ const runHandlerCommitted = async <T>({
   // keeps retention from taking it for abandoned.
   const renewal = setInterval(() => {
     detached(
-      async () =>
-        await scopedDb(async (tx) => {
-          // audit: skip - Request coordination; the handler audits its own write.
-          const write = replayWrite(receipts, { claimedAt: new Date() });
-          await tx
-            .update(receipts)
-            .set(write.set)
-            .where(
-              and(
-                eq(receipts.id, id),
-                eq(receipts.state, "pending"),
-                write.setWhere,
-              ),
-            );
-        }),
+      async () => await changePendingClaim({ scopedDb, id }, "renew"),
       "request-receipts.renew-claim",
     );
   }, claimRenewalMs);
@@ -348,7 +345,7 @@ const runHandlerCommitted = async <T>({
   } finally {
     clearInterval(renewal);
     // A no-op once the completing transaction has committed.
-    await releasePendingReceipt({ scopedDb, id });
+    await changePendingClaim({ scopedDb, id }, "release");
   }
 };
 
@@ -542,10 +539,10 @@ export async function runWithRequestReceipt<T>({
         return Result.ok(outcome.value.value.result);
       } finally {
         if (receiptState === "pending") {
-          await releasePendingReceipt({
-            scopedDb: options.scopedDb,
-            id: claim.id,
-          });
+          await changePendingClaim(
+            { scopedDb: options.scopedDb, id: claim.id },
+            "release",
+          );
         }
       }
     }
