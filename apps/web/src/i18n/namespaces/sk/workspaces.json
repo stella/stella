@@ -985,6 +985,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# prázdny priečinok na zmazanie} few {# prázdne priečinky na zmazanie} other {# prázdnych priečinkov na zmazanie} many {# prázdneho priečinka na zmazanie}}",
       "expandFolder": "Rozbaliť priečinok",
       "failed": "Usporiadanie zlyhalo",
+      "foldersKept": "Priečinky, ktoré už nie sú prázdne, zostali zachované: {folders}",
       "generateAi": "Generovať návrhy pomocou AI",
       "generating": "Generujem návrhy pomocou AI…",
       "instructionsEmpty": "Žiadne vlastné pokyny",

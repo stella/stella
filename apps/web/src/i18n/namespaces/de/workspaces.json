@@ -985,6 +985,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# leerer Ordner zum Löschen} other {# leere Ordner zum Löschen}}",
       "expandFolder": "Ordner ausklappen",
       "failed": "Organisieren fehlgeschlagen",
+      "foldersKept": "Ordner, die nicht mehr leer sind, wurden beibehalten: {folders}",
       "generateAi": "KI-Vorschläge generieren",
       "generating": "KI-Vorschläge werden generiert…",
       "instructionsEmpty": "Keine eigenen Hinweise",

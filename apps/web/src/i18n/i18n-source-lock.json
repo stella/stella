@@ -8076,6 +8076,7 @@
   "workspaces.importOrganizer.emptyFoldersToDelete": "{count, plural, one {# empty folder to delete} other {# empty folders to delete}}",
   "workspaces.importOrganizer.expandFolder": "Expand folder",
   "workspaces.importOrganizer.failed": "Organization failed",
+  "workspaces.importOrganizer.foldersKept": "Folders that are no longer empty were kept: {folders}",
   "workspaces.importOrganizer.generateAi": "Generate AI suggestions",
   "workspaces.importOrganizer.generating": "Generating AI suggestions…",
   "workspaces.importOrganizer.instructionsEmpty": "No custom instructions",

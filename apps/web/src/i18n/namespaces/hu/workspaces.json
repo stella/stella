@@ -985,6 +985,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# törölhető üres mappa} other {# törölhető üres mappa}}",
       "expandFolder": "Mappa kibontása",
       "failed": "A rendezés sikertelen",
+      "foldersKept": "A már nem üres mappák megmaradtak: {folders}",
       "generateAi": "AI-javaslatok generálása",
       "generating": "AI-javaslatok generálása…",
       "instructionsEmpty": "Nincs egyedi utasítás",
