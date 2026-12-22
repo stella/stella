@@ -288,6 +288,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/invoices/:workspaceId/:invoiceId/transition",
     },
   ],
+  sendInvoice: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/invoices/:workspaceId/:invoiceId/sends",
+    },
+  ],
   revokeInvoiceSend: [
     {
       type: "handler-route",
@@ -321,6 +328,25 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "POST",
       route: "/public/email-unsubscribe/:token",
+    },
+  ],
+  updateWorkObligation: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/work-obligations/:workspaceId/:entityId",
+    },
+  ],
+  advanceWorkObligation: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/work-obligations/:workspaceId/:entityId/acknowledge",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/work-obligations/:workspaceId/:entityId/transition",
     },
   ],
   updateTask: [

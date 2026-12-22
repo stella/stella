@@ -47,7 +47,13 @@ import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 
 // Compaction serves an interactive turn; a stalled summary falls back to the
 // bounded recent history and its visible context notice.
-const COMPACTION_GENERATION_DEADLINE_MS = 30_000;
+//
+// A send summarizes before its response starts. Together with the external
+// tool discovery that follows, it stays inside the 60 s an idle proxy
+// connection may last.
+const SEND_COMPACTION_DEADLINE_MS = 35_000;
+// A step summarizes inside an open stream, which the heartbeat keeps alive.
+const STEP_COMPACTION_DEADLINE_MS = 60_000;
 
 export const COMPACTION_SUMMARY_MESSAGE_ID = "stella-chat-compaction-summary";
 
@@ -678,16 +684,16 @@ type CompactModelMessagesForModelOptions = {
     | Parameters<typeof generateTanStackTextForTask>[0]["resolveTextModel"]
     | undefined;
   managedAIResidency: ManagedAIResidency;
-  preserveTokens?: number | undefined;
+  preserveTokens: number;
   task: ModelTask;
   summarizeWithModel?: ((transcript: string) => Promise<string>) | undefined;
   /** Tenant set for the model-ingress guard on the summarizer request. */
   tenantWorkspaceIds: readonly SafeId<"workspace">[];
-  triggerTokens?: number | undefined;
+  triggerTokens: number;
 };
 
 export const compactChatMessagesForModel = async ({
-  summaryDeadlineMs = COMPACTION_GENERATION_DEADLINE_MS,
+  summaryDeadlineMs = SEND_COMPACTION_DEADLINE_MS,
   abortSignal,
   aiAnalytics,
   boundary,
@@ -761,7 +767,7 @@ export const compactChatMessagesForModel = async ({
   });
 
 export const compactModelMessagesForModel = async ({
-  summaryDeadlineMs = COMPACTION_GENERATION_DEADLINE_MS,
+  summaryDeadlineMs = STEP_COMPACTION_DEADLINE_MS,
   abortSignal,
   aiAnalytics,
   modelId,
