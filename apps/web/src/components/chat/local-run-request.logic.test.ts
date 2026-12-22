@@ -22,7 +22,7 @@ const REQUEST_ID = "00000000-0000-7000-8000-0000000000a1";
 const approvalAsk = {
   kind: "approval",
   message: "Run the formatter over the draft",
-  scope: { type: "known", paths: [], command: null, grants: [] },
+  scope: { type: "known", paths: [], command: null, fields: [], grants: [] },
   reason: null,
   toolName: "command_execution",
   input: { command: "format draft.txt" },
@@ -161,6 +161,7 @@ describe("a step the run waits on the member's approval for", () => {
       type: "known" as const,
       paths: ["/elsewhere/a.md"],
       command: null,
+      fields: [],
       grants: [],
     };
     const request = pending({

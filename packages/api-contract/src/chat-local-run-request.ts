@@ -122,14 +122,14 @@ export type ChatLocalRunRequest = v.InferOutput<
 >;
 
 /**
- * `ask` once its request closed: a command's whole text was there to decide
- * on, and the step keeps its short form.
+ * `ask` once its request closed: a command's whole text and what else the
+ * call was given were there to decide on, and the step keeps its short form.
  */
 export const closedLocalRunAsk = (
   ask: ChatLocalRunRequestAsk,
 ): ChatLocalRunRequestAsk =>
   ask.kind === "approval" && ask.scope.type === "known"
-    ? { ...ask, scope: { ...ask.scope, command: null } }
+    ? { ...ask, scope: { ...ask.scope, command: null, fields: [] } }
     : ask;
 
 /** Whether an answer to `request` can still reach its run. */

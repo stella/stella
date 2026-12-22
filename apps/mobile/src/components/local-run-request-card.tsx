@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import {
   CHAT_LOCAL_RUN_GRANTING_ANSWERS,
+  type ChatLocalRunApprovalField,
   type ChatLocalRunApprovalGrant,
   type ChatLocalRunApprovalScope,
   isLocalRunCommandShortened,
@@ -23,7 +24,10 @@ import {
   localRunProposedPlan,
   localRunToolView,
 } from "@stll/api-contract/chat-local-run-steps";
-import { getCompleteConnectorInputRows } from "@stll/api-contract/chat-tool-input-rows";
+import {
+  getCompleteConnectorInputRows,
+  humanizeIdentifier,
+} from "@stll/api-contract/chat-tool-input-rows";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
@@ -118,6 +122,19 @@ const ApprovalPaths = ({ paths }: { paths: readonly string[] }) => {
   );
 };
 
+/** What the action was given that its step does not show, each value whole. */
+const ApprovalFields = ({
+  fields,
+}: {
+  fields: readonly ChatLocalRunApprovalField[];
+}) =>
+  fields.map(({ name, value }) => (
+    <View className="gap-0.5" key={`${name}:${value}`}>
+      <Text variant="caption">{humanizeIdentifier(name)}</Text>
+      <Text selectable>{value}</Text>
+    </View>
+  ));
+
 /** Says that the message cuts the command, and opens the whole of it. */
 const ApprovalCommand = ({ command }: { command: string }) => {
   const t = useTranslations("chat");
@@ -182,8 +199,8 @@ const ApprovalGrants = ({
 };
 
 /**
- * All an approval allows, whatever tool asks: its whole command, every path
- * it touches, and what else the answer opens.
+ * All an approval allows, whatever tool asks: its whole command, what else it
+ * was given, every path it touches, and what else the answer opens.
  */
 const ApprovalScope = ({ scope }: { scope: ChatLocalRunApprovalScope }) => {
   const t = useTranslations("chat");
@@ -199,6 +216,7 @@ const ApprovalScope = ({ scope }: { scope: ChatLocalRunApprovalScope }) => {
           isLocalRunCommandShortened(scope.command) ? (
             <ApprovalCommand command={scope.command} />
           ) : null}
+          <ApprovalFields fields={scope.fields} />
           <ApprovalPaths paths={scope.paths} />
           <ApprovalGrants grants={scope.grants} />
         </>

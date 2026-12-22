@@ -68,6 +68,19 @@ export type ChatLocalRunApprovalGrant = v.InferOutput<
   typeof approvalGrantSchema
 >;
 
+const fieldTexts = (
+  fields: readonly { readonly name: string; readonly value: string }[],
+) => fields.flatMap(({ name, value }) => [name, value]);
+
+/** One value a call was given, by the harness's own name for it, whole. */
+const approvalFieldSchema = v.object({
+  name: v.pipe(v.string(), v.nonEmpty()),
+  value: v.pipe(v.string(), v.nonEmpty()),
+});
+export type ChatLocalRunApprovalField = v.InferOutput<
+  typeof approvalFieldSchema
+>;
+
 const knownScopeSchema = v.object({
   type: v.literal("known"),
   /** Every file and folder the action touches. */
@@ -80,6 +93,21 @@ const knownScopeSchema = v.object({
     v.pipe(
       v.string(),
       v.maxLength(2 * CHAT_LOCAL_RUN_APPROVAL_COMMAND_MAX_LENGTH),
+    ),
+  ),
+  /**
+   * What the action was given that its step does not show: all of it for a
+   * tool with no display of its own, else what that display cuts or leaves
+   * out. None once the request closed.
+   */
+  fields: v.pipe(
+    v.array(approvalFieldSchema),
+    v.maxLength(CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.count),
+    v.check(
+      (fields) =>
+        charactersOf(fieldTexts(fields)) <=
+        2 * CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.characters,
+      "The approval's fields fit their bound",
     ),
   ),
   grants: v.pipe(
@@ -113,11 +141,17 @@ export type ChatLocalRunApprovalScope = v.InferOutput<
 export const fitsLocalRunApproval = ({
   paths,
   command,
+  fields,
   grants,
 }: ChatLocalRunKnownApprovalScope): boolean => {
-  const names = [...paths, ...grants.map(({ name }) => name)];
+  const names = [
+    ...paths,
+    ...grants.map(({ name }) => name),
+    ...fieldTexts(fields),
+  ];
   return (
-    names.length <= CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.count &&
+    paths.length + grants.length + fields.length <=
+      CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.count &&
     charactersOf(names) <= CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.characters &&
     (command?.length ?? 0) <= CHAT_LOCAL_RUN_APPROVAL_COMMAND_MAX_LENGTH
   );

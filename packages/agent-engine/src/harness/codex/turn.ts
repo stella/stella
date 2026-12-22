@@ -1479,6 +1479,7 @@ export class CodexTurnSession {
           this.toolCalls.get(itemId)?.parentCallId ?? null,
         ),
         paths: asked.paths,
+        fields: asked.fields,
         grants: asked.grants,
         reason,
         options: CODEX_APPROVAL_OPTIONS,
@@ -1529,6 +1530,7 @@ export class CodexTurnSession {
           : {
               toolCall,
               paths: paths(),
+              fields: [],
               grants: [],
               current: () => [
                 named ? null : this.toolCalls.get(asked.itemId)?.input,
@@ -1572,6 +1574,7 @@ export class CodexTurnSession {
       asked: {
         toolCall: toolCallForItem(item, this.stellaServer),
         paths: changedPaths(item, this.workspaceDir),
+        fields: [],
         grants: grants(),
         current: () => {
           const now = this.fileChanges.get(itemId);
@@ -1617,7 +1620,10 @@ export class CodexTurnSession {
     const paths = currentPaths();
     if (
       paths === null ||
-      !canShowAll({ toolCall, paths, grants: [] }, this.workspaceDir)
+      !canShowAll(
+        { toolCall, paths, fields: [], grants: [] },
+        this.workspaceDir,
+      )
     ) {
       this.client?.respond(id, { permissions: {}, scope: "turn" });
       this.emit({ type: "notice", notice: { kind: "approval_not_shown" } });
@@ -1637,6 +1643,7 @@ export class CodexTurnSession {
         kind: "tool",
         toolCall,
         paths,
+        fields: [],
         grants: [],
         reason: parsed.reason ?? null,
         options: PERMISSION_OPTIONS,

@@ -406,6 +406,7 @@ describe("what a turn reports about its skill folders", () => {
         input: { command: `bun ${FOLDER}/scripts/run.ts` },
       },
       paths: [],
+      fields: [],
       grants: [],
       reason: `Runs a script in ${FOLDER}`,
       options: [],

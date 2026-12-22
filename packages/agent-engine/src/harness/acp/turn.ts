@@ -21,6 +21,7 @@ import {
   isStillAsked,
   type TouchedPath,
   touchedPaths,
+  unshownFields,
 } from "../approval-paths";
 import {
   type HarnessApprovalOption,
@@ -1657,8 +1658,15 @@ export class AcpTurnSession {
           unreadablePaths: this.options.unreadablePaths,
           mcpNames: this.options.mcpNames,
         });
+    const asked = this.named(call);
+    const fields = unshownFields({
+      toolCall: asked,
+      given: state.rawInput,
+      paths: touched,
+      workspaceDir: this.options.workspaceDir,
+    });
     const showable = canShowAll(
-      { toolCall: this.named(call), paths: touched, grants: [] },
+      { toolCall: asked, paths: touched, fields, grants: [] },
       this.options.workspaceDir,
     );
     if (decided === "ask" && !showable) {
@@ -1699,7 +1707,6 @@ export class AcpTurnSession {
       return;
     }
     this.open(call);
-    const asked = this.named(call);
     const requestId = `acp-permission-${String(this.nextPermission)}`;
     this.nextPermission += 1;
     this.clearBackgroundSettle();
@@ -1722,6 +1729,7 @@ export class AcpTurnSession {
         kind: approvalKindOf(state, asked),
         toolCall: asked,
         paths: touched,
+        fields,
         grants: [],
         reason: null,
         options,

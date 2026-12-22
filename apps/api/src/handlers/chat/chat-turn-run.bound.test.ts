@@ -246,6 +246,7 @@ describe("a turn on the member's computer", () => {
           kind: "command",
           toolCall,
           paths: [],
+          fields: [],
           grants: [],
           reason: "Run the test suite",
           options: [
@@ -329,6 +330,7 @@ describe("a turn on the member's computer", () => {
             input: { command: "bun test" },
           },
           paths: [],
+          fields: [],
           grants: [],
           reason: "Run the test suite",
           options: [
@@ -394,6 +396,7 @@ describe("a turn on the member's computer", () => {
           kind: "tool",
           toolCall: step,
           paths: [],
+          fields: [],
           grants: [],
           reason: "Click the button on the page",
           options: [

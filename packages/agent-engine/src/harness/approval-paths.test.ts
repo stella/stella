@@ -20,6 +20,10 @@ import {
   type ChatLocalRunKnownApprovalScope,
   localRunApprovalPathsView,
 } from "@stll/api-contract/chat-local-run-approval-paths";
+import {
+  isChatLocalRunToolName,
+  parseChatLocalRunToolCall,
+} from "@stll/api-contract/chat-local-run-tool";
 import { repoRelativePath } from "@stll/portable-path";
 import { assertProperty } from "@stll/property-testing";
 
@@ -100,6 +104,8 @@ type Asked = {
   grantRoot?: string;
   /** The command asked about, for a harness that asks about one. */
   command?: string;
+  /** The tool asked about, for a harness that asks about any. */
+  tool?: { name: string; input: Record<string, unknown> };
 };
 type Drive = (call: Asked) => {
   turn: HarnessTurn;
@@ -109,7 +115,7 @@ type Drive = (call: Asked) => {
   stop: () => void;
 };
 
-const claude: Drive = ({ opened, asked, suggestions = [] }) => {
+const claude: Drive = ({ opened, asked, suggestions = [], tool }) => {
   const answers: unknown[] = [];
   const session = new ClaudeCodeTurnSession({
     workspaceDir: WORKSPACE,
@@ -150,9 +156,9 @@ const claude: Drive = ({ opened, asked, suggestions = [] }) => {
   });
   session.handlers.controlRequest("ask-1", "can_use_tool", {
     subtype: "can_use_tool",
-    tool_name: use.name,
+    tool_name: tool?.name ?? use.name,
     tool_use_id: use.id,
-    input: { paths: asked },
+    input: tool?.input ?? { paths: asked },
     permission_suggestions: suggestions,
   });
   return {
@@ -712,6 +718,7 @@ describe("what an approval allows beyond its one action", () => {
       type: "known",
       paths: ["a.md"],
       command: null,
+      fields: [],
       grants: [{ type: "folder", by: "approve", name: OUTSIDE }],
     });
   });
@@ -747,6 +754,103 @@ describe("a command an approval runs", () => {
       notice: { kind: "approval_not_shown" },
     });
     expect(answers).toEqual([{ decision: "decline" }]);
+  });
+});
+
+describe("what a call was given", () => {
+  const scopeOfTool = async (name: string, input: Record<string, unknown>) => {
+    const { turn, stop } = claude({
+      opened: [],
+      asked: [],
+      cwd: WORKSPACE,
+      tool: { name, input },
+    });
+    const events = await untilAsked(turn);
+    stop();
+    const asked = events.at(-1);
+    if (asked?.type !== "approval.requested") {
+      throw new Error(`The turn asked nothing: ${JSON.stringify(asked)}`);
+    }
+    return { scope: await sentScope(events), call: asked.request.toolCall };
+  };
+
+  test("names the host a sandboxed command would reach", async () => {
+    const { scope } = await scopeOfTool("SandboxNetworkAccess", {
+      host: "files.example.com",
+    });
+    expect(scope.fields).toEqual([
+      { name: "host", value: "files.example.com" },
+    ]);
+  });
+
+  test("is on the approval whole, whatever tool asks", async () => {
+    await assertProperty(
+      "an approval holds all a native call was given",
+      fc.asyncProperty(
+        fc.constantFrom(
+          "SandboxNetworkAccess",
+          "SomeLaterTool",
+          "Bash",
+          "Grep",
+          "WebFetch",
+          "WebSearch",
+          "Agent",
+        ),
+        fc.dictionary(
+          fc.constantFrom(
+            "command",
+            "pattern",
+            "url",
+            "query",
+            "prompt",
+            "description",
+            "host",
+            "file_path",
+            "later_field",
+          ),
+          fc.oneof(
+            fc.stringMatching(/^[a-z][a-z ]{0,30}[a-z]$/u),
+            fc.constantFrom(
+              "two  spaces",
+              "first line\nsecond line",
+              `long ${"x".repeat(3000)}`,
+            ),
+          ),
+          { minKeys: 1, maxKeys: 5 },
+        ),
+        async (name, input) => {
+          const { scope, call } = await scopeOfTool(name, input);
+          const kept = isChatLocalRunToolName(call.name)
+            ? parseChatLocalRunToolCall(call.name, call.input)
+            : null;
+          const card = JSON.stringify([scope, kept]);
+          for (const value of Object.values(input)) {
+            expect(card).toContain(JSON.stringify(value));
+          }
+        },
+      ),
+    );
+  });
+
+  test("is declined when it is too much to show", async () => {
+    const { turn, answers, stop } = claude({
+      opened: [],
+      asked: [],
+      cwd: WORKSPACE,
+      tool: {
+        name: "SomeLaterTool",
+        input: {
+          text: "x".repeat(CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.characters),
+        },
+      },
+    });
+    const events = await untilAsked(turn);
+    stop();
+    expect(events.at(-1)).toEqual({
+      type: "notice",
+      notice: { kind: "approval_not_shown" },
+    });
+    expect(answers).toMatchObject([{ behavior: "deny" }]);
   });
 });
 

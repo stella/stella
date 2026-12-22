@@ -22,6 +22,7 @@ import {
 import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
 import {
   CHAT_LOCAL_RUN_GRANTING_ANSWERS,
+  type ChatLocalRunApprovalField,
   type ChatLocalRunApprovalGrant,
   type ChatLocalRunApprovalScope,
   isLocalRunCommandShortened,
@@ -32,7 +33,10 @@ import {
   localRunProposedPlan,
   localRunToolView,
 } from "@stll/api-contract/chat-local-run-steps";
-import { CHAT_LOCAL_RUN_TOOL_NAMES } from "@stll/api-contract/chat-local-run-tool";
+import {
+  CHAT_LOCAL_RUN_TOOL_NAMES,
+  isChatLocalRunToolName,
+} from "@stll/api-contract/chat-local-run-tool";
 import {
   requiresPerCallChatApproval,
   USE_CONNECTOR_SECRET_TOOL_NAME,
@@ -1176,6 +1180,11 @@ const ToolApprovalSummary = ({
   const name = getApprovalToolName(part);
   const input = getApprovalPartInput(part);
   const proposedPlan = localRunProposedPlan({ name, input });
+  // A run's approval of a tool that is not its agent's own: every argument
+  // goes to the tool as given, so the card reads each whole.
+  const isRunToolCall =
+    name === LOCAL_RUN_PERMISSIONS_TOOL ||
+    (scope !== null && !isChatLocalRunToolName(name));
   return (
     <>
       {proposedPlan !== null && <LocalRunPlanSummary plan={proposedPlan} />}
@@ -1212,17 +1221,23 @@ const ToolApprovalSummary = ({
       )}
       {externalInput !== undefined && (
         <ExternalMcpInputSummary
+          extent={
+            isRunToolCall || name === USE_CONNECTOR_SECRET_TOOL_NAME
+              ? "whole"
+              : "readable"
+          }
           input={externalInput}
           isAwaitingDecision={isAwaitingDecision}
           providerName={providerName}
-          toolName={name}
         />
       )}
-      {isRegistryWriteSummaryToolName(name) && input !== undefined && (
-        <RegistryWriteSummary input={input} toolName={name} />
-      )}
-      {name === LOCAL_RUN_PERMISSIONS_TOOL && (
-        <LocalRunPermissionsSummary input={input} />
+      {!isRunToolCall &&
+        isRegistryWriteSummaryToolName(name) &&
+        input !== undefined && (
+          <RegistryWriteSummary input={input} toolName={name} />
+        )}
+      {isRunToolCall && externalInput === undefined && (
+        <LocalRunInputSummary input={input} />
       )}
       <LocalRunToolSummary input={input} name={name} scope={scope} />
     </>
@@ -1253,7 +1268,7 @@ const LocalRunToolSummary = ({
   }
   return (
     <div className="border-border/50 border-t px-3 py-2">
-      <p className="text-xs wrap-break-word">{subtitle}</p>
+      <p className="text-xs wrap-break-word whitespace-pre-wrap">{subtitle}</p>
     </div>
   );
 };
@@ -1262,9 +1277,10 @@ const LocalRunToolSummary = ({
 const LOCAL_RUN_PERMISSIONS_TOOL =
   "request_permissions" satisfies ApprovalToolName;
 
-/** The access a coding agent asks for beyond the paths listed, uncut. */
-const LocalRunPermissionsSummary = ({ input }: { input: unknown }) => {
+/** Every argument of a call a coding agent asks about, uncut. */
+const LocalRunInputSummary = ({ input }: { input: unknown }) => {
   const t = useTranslations();
+  const mattersById = useMattersById();
   return (
     <div className="border-border/50 border-t px-3 py-2 text-xs">
       <DetailsGrid variant="list">
@@ -1273,18 +1289,52 @@ const LocalRunPermissionsSummary = ({ input }: { input: unknown }) => {
           input,
           requestLabel: t("chat.toolCall.input"),
         }).map((row) => (
-          <DetailsItem key={row.key} label={row.label}>
-            {row.value}
-          </DetailsItem>
+          <RegistryWriteSummaryRow
+            key={row.key}
+            label={row.label}
+            matter={mattersById.get(row.value)}
+            value={row.value}
+          />
         ))}
       </DetailsGrid>
     </div>
   );
 };
 
+/** What the action was given that its step does not show, each value whole. */
+const ApprovalFields = ({
+  fields,
+}: {
+  fields: readonly ChatLocalRunApprovalField[];
+}) =>
+  fields.length === 0 ? null : (
+    <div className="border-border/50 border-t text-xs">
+      <ScrollArea axis="vertical" className="max-h-96">
+        <div className="px-3 py-2">
+          <DetailsGrid variant="list">
+            {fields.map(({ name, value }) => (
+              <DetailsItem
+                key={`${name}:${value}`}
+                label={humanizeIdentifier(name)}
+              >
+                <WholeValue>{value}</WholeValue>
+              </DetailsItem>
+            ))}
+          </DetailsGrid>
+        </div>
+      </ScrollArea>
+    </div>
+  );
+
+/** A value drawn as it is: its spaces and lines kept, a long one wrapped. */
+const WholeValue = ({ children }: { children: string }) => (
+  <span className="wrap-anywhere whitespace-pre-wrap">{children}</span>
+);
+
 /**
  * All an approval of a coding agent's action allows, whatever tool asks: its
- * whole command, every path it touches, and what else the answer opens.
+ * whole command, what else it was given, every path it touches, and what else
+ * the answer opens.
  */
 const ApprovalScope = ({ scope }: { scope: ChatLocalRunApprovalScope }) => {
   const t = useTranslations();
@@ -1302,6 +1352,7 @@ const ApprovalScope = ({ scope }: { scope: ChatLocalRunApprovalScope }) => {
             isLocalRunCommandShortened(scope.command) && (
               <ApprovalCommand command={scope.command} />
             )}
+          <ApprovalFields fields={scope.fields} />
           <ApprovalPaths paths={scope.paths} />
           <ApprovalGrants grants={scope.grants} />
         </>
@@ -1654,7 +1705,7 @@ const RegistryWriteSummaryRow = ({
         <TruncatedText>{matter.name}</TruncatedText>
       </span>
     ) : (
-      value
+      <WholeValue>{value}</WholeValue>
     )}
   </DetailsItem>
 );
@@ -1744,15 +1795,16 @@ const SearchAllPastChatsSummary = ({
 };
 
 const ExternalMcpInputSummary = ({
+  extent,
   input,
   isAwaitingDecision,
   providerName,
-  toolName,
 }: {
+  /** `whole` where the approval sends the arguments exactly as shown. */
+  extent: "readable" | "whole";
   input: unknown;
   isAwaitingDecision: boolean;
   providerName: string;
-  toolName: ApprovalToolName;
 }) => {
   const t = useTranslations();
   const rowOptions = {
@@ -1761,7 +1813,7 @@ const ExternalMcpInputSummary = ({
     requestLabel: t("chat.toolCall.input"),
   };
   const rows =
-    toolName === USE_CONNECTOR_SECRET_TOOL_NAME
+    extent === "whole"
       ? getCompleteConnectorInputRows(rowOptions)
       : getReadableInputRows(rowOptions);
 
@@ -1789,7 +1841,7 @@ const ExternalMcpInputSummary = ({
               <DetailsGrid variant="list">
                 {rows.map((row) => (
                   <DetailsItem key={row.key} label={row.label}>
-                    {row.value}
+                    <WholeValue>{row.value}</WholeValue>
                   </DetailsItem>
                 ))}
               </DetailsGrid>

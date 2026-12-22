@@ -3,10 +3,16 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 
 import {
+  type ChatLocalRunApprovalField,
   type ChatLocalRunApprovalGrant,
   type ChatLocalRunKnownApprovalScope,
   fitsLocalRunApproval,
 } from "@stll/api-contract/chat-local-run-approval-paths";
+import {
+  CHAT_LOCAL_RUN_TOOL_NAMES,
+  isChatLocalRunToolName,
+  parseChatLocalRunToolCall,
+} from "@stll/api-contract/chat-local-run-tool";
 
 import type { HarnessToolCall } from "./events";
 import { runRelativePath } from "./step-output";
@@ -225,9 +231,9 @@ const spelledOut = (name: string) =>
       (found) => `\\u{${(found.codePointAt(0) ?? 0).toString(16)}}`,
     );
 
-/** A command's own lines and tabs are drawn as they are, the rest spelled. */
-const commandText = (command: string) =>
-  command
+/** A text's own lines and tabs are drawn as they are, the rest spelled. */
+const wholeText = (whole: string) =>
+  whole
     .split(/([\n\t])/u)
     .map((part) => (part === "\n" || part === "\t" ? part : spelledOut(part)))
     .join("");
@@ -271,7 +277,89 @@ export type ApprovalGrant = Pick<ChatLocalRunApprovalGrant, "by"> &
 export type AskedAction = {
   toolCall: HarnessToolCall;
   paths: readonly TouchedPath[];
+  /** What the call was given that its step does not show (`unshownFields`). */
+  fields: readonly ChatLocalRunApprovalField[];
   grants: readonly ApprovalGrant[];
+};
+
+/** Every text a step's kept input holds, at any depth. */
+const textsIn = (value: unknown): string[] => {
+  if (typeof value === "string") {
+    return [value];
+  }
+  return typeof value === "object" && value !== null
+    ? Object.values(value).flatMap(textsIn)
+    : [];
+};
+
+const fieldText = (value: unknown): string => {
+  if (value === undefined || value === null) {
+    return "";
+  }
+  return typeof value === "string" ? value : JSON.stringify(value, null, 2);
+};
+
+/**
+ * What a native call was given, `given`, that chat would not show of it: a
+ * tool with no display of its own is only a name there, and a display cuts
+ * what is long and leaves out what it does not know. A path stands in the
+ * approval's own list, and a change's contents in its diff. A tool of a
+ * connected server carries its arguments whole and leaves nothing out.
+ */
+export const unshownFields = ({
+  toolCall: { name, input },
+  given,
+  paths,
+  workspaceDir,
+}: {
+  toolCall: HarnessToolCall;
+  given: unknown;
+  paths: readonly TouchedPath[];
+  workspaceDir: string;
+}): ChatLocalRunApprovalField[] => {
+  if (
+    !isChatLocalRunToolName(name) ||
+    name === CHAT_LOCAL_RUN_TOOL_NAMES.fileChange
+  ) {
+    return [];
+  }
+  const shown = new Set([
+    ...textsIn(parseChatLocalRunToolCall(name, input)?.input),
+    // A command is carried whole beside these.
+    ...(name === CHAT_LOCAL_RUN_TOOL_NAMES.commandExecution
+      ? textsIn(input)
+      : []),
+  ]);
+  const listed = new Set(approvalPathNames(paths, workspaceDir));
+  const pathFields: ReadonlySet<string> = new Set(PATH_FIELDS);
+  const isListed = (value: unknown) =>
+    textsIn(value).every((file) =>
+      approvalPathNames(touchedPaths([file], workspaceDir), workspaceDir).every(
+        (named) => listed.has(named),
+      ),
+    );
+  const relative = withInputPaths(given, (file) =>
+    runRelativePath(file, workspaceDir),
+  );
+  const entries =
+    typeof relative === "object" && relative !== null
+      ? Object.entries(relative)
+      : [["input", relative] as const];
+  const cut = textsIn(input).filter((value) => !shown.has(value));
+  return [
+    ...entries.flatMap(([field, value]: readonly [string, unknown]) =>
+      pathFields.has(field) && isListed(value) ? [] : [{ field, value }],
+    ),
+    // A name or title the harness gave beside the input.
+    ...cut
+      .filter((value) => !textsIn(relative).includes(value))
+      .map((value) => ({ field: "name", value })),
+  ].flatMap(({ field, value }) => {
+    const whole = fieldText(value);
+    return whole === "" || shown.has(whole)
+      ? []
+      : [{ name: spelledOut(field) || "input", value: wholeText(whole) }];
+  });
 };
 
 const askedCommand = ({ name, input }: HarnessToolCall): string | null => {
@@ -283,17 +371,18 @@ const askedCommand = ({ name, input }: HarnessToolCall): string | null => {
     return null;
   }
   const command: unknown = Reflect.get(input, "command");
-  return typeof command === "string" ? commandText(command) : null;
+  return typeof command === "string" ? wholeText(command) : null;
 };
 
 /** All an approval of `asked` lets happen, as the person asked reads it. */
 export const approvalScope = (
-  { toolCall, paths, grants }: AskedAction,
+  { toolCall, paths, fields, grants }: AskedAction,
   workspaceDir: string,
 ): ChatLocalRunKnownApprovalScope => ({
   type: "known",
   paths: approvalPathNames(paths, workspaceDir),
   command: askedCommand(toolCall),
+  fields: [...fields],
   grants: grants.flatMap((grant): ChatLocalRunApprovalGrant[] =>
     grant.type === "folder"
       ? approvalPathNames([grant.folder], workspaceDir).map((name) => ({

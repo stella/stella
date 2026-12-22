@@ -277,7 +277,13 @@ describe("what the run on the person's computer asks", () => {
     ask: {
       kind: "approval",
       message: "Run the formatter over the draft",
-      scope: { type: "known", paths: [], command: null, grants: [] },
+      scope: {
+        type: "known",
+        paths: [],
+        command: null,
+        fields: [],
+        grants: [],
+      },
       reason: null,
       toolName: "command_execution",
       input: { command: "format draft.txt" },

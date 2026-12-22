@@ -8,6 +8,7 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import type { ChatLocalRunApprovalField } from "@stll/api-contract/chat-local-run-approval-paths";
 import type { ChatLocalRunNoticeCapability } from "@stll/api-contract/chat-local-run-notice";
 import { chatLocalRunApprovalMessage } from "@stll/api-contract/chat-local-run-tool";
 import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-run-target";
@@ -182,6 +183,8 @@ export type HarnessApprovalRequest = {
   toolCall: HarnessToolCall;
   /** Everything the call touches: the values the adapter decided on. */
   paths: readonly TouchedPath[];
+  /** What the call was given that its step does not show. */
+  fields: readonly ChatLocalRunApprovalField[];
   /** What the answer allows beyond this one action. */
   grants: readonly ApprovalGrant[];
   reason: string | null;

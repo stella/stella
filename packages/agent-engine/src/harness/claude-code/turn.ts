@@ -25,6 +25,7 @@ import {
   inputPaths,
   isStillAsked,
   touchedPaths,
+  unshownFields,
 } from "../approval-paths";
 import {
   type HarnessApprovalOption,
@@ -1727,11 +1728,14 @@ export class ClaudeCodeTurnSession {
       return;
     }
     const offered = this.offeredGrants(parsed);
-    const once = {
+    const touched = permissionPaths(parsed, this.workspaceDir);
+    const fields = unshownFields({
       toolCall: asked,
-      paths: permissionPaths(parsed, this.workspaceDir),
-      grants: [],
-    };
+      given: parsed.input,
+      paths: touched,
+      workspaceDir: this.workspaceDir,
+    });
+    const once = { toolCall: asked, paths: touched, fields, grants: [] };
     const lasting = { ...once, grants: grantsOf(offered, this.workspaceDir) };
     // Rules too many to show leave the approval of this one call.
     const suggestions = canShowAll(lasting, this.workspaceDir) ? offered : [];
@@ -1766,6 +1770,7 @@ export class ClaudeCodeTurnSession {
         kind: approvalKindForTool(parsed.tool_name),
         toolCall: asked,
         paths,
+        fields,
         grants,
         reason: reason === null ? null : plainReason(reason),
         options:

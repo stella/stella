@@ -467,7 +467,13 @@ test("every kind of tool's card lists all the files its action touches, the firs
     "archive/a.md",
     ...Array.from({ length: 57 }, (_, index) => `files/${String(index)}.md`),
   ];
-  const scope = { type: "known" as const, paths, command: null, grants: [] };
+  const scope = {
+    type: "known" as const,
+    paths,
+    command: null,
+    fields: [],
+    grants: [],
+  };
   for (const { input, name } of [
     { name: "harness_native_tool", input: {} },
     {
@@ -534,7 +540,15 @@ test("every kind of tool's card lists all the files its action touches, the firs
   }
 });
 
-const renderScope = (scope: ChatLocalRunApprovalScope, command: string) => {
+const renderScope = (
+  scope: ChatLocalRunApprovalScope,
+  command: string,
+  tool?: { name: string; input: unknown },
+) => {
+  const { name, input } = tool ?? {
+    name: "command_execution",
+    input: { command },
+  };
   const asked = awaitedLocalRunApproval(
     { ...pendingWebSearch, id: "scope-call" },
     {
@@ -545,8 +559,8 @@ const renderScope = (scope: ChatLocalRunApprovalScope, command: string) => {
         kind: "approval",
         message: command,
         reason: null,
-        toolName: "command_execution",
-        input: { command },
+        toolName: name,
+        input,
         scope,
         approvalKind: "command",
         decisions: ["approve", "approve_for_session", "deny"],
@@ -579,7 +593,7 @@ const renderScope = (scope: ChatLocalRunApprovalScope, command: string) => {
 test("a shortened command says so and opens whole", async () => {
   const command = "cat > a.md <<'EOF'\nfirst  line\nEOF\nrm b.md";
   const view = renderScope(
-    { type: "known", paths: [], command, grants: [] },
+    { type: "known", paths: [], command, fields: [], grants: [] },
     command,
   );
   expect(
@@ -593,9 +607,54 @@ test("a shortened command says so and opens whole", async () => {
   expect(view.getByLabelText("Full command").textContent).toBe(command);
 });
 
+test("a short command keeps its spaces, its hidden characters spelled out", () => {
+  const command = "rm  'a  b\\u{a0}.md'";
+  const view = renderScope(
+    { type: "known", paths: [], command, fields: [], grants: [] },
+    "rm  'a  b\u00A0.md'",
+  );
+  const line = view.getByText(
+    (_, element) => element?.textContent === command,
+    {
+      selector: "p",
+    },
+  );
+  expect(line.className).toContain("whitespace-pre-wrap");
+});
+
+test("a tool with no display of its own shows what it was given", () => {
+  const view = renderScope(
+    {
+      type: "known",
+      paths: [],
+      command: null,
+      fields: [{ name: "host", value: "files.example.com" }],
+      grants: [],
+    },
+    "",
+    { name: "harness_native_tool", input: { tool: "SandboxNetworkAccess" } },
+  );
+  expect(view.getByText("Host")).toBeDefined();
+  expect(view.getByText("files.example.com")).toBeDefined();
+});
+
+test("a stella tool a run asks about shows every argument whole", () => {
+  const text = `${"long ".repeat(80)}end`;
+  const view = renderScope(
+    { type: "known", paths: [], command: null, fields: [], grants: [] },
+    "",
+    { name: "add_comment", input: { text } },
+  );
+  expect(
+    view.getByText((_, element) => element?.textContent === text, {
+      selector: "span",
+    }),
+  ).toBeDefined();
+});
+
 test("a command shown whole offers nothing more", () => {
   const view = renderScope(
-    { type: "known", paths: [], command: "ls", grants: [] },
+    { type: "known", paths: [], command: "ls", fields: [], grants: [] },
     "ls",
   );
   expect(view.queryByRole("button", { name: "Show full command" })).toBeNull();
@@ -607,6 +666,7 @@ test("what an answer allows beyond the action is listed under that answer", () =
       type: "known",
       paths: ["a  b.md"],
       command: "ls",
+      fields: [],
       grants: [
         { type: "folder", by: "approve", name: "/elsewhere" },
         { type: "rule", by: "approve_for_session", name: "Bash(git push:*)" },

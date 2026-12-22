@@ -26,6 +26,7 @@ const scopeOf = (
   type: "known",
   paths: [],
   command: null,
+  fields: [],
   grants: [],
   ...part,
 });
@@ -105,7 +106,11 @@ describe("all an approval allows", () => {
       reason: null,
       toolName: "command_execution",
       input: { command: "cat > a.md…" },
-      scope: scopeOf({ paths: ["a.md"], command: "cat > a.md\ntext" }),
+      scope: scopeOf({
+        paths: ["a.md"],
+        command: "cat > a.md\ntext",
+        fields: [{ name: "host", value: "files.example.com" }],
+      }),
       approvalKind: "command",
       decisions: ["approve"],
     });
