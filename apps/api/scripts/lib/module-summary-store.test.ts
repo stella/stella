@@ -123,6 +123,27 @@ test("a run that adds nothing writes nothing, and old readers are pruned", () =>
   expect(kept).not.toContain(`${"0".repeat(64)}.json`);
 });
 
+test("another run's unfinished write survives and takes no store file's place", () => {
+  const live = `.${"c".repeat(64)}.1.tmp`;
+  const abandoned = `.${"d".repeat(64)}.2.tmp`;
+  for (const name of [live, abandoned]) {
+    writeFileSync(path.join(directory, name), "{");
+  }
+  const died = new Date(0);
+  utimesSync(path.join(directory, abandoned), died, died);
+  const contexts = Array.from({ length: KEEP_STORE_FILES }, (_, index) =>
+    String(index).repeat(64),
+  );
+  for (const context of contexts) {
+    const opened = open(context);
+    opened.write(FILE, SOURCE, moduleSummary(FILE, SOURCE));
+    opened.save();
+  }
+  expect(readdirSync(directory).toSorted()).toEqual(
+    [live, ...contexts.map((context) => `${context}.json`)].toSorted(),
+  );
+});
+
 test("a full store drops what other runs added before this run's modules", () => {
   const summary = moduleSummary("one.ts", "export {};");
   store("other-run.ts", "export {};", summary);
@@ -138,7 +159,7 @@ test("a full store drops what other runs added before this run's modules", () =>
   }
 });
 
-test("a violation introduced after a stored pass is still reported", () => {
+const storedFeature = (endpoint: string) => {
   const registry = {
     fixture: {
       enrolment: "invitation",
@@ -150,8 +171,7 @@ test("a violation introduced after a stored pass is still reported", () => {
       },
     },
   } as const;
-  const endpoint = "apps/api/src/routes/stored-ordinary.ts";
-  const validate = (source: string) => {
+  return (source: string) => {
     const opened = open();
     const violations = validateFeatureAccessDeclarations({
       registry,
@@ -166,15 +186,33 @@ test("a violation introduced after a stored pass is still reported", () => {
     opened.save();
     return violations;
   };
+};
+const VIOLATING =
+  'import { core } from "../feature/stored-core"; export const run = () => core;';
+
+test("a violation introduced after a stored pass is still reported", () => {
+  const endpoint = "apps/api/src/routes/stored-ordinary.ts";
+  const validate = storedFeature(endpoint);
   expect(validate("export const run = () => true;")).toEqual([]);
   expect(validate("export const run = () => true;")).toEqual([]);
-  const violating =
-    'import { core } from "../feature/stored-core"; export const run = () => core;';
-  expect(validate(violating)).toEqual([
+  expect(validate(VIOLATING)).toEqual([
     {
       file: endpoint,
       message: "source ownership requires featureAccess fixture",
     },
   ]);
-  expect(validate(violating)).toHaveLength(1);
+  expect(validate(VIOLATING)).toHaveLength(1);
+});
+
+test("validation answers from the stored summary, not from a new parse", () => {
+  const endpoint = "apps/api/src/routes/stored-answer.ts";
+  const clean = "export const run = () => true;";
+  // A summary the source does not have shows which of the two was read.
+  store(endpoint, clean, moduleSummary(endpoint, VIOLATING));
+  expect(storedFeature(endpoint)(clean)).toEqual([
+    {
+      file: endpoint,
+      message: "source ownership requires featureAccess fixture",
+    },
+  ]);
 });

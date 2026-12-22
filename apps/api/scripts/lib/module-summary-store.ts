@@ -23,6 +23,7 @@ import type {
   ModuleSummary,
   ModuleSummaryStore,
 } from "./feature-access-declarations";
+import { removeAbandonedTemporaries } from "./generated-output-store";
 
 const FORMAT = 1;
 // One checkout needs about 5,000; the rest covers what siblings changed.
@@ -133,7 +134,9 @@ const readSummaries = (file: string): Record<string, string> => {
 };
 
 const pruneStoreFiles = (directory: string) => {
+  // Another run's temporary file is neither a store file nor stale.
   const files = readdirSync(directory)
+    .filter((name) => !name.startsWith("."))
     .map((name) => {
       const file = path.join(directory, name);
       const written = statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
@@ -143,6 +146,7 @@ const pruneStoreFiles = (directory: string) => {
   for (const { file } of files.slice(KEEP_STORE_FILES)) {
     rmSync(file, { force: true });
   }
+  removeAbandonedTemporaries(directory);
 };
 
 /**
