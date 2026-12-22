@@ -926,6 +926,8 @@ export const createApprovalHarness = ({
           `http://localhost/v1/chat/threads/${threadId}/turns/${turnId}/cancel`,
           { method: "POST" },
         ),
+        // Stopping another member's turn is audited.
+        recordAuditEvent: async () => await Promise.resolve(),
         route:
           "/v1/chat/threads/:threadId/turns/:turnId/cancel" satisfies ApiRoutePath,
         safeDb,
