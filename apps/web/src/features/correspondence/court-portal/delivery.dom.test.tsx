@@ -9,7 +9,6 @@ GlobalRegistrator.register({ url: "http://localhost:3000" });
 
 const { cleanup, fireEvent, render } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
-const { Dialog, DialogPopup } = await import("@stll/ui/dialog");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const { COURT_PORTAL_NAME } = await import("../delivery-upload");
 const { CourtPortalDelivery } = await import("./delivery");
@@ -21,18 +20,14 @@ const UploadForMatter = ({ matterId }: { matterId: string }) => {
   const [draft, setDraft] = useState("");
   return (
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
-      <Dialog open>
-        <DialogPopup>
-          <CourtPortalDelivery
-            key={matterId}
-            disabled={false}
-            disabledReason=""
-            draft={draft}
-            onDraftChange={setDraft}
-            onUpload={() => undefined}
-          />
-        </DialogPopup>
-      </Dialog>
+      <CourtPortalDelivery
+        key={matterId}
+        disabled={false}
+        disabledReason=""
+        draft={draft}
+        onDraftChange={setDraft}
+        onUpload={() => undefined}
+      />
     </IntlProvider>
   );
 };

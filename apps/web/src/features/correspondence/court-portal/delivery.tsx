@@ -9,7 +9,6 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
-import { DialogFormState } from "@stll/ui/dialog";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
@@ -37,7 +36,6 @@ export const CourtPortalDelivery = ({
   const invalid = dirty && !delivery;
   return (
     <Collapsible defaultOpen={dirty}>
-      <DialogFormState dirty={dirty} onDiscard={() => onDraftChange("")} />
       <CollapsibleTrigger
         render={<Button type="button" variant="ghost" size="sm" />}
       >

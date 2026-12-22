@@ -150,8 +150,11 @@ export const UploadDocumentDialog = ({
     >
       <DialogPopup className="max-w-lg">
         <DialogFormState
-          dirty={submittedDraftName !== ""}
-          onDiscard={() => setDraftName(null)}
+          dirty={submittedDraftName !== "" || optionDraft.trim() !== ""}
+          onDiscard={() => {
+            setDraftName(null);
+            setOptionDraft("");
+          }}
         />
         <DialogHeader>
           <DialogTitle>{t("workspaces.kanban.uploadDocument")}</DialogTitle>
