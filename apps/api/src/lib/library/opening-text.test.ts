@@ -89,7 +89,9 @@ test("an e-book is described from the first chapters it lists", async () => {
     `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>${lines.map((line) => `<p>${line}</p>`).join("")}</body></html>`;
   zip.set("title.xhtml", page(TITLE_PAGE));
   zip.set("text.xhtml", page(["Vymyšlená věta."]));
-  expect(await describe("epub", await zip.toBytes())).toEqual(STATED);
+  expect(
+    await describe("epub", await zip.generate({ compression: "store" })),
+  ).toEqual(STATED);
 });
 
 test("a PDF is described from its opening pages alone", async () => {
@@ -108,10 +110,12 @@ test("a PDF is described from its opening pages alone", async () => {
       font: "Helvetica",
     });
   }
-  for (let index = 0; index < 20; index += 1) {
+  for (let index = 2; index <= 20; index += 1) {
+    // A later chapter may name another edition.
+    const text = index > 10 ? "7th edition" : "Contents";
     book
       .addPage({ width: 420, height: 600 })
-      .drawText("7th edition", { x: 30, y: 500, size: 14, font: "Helvetica" });
+      .drawText(text, { x: 30, y: 500, size: 14, font: "Helvetica" });
   }
   expect(await describe("pdf", book.bytes())).toEqual({
     edition: "3rd edition",
