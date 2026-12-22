@@ -4,6 +4,7 @@ import { and, asc, inArray, or, sql } from "drizzle-orm";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { sha256Hex } from "@stll/sha256/bun";
 
+import { allOf } from "@/api/db/predicates";
 import type { agentSkillCitations } from "@/api/db/schema";
 import { legislationDocuments } from "@/api/db/schema";
 import { readProvision } from "@/api/handlers/legislation/provision-text";
@@ -233,11 +234,11 @@ export const readSkillLawChanges = async (
           .select({ id: legislationDocuments.id })
           .from(legislationDocuments)
           .where(
-            and(
+            allOf([
               ...workKeyConditions(work, "search"),
               inForceToday(version),
               isCurrentVersionOfWork,
-            ),
+            ]),
           )
           .limit(1),
     );
@@ -300,7 +301,7 @@ export const readSkillLawChanges = async (
         })
         .from(legislationDocuments)
         .where(
-          and(
+          allOf([
             ...workKeyConditions(work, "search"),
             eligibleExpression(version),
             opensAfter(version, sql`${appliedVersion}::date`),
@@ -311,7 +312,7 @@ export const readSkillLawChanges = async (
             cursor === null
               ? undefined
               : sql`(${versionSortKey(legislationDocuments.versionValidFrom)}, ${legislationDocuments.id}) > (${cursor.opening}::date, ${cursor.id}::uuid)`,
-          ),
+          ]),
         )
         .orderBy(
           asc(legislationDocuments.versionValidFrom),

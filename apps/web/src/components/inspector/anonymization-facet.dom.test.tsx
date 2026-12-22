@@ -83,10 +83,17 @@ afterAll(async () => {
 
 const FIELD = "active";
 
-const mountTerms = (
-  exceptions: readonly unknown[] = [],
-  entityId: string | null = "document",
-) => {
+const mountTerms = ({
+  exceptions = [],
+  entityId = "document",
+  matches = [],
+  entries = [],
+}: {
+  exceptions?: readonly unknown[];
+  entityId?: string | null;
+  matches?: readonly { surface: string; label: string }[];
+  entries?: readonly { id: string; canonical: string; label: string }[];
+} = {}) => {
   const removed: string[] = [];
   const client = new QueryClient({
     defaultOptions: {
@@ -113,6 +120,12 @@ const mountTerms = (
         return Response.json({ inserted: 1 });
       }
       const path = new URL(request.url).pathname;
+      if (path === "/v1/files/workspace/document-mask/active") {
+        return Response.json({
+          matches,
+          textSha256: matches.length ? "a".repeat(64) : null,
+        });
+      }
       if (path.endsWith("/anonymization-allowlist")) {
         if (request.method === "PUT") {
           writes.push(await request.json());
@@ -124,7 +137,7 @@ const mountTerms = (
         removed.push(path);
         return Response.json({ deleted: 1 });
       }
-      return Response.json({ entries: [] });
+      return Response.json({ entries });
     },
     { preconnect: originalFetch.preconnect },
   );
@@ -330,6 +343,62 @@ test("a refused save retains the term until a corrected retry succeeds", async (
 });
 
 const term = { canonical: "Maya Ellis", label: "person" };
+test("observed organization terms stay read-only across detections and exceptions while matter terms can be removed", async () => {
+  const { view, removed } = mountTerms({
+    matches: [
+      { surface: "MAYA  ELLIS", label: "person" },
+      { surface: "OAK COURT", label: "misc" },
+    ],
+    exceptions: [
+      {
+        canonical: "Oak Court",
+        label: "misc",
+        id: "ignored",
+        workspaceId: "workspace",
+        entityId: "document",
+      },
+    ],
+    entries: [{ id: "local", canonical: "Lease team", label: "misc" }],
+  });
+  act(() => {
+    const store = useInspectorAnonymizationStore.getState();
+    store.publishAnonymizationMatches(FIELD, {
+      totalMatches: 2,
+      countByCanonical: new Map([
+        [term.canonical, 1],
+        ["Lease team", 1],
+      ]),
+      labelByCanonical: new Map([
+        [term.canonical, term.label],
+        ["Lease team", "misc"],
+      ]),
+    });
+    store.markAnonymizationPipelineRan(FIELD);
+  });
+  await view.findByText("Matching workspace terms (1)");
+  view.getByRole("heading", {
+    name: "Organization terms in this document (2)",
+  });
+  for (const surface of ["MAYA ELLIS", "OAK COURT"]) {
+    const row =
+      view.getByText(surface).closest("li") ??
+      panic("Expected an organization match");
+    expect(row.querySelector("button")).toBeNull();
+  }
+  expect(view.queryByRole("button", { name: /Person/u })).toBeNull();
+  expect(view.queryByText(/^Detected/u)).toBeNull();
+  fireEvent.click(
+    view.getByRole("button", {
+      name: messages.inspector.anonymization.deleteAction,
+    }),
+  );
+  await waitFor(() =>
+    expect(removed).toEqual([
+      "/v1/workspaces/workspace/anonymization-terms/local",
+    ]),
+  );
+});
+
 const doc = { ...term, scope: "document", entityId: "document" };
 const matter = { ...term, scope: "workspace" };
 for (const [action, expected] of [
@@ -355,7 +424,7 @@ test("the shortcut only ignores the name in the open document", async () => {
 });
 
 test("without a document the only available action explicitly names the matter", async () => {
-  const { view, openPeople, writes } = mountTerms([], null);
+  const { view, openPeople, writes } = mountTerms({ entityId: null });
   await openPeople();
   expect(
     view.queryByRole("button", { name: "Ignore in this document" }),
@@ -369,17 +438,19 @@ for (const [action, id] of [
   ["Remove matter exception", "shared"],
 ] as const) {
   test(`${action} leaves overlapping exceptions alone`, async () => {
-    const { view, openPeople, removed } = mountTerms([
-      { ...term, id: "shared", workspaceId: "workspace", entityId: null },
-      {
-        ...term,
-        id: "local",
-        workspaceId: "workspace",
-        entityId: "document",
-        canonical: "MAYA  ELLIS",
-      },
-      { ...term, id: "firm", workspaceId: null, entityId: null },
-    ]);
+    const { view, openPeople, removed } = mountTerms({
+      exceptions: [
+        { ...term, id: "shared", workspaceId: "workspace", entityId: null },
+        {
+          ...term,
+          id: "local",
+          workspaceId: "workspace",
+          entityId: "document",
+          canonical: "MAYA  ELLIS",
+        },
+        { ...term, id: "firm", workspaceId: null, entityId: null },
+      ],
+    });
     await openPeople(false);
     expect(
       view.getByText("Ignored across the organization").closest("button"),

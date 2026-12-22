@@ -1,6 +1,7 @@
 import { panic } from "better-result";
-import { and, asc, eq, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 
+import { anyOf } from "@/api/db/predicates";
 import {
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
@@ -128,8 +129,8 @@ export const restoreQueuedNamedCopiesTx = async (
     )
     .where(
       and(
-        or(
-          ...copies.map(({ family, generation, entityId, revisionId }) =>
+        anyOf(
+          copies.map(({ family, generation, entityId, revisionId }) =>
             and(
               eq(intents.id, revisionId),
               eq(states.family, family),

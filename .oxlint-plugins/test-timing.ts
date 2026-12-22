@@ -274,7 +274,9 @@ const ownNodes = (root: unknown, includeFunctions = false): AstNode[] => {
   while (pending.length > 0) {
     const current = pending.pop();
     if (Array.isArray(current)) {
-      pending.push(...current);
+      for (const item of current) {
+        pending.push(item);
+      }
       continue;
     }
     if (!isAstNode(current)) {
@@ -1047,7 +1049,7 @@ const memberChainNames = (node: unknown): string[] => {
   if (isIdentifier(current)) {
     names.unshift(current.name);
   } else if (isAstNode(current) && current.type === "CallExpression") {
-    names.unshift(...memberChainNames(current.callee));
+    return [...memberChainNames(current.callee), ...names];
   }
   return names;
 };

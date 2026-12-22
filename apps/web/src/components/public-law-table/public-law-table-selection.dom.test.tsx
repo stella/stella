@@ -36,7 +36,7 @@ const rows = ["12 C 1/2026", "18 C 2/2026"].map((label): StatuteRowData => ({
   children: [],
   statute: {
     amendmentCount: 0,
-    citationCaseCount: null,
+    citedBy: { status: "counting" },
     country: "CZE",
     documentType: "zákon",
     documentUrl: null,
@@ -64,6 +64,7 @@ const Fixture = () => {
         columns={[{ id: selectColId, accessorFn: () => null }]}
         firstRowNumber={1}
         getRowId={(row) => row.statute.id}
+        hasLaterRows={false}
         isLoading={false}
         layout={layout}
         onLayoutChange={() => undefined}

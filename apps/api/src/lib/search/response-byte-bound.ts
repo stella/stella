@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import type { GenericSchema } from "valibot";
 
+import { maxOf } from "@stll/collections";
+
 import { toRouteJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
@@ -32,13 +34,11 @@ const jsonByteBound = (schema: unknown, path: SchemaPath = "$"): number => {
   }
   const alternatives = schema["anyOf"] ?? schema["oneOf"];
   if (Array.isArray(alternatives)) {
-    return Math.max(
-      ...alternatives.map((branch) => jsonByteBound(branch, path)),
-    );
+    return maxOf(alternatives.map((branch) => jsonByteBound(branch, path)));
   }
   if (Array.isArray(schema["enum"])) {
-    return Math.max(
-      ...schema["enum"].map((value) =>
+    return maxOf(
+      schema["enum"].map((value) =>
         Buffer.byteLength(JSON.stringify(value), "utf-8"),
       ),
     );
@@ -72,8 +72,8 @@ const jsonByteBound = (schema: unknown, path: SchemaPath = "$"): number => {
         ...(isUnknownArray(prefix) ? prefix : []),
         ...(rest === undefined || isUnknownArray(rest) ? [] : [rest]),
       ];
-      const elementBytes = Math.max(
-        ...elementSchemas.map((element) => jsonByteBound(element, `${path}[]`)),
+      const elementBytes = maxOf(
+        elementSchemas.map((element) => jsonByteBound(element, `${path}[]`)),
       );
       return 2 + count * elementBytes + Math.max(0, count - 1);
     }
@@ -125,8 +125,8 @@ const jsonByteBound = (schema: unknown, path: SchemaPath = "$"): number => {
           path,
           "maxProperties",
         );
-        const valueBytes = Math.max(
-          ...Object.values(patterns).map((value) =>
+        const valueBytes = maxOf(
+          Object.values(patterns).map((value) =>
             jsonByteBound(value, `${path}{value}`),
           ),
         );

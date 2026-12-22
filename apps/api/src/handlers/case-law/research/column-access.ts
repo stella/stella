@@ -1,6 +1,7 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
+import { allOf } from "@/api/db/predicates";
 import { caseLawResearchColumns } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -79,7 +80,7 @@ const selectColumns = async ({
   const query = tx
     .select()
     .from(caseLawResearchColumns)
-    .where(and(...conditions))
+    .where(allOf(conditions))
     .orderBy(
       asc(caseLawResearchColumns.position),
       asc(caseLawResearchColumns.id),

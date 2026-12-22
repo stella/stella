@@ -106,7 +106,9 @@ const routeParts = (node: unknown): RoutePart[] => {
     parts.push(text);
     const expression = expressions[index];
     if (expression !== undefined) {
-      parts.push(...routeParts(expression));
+      for (const item of routeParts(expression)) {
+        parts.push(item);
+      }
     }
   }
   return parts;

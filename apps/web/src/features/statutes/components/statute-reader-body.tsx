@@ -52,8 +52,7 @@ export const StatuteReaderBody = ({
     ...statuteCitationCountsOptions(
       citationWork ?? { eli: "", jurisdiction: "" },
     ),
-    enabled:
-      citationWork !== null && typeof statute.citationCaseCount === "number",
+    enabled: citationWork !== null && statute.citedBy.status === "counted",
   });
   const citationCountsView = queryView(citationCounts);
   useQueryViewError(citationCountsView, "StatuteReaderBody:query");

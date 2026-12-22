@@ -13,10 +13,12 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { minOf } from "@stll/collections";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { nextBackoff } from "@stll/db-load-gate/work-outcome";
 import { isUuid } from "@stll/uuid-codec";
 
+import { anyOf } from "@/api/db/predicates";
 import {
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
@@ -1232,7 +1234,7 @@ export const readCorpusProjectionOfflineRequestCapsTx = async (
           delivered.get(requestId ?? "") ??
           panic("A withdrawn revision's request has no rows"),
       );
-    return counts.length === 0 ? null : Math.min(...counts);
+    return counts.length === 0 ? null : minOf(counts);
   };
   return new Map(
     leases.map(({ intentId, entityId, epoch }) => [
@@ -1315,11 +1317,11 @@ const startAppendBatchTx = async (
         inArray(corpusIndexProjectionStates.entityId, entityIdList),
       ),
     )
-    .orderBy(...corpusProjectionStateLockOrder())
+    .orderBy(() => [...corpusProjectionStateLockOrder()])
     .limit(leases.length)
     .for("update");
-  const exactLeases = or(
-    ...leases.map(({ intentId, leaseToken }) =>
+  const exactLeases = anyOf(
+    leases.map(({ intentId, leaseToken }) =>
       and(
         eq(corpusIndexProjectionIntents.id, intentId),
         eq(corpusIndexProjectionIntents.leaseToken, leaseToken),

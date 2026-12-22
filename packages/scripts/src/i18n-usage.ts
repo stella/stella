@@ -96,7 +96,9 @@ const quoted = (literal: string): string[] => [
 const usageNeedles = (key: string, usage: SourceUsage): string[] => {
   const needles: string[] = [];
   if (usage.literals.has(key)) {
-    needles.push(...quoted(key));
+    for (const item of quoted(key)) {
+      needles.push(item);
+    }
   }
   const segmentPrefixes = usage.templatePrefixes.filter((prefix) =>
     prefix.endsWith("."),
@@ -113,7 +115,9 @@ const usageNeedles = (key: string, usage: SourceUsage): string[] => {
     }
     const rest = segments.slice(split).join(".");
     if (usage.literals.has(rest)) {
-      needles.push(...quoted(rest));
+      for (const item of quoted(rest)) {
+        needles.push(item);
+      }
     }
     for (const prefix of segmentPrefixes) {
       if (rest.startsWith(prefix)) {

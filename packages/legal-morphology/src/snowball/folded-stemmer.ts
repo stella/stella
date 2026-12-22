@@ -34,6 +34,8 @@
 
 import { panic } from "better-result";
 
+import { maxOf, minOf } from "@stll/collections";
+
 import { foldLatinLetter, foldLatinLetters } from "../latin-fold";
 import type {
   AmongFunction,
@@ -235,8 +237,8 @@ const foldGrouping = (
     }
   }
   const codes = [...members];
-  const low = Math.min(min, ...codes);
-  const high = Math.max(max, ...codes);
+  const low = minOf([min, ...codes]);
+  const high = maxOf([max, ...codes]);
   const folded = Array.from(
     { length: Math.floor((high - low) / 8) + 1 },
     () => 0,

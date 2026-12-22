@@ -208,7 +208,7 @@ const readChatLimitResumeOnTx = async ({
     })
     .from(chatTurns)
     .where(eq(chatTurns.threadId, threadId))
-    .orderBy(...NEWEST_CHAT_TURN_FIRST)
+    .orderBy(() => [...NEWEST_CHAT_TURN_FIRST])
     .limit(1);
   if (latest?.id !== turnId || latest.status !== "failed") {
     return { type: "moot" };

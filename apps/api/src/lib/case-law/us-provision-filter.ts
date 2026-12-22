@@ -8,6 +8,8 @@
  */
 
 import type { ProvisionRef } from "@stll/api-contract/provision-key";
+import { cfrAppendixWorkIdentifier } from "@stll/legal-atlas/cfr-appendix";
+import { readCfrAppendixCitation } from "@stll/legal-atlas/cfr-appendix-citations";
 import type { SupportedProvisionJurisdiction } from "@stll/legal-atlas/provision-key";
 import { isConcurrentUsCodeSection } from "@stll/legal-atlas/us-code-citations";
 
@@ -15,7 +17,10 @@ import {
   provisionKey,
   provisionKeysOfLinks,
 } from "@/api/lib/case-law/provision-keys";
-import { usProvisionOf } from "@/api/lib/case-law/us-provision-keys";
+import {
+  appendixTermOf,
+  usProvisionOf,
+} from "@/api/lib/case-law/us-provision-keys";
 import {
   readSingleUsProvision,
   type SingleUsProvisionRefusal,
@@ -51,6 +56,11 @@ const refused = (reason: UsProvisionRefusalReason): UsProvisionFilterRead => ({
  * not name.
  */
 export const readUsProvisionFilter = (text: string): UsProvisionFilterRead => {
+  const appendix = readCfrAppendixCitation(text);
+  if (appendix.type === "appendix") {
+    const term = appendixTermOf(cfrAppendixWorkIdentifier(appendix.target));
+    return term === null ? refused("too_deep") : { type: "resolved", ...term };
+  }
   const read = readSingleUsProvision(text);
   if (read.type === "refused") {
     return refused(read.reason);

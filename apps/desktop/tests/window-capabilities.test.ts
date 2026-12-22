@@ -172,6 +172,54 @@ const overlayCapabilities: ReadonlySet<string> = new Set(
 const DRAG_STRIP_PATTERN =
   /<WindowDragRegion \/>|\sdata-tauri-drag-region(?=[\s=>])/u;
 
+/** Comments, which may mention `<main>` without drawing one. */
+const COMMENT_PATTERN = /\/\*[\s\S]*?\*\/|(?<![:"'`])\/\/[^\n]*/gu;
+/** The window's height as a Tailwind class, and any other height. */
+const FIXED_HEIGHT_PATTERN = /(?<![\w:-])h-dvh(?![\w-])/u;
+const OTHER_HEIGHT_PATTERN = /(?<![\w-])(?:min-h-|max-h-|h-(?!dvh(?![\w-])))/u;
+
+/** Each `<main ...>` opening tag in a page, braces and quotes balanced. */
+const mainOpeningTags = (source: string) => {
+  const code = source.replaceAll(COMMENT_PATTERN, "");
+  const tags: string[] = [];
+  for (const match of code.matchAll(/<main\b/gu)) {
+    let depth = 0;
+    let quote: string | null = null;
+    let index = match.index + "<main".length;
+    for (; index < code.length; index++) {
+      const char = code.charAt(index);
+      if (quote !== null) {
+        if (char === quote) {
+          quote = null;
+        }
+      } else if (char === '"' || char === "'" || char === "`") {
+        quote = char;
+      } else if (char === "{") {
+        depth++;
+      } else if (char === "}") {
+        depth--;
+      } else if (char === ">" && depth === 0) {
+        break;
+      }
+    }
+    tags.push(code.slice(match.index, index + 1));
+  }
+  return tags;
+};
+
+/**
+ * The window buttons sit over the top of a page that covers its title bar,
+ * so a page whose document scrolls slides its content, sticky headers
+ * included, under them. Each `<main>` of such a page is a frame of the
+ * window's height that never grows; what is long scrolls inside it, below
+ * the strip. Any other height class anywhere in the tag, in any branch,
+ * fails: the frame cannot depend on a condition.
+ */
+const fixedFrameViolations = (source: string) =>
+  mainOpeningTags(source).filter(
+    (tag) => !FIXED_HEIGHT_PATTERN.test(tag) || OTHER_HEIGHT_PATTERN.test(tag),
+  );
+
 const readSource = async (sourcePath: string) =>
   readFile(path.join(DESKTOP_ROOT, sourcePath), "utf-8");
 
@@ -401,6 +449,42 @@ describe("window Tauri capabilities", () => {
       expect(permissions.has(DRAG_PERMISSION)).toBe(true);
     },
   );
+
+  test.each(
+    Object.values(OVERLAY_TITLE_BAR_WINDOWS)
+      .map(({ page }) => page)
+      .filter((page) => page.endsWith(".tsx")),
+  )("%s never scrolls under the window buttons", async (page) => {
+    const source = await readSource(page);
+    expect(mainOpeningTags(source).length).toBeGreaterThan(0);
+    expect(fixedFrameViolations(source)).toEqual([]);
+  });
+
+  test("a page whose document can scroll is caught", () => {
+    const fixed = [
+      '<main className="bg-background flex h-dvh">',
+      '<main\n  aria-label="Activity review"\n  className={cn(\n    "flex h-dvh flex-col",\n    mac ? "pt-10" : "pt-6",\n  )}\n>',
+      '<main style={{ inset: 0 }} className="h-dvh" />',
+      '{/* A <main> mentioned in a comment draws nothing. */}\n<main className="h-dvh">',
+    ];
+    for (const source of fixed) {
+      expect(fixedFrameViolations(source)).toEqual([]);
+    }
+    for (const source of [
+      '<main className="bg-background min-h-dvh">',
+      '<main className="flex h-dvh min-h-dvh">',
+      '<main className={cn("flex h-dvh", grows && "min-h-dvh")}>',
+      '<main className={cn("h-dvh", "h-auto")}>',
+      "<main className={shell}>",
+      '<main className="flex flex-col">',
+    ]) {
+      expect(fixedFrameViolations(source)).toEqual([source]);
+    }
+    // A tag with nothing but a comment in front is still read.
+    expect(mainOpeningTags('// <main>\n<main className="h-dvh">')).toEqual([
+      '<main className="h-dvh">',
+    ]);
+  });
 
   test("a page without its drag strip or permission is caught", () => {
     expect(DRAG_STRIP_PATTERN.test('<main className="pt-10">')).toBe(false);

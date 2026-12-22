@@ -317,7 +317,7 @@ export const deleteEntitiesHandler = async function* ({
                 ocrDerivativeCursorFilter(cursor),
               ),
             )
-            .orderBy(...ocrDerivativePageOrder())
+            .orderBy(() => [...ocrDerivativePageOrder()])
             .limit(limit),
         onPage: async (runs) =>
           await recordCleanupRequest(

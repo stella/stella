@@ -61,7 +61,9 @@ const returnedValues = (value: unknown): unknown[] => {
       continue;
     }
     for (const candidate of Array.isArray(child) ? child : [child]) {
-      values.push(...returnedValues(candidate));
+      for (const item of returnedValues(candidate)) {
+        values.push(item);
+      }
     }
   }
   return values;
@@ -250,7 +252,9 @@ const projectionChildren = (node: AstNode): unknown[] => {
     ) {
       continue;
     }
-    children.push(...(Array.isArray(child) ? child : [child]));
+    for (const item of Array.isArray(child) ? child : [child]) {
+      children.push(item);
+    }
   }
   return children;
 };

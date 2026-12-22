@@ -1,5 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
+import { pushEach } from "@stll/collections";
+
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { ClientOperationError } from "@/lib/errors/client";
@@ -119,7 +121,7 @@ const walkProvisionHistory = async ({
     limit: WALK_PAGE_SIZE,
     signal,
   });
-  collected.push(...page.items);
+  pushEach(collected, page.items);
 
   if (page.nextCursor === null) {
     return { complete: true, items: collected };

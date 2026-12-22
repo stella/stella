@@ -1,11 +1,10 @@
-import {
-  PdfArray,
-  PdfDict,
-  PdfName,
-  PdfNumber,
-  PdfRef,
-  PdfStream,
-} from "@libpdf/core";
+import { panic, Result, TaggedError } from "better-result";
+import * as pkijs from "pkijs";
+
+import { declareFingerprintFields } from "@stll/errors";
+import { Temporal } from "@stll/time";
+
+import type { PdfSigningStamp, PdfSigningStampRotation } from "@/api/db/schema";
 /**
  * The visible part of a signature: a stamp on one page that names the
  * signer and the signing time.
@@ -22,21 +21,16 @@ import {
  * produce identical bytes, which is why nothing here reads the clock or
  * draws randomness.
  */
-import type { PDF, PdfObject } from "@libpdf/core";
-import { panic, Result, TaggedError } from "better-result";
-import * as pkijs from "pkijs";
-
-import { declareFingerprintFields } from "@stll/errors";
-import { Temporal } from "@stll/time";
-
-import type { PdfSigningStamp, PdfSigningStampRotation } from "@/api/db/schema";
+import type {
+  SigningEditor,
+  SigningField,
+} from "@/api/lib/files/darkline-page-editor";
 import { pdfStrokeColor } from "@/api/lib/files/pdf-color";
 import { STAMP_BRAND_BLUE } from "@/api/lib/files/pdf-signing/stamp-colors";
 import {
   boldStampFonts,
   type StampFonts,
 } from "@/api/lib/files/pdf-signing/stamp-font";
-import { drawStampRows } from "@/api/lib/files/pdf-signing/stamp-glyphs";
 import {
   FIRST_STRONG_ISOLATE,
   layoutStampColumns,
@@ -54,7 +48,10 @@ import {
   stampTextCheck,
   stampValue,
 } from "@/api/lib/files/pdf-signing/stamp-text";
-import { pdfNumber } from "@/api/lib/files/pdf-text-operators";
+import {
+  pdfNumber,
+  prepareTextGroups,
+} from "@/api/lib/files/pdf-text-operators";
 
 /** The stamp cannot be put on the document it was placed for. */
 export class PdfSigningStampError extends TaggedError("PdfSigningStampError")<{
@@ -66,9 +63,6 @@ export class PdfSigningStampError extends TaggedError("PdfSigningStampError")<{
     declareFingerprintFields(this, ["reason"]);
   }
 }
-
-/** Names the stamp's signature field gets, numbered past existing ones. */
-const STAMP_FIELD_PREFIX = "StellaSignature";
 
 /** Stamp size bounds in points: legible, and never a page-covering box. */
 export const STAMP_SIZE_LIMITS = {
@@ -83,8 +77,6 @@ const FRACTION_TOLERANCE = 1e-6;
 /** The same rounding, in points. */
 const SIZE_TOLERANCE = 1e-3;
 
-/** /F Print: the stamp prints with the page. */
-const ANNOTATION_FLAG_PRINT = 4;
 const COMMON_NAME_OID = "2.5.4.3";
 
 export type StampRotation = PdfSigningStampRotation;
@@ -114,100 +106,30 @@ export type StampPlacement =
 
 type PageBox = { height: number; width: number; x: number; y: number };
 
-/** US Letter, the box pdf.js shows for a page without a usable MediaBox. */
-const LETTER_MEDIA_BOX: PageBox = { x: 0, y: 0, width: 612, height: 792 };
-
-/**
- * An inheritable page attribute (ISO 32000-1 7.7.3.4) as pdf.js reads it:
- * the nearest node on the page's /Parent chain that holds the key decides,
- * even when its value is malformed or names a missing object, so an
- * ancestor's value never shows through a bad entry on the page.
- */
-const nearestEntry = (
-  pdf: PDF,
-  page: PdfDict,
-  key: string,
-): PdfObject | undefined => {
-  const resolve = (ref: PdfRef): PdfObject | null => pdf.getObject(ref);
-  const seen = new Set<PdfDict>();
-  let node: PdfDict | undefined = page;
-  while (node !== undefined && !seen.has(node)) {
-    seen.add(node);
-    if (node.has(key)) {
-      return node.get(key, resolve);
-    }
-    node = node.getDict("Parent", resolve);
+const stampPage = (pdf: SigningEditor, index: number) => {
+  if (!Number.isSafeInteger(index) || index < 0) {
+    return undefined;
   }
-  return undefined;
-};
-
-/**
- * A page box as pdf.js accepts one: exactly four numbers spanning a positive
- * area, corners in any order. Anything else counts as no box.
- */
-const asBox = (pdf: PDF, value: PdfObject | undefined): PageBox | null => {
-  if (!(value instanceof PdfArray) || value.length !== 4) {
-    return null;
+  const geometry = pdf.stampPage(index);
+  if (!geometry) {
+    return undefined;
   }
-  const [ax = Number.NaN, ay = Number.NaN, bx = Number.NaN, by = Number.NaN] =
-    value.toArray().map((entry) => {
-      const number = entry instanceof PdfRef ? pdf.getObject(entry) : entry;
-      return number instanceof PdfNumber ? number.value : Number.NaN;
-    });
-  const box = {
-    x: Math.min(ax, bx),
-    y: Math.min(ay, by),
-    width: Math.abs(bx - ax),
-    height: Math.abs(by - ay),
+  const [x, y, width, height, rotation, userUnit] = geometry;
+  if (
+    x === undefined ||
+    y === undefined ||
+    width === undefined ||
+    height === undefined ||
+    userUnit === undefined ||
+    !(rotation === 0 || rotation === 90 || rotation === 180 || rotation === 270)
+  ) {
+    return panic("Invalid stamp page geometry");
+  }
+  return { box: { x, y, width, height }, rotation, userUnit } satisfies {
+    box: PageBox;
+    rotation: StampRotation;
+    userUnit: number;
   };
-  return Number.isFinite(box.width) &&
-    Number.isFinite(box.height) &&
-    box.width > 0 &&
-    box.height > 0
-    ? box
-    : null;
-};
-
-/**
- * The page as displayed: its view box and its /Rotate, both read the way the
- * browser's viewer (pdf.js) reads them, since the placement fractions come
- * from that view. The view is the CropBox reduced to its intersection with
- * the MediaBox (ISO 32000-1 14.11.2); when the two do not overlap that
- * intersection defines no page to show, so the viewer shows the MediaBox,
- * and a stamp is placed on the MediaBox too. A /Rotate that is not a
- * multiple of 90 counts as none.
- */
-const displayedPage = (pdf: PDF, page: PdfDict) => {
-  const media =
-    asBox(pdf, nearestEntry(pdf, page, "MediaBox")) ?? LETTER_MEDIA_BOX;
-  const crop = asBox(pdf, nearestEntry(pdf, page, "CropBox")) ?? media;
-  const x = Math.max(crop.x, media.x);
-  const y = Math.max(crop.y, media.y);
-  const width = Math.min(crop.x + crop.width, media.x + media.width) - x;
-  const height = Math.min(crop.y + crop.height, media.y + media.height) - y;
-  const box = width > 0 && height > 0 ? { x, y, width, height } : media;
-  const rotate = nearestEntry(pdf, page, "Rotate");
-  const degrees = rotate instanceof PdfNumber ? rotate.value : 0;
-  const normalized = degrees % 90 === 0 ? ((degrees % 360) + 360) % 360 : 0;
-  const rotation: StampRotation =
-    normalized === 90 || normalized === 180 || normalized === 270
-      ? normalized
-      : 0;
-  return { box, rotation };
-};
-
-/**
- * How many points one unit of this page's user space is (/UserUnit, PDF
- * 1.6; 1 when absent or unusable). Size limits and font sizes are physical,
- * so they are divided by it before comparing with user-space lengths.
- */
-const pageUserUnit = (page: PdfDict): number => {
-  const value = page.get("UserUnit");
-  return value instanceof PdfNumber &&
-    Number.isFinite(value.value) &&
-    value.value > 0
-    ? value.value
-    : 1;
 };
 
 const isFraction = (value: number) =>
@@ -258,11 +180,9 @@ export const placeStamp = ({
 }: {
   box: ViewerBox;
   pageIndex: number;
-  pdf: PDF;
+  pdf: SigningEditor;
 }): StampPlacement => {
-  const page = Number.isInteger(pageIndex)
-    ? pdf.getPages().at(pageIndex)
-    : undefined;
+  const page = stampPage(pdf, pageIndex);
   if (page === undefined || pageIndex < 0) {
     return { status: "rejected", reason: "page_not_found" };
   }
@@ -276,13 +196,13 @@ export const placeStamp = ({
     return { status: "rejected", reason: "off_page" };
   }
 
-  const { box: crop, rotation } = displayedPage(pdf, page.dict);
+  const { box: crop, rotation } = page;
   const turned = rotation === 90 || rotation === 270;
   const displayedWidth = turned ? crop.height : crop.width;
   const displayedHeight = turned ? crop.width : crop.height;
   const width = box.width * displayedWidth;
   const height = box.height * displayedHeight;
-  const userUnit = pageUserUnit(page.dict);
+  const userUnit = page.userUnit;
   const physicalWidth = width * userUnit;
   const physicalHeight = height * userUnit;
   // A box drawn at exactly a limit comes back a hair off it after the
@@ -388,15 +308,6 @@ export const stampLines = ({
   };
 };
 
-const nextFieldName = (pdf: PDF) => {
-  const taken = new Set(pdf.getForm()?.getFieldNames());
-  let index = 1;
-  while (taken.has(`${STAMP_FIELD_PREFIX}${index}`)) {
-    index += 1;
-  }
-  return `${STAMP_FIELD_PREFIX}${index}`;
-};
-
 /**
  * A vertical rule in the brand blue with round caps. The path is inset by
  * half the stroke at each end, so its caps end at `top` and `bottom`.
@@ -435,12 +346,8 @@ const APPEARANCE_MATRIX = {
   270: [0, -1, 1, 0],
 } as const satisfies Record<StampRotation, readonly number[]>;
 
-/**
- * Add the stamp's signature field, widget and appearance to `pdf`, and
- * return the field name to sign into. Must run before `pdf.sign`, in both
- * phases, with the same inputs.
- */
 export const addSignatureStamp = ({
+  field,
   fonts,
   lines,
   pdf,
@@ -448,11 +355,12 @@ export const addSignatureStamp = ({
 }: {
   /** See `stamp-font.ts`. */
   fonts: StampFonts;
+  field: SigningField;
   lines: ReturnType<typeof stampLines>;
-  pdf: PDF;
+  pdf: SigningEditor;
   stamp: SignatureStamp;
-}): Result<string, PdfSigningStampError> => {
-  const page = pdf.getPages().at(stamp.pageIndex);
+}): Result<void, PdfSigningStampError> => {
+  const page = stampPage(pdf, stamp.pageIndex);
   if (page === undefined) {
     return Result.err(
       new PdfSigningStampError({
@@ -501,7 +409,7 @@ export const addSignatureStamp = ({
     height,
     lines,
     mark: { aspect: STELLA_MARK_ASPECT },
-    unit: 1 / pageUserUnit(page.dict),
+    unit: 1 / page.userUnit,
     layoutRow,
     width,
   });
@@ -514,70 +422,39 @@ export const addSignatureStamp = ({
       }),
     );
   }
-  const text = drawStampRows({ pdf, rows: layout.rows });
+  const text = prepareTextGroups([layout.rows]);
+  for (const font of text.fonts) {
+    field.font(
+      pdf,
+      font.resource,
+      font.name,
+      font.bytes,
+      font.unicode,
+      new Float64Array([
+        ...font.bbox,
+        font.italicAngle,
+        font.ascent,
+        font.descent,
+        font.capHeight,
+      ]),
+      new Uint32Array(font.widths.flat()),
+    );
+  }
   const operators = [
     ...(layout.rule === null ? [] : drawStampRule(layout.rule)),
     ...(layout.mark === null ? [] : drawStampMark(layout.mark)),
     "BT",
-    ...text.operators,
+    ...text.operators.flat(),
     "ET",
   ];
 
-  const appearance = pdf.context.registry.register(
-    new PdfStream(
-      PdfDict.of({
-        Type: PdfName.of("XObject"),
-        Subtype: PdfName.of("Form"),
-        BBox: new PdfArray([0, 0, width, height].map((v) => PdfNumber.of(v))),
-        Matrix: new PdfArray(
-          [...APPEARANCE_MATRIX[stamp.rotation], 0, 0].map((v) =>
-            PdfNumber.of(v),
-          ),
-        ),
-        Resources: PdfDict.of({ Font: text.fonts }),
-      }),
-      new TextEncoder().encode(operators.join("\n")),
-    ),
+  field.stamp(
+    pdf,
+    stamp.pageIndex,
+    new Float64Array(stamp.rect),
+    new Float64Array([width, height]),
+    new Float64Array([...APPEARANCE_MATRIX[stamp.rotation], 0, 0]),
+    new TextEncoder().encode(operators.join("\n")),
   );
-
-  const fieldName = nextFieldName(pdf);
-  const form = pdf.getOrCreateForm();
-  const widget = form.createSignatureField(fieldName).getDict();
-  const acroFormFields = pdf
-    .getCatalog()
-    .getDict("AcroForm", (ref) => pdf.getObject(ref))
-    ?.getArray("Fields");
-  const widgetRef = acroFormFields?.at(-1);
-  if (!(widgetRef instanceof PdfRef) || pdf.getObject(widgetRef) !== widget) {
-    return Result.err(
-      new PdfSigningStampError({
-        message: "The stamp's field could not be located.",
-        reason: "placement",
-      }),
-    );
-  }
-
-  widget.set("Rect", new PdfArray(stamp.rect.map((v) => PdfNumber.of(v))));
-  widget.set("P", page.ref);
-  widget.set("F", PdfNumber.of(ANNOTATION_FLAG_PRINT));
-  widget.set("AP", PdfDict.of({ N: appearance }));
-  // LibPDF 0.4.2 always turns the field it signs into a zero-size widget on
-  // the first page; it has no visible-signature option. Keep the placement
-  // this stamp gave the widget.
-  const pinned = new Set(["Rect", "P"]);
-  const set = widget.set.bind(widget);
-  widget.set = (key, value) => {
-    const name = typeof key === "string" ? key : key.value;
-    if (!pinned.has(name)) {
-      set(key, value);
-    }
-  };
-
-  const annotations = page.dict.getArray("Annots", (ref) => pdf.getObject(ref));
-  if (annotations === undefined) {
-    page.dict.set("Annots", new PdfArray([widgetRef]));
-  } else {
-    annotations.push(widgetRef);
-  }
-  return Result.ok(fieldName);
+  return Result.ok(undefined);
 };

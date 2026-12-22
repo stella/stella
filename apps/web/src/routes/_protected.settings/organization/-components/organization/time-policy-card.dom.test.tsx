@@ -202,3 +202,43 @@ test("a policy refresh during a refused save retains the draft until explicit re
   ).toBeDefined();
   expect(writes).toHaveLength(1);
 });
+
+test("reading back a save whose reply was lost settles its draft", async () => {
+  const { view, editor, days, save } = mountPolicy();
+  fireEvent.keyDown(days(7), { key: "ArrowUp" });
+  await waitFor(() => expect(days(8)).toBeDefined());
+  fireEvent.click(save());
+  await waitFor(() => expect(writes).toHaveLength(1));
+  held.reject(new TypeError("Policy response lost"));
+  await waitFor(() =>
+    expect(days(8).closest("fieldset")?.disabled).toBe(false),
+  );
+
+  view.rerender(editor({ ...SETTINGS, timeEditWindowDays: 8 }, 2));
+  expect(days(8)).toBeDefined();
+  expect(save().getAttribute("aria-disabled")).toBe("true");
+  expect(
+    view.queryByRole("button", { name: messages.common.reload }),
+  ).toBeNull();
+  expect(writes).toHaveLength(1);
+});
+
+test("an edit made after a lost reply survives reading the save back", async () => {
+  const { view, editor, days, save } = mountPolicy();
+  fireEvent.keyDown(days(7), { key: "ArrowUp" });
+  await waitFor(() => expect(days(8)).toBeDefined());
+  fireEvent.click(save());
+  await waitFor(() => expect(writes).toHaveLength(1));
+  held.reject(new TypeError("Policy response lost"));
+  await waitFor(() =>
+    expect(days(8).closest("fieldset")?.disabled).toBe(false),
+  );
+  fireEvent.keyDown(days(8), { key: "ArrowUp" });
+  await waitFor(() => expect(days(9)).toBeDefined());
+
+  view.rerender(editor({ ...SETTINGS, timeEditWindowDays: 8 }, 2));
+  expect(days(9)).toBeDefined();
+  expect(
+    view.getByRole("button", { name: messages.common.reload }),
+  ).toBeDefined();
+});

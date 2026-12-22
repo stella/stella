@@ -1,9 +1,20 @@
+import { panic } from "better-result";
+import * as v from "valibot";
+
 import type { RouteTree } from "@stll/http-wire/route-types";
 
 import { chatToolGrantCoverage } from "./chat-tool-grant-coverage";
 import { chatTurnJoin, chatTurnProbe } from "./chat-turn-replay";
-import { contactExport } from "./contact-export";
-import type { HandlerRefusals, InvalidRequestBody } from "./handler-refusal";
+import {
+  contactExport,
+  matchesContactExportEnvelope,
+  resolveContactExportVariant,
+} from "./contact-export";
+import {
+  type HandlerRefusals,
+  type InvalidRequestBody,
+  safeHandlerErrorResponseSchemas,
+} from "./handler-refusal";
 import type { JsonValue } from "./json-value";
 import { readContact } from "./read-contact";
 
@@ -17,6 +28,76 @@ export const browserOperations = [
   readContact,
 ] as const;
 type Operation = (typeof browserOperations)[number];
+
+const refusalStatuses = safeHandlerErrorResponseSchemas(true);
+const jsonObject = {
+  type: "allowed",
+  mediaTypes: ["application/json"],
+  accepts: (value: unknown) =>
+    typeof value === "object" && value !== null && !Array.isArray(value),
+} as const;
+const undeclared = { type: "undeclared" } as const;
+
+/** Only enrolled operations constrain decoding. */
+export const browserResponseContract = ({
+  method,
+  routeTemplate,
+  query,
+  status,
+}: {
+  method: string;
+  routeTemplate: string;
+  query: URLSearchParams;
+  status: number;
+}) => {
+  const operation = browserOperations.find(
+    (entry) => entry.method === method && entry.path === routeTemplate,
+  );
+  if (!operation) {
+    return undefined;
+  }
+  if (Object.hasOwn(refusalStatuses, status)) {
+    return jsonObject;
+  }
+  if (status !== 200) {
+    return undeclared;
+  }
+  // A second method needs its own status and representation policy.
+  operation.method satisfies "GET";
+  switch (operation.path) {
+    case contactExport.path: {
+      const parsed = v.safeParse(operation.query, Object.fromEntries(query));
+      if (!parsed.success || query.getAll("format").length > 1) {
+        return undeclared;
+      }
+      const variant = resolveContactExportVariant(parsed.output);
+      return {
+        type: "allowed",
+        mediaTypes: [variant.mediaType],
+        accepts:
+          variant.format === "json"
+            ? matchesContactExportEnvelope
+            : (value: unknown) => typeof value === "string" && value.length > 0,
+      } as const;
+    }
+    case chatTurnJoin.path:
+      return {
+        type: "allowed",
+        mediaTypes: [...jsonObject.mediaTypes, operation.responseMediaType],
+        accepts: (value: unknown, media: string) =>
+          media === operation.responseMediaType
+            ? value instanceof ReadableStream
+            : jsonObject.accepts(value),
+      } as const;
+    case chatTurnProbe.path:
+    case readContact.path:
+    case chatToolGrantCoverage.path:
+      return jsonObject;
+    default:
+      operation satisfies never;
+      return panic("Missing browser response contract");
+  }
+};
 
 // The chat protocol owns the transcript schema. Its consumers supply the
 // inferred probe type here so this package never depends on the chat UI.

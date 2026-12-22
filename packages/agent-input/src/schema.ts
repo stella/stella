@@ -799,7 +799,9 @@ const walkIntersection = ({
       context,
     });
     if (result.status === "invalid") {
-      issues.push(...result.issues);
+      for (const issue of result.issues) {
+        issues.push(issue);
+      }
       continue;
     }
     if (result.status === "absent") {
@@ -808,7 +810,9 @@ const walkIntersection = ({
     if (result.status === "normalized") {
       applied = true;
       current = result.value;
-      notes.push(...result.notes);
+      for (const note of result.notes) {
+        notes.push(note);
+      }
     }
   }
   if (issues.length > 0) {
@@ -1053,7 +1057,9 @@ const walkObject = ({
         context,
       });
       if (child.status === "invalid") {
-        issues.push(...child.issues);
+        for (const issue of child.issues) {
+          issues.push(issue);
+        }
       } else if (child.status === "absent") {
         const presence = required.has(key) ? "required" : "optional";
         if (presence === "required" && child.ask !== undefined) {
@@ -1079,7 +1085,9 @@ const walkObject = ({
         }
       } else if (child.status === "normalized") {
         reading = { status: "value", value: child.value };
-        notes.push(...child.notes);
+        for (const note of child.notes) {
+          notes.push(note);
+        }
       }
     }
     // A placeholder in an optional property is read as not sent, so the key
@@ -1142,14 +1150,18 @@ const walkList = ({
       context,
     });
     if (child.status === "invalid") {
-      issues.push(...child.issues);
+      for (const issue of child.issues) {
+        issues.push(issue);
+      }
     } else if (child.status === "absent") {
       // A list has no optional slots: a placeholder item is asked about.
       issues.push(
         placeholderIssue(joinPath(path, String(index)), child, "required"),
       );
     } else if (child.status === "normalized") {
-      notes.push(...child.notes);
+      for (const note of child.notes) {
+        notes.push(note);
+      }
     }
     output.push(child.status === "normalized" ? child.value : entry);
   }

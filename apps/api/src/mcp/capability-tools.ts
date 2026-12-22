@@ -12,6 +12,7 @@ import {
   MCP_CAPABILITY_EXECUTORS,
   type McpCapabilityExecutor,
 } from "@stll/api-contract/mcp-capability-executors";
+import { pushEach } from "@stll/collections";
 import { loadOnce } from "@stll/concurrency/load-once";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -2036,7 +2037,7 @@ const withInternalFieldNames = ({
         value: entry,
       });
       if (!result.ok) {
-        issues.push(...result.issues);
+        pushEach(issues, result.issues);
         return entry;
       }
       return result.value;
@@ -2069,7 +2070,7 @@ const withInternalFieldNames = ({
       value: entry,
     });
     if (!child.ok) {
-      issues.push(...child.issues);
+      pushEach(issues, child.issues);
       continue;
     }
     projected.set(internalName, child.value);

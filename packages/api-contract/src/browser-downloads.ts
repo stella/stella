@@ -5,6 +5,8 @@ import { STELLA_API_VERSION_PREFIX } from "./api-version";
 import { BROWSER_CONTROL_LIMITS } from "./browser-control";
 import { MULTIPART_DOCUMENT_MAX_BYTES } from "./limits";
 
+export { BROWSER_DOWNLOAD_REFUSAL_CODE } from "./browser-downloads-codes";
+
 /**
  * A file the member's browser downloaded for a chat, filed with stella: into
  * the chat's own matter as a document, or, for a chat in no matter, kept
@@ -57,20 +59,6 @@ export const browserDownloadOriginSchema = v.strictObject({
 export type BrowserDownloadOrigin = v.InferOutput<
   typeof browserDownloadOriginSchema
 >;
-
-/** Why a download was not filed, beside the refusals any document write has. */
-export const BROWSER_DOWNLOAD_REFUSAL_CODE = {
-  /** Its bytes are not a PDF's; only PDFs are filed. */
-  notPdf: "browser_download_not_pdf",
-  /** The security scan refused it. */
-  rejected: "browser_download_rejected",
-  /** It could not be read as a PDF (damaged, say). */
-  unreadable: "browser_download_unreadable",
-  /** The chat's matter cannot take it now (the matter's state, its limits). */
-  notStored: "browser_download_not_stored",
-  /** The run or the chat it would be filed for is gone. */
-  noChat: "browser_download_no_chat",
-} as const;
 
 /** The form fields of a filed download beside its `file`. */
 export const BROWSER_DOWNLOAD_FORM_FIELD = {

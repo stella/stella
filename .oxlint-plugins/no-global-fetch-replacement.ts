@@ -281,7 +281,9 @@ export default {
               (isIdentifierReference(node.callee) &&
                 ["test", "it"].includes(node.callee.name))
             ) {
-              testCallbacks.push(...testFunctions);
+              for (const item of testFunctions) {
+                testCallbacks.push(item);
+              }
             }
             const callee = unwrapExpression(node.callee);
             if (

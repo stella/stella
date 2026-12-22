@@ -223,8 +223,7 @@ const insertKnipWorkspace = (source: string, name: string): KnipInsertion => {
   const block = [
     `    "${key}": {`,
     '      "entry": ["src/**/*.test.ts"]',
-    "    },",
-  ];
+  ] as const;
   const lines = source.split("\n");
 
   const packageStarts = lines.flatMap((line, index) => {
@@ -246,7 +245,7 @@ const insertKnipWorkspace = (source: string, name: string): KnipInsertion => {
   // need a comma, since it can be the final workspace).
   const successor = packageStarts.find((entry) => entry.key > key);
   if (successor !== undefined) {
-    lines.splice(successor.index, 0, ...block);
+    lines.splice(successor.index, 0, ...block, "    },");
     return { status: "ok", text: lines.join("\n") };
   }
 
@@ -267,7 +266,7 @@ const insertKnipWorkspace = (source: string, name: string): KnipInsertion => {
   lines.splice(
     endIndex + 1,
     0,
-    ...block.slice(0, -1),
+    ...block,
     endLine.trimEnd().endsWith(",") ? "    }," : "    }",
   );
   return { status: "ok", text: lines.join("\n") };

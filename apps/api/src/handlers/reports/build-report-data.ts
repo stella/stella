@@ -20,6 +20,7 @@ import { panic, Result } from "better-result";
 import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { compareByLocale } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
@@ -813,7 +814,7 @@ export const buildReportData = async ({
               columns: { id: true, fieldId: true, content: true },
               limit: JUSTIFICATION_FIELD_ID_BATCH,
             });
-            rows.push(...batchRows);
+            pushEach(rows, batchRows);
           }
           return rows;
         }),

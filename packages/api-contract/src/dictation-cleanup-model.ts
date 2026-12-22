@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
 import {
   countDictationCodePoints,
   DESKTOP_DICTATION_APP_KINDS,
@@ -419,7 +421,7 @@ const consumedBy = (
     ) {
       break;
     }
-    consumed.push(...reached.chunks);
+    pushEach(consumed, reached.chunks);
   }
   return consumed;
 };

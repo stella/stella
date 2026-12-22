@@ -1,5 +1,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
+class MergeGroupParserSyncError extends Error {
+  /** @override */
+  name = "MergeGroupParserSyncError";
+}
+
 // The parser is copied as written: Function.prototype.toString returns the
 // runtime's own rendering, which Bun's transpiler changes.
 const declaration = "export const parseMergeGroupEntries = ";
@@ -9,7 +14,9 @@ const parserSource = readFileSync(
 );
 const parserStart = parserSource.indexOf(declaration);
 if (parserStart === -1)
-  throw new TypeError("Missing the parseMergeGroupEntries export");
+  throw new MergeGroupParserSyncError(
+    "Missing the parseMergeGroupEntries export",
+  );
 const parser = parserSource
   .slice(parserStart + declaration.length)
   .trimEnd()
@@ -26,11 +33,13 @@ const generated = `const parseMergeGroupEntries = ${parser};\n`
 const start = source.indexOf(begin) + begin.length;
 const stop = source.indexOf(end);
 if (start < begin.length || stop < start)
-  throw new TypeError("Missing merge-group parser markers");
+  throw new MergeGroupParserSyncError("Missing merge-group parser markers");
 const output = source.slice(0, start) + generated + source.slice(stop);
 if (process.argv.includes("--check")) {
   if (source !== output)
-    throw new TypeError("Run bun scripts/sync-merge-group-parser.mjs");
+    throw new MergeGroupParserSyncError(
+      "Run bun scripts/sync-merge-group-parser.mjs",
+    );
 } else {
   writeFileSync(path, output);
 }

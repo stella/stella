@@ -9,6 +9,7 @@ import {
   parseEmailCitationHref,
   parseOfficeCitationHref,
 } from "@stll/api-contract";
+import { pushEach } from "@stll/collections";
 import type {
   BlockContent,
   Footnote,
@@ -326,11 +327,11 @@ const transformParagraph = (
   const content: ParagraphContent[] = [];
   for (const item of paragraph.content) {
     if (item.type === "hyperlink" && !isTrustedSourceParagraph) {
-      content.push(...transformHyperlink(item, context));
+      pushEach(content, transformHyperlink(item, context));
       continue;
     }
     if (item.type === "run" && !isTrustedSourceParagraph) {
-      content.push(...transformSearchSummaryCitationMarkers(item, context));
+      pushEach(content, transformSearchSummaryCitationMarkers(item, context));
       continue;
     }
     content.push(item);
@@ -485,7 +486,7 @@ export const styleDocumentCitationsWithCounts = (
   const footnotes: Footnote[] = [];
   const existingFootnotes = document.package.footnotes;
   if (existingFootnotes !== undefined) {
-    footnotes.push(...existingFootnotes);
+    pushEach(footnotes, existingFootnotes);
   }
   const context: CitationTransformContext = {
     footnoteByTarget: new Map(),

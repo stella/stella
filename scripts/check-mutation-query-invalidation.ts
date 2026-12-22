@@ -5,6 +5,7 @@ import { visitorKeys } from "oxc-parser";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
 import {
   type ArrowFunctionExpression,
@@ -1519,7 +1520,7 @@ const mutationOptionsShape = ({
       if (!spread) {
         return undefined;
       }
-      properties.push(...spread.properties);
+      pushEach(properties, spread.properties);
       continue;
     }
     if (isPropertyAssignment(property) || isShorthandMember(property)) {
@@ -3311,8 +3312,11 @@ export const inspectMutationQueryInvalidation = (
     contracts: contractNames,
     find,
   });
-  findings.push(...collectReaderFindings(readerStates));
-  findings.push(...invalidReaderHelperFindings(indexed, names, contractNames));
+  pushEach(findings, collectReaderFindings(readerStates));
+  pushEach(
+    findings,
+    invalidReaderHelperFindings(indexed, names, contractNames),
+  );
   return findings.toSorted((left, right) => compareCodeUnit(left.id, right.id));
 };
 

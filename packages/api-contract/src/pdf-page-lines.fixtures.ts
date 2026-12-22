@@ -3,6 +3,8 @@
  * text placed on a page, for tests of what reads that shape.
  */
 
+import { maxOf, minOf, pushEach } from "@stll/collections";
+
 import type { ExtractedPdfChar, ExtractedPdfPageText } from "./pdf-page-lines";
 
 // Glyphs as LibPDF extracts them from a simple font: a letter advances half
@@ -65,8 +67,8 @@ const turnedGlyphsOf = ({
     }));
     const xs = corners.map((corner) => corner.x);
     const ys = corners.map((corner) => corner.y);
-    const left = Math.min(...xs);
-    const bottom = Math.min(...ys);
+    const left = minOf(xs);
+    const bottom = minOf(ys);
     const glyph = {
       char,
       baseline: baseline + pen * sin,
@@ -74,8 +76,8 @@ const turnedGlyphsOf = ({
       bbox: {
         x: left,
         y: bottom,
-        width: Math.max(...xs) - left,
-        height: Math.max(...ys) - bottom,
+        width: maxOf(xs) - left,
+        height: maxOf(ys) - bottom,
       },
     };
     pen += width;
@@ -112,8 +114,7 @@ type Run = {
   rightToLeft: boolean;
 };
 
-const leftOf = ({ glyphs }: Run) =>
-  Math.min(...glyphs.map(({ bbox }) => bbox.x));
+const leftOf = ({ glyphs }: Run) => minOf(glyphs.map(({ bbox }) => bbox.x));
 
 /**
  * One LibPDF line from runs on (nearly) one baseline: by position, or right
@@ -143,7 +144,7 @@ const libpdfLine = (runs: readonly Run[]): ExtractedPdfChar[] => {
         });
       }
     }
-    chars.push(...glyphs);
+    pushEach(chars, glyphs);
   }
   return chars;
 };

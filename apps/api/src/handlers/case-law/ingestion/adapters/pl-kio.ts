@@ -1,23 +1,3 @@
-// parser-output-unchanged: [pl-kio] a failed source total keeps the refusal behind it; no decision it builds changes.
-// parser-output-unchanged: [pl-kio] Court and docket checks use the same functions from their new module.
-// parser-output-unchanged: [pl-kio] the court byte budget reads the language identity pl-kio declares (ECLI or docket, as before); parsed output is unchanged.
-// parser-output-unchanged: [pl-kio] extracted pl-kio response budget modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: The attachment check retains original recorded ruling HTML and classifies stand-in responses separately.
-// parser-output-unchanged: classify missing page structure and invalid counts without changing accepted publisher records.
-// parser-output-unchanged: [pl-kio] Attachment validation supplies the same bounded DOM to the ruling parser.
-// parser-output-unchanged: [pl-kio] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
-// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
-// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
-// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
-// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
-// parser-output-unchanged: Map and own-property refactor preserves identical runtime output
-// parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
-// parser-output-unchanged: Reconciliation exposes the existing listing total for the census; decision parsing and listed identities are unchanged.
-// parser-output-unchanged: imports ingestion bindings directly from their existing owner.
-// parser-output-unchanged: shared warning projection changes error telemetry only; parsed decisions are unchanged.
-// parser-output-unchanged: typed publisher reads classify HTTP and body failures without changing parsed decision output.
 import { panic, Result } from "better-result";
 import { Buffer } from "node:buffer";
 
@@ -108,6 +88,28 @@ import {
   legacyQuarantineHtmlText,
   visibleHtmlText,
 } from "@stll/case-law-parsers/shared-inlines";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+// parser-output-unchanged: [pl-kio] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: [pl-kio] Court and docket checks use the same functions from their new module.
+// parser-output-unchanged: [pl-kio] the court byte budget reads the language identity pl-kio declares (ECLI or docket, as before); parsed output is unchanged.
+// parser-output-unchanged: [pl-kio] extracted pl-kio response budget modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: The attachment check retains original recorded ruling HTML and classifies stand-in responses separately.
+// parser-output-unchanged: classify missing page structure and invalid counts without changing accepted publisher records.
+// parser-output-unchanged: [pl-kio] Attachment validation supplies the same bounded DOM to the ruling parser.
+// parser-output-unchanged: [pl-kio] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
+// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
+// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
+// parser-output-unchanged: Map and own-property refactor preserves identical runtime output
+// parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
+// parser-output-unchanged: Reconciliation exposes the existing listing total for the census; decision parsing and listed identities are unchanged.
+// parser-output-unchanged: imports ingestion bindings directly from their existing owner.
+// parser-output-unchanged: shared warning projection changes error telemetry only; parsed decisions are unchanged.
+// parser-output-unchanged: typed publisher reads classify HTTP and body failures without changing parsed decision output.
+import { pushEach } from "@stll/collections";
 import { BodyByteLimitError } from "@stll/fetch/body-reader";
 import type * as cheerio from "@stll/html";
 import type { AnyNode } from "@stll/html/nodes";
@@ -631,8 +633,9 @@ const inspectPlKioDetail = (
       // Recorded even when empty, so the inventory sees the label.
       fields.set(label, "");
       container.find("li").each((__, item) => {
-        cases.push(
-          ...plKioCaseOf(
+        pushEach(
+          cases,
+          plKioCaseOf(
             visibleHtmlText($(item)),
             label === "Sygnatura akt / Sygnatura KIO / Sposób rozstrzygnięcia",
           ),

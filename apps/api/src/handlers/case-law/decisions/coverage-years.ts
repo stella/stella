@@ -1,5 +1,5 @@
 import type { SQL } from "drizzle-orm";
-import { and, eq, inArray, not, or, sql } from "drizzle-orm";
+import { and, eq, inArray, not, sql } from "drizzle-orm";
 
 import {
   ADAPTER_KEYS,
@@ -10,6 +10,7 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { Temporal } from "@stll/time";
 
+import { anyOf } from "@/api/db/predicates";
 import { caseLawCoverageSlices } from "@/api/db/schema";
 import { readPublicationCoverageRows } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -440,7 +441,7 @@ export const readCaseLawCoverageYearsQuery = async (
           inArray(caseLawCoverageSlices.sourceId, reconciledSourceIds),
           undatedSlices.length === 0
             ? undefined
-            : not(or(...undatedSlices) ?? sql`false`),
+            : not(anyOf(undatedSlices) ?? sql`false`),
         ),
       )
       .groupBy(caseLawCoverageSlices.sourceId, sliceYear)

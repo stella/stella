@@ -52,6 +52,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import { isPathInside, repoRelativePath } from "@stll/portable-path";
 
 import { matchesRootInput } from "./check-test-input-coverage.ts";
@@ -1209,7 +1210,7 @@ export const checkDesktopRustInputs = (
     }
   }
 
-  errors.push(...checkDesktopRustWorkflow(root, planner));
+  pushEach(errors, checkDesktopRustWorkflow(root, planner));
   return errors;
 };
 

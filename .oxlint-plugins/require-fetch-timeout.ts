@@ -172,28 +172,18 @@ const getBindingIdentifierNames = (node: unknown): string[] => {
   ) {
     return [];
   }
-  const names: string[] = [];
-  for (const property of unwrapped.properties) {
+  return unwrapped.properties.flatMap((property: unknown) => {
+    if (typeof property !== "object" || property === null) {
+      return [];
+    }
     const propertyType = getNodeType(property);
-    if (
-      propertyType === "RestElement" &&
-      typeof property === "object" &&
-      property !== null &&
-      "argument" in property
-    ) {
-      names.push(...getBindingIdentifierNames(property.argument));
-      continue;
+    if (propertyType === "RestElement" && "argument" in property) {
+      return getBindingIdentifierNames(property.argument);
     }
-    if (
-      propertyType === "Property" &&
-      typeof property === "object" &&
-      property !== null &&
-      "value" in property
-    ) {
-      names.push(...getBindingIdentifierNames(property.value));
-    }
-  }
-  return names;
+    return propertyType === "Property" && "value" in property
+      ? getBindingIdentifierNames(property.value)
+      : [];
+  });
 };
 
 const getNodeInit = (node: unknown): unknown => {

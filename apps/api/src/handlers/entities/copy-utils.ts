@@ -2,6 +2,7 @@ import { panic, Result, TaggedError } from "better-result";
 import { deepEquals } from "bun";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import {
@@ -468,7 +469,7 @@ const stageAndCopyFiles = async ({
   };
   const prepared: Awaited<ReturnType<typeof prepareFile>>[] = [];
   for (const itemBatch of chunkItems(mappings, FILE_COPY_CONCURRENCY)) {
-    prepared.push(...(await Promise.all(itemBatch.map(prepareFile))));
+    pushEach(prepared, await Promise.all(itemBatch.map(prepareFile)));
   }
   const inputs = Result.all(prepared);
   if (Result.isError(inputs)) {

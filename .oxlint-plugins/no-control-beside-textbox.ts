@@ -259,9 +259,13 @@ const classNameTokens = (element: AstNode, context: ScopeContext): string[] => {
     for (const node of everyNode(root)) {
       const chunk = templateElementRaw(node);
       if (node.type === "Literal" && typeof node.value === "string") {
-        tokens.push(...wholeClassTokens(node.value));
+        for (const item of wholeClassTokens(node.value)) {
+          tokens.push(item);
+        }
       } else if (chunk !== null) {
-        tokens.push(...wholeClassTokens(chunk));
+        for (const item of wholeClassTokens(chunk)) {
+          tokens.push(item);
+        }
       } else if (isIdentifierReference(node)) {
         const variable = resolveVariable(context, node);
         const initializer =

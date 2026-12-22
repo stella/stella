@@ -30,6 +30,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { parseSync } from "oxc-parser";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 const SCRIPTS_DIR = import.meta.dir;
@@ -363,7 +364,7 @@ const collectHandlerFiles = (dir: string): string[] => {
     const stat = statSync(full);
     if (stat.isDirectory()) {
       if (name !== "tests") {
-        files.push(...collectHandlerFiles(full));
+        pushEach(files, collectHandlerFiles(full));
       }
       continue;
     }
@@ -656,7 +657,7 @@ const multiSafeDbHotspots = (
   const rows: MultiSafeDbHotspot[] = [];
   for (const absPath of handlerFiles) {
     const relPath = repoRelativePath(REPO_ROOT, absPath);
-    rows.push(...scanFileMultiSafeDb(absPath, relPath));
+    pushEach(rows, scanFileMultiSafeDb(absPath, relPath));
   }
   rows.sort(
     (a, b) =>

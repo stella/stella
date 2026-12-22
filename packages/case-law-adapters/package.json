@@ -260,6 +260,7 @@
     "@stll/api-contract": "workspace:*",
     "@stll/case-law-ingestion-core": "workspace:*",
     "@stll/case-law-parsers": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/concurrency": "workspace:*",
     "@stll/errors": "workspace:*",
     "@stll/fetch": "workspace:*",

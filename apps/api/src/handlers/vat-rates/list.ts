@@ -1,10 +1,11 @@
 import { panic, Result } from "better-result";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { desc, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import { numberFromString } from "@stll/api-contract/http-input";
 
+import { allOf } from "@/api/db/predicates";
 import { vatRates } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -128,7 +129,7 @@ export default createSafeRootHandler(
             createdAtCursor: cursorCodec.cursorValue.as("created_at_cursor"),
           })
           .from(vatRates)
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(desc(vatRates.createdAt), desc(vatRates.id))
           .limit(limit + 1),
       ),

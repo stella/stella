@@ -1,18 +1,3 @@
-// parser-output-unchanged: [pl-uodo] a failed source total keeps the refusal behind it; no decision it builds changes.
-// parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
-// parser-output-unchanged: [pl-uodo] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
-// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
-// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
-// parser-output-unchanged: Map and narrow-union lookup refactor preserves identical runtime output
-// parser-output-unchanged: source-fields-pl: Additional publisher categories and inventory targets leave existing parsed decisions unchanged.
-// parser-output-unchanged: source-exclusion-contract: Publisher schemas, raw retention and coverage checks do not change parsed decision projections.
-// parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
-// parser-output-unchanged: imports ingestion bindings directly from their existing owner.
-// parser-output-unchanged: This change only redacts query parameters from error output and does not change parser output.
-// parser-output-unchanged: fetch-stage telemetry and document-stage metadata only; parser decision fields are unchanged.
-// parser-output-unchanged: Reconciliation revision projections classify listing inputs without changing parsed decision output.
 import { panic, Result } from "better-result";
 
 import { polishAdministrativeDocketOf } from "@stll/api-contract/decision-docket-grammar";
@@ -66,6 +51,23 @@ import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import { parsePlUodoDecisionXml } from "@stll/case-law-parsers/pl-uodo";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+// parser-output-unchanged: [pl-uodo] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
+// parser-output-unchanged: [pl-uodo] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
+// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: Map and narrow-union lookup refactor preserves identical runtime output
+// parser-output-unchanged: source-fields-pl: Additional publisher categories and inventory targets leave existing parsed decisions unchanged.
+// parser-output-unchanged: source-exclusion-contract: Publisher schemas, raw retention and coverage checks do not change parsed decision projections.
+// parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
+// parser-output-unchanged: imports ingestion bindings directly from their existing owner.
+// parser-output-unchanged: This change only redacts query parameters from error output and does not change parser output.
+// parser-output-unchanged: fetch-stage telemetry and document-stage metadata only; parser decision fields are unchanged.
+// parser-output-unchanged: Reconciliation revision projections classify listing inputs without changing parsed decision output.
+import { pushEach } from "@stll/collections";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { decodeUtf8 } from "@stll/mojibake/declared-charset";
@@ -2505,7 +2507,7 @@ const plUodoFetchPage = async (
       return listed;
     }
     url = listed.value.url;
-    listing.push(...listed.value.rows);
+    pushEach(listing, listed.value.rows);
     if (listing.length >= CRAWL_PAGE_SIZE) {
       break;
     }

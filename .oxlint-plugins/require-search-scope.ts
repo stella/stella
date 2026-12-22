@@ -2510,7 +2510,9 @@ export default {
               if (spreadElements === null) {
                 return null;
               }
-              elements.push(...spreadElements);
+              for (const item of spreadElements) {
+                elements.push(item);
+              }
               continue;
             }
             elements.push(element);
@@ -2776,7 +2778,9 @@ export default {
                   localHelper.parameterBindings,
                 );
                 if (helperPaths !== null) {
-                  paths.push(...helperPaths);
+                  for (const item of helperPaths) {
+                    paths.push(item);
+                  }
                 }
               }
               if (hasEligibleHelper) {

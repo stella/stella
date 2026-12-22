@@ -21,6 +21,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { compareCodeUnit } from "@stll/collation";
+import { maxOf } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 import {
   type CallExpression,
@@ -732,10 +733,10 @@ export const renderSchemaIndex = (
       where: `${sourceName}:${String(column.line)}`,
       summary: column.summary,
     }));
-    const leftWidth = Math.max(...rows.map((row) => row.left.length), 0);
-    const typeWidth = Math.max(...rows.map((row) => row.type.length), 0);
-    const flagsWidth = Math.max(...rows.map((row) => row.flags.length), 0);
-    const whereWidth = Math.max(...rows.map((row) => row.where.length), 0);
+    const leftWidth = maxOf([...rows.map((row) => row.left.length), 0]);
+    const typeWidth = maxOf([...rows.map((row) => row.type.length), 0]);
+    const flagsWidth = maxOf([...rows.map((row) => row.flags.length), 0]);
+    const whereWidth = maxOf([...rows.map((row) => row.where.length), 0]);
     const lines = rows.map((row) =>
       [
         pad(row.left, leftWidth),

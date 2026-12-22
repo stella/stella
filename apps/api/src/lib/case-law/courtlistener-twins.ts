@@ -1,3 +1,4 @@
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 /**
  * Twin decisions in a CourtListener edition: one decision published under
  * two or three clusters (typically a Harvard copy beside a resource.org or
@@ -44,6 +45,7 @@
 import { panic } from "better-result";
 
 import { compareCodeUnit } from "@stll/collation";
+import { maxOf, pushEach } from "@stll/collections";
 import {
   APPARATUS_ROLES,
   type DocumentAst,
@@ -1554,7 +1556,7 @@ const compareClusterIds = (left: string, right: string): number =>
  * the lowest cluster id, so the choice never depends on input order.
  */
 const canonicalOf = (members: readonly TwinClusterInput[]): string => {
-  const largest = Math.max(...members.map(({ text }) => textSize(text)));
+  const largest = maxOf(members.map(({ text }) => textSize(text)));
   const close = members.filter(
     ({ text }) =>
       textSize(text) >=
@@ -1731,10 +1733,10 @@ const docketClassesOf = (members: readonly BlockMember[]): DocketClass[] => {
       const docket = docketOf(first);
       const key = docket?.key ?? "";
       const one = classes.get(key) ?? { clusterIds: [], docket };
-      one.clusterIds.push(
+      pushEach(one.clusterIds, [
         first.clusterId,
         ...others.map(({ clusterId }) => clusterId),
-      );
+      ]);
       classes.set(key, one);
     }
   }

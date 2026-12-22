@@ -43,6 +43,7 @@ import {
   statedDecisionKindBefore,
 } from "@stll/api-contract/decision-stated-kind";
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { pushEach } from "@stll/collections";
 import { stripCitationPrefix } from "@stll/legal-ast/citation-prefix";
 
 import type { DecisionIdentityRow } from "@/api/handlers/case-law/decisions/lookup-by-identity";
@@ -276,10 +277,10 @@ const combineCitedDecisionAnswers = (
       case "candidates":
         offered = true;
         truncated ||= answer.reason === "candidate_limit";
-        found.push(...answer.candidates);
+        pushEach(found, answer.candidates);
         break;
       case "other_kind":
-        held.push(...answer.held);
+        pushEach(held, answer.held);
         break;
       default:
         answer satisfies never;

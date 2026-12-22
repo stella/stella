@@ -21,12 +21,12 @@
 +pub use pages::{Metadata, get_metadata, set_metadata};
 --- a/crates/ops/src/edit/ops.rs
 +++ b/crates/ops/src/edit/ops.rs
-@@ -207,2 +206,0 @@
+@@ -210,2 +209,0 @@
 -    /// Convert pages (vectors, text colors, images, optional markup) to true greyscale.
 -    Greyscale { pages: Option<Vec<usize>>, include_markup: bool },
-@@ -296 +293,0 @@
+@@ -299 +296,0 @@
 -            Op::Greyscale { .. } => Some("converting pages to greyscale"),
-@@ -334,22 +331 @@
+@@ -337,22 +334 @@
 -            Op::SetPages { picks, options } => {
 -                if picks.is_empty() {
 -                    return Err(reader_core::Error::new(reader_core::ErrorKind::InvalidArgument, "no pages selected"));
@@ -50,9 +50,9 @@
 -                Ok(OpResult::None)
 -            }
 +            Op::SetPages { picks, options } => set_pages(d, picks, options).map(|_| OpResult::None),
-@@ -387 +362,0 @@
+@@ -390 +365,0 @@
 -            Op::Greyscale { pages, include_markup } => super::greyscale::convert_to_greyscale(d, pages.as_deref(), *include_markup).map(|(_, p)| OpResult::Count(p)),
-@@ -464,0 +440,24 @@
+@@ -468,0 +444,24 @@
 +
 +// Make the page operation available without linking every other editor.
 +pub fn set_pages(d: &mut EditDoc, picks: &Vec<Pick>, options: &AssembleOptions) -> reader_core::Result<()> {
@@ -98,12 +98,12 @@
 +pub fn add_text_layer(d: &mut EditDoc, page: usize, words: &[LayerWord]) -> Result<()> {
 --- a/crates/ops/src/edit/annots.rs
 +++ b/crates/ops/src/edit/annots.rs
-@@ -822,0 +823,3 @@
+@@ -966,0 +967,3 @@
 +        #[cfg(target_arch = "wasm32")]
 +        Shape::FreeText { .. } => return Err(invalid("text boxes unavailable")),
 +        #[cfg(not(target_arch = "wasm32"))]
-@@ -1327,0 +1331 @@
+@@ -1487,0 +1491 @@
 +        #[cfg(not(target_arch = "wasm32"))]
-@@ -1344 +1348 @@
+@@ -1510 +1514 @@
 -    let fallbacks = set.fonts(d);
 +    let fallbacks = if cfg!(target_arch = "wasm32") { Vec::new() } else { set.fonts(d) };

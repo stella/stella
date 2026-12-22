@@ -32,7 +32,7 @@ on:
       - apps/desktop/src-tauri/src/desktop_runner/**
       - apps/desktop/src-tauri/src/harness_sidecar/**
       - apps/desktop/src-tauri/src/runner_protocol.rs
-      - packages/api-contract/src/chat-run-target.ts
+      - packages/api-contract/src/chat-run-target*.ts
       - packages/api-contract/src/chat-local-run*.ts
       - packages/api-contract/src/desktop-runner*.ts
       - apps/api/src/handlers/chat/local-run*.ts

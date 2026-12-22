@@ -1,3 +1,4 @@
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 /**
  * Find a passage an answer quotes from a matter document, in the document's
  * extracted text on the server or in one PDF page's text in the viewer. Both
@@ -10,6 +11,7 @@
  * included, must be the document's: a quote that differs is a misquote.
  */
 
+import { pushEach } from "@stll/collections";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import { quotePieces } from "./answer-quote";
@@ -89,8 +91,14 @@ const foldPassageText = (
     joined += composed;
     // One entry per UTF-16 unit, as `indexOf` counts them.
     const units = { length: composed.length };
-    start.push(...Array.from(units, () => first));
-    end.push(...Array.from(units, () => last + 1));
+    pushEach(
+      start,
+      Array.from(units, () => first),
+    );
+    pushEach(
+      end,
+      Array.from(units, () => last + 1),
+    );
   }
   return { folded: joined, start, end };
 };

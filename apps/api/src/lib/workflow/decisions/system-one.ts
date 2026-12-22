@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
 import { DECISION_MODEL_CATALOG } from "@stll/ai-catalog";
+import { maxOf } from "@stll/collections";
 /**
  * TypeSafe System One transport.
  *
@@ -279,7 +280,7 @@ export const bindAnswer = ({
     );
   }
   const chosenProbability = answer.probabilities[answer.choice];
-  const highestProbability = Math.max(...Object.values(answer.probabilities));
+  const highestProbability = maxOf(Object.values(answer.probabilities));
   if (
     chosenProbability === undefined ||
     chosenProbability + SYSTEM_ONE_PROBABILITY_TOLERANCE < highestProbability

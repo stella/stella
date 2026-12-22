@@ -1,3 +1,5 @@
+import { pushEach } from "@stll/collections";
+
 import type {
   api,
   AskManual,
@@ -139,7 +141,7 @@ export const positionReferencePassages = (
       position.mode === "graded" &&
       position.standard.source === "reference"
     ) {
-      passages.push(...position.standard.passages);
+      pushEach(passages, position.standard.passages);
     }
   }
   return passages;

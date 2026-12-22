@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { API } from "tsrs/async";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import {
@@ -136,9 +137,9 @@ export const validateApiTypecheckProjects = async (
     )
     .map((file) => path.join(apiDir, file))
     .toSorted();
-  issues.push(...typecheckOwnershipIssues(sources, memberships));
+  pushEach(issues, typecheckOwnershipIssues(sources, memberships));
   if (existsSync(path.join(apiDir, "tsconfig.declarations.json"))) {
-    issues.push(...(await apiTestPartitionIssues(rootDir)));
+    pushEach(issues, await apiTestPartitionIssues(rootDir));
   }
   return issues;
 };

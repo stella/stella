@@ -9,6 +9,7 @@ import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { maxOf, minOf, pushEach } from "@stll/collections";
 
 import type {
   DocxBlock,
@@ -586,14 +587,12 @@ const readOutline = (outline: readonly StyleFacts[]): OutlineRoles => {
     (words || NAME.heading.test(name) || !NAME.paragraph.test(name));
   const clauses = headsArticles ? counted.slice(1) : counted;
   if (headsArticles) {
-    roles.articleHeading = target(
-      first,
-      words || NAME.heading.test(name)
-        ? CONFIDENCE.nameAndLevel
-        : CONFIDENCE.level,
-      ...(NAME.heading.test(name) ? (["styleName"] as const) : []),
-      "listLevel",
-    );
+    const headingByName = NAME.heading.test(name);
+    const confidence =
+      words || headingByName ? CONFIDENCE.nameAndLevel : CONFIDENCE.level;
+    roles.articleHeading = headingByName
+      ? target(first, confidence, "styleName", "listLevel")
+      : target(first, confidence, "listLevel");
   }
   const [first1, first2, first3] = clauseChain(
     clauses,
@@ -1221,7 +1220,7 @@ const inferRegions = ({
         contentsCaption = { blockId: caption.id, text: caption.text.trim() };
       }
       const endsInHeading = to > from && endsInNextHeading(topLevel[to], roles);
-      contents.push(...order.slice(from, endsInHeading ? to : to + 1));
+      pushEach(contents, order.slice(from, endsInHeading ? to : to + 1));
       contentsStyles = collectedStyles(contentsField.instruction, styles);
       const headings = CONTENTS_HEADINGS.exec(contentsField.instruction ?? "");
       if (headings !== null) {
@@ -1620,10 +1619,10 @@ const bodySectionOf = (
   const bodySection = blocks.find(({ styleId }) =>
     bodyStyles.has(styleId ?? ""),
   )?.sectionIndex;
-  const lastSection = Math.max(
+  const lastSection = maxOf([
     0,
     ...blocks.map(({ sectionIndex }) => sectionIndex),
-  );
+  ]);
   return bodySection !== undefined && bodySection < lastSection
     ? { bodySection, lastSection }
     : null;
@@ -1799,7 +1798,7 @@ export const inferTemplateProfile = (
         : [],
     ),
   );
-  const deepest = Math.max(-1, ...boundLevels);
+  const deepest = maxOf([-1, ...boundLevels]);
   const outlineList = inspection.numbering.abstractNums.find(
     ({ abstractNumId }) => abstractNumId === outlineLevel?.abstractNumId,
   );
@@ -1882,7 +1881,7 @@ export const inferTemplateProfile = (
     // A template without sample text shows no role in use, and one whose
     // body runs in columns is not filled by column yet.
     confidence:
-      Math.min(...structural) *
+      minOf(structural) *
       (columnTable ? UNCERTAIN_SHARE : 1) *
       (numberedSamples ? 1 : UNCERTAIN_SHARE),
   };
@@ -2116,9 +2115,10 @@ export const validateTemplateProfile = (
     levelUsers.set(key, role);
   }
 
-  issues.push(...unknownLevelIssues(profile, inspection, abstractByNum));
-  issues.push(
-    ...annexRoleIssues(profile, inspection, {
+  pushEach(issues, unknownLevelIssues(profile, inspection, abstractByNum));
+  pushEach(
+    issues,
+    annexRoleIssues(profile, inspection, {
       styles: new Set(facts.keys()),
       abstractByNum,
     }),
@@ -2142,11 +2142,12 @@ export const validateTemplateProfile = (
       issues.push({ severity: "error", code: "unknownBlock", blockId });
     }
   }
-  issues.push(...headerFieldIssues(profile, nestedOf));
+  pushEach(issues, headerFieldIssues(profile, nestedOf));
   // Every region that keeps template blocks, in the order they are placed:
   // the front blocks, then the contents.
-  issues.push(
-    ...fieldsKeptInPart(profile, inspection, {
+  pushEach(
+    issues,
+    fieldsKeptInPart(profile, inspection, {
       order,
       emitted: [...keepBefore, ...contents],
     }),

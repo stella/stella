@@ -452,6 +452,45 @@ test("SDK-resolved MCP tools retain server ownership behind approval, including 
   }
 });
 
+test("a continued answer retains stored thinking when a recovery stream numbers its steps from one", () => {
+  const prior = [
+    { type: "thinking", content: "First", signature: "first-signature" },
+    { type: "thinking", content: "Second" },
+  ] as const;
+  const { processor } = createStreamMessageCapture({
+    initialMessages: [
+      {
+        id: "answer",
+        role: "assistant",
+        parts: prior.map((part) => ({ ...part })),
+      },
+    ],
+    capture: (message) => message,
+  });
+  processor.processChunk({
+    type: EventType.TEXT_MESSAGE_START,
+    messageId: "answer",
+    role: "assistant",
+  });
+  const messageId = "answer-reasoning-1";
+  processor.processChunk({
+    type: EventType.REASONING_MESSAGE_START,
+    messageId,
+    role: "reasoning",
+  });
+  processor.processChunk({
+    type: EventType.REASONING_MESSAGE_CONTENT,
+    messageId,
+    delta: "Third",
+  });
+  processor.processChunk({ type: EventType.REASONING_MESSAGE_END, messageId });
+  const answer = processor.getMessages().find(({ id }) => id === "answer");
+  expect(answer?.parts.filter(({ type }) => type === "thinking")).toEqual([
+    ...prior,
+    { type: "thinking", content: "Third" },
+  ]);
+});
+
 test("a continuation snapshot preserves normalized legacy server ownership", async () => {
   const call = {
     type: "tool-call",

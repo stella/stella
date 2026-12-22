@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_UOHS",
   "key": "cz-uohs",
-  "parserVersion": 35,
+  "parserVersion": 36,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Darkline 1.4 changes positioned text and glyph metrics on some PDF pages. Stored decisions do not index which pages use the affected fonts."
+    "reason": "Darkline 1.5 preserves the standard font for supported glyphs when a page also needs a supplementary font. Changes in glyph widths can affect line grouping. Stored decisions do not index font coverage."
   }
 }

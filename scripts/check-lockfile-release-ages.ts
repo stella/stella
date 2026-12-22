@@ -441,7 +441,9 @@ export const checkLockfileReleaseAges = async ({
       lockfile.baseText === undefined
         ? undefined
         : format.readPins(lockfile.baseText, `${lockfile.path} (base)`);
-    report.errors.push(...head.errors);
+    for (const item of head.errors) {
+      report.errors.push(item);
+    }
     const known = new Set((base?.pins ?? []).map(pinKey));
     const added = head.pins.filter(
       (pin) =>

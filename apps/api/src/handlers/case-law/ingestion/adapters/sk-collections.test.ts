@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 
@@ -8,6 +7,7 @@ import {
   readPublisherCooldown,
 } from "@stll/case-law-adapters/publisher-policy";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { createTestClock } from "@stll/test-kit";
 
 import {
@@ -230,7 +230,7 @@ describe("publisher collection enrichment", () => {
   });
 
   test("reads a numbered collection entry from the printed PDF lines", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "a4" });
     const sentence =
       "The published headnote appears between the title and the decision citation.";
@@ -243,7 +243,7 @@ describe("publisher collection enrichment", () => {
     for (const [index, text] of lines.entries()) {
       page.drawText(text, { x: 30, y: 740 - index * 24, size: 11 });
     }
-    const bytes = await pdf.save();
+    const bytes = pdf.bytes();
     const connector = createSkCollectionConnector({
       status: "enabled",
       request: async ({ url }) =>
@@ -275,9 +275,9 @@ describe("publisher collection enrichment", () => {
   });
 
   test("classifies a PDF without a text layer through the real extractor", async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     pdf.addPage();
-    const bytes = await pdf.save();
+    const bytes = pdf.bytes();
     const connector = createSkCollectionConnector({
       status: "enabled",
       request: async ({ url }) =>

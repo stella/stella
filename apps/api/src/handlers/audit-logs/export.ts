@@ -1,6 +1,7 @@
 import { Result } from "better-result";
-import { and, desc } from "drizzle-orm";
+import { desc } from "drizzle-orm";
 
+import { allOf } from "@/api/db/predicates";
 import { auditLogs } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -70,7 +71,7 @@ const exportAuditLogs = createSafeRootHandler(
           tx
             .select(auditLogExportColumns(readContext))
             .from(auditLogs)
-            .where(and(...conditions))
+            .where(allOf(conditions))
             .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id)),
           LIMITS.exportRowLimit,
         );

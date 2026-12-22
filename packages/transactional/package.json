@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@stll/api-contract": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/country-codes": "workspace:*",
     "@stll/locales": "workspace:*",
     "@stll/png-encode": "workspace:*",

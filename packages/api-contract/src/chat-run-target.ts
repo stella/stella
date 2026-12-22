@@ -1,9 +1,8 @@
 import * as v from "valibot";
 
-import type { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat";
-
 import type { AgentHarness } from "./agent-harness";
 import { apiDateTimeSchema } from "./api-date";
+import { CHAT_LOCAL_RUN_STEER_ROUTE_REFUSALS } from "./chat-run-target-codes";
 import type {
   DesktopRunnerHarnessReport,
   DesktopRunnerLinkedFolder,
@@ -19,6 +18,12 @@ import {
 import { displayNameSchema } from "./display-name";
 import { UNSCANNED_CONTENT_REASONS } from "./file-scan-warnings";
 import { USER_FILE_URL_PREFIX } from "./user-file-url";
+
+export {
+  CHAT_LOCAL_RUN_STEER_REFUSALS,
+  type ChatLocalRunSteerRefusal,
+  CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE,
+} from "./chat-run-target-codes";
 
 /**
  * Where a chat turn runs. `cloud` is stella's own model path and the default;
@@ -408,36 +413,6 @@ export type ChatLocalRunSteerRequest = v.InferOutput<
 >;
 
 /**
- * Why a message was not steered into a turn:
- * - `turn_not_running`: the turn is not running; it waits on the member or
- *   it ended.
- * - `no_run`: the turn has no run on a computer, before its computer took it
- *   or after the run ended.
- * - `harness_cannot_steer`: the turn's agent takes no message mid-turn.
- * - `run_full`: the run holds as many commands as one run may.
- * - `queued_message_changed`: the queued message was edited, sent or
- *   removed since the revision the request names, or that revision is
- *   queued to be sent anonymized (a steer hands the text over as it is, and
- *   a turn on a computer is never anonymized) or carries files (a steer
- *   hands over text alone).
- * - `not_taken`: the agent did not take it; its turn was ending or between
- *   attempts. Only the turn's stream says this, as `refused`.
- */
-const CHAT_LOCAL_RUN_STEER_ROUTE_REFUSALS = [
-  "turn_not_running",
-  "no_run",
-  "harness_cannot_steer",
-  "run_full",
-  "queued_message_changed",
-] as const;
-export const CHAT_LOCAL_RUN_STEER_REFUSALS = [
-  ...CHAT_LOCAL_RUN_STEER_ROUTE_REFUSALS,
-  "not_taken",
-] as const;
-export type ChatLocalRunSteerRefusal =
-  (typeof CHAT_LOCAL_RUN_STEER_REFUSALS)[number];
-
-/**
  * Whether the running turn will be steered: `queued` once the computer was
  * handed the message (the turn's stream then says whether it took it), or
  * `refused` with why, before anything reached the computer.
@@ -452,15 +427,6 @@ export const chatLocalRunSteerOutcomeSchema = v.variant("type", [
 export type ChatLocalRunSteerOutcome = v.InferOutput<
   typeof chatLocalRunSteerOutcomeSchema
 >;
-
-/**
- * The code an anonymized send refused by the member's computer carries: its
- * agent reads their matters as they are, so it never runs anonymized.
- * `@stll/anonymize-chat` owns the code; this is it, bound to the owner's value
- * at compile time, for a client that reads refusals without that package.
- */
-export const CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE =
-  "local_run_anonymized_refusal" satisfies (typeof CHAT_TRANSPORT_ERROR_CODE)["localRunAnonymizedRefusal"];
 
 /**
  * The CUSTOM stream event a turn running on a computer sends while its run
@@ -541,10 +507,42 @@ export type ChatLocalRunContext = v.InferOutput<
  * own estimate measures a different context, its cloud prompt and tools
  * against a cloud model's window, so it never stands in for this.
  */
-export type ChatHarnessContextUsage = {
-  source: "harness";
-  reported: ChatLocalRunContext | null;
-};
+const chatHarnessContextUsageSchema = v.object({
+  source: v.literal("harness"),
+  reported: v.nullable(v.object(chatLocalRunContextSchema.entries)),
+});
+export type ChatHarnessContextUsage = v.InferOutput<
+  typeof chatHarnessContextUsageSchema
+>;
+
+const contextCount = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
+
+/** The five parts sum to the next-send estimate. The cache-stable prefix
+ * contains the prompt and tools. Extra response fields may arrive first on
+ * a newer server, so the reader picks only the fields it understands. */
+const chatContextEstimateSchema = v.object({
+  source: v.literal("estimate"),
+  estimatedTokens: contextCount,
+  triggerTokens: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+  cacheStableTokens: contextCount,
+  summarizedMessageCount: contextCount,
+  breakdown: v.object({
+    promptTokens: contextCount,
+    toolTokens: contextCount,
+    summaryTokens: contextCount,
+    attachmentTokens: contextCount,
+    conversationTokens: contextCount,
+  }),
+});
+export type ChatContextEstimate = v.InferOutput<
+  typeof chatContextEstimateSchema
+>;
+
+export const chatContextUsageSchema = v.variant("source", [
+  chatContextEstimateSchema,
+  chatHarnessContextUsageSchema,
+]);
+export type ChatContextUsage = v.InferOutput<typeof chatContextUsageSchema>;
 
 /**
  * The run-finished metadata key under which a turn that ran on the member's

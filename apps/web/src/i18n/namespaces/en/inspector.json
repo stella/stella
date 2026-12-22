@@ -539,6 +539,7 @@
       "labelPickerEmpty": "No matching label.",
       "labelPickerPlaceholder": "Label",
       "matchCount": "{count, plural, one {# match} other {# matches}} highlighted in this document.",
+      "matchedOrganizationTermsHeading": "Organization terms in this document ({count})",
       "matchedWorkspaceTermsHeading": "Matching workspace terms ({count})",
       "noMatchesInDocument": "None of your workspace terms appear in this document.",
       "noText": "This document has no text to anonymize. If it is a scan, run text recognition on it first.",

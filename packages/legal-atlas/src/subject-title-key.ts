@@ -1,3 +1,4 @@
+import { minOf } from "@stll/collections";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 /** The jurisdictions whose statutes are named by a subject title (`zákon o …`). */
@@ -93,10 +94,10 @@ export const subjectTitleKey = (
   // word (`a o změně`, `v znení`).
   const subject = ` ${read[2] ?? ""}`.replaceAll(/\s+/gu, " ");
   const lower = subject.toLowerCase();
-  const cut = Math.min(
+  const cut = minOf([
     ...vocabulary.ends.map((end) => lower.indexOf(end)).filter((at) => at >= 0),
     subject.length,
-  );
+  ]);
   const words = subject.slice(0, cut).trim();
   if (words.length === 0 || vocabulary.amending.test(words)) {
     return null;

@@ -12,9 +12,14 @@ const SOURCE_EXTENSION = /\.[cm]?[jt]sx?$/u;
 
 // ci-plan imports this before dependency installation, so configuration
 // failures throw without importing packages; the CLI entry reports and exits.
+class ProductionE2eInputError extends Error {
+  /** @override */
+  name = "ProductionE2eInputError";
+}
+
 /** @type {(message: string) => never} */
 const fail = (message) => {
-  throw new Error(message);
+  throw new ProductionE2eInputError(message);
 };
 
 // Read inputs without executing Playwright or installing dependencies: ci-plan
@@ -235,7 +240,9 @@ export const productionWebPackages = (root = REPOSITORY_ROOT) => {
         .filter((target) => target.startsWith("./"))
         .map((target) => path.posix.normalize(target)),
     });
-    pending.push(...runtimeWorkspaceDependencies(manifest));
+    for (const item of runtimeWorkspaceDependencies(manifest)) {
+      pending.push(item);
+    }
   }
   return [...packages.values()]
     .filter(({ directory }) => directory !== WEB_PACKAGE_DIRECTORY)

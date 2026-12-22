@@ -4,6 +4,7 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type { DecisionUndecidedReason } from "@stll/api-contract/ai-decision-provider";
+import { pushEach } from "@stll/collections";
 import {
   classifyFailure,
   type FailureGrade,
@@ -802,7 +803,7 @@ const generateDecisions = async ({
       }
       continue;
     }
-    answers.push(...entries.value.values());
+    pushEach(answers, entries.value.values());
   }
   return Result.ok({
     model: model.modelId,

@@ -14,6 +14,7 @@ import { panic } from "better-result";
 import * as slimdom from "slimdom";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import type { ZipArchive } from "@stll/docx-core/zip";
 import {
   parseBlockTree,
@@ -661,8 +662,9 @@ const collectContainerStructure = ({
 
     const paragraph = paragraphs[i];
     if (paragraph) {
-      warnings.push(
-        ...collectParagraphWarnings({
+      pushEach(
+        warnings,
+        collectParagraphWarnings({
           loops: activeArrays,
           paragraphIndex: authoredIndices[i] ?? i,
           text: paragraphOwnText(paragraph),
@@ -1168,8 +1170,8 @@ const mergeAnalysis = (
     primary.fieldMarkers.set(paragraph, markers);
   }
   mergeClauseSlotScopes(primary.clauseSlotScopes, secondary.clauseSlotScopes);
-  primary.errors.push(...secondary.errors);
-  primary.warnings.push(...secondary.warnings);
+  pushEach(primary.errors, secondary.errors);
+  pushEach(primary.warnings, secondary.warnings);
   for (const [alias, paths] of secondary.loopAliases) {
     for (const path of paths) {
       recordLoopAlias(primary.loopAliases, alias, path);

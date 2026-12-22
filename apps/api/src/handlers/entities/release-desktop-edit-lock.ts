@@ -1,9 +1,10 @@
 import { panic, Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 
+import { allOf } from "@/api/db/predicates";
 import { desktopEditSessions } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -37,7 +38,7 @@ export default createSafeHandler(
       safeDb(async (tx) => {
         const session = await lockDesktopEditSession(
           tx,
-          and(
+          allOf([
             // A browser has no local copy. Its holder must finish through
             // the editor, or let the server recover its last checkpoint.
             eq(desktopEditSessions.onExpiry, "expire"),
@@ -48,7 +49,7 @@ export default createSafeHandler(
               userId: user.id,
               workspaceId,
             }),
-          ),
+          ]),
         );
         if (session) {
           const closed = await transition({

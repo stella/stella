@@ -40,6 +40,7 @@ export type ReviewSuggestionStatus =
  * truth for "what will actually happen" is `pendingOperation`.
  */
 export type ReviewSuggestionPreview =
+  | { type: "unverified"; before: string; after: string }
   | {
       type: "replaceInBlock";
       contextBefore: string;

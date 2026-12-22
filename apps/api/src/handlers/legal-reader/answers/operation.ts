@@ -169,7 +169,25 @@ const regenerateLastReaderAnswer = async ({
 }: RegenerateLastReaderAnswerOptions) => {
   const answerId = answer.id;
   const last = messages.at(-1);
-  if (last?.role !== "assistant") {
+  const deleted =
+    last?.role === "assistant"
+      ? (
+          await tx
+            .delete(legalReaderAnswerMessages)
+            .where(
+              and(
+                eq(legalReaderAnswerMessages.answerId, answerId),
+                eq(legalReaderAnswerMessages.id, last.id),
+              ),
+            )
+            .returning({
+              answerId: legalReaderAnswerMessages.answerId,
+              sequence: legalReaderAnswerMessages.sequence,
+              createdAt: legalReaderAnswerMessages.createdAt,
+            })
+        ).at(0)
+      : undefined;
+  if (!deleted) {
     return abortTransaction(
       new HandlerError({
         status: 409,
@@ -178,14 +196,6 @@ const regenerateLastReaderAnswer = async ({
     );
   }
   const messageId = createSafeId<"legalReaderAnswerMessage">();
-  await tx
-    .delete(legalReaderAnswerMessages)
-    .where(
-      and(
-        eq(legalReaderAnswerMessages.answerId, answerId),
-        eq(legalReaderAnswerMessages.id, last.id),
-      ),
-    );
   const inserted =
     (
       await tx
@@ -193,11 +203,11 @@ const regenerateLastReaderAnswer = async ({
         .values({
           id: messageId,
           answerId,
-          sequence: last.sequence,
+          sequence: deleted.sequence,
           role: "assistant",
           content: "",
           status: "streaming",
-          createdAt: last.createdAt,
+          createdAt: deleted.createdAt,
           updatedAt: now,
         })
         .returning({
@@ -213,7 +223,7 @@ const regenerateLastReaderAnswer = async ({
   await scope.recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.CASE_LAW_READER_ANSWER,
-    resourceId: answerId,
+    resourceId: deleted.answerId,
   });
   return {
     answer,

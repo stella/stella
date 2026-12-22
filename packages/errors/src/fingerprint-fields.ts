@@ -1,5 +1,8 @@
-// parser-output-unchanged: The class prototype constraint accepts an owner-only constructor and keeps fingerprint data unchanged.
 import { Result } from "better-result";
+
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+// parser-output-unchanged: The class prototype constraint accepts an owner-only constructor and keeps fingerprint data unchanged.
+import { maxOf } from "@stll/collections";
 
 import { MAX_EXCEPTION_CAUSE_DEPTH } from "./exception-cause-chain";
 
@@ -57,10 +60,10 @@ const MAX_FINGERPRINT_FIELDS = 16;
 const MAX_PROTOTYPE_DEPTH = 16;
 export const MAX_FINGERPRINT_FIELD_PATH_CHARS =
   MAX_EXCEPTION_CAUSE_DEPTH *
-    (Math.max(
+    (maxOf([
       ...FINGERPRINT_KEYS.map((key) => key.length),
       NESTED_DISCRIMINATOR_KEY.length,
-    ) +
+    ]) +
       1) -
   1;
 

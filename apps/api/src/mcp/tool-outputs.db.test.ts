@@ -6,14 +6,17 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+import { eq } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
+import { entities } from "@/api/db/schema";
 import {
   createMembershipSafeDb,
   createMembershipScopedDb,
 } from "@/api/db/scoped";
 import type { SafeId } from "@/api/lib/branded-types";
+import { toSafeId } from "@/api/lib/branded-types";
 import { TOOL_OUTPUT_CONTRACT_DEGRADED_EVENT } from "@/api/lib/chat/tool-output-degrade";
 import { isRecord } from "@/api/lib/type-guards";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
@@ -546,6 +549,85 @@ const textOf = (result: Awaited<ReturnType<typeof handleMcpToolCall>>) => {
   const item = result.content.at(0);
   return item?.type === "text" ? item.text : "";
 };
+
+test("save_document commits a folder rename and move together, including after a refusal", async () => {
+  const caller = await createOrganization();
+  const createdId = (
+    response: Awaited<ReturnType<typeof handleMcpToolCall>>,
+    key: string,
+  ) => {
+    if (response.isError || !isRecord(response.structuredContent)) {
+      throw new TypeError(textOf(response));
+    }
+    return idAt(response.structuredContent, key);
+  };
+  const matterId = createdId(
+    await handleMcpToolCall({
+      context: await requestContext(caller),
+      toolName: "save_matter",
+      args: { name: "Lease review" },
+    }),
+    "matterId",
+  );
+  const folder = async (name: string, parentId?: string) =>
+    toSafeId<"entity">(
+      createdId(
+        await handleMcpToolCall({
+          context: await requestContext(caller),
+          toolName: "save_document",
+          args: {
+            matter_id: matterId,
+            kind: "folder",
+            name,
+            ...(parentId === undefined ? {} : { parent_id: parentId }),
+          },
+        }),
+        "entityId",
+      ),
+    );
+  const initial = { name: "Drafts", parentId: null };
+  const source = await folder(initial.name);
+  const child = await folder("Attachments", source);
+  const destination = await folder("Archive");
+  const name = "Signed";
+  const move = async (parentId: string, context: AuthorizedMcpRequestContext) =>
+    await handleMcpToolCall({
+      context,
+      toolName: "save_document",
+      args: { document_id: source, name, parent_id: parentId },
+    });
+  const readFolder = async () =>
+    await testDb
+      .select({ name: entities.name, parentId: entities.parentId })
+      .from(entities)
+      .where(eq(entities.id, source));
+
+  const refused = await move(child, await requestContext(caller));
+  expect(refused.isError).toBe(true);
+  expect(textOf(refused)).toContain(
+    "Cannot move a folder into one of its descendants",
+  );
+  expect(await readFolder()).toEqual([initial]);
+
+  // Fail the second mutation after the first has written, whichever runs first.
+  let writes = 0;
+  const interrupted = await move(destination, {
+    ...(await requestContext(caller)),
+    recordAuditEvent: async () => {
+      writes += 1;
+      if (writes === 2) {
+        throw new TypeError("Audit recording interrupted");
+      }
+    },
+  });
+  expect(writes).toBe(2);
+  expect(interrupted.isError).toBe(true);
+  expect(await readFolder()).toEqual([initial]);
+
+  const saved = await move(destination, await requestContext(caller));
+  expect(saved.structuredContent).toEqual({ updated: true });
+  expect(await readFolder()).toEqual([{ name, parentId: destination }]);
+});
 
 describe("every MCP tool's real output passes its output contract", () => {
   test("the coverage map and the steps agree", () => {

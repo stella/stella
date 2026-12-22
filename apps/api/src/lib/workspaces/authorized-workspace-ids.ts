@@ -42,7 +42,10 @@ class AuthorizedWorkspaceIdList extends Array<SafeId<"workspace">> {
   declare readonly [authorizedWorkspaceIdsBrand]: true;
 
   private constructor(ids: readonly SafeId<"workspace">[]) {
-    super(...ids);
+    super();
+    for (const id of ids) {
+      this.push(id);
+    }
     Object.freeze(this);
   }
 

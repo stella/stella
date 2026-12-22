@@ -303,9 +303,12 @@ export default {
                 raw.indexOf(EM_DASH),
                 raw.search(EM_DASH_ENTITY),
               ];
-              const first = Math.min(
-                ...offsets.filter((offset) => offset >= 0),
-              );
+              let first = Infinity;
+              for (const offset of offsets) {
+                if (offset >= 0) {
+                  first = Math.min(first, offset);
+                }
+              }
               const { line, column } = context.sourceCode.getLocFromIndex(
                 node.range[0] + (Number.isFinite(first) ? first : 0),
               );

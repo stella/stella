@@ -1,4 +1,4 @@
-import { PDF, StandardFonts } from "@libpdf/core";
+import { PdfFixture, pdfStream } from "@stll/pdf-engine/test-fixture";
 
 const LETTERS = Buffer.from("abcdefghijklmnopqrstuvwxyz ");
 
@@ -35,19 +35,25 @@ export const largeScannedPdf = async ({
   minBytes: number;
   text: string;
 }): Promise<Uint8Array> => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   const page = pdf.addPage({ width: 612, height: 792 });
-  page.drawImage(pdf.embedJpeg(scannedPageJpeg(minBytes)), {
-    x: 0,
-    y: 0,
-    width: 612,
-    height: 700,
-  });
+  page.drawImage(
+    pdfStream(
+      Buffer.from(scannedPageJpeg(minBytes)).toString("latin1"),
+      "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /DCTDecode",
+    ),
+    {
+      x: 0,
+      y: 0,
+      width: 612,
+      height: 700,
+    },
+  );
   page.drawText(text, {
     x: 72,
     y: 740,
     size: 18,
-    font: StandardFonts.Helvetica,
+    font: "Helvetica",
   });
-  return await pdf.save();
+  return pdf.bytes();
 };

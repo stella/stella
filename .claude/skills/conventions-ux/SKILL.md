@@ -100,7 +100,7 @@ in doubt, simpler is better, or skip it.
 
 ## Icon Semantics
 
-- A skill or saved prompt is `SkillIcon` (the open book) everywhere it
+- A skill or saved prompt is `SkillIcon` (the graduation cap) everywhere it
   appears: menus, composer chip, sent message, landing. [review]
 - `AiActionIcon` (the magic wand) is for AI actions: rewrite, refine,
   redraft, search query refinement, prompt editing, AI rename. Do not

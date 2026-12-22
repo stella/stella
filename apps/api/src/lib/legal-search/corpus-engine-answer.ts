@@ -1,3 +1,5 @@
+import { maxOf } from "@stll/collections";
+
 import { contextStore } from "@/api/lib/async-context/context-stores";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -62,7 +64,7 @@ export const corpusEngineAnswerOf = (response: unknown): CorpusEngineAnswer => {
 
 const largest = (values: readonly (number | null)[]): number | null => {
   const known = values.filter((value) => value !== null);
-  return known.length === 0 ? null : Math.max(...known);
+  return known.length === 0 ? null : maxOf(known);
 };
 
 /**

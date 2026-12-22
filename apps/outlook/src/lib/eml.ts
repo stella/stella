@@ -7,7 +7,6 @@ import type {
 } from "@/types";
 
 const FALLBACK_SENDER = "unknown@sender.invalid";
-const BASE64_CHUNK_SIZE = 0x80_00;
 
 const toMailbox = (address: MailAddress) =>
   address.name
@@ -16,10 +15,8 @@ const toMailbox = (address: MailAddress) =>
 
 const bytesToBase64 = (bytes: Uint8Array): string => {
   let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_SIZE) {
-    binary += String.fromCodePoint(
-      ...bytes.subarray(offset, offset + BASE64_CHUNK_SIZE),
-    );
+  for (const byte of bytes) {
+    binary += String.fromCodePoint(byte);
   }
   return btoa(binary);
 };

@@ -11,6 +11,7 @@ import {
   CHAT_STEP_CALL_ANSWERED,
   readChatStepLedger,
 } from "@stll/api-contract/chat-step-ledger";
+import { maxOf } from "@stll/collections";
 import { printError } from "@stll/errors";
 /**
  * Chat orientation benchmark: can a (weak) model complete simple workspace
@@ -1197,7 +1198,7 @@ const printTable = (
   rows: readonly (readonly string[])[],
 ): void => {
   const widths = header.map((title, column) =>
-    Math.max(title.length, ...rows.map((row) => row[column]?.length ?? 0)),
+    maxOf([title.length, ...rows.map((row) => row[column]?.length ?? 0)]),
   );
   const formatRow = (row: readonly string[]): string =>
     row

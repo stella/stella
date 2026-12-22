@@ -1,9 +1,8 @@
-import { PDF } from "@libpdf/core";
-import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { readPdfPageAnchorText } from "@stll/api-contract/pdf-mark-placement";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -97,24 +96,46 @@ const columnPageArb = fc
 
 /** A one-page PDF drawing each text in the order given. */
 const pdfOf = async (draws: readonly Draw[]) => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   const page = pdf.addPage({ width: 600, height: 800 });
   for (const { text, x, y, angle, size } of draws) {
     page.drawText(text, {
       x,
       y,
       size: size ?? SIZE,
-      ...(angle === undefined ? {} : { rotate: { angle } }),
+      ...(angle === undefined ? {} : { rotate: angle }),
     });
   }
-  return await pdf.save();
+  return pdf.bytes();
 };
 
-// Keep historical anchor fixtures independent of the current reader.
-const pageOne = async (bytes: Uint8Array) => {
-  const extracted =
-    (await PDF.load(bytes)).getPages().at(0)?.extractText() ??
-    panic("the fixture has no first page");
+// Model the stored reader's glyphs directly, independent of the current
+// PDF engine. A rotated glyph's baseline falls outside the upright band.
+const historicalPage = (draws: readonly Draw[]) => {
+  // Extraction orders rows top to bottom, retaining the original drawing
+  // sequence separately on each glyph.
+  let sequenceIndex = 0;
+  const lines = draws
+    .map(({ text, x, y, angle, size = SIZE }) => {
+      const width = size / 2;
+      const bottom = y - size * 0.2;
+      const chars = Array.from(text, (char, index) => ({
+        char,
+        sequenceIndex: sequenceIndex++,
+        baseline: angle ? y + size : y,
+        fontSize: size,
+        bbox: { x: x + index * width, y: bottom, width, height: size },
+      }));
+      return {
+        text,
+        bbox: { x, y: bottom, width: text.length * width, height: size },
+        spans: [{ chars }],
+      };
+    })
+    .toSorted((a, b) => b.bbox.y - a.bbox.y || a.bbox.x - b.bbox.x);
+  return { lines, text: lines.map(({ text }) => text).join("\n") };
+};
+const pageOne = (extracted: ReturnType<typeof historicalPage>) => {
   const { text, boxesByOffset } = readPdfPageAnchorText(extracted);
   return verificationPage({
     text,
@@ -125,10 +146,10 @@ const pageOne = async (bytes: Uint8Array) => {
 };
 
 describe("historical PDF anchor coordinates", () => {
-  test("columns read in order whatever order the PDF draws its text in", async () => {
-    await assertProperty(
+  test("columns read in order whatever order the PDF draws its text in", () => {
+    assertProperty(
       "columns read in order whatever order the PDF draws its text in",
-      fc.asyncProperty(
+      fc.property(
         columnPageArb.chain(({ draws, expected }) =>
           fc.record({
             draws: fc.shuffledSubarray(draws, {
@@ -138,8 +159,8 @@ describe("historical PDF anchor coordinates", () => {
             expected: fc.constant(expected),
           }),
         ),
-        async ({ draws, expected }) => {
-          const page = await pageOne(await pdfOf(draws));
+        ({ draws, expected }) => {
+          const page = pageOne(historicalPage(draws));
           expect(page.text).toBe(expected);
           expect(page.lineBoxes).toHaveLength(draws.length);
         },
@@ -178,9 +199,9 @@ describe("historical PDF anchor coordinates", () => {
       "Late payment bears interest at the rate.",
     ];
 
-    test("columns read in columns, the turned text after them", async () => {
-      const page = await pageOne(
-        await pdfOf([
+    test("columns read in columns, the turned text after them", () => {
+      const page = pageOne(
+        historicalPage([
           ...left.map((text, row) => ({ text, x: MARGIN, y: 700 - row * 12 })),
           ...right.map((text, row) => ({
             text,
@@ -205,8 +226,8 @@ describe("historical PDF anchor coordinates", () => {
       expect(page.lineBoxes).toHaveLength(lines.length);
     });
 
-    test("a page in one column reads exactly as LibPDF reads it", async () => {
-      const bytes = await pdfOf([
+    test("a page in one column reads exactly in the stored order", () => {
+      const extracted = historicalPage([
         ...[...left, ...right].map((text, row) => ({
           text,
           x: MARGIN,
@@ -215,14 +236,12 @@ describe("historical PDF anchor coordinates", () => {
         watermark,
         marginNote,
       ]);
-      const extracted =
-        (await PDF.load(bytes)).getPages().at(0)?.extractText() ??
-        panic("the fixture has no first page");
-      expect((await pageOne(bytes)).text).toBe(extracted.text);
+
+      expect(pageOne(extracted).text).toBe(extracted.text);
     });
   });
 
-  test("a page in one column reads as LibPDF reads it", async () => {
+  test("a page in one column reads in the stored order", () => {
     const draws = [
       { text: "Article 4", x: MARGIN, y: 700 },
       {
@@ -234,16 +253,15 @@ describe("historical PDF anchor coordinates", () => {
       { text: "Prague", x: MARGIN, y: 640 },
       { text: "4 May 2023", x: 480, y: 640 },
     ];
-    const bytes = await pdfOf(draws);
-    const extracted = (await PDF.load(bytes)).getPages().at(0)?.extractText();
-    const page = await pageOne(bytes);
-    expect(page.text).toBe(extracted?.text ?? "");
+    const extracted = historicalPage(draws);
+    const page = pageOne(extracted);
+    expect(page.text).toBe(extracted.text);
     const rounded = (boxes: readonly PdfLineBox[]) =>
       boxes.map(({ x, y, width, height }) =>
         [x, y, width, height].map((value) => value.toFixed(6)),
       );
     expect(rounded(page.lineBoxes)).toEqual(
-      rounded((extracted?.lines ?? []).map(({ bbox }) => bbox)),
+      rounded(extracted.lines.map(({ bbox }) => bbox)),
     );
   });
 });
@@ -269,12 +287,12 @@ test("font recovery follows the book reader's physical pages and column order", 
 });
 
 test("verification pages keep the viewer's UTF-16 text and one box per line", async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf.addPage({ size: "letter" });
   const page = pdf.addPage({ size: "letter" });
   page.drawText("First line", { x: 70, y: 680, size: 12 });
   page.drawText("Second line", { x: 70, y: 640, size: 12 });
-  const bytes = await pdf.save();
+  const bytes = pdf.bytes();
   const pages = (await readVerificationPages(bytes, 10_000)).unwrap();
   const marks = (await readIsolatedMarkPages(bytes, new Set([2]))).unwrap();
   expect(pages).toHaveLength(2);

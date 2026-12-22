@@ -9,6 +9,7 @@ import {
   localDateFromTimestamp,
   millisecondsUntilNextLocalDate,
   parseDateTimeValue,
+  resolveCalendarOpeningDate,
   resolveCalendarViewMonth,
   shiftCalendarDate,
 } from "./date-picker-popover.logic";
@@ -36,6 +37,23 @@ describe("date picker clock", () => {
     expect(millisecondsUntilNextLocalDate(midday)).toBe(
       nextMidnight - midday + 50,
     );
+  });
+
+  test("an empty calendar opens within inclusive bounds and keeps the selected day authoritative", () => {
+    const range = { minDate: "2026-03-31", maxDate: "2026-04-04", value: "" };
+    for (const [today, expected] of [
+      ["2025-12-01", range.minDate],
+      [range.minDate, range.minDate],
+      ["2026-04-01", "2026-04-01"],
+      [range.maxDate, range.maxDate],
+      ["2027-01-01", range.maxDate],
+    ] as const) {
+      expect(resolveCalendarOpeningDate({ ...range, today })).toBe(expected);
+    }
+    const today = "2026-06-01";
+    expect(resolveCalendarOpeningDate({ today, value: "" })).toBe(today);
+    const value = "2026-02-01";
+    expect(resolveCalendarOpeningDate({ ...range, today, value })).toBe(value);
   });
 
   test("follows local midnights after hydration without resetting a manual month", () => {

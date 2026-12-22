@@ -10,6 +10,8 @@ import {
 } from "./billing";
 import { truncateEntityName } from "./entity-options";
 
+export { DESKTOP_DAY_ENTRIES_TOO_MANY_CODE } from "./desktop-time-entries-codes";
+
 export const desktopMatterSchema = v.strictObject({
   id: v.pipe(v.string(), v.maxLength(200)),
   name: v.pipe(v.string(), v.maxLength(1024)),
@@ -295,9 +297,6 @@ export type DesktopCalendarEventsResponse = v.InferOutput<
 /** The most of a member's own entries one work date returns; a day with
  * more is refused rather than read in part. */
 export const DESKTOP_DAY_ENTRIES_LIMIT = 500;
-
-/** The refusal of a work date with more entries than the limit. */
-export const DESKTOP_DAY_ENTRIES_TOO_MANY_CODE = "desktop_day_entries_too_many";
 
 export const desktopDayEntriesQuerySchema = v.strictObject({
   /** The member's local calendar date, as entries record `dateWorked`. */

@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import type { AppliedProvisionVersion } from "@stll/api-contract/provision-applied-version";
+import { pushEach } from "@stll/collections";
 import type { ProvisionReference } from "@stll/legal-ast/provision-reference";
 import { EU_CITATION_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 import { regExpEscape } from "@stll/text-normalize";
@@ -1823,8 +1824,9 @@ const inspectInstrumentProvisionAdditions = (
       nextStart,
     });
     if (paths.length === 0 && instrument.status === "resolved") {
-      results.push(
-        ...legacyInstrumentPaths(instrument, ownLegacy, directAfter),
+      pushEach(
+        results,
+        legacyInstrumentPaths(instrument, ownLegacy, directAfter),
       );
     }
     for (const { span: provisionSpan, reading, legacyCompatible } of paths) {

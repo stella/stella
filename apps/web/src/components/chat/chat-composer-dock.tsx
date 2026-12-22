@@ -17,10 +17,7 @@ import {
   CHAT_COMPOSER_DOCK_END_CLASS,
   CHAT_COMPOSER_DOCK_START_CLASS,
 } from "@/components/chat/chat-composer-dock.pending";
-import {
-  ChatContextMeter,
-  type ChatContextUsage,
-} from "@/components/chat/chat-context-meter";
+import { ChatContextMeter } from "@/components/chat/chat-context-meter";
 import { ChatMockModelBadge } from "@/components/chat/chat-mock-model-badge";
 import {
   chatRunOnTarget,
@@ -31,6 +28,7 @@ import { setChatConsult } from "@/features/chat/chat-consult-store";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { ChatAnonymizedToggle } from "@/features/chat/components/chat-anonymized-toggle";
 import { ChatWebSearchToggle } from "@/features/chat/components/chat-web-search-toggle";
+import type { ValidatedChatContext } from "@/features/chat/queries";
 import { guideAnchor } from "@/features/guides/guide-anchor";
 import { GUIDE_ANCHORS } from "@/features/guides/guide-anchors";
 import {
@@ -76,7 +74,7 @@ type ChatComposerDockProps = ChatComposerDockCommonProps &
         data: {
           webSearchAvailable: boolean;
           webSearchEnabled: boolean;
-          context: ChatContextUsage | null;
+          context: ValidatedChatContext | null;
         };
         onNewThread: (() => void) | null;
         newThreadPrompt?: ChatComposerNewThreadPrompt | undefined;
@@ -97,7 +95,7 @@ type ChatComposerDockRenderState = {
       data: {
         webSearchAvailable: boolean;
         webSearchEnabled: boolean;
-        context: ChatContextUsage | null;
+        context: ValidatedChatContext | null;
       };
     }
 );

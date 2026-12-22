@@ -13,6 +13,7 @@
 import { panic } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { maxOf, minOf, pushEach } from "@stll/collections";
 
 import {
   roleItemId,
@@ -1605,7 +1606,7 @@ const narrowestWidthOf = (context: Context, table: DocxBlock): number => {
   if (cells === undefined) {
     return 0;
   }
-  const columns = Math.max(0, ...cells.map(({ col }) => col + 1));
+  const columns = maxOf([0, ...cells.map(({ col }) => col + 1)]);
   const size = context.profile.roles.body?.size ?? TEXT_SIZE;
   const longest = Array.from({ length: columns }, () => 0);
   const rows = new Map<number, NonNullable<DocxBlock["cells"]>>();
@@ -2471,7 +2472,7 @@ const alignPartyLines = (context: Context, placed: Placed): void => {
   let style: string | null = null;
   const close = (): void => {
     if (run.length >= 2) {
-      const widest = Math.max(...run.map(({ labelEnd }) => labelEnd));
+      const widest = maxOf(run.map(({ labelEnd }) => labelEnd));
       // Lines that hang their first line stop a tab at their hanging
       // indent: where every such indent lies beyond the labels, the shared
       // stop is there, so the other lines' values meet theirs.
@@ -2484,9 +2485,9 @@ const alignPartyLines = (context: Context, placed: Placed): void => {
       // stops all stand beyond its label.
       const hanging =
         hangs.length > 0 &&
-        Math.max(...hangs) - Math.min(...hangs) <= HANGING_SAME &&
-        Math.min(...hangs) >= widest
-          ? Math.min(...hangs)
+        maxOf(hangs) - minOf(hangs) <= HANGING_SAME &&
+        minOf(hangs) >= widest
+          ? minOf(hangs)
           : undefined;
       const clearsLabels = (stop: number): boolean =>
         run.every(
@@ -3174,7 +3175,7 @@ const placeParagraphs = (context: Context): Placed => {
     if (block.kind === "table") {
       lastPlaced = null;
       lead = null;
-      placed.placements.push(...cellPlacementsOf(context, block));
+      pushEach(placed.placements, cellPlacementsOf(context, block));
       continue;
     }
     const leftOut = leftOutOfSource(
@@ -4511,7 +4512,7 @@ const buildBody = (context: Context, placed: Placed, breaks: boolean): Body => {
       outlineLevel: placed.outlineLevels.get(block.id),
     });
     placedCount += paragraph.length;
-    body.push(...paragraph);
+    pushEach(body, paragraph);
   }
   return { body, placedCount, contentsKept };
 };
@@ -5437,7 +5438,7 @@ const markReferences = ({
     claim,
     strippedLength,
   });
-  marks.references.push(...carried.references);
+  pushEach(marks.references, carried.references);
   /** Whether a designator lies in a field the plan carries. */
   const inCarried = (blockId: string, { start, end }: Designator): boolean =>
     carried.spans

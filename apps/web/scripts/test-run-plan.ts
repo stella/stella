@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 import { narrowsTestSelection } from "@stll/scripts/src/chat-matrix-scenarios";
 
@@ -342,7 +343,7 @@ export const planTestRuns = ({
       files.push(normalize(arg));
     } else if (kind === "directory") {
       namedPaths = true;
-      files.push(...testFilesIn(arg).map(normalize));
+      pushEach(files, testFilesIn(arg).map(normalize));
     } else if (looksLikePath(arg)) {
       missingPaths.push(arg);
     } else {

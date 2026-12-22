@@ -26,6 +26,7 @@
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/render-probe"
   },
   "dependencies": {
+    "@stll/collections": "workspace:*",
     "better-result": "catalog:"
   },
   "devDependencies": {

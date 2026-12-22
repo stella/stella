@@ -1,6 +1,10 @@
-import { PDF, rgb } from "@libpdf/core";
-
+import { maxOf, minOf, pushEach } from "@stll/collections";
 import { createDetached } from "@stll/errors";
+import init, { PdfDocument } from "@stll/pdf-engine";
+import engineUrl from "@stll/pdf-engine/darkline.wasm?url";
+import initEditor, { properties } from "@stll/pdf-engine/editor";
+import editorUrl from "@stll/pdf-engine/editor.wasm?url";
+import { PdfFixture, pdfStream } from "@stll/pdf-engine/test-fixture";
 
 import { extractPdfAnonymizationText } from "../../src/lib/anonymize/pdf-anonymization-geometry";
 import { rasterizeAnonymizedPdf } from "../../src/lib/pdf/anonymized-export";
@@ -17,6 +21,7 @@ import type {
   ManualRedactionArea,
   ManualRedactionExport,
 } from "../../src/lib/pdf/manual-redaction.logic";
+import { pageGeometry } from "../../src/lib/pdf/page-geometry.fixture";
 import { extractPDFPageSearchTextsInWorker } from "../../src/lib/pdf/pdf-page-text-worker-client";
 import type { PDFSearchBox } from "../../src/lib/pdf/pdf-search";
 import { toPDFSearchViewportBox } from "../../src/lib/pdf/pdf-search";
@@ -54,22 +59,31 @@ type PagePixelResult = {
   width: number;
 };
 
+const inspectPdf = async (bytes: Uint8Array) => {
+  await Promise.all([
+    init({ module_or_path: engineUrl }),
+    initEditor({ module_or_path: editorUrl }),
+  ]);
+  using pdf = new PdfDocument(bytes);
+  const pages = Array.from({ length: pdf.pageCount }, (_, index) => index);
+  using info = properties(bytes);
+  const { author, title, creator, producer, subject, keywords } = info;
+  return {
+    hasAttachments: pdf.hasEmbeddedFiles,
+    metadata: { author, title, creator, producer, subject, keywords },
+    pageCount: pdf.pageCount,
+    pageRotations: pages.map((index) => pageGeometry(pdf, index).rotation),
+    text: pages
+      .map((index) => pdf.text(index))
+      .join("\n")
+      .trim(),
+  };
+};
+
 type AnonymizedExportCheck = {
-  output: {
-    attachmentCount: number;
-    metadata: ReturnType<PDF["getMetadata"]>;
-    pageCount: number;
-    pageRotations: number[];
-    text: string;
-  };
+  output: Awaited<ReturnType<typeof inspectPdf>>;
   pixels: PagePixelResult[];
-  source: {
-    attachmentCount: number;
-    metadata: ReturnType<PDF["getMetadata"]>;
-    pageCount: number;
-    pageRotations: number[];
-    text: string;
-  };
+  source: Awaited<ReturnType<typeof inspectPdf>>;
 };
 
 type ScreenRect = { left: number; top: number; right: number; bottom: number };
@@ -138,9 +152,7 @@ const readPixel = (
 };
 
 window.runAnonymizedExportCheck = async () => {
-  const source = PDF.create();
-  source.setAuthor(PRIVATE_AUTHOR);
-  source.setTitle(PRIVATE_TITLE);
+  const source = new PdfFixture();
   source.addAttachment(
     "privileged.txt",
     new TextEncoder().encode(PRIVATE_ATTACHMENT),
@@ -154,16 +166,18 @@ window.runAnonymizedExportCheck = async () => {
       size: 14,
     });
     page.drawText("Contact: secret@example.test", { x: 20, y: 60, size: 14 });
+    page.operators("0.1 0.75 0.2 rg");
     page.drawText("PUBLIC", {
       x: 330,
       y: 20,
       size: 8,
-      color: rgb(0.1, 0.75, 0.2),
     });
   }
 
-  const input = await source.save();
-  const parsedSource = await PDF.load(input);
+  const input = source.bytes(
+    `<< /Author (${PRIVATE_AUTHOR}) /Title (${PRIVATE_TITLE}) >>`,
+  );
+  const parsedSource = await inspectPdf(input);
   const extraction = await extractPdfAnonymizationText(input);
   const masks = buildAnonymizedExportMasks({
     extraction,
@@ -176,7 +190,7 @@ window.runAnonymizedExportCheck = async () => {
       manualRedaction: null,
     })
   ).unwrap();
-  const output = await PDF.load(outputBytes);
+  const output = await inspectPdf(outputBytes);
 
   const viewer = await requireViewer();
   const sourceLoadingTask = viewer.createReader()({ data: input.slice() });
@@ -274,33 +288,11 @@ window.runAnonymizedExportCheck = async () => {
     ]);
   }
 
-  return {
-    output: {
-      attachmentCount: output.getAttachments().size,
-      metadata: output.getMetadata(),
-      pageCount: output.getPageCount(),
-      pageRotations: output.getPages().map((page) => page.rotation),
-      text: output
-        .extractText()
-        .map((page) => page.text)
-        .join(""),
-    },
-    pixels,
-    source: {
-      attachmentCount: parsedSource.getAttachments().size,
-      metadata: parsedSource.getMetadata(),
-      pageCount: parsedSource.getPageCount(),
-      pageRotations: parsedSource.getPages().map((page) => page.rotation),
-      text: parsedSource
-        .extractText()
-        .map((page) => page.text)
-        .join("\n"),
-    },
-  };
+  return { output, pixels, source: parsedSource };
 };
 
-const mixedFile = async () => {
-  const pdf = PDF.create();
+const mixedFile = () => {
+  const pdf = new PdfFixture();
   for (const content of ["text", "image", "path", "text", "path"] as const) {
     const page = pdf.addPage({ width: PAGE_WIDTH, height: PAGE_HEIGHT });
     page.drawText("Extractable public text", { x: 20, y: 100, size: 14 });
@@ -315,7 +307,6 @@ const mixedFile = async () => {
         y: 20,
         width: 80,
         height: 20,
-        color: rgb(0, 0, 0),
       });
     } else {
       const canvas = document.createElement("canvas");
@@ -326,16 +317,19 @@ const mixedFile = async () => {
         throw new TypeError("Expected canvas context");
       }
       context.fillText("Sensitive raster text", 5, 20);
-      const png = await (
-        await fetch(canvas.toDataURL("image/png"), {
-          signal: AbortSignal.timeout(10_000),
-        })
-      ).arrayBuffer();
-      const image = pdf.embedPng(new Uint8Array(png));
+      const pixels = context.getImageData(0, 0, 160, 40).data;
+      let grayscale = "";
+      for (let offset = 3; offset < pixels.length; offset += 4) {
+        grayscale += String.fromCodePoint(255 - (pixels[offset] ?? 0));
+      }
+      const image = pdfStream(
+        grayscale,
+        "/Type /XObject /Subtype /Image /Width 160 /Height 40 /ColorSpace /DeviceGray /BitsPerComponent 8",
+      );
       page.drawImage(image, { x: 20, y: 20, width: 160, height: 40 });
     }
   }
-  return Uint8Array.from(await pdf.save()).buffer;
+  return Uint8Array.from(pdf.bytes()).buffer;
 };
 
 const refusedPages = async (buffer: ArrayBuffer) => {
@@ -352,10 +346,10 @@ const refusedPages = async (buffer: ArrayBuffer) => {
 };
 
 window.runUnsupportedExportCheck = async () =>
-  (await refusedPages(await mixedFile())).pageNumbers;
+  (await refusedPages(mixedFile())).pageNumbers;
 
 const checkBlackout = async () => {
-  const buffer = await mixedFile();
+  const buffer = mixedFile();
   const confirmedBlackout = await refusedPages(buffer);
   const extraction = await extractPdfAnonymizationText(buffer);
   const masks = buildAnonymizedExportMasks({
@@ -386,11 +380,11 @@ const checkBlackout = async () => {
     ...options,
     confirmedBlackout: { ...confirmedBlackout, pageNumbers: [1, 3, 5] },
   });
-  const allBlocked = PDF.create();
+  const allBlocked = new PdfFixture();
   allBlocked
     .addPage({ width: PAGE_WIDTH, height: PAGE_HEIGHT })
     .drawRectangle({ x: 1, y: 1, width: 80, height: 20 });
-  const blockedBuffer = Uint8Array.from(await allBlocked.save()).buffer;
+  const blockedBuffer = Uint8Array.from(allBlocked.bytes()).buffer;
   const noPages = await rasterizeAnonymizedPdf({
     buffer: blockedBuffer,
     masks: new Map(),
@@ -403,7 +397,7 @@ const checkBlackout = async () => {
   const WorkerClass = window.Worker;
   window.Worker = new Proxy(WorkerClass, {
     construct(target, args: ConstructorParameters<typeof Worker>) {
-      const worker = new target(...args);
+      const worker = Reflect.construct(target, args);
       worker.postMessage = new Proxy(worker.postMessage.bind(worker), {
         apply(
           post,
@@ -428,7 +422,7 @@ const checkBlackout = async () => {
     window.Worker = WorkerClass;
   });
   const bytes = exported.unwrap();
-  const pdf = await PDF.load(bytes);
+  const pdf = await inspectPdf(bytes);
   const output = viewer.createReader()({ data: bytes.slice() });
   const pages = [];
   try {
@@ -468,10 +462,7 @@ const checkBlackout = async () => {
   return {
     pages,
     paints,
-    text: pdf
-      .extractText()
-      .map(({ text }) => text)
-      .join(""),
+    text: pdf.text,
     changed:
       changed.isErr() && AnonymizedExportPagesChangedError.is(changed.error),
     allRefused:
@@ -482,11 +473,11 @@ const checkBlackout = async () => {
 window.runBlackoutCheck = checkBlackout;
 
 window.runExportLimitCheck = async ({ pageCount, pageSize }) => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   for (let index = 0; index < pageCount; index += 1) {
     pdf.addPage({ width: pageSize, height: pageSize });
   }
-  const bytes = await pdf.save();
+  const bytes = pdf.bytes();
   const result = await rasterizeAnonymizedPdf({
     buffer: Uint8Array.from(bytes).buffer,
     masks: new Map(),
@@ -530,18 +521,18 @@ const unionViewportRect = (
     }
     return rect;
   });
-  const left = Math.min(...rects.map((rect) => rect.left));
-  const top = Math.min(...rects.map((rect) => rect.top));
+  const left = minOf(rects.map((rect) => rect.left));
+  const top = minOf(rects.map((rect) => rect.top));
   return {
     left,
     top,
-    width: Math.max(...rects.map((rect) => rect.left + rect.width)) - left,
-    height: Math.max(...rects.map((rect) => rect.top + rect.height)) - top,
+    width: maxOf(rects.map((rect) => rect.left + rect.width)) - left,
+    height: maxOf(rects.map((rect) => rect.top + rect.height)) - top,
   };
 };
 
-const buildManualRedactionSource = async () => {
-  const source = PDF.create();
+const buildManualRedactionSource = () => {
+  const source = new PdfFixture();
   for (const rotation of [0, 90] as const) {
     const page = source.addPage({ width: PAGE_WIDTH, height: PAGE_HEIGHT });
     page.setRotation(rotation);
@@ -552,7 +543,7 @@ const buildManualRedactionSource = async () => {
     });
     page.drawText(UNDETECTED_SECRET, { x: 20, y: 60, size: 14 });
   }
-  return await source.save();
+  return source.bytes();
 };
 
 let manualRedactionSource: Uint8Array | null = null;
@@ -564,7 +555,7 @@ const drawnAreas: ManualRedactionArea[] = [];
  * undetected secret sits on screen, per page.
  */
 window.showManualRedactionPages = async () => {
-  const input = await buildManualRedactionSource();
+  const input = buildManualRedactionSource();
   manualRedactionSource = input;
   drawnAreas.length = 0;
   const secretBoxes = buildAnonymizedExportMasks({
@@ -676,8 +667,8 @@ window.runManualRedactionExportCheck = async () => {
     documentKey,
     areas: areas.map((area) => ({ ...area, pageWidth: area.pageWidth + 1 })),
   });
-  const output = await PDF.load(outputBytes);
-  const source = await PDF.load(input);
+  const output = await inspectPdf(outputBytes);
+  const source = await inspectPdf(input);
   const secretBoxes = buildAnonymizedExportMasks({
     extraction: await extractPdfAnonymizationText(input),
     terms: [UNDETECTED_SECRET],
@@ -733,14 +724,8 @@ window.runManualRedactionExportCheck = async () => {
 
   return {
     areaCount: areas.length,
-    outputText: output
-      .extractText()
-      .map((page) => page.text)
-      .join(""),
-    sourceText: source
-      .extractText()
-      .map((page) => page.text)
-      .join("\n"),
+    outputText: output.text,
+    sourceText: source.text,
     secretBlackRatio,
     areaBlackRatio,
     otherDocumentError: otherDocument.isErr()
@@ -753,12 +738,12 @@ window.runManualRedactionExportCheck = async () => {
 };
 
 window.showViewerText = async (rotation) => {
-  const source = PDF.create();
+  const source = new PdfFixture();
   const page = source.addPage({ width: 400, height: 160 });
   page.setRotation(rotation);
   page.drawText("Delivery", { x: 45, y: 90, size: 24 });
   const viewer = await requireViewer();
-  const task = viewer.createReader()({ data: await source.save() });
+  const task = viewer.createReader()({ data: source.bytes() });
   const doc = await task.promise;
   const proxy = await doc.getPage(1);
   const viewport = proxy.getViewport({ scale: 1.5 });
@@ -794,22 +779,22 @@ window.showViewerText = async (rotation) => {
 };
 
 window.openPortfolio = async () => {
-  const parent = PDF.create();
+  const parent = new PdfFixture();
   parent.addPage();
-  const child = PDF.create();
+  const child = new PdfFixture();
   child.addPage().drawText("Inside portfolio", { x: 25, y: 120, size: 12 });
-  parent.addAttachment("child.PDF", await child.save());
+  parent.addAttachment("child.PDF", child.bytes());
   parent.addAttachment("notes.txt", new TextEncoder().encode("notes"));
   const viewer = await requireViewer();
   const open = viewer.createReader();
-  const task = open({ data: await parent.save() });
+  const task = open({ data: parent.bytes() });
   try {
     const files = await (await task.promise).getAttachments();
     const results: string[] = [];
     for (const { filename, content } of files) {
       const doc = await open({ data: content }).promise;
       const lines = await (await doc.getPage(1)).lines();
-      results.push(filename, ...lines.map((line) => line.text));
+      pushEach(results, [filename, ...lines.map((line) => line.text)]);
     }
     return results;
   } finally {
@@ -818,11 +803,11 @@ window.openPortfolio = async () => {
 };
 
 window.readRepeatedMark = async () => {
-  const source = PDF.create();
+  const source = new PdfFixture();
   const page = source.addPage({ width: 400, height: 260 });
   page.drawText("Delivery", { x: 45, y: 180, size: 14 });
   page.drawText("Delivery", { x: 115, y: 90, size: 14 });
-  const bytes = await source.save();
+  const bytes = source.bytes();
   const [text] = await extractPDFPageSearchTextsInWorker({
     bytes: Uint8Array.from(bytes).buffer,
     pageNumbers: [1],

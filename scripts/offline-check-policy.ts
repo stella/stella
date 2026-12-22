@@ -3,6 +3,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
@@ -1005,15 +1006,17 @@ if (import.meta.main) {
     ),
   );
   const violations = offlineCheckViolations(checks, exceptions);
-  violations.push(
-    ...offlineCheckStartupViolations(
+  pushEach(
+    violations,
+    offlineCheckStartupViolations(
       checks.flatMap((check) =>
         check.protected && check.entry !== null ? [check.entry] : [],
       ),
     ),
   );
-  violations.push(
-    ...protectedOfflineCheckCallerViolations(
+  pushEach(
+    violations,
+    protectedOfflineCheckCallerViolations(
       checks.flatMap((check) =>
         check.protected && check.entry !== null ? [check.entry] : [],
       ),
@@ -1021,8 +1024,9 @@ if (import.meta.main) {
     ),
   );
   const trackedBunfigs = trackedPaths(root, { pathspecs: ["*bunfig.toml"] });
-  violations.push(
-    ...bunfigRuntimePreloadViolations(
+  pushEach(
+    violations,
+    bunfigRuntimePreloadViolations(
       new Map(
         trackedBunfigs.map((file) => [
           file,
@@ -1031,8 +1035,9 @@ if (import.meta.main) {
       ),
     ),
   );
-  violations.push(
-    ...offlineImportGraphViolations({
+  pushEach(
+    violations,
+    offlineImportGraphViolations({
       entries: checks.flatMap((check) =>
         check.protected && check.entry !== null ? [check.entry] : [],
       ),
@@ -1050,7 +1055,7 @@ if (import.meta.main) {
       readFileSync(path.join(root, "packages/scripts/src", file), "utf-8"),
     ]),
   );
-  violations.push(...catalogGeneratorNetworkViolations(sources, exceptions));
+  pushEach(violations, catalogGeneratorNetworkViolations(sources, exceptions));
   const base = Bun.spawnSync(["git", "merge-base", "origin/main", "HEAD"], {
     cwd: root,
   });
@@ -1059,8 +1064,9 @@ if (import.meta.main) {
       message: "Offline check baseline unavailable",
     });
   }
-  violations.push(
-    ...offlineCheckExceptionGrowthSince({
+  pushEach(
+    violations,
+    offlineCheckExceptionGrowthSince({
       repoRoot: root,
       commit: base.stdout.toString().trim(),
       current: exceptions,

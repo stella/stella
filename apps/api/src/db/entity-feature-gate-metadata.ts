@@ -10,6 +10,7 @@ import type {
 } from "drizzle-orm/pg-core";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
 import { entityReferenceClassification } from "./entity-feature-policies";
 
@@ -148,7 +149,7 @@ const conjunctionTerms = (input: string): string[] => {
       !/[\w]/u.test(expression[index - 1] ?? "") &&
       !/[\w]/u.test(expression[index + 3] ?? "")
     ) {
-      terms.push(...conjunctionTerms(expression.slice(start, index)));
+      pushEach(terms, conjunctionTerms(expression.slice(start, index)));
       index += 2;
       start = index + 1;
     }
@@ -157,7 +158,7 @@ const conjunctionTerms = (input: string): string[] => {
   if (start === 0) {
     return [compactSql(tail)];
   }
-  terms.push(...conjunctionTerms(tail));
+  pushEach(terms, conjunctionTerms(tail));
   return terms;
 };
 

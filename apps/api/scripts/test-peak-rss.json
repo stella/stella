@@ -17208,22 +17208,6 @@
         "job": "measure-1"
       }
     },
-    "src/lib/billing/invoice-payment-amounts.property.test.ts": {
-      "peakMb": 212,
-      "baselineMb": 212,
-      "source": {
-        "runId": "50570429548",
-        "job": "measure-2"
-      }
-    },
-    "src/lib/billing/invoice-payment-amounts.test.ts": {
-      "peakMb": 225,
-      "baselineMb": 225,
-      "source": {
-        "runId": "50570429548",
-        "job": "measure-3"
-      }
-    },
     "src/lib/billing/invoice-payments.postgres.test.ts": {
       "peakMb": 238,
       "baselineMb": 238,

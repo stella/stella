@@ -18,7 +18,7 @@ import {
 } from "./email-to-html";
 import { readPartOfFile } from "./file-part";
 
-const { message: WENDLER, draft: DRAFT } = await wendlerMessage();
+const { message: WENDLER, draft: DRAFT } = wendlerMessage();
 const WINMAIL = tnefStream(WENDLER);
 
 /** The MIME message Outlook sends: a text body, maybe, and `winmail.dat`. */

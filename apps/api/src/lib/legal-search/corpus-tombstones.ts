@@ -1,4 +1,4 @@
-import { and, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 
 import { Temporal } from "@stll/time";
 
@@ -97,6 +97,10 @@ type CorpusCopyAddresses = Readonly<
 type CorpusCopyService =
   { type: "served" } | { type: "refused"; refused: ReadonlySet<string> };
 
+type CorpusCopyOrigin =
+  | { type: "stored"; decisionId: SafeId<"caseLawDecision"> }
+  | { type: "uploaded" };
+
 /**
  * The question every write asks before it keeps a row's packed payload
  * pointers or gives the row new ones.
@@ -110,14 +114,38 @@ type CorpusCopyService =
  * commits. Publisher originals are not payload and are not asked about here.
  */
 export const readCorpusCopyServiceTx = async (
-  tx: CorpusTombstoneQueryTransaction,
+  tx: Transaction,
   { textKey, sectionsKey, astKey }: CorpusCopyAddresses,
+  origin: CorpusCopyOrigin,
 ): Promise<CorpusCopyService> => {
-  const refused = await corpusTombstoneReaderForTx(tx)([
-    textKey,
-    sectionsKey,
-    astKey,
-  ]);
+  const packed = packedAddresses([textKey, sectionsKey, astKey]);
+  if (packed.length === 0) {
+    return { type: "served" };
+  }
+  // An upload acquires its references only when the row is published.
+  // A stored member must still have one: retiring a pack also removes
+  // its temporary tombstones, so their absence alone proves nothing.
+  if (origin.type === "stored") {
+    const rows = await tx
+      .select({ location: caseLawCorpusPackRefs.location })
+      .from(caseLawCorpusPackRefs)
+      .leftJoin(
+        caseLawCorpusTombstones,
+        eq(caseLawCorpusTombstones.location, caseLawCorpusPackRefs.location),
+      )
+      .where(
+        and(
+          eq(caseLawCorpusPackRefs.decisionId, origin.decisionId),
+          isNull(caseLawCorpusTombstones.location),
+        ),
+      );
+    const served = new Set(rows.map(({ location }) => location));
+    const refused = new Set(packed.filter((location) => !served.has(location)));
+    return refused.size === 0
+      ? { type: "served" }
+      : { type: "refused", refused };
+  }
+  const refused = await selectCorpusTombstones(tx, packed);
   return refused.size === 0 ? { type: "served" } : { type: "refused", refused };
 };
 

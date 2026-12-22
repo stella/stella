@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { allOf } from "@/api/db/predicates";
 import { entities, fields } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -55,10 +56,10 @@ const readPropertyFacets = createSafeHandler(
   async function* ({ safeDb, workspaceId, body }) {
     const filters = arrayOrEmpty(body.filters);
     const filterConditions = buildFilterConditions(filters);
-    const whereClause = and(
+    const whereClause = allOf([
       eq(entities.workspaceId, workspaceId),
       ...filterConditions,
-    );
+    ]);
 
     const facetValue = sql`CASE
       WHEN jsonb_typeof(${fields.content}->'value') = 'array'

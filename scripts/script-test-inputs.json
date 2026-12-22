@@ -429,7 +429,6 @@
     "scripts/pre-push-affected.test.ts": ["**"],
     "scripts/pre-push-job-classification.test.ts": ["**"],
     "scripts/pre-push-policy.test.ts": ["**"],
-    "scripts/pre-push-typecheck.test.ts": ["**"],
     "scripts/precommit-i18n.test.ts": ["**"],
     "scripts/precommit-lint.test.ts": ["**"],
     "scripts/precommit-paths.test.ts": ["**"],

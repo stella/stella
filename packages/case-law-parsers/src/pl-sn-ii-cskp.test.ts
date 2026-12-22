@@ -1,4 +1,3 @@
-import { ops, PDF, PdfString } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
@@ -12,6 +11,7 @@ import { inlinesToPlainText } from "@stll/case-law-parsers/shared-inlines";
 import { hasBlockInlines } from "@stll/legal-ast/document-ast";
 import type { Inline } from "@stll/legal-ast/document-ast";
 import { hasInlineChildren } from "@stll/legal-ast/inline";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
@@ -199,26 +199,15 @@ describe("reading the recorded II CSKP 1456/22 decision", () => {
 });
 
 const runningHeaderPdf = async (docket: string, pageCount: number) => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   for (let index = 0; index < pageCount; index += 1) {
     const page = pdf.addPage();
-    const font = page.registerFont("Helvetica");
     const header = index === 0 ? docket : `${docket} ${index + 1}`;
     const sentence = `The decision ${docket} ${index + 1} remains cited in this sentence.`;
-    page.drawOperators([
-      ops.beginText(),
-      ops.setFont(font, 12),
-      ops.setTextMatrix(1, 0, 0, 1, 72, page.height - 40),
-      ops.showText(PdfString.fromString(header)),
-      ops.endText(),
-      ops.beginText(),
-      ops.setFont(font, 12),
-      ops.setTextMatrix(1, 0, 0, 1, 72, page.height - 110),
-      ops.showText(PdfString.fromString(sentence)),
-      ops.endText(),
-    ]);
+    page.drawText(header, { x: 72, y: page.height - 40, size: 12 });
+    page.drawText(sentence, { x: 72, y: page.height - 110, size: 12 });
   }
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 describe("recognising running docket furniture by page position", () => {

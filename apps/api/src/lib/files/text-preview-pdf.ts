@@ -16,6 +16,8 @@
 
 import { panic } from "better-result";
 
+import { maxOf, pushEach } from "@stll/collections";
+
 import {
   CSV_DELIMITERS,
   CSV_PARSE_STATUS,
@@ -481,14 +483,14 @@ const tablePage = (
           `${pdfNumber(left)} ${pdfNumber(headerBottom)} ${pdfNumber(right - left)} ${pdfNumber(top - headerBottom)} re f`,
         );
       }
-      underlay.push(
+      pushEach(underlay, [
         pdfStrokeColor(PDF_NEUTRALS.tableRule),
         `${pdfNumber(RULE_WIDTH)} w`,
         line(left, top, right, top),
         ...rules.map((rule) => line(left, rule, right, rule)),
         ...[...columns.map(({ x }) => x), right].map((x) => line(x, top, x, y)),
         "S",
-      );
+      ]);
       return { rows, size, underlay };
     },
   };
@@ -503,7 +505,7 @@ const blockHeight = (lines: readonly TextRow[], base: StampFace) =>
 
 /** A row of cells' height in points, padding included. */
 const cellsHeight = (cells: readonly PlacedCell[], base: StampFace) =>
-  Math.max(0, ...cells.map(({ lines }) => blockHeight(lines, base))) +
+  maxOf([0, ...cells.map(({ lines }) => blockHeight(lines, base))]) +
   2 * CELL_PADDING_Y;
 
 /** Where a cell's rows have been placed up to, with their pitches summed. */
@@ -596,13 +598,13 @@ export const csvToPdf = async (
   const natural = Array.from(
     { length: columnCount },
     (_, column) =>
-      Math.max(
+      maxOf([
         TABLE_FONT_SIZE,
         naturalWidth(boldLayout, cellText(header, column)),
         ...body
           .slice(0, COLUMN_SAMPLE_RECORDS)
           .map((record) => naturalWidth(layout, cellText(record, column))),
-      ) +
+      ]) +
       2 * CELL_PADDING_X +
       MEASURE_SLACK,
   );
@@ -670,7 +672,7 @@ export const csvToPdf = async (
       const cursors = cellsAt(index).map((cell) => cellCursor(cell, base));
       for (;;) {
         const rest =
-          Math.max(0, ...cursors.map(remainingHeight)) + 2 * CELL_PADDING_Y;
+          maxOf([0, ...cursors.map(remainingHeight)]) + 2 * CELL_PADDING_Y;
         if (rest <= page.room()) {
           const placed = cursors.map((cursor) => takeLines(cursor, rest));
           page.place(placed, rest, false);

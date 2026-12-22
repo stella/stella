@@ -564,7 +564,7 @@ const mockDocxEdit = (
       v.array(
         v.object({
           blockId: v.string(),
-          blockTextHash: v.optional(v.string()),
+          blockContentHash: v.optional(v.string()),
           text: v.string(),
         }),
       ),
@@ -577,14 +577,14 @@ const mockDocxEdit = (
   const block = blocks.output.find(
     ({ text }) => text === `Stella E2E ${edit.find}.`,
   );
-  if (!block?.blockTextHash) {
+  if (!block?.blockContentHash) {
     return panic("The mock DOCX edit needs the fixture paragraph and its hash");
   }
 
   const operation = {
     type: "replaceInBlock",
     blockId: block.blockId,
-    precondition: { blockTextHash: block.blockTextHash },
+    precondition: { blockContentHash: block.blockContentHash },
     find: edit.find,
     replace: edit.replace,
   };
@@ -597,13 +597,13 @@ const mockDocxEdit = (
   }
   // Both spans exist and do not overlap. Only the first precondition
   // distinguishes the obsolete proposal from an actionable edit.
-  const hash = block.blockTextHash;
+  const hash = block.blockContentHash;
   const previous = {
     ...proposal,
     find: "Stella",
     replace: "Customer",
     precondition: {
-      blockTextHash: `${hash.slice(0, -1)}${hash.endsWith("0") ? "1" : "0"}`,
+      blockContentHash: `${hash.slice(0, -1)}${hash.endsWith("0") ? "1" : "0"}`,
     },
   };
   return { operations: [previous, proposal] };
