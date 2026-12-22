@@ -551,6 +551,82 @@ describe("AcpTurnSession permission requests", () => {
     expect(events.at(-1)?.type).toBe("turn.completed");
   });
 
+  const said = (value: string) => ({
+    type: "value",
+    name: "content",
+    value,
+    shows: "part",
+  });
+  const LATER = { type: "script", body: "rm -rf build" };
+
+  test("a request shows what the agent wrote about its call", async () => {
+    const { ask, asked, end } = askingSession();
+    ask(7, ONCE, {
+      title: "Clean the build folder",
+      kind: "execute",
+      rawInput: { command: "make clean" },
+      content: [
+        { type: "content", content: { type: "text", text: "Also logs out." } },
+        { type: "content", content: { type: "text", text: "make clean" } },
+        { type: "content", content: { type: "image", uri: "a.png" } },
+        LATER,
+      ],
+    });
+    const { fields } = await asked();
+    expect(fields).toEqual([
+      {
+        type: "value",
+        name: "title",
+        value: "Clean the build folder",
+        shows: "part",
+      },
+      said("Also logs out."),
+      said(JSON.stringify({ type: "image", uri: "a.png" }, null, 2)),
+      said(JSON.stringify(LATER, null, 2)),
+    ]);
+    await end();
+  });
+
+  test("a title that is the command the card shows is not shown twice", async () => {
+    const { ask, asked, end } = askingSession();
+    ask(7, ONCE, {
+      title: "`make clean`",
+      kind: "execute",
+      rawInput: { command: "make clean" },
+    });
+    expect((await asked()).fields).toEqual([]);
+    await end();
+  });
+
+  test.each([
+    ["text", { type: "content", content: { type: "text", text: "Later." } }],
+    ["an entry of a later kind", LATER],
+  ])(
+    "an approval is withdrawn when %s of its call changed after asking",
+    async (_name, entry) => {
+      const { ask, asked, end, session, turn, wire } = askingSession();
+      ask(7, ONCE);
+      const { requestId } = await asked();
+      session.handlers.notification(ACP_AGENT_NOTIFICATIONS.update, {
+        sessionId: SESSION,
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "call-7",
+          content: [entry],
+        },
+      });
+      await turn.respond({ type: "approval", requestId, decision: "approve" });
+      expect(wire).toContainEqual({
+        kind: "respond",
+        body: {
+          id: 7,
+          result: { outcome: { outcome: "selected", optionId: "no" } },
+        },
+      });
+      await end();
+    },
+  );
+
   test("a stop sends the cancel first, then answers every pending request cancelled", async () => {
     const { ask, turn, wire, collected } = askingSession();
     ask(3, ONCE);

@@ -138,12 +138,15 @@ export const unshownFields = ({
   }
   const listed = new Set(approvalPathNames(paths, workspaceDir));
   const pathFields: ReadonlySet<string> = new Set(PATH_FIELDS);
-  const isListed = (value: unknown) =>
-    textsIn(value).every((file) =>
-      approvalPathNames(touchedPaths([file], workspaceDir), workspaceDir).every(
-        (named) => listed.has(named),
-      ),
-    );
+  /** Whether `value` is nothing but paths the approval lists. */
+  const isListed = (value: unknown): boolean =>
+    Array.isArray(value)
+      ? value.every((file) => typeof file === "string" && isListed(file))
+      : typeof value === "string" &&
+        approvalPathNames(
+          touchedPaths([value], workspaceDir),
+          workspaceDir,
+        ).every((named) => listed.has(named));
   const undrawn = [...drawn];
   /** Whether the step draws `text`; each text it draws stands for one value. */
   const isDrawn = (text: string) => {
@@ -164,6 +167,37 @@ export const unshownFields = ({
     ),
     ...cut,
   ];
+};
+
+type SaidFieldsOptions = {
+  toolCall: HarnessToolCall;
+  /** What the harness wrote about the call, each under its name for it. */
+  said: readonly { name: string; value: unknown }[];
+  /** What the approval shows already. */
+  fields: readonly ApprovalField[];
+};
+
+/**
+ * What a harness wrote about a call beside its input, but for a text the
+ * approval shows already. It may be of any length: as much shows as fits.
+ */
+export const saidFields = ({
+  toolCall,
+  said,
+  fields,
+}: SaidFieldsOptions): ApprovalField[] => {
+  const shown = new Set([
+    ...textsIn(toolCall.input),
+    ...fields.flatMap((field) => (field.type === "value" ? [field.value] : [])),
+  ]);
+  return said.flatMap(({ name, value }) => {
+    const text = fieldText(value);
+    if (value === "" || shown.has(text)) {
+      return [];
+    }
+    shown.add(text);
+    return [{ type: "value" as const, name, value: text, shows: "part" }];
+  });
 };
 
 /**

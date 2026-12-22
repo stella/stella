@@ -9,7 +9,7 @@
 const JOINED = String.raw`(?![\0-\x7F\p{Default_Ignorable_Code_Point}])[\p{L}\p{M}\p{Extended_Pictographic}\p{Emoji_Modifier}]`;
 /** Some scripts and emoji are written with joiners; elsewhere one is unseen. */
 const STRAY_JOINER = String.raw`(?<!${JOINED})[\u200C\u200D]|[\u200C\u200D](?!${JOINED})`;
-const UNSEEN = String.raw`(?:${STRAY_JOINER}|(?![ \u200C\u200D])[\p{Cc}\p{Cf}\p{Cs}\p{Z}\p{Default_Ignorable_Code_Point}])`;
+const UNSEEN = String.raw`(?:${STRAY_JOINER}|(?![ \u200C\u200D])[\p{Cc}\p{Cf}\p{Cs}\p{Z}\u2800\p{Default_Ignorable_Code_Point}])`;
 
 const UNSEEN_CHARACTERS = new RegExp(UNSEEN, "gu");
 const AMBIGUOUS_BACKSLASHES = new RegExp(

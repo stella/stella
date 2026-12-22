@@ -200,7 +200,8 @@ const PATTERN_KEYS = ["pattern", "query", "Query", "regex", "glob"];
 const URL_KEYS = ["url", "Url", "uri"];
 
 /** A title wrapped in backticks, as agents title a command. */
-const unquoted = (title: string) => title.replace(/^`([^`]*)`$/u, "$1").trim();
+export const unquoted = (title: string) =>
+  title.replace(/^`([^`]*)`$/u, "$1").trim();
 
 const diffsOf = (call: AcpToolCallState) =>
   call.content.flatMap((entry) => (entry.type === "diff" ? [entry] : []));

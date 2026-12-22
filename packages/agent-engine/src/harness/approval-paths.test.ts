@@ -822,6 +822,19 @@ describe("what a call was given", () => {
     ]);
   });
 
+  test.each([
+    { files: 5 },
+    { paths: { recursive: true } },
+    { paths: ["a.md", 5] },
+  ])("shows a path field that holds more than paths: %j", async (more) => {
+    const { scope } = await scopeOfTool("Grep", { pattern: "x", ...more });
+    expect(scope.fields).toEqual(
+      Object.entries(more).map(([name, value]) =>
+        shownValue(name, JSON.stringify(value, null, 2)),
+      ),
+    );
+  });
+
   test("shows each value its step draws once for another", async () => {
     const { scope } = await scopeOfTool("Grep", { pattern: "x", glob: "x" });
     expect(scope.fields).toEqual([shownValue("glob", "x")]);

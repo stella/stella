@@ -13,7 +13,7 @@ import type {
   HarnessSteerInput,
   HarnessTurn,
 } from "../adapter";
-import { changeFields, unshownFields } from "../approval-fields";
+import { changeFields, saidFields, unshownFields } from "../approval-fields";
 import {
   type ApprovalField,
   type AskedAbout,
@@ -83,6 +83,7 @@ import {
   subagentStepResult,
   toolCallChanged,
   toolCallPaths,
+  unquoted,
   withPathsIn,
 } from "./tool-calls";
 
@@ -1605,6 +1606,38 @@ export class AcpTurnSession {
     });
   }
 
+  /**
+   * What the agent wrote about a call for its member: its title, unless that
+   * names the connected tool the approval names, and its content but for the
+   * diffs, which show as changes, and the ids of a terminal or a session.
+   */
+  private saidOf({ title, content }: AcpToolCallState) {
+    const named = mcpToolOfTitle(title, this.options.mcpNames) !== null;
+    return [
+      ...(named ? [] : [{ name: "title", value: unquoted(title) }]),
+      ...content.flatMap((entry) => {
+        switch (entry.type) {
+          case "content":
+            return [
+              {
+                name: "content",
+                value: acpBlockText(entry.content) ?? entry.content,
+              },
+            ];
+          case "unread":
+            return [{ name: "content", value: entry.entry }];
+          case "diff":
+          case "terminal":
+          case "session":
+            return [];
+          default:
+            entry satisfies never;
+            return panic("Unhandled ACP tool call content");
+        }
+      }),
+    ];
+  }
+
   /** What `state`, asked about as `asked`, was given beside its paths. */
   private givenFields(
     asked: HarnessToolCall,
@@ -1691,7 +1724,15 @@ export class AcpTurnSession {
           mcpNames: this.options.mcpNames,
         });
     const asked = this.named(call);
-    const fields = this.givenFields(asked, state, touched, request.sessionId);
+    const given = this.givenFields(asked, state, touched, request.sessionId);
+    const fields = [
+      ...given,
+      ...saidFields({
+        toolCall: asked,
+        said: this.saidOf(state),
+        fields: given,
+      }),
+    ];
     const always = request.options.find(
       (option) => DECISION_OF_OPTION[option.kind] === "approve_for_session",
     );
@@ -1751,6 +1792,7 @@ export class AcpTurnSession {
       title: call.state.title,
       kind: call.state.kind,
       changes: call.state.content.filter(({ type }) => type === "diff"),
+      said: this.saidOf(call.state),
       locations: call.state.locations,
       input: call.state.rawInput,
       paths: touchedPaths(
