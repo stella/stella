@@ -536,10 +536,12 @@ const withTitles = (
     if (title === null) {
       return mention;
     }
-    const enacted = digitsOf(requiredGroup(title, "enacted"), ACT_YEARS);
+    const enacted = digitsOf(requiredGroup(title, "enacted"), {
+      min: 0,
+      max: mention.act.year,
+    });
     if (
       enacted === null ||
-      enacted > mention.act.year ||
       TITLE_JOIN_RE.test(requiredGroup(title, "title")) ||
       nameMentions(title[0]).length > 0
     ) {

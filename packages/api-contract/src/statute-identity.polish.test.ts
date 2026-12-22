@@ -469,6 +469,10 @@ describe("an act is selected only when all of the text is accounted for", () => 
       "DU/1994/591",
     ],
     [
+      "ustawa z dnia 7 lipca 1917 r. - Prawo budowlane (Dz. U. z 1994 r. poz. 414)",
+      "DU/1994/414",
+    ],
+    [
       "ustawa z dnia 7 lipca 1994 r. - Prawo budowlane (Dz. U. z 1964 r. Nr 16, poz. 93)",
       null,
     ],
