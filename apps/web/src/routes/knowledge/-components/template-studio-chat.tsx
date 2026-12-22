@@ -95,6 +95,7 @@ import { useAIKeyGate } from "@/components/require-ai-key";
 import { isInputType } from "@/components/templates/template-field-manifest";
 import { SUGGEST_TEMPLATE_FIELDS_TOOL_SCOPE } from "@/features/chat/chat-query-contract";
 import type { ChatRuntime } from "@/features/chat/chat-runtime";
+import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -758,6 +759,7 @@ const TemplateStudioChatInner = ({
     data,
     key: threadRef,
   });
+  const threadAnonymization = useChatThreadAnonymization(chat, data);
 
   useLayoutSyncEffect(() => {
     const turn = studioTurns.get(chat) ?? { sent: null };
@@ -1432,6 +1434,7 @@ const TemplateStudioChatInner = ({
               answerRewriteAvailability={
                 data.usedAnonymization ? "anonymized" : "available"
               }
+              threadAnonymization={threadAnonymization}
               error={error}
               isGenerating={isGenerating}
               messages={messages}

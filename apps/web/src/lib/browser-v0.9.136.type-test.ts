@@ -3,7 +3,11 @@
 import type { SafeId } from "@stll/api-contract/safe-id";
 import type { CentsAmount } from "@stll/money";
 
-export type ReleasedOperations<AdditionalCode extends string, OpenValue> = {
+export type ReleasedOperations<
+  AdditionalCode extends string,
+  OpenValue,
+  AdditionalDiagnosticCode extends string,
+> = {
   v1: {
     contacts: {
       ":contactId": {
@@ -14,7 +18,7 @@ export type ReleasedOperations<AdditionalCode extends string, OpenValue> = {
           };
           query: unknown;
           headers: ReadHeaders;
-          response: Refusals<AdditionalCode> & {
+          response: Refusals<AdditionalCode, AdditionalDiagnosticCode> & {
             200: {
               id: SafeId<"contact">;
               organizationId: SafeId<"organization">;
@@ -142,7 +146,7 @@ export type ReleasedOperations<AdditionalCode extends string, OpenValue> = {
             format?: ExportFormat;
           };
           headers: ReadHeaders;
-          response: Refusals<AdditionalCode> & {
+          response: Refusals<AdditionalCode, AdditionalDiagnosticCode> & {
             200:
               | string
               | {
@@ -187,7 +191,7 @@ export type ReleasedOperations<AdditionalCode extends string, OpenValue> = {
               toolName: string;
             };
             headers: ReadHeaders;
-            response: Refusals<AdditionalCode> & {
+            response: Refusals<AdditionalCode, AdditionalDiagnosticCode> & {
               200: {
                 covered: boolean;
               };
@@ -205,7 +209,10 @@ export type ReleasedOperations<AdditionalCode extends string, OpenValue> = {
                   params: ReplayParams;
                   query: ReplayQuery;
                   headers: ReadHeaders;
-                  response: Refusals<AdditionalCode> & {
+                  response: Refusals<
+                    AdditionalCode,
+                    AdditionalDiagnosticCode
+                  > & {
                     200:
                       | ReadableStream<
                           Uint8Array<ArrayBuffer | SharedArrayBuffer>
@@ -222,7 +229,10 @@ export type ReleasedOperations<AdditionalCode extends string, OpenValue> = {
                   params: ReplayParams;
                   query: ReplayQuery;
                   headers: ReadHeaders;
-                  response: Refusals<AdditionalCode> & {
+                  response: Refusals<
+                    AdditionalCode,
+                    AdditionalDiagnosticCode
+                  > & {
                     200: Preparing | Running | Transcript<OpenValue>;
                   };
                 };
@@ -278,13 +288,16 @@ type Preparing = {
 type StringList = string[] | null;
 type BillingFormat = "categories" | "ledes";
 type NullableText = string | null;
-type Refusals<C extends string> = Record<
+type Refusals<C extends string, D extends string> = Record<
   400 | 401 | 402 | 403 | 404 | 409 | 413 | 426 | 428 | 429 | 500 | 502 | 503,
-  Refusal<C>
-> & { 422: InvalidRequest | Refusal<C> };
+  Refusal<C, D>
+> & { 422: InvalidRequest | Refusal<C, D> };
 
-type Refusal<AdditionalCode extends string> = {
-  providerDiagnostic?: Diagnostic;
+type Refusal<
+  AdditionalCode extends string,
+  AdditionalDiagnosticCode extends string,
+> = {
+  providerDiagnostic?: Diagnostic<AdditionalDiagnosticCode>;
   code?: ReleasedCode | AdditionalCode;
   message: string;
   hint?: string;
@@ -423,9 +436,9 @@ type Month = {
   year: number;
   month: number;
 };
-type Diagnostic = {
+type Diagnostic<AdditionalDiagnosticCode extends string> = {
   provider: string;
-  code: DiagnosticCode;
+  code: DiagnosticCode | AdditionalDiagnosticCode;
   message: string;
 };
 type DiagnosticCode =

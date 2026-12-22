@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Oublier",
       "referenced": "Référencée",
-      "title": "Mémoire utilisée dans cette réponse",
+      "title": "Mémoire consultée ou enregistrée pour cette réponse",
       "trigger": "Mémoire ({count})",
       "unavailable": "Cette mémoire n’est plus disponible."
     },
@@ -1241,6 +1241,14 @@
     "deletedToast": "Mémoire supprimée",
     "empty": "Encore rien en mémoire.",
     "enterMemory": "Saisissez le texte à conserver en mémoire.",
+    "everywhere": {
+      "action": "Utiliser dans tous mes dossiers",
+      "alreadySaved": "La même note est déjà enregistrée pour tous vos dossiers. Supprimez cette copie, ou restaurez l'autre si elle est archivée.",
+      "changed": "Cette note a changé entre-temps. Vérifiez-la, puis réessayez.",
+      "description": "L'assistant pourra utiliser cette note dans tous les dossiers sur lesquels vous travaillez. Vous seul pouvez la voir. Vérifiez qu'elle ne contient rien de confidentiel propre à un dossier.",
+      "doneToast": "La note s'applique désormais à tous vos dossiers",
+      "title": "Utiliser cette note dans tous vos dossiers ?"
+    },
     "kinds": {
       "decision": "Décision",
       "instruction": "Instruction",
@@ -1252,6 +1260,7 @@
     },
     "pageTitle": "Mémoire",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Uniquement dans : {matters}",
     "restoredToast": "Mémoire restaurée",
     "searchEmpty": "Rien en mémoire ne correspond à « {query} ».",
     "searchPlaceholder": "Rechercher dans la mémoire…",
@@ -1271,7 +1280,7 @@
       "mine": "Mes notes"
     },
     "useInAnswers": "Utiliser la mémoire dans les réponses",
-    "useInAnswersDescription": "L'assistant s'appuie sur la mémoire enregistrée et peut enregistrer ou suggérer de nouveaux éléments. Désactivé, il ne fait ni l'un ni l'autre.",
+    "useInAnswersDescription": "L'assistant s'appuie sur la mémoire enregistrée et peut enregistrer ou suggérer de nouveaux éléments. Désactivé, il ne fait ni l'un ni l'autre, mais suit toujours les instructions de votre cabinet.",
     "views": {
       "archived": "Archivées"
     }

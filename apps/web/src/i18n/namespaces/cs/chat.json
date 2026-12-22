@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Zapomenout",
       "referenced": "Použito",
-      "title": "Paměť použitá v této odpovědi",
+      "title": "Paměť vyhledaná nebo uložená pro tuto odpověď",
       "trigger": "Paměť ({count})",
       "unavailable": "Tato paměť již není dostupná."
     },
@@ -1241,6 +1241,14 @@
     "deletedToast": "Paměť byla smazána",
     "empty": "Zatím žádná paměť.",
     "enterMemory": "Zadejte text, který chcete uložit do paměti.",
+    "everywhere": {
+      "action": "Používat ve všech mých spisech",
+      "alreadySaved": "Stejná poznámka už je uložená pro všechny vaše spisy. Smažte tuto kopii, nebo obnovte tu druhou, pokud je archivovaná.",
+      "changed": "Poznámka se mezitím změnila. Zkontrolujte ji a zkuste to znovu.",
+      "description": "Asistent bude moci tuto poznámku použít ve všech spisech, na kterých pracujete. Uvidíte ji jen vy. Zkontrolujte, že neobsahuje nic důvěrného z jednoho spisu.",
+      "doneToast": "Poznámka teď platí ve všech vašich spisech",
+      "title": "Používat tuto poznámku ve všech vašich spisech?"
+    },
     "kinds": {
       "decision": "Rozhodnutí",
       "instruction": "Pokyn",
@@ -1252,6 +1260,7 @@
     },
     "pageTitle": "Paměť",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Platí jen pro: {matters}",
     "restoredToast": "Paměť byla obnovena",
     "searchEmpty": "V paměti nic neodpovídá „{query}“.",
     "searchPlaceholder": "Hledat v paměti…",
@@ -1271,7 +1280,7 @@
       "mine": "Moje poznámky"
     },
     "useInAnswers": "Používat paměť v odpovědích",
-    "useInAnswersDescription": "Asistent vychází z uložené paměti a může ukládat nebo navrhovat nové položky. Po vypnutí nedělá ani jedno.",
+    "useInAnswersDescription": "Asistent vychází z uložené paměti a může ukládat nebo navrhovat nové položky. Po vypnutí nedělá ani jedno, pokyny vaší kanceláře ale dodržuje dál.",
     "views": {
       "archived": "Archivované"
     }

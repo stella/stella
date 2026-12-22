@@ -73,6 +73,20 @@ export const verifyStoredResponse = async (
 type Attempt<Input, Replay = "same-success" | "stored-response" | Refusal> =
   { retry: Input; replay?: never } | { retry: () => Input; replay: Replay };
 
+type CreatedResponse = {
+  idKey: string;
+  expected: (id: string) => unknown;
+  readStoredFieldId?: (entityId: string) => Promise<string>;
+  /** The size of the generated file, whose bytes differ per run. */
+  readStoredSizeBytes?: (id: string) => Promise<number>;
+  timestampFormat?: "date" | "iso";
+  /** The response's name for the creation time, when it has its own. */
+  createdAtKey?: string;
+  readStoredTimestamps?: (
+    id: string,
+  ) => Promise<{ createdAt: Date; updatedAt?: Date }>;
+};
+
 type Scenario<Input> = {
   read: () => Promise<unknown>;
   before: unknown;
@@ -132,15 +146,7 @@ type Scenario<Input> = {
       uploadSlot?: never;
       createdPair?: never;
       created: (id: string) => unknown;
-      createdResponse?: {
-        idKey: string;
-        expected: (id: string) => unknown;
-        readStoredFieldId?: (entityId: string) => Promise<string>;
-        timestampFormat?: "date" | "iso";
-        readStoredTimestamps?: (
-          id: string,
-        ) => Promise<{ createdAt: Date; updatedAt?: Date }>;
-      };
+      createdResponse?: CreatedResponse;
       seededIds: readonly string[];
       success?: never;
       after?: never;
@@ -149,6 +155,76 @@ type Scenario<Input> = {
 type Setup<Input> = (
   verify: (scenario: Scenario<Input>) => Promise<void>,
 ) => Promise<void>;
+
+/** The expected answer completed with the values the database and the file
+ *  store generated, each read back by ID. */
+const withStoredFields = async ({
+  createdResponse,
+  response: declared,
+  id,
+}: {
+  createdResponse: CreatedResponse;
+  response: unknown;
+  id: string;
+}) => {
+  let response = declared;
+  if (createdResponse.readStoredFieldId) {
+    ok(
+      isRecord(response) && !("fieldId" in response),
+      "omit the generated field ID from the static response",
+    );
+    const fieldId = await createdResponse.readStoredFieldId(id);
+    ok(
+      isUuid(fieldId) && fieldId !== id,
+      "expected a distinct persisted field ID",
+    );
+    response = { ...response, fieldId };
+  }
+  if (createdResponse.readStoredSizeBytes) {
+    ok(
+      isRecord(response) && !("sizeBytes" in response),
+      "omit the generated size from the static response",
+    );
+    const sizeBytes = await createdResponse.readStoredSizeBytes(id);
+    ok(sizeBytes > 0, "expected a stored file");
+    response = { ...response, sizeBytes };
+  }
+  if (createdResponse.readStoredTimestamps) {
+    const stored = await createdResponse.readStoredTimestamps(id);
+    const { createdAt, updatedAt } = stored;
+    ok(
+      createdAt instanceof Date && Number.isFinite(createdAt.getTime()),
+      "invalid stored createdAt",
+    );
+    ok(
+      isRecord(response) &&
+        !("createdAt" in response) &&
+        !("updatedAt" in response),
+      "omit database timestamps from the static response",
+    );
+    const format = (date: Date) =>
+      createdResponse.timestampFormat === "iso" ? date.toISOString() : date;
+    if ("updatedAt" in stored) {
+      ok(
+        updatedAt instanceof Date && Number.isFinite(updatedAt.getTime()),
+        "invalid stored updatedAt",
+      );
+      response = {
+        ...response,
+        createdAt: format(createdAt),
+        updatedAt: format(updatedAt),
+      };
+    } else {
+      const { createdAtKey = "createdAt" } = createdResponse;
+      ok(
+        !(createdAtKey in response),
+        "omit database timestamps from the static response",
+      );
+      response = { ...response, [createdAtKey]: format(createdAt) };
+    }
+  }
+  return response;
+};
 
 // Only the byte reader is executable. Snapshot all expected values before the write.
 const snapshotDelivery = (delivery: StoredDelivery | undefined) => {
@@ -342,48 +418,8 @@ export const verifyWrite = async <Input>(
           second = candidate;
         }
         let response = responseFor(id, second);
-        if (createdResponse?.readStoredFieldId) {
-          ok(
-            isRecord(response) && !("fieldId" in response),
-            "omit the generated field ID from the static response",
-          );
-          const fieldId = await createdResponse.readStoredFieldId(id);
-          ok(
-            isUuid(fieldId) && fieldId !== id,
-            "expected a distinct persisted field ID",
-          );
-          response = { ...response, fieldId };
-        }
-        if (createdResponse?.readStoredTimestamps) {
-          const stored = await createdResponse.readStoredTimestamps(id);
-          const { createdAt, updatedAt } = stored;
-          ok(
-            createdAt instanceof Date && Number.isFinite(createdAt.getTime()),
-            "invalid stored createdAt",
-          );
-          ok(
-            isRecord(response) &&
-              !("createdAt" in response) &&
-              !("updatedAt" in response),
-            "omit database timestamps from the static response",
-          );
-          const format = (date: Date) =>
-            createdResponse.timestampFormat === "iso"
-              ? date.toISOString()
-              : date;
-          if ("updatedAt" in stored) {
-            ok(
-              updatedAt instanceof Date && Number.isFinite(updatedAt.getTime()),
-              "invalid stored updatedAt",
-            );
-            response = {
-              ...response,
-              createdAt: format(createdAt),
-              updatedAt: format(updatedAt),
-            };
-          } else {
-            response = { ...response, createdAt: format(createdAt) };
-          }
+        if (createdResponse) {
+          response = await withStoredFields({ createdResponse, response, id });
         }
         deepStrictEqual(value, response, "unexpected creation response");
         ok(!expected.seededIds.has(id), "creation reused a seeded ID");

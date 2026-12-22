@@ -319,6 +319,10 @@ export const normalizeApiError = ({
 };
 
 export const IDEMPOTENCY_IN_PROGRESS_CODE = "idempotency_in_progress" as const;
+
+/** The review step a decision names is not the one the run waits on. */
+export const FLOW_REVIEW_STEP_CHANGED_CODE =
+  "flow_review_step_changed" as const;
 export const IDEMPOTENCY_KEY_REUSED_CODE = "idempotency_key_reused" as const;
 
 export const SAVED_SEARCH_NOT_FOUND_ERROR_CODE =

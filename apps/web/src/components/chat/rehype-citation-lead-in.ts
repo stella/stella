@@ -43,7 +43,7 @@ const siteText = (node: Element): string | undefined => {
 
 // Elements a sentence runs through; anything else (a paragraph, a list item,
 // a cell, a heading) ends the prose a link can be introduced by.
-const INLINE_ELEMENTS: ReadonlySet<string> = new Set([
+export const INLINE_ELEMENTS: ReadonlySet<string> = new Set([
   "abbr",
   "b",
   "bdi",

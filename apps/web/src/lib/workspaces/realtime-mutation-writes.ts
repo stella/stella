@@ -537,6 +537,13 @@ export const RESOURCE_MUTATION_WRITES = {
   updateMemory: [
     { type: "handler-route", method: "PATCH", route: "/memories/:memoryId" },
   ],
+  widenMemory: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/memories/:memoryId/use-everywhere",
+    },
+  ],
   deleteMemory: [
     { type: "handler-route", method: "DELETE", route: "/memories/:memoryId" },
   ],
@@ -921,6 +928,165 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "DELETE",
       route: "/template-categories/:categoryId",
+    },
+  ],
+  createTemplate: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/templates",
+    },
+  ],
+  createBlankTemplate: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/templates/blank",
+    },
+  ],
+  createTemplateFromStyleSet: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/templates/style-set",
+    },
+  ],
+  installCatalogueTemplate: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/template-packs/:packId/install",
+    },
+  ],
+  updateTemplate: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/templates/:templateId",
+    },
+  ],
+  saveTemplateDocument: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/templates/:templateId/document",
+    },
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/templates/:templateId/clauses/:linkId",
+    },
+  ],
+  deleteTemplate: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/templates/:templateId",
+    },
+  ],
+  linkTemplateClause: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/templates/:templateId/clauses",
+    },
+  ],
+  unlinkTemplateClause: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/templates/:templateId/clauses/:linkId",
+    },
+  ],
+  syncTemplateClause: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/templates/:templateId/clauses/:linkId/sync",
+    },
+  ],
+  syncTemplateClauses: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/templates/:templateId/clauses/sync",
+    },
+  ],
+  createTemplateLookupFormat: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/templates/lookup-formats",
+    },
+  ],
+  setTemplateLookupFormatDefault: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/templates/lookup-formats/default",
+    },
+  ],
+  setOwnTemplateLookupFormatDefault: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/templates/lookup-formats/my-default",
+    },
+  ],
+  importStyleSet: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/style-sets",
+    },
+  ],
+  renameStyleSet: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/style-sets/:styleSetId",
+    },
+  ],
+  replaceStyleSetSource: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/style-sets/:styleSetId/source",
+    },
+  ],
+  createStyleSetFromEditor: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/style-sets/editor",
+    },
+  ],
+  updateStyleSetFromEditor: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/style-sets/:styleSetId/editor",
+    },
+  ],
+  deleteStyleSet: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/style-sets/:styleSetId",
+    },
+  ],
+  createTemplateRecipe: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/template-recipes",
+    },
+  ],
+  fillTemplateToMatter: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/templates/:templateId/fill-to/:workspaceId",
     },
   ],
   updateNativeTool: [
@@ -1335,6 +1501,69 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "DELETE",
       route: "/saved-time-narratives/:id",
+    },
+  ],
+  submitTimeEntries: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-entries/me/submissions",
+    },
+  ],
+  approveTimeEntries: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-entries/approve",
+    },
+  ],
+  returnTimeEntries: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-entries/approval-queue/return",
+    },
+  ],
+  startTimer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-timers/start",
+    },
+  ],
+  pauseTimer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-timers/:id/pause",
+    },
+  ],
+  resumeTimer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-timers/:id/resume",
+    },
+  ],
+  updateTimer: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/time-timers/:id",
+    },
+  ],
+  discardTimer: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/time-timers/:id",
+    },
+  ],
+  confirmTimer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-timers/:id/confirm",
     },
   ],
   createTimeEntry: [

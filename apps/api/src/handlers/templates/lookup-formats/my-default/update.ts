@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { LOOKUP_REGISTRIES } from "@stll/docx-engine/types";
 
+import { templateLookupFormatRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -19,6 +20,7 @@ const config = {
   // grant, not a floor under a missing one.
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: templateLookupFormatRealtimeUpdates,
   access: "write",
   mcp: {
     type: "capability",

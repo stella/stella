@@ -652,6 +652,15 @@ export const scenariosToRecord = (
   );
 };
 
+/** Recordable scenarios one provider can no longer produce, with the reason.
+ *  Their cassettes stay synthetic. */
+const UNRECORDABLE: ReadonlyMap<string, string> = new Map([
+  [
+    "anthropic/length",
+    "the request leaves room for reasoning, so the answer is not cut off",
+  ],
+]);
+
 const formatCassettes = (files: readonly string[]): void => {
   if (files.length === 0) {
     return;
@@ -772,6 +781,11 @@ const main = async (): Promise<number> => {
     }
     for (const scenario of scenarios) {
       const label = `${provider}/${scenario}`;
+      const unrecordable = UNRECORDABLE.get(label);
+      if (unrecordable !== undefined) {
+        console.log(`${label}: skipped (${unrecordable})`);
+        continue;
+      }
       if (requested) {
         await Bun.sleep(pauseMs);
       }

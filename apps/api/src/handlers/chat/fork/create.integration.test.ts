@@ -8,8 +8,10 @@ import { DESKTOP_RUNNER_PROTOCOL } from "@stll/api-contract/desktop-runner";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
+  bufferObjectCleanupIntents,
   chatLocalRunStepContents,
   chatMessages,
   chatThreads,
@@ -53,6 +55,11 @@ import {
 import { createUserFileKey } from "@/api/lib/files/utils";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
+import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
+import {
+  COMMIT_FAULTS,
+  withCommitFault,
+} from "@/api/tests/helpers/commit-faults";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
@@ -138,11 +145,11 @@ const scopedFor = ({
     ),
   );
 
-const rootSafeDb = () =>
+const rootSafeDb = (database: TestDatabase = testDb) =>
   asTestRaw<SafeDb>(
     async (run: Parameters<SafeDb>[0]) =>
       await Result.tryPromise(
-        async () => await testDb.transaction(asTestRaw(run)),
+        async () => await database.transaction(asTestRaw(run)),
       ),
   );
 
@@ -321,6 +328,7 @@ const forkContext = ({
   db = rootSafeDb(),
   newThreadId,
   organizationId,
+  recordAuditEvent = async () => await Promise.resolve(),
   threadId,
   upToMessageId,
   userId,
@@ -329,8 +337,10 @@ const forkContext = ({
   db?: SafeDb;
   newThreadId: SafeId<"chatThread">;
   organizationId?: SafeId<"organization">;
+  recordAuditEvent?: () => Promise<void>;
   threadId: SafeId<"chatThread">;
-  upToMessageId: SafeId<"chatMessage">;
+  /** Left out, every answer so far is copied. */
+  upToMessageId?: SafeId<"chatMessage">;
   userId?: SafeId<"user">;
   workspaceId?: SafeId<"workspace">;
 }): ForkCtx =>
@@ -343,7 +353,7 @@ const forkContext = ({
     memberRole: sessionMemberRole("owner"),
     params: { threadId },
     query: workspaceId ? { workspaceId } : {},
-    recordAuditEvent: async () => await Promise.resolve(),
+    recordAuditEvent,
     request: new Request("http://localhost/v1/chat/threads/fork"),
     route: "/v1/chat/threads/:threadId/fork" satisfies ApiRoutePath,
     safeDb: db,
@@ -358,6 +368,23 @@ const threadsContext = (): ThreadsCtx =>
     memberRole: sessionMemberRole("owner"),
     query: { limit: 100 },
     safeDb,
+    session: { activeOrganizationId: ids.orgA },
+    user: { id: ids.userA1 },
+  });
+
+const messagesContext = (
+  threadId: SafeId<"chatThread">,
+  db: SafeDb = safeDb,
+): MessagesCtx =>
+  asTestRaw<MessagesCtx>({
+    getWorkspaceAccess: async () => await Promise.resolve(null),
+    memberRole: sessionMemberRole("owner"),
+    getOrgAISettings: createTestOrgAISettingsGetter(),
+    params: { threadId },
+    query: {},
+    request: new Request("http://localhost/v1/chat/threads/messages"),
+    route: "/v1/chat/threads/:threadId/messages" satisfies ApiRoutePath,
+    safeDb: db,
     session: { activeOrganizationId: ids.orgA },
     user: { id: ids.userA1 },
   });
@@ -985,20 +1012,7 @@ test("get-messages reports the fork's provenance and loses it when the parent go
   );
 
   const readProvenance = async () => {
-    const response = await getMessages.handler(
-      asTestRaw<MessagesCtx>({
-        getWorkspaceAccess: async () => await Promise.resolve(null),
-        memberRole: sessionMemberRole("owner"),
-        getOrgAISettings: createTestOrgAISettingsGetter(),
-        params: { threadId: newThreadId },
-        query: {},
-        request: new Request("http://localhost/v1/chat/threads/messages"),
-        route: "/v1/chat/threads/:threadId/messages" satisfies ApiRoutePath,
-        safeDb,
-        session: { activeOrganizationId: ids.orgA },
-        user: { id: ids.userA1 },
-      }),
-    );
+    const response = await getMessages.handler(messagesContext(newThreadId));
     if ("code" in response) {
       throw new TypeError(`get-messages failed: ${JSON.stringify(response)}`);
     }
@@ -1020,6 +1034,122 @@ test("get-messages reports the fork's provenance and loses it when the parent go
   expect(orphaned?.parentThreadId).toBeNull();
   expect(orphaned?.forkedFromMessageId).toBe(messageAt(source, 1));
   expect(await readProvenance()).toEqual({ type: "parent-unavailable" });
+});
+
+/** Statements a turn may be accepted just before. */
+const readsMessageContent = (statement: string) =>
+  /^select .*"content".* from "chat_messages"/su.test(statement);
+const readsNewestAnswer = (statement: string) =>
+  statement.startsWith('select "id" from "chat_messages"');
+const readsOnlyTheFlag = (statement: string) =>
+  statement.startsWith('select "used_anonymization" from "chat_threads"');
+
+const WITHHELD_ANSWER = "The clause binds the withheld party.";
+
+/** An anonymized turn as its transaction stores it: messages and flag. */
+const acceptAnonymizedTurn = async (
+  database: TestDatabase,
+  threadId: SafeId<"chatThread">,
+) => {
+  await database.insert(chatMessages).values(
+    [
+      { role: "user" as const, text: "Whom does it bind?" },
+      { role: "assistant" as const, text: WITHHELD_ANSWER },
+    ].map(({ role, text }, index) => ({
+      content: toPersistedChatMessageContentV3({
+        data: [{ content: text, type: "text" as const }],
+      }),
+      createdAt: new Date(Date.parse("2026-08-31T10:00:00.000Z") + index),
+      id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+      role,
+      threadId,
+      userId: ids.userA1,
+    })),
+  );
+  await database
+    .update(chatThreads)
+    .set({ usedAnonymization: true })
+    .where(eq(chatThreads.id, threadId));
+};
+
+test.each([
+  {
+    name: "before the messages are read",
+    matches: readsNewestAnswer,
+    copiesTheTurn: true,
+  },
+  {
+    name: "after the messages are read",
+    matches: readsOnlyTheFlag,
+    copiesTheTurn: false,
+  },
+])(
+  "a fork is marked anonymized when an anonymized turn is accepted $name",
+  async ({ copiesTheTurn, matches }) => {
+    const source = await seedThread({ texts: ["Ask", "Answer"] });
+    const newThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+    seededThreadIds.push(newThreadId);
+    const raced = actBeforeStatement(testDb, {
+      matches,
+      act: async (database) =>
+        await acceptAnonymizedTurn(database, source.threadId),
+    });
+
+    await expectForked(
+      forkThread.handler(
+        forkContext({
+          db: rootSafeDb(raced.database),
+          newThreadId,
+          threadId: source.threadId,
+        }),
+      ),
+    );
+
+    expect(raced.acted()).toBe(true);
+    const copied = JSON.stringify(await readMessages(newThreadId));
+    expect(copied.includes(WITHHELD_ANSWER)).toBe(copiesTheTurn);
+    const forked = await testDb
+      .select({ usedAnonymization: chatThreads.usedAnonymization })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, newThreadId));
+    expect(forked).toEqual([{ usedAnonymization: true }]);
+  },
+);
+
+test("a fork of a chat that never anonymized is not marked", async () => {
+  const source = await seedThread({ texts: ["Ask", "Answer"] });
+  const newThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  seededThreadIds.push(newThreadId);
+
+  await expectForked(
+    forkThread.handler(forkContext({ newThreadId, threadId: source.threadId })),
+  );
+
+  const forked = await testDb
+    .select({ usedAnonymization: chatThreads.usedAnonymization })
+    .from(chatThreads)
+    .where(eq(chatThreads.id, newThreadId));
+  expect(forked).toEqual([{ usedAnonymization: false }]);
+});
+
+test("get-messages reports an anonymized turn accepted after it read the thread", async () => {
+  const source = await seedThread({ texts: ["Ask", "Answer"] });
+  const raced = actBeforeStatement(testDb, {
+    matches: readsMessageContent,
+    act: async (database) =>
+      await acceptAnonymizedTurn(database, source.threadId),
+  });
+
+  const page = await getMessages.handler(
+    messagesContext(source.threadId, rootSafeDb(raced.database)),
+  );
+
+  if ("code" in page) {
+    throw new TypeError(`get-messages failed: ${JSON.stringify(page)}`);
+  }
+  expect(raced.acted()).toBe(true);
+  expect(JSON.stringify(page.messages)).toContain(WITHHELD_ANSWER);
+  expect(page.usedAnonymization).toBe(true);
 });
 
 test("a parent outside the reader's scope reports as unavailable, not by title", async () => {
@@ -1846,3 +1976,74 @@ test("a fork whose step content did not copy says so, and the same request again
   expect(await stepRows(newThreadId)).toEqual(copied);
   expect(await readMessages(newThreadId)).toHaveLength(2);
 });
+
+test.each(COMMIT_FAULTS)(
+  "a fork settles its copied files after %s",
+  async (fault) => {
+    const source = await seedThread({
+      texts: ["See the exhibit", "Reviewed"],
+      withAttachment: true,
+    });
+    const newThreadId = createSafeId<"chatThread">();
+    seededThreadIds.push(newThreadId);
+    const faulty = withCommitFault(
+      driverScopedDb(
+        createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
+      ),
+      fault,
+    );
+    const response = await forkThread.handler(
+      forkContext({
+        db: safeDbFromScoped(faulty.scopedDb),
+        newThreadId,
+        recordAuditEvent: faulty.insideWrite,
+        threadId: source.threadId,
+        upToMessageId: messageAt(source, 1),
+      }),
+    );
+    const copiedKeys = fakeS3.requests
+      .filter(({ method }) => method === "COPY")
+      .map(({ key }) => key.replace(`${BUCKET}/`, ""));
+    // The attachment and its thumbnail.
+    expect(copiedKeys).toHaveLength(2);
+    const storedCopies = copiedKeys.filter((key) =>
+      fakeS3.objects.has(`${BUCKET}/${key}`),
+    );
+    const intents = await testDb
+      .select({ objectKey: bufferObjectCleanupIntents.objectKey })
+      .from(bufferObjectCleanupIntents)
+      .where(inArray(bufferObjectCleanupIntents.objectKey, copiedKeys));
+    const ownedByIntents = new Set(intents.map(({ objectKey }) => objectKey));
+    const fork = await readFork(newThreadId);
+    switch (fault) {
+      case "write-refused":
+        expect(response).toMatchObject({ code: 500 });
+        expect(fork).toBeUndefined();
+        expect(storedCopies).toEqual([]);
+        break;
+      case "commit-answer-lost":
+        expect(response).toMatchObject({ threadId: newThreadId });
+        expect(fork).toBeDefined();
+        expect(await readMessages(newThreadId)).toHaveLength(2);
+        expect(storedCopies).toEqual(copiedKeys);
+        expect(ownedByIntents).toEqual(new Set());
+        expect(indexChatThreadMock).toHaveBeenCalledTimes(1);
+        break;
+      case "commit-answer-and-read-lost":
+        expect(response).toMatchObject({ code: 500 });
+        expect(fork).toBeDefined();
+        expect(storedCopies).toEqual(copiedKeys);
+        expect(ownedByIntents).toEqual(new Set());
+        break;
+      case "commit-lost":
+        expect(response).toMatchObject({ code: 500 });
+        expect(fork).toBeUndefined();
+        expect(storedCopies).toEqual(copiedKeys);
+        // The sweeper owns what no stored row refers to.
+        expect(ownedByIntents).toEqual(new Set(copiedKeys));
+        break;
+      default:
+        fault satisfies never;
+    }
+  },
+);

@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Olvidar",
       "referenced": "Referenciada",
-      "title": "Memoria utilizada en esta respuesta",
+      "title": "Memoria consultada o guardada para esta respuesta",
       "trigger": "Memoria ({count})",
       "unavailable": "Esta memoria ya no está disponible."
     },
@@ -1241,6 +1241,14 @@
     "deletedToast": "Recuerdo eliminado",
     "empty": "Aún no hay nada en la memoria.",
     "enterMemory": "Introduzca el texto que desea guardar en la memoria.",
+    "everywhere": {
+      "action": "Usar en todos mis asuntos",
+      "alreadySaved": "Ya tienes guardada la misma nota para todos tus asuntos. Elimina esta copia o restaura la otra si está archivada.",
+      "changed": "Esta nota ha cambiado entretanto. Revísala e inténtalo de nuevo.",
+      "description": "El asistente podrá usar esta nota en todos los asuntos en los que trabajes. Solo tú puedes verla. Comprueba que no contenga nada confidencial de un asunto concreto.",
+      "doneToast": "La nota ya se aplica en todos tus asuntos",
+      "title": "¿Usar esta nota en todos tus asuntos?"
+    },
     "kinds": {
       "decision": "Decisión",
       "instruction": "Instrucción",
@@ -1252,6 +1260,7 @@
     },
     "pageTitle": "Memoria",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Solo en: {matters}",
     "restoredToast": "Recuerdo restaurado",
     "searchEmpty": "Nada en la memoria coincide con «{query}».",
     "searchPlaceholder": "Buscar en la memoria…",
@@ -1271,7 +1280,7 @@
       "mine": "Mis notas"
     },
     "useInAnswers": "Usar la memoria en las respuestas",
-    "useInAnswersDescription": "El asistente se apoya en la memoria guardada y puede guardar o sugerir recuerdos nuevos. Desactivado, no hace ninguna de las dos cosas.",
+    "useInAnswersDescription": "El asistente se apoya en la memoria guardada y puede guardar o sugerir recuerdos nuevos. Desactivado, no hace ninguna de las dos cosas, pero sigue cumpliendo las instrucciones de tu despacho.",
     "views": {
       "archived": "Archivados"
     }

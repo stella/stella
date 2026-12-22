@@ -25,8 +25,8 @@ import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import type { ViewLayout } from "@/api/lib/views-schema";
 import {
+  applyViewLayoutPatch,
   parseStoredViewLayout,
-  parseViewLayout,
   tUpdateViewBodySchema,
 } from "@/api/lib/views-schema";
 import { resolveTemplateProperties } from "@/api/lib/views/template-properties";
@@ -38,13 +38,11 @@ import {
 
 const config = {
   effect: "write",
-  contract: "replace",
-  precondition: {
-    type: "deferred",
-    baselineId: "apps/api/src/handlers/views/update.ts",
-  },
+  contract: "patch",
   description:
-    "Rename one view of a matter or replace its layout. The layout type " +
+    "Rename one view of a matter or change parts of its layout. Send the " +
+    "layout's current type and the parts to change, each whole; a part left " +
+    "out keeps its value and null clears an optional one. The layout type " +
     "cannot change here, use views.convert for that; duplicate sorts and " +
     "multiple kind filters are refused, columns the new layout needs are " +
     "created when your role may create columns, and references to deleted " +
@@ -109,7 +107,18 @@ const updateView = createSafeHandler(
 
           let parsedLayout: ViewLayout | undefined;
           if (body.layout !== undefined) {
-            parsedLayout = parseViewLayout(body.layout);
+            const existingLayout = parseStoredViewLayout(existing.layout);
+            if (existingLayout.type !== body.layout.type) {
+              return Result.err(
+                new HandlerError({
+                  status: 400,
+                  message: "Cannot change view type",
+                }),
+              );
+            }
+            // The row is locked, so parts changed since the caller read the
+            // view are in the layout this patch applies to.
+            parsedLayout = applyViewLayoutPatch(existingLayout, body.layout);
 
             if (hasDuplicateSorts(parsedLayout.sorts)) {
               return Result.err(
@@ -124,15 +133,6 @@ const updateView = createSafeHandler(
                 new HandlerError({
                   status: 400,
                   message: "Multiple kind filters",
-                }),
-              );
-            }
-            const existingLayout = parseStoredViewLayout(existing.layout);
-            if (existingLayout.type !== parsedLayout.type) {
-              return Result.err(
-                new HandlerError({
-                  status: 400,
-                  message: "Cannot change view type",
                 }),
               );
             }

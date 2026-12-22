@@ -1147,15 +1147,23 @@ const CASE_LAW_INDEXES_CREATED_WITH_V13 = {
 
 /**
  * The countries legislation_v4 holds: every one whose statutes are public,
- * and the United States, whose statutes are not public yet. The index ids,
- * the routes a flip needs proven, the routes the seeding walk covers and the
- * rows projected into the generation all derive from this record. It does not
- * compile without a country the public search offers, since a reader of that
- * country would find nothing in this generation.
+ * plus AUT, HUN, ITA, POL and USA, whose statutes are not public. The index
+ * ids, the routes a flip needs proven, the routes the seeding walk
+ * covers and the rows projected into the generation all derive from this
+ * record. It does not compile without a country the public search offers,
+ * since a reader of that country would find nothing in this generation.
  */
 const LEGISLATION_INDEXES_CREATED_WITH_V4 = {
   type: "recorded_jurisdiction",
-  byJurisdiction: { CZE: "cze", SVK: "svk", USA: "usa" },
+  byJurisdiction: {
+    AUT: "aut",
+    CZE: "cze",
+    HUN: "hun",
+    ITA: "ita",
+    POL: "pol",
+    SVK: "svk",
+    USA: "usa",
+  },
 } as const satisfies RecordedLegislationRoute & {
   byJurisdiction: Record<PublicLegislationCountry, string>;
 };

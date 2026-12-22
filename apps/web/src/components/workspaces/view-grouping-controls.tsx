@@ -197,14 +197,22 @@ export const GroupByControl = ({
   );
 };
 
+/**
+ * The part a person changed, and that part alone: the other one may have
+ * changed elsewhere since this control rendered. A board cannot sub-group by
+ * its own group, so choosing the sub-group's property as the group clears the
+ * sub-group too.
+ */
+export type KanbanGroupingChange =
+  | { groupByPropertyId: string }
+  | { groupByPropertyId: string; subgroupByPropertyId: null }
+  | { subgroupByPropertyId: string | null };
+
 type KanbanGroupingSettingsProps = {
   additionalSubgroups?: readonly AdditionalViewGroup[] | undefined;
   groupByPropertyId: string | undefined;
   subgroupByPropertyId: string | undefined;
-  onChange: (
-    groupByPropertyId: string,
-    subgroupByPropertyId: string | undefined,
-  ) => void;
+  onChange: (change: KanbanGroupingChange) => void;
   properties: WorkspaceProperty[];
   // Server paging and counts for the assignee sub-group only support a board
   // scoped to tasks alone (see kanban-view.logic.ts's `assigneeGroup`); a
@@ -266,10 +274,9 @@ export const KanbanGroupingSettingsFields = ({
           groupByPropertyId={resolvedGroupBy}
           onChange={(nextGroupBy) =>
             onChange(
-              nextGroupBy,
               nextGroupBy === subgroupByPropertyId
-                ? undefined
-                : subgroupByPropertyId,
+                ? { groupByPropertyId: nextGroupBy, subgroupByPropertyId: null }
+                : { groupByPropertyId: nextGroupBy },
             )
           }
           properties={properties}
@@ -291,7 +298,7 @@ export const KanbanGroupingSettingsFields = ({
           excludedPropertyId={resolvedGroupBy}
           groupByPropertyId={subgroupByPropertyId}
           onChange={(nextSubgroupBy) =>
-            onChange(resolvedGroupBy, nextSubgroupBy || undefined)
+            onChange({ subgroupByPropertyId: nextSubgroupBy || null })
           }
           properties={properties}
           showLabel={false}

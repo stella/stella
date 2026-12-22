@@ -8,6 +8,7 @@ import {
 import { useTranslations } from "use-intl";
 
 import type { ManualTimeEntryValues } from "@/components/billing/manual-time-entry-form";
+import { changedTimeEntryValues } from "@/components/billing/manual-time-entry.logic";
 import type {
   MySuggestion,
   MySuggestionMatter,
@@ -22,6 +23,7 @@ import {
 } from "@/lib/errors/query-result";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { allInvoicesQueryRoot } from "@/lib/resource-query-roots.logic";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   useCreateTimeEntry,
   useDecideTimeSuggestion,
@@ -29,8 +31,6 @@ import {
 } from "@/lib/workspaces/mutations/time-entries";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
-import { myTimeSuggestionsKeys } from "@/lib/workspaces/queries/my-time-suggestions";
-import { timeApprovalsKeys } from "@/lib/workspaces/queries/time-approvals";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 
 export type SuggestionTarget = {
@@ -59,14 +59,17 @@ type AcceptValues = Pick<
 export const useMyWeekActions = ({
   organizationId,
   timezoneId,
+  editedEntryId,
 }: {
   organizationId: string;
+  /** The entry open for editing; its saves keep their order. */
+  editedEntryId: string | null;
   timezoneId: string;
 }) => {
   const tErrors = useTranslations("errors");
   const queryClient = useQueryClient();
   const decideSuggestion = useDecideTimeSuggestion();
-  const updateEntry = useUpdateTimeEntry();
+  const updateEntry = useUpdateTimeEntry(editedEntryId);
   const createMutation = useCreateTimeEntry();
   const [busyFingerprints, setBusyFingerprints] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -77,38 +80,49 @@ export const useMyWeekActions = ({
   const reconcileWrite = async <T>(
     run: () => Promise<T>,
     readers: readonly QueryKey[],
+    /** Readers the write already refreshes, only waited for here. */
+    refreshing: readonly QueryKey[] = [],
   ) => {
     const outcome = await queryResultWithExpectedRefusal({
       run,
       isExpectedRefusal: isUnconfirmedWriteError,
     });
-    await Promise.all(
-      readers.map(
+    await Promise.all([
+      ...readers.map(
         async (queryKey) => await queryClient.invalidateQueries({ queryKey }),
       ),
-    );
+      ...refreshing.map(
+        async (queryKey) =>
+          await queryClient.invalidateQueries(
+            { queryKey },
+            { cancelRefetch: false },
+          ),
+      ),
+    ]);
     return readQueryResult(outcome);
   };
 
+  const saveSubmission = resourceMutation({
+    mutation: "submitTimeEntries",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (body: SubmitWeekRequest) =>
+      await invokeCapability(
+        "time-entries.me.submissions.create",
+        async (request) =>
+          unwrapApiResponse(
+            await api["time-entries"].me.submissions.post(body, request),
+          ),
+      ),
+  });
   const submitWeek = useMutation({
-    // Submission spans matters and has no single source matter mutation.
+    // A week spans matters, so every matter's own time and invoice readers
+    // are refreshed beside the person's and the approvers'.
     mutationFn: async (body: SubmitWeekRequest) =>
       await reconcileWrite(
-        async () =>
-          await invokeCapability(
-            "time-entries.me.submissions.create",
-            async (request) =>
-              unwrapApiResponse(
-                await api["time-entries"].me.submissions.post(body, request),
-              ),
-          ),
-        [
-          myTimeEntriesKeys.all(organizationId),
-          myTimeSuggestionsKeys.all(organizationId),
-          timeApprovalsKeys.root,
-          timeEntriesKeys.root(),
-          allInvoicesQueryRoot(),
-        ],
+        async () => await saveSubmission(body),
+        [timeEntriesKeys.root(), allInvoicesQueryRoot()],
+        [myTimeEntriesKeys.all(organizationId)],
       ),
   });
 
@@ -161,13 +175,17 @@ export const useMyWeekActions = ({
       return;
     }
     const to = moveTo === undefined || moveTo === from ? null : moveTo;
+    const changed = changedTimeEntryValues(entry, values);
+    if (to === null && Object.keys(changed).length === 0) {
+      return;
+    }
     await reconcileWrite(
       async () =>
         await updateEntry.mutateAsync({
           workspaceId: from,
           id: entry.id,
           timezoneId,
-          ...values,
+          ...changed,
           ...(to === null ? {} : { moveTo: to }),
         }),
       to === null

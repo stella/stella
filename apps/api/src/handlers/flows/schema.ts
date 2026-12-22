@@ -187,6 +187,7 @@ true satisfies MissingFlowRunStatusQueryValue extends never ? true : never;
 true satisfies UnexpectedFlowRunStatusQueryValue extends never ? true : never;
 
 export const startFlowRunBodySchema = v.object({
+  runId: v.optional(resourceIdSchema("flowRun", { usage: "creation" })),
   definitionId: resourceIdSchema("flowDefinition"),
   inputEntityIds: v.pipe(
     v.array(resourceIdSchema("entity")),
@@ -196,6 +197,9 @@ export const startFlowRunBodySchema = v.object({
 });
 
 export const reviewFlowRunBodySchema = v.object({
+  // A run only moves forward, so each step waits for review at most once and
+  // its index names that one wait, whether or not its task still exists.
+  stepIndex: v.pipe(v.number(), v.integer(), v.minValue(0)),
   decision: v.picklist([...FLOW_REVIEW_DECISIONS]),
   note: v.optional(v.union([v.pipe(v.string(), v.maxLength(2000)), v.null()])),
 });

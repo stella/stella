@@ -31,6 +31,7 @@ import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { FLOW_PICKER_LIMIT, flowsOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
@@ -64,6 +65,8 @@ export const RunLauncher = ({
   const [selectedEntityIds, setSelectedEntityIds] = useState<string[]>([]);
   const [entityFilter, setEntityFilter] = useState("");
   const [starting, setStarting] = useState(false);
+  // One id per start: a repeat after a lost reply returns the first run.
+  const submit = useIdempotentSubmit();
 
   const flowsDataQuery = useQuery(
     flowsOptions(organizationId, FLOW_PICKER_LIMIT),
@@ -104,13 +107,22 @@ export const RunLauncher = ({
     }
     setSizeConfirmation(null);
     setStarting(true);
-    const response = await api
-      .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
-      .flows.runs.post({
-        definitionId: toSafeId<"flowDefinition">(definitionId),
-        inputEntityIds: selectedEntityIds.map((id) => toSafeId<"entity">(id)),
-        ...(confirmedUnits === undefined ? {} : { confirmedUnits }),
-      });
+    const response = await submit.run({
+      operation: `flows.runs.${workspaceId}`,
+      // The size go-ahead belongs to the same start, so it is left out here.
+      body: { definitionId, inputEntityIds: selectedEntityIds.toSorted() },
+      send: async (_start, { headers }) =>
+        api
+          .workspaces({ workspaceId: toSafeId<"workspace">(workspaceId) })
+          .flows.runs.post({
+            runId: toSafeId<"flowRun">(headers["Idempotency-Key"]),
+            definitionId: toSafeId<"flowDefinition">(definitionId),
+            inputEntityIds: selectedEntityIds.map((id) =>
+              toSafeId<"entity">(id),
+            ),
+            ...(confirmedUnits === undefined ? {} : { confirmedUnits }),
+          }),
+    });
     setStarting(false);
 
     if (response.error) {

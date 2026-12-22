@@ -33,7 +33,6 @@ import {
 } from "@/lib/workspaces/queries/entities";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { workspaceTableAdapter } from "@/lib/workspaces/table-adapter";
-import { mergeLayout } from "@/lib/workspaces/view-layout";
 import { TableWithUploadFooter } from "@/routes/_protected.workspaces/$workspaceId/-components/bottom-row";
 import { useEntityRowHost } from "@/routes/_protected.workspaces/$workspaceId/-components/table/entity-row-host";
 import { GroupedTableLayout } from "@/routes/_protected.workspaces/$workspaceId/-components/table/grouped-table-layout";
@@ -189,7 +188,7 @@ const FlatTableLayout = ({ workspaceId, view }: TableLayoutProps) => {
           onClear: () =>
             updateView.mutate({
               viewId: view.id,
-              layout: mergeLayout(view.layout, { filters: [] }),
+              layout: { type: view.layout.type, filters: [] },
             }),
         }}
         elsewhere={null}

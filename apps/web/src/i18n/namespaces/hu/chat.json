@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Elfelejtés",
       "referenced": "Hivatkozva",
-      "title": "A válaszban használt memória",
+      "title": "A válaszhoz megkeresett vagy mentett memória",
       "trigger": "Memória ({count})",
       "unavailable": "Ez a memória már nem érhető el."
     },
@@ -1241,6 +1241,14 @@
     "deletedToast": "Emlék törölve",
     "empty": "Még nincs semmi a memóriában.",
     "enterMemory": "Adja meg a memóriába menteni kívánt szöveget.",
+    "everywhere": {
+      "action": "Használat az összes ügyemben",
+      "alreadySaved": "Ugyanez a megjegyzés már mentve van az összes ügyéhez. Törölje ezt a másolatot, vagy állítsa vissza a másikat, ha archiválva van.",
+      "changed": "Ez a megjegyzés időközben megváltozott. Ellenőrizze, majd próbálja újra.",
+      "description": "Az asszisztens ezt a megjegyzést minden olyan ügyben használhatja majd, amelyen dolgozik. Csak Ön láthatja. Ellenőrizze, hogy nem tartalmaz-e egyetlen ügyhöz tartozó bizalmas információt.",
+      "doneToast": "A megjegyzés mostantól az összes ügyében érvényes",
+      "title": "Használja ezt a megjegyzést az összes ügyében?"
+    },
     "kinds": {
       "decision": "Döntés",
       "instruction": "Utasítás",
@@ -1252,6 +1260,7 @@
     },
     "pageTitle": "Memória",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Csak itt: {matters}",
     "restoredToast": "Emlék visszaállítva",
     "searchEmpty": "A memóriában semmi sem egyezik ezzel: „{query}”.",
     "searchPlaceholder": "Keresés a memóriában…",
@@ -1271,7 +1280,7 @@
       "mine": "Saját megjegyzések"
     },
     "useInAnswers": "Memória használata a válaszokban",
-    "useInAnswersDescription": "Az asszisztens a mentett memóriára támaszkodik, és új elemeket menthet vagy javasolhat. Kikapcsolva egyiket sem teszi.",
+    "useInAnswersDescription": "Az asszisztens a mentett memóriára támaszkodik, és új elemeket menthet vagy javasolhat. Kikapcsolva egyiket sem teszi, de az iroda utasításait továbbra is követi.",
     "views": {
       "archived": "Archivált"
     }

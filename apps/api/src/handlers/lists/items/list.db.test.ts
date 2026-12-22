@@ -9,7 +9,7 @@
 
 import { Result } from "better-result";
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
-import { inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 import { createTestState } from "@stll/test-state";
@@ -26,6 +26,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { env } from "@/api/env";
+import updateFactDetails from "@/api/handlers/lists/items/fact-details/update";
 import readListItems from "@/api/handlers/lists/items/list";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -39,6 +40,7 @@ import {
   LEGAL_LISTS_FEATURE_ID,
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
+import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -254,9 +256,9 @@ const testSafeDb: SafeDb = async (fn) =>
       new DatabaseError({ message: "test transaction failed", cause }),
   });
 
-const listedItems = async (granted = true) => {
+const featureSnapshot = (granted: boolean) => {
   const organizationGrant = { type: "organization", organizationId } as const;
-  const featureAccessSnapshot = createFeatureAccessSnapshot({
+  return createFeatureAccessSnapshot({
     organizationId,
     userId,
     decisions: new Map(
@@ -281,6 +283,9 @@ const listedItems = async (granted = true) => {
       ),
     ),
   });
+};
+
+const listedItems = async (granted = true) => {
   const result = await readListItems.handler(
     createTestHandlerContext<ReadListItemsCtx>({
       audit: NO_AUDIT,
@@ -289,7 +294,7 @@ const listedItems = async (granted = true) => {
       session: { activeOrganizationId: organizationId },
       user: { id: userId },
       safeDb: testSafeDb,
-      featureAccessSnapshot,
+      featureAccessSnapshot: featureSnapshot(granted),
       params: { workspaceId, listId },
       query: {},
     }),
@@ -384,5 +389,55 @@ test("shared item reads retain ordinary details for ungranted callers", async ()
     expect(scoring).toBeDefined();
     expect(item.factDetails).toEqual(ordinary);
     expect(item.firstSource).toEqual(visible.firstSource);
+  }
+});
+
+test("edits of different details by two people both stay", async () => {
+  type UpdateContext = Parameters<typeof updateFactDetails.handler>[0];
+  const edit = async (
+    changes: Omit<UpdateContext["body"], "listId" | "itemEntityId">,
+  ) =>
+    await updateFactDetails.handler(
+      createTestHandlerContext<UpdateContext>({
+        audit: auditRecorderDouble(),
+        scopedDb: NO_DB,
+        workspaceId,
+        session: { activeOrganizationId: organizationId },
+        user: { id: userId },
+        safeDb: testSafeDb,
+        featureAccessSnapshot: featureSnapshot(true),
+        body: { listId, itemEntityId: bareFactId, ...changes },
+      }),
+    );
+  const note = "The invoice date is disputed.";
+  try {
+    // Neither edit read the other's: each names only its own detail.
+    expect(await edit({ scoring: "held" })).toMatchObject({ scoring: "held" });
+    expect(await edit({ interpretationNote: note })).toMatchObject({
+      interpretationNote: note,
+    });
+    expect(
+      await edit({ occurredOn: { date: "2021-07-19", precision: "month" } }),
+    ).toMatchObject({ occurredOn: "2021-07-01" });
+    const stored = {
+      confidence: null,
+      occurredOn: "2021-07-01",
+      occurredOnPrecision: "month",
+      evidenceKind: null,
+      medium: null,
+      interpretationNote: note,
+      scoring: "held",
+    } as const;
+    expect(await factDetailsOf(bareFactId)).toEqual(stored);
+    expect(await edit({ interpretationNote: null })).toEqual({
+      itemEntityId: bareFactId,
+      ...stored,
+      interpretationNote: null,
+    });
+    expect(await edit({})).toMatchObject({ code: 400 });
+  } finally {
+    await testDb
+      .delete(legalListFactDetails)
+      .where(eq(legalListFactDetails.itemEntityId, bareFactId));
   }
 });

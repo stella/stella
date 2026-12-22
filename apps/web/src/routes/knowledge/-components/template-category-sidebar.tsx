@@ -7,7 +7,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { deletedOrGone, unwrapApiResponse } from "@/lib/errors/api";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   CategoryFormDialog as SharedCategoryFormDialog,
@@ -80,9 +80,13 @@ const useTemplateCategoryOps = (): CategoryOps => {
     queryClient,
     scope: { type: "organization" },
     mutationFn: async (id: string) =>
-      unwrapApiResponse(
-        await invokeCapability("templates.categories.delete", async (request) =>
-          templateCategories({ categoryId: id }).delete(undefined, request),
+      await deletedOrGone("category_not_found", async () =>
+        unwrapApiResponse(
+          await invokeCapability(
+            "templates.categories.delete",
+            async (request) =>
+              templateCategories({ categoryId: id }).delete(undefined, request),
+          ),
         ),
       ),
   });

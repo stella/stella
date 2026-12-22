@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Zapomnij",
       "referenced": "Użyto",
-      "title": "Pamięć użyta w tej odpowiedzi",
+      "title": "Pamięć wyszukana lub zapisana na potrzeby tej odpowiedzi",
       "trigger": "Pamięć ({count})",
       "unavailable": "Ta pamięć nie jest już dostępna."
     },
@@ -1241,6 +1241,14 @@
     "deletedToast": "Pamięć usunięta",
     "empty": "Nic jeszcze w pamięci.",
     "enterMemory": "Wpisz tekst, który chcesz zapisać w pamięci.",
+    "everywhere": {
+      "action": "Używaj we wszystkich moich sprawach",
+      "alreadySaved": "Ta sama notatka jest już zapisana dla wszystkich Twoich spraw. Usuń tę kopię albo przywróć drugą, jeśli jest zarchiwizowana.",
+      "changed": "Ta notatka zmieniła się w międzyczasie. Sprawdź ją i spróbuj ponownie.",
+      "description": "Asystent będzie mógł używać tej notatki w każdej sprawie, nad którą pracujesz. Widzisz ją tylko Ty. Sprawdź, czy nie zawiera poufnych informacji z jednej sprawy.",
+      "doneToast": "Notatka obowiązuje teraz we wszystkich Twoich sprawach",
+      "title": "Używać tej notatki we wszystkich Twoich sprawach?"
+    },
     "kinds": {
       "decision": "Decyzja",
       "instruction": "Instrukcja",
@@ -1252,6 +1260,7 @@
     },
     "pageTitle": "Pamięć",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Dotyczy tylko: {matters}",
     "restoredToast": "Pamięć przywrócona",
     "searchEmpty": "Nic w pamięci nie pasuje do „{query}”.",
     "searchPlaceholder": "Szukaj w pamięci…",
@@ -1271,7 +1280,7 @@
       "mine": "Moje notatki"
     },
     "useInAnswers": "Używaj pamięci w odpowiedziach",
-    "useInAnswersDescription": "Asystent korzysta z zapisanej pamięci i może zapisywać lub proponować nowe wpisy. Po wyłączeniu nie robi ani jednego, ani drugiego.",
+    "useInAnswersDescription": "Asystent korzysta z zapisanej pamięci i może zapisywać lub proponować nowe wpisy. Po wyłączeniu nie robi ani jednego, ani drugiego, ale nadal stosuje się do instrukcji kancelarii.",
     "views": {
       "archived": "Zarchiwizowane"
     }

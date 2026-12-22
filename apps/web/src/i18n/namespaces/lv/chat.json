@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Aizmirst",
       "referenced": "Izmantota",
-      "title": "Šajā atbildē izmantotā atmiņa",
+      "title": "Šai atbildei sameklētā vai saglabātā atmiņa",
       "trigger": "Atmiņa ({count})",
       "unavailable": "Šī atmiņa vairs nav pieejama."
     },
@@ -1241,6 +1241,14 @@
     "deletedToast": "Atmiņa dzēsta",
     "empty": "Atmiņā vēl nekā nav.",
     "enterMemory": "Ievadiet tekstu, ko vēlaties saglabāt atmiņā.",
+    "everywhere": {
+      "action": "Izmantot visās manās lietās",
+      "alreadySaved": "Tāda pati piezīme jau ir saglabāta visām jūsu lietām. Dzēsiet šo kopiju vai atjaunojiet otru, ja tā ir arhivēta.",
+      "changed": "Šī piezīme pa to laiku ir mainījusies. Pārbaudiet to un mēģiniet vēlreiz.",
+      "description": "Asistents varēs izmantot šo piezīmi katrā lietā, pie kuras strādājat. To redzat tikai jūs. Pārbaudiet, vai tajā nav konfidenciālas informācijas no vienas lietas.",
+      "doneToast": "Piezīme tagad attiecas uz visām jūsu lietām",
+      "title": "Vai izmantot šo piezīmi visās jūsu lietās?"
+    },
     "kinds": {
       "decision": "Lēmums",
       "instruction": "Norādījums",
@@ -1252,6 +1260,7 @@
     },
     "pageTitle": "Atmiņa",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Attiecas tikai uz: {matters}",
     "restoredToast": "Atmiņa atjaunota",
     "searchEmpty": "Atmiņā nekas neatbilst vaicājumam “{query}”.",
     "searchPlaceholder": "Meklēt atmiņā…",
@@ -1271,7 +1280,7 @@
       "mine": "Manas piezīmes"
     },
     "useInAnswers": "Izmantot atmiņu atbildēs",
-    "useInAnswersDescription": "Asistents balstās uz saglabāto atmiņu un var saglabāt vai ieteikt jaunus ierakstus. Izslēgts, tas nedara ne vienu, ne otru.",
+    "useInAnswersDescription": "Asistents balstās uz saglabāto atmiņu un var saglabāt vai ieteikt jaunus ierakstus. Izslēgts, tas nedara ne vienu, ne otru, bet joprojām ievēro jūsu biroja norādījumus.",
     "views": {
       "archived": "Arhivēta"
     }

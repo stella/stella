@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Esquecer",
       "referenced": "Referenciada",
-      "title": "Memória usada nesta resposta",
+      "title": "Memória consultada ou salva para esta resposta",
       "trigger": "Memória ({count})",
       "unavailable": "Esta memória não está mais disponível."
     },
@@ -1241,6 +1241,14 @@
     "deletedToast": "Memória excluída",
     "empty": "Ainda não há nada na memória.",
     "enterMemory": "Insira o texto que deseja guardar na memória.",
+    "everywhere": {
+      "action": "Usar em todos os meus casos",
+      "alreadySaved": "A mesma nota já está salva para todos os seus casos. Exclua esta cópia ou restaure a outra, se estiver arquivada.",
+      "changed": "Esta nota mudou nesse meio-tempo. Verifique-a e tente novamente.",
+      "description": "O assistente poderá usar esta nota em todos os casos em que você trabalha. Só você pode vê-la. Verifique se ela não contém nada confidencial de um caso específico.",
+      "doneToast": "A nota agora vale em todos os seus casos",
+      "title": "Usar esta nota em todos os seus casos?"
+    },
     "kinds": {
       "decision": "Decisão",
       "instruction": "Instrução",
@@ -1252,6 +1260,7 @@
     },
     "pageTitle": "Memória",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Somente em: {matters}",
     "restoredToast": "Memória restaurada",
     "searchEmpty": "Nada na memória corresponde a “{query}”.",
     "searchPlaceholder": "Pesquisar na memória…",
@@ -1271,7 +1280,7 @@
       "mine": "Minhas notas"
     },
     "useInAnswers": "Usar a memória nas respostas",
-    "useInAnswersDescription": "O assistente se apoia na memória salva e pode salvar ou sugerir novas memórias. Desativado, não faz nenhuma das duas coisas.",
+    "useInAnswersDescription": "O assistente se apoia na memória salva e pode salvar ou sugerir novas memórias. Desativado, não faz nenhuma das duas coisas, mas continua seguindo as instruções do seu escritório.",
     "views": {
       "archived": "Arquivadas"
     }

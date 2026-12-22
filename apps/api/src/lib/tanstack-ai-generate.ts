@@ -52,6 +52,11 @@ import {
   providerErrorBody,
   providerStatusCode,
 } from "@/api/lib/ai-error";
+import {
+  anthropicOutputCeiling,
+  anthropicThinkingBudget,
+} from "@/api/lib/ai-generation/anthropic-thinking";
+import { ceilingWithin } from "@/api/lib/ai-generation/reasoning-ceiling";
 import type {
   ChatRunAnalytics,
   TanStackAIAnalyticsCallbacks,
@@ -2972,36 +2977,6 @@ type AnthropicThinkingOption = Extract<
   { provider: "anthropic" }
 >["modelOptions"]["thinking"];
 
-/**
- * Extended-thinking tokens an Anthropic request must carry on top of its
- * output allowance.
- *
- * `max_tokens` bounds reasoning and visible output together, and the budget
- * form is only valid while `budget_tokens` stays below it. Callers size
- * `maxOutputTokens` for the reply alone, so the reservation is added to that
- * allowance instead of being taken out of it. The adaptive form reserves
- * nothing: it declares no budget, and the model sizes its own reasoning
- * inside `max_tokens`.
- */
-const anthropicThinkingReservation = (
-  thinking: AnthropicThinkingOption,
-): number => {
-  if (thinking?.type !== "enabled") {
-    return 0;
-  }
-  // The SDK deprecates this field for newer adaptive-thinking models, but its
-  // enabled branch still requires it for older models. Widen before checking
-  // the external option shape so using that supported branch needs no waiver.
-  const enabledThinking: object = thinking;
-  if (
-    !("budget_tokens" in enabledThinking) ||
-    typeof enabledThinking.budget_tokens !== "number"
-  ) {
-    return panic("Enabled Anthropic thinking requires a numeric token budget");
-  }
-  return enabledThinking.budget_tokens;
-};
-
 /** The thinking a Messages API request asks for, on any provider that sends one. */
 const anthropicThinking = (
   model: GenerationOptionsModel,
@@ -3032,26 +3007,6 @@ const anthropicThinking = (
   }
 };
 
-/**
- * Reasoning tokens a request reserves on top of the reply's allowance, per
- * reasoning effort. Gemini (`maxOutputTokens`), OpenAI (`max_output_tokens`)
- * and OpenRouter (`max_completion_tokens`) count a thinking model's reasoning
- * inside the one output ceiling and take a level rather than a token budget,
- * so a short reply's allowance (a title, a handful of search terms) is
- * otherwise spent on reasoning before the reply starts, and the run stops at
- * the ceiling with no answer. A reservation is a ceiling, not a spend: usage
- * bills what the model used.
- */
-const REASONING_RESERVATION_BY_EFFORT = {
-  none: 0,
-  minimal: 1024,
-  low: 4096,
-  medium: 8192,
-  high: 16_384,
-  xhigh: 32_768,
-  max: 32_768,
-} as const satisfies Record<ReasoningEffort, number>;
-
 const reasoningEffortSchema = v.picklist(REASONING_EFFORTS);
 
 type ReasoningCeilingModel = Extract<
@@ -3079,26 +3034,6 @@ const requestReasoningEffort = (
   return level === undefined
     ? fallback
     : v.parse(reasoningEffortSchema, level.toLowerCase());
-};
-
-/**
- * The output ceiling a request sends for a reply sized `maxOutputTokens`: the
- * allowance plus the reasoning reservation, bounded by the model's catalog
- * output limit and never below the allowance itself.
- */
-const ceilingWithin = ({
-  effort,
-  limit,
-  maxOutputTokens,
-}: {
-  effort: ReasoningEffort;
-  limit: number | undefined;
-  maxOutputTokens: number;
-}): number => {
-  const reserved = maxOutputTokens + REASONING_RESERVATION_BY_EFFORT[effort];
-  return limit === undefined
-    ? reserved
-    : Math.max(maxOutputTokens, Math.min(reserved, limit));
 };
 
 const reasoningCeiling = (
@@ -3154,7 +3089,7 @@ export const chatTurnOutputTokens = (
   if (limit === undefined) {
     return undefined;
   }
-  const reservation = anthropicThinkingReservation(anthropicThinking(model));
+  const reservation = anthropicThinkingBudget(anthropicThinking(model));
   const allowance = limit - reservation;
   if (allowance > 0) {
     return allowance;
@@ -3174,11 +3109,15 @@ export const chatTurnOutputTokens = (
  * layered request gets the request-level cache marker.
  */
 const messagesApiGenerationOptions = ({
+  limit,
+  modelId,
   modelOptions,
   maxOutputTokens,
   temperatureOverride,
   conversationMarker,
 }: {
+  limit: number | undefined;
+  modelId: string | undefined;
   modelOptions: TanStackModelOptions<"anthropic">;
   maxOutputTokens: number | undefined;
   temperatureOverride: { temperature?: number };
@@ -3188,8 +3127,12 @@ const messagesApiGenerationOptions = ({
   ...(maxOutputTokens === undefined
     ? {}
     : {
-        [OUTPUT_CEILING_OPTION.anthropic]:
-          maxOutputTokens + anthropicThinkingReservation(modelOptions.thinking),
+        [OUTPUT_CEILING_OPTION.anthropic]: anthropicOutputCeiling({
+          limit,
+          maxOutputTokens,
+          modelId,
+          options: modelOptions,
+        }),
       }),
   ...temperatureOverride,
   ...(conversationMarker === undefined
@@ -3258,6 +3201,8 @@ export const mergeGenerationOptions = ({
       };
     case "anthropic":
       return messagesApiGenerationOptions({
+        limit: getOutputTokenLimit(model.modelId),
+        modelId: model.modelId,
         modelOptions: model.modelOptions,
         maxOutputTokens,
         temperatureOverride,
@@ -3327,6 +3272,8 @@ export const mergeGenerationOptions = ({
           };
         case "anthropic":
           return messagesApiGenerationOptions({
+            limit: modelOutputTokenLimit(modelRuntimeTarget(model)),
+            modelId: model.deployment.catalogModelId,
             modelOptions: model.modelOptions,
             maxOutputTokens,
             temperatureOverride,

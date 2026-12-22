@@ -202,6 +202,35 @@ const sourceReferences = ({
   };
 };
 
+/** The chips whose `check` holds what their card opens on. */
+const CITATION_CARD_OWNERS: ReadonlySet<string> = new Set([
+  "apps/web/src/components/references/citation-chip.tsx#CitationChip",
+  "apps/web/src/components/references/decision-citation-chip.tsx#DecisionCitationChip",
+  "apps/web/src/components/references/inline-decision-citation.tsx#InlineDecisionCitation",
+]);
+
+type IsCitationCardOptions = {
+  node: Node;
+  file: SourceTree;
+  reference: (name: string) => string;
+};
+
+const isCitationCard = ({ node, file, reference }: IsCitationCardOptions) => {
+  const element = file.parents.get(node);
+  return (
+    node.type === "JSXAttribute" &&
+    element?.type === "JSXOpeningElement" &&
+    nodeText(node.name, file) === "check" &&
+    CITATION_CARD_OWNERS.has(reference(nodeText(element.name, file)))
+  );
+};
+
+/** A chip's card, read as a renderer of its own beside the one that opens it. */
+type CitationCard = {
+  body: Node;
+  bindings: ReadonlyMap<string, Expression>;
+};
+
 type RendererReachabilityOptions = {
   id: string;
   renderers: ReadonlyMap<string, Renderer>;
@@ -380,7 +409,11 @@ const visitReturnedOutput = ({ body, visit }: VisitReturnedOutputOptions) => {
   returned(body);
 };
 
-const documentKindOutputs = (body: Node, file: SourceTree) => {
+const documentKindOutputs = (
+  body: Node,
+  file: SourceTree,
+  isCard: (node: Node) => boolean,
+) => {
   const outputs: Expression[] = [];
   const panicBindings = new Set(
     file.program.body.flatMap((statement) =>
@@ -432,7 +465,7 @@ const documentKindOutputs = (body: Node, file: SourceTree) => {
   const scan = (child: Node) => {
     if (
       child.type === "JSXAttribute" &&
-      /^on[A-Z]/u.test(nodeText(child.name, file))
+      (/^on[A-Z]/u.test(nodeText(child.name, file)) || isCard(child))
     ) {
       return;
     }
@@ -603,17 +636,23 @@ export const checkDocumentIdentitySources = (
     });
     const file = { ...parsed, parents };
     const reference = sourceReferences({ filename, file, sources });
-    const collect = (name: string, node: RendererFunction) => {
+    const cards = new Set<Node>();
+    const isCard = (node: Node) => isCitationCard({ node, file, reference });
+    const collect = (
+      name: string,
+      node: RendererFunction,
+      card?: CitationCard,
+    ) => {
       const id = `${filename}#${name}`;
       const references = new Set<string>();
       let outputReferences = references;
       const rowReferences = new Set<string>();
-      const bindings = new Map<string, Expression>();
+      const bindings = new Map<string, Expression>(card?.bindings);
       let hasRows = false;
       let rowProjectsIdentity = false;
       let hasJsx = false;
       let hasIdentityValue = false;
-      const body = node.body;
+      const body = card?.body ?? node.body;
       if (body === null) {
         return;
       }
@@ -637,6 +676,16 @@ export const checkDocumentIdentitySources = (
           child.type === "JSXAttribute" &&
           /^on[A-Z]/u.test(nodeText(child.name, file))
         ) {
+          return;
+        }
+        // A card's rows answer for themselves: its badge names no row the
+        // chip stands in, and that row's badge names none of the card's.
+        if (child.type === "JSXAttribute" && isCard(child)) {
+          if (child.value && !cards.has(child)) {
+            cards.add(child);
+            const cardName = `${name}/card${cards.size}`;
+            collect(cardName, node, { body: child.value, bindings });
+          }
           return;
         }
         if (
@@ -691,7 +740,7 @@ export const checkDocumentIdentitySources = (
       }
       const identityBranches: IdentityBranch[] = [];
       if (filename !== BADGE_OWNER) {
-        for (const output of documentKindOutputs(body, file)) {
+        for (const output of documentKindOutputs(body, file, isCard)) {
           outputReferences = new Set<string>();
           visitedBindings.clear();
           visitedRowBindings.clear();
@@ -705,6 +754,7 @@ export const checkDocumentIdentitySources = (
           });
         }
       }
+      const source = nodeText(card?.body ?? node, file);
       renderers.set(id, {
         path: filename,
         name,
@@ -714,8 +764,8 @@ export const checkDocumentIdentitySources = (
         hasJsx,
         hasRows,
         carriesDocumentKind:
-          /\.(?:kind|type|documentKind)\b/u.test(nodeText(node, file)) &&
-          /["'](?:statute|decision|case-law)["']/u.test(nodeText(node, file)),
+          /\.(?:kind|type|documentKind)\b/u.test(source) &&
+          /["'](?:statute|decision|case-law)["']/u.test(source),
       });
       if (
         isDocumentRenderer({

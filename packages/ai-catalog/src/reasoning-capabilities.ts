@@ -22,7 +22,6 @@ export type ModelReasoningCapabilities = {
   emittedFormats: readonly ReasoningReplayFormat[];
   openAIIncludeEncryptedContent: boolean;
   openAIStore: false | null;
-  anthropicThinking: "adaptive" | "budget" | "none";
   replayCompatibility: readonly ReasoningProvenance[];
 };
 
@@ -38,7 +37,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["google-thought-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "google",
@@ -52,7 +50,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["google-thought-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "google",
@@ -66,7 +63,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["google-thought-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "google",
@@ -80,7 +76,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["google-thought-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "google",
@@ -94,7 +89,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["google-thought-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "google",
@@ -108,7 +102,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["google-thought-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "google",
@@ -122,7 +115,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["google-thought-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "google",
@@ -136,7 +128,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["google-thought-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "google",
@@ -150,7 +141,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "openai/gpt-6.2-astra": {
@@ -158,7 +148,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "openai/gpt-6.2-sol": {
@@ -166,7 +155,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "openai/gpt-6.1-sol": {
@@ -174,7 +162,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "openai/gpt-6.1-terra": {
@@ -182,7 +169,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "openai/gpt-6-astra": {
@@ -190,7 +176,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "openai/gpt-6-sol": {
@@ -198,7 +183,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "openai/gpt-6-luna": {
@@ -206,7 +190,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "openai/gpt-5.6-sol": {
@@ -214,7 +197,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "openai/gpt-5.6-terra": {
@@ -222,7 +204,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "openai/gpt-5.6-luna": {
@@ -230,7 +211,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "google/gemini-helium": {
@@ -238,7 +218,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "google/gemini-4-neon": {
@@ -246,7 +225,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "google/gemini-4-hydrogen": {
@@ -254,7 +232,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "google/gemini-4-carbon": {
@@ -262,7 +239,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "google/gemini-3.8-flash": {
@@ -270,7 +246,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "google/gemini-3.6-flash": {
@@ -278,7 +253,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "google/gemini-3.5-flash-lite": {
@@ -286,7 +260,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "google/gemini-3.1-pro-preview": {
@@ -294,7 +267,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "anthropic/claude-haiku-5.5": {
@@ -302,7 +274,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "anthropic/claude-opus-5.6": {
@@ -310,7 +281,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "anthropic/claude-sonnet-5.6": {
@@ -318,7 +288,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "anthropic/claude-sonnet-5.5": {
@@ -326,7 +295,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "anthropic/claude-sonnet-5": {
@@ -334,7 +302,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "anthropic/claude-opus-5": {
@@ -342,7 +309,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "anthropic/claude-opus-4.8": {
@@ -350,7 +316,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "anthropic/claude-sonnet-4.6": {
@@ -358,7 +323,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "openai/gpt-5.5": {
@@ -366,7 +330,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "openai/gpt-5.4-mini": {
@@ -374,7 +337,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "mistralai/mistral-5-flash": {
@@ -382,7 +344,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "mistralai/mistral-5-nano": {
@@ -390,7 +351,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "gpt-6.3-astra": {
@@ -398,7 +358,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["openai-encrypted-content"],
     openAIIncludeEncryptedContent: true,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "openai",
@@ -412,7 +371,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["openai-encrypted-content"],
     openAIIncludeEncryptedContent: true,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "openai",
@@ -426,7 +384,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["openai-encrypted-content"],
     openAIIncludeEncryptedContent: true,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "openai",
@@ -440,7 +397,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["openai-encrypted-content"],
     openAIIncludeEncryptedContent: true,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "openai",
@@ -454,7 +410,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["openai-encrypted-content"],
     openAIIncludeEncryptedContent: true,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "openai",
@@ -468,7 +423,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["openai-encrypted-content"],
     openAIIncludeEncryptedContent: true,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "openai",
@@ -482,7 +436,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["openai-encrypted-content"],
     openAIIncludeEncryptedContent: true,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "openai",
@@ -496,7 +449,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["openai-encrypted-content"],
     openAIIncludeEncryptedContent: true,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "openai",
@@ -510,7 +462,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["openai-encrypted-content"],
     openAIIncludeEncryptedContent: true,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "openai",
@@ -524,7 +475,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["openai-encrypted-content"],
     openAIIncludeEncryptedContent: true,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "openai",
@@ -538,7 +488,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["openai-encrypted-content"],
     openAIIncludeEncryptedContent: true,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "openai",
@@ -552,7 +501,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["openai-encrypted-content"],
     openAIIncludeEncryptedContent: true,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "openai",
@@ -566,7 +514,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["openai-encrypted-content"],
     openAIIncludeEncryptedContent: true,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "openai",
@@ -580,7 +527,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["openai-encrypted-content"],
     openAIIncludeEncryptedContent: true,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "openai",
@@ -594,7 +540,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["openai-encrypted-content"],
     openAIIncludeEncryptedContent: true,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "openai",
@@ -608,7 +553,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["anthropic-thinking-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "adaptive",
     replayCompatibility: [
       {
         provider: "anthropic",
@@ -622,7 +566,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["anthropic-thinking-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "adaptive",
     replayCompatibility: [
       {
         provider: "anthropic",
@@ -636,7 +579,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["anthropic-thinking-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "adaptive",
     replayCompatibility: [
       {
         provider: "anthropic",
@@ -650,7 +592,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["anthropic-thinking-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "adaptive",
     replayCompatibility: [
       {
         provider: "anthropic",
@@ -664,7 +605,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["anthropic-thinking-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "adaptive",
     replayCompatibility: [
       {
         provider: "anthropic",
@@ -678,7 +618,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["anthropic-thinking-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "adaptive",
     replayCompatibility: [
       {
         provider: "anthropic",
@@ -692,7 +631,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["anthropic-thinking-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "adaptive",
     replayCompatibility: [
       {
         provider: "anthropic",
@@ -706,7 +644,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["anthropic-thinking-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "adaptive",
     replayCompatibility: [
       {
         provider: "anthropic",
@@ -720,7 +657,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["anthropic-thinking-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "adaptive",
     replayCompatibility: [
       {
         provider: "anthropic",
@@ -734,7 +670,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["anthropic-thinking-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "adaptive",
     replayCompatibility: [
       {
         provider: "anthropic",
@@ -748,7 +683,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["anthropic-thinking-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "adaptive",
     replayCompatibility: [
       {
         provider: "anthropic",
@@ -762,7 +696,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["anthropic-thinking-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "adaptive",
     replayCompatibility: [
       {
         provider: "anthropic",
@@ -776,7 +709,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["anthropic-thinking-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "adaptive",
     replayCompatibility: [
       {
         provider: "anthropic",
@@ -790,7 +722,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["anthropic-thinking-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "adaptive",
     replayCompatibility: [
       {
         provider: "anthropic",
@@ -804,7 +735,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "claude-haiku-4-5-20251001": {
@@ -812,7 +742,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["anthropic-thinking-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "budget",
     replayCompatibility: [
       {
         provider: "anthropic",
@@ -826,7 +755,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "us.anthropic.claude-haiku-4-5-20251001-v1:0": {
@@ -834,7 +762,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "us.amazon.nova-pro-v1:0": {
@@ -842,7 +769,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "us.amazon.nova-lite-v1:0": {
@@ -850,7 +776,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "us.amazon.nova-micro-v1:0": {
@@ -858,7 +783,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "openai.gpt-oss-120b-1:0": {
@@ -866,7 +790,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "openai.gpt-oss-20b-1:0": {
@@ -874,7 +797,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "mistral-5-flash": {
@@ -882,7 +804,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "mistral-5-nano": {
@@ -890,7 +811,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "mistral-large-4": {
@@ -898,7 +818,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "mistral-large-latest": {
@@ -906,7 +825,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "mistral-small-latest": {
@@ -914,7 +832,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "gemini-2.5-flash": {
@@ -922,7 +839,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["google-thought-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "google",
@@ -936,7 +852,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["google-thought-signature"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [
       {
         provider: "google",
@@ -950,7 +865,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "gpt-4o": {
@@ -958,7 +872,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: false,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
   "us.deepseek.r1-v1:0": {
@@ -966,7 +879,6 @@ export const MODEL_REASONING_CAPABILITIES = {
     emittedFormats: ["none"],
     openAIIncludeEncryptedContent: false,
     openAIStore: null,
-    anthropicThinking: "none",
     replayCompatibility: [],
   },
 } as const satisfies Record<

@@ -1,12 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { panic } from "better-result";
 
 import { timeTimersKeys } from "@/features/time-timers/queries";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import {
+  deletedOrGone,
+  isUnconfirmedWriteError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 
@@ -27,77 +33,154 @@ type TimerCommand =
         | { type: "prepared" };
     };
 
+/** Each write of a timer, refreshing the person's timers once it lands. */
+const timerWrites = (queryClient: QueryClient, timezoneId: string) => ({
+  start: resourceMutation({
+    mutation: "startTimer",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async ({
+      matterId,
+      description,
+    }: {
+      matterId: string | null;
+      description: string;
+    }) =>
+      unwrapApiResponse(
+        await api["time-timers"].start.post({
+          matterId: matterId === null ? null : toSafeId<"workspace">(matterId),
+          description,
+        }),
+      ),
+  }),
+  pause: resourceMutation({
+    mutation: "pauseTimer",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (id: string) =>
+      unwrapApiResponse(await api["time-timers"]({ id }).pause.post()),
+  }),
+  resume: resourceMutation({
+    mutation: "resumeTimer",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (id: string) =>
+      unwrapApiResponse(await api["time-timers"]({ id }).resume.post()),
+  }),
+  discard: resourceMutation({
+    mutation: "discardTimer",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (id: string) =>
+      await deletedOrGone("time_timer_not_found", async () =>
+        unwrapApiResponse(await api["time-timers"]({ id }).delete()),
+      ),
+  }),
+  update: resourceMutation({
+    mutation: "updateTimer",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async ({
+      id,
+      matterId,
+      description,
+    }: {
+      id: string;
+      matterId: string;
+      description: string;
+    }) =>
+      unwrapApiResponse(
+        await api["time-timers"]({ id }).patch({
+          matterId: toSafeId<"workspace">(matterId),
+          description,
+        }),
+      ),
+  }),
+  confirm: resourceMutation({
+    mutation: "confirmTimer",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async ({
+      id,
+      billable,
+    }: {
+      id: string;
+      billable: boolean | undefined;
+    }) =>
+      unwrapApiResponse(
+        await api["time-timers"]({ id }).confirm.post({
+          timezoneId,
+          ...(billable === undefined ? {} : { billable }),
+        }),
+      ),
+  }),
+});
+
 export const useTimerMutation = () => {
   const user = useAuthenticatedUser();
   const queryClient = useQueryClient();
   const analytics = useAnalytics();
+  const writes = timerWrites(queryClient, user.timezoneId);
   return useMutation({
+    // Starting or resuming one timer pauses another, so a person's commands
+    // reach the server in the order they were given.
+    scope: { id: `time-timers:${user.activeOrganizationId}:${user.id}` },
     mutationFn: async (command: TimerCommand) => {
       switch (command.type) {
         case "start":
-          unwrapApiResponse(
-            await api["time-timers"].start.post({
-              matterId:
-                command.matterId === null
-                  ? null
-                  : toSafeId<"workspace">(command.matterId),
-              description: command.description,
-            }),
-          );
+          await writes.start({
+            matterId: command.matterId,
+            description: command.description,
+          });
           return;
         case "pause":
-          unwrapApiResponse(
-            await api["time-timers"]({ id: command.id }).pause.post(),
-          );
+          await writes.pause(command.id);
           return;
         case "resume":
-          unwrapApiResponse(
-            await api["time-timers"]({ id: command.id }).resume.post(),
-          );
+          await writes.resume(command.id);
           return;
         case "discard":
-          unwrapApiResponse(
-            await api["time-timers"]({ id: command.id }).delete(),
-          );
+          await writes.discard(command.id);
           return;
         case "confirm":
           if (command.preparation.type === "update") {
-            unwrapApiResponse(
-              await api["time-timers"]({ id: command.id }).patch({
-                matterId: toSafeId<"workspace">(command.preparation.matterId),
-                description: command.preparation.description,
-              }),
-            );
+            await writes.update({
+              id: command.id,
+              matterId: command.preparation.matterId,
+              description: command.preparation.description,
+            });
             command.preparation.onPrepared();
           }
-          unwrapApiResponse(
-            await api["time-timers"]({ id: command.id }).confirm.post({
-              timezoneId: user.timezoneId,
-              ...(command.billable === undefined
-                ? {}
-                : { billable: command.billable }),
-            }),
-          );
+          await writes.confirm({ id: command.id, billable: command.billable });
           return;
         default:
           command satisfies never;
           panic("Unknown timer command");
       }
     },
-    onSettled: async (_, _error, command) => {
-      const timers = queryClient.invalidateQueries({
-        queryKey: timeTimersKeys.all(user.activeOrganizationId, user.id),
-      });
+    // The buttons stay locked until the timers are read back, so the next
+    // press acts on what the server holds. A refusal reads them too: it is
+    // often another device that changed the timer first. Otherwise the write
+    // already started the read, which this joins.
+    onSettled: async (_, error, command) => {
+      const refused = error !== null && !isUnconfirmedWriteError(error);
+      const readBack = async (queryKey: QueryKey) =>
+        await queryClient.invalidateQueries(
+          { queryKey },
+          { cancelRefetch: refused },
+        );
+      const timers = readBack(
+        timeTimersKeys.all(user.activeOrganizationId, user.id),
+      );
       if (command.type !== "confirm") {
         await timers;
         return;
       }
-      // Confirmation can move a timer into the timesheet even if its reply is lost.
+      // Confirmation can move a timer into the timesheet even if its reply is
+      // lost, and a migrated timer's draft can sit in another matter.
       await Promise.all([
         timers,
-        queryClient.invalidateQueries({
-          queryKey: myTimeEntriesKeys.all(user.activeOrganizationId),
-        }),
+        readBack(myTimeEntriesKeys.all(user.activeOrganizationId)),
         queryClient.invalidateQueries({ queryKey: timeEntriesKeys.root() }),
       ]);
     },

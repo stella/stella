@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Unusta",
       "referenced": "Viidatud",
-      "title": "Selles vastuses kasutatud mälu",
+      "title": "Selle vastuse jaoks otsitud või salvestatud mälu",
       "trigger": "Mälu ({count})",
       "unavailable": "See mälu pole enam saadaval."
     },
@@ -1241,6 +1241,14 @@
     "deletedToast": "Mälu kustutatud",
     "empty": "Mälus pole veel midagi.",
     "enterMemory": "Sisestage tekst, mille soovite mällu salvestada.",
+    "everywhere": {
+      "action": "Kasuta kõigis minu toimikutes",
+      "alreadySaved": "Sama märkus on juba salvestatud kõigi teie toimikute jaoks. Kustutage see koopia või taastage teine, kui see on arhiivitud.",
+      "changed": "See märkus on vahepeal muutunud. Kontrollige seda ja proovige uuesti.",
+      "description": "Assistent saab seda märkust kasutada igas toimikus, millega töötate. Seda näete ainult teie. Kontrollige, et see ei sisaldaks ühe toimiku konfidentsiaalset teavet.",
+      "doneToast": "Märkus kehtib nüüd kõigis teie toimikutes",
+      "title": "Kas kasutada seda märkust kõigis teie toimikutes?"
+    },
     "kinds": {
       "decision": "Otsus",
       "instruction": "Juhis",
@@ -1252,6 +1260,7 @@
     },
     "pageTitle": "Mälu",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Kehtib ainult siin: {matters}",
     "restoredToast": "Mälu taastatud",
     "searchEmpty": "Mälus pole midagi, mis vastaks päringule „{query}“.",
     "searchPlaceholder": "Otsi mälust…",
@@ -1271,7 +1280,7 @@
       "mine": "Minu märkused"
     },
     "useInAnswers": "Kasuta vastustes mälu",
-    "useInAnswersDescription": "Assistent toetub salvestatud mälule ning võib uusi asju salvestada või soovitada. Välja lülitatuna ei tee ta kumbagi.",
+    "useInAnswersDescription": "Assistent toetub salvestatud mälule ning võib uusi asju salvestada või soovitada. Välja lülitatuna ei tee ta kumbagi, kuid järgib endiselt teie büroo juhiseid.",
     "views": {
       "archived": "Arhiveeritud"
     }

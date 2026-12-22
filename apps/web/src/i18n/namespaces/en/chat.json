@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Forget",
       "referenced": "Referenced",
-      "title": "Memory used in this answer",
+      "title": "Memory looked up or saved for this answer",
       "trigger": "Memory ({count})",
       "unavailable": "This memory is no longer available."
     },
@@ -1241,6 +1241,14 @@
     "deletedToast": "Memory deleted",
     "empty": "No memory yet.",
     "enterMemory": "Enter the text you want to remember.",
+    "everywhere": {
+      "action": "Use in all my matters",
+      "alreadySaved": "The same note is already saved for all your matters. Delete this copy, or restore the other one if it is archived.",
+      "changed": "This note changed in the meantime. Check it and try again.",
+      "description": "The assistant will be able to use this note in every matter you work on. Only you can see it. Check that it contains nothing confidential to one matter.",
+      "doneToast": "The note now applies in all your matters",
+      "title": "Use this note in all your matters?"
+    },
     "kinds": {
       "decision": "Decision",
       "instruction": "Instruction",
@@ -1252,6 +1260,7 @@
     },
     "pageTitle": "Memory",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Only in: {matters}",
     "restoredToast": "Memory restored",
     "searchEmpty": "No memory matches “{query}”.",
     "searchPlaceholder": "Search memory…",
@@ -1271,7 +1280,7 @@
       "mine": "My notes"
     },
     "useInAnswers": "Use memory in answers",
-    "useInAnswersDescription": "The assistant draws on saved memory and may save or suggest new memories. Off, it does neither.",
+    "useInAnswersDescription": "The assistant draws on saved memory and may save or suggest new memories. When off, it does neither, but still follows your firm's instructions.",
     "views": {
       "archived": "Archived"
     }

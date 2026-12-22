@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { templateLookupFormats } from "@/api/db/schema";
+import { templateLookupFormatRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -15,6 +16,7 @@ const config = {
     "Delete a shared company specification format from the active organization.",
   permissions: { template: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: templateLookupFormatRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",
