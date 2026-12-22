@@ -12,6 +12,11 @@ const MODIFIER_KEYS: ReadonlySet<string> = new Set([
  *  accent that waits for its letter, or a key an input method takes. */
 const COMPOSING_KEYS: ReadonlySet<string> = new Set(["Dead", "Process"]);
 
+/** Control or Command make a key a shortcut. Alt does not: accents are typed
+ *  with it, and Windows reports AltGraph as Control and Alt together. */
+const isShortcut = ({ altKey, ctrlKey, metaKey }: KeyboardEvent): boolean =>
+  metaKey || (ctrlKey && !altKey);
+
 /**
  * Reports a person who, from now on, goes to an editable field or types into
  * one. Focus alone does not say so: a dialog that closes hands its focus back
@@ -38,13 +43,18 @@ export const watchMovingOn = (onMovedOn: () => void): (() => void) => {
   );
   document.addEventListener(
     "keydown",
-    ({ key, repeat, target }) => {
+    (event) => {
+      const { key, repeat, target } = event;
       if (repeat || MODIFIER_KEYS.has(key)) {
         return;
       }
       hasActed = true;
       // The field changes only with a later key, yet writing has begun.
-      if (COMPOSING_KEYS.has(key) && isEditableEventTarget(target)) {
+      if (
+        COMPOSING_KEYS.has(key) &&
+        !isShortcut(event) &&
+        isEditableEventTarget(target)
+      ) {
         onMovedOn();
       }
     },

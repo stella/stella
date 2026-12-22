@@ -409,6 +409,16 @@ const STARTS_OF_A_CHARACTER = [
       testing.fireEvent.keyDown(field, { code: "Equal", key: "Dead" }),
   },
   {
+    start: "an accent typed with AltGraph",
+    begin: (field: HTMLElement) =>
+      testing.fireEvent.keyDown(field, {
+        altKey: true,
+        code: "Digit2",
+        ctrlKey: true,
+        key: "Dead",
+      }),
+  },
+  {
     start: "a key an input method takes",
     begin: (field: HTMLElement) =>
       testing.fireEvent.keyDown(field, { code: "KeyN", key: "Process" }),
@@ -431,6 +441,20 @@ for (const { begin, start } of STARTS_OF_A_CHARACTER) {
     expect(focused()).toBe("Page field");
   });
 }
+
+test("a shortcut on an accent key is not writing: the chat takes the caret", async () => {
+  const { answer, field } = await openPage();
+  field.focus();
+  pressNewChat(field);
+  for (const modifier of [{ ctrlKey: true }, { metaKey: true }]) {
+    for (const key of ["Dead", "Process"]) {
+      testing.fireEvent.keyDown(field, { ...modifier, code: "Equal", key });
+    }
+  }
+  answer();
+
+  await testing.waitFor(() => expect(focused()).toBe("docked composer"));
+});
 
 test("an accent key that opens the chat, held down, still gives it the caret", async () => {
   const { answer, field } = await openPage();

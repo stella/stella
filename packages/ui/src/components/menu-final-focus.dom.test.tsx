@@ -8,6 +8,7 @@ import {
   beforeEach,
   describe,
   expect,
+  mock,
   test,
 } from "bun:test";
 
@@ -129,6 +130,29 @@ describe("a menu that returns the focus to a named element", () => {
       fireEvent.click(page.getByText("Open"));
       await pick(() => undefined);
       expect(focusedLabel()).toBe("Open");
+    });
+  }
+
+  const CLOSINGS = [
+    {
+      closing: "a field took the caret",
+      during: focusComposer,
+      to: "Composer",
+    },
+    { closing: "no field took it", during: () => undefined, to: "Open" },
+  ] as const;
+  for (const { closing, during, to } of CLOSINGS) {
+    test(`runs the caller's function once when ${closing}`, async () => {
+      // One that moves the focus itself, as an editor's own focus action does.
+      const finalFocus = mock(() => {
+        opener.current?.focus();
+        return opener.current;
+      });
+      const page = render(<Page finalFocus={finalFocus} />);
+      fireEvent.click(page.getByText("Open"));
+      await pick(during);
+      expect(finalFocus).toHaveBeenCalledTimes(1);
+      expect(focusedLabel()).toBe(to);
     });
   }
 
