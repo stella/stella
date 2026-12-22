@@ -9,9 +9,11 @@
  * which is why the results accumulate rather than replace each other.
  */
 
-import { useReducer, useRef } from "react";
+import { useState } from "react";
 
 import { panic, Result } from "better-result";
+import { createStore, useStore } from "zustand";
+import type { StoreApi } from "zustand";
 
 import {
   CITATION_CHECK_CLAIM_MAX_CHARS,
@@ -30,6 +32,7 @@ import {
   shownCitationChecks,
 } from "@/features/case-law/citation-check/citation-check.logic";
 import type {
+  CitationCheckEvent,
   CitationCheckRun,
   CitationCheckRuns,
 } from "@/features/case-law/citation-check/citation-check.logic";
@@ -230,19 +233,41 @@ const NO_RUNS: CitationCheckRuns<CitationCheckResult> = {
   dismissedThrough: 0,
 };
 
-export const useCitationCheck = (): CitationCheckController => {
-  const [runs, dispatch] = useReducer(
-    citationCheckTransition<CitationCheckResult>,
-    NO_RUNS,
-  );
-  // Not state: nothing renders from it, and a check must see the keys its own
-  // run just added rather than the ones from the render it started in.
-  const checkedRef = useRef(new Set<string>());
-  const runIdRef = useRef(0);
-  const nextRunId = () => {
-    runIdRef.current += 1;
-    return runIdRef.current;
+/** The checks one surface ran, held where they outlast the card. */
+export type CitationCheckSession = {
+  runs: StoreApi<CitationCheckRuns<CitationCheckResult>>;
+  /** The keys already asked about; nothing is drawn from them. */
+  checked: Set<string>;
+  nextRunId: () => number;
+  /** The last id handed out; 0 before the first run. */
+  lastRunId: () => number;
+};
+
+export const createCitationCheckSession = (): CitationCheckSession => {
+  let lastRunId = 0;
+  return {
+    runs: createStore(() => NO_RUNS),
+    checked: new Set(),
+    nextRunId: () => {
+      lastRunId += 1;
+      return lastRunId;
+    },
+    lastRunId: () => lastRunId,
   };
+};
+
+/** Checks that last as long as the component that runs them. */
+export const useCitationCheck = (): CitationCheckController => {
+  const [session] = useState(createCitationCheckSession);
+  return useCitationCheckSession(session);
+};
+
+export const useCitationCheckSession = (
+  session: CitationCheckSession,
+): CitationCheckController => {
+  const runs = useStore(session.runs);
+  const dispatch = (event: CitationCheckEvent<CitationCheckResult>) =>
+    session.runs.setState((held) => citationCheckTransition(held, event));
 
   const run = async ({
     blockId,
@@ -261,12 +286,12 @@ export const useCitationCheck = (): CitationCheckController => {
     key: string;
     origin: CitationCheckOrigin;
   }) => {
-    const runId = nextRunId();
-    checkedRef.current.add(key);
-    if (checkedRef.current.size > MAX_REMEMBERED_CHECKS) {
-      const oldest = checkedRef.current.values().next();
+    const runId = session.nextRunId();
+    session.checked.add(key);
+    if (session.checked.size > MAX_REMEMBERED_CHECKS) {
+      const oldest = session.checked.values().next();
       if (!oldest.done) {
-        checkedRef.current.delete(oldest.value);
+        session.checked.delete(oldest.value);
       }
     }
     dispatch({ type: "started", run: { runId, key, citation } });
@@ -342,7 +367,7 @@ export const useCitationCheck = (): CitationCheckController => {
         dispatch({
           type: "answered",
           result: {
-            runId: nextRunId(),
+            runId: session.nextRunId(),
             key,
             blockId,
             status: "refused",
@@ -391,7 +416,7 @@ export const useCitationCheck = (): CitationCheckController => {
     },
     runSettledParagraph: async ({ blockId, paragraphText }) => {
       const decision = decideAutomaticCitationCheck({
-        checked: checkedRef.current,
+        checked: session.checked,
         paragraphText,
       });
       if (decision.type === "skip") {
@@ -407,7 +432,7 @@ export const useCitationCheck = (): CitationCheckController => {
       });
     },
     dismiss: () => {
-      dispatch({ type: "dismissed", through: runIdRef.current });
+      dispatch({ type: "dismissed", through: session.lastRunId() });
     },
   };
 };

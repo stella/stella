@@ -10,12 +10,33 @@ import type { DecisionCitationMetadata } from "@/components/references/decision-
 import { citationCheckCatalog } from "@/features/case-law/citation-check/citation-check-catalog";
 import { CitationCheckSection } from "@/features/case-law/citation-check/citation-check-section";
 import { linkedCitationCheckKey } from "@/features/case-law/citation-check/citation-check.logic";
-import type { CitationCheckController } from "@/features/case-law/citation-check/use-citation-check";
+import {
+  createCitationCheckSession,
+  useCitationCheckSession,
+} from "@/features/case-law/citation-check/use-citation-check";
+import type { CitationCheckSession } from "@/features/case-law/citation-check/use-citation-check";
 import { detached } from "@/lib/detached";
 import type { SafeId } from "@/lib/safe-id";
 
+/** Each citation's checks, made when it is first offered one. */
+const sessions = new WeakMap<object, CitationCheckSession>();
+
+const sessionOf = (checks: object): CitationCheckSession => {
+  const held = sessions.get(checks);
+  if (held !== undefined) {
+    return held;
+  }
+  const session = createCitationCheckSession();
+  sessions.set(checks, session);
+  return session;
+};
+
 type LinkedCitationCheckProps = {
-  citationCheck: CitationCheckController;
+  /**
+   * The citation's own token. The card unmounts as it closes, and the offer
+   * ends with every new turn; its checks last as long as the token.
+   */
+  checks: object;
   decision: DecisionCitationMetadata;
   /** The answer's sentence the decision is cited for. */
   sentence: string;
@@ -24,11 +45,12 @@ type LinkedCitationCheckProps = {
 };
 
 export const LinkedCitationCheck = ({
-  citationCheck,
+  checks,
   decision,
   sentence,
   threadId,
 }: LinkedCitationCheckProps) => {
+  const citationCheck = useCitationCheckSession(sessionOf(checks));
   const { pending, results } = citationCheck.state;
   const decisionId = toSafeId<"caseLawDecision">(decision.decisionId);
   // A finding is about this sentence and decision, never another: reading the

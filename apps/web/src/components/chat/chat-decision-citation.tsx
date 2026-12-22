@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useContext } from "react";
+import { createContext, lazy, Suspense, useContext, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -38,7 +38,6 @@ import { CitationChip } from "@/components/references/citation-chip";
 import { InlineDecisionCitation } from "@/components/references/inline-decision-citation";
 import { env } from "@/env";
 import { publicCaseLawPageCountryFromParam } from "@/features/case-law/case-law-jurisdiction";
-import { useCitationCheck } from "@/features/case-law/citation-check/use-citation-check";
 import { useOpenDecisionTab } from "@/features/case-law/open-decision-tab";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 import {
@@ -120,10 +119,12 @@ type InlineCitationProps = Omit<
 /**
  * One chip whether or not its answer can be checked right now. Every new turn
  * leaves that open until the chat is read again, and a chip drawn anew would
- * close the card a person has open and drop an answer already paid for.
+ * close the card a person has open and drop an answer already paid for. The
+ * chip holds only the token those answers are kept under; what runs a check
+ * loads with its section.
  */
 const InlineCitation = ({ citingLink, ...inline }: InlineCitationProps) => {
-  const citationCheck = useCitationCheck();
+  const [checks] = useState(() => ({}));
   const offer = useContext(AnswerDecisionContext)?.citationCheck;
   // Only a finished answer's check asks for the sentence: finding it reads
   // the whole paragraph for case numbers.
@@ -137,7 +138,7 @@ const InlineCitation = ({ citingLink, ...inline }: InlineCitationProps) => {
         offer?.type === "on" && sentence !== null ? (
           <Suspense fallback={null}>
             <LinkedCitationCheck
-              citationCheck={citationCheck}
+              checks={checks}
               decision={inline.decision}
               sentence={sentence}
               threadId={offer.threadId}

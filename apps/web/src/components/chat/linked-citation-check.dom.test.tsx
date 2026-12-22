@@ -2,15 +2,8 @@ import type { ComponentProps } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  expect,
-  mock,
-  spyOn,
-  test,
-} from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
+import { createRequire } from "node:module";
 
 import {
   CHAT_RESOURCE_HREF_PREFIX,
@@ -29,6 +22,16 @@ import type { ChatThreadAnonymization } from "@/features/chat/chat-runtime-regis
 import { dockedChatLegalPayloads } from "../../../e2e/helpers/docked-chat-legal-payloads";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
+
+/** Which modules that run a check are loaded, whoever asked for them. */
+const loadedCheckModules = () =>
+  Object.keys(createRequire(import.meta.url).cache).flatMap(
+    (path) =>
+      /\/(?:linked-citation-check|use-citation-check|citation-check-refusal)\.tsx?$/u
+        .exec(path)
+        ?.at(0)
+        ?.slice(1) ?? [],
+  );
 Object.assign(import.meta.env, { VITE_FEATURE_USAGE: "true" });
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
@@ -135,11 +138,12 @@ const answerChecksWith = (answer: unknown, status = 200) => {
   );
 };
 
-beforeAll(async () => {
+/** What runs a check, loaded ahead so no test waits for it. */
+const loadCheck = async () => {
   citationCheckCatalog.preload("en");
   await import("@/features/case-law/citation-check/i18n/langs/en.json");
   await import("./linked-citation-check");
-});
+};
 afterEach(() => {
   cleanup();
   mock.restore();
@@ -173,6 +177,13 @@ const renderAnswer = async ({
   threadAnonymization?: ChatThreadAnonymization;
   turnStatus?: "running" | "finished";
 }) => {
+  if (
+    feature === "enabled" &&
+    turnStatus === "finished" &&
+    threadAnonymization.status === "plain"
+  ) {
+    await loadCheck();
+  }
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
@@ -281,6 +292,29 @@ const pressCheck = async () => {
     await Promise.resolve();
   });
 };
+
+// First in the file: a module stays loaded once a test has offered a check.
+test("a citation that offers no check loads nothing that runs one", async () => {
+  answerChecksWith(SUPPORTED);
+  await renderAnswer({ feature: "hidden" });
+  await openCard();
+  cleanup();
+  await renderAnswer({
+    feature: "enabled",
+    threadAnonymization: { status: "unknown" },
+    turnStatus: "running",
+  });
+  await openCard();
+  expect(loadedCheckModules()).toEqual([]);
+  cleanup();
+
+  await renderAnswer({ feature: "enabled" });
+  expect(loadedCheckModules().toSorted()).toEqual([
+    "citation-check-refusal.ts",
+    "linked-citation-check.tsx",
+    "use-citation-check.ts",
+  ]);
+});
 
 test("without the feature a citation's card offers no check", async () => {
   answerChecksWith(SUPPORTED);
