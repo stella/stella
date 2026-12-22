@@ -6,7 +6,7 @@ import {
 
 export default {
   id: "repairs-agent-skill-grants",
-  introducedBy: "20261217215456_agent_skill_grants",
+  introducedBy: "20261222023132_agent_skill_grants",
   lifecycle: "pending",
   type: "repairs",
   values: [skillGrantKeyRepair, createSkillGrantBackfill()],

@@ -16,7 +16,7 @@ import {
   type PendingRowBackfillOptions,
 } from "./pending-row-backfill";
 
-const MIGRATION = "20261217215456_agent_skill_grants";
+const MIGRATION = "20261222023132_agent_skill_grants";
 
 const AGENT_SKILLS_ORGANIZATION_INDEX =
   LIBRARY_ITEM_ORGANIZATION_UNIQUE_INDEXES.find(

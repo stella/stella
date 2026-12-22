@@ -3,7 +3,7 @@ import { SKILL_GRANT_TENANT_KEY } from "../skill-grant-backfill";
 
 export default {
   id: "constraints-agent-skill-grants",
-  introducedBy: "20261217215456_agent_skill_grants",
+  introducedBy: "20261222023132_agent_skill_grants",
   lifecycle: "pending",
   type: "constraints",
   values: [
