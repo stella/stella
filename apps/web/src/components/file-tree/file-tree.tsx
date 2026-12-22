@@ -391,43 +391,38 @@ export const FileTree = ({
             )}
           </span>
         );
-        const button =
-          interaction.type === "open" ? (
-            <Button
-              aria-expanded={isFolder ? expanded : undefined}
-              className="flex h-full min-w-0 flex-1"
-              focusRing="inside"
-              onClick={press}
-              variant="plain"
-            >
-              {label}
-            </Button>
-          ) : (
-            <Button
-              aria-expanded={isFolder ? expanded : undefined}
-              className="flex h-full min-w-0 flex-1"
-              focusRing="inside"
-              aria-pressed={selected}
-              onKeyDown={(event) => {
+        const button = (
+          <Button
+            aria-expanded={isFolder ? expanded : undefined}
+            aria-pressed={interaction.type === "select" ? selected : undefined}
+            className="flex h-full min-w-0 flex-1"
+            focusRing="inside"
+            onClick={(event) => {
+              if (interaction.type === "open") {
+                press();
+                return;
+              }
+              const meta = event.metaKey || event.ctrlKey;
+              const shift = event.shiftKey;
+              if (meta || shift || !isFolder) {
+                interaction.onSelect(node.id, { meta, shift });
+              } else {
+                interaction.clearSelection();
+              }
+              if (!meta && !shift) {
+                press();
+              }
+            }}
+            onKeyDown={(event) => {
+              if (interaction.type === "select") {
                 handleRowKey(event, node.id, interaction);
-              }}
-              onClick={(event) => {
-                const meta = event.metaKey || event.ctrlKey;
-                const shift = event.shiftKey;
-                if (meta || shift || !isFolder) {
-                  interaction.onSelect(node.id, { meta, shift });
-                } else {
-                  interaction.clearSelection();
-                }
-                if (!meta && !shift) {
-                  press();
-                }
-              }}
-              variant="plain"
-            >
-              {label}
-            </Button>
-          );
+              }
+            }}
+            variant="plain"
+          >
+            {label}
+          </Button>
+        );
         const content = (
           <>
             {renameField === null ? (
