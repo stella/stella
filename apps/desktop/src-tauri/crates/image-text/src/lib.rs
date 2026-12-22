@@ -71,8 +71,11 @@ const ENGLISH_ENDINGS: [&str; 5] = ["s", "ll", "d", "re", "ve"];
 /// `ľ`, `ď` and `ť` carry a caron drawn like an apostrophe, and recognition
 /// often returns it as one: `podl'a` for `podľa`.
 fn join_carons(text: &str) -> String {
+  let is_apostrophe = |letter: char| matches!(letter, '\'' | '’' | '‘');
   let mut joined = String::with_capacity(text.len());
   let mut letters = text.chars().peekable();
+  // Inside `'…'`, where an apostrophe that ends a word closes the quotation.
+  let mut quoted = false;
   while let Some(letter) = letters.next() {
     let with_caron = match letter {
       'l' | 'ľ' => 'ľ',
@@ -80,29 +83,33 @@ fn join_carons(text: &str) -> String {
       'd' | 'ď' => 'ď',
       't' | 'ť' => 'ť',
       _ => {
+        if is_apostrophe(letter) {
+          quoted = !joined.ends_with(char::is_alphanumeric);
+        }
         joined.push(letter);
         continue;
       }
     };
-    if letters
-      .next_if(|next| matches!(next, '\'' | '’' | '‘'))
-      .is_none()
-    {
+    let Some(apostrophe) = letters.next_if(|next| is_apostrophe(*next)) else {
       joined.push(letter);
       continue;
-    }
+    };
     // Names and English endings keep theirs: `d'Artagnan`, `Lloyd's`, `it'll`.
     let rest: String = letters
       .clone()
       .take_while(|next| next.is_alphabetic())
       .collect();
-    if rest.starts_with(char::is_uppercase) || ENGLISH_ENDINGS.contains(&rest.as_str())
+    let closes_quotation = quoted && rest.is_empty();
+    if closes_quotation
+      || rest.starts_with(char::is_uppercase)
+      || ENGLISH_ENDINGS.contains(&rest.as_str())
     {
       joined.push(letter);
-      joined.push('\'');
+      joined.push(apostrophe);
     } else {
       joined.push(with_caron);
     }
+    quoted &= !closes_quotation;
   }
   joined
 }
@@ -126,6 +133,7 @@ mod tests {
       "pojistka Lloyd's",
       "Lloyd's, Londýn",
       "Článek 1: don't agree, it'll, that'd, what're",
+      "Článek 'text', příloha ‘detail’",
     ] {
       assert_eq!(join_carons(text), text);
     }
