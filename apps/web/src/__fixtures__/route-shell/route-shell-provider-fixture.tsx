@@ -448,6 +448,13 @@ const installFixtureNetwork = () => {
           nextCursor: null,
         } satisfies WebApiRoutes["skills"]["get"]["response"][200]);
       }
+      if (/^\/v1\/skill-builds\/threads\/[0-9a-f-]{36}$/u.test(pathname)) {
+        return Response.json({
+          build: null,
+          chat: "missing",
+          defaults: { country: null, language: null },
+        } satisfies WebApiRoutes["skill-builds"]["threads"][":threadId"]["get"]["response"][200]);
+      }
       // The composer's where chip: this member runs no turns on a computer.
       if (pathname === "/v1/chat/local-runners") {
         return Response.json({ status: "hidden", maxApprovals: "full_auto" });

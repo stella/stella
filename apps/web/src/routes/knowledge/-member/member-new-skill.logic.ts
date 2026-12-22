@@ -20,8 +20,13 @@ type ResolveBuildThreadArgs = {
 
 type BuildThread =
   | {
-      /** An open build chat, or a new one. */
-      type: "ready";
+      /** An unsent build chat or a new one, for an address that names none. */
+      type: "unnamed";
+      threadId: string;
+    }
+  | {
+      /** The open build chat the address names. */
+      type: "open";
       threadId: string;
     }
   | {
@@ -43,14 +48,14 @@ export const resolveBuildThread = ({
   const open = buildChats(tabs);
   if (requestedThread !== undefined) {
     return {
-      type: open.some(({ id }) => id === requestedThread) ? "ready" : "linked",
+      type: open.some(({ id }) => id === requestedThread) ? "open" : "linked",
       threadId: requestedThread,
     };
   }
   const unsent = open.findLast(
     (tab) => tab.type === "chat" && tab.started === undefined,
   );
-  return { type: "ready", threadId: unsent?.id ?? freshThread };
+  return { type: "unnamed", threadId: unsent?.id ?? freshThread };
 };
 
 type LinkedThreadRead = {
@@ -86,6 +91,7 @@ export const linkedThreadState = ({
 type FollowedBuildThreadArgs = {
   activeId: string | null;
   tabs: readonly InspectorTab[];
+  /** The chat the address names. */
   threadId: string;
 };
 
@@ -106,17 +112,13 @@ export const followedBuildThread = ({
 };
 
 /**
- * The chat the address has to name instead of `thread`, so that a reload
+ * The chat the address has to name instead of `threadId`, so that a reload
  * returns to the chat that is open; undefined when it names it already, or
  * when no build chat is open and the page keeps showing its last one.
  */
-export const threadToAddress = ({
-  thread,
-  ...followed
-}: FollowedBuildThreadArgs & {
-  /** The chat the address names. */
-  thread: string | undefined;
-}): string | undefined => {
+export const threadToAddress = (
+  followed: FollowedBuildThreadArgs,
+): string | undefined => {
   const open = followedBuildThread(followed);
-  return open === thread ? undefined : open;
+  return open === followed.threadId ? undefined : open;
 };

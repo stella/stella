@@ -82,20 +82,25 @@ export const MemberNewSkill = (props: MemberNewSkillProps) => {
   );
 };
 
-type BuildThreadProps = MemberNewSkillProps & { canManageTeam: boolean };
+type BuildPageProps = { canManageTeam: boolean; organizationId: string };
+type BuildThreadProps = BuildPageProps & Pick<MemberNewSkillProps, "thread">;
 
 /** Settles which chat the page builds in before anything is opened. */
-const BuildThread = (props: BuildThreadProps) => {
+const BuildThread = ({ thread, ...props }: BuildThreadProps) => {
   const [freshThread] = useState(createChatThreadId);
   const [buildThread] = useState(() =>
     resolveBuildThread({
       freshThread,
-      requestedThread: props.thread,
+      requestedThread: thread,
       tabs: useInspectorTabsStore.getState().tabs,
     }),
   );
   switch (buildThread.type) {
-    case "ready":
+    case "unnamed":
+      return (
+        <NameBuildThread threadId={toChatThreadId(buildThread.threadId)} />
+      );
+    case "open":
       return (
         <NewSkill {...props} threadId={toChatThreadId(buildThread.threadId)} />
       );
@@ -121,7 +126,7 @@ const LinkedBuildThread = ({
   freshThread,
   linkedThread,
   ...props
-}: BuildThreadProps & {
+}: BuildPageProps & {
   freshThread: ChatThreadId;
   linkedThread: ChatThreadId;
 }) => {
@@ -158,7 +163,7 @@ const LinkedBuildThread = ({
     case "open":
       return <NewSkill {...props} threadId={linkedThread} />;
     case "unavailable":
-      return <UnavailableThread {...props} threadId={freshThread} />;
+      return <UnavailableThread threadId={freshThread} />;
     default:
       state satisfies never;
       return panic("Unknown linked chat state");
@@ -166,14 +171,12 @@ const LinkedBuildThread = ({
 };
 
 /** A new chat in place of one the author cannot build in. */
-const UnavailableThread = (
-  props: BuildThreadProps & { threadId: ChatThreadId },
-) => {
+const UnavailableThread = ({ threadId }: { threadId: ChatThreadId }) => {
   const tNew = useTranslations("knowledge.agentSkills.create");
   useMountEffect(() => {
     notifyUserProblem("expected", tNew("linkedChatUnavailable"));
   });
-  return <NewSkill {...props} />;
+  return <NameBuildThread threadId={threadId} />;
 };
 
 /** The author's words for the chat, by the check they turned on. */
@@ -188,6 +191,23 @@ const openBuildChat = (id: ChatThreadId) => {
     activeSkill: { skillName: SKILL_BUILDER_SKILL_NAME },
     focus: INSPECTOR_FOCUS_INTENT.claim,
   });
+};
+
+/**
+ * Opens a chat and names it in the address. The page itself starts there: it
+ * begins over for each chat the address names, so reading the build any
+ * earlier would read it twice.
+ */
+const NameBuildThread = ({ threadId }: { threadId: ChatThreadId }) => {
+  const navigate = newSkillRoute.useNavigate();
+  useMountEffect(() => {
+    openBuildChat(threadId);
+    detached(
+      navigate({ replace: true, search: { thread: threadId } }),
+      "new-skill.name-thread",
+    );
+  });
+  return <SkillBuildPending />;
 };
 
 const ownFilesPrefill = (
@@ -219,9 +239,11 @@ const ownFilesPrefill = (
 const NewSkill = ({
   canManageTeam,
   organizationId,
-  thread,
   threadId,
-}: BuildThreadProps & { threadId: ChatThreadId }) => {
+}: BuildPageProps & {
+  /** The chat the address names. */
+  threadId: ChatThreadId;
+}) => {
   const t = useTranslations();
   const tNew = useTranslations("knowledge.agentSkills.create");
   const { id: userId } = useAuthenticatedUser();
@@ -234,14 +256,12 @@ const NewSkill = ({
   const buildThread = useInspectorTabsStore(({ activeId, tabs }) =>
     followedBuildThread({ activeId, tabs, threadId }),
   );
-  // The page keeps showing its build after the chat's tab is closed.
-  const shownThread = buildThread ?? threadId;
   // The tabs read the same build, and show its error with a retry.
   const recorded = queryView(
-    useQuery(threadSkillBuildOptions(organizationId, userId, shownThread)),
+    useQuery(threadSkillBuildOptions(organizationId, userId, threadId)),
   );
   const savedInChat = useThreadSavedSkillStore(
-    (state) => state.savedSkillIds[shownThread],
+    (state) => state.savedSkillIds[threadId],
   );
   const recordedSkill =
     recorded.type === "items" ? recorded.items.build?.skillId : null;
@@ -259,14 +279,14 @@ const NewSkill = ({
     }
     // Read now: on the first run the chat was opened after this render.
     const { activeId, tabs } = useInspectorTabsStore.getState();
-    const next = threadToAddress({ activeId, tabs, thread, threadId });
+    const next = threadToAddress({ activeId, tabs, threadId });
     if (next !== undefined) {
       detached(
         navigate({ replace: true, search: { thread: next } }),
         "new-skill.name-thread",
       );
     }
-  }, [buildThread, mode, navigate, thread, threadId]);
+  }, [buildThread, mode, navigate, threadId]);
 
   const openSkill = (id: string) => {
     toolsActions.invalidateSkillsAndCatalogue();
@@ -311,7 +331,9 @@ const NewSkill = ({
         onFormChange={setOwnFiles}
         onLetStellaBuild={() => {
           setMode("stella");
-          openBuildChat(toChatThreadId(shownThread));
+          openBuildChat(
+            buildThread === undefined ? threadId : toChatThreadId(buildThread),
+          );
         }}
         organizationId={organizationId}
         prefill={ownFilesPrefill(recorded)}
@@ -351,7 +373,6 @@ const NewSkill = ({
         </div>
       </div>
       <StellaSkillBuild
-        key={shownThread}
         onOpenSkill={openSkill}
         onUseOwnFiles={() => {
           useInspectorTabsStore.getState().setMinimized(true);
@@ -360,7 +381,7 @@ const NewSkill = ({
         onUseTemplate={() => setTemplatesOpen(true)}
         organizationId={organizationId}
         skillId={skillId}
-        threadId={shownThread}
+        threadId={threadId}
         userId={userId}
       />
       <BlueprintGallerySheet

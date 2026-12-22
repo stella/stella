@@ -44,7 +44,7 @@ describe("the chat a visit builds in", () => {
       chat("b", SKILL_BUILDER_SKILL_NAME),
     ];
     for (const threadId of ["a", "b"]) {
-      expect(resolve(threadId, tabs)).toEqual({ type: "ready", threadId });
+      expect(resolve(threadId, tabs)).toEqual({ type: "open", threadId });
     }
   });
 
@@ -63,12 +63,12 @@ describe("the chat a visit builds in", () => {
 
   test("continues a build chat only while nobody has sent a message in it", () => {
     expect(resolve(undefined, [chat("a", SKILL_BUILDER_SKILL_NAME)])).toEqual({
-      type: "ready",
+      type: "unnamed",
       threadId: "a",
     });
     expect(
       resolve(undefined, [chat("a", SKILL_BUILDER_SKILL_NAME, true)]),
-    ).toEqual({ type: "ready", threadId: FRESH });
+    ).toEqual({ type: "unnamed", threadId: FRESH });
   });
 });
 
@@ -140,14 +140,13 @@ describe("the chat the address names", () => {
       focus: INSPECTOR_FOCUS_INTENT.claim,
     });
   };
-  const toAddress = (thread: string | undefined) => {
+  const toAddress = (threadId: string) => {
     const { activeId, tabs } = store();
-    return threadToAddress({ activeId, tabs, thread, threadId: OWN });
+    return threadToAddress({ activeId, tabs, threadId });
   };
 
-  test("is the open one from the first visit on", () => {
+  test("stays the open one it names", () => {
     openBuild();
-    expect(toAddress(undefined)).toBe(OWN);
     expect(toAddress(OWN)).toBeUndefined();
   });
 
@@ -157,7 +156,7 @@ describe("the chat the address names", () => {
     expect(toAddress(OWN)).toBe(NEXT);
     expect(toAddress(NEXT)).toBeUndefined();
     expect(resolve(NEXT, store().tabs)).toEqual({
-      type: "ready",
+      type: "open",
       threadId: NEXT,
     });
   });
