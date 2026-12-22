@@ -9,6 +9,7 @@ import {
   PLAIN_TEXT_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
+import { Temporal } from "@stll/time";
 
 import {
   BUILT_IN_SKILL_ORIGIN,
@@ -219,7 +220,10 @@ const createOwner = (
       const name = path.split("/").at(-1) ?? path;
       // An open editor says that somebody else changed the skill, for as long
       // as its text waits.
-      if (isVersionConflict(error) && owner.failedSaves.show(name, null)) {
+      if (
+        isVersionConflict(error) &&
+        owner.failedSaves.show({ kind: "file", name, reason: null })
+      ) {
         return;
       }
       const message = getTranslator()(
@@ -228,7 +232,11 @@ const createOwner = (
       );
       notifyUserError(error, message, {
         showInPlace: (reason) =>
-          owner.failedSaves.show(name, reason === message ? null : reason),
+          owner.failedSaves.show({
+            kind: "file",
+            name,
+            reason: reason === message ? null : reason,
+          }),
       });
     },
     onFound: (file, copyVersion) => {
@@ -282,7 +290,13 @@ const createOwner = (
       );
       queryClient.setQueryData(
         queryKey,
-        (skill) => skill && withMovedFiles(skill, write),
+        (skill) =>
+          skill &&
+          withMovedFiles(skill, {
+            editorId: userId,
+            movedAt: Temporal.Now.instant().toString(),
+            write,
+          }),
       );
     },
     readStored: async (path) => {

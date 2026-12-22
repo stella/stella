@@ -589,10 +589,11 @@ const useSkillPageText = (detail: SkillPageDetail, text: SkillText) => {
         notifyUserError(error, message, {
           ...(field !== undefined && {
             showInPlace: (reason) =>
-              text.owner.failedSaves.show(
-                t(SKILL_TEXT_FIELD_LABELS[field]),
-                reason === message ? null : reason,
-              ),
+              text.owner.failedSaves.show({
+                kind: "detail",
+                name: t(SKILL_TEXT_FIELD_LABELS[field]),
+                reason: reason === message ? null : reason,
+              }),
           }),
         });
         return;

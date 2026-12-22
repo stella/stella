@@ -42,10 +42,12 @@ export {
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
   SKILL_STATES,
+  skillFileChangeOf,
 } from "./agent-skills";
 export type {
   ChatSkillContextNeed,
   ChatSkillDocument,
+  SkillDraftFileChange,
   SkillDraftNameKind,
   SkillProposalReviewRefusal,
   SkillState,

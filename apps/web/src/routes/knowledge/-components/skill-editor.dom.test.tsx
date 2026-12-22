@@ -231,6 +231,8 @@ const reviewed = [
 ];
 type MountOptions = {
   resourcePanel?: boolean;
+  /** A side panel with one of the skill's files, beside its page. */
+  panelBeside?: boolean;
   /** The text of the tab in the side panel. */
   tabContent?: string;
   withFile?: boolean;
@@ -271,6 +273,19 @@ const TextOwner = () => {
     textOwners.add(owner);
   });
   return null;
+};
+
+/** The page, until the test closes it. */
+const Closable = ({
+  children,
+  closer,
+}: {
+  children: ReactNode;
+  closer: { current: (() => void) | null };
+}) => {
+  const [open, setOpen] = useState(true);
+  useImperativeHandle(closer, () => () => setOpen(false));
+  return open && children;
 };
 
 /** The panel stands in the app, whose router guards its unsaved text. */
@@ -318,6 +333,7 @@ const SkillAt = ({ history }: Pick<Required<MountOptions>, "history">) => {
 
 const mount = ({
   resourcePanel = false,
+  panelBeside = false,
   tabContent = resource.content,
   withFile = false,
   withPair = false,
@@ -561,6 +577,7 @@ const mount = ({
             const body: unknown = await request.json();
             patches.push({ method: request.method, pathname, body });
             if (answer.patchStatus !== 200) {
+              await holdDescription;
               return Response.json(
                 {
                   message: "Refused",
@@ -637,6 +654,27 @@ const mount = ({
     ) : (
       <SkillAt history={history} />
     );
+  const closer: { current: (() => void) | null } = { current: null };
+  const panel = (
+    <InRouter>
+      <SkillResourcePanel
+        onClose={() => undefined}
+        tab={{
+          type: "skill-resource",
+          id: "skill-resource:notes",
+          label: "příloha.md",
+          skillName: "Clause review",
+          origin: "authored",
+          skillId: SKILL_ID,
+          target: "resource",
+          resourcePath: resource.path,
+          mimeType: "text/markdown",
+          content: tabContent,
+          copyVersion: reviewBase,
+        }}
+      />
+    </InRouter>
+  );
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
@@ -646,27 +684,11 @@ const mount = ({
               <ChromeHeaderActionsSlot />
               <TextOwner />
               {resourcePanel ? (
-                <InRouter>
-                  <SkillResourcePanel
-                    onClose={() => undefined}
-                    tab={{
-                      type: "skill-resource",
-                      id: "skill-resource:notes",
-                      label: "příloha.md",
-                      skillName: "Clause review",
-                      origin: "authored",
-                      skillId: SKILL_ID,
-                      target: "resource",
-                      resourcePath: resource.path,
-                      mimeType: "text/markdown",
-                      content: tabContent,
-                      copyVersion: reviewBase,
-                    }}
-                  />
-                </InRouter>
+                panel
               ) : (
-                view
+                <Closable closer={closer}>{view}</Closable>
               )}
+              {panelBeside && panel}
             </AIAvailabilityProvider>
           </QueryClientProvider>
         </AuthenticatedUserProvider>
@@ -678,6 +700,8 @@ const mount = ({
   };
   return {
     answer,
+    /** Takes the page off the screen; the rest of the window stays. */
+    closePage: () => act(() => closer.current?.()),
     patches,
     posts,
     requests,
@@ -1477,7 +1501,7 @@ test("a file opened right after a move starts from the version the move made", a
   drag(screen.getByRole("button", { name: "references" }))();
   await screen.findByDisplayValue(relinkedBody);
   await waitFor(() => expect(client.isMutating()).toBe(0));
-  fireEvent.click(fileButton());
+  fireEvent.click(screen.getByRole("button", { name: /^příloha\.md/u }));
   expect(useInspectorTabsStore.getState().tabs).toContainEqual(
     expect.objectContaining({
       type: "skill-resource",
@@ -1516,16 +1540,23 @@ test("text typed into the instructions that cannot be saved keeps the files wher
   expect(fileButton()).toBeTruthy();
 });
 
+/** Published, with nothing changed since. */
+const publishedAsRead: Pick<SkillDetail, "draft" | "publication"> = {
+  draft: null,
+  publication: "published",
+};
+
 test("a save names a version only for the text it was made on", () => {
   const skill = {
     body: "Old",
     copyVersion: "copy-2",
+    ...publishedAsRead,
     resources: [
       { path: "a.md", content: "[b](b.md)" },
       { path: "b.md", content: "B" },
     ],
   };
-  const saved = {
+  const write = {
     copyVersion: "copy-3",
     expectedCopyVersion: skill.copyVersion,
     moves: new Map([["b.md", "c.md"]]),
@@ -1535,9 +1566,29 @@ test("a save names a version only for the text it was made on", () => {
       { path: "a.md", content: "[b](c.md)" },
     ],
   };
+  const saved = { editorId: user.id, movedAt: SAVED_AT, write };
+  const fileChange = {
+    editorId: user.id,
+    publishedPath: null,
+    textChanged: false,
+    usedByBilling: false,
+  };
   expect(withMovedFiles(skill, saved)).toEqual({
     body: "New",
-    copyVersion: saved.copyVersion,
+    copyVersion: write.copyVersion,
+    draft: {
+      ...instructionsChanged,
+      files: [
+        {
+          ...fileChange,
+          change: "renamed",
+          path: "c.md",
+          publishedPath: "b.md",
+        },
+        { ...fileChange, change: "changed", path: "a.md", textChanged: true },
+      ],
+    },
+    publication: "published",
     resources: [
       { path: "a.md", content: "[b](c.md)" },
       { path: "c.md", content: "B" },
@@ -2702,6 +2753,51 @@ test("a file is renamed once the text typed into it is saved", async () => {
   await screen.findByDisplayValue("Typed before the move");
 });
 
+test("a moved file is named as such at once, before the skill is read again", async () => {
+  const read = Promise.withResolvers<undefined>();
+  mountWithEditor({ holdDetailRead: read.promise, withFile: true });
+  const label = messages.knowledge.agentSkills.publishing.fileRenamed;
+  await screen.findByRole("button", { name: "references" });
+  expect(screen.queryByText(label)).toBeNull();
+  drag(screen.getByRole("button", { name: "references" }))();
+  try {
+    await screen.findByText(label);
+    // The move is the first unpublished change, so it can be published now.
+    expect(
+      Boolean(screen.queryByRole("button", { name: publishing.publish })),
+    ).toBe(true);
+  } finally {
+    read.resolve(undefined);
+  }
+});
+
+test("a file moved back to where it is published has nothing to publish", () => {
+  const read = {
+    body: "Instructions",
+    copyVersion: "copy-1",
+    ...publishedAsRead,
+    resources: [{ path: "a.md", content: "A" }],
+  };
+  const move = (skill: typeof read, from: string, to: string) =>
+    withMovedFiles(skill, {
+      editorId: user.id,
+      movedAt: SAVED_AT,
+      write: {
+        copyVersion: `${skill.copyVersion}-moved`,
+        expectedCopyVersion: skill.copyVersion,
+        moves: new Map([[from, to]]),
+        replaced: [],
+        rewritten: [],
+      },
+    });
+  const there = move(read, "a.md", "b.md");
+  expect(there.draft?.files.map(({ change, path }) => [change, path])).toEqual([
+    ["renamed", "b.md"],
+  ]);
+  const back = move(there, "b.md", "a.md");
+  expect(back.draft).toBeNull();
+});
+
 test("a skill is published with the text typed just before", async () => {
   const { patches, requests } = mountWithEditor({ publication: "unpublished" });
   fireEvent.change(await screen.findByDisplayValue("Instructions"), {
@@ -2766,6 +2862,29 @@ test("the page is not left with a description that cannot be saved, unless told 
     await screen.findByRole("button", { name: messages.common.confirm }),
   );
   await waitFor(() => expect(history.location.pathname).toBe(ELSEWHERE));
+});
+
+test("a description that fails after its page closed is told in a toast, beside an open side panel", async () => {
+  const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+  spies.push(toast);
+  const hold = Promise.withResolvers<undefined>();
+  const { closePage, patches } = mountWithEditor({
+    holdDescription: hold.promise,
+    panelBeside: true,
+    patchStatus: 500,
+    withFile: true,
+  });
+  try {
+    const field = await descriptionField();
+    fireEvent.change(field, { target: { value: "Typed description" } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(patches).toHaveLength(1));
+    closePage();
+    expect(toast).not.toHaveBeenCalled();
+  } finally {
+    hold.resolve(undefined);
+  }
+  await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
 });
 
 test("a skill is published with the description typed just before, or not at all", async () => {

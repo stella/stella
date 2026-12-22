@@ -1,9 +1,5 @@
-import {
-  ButtonFace,
-  FaceLabelPending,
-  SelectTriggerFace,
-} from "@stll/ui/control-face";
-import { EllipsisIcon, Maximize2Icon, PlayIcon } from "@stll/ui/icons";
+import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { EllipsisIcon, Maximize2Icon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import { FileTreeRowPending } from "@/components/file-tree/file-tree.pending";
@@ -21,19 +17,15 @@ import {
   SkillPhoneHeader,
 } from "@/routes/knowledge/-components/skill-page-shape";
 
-/** The controls every skill has; what its state adds stands before them. */
+/**
+ * The menu at the row's end, the one control whose place is known. How far
+ * from it the others stand depends on what this skill can be published as.
+ */
 const HeaderControlsPending = ({ className }: { className?: string }) => (
   <div
     aria-hidden="true"
     className={cn(SKILL_HEADER_CONTROLS_CLASS, className)}
   >
-    <SelectTriggerFace className="w-fit min-w-0" size="sm">
-      <PendingText barClassName="w-16" id="organization.aiConfig.configure" />
-    </SelectTriggerFace>
-    <ButtonFace className="max-xl:hidden" size="sm" variant="outline">
-      <PlayIcon className="size-3.5" />
-      <PendingText barClassName="w-12" id="common.preview" />
-    </ButtonFace>
     <ButtonFace className="size-6" size="icon-xs" variant="muted">
       <EllipsisIcon className="size-3.5" />
     </ButtonFace>

@@ -85,6 +85,37 @@ export const SKILL_PACKAGE_SKILL_NOT_FOUND_CODE =
 export const SKILL_STATES = ["published", "draft"] as const;
 export type SkillState = (typeof SKILL_STATES)[number];
 
+/** How a file of a skill's draft differs from the published folder. */
+export type SkillDraftFileChange = "added" | "changed" | "deleted" | "renamed";
+
+type SkillDraftFilePlace = {
+  /** The draft holds a text of its own for the file. */
+  content: boolean;
+  /** Where the draft has the file; null once deleted. */
+  path: string | null;
+  /** Where the file is published; null for a new one. */
+  publishedPath: string | null;
+};
+
+/** Null: the draft has nothing of the file that is not published. */
+export const skillFileChangeOf = ({
+  content,
+  path,
+  publishedPath,
+}: SkillDraftFilePlace): SkillDraftFileChange | null => {
+  if (path === null) {
+    return "deleted";
+  }
+  if (publishedPath === null) {
+    return "added";
+  }
+  if (path !== publishedPath) {
+    return "renamed";
+  }
+  // Without a text of its own the file moved, and was published there since.
+  return content ? "changed" : null;
+};
+
 /** The published state of a skill that has never been published. */
 export const SKILL_NOT_PUBLISHED_CODE = "skill_not_published";
 

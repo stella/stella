@@ -73,18 +73,12 @@
   padding-block: 0.75rem;
 }
 
-/* A host that names the inset keeps the text in line with what stands around
-   it; otherwise the engine picks one for the editor's width. */
-.md-editor.md-theme-stella > .md-editor-content {
-  padding-block-start: var(--markdown-inset-block-start, 32px);
-  padding-inline-start: var(
-    --markdown-inset-inline,
-    var(--md-editor-content-inline-start-padding)
-  );
-  padding-inline-end: var(
-    --markdown-inset-inline,
-    var(--md-editor-content-inline-end-padding)
-  );
+/* A host that sets both insets under this class keeps the text in line with
+   what stands around it. Everywhere else the engine's own rules apply, which
+   also make room for its insert actions. */
+.markdown-host-inset .md-editor.md-theme-stella > .md-editor-content {
+  padding-block-start: var(--markdown-inset-block-start);
+  padding-inline: var(--markdown-inset-inline);
 }
 
 .dark .md-editor.md-theme-stella {

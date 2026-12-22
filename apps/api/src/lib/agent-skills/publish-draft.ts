@@ -5,7 +5,9 @@ import {
   SKILL_DRAFT_CONFLICT_CODE,
   SKILL_NAME_TAKEN_CODE,
   SKILL_NOTHING_TO_PUBLISH_CODE,
+  skillFileChangeOf,
 } from "@stll/api-contract";
+import type { SkillDraftFileChange } from "@stll/api-contract";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { member, user } from "@/api/db/auth-schema";
@@ -237,15 +239,6 @@ export const emptySkillDraft = async (
   });
 };
 
-/** How a file of the draft differs from the published folder. */
-export const SKILL_DRAFT_FILE_CHANGES = [
-  "added",
-  "changed",
-  "deleted",
-  "renamed",
-] as const;
-type SkillDraftFileChange = (typeof SKILL_DRAFT_FILE_CHANGES)[number];
-
 type SkillDraftFileSummary = {
   change: SkillDraftFileChange;
   /** Who last changed it in the draft; one of the summary's `editors`. */
@@ -258,28 +251,6 @@ type SkillDraftFileSummary = {
   textChanged: boolean;
   /** The billing guidelines name this file and lose it with a deletion. */
   usedByBilling: boolean;
-};
-
-export const fileChangeOf = ({
-  content,
-  path,
-  publishedPath,
-}: {
-  content: boolean;
-  path: string | null;
-  publishedPath: string | null;
-}): SkillDraftFileChange | null => {
-  if (path === null) {
-    return "deleted";
-  }
-  if (publishedPath === null) {
-    return "added";
-  }
-  if (path !== publishedPath) {
-    return "renamed";
-  }
-  // Without a text of its own the file moved, and was published there since.
-  return content ? "changed" : null;
 };
 
 /** The details a draft can change, in the order a review shows them. */
@@ -362,7 +333,7 @@ export const readSkillDraftSummary = async (
       publishedPath,
       updatedBy,
     }): SkillDraftFileSummary[] => {
-      const change = fileChangeOf({ content, path, publishedPath });
+      const change = skillFileChangeOf({ content, path, publishedPath });
       return change === null
         ? []
         : [

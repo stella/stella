@@ -1,12 +1,12 @@
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
+import { skillFileChangeOf } from "@stll/api-contract";
 import { createEventLoopSlicer } from "@stll/concurrency/event-loop";
 import { sha256Hex } from "@stll/sha256/bun";
 import { countChangedLines } from "@stll/skills/compare-text";
 
 import { agentSkillDraftFiles, agentSkillResources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { fileChangeOf } from "@/api/lib/agent-skills/publish-draft";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -122,7 +122,7 @@ const readChangedFiles = async (
         resourceId === null && path !== null
           ? replacedByPath.get(path)
           : undefined;
-      const change = fileChangeOf({
+      const change = skillFileChangeOf({
         content: textChanged,
         path,
         publishedPath: taken?.path ?? publishedPath,

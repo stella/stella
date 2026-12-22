@@ -48,7 +48,10 @@ const NO_FIELDS: readonly string[] = [];
 
 type SkillSaveFailureProps = {
   className?: string | undefined;
-  /** Details beside the files whose save failed, by the name they are shown. */
+  /**
+   * Details beside the files whose save failed, by the name they are shown.
+   * Left out where only files are shown: their failures are told elsewhere.
+   */
   fields?: readonly string[];
   onTryAgain: () => Promise<boolean>;
   text: SkillText;
@@ -57,18 +60,20 @@ type SkillSaveFailureProps = {
 /** Says what is not saved for as long as it waits, and offers to try again. */
 export const SkillSaveFailure = ({
   className,
-  fields = NO_FIELDS,
+  fields,
   onTryAgain,
   text: { owner, unsaved },
 }: SkillSaveFailureProps) => {
   const t = useTranslations();
   const [trying, setTrying] = useState(false);
   const reasons = useSyncExternalStore(
-    owner.failedSaves.subscribe,
+    fields === undefined
+      ? owner.failedSaves.followFiles
+      : owner.failedSaves.followAll,
     owner.failedSaves.getReasons,
   );
   const names = new Set([
-    ...fields,
+    ...(fields ?? NO_FIELDS),
     ...[...unsaved]
       .filter(([, { failure }]) => failure === "other")
       .map(([path]) => path.split("/").at(-1) ?? path),

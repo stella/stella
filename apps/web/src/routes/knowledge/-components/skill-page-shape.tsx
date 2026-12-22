@@ -19,16 +19,20 @@ export const SKILL_EDITOR_COLUMN_CLASS = `${SKILL_EDITOR_WIDTH_CLASS} gap-5 py-5
 /** One card of the page. */
 export const SKILL_EDITOR_CARD_CLASS = "overflow-hidden rounded-xl border";
 
-/** The inset the instructions' card gives its description and its text. */
+/**
+ * The inset the instructions' card gives its description and its text. Under
+ * `markdown-host-inset` the Markdown editor takes it over.
+ */
 export const SKILL_TEXT_INSET_CLASS =
-  "[--markdown-inset-block-start:0px] [--markdown-inset-inline:0.75rem] sm:[--markdown-inset-block-start:2rem] sm:[--markdown-inset-inline:3rem]";
+  "markdown-host-inset [--markdown-inset-block-start:0px] [--markdown-inset-inline:0.75rem] sm:[--markdown-inset-block-start:2rem] sm:[--markdown-inset-inline:3rem]";
 
 /** The description's line, first in the instructions' card. */
 export const SKILL_DESCRIPTION_CLASS =
   "text-muted-foreground flex border-b px-[var(--markdown-inset-inline)] py-3 text-sm leading-relaxed";
 
-/** The skill's controls, on one line. */
-export const SKILL_HEADER_CONTROLS_CLASS = "flex min-w-0 items-center gap-1";
+/** The skill's controls, on one line as high as its small buttons. */
+export const SKILL_HEADER_CONTROLS_CLASS =
+  "flex min-h-8 min-w-0 items-center gap-1 sm:min-h-7";
 
 /** A phone's top bar has no room for the skill's controls beside its name. */
 export const SkillPhoneHeader = ({

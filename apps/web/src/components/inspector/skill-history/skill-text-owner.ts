@@ -208,17 +208,37 @@ const createWriteLine = (onWritten: (write: SkillCopyWrite) => void) => {
 
 type FailedSaveReasons = ReadonlyMap<string, string>;
 
+/** A skill's page types details too; a side panel only ever shows files. */
+type FailedSaveKind = "detail" | "file";
+
+type FailedSave = {
+  kind: FailedSaveKind;
+  /** What the reader knows the text by. */
+  name: string;
+  /** Null: there is no more to say than that it failed. */
+  reason: string | null;
+};
+
 /**
- * Why saves failed, by the name the reader knows the text by. Whoever follows
- * this shows the failures, so nothing else needs to announce them.
+ * Why saves failed, by name. A follower shows every failure of the kinds it
+ * follows, so nothing else needs to announce those; one nobody shows does.
  */
 const createFailedSaves = () => {
   let reasons: FailedSaveReasons = new Map();
-  const listeners = new Set<() => void>();
+  const listeners = new Map<() => void, readonly FailedSaveKind[]>();
+  const follow =
+    (kinds: readonly FailedSaveKind[]) => (listener: () => void) => {
+      listeners.set(listener, kinds);
+      return () => {
+        listeners.delete(listener);
+      };
+    };
   return {
+    followAll: follow(["detail", "file"]),
+    followFiles: follow(["file"]),
     getReasons: () => reasons,
-    /** Null: there is no more to say than that it failed. */
-    show: (name: string, reason: string | null) => {
+    /** Whether somebody shows this very failure. */
+    show: ({ kind, name, reason }: FailedSave) => {
       const next = new Map(reasons);
       if (reason === null) {
         next.delete(name);
@@ -226,16 +246,10 @@ const createFailedSaves = () => {
         next.set(name, reason);
       }
       reasons = next;
-      for (const listener of listeners) {
+      for (const listener of listeners.keys()) {
         listener();
       }
-      return listeners.size > 0;
-    },
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return [...listeners.values()].some((kinds) => kinds.includes(kind));
     },
   };
 };
