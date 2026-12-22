@@ -21,10 +21,12 @@ const expectChatEvidence = (appealReviews: DecisionReviews) => {
     appealReviews,
     decisionId,
     citations: [],
-    direction: "cited_by" as const,
-    doctrineAvailability: "available" as const,
+    direction: "cited_by",
+    tracking: "partly_tracked",
+    linkedOnlyByEcli: [],
+    doctrineAvailability: "available",
     nextCursor: null,
-  });
+  } satisfies v.InferInput<typeof READ_CASE_LAW_CITATIONS_PROJECTION>);
   const expected = structuredClone(payload);
   const result = projectForChat({
     payload,

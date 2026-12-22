@@ -1,5 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
+import type { CitationTreatment } from "@/features/case-law/citation-treatment";
 import { api } from "@/lib/api";
 import { nullableStringCursorSeed } from "@/lib/infinite-query";
 import { unwrapPublicLawResponse } from "@/lib/public-law-api";
@@ -120,6 +121,17 @@ export type LeadingCitation = Awaited<
   >
 >[number];
 
+/** Charts need a dense series even when the response only names recorded treatments. */
+const chartCounts = (counts: Partial<Record<CitationTreatment, number>>) =>
+  ({
+    negative: counts.negative ?? 0,
+    neutral: counts.neutral ?? 0,
+    positive: counts.positive ?? 0,
+    supportive: counts.supportive ?? 0,
+    mixed: counts.mixed ?? 0,
+    unclassified: counts.unclassified ?? 0,
+  }) satisfies Record<CitationTreatment, number>;
+
 /** How many citations each direction holds, by treatment. */
 export const decisionCitationSummaryOptions = (decisionId: string) =>
   queryOptions({
@@ -134,7 +146,15 @@ export const decisionCitationSummaryOptions = (decisionId: string) =>
         "summarizePublicDecisionCitations",
       );
 
-      return data;
+      return {
+        ...data,
+        incoming: chartCounts(data.incoming),
+        outgoing: chartCounts(data.outgoing),
+        incomingByYear: data.incomingByYear.map((row) => ({
+          year: row.year,
+          ...chartCounts(row),
+        })),
+      };
     },
     staleTime: ROUTE_QUERY_STALE_TIME_MS,
   });

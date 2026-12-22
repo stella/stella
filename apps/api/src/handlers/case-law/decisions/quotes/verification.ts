@@ -85,11 +85,7 @@ export const verifyDecisionQuotation = ({
   readSharedCorpus = readsSharedPublicLawCorpus,
 }: VerifyDecisionQuotationOptions) => {
   const state = decisionDocumentState(read, readSharedCorpus());
-  if (
-    !read.source.allowsDerivedAi ||
-    state !== "available" ||
-    read.documentReadFailed
-  ) {
+  if (!read.aiUse.text || state !== "available" || read.documentReadFailed) {
     return cannotVerify(
       read.id.toString(),
       (() => {

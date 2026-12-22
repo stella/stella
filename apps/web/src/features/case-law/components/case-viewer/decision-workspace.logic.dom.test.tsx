@@ -256,6 +256,7 @@ const rangeDecision = {
     adapterKey: "test",
     allowsDerivedAi: true,
   },
+  aiUse: { text: true, publisherFields: true },
   textFields: {
     abstract: absent,
     headnote: absent,

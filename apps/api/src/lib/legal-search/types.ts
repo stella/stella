@@ -64,7 +64,7 @@ export type LegalSearchHit = {
    * best-passage score; 1 from a document-scoring provider.
    */
   matchingPassages: number;
-  citationCount: number;
+  citationCount: number | null;
   citationAuthority: number;
   /** Internal blended ranking score; also the cursor sort key. */
   score: number;

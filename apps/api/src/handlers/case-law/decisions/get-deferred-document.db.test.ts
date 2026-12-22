@@ -405,7 +405,7 @@ const checkDeferredRead = async (
         // A pending read serves no sections without a usable stored AST.
         sections: null,
         citationsFrom: [{ id: citationId }],
-        source: { allowsDerivedAi: true },
+        aiUse: { text: true, publisherFields: true },
       });
     } else {
       const expected = WITHHELD_EXPECTATIONS[change];
@@ -467,7 +467,10 @@ const checkDeferredRead = async (
         documentUnavailable: true,
         hasDocument: false,
         bodyUnavailableReason: expected.bodyUnavailableReason,
-        source: { allowsDerivedAi: expected.allowsDerivedAi },
+        aiUse: {
+          text: expected.allowsDerivedAi,
+          publisherFields: expected.allowsDerivedAi,
+        },
       });
       const answer = MID_READ_ANSWERS[change];
       if (!isReadCaseLawDecisionSuccess(hydrated)) {

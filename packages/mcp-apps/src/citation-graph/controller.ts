@@ -82,6 +82,11 @@ export const createGraphController = (bridge: GraphBridge) => {
         direction: model.direction,
         ...(model.doctrine === undefined ? {} : { doctrine: model.doctrine }),
         ...(model.polarity === undefined ? {} : { polarity: model.polarity }),
+        // A passage cursor continues a filtered scan; sent without the words,
+        // the next page would read unfiltered citations as matching ones.
+        ...(model.passageQuery === undefined
+          ? {}
+          : { passage_query: model.passageQuery }),
         ...(page === undefined ? {} : { cursor: page.nextCursor }),
       },
     });

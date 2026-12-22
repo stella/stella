@@ -1,12 +1,12 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { CITATION_TRACKINGS } from "@stll/api-contract/citation-tracking";
 import {
   PROVISION_CITING_FILTER_LIMITS,
   PROVISION_CITING_SNAPSHOT_LIMIT,
 } from "@stll/api-contract/provision-citing-decisions";
 import { DECISION_DATE_VERSION_BASIS } from "@stll/api-contract/provision-version-basis";
-import { PROVISION_LINK_TRACKINGS } from "@stll/api-contract/statute-citation-tracking";
 import type { UiLocale } from "@stll/locales";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -239,7 +239,7 @@ const seed = (
     filters,
   );
 
-for (const tracking of PROVISION_LINK_TRACKINGS) {
+for (const tracking of CITATION_TRACKINGS) {
   test(`an empty list that is ${tracking} does not say that nothing cites the provision`, async () => {
     const client = createClient();
     seedPages(client, [{ ...page([]), tracking }], [null]);
