@@ -1,6 +1,7 @@
 ---
 name: skill-builder
 description: Build a legal skill with the user, researching statutes, case law and their own books, checking every citation and saving a folder of files. Use when the user wants to create, draft, or extend a skill.
+disable-model-invocation: true
 metadata:
   stella-display-name: Build skill
   stella-required-tools: validate_skill_package save_skill_package
