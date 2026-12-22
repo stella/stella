@@ -39,7 +39,7 @@ export type LibraryBacklinkItem = {
   workKind: LibraryWorkKind;
   authors: string[];
   editionId: SafeId<"libraryEdition">;
-  editionLabel: string;
+  editionLabel: string | null;
   publicationYear: number | null;
   editorialCutoffDate: string | null;
   sectionId: SafeId<"librarySection">;
@@ -72,7 +72,7 @@ type CoverageBacklinkRow = {
   workKind: LibraryWorkKind;
   authors: string[];
   editionId: SafeId<"libraryEdition">;
-  editionLabel: string;
+  editionLabel: string | null;
   publicationYear: number | null;
   editorialCutoffDate: string | null;
   sectionId: SafeId<"librarySection">;
@@ -181,7 +181,10 @@ export const findLibraryBacklinksForProvision = async ({
     ? or(
         provisionAnchorSubtreeSql(
           libraryEditorialCoverages.targetProvisionAnchor,
-          { jurisdiction: normalizedJurisdiction, anchor },
+          {
+            jurisdiction: normalizedJurisdiction,
+            anchor,
+          },
         ),
         inArray(libraryEditorialCoverages.targetProvisionAnchor, ancestors),
       )
@@ -191,7 +194,10 @@ export const findLibraryBacklinksForProvision = async ({
     ? or(
         provisionAnchorSubtreeSql(
           libraryCitationOccurrences.targetProvisionAnchor,
-          { jurisdiction: normalizedJurisdiction, anchor },
+          {
+            jurisdiction: normalizedJurisdiction,
+            anchor,
+          },
         ),
         inArray(libraryCitationOccurrences.targetProvisionAnchor, ancestors),
       )

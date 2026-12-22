@@ -31,7 +31,7 @@ One immutable uploaded edition of a library work, owning its scanned source byte
 library_editions.id                        pUuid                pk,not null       library.ts:139
 library_editions.organization_id           safeOrganizationId   fk,not null       library.ts:140
 library_editions.work_id                   safeUuid             fk,not null       library.ts:143
-library_editions.edition_label             varchar              not null          library.ts:145  Human-readable edition label (e.g. "2nd edition, 2025").
+library_editions.edition_label             varchar              null              library.ts:145  Edition label the book states (e.g. "2nd edition, 2025"); null when unknown.
 library_editions.publication_year          integer              null              library.ts:146
 library_editions.publisher                 varchar              null              library.ts:147
 library_editions.isbn                      varchar              null              library.ts:148

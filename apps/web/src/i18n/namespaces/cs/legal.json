@@ -744,6 +744,7 @@
     "dropOverlayTitle": "Drop books or chapter folders to import",
     "editionLabel": "Označení vydání",
     "editionLabelPlaceholder": "2. vydání, 2025",
+    "editionNotStated": "Vydání neuvedeno",
     "editionsCount": "{count, plural, one {# edition} few {# editions} many {# editions} other {# editions}}",
     "editionsHeading": "Editions",
     "empty": "V knihovně zatím nemáte žádné publikace.",
@@ -764,8 +765,8 @@
     "isbnLabel": "ISBN",
     "isbnPlaceholder": "Auto-validated",
     "jurisdictionLabel": "Jurisdiction",
-    "legalStateAsOf": "Legal state as of {date}",
-    "legalStateLabel": "Legal state",
+    "legalStateAsOf": "Právní stav k {date}",
+    "legalStateLabel": "Právní stav",
     "linkedToCaseLaw": "Linked to case law",
     "matchProgress": "Match {current} of {total} in chapter",
     "newCollection": "Nová kolekce",
@@ -819,7 +820,7 @@
     "visibleToOrgHint": "Visible to organization",
     "workTitleLabel": "Title",
     "workTitlePlaceholder": "Komentář k občanskému zákoníku",
-    "yearLabel": "Year"
+    "yearLabel": "Rok"
   },
   "knowledge": {
     "agentSkills": {

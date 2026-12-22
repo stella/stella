@@ -479,6 +479,14 @@ const UploadEditionDialog = ({
   );
 };
 
+const EditionLabel = ({ label }: { label: string | null }) =>
+  label === null ? null : (
+    <>
+      <span aria-hidden="true">·</span>
+      <TruncatedText className="max-w-52">{label}</TruncatedText>
+    </>
+  );
+
 const LibraryWorkRow = ({
   work,
   collections,
@@ -606,10 +614,7 @@ const LibraryWorkRow = ({
               )}
               {primaryEdition ? (
                 <>
-                  <span aria-hidden="true">·</span>
-                  <TruncatedText className="max-w-52">
-                    {primaryEdition.editionLabel}
-                  </TruncatedText>
+                  <EditionLabel label={primaryEdition.editionLabel} />
                   {fileFormat ? (
                     <>
                       <span aria-hidden="true">·</span>
@@ -1367,7 +1372,7 @@ const filterAndSortWorks = <
         work.authors.join(" "),
         work.primaryActEli ?? "",
         statuteChip,
-        ...work.editions.map((ed) => ed.editionLabel),
+        ...work.editions.map((ed) => ed.editionLabel ?? ""),
       ].join(" ");
       return queryMatcher(haystack);
     })

@@ -744,6 +744,7 @@
     "dropOverlayTitle": "Drop books or chapter folders to import",
     "editionLabel": "Auflagenbezeichnung",
     "editionLabelPlaceholder": "2. Auflage, 2025",
+    "editionNotStated": "Auflage nicht angegeben",
     "editionsCount": "{count, plural, one {# edition} other {# editions}}",
     "editionsHeading": "Editions",
     "empty": "Noch keine Werke in Ihrer Bibliothek.",
@@ -764,8 +765,8 @@
     "isbnLabel": "ISBN",
     "isbnPlaceholder": "Auto-validated",
     "jurisdictionLabel": "Jurisdiction",
-    "legalStateAsOf": "Legal state as of {date}",
-    "legalStateLabel": "Legal state",
+    "legalStateAsOf": "Rechtsstand: {date}",
+    "legalStateLabel": "Rechtsstand",
     "linkedToCaseLaw": "Linked to case law",
     "matchProgress": "Match {current} of {total} in chapter",
     "newCollection": "Neue Sammlung",
@@ -819,7 +820,7 @@
     "visibleToOrgHint": "Visible to organization",
     "workTitleLabel": "Title",
     "workTitlePlaceholder": "Kommentar zum BGB",
-    "yearLabel": "Year"
+    "yearLabel": "Jahr"
   },
   "knowledge": {
     "agentSkills": {

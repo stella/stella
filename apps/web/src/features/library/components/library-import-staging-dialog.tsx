@@ -2,6 +2,10 @@ import { useId, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import {
+  LIBRARY_PUBLICATION_YEAR_MAX,
+  LIBRARY_PUBLICATION_YEAR_MIN,
+} from "@stll/api-contract/library";
 import { Badge } from "@stll/ui/badge";
 import { Button } from "@stll/ui/button";
 import {
@@ -36,6 +40,7 @@ import {
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { DatePickerPopover } from "@/components/date-picker-popover";
 import {
   formatMetadataSourceLabel,
   formatStatuteEliChip,
@@ -58,7 +63,7 @@ export type StagedImportPreview = {
       suggestedTitle: string;
       titleSource: string;
       authors: string[];
-      editionLabel: string;
+      editionLabel: string | null;
       publicationYear: number | null;
       publisher: string | null;
       isbn: string | null;
@@ -79,7 +84,7 @@ export type StagedImportPreview = {
             workId: string;
             workTitle: string;
             editionId: string;
-            editionLabel: string;
+            editionLabel: string | null;
             reason: string;
             confidence: string;
           };
@@ -101,7 +106,7 @@ export type StagedImportPreview = {
 type ExistingWorkSummary = {
   id: string;
   title: string;
-  editions: { id: string; editionLabel: string }[];
+  editions: { id: string; editionLabel: string | null }[];
 };
 
 type LibraryImportStagingDialogProps = {
@@ -252,12 +257,16 @@ const StagingMetadataFields = ({
   primaryActEli,
   statuteChip,
   editionLabel,
+  publicationYear,
+  lawAsOf,
   publisher,
   isbn,
   onTitleChange,
   onAuthorsChange,
   onPrimaryActEliChange,
   onEditionLabelChange,
+  onPublicationYearChange,
+  onLawAsOfChange,
   onPublisherChange,
   onIsbnChange,
 }: {
@@ -268,12 +277,16 @@ const StagingMetadataFields = ({
   primaryActEli: string;
   statuteChip: string | null;
   editionLabel: string;
+  publicationYear: string;
+  lawAsOf: string | null;
   publisher: string;
   isbn: string;
   onTitleChange: (val: string) => void;
   onAuthorsChange: (val: string) => void;
   onPrimaryActEliChange: (val: string) => void;
   onEditionLabelChange: (val: string) => void;
+  onPublicationYearChange: (val: string) => void;
+  onLawAsOfChange: (val: string | null) => void;
   onPublisherChange: (val: string) => void;
   onIsbnChange: (val: string) => void;
 }) => {
@@ -281,6 +294,8 @@ const StagingMetadataFields = ({
   const titleInputId = useId();
   const authorsInputId = useId();
   const editionInputId = useId();
+  const yearInputId = useId();
+  const lawAsOfLabelId = useId();
   const publisherInputId = useId();
   const isbnInputId = useId();
   const eliInputId = useId();
@@ -341,7 +356,33 @@ const StagingMetadataFields = ({
           <Input
             id={editionInputId}
             onChange={(e) => onEditionLabelChange(e.target.value)}
+            placeholder={t("internalLibrary.optionalPlaceholder")}
             value={editionLabel}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={yearInputId}>{t("internalLibrary.yearLabel")}</Label>
+          <Input
+            aria-invalid={
+              readPublicationYear(publicationYear).type === "invalid"
+            }
+            dir="ltr"
+            id={yearInputId}
+            inputMode="numeric"
+            onChange={(e) => onPublicationYearChange(e.target.value)}
+            placeholder={t("internalLibrary.optionalPlaceholder")}
+            value={publicationYear}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <Label id={lawAsOfLabelId}>
+            {t("internalLibrary.legalStateLabel")}
+          </Label>
+          <DatePickerPopover
+            labelledBy={lawAsOfLabelId}
+            onChange={onLawAsOfChange}
+            value={lawAsOf}
+            variant="field"
           />
         </div>
         <div className="flex flex-col gap-1">
@@ -505,7 +546,7 @@ const StagingDestinationSection = ({
                 <SelectPopup>
                   {selectedWorkForAppend.editions.map((ed) => (
                     <SelectItem key={ed.id} value={ed.id}>
-                      {ed.editionLabel}
+                      {ed.editionLabel ?? t("internalLibrary.editionNotStated")}
                     </SelectItem>
                   ))}
                 </SelectPopup>
@@ -518,6 +559,21 @@ const StagingDestinationSection = ({
   );
 };
 
+type EnteredYear =
+  { type: "unknown" } | { type: "year"; year: number } | { type: "invalid" };
+
+const readPublicationYear = (entered: string): EnteredYear => {
+  const text = entered.trim();
+  if (text === "") {
+    return { type: "unknown" };
+  }
+  const year = /^\d{4}$/u.test(text) ? Number(text) : 0;
+  return year >= LIBRARY_PUBLICATION_YEAR_MIN &&
+    year <= LIBRARY_PUBLICATION_YEAR_MAX
+    ? { type: "year", year }
+    : { type: "invalid" };
+};
+
 type BuildManifestArgs = {
   mode: ImportMode;
   targetWorkId: string;
@@ -525,6 +581,8 @@ type BuildManifestArgs = {
   title: string;
   authorsInput: string;
   editionLabel: string;
+  publicationYear: string;
+  lawAsOf: string | null;
   publisher: string;
   isbn: string;
   primaryActEli: string;
@@ -539,12 +597,15 @@ const buildImportCommitManifest = ({
   title,
   authorsInput,
   editionLabel,
+  publicationYear,
+  lawAsOf,
   publisher,
   isbn,
   primaryActEli,
   initialGroup,
   parts,
 }: BuildManifestArgs) => {
+  const year = readPublicationYear(publicationYear);
   const authors = authorsInput
     .split(",")
     .map((a) => a.trim())
@@ -567,7 +628,8 @@ const buildImportCommitManifest = ({
     authors,
     workKind: "commentary" as const,
     ...(trimmedEdition.length > 0 ? { editionLabel: trimmedEdition } : {}),
-    publicationYear: initialGroup?.publicationYear ?? null,
+    publicationYear: year.type === "year" ? year.year : null,
+    editorialCutoffDate: lawAsOf,
     publisher: trimmedPublisher.length > 0 ? trimmedPublisher : null,
     isbn: trimmedIsbn.length > 0 ? trimmedIsbn : null,
     language: initialGroup?.language ?? null,
@@ -587,6 +649,7 @@ type InitialStagingState = {
   title: string;
   authorsInput: string;
   editionLabel: string;
+  publicationYear: string;
   publisher: string;
   isbn: string;
   primaryActEli: string;
@@ -607,7 +670,8 @@ const buildInitialStagingState = (
       initialGroup: null,
       title: "",
       authorsInput: "",
-      editionLabel: "1st edition",
+      editionLabel: "",
+      publicationYear: "",
       publisher: "",
       isbn: "",
       primaryActEli: "",
@@ -631,7 +695,11 @@ const buildInitialStagingState = (
     initialGroup,
     title: initialGroup.suggestedTitle,
     authorsInput: initialGroup.authors.join(", "),
-    editionLabel: initialGroup.editionLabel,
+    editionLabel: initialGroup.editionLabel ?? "",
+    publicationYear:
+      initialGroup.publicationYear === null
+        ? ""
+        : String(initialGroup.publicationYear),
     publisher: initialGroup.publisher ?? "",
     isbn: initialGroup.isbn ?? "",
     primaryActEli: initialGroup.primaryActEli ?? "",
@@ -656,6 +724,11 @@ export const LibraryImportStagingDialog = ({
   const [title, setTitle] = useState(initial.title);
   const [authorsInput, setAuthorsInput] = useState(initial.authorsInput);
   const [editionLabel, setEditionLabel] = useState(initial.editionLabel);
+  const [publicationYear, setPublicationYear] = useState(
+    initial.publicationYear,
+  );
+  // No file says it, so the person does or it stays unknown.
+  const [lawAsOf, setLawAsOf] = useState<string | null>(null);
   const [publisher, setPublisher] = useState(initial.publisher);
   const [isbn, setIsbn] = useState(initial.isbn);
   const [primaryActEli, setPrimaryActEli] = useState(initial.primaryActEli);
@@ -683,6 +756,8 @@ export const LibraryImportStagingDialog = ({
         title,
         authorsInput,
         editionLabel,
+        publicationYear,
+        lawAsOf,
         publisher,
         isbn,
         primaryActEli,
@@ -791,6 +866,17 @@ export const LibraryImportStagingDialog = ({
   };
 
   const statuteChip = formatStatuteEliChip(primaryActEli);
+  const yearInvalid =
+    mode !== "append_parts" &&
+    readPublicationYear(publicationYear).type === "invalid";
+  const commitDisabledReason = () => {
+    if (commitMutation.isPending) {
+      return t("internalLibrary.importing");
+    }
+    return yearInvalid
+      ? t("internalLibrary.yearLabel")
+      : t("internalLibrary.workTitleLabel");
+  };
 
   return (
     <Dialog
@@ -837,14 +923,18 @@ export const LibraryImportStagingDialog = ({
                 authorsInput={authorsInput}
                 editionLabel={editionLabel}
                 isbn={isbn}
+                lawAsOf={lawAsOf}
                 mode={mode}
                 onAuthorsChange={setAuthorsInput}
                 onEditionLabelChange={setEditionLabel}
                 onIsbnChange={setIsbn}
+                onLawAsOfChange={setLawAsOf}
                 onPrimaryActEliChange={setPrimaryActEli}
+                onPublicationYearChange={setPublicationYear}
                 onPublisherChange={setPublisher}
                 onTitleChange={setTitle}
                 primaryActEli={primaryActEli}
+                publicationYear={publicationYear}
                 publisher={publisher}
                 statuteChip={statuteChip}
                 title={title}
@@ -876,13 +966,10 @@ export const LibraryImportStagingDialog = ({
             disabled={
               commitMutation.isPending ||
               parts.length === 0 ||
+              yearInvalid ||
               (mode === "new_work" && title.trim().length === 0)
             }
-            disabledReason={
-              commitMutation.isPending
-                ? t("internalLibrary.importing")
-                : t("internalLibrary.workTitleLabel")
-            }
+            disabledReason={commitDisabledReason()}
             onClick={() => commitMutation.mutate()}
           >
             {commitMutation.isPending

@@ -10,6 +10,8 @@ import {
   LIBRARY_ISBN_MAX_LENGTH,
   LIBRARY_JURISDICTION_MAX_LENGTH,
   LIBRARY_LANGUAGE_MAX_LENGTH,
+  LIBRARY_PUBLICATION_YEAR_MAX,
+  LIBRARY_PUBLICATION_YEAR_MIN,
   LIBRARY_SOURCE_EMPTY_CODE,
   LIBRARY_WORK_KINDS,
   LIBRARY_WORK_NOT_FOUND_CODE,
@@ -84,7 +86,12 @@ export const importCommitManifestSchema = v.strictObject({
   editionLabel: v.optional(trimmedString(LIBRARY_EDITION_LABEL_MAX_LENGTH)),
   publicationYear: v.optional(
     v.nullable(
-      v.pipe(v.number(), v.integer(), v.minValue(1400), v.maxValue(2100)),
+      v.pipe(
+        v.number(),
+        v.integer(),
+        v.minValue(LIBRARY_PUBLICATION_YEAR_MIN),
+        v.maxValue(LIBRARY_PUBLICATION_YEAR_MAX),
+      ),
     ),
   ),
   publisher: v.optional(v.nullable(trimmedString(160))),
@@ -745,7 +752,7 @@ const persistLibraryImportRows = async ({
         id: targetEditionId,
         organizationId,
         workId: targetWorkId,
-        editionLabel: manifest.editionLabel ?? "1st edition",
+        editionLabel: manifest.editionLabel ?? null,
         publicationYear: manifest.publicationYear ?? null,
         publisher: manifest.publisher ?? null,
         isbn: manifest.isbn ?? null,

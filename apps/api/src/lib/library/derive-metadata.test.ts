@@ -202,3 +202,74 @@ test("prefers an identifiable EU instrument and leaves tied instruments for revi
     "eli/reg/2022/2065/oj",
   );
 });
+
+test("states only the year and edition the book states", () => {
+  const derive = (
+    filename: string,
+    openingText = "",
+    bytes: Uint8Array = new Uint8Array(),
+  ) => {
+    const file = deriveLibraryFileMetadata({
+      filename,
+      format: filename.endsWith(".epub") ? "epub" : "docx",
+      sha256Hex: "a".repeat(64),
+      byteSize: bytes.byteLength,
+      bytes,
+      openingText,
+    });
+    const [group] = planLibraryImport({
+      files: [file],
+      existingWorks: [],
+    }).groups;
+    return {
+      year: group?.publicationYear,
+      edition: group?.editionLabel,
+    };
+  };
+  const unknown = { year: null, edition: null };
+  const created = buildStoredZip({
+    "docProps/core.xml":
+      '<cp:coreProperties><dcterms:created xsi:type="dcterms:W3CDTF">2031-05-06T07:08:09Z</dcterms:created></cp:coreProperties>',
+  });
+  expect(derive("Book.docx", "", created)).toEqual(unknown);
+  expect(derive("Book.docx", "Komentář k zákonu č. 12/2034 Sb.")).toEqual(
+    unknown,
+  );
+  expect(derive("12-2034 komentář.docx")).toEqual(unknown);
+  expect(derive("Book.docx", "Since 2003 the law has changed.")).toEqual(
+    unknown,
+  );
+  expect(derive("Book.docx", "1987\n1993")).toEqual(unknown);
+  expect(derive("Book.docx", "3rd edition, Exampletown 2029")).toEqual({
+    year: 2029,
+    edition: "3rd edition",
+  });
+  expect(derive("Book.docx", "\u00A9 Example Author, 2019, 2027")).toEqual({
+    year: 2027,
+    edition: null,
+  });
+  expect(derive("Book.docx", "Exampletown\n2026")).toEqual({
+    year: 2026,
+    edition: null,
+  });
+
+  const epub = (date: string) =>
+    buildStoredZip({
+      "META-INF/container.xml":
+        '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>',
+      "book.opf": `<package><metadata>${date}</metadata></package>`,
+    });
+  expect(
+    derive(
+      "Book.epub",
+      "",
+      epub('<dc:date opf:event="modification">2030-01-01</dc:date>'),
+    ),
+  ).toEqual(unknown);
+  expect(
+    derive("Book.epub", "", epub("<dc:date>2028-01-01</dc:date>")),
+  ).toEqual({
+    year: 2028,
+    edition: null,
+  });
+});

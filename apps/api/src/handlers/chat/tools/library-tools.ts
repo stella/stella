@@ -129,6 +129,9 @@ const readLibrarySectionInputSchema = v.strictObject({
 const line = (text: string): string =>
   sanitizePromptLine({ maxLength: LIBRARY_LINE_MAX_CHARS, text });
 
+const lineOrNull = (text: string | null): string | null =>
+  text === null ? null : line(text);
+
 const invalidInput = (message: string) =>
   Result.err(new ChatToolError({ kind: "invalid-input", message }));
 
@@ -171,7 +174,7 @@ const listBooks = async (
         jurisdiction: work.jurisdiction,
         editions: work.editions.map((edition) => ({
           editionId: edition.id,
-          label: line(edition.editionLabel),
+          label: lineOrNull(edition.editionLabel),
           year: edition.publicationYear,
           lawAsOf: edition.editorialCutoffDate,
           status:
@@ -192,7 +195,7 @@ const toHit = (hit: LibraryHit) => ({
   title: line(hit.title),
   snippet: neutralizePromptText(hit.snippet),
   book: line(hit.workTitle),
-  edition: line(hit.editionLabel),
+  edition: lineOrNull(hit.editionLabel),
   editionId: hit.editionId,
 });
 
@@ -334,7 +337,7 @@ const readSection = async (
         }
         return Result.ok({
           book: line(section.workTitle),
-          edition: line(section.editionLabel),
+          edition: lineOrNull(section.editionLabel),
           editionId: section.editionId,
           lawAsOf: section.editorialCutoffDate,
           title: line(section.title),
