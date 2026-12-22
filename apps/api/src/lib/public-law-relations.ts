@@ -279,6 +279,18 @@ export const CASE_LAW_MASSIME_COLUMN_GRANTS_BY_RELATION = {
   },
 } as const satisfies PublicLawColumnGrantsByRelation;
 
+/**
+ * Expansion release: permit the slugs a decision held before its current one,
+ * before a later release creates and grants the relation and the slug read
+ * requires it. This release neither grants the columns nor reads them.
+ */
+export const CASE_LAW_RETIRED_SLUG_COLUMN_GRANTS_BY_RELATION = {
+  case_law_decision_retired_slugs: {
+    slug: "permitted",
+    decision_id: "permitted",
+  },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
 export const CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION = {
   case_law_citations: {
     polarity_rule_id: "permitted",
@@ -618,6 +630,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     created_at: "required",
   },
   ...CASE_LAW_MASSIME_COLUMN_GRANTS_BY_RELATION,
+  ...CASE_LAW_RETIRED_SLUG_COLUMN_GRANTS_BY_RELATION,
   // The judges a decision names. `name_key` is the roster join and is not
   // read by the projection, which renders the printed name.
   case_law_decision_judges: {

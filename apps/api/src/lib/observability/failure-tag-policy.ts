@@ -410,6 +410,7 @@ export const TAGGED_FAILURE_REASON = {
   LinkedWriteRefusedError: "conflict",
   ListReplacementError: "tagged_failure",
   ListVerificationAccessRevokedError: "tagged_failure",
+  ListingItemError: "publisher_record_unusable",
   LocalModuleLoadError: "tagged_failure",
   LocalRunOutputRefused: "request_invalid",
   LocalRunSteerUnknown: "request_invalid",

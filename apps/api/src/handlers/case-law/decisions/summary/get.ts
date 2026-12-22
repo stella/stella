@@ -23,6 +23,7 @@ import {
   courtPresentation,
   readCourtRegistry,
 } from "@/api/lib/case-law/court-presentation";
+import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import {
   decisionTextAvailabilitySelection,
   decisionTextShown,
@@ -227,7 +228,10 @@ export const readDecisionSummary = async (
         ? { headnote: decision.headnote, keywords: decision.keywords }
         : { headnote: null, keywords: null },
     ),
-    citationCount: decision.citationCount,
+    citationCount: servedCitationCount({
+      country: decision.country,
+      count: decision.citationCount,
+    }),
     publication: publication?.value ?? null,
   });
 };

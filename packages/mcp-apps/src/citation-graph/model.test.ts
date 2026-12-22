@@ -7,10 +7,10 @@ import { DECISION_TEXT_WITHHELD_REASON } from "@stll/api-contract/case-law-text-
 import { GRAPH_TEST_CITATION_TREATMENTS } from "./citation-treatments.test-support";
 import {
   canExpand,
-  citationsReadToEnd,
   createGraph,
   EXPANSION_LIMIT,
   graphElements,
+  isCitationFilterMiss,
   layoutGraph,
   mergePage,
 } from "./model";
@@ -26,6 +26,8 @@ const citationPage = ({
   citations?: CitationPage["citations"];
 } = {}) =>
   ({
+    tracking: "partly_tracked",
+    linkedOnlyByEcli: [],
     doctrineAvailability: "unavailable",
     appealReviews: noDecisionReviewFound(),
     decisionId,
@@ -227,10 +229,10 @@ describe("citation graph model", () => {
     const last = mergePage(empty, citationPage());
 
     expect(graphElements(empty).edges).toEqual([]);
-    expect(citationsReadToEnd(empty)).toBe(false);
-    expect(citationsReadToEnd(last)).toBe(true);
+    expect(isCitationFilterMiss(empty)).toBe(false);
+    expect(isCitationFilterMiss(last)).toBe(false);
     expect(
-      citationsReadToEnd(
+      isCitationFilterMiss(
         mergePage(createGraph(citationPage()), {
           ...citationPage({ decisionId: "synthetic-expanded" }),
           nextCursor: "synthetic-cursor",
@@ -297,4 +299,25 @@ describe("citation graph model", () => {
     }
     expect(model).toEqual(before);
   });
+});
+
+test("only terminal empty filtered pages report a miss", () => {
+  const empty = citationPage();
+  expect(isCitationFilterMiss(createGraph(empty))).toBe(false);
+  for (const filter of [
+    { doctrine: "limits" },
+    { polarity: "negative" },
+    { passageQuery: "damages" },
+  ] as const) {
+    const page = { ...empty, ...filter };
+    expect(isCitationFilterMiss(createGraph(page))).toBe(true);
+    expect(
+      isCitationFilterMiss(createGraph({ ...page, nextCursor: "next" })),
+    ).toBe(false);
+    expect(
+      isCitationFilterMiss(
+        createGraph({ ...page, citations: [citation({ citationId: "one" })] }),
+      ),
+    ).toBe(false);
+  }
 });

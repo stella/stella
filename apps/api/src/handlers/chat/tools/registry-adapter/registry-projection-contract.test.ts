@@ -672,8 +672,8 @@ const storedDecisionFixture = () =>
       id: toSafeId<"caseLawSource">(uid(59)),
       name: "NS ČR",
       adapterKey: "cz-ns",
-      allowsDerivedAi: true,
     },
+    aiUse: { text: true, publisherFields: true },
     // GUID-bearing publisher URLs; see the statute fixture above.
     sourceUrl: `https://example.test/decision/${uid(93)}`,
     sourceAttributionUrl: `https://example.test/decision/${uid(94)}`,
@@ -2294,6 +2294,8 @@ const CONTRACT_CORPUS = {
               status: "bounded",
               capped: { incoming: false, outgoing: false },
             },
+            incomingTracking: "partly_tracked",
+            outgoingTracking: "partly_tracked",
             incomingByYear: [],
           },
           topCiting: {
@@ -2337,6 +2339,8 @@ const CONTRACT_CORPUS = {
           type: "page",
           decisionId: toSafeId<"caseLawDecision">(uid(54)),
           page: {
+            tracking: "partly_tracked",
+            linkedOnlyByEcli: [],
             doctrineAvailability: "available",
             items: [
               {
@@ -2524,7 +2528,7 @@ const CONTRACT_CORPUS = {
         const decision = storedDecisionFixture();
         readGatedDecisionWithDocumentMock.mockResolvedValue({
           ...decision,
-          source: { ...decision.source, allowsDerivedAi: false },
+          aiUse: { text: false, publisherFields: false },
         });
       },
       expectRefPaths: [],
@@ -3433,8 +3437,8 @@ describe("decision text in chat projection", () => {
         id: toSafeId<"caseLawSource">(uid(59)),
         name: "NS ČR",
         adapterKey: "cz-ns",
-        allowsDerivedAi: true,
       },
+      aiUse: { text: true, publisherFields: true },
       sourceUrl: "https://example.test/decision/source",
       sourceAttributionUrl: "https://example.test/decision/attribution",
       sourceLanguages: null,
@@ -3455,6 +3459,8 @@ describe("decision text in chat projection", () => {
         incoming: noCitations,
         outgoing: noCitations,
         precision: { status: "exact" },
+        incomingTracking: "partly_tracked",
+        outgoingTracking: "partly_tracked",
         incomingByYear: [],
       },
       topCiting: { precision: "exact", items: [] },

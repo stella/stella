@@ -2333,6 +2333,11 @@ describe("Codex items as chat parts", () => {
           changes: [
             { path: "drafts/lease.md", kind: "update" },
             { path: "drafts/notice.md", kind: "add" },
+            {
+              path: "drafts/annex.md",
+              kind: "move",
+              movedTo: "final/annex.md",
+            },
           ],
         },
       },
@@ -2925,6 +2930,16 @@ const ThreadItemTypes = v.object({
   }),
 });
 
+const PatchChangeKinds = v.object({
+  definitions: v.object({
+    PatchChangeKind: v.object({
+      oneOf: v.array(
+        v.object({ properties: v.record(v.string(), v.unknown()) }),
+      ),
+    }),
+  }),
+});
+
 const UserInputVariants = v.object({
   definitions: v.object({
     UserInput: v.object({ oneOf: v.array(v.looseObject({})) }),
@@ -3230,6 +3245,20 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         ({ properties }) => properties.type.enum[0],
       );
     expect(new Set(itemTypes)).toEqual(new Set(CODEX_ITEM_TYPES));
+
+    // A file change is one of these, and only an update may name a new path.
+    const changeKinds = v.parse(
+      PatchChangeKinds,
+      await readJson(out, "codex_app_server_protocol.v2.schemas.json"),
+    ).definitions.PatchChangeKind.oneOf;
+    expect(changeKinds.map(({ properties }) => properties)).toEqual([
+      { type: expect.objectContaining({ enum: ["add"] }) },
+      { type: expect.objectContaining({ enum: ["delete"] }) },
+      {
+        type: expect.objectContaining({ enum: ["update"] }),
+        move_path: { type: ["string", "null"] },
+      },
+    ]);
 
     // `turn/start` takes an image as a URL, which a data URL is.
     const userInputs = v.parse(

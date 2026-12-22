@@ -1218,10 +1218,9 @@ describe("the crawl", () => {
         expect(
           page.decisions.map(({ sourceDocumentId }) => sourceDocumentId),
         ).toEqual(["600000", "600001", "600002"]);
-        expect(page.itemBuildFailures).toEqual({
-          type: "item_build_failed",
-          count: 1,
-        });
+        expect(page.itemBuildFailures).toEqual([
+          { kind: "refused_typed", reference: "600001" },
+        ]);
         expect(page.nextCursor).toBe("sweep|700000|2010-04|0");
         const rejected = page.decisions.find(
           ({ sourceDocumentId }) => sourceDocumentId === "600001",

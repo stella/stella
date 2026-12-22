@@ -833,6 +833,13 @@ export const FAKE_SCENARIOS = {
           kind: { type: "add" },
           diff: FAKE_PRIVATE_TEXT.diff,
         },
+        // A move: an update that names where the file went, in a note after
+        // the diff too.
+        {
+          path: "/workspace/drafts/annex.md",
+          kind: { type: "update", move_path: "/workspace/final/annex.md" },
+          diff: `${FAKE_PRIVATE_TEXT.diff}\n\nMoved to: /workspace/final/annex.md`,
+        },
       ],
       status: "completed",
     }),

@@ -425,15 +425,25 @@ export const OnboardingWizard = () => {
 
         // Phase 2: Save AI config (BYOK) if user provided one
         if (hasUsableProviderDrafts(finalData.aiProviders)) {
-          const { error: aiConfigError } = await api["organization-settings"][
-            "ai-config"
-          ].post({
-            providers: serializeProviderDrafts(finalData.aiProviders),
-            overrideModels: null,
+          const saveAIProviders = resourceMutation({
+            mutation: "updateOrganizationAIConfig",
+            queryClient,
+            scope: { type: "organization" },
+            mutationFn: async (chosen: WizardData["aiProviders"]) =>
+              unwrapApiResponse(
+                await api["organization-settings"]["ai-config"].post({
+                  providers: serializeProviderDrafts(chosen),
+                  overrideModels: null,
+                }),
+              ),
+          });
+          const savedAIProviders = await Result.tryPromise({
+            try: async () => await saveAIProviders(finalData.aiProviders),
+            catch: (error) => error,
           });
 
-          if (aiConfigError) {
-            analytics.captureError(toAPIError(aiConfigError), {
+          if (Result.isError(savedAIProviders)) {
+            analytics.captureError(savedAIProviders.error, {
               fingerprintKey: "OnboardingWizard:failure-4",
               scope: {
                 type: "handler",

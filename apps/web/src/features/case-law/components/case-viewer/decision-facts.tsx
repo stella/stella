@@ -48,6 +48,10 @@ const FACT_ROWS = {
         <MetadataOmissions count={facts.metadataOmitted} />
       ),
   },
+  precedentialStatus: {
+    label: "caseLaw.viewer.precedentialStatus",
+    render: (facts) => facts.precedentialStatus,
+  },
   source: {
     label: "common.source",
     render: (facts) => <SourceLink source={facts.source} />,

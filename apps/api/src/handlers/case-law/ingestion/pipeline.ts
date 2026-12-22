@@ -6,6 +6,7 @@ import {
   MAX_SYNC_PAGES,
 } from "@stll/case-law-ingestion-core/case-law-consts";
 import {
+  listingExclusionErrorTag,
   listingIdentityKey,
   PUBLISHER_REQUEST,
   withStoredReadOutcome,
@@ -43,6 +44,7 @@ import { Temporal } from "@stll/time";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import type { caseLawSources } from "@/api/db/schema";
 import { getAdapter } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
+import { recordSliceUnfinished } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import {
   applyDecisionBatch,
   recordIngestionFailures,
@@ -73,6 +75,14 @@ import {
   withPublisherPartSource,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import {
+  advancedItemFailureRows,
+  type ItemBuildFailureHold,
+  loadItemBuildFailureHold,
+  planItemBuildFailureHold,
+  rewalkSlicesOf,
+  unsettledItemBuildFailures,
+} from "@/api/handlers/case-law/ingestion/pipeline/item-build-failure-hold";
+import {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
   wrappedErrorDetail,
@@ -86,6 +96,7 @@ import {
   loadUnavailableStreaks,
   planUnreadItems,
   sameStreaks,
+  writeItemBuildFailureHold,
   writeOrderedDocumentHold,
   writeUnavailableStreaks,
 } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
@@ -127,6 +138,7 @@ import {
   RECONCILIATION_RETRY_DELAYS_MS,
   recordReconciliationCanaryProofTx,
   reportReconciliationItemTerminal,
+  retireReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { withExceptionScope } from "@/api/lib/observability/exception-scope";
@@ -356,6 +368,20 @@ const publisherErrorReason = (
     ? message
     : `${message} (cooldown until ${cooldown})`;
 
+// CZ NS, SK ÚS and EU ECJ can meet an ordered hold after unread rows.
+// Apply just the prefix first. While its reads are unsettled, retry from
+// the original cursor. Once durable, nextCursor starts at the held row.
+const settleablePrefix = (page: SyncPage): SyncPage => {
+  if (
+    page.orderedDocumentHold === undefined ||
+    (page.unreadItems?.length ?? 0) === 0
+  ) {
+    return page;
+  }
+  const { orderedDocumentHold: _hold, unreadItemsHoldCursor, ...prefix } = page;
+  return { ...prefix, nextCursor: unreadItemsHoldCursor ?? page.nextCursor };
+};
+
 const cursorAfterPage = (
   page: SyncPage,
   canary: DocumentCanaryOutcome | undefined,
@@ -383,25 +409,16 @@ const pageItemCount = ({
   decisions,
   supplements,
   unreadItems,
+  excludedItems,
+  itemBuildFailures,
   orderedDocumentHold,
 }: SyncPage): number =>
   decisions.length +
   (supplements?.length ?? 0) +
   (unreadItems?.length ?? 0) +
+  (excludedItems?.length ?? 0) +
+  (itemBuildFailures?.length ?? 0) +
   (orderedDocumentHold === undefined ? 0 : 1);
-
-/** An aggregate count cannot certify records the adapter omitted. */
-const unsettledBuildFailureCount = ({
-  decisions,
-  itemBuildFailures,
-}: SyncPage): number =>
-  Math.max(
-    0,
-    (itemBuildFailures?.count ?? 0) -
-      decisions.filter(
-        ({ plainTextOutcome }) => plainTextOutcome.type === "item_build_failed",
-      ).length,
-  );
 
 /** One when the publisher answered a request for the page, else zero. */
 const publisherAnsweredCount = ({ publisherRequest }: SyncPage): number =>
@@ -523,6 +540,11 @@ const runScopedIngestionPipeline = async ({
   let cursor = source.syncCursor;
   /** The held page's consecutive unavailable cycles, as last stored. */
   let unavailableStreaks = loadUnavailableStreaks({
+    adapterKey: adapter.key,
+    config: source.config,
+  });
+  /** The held page's consecutive cycles on unbuilt items, as last stored. */
+  let itemBuildFailureHold = loadItemBuildFailureHold({
     adapterKey: adapter.key,
     config: source.config,
   });
@@ -675,7 +697,7 @@ const runScopedIngestionPipeline = async ({
               scopedDb,
               sourceId: source.id,
             }),
-            page: pageResult.value,
+            page: settleablePrefix(pageResult.value),
             type: "fetched",
           } as const;
         }),
@@ -1469,6 +1491,153 @@ const runScopedIngestionPipeline = async ({
   };
 
   /**
+   * Retire the page's deliberately excluded items with their reason, in one
+   * fenced transaction. A row this cannot retire (a newer listing revision
+   * already tracks it, or the lease moved on) is left to the reconciliation
+   * walk, which retires it on the same rule; it never holds the page.
+   */
+  const retireExcludedItems = async (
+    excludedItems: NonNullable<SyncPage["excludedItems"]>,
+    observation: { order: bigint; observedAt: Date },
+  ): Promise<void> => {
+    await sourceLease.beforeDatabaseMark();
+    const retired = await retireReconciliationItems(scopedDb, {
+      sourceId: source.id,
+      leaseToken: sourceLease.leaseToken,
+      revisionOf: adapter.reconciliation.revisionOf,
+      revisionCompatibility: adapter.reconciliation.revisionCompatibility,
+      items: excludedItems.map((item) => ({
+        slice: item.slice,
+        identityKey: item.identityKey,
+        payload: item.payload,
+        errorTag: listingExclusionErrorTag(item),
+      })),
+      now: observation.observedAt,
+      listingObservedAt: observation.observedAt,
+    });
+    const unretired = new Set(
+      retired.outcome === "recorded"
+        ? retired.superseded
+        : excludedItems.map(({ identityKey }) => identityKey),
+    );
+    for (const item of excludedItems) {
+      if (unretired.has(item.identityKey)) {
+        logger.warn("case_law.ingestion.excluded_item_not_retired", {
+          adapterKey: adapter.key,
+          cursor: cursor ?? "",
+          identityKey: item.identityKey,
+          reason: item.reason,
+        });
+      }
+    }
+  };
+
+  const storeItemBuildFailureHold = async (
+    next: ItemBuildFailureHold | null,
+  ): Promise<string | null> => {
+    if (
+      next?.sourceCursor === itemBuildFailureHold?.sourceCursor &&
+      next?.cycles === itemBuildFailureHold?.cycles
+    ) {
+      return null;
+    }
+    await sourceLease.beforeDatabaseMark();
+    const written = await writeItemBuildFailureHold({
+      scopedDb,
+      sourceId: source.id,
+      leaseToken: sourceLease.leaseToken,
+      hold: next,
+    });
+    if (!written) {
+      termination = failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR);
+      return "Source ingestion lease was lost; cursor held for retry";
+    }
+    itemBuildFailureHold = next;
+    return null;
+  };
+
+  /**
+   * Hold the cursor on items the page could not build, for a bounded number
+   * of consecutive cycles; then record each in the failure ledger and let the
+   * page advance. Reached only from a cycle in which nothing else held the
+   * page, so another failure does not count against the items.
+   */
+  const settleItemBuildFailures = async (
+    page: SyncPage,
+    observation: { order: bigint; observedAt: Date },
+  ): Promise<string | null> => {
+    const unsettled = unsettledItemBuildFailures(page);
+    const plan = planItemBuildFailureHold({
+      unsettled,
+      prior: itemBuildFailureHold,
+      cursor,
+    });
+    switch (plan.type) {
+      case "settled":
+        return await storeItemBuildFailureHold(null);
+      case "hold": {
+        const stored = await storeItemBuildFailureHold(plan.hold);
+        if (stored !== null) {
+          return stored;
+        }
+        termination = failedCycleTermination(INGESTION_STOP_KIND.ADAPTER_ERROR);
+        return `${String(unsettled.length)} listed item(s) not built for ${String(plan.hold.cycles)} of ${String(UNAVAILABLE_CYCLES_BEFORE_MARKING)} consecutive cycles; cursor held for retry`;
+      }
+      case "advance": {
+        // Before the cursor moves: an unread item no row names is recovered
+        // by the walk of its slices, so a mark that fails ends the cycle
+        // with the cursor where it was. A mark is only ever a re-walk owed,
+        // so one written past a lost lease costs a walk, never a row.
+        const [firstSlice, ...moreSlices] = rewalkSlicesOf(
+          plan.failures,
+          adapter.reconciliation,
+          observation.observedAt,
+        );
+        if (firstSlice !== undefined) {
+          await sourceLease.beforeDatabaseMark();
+          await recordSliceUnfinished(scopedDb, {
+            sourceId: source.id,
+            slices: [firstSlice, ...moreSlices],
+          });
+        }
+        const recorded = await flushIngestionFailures(
+          advancedItemFailureRows({
+            sourceId: source.id,
+            adapterKey: adapter.key,
+            cursor,
+            cycles: plan.cycles,
+            failures: plan.failures,
+            observation,
+          }),
+        );
+        if (recorded !== null) {
+          return recorded;
+        }
+        for (const failure of plan.failures) {
+          logger.warn("case_law.ingestion.item_build_failure_advanced", {
+            adapterKey: adapter.key,
+            cursor: cursor ?? "",
+            kind: failure.kind,
+            reference: failure.reference ?? "",
+            cycles: plan.cycles,
+          });
+        }
+        // Kept at its bound, not cleared: if a later hold keeps this page,
+        // the next cycle records the items again and passes on, instead of
+        // counting them from one. The hold ends when the page settles or
+        // the cursor moves.
+        return await storeItemBuildFailureHold({
+          sourceCursor: cursor,
+          cycles: plan.cycles,
+        });
+      }
+      default:
+        plan satisfies never;
+        return panic(`Unhandled item build failure plan: ${String(plan)}`);
+    }
+  };
+
+  /**
    * Apply a page's decisions, place its supplements, then settle its unread
    * items. A page with failed corpus writes stops before the unread items:
    * the cycle is held for those writes and does not count against an item.
@@ -1501,10 +1670,13 @@ const runScopedIngestionPipeline = async ({
       }
       return placed;
     }
-    const unsettled = unsettledBuildFailureCount(page);
-    if (unsettled > 0) {
-      termination = failedCycleTermination(INGESTION_STOP_KIND.ADAPTER_ERROR);
-      return `${unsettled} adapter item build failure(s) lack replayable per-item outcomes; cursor held for retry`;
+    // An empty list opens no store transaction.
+    if (page.excludedItems !== undefined && page.excludedItems.length > 0) {
+      await retireExcludedItems(page.excludedItems, observation);
+    }
+    const unbuilt = await settleItemBuildFailures(page, observation);
+    if (unbuilt !== null) {
+      return unbuilt;
     }
     if (page.orderedDocumentHold !== undefined) {
       return await settleOrderedDocumentHold({ page, observation, canary });
@@ -1589,7 +1761,8 @@ const runScopedIngestionPipeline = async ({
         nextCursor: page.nextCursor ?? "",
         page: pagesProcessed + 1,
         decisions: page.decisions.length,
-        itemBuildFailures: page.itemBuildFailures?.count ?? 0,
+        itemBuildFailures: page.itemBuildFailures?.length ?? 0,
+        excludedItems: page.excludedItems?.length ?? 0,
         inserted: pageInserted,
         skipped: pageSkipped,
         durationMs: Math.round(performance.now() - pageT0),

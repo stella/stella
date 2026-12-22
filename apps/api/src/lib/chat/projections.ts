@@ -22,6 +22,7 @@ import {
   DECISION_TEXT_WITHHELD_REASON,
   type DecisionTextFieldKey,
 } from "@stll/api-contract/case-law-text-field";
+import { CITATION_TRACKINGS } from "@stll/api-contract/citation-tracking";
 import {
   READER_ANNOTATION_COLORS,
   READER_ANNOTATION_KINDS,
@@ -1949,7 +1950,8 @@ const caseLawCitationSummaryProjection = v.strictObject({
   }),
 });
 
-const caseLawDecisionProjection = v.strictObject({
+/** v0.9.136 decision shape. Keep additions alongside these released fields. */
+export const RELEASED_DECISION_PROJECTION = v.strictObject({
   appealReviews: v.optional(DECISION_REVIEWS_PROJECTION),
   extractionWarnings: extractionWarningsSchema,
   // The shared link contract: `url` is the reader's page (the publisher's
@@ -2154,6 +2156,21 @@ const caseLawDecisionProjection = v.strictObject({
   textWithheldReason: v.optional(v.string()),
   textUnavailableReason: v.optional(v.string()),
   bodyUnavailableReason: v.optional(v.enum(DECISION_BODY_UNAVAILABLE_REASON)),
+});
+
+const directionBasisProjection = v.strictObject({
+  tracking: v.picklist(CITATION_TRACKINGS),
+  doctrine: v.picklist(["read", "not_read", "unavailable"]),
+});
+
+const caseLawDecisionProjection = v.strictObject({
+  ...RELEASED_DECISION_PROJECTION.entries,
+  citationBasis: v.optional(
+    v.strictObject({
+      citedBy: directionBasisProjection,
+      cites: directionBasisProjection,
+    }),
+  ),
 });
 
 /**

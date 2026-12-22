@@ -240,12 +240,16 @@ export const recordSliceWalkFailure = async (
           ]),
     ]).onConflictDoUpdate({
       target: [caseLawCoverageSlices.sourceId, caseLawCoverageSlices.slice],
-      ...write,
-      ...(protectNewerThan === undefined
-        ? {}
-        : {
-            setWhere: sql`${caseLawCoverageSlices.checkedAt} <= ${protectNewerThan.toISOString()}::timestamptz`,
-          }),
+      set: write.set,
+      // A newer read than `protectNewerThan` is kept; drizzle's `and` drops
+      // the undefined guard.
+      setWhere:
+        and(
+          write.setWhere,
+          protectNewerThan === undefined
+            ? undefined
+            : sql`${caseLawCoverageSlices.checkedAt} <= ${protectNewerThan.toISOString()}::timestamptz`,
+        ) ?? panic("Expected the replay predicate"),
     });
     return needsWiderBudget;
   });
@@ -263,8 +267,26 @@ export const SLICE_LISTING_UNFINISHED = "listing unfinished";
  */
 export const recordSliceUnfinished = async (
   scopedDb: ScopedDb,
-  { sourceId, slice }: { sourceId: SafeId<"caseLawSource">; slice: string },
+  {
+    sourceId,
+    slices,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    slices: readonly [string, ...string[]];
+  },
 ): Promise<void> => {
+  const [first, ...rest] = slices.map((slice) => ({
+    id: createSafeId<"caseLawCoverageSlice">(),
+    sourceId,
+    slice,
+    reported: null,
+    collected: null,
+    walkError: SLICE_LISTING_UNFINISHED,
+    checkedAt: SLICE_NEVER_READ_AT,
+  }));
+  if (first === undefined) {
+    return;
+  }
   await scopedDb(async (tx) => {
     const write = replayWrite(caseLawCoverageSlices, {
       walkError: SLICE_LISTING_UNFINISHED,
@@ -272,17 +294,7 @@ export const recordSliceUnfinished = async (
       proofObservedAt: sql`case when ${caseLawCoverageSlices.checkedAt} > ${SLICE_NEVER_READ_AT.toISOString()}::timestamptz then ${caseLawCoverageSlices.checkedAt} else ${caseLawCoverageSlices.proofObservedAt} end`,
       checkedAt: SLICE_NEVER_READ_AT,
     });
-    await insertCoverageRows(tx, [
-      {
-        id: createSafeId<"caseLawCoverageSlice">(),
-        sourceId,
-        slice,
-        reported: null,
-        collected: null,
-        walkError: SLICE_LISTING_UNFINISHED,
-        checkedAt: SLICE_NEVER_READ_AT,
-      },
-    ]).onConflictDoUpdate({
+    await insertCoverageRows(tx, [first, ...rest]).onConflictDoUpdate({
       target: [caseLawCoverageSlices.sourceId, caseLawCoverageSlices.slice],
       ...write,
     });

@@ -83,10 +83,17 @@ describe("what a local run's native step shows", () => {
         name: fc.constant(CHAT_LOCAL_RUN_TOOL_NAMES.fileChange),
         input: fc.record({
           changes: fc.array(
-            fc.record({
-              path: text,
-              kind: fc.constantFrom("add", "delete", "update"),
-            }),
+            fc.oneof(
+              fc.record({
+                path: text,
+                kind: fc.constantFrom("add", "delete", "update"),
+              }),
+              fc.record({
+                path: text,
+                kind: fc.constant("move"),
+                movedTo: text,
+              }),
+            ),
             { maxLength: 80 },
           ),
         }),
@@ -158,6 +165,15 @@ describe("what a local run's native step shows", () => {
           expect(parsed.input.changes.length).toBeLessThanOrEqual(
             CHAT_LOCAL_RUN_TOOL_LIMITS.files,
           );
+          for (const change of parsed.input.changes) {
+            // Only a move names a second path, and it always does.
+            expect("movedTo" in change).toBe(change.kind === "move");
+            if (change.kind === "move") {
+              expect(change.movedTo.length).toBeLessThanOrEqual(
+                CHAT_LOCAL_RUN_TOOL_LIMITS.path,
+              );
+            }
+          }
         }
         if (parsed.name === CHAT_LOCAL_RUN_TOOL_NAMES.commandExecution) {
           expect(parsed.input.command.length).toBeLessThanOrEqual(
@@ -165,6 +181,38 @@ describe("what a local run's native step shows", () => {
           );
         }
       }),
+    );
+  });
+
+  test("a move names both of its paths or is no change, and no other kind names a second one", () => {
+    assertProperty(
+      "a move names both of its paths or is no change, and no other kind names a second one",
+      fc.property(
+        fc.constantFrom("add", "delete", "update", "move"),
+        fc.stringMatching(/^[a-z]{1,12}$/u),
+        fc.option(fc.stringMatching(/^[a-z]{1,12}$/u), { nil: undefined }),
+        (kind, path, movedTo) => {
+          const input = {
+            changes: [
+              { path, kind, ...(movedTo === undefined ? {} : { movedTo }) },
+            ],
+          };
+          const parsed = parseChatLocalRunToolCall(
+            CHAT_LOCAL_RUN_TOOL_NAMES.fileChange,
+            input,
+          );
+          if (kind !== "move") {
+            // A stray second path is dropped, the change kept.
+            expect(parsed?.input).toEqual({ changes: [{ path, kind }] });
+          } else if (movedTo === undefined) {
+            expect(parsed).toBeNull();
+          } else {
+            expect(parsed?.input).toEqual({
+              changes: [{ path, kind, movedTo }],
+            });
+          }
+        },
+      ),
     );
   });
 

@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { decisionAiUse } from "@stll/api-contract/case-law-body-source";
 import type { DecisionBodySource } from "@stll/api-contract/case-law-body-source";
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
 import {
@@ -74,6 +75,7 @@ import {
 } from "@/api/lib/case-law/court-presentation";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
+import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import { publicDateObservationMetadata } from "@/api/lib/case-law/decision-date-observation-metadata";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
 import { decisionReadTiming } from "@/api/lib/case-law/decision-read-timing";
@@ -1183,6 +1185,24 @@ const readProvisionMetadata = async ({
   });
 };
 
+const decisionIdentifierFields = (
+  decision: ResolveDecisionBodyOptions["decision"],
+) => {
+  const shown = shownDecisionIdentifiers(
+    decisionIdentifierProjection(decision.identifiers, decision),
+    decision,
+  );
+  return {
+    identifiers: shown.identifiers,
+    ...(shown.identifiersOmitted === 0
+      ? {}
+      : {
+          identifiersOmitted: shown.identifiersOmitted,
+          identifiersOmittedByType: shown.identifiersOmittedByType,
+        }),
+  };
+};
+
 export const readDecisionHandler = definePublicLawSharedQuery(
   PUBLIC_LAW_SHARED_QUERY.caseLawDecisionRead,
   async ({
@@ -1321,11 +1341,6 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       ecli: decision.ecli,
     });
 
-    const shown = shownDecisionIdentifiers(
-      decisionIdentifierProjection(decision.identifiers, decision),
-      decision,
-    );
-
     return withResolvedDecisionBody(
       {
         ...decisionTextCompletionReasons({ type: "eligible" }),
@@ -1339,13 +1354,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         caseNumberType: decision.caseNumberType,
         slug: decision.slug,
         ecli: decision.ecli,
-        identifiers: shown.identifiers,
-        ...(shown.identifiersOmitted === 0
-          ? {}
-          : {
-              identifiersOmitted: shown.identifiersOmitted,
-              identifiersOmittedByType: shown.identifiersOmittedByType,
-            }),
+        ...decisionIdentifierFields(decision),
         court: decision.court,
         courtId: decision.courtId,
         courtAbbreviation: presentation.courtAbbreviation,
@@ -1355,7 +1364,10 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         languageGroupKey: decision.languageGroupKey,
         decisionDate: decision.decisionDate,
         decisionType: decision.decisionType,
-        citationCount: decision.citationCount,
+        citationCount: servedCitationCount({
+          country: decision.country,
+          count: decision.citationCount,
+        }),
         appealReviews: reviews,
         // EmptyAst is an accepted storage placeholder, not a document envelope.
         documentAst: normalizesEmptyAst ? null : documentAst,
@@ -1404,10 +1416,11 @@ export const readDecisionHandler = definePublicLawSharedQuery(
           id: source.id,
           name: source.name,
           adapterKey: source.adapterKey,
-          // Derived licence bit (never the raw descriptor): AI consumers
-          // must not feed the full text to a model when this is false.
-          allowsDerivedAi: allowsDerivedAi(source.descriptor),
         },
+        aiUse: decisionAiUse({
+          source: { allowsDerivedAi: allowsDerivedAi(source.descriptor) },
+          bodySource: resolvedBody.bodySource,
+        }),
         judges,
         citationsFrom: citationsFromPage.items,
         citationsTo: citationsToPage.items,

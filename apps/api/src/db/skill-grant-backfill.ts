@@ -17,6 +17,7 @@ import {
 } from "./pending-row-backfill";
 
 const MIGRATION = "20261222023132_agent_skill_grants";
+const BATCH = 250;
 
 const AGENT_SKILLS_ORGANIZATION_INDEX =
   LIBRARY_ITEM_ORGANIZATION_UNIQUE_INDEXES.find(
@@ -49,9 +50,10 @@ export const skillGrantKeyRepair = organizationKeyRepair(
 
 // The organization row marks a completed skill. Both grants commit together,
 // so a later member removal never causes a personal grant to be recreated.
-export const createSkillGrantBackfill = (
-  options: PendingRowBackfillOptions = {},
-) =>
+export const createSkillGrantBackfill = ({
+  batchSize = BATCH,
+  ...options
+}: PendingRowBackfillOptions = {}) =>
   createPendingRowBackfill(
     {
       name: "agent-skill-default-grants",
@@ -64,7 +66,7 @@ export const createSkillGrantBackfill = (
     )`,
       reason:
         "Team skills created before default grants need organization and eligible author access.",
-      batchSize: 250,
+      batchSize,
       walk: { workspaceSized: true },
       batch: async ({ tx, size, owed, cursor }) => {
         const window = pendingRowPickSql({

@@ -63,6 +63,8 @@ const summary = {
     unclassified: 0,
   },
   precision: { status: "exact" },
+  incomingTracking: "partly_tracked",
+  outgoingTracking: "partly_tracked",
   incomingByYear: [
     {
       year: 2024,
@@ -121,6 +123,7 @@ const makeCitation = (
 const mount = (
   incomingItems: DecisionCitation[] = [],
   outgoingItems: DecisionCitation[] = [],
+  citationSummary: DecisionCitationSummary = summary,
 ) => {
   const client = new QueryClient({
     defaultOptions: { queries: { enabled: false, retry: false } },
@@ -128,7 +131,7 @@ const mount = (
   clients.push(client);
   client.setQueryData(
     decisionCitationSummaryOptions(decisionId).queryKey,
-    summary,
+    citationSummary,
   );
   const itemsByDirection = {
     incoming: incomingItems,
@@ -143,6 +146,8 @@ const mount = (
           items: itemsByDirection[direction],
           nextCursor: null,
           limit: 20,
+          tracking: "partly_tracked",
+          linkedOnlyByEcli: [],
           doctrineAvailability: "unavailable",
         },
       ],
@@ -330,4 +335,42 @@ test("collapses treatment groups with more than 5 rows behind a localized show m
       true,
     );
   });
+});
+
+test("all citation tabs retain their labels without a zero or note", async () => {
+  const none = {
+    mixed: 0,
+    negative: 0,
+    neutral: 0,
+    positive: 0,
+    supportive: 0,
+    unclassified: 0,
+  };
+  const { client } = mount([], [], {
+    ...summary,
+    incoming: none,
+    incomingByYear: [],
+    outgoing: none,
+  });
+
+  const options = decisionProvisionsInfiniteOptions(decisionId);
+  client.setQueryData(
+    options.queryKey,
+    (data) =>
+      data && {
+        ...data,
+        pages: data.pages.map((page) => ({ ...page, items: [] })),
+      },
+  );
+  expect(
+    await screen.findByRole("tab", {
+      name: messages.caseLaw.viewer.provisionsCited,
+    }),
+  ).toBeTruthy();
+  expect(
+    await screen.findByRole("tab", { name: messages.caseLaw.viewer.citedBy }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("tab", { name: messages.caseLaw.viewer.cites }),
+  ).toBeTruthy();
 });

@@ -1,15 +1,13 @@
 import { useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { stellaToast } from "@stll/ui/toast";
 
 import {
   getProviderValues,
-  projectDefaultRoleModels,
-  projectProviderDefaultRoleModels,
   providerDraftsFromStoredProviders,
   roleOverridesFromStoredModels,
   serializeDecisionModel,
@@ -17,6 +15,7 @@ import {
   serializeRoleOverrides,
 } from "@/components/ai-config-role-models.logic";
 import type {
+  DecisionModelState,
   ProviderCredentialDraft,
   RoleModelOverrides,
 } from "@/components/ai-config-role-models.logic";
@@ -28,10 +27,10 @@ import { invalidateAIConfigurationCaches } from "@/lib/organization/ai-config-ca
 import {
   aiAvailabilityOptions,
   aiConfigKeys,
-  aiDefaultsPreviewOptions,
   updateCachedAIAvailability,
 } from "@/lib/organization/ai-config-queries";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { useAISettingsKeys } from "@/routes/_protected.settings/organization/-hooks/use-ai-settings-keys";
 import { useAISettingsToggles } from "@/routes/_protected.settings/organization/-hooks/use-ai-settings-toggles";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
@@ -55,10 +54,12 @@ type UseAIConfigFormOptions = {
   organizationId: string;
 };
 
-type PersistAIConfigOptions = {
-  nextProviders: ProviderCredentialDraft[];
-  nextRoles: RoleModelOverrides;
-};
+type SaveAIConfigBody = Parameters<
+  (typeof api)["organization-settings"]["ai-config"]["post"]
+>[0];
+
+type AIConfigChange =
+  { type: "remove" } | { type: "save"; body: SaveAIConfigBody };
 
 const AI_CONFIG_MUTATION_OPTIONS = {
   exceptionScope: {
@@ -68,13 +69,69 @@ const AI_CONFIG_MUTATION_OPTIONS = {
   invalidate: aiConfigKeys.all,
 } as const;
 
-/**
- * Sole owner of the AI settings page's edit, dirty and save model: the
- * provider/model/decision state and the auxiliary key and toggle sections all
- * save through `saveSettings`.
- */
-const removeAIConfig = async () =>
-  unwrapApiResponse(await api["organization-settings"]["ai-config"].delete({}));
+type AIConfigChangeOptions = {
+  providers: ProviderCredentialDraft[];
+  roleModels: RoleModelOverrides;
+  decisionState: DecisionModelState;
+  recoveryAction: "keep" | "remove";
+  invalidModelMessage: string;
+};
+
+const aiConfigChange = ({
+  providers,
+  roleModels,
+  decisionState,
+  recoveryAction,
+  invalidModelMessage,
+}: AIConfigChangeOptions): Result<AIConfigChange, APIError> => {
+  if (providers.length === 0 || recoveryAction === "remove") {
+    return Result.ok({ type: "remove" });
+  }
+  const serialized = serializeRoleOverrides({
+    providers,
+    overrides: roleModels,
+  });
+  if (serialized.kind === "invalid") {
+    return Result.err(
+      new APIError({
+        code: "ai_config_model_invalid",
+        status: 400,
+        message: invalidModelMessage,
+      }),
+    );
+  }
+  const decision = serializeDecisionModel(decisionState);
+  return Result.ok({
+    type: "save",
+    body: {
+      providers: serializeProviderDrafts(providers),
+      overrideModels: serialized.overrides,
+      ...(decision === undefined ? {} : { decision }),
+    },
+  });
+};
+
+const sendAIConfigChange = async (change: AIConfigChange) => {
+  switch (change.type) {
+    case "remove":
+      unwrapApiResponse(
+        await api["organization-settings"]["ai-config"].delete({}),
+      );
+      return { type: "removed" } as const;
+    case "save":
+      return {
+        type: "saved",
+        config: unwrapApiResponse(
+          await api["organization-settings"]["ai-config"].post(change.body),
+        ),
+      } as const;
+    default:
+      change satisfies never;
+      return panic("Unhandled AI configuration change");
+  }
+};
+
+type SentAIConfigChange = Awaited<ReturnType<typeof sendAIConfigChange>>;
 
 /** What a failed save shows: the API's message where it gave one. */
 const saveFailureFeedback = (
@@ -89,6 +146,11 @@ const saveFailureFeedback = (
       }
     : { status: "error", message: fallbackMessage };
 
+/**
+ * Sole owner of the AI settings page's edit, dirty and save model: the
+ * provider/model/decision state and the auxiliary key and toggle sections all
+ * save through `saveSettings`.
+ */
 export const useAIConfigForm = ({
   readState,
   organizationId,
@@ -171,94 +233,73 @@ export const useAIConfigForm = ({
     await invalidateAIConfigurationCaches(queryClient, organizationId);
   };
 
-  const persist = async ({
-    nextProviders,
-    nextRoles,
-  }: PersistAIConfigOptions) => {
-    const serialized = serializeRoleOverrides({
-      providers: nextProviders,
-      overrides: nextRoles,
-    });
-    if (serialized.kind === "invalid") {
-      return Result.err(
-        new APIError({
-          code: "ai_config_model_invalid",
-          status: 400,
-          message: t("aiConfig.selectModelForEachRole"),
-        }),
-      );
-    }
-    const decision = serializeDecisionModel(decisionState);
-    const response = await api["organization-settings"]["ai-config"].post({
-      providers: serializeProviderDrafts(nextProviders),
-      overrideModels: serialized.overrides,
-      ...(decision === undefined ? {} : { decision }),
-    });
-    const data = unwrapApiResponse(response);
-    queryClient.setQueryData(
-      aiDefaultsPreviewOptions({
-        organizationId,
-        providers: getProviderValues(nextProviders),
-      }).queryKey,
-      {
-        defaultModels: projectDefaultRoleModels(data.defaultModels),
-        providerDefaultModels: projectProviderDefaultRoleModels(
-          data.providerDefaultModels,
-        ),
-      },
-    );
-    const saved = providerDraftsFromStoredProviders(data.providers);
-    setStoredProviders(saved);
-    const savedOverrides = roleOverridesFromStoredModels({
-      overrideModels: data.overrideModels,
-      providers: saved,
-    });
-    setRoleModels(savedOverrides);
-    setSavedRoles(savedOverrides);
-    setStoredDecision(data.decision);
+  const showSavedConfig = (sent: SentAIConfigChange) => {
     setDecisionState({ kind: "untouched" });
-    await refresh(true);
-    return Result.ok(saved);
-  };
-
-  const aiMutation = useSettingsMutation({
-    ...AI_CONFIG_MUTATION_OPTIONS,
-    mutationFn: async () => {
-      if (providers.length === 0 || recoveryAction === "remove") {
-        await removeAIConfig();
+    switch (sent.type) {
+      case "removed":
         setStoredProviders([]);
         setProviders([]);
         setRecoveryAction("keep");
         setRoleModels({});
         setSavedRoles({});
         setStoredDecision(null);
-        setDecisionState({ kind: "untouched" });
-        await refresh(false);
+        return;
+      case "saved": {
+        const saved = providerDraftsFromStoredProviders(sent.config.providers);
+        const savedOverrides = roleOverridesFromStoredModels({
+          overrideModels: sent.config.overrideModels,
+          providers: saved,
+        });
+        setStoredProviders(saved);
+        setProviders(saved);
+        setRoleModels(savedOverrides);
+        setSavedRoles(savedOverrides);
+        setStoredDecision(sent.config.decision);
         return;
       }
-      const saved = readQueryResult(
-        await persist({
-          nextProviders: providers,
-          nextRoles: roleModels,
-        }),
-      );
-      setProviders(saved);
-    },
-    onSuccess: () => setFeedback({ status: "idle" }),
+      default:
+        sent satisfies never;
+        panic("Unhandled AI configuration result");
+    }
+  };
+
+  const saveAIConfig = resourceMutation({
+    mutation: "changeOrganizationAIConfig",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: sendAIConfigChange,
+  });
+  const aiMutation = useSettingsMutation({
+    ...AI_CONFIG_MUTATION_OPTIONS,
+    mutationFn: saveAIConfig,
   });
   const saveAI = async (): Promise<SectionSaveOutcome> => {
     setFeedback({ status: "saving" });
-    const result = await Result.tryPromise({
-      try: async () => await aiMutation.mutateAsync(),
+    const sent = await Result.tryPromise({
+      try: async () =>
+        await aiMutation.mutateAsync(
+          readQueryResult(
+            aiConfigChange({
+              providers,
+              roleModels,
+              decisionState,
+              recoveryAction,
+              invalidModelMessage: t("aiConfig.selectModelForEachRole"),
+            }),
+          ),
+        ),
       catch: (error: unknown) => error,
     });
 
-    if (Result.isError(result)) {
+    if (Result.isError(sent)) {
       setFeedback(
-        saveFailureFeedback(result.error, common("somethingWentWrong")),
+        saveFailureFeedback(sent.error, common("somethingWentWrong")),
       );
       return "failed";
     }
+    showSavedConfig(sent.value);
+    await refresh(sent.value.type === "saved");
+    setFeedback({ status: "idle" });
     return "saved";
   };
   const saveSettings = async () => {

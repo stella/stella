@@ -182,6 +182,7 @@
       "commandExited": "{command} (návratový kód {code})",
       "desktopSettingsSteps": "V aplikácii stella desktop vo svojom počítači otvorte Nastavenia › Všeobecné › Predplatné AI.",
       "errorLimitResetsAt": "Programovací agent vo vašom počítači vyčerpal svoj limit využitia. Znova to môžete skúsiť po {time}.",
+      "fileMoved": "{from} → {to}",
       "limitReminderCancel": "Zrušiť",
       "limitReminderNotify": "Upozorniť ma, keď sa obnoví",
       "limitReminderScheduled": "Upozorníme vás po {time}.",

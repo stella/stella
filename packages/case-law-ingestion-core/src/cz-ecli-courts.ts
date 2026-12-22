@@ -1,3 +1,4 @@
+// parser-output-unchanged: A court code stated on its own reads through the same table as an ECLI's; every ECLI resolves as before.
 // parser-output-unchanged: routes unknown-code diagnostic logging through the injectable sink; court resolution output is identical.
 /**
  * Czech ECLI court codes, and the court a Czech decision is stored under.
@@ -43,18 +44,53 @@ export type CzEcliCourt =
   /** No ECLI, or not a Czech one: the identifier says nothing about a court. */
   | { type: "unstated" };
 
+/**
+ * Read a court out of its Ministry of Justice abbreviation, the code an ECLI
+ * carries and a publisher's document metadata states on its own.
+ */
+export const czCourtFromCode = (
+  code: string,
+): Exclude<CzEcliCourt, { type: "unstated" }> =>
+  isCzEcliCourtCode(code)
+    ? { type: "named", code, court: CZ_ECLI_COURTS[code] }
+    : { type: "unknown-code", code };
+
 /** Read the deciding court out of a Czech ECLI. */
 export const czCourtFromEcli = (ecli: string | undefined): CzEcliCourt => {
   const code =
     ecli === undefined
       ? undefined
       : CZ_ECLI_COURT_SEGMENT.exec(ecli)?.groups?.["code"];
-  if (code === undefined) {
-    return { type: "unstated" };
+  return code === undefined ? { type: "unstated" } : czCourtFromCode(code);
+};
+
+type CzCourtOfCodeOptions = {
+  /** The adapter resolving the court; telemetry context only. */
+  adapterKey: string;
+  /** The court code the publisher's document metadata states. */
+  code: string;
+  /** The publisher's document id, so a reported row can be looked up. */
+  sourceDocumentId: string | undefined;
+};
+
+/**
+ * The court a court code stated on its own names. A code the list does not
+ * know is reported, so such records can be counted; with nothing else naming
+ * the court, the caller keys no record on it.
+ */
+export const czCourtOfCode = ({
+  adapterKey,
+  code,
+  sourceDocumentId,
+}: CzCourtOfCodeOptions): Exclude<CzEcliCourt, { type: "unstated" }> => {
+  const court = czCourtFromCode(code);
+  if (court.type === "unknown-code") {
+    getIngestionDiagnosticsSink().error(
+      "case_law.ingestion.cz_ecli_court_code_unknown",
+      { adapterKey, code, sourceDocumentId: sourceDocumentId ?? "" },
+    );
   }
-  return isCzEcliCourtCode(code)
-    ? { type: "named", code, court: CZ_ECLI_COURTS[code] }
-    : { type: "unknown-code", code };
+  return court;
 };
 
 type CzDecisionCourtOptions = {

@@ -415,6 +415,7 @@
       "paragraphReference": "Odsek {number}",
       "popularName": "Populárny názov",
       "portraitCredit": "Zdroj portrétov: {source}",
+      "precedentialStatus": "Precedenčná povaha",
       "provisionMentions": "{count, number}×",
       "provisionMentionsLabel": "{count, plural, one {# zmienka} few {# zmienky} other {# zmienok} many {# zmienky}}",
       "provisionsCited": "Dotknuté ustanovenia",
