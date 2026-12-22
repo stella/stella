@@ -235,7 +235,16 @@ test("states only the year and edition the book states", () => {
   expect(derive("Book.docx", "Komentář k zákonu č. 12/2034 Sb.")).toEqual(
     unknown,
   );
-  expect(derive("12-2034 komentář.docx")).toEqual(unknown);
+  // An act's number and year in a file name, however the two are joined.
+  for (const joint of ["-", "_", " - ", " "]) {
+    for (const gap of [" ", "-", "_"]) {
+      expect(derive(`12${joint}2034${gap}komentář.docx`)).toEqual(unknown);
+      expect(derive(`komentář${gap}12${joint}2034.docx`)).toEqual(unknown);
+      expect(
+        derive(`Louky${gap}2031${gap}zákon${gap}12${joint}2034.docx`),
+      ).toEqual({ year: 2031, edition: null });
+    }
+  }
   expect(derive("Book.docx", "Since 2003 the law has changed.")).toEqual(
     unknown,
   );
@@ -244,6 +253,19 @@ test("states only the year and edition the book states", () => {
     year: 2029,
     edition: "3rd edition",
   });
+  const history = "1st edition 2018\n2nd edition 2025";
+  expect(derive("Book.docx", history)).toEqual(unknown);
+  expect(derive("Book 2031.docx", history)).toEqual(unknown);
+  expect(derive("Book, 2nd edition.docx", history)).toEqual({
+    year: 2025,
+    edition: "2nd edition",
+  });
+  expect(
+    derive("Book, 2nd edition.docx", "1st edition 2018\n2nd edition"),
+  ).toEqual({ year: null, edition: "2nd edition" });
+  expect(
+    derive("Book, 2nd edition.docx", "1st edition 2018, 2nd edition 2025"),
+  ).toEqual({ year: null, edition: "2nd edition" });
   expect(derive("Book.docx", "\u00A9 Example Author, 2019, 2027")).toEqual({
     year: 2027,
     edition: null,

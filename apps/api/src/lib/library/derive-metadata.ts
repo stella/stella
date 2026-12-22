@@ -154,6 +154,12 @@ const YEAR_PATTERN = /\b(19\d{2}|20[0-3]\d)\b/u;
 /** `12/2034`, `12-2034`: the year an act, a docket or an issue is numbered in. */
 const NUMBERED_YEAR_PATTERN = /\d+[ \t]{0,2}[/-][ \t]{0,2}(?:19|20)\d{2}\b/gu;
 
+/**
+ * The same in a file name, which holds no slash: any mark may stand for it,
+ * so a year straight after a number may be an act's.
+ */
+const FILENAME_NUMBERED_YEAR_PATTERN = /\d+[\s_/-]{1,3}(?:19|20)\d{2}(?!\d)/gu;
+
 /** An EPUB date said to be the file's own (`creation`, `modification`). */
 const OPF_OTHER_DATE_PATTERN =
   /<(?:dc:)?date\s[^<>]*event=["'](?!publication)[^"']*["'][^<>]*>[^<]*<\/(?:dc:)?date>/giu;
@@ -275,9 +281,32 @@ const extractPublisher = (text: string): string | null => {
   return value.length > 0 ? value.slice(0, 160) : null;
 };
 
-const extractEditionLabel = (text: string): string | null => {
-  const match = EDITION_PATTERN.exec(text);
-  return match ? normalizeWhitespace(match[0]) : null;
+type NamedEdition = { number: number; label: string };
+
+const editionsNamedIn = (text: string): NamedEdition[] =>
+  [...text.matchAll(new RegExp(EDITION_PATTERN, "giu"))].map((match) => ({
+    number: Number(match[1] ?? match[2]),
+    label: normalizeWhitespace(match[0]),
+  }));
+
+/**
+ * The edition a book is. Opening pages may list its earlier editions too:
+ * then only a file name that names one of them tells which this is.
+ */
+const detectEdition = (
+  openingText: string,
+  filename: string,
+): { edition: NamedEdition; source: "filename" | "title_page" } | null => {
+  const printed = editionsNamedIn(openingText);
+  const [named] = editionsNamedIn(filename);
+  const [first] = printed;
+  if (first === undefined) {
+    return named === undefined ? null : { edition: named, source: "filename" };
+  }
+  const edition = printed.every(({ number }) => number === first.number)
+    ? first
+    : printed.find(({ number }) => number === named?.number);
+  return edition === undefined ? null : { edition, source: "title_page" };
 };
 
 const extractYear = (text: string): number | null => {
@@ -292,33 +321,59 @@ const extractYear = (text: string): number | null => {
   }).unwrapOr(null);
 };
 
+type StatedYear =
+  | { type: "year"; year: number }
+  | { type: "not_stated" }
+  /** Years stand beside several editions and none is known to be this one's. */
+  | { type: "unclear" };
+
 /**
  * The year the opening pages state for the edition: beside the edition label
  * or the copyright sign, or alone on its line. Any other year there may be an
  * act's, an event's or an earlier edition's.
  */
-const extractStatedYear = (text: string): number | null => {
+const extractStatedYear = (
+  text: string,
+  edition: NamedEdition | null,
+): StatedYear => {
   const lines = text.split("\n").map(normalizeWhitespace);
-  const beside = (states: (line: string) => boolean): number[] =>
-    lines.filter(states).flatMap((line) => {
-      const years = line
+  const yearsOf = (line: string): number[] =>
+    [
+      ...line
         .replaceAll(NUMBERED_YEAR_PATTERN, " ")
-        .matchAll(new RegExp(YEAR_PATTERN, "gu"));
-      return [...years].map(([year]) => Number(year));
-    });
-  const [edition] = beside((line) => EDITION_PATTERN.test(line));
-  if (edition !== undefined) {
-    return edition;
+        .matchAll(new RegExp(YEAR_PATTERN, "gu")),
+    ].map(([year]) => Number(year));
+  const beside = (states: (line: string) => boolean): number[] =>
+    lines.filter(states).flatMap(yearsOf);
+
+  const numbers = new Set(editionsNamedIn(text).map(({ number }) => number));
+  // A line that lists several editions says of none of them which year is its.
+  const [editionYear, otherEditionYear] = new Set(
+    beside((line) => {
+      const named = editionsNamedIn(line);
+      return (
+        named.length > 0 &&
+        named.every(({ number }) => number === edition?.number)
+      );
+    }),
+  );
+  if (editionYear !== undefined && otherEditionYear === undefined) {
+    return { type: "year", year: editionYear };
+  }
+  if (numbers.size > 1 || otherEditionYear !== undefined) {
+    return { type: "unclear" };
   }
   // A notice lists the years of earlier editions; the last is this one's.
   const copyright = beside((line) => line.includes("\u00A9"));
   if (copyright.length > 0) {
-    return maxOf(copyright);
+    return { type: "year", year: maxOf(copyright) };
   }
   const [alone, another] = new Set(
     beside((line) => /^(?:19|20)\d{2}$/u.test(line)),
   );
-  return another === undefined ? (alone ?? null) : null;
+  return alone === undefined || another !== undefined
+    ? { type: "not_stated" }
+    : { type: "year", year: alone };
 };
 
 const extractDominantActEli = (
@@ -420,8 +475,11 @@ const extractFilenameSignals = (filename: string) => {
     volumeLabel,
     partLabel,
     sequenceNumber,
-    year: extractYear(readable.replaceAll(NUMBERED_YEAR_PATTERN, " ")),
-    editionLabel: extractEditionLabel(readable),
+    // Read from the name as written: `readable` has lost what joins a number
+    // to its year.
+    year: extractYear(
+      stem.replaceAll(FILENAME_NUMBERED_YEAR_PATTERN, " ").replaceAll("_", " "),
+    ),
   };
 };
 
@@ -721,31 +779,29 @@ export const deriveLibraryFileMetadata = ({
         }
       : null);
 
-  const textEdition = extractEditionLabel(openingText);
-  let editionLabel: DerivedField<string> | null = null;
-  if (textEdition !== null) {
-    editionLabel = {
-      value: textEdition,
-      source: "title_page",
-      confidence: "medium",
-    };
-  } else if (fnSignals.editionLabel !== null) {
-    editionLabel = {
-      value: fnSignals.editionLabel,
-      source: "filename",
-      confidence: "low",
-    };
-  }
+  const detected = detectEdition(openingText, fnSignals.readable);
+  const editionLabel: DerivedField<string> | null =
+    detected === null
+      ? null
+      : {
+          value: detected.edition.label,
+          source: detected.source,
+          confidence: detected.source === "filename" ? "low" : "medium",
+        };
 
-  const textYear = extractStatedYear(openingText);
+  const stated = extractStatedYear(openingText, detected?.edition ?? null);
   let publicationYear = formatMeta.publicationYear;
-  if (publicationYear === null && textYear !== null) {
+  if (publicationYear === null && stated.type === "year") {
     publicationYear = {
-      value: textYear,
+      value: stated.year,
       source: "title_page",
       confidence: "medium",
     };
-  } else if (publicationYear === null && fnSignals.year !== null) {
+  } else if (
+    publicationYear === null &&
+    stated.type === "not_stated" &&
+    fnSignals.year !== null
+  ) {
     publicationYear = {
       value: fnSignals.year,
       source: "filename",
