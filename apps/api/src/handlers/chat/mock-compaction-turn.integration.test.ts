@@ -309,3 +309,88 @@ test.each(["completed", "stalled"] as const)(
   },
   60_000,
 );
+
+test("a turn's steps keep the history that its model's own budget keeps", async () => {
+  const modelId = "gpt-6-luna";
+  const largeWindowConfig = {
+    ...organizationAIConfig,
+    overrideModels: {
+      ...organizationAIConfig.overrideModels,
+      chat: { provider: "openai", modelId },
+    },
+  } satisfies OrgAIConfig;
+  const budget = resolveChatCompactionBudget({
+    orgAIConfig: largeWindowConfig,
+    organizationId: ids.orgA,
+    modelTier: MANAGED_MODEL_TIER.standard,
+  });
+  const message = (turn: number) => ({
+    id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+    role: "user" as const,
+    parts: [
+      {
+        type: "text" as const,
+        content: `Journey turn ${String(turn)}. ${"Clause ".repeat(25_000)}`,
+      },
+    ],
+  });
+  const posted = [message(1), message(2)];
+  // Over the smallest budget, under this model's.
+  expect(planChatCompaction({ messages: posted }).type).toBe("compact");
+  expect(planChatCompaction({ messages: posted, ...budget }).type).toBe("none");
+
+  let summaries = 0;
+  const harness = createApprovalHarness({
+    ids,
+    organizationAIConfig: largeWindowConfig,
+    safeDb,
+    scopedDb,
+    testDb,
+    model: installScriptedProvider({
+      testState,
+      textAdapterFactory: (id) => {
+        const adapter = createMockTextAdapter(id);
+        return {
+          ...adapter,
+          async *chatStream(options) {
+            if (
+              JSON.stringify(options.messages).includes("Compact the earlier")
+            ) {
+              summaries += 1;
+            }
+            yield* adapter.chatStream(options);
+          },
+        };
+      },
+    }),
+  });
+  const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  threadIds.push(threadId);
+  await testDb.insert(chatThreads).values({
+    id: threadId,
+    organizationId: ids.orgA,
+    title: "Large window turns",
+    userId: ids.userA1,
+    workspaceId: null,
+  });
+  try {
+    for (const turn of posted) {
+      const response = await harness.sendUnchecked(
+        harness.sendContext({
+          message: turn,
+          runId: `run-${Bun.randomUUIDv7()}`,
+          threadId,
+        }),
+      );
+      expect(response).toBeInstanceOf(Response);
+      if (!(response instanceof Response)) {
+        return;
+      }
+      expect(await response.text()).toContain("RUN_FINISHED");
+      expect(await harness.awaitSettledTurns(threadId)).toEqual([]);
+    }
+    expect(summaries).toBe(0);
+  } finally {
+    await harness.close();
+  }
+});

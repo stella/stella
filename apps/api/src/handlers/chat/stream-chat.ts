@@ -287,6 +287,7 @@ import {
   type ChatToolMap,
   chatToolMapToArray,
 } from "@/api/lib/chat/chat-tool-types";
+import { compactionBudgetForModel } from "@/api/lib/chat/compaction-budget";
 import {
   type ContextNoticeStamp,
   createContextNoticeStamp,
@@ -3090,6 +3091,10 @@ const createChatRuntimeMiddleware = ({
   threadId,
 }: ChatRuntimeMiddlewareProps): ChatMiddleware => {
   let lastLoopRecoveryKey: string | null = null;
+  const { preserveTokens, triggerTokens } = compactionBudgetForModel({
+    model,
+    orgAIConfig,
+  });
   const terminalHooks = createTanStackTerminalHooks((event) => {
     switch (event.type) {
       case "completed":
@@ -3165,8 +3170,10 @@ const createChatRuntimeMiddleware = ({
         admission: modelAdmission,
         orgAIConfig,
         managedAIResidency,
+        preserveTokens,
         task,
         tenantWorkspaceIds,
+        triggerTokens,
         onSummaryError: (error) => {
           captureError(
             error,

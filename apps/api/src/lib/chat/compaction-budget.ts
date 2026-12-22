@@ -1,7 +1,8 @@
 /**
  * Per-thread compaction budget: resolves the chat model the next send would
  * use, maps it through the catalog's documented context window, and derives
- * the compaction trigger plus the proportionally-scaled preserved tail.
+ * the compaction trigger plus the proportionally-scaled preserved tail. A
+ * run's steps take the same budget from the model that serves them.
  *
  * Kept out of the chat slice so the background compactor resolves a thread's
  * budget the same way its sends do. Used by the send path (to gate
@@ -45,6 +46,28 @@ type ResolveChatCompactionBudgetOptions = {
   modelTier: ManagedModelTier;
 };
 
+const budgetForWindow = (
+  contextWindowTokens: number | undefined,
+): ChatCompactionBudget => {
+  const triggerTokens = resolveCompactionTriggerTokens(contextWindowTokens);
+  return {
+    triggerTokens,
+    preserveTokens: resolvePreserveTokensForTrigger(triggerTokens),
+  };
+};
+
+/** The budget of a run whose model is already resolved. */
+export const compactionBudgetForModel = ({
+  model: { modelId, provider },
+  orgAIConfig,
+}: {
+  model: { modelId: string; provider: TanStackTextProvider };
+  orgAIConfig: OrgAIConfig | null;
+}): ChatCompactionBudget =>
+  budgetForWindow(
+    modelContextWindowTokens({ provider, modelId, orgConfig: orgAIConfig }),
+  );
+
 /**
  * Trigger + preserve budget for a thread, keyed off the resolved chat model's
  * context window. Never throws: an unconfigured/unsupported chat model degrades
@@ -52,15 +75,8 @@ type ResolveChatCompactionBudgetOptions = {
  */
 export const resolveChatCompactionBudget = (
   options: ResolveChatCompactionBudgetOptions,
-): ChatCompactionBudget => {
-  const triggerTokens = resolveCompactionTriggerTokens(
-    resolveChatContextWindowTokens(options),
-  );
-  return {
-    triggerTokens,
-    preserveTokens: resolvePreserveTokensForTrigger(triggerTokens),
-  };
-};
+): ChatCompactionBudget =>
+  budgetForWindow(resolveChatContextWindowTokens(options));
 
 const resolveChatContextWindowTokens = (
   options: ResolveChatCompactionBudgetOptions,

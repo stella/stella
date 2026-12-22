@@ -678,12 +678,12 @@ type CompactModelMessagesForModelOptions = {
     | Parameters<typeof generateTanStackTextForTask>[0]["resolveTextModel"]
     | undefined;
   managedAIResidency: ManagedAIResidency;
-  preserveTokens?: number | undefined;
+  preserveTokens: number;
   task: ModelTask;
   summarizeWithModel?: ((transcript: string) => Promise<string>) | undefined;
   /** Tenant set for the model-ingress guard on the summarizer request. */
   tenantWorkspaceIds: readonly SafeId<"workspace">[];
-  triggerTokens?: number | undefined;
+  triggerTokens: number;
 };
 
 export const compactChatMessagesForModel = async ({
