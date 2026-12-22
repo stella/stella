@@ -291,7 +291,10 @@ type OutputTokenBudgetOption =
 type GenerateTanStackObjectForTaskOptions<TSchema extends v.GenericSchema> =
   TanStackTextForTaskOptions &
     OutputTokenBudgetOption &
-    Pick<StreamChatChunksOptions, "tools" | "agentLoopStrategy"> & {
+    Pick<
+      StreamChatChunksOptions,
+      "tools" | "agentLoopStrategy" | "middleware"
+    > & {
       /** Explicit exception for a generative fallback or provider-path probe. */
       outputMode?: "generative" | undefined;
       outputSchema: TSchema;
@@ -2344,9 +2347,10 @@ const generateTanStackObjectWithin = async <TSchema extends v.GenericSchema>(
                 serviceTier,
                 temperature: options.temperature,
               }),
-              ...(analytics
-                ? { middleware: [analytics.middlewareFor(sent.attempt)] }
-                : {}),
+              middleware: [
+                ...(analytics ? [analytics.middlewareFor(sent.attempt)] : []),
+                ...(options.middleware ?? []),
+              ],
               ...(abortController ? { abortController } : {}),
             });
           },
@@ -2759,7 +2763,10 @@ export const resolveTanStackTextModel = async (
           modelId,
           orgAIConfig,
           modelLookupTask(lookup),
-          { dataClass: policy.dataClass, modelTier },
+          {
+            dataClass: policy.dataClass,
+            modelTier,
+          },
         )
       : getTanStackTextModelInfoForLookup(lookup, orgAIConfig, {
           organizationId,

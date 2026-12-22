@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, lte, not, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -31,8 +31,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
 import { transition } from "@/api/lib/db/transitions";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
+import { STANDARD_DOCUMENT_RUN_LIMITS } from "@/api/lib/queue/document-run-queue";
 import {
   BLIND_TEST_PROMPT_VERSION,
+  BLIND_TEST_TOKEN_CEILING,
   storedAnswerSchema,
   storedOutcomeSchema,
   storedPacketSchema,
@@ -42,9 +44,15 @@ import type {
   StoredOutcome,
   StoredPacket,
 } from "@/api/lib/skill-blind-tests/contract";
-import { isNamedMatterMember } from "@/api/lib/skill-blind-tests/eligibility";
+import {
+  matterRefusals,
+  requireRefusal,
+} from "@/api/lib/skill-blind-tests/eligibility";
 import { SKILL_BLIND_TEST_TRANSITIONS } from "@/api/lib/skill-blind-tests/transitions";
-import { skillBlindTestHeld } from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  shareLegalHoldFences,
+  skillBlindTestHeld,
+} from "@/api/lib/workspaces/legal-holds/holds";
 
 /**
  * The one owner of `skill_blind_tests`. Every read names the columns it needs:
@@ -252,7 +260,6 @@ export const listSkillBlindTests = async (
       ...SUMMARY,
       decisions: skillBlindTests.decisions,
       comparison: STEP_COLUMNS.comparison,
-      mayOpen: sql<boolean>`${isNamedMatterMember({ userId, workspaceId: skillBlindTests.workspaceId })} AND NOT ${skillBlindTestHeld}`,
     })
     .from(skillBlindTests)
     .leftJoin(workspaces, MATTER_OF_TEST)
@@ -265,11 +272,17 @@ export const listSkillBlindTests = async (
     )
     .orderBy(desc(skillBlindTests.id))
     .limit(SKILL_BLIND_TEST_LIMITS.listed);
+  const refusals = await matterRefusals(tx, {
+    organizationId,
+    userId,
+    workspaceIds: rows.map((row) => row.workspaceId),
+  });
   return await Promise.all(
-    rows.map(async ({ comparison, mayOpen, ...row }) => ({
+    rows.map(async ({ comparison, ...row }) => ({
       ...row,
       comparison:
-        row.workspaceName !== null && mayOpen
+        row.status === "completed" &&
+        requireRefusal(refusals, row.workspaceId) === null
           ? await openStep(organizationId, "comparison", comparison)
           : null,
     })),
@@ -277,11 +290,16 @@ export const listSkillBlindTests = async (
 };
 
 const HAS_STEP = {
-  points: sql<boolean>`${skillBlindTests.pointsCiphertext} IS NOT NULL`,
   skillAnswer: sql<boolean>`${skillBlindTests.skillAnswerCiphertext} IS NOT NULL`,
   plainAnswer: sql<boolean>`${skillBlindTests.plainAnswerCiphertext} IS NOT NULL`,
   comparison: sql<boolean>`${skillBlindTests.comparisonCiphertext} IS NOT NULL`,
 } as const;
+
+/**
+ * Whether a run still holds the test. A run ends within its time budget, so a
+ * token older than a stuck run belongs to a worker that is gone.
+ */
+const IS_HELD_BY_RUN = sql<boolean>`${skillBlindTests.runToken} IS NOT NULL AND ${skillBlindTests.startedAt} > now() - make_interval(secs => ${STANDARD_DOCUMENT_RUN_LIMITS.stuckRunningMs / 1000})`;
 
 /** Where a test stands, without any text of the matter. */
 export const readBlindTestState = async (tx: Transaction, key: BlindTestKey) =>
@@ -293,8 +311,7 @@ export const readBlindTestState = async (tx: Transaction, key: BlindTestKey) =>
         decisions: skillBlindTests.decisions,
         modelRef: skillBlindTests.modelRef,
         pointsConfirmedAt: skillBlindTests.pointsConfirmedAt,
-        reservedTokens: skillBlindTests.reservedTokens,
-        hasPoints: HAS_STEP.points,
+        isHeldByRun: IS_HELD_BY_RUN,
         hasSkillAnswer: HAS_STEP.skillAnswer,
         hasPlainAnswer: HAS_STEP.plainAnswer,
         hasComparison: HAS_STEP.comparison,
@@ -338,11 +355,19 @@ const workerAudit =
     });
   };
 
-/** `queued -> running`; false for a second delivery of the same job. */
+/** A test as the one run that holds it writes to it. */
+export type HeldBlindTestKey = WorkerKey & { runToken: string };
+
+const heldBlindTest = (key: HeldBlindTestKey) =>
+  and(ownBlindTest(key), eq(skillBlindTests.runToken, key.runToken));
+
+/** `queued -> running` under a new run token; null for a second delivery of
+ *  the same job. */
 export const claimBlindTest = async (
   tx: Transaction,
   key: WorkerKey,
-): Promise<boolean> => {
+): Promise<string | null> => {
+  const runToken = Bun.randomUUIDv7();
   const changed = await transition({
     tx,
     spec: SKILL_BLIND_TEST_TRANSITIONS,
@@ -350,51 +375,106 @@ export const claimBlindTest = async (
     options: {
       from: ["queued"],
       to: "running",
-      set: { startedAt: new Date(), updatedAt: new Date() },
+      set: { runToken, startedAt: new Date(), updatedAt: new Date() },
     },
     recordTransitionAuditEvent: workerAudit(key, { status: "running" }),
   });
-  return changed.type === "transitioned";
+  return changed.type === "transitioned" ? runToken : null;
 };
 
-/** An answer, saved also when the author stopped the test meanwhile. */
-export const saveBlindTestAnswer = async (
+/** The run is over: a stopped or failed test may be run again. */
+export const releaseBlindTest = async (
   tx: Transaction,
-  key: BlindTestKey,
-  {
-    answer,
-    step,
-  }: { answer: StoredAnswer; step: "skillAnswer" | "plainAnswer" },
+  key: HeldBlindTestKey,
 ): Promise<void> => {
-  const { ciphertext, iv } = await seal(key.organizationId, answer);
-  // audit: skip — a step of a run audited at its start and its end.
+  // audit: skip — the end of a run whose outcome is audited.
   await tx
     .update(skillBlindTests)
+    .set({ runToken: null })
+    .where(heldBlindTest(key));
+};
+
+/** What a paid model call returned, and the step it finishes. */
+export type PaidStep =
+  | { step: "skillAnswer"; value: StoredAnswer; modelRef: string }
+  | { step: "plainAnswer"; value: StoredAnswer }
+  | { step: "comparison"; value: SkillBlindTestComparison };
+
+/**
+ * What a paid call returned, kept while its run holds the test: also when the
+ * author stopped the test meanwhile. False once the run holds it no more.
+ */
+export const savePaidStep = async (
+  tx: Transaction,
+  key: HeldBlindTestKey,
+  paid: PaidStep,
+): Promise<boolean> => {
+  const { ciphertext, iv } = await seal(key.organizationId, paid.value);
+  // audit: skip — a step of a run audited at its start and its end.
+  const saved = await tx
+    .update(skillBlindTests)
     .set({
-      ...(step === "skillAnswer"
-        ? { skillAnswerCiphertext: ciphertext, skillAnswerIv: iv }
-        : { plainAnswerCiphertext: ciphertext, plainAnswerIv: iv }),
+      ...(paid.step === "skillAnswer" && {
+        skillAnswerCiphertext: ciphertext,
+        skillAnswerIv: iv,
+        modelRef: paid.modelRef,
+      }),
+      ...(paid.step === "plainAnswer" && {
+        plainAnswerCiphertext: ciphertext,
+        plainAnswerIv: iv,
+      }),
+      ...(paid.step === "comparison" && {
+        comparisonCiphertext: ciphertext,
+        comparisonIv: iv,
+      }),
       updatedAt: new Date(),
     })
     .where(
-      and(
-        ownBlindTest(key),
-        inArray(skillBlindTests.status, ["running", "stopped"]),
-        isNotNull(skillBlindTests.pointsConfirmedAt),
-      ),
-    );
+      and(heldBlindTest(key), isNotNull(skillBlindTests.pointsConfirmedAt)),
+    )
+    .returning({ id: skillBlindTests.id });
+  return saved.length > 0;
 };
 
-export const saveReservedTokens = async (
+/** Sets tokens aside for one call before it is made; false when the test's
+ *  ceiling has no room for it. */
+export const reserveBlindTestTokens = async (
   tx: Transaction,
-  key: BlindTestKey,
-  reservedTokens: number,
+  key: HeldBlindTestKey,
+  tokens: number,
+): Promise<boolean> => {
+  // audit: skip — the run's own token counter.
+  const reserved = await tx
+    .update(skillBlindTests)
+    .set({
+      reservedTokens: sql`${skillBlindTests.reservedTokens} + ${tokens}::int`,
+    })
+    .where(
+      and(
+        heldBlindTest(key),
+        lte(
+          skillBlindTests.reservedTokens,
+          Math.floor(BLIND_TEST_TOKEN_CEILING - tokens),
+        ),
+      ),
+    )
+    .returning({ id: skillBlindTests.id });
+  return reserved.length > 0;
+};
+
+/** Puts what a call used in the place of what was set aside for it. */
+export const settleBlindTestTokens = async (
+  tx: Transaction,
+  key: HeldBlindTestKey,
+  { reserved, used }: { reserved: number; used: number },
 ): Promise<void> => {
   // audit: skip — the run's own token counter.
   await tx
     .update(skillBlindTests)
-    .set({ reservedTokens })
-    .where(ownBlindTest(key));
+    .set({
+      reservedTokens: sql`greatest(0, ${skillBlindTests.reservedTokens} + ${used - reserved}::int)`,
+    })
+    .where(heldBlindTest(key));
 };
 
 /** The listed points, handed to the author to confirm. */
@@ -414,6 +494,7 @@ export const offerBlindTestPoints = async (
       set: {
         pointsCiphertext: ciphertext,
         pointsIv: iv,
+        runToken: null,
         updatedAt: new Date(),
       },
     },
@@ -441,6 +522,7 @@ export const completeBlindTest = async (
       set: {
         comparisonCiphertext: ciphertext,
         comparisonIv: iv,
+        runToken: null,
         finishedAt: new Date(),
         updatedAt: new Date(),
       },
@@ -637,6 +719,49 @@ export const deleteBlindTest = async (
     metadata: {},
   });
   return true;
+};
+
+/**
+ * Takes the author's own tests of a skill away with it, unless a legal hold
+ * keeps them. The rows of other members are not theirs to read or delete: the
+ * sweep removes every test left without its skill.
+ */
+export const deleteOwnTestsOfSkill = async (
+  tx: Transaction,
+  {
+    organizationId,
+    skillId,
+    userId,
+  }: BlindTestOwner & { skillId: SafeId<"agentSkill"> },
+  recordAuditEvent: AuditRecorder,
+): Promise<void> => {
+  await shareLegalHoldFences({ tx, organizationIds: [organizationId] });
+  const deleted = await tx
+    .delete(skillBlindTests)
+    .where(
+      and(
+        eq(skillBlindTests.skillId, skillId),
+        eq(skillBlindTests.organizationId, organizationId),
+        eq(skillBlindTests.userId, userId),
+        not(skillBlindTestHeld),
+      ),
+    )
+    .returning({
+      id: skillBlindTests.id,
+      workspaceId: skillBlindTests.workspaceId,
+    });
+  if (deleted.length > 0) {
+    await recordAuditEvent(
+      tx,
+      deleted.map((test) => ({
+        action: AUDIT_ACTION.DELETE,
+        resourceType: AUDIT_RESOURCE_TYPE.SKILL_BLIND_TEST,
+        resourceId: test.id,
+        workspaceId: test.workspaceId,
+        metadata: { reason: "skill_deleted" },
+      })),
+    );
+  }
 };
 
 export const requireStep = <T>(value: T | null, step: BlindTestStep): T =>

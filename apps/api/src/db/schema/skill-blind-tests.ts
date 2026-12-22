@@ -49,10 +49,13 @@ export const skillBlindTests = p.pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     workspaceId: safeWorkspaceId("workspace_id").notNull(),
-    /** Null once the skill is deleted; the test then only waits to expire. */
+    /** Null once the skill is deleted: the next sweep then removes the test,
+     *  unless a legal hold keeps it. */
     skillId: safeUuid<"agentSkill">("skill_id").references(
       () => agentSkills.id,
-      { onDelete: "set null" },
+      {
+        onDelete: "set null",
+      },
     ),
     /** The skill as it was tested; a changed skill is not run further. */
     skillContentHash: p.varchar("skill_content_hash", { length: 64 }).notNull(),
@@ -77,7 +80,15 @@ export const skillBlindTests = p.pgTable(
     modelRef: p.text("model_ref"),
     /** Usage units the author agreed to before anything ran. */
     confirmedUnits: p.integer("confirmed_units").notNull(),
-    /** Tokens set aside for the calls made so far, against the test's ceiling. */
+    /**
+     * The worker run that holds the test, from its claim to its last write. A
+     * stopped test keeps its holder until the call it was in is over.
+     */
+    runToken: p.uuid("run_token"),
+    /**
+     * Tokens counted against the test's ceiling: what each finished call used,
+     * and what was set aside for one that reported nothing.
+     */
     reservedTokens: p.integer("reserved_tokens").notNull().default(0),
     /** The documents the skill works from. */
     packetCiphertext: bytea("packet_ciphertext").notNull(),
@@ -126,6 +137,10 @@ export const skillBlindTests = p.pgTable(
       .index("skill_blind_tests_skill_idx")
       .on(table.skillId, table.userId, table.id)
       .where(sql`skill_id IS NOT NULL`),
+    p
+      .index("skill_blind_tests_skill_deleted_idx")
+      .on(table.id)
+      .where(sql`skill_id IS NULL`),
     p
       .index("skill_blind_tests_org_user_idx")
       .on(table.organizationId, table.userId, table.id),

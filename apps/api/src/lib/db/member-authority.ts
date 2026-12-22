@@ -1,16 +1,14 @@
 import { Result, TaggedError } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
+import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import type { PermissionInput } from "@stll/permissions";
 
 import { member } from "@/api/db/auth-schema";
 import { workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { admitsWorkspaceStatus } from "@/api/lib/auth/accessible-workspace";
-import type {
-  AccessibleWorkspace,
-  WorkspaceStatusAccess,
-} from "@/api/lib/auth/accessible-workspace";
+import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import { accountAllowsAccess } from "@/api/lib/db/account-access-predicate";
 import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
@@ -81,11 +79,15 @@ type CurrentWorkspaceMemberPermissionOptions = WorkspaceMemberLookup & {
   permissions: PermissionInput;
 };
 
-/** Hold the member's access and recheck the authority an action needs now. */
-const hasCurrentWorkspaceMemberPermission = async (
-  { db, permissions, ...lookup }: CurrentWorkspaceMemberPermissionOptions,
-  admitted: WorkspaceStatusAccess,
-): Promise<boolean> => {
+/**
+ * Recheck the authority a deferred member action needs now. Archived and
+ * deleting matters cannot receive new model work or output publications.
+ */
+export const hasCurrentActiveWorkspaceMemberPermission = async ({
+  db,
+  permissions,
+  ...lookup
+}: CurrentWorkspaceMemberPermissionOptions): Promise<boolean> => {
   const held = await holdMemberAccessOnTx(db, {
     organizationId: lookup.organizationId,
     userId: lookup.userId,
@@ -112,26 +114,66 @@ const hasCurrentWorkspaceMemberPermission = async (
   const authority = await resolveWorkspaceMemberAuthority(lookup, db);
   return (
     authority !== null &&
-    admitsWorkspaceStatus(workspace?.status, admitted) &&
+    workspaceAcceptsWrites(workspace?.status) &&
     isMemberRole(authority.role) &&
     hasCurrentMemberPermission(authority.role, permissions)
   );
 };
 
 /**
- * Recheck the authority a deferred member action needs now. Archived and
- * deleting matters cannot receive new model work or output publications.
+ * The same recheck for work that only reads matters, archived or not: those of
+ * the matters the person may read now with `permissions`, in as many
+ * statements for many matters as for one.
  */
-export const hasCurrentActiveWorkspaceMemberPermission = async (
-  options: CurrentWorkspaceMemberPermissionOptions,
-): Promise<boolean> =>
-  await hasCurrentWorkspaceMemberPermission(options, "active");
-
-/** The same recheck for work that only reads the matter, archived or not. */
-export const hasCurrentReadableWorkspaceMemberPermission = async (
-  options: CurrentWorkspaceMemberPermissionOptions,
-): Promise<boolean> =>
-  await hasCurrentWorkspaceMemberPermission(options, "active-or-archived");
+export const readableMattersOfMember = async ({
+  db,
+  organizationId,
+  permissions,
+  userId,
+  workspaceIds,
+}: Omit<CurrentWorkspaceMemberPermissionOptions, "workspaceId"> & {
+  workspaceIds: readonly SafeId<"workspace">[];
+}): Promise<ReadonlySet<SafeId<"workspace">>> => {
+  const held = await holdMemberAccessOnTx(db, {
+    organizationId,
+    userId,
+    workspaceIds,
+  });
+  if (held.type === "not-member" || held.workspaceIds.length === 0) {
+    return new Set();
+  }
+  const rows = await db
+    .select({
+      id: workspaces.id,
+      role: member.role,
+      status: workspaces.status,
+    })
+    .from(member)
+    .innerJoin(
+      workspaces,
+      and(
+        inArray(workspaces.id, [...held.workspaceIds]),
+        eq(workspaces.organizationId, member.organizationId),
+      ),
+    )
+    .where(
+      and(
+        eq(member.userId, userId),
+        eq(member.organizationId, organizationId),
+        accountAllowsAccess(member),
+      ),
+    );
+  return new Set(
+    rows
+      .filter(
+        ({ role, status }) =>
+          admitsWorkspaceStatus(status, "active-or-archived") &&
+          isMemberRole(role) &&
+          hasCurrentMemberPermission(role, permissions),
+      )
+      .map(({ id }) => id),
+  );
+};
 
 class CurrentWorkspaceMemberPermissionError extends TaggedError(
   "CurrentWorkspaceMemberPermissionError",

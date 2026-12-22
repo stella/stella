@@ -15,6 +15,7 @@ CREATE TABLE "skill_blind_tests" (
   "prompt_version" integer NOT NULL,
   "model_ref" text,
   "confirmed_units" integer NOT NULL,
+  "run_token" uuid,
   "reserved_tokens" integer DEFAULT 0 NOT NULL,
   "packet_ciphertext" bytea NOT NULL,
   "packet_iv" bytea NOT NULL,
@@ -47,6 +48,7 @@ CREATE TABLE "skill_blind_tests" (
 CREATE UNIQUE INDEX "skill_blind_tests_active_uidx" ON "skill_blind_tests" ("organization_id") WHERE status IN ('queued', 'running');--> statement-breakpoint
 CREATE INDEX "skill_blind_tests_active_created_idx" ON "skill_blind_tests" ("created_at", "id") WHERE status IN ('queued', 'running');--> statement-breakpoint
 CREATE INDEX "skill_blind_tests_skill_idx" ON "skill_blind_tests" ("skill_id", "user_id", "id") WHERE skill_id IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "skill_blind_tests_skill_deleted_idx" ON "skill_blind_tests" ("id") WHERE skill_id IS NULL;--> statement-breakpoint
 CREATE INDEX "skill_blind_tests_org_user_idx" ON "skill_blind_tests" ("organization_id", "user_id", "id");--> statement-breakpoint
 CREATE INDEX "skill_blind_tests_user_idx" ON "skill_blind_tests" ("user_id");--> statement-breakpoint
 CREATE INDEX "skill_blind_tests_workspace_idx" ON "skill_blind_tests" ("workspace_id", "organization_id");--> statement-breakpoint

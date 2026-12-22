@@ -109,12 +109,15 @@ export const SKILL_BLIND_TEST_CAUSES = [
   "opened_not_applied",
   "fact_not_in_documents",
   "undecided",
+  /** The search for the causes failed; the comparison stands without it. */
+  "not_examined",
 ] as const;
 export type SkillBlindTestCause = (typeof SKILL_BLIND_TEST_CAUSES)[number];
 
 /** What the author says about a verdict; the original stays beside it. */
 export const SKILL_BLIND_TEST_DECISIONS = [
   "found",
+  "missed",
   "outcome_wrong",
   "only_this_case",
 ] as const;

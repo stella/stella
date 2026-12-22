@@ -4,7 +4,7 @@ import type { SkillBlindTestStatus } from "@stll/api-contract/skill-blind-test";
 import { DAY_IN_MS } from "@stll/time";
 
 import { organization, user } from "@/api/db/auth-schema";
-import { skillBlindTests, workspaces } from "@/api/db/schema";
+import { agentSkills, skillBlindTests, workspaces } from "@/api/db/schema";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { reconcileSkillBlindTests } from "@/api/lib/scheduler/tasks/skill-blind-test-reconcile";
@@ -30,6 +30,7 @@ const SEALED = Buffer.alloc(64);
 
 type MeasuredMatter = {
   organizationId: SafeId<"organization">;
+  skillId: SafeId<"agentSkill">;
   workspaceId: SafeId<"workspace">;
 };
 
@@ -45,6 +46,7 @@ const seedMatters = async (db: GatedTestDb): Promise<MeasuredMatter[]> => {
     .onConflictDoNothing();
   const matters = Array.from({ length: ORGANIZATIONS }, () => ({
     organizationId: mintAuthProviderId<"organization">(),
+    skillId: createSafeId<"agentSkill">(),
     workspaceId: createSafeId<"workspace">(),
   }));
   await db.insert(organization).values(
@@ -61,6 +63,22 @@ const seedMatters = async (db: GatedTestDb): Promise<MeasuredMatter[]> => {
       organizationId,
       name: "Skill blind test measurement",
       reference: workspaceId,
+    })),
+  );
+  // A test without its skill is removed, so the ones that stay have one.
+  await db.insert(agentSkills).values(
+    matters.map(({ organizationId, skillId }) => ({
+      id: skillId,
+      organizationId,
+      userId: USER_ID,
+      name: "Skill blind test measurement",
+      slug: "skill-blind-test-measurement",
+      description: "Skill blind test measurement",
+      scope: "private" as const,
+      origin: "authored" as const,
+      metadata: {},
+      contentHash: "0".repeat(64),
+      body: "Skill blind test measurement",
     })),
   );
   return matters;
@@ -91,7 +109,6 @@ const insertTests = async (
         id: createSafeId<"skillBlindTest">(),
         ...matter,
         userId: USER_ID,
-        skillId: null,
         skillContentHash: "0".repeat(64),
         status,
         contaminations: [],

@@ -93,11 +93,27 @@ const sharedText = (reference: string, other: string): SharedText => {
   };
 };
 
+/** A text as one comparable value, whatever its case, spacing or marks. */
+const normalizedText = (text: string): string => {
+  const words = wordsOf(text)
+    .map((word) => word.text)
+    .join(" ");
+  return words === "" ? text.trim() : words;
+};
+
 /** Why a document of the packet gives the outcome away, or null. */
 export const outcomeOverlap = (
   outcome: string,
   document: string,
 ): "near_duplicate" | "shared_passage" | null => {
+  // A text too short for the comparisons below can still be the same text.
+  const normalizedOutcome = normalizedText(outcome);
+  if (
+    normalizedOutcome !== "" &&
+    normalizedOutcome === normalizedText(document)
+  ) {
+    return "near_duplicate";
+  }
   const outcomeSignature = minHashSignature(outcome, COMPARISON_SEEDS);
   const signature = minHashSignature(document, COMPARISON_SEEDS);
   if (

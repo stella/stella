@@ -1,6 +1,5 @@
-import { Result } from "better-result";
-import { and, eq, or, sql } from "drizzle-orm";
-import type { PgColumn } from "drizzle-orm/pg-core";
+import { panic, Result } from "better-result";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 
 import type { SkillBlindTestRefusal } from "@stll/api-contract/skill-blind-test";
 import type { PermissionInput } from "@stll/permissions";
@@ -21,10 +20,13 @@ import { isSkillText } from "@/api/lib/agent-skills/file-changes";
 import { readSkillSnapshot } from "@/api/lib/agent-skills/skill-snapshot";
 import { admitsWorkspaceStatus } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
-import { hasCurrentReadableWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
+import { readableMattersOfMember } from "@/api/lib/db/member-authority";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { FrozenSkill } from "@/api/lib/skill-blind-tests/contract";
-import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
+import {
+  matterHeld,
+  shareLegalHoldFences,
+} from "@/api/lib/workspaces/legal-holds/holds";
 
 /**
  * Whether a matter and a skill may be used for a blind test. Asked when a
@@ -47,55 +49,95 @@ export type BlindTestMatter = {
  * Named on the matter, not only allowed in by a role: an administrator who can
  * open every matter does not work on every matter.
  */
-export const isNamedMatterMember = ({
-  userId,
-  workspaceId,
-}: {
-  userId: SafeId<"user">;
-  workspaceId: SafeId<"workspace"> | PgColumn;
-}) =>
-  sql<boolean>`EXISTS (SELECT 1 FROM ${workspaceMembers} WHERE ${workspaceMembers.workspaceId} = ${workspaceId} AND ${workspaceMembers.userId} = ${userId})`;
+const isNamedMatterMember = (userId: SafeId<"user">) =>
+  sql<boolean>`EXISTS (SELECT 1 FROM ${workspaceMembers} WHERE ${workspaceMembers.workspaceId} = ${workspaces.id} AND ${workspaceMembers.userId} = ${userId})`;
 
-export const matterRefusal = async (
+export type MatterRefusals = ReadonlyMap<
+  SafeId<"workspace">,
+  SkillBlindTestRefusal | null
+>;
+
+/**
+ * Why each of the matters may not be used, null for one that may. The one rule
+ * for a test's list, its page and its runs.
+ */
+export const matterRefusals = async (
   tx: Transaction,
-  matter: BlindTestMatter,
-): Promise<SkillBlindTestRefusal | null> => {
-  const row = (
-    await tx
-      .select({
-        named: isNamedMatterMember(matter),
-        status: workspaces.status,
-      })
-      .from(workspaces)
-      .where(
-        and(
-          eq(workspaces.id, matter.workspaceId),
-          eq(workspaces.organizationId, matter.organizationId),
-        ),
-      )
-      .limit(1)
-  ).at(0);
-  if (row === undefined || !row.named) {
-    return "not_matter_member";
+  {
+    organizationId,
+    userId,
+    workspaceIds,
+  }: Omit<BlindTestMatter, "workspaceId"> & {
+    workspaceIds: readonly SafeId<"workspace">[];
+  },
+): Promise<MatterRefusals> => {
+  const requested = [...new Set(workspaceIds)];
+  if (requested.length === 0) {
+    return new Map();
   }
-  // A test is run on how a matter ended, so an archived one is as good.
-  if (!admitsWorkspaceStatus(row.status, "active-or-archived")) {
-    return "matter_deleting";
-  }
-  const permitted = await hasCurrentReadableWorkspaceMemberPermission({
+  const readable = await readableMattersOfMember({
     db: tx,
-    ...matter,
+    organizationId,
+    userId,
+    workspaceIds: requested,
     permissions: BLIND_TEST_PERMISSIONS,
   });
-  if (!permitted) {
-    return "not_matter_member";
-  }
-  const hold = await requireNoHold({
-    tx,
-    organizationId: matter.organizationId,
-    target: { type: "matter", workspaceId: matter.workspaceId },
+  // A hold placed from here on waits for `tx`.
+  await shareLegalHoldFences({ tx, organizationIds: [organizationId] });
+  const rows = await tx
+    .select({
+      held: matterHeld,
+      id: workspaces.id,
+      named: isNamedMatterMember(userId),
+      status: workspaces.status,
+    })
+    .from(workspaces)
+    .where(
+      and(
+        inArray(workspaces.id, requested),
+        eq(workspaces.organizationId, organizationId),
+      ),
+    );
+  const matters = new Map(rows.map((row) => [row.id, row]));
+  const refusalOf = (id: SafeId<"workspace">): SkillBlindTestRefusal | null => {
+    const matter = matters.get(id);
+    if (matter === undefined || !matter.named) {
+      return "not_matter_member";
+    }
+    // A test is run on how a matter ended, so an archived one is as good.
+    if (!admitsWorkspaceStatus(matter.status, "active-or-archived")) {
+      return "matter_deleting";
+    }
+    if (!readable.has(id)) {
+      return "not_matter_member";
+    }
+    return matter.held ? "legal_hold" : null;
+  };
+  return new Map(requested.map((id) => [id, refusalOf(id)]));
+};
+
+/** The answer for a matter that was asked about. */
+export const requireRefusal = (
+  refusals: MatterRefusals,
+  workspaceId: SafeId<"workspace">,
+): SkillBlindTestRefusal | null => {
+  const refusal = refusals.get(workspaceId);
+  return refusal === undefined
+    ? panic("The matter was not asked about")
+    : refusal;
+};
+
+/** The rule for one matter. */
+export const matterRefusal = async (
+  tx: Transaction,
+  { organizationId, userId, workspaceId }: BlindTestMatter,
+): Promise<SkillBlindTestRefusal | null> => {
+  const refusals = await matterRefusals(tx, {
+    organizationId,
+    userId,
+    workspaceIds: [workspaceId],
   });
-  return Result.isError(hold) ? "legal_hold" : null;
+  return requireRefusal(refusals, workspaceId);
 };
 
 export type BlindTestSkill =

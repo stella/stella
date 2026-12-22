@@ -61,7 +61,10 @@ const documentName = ({
 }: {
   entityId: string;
   name: string;
-}) => ({ entityId, name });
+}) => ({
+  entityId,
+  name,
+});
 
 /**
  * A test as its author sees it. The answers and the comparison appear only
@@ -109,7 +112,7 @@ export const readBlindTestDetail = async (
       skillPassage: outcome.skillPassage,
       points,
       results:
-        comparison === null
+        comparison === null || state.status !== "completed"
           ? null
           : {
               ...comparison,

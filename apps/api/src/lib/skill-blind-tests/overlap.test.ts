@@ -16,6 +16,20 @@ describe("documents that give the outcome away", () => {
     );
   });
 
+  test.each([1, 2, 11, 12, 40])(
+    "the same text of %d words is refused, however it is set",
+    (count) => {
+      const short = words("zaloba", count);
+      expect(outcomeOverlap(`${short}.`, short.toUpperCase())).toBe(
+        "near_duplicate",
+      );
+    },
+  );
+
+  test("a short text of its own stays usable", () => {
+    expect(outcomeOverlap("Zaloba se zamita.", "Zaloba podana.")).toBeNull();
+  });
+
   test("a bundle that holds the outcome among much else is refused", () => {
     expect(
       outcomeOverlap(OUTCOME, `${words("priloha", 6000)} ${OUTCOME}`),

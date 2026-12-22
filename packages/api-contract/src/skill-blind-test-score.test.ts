@@ -93,6 +93,15 @@ const STANDINGS: [
     },
   ],
   [
+    "missed",
+    {
+      found: "not_found",
+      different: "not_found",
+      missed: "not_found",
+      undecided: "not_found",
+    },
+  ],
+  [
     "outcome_wrong",
     {
       found: "not_found",
@@ -131,6 +140,22 @@ describe("how a point stands", () => {
     ]);
   });
 
+  test("every verdict can be turned both ways", () => {
+    for (const withSkill of SKILL_BLIND_TEST_VERDICTS) {
+      const given = pointResult(
+        { withSkill, withoutSkill: "missed", cause: null },
+        0,
+      );
+      const reached = new Set(
+        SKILL_BLIND_TEST_DECISIONS.map((view) =>
+          blindTestStanding(given, view),
+        ),
+      );
+      expect(reached).toContain("found");
+      expect(reached).toContain("not_found");
+    }
+  });
+
   test("a point the documents lack counts only once the answer has it", () => {
     const absent = pointResult(
       {
@@ -141,7 +166,10 @@ describe("how a point stands", () => {
       0,
     );
     expect(blindTestStanding(absent, "found")).toBe("found");
-    for (const other of [null, "outcome_wrong", "only_this_case"] as const) {
+    for (const other of [
+      null,
+      ...SKILL_BLIND_TEST_DECISIONS.filter((view) => view !== "found"),
+    ]) {
       expect(blindTestStanding(absent, other)).toBe("not_counted");
     }
   });
@@ -160,6 +188,14 @@ describe("the score of a blind test", () => {
       withoutSkill: 4,
     });
     expect(blindTestScore(four, { p1: "outcome_wrong" })).toEqual({
+      total: 4,
+      withSkill: 2,
+      withoutSkill: 4,
+    });
+  });
+
+  test("a found point the answer lacks turns 3 of 4 into 2 of 4", () => {
+    expect(blindTestScore(four, { p1: "missed" })).toEqual({
       total: 4,
       withSkill: 2,
       withoutSkill: 4,

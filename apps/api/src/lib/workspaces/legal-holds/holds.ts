@@ -379,6 +379,12 @@ export const pdfSigningSessionHeld = retainedByActiveHold(
  */
 export const skillBlindTestHeld = retainedByActiveHold(skillBlindTestRetained);
 
+/** Whether an active legal hold is on the `workspaces` row in scope, itself or
+ *  through a document in it. */
+export const matterHeld = retainedByActiveHold(
+  sql`${legalHolds.organizationId} = ${workspaces.organizationId} AND ${holdIsOnMatter(sql`ARRAY[${workspaces.id}]::uuid[]`)}`,
+);
+
 /**
  * One kind of record that names every matter its content draws on, so it can
  * hold data of a matter other than the one being deleted.

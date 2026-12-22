@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/scheduler/tasks/skill-blind-test-retention.ts",
+  "delta": 1,
+  "reason": "The hourly sweep deletes in bounded batches, each committed before the next under its organizations' hold fences; a fixed number of rounds caps the loop."
+}

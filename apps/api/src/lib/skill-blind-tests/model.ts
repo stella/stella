@@ -1,3 +1,4 @@
+import type { ChatMiddleware } from "@tanstack/ai";
 import { Result } from "better-result";
 import type * as v from "valibot";
 
@@ -6,10 +7,7 @@ import type {
   SkillBlindTestPoint,
 } from "@stll/api-contract/skill-blind-test";
 
-import {
-  runSubagent,
-  SUBAGENT_STEP_ALLOWANCE,
-} from "@/api/handlers/chat/subagent-runner";
+import { runSubagent } from "@/api/handlers/chat/subagent-runner";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
@@ -27,6 +25,7 @@ import {
   settleCauses,
   settleMatching,
   settlePoints,
+  withoutCauses,
 } from "@/api/lib/skill-blind-tests/comparison";
 import type {
   SkillFileText,
@@ -61,12 +60,17 @@ import { frozenSkillTools } from "@/api/lib/skill-blind-tests/skill-answer-tools
 import type { SkillReads } from "@/api/lib/skill-blind-tests/skill-answer-tools";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
 import type { resolveTanStackTextModel } from "@/api/lib/tanstack-ai-generate";
+import { formatModelRef } from "@/api/lib/tanstack-ai-models";
 
 const SERVICE_TIER = "standard" as const;
 const CALL_TIMEOUT_MS = 180_000;
 const FEATURE = "skill-blind-test";
 const ANSWER_FAILED = failureSink({
   event: "skillblindtest.answer_failed",
+  expected: [],
+});
+const MODEL_UNAVAILABLE = failureSink({
+  event: "skillblindtest.model_unavailable",
   expected: [],
 });
 
@@ -76,27 +80,113 @@ export type BlindTestModelDeps = {
   admission: ModelDispatchAdmission;
   orgAIConfig: OrgAIConfig | null;
   managedAIResidency: ManagedAIResidency;
-  /** Sets tokens aside against the test's ceiling; false when none are left. */
-  reserveTokens: (tokens: number) => boolean;
   /**
-   * Asked before every model call and before every file handed to one: the
-   * author may have stopped the test or lost the matter since the last.
+   * Stores what the next call may take against the test's ceiling, before the
+   * call: a worker that dies in it has still counted it. An error is why the
+   * call must not be made, the author's stop and a lost matter included.
    */
+  reserveTokens: (tokens: number) => Promise<Result<void, BlindStepEnd>>;
+  /** Puts what a call used in the place of what was set aside for it. */
+  settleTokens: (call: { reserved: number; used: number }) => Promise<void>;
+  /** Asked before every file handed to a run. */
   mayContinue: () => Promise<Result<void, BlindStepEnd>>;
   resolveTextModel: typeof resolveTanStackTextModel;
 };
 
-const reserveCall = async (
+/** Counts the calls of one step against the test's ceiling, one by one. */
+const callBudget = (
   deps: BlindTestModelDeps,
-  { chars, outputTokens }: { chars: number; outputTokens: number },
-): Promise<Result<void, BlindStepEnd>> => {
-  const allowed = await deps.mayContinue();
-  if (Result.isError(allowed)) {
-    return allowed;
+  tokensOfNextCall: () => number,
+) => {
+  let reserved: number | null = null;
+  return {
+    /** Whether a call was set aside for and has reported no use yet. */
+    isReserved: () => reserved !== null,
+    reserve: async (): Promise<Result<void, BlindStepEnd>> => {
+      const tokens = tokensOfNextCall();
+      const result = await deps.reserveTokens(tokens);
+      if (Result.isOk(result)) {
+        reserved = tokens;
+      }
+      return result;
+    },
+    /** A call that reports nothing keeps what was set aside for it. */
+    settle: async (used: number): Promise<void> => {
+      if (reserved === null || used <= 0) {
+        return;
+      }
+      const call = { reserved, used };
+      reserved = null;
+      await deps.settleTokens(call);
+    },
+  };
+};
+
+/** `provider/model` as the model selection that asks for it by name. */
+const selectionOf = (modelRef: string): string =>
+  modelRef.replace("/", () => "::");
+
+export type AnswerModel = {
+  modelRef: string;
+  /** The selection to ask for; absent where only the task leads to it. */
+  modelId: string | undefined;
+};
+
+/**
+ * The model the answers come from. Two answers are compared only when one
+ * model gave both, so a test that has its first answer keeps `answeredWith`
+ * while it can still be reached, whatever the settings say now. Otherwise the
+ * test takes the model of the settings, and its first answer is made again.
+ */
+export const settleAnswerModel = async (
+  answeredWith: string | null,
+  deps: BlindTestModelDeps,
+): Promise<Result<AnswerModel, BlindStepEnd>> => {
+  const refOf = async (modelId?: string) =>
+    await Result.tryPromise({
+      try: async () =>
+        formatModelRef(
+          await deps.resolveTextModel({
+            userId: deps.admission.userId,
+            dataClass: "customer",
+            managedAIResidency: deps.managedAIResidency,
+            organizationId: deps.actor.organizationId,
+            admission: deps.admission,
+            orgAIConfig: deps.orgAIConfig,
+            task: BLIND_TEST_MODEL_TASK,
+            ...(modelId === undefined ? {} : { modelId }),
+          }),
+        ),
+      catch: (cause) => cause,
+    });
+  const byName = async (modelRef: string): Promise<AnswerModel | null> => {
+    const modelId = selectionOf(modelRef);
+    const reached = await refOf(modelId);
+    return Result.isOk(reached) && reached.value === modelRef
+      ? { modelRef, modelId }
+      : null;
+  };
+  if (answeredWith !== null) {
+    const kept = await byName(answeredWith);
+    if (kept !== null) {
+      return Result.ok(kept);
+    }
   }
-  return deps.reserveTokens(tokensForChars(chars) + outputTokens)
-    ? Result.ok()
-    : Result.err("token_limit");
+  const current = await refOf();
+  if (Result.isError(current)) {
+    observeFailure(current.error, {
+      sink: MODEL_UNAVAILABLE,
+      ctx: { runId: deps.actor.runId, workspaceId: deps.actor.workspaceId },
+    });
+    return Result.err("ai_unavailable");
+  }
+  // Asked for by name from the first answer on, so both are asked for alike.
+  return Result.ok(
+    (await byName(current.value)) ?? {
+      modelRef: current.value,
+      modelId: undefined,
+    },
+  );
 };
 
 /**
@@ -105,19 +195,54 @@ const reserveCall = async (
  */
 export const answerBlind = async (
   { documents, skill }: BlindInput,
+  { modelId }: AnswerModel,
   deps: BlindTestModelDeps,
 ): Promise<Result<StoredAnswer, BlindStepEnd>> => {
   const system = answerSystemPrompt(skill);
   const packet = documentsText(documents);
   const baseChars = system.length + packet.length;
-  const first = await reserveCall(deps, {
-    chars: baseChars,
-    outputTokens: ANSWER_OUTPUT_TOKENS,
-  });
+  const maxSteps = skill === null ? 1 : SKILL_ANSWER_MAX_STEPS;
+  const reads: SkillReads = { opened: new Set(), servedChars: 0, end: null };
+  const budget = callBudget(
+    deps,
+    () => tokensForChars(baseChars + reads.servedChars) + ANSWER_OUTPUT_TOKENS,
+  );
+  const first = await budget.reserve();
   if (Result.isError(first)) {
     return first;
   }
-  const reads: SkillReads = { opened: new Set(), servedChars: 0, end: null };
+  const accounting: ChatMiddleware = {
+    name: "skill-blind-test-tokens",
+    onUsage: async (_ctx, { totalTokens }) => {
+      await budget.settle(totalTokens);
+    },
+    onShouldContinue: async (
+      _ctx,
+      { iterationCount, lastTurnToolCallCount },
+    ) => {
+      if (
+        reads.end !== null ||
+        lastTurnToolCallCount === 0 ||
+        iterationCount >= maxSteps
+      ) {
+        return undefined;
+      }
+      const next = await budget.reserve();
+      reads.end = Result.isError(next) ? next.error : null;
+      return Result.isOk(next);
+    },
+    // A call sent again after the provider billed the first is a call more.
+    onConfig: async ({ abort, phase }) => {
+      if (phase !== "beforeModel" || budget.isReserved()) {
+        return;
+      }
+      const again = await budget.reserve();
+      if (Result.isError(again)) {
+        reads.end = again.error;
+        abort("The blind test may not make another model call");
+      }
+    },
+  };
   const run = await Result.tryPromise({
     try: async () =>
       await runSubagent(
@@ -148,20 +273,11 @@ export const answerBlind = async (
                   mayContinue: deps.mayContinue,
                   reads,
                 }),
-          maxSteps: skill === null ? 1 : SKILL_ANSWER_MAX_STEPS,
+          maxSteps,
+          modelId,
+          outputTokenBudget: ANSWER_OUTPUT_TOKENS,
+          middleware: [accounting],
           stopRequested: () => reads.end !== null,
-          nextStepAllowance: () => {
-            if (
-              deps.reserveTokens(
-                tokensForChars(baseChars + reads.servedChars) +
-                  ANSWER_OUTPUT_TOKENS,
-              )
-            ) {
-              return SUBAGENT_STEP_ALLOWANCE.allowed;
-            }
-            reads.end = "token_limit";
-            return SUBAGENT_STEP_ALLOWANCE.usageExhausted;
-          },
           delegationDepth: 1,
           metering: {
             feature: FEATURE,
@@ -203,13 +319,15 @@ const generateStep = async <TSchema extends v.GenericSchema>(
   { content, outputSchema, system }: StructuredStep<TSchema>,
   deps: BlindTestModelDeps,
 ): Promise<Result<v.InferOutput<TSchema>, BlindStepEnd>> => {
-  const reserved = await reserveCall(deps, {
-    chars: system.length + content.length,
-    outputTokens: COMPARISON_OUTPUT_TOKENS,
-  });
-  if (Result.isError(reserved)) {
-    return Result.err(reserved.error);
-  }
+  let calls = 0;
+  let refusal: BlindStepEnd | null = null;
+  // A repair is given the refused output beside the first request.
+  const budget = callBudget(
+    deps,
+    () =>
+      tokensForChars(system.length + content.length) +
+      (calls + 1) * COMPARISON_OUTPUT_TOKENS,
+  );
   const { actor, admission } = deps;
   const analytics = createTanStackAIAnalyticsCallbacks({
     dataClass: "customer",
@@ -256,9 +374,28 @@ const generateStep = async <TSchema extends v.GenericSchema>(
         outputTokenBudget: COMPARISON_OUTPUT_TOKENS,
         outputSchema,
         resolveTextModel: deps.resolveTextModel,
+        beforeEachDispatch: async () => {
+          const reserved = await budget.reserve();
+          if (Result.isError(reserved)) {
+            refusal = reserved.error;
+          }
+          calls += 1;
+          return reserved;
+        },
+        middleware: [
+          {
+            name: "skill-blind-test-tokens",
+            onUsage: async (_ctx, { totalTokens }) => {
+              await budget.settle(totalTokens);
+            },
+          },
+        ],
       }),
     catch: (cause) => cause,
   });
+  if (refusal !== null) {
+    return Result.err(refusal);
+  }
   if (Result.isError(generated)) {
     analytics.captureError(generated.error);
     return Result.err("answer_failed");
@@ -298,26 +435,17 @@ const readSkill = ({ files }: FrozenSkill): SkillReading => {
   return { files: read, complete: read.length === files.length };
 };
 
-export type CompareAnswersArgs = {
-  documents: readonly string[];
+type MatchAnswersArgs = {
   outcome: string;
   points: readonly SkillBlindTestPoint[];
-  skill: FrozenSkill;
   skillAnswer: StoredAnswer;
   plainAnswer: StoredAnswer | null;
   random: () => number;
 };
 
-export const compareAnswers = async (
-  {
-    documents,
-    outcome,
-    plainAnswer,
-    points,
-    random,
-    skill,
-    skillAnswer,
-  }: CompareAnswersArgs,
+/** What each answer says on each point of the outcome. */
+export const matchAnswers = async (
+  { outcome, plainAnswer, points, random, skillAnswer }: MatchAnswersArgs,
   deps: BlindTestModelDeps,
 ): Promise<Result<SkillBlindTestComparison, BlindStepEnd>> => {
   const answers = labelAnswers(
@@ -332,15 +460,27 @@ export const compareAnswers = async (
     },
     deps,
   );
-  if (Result.isError(matched)) {
-    return Result.err(matched.error);
-  }
-  const comparison = settleMatching({
-    answers,
-    matching: matched.value,
-    outcome,
-    points,
-  });
+  return matched.map((matching) =>
+    settleMatching({ answers, matching, outcome, points }),
+  );
+};
+
+type ExplainMissesArgs = {
+  comparison: SkillBlindTestComparison;
+  documents: readonly string[];
+  skill: FrozenSkill;
+  skillAnswer: StoredAnswer;
+};
+
+/**
+ * Why the skill missed what it missed. The comparison stands on its own, so a
+ * failed search leaves the causes out and says so; only the end of the test
+ * itself is an error.
+ */
+export const explainMisses = async (
+  { comparison, documents, skill, skillAnswer }: ExplainMissesArgs,
+  deps: BlindTestModelDeps,
+): Promise<Result<SkillBlindTestComparison, BlindStepEnd>> => {
   const missed = pointsNeedingCause(comparison).map(({ point }) => point);
   if (missed.length === 0) {
     return Result.ok(comparison);
@@ -354,15 +494,18 @@ export const compareAnswers = async (
     },
     deps,
   );
-  return Result.isError(causes)
-    ? Result.err(causes.error)
-    : Result.ok(
-        settleCauses({
-          causes: causes.value,
-          comparison,
-          documents,
-          filesOpened: skillAnswer.filesOpened,
-          skill: reading,
-        }),
-      );
+  if (Result.isError(causes)) {
+    return causes.error === "answer_failed" || causes.error === "token_limit"
+      ? Result.ok(withoutCauses(comparison))
+      : Result.err(causes.error);
+  }
+  return Result.ok(
+    settleCauses({
+      causes: causes.value,
+      comparison,
+      documents,
+      filesOpened: skillAnswer.filesOpened,
+      skill: reading,
+    }),
+  );
 };

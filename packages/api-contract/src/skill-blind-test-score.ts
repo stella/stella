@@ -25,6 +25,12 @@ const DECIDED_STANDING = {
     missed: "found",
     undecided: "found",
   },
+  missed: {
+    found: "not_found",
+    different: "not_found",
+    missed: "not_found",
+    undecided: "not_found",
+  },
   // A wrong outcome turns the comparison round: the answer that agrees with it
   // is wrong, the one that does not is right. Where stella could not tell
   // whether the answer agrees, nothing is left to hold it against.

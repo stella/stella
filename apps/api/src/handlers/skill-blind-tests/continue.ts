@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 
 import type { SkillBlindTestRefusal } from "@stll/api-contract/skill-blind-test";
+import { Temporal } from "@stll/time";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { Transaction } from "@/api/db/types";
@@ -35,8 +36,15 @@ export const continueBlindTest = async (
 ): Promise<Result<ContinueOutcome, HandlerError | SafeDbError>> => {
   const moved = await safeDb(async (tx) => {
     const state = await readBlindTestState(tx, key);
-    if (state === null) {
+    // An expired test is gone for its author before the sweep deletes it.
+    if (
+      state === null ||
+      state.expiresAt.getTime() <= Temporal.Now.instant().epochMilliseconds
+    ) {
       return { type: "missing" } as const;
+    }
+    if (state.isHeldByRun) {
+      return { type: "finishing" } as const;
     }
     const { workspaceId } = state;
     const reason = await matterRefusal(tx, { ...key, workspaceId });
@@ -60,6 +68,15 @@ export const continueBlindTest = async (
       return Result.err(blindTestNotFoundError());
     case "refused":
       return Result.ok(value);
+    case "finishing":
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          code: "conflict",
+          message: "stella is still finishing the last answer of this test.",
+          hint: "It is kept. Run the test again in a few minutes.",
+        }),
+      );
     case "stale":
       return Result.err(
         new HandlerError({

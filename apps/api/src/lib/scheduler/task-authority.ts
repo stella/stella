@@ -271,7 +271,7 @@ export const SCHEDULER_TASK_AUTHORITY = {
   ),
   "skillBlindTests.sweepExpired": platform(
     "skill-blind-test-retention.ts",
-    "Deletes expired blind tests that no legal hold retains.",
+    "Deletes blind tests past their expiry or without their skill, unless a legal hold retains them.",
   ),
   "fileComparisons.sweepExpired": platform(
     "file-comparison-sweep.ts",

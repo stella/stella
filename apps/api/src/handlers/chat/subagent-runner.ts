@@ -1,5 +1,5 @@
 import { EventType, maxIterations } from "@tanstack/ai";
-import type { TokenUsage, UIMessage } from "@tanstack/ai";
+import type { ChatMiddleware, TokenUsage, UIMessage } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 
 import type { ModelTask, ReasoningEffort } from "@stll/ai-catalog";
@@ -38,6 +38,7 @@ import type { TanStackTextFinishReason } from "@/api/lib/chat/tanstack-chat-runt
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import {
   abortControllerFromSignal,
+  outputTokensWithinModelLimit,
   resolveRunModel,
   resolveTanStackTextModel,
   streamTanStackChatRun,
@@ -99,6 +100,14 @@ export type RunSubagentOptions = {
    * interleave with a parallel run's. Absent for a run nothing meters.
    */
   nextStepAllowance?: (() => SubagentStepAllowance) | undefined;
+  /**
+   * Output tokens one model step may take, bounded by the resolved model's own
+   * limit. Absent, each step may take what the model allows.
+   */
+  outputTokenBudget?: number | undefined;
+  /** The caller's own hooks around each model call, for a run it accounts for
+   *  itself. */
+  middleware?: ChatMiddleware[] | undefined;
   delegationDepth: number;
   metering: RunSubagentMetering;
   thirdPartyBoundary: ChatThirdPartyBoundary;
@@ -504,7 +513,10 @@ export const runSubagent = async (
     abortController,
     ...chatRequestOptions({
       caching,
-      maxOutputTokens: undefined,
+      maxOutputTokens:
+        options.outputTokenBudget === undefined
+          ? undefined
+          : outputTokensWithinModelLimit(model, options.outputTokenBudget),
       model,
       modelTools,
       serviceTier: options.metering.serviceTier,
@@ -512,6 +524,9 @@ export const runSubagent = async (
       temperature: getTemperatureForTask(options.task),
     }),
     analytics,
+    ...(options.middleware === undefined
+      ? {}
+      : { middleware: options.middleware }),
     context: { delegationDepth: options.delegationDepth },
   });
 

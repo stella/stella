@@ -43,11 +43,9 @@ import {
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
-import { BLIND_TEST_TOKEN_CEILING } from "@/api/lib/skill-blind-tests/contract";
 import type {
   BlindStepEnd,
   FrozenSkill,
-  StoredAnswer,
 } from "@/api/lib/skill-blind-tests/contract";
 import {
   loadBlindTestSkill,
@@ -55,8 +53,10 @@ import {
 } from "@/api/lib/skill-blind-tests/eligibility";
 import {
   answerBlind,
-  compareAnswers,
+  explainMisses,
   listOutcomePoints,
+  matchAnswers,
+  settleAnswerModel,
 } from "@/api/lib/skill-blind-tests/model";
 import type { BlindTestModelDeps } from "@/api/lib/skill-blind-tests/model";
 import {
@@ -66,13 +66,17 @@ import {
   offerBlindTestPoints,
   readBlindTestState,
   readBlindTestStep,
+  releaseBlindTest,
   requireStep,
-  saveBlindTestAnswer,
-  saveReservedTokens,
+  reserveBlindTestTokens,
+  savePaidStep,
+  settleBlindTestTokens,
 } from "@/api/lib/skill-blind-tests/store";
 import type {
   BlindTestState,
   BlindTestStep,
+  HeldBlindTestKey,
+  PaidStep,
   StepValue,
 } from "@/api/lib/skill-blind-tests/store";
 import { resolveTanStackTextModel } from "@/api/lib/tanstack-ai-generate";
@@ -97,6 +101,10 @@ const CONFIG_FAILED_SINK = failureSink({
 
 const SKILL_READ_FAILED_SINK = failureSink({
   event: "skill_blind_test.skill_read_failed",
+  expected: [],
+});
+const SETTLE_FAILED_SINK = failureSink({
+  event: "skill_blind_test.settle_failed",
   expected: [],
 });
 const STEP_FAILED_SINK = failureSink({
@@ -184,23 +192,25 @@ const readBlindDocuments = async (actor: RunActor) =>
   );
 
 /** Stored even when the author stopped the test: it was paid for. */
-const saveAnswer = async (
+const savePaid = async (
   actor: RunActor,
-  step: "skillAnswer" | "plainAnswer",
-  answer: StoredAnswer,
+  held: HeldBlindTestKey,
+  paid: PaidStep,
 ): Promise<Result<void, BlindStepEnd>> =>
   await actor.writeDb(async (tx) => {
     const refusal = await matterRefusal(tx, keyOf(actor));
     if (refusal !== null) {
       return Result.err(refusal);
     }
-    await saveBlindTestAnswer(tx, keyOf(actor), { answer, step });
-    return Result.ok();
+    return (await savePaidStep(tx, held, paid))
+      ? Result.ok()
+      : Result.err("stopped");
   });
 
 type StepArgs = {
   actor: RunActor;
   deps: BlindTestModelDeps;
+  held: HeldBlindTestKey;
   state: BlindTestState;
   random: () => number;
 };
@@ -227,40 +237,69 @@ const proposePoints = async ({
     return Result.ok();
   });
 
-/** Both answers from the packet, then their comparison with the outcome. */
-const answerAndCompare = async ({
-  actor,
-  deps,
-  random,
-  state,
-}: StepArgs): Promise<Result<void, BlindStepEnd>> =>
+/** The answers the test still lacks, both from one model. */
+const answerFromPacket = async (
+  { documents, skill }: { documents: string[]; skill: FrozenSkill },
+  { actor, deps, held, state }: StepArgs,
+): Promise<Result<void, BlindStepEnd>> =>
   await Result.gen(async function* () {
+    if (state.hasSkillAnswer && state.hasPlainAnswer) {
+      return Result.ok();
+    }
+    const answeredWith = state.hasSkillAnswer ? state.modelRef : null;
+    const model = yield* Result.await(settleAnswerModel(answeredWith, deps));
+    if (model.modelRef !== answeredWith) {
+      const value = yield* Result.await(
+        answerBlind({ documents, skill }, model, deps),
+      );
+      yield* Result.await(
+        savePaid(actor, held, {
+          step: "skillAnswer",
+          value,
+          modelRef: model.modelRef,
+        }),
+      );
+    }
+    const value = yield* Result.await(
+      answerBlind({ documents, skill: null }, model, deps),
+    );
+    yield* Result.await(savePaid(actor, held, { step: "plainAnswer", value }));
+    return Result.ok();
+  });
+
+/** Both answers from the packet, then their comparison with the outcome. */
+const answerAndCompare = async (
+  step: StepArgs,
+): Promise<Result<void, BlindStepEnd>> =>
+  await Result.gen(async function* () {
+    const { actor, deps, held, random, state } = step;
     const skill = yield* Result.await(freezeSkill(actor, state));
     const documents = yield* Result.await(readBlindDocuments(actor));
-    if (!state.hasSkillAnswer) {
-      const answer = yield* Result.await(
-        answerBlind({ documents, skill }, deps),
+    yield* Result.await(answerFromPacket({ documents, skill }, step));
+    const skillAnswer = yield* Result.await(readStep(actor, "skillAnswer"));
+    if (!state.hasComparison) {
+      const outcome = yield* Result.await(readStep(actor, "outcome"));
+      const value = yield* Result.await(
+        matchAnswers(
+          {
+            outcome: outcome.text,
+            points: yield* Result.await(readStep(actor, "points")),
+            skillAnswer,
+            plainAnswer: yield* Result.await(readStep(actor, "plainAnswer")),
+            random,
+          },
+          deps,
+        ),
       );
-      yield* Result.await(saveAnswer(actor, "skillAnswer", answer));
+      yield* Result.await(savePaid(actor, held, { step: "comparison", value }));
     }
-    // A step of its own: a test compares one answer as well as two.
-    if (!state.hasPlainAnswer) {
-      const answer = yield* Result.await(
-        answerBlind({ documents, skill: null }, deps),
-      );
-      yield* Result.await(saveAnswer(actor, "plainAnswer", answer));
-    }
-    const outcome = yield* Result.await(readStep(actor, "outcome"));
     const comparison = yield* Result.await(
-      compareAnswers(
+      explainMisses(
         {
+          comparison: yield* Result.await(readStep(actor, "comparison")),
           documents,
-          outcome: outcome.text,
-          points: yield* Result.await(readStep(actor, "points")),
           skill,
-          skillAnswer: yield* Result.await(readStep(actor, "skillAnswer")),
-          plainAnswer: yield* Result.await(readStep(actor, "plainAnswer")),
-          random,
+          skillAnswer,
         },
         deps,
       ),
@@ -279,12 +318,21 @@ const answerAndCompare = async ({
     return Result.ok();
   });
 
-const executeRun: DocumentRunExecute<
+type ClaimedRun = { runToken: string; state: BlindTestState };
+type BlindTestExecute = DocumentRunExecute<
   "skillBlindTest",
-  BlindTestState,
+  ClaimedRun,
   SkillBlindTestErrorCode,
   BlindTestQueueContext
-> = async ({ actor, admission, context, deadline, run: state }) => {
+>;
+
+const runSteps: BlindTestExecute = async ({
+  actor,
+  admission,
+  context,
+  deadline,
+  run: { runToken, state },
+}) => {
   const settings = await Result.tryPromise({
     try: async () =>
       await actor.writeDb(async (tx) => await loadOrgAISettings(tx, actor)),
@@ -298,25 +346,45 @@ const executeRun: DocumentRunExecute<
     });
     return "ai_unavailable";
   }
-  let reservedTokens = state.reservedTokens;
+  const held = { ...keyOf(actor), runToken };
   const deps: BlindTestModelDeps = {
     abortSignal: deadline(),
     actor,
     admission,
     orgAIConfig: config.value.orgAIConfig,
     managedAIResidency: config.value.managedAIResidency,
-    reserveTokens: (tokens) => {
-      if (reservedTokens + tokens > BLIND_TEST_TOKEN_CEILING) {
-        return false;
+    reserveTokens: async (tokens) =>
+      await actor.writeDb(async (tx): Promise<Result<void, BlindStepEnd>> => {
+        const allowed = await checkRunning(tx, actor);
+        if (Result.isError(allowed)) {
+          return allowed;
+        }
+        return (await reserveBlindTestTokens(tx, held, tokens))
+          ? allowed
+          : Result.err("token_limit");
+      }),
+    // An unsettled call only counts for more than it used, which must not cost
+    // the answer it returned.
+    settleTokens: async (call) => {
+      const settled = await Result.tryPromise({
+        try: async () =>
+          await actor.writeDb(
+            async (tx) => await settleBlindTestTokens(tx, held, call),
+          ),
+        catch: (cause) => cause,
+      });
+      if (Result.isError(settled)) {
+        observeFailure(settled.error, {
+          sink: SETTLE_FAILED_SINK,
+          ctx: { runId: actor.runId, workspaceId: actor.workspaceId },
+        });
       }
-      reservedTokens += tokens;
-      return true;
     },
     mayContinue: async () =>
       await actor.inputDb(async (tx) => await checkRunning(tx, actor)),
     resolveTextModel: context.resolveTextModel,
   };
-  const step = { actor, deps, random: context.random, state };
+  const step = { actor, deps, held, random: context.random, state };
   const ended = await Result.tryPromise({
     try: async () =>
       state.pointsConfirmedAt === null
@@ -324,10 +392,6 @@ const executeRun: DocumentRunExecute<
         : await answerAndCompare(step),
     catch: (cause) => cause,
   });
-  // Kept whatever the steps came to: a repeat counts against the same ceiling.
-  await actor.writeDb(
-    async (tx) => await saveReservedTokens(tx, keyOf(actor), reservedTokens),
-  );
   if (Result.isError(ended)) {
     observeFailure(ended.error, {
       sink: STEP_FAILED_SINK,
@@ -342,20 +406,36 @@ const executeRun: DocumentRunExecute<
   return ended.value.error === "stopped" ? null : ended.value.error;
 };
 
-const claimRun = async (actor: RunActor): Promise<BlindTestState | null> =>
+/** The run holds the test until its last call is over, however it ended. */
+const executeRun: BlindTestExecute = async (args) => {
+  const { actor, run } = args;
+  try {
+    return await runSteps(args);
+  } finally {
+    await actor.writeDb(
+      async (tx) =>
+        await releaseBlindTest(tx, { ...keyOf(actor), runToken: run.runToken }),
+    );
+  }
+};
+
+const claimRun = async (actor: RunActor): Promise<ClaimedRun | null> =>
   await actor.writeDb(async (tx) => {
     const refusal = await matterRefusal(tx, keyOf(actor));
     if (refusal !== null) {
       await failBlindTest(tx, keyOf(actor), refusal);
       return null;
     }
-    if (!(await claimBlindTest(tx, keyOf(actor)))) {
+    const runToken = await claimBlindTest(tx, keyOf(actor));
+    if (runToken === null) {
       return null;
     }
-    return (
-      (await readBlindTestState(tx, keyOf(actor))) ??
-      panic("A claimed blind test is missing")
-    );
+    return {
+      runToken,
+      state:
+        (await readBlindTestState(tx, keyOf(actor))) ??
+        panic("A claimed blind test is missing"),
+    };
   });
 
 const runCursorCodec = createTimestampIdCursorCodec({

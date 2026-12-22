@@ -87,6 +87,19 @@ export type BlindDocuments =
       packet: StoredPacket;
     };
 
+type ReadDocument = {
+  /** Null where the text was stored before files were hashed. */
+  fileSha256: string | null;
+  document: StoredPacket["documents"][number];
+};
+
+/** The same file gives the outcome away even where its text was read twice
+ *  with different results. */
+const sharedWithOutcome = (outcome: ReadDocument, read: ReadDocument) =>
+  outcome.fileSha256 !== null && outcome.fileSha256 === read.fileSha256
+    ? "near_duplicate"
+    : outcomeOverlap(outcome.document.text, read.document.text);
+
 export const loadBlindDocuments = async ({
   documentEntityIds,
   organizationId,
@@ -124,8 +137,14 @@ export const loadBlindDocuments = async ({
     if (content === undefined) {
       return Result.err<never, SkillBlindTestDocumentProblem>("not_found");
     }
-    const { currentVersionId, name, sourceFileId, sourceMimeType, text } =
-      content;
+    const {
+      currentVersionId,
+      name,
+      sourceFileId,
+      sourceMimeType,
+      sourceSha256Hex,
+      text,
+    } = content;
     if (
       sourceMimeType === null ||
       sourceFileId === null ||
@@ -165,11 +184,14 @@ export const loadBlindDocuments = async ({
       }
     }
     return Result.ok({
-      entityId,
-      entityVersionId: currentVersionId,
-      name,
-      text,
-      sha256: sha256Hex(text),
+      fileSha256: sourceSha256Hex,
+      document: {
+        entityId,
+        entityVersionId: currentVersionId,
+        name,
+        text,
+        sha256: sha256Hex(text),
+      },
     });
   };
 
@@ -197,10 +219,10 @@ export const loadBlindDocuments = async ({
       continue;
     }
     const overlap = Result.isOk(outcome.read)
-      ? outcomeOverlap(outcome.read.value.text, read.value.text)
+      ? sharedWithOutcome(outcome.read.value, read.value)
       : null;
     if (overlap === null) {
-      packet.documents.push(read.value);
+      packet.documents.push(read.value.document);
     } else {
       problems.push({ entityId, problem: overlap });
     }
@@ -208,7 +230,8 @@ export const loadBlindDocuments = async ({
   if (problems.length > 0 || Result.isError(outcome.read)) {
     return Result.ok({ type: "problems", problems });
   }
-  if (outcome.read.value.text.length > SKILL_BLIND_TEST_LIMITS.outcomeChars) {
+  const outcomeDocument = outcome.read.value.document;
+  if (outcomeDocument.text.length > SKILL_BLIND_TEST_LIMITS.outcomeChars) {
     return Result.ok({ type: "too_long", what: "outcome" });
   }
   const packetChars = packet.documents.reduce(
@@ -218,6 +241,6 @@ export const loadBlindDocuments = async ({
   return Result.ok(
     packetChars > SKILL_BLIND_TEST_LIMITS.packetChars
       ? { type: "too_long", what: "documents" }
-      : { type: "ready", outcome: outcome.read.value, packet },
+      : { type: "ready", outcome: outcomeDocument, packet },
   );
 };

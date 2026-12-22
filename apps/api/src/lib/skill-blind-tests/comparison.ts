@@ -304,6 +304,26 @@ const settleCause = ({
   return { type, path: file.path, quote: claimed.quote };
 };
 
+/** The comparison as it stands where the search for the causes failed. */
+export const withoutCauses = (
+  comparison: SkillBlindTestComparison,
+): SkillBlindTestComparison => {
+  const needed = new Set(
+    pointsNeedingCause(comparison).map(({ point }) => point.id),
+  );
+  return {
+    ...comparison,
+    results: comparison.results.map((result) =>
+      needed.has(result.point.id)
+        ? {
+            ...result,
+            cause: { type: "not_examined", path: null, quote: null },
+          }
+        : result,
+    ),
+  };
+};
+
 export const settleCauses = ({
   causes,
   comparison,

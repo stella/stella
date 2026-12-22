@@ -1021,7 +1021,8 @@ export const DECLARED_SCHEDULER_JOBS = [
     reads: { budget: "scheduled.skillBlindTests.reconcileQueuedRuns" },
   },
   {
-    description: "Delete skill blind tests past their expiry",
+    description:
+      "Delete skill blind tests past their expiry or without their skill",
     id: "skillBlindTests.sweepExpired.hourly",
     mode: "recurring",
     schedule: { type: "interval", everyMs: 60 * 60 * 1000 },
