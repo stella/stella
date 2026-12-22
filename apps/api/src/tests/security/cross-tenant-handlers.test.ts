@@ -359,6 +359,10 @@ import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import type { SavedSearchCriteria } from "@/api/lib/saved-searches";
 import type {
+  StoredOutcome,
+  StoredPacket,
+} from "@/api/lib/skill-blind-tests/contract";
+import type {
   generateTanStackObjectForTask,
   generateTanStackTextForTask,
 } from "@/api/lib/tanstack-ai-generate";
@@ -4748,11 +4752,10 @@ const isolationCases: IsolationCase[] = [
           skillId: agentSkillB,
           workspaceId: ids.wsB1,
           outcomeEntityId: ids.entityB1,
-          documentEntityIds: [ids.entityA1],
+          documentEntityIds: [ids.entityB1],
         },
       }),
-    expectDenied: (result) =>
-      expect(result).toEqual({ type: "refused", reason: "not_matter_member" }),
+    expectDenied: (result) => expect(getStatusCode(result)).toBe(404),
     expectPositive: (result) =>
       expectRecordFieldEquals(result, "type", "documents"),
   },
@@ -5950,16 +5953,18 @@ testState.beforeAll(async () => {
   });
   const blindTestPacket = await encryptContent(
     ids.orgB,
-    JSON.stringify({ documents: [] }),
+    JSON.stringify({ documents: [] } satisfies StoredPacket),
   );
   const blindTestOutcome = await encryptContent(
     ids.orgB,
     JSON.stringify({
       entityId: ids.entityB1,
+      entityVersionId: ids.entityVersionB1,
+      sha256: sha256Hex(""),
       name: "Outcome",
       text: "",
       skillPassage: null,
-    }),
+    } satisfies StoredOutcome),
   );
   await testDb.insert(skillBlindTests).values(
     [skillBlindTestB, skillBlindTestToDeleteB].map((id) => ({

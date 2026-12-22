@@ -14,6 +14,7 @@ import type {
   GatedTestClientScope,
   GatedTestDb,
 } from "@/api/tests/gated-test-database";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import { measureScheduledTaskReplay } from "./scheduled-task-replay";
@@ -43,7 +44,7 @@ const seedMatters = async (db: GatedTestDb): Promise<MeasuredMatter[]> => {
     })
     .onConflictDoNothing();
   const matters = Array.from({ length: ORGANIZATIONS }, () => ({
-    organizationId: createSafeId<"organization">(),
+    organizationId: mintAuthProviderId<"organization">(),
     workspaceId: createSafeId<"workspace">(),
   }));
   await db.insert(organization).values(

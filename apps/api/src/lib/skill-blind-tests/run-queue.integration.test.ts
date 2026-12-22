@@ -52,7 +52,7 @@ import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import { brandPersistedSkillBlindTestId } from "@/api/lib/safe-id-boundaries";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
 import { skillBlindTestQueue } from "@/api/lib/skill-blind-tests/run-queue";
-import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-generate";
+import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import {
   handlerFailure,
   insertTestSkill,
