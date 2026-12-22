@@ -8,14 +8,26 @@ import {
 } from "@stll/legal-ast/fixtures/cz-435-2004-section-5";
 import {
   E_SBIRKA_ANCHORS,
+  PL_SEJM_ANCHORS,
   SLOV_LEX_ANCHORS,
 } from "@stll/legal-ast/statute-anchor-scheme";
 
 import {
-  extractProvisionText,
-  readProvision,
+  extractProvisionText as extractProvisionTextOn,
+  readProvision as readProvisionOn,
 } from "@/api/handlers/legislation/provision-text";
 import { LIMITS } from "@/api/lib/limits";
+
+/** A day for statutes that print one wording of each provision. */
+const ANY_DAY = "2026-01-01";
+
+type Statute = Parameters<typeof readProvisionOn>[0];
+
+const readProvision = (statute: Statute, anchorId: string) =>
+  readProvisionOn(statute, { anchorId, day: ANY_DAY });
+
+const extractProvisionText = (statute: Statute, anchorId: string) =>
+  extractProvisionTextOn(statute, { anchorId, day: ANY_DAY });
 
 /** Written as an escape so the fixture text is unambiguous in review. */
 const SECTION_SIGN = "\u00a7";
@@ -55,6 +67,66 @@ const blocks: Block[] = [
   heading("chapter-2", 1, "Chapter II"),
   paragraph("chapter-2-1", "Rule of the next chapter."),
 ];
+
+describe("a provision printed in the wording that ends and the one that begins", () => {
+  const statuteTurningOn = (date: string | null): Statute => {
+    const until = heading("arti_65", 2, "Art. 65.");
+    const from = heading("arti_65~2", 2, "Art. 65.");
+    if (until.type !== "heading" || from.type !== "heading") {
+      throw new Error("expected headings");
+    }
+    return {
+      scheme: PL_SEJM_ANCHORS,
+      blocks: [
+        { ...until, wording: { type: "until", date } },
+        paragraph("arti_65-para_1", "Old rule."),
+        paragraph("arti_65-para_2", "Old exception."),
+        { ...from, wording: { type: "from", date } },
+        paragraph("arti_65~2-para_1", "New rule."),
+        heading("arti_650", 2, "Art. 650."),
+        paragraph("arti_650-para_1", "Another article."),
+      ],
+    };
+  };
+  const statute = statuteTurningOn("2029-10-01");
+  const textOn = (day: string, anchorId: string) =>
+    extractProvisionTextOn(statute, { anchorId, day });
+
+  test("the number reads the old wording up to the day before the change", () => {
+    expect(textOn("2029-09-30", "arti_65")).toBe(
+      "Art. 65.\nOld rule.\nOld exception.",
+    );
+    expect(textOn("2029-09-30", "arti_65-para_1")).toBe("Old rule.");
+  });
+
+  test("the number reads the new wording from the day of the change", () => {
+    expect(textOn("2029-10-01", "arti_65")).toBe("Art. 65.\nNew rule.");
+    expect(textOn("2029-10-01", "arti_65-para_1")).toBe("New rule.");
+  });
+
+  test("a subdivision the change removed is absent from that day", () => {
+    expect(textOn("2029-10-01", "arti_65-para_2")).toBeNull();
+  });
+
+  test("an unstated date keeps the old wording on every day", () => {
+    expect(
+      extractProvisionTextOn(statuteTurningOn(null), {
+        anchorId: "arti_65",
+        day: "2099-01-01",
+      }),
+    ).toBe("Art. 65.\nOld rule.\nOld exception.");
+  });
+
+  test("the new wording stays readable by its own anchor before its day", () => {
+    expect(textOn("2029-09-30", "arti_65~2")).toBe("Art. 65.\nNew rule.");
+  });
+
+  test("an article whose number merely starts the same is left alone", () => {
+    expect(textOn("2029-10-01", "arti_650")).toBe(
+      "Art. 650.\nAnother article.",
+    );
+  });
+});
 
 describe("extractProvisionText", () => {
   test("a cited paragraph reads through its unnumbered wording to the next one", () => {

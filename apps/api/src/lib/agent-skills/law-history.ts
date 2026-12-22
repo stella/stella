@@ -31,6 +31,7 @@ import {
   versionAstColumns,
   type VersionStructure,
 } from "@/api/lib/legal-search/legislation-version-blocks";
+import { legalToday } from "@/api/lib/legal-search/provision-wording-day";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 
 const version = legislationVersionRef(legislationDocuments);
@@ -50,15 +51,30 @@ class SkillProvisionUnavailableError extends TaggedError(
 type Wording = { text: string; eli: string; versionValidFrom: string | null };
 type Wordings = Map<SafeId<"legislationDocument">, Wording>;
 
+/**
+ * The day a version is compared on: its first, so a pinned citation keeps the
+ * wording it was made with. A Work with no dated versions is read for today.
+ */
+const openingDay = ({
+  country,
+  versionValidFrom,
+}: {
+  country: string;
+  versionValidFrom: string | null;
+}): string => versionValidFrom ?? legalToday(country);
+
 const provisionWording = (
   structure: VersionStructure,
   scheme: ReturnType<typeof statuteAnchorSchemeFor>,
-  anchor: string,
+  provision: { anchorId: string; day: string },
 ) => {
   if (structure.type !== "blocks") {
     return structure;
   }
-  const reading = readProvision({ blocks: structure.blocks, scheme }, anchor);
+  const reading = readProvision(
+    { blocks: structure.blocks, scheme },
+    provision,
+  );
   if (reading === null) {
     return { type: "absent" } as const;
   }
@@ -84,7 +100,11 @@ export type ProvisionReading = ReturnType<typeof provisionWording>;
 export const readSkillProvisionBatch = async (
   documents: Map<
     SafeId<"legislationDocument">,
-    LegislationVersionAstRow & { country: string; anchors: Set<string> }
+    LegislationVersionAstRow & {
+      country: string;
+      versionValidFrom: string | null;
+      anchors: Set<string>;
+    }
   >,
   legislationDb: LegislationReadDb,
 ) => {
@@ -98,7 +118,13 @@ export const readSkillProvisionBatch = async (
       const scheme = statuteAnchorSchemeFor(document.country);
       const readings = new Map<string, ProvisionReading>();
       for (const anchor of document.anchors) {
-        readings.set(anchor, provisionWording(structure, scheme, anchor));
+        readings.set(
+          anchor,
+          provisionWording(structure, scheme, {
+            anchorId: anchor,
+            day: openingDay(document),
+          }),
+        );
       }
       return readings;
     },
@@ -144,7 +170,15 @@ const readWordings = async (
     legislationDb,
     surface: "search",
     step: "skillCitations.corpusAst",
-    select: (structure) => provisionWording(structure, scheme, anchor),
+    select: (structure, { id }) => {
+      const row =
+        rows.find((item) => item.id === id) ??
+        panic("Unknown provision version");
+      return provisionWording(structure, scheme, {
+        anchorId: anchor,
+        day: openingDay(row),
+      });
+    },
   });
   for (const { id, value } of versions) {
     if (value.type === "unreadable") {

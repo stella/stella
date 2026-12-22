@@ -9,6 +9,7 @@ import {
   provisionPreviewBlocks,
 } from "@stll/legal-ast/provision-preview";
 import type { GoverningWordingPosition } from "@stll/legal-ast/provision-preview";
+import { anchorOfWordingOn } from "@stll/legal-ast/provision-wording";
 import { unfiledAnchor } from "@stll/legal-ast/statute-anchor-scheme";
 import type { StatuteBlocks } from "@stll/legal-ast/statute-anchor-scheme";
 
@@ -93,6 +94,12 @@ const joinedText = (blocks: readonly Block[]): string =>
     .filter((part) => part.length > 0)
     .join("\n");
 
+type ProvisionOnDay = {
+  anchorId: string;
+  /** ISO day the provision is read for. */
+  day: string;
+};
+
 /**
  * The text one anchor owns, with the wording that governs it.
  *
@@ -118,11 +125,18 @@ const joinedText = (blocks: readonly Block[]): string =>
  * unknown anchor is told apart from a provision that exists and is empty. An
  * anchor in another publisher's grammar continues no heading, so it reads as
  * absent too.
+ *
+ * A consolidation may print a provision in two wordings, one from a later day;
+ * `day` decides which of them the anchor reads.
  */
 export const readProvision = (
   statute: StatuteBlocks<Block>,
-  anchorId: string,
+  { anchorId: requestedAnchorId, day }: ProvisionOnDay,
 ): ProvisionReading | null => {
+  const anchorId = anchorOfWordingOn(statute, {
+    anchorId: requestedAnchorId,
+    day,
+  });
   // A provision heading first, because that is what the anchor usually is and
   // a heading anchor may itself contain a separator (`sec-1-a`): the anchor
   // grammar is not a reliable way to tell the two apart, but the document is.
@@ -173,5 +187,5 @@ export const readProvision = (
 /** The text one anchor owns; see `readProvision`. */
 export const extractProvisionText = (
   statute: StatuteBlocks<Block>,
-  anchorId: string,
-): string | null => readProvision(statute, anchorId)?.text ?? null;
+  provision: ProvisionOnDay,
+): string | null => readProvision(statute, provision)?.text ?? null;

@@ -34,11 +34,14 @@ import { derivedAiLegislationSource } from "@/api/lib/legal-search/legislation-r
 import {
   UNVERSIONED_SORT_DATE,
   versionSortKey,
+  wordingDayOf,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import {
   readVersionBlocks,
   versionAstColumns,
 } from "@/api/lib/legal-search/legislation-version-blocks";
+import { legalToday } from "@/api/lib/legal-search/provision-wording-day";
+import type { LegalToday } from "@/api/lib/legal-search/provision-wording-day";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -89,6 +92,7 @@ type ProvisionHistoryOptions = {
   legislationDb: LegislationReadDb;
   /** The surface this read answers for; its country list decides publication. */
   surface: PublicCountrySurface;
+  today?: LegalToday;
 };
 
 type VersionCursor = {
@@ -164,6 +168,7 @@ export const readProvisionHistoryHandler = async ({
   query,
   legislationDb,
   surface,
+  today = legalToday,
 }: ProvisionHistoryOptions) => {
   const limit = normalizeTenantPageLimit(
     query.limit ?? LIMITS.legislationProvisionHistoryPageSizeDefault,
@@ -235,7 +240,13 @@ export const readProvisionHistoryHandler = async ({
           blocks: structure.blocks,
           scheme: statuteAnchorSchemeFor(version.country),
         },
-        anchor,
+        {
+          anchorId: anchor,
+          day: wordingDayOf({
+            versionValidTo: version.versionValidTo,
+            today: today(version.country),
+          }),
+        },
       );
       return reading === null ? { type: "absent" } : { type: "found", reading };
     },

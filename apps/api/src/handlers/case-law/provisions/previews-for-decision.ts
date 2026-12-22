@@ -4,8 +4,12 @@ import { eq, inArray } from "drizzle-orm";
 import { provisionVersionAsOf } from "@stll/api-contract/provision-version-basis";
 import type { ProvisionVersionBasis } from "@stll/api-contract/provision-version-basis";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
-import { statuteAnchorNestingFor } from "@stll/api-contract/statute-anchor-schemes";
+import {
+  statuteAnchorNestingFor,
+  statuteAnchorSchemeFor,
+} from "@stll/api-contract/statute-anchor-schemes";
 import { provisionHeadingAnchor } from "@stll/legal-ast/provision-preview";
+import { anchorOfWordingOn } from "@stll/legal-ast/provision-wording";
 
 import {
   legislationDocuments,
@@ -251,7 +255,14 @@ export const attachDecisionProvisionPreviews = async <
       return { ...row, previewKey: null };
     }
 
-    const key = previewKeyOf(version.id, row.anchor);
+    const readAnchor = anchorOfWordingOn(
+      {
+        blocks: structure.blocks,
+        scheme: statuteAnchorSchemeFor(version.country),
+      },
+      { anchorId: row.anchor, day: asOf },
+    );
+    const key = previewKeyOf(version.id, readAnchor);
     if (!previewByKey.has(key)) {
       previewByKey.set(key, {
         key,
@@ -261,7 +272,7 @@ export const attachDecisionProvisionPreviews = async <
           eli: version.eli,
           slug: version.slug,
           version: version.versionValidFrom,
-          anchor: row.anchor,
+          anchor: readAnchor,
         }),
         ...buildProvisionPreview({
           version,
@@ -271,6 +282,7 @@ export const attachDecisionProvisionPreviews = async <
             statuteAnchorNestingFor(row.jurisdiction),
           ),
           citedAnchor: row.anchor,
+          day: asOf,
         }),
       });
     }

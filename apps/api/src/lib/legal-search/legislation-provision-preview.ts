@@ -5,6 +5,7 @@ import {
   provisionHeadingChain,
   provisionPreviewBlocks,
 } from "@stll/legal-ast/provision-preview";
+import { anchorOfWordingOn } from "@stll/legal-ast/provision-wording";
 
 import { legislationDocuments } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -21,6 +22,8 @@ type ProvisionPreviewInput = {
   blocks: readonly Block[];
   anchor: string;
   citedAnchor: string | undefined;
+  /** ISO day the citation is read for. */
+  day: string;
 };
 
 /** The columns a preview response is built from, for a caller's own select. */
@@ -31,6 +34,7 @@ export const previewVersionColumns = {
   eli: legislationDocuments.eli,
   slug: legislationDocuments.slug,
   versionValidFrom: legislationDocuments.versionValidFrom,
+  versionValidTo: legislationDocuments.versionValidTo,
 };
 
 const previewBlock = (block: Block) => ({
@@ -56,14 +60,22 @@ export const buildProvisionPreview = ({
   blocks,
   anchor,
   citedAnchor,
+  day,
 }: ProvisionPreviewInput) => {
   const statute = { blocks, scheme: statuteAnchorSchemeFor(version.country) };
-  const cited = provisionPreviewBlocks(statute, {
-    provisionAnchorId: anchor,
-    citedAnchorId: citedAnchor,
+  const provisionAnchorId = anchorOfWordingOn(statute, {
+    anchorId: anchor,
+    day,
   });
-  const chain = provisionHeadingChain(statute, anchor);
-  const own = resolveDocumentHeadingAnchor(statute, anchor);
+  const cited = provisionPreviewBlocks(statute, {
+    provisionAnchorId,
+    citedAnchorId:
+      citedAnchor === undefined
+        ? undefined
+        : anchorOfWordingOn(statute, { anchorId: citedAnchor, day }),
+  });
+  const chain = provisionHeadingChain(statute, provisionAnchorId);
+  const own = resolveDocumentHeadingAnchor(statute, provisionAnchorId);
 
   return {
     documentId: version.id,

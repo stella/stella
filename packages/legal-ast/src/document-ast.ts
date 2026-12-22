@@ -123,12 +123,24 @@ export const HEADING_ROLES = [
 
 export type HeadingRole = (typeof HEADING_ROLES)[number];
 
+/**
+ * A provision a consolidation prints in wording that ends, or begins, with a
+ * change already enacted: it reads so `until` the date, or `from` it. A null
+ * date is one the publisher does not state.
+ */
+export type ProvisionWording = {
+  type: "until" | "from";
+  /** ISO day the change takes effect. */
+  date: string | null;
+};
+
 export type HeadingBlock = {
   id: string;
   anchorId: string;
   type: "heading";
   level: HeadingLevel;
   role?: HeadingRole | undefined;
+  wording?: ProvisionWording | undefined;
   inlines: Inline[];
   plainText: string;
 };
@@ -866,6 +878,12 @@ const headingEntries = {
   type: v.literal("heading"),
   level: v.picklist([1, 2, 3, 4, 5, 6]),
   role: v.optional(v.picklist(HEADING_ROLES)),
+  wording: v.optional(
+    v.object({
+      type: v.picklist(["until", "from"]),
+      date: v.nullable(v.pipe(v.string(), v.isoDate())),
+    }),
+  ),
   inlines: inlineArraySchema,
 };
 

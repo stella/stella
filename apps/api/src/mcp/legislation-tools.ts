@@ -76,11 +76,13 @@ import {
   wordingCheck,
 } from "@/api/lib/legal-search/legal-answer-basis";
 import { PROVISION_STATUS } from "@/api/lib/legal-search/legislation-provision-vocabulary";
+import { wordingDayOf } from "@/api/lib/legal-search/legislation-validity-window";
 import {
   readVersionBlocks,
   type VersionStructure,
 } from "@/api/lib/legal-search/legislation-version-blocks";
 import { answeredPageOutcome } from "@/api/lib/legal-search/merged-search-part";
+import { legalToday } from "@/api/lib/legal-search/provision-wording-day";
 import { statuteTermFields } from "@/api/lib/legal-search/statute-defined-terms";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
@@ -1202,6 +1204,13 @@ const provisionHeadingPathFields = (
   };
 };
 
+/** The day a provision is read for: the one asked about, else the version's own. */
+const readingDayOf = (
+  { country, versionValidTo }: LegislationProvisionVersion,
+  asOf: string | null,
+): string =>
+  asOf ?? wordingDayOf({ versionValidTo, today: legalToday(country) });
+
 const provisionItemResult = ({
   item,
   resolution,
@@ -1333,7 +1342,10 @@ const provisionItemResult = ({
         blocks,
         scheme: statuteAnchorSchemeFor(version.country),
       };
-      const reading = readProvision(statute, item.anchor);
+      const reading = readProvision(statute, {
+        anchorId: item.anchor,
+        day: readingDayOf(version, resolution.asOf),
+      });
       if (reading === null) {
         return {
           type: "item",

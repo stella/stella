@@ -26,10 +26,13 @@ import {
   previewVersionColumns,
 } from "@/api/lib/legal-search/legislation-provision-preview";
 import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislation-redistribution";
+import { wordingDayOf } from "@/api/lib/legal-search/legislation-validity-window";
 import {
   readVersionBlocks,
   versionAstColumns,
 } from "@/api/lib/legal-search/legislation-version-blocks";
+import { legalToday } from "@/api/lib/legal-search/provision-wording-day";
+import type { LegalToday } from "@/api/lib/legal-search/provision-wording-day";
 import { buildLegislationDocumentAppUrl } from "@/api/lib/legal-search/public-law-app-urls";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
@@ -65,6 +68,7 @@ const config = {
 type ReadDocumentPreviewOptions = {
   documentId: SafeId<"legislationDocument">;
   legislationDb: LegislationReadDb;
+  today?: LegalToday;
 };
 
 type ReadProvisionPreviewOptions = ReadDocumentPreviewOptions & {
@@ -87,7 +91,7 @@ type PreviewAt =
  * list, and the decision's own provision list), not here.
  */
 const readPreviewAt = async (
-  { documentId, legislationDb }: ReadDocumentPreviewOptions,
+  { documentId, legislationDb, today = legalToday }: ReadDocumentPreviewOptions,
   at: PreviewAt,
 ) => {
   const [version] = await legislationDb(
@@ -133,6 +137,10 @@ const readPreviewAt = async (
     blocks: structure.blocks,
     anchor,
     citedAnchor,
+    day: wordingDayOf({
+      versionValidTo: version.versionValidTo,
+      today: today(version.country),
+    }),
   });
 
   if (preview.blocks.length === 0) {
@@ -160,9 +168,10 @@ export const readProvisionPreviewHandler = async ({
   anchor,
   citedAnchor,
   legislationDb,
+  today = legalToday,
 }: ReadProvisionPreviewOptions) =>
   await readPreviewAt(
-    { documentId, legislationDb },
+    { documentId, legislationDb, today },
     { type: "provision", anchor, citedAnchor },
   );
 
