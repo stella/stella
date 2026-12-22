@@ -26,6 +26,7 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
@@ -33,6 +34,12 @@ import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 const renameSkillResourceParamsSchema = v.object({
   skillId: resourceIdSchema("agentSkill"),
 });
+
+type MovedResource = {
+  id: SafeId<"agentSkillResource">;
+  oldPath: string;
+  path: string;
+};
 
 const pathSchema = v.pipe(
   v.string(),
@@ -124,7 +131,7 @@ const renameSkillResource = createSafeRootHandler(
     const snapshot = yield* Result.await(readSkillSnapshot(safeDb, access));
 
     const files = new Map(snapshot.files.map((file) => [file.path, file]));
-    const moved = [];
+    const moved: MovedResource[] = [];
     for (const [oldPath, path] of moves) {
       const id = files.get(oldPath)?.id;
       if (id === undefined) {

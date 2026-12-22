@@ -542,7 +542,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   const openResourceInInspector = (resource: {
     path: string;
     content: string;
-    updatedAt?: string;
+    updatedAt?: string | undefined;
   }) => {
     if (!detail.data) {
       return;
