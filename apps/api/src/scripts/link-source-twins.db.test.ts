@@ -5,11 +5,12 @@
  * compared, and it takes neither more nor fewer pairs than the file names.
  */
 import { panic } from "better-result";
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { defaultConfig, type Verdict } from "@stll/db-load-gate/health";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import {
@@ -23,6 +24,7 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { legacyTrustedUsaCourts } from "@/api/lib/case-law/decision-court-identity";
 import {
+  AliasPageTooLarge,
   applyRepublishedDecisionBatch,
   reverseRepublishedDecisionBatch,
 } from "@/api/scripts/link-republished-decisions-plan";
@@ -136,6 +138,7 @@ const SNAPSHOT_TABLES = [
   "case_law_decision_identifiers",
   "case_law_decision_aliases",
   "case_law_decision_alias_moved_identities",
+  "case_law_citations",
 ] as const;
 
 const snapshot = async () => {
@@ -237,6 +240,64 @@ test("linking then unlinking a file leaves every row as it was", async () => {
     counts: { written: 3 },
   });
   expect(await snapshot()).toEqual(before);
+});
+
+test("the locked page counts pending group edges and resolved targets before moving any pair", async () => {
+  const citing = await store("citing");
+  const member = await store("group-member");
+  const a = await store("a");
+  const b = await store("b");
+  await storeAll("a-2", "b-2");
+  await db
+    .update(caseLawDecisions)
+    .set({ languageGroupKey: "group-a" })
+    .where(inArray(caseLawDecisions.id, [a, member]));
+  await db.execute(sql`
+    INSERT INTO case_law_citations (id, citing_decision_id, cited_decision_id, citation_text, resolution_status)
+    SELECT gen_random_uuid(), ${citing}::uuid,
+           CASE WHEN n = 1 THEN ${a}::uuid ELSE ${member}::uuid END, n::text, 'pending'
+      FROM generate_series(1, 5000) n
+    UNION ALL SELECT gen_random_uuid(), ${citing}::uuid, ${b}::uuid, 'extra', 'resolved'`);
+  const pairs = [twin("a", "a-2"), twin("b", "b-2")];
+  const refuse = async (action: SourceTwinRunOptions["action"]) => {
+    const before = await snapshot();
+    const events: string[] = [];
+    expect(
+      await rejectionOf(
+        run({
+          pairs,
+          action,
+          log: (event) => {
+            events.push(event);
+          },
+        }),
+      ),
+    ).toBeInstanceOf(AliasPageTooLarge);
+    expect(events).not.toContain("case_law.source_twins.page_committed");
+    expect(await snapshot()).toEqual(before);
+  };
+  await refuse("link");
+  const warning = spyOn(console, "warn").mockImplementation(() => undefined);
+  try {
+    expect((await run({ pairs, action: "link", pageSize: 1 })).pages).toEqual([
+      1, 2,
+    ]);
+    expect(warning).not.toHaveBeenCalled();
+    await refuse("unlink");
+    await db.execute(sql`
+      INSERT INTO case_law_citations (id, citing_decision_id, cited_decision_id, citation_text)
+      VALUES (gen_random_uuid(), ${citing}::uuid, ${a}::uuid, 'one over')`);
+    expect((await run({ pairs, action: "unlink", pageSize: 1 })).pages).toEqual(
+      [1, 2],
+    );
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(warning).toHaveBeenCalledWith(
+      expect.stringContaining("more than 5,000"),
+    );
+    expect(await retiredDocuments()).toEqual([]);
+  } finally {
+    warning.mockRestore();
+  }
 });
 
 test("an action run again writes nothing", async () => {

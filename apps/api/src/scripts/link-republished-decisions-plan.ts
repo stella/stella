@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, TaggedError } from "better-result";
 import { type SQL, sql } from "drizzle-orm";
 
 import {
@@ -10,6 +10,7 @@ import { CASE_LAW_DECISION_ALIAS_PAIR_KIND } from "@/api/db/schema";
 import type { CaseLawDecisionAliasPairKind } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import { writeDecisionResolution } from "@/api/lib/case-law/decision-resolution-write";
 import { republishedRulingCourtPredicate } from "@/api/lib/case-law/ruling-identity-match";
 import { lockCaseLawRepublication } from "@/api/lib/db/aggregate-lock";
@@ -572,6 +573,62 @@ const stillMatchesSql = (kind: RepublishedPairKind): SQL => {
   }
 };
 
+const ALIAS_PAGE_EDGE_LIMIT = 5000;
+
+export class AliasPageTooLarge extends TaggedError("AliasPageTooLarge")<{
+  message: string;
+  pairs: number;
+}> {}
+
+/**
+ * Retirement can change which version answers for a whole language group.
+ * Count each possible target once across the locked page. The lateral scan
+ * can stop on the cited-page index even for a single very popular decision.
+ */
+const checkAliasPage = async (
+  tx: ExclusiveCitationGraphTransaction,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+  pairs: number,
+) => {
+  const [row] = executedRows(
+    await tx.execute(sql`
+    WITH named AS (
+      SELECT unnest(string_to_array(${decisionIds.join(",")}, ',')::uuid[]) AS id
+    ), targets AS (
+      SELECT id FROM named
+      UNION
+      SELECT member.id
+        FROM named
+        JOIN case_law_decisions held ON held.id = named.id
+        JOIN case_law_decisions member ON member.language_group_key = held.language_group_key
+    )
+    SELECT count(*)::int AS edges FROM (
+      SELECT 1 FROM targets t
+      CROSS JOIN LATERAL (
+        SELECT 1 FROM case_law_citations c
+         WHERE c.cited_decision_id = t.id
+           AND c.resolution_status IN (${CITATION_RESOLUTION_STATUS.RESOLVED}, ${CITATION_RESOLUTION_STATUS.PENDING})
+         LIMIT ${ALIAS_PAGE_EDGE_LIMIT + 1}
+      ) incoming
+      LIMIT ${ALIAS_PAGE_EDGE_LIMIT + 1}
+    ) probe`),
+  );
+  if (!isRecord(row)) {
+    panic("Missing alias page citation count");
+  }
+  if (reportCount(row, "edges") <= ALIAS_PAGE_EDGE_LIMIT) {
+    return;
+  }
+  const message = `Alias page covers more than ${ALIAS_PAGE_EDGE_LIMIT.toLocaleString("en-US")} citation edges`;
+  if (pairs > 1) {
+    throw new AliasPageTooLarge({
+      message: `${message}. Rerun with a smaller page (--limit for republications, --page for twins).`,
+      pairs,
+    });
+  }
+  console.warn(`${message}. Processing one pair alone.`);
+};
+
 /**
  * Run the one statement that makes or removes aliases of `pairs`, and decide
  * the citations it moves again. Their links are kept until the walk answers:
@@ -586,6 +643,7 @@ const writeAliases = async (
     canonical.id,
     duplicate.id,
   ]);
+  await checkAliasPage(tx, decisionIds, pairs.length);
   const { value } = await writeDecisionResolution(
     tx,
     decisionIds,
