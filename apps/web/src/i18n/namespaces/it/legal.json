@@ -887,6 +887,7 @@
         "noScore": "Nessuno di questi punti conta, quindi non c’è un punteggio.",
         "notInDocuments": "{count, plural, one {Un altro punto non si trova nei documenti} many {Altri # punti non si trovano nei documenti} other {Altri # punti non si trovano nei documenti}}",
         "notScored": "Non conta",
+        "onlyNewest": "Sono mostrati solo i {count, number} test più recenti.",
         "outcome": "Esito della pratica",
         "outcomeHint": "Ad esempio la sentenza o il contratto definitivo. Questo documento non viene dato alla skill, ma altri documenti possono menzionare il risultato.",
         "outcomeTooLong": "Il documento con l’esito è troppo lungo per un test. Scegline uno più breve.",

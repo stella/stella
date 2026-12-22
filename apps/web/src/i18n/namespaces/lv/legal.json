@@ -887,6 +887,7 @@
         "noScore": "Neviens no šiem punktiem netiek skaitīts, tāpēc rezultāta nav.",
         "notInDocuments": "{count, plural, zero {Vēl # punktu dokumentos nav} one {Vēl # punkta dokumentos nav} other {Vēl # punktu dokumentos nav}}",
         "notScored": "Netiek skaitīts",
+        "onlyNewest": "Tiek rādīti tikai {count, number} jaunākie testi.",
         "outcome": "Lietas iznākums",
         "outcomeHint": "Piemēram, spriedums vai galīgais līgums. Šis dokuments prasmei netiek dots, taču rezultātu var pieminēt citi dokumenti.",
         "outcomeTooLong": "Dokuments ar iznākumu testam ir pārāk garš. Izvēlieties īsāku.",

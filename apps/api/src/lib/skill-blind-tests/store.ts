@@ -250,6 +250,7 @@ const MATTER_OF_TEST = and(
   eq(workspaces.organizationId, skillBlindTests.organizationId),
 );
 
+/** The newest tests, and whether the skill has more of them. */
 export const listSkillBlindTests = async (
   tx: Transaction,
   {
@@ -258,7 +259,7 @@ export const listSkillBlindTests = async (
     userId,
   }: BlindTestOwner & { skillId: SafeId<"agentSkill"> },
 ) => {
-  const { rows } = await readCapped(
+  const { rows, truncated } = await readCapped(
     tx
       .select({
         ...SUMMARY,
@@ -282,7 +283,7 @@ export const listSkillBlindTests = async (
     userId,
     workspaceIds: rows.map((row) => row.workspaceId),
   });
-  return await Promise.all(
+  const tests = await Promise.all(
     rows.map(async ({ comparison, ...row }) => ({
       ...row,
       comparison:
@@ -292,6 +293,7 @@ export const listSkillBlindTests = async (
           : null,
     })),
   );
+  return { tests, truncated };
 };
 
 const HAS_STEP = {

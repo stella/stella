@@ -21,7 +21,7 @@ export const SKILL_BLIND_TEST_LIMITS = {
   pointChars: 600,
   quoteChars: 1000,
   extras: 20,
-  /** Tests of one skill the page lists. */
+  /** Newest tests of one skill the page lists; it says when there are more. */
   listed: 20,
 } as const;
 

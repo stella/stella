@@ -887,6 +887,7 @@
         "noScore": "Nenhum destes pontos conta, por isso não há pontuação.",
         "notInDocuments": "{count, plural, one {Mais # ponto não consta dos documentos} many {Mais # pontos não constam dos documentos} other {Mais # pontos não constam dos documentos}}",
         "notScored": "Não conta",
+        "onlyNewest": "Somente os {count, number} testes mais recentes são exibidos.",
         "outcome": "Desfecho do caso",
         "outcomeHint": "Por exemplo, a sentença ou o contrato final. Este documento não é fornecido à habilidade, mas outros documentos podem mencionar o resultado.",
         "outcomeTooLong": "O documento com o desfecho é longo demais para um teste. Escolha um mais curto.",

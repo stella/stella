@@ -21,7 +21,7 @@ const config = {
 const listTests = createSafeRootHandler(
   config,
   async function* ({ params: { skillId }, safeDb, session, user }) {
-    const tests = yield* Result.await(
+    const { tests, truncated } = yield* Result.await(
       safeDb(
         async (tx) =>
           await listSkillBlindTests(tx, {
@@ -31,7 +31,7 @@ const listTests = createSafeRootHandler(
           }),
       ),
     );
-    return Result.ok({ tests: tests.map(toListedBlindTest) });
+    return Result.ok({ tests: tests.map(toListedBlindTest), truncated });
   },
 );
 

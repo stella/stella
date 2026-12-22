@@ -14,7 +14,9 @@ import type {
   listSkillBlindTests,
 } from "@/api/lib/skill-blind-tests/store";
 
-type ListedRow = Awaited<ReturnType<typeof listSkillBlindTests>>[number];
+type ListedRow = Awaited<
+  ReturnType<typeof listSkillBlindTests>
+>["tests"][number];
 
 const toBlindTestSummary = (row: ListedRow | BlindTestState) => ({
   id: row.id,

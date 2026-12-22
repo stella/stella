@@ -2,9 +2,11 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { SKILL_BLIND_TEST_LIMITS } from "@stll/api-contract/skill-blind-test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import englishMessages from "@/i18n/langs/en.json";
+import type { SkillBlindTestSummary } from "@/lib/knowledge/skill-blind-test-queries";
 
 import { documentsBesideOutcome } from "./skill-blind-tests.logic";
 import type { BlindTestActions } from "./use-blind-test-actions";
@@ -22,7 +24,9 @@ const { workspaceFilesOptions } =
   await import("@/lib/workspaces/queries/entities");
 const { toSafeId } = await import("@/lib/safe-id");
 const { BlindTestResults } = await import("./blind-test-results");
-const { TestRow } = await import("./skill-blind-tests");
+const { skillBlindTestsOptions } =
+  await import("@/lib/knowledge/skill-blind-test-queries");
+const { SkillBlindTests, TestRow } = await import("./skill-blind-tests");
 
 afterEach(cleanup);
 afterAll(unregisterDomEnvironment);
@@ -48,11 +52,19 @@ const FILES = [
   file("Client letter", "2026-03-12T09:00:00.000Z"),
 ];
 
-const renderWithFiles = (children: React.ReactNode) => {
+const LIST_KEY = skillBlindTestsOptions("org", "user", "skill").queryKey;
+
+const NO_TESTS: { tests: SkillBlindTestSummary[]; truncated: boolean } = {
+  tests: [],
+  truncated: false,
+};
+
+const renderWithFiles = (children: React.ReactNode, listed = NO_TESTS) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { staleTime: Number.POSITIVE_INFINITY } },
   });
   queryClient.setQueryData(workspaceFilesOptions(MATTER_ID).queryKey, FILES);
+  queryClient.setQueryData(LIST_KEY, listed);
   return render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={englishMessages} timeZone="UTC">
@@ -121,6 +133,22 @@ const ResultsWithPassage = () => {
   );
 };
 
+const LISTED_TEST = {
+  contaminations: ["skill_shares_passage"],
+  createdAt: "2026-03-14T09:00:00.000Z",
+  documentCount: 2,
+  errorCode: null,
+  expiresAt: "2026-04-14T09:00:00.000Z",
+  finishedAt: "2026-03-14T09:10:00.000Z",
+  id: toSafeId<"skillBlindTest">("test"),
+  score: { total: 4, withSkill: 3, withoutSkill: 2 },
+  skillContentHash: "0".repeat(64),
+  skillId: toSafeId<"agentSkill">("skill"),
+  status: "completed",
+  workspaceId: toSafeId<"workspace">(MATTER_ID),
+  workspaceName: "Matter",
+} satisfies SkillBlindTestSummary;
+
 describe("a result that may not be blind", () => {
   test("says so beside its score", () => {
     renderWithFiles(<ResultsWithPassage />);
@@ -128,26 +156,21 @@ describe("a result that may not be blind", () => {
   });
 
   test("says so in the list", () => {
-    renderWithFiles(
-      <TestRow
-        onOpen={() => undefined}
-        test={{
-          contaminations: ["skill_shares_passage"],
-          createdAt: "2026-03-14T09:00:00.000Z",
-          documentCount: 2,
-          errorCode: null,
-          expiresAt: "2026-04-14T09:00:00.000Z",
-          finishedAt: "2026-03-14T09:10:00.000Z",
-          id: toSafeId<"skillBlindTest">("test"),
-          score: { total: 4, withSkill: 3, withoutSkill: 2 },
-          skillContentHash: "0".repeat(64),
-          skillId: toSafeId<"agentSkill">("skill"),
-          status: "completed",
-          workspaceId: toSafeId<"workspace">(MATTER_ID),
-          workspaceName: "Matter",
-        }}
-      />,
-    );
+    renderWithFiles(<TestRow onOpen={() => undefined} test={LISTED_TEST} />);
     expect(screen.getByText(TEXTS.skillSharesPassage)).toBeTruthy();
+  });
+});
+
+describe("the list of tests", () => {
+  const NOTE = TEXTS.onlyNewest.replace("{count, number}", () =>
+    String(SKILL_BLIND_TEST_LIMITS.listed),
+  );
+
+  test.each([true, false])("older tests left out: %p", (truncated) => {
+    renderWithFiles(
+      <SkillBlindTests organizationId="org" skillId="skill" userId="user" />,
+      { tests: [LISTED_TEST], truncated },
+    );
+    expect(screen.queryAllByText(NOTE)).toHaveLength(truncated ? 1 : 0);
   });
 });

@@ -18,7 +18,10 @@ import {
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
-import { SKILL_BLIND_TEST_STATUSES } from "@stll/api-contract/skill-blind-test";
+import {
+  SKILL_BLIND_TEST_LIMITS,
+  SKILL_BLIND_TEST_STATUSES,
+} from "@stll/api-contract/skill-blind-test";
 import type { SkillBlindTestStatus } from "@stll/api-contract/skill-blind-test";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock } from "@stll/test-kit";
@@ -1399,6 +1402,35 @@ describe("who may use a matter and see a test", () => {
     succeeded(await deleteTest.handler(contextFor({ params })));
     expect(handlerFailure(await open(id))?.code).toBe(404);
   });
+});
+
+describe("the list of a skill's tests", () => {
+  test.each([
+    { stored: SKILL_BLIND_TEST_LIMITS.listed, truncated: false },
+    { stored: SKILL_BLIND_TEST_LIMITS.listed + 1, truncated: true },
+  ])(
+    "with $stored tests says whether older ones are left out",
+    async ({ stored, truncated }) => {
+      const first = await startedId();
+      succeeded(
+        await stopTest.handler(contextFor({ params: { testId: first } })),
+      );
+      const row = await rowOf(first);
+      const later = Array.from({ length: stored - 1 }, () =>
+        createSafeId<"skillBlindTest">(),
+      );
+      await testDb
+        .insert(skillBlindTests)
+        .values(later.map((id) => ({ ...row, id })));
+      const listed = succeeded(
+        await listTests.handler(contextFor({ params: { skillId } })),
+      );
+      expect(listed.truncated).toBe(truncated);
+      expect(listed.tests).toHaveLength(SKILL_BLIND_TEST_LIMITS.listed);
+      // The oldest is the one left out.
+      expect(listed.tests.some(({ id }) => id === first)).toBe(!truncated);
+    },
+  );
 });
 
 describe("a test on an archived matter", () => {

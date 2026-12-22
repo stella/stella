@@ -887,6 +887,7 @@
         "noScore": "None of these points counts, so there is no score.",
         "notInDocuments": "{count, plural, one {# more point cannot be found in the documents} other {# more points cannot be found in the documents}}",
         "notScored": "Not scored",
+        "onlyNewest": "Only the {count, number} newest tests are shown.",
         "outcome": "How the matter ended",
         "outcomeHint": "For example the judgment or the final contract. This document is not given to the skill, but other documents may still mention the result.",
         "outcomeTooLong": "The document with the outcome is too long for a test. Choose a shorter one.",

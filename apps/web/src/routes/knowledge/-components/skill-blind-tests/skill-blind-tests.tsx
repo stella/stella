@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { SKILL_BLIND_TEST_LIMITS } from "@stll/api-contract/skill-blind-test";
 import { Button } from "@stll/ui/button";
 import {
   List,
@@ -118,6 +119,11 @@ const TestList = ({
             <TestRow key={test.id} onOpen={onOpen} test={test} />
           ))}
         </List>
+      )}
+      {view.type === "items" && view.items.truncated && (
+        <Prose size="sm" tone="muted">
+          {tTests("onlyNewest", { count: SKILL_BLIND_TEST_LIMITS.listed })}
+        </Prose>
       )}
     </div>
   );

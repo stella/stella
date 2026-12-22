@@ -887,6 +887,7 @@
         "noScore": "Aucun de ces points ne compte : il n’y a donc pas de score.",
         "notInDocuments": "{count, plural, one {# autre point est absent des documents} many {# autres points sont absents des documents} other {# autres points sont absents des documents}}",
         "notScored": "Non compté",
+        "onlyNewest": "Seuls les {count, number} tests les plus récents sont affichés.",
         "outcome": "Issue du dossier",
         "outcomeHint": "Par exemple le jugement ou le contrat définitif. Ce document n’est pas transmis à la compétence, mais d’autres documents peuvent mentionner le résultat.",
         "outcomeTooLong": "Le document sur l’issue est trop long pour un test. Choisissez-en un plus court.",

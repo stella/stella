@@ -4715,7 +4715,8 @@ const isolationCases: IsolationCase[] = [
       await runHandler(listSkillBlindTests, sameUserWorkspaceB, {
         params: { skillId: agentSkillB },
       }),
-    expectDenied: (result) => expect(result).toEqual({ tests: [] }),
+    expectDenied: (result) =>
+      expect(result).toEqual({ tests: [], truncated: false }),
     expectPositive: (result) =>
       expectFieldArrayContainsId(result, "tests", skillBlindTestB),
   },

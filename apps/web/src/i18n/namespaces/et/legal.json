@@ -887,6 +887,7 @@
         "noScore": "Ükski neist punktidest ei lähe arvesse, seega tulemust ei arvutata.",
         "notInDocuments": "{count, plural, one {Veel # punkti dokumentides ei ole} other {Veel # punkti dokumentides ei ole}}",
         "notScored": "Ei lähe arvesse",
+        "onlyNewest": "Kuvatakse ainult {count, number} uusimat testi.",
         "outcome": "Tegelik tulemus",
         "outcomeHint": "Näiteks kohtuotsus või lõplik leping. Seda dokumenti oskusele ei anta, kuid teised dokumendid võivad tulemust mainida.",
         "outcomeTooLong": "Tulemuse dokument on testi jaoks liiga pikk. Valige lühem.",

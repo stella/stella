@@ -887,6 +887,7 @@
         "noScore": "E pontok egyike sem számít, ezért nincs pontszám.",
         "notInDocuments": "{count, plural, one {További # pont nem található a dokumentumokban} other {További # pont nem található a dokumentumokban}}",
         "notScored": "Nem számít",
+        "onlyNewest": "Csak a {count, number} legújabb teszt látható.",
         "outcome": "Az ügy kimenetele",
         "outcomeHint": "Például az ítélet vagy a végleges szerződés. Ezt a dokumentumot a készség nem kapja meg, de más dokumentumok említhetik az eredményt.",
         "outcomeTooLong": "Az ügy kimenetelét tartalmazó dokumentum túl hosszú a teszthez. Válasszon rövidebbet.",

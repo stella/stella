@@ -4863,6 +4863,7 @@
   "knowledge.agentSkills.blindTests.noScore": "None of these points counts, so there is no score.",
   "knowledge.agentSkills.blindTests.notInDocuments": "{count, plural, one {# more point cannot be found in the documents} other {# more points cannot be found in the documents}}",
   "knowledge.agentSkills.blindTests.notScored": "Not scored",
+  "knowledge.agentSkills.blindTests.onlyNewest": "Only the {count, number} newest tests are shown.",
   "knowledge.agentSkills.blindTests.outcome": "How the matter ended",
   "knowledge.agentSkills.blindTests.outcomeHint": "For example the judgment or the final contract. This document is not given to the skill, but other documents may still mention the result.",
   "knowledge.agentSkills.blindTests.outcomeTooLong": "The document with the outcome is too long for a test. Choose a shorter one.",

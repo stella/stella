@@ -887,6 +887,7 @@
         "noScore": "Žádný z těchto bodů se nepočítá, proto tu není skóre.",
         "notInDocuments": "{count, plural, one {Další # bod v dokumentech není} few {Další # body v dokumentech nejsou} many {Dalšího # bodu v dokumentech není} other {Dalších # bodů v dokumentech není}}",
         "notScored": "Nepočítá se",
+        "onlyNewest": "Zobrazuje se jen {count, number} nejnovějších testů.",
         "outcome": "Skutečný výsledek",
         "outcomeHint": "Například rozsudek nebo konečná smlouva. Dovednost tento dokument nedostane, výsledek ale mohou zmiňovat jiné dokumenty.",
         "outcomeTooLong": "Dokument s výsledkem je pro test příliš dlouhý. Vyberte kratší.",

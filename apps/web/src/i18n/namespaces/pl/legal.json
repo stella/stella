@@ -887,6 +887,7 @@
         "noScore": "Żaden z tych punktów się nie liczy, dlatego nie ma wyniku.",
         "notInDocuments": "{count, plural, one {Jeszcze # punktu nie ma w dokumentach} few {Jeszcze # punktów nie ma w dokumentach} many {Jeszcze # punktów nie ma w dokumentach} other {Jeszcze # punktu nie ma w dokumentach}}",
         "notScored": "Nie liczy się",
+        "onlyNewest": "Wyświetlanych jest tylko {count, number} najnowszych testów.",
         "outcome": "Jak sprawa się zakończyła",
         "outcomeHint": "Na przykład wyrok lub ostateczna umowa. Ten dokument nie trafia do umiejętności, ale inne dokumenty mogą wspominać o wyniku.",
         "outcomeTooLong": "Dokument z wynikiem jest zbyt długi na test. Wybierz krótszy.",

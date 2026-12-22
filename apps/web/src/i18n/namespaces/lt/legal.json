@@ -887,6 +887,7 @@
         "noScore": "Nė vienas iš šių punktų neskaičiuojamas, todėl rezultato nėra.",
         "notInDocuments": "{count, plural, one {Dar # punkto dokumentuose nėra} few {Dar # punktų dokumentuose nėra} many {Dar # punkto dokumentuose nėra} other {Dar # punktų dokumentuose nėra}}",
         "notScored": "Neskaičiuojama",
+        "onlyNewest": "Rodoma tik {count, number} naujausių testų.",
         "outcome": "Bylos baigtis",
         "outcomeHint": "Pavyzdžiui, teismo sprendimas ar galutinė sutartis. Šis dokumentas įgūdžiui nepateikiamas, tačiau rezultatą gali minėti kiti dokumentai.",
         "outcomeTooLong": "Dokumentas su baigtimi testui per ilgas. Pasirinkite trumpesnį.",
