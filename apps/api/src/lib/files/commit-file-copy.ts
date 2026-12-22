@@ -8,8 +8,11 @@ import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 type CommitFileCopyOptions<R extends Result<unknown, unknown>> = {
   safeDb: SafeDb;
-  /** Whether the rows this very `write` made are stored. */
-  isStored: (tx: Transaction, written: InferOk<R>) => Promise<boolean>;
+  /**
+   * Whether the rows this very `write` made are stored. `write` alone decides
+   * the type: a declared look-up that reads one field must not widen it.
+   */
+  isStored: (tx: Transaction, written: NoInfer<InferOk<R>>) => Promise<boolean>;
   deleteCopiedFiles: () => Promise<void>;
 };
 
