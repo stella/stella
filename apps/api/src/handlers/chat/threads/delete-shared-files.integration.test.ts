@@ -1,0 +1,155 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
+
+import { CHAT_THREAD_PARTICIPANT_ROLE } from "@stll/api-contract/chat-thread-shares";
+
+import {
+  chatThreads,
+  chatThreadShares,
+  entityDeletionCleanupRequests,
+  userFiles,
+} from "@/api/db/schema";
+import { createSafeDb } from "@/api/db/scoped";
+import deleteThread from "@/api/handlers/chat/threads/delete";
+import {
+  deleteChatThreadsAndFileLinks,
+  deleteUserFiles,
+} from "@/api/lib/account-deletion-steps";
+import { createAuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { createUserFileKey } from "@/api/lib/file-key";
+import {
+  createTestHandlerContext,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  createTestIds,
+  setupRlsTestData,
+} from "@/api/tests/security/rls-helpers";
+import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+const ids = createTestIds();
+let database: TestDatabase;
+
+// timeout: migrates and seeds the shared test database on a first run.
+beforeAll(async () => {
+  database = await getTestDb();
+  await setupRlsTestData(database, ids);
+}, 30_000);
+
+afterAll(async () => {
+  await releaseTestDb();
+});
+
+/** The owner's thread with one file of theirs and one of a co-worker's. */
+const sharedThread = async (owner: SafeId<"user">) => {
+  const threadId = createSafeId<"chatThread">();
+  await database.insert(chatThreads).values({
+    id: threadId,
+    organizationId: ids.orgA,
+    userId: owner,
+    title: "Lease review",
+  });
+  await database.insert(chatThreadShares).values({
+    threadId,
+    organizationId: ids.orgA,
+    userId: ids.userA2,
+    invitedByUserId: owner,
+    targetKind: "member",
+    role: CHAT_THREAD_PARTICIPANT_ROLE.cowork,
+  });
+  const files = [owner, ids.userA2].map((userId) => {
+    const id = createSafeId<"userFile">();
+    return {
+      id,
+      userId,
+      fileName: "exhibit.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 10,
+      sha256Hex: "e".repeat(64),
+      s3Key: createUserFileKey({
+        fileId: id,
+        mimeType: "application/pdf",
+        organizationId: ids.orgA,
+      }),
+      threadId,
+    };
+  });
+  await database.insert(userFiles).values(files);
+  return { threadId, keys: files.map(({ s3Key }) => String(s3Key)).toSorted() };
+};
+
+const leftOf = async (threadId: SafeId<"chatThread">) => ({
+  threads: await database
+    .select({ id: chatThreads.id })
+    .from(chatThreads)
+    .where(eq(chatThreads.id, threadId)),
+  files: await database
+    .select({ id: userFiles.id })
+    .from(userFiles)
+    .where(eq(userFiles.threadId, threadId)),
+});
+
+const NOTHING_LEFT = { threads: [], files: [] };
+
+describe("a shared thread that holds a co-worker's file", () => {
+  test("goes with every file when its owner deletes it", async () => {
+    const { threadId, keys } = await sharedThread(ids.userA1);
+    const earlier = await database
+      .select({ id: entityDeletionCleanupRequests.id })
+      .from(entityDeletionCleanupRequests);
+    const request = new Request("https://example.test/thread");
+    const result = await deleteThread.handler(
+      createTestHandlerContext<Parameters<typeof deleteThread.handler>[0]>({
+        audit: createAuditRecorder({
+          organizationId: ids.orgA,
+          workspaceId: null,
+          userId: ids.userA1,
+          request,
+          server: null,
+        }),
+        params: { threadId },
+        query: {},
+        session: { activeOrganizationId: ids.orgA },
+        user: { id: ids.userA1 },
+        getWorkspaceAccess: async () => null,
+        safeDb: createSafeDb(database, [], ids.orgA, ids.userA1),
+        scopedDb: NO_DB,
+      }),
+    );
+    expect(result).toEqual({});
+    expect(await leftOf(threadId)).toEqual(NOTHING_LEFT);
+    const known = new Set(earlier.map(({ id }) => id));
+    const requests = await database
+      .select({
+        id: entityDeletionCleanupRequests.id,
+        s3Keys: entityDeletionCleanupRequests.s3Keys,
+      })
+      .from(entityDeletionCleanupRequests)
+      .where(eq(entityDeletionCleanupRequests.organizationId, ids.orgA));
+    expect(
+      requests
+        .filter(({ id }) => !known.has(id))
+        .flatMap(({ s3Keys }) => s3Keys)
+        .toSorted(),
+    ).toEqual(keys);
+  });
+
+  test("goes with every file when its owner's account is deleted", async () => {
+    const { threadId, keys } = await sharedThread(ids.userAdmin);
+    const s3KeysToDelete: string[] = [];
+    await database.transaction(async (tx) => {
+      const erased = {
+        tx: testTransaction(tx),
+        currentUserId: ids.userAdmin,
+        retainedWorkspaceIds: [],
+      };
+      await deleteUserFiles({ ...erased, s3KeysToDelete });
+      await deleteChatThreadsAndFileLinks(erased);
+    });
+    expect(await leftOf(threadId)).toEqual(NOTHING_LEFT);
+    expect(s3KeysToDelete).toEqual(expect.arrayContaining(keys));
+  });
+});

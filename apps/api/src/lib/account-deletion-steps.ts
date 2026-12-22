@@ -12,6 +12,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { compareCodeUnit } from "@stll/collation";
@@ -1368,9 +1369,29 @@ const DELETE_USER_FILES_TABLES = [
 ] as const satisfies readonly PgTable[];
 
 /**
- * 9. Personal user files (private S3 uploads) — must delete userFiles
- * before chatThreads because userFiles.threadId has onDelete: "restrict"
- * reference to chatThreads.id.
+ * The files of the member's own threads, whoever uploaded them, and those the
+ * member uploaded to other threads: a union, so each side reads its index.
+ */
+const accountUserFileIds = ({
+  tx,
+  currentUserId,
+  retainedWorkspaceIds,
+}: RetainedMatterContentOptions) => {
+  const filesOf = (ownership: SQL) =>
+    tx
+      .select({ id: userFiles.id })
+      .from(userFiles)
+      .innerJoin(chatThreads, eq(chatThreads.id, userFiles.threadId))
+      .where(and(ownership, erasableChatThreads(retainedWorkspaceIds)));
+  return filesOf(eq(chatThreads.userId, currentUserId)).union(
+    filesOf(eq(userFiles.userId, currentUserId)),
+  );
+};
+
+/**
+ * 9. User files (S3 uploads) — must delete userFiles before chatThreads
+ * because userFiles.threadId has onDelete: "restrict" reference to
+ * chatThreads.id.
  */
 export const deleteUserFiles = async ({
   tx,
@@ -1406,6 +1427,11 @@ export const deleteUserFiles = async ({
   for (const { keys } of exportObjects) {
     pushEach(s3KeysToDelete, keys);
   }
+  const erasedIds = accountUserFileIds({
+    tx,
+    currentUserId,
+    retainedWorkspaceIds,
+  });
   const files = await tx
     .select({
       id: userFiles.id,
@@ -1416,12 +1442,7 @@ export const deleteUserFiles = async ({
     })
     .from(userFiles)
     .innerJoin(chatThreads, eq(chatThreads.id, userFiles.threadId))
-    .where(
-      and(
-        eq(userFiles.userId, currentUserId),
-        erasableChatThreads(retainedWorkspaceIds),
-      ),
-    );
+    .where(inArray(userFiles.id, erasedIds));
 
   if (files.length > 0) {
     pushEach(
@@ -1446,20 +1467,7 @@ export const deleteUserFiles = async ({
     );
   }
 
-  await tx
-    .delete(userFiles)
-    .where(
-      and(
-        eq(userFiles.userId, currentUserId),
-        inArray(
-          userFiles.threadId,
-          tx
-            .select({ id: chatThreads.id })
-            .from(chatThreads)
-            .where(erasableChatThreads(retainedWorkspaceIds)),
-        ),
-      ),
-    );
+  await tx.delete(userFiles).where(inArray(userFiles.id, erasedIds));
   return exportObjects.at(0)?.notBefore ?? null;
 };
 
