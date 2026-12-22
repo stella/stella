@@ -1083,23 +1083,35 @@ const EditInvoiceForm = ({
         notes: initialNotes,
       },
       submitValues: "schema-output",
-      onSubmit: async ({ value }) => {
+      onSubmit: async ({ formApi, value }) => {
+        // Only what was edited here: the invoice may have changed since the
+        // form opened, and a field left alone must keep its newer value.
+        const isEdited = (name: keyof typeof value) =>
+          formApi.getFieldMeta(name)?.isDirty === true;
+        const changes = {
+          ...(isEdited("invoiceNumber")
+            ? { invoiceNumber: value.invoiceNumber || null }
+            : {}),
+          ...(isEdited("invoiceDate")
+            ? { invoiceDate: value.invoiceDate }
+            : {}),
+          ...(isEdited("dueDate") ? { dueDate: value.dueDate || null } : {}),
+          ...(isEdited("reference")
+            ? { reference: value.reference || null }
+            : {}),
+          ...(isEdited("currency") ? { currency: value.currency } : {}),
+          ...(isEdited("notes") ? { notes: value.notes || null } : {}),
+        };
+        if (Object.keys(changes).length === 0) {
+          onClose();
+          return;
+        }
         await invokeCapability("invoices.update", async (request) => {
           const response = await api
             .invoices({ workspaceId: toSafeId<"workspace">(workspaceId) })({
               invoiceId: toSafeId<"invoice">(invoiceId),
             })
-            .patch(
-              {
-                invoiceNumber: value.invoiceNumber || null,
-                invoiceDate: value.invoiceDate,
-                dueDate: value.dueDate || null,
-                reference: value.reference || null,
-                currency: value.currency,
-                notes: value.notes || null,
-              },
-              request,
-            );
+            .patch(changes, request);
           if (response.error) {
             showErrorToast(
               toAPIError(response.error),
