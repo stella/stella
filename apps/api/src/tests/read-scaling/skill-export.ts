@@ -217,7 +217,7 @@ export const skillExportScalingScenarios = [
           createTestHandlerContext<Parameters<typeof exportSkill.handler>[0]>({
             audit: fixture.recordAuditEvent,
             params: { skillId: fixture.skillId },
-            query: { format: "zip" },
+            query: { format: "zip", state: "published" },
             request: new Request(
               `https://example.test/v1/skills/${fixture.skillId}/export?format=zip`,
             ),
