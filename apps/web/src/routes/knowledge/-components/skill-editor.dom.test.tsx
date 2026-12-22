@@ -1669,6 +1669,7 @@ test("file instructions compare raw drafts including frontmatter", async () => {
 
 const instructionsChanged = {
   conflict: false,
+  editors: [],
   fields: [],
   files: [],
   instructionsChanged: true,
@@ -1746,6 +1747,56 @@ test("changes are reviewed before they are published, and a conflict is decided 
     ]);
     expect(screen.queryByRole("dialog") === null).toBe(true);
   });
+});
+
+test("publishing and discarding both name a colleague's changes", async () => {
+  mountWithEditor({
+    changes: {
+      ...instructionsChanged,
+      editors: [
+        { id: user.id, image: null, name: "Own Name" },
+        { id: "colleague", image: null, name: "Jo Colleague" },
+      ],
+      files: [
+        {
+          change: "deleted",
+          path: "references/old.md",
+          publishedPath: null,
+          textChanged: false,
+          usedByBilling: false,
+        },
+      ],
+    },
+    draftBody: "Rewritten instructions",
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: publishing.publish }),
+  );
+  const review = await screen.findByRole("dialog");
+  // Only the colleague is news to the person who publishes.
+  expect(
+    within(review).getByText(
+      publishing.colleagueChanges.replace("{names}", "Jo Colleague"),
+    ),
+  ).toBeDefined();
+  fireEvent.keyDown(review, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", {
+      name: messages.knowledge.playbooks.discardChanges,
+    }),
+  );
+  const confirm = await screen.findByRole("alertdialog");
+  expect(within(confirm).getByText("references/old.md")).toBeDefined();
+  expect(within(confirm).getByText("SKILL.md")).toBeDefined();
+  expect(
+    within(confirm).getByText(
+      publishing.changesBy.replace("{names}", "Own Name and Jo Colleague"),
+    ),
+  ).toBeDefined();
 });
 
 test("discarded changes leave the published instructions in the editor", async () => {

@@ -9,6 +9,7 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
+  AlertDialogPanel,
   AlertDialogPopup,
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
@@ -16,6 +17,7 @@ import { Button } from "@stll/ui/button";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import { UndoIcon } from "@stll/ui/icons";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
+import { ScrollArea } from "@stll/ui/scroll-area";
 import { Tooltip } from "@stll/ui/tooltip";
 
 import type { SkillEditAccess } from "@/components/inspector/skill-history/skill-history.logic";
@@ -23,6 +25,7 @@ import { detached } from "@/lib/detached";
 import type { SkillState } from "@/lib/knowledge/queries";
 import { formatFullTimestamp, formatRelativeTime } from "@/lib/relative-time";
 
+import { SkillChangeList } from "./skill-change-row";
 import { SkillPublishDialog } from "./skill-publish-dialog";
 import type { SkillChanges, SkillDetail } from "./skill-publish.logic";
 import {
@@ -207,6 +210,16 @@ const UnpublishedChanges = ({
               {t("knowledge.agentSkills.publishing.discardDescription")}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <AlertDialogPanel>
+            <ScrollArea className="max-h-80">
+              <div className="flex flex-col gap-2">
+                <p className="text-sm font-medium">
+                  {t("knowledge.agentSkills.publishing.discardLoses")}
+                </p>
+                <SkillChangeList changes={changes} />
+              </div>
+            </ScrollArea>
+          </AlertDialogPanel>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button variant="ghost" />}>
               {t("common.cancel")}

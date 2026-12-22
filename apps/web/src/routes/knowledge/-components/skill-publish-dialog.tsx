@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { SKILL_FILE_NAME } from "@stll/skills/format";
-import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
   Collapsible,
@@ -21,8 +20,6 @@ import {
   ReviewOutOfDateNotice,
   type ReviewOutOfDateReason,
 } from "@stll/ui/review-out-of-date-notice";
-import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
-import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { toEditorMarkdown } from "@/components/skill-body-markdown";
@@ -34,10 +31,8 @@ import { skillDetailOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
+import { SkillChangedDetails, SkillChangeRow } from "./skill-change-row";
 import {
-  SKILL_FIELD_LABEL,
-  SKILL_FILE_CHANGE_LABEL,
-  SKILL_FILE_CHANGE_TONE,
   type SkillChanges,
   type SkillDetail,
   skillFileComparison,
@@ -143,12 +138,25 @@ export const SkillPublishDialog = ({
 
 const SkillPublishWarnings = ({ changes }: { changes: SkillChanges }) => {
   const t = useTranslations();
+  const format = useFormatter();
+  const { id: userId } = useAuthenticatedUser();
+  const colleagues = changes.editors.filter(({ id }) => id !== userId);
   const reasons: ReviewOutOfDateReason[] = [
     ...(changes.conflict
       ? [
           {
             id: "conflict",
             label: t("knowledge.agentSkills.publishing.conflict"),
+          },
+        ]
+      : []),
+    ...(colleagues.length > 0
+      ? [
+          {
+            id: "colleagues",
+            label: t("knowledge.agentSkills.publishing.colleagueChanges", {
+              names: format.list(colleagues.map(({ name }) => name)),
+            }),
           },
         ]
       : []),
@@ -186,18 +194,9 @@ const SkillPublishReview = ({
   published,
 }: SkillPublishReviewProps) => {
   const t = useTranslations();
-  const format = useFormatter();
   return (
     <>
-      {changes.fields.length > 0 && (
-        <p className="text-sm">
-          {t("knowledge.agentSkills.publishing.detailsChanged", {
-            list: format.list(
-              changes.fields.map((field) => t(SKILL_FIELD_LABEL[field])),
-            ),
-          })}
-        </p>
-      )}
+      <SkillChangedDetails changes={changes} />
       {changes.instructionsChanged && (
         <SkillFileDiff
           baseline={toEditorMarkdown(published.body)}
@@ -235,23 +234,7 @@ type SkillPublishFileProps = {
 };
 
 const SkillPublishFile = ({ comparison, file }: SkillPublishFileProps) => {
-  const t = useTranslations();
-  const row = (
-    <span className="flex min-h-8 min-w-0 items-center gap-2">
-      <ReviewStatusBadge tone={SKILL_FILE_CHANGE_TONE[file.change]}>
-        {t(SKILL_FILE_CHANGE_LABEL[file.change])}
-      </ReviewStatusBadge>
-      <TruncatedText className="min-w-0 text-sm">
-        {file.publishedPath !== null && (
-          <>
-            <BidiText>{file.publishedPath}</BidiText>
-            {" → "}
-          </>
-        )}
-        <BidiText>{file.path}</BidiText>
-      </TruncatedText>
-    </span>
-  );
+  const row = <SkillChangeRow file={file} />;
   if (comparison === null) {
     return <li>{row}</li>;
   }
