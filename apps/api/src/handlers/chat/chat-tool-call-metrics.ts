@@ -72,7 +72,10 @@ export const createChatToolCallMetrics = (
     onStart: (ctx) => {
       // An approved call is announced again by the request that runs it.
       for (const { toolCalls } of ctx.messages) {
-        for (const { id } of toolCalls ?? []) {
+        if (toolCalls === undefined) {
+          continue;
+        }
+        for (const { id } of toolCalls) {
           seenCallIds.add(id);
         }
       }
@@ -88,7 +91,11 @@ export const createChatToolCallMetrics = (
       record(chunk.toolCallName, "model");
     },
     onAfterToolCall: (_ctx, { result }) => {
-      for (const { tool } of readChatStepLedger(result)?.calls ?? []) {
+      const ledger = readChatStepLedger(result);
+      if (ledger === null) {
+        return;
+      }
+      for (const { tool } of ledger.calls) {
         record(tool, "script");
       }
     },
