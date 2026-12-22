@@ -26,7 +26,6 @@ import {
 import { getInspectorTabSwitcherHandle } from "@/components/inspector/inspector-tab-switcher-handle";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { InspectorTab } from "@/components/inspector/inspector-tabs-store";
-import { isEditableEventTarget } from "@/lib/hotkeys";
 
 /**
  * The phone's tab switcher: the inspector's open tabs, in the rail's order
@@ -49,12 +48,7 @@ export const InspectorTabSwitcherMenu = ({
       <MenuPopup
         align="start"
         className="w-72 max-w-[calc(100vw-2rem)]"
-        finalFocus={() =>
-          // A chat picked here may have taken the caret while the menu closed.
-          isEditableEventTarget(document.activeElement)
-            ? false
-            : (shownTrigger(triggers) ?? true)
-        }
+        finalFocus={() => shownTrigger(triggers) ?? true}
       >
         <InspectorTabSwitcherList groups={groups} />
       </MenuPopup>

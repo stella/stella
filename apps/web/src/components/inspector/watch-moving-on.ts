@@ -1,4 +1,4 @@
-import { isEditableEventTarget } from "@/lib/hotkeys";
+import { isEditableEventTarget } from "@stll/ui/editable-target";
 
 const MODIFIER_KEYS: ReadonlySet<string> = new Set([
   "Alt",
@@ -8,11 +8,17 @@ const MODIFIER_KEYS: ReadonlySet<string> = new Set([
   "Shift",
 ]);
 
+/** What a key reports when it starts a character rather than finishing one: an
+ *  accent that waits for its letter, or a key an input method takes. */
+const COMPOSING_KEYS: ReadonlySet<string> = new Set(["Dead", "Process"]);
+
 /**
  * Reports a person who, from now on, goes to an editable field or types into
  * one. Focus alone does not say so: a dialog that closes hands its focus back
  * to a field nobody went to. So a field that gains the focus counts only after
- * a press or a key of the person's own. Returns what ends the watch.
+ * a press or a key of the person's own. A key press that asked has passed
+ * these listeners by the time they are added, and its repeats do not count.
+ * Returns what ends the watch.
  */
 export const watchMovingOn = (onMovedOn: () => void): (() => void) => {
   const watch = new AbortController();
@@ -32,10 +38,14 @@ export const watchMovingOn = (onMovedOn: () => void): (() => void) => {
   );
   document.addEventListener(
     "keydown",
-    ({ key, repeat }) => {
-      // The shortcut that asked is still held down.
-      if (!repeat && !MODIFIER_KEYS.has(key)) {
-        hasActed = true;
+    ({ key, repeat, target }) => {
+      if (repeat || MODIFIER_KEYS.has(key)) {
+        return;
+      }
+      hasActed = true;
+      // The field changes only with a later key, yet writing has begun.
+      if (COMPOSING_KEYS.has(key) && isEditableEventTarget(target)) {
+        onMovedOn();
       }
     },
     options,
@@ -49,6 +59,7 @@ export const watchMovingOn = (onMovedOn: () => void): (() => void) => {
     },
     options,
   );
+  document.addEventListener("compositionstart", onMovedOn, options);
   document.addEventListener("beforeinput", onMovedOn, options);
 
   return () => watch.abort();

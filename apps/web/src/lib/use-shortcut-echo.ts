@@ -3,9 +3,9 @@ import { panic } from "better-result";
 import { create } from "zustand";
 
 import { Temporal } from "@stll/time";
+import { isEditableEventTarget } from "@stll/ui/editable-target";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
-import { isEditableEventTarget } from "@/lib/hotkeys";
 import type { ShortcutBinding, ShortcutId } from "@/lib/hotkeys";
 
 /** How long a press echo stays visible before auto-clearing. */

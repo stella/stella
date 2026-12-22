@@ -402,6 +402,48 @@ test("a chat that loads after the person tabbed into a field leaves their caret"
   expect(focused()).toBe("Page field");
 });
 
+const STARTS_OF_A_CHARACTER = [
+  {
+    start: "an accent",
+    begin: (field: HTMLElement) =>
+      testing.fireEvent.keyDown(field, { code: "Equal", key: "Dead" }),
+  },
+  {
+    start: "a key an input method takes",
+    begin: (field: HTMLElement) =>
+      testing.fireEvent.keyDown(field, { code: "KeyN", key: "Process" }),
+  },
+  {
+    start: "a composition",
+    begin: (field: HTMLElement) => testing.fireEvent.compositionStart(field),
+  },
+] as const;
+
+for (const { begin, start } of STARTS_OF_A_CHARACTER) {
+  test(`a chat that loads after ${start} was begun in the same field leaves the caret`, async () => {
+    const { answer, field } = await openPage();
+    field.focus();
+    pressNewChat(field);
+    begin(field);
+    answer();
+    await dockedComposerSettled();
+
+    expect(focused()).toBe("Page field");
+  });
+}
+
+test("an accent key that opens the chat, held down, still gives it the caret", async () => {
+  const { answer, field } = await openPage();
+  field.addEventListener("keydown", openTab, { once: true });
+  field.focus();
+  const accent = { code: "Equal", key: "Dead" };
+  testing.fireEvent.keyDown(field, accent);
+  testing.fireEvent.keyDown(field, { ...accent, repeat: true });
+  answer();
+
+  await testing.waitFor(() => expect(focused()).toBe("docked composer"));
+});
+
 test("a dialog that hands the focus back to a field does not keep the caret there", async () => {
   const { answer, field } = await openPage();
   field.focus();
