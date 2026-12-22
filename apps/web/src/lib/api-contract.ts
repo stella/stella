@@ -58,9 +58,13 @@ export type PropertyOptionColor = Extract<
   PropertyContent,
   { type: "multi-select" | "single-select" }
 >["options"][number]["color"];
-/** A value to write; the route also takes `null`, which clears the cell. */
-export type UpsertFieldContent = NonNullable<
-  WebApiRoutes["fields"][":workspaceId"]["post"]["body"]["content"]
+/**
+ * A whole field value to write, as opposed to a change to the stored one; the
+ * route also takes `null`, which clears the cell.
+ */
+export type UpsertFieldContent = Exclude<
+  WebApiRoutes["fields"][":workspaceId"]["post"]["body"]["content"],
+  { type: "multi-select-change" } | null
 >;
 export type BoundingBox =
   WebApiRoutes["workspaces"][":workspaceId"]["bounding-boxes"]["post"]["response"][200]["boxes"][number];
