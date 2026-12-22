@@ -55,6 +55,7 @@ testPostgresWriteWorkflow(
             refusal: {
               code: 404,
               response: {
+                code: "time_timer_not_found",
                 message: "Timer not found",
                 hint: "List your timers before choosing a timer ID.",
               },

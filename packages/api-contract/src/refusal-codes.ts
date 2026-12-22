@@ -603,6 +603,7 @@ export type StructuralApiRefusalCode =
   | "target_file_not_found"
   | "time_entry_invoiced"
   | "time_entry_not_found"
+  | "time_timer_not_found"
   | "time_entry_limit"
   | "time_entry_narrative_input_required"
   | "time_entry_rate_required"

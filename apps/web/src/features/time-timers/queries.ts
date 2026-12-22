@@ -35,7 +35,7 @@ export const timeTimersOptions = (organizationId: string, userId: string) =>
       refetchInterval: 60_000,
     }),
     {
-      resources: [RESOURCE_TYPE.TIME_ENTRY],
+      resources: [RESOURCE_TYPE.TIME_TIMER],
       scope: { type: "organization", organizationId, userId },
     },
   );

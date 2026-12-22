@@ -123,8 +123,43 @@ const seedTimers = async ({
     ),
     events: await scopedRead(readEvents),
   });
+  // Row order is the database's own; writes that add or touch several rows
+  // compare by id.
+  const readById = async () => {
+    const { entries, events, ...timerRows } = await read();
+    return {
+      ...timerRows,
+      entries: Object.fromEntries(entries.map(({ id, ...row }) => [id, row])),
+      events: Object.fromEntries(
+        events.map(({ resourceId, ...event }) => [resourceId, event]),
+      ),
+    };
+  };
+  /** Set one of the owner's timers running, as a resume before the test did. */
+  const runOwn = async (id: SafeId<"timeTimer">) => {
+    const own = {
+      ...paused,
+      state: "running",
+      lastResumedAt: new Date("2026-01-02T09:10:00Z"),
+    } as const;
+    await scopedRead(async (tx) => {
+      await tx
+        .update(timeTimers)
+        .set({ state: own.state, lastResumedAt: own.lastResumedAt })
+        .where(
+          and(
+            eq(timeTimers.id, id),
+            eq(timeTimers.organizationId, organizationId),
+          ),
+        );
+    });
+    return own;
+  };
   return {
     context,
+    readById,
+    runOwn,
+    peerUserId: peer.user.id,
     userId,
     timerId,
     neighborId,
