@@ -112,7 +112,7 @@ const EMPTY_PAGE: ChatMessagesPage = {
   localRunTarget: undefined,
   // A chat this phone just started is the person's own, shared with no one.
   access: OWN_PRIVATE_ACCESS,
-  authorship: { type: "private" },
+  authorship: { type: "owner" },
 };
 
 /**

@@ -75,6 +75,7 @@ import {
   continueStoredChatPart,
   getResumedUserInteraction,
   hasServerOwnedChatPartType,
+  isChatMessageMetadataEmpty,
   isChatPart,
   isChatTextPart,
   isIncomingChatPart,
@@ -2017,25 +2018,6 @@ const parseUsageMetadata = (
   }
   return usage;
 };
-
-const isChatMessageMetadataEmpty = (metadata: ChatMessageMetadata): boolean =>
-  metadata.activeDraftContext === undefined &&
-  metadata.anonRestorations === undefined &&
-  metadata.answerQuotes === undefined &&
-  metadata.skillLawNotices === undefined &&
-  metadata.pendingLawSkillIds === undefined &&
-  metadata.contextNotice === undefined &&
-  metadata.docxEditPreferences === undefined &&
-  metadata.mentions === undefined &&
-  metadata.refContext === undefined &&
-  metadata.refEncoding === undefined &&
-  metadata.serverProvenance === undefined &&
-  metadata.sourceDocuments === undefined &&
-  metadata.turnOutcome === undefined &&
-  metadata.turnSpend === undefined &&
-  metadata.turnTiming === undefined &&
-  metadata.turnModel === undefined &&
-  metadata.usage === undefined;
 
 /**
  * Why a message's tool parts were refused, and where. `foreign-call` is a

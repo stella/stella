@@ -709,6 +709,62 @@ test("duplicates attachments so neither thread's deletion touches the other's ob
   expect(serialized).not.toContain(toUserFileUrl(attachment.fileId));
 });
 
+test("copies an attachment another member uploaded to the thread", async () => {
+  const source = await seedThread({ texts: ["See the exhibit", "Reviewed"] });
+  const attachment = await seedAttachment({
+    organizationId: ids.orgA,
+    threadId: source.threadId,
+    userId: ids.userA2,
+  });
+  await testDb
+    .update(chatMessages)
+    .set({
+      content: toPersistedChatMessageContentV3({
+        data: [
+          { content: "See the exhibit", type: "text" },
+          createChatAttachmentPart({
+            filename: "exhibit.png",
+            mimeType: IMAGE_MIME_TYPE,
+            url: toUserFileUrl(attachment.fileId),
+          }),
+        ],
+      }),
+      userId: ids.userA2,
+    })
+    .where(eq(chatMessages.id, messageAt(source, 0)));
+  const newThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  seededThreadIds.push(newThreadId);
+
+  await expectForked(
+    forkThread.handler(
+      forkContext({
+        newThreadId,
+        threadId: source.threadId,
+        upToMessageId: messageAt(source, 1),
+      }),
+    ),
+  );
+
+  const copied = await testDb
+    .select({
+      id: userFiles.id,
+      s3Key: userFiles.s3Key,
+      userId: userFiles.userId,
+    })
+    .from(userFiles)
+    .where(eq(userFiles.threadId, newThreadId))
+    .limit(2);
+  expect(copied).toHaveLength(1);
+  const [file] = copied;
+  if (file === undefined) {
+    throw new TypeError("expected the fork to own a copy of the file");
+  }
+  expect(file.userId).toBe(ids.userA1);
+  expect(fakeS3.objects.has(`${BUCKET}/${file.s3Key}`)).toBe(true);
+  const [ask] = await readMessages(newThreadId);
+  expect(JSON.stringify(ask?.content)).toContain(toUserFileUrl(file.id));
+});
+
 test("a retried fork returns the existing copy instead of duplicating it", async () => {
   const source = await seedThread({ texts: ["Ask", "Answer"] });
   const newThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
