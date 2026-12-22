@@ -202,5 +202,3 @@ export const useSkillPublishing = ({
     },
   };
 };
-
-export type SkillPublishing = ReturnType<typeof useSkillPublishing>;

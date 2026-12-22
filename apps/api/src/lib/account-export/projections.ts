@@ -103,7 +103,7 @@ type AccountExportProjectionSignatures = {
 };
 
 /** A private skill's unpublished changes, exported beside its row. */
-export type SkillDraftExport = {
+type SkillDraftExport = {
   files: (typeof agentSkillDraftFiles.$inferSelect)[];
   row: typeof agentSkillDrafts.$inferSelect;
 };

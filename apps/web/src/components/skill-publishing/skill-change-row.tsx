@@ -52,9 +52,7 @@ export const SkillChangeRow = ({ file }: SkillChangeRowProps) => (
 type SkillChangesProps = { changes: SkillChanges };
 
 /** Changed details of a skill's draft, by name. */
-export const SkillChangedDetails = ({
-  fields,
-}: Pick<SkillChanges, "fields">) => {
+const SkillChangedDetails = ({ fields }: Pick<SkillChanges, "fields">) => {
   const t = useTranslations();
   const format = useFormatter();
   return fields.length === 0 ? null : (

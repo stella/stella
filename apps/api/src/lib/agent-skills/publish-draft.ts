@@ -48,8 +48,7 @@ import { LIMITS } from "@/api/lib/limits";
  * accepted proposal, a scheduled law change) since the draft changed them.
  */
 export const SKILL_DRAFT_CONFLICT_CHOICES = ["refuse", "keep_draft"] as const;
-export type SkillDraftConflictChoice =
-  (typeof SKILL_DRAFT_CONFLICT_CHOICES)[number];
+type SkillDraftConflictChoice = (typeof SKILL_DRAFT_CONFLICT_CHOICES)[number];
 
 const instructionsConflict = (
   draft: Pick<SkillDraftRow, "baseBodySha256">,

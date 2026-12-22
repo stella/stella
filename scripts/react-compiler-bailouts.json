@@ -88,6 +88,10 @@
     "memos": 6,
     "reasons": ["Use of incompatible library"]
   },
+  "apps/web/src/components/skill-changes/virtual-review-rows.tsx::ReviewRows": {
+    "memos": 0,
+    "reasons": ["Use of incompatible library"]
+  },
   "apps/web/src/components/templates/template-form.tsx::TemplateForm": {
     "memos": 12,
     "reasons": [

@@ -180,17 +180,14 @@ export const loadWorkingSkillFolder = async (
 /** The text columns one call sets; `slug` follows a new `name`. */
 export type SkillTextChanges = SkillDraftFields & { body?: string };
 
-export type SkillFolderChanges = SkillFolderFileChanges & {
+type SkillFolderChanges = SkillFolderFileChanges & {
   text?: SkillTextChanges | undefined;
 };
 
 type PreparedCitations = Awaited<ReturnType<typeof prepareSkillCitations>>;
 
 /** What the audit trail says of an edit; the writer names the skill. */
-export type SkillEditAudit = Pick<
-  AuditEvent,
-  "action" | "changes" | "metadata"
->;
+type SkillEditAudit = Pick<AuditEvent, "action" | "changes" | "metadata">;
 
 type FileAudit = { changes: FieldDiffs; metadata: Record<string, string> };
 

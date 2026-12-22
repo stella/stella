@@ -30,9 +30,11 @@ export const fileComparisonOptions = (
       if (version !== file.version) {
         // Other texts than the key names: they belong to another comparison.
         await onOutdated?.();
-        throw new FileComparisonError({
-          message: "The file changed after it was listed for review",
-        });
+        return await Promise.reject(
+          new FileComparisonError({
+            message: "The file changed after it was listed for review",
+          }),
+        );
       }
       return await compareFileInBackground({ after, before });
     },

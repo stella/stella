@@ -14,16 +14,11 @@ import type {
   skillCommentsOptions,
   skillProposalOptions,
   skillProposalsOptions,
-  skillRevisionsOptions,
 } from "@/lib/knowledge/queries";
 import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignment.logic";
 
 // Row shapes are derived from the query factories rather than restated, so a
 // server-side field rename fails to compile here instead of drifting.
-export type SkillRevisionSummary = Awaited<
-  ReturnType<NonNullable<ReturnType<typeof skillRevisionsOptions>["queryFn"]>>
->["items"][number];
-
 export type SkillProposalSummary = Awaited<
   ReturnType<NonNullable<ReturnType<typeof skillProposalsOptions>["queryFn"]>>
 >["items"][number];

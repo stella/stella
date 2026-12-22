@@ -18,7 +18,7 @@ const UNANSWERED_TEXTS_MAX = 20;
 export type SkillFileText = { content: string; path: string };
 
 /** The files a write gave another path: the old one, and the new one. */
-export type SkillFileMoves = ReadonlyMap<string, string>;
+type SkillFileMoves = ReadonlyMap<string, string>;
 
 const NO_MOVES: SkillFileMoves = new Map();
 
@@ -114,7 +114,7 @@ type SavedMove = Pick<SkillCopyWrite, "copyVersion" | "rewritten">;
  * What a change of several files came to. It waits, and nothing is written,
  * while text typed into one of the files could not be saved.
  */
-export type SkillFilesChange<T> =
+type SkillFilesChange<T> =
   { type: "done"; result: T } | { type: "unsaved"; paths: readonly string[] };
 
 /** Whether a write left the text of a file, or of all of them, as it was. */
