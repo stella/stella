@@ -64,7 +64,8 @@ export const fetchWithTimeout = async (
   timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<Response> => {
   const caller = init.signal ?? undefined;
-  if (caller !== undefined) {
+  // No wait otherwise: an abort before the listener below would be missed.
+  if (caller?.aborted) {
     await readBeforeAbort(Promise.resolve(), caller);
   }
   const controller = new AbortController();
