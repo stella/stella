@@ -130,6 +130,7 @@ const readWorkCitationRows = async (
     direction,
     after: cursorId,
     limit: windowSize,
+    canonicalLimit: pageLimit() + 1,
   });
   const candidates = tx
     .select({
