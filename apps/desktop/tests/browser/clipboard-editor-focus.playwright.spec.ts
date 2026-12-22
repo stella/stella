@@ -51,6 +51,74 @@ test("an opened clip takes typing in its text without a click", async ({
   await expect(text).toHaveText("Draft: Quarterly memo body");
 });
 
+/** Types `text` with the keyboard and expects it at the caret's old place. */
+const expectTypingAfterFirstWord = async (page: Page, text: string) => {
+  const body = page.getByRole("textbox", { name: "Clip text" });
+  await expect(body).toBeFocused();
+  await page.keyboard.type(text);
+  await expect(body).toHaveText(`Quarterly${text} memo body`);
+};
+
+const placeCaretAfterFirstWord = async (page: Page) => {
+  await expect(page.getByRole("textbox", { name: "Clip text" })).toBeFocused();
+  await page.keyboard.press("Home");
+  for (const _character of "Quarterly") {
+    await page.keyboard.press("ArrowRight");
+  }
+};
+
+test("a press on empty space keeps the caret", async ({ page }) => {
+  await openEditor(page);
+  await placeCaretAfterFirstWord(page);
+  // The strip beside the formatting buttons.
+  const strip = page
+    .getByRole("button", { name: "Bold", exact: true })
+    .locator("..");
+  const box = await strip.boundingBox();
+  if (box === null) {
+    throw new TypeError("The formatting strip is not shown");
+  }
+  await page.mouse.click(box.x + box.width - 12, box.y + box.height / 2);
+  await expectTypingAfterFirstWord(page, "!");
+});
+
+test("choosing a group with the pointer gives the caret back", async ({
+  page,
+}) => {
+  await openEditor(page);
+  await placeCaretAfterFirstWord(page);
+  await page.getByRole("combobox").click();
+  await page.getByRole("option", { name: "Work" }).click();
+  await expect(page.getByRole("combobox")).toContainText("Work");
+  await expectTypingAfterFirstWord(page, "!");
+});
+
+test("leaving the new group form gives the caret back", async ({ page }) => {
+  await openEditor(page);
+  await placeCaretAfterFirstWord(page);
+  await page.getByRole("combobox").click();
+  await page.getByRole("option", { name: "New group…" }).click();
+  const form = page.getByRole("group", { name: "New group" });
+  await expect(form.getByRole("textbox")).toBeFocused();
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(form).toBeHidden();
+  await expectTypingAfterFirstWord(page, "!");
+});
+
+test("typing while nothing holds focus goes to the text", async ({ page }) => {
+  await openEditor(page);
+  await placeCaretAfterFirstWord(page);
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  });
+  await page.keyboard.type("!");
+  await expect(page.getByRole("textbox", { name: "Clip text" })).toHaveText(
+    "Quarterly! memo body",
+  );
+});
+
 for (const colorScheme of ["light", "dark"] as const) {
   test(`the clip name field shows its caret and focus state (${colorScheme})`, async ({
     page,

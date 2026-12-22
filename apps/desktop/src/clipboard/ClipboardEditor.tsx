@@ -51,6 +51,7 @@ import {
 } from "../telemetry/desktop-telemetry";
 import { EMPTY_MARKUP, exportMarkup } from "./clip-markup";
 import type { MarkupHistory } from "./clip-markup";
+import { useClipTextFocus } from "./clip-text-focus";
 import {
   clipboardByteSize,
   clipboardLongClipByteSize,
@@ -568,6 +569,7 @@ const RichTextArea = memo(
           aria-readonly={readOnly || undefined}
           className="clipboard-rich-editor clipboard-html bg-card ring-border focus:ring-ring min-h-0 flex-1 overflow-y-auto rounded-[22px] p-5 text-sm leading-6 wrap-anywhere tab-4 ring-1 outline-none ring-inset focus:ring-2"
           contentEditable={!readOnly}
+          data-clip-text-field={readOnly ? undefined : ""}
           dir="auto"
           onInput={onInput}
           // Outside contenteditable, select-all would take the whole window.
@@ -640,6 +642,9 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   const nameFieldId = useId();
   const groupFieldId = useId();
   const reportIdle = useLatestCallback(onIdle);
+  const restoreCaret = useClipTextFocus();
+  // "New group" opens a form that takes focus itself.
+  const choseNewGroupRef = useRef(false);
   const formatter = useFormatter();
   const editorRef = useRef<HTMLDivElement>(null);
   // React applies `autoFocus` to form controls only, so the clip text, a
@@ -876,6 +881,18 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
     });
   };
 
+  /** Back to the text once the group form, which held focus, is gone. */
+  const leaveGroupForm = () => {
+    const active = document.activeElement;
+    if (
+      active === null ||
+      active === document.body ||
+      active.closest("[data-clip-group-form]") !== null
+    ) {
+      restoreCaret();
+    }
+  };
+
   const setGroupDraft = (groupDraft: GroupDraftState) => {
     // A command in flight owns the state. Clearing `saving` here would re-enable
     // the buttons it guards, and a second create would make a second group.
@@ -890,6 +907,9 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
       save: { type: "idle" },
       type: "ready",
     });
+    if (groupDraft.type === "closed") {
+      leaveGroupForm();
+    }
   };
 
   const createGroup = () => {
@@ -964,6 +984,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
             type: "ready",
           };
         });
+        leaveGroupForm();
         return undefined;
       })
       .catch((error: unknown) => {
@@ -1122,6 +1143,8 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
           <Input
             id={nameFieldId}
             className="h-10 min-w-0 flex-1 rounded-xl"
+            // On a picture, a press beside the name is a press on the picture.
+            data-clip-text-field={item.type === "image" ? undefined : ""}
             data-clipboard-editor-name=""
             disabled={state.save.type === "saving"}
             maxLength={MAX_CLIPBOARD_ITEM_NAME_CHARACTERS}
@@ -1222,6 +1245,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
               disabled={groupCreationPending}
               onValueChange={(value) => {
                 if (value === NEW_GROUP_OPTION_VALUE) {
+                  choseNewGroupRef.current = true;
                   setGroupDraft({
                     color: nextClipboardGroupColor(state.context.groups),
                     name: "",
@@ -1249,6 +1273,15 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
               <SelectPopup
                 alignItemWithTrigger={false}
                 className="max-h-56"
+                // The keyboard stays on the control it was working; a
+                // press goes back to the text.
+                finalFocus={(closeType) => {
+                  if (choseNewGroupRef.current) {
+                    choseNewGroupRef.current = false;
+                    return false;
+                  }
+                  return closeType === "keyboard" || !restoreCaret();
+                }}
                 side="top"
                 sideOffset={8}
               >
@@ -1300,6 +1333,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
           <fieldset
             aria-label={t("createGroup")}
             className="border-border shrink-0 rounded-2xl border p-4"
+            data-clip-group-form=""
             disabled={groupCreationPending}
           >
             <ClipboardGroupFields
