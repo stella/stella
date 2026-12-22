@@ -61,6 +61,7 @@ import { useFormattingLocale } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import type { ViewLayoutPatch } from "@/lib/api-contract";
 import { apiUrl } from "@/lib/api-url";
 import { keysOf, normalizeOptionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
@@ -77,7 +78,7 @@ import {
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
-import type { ViewLayout, WorkspaceProperty, WorkspaceView } from "@/lib/types";
+import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import { downloadFile } from "@/lib/utils";
 import { useUpdateView } from "@/lib/workspaces/mutations/views";
 import { usePropertyDisplayName } from "@/lib/workspaces/property-display-name";
@@ -93,7 +94,7 @@ import {
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { useTableStore } from "@/lib/workspaces/table-store";
-import { isTableView, mergeLayout } from "@/lib/workspaces/view-layout";
+import { isTableView } from "@/lib/workspaces/view-layout";
 import { ExistingFileOrganizerDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog";
 import { ExtractionRunProgress } from "@/routes/_protected.workspaces/$workspaceId/-components/extraction-run-progress";
 import { selectedColumnRun } from "@/routes/_protected.workspaces/$workspaceId/-components/property-popover.logic";
@@ -172,11 +173,9 @@ export const ViewToolbar = ({
   // or one that does not provably restrict its kinds, does not offer it.
   const allowAssigneeGrouping = admitsOnlyTaskKind(filters);
 
-  const handleUpdate = (changes: Partial<ViewLayout>) => {
-    updateView.mutate({
-      viewId: view.id,
-      layout: mergeLayout(view.layout, changes),
-    });
+  const layoutType = view.layout.type;
+  const handleUpdate = (layout: ViewLayoutPatch) => {
+    updateView.mutate({ viewId: view.id, layout });
   };
   const columnToggleGroups = useMatterColumnToggleGroups(properties);
   return (
@@ -206,12 +205,16 @@ export const ViewToolbar = ({
       <FilterChips
         facetContext={{ workspaceId, filters }}
         filters={filters}
-        onUpdate={(updatedFilters) => handleUpdate({ filters: updatedFilters })}
+        onUpdate={(updatedFilters) =>
+          handleUpdate({ type: layoutType, filters: updatedFilters })
+        }
         properties={properties}
       />
 
       <SortChips
-        onUpdate={(updatedSorts) => handleUpdate({ sorts: updatedSorts })}
+        onUpdate={(updatedSorts) =>
+          handleUpdate({ type: layoutType, sorts: updatedSorts })
+        }
         properties={properties}
         sorts={sorts}
       />
@@ -219,7 +222,9 @@ export const ViewToolbar = ({
       <ColumnToggle
         groups={columnToggleGroups}
         hidden={hiddenProperties}
-        onChange={(next) => handleUpdate({ hiddenProperties: next })}
+        onChange={(next) =>
+          handleUpdate({ type: layoutType, hiddenProperties: next })
+        }
       />
 
       {view.layout.type === "kanban" && (
@@ -228,9 +233,7 @@ export const ViewToolbar = ({
           <KanbanGroupingSettings
             allowAssigneeGrouping={allowAssigneeGrouping}
             groupByPropertyId={view.layout.groupByPropertyId}
-            onChange={(groupByPropertyId, subgroupByPropertyId) =>
-              handleUpdate({ groupByPropertyId, subgroupByPropertyId })
-            }
+            onChange={(change) => handleUpdate({ type: "kanban", ...change })}
             properties={properties}
             subgroupByPropertyId={view.layout.subgroupByPropertyId}
           />
@@ -242,9 +245,8 @@ export const ViewToolbar = ({
           <ViewToolbarDivider />
           <CalendarDatePropertyControl
             datePropertyId={view.layout.datePropertyId}
-            endDatePropertyId={view.layout.endDatePropertyId}
-            onChange={(datePropertyId, endDatePropertyId) =>
-              handleUpdate({ datePropertyId, endDatePropertyId })
+            onChange={(datePropertyId) =>
+              handleUpdate({ type: "calendar", datePropertyId })
             }
             properties={properties}
           />
@@ -253,14 +255,14 @@ export const ViewToolbar = ({
               view.layout.additionalDatePropertyIds,
             )}
             onChange={(additionalDatePropertyIds) =>
-              handleUpdate({ additionalDatePropertyIds })
+              handleUpdate({ type: "calendar", additionalDatePropertyIds })
             }
             primaryDatePropertyId={view.layout.datePropertyId}
             properties={properties}
           />
           <CalendarModeControl
             mode={view.layout.mode}
-            onChange={(mode) => handleUpdate({ mode })}
+            onChange={(mode) => handleUpdate({ type: "calendar", mode })}
           />
         </>
       )}
@@ -270,17 +272,12 @@ export const ViewToolbar = ({
           <ViewToolbarDivider />
           <TimelineDatePropertyControl
             endDatePropertyId={view.layout.endDatePropertyId}
-            onChange={(startDatePropertyId, endDatePropertyId) =>
-              handleUpdate({
-                startDatePropertyId,
-                endDatePropertyId,
-              })
-            }
+            onChange={(change) => handleUpdate({ type: "timeline", ...change })}
             properties={properties}
             startDatePropertyId={view.layout.startDatePropertyId}
           />
           <TimelineZoomControl
-            onChange={(zoom) => handleUpdate({ zoom })}
+            onChange={(zoom) => handleUpdate({ type: "timeline", zoom })}
             zoom={view.layout.zoom}
           />
         </>
@@ -307,11 +304,10 @@ export const ViewToolbar = ({
             excludedPropertyId={getInternalPropertyId("status")}
             groupByPropertyId={view.layout.groupByPropertyId}
             onChange={(groupByPropertyId) =>
-              handleUpdate(
-                groupByPropertyId
-                  ? { groupByPropertyId }
-                  : { groupByPropertyId: undefined },
-              )
+              handleUpdate({
+                type: "table",
+                groupByPropertyId: groupByPropertyId || null,
+              })
             }
             properties={properties}
           />
@@ -331,7 +327,7 @@ export const ViewToolbar = ({
             onLanguageChange={(answerLanguage, startedViewId) => {
               // The toolbar may now show another view; that one keeps its own language.
               if (startedViewId === view.id) {
-                handleUpdate({ answerLanguage });
+                handleUpdate({ type: "table", answerLanguage });
               }
             }}
             propertyIds={aiProperties.map((property) => property.id)}
@@ -1144,14 +1140,12 @@ const resolveDatePropertyLabel = ({
 type CalendarDatePropertyControlProps = {
   properties: WorkspaceProperty[];
   datePropertyId: string;
-  endDatePropertyId?: string | undefined;
-  onChange: (datePropertyId: string, endDatePropertyId?: string) => void;
+  onChange: (datePropertyId: string) => void;
 };
 
 const CalendarDatePropertyControl = ({
   properties,
   datePropertyId,
-  endDatePropertyId,
   onChange,
 }: CalendarDatePropertyControlProps) => {
   const t = useTranslations();
@@ -1173,7 +1167,7 @@ const CalendarDatePropertyControl = ({
       <Select
         onValueChange={(v) => {
           if (v !== null) {
-            onChange(v, endDatePropertyId);
+            onChange(v);
           }
         }}
         value={datePropertyId}
@@ -1324,11 +1318,15 @@ const CalendarModeControl = ({ mode, onChange }: CalendarModeControlProps) => {
 
 // -- Timeline controls --
 
+/** The date a person changed, and that one alone. */
+type TimelineDateChange =
+  { startDatePropertyId: string } | { endDatePropertyId: string };
+
 type TimelineDatePropertyControlProps = {
   properties: WorkspaceProperty[];
   startDatePropertyId: string;
   endDatePropertyId: string;
-  onChange: (startDatePropertyId: string, endDatePropertyId: string) => void;
+  onChange: (change: TimelineDateChange) => void;
 };
 
 const TimelineDatePropertyControl = ({
@@ -1381,7 +1379,7 @@ const TimelineDatePropertyControl = ({
       <Select
         onValueChange={(v) => {
           if (v !== null) {
-            onChange(v, endDatePropertyId);
+            onChange({ startDatePropertyId: v });
           }
         }}
         value={startDatePropertyId}
@@ -1399,7 +1397,7 @@ const TimelineDatePropertyControl = ({
       <Select
         onValueChange={(v) => {
           if (v !== null) {
-            onChange(startDatePropertyId, v);
+            onChange({ endDatePropertyId: v });
           }
         }}
         value={endDatePropertyId}

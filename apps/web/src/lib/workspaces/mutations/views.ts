@@ -5,17 +5,18 @@ import type { ConvertibleViewLayoutType } from "@stll/api-contract";
 import { getCoreTranslator } from "@/i18n/translator";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import type { ViewLayoutPatch } from "@/lib/api-contract";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
 import type { NonEmptyPatch } from "@/lib/mutation-command";
 import { toSafeId } from "@/lib/safe-id";
-import type { ViewLayout } from "@/lib/types";
 import { propertiesKeys } from "@/lib/workspaces/queries/properties";
 import { viewsKeys, viewsOptions } from "@/lib/workspaces/queries/views";
 import { isWorkspaceViewAvailable } from "@/lib/workspaces/queries/views.logic";
 import { useTableStore } from "@/lib/workspaces/table-store";
+import { applyViewLayoutPatch } from "@/lib/workspaces/view-layout";
 
 import {
   ensureViewMutationAvailable,
@@ -74,7 +75,8 @@ type UpdateViewVars = {
   viewId: string;
 } & NonEmptyPatch<{
   name: string;
-  layout: ViewLayout;
+  /** Only the parts this edit changes: the others may have changed since. */
+  layout: ViewLayoutPatch;
 }>;
 
 export const useUpdateView = (workspaceId: string) => {
@@ -120,7 +122,9 @@ export const useUpdateView = (workspaceId: string) => {
             ? {
                 ...view,
                 ...(body.name !== undefined && { name: body.name }),
-                ...(body.layout !== undefined && { layout: body.layout }),
+                ...(body.layout !== undefined && {
+                  layout: applyViewLayoutPatch(view.layout, body.layout),
+                }),
               }
             : view,
         );

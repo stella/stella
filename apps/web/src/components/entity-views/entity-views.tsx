@@ -26,6 +26,7 @@ import {
   KanbanGroupingSettings,
   KanbanGroupingSettingsFields,
 } from "@/components/workspaces/view-grouping-controls";
+import type { KanbanGroupingChange } from "@/components/workspaces/view-grouping-controls";
 import { FilterChips } from "@/components/workspaces/view-toolbar-filters";
 import { usePermissions } from "@/hooks/use-permissions";
 import { getLangDir, selectLang, useI18nStore } from "@/i18n/i18n-store";
@@ -49,7 +50,11 @@ import {
   entityViewsOptions,
 } from "@/lib/workspaces/queries/entity-views";
 import { useViewNamePlaceholder } from "@/lib/workspaces/view-display-name";
-import { isTableView, mergeLayout } from "@/lib/workspaces/view-layout";
+import {
+  applyViewLayoutPatch,
+  isTableView,
+  mergeLayout,
+} from "@/lib/workspaces/view-layout";
 import { useConfigStore } from "@/stores/config-store";
 import type { InboxLastView } from "@/stores/config-store";
 
@@ -310,12 +315,9 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
           additionalSubgroups: groups,
           groupByPropertyId: layout.groupByPropertyId,
           subgroupByPropertyId: layout.subgroupByPropertyId,
-          onChange: (
-            groupByPropertyId: string,
-            subgroupByPropertyId: string | undefined,
-          ) =>
+          onChange: (change: KanbanGroupingChange) =>
             onLayoutChange(
-              mergeLayout(layout, { groupByPropertyId, subgroupByPropertyId }),
+              applyViewLayoutPatch(layout, { type: "kanban", ...change }),
             ),
         }
       : null;

@@ -126,12 +126,6 @@
     "baselineId": "apps/api/src/handlers/views/reorder.ts"
   },
   {
-    "key": "POST /v1/views/:workspaceId/view/:viewId",
-    "count": 1,
-    "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
-    "baselineId": "apps/api/src/handlers/views/update.ts"
-  },
-  {
     "key": "PUT /v1/case/research/columns/order",
     "count": 1,
     "reason": "Existing replacement awaits required schema precondition and caller enrollment.",

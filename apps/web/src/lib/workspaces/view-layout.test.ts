@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
+import type { ViewLayout } from "@/lib/types";
+
 import {
+  applyViewLayoutPatch,
   cellCitationColumnHidden,
   cellCitationViewId,
   correspondenceViewId,
@@ -65,5 +68,39 @@ describe("the view a cited review cell opens in", () => {
     expect(cellCitationColumnHidden(hiding, "a", "cap")).toBe(true);
     expect(cellCitationColumnHidden(views, "b", "cap")).toBe(false);
     expect(cellCitationColumnHidden(views, "missing", "cap")).toBe(false);
+  });
+});
+
+describe("a view layout with an update applied", () => {
+  const board = {
+    version: 1,
+    type: "kanban",
+    filters: [],
+    sorts: [{ propertyId: "_name", desc: false }],
+    hiddenProperties: ["_kind"],
+    calculations: [],
+    groupByPropertyId: "_status",
+    subgroupByPropertyId: "_kind",
+  } as const satisfies ViewLayout;
+
+  test("changes the parts sent and keeps the others", () => {
+    expect(
+      applyViewLayoutPatch(board, { type: "kanban", hiddenProperties: [] }),
+    ).toEqual({ ...board, hiddenProperties: [] });
+  });
+
+  test("clears an optional part sent as null", () => {
+    expect(
+      applyViewLayoutPatch(board, {
+        type: "kanban",
+        subgroupByPropertyId: null,
+      }),
+    ).not.toHaveProperty("subgroupByPropertyId");
+  });
+
+  test("leaves a layout converted to another type as it is", () => {
+    expect(applyViewLayoutPatch(board, { type: "table", sorts: [] })).toBe(
+      board,
+    );
   });
 });

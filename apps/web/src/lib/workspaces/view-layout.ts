@@ -1,3 +1,6 @@
+import { panic } from "better-result";
+
+import type { ViewLayoutPatch } from "@/lib/api-contract";
 import type { ViewLayout, WorkspaceView } from "@/lib/types";
 
 /**
@@ -122,3 +125,109 @@ export const mergeLayout = <L extends ViewLayout>(
   layout: L,
   changes: Partial<L>,
 ): L => ({ ...layout, ...changes });
+
+const isPartSet = <Part>(part: Part | null | undefined): part is Part =>
+  part !== null && part !== undefined;
+
+/**
+ * A layout as a view update leaves it, shown until the save settles. A layout
+ * another person converted meanwhile stays as it is: the update is refused.
+ * `null` clears an optional part.
+ */
+export const applyViewLayoutPatch = (
+  layout: ViewLayout,
+  patch: ViewLayoutPatch,
+): ViewLayout => {
+  switch (patch.type) {
+    case "overview":
+      return layout.type === "overview" ? mergeLayout(layout, patch) : layout;
+    case "filesystem":
+      return layout.type === "filesystem" ? mergeLayout(layout, patch) : layout;
+    case "correspondence":
+      return layout.type === "correspondence"
+        ? mergeLayout(layout, patch)
+        : layout;
+    case "avt":
+      return layout.type === "avt" ? mergeLayout(layout, patch) : layout;
+    case "table": {
+      if (layout.type !== "table") {
+        return layout;
+      }
+      const {
+        groupByPropertyId: storedGroupByPropertyId,
+        answerLanguage: storedAnswerLanguage,
+        ...kept
+      } = layout;
+      const {
+        groupByPropertyId = storedGroupByPropertyId,
+        answerLanguage = storedAnswerLanguage,
+        ...sent
+      } = patch;
+      return {
+        ...kept,
+        ...sent,
+        ...(isPartSet(groupByPropertyId) && { groupByPropertyId }),
+        ...(isPartSet(answerLanguage) && { answerLanguage }),
+      };
+    }
+    case "kanban": {
+      if (layout.type !== "kanban") {
+        return layout;
+      }
+      const {
+        groupByPropertyId: storedGroupByPropertyId,
+        subgroupByPropertyId: storedSubgroupByPropertyId,
+        ...kept
+      } = layout;
+      const {
+        groupByPropertyId = storedGroupByPropertyId,
+        subgroupByPropertyId = storedSubgroupByPropertyId,
+        ...sent
+      } = patch;
+      return {
+        ...kept,
+        ...sent,
+        ...(isPartSet(groupByPropertyId) && { groupByPropertyId }),
+        ...(isPartSet(subgroupByPropertyId) && { subgroupByPropertyId }),
+      };
+    }
+    case "calendar": {
+      if (layout.type !== "calendar") {
+        return layout;
+      }
+      const {
+        endDatePropertyId: storedEndDatePropertyId,
+        additionalDatePropertyIds: storedAdditionalDatePropertyIds,
+        ...kept
+      } = layout;
+      const {
+        endDatePropertyId = storedEndDatePropertyId,
+        additionalDatePropertyIds = storedAdditionalDatePropertyIds,
+        ...sent
+      } = patch;
+      return {
+        ...kept,
+        ...sent,
+        ...(isPartSet(endDatePropertyId) && { endDatePropertyId }),
+        ...(isPartSet(additionalDatePropertyIds) && {
+          additionalDatePropertyIds,
+        }),
+      };
+    }
+    case "timeline": {
+      if (layout.type !== "timeline") {
+        return layout;
+      }
+      const { groupByPropertyId: storedGroupByPropertyId, ...kept } = layout;
+      const { groupByPropertyId = storedGroupByPropertyId, ...sent } = patch;
+      return {
+        ...kept,
+        ...sent,
+        ...(isPartSet(groupByPropertyId) && { groupByPropertyId }),
+      };
+    }
+    default:
+      patch satisfies never;
+      return panic("Unhandled view layout type");
+  }
+};

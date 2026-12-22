@@ -40,7 +40,6 @@ const REPLACE_CONTRACT_DEBT_IDS = [
   "apps/api/src/handlers/templates/document/update.ts",
   "apps/api/src/handlers/templates/update.ts",
   "apps/api/src/handlers/views/reorder.ts",
-  "apps/api/src/handlers/views/update.ts",
   "POST /v1/desktop-edit-sessions/:sessionId/checkpoint",
 ] as const;
 
