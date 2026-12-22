@@ -571,7 +571,7 @@
     "imagePreviewError": "تعذّر تحميل معاينة الصورة.",
     "imageSize": "{size}",
     "imageTextCopied": "تم نسخ النص.",
-    "imageTextCopiedRough": "تم نسخ النص، لكن قد تكون علامات التشكيل غير صحيحة.",
+    "imageTextCopiedRough": "تم نسخ النص، لكنه قد لا يكون دقيقًا.",
     "imageTextCopy": "نسخ النص",
     "imageTextFailed": "تعذّر نسخ النص. حاول مرة أخرى.",
     "imageTextNotFound": "لم يُعثر على نص في هذه الصورة.",
