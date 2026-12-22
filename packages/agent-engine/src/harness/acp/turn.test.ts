@@ -552,10 +552,10 @@ describe("AcpTurnSession permission requests", () => {
   });
 
   const said = (value: string) => ({
-    type: "value",
+    type: "value" as const,
     name: "content",
     value,
-    shows: "part",
+    shows: "part" as const,
   });
   const LATER = { type: "script", body: "rm -rf build" };
 

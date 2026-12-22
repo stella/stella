@@ -47,6 +47,7 @@ import { ClaudeCodeTurnSession } from "./claude-code/turn";
 import type { AppServerClient } from "./codex/app-server-client";
 import { CodexTurnSession } from "./codex/turn";
 import { type HarnessEvent, harnessSessionId } from "./events";
+import { spelledOutValue } from "./shown-text";
 import { harnessEventsToChunks } from "./stream-chunks";
 
 /**
@@ -777,7 +778,7 @@ describe("a command an approval runs", () => {
 
 /** A value as the card reads it, shown whole. */
 const shownValue = (name: string, value: string) => ({
-  type: "value",
+  type: "value" as const,
   name,
   value,
   hiddenLines: 0,

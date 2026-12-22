@@ -874,7 +874,7 @@ describe("chunk stream invariants", () => {
         fields: [],
         grants: [],
         lasting: null,
-        toolNamedBy: "harness",
+        toolNamedBy: "harness" as const,
         reason: null,
         options: [{ id: "accept", decision: "approve" as const }],
       },

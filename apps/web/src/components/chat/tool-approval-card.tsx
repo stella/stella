@@ -868,15 +868,17 @@ const useAutomaticAnswer = (approvalId: string | null) => {
 };
 
 /** Why the harness asks, in its own words. */
-const ApprovalReason = ({ asked }: Pick<ToolApprovalCardProps, "asked">) =>
-  asked === null || asked.reason === null ? null : (
+const ApprovalReason = ({ asked }: Pick<ToolApprovalCardProps, "asked">) => {
+  const reason = asked?.reason ?? null;
+  return reason === null ? null : (
     <p
       className="border-border/50 border-t px-3 py-2 text-xs wrap-break-word whitespace-pre-wrap"
       dir="auto"
     >
-      {asked.reason}
+      {reason}
     </p>
   );
+};
 
 /**
  * A card the thread already waited on when the page opened is the user's to
