@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -23,12 +22,11 @@ import {
   invokeCapability,
 } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { toAPIError } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { exportBlob } from "@/lib/files/export-blob";
 import { downloadFile } from "@/lib/utils";
-import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   CategoryFormDialog,
   CategoryMobileFilterBar,
@@ -361,48 +359,24 @@ const ClauseCategorySidebar = ({
  *  error toast and resolves to the shared `CategoryOps` contract. */
 const useClauseCategoryOps = (): CategoryOps => {
   const t = useTranslations();
-  const queryClient = useQueryClient();
-  const createCategory = resourceMutation({
-    mutation: "saveClauseCategory",
-    queryClient,
-    scope: { type: "organization" },
-    mutationFn: async (name: string) =>
-      unwrapApiResponse(
-        await invokeCapability("clauses.categories.create", async (request) =>
-          api["clause-categories"].put({ name }, request),
-        ),
-      ),
-  });
-  const renameCategory = resourceMutation({
-    mutation: "saveClauseCategory",
-    queryClient,
-    scope: { type: "organization" },
-    mutationFn: async ({ id, name }: { id: string; name: string }) =>
-      unwrapApiResponse(
-        await invokeCapability("clauses.categories.update", async (request) =>
-          api["clause-categories"]({ categoryId: id }).post({ name }, request),
-        ),
-      ),
-  });
-  const deleteCategory = resourceMutation({
-    mutation: "deleteClauseCategory",
-    queryClient,
-    scope: { type: "organization" },
-    mutationFn: async (id: string) =>
-      unwrapApiResponse(
-        await invokeCapability("clauses.categories.delete", async (request) =>
-          api["clause-categories"]({ categoryId: id }).delete(
-            undefined,
-            request,
-          ),
-        ),
-      ),
-  });
 
   return useCategoryOps({
-    create: async (name) => await createCategory(name),
-    rename: renameCategory,
-    remove: deleteCategory,
+    mutations: {
+      save: "saveClauseCategory",
+      remove: "deleteClauseCategory",
+    },
+    create: async (name) =>
+      await invokeCapability("clauses.categories.create", async (request) =>
+        api["clause-categories"].put({ name }, request),
+      ),
+    rename: async ({ id, name }) =>
+      await invokeCapability("clauses.categories.update", async (request) =>
+        api["clause-categories"]({ categoryId: id }).post({ name }, request),
+      ),
+    remove: async (id) =>
+      await invokeCapability("clauses.categories.delete", async (request) =>
+        api["clause-categories"]({ categoryId: id }).delete(undefined, request),
+      ),
     saveFailedTitle: t("clauses.saveFailed"),
     deleteFailedTitle: t("clauses.deleteFailed"),
   });

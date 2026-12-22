@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -7,8 +6,6 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { unwrapApiResponse } from "@/lib/errors/api";
-import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   CategoryFormDialog as SharedCategoryFormDialog,
   CategorySidebar,
@@ -50,51 +47,27 @@ type TemplateCategorySidebarProps = {
  *  category or `null`; success boolean). */
 const useTemplateCategoryOps = (): CategoryOps => {
   const t = useTranslations();
-  const queryClient = useQueryClient();
-  const createCategory = resourceMutation({
-    mutation: "saveTemplateCategory",
-    queryClient,
-    scope: { type: "organization" },
-    mutationFn: async (name: string) =>
-      unwrapApiResponse(
-        await invokeCapability("templates.categories.create", async (request) =>
-          api["template-categories"].put({ name }, request),
-        ),
-      ),
-  });
-  const renameCategory = resourceMutation({
-    mutation: "saveTemplateCategory",
-    queryClient,
-    scope: { type: "organization" },
-    mutationFn: async ({ id, name }: { id: string; name: string }) =>
-      unwrapApiResponse(
-        await invokeCapability("templates.categories.update", async (request) =>
-          api["template-categories"]({ categoryId: id }).post(
-            { name },
-            request,
-          ),
-        ),
-      ),
-  });
-  const deleteCategory = resourceMutation({
-    mutation: "deleteTemplateCategory",
-    queryClient,
-    scope: { type: "organization" },
-    mutationFn: async (id: string) =>
-      unwrapApiResponse(
-        await invokeCapability("templates.categories.delete", async (request) =>
-          api["template-categories"]({ categoryId: id }).delete(
-            undefined,
-            request,
-          ),
-        ),
-      ),
-  });
 
   return useCategoryOps({
-    create: async (name) => await createCategory(name),
-    rename: renameCategory,
-    remove: deleteCategory,
+    mutations: {
+      save: "saveTemplateCategory",
+      remove: "deleteTemplateCategory",
+    },
+    create: async (name) =>
+      await invokeCapability("templates.categories.create", async (request) =>
+        api["template-categories"].put({ name }, request),
+      ),
+    rename: async ({ id, name }) =>
+      await invokeCapability("templates.categories.update", async (request) =>
+        api["template-categories"]({ categoryId: id }).post({ name }, request),
+      ),
+    remove: async (id) =>
+      await invokeCapability("templates.categories.delete", async (request) =>
+        api["template-categories"]({ categoryId: id }).delete(
+          undefined,
+          request,
+        ),
+      ),
     saveFailedTitle: t("templates.categorySaveFailed"),
     deleteFailedTitle: t("templates.categoryDeleteFailed"),
   });

@@ -18,6 +18,10 @@ import {
 import { singleDeletedRow } from "@/api/lib/db/single-deletion";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { pickDefined } from "@/api/lib/pick-defined";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 import { insertClauseVariants } from "./variant-insert";
@@ -62,6 +66,37 @@ const verifyClauseOwnership = async (
 
 // ── List ────────────────────────────────────────────
 
+const CLAUSE_VARIANT_LIST_COLUMNS = {
+  id: true,
+  label: true,
+  body: true,
+  sortOrder: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+type ClauseVariantRow = typeof clauseVariants.$inferSelect;
+
+const UNPROJECTED_CLAUSE_VARIANT_COLUMNS = [
+  // The active organization and the clause in the request scope every row.
+  "organizationId",
+  "clauseId",
+] as const satisfies readonly (keyof ClauseVariantRow)[];
+
+type MissingClauseVariantColumn = UnprojectedColumns<
+  ClauseVariantRow,
+  typeof CLAUSE_VARIANT_LIST_COLUMNS,
+  (typeof UNPROJECTED_CLAUSE_VARIANT_COLUMNS)[number]
+>;
+type UnexpectedClauseVariantColumn = UnbackedProjectionKeys<
+  ClauseVariantRow,
+  typeof CLAUSE_VARIANT_LIST_COLUMNS,
+  (typeof UNPROJECTED_CLAUSE_VARIANT_COLUMNS)[number]
+>;
+
+true satisfies MissingClauseVariantColumn extends never ? true : never;
+true satisfies UnexpectedClauseVariantColumn extends never ? true : never;
+
 type ListVariantsProps = {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
@@ -101,14 +136,7 @@ export const listVariantsHandler = async function* ({
           clauseId: { eq: clauseId },
           organizationId: { eq: organizationId },
         },
-        columns: {
-          id: true,
-          label: true,
-          body: true,
-          sortOrder: true,
-          createdAt: true,
-          updatedAt: true,
-        },
+        columns: CLAUSE_VARIANT_LIST_COLUMNS,
         orderBy: { sortOrder: "asc", createdAt: "asc", id: "asc" },
         limit,
       });

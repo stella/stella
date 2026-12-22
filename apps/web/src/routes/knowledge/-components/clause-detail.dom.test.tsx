@@ -98,8 +98,8 @@ const mountClause = async () => {
       const variant = stored.variants.find(({ id }) => path.endsWith(id));
       if (request.method === "POST") {
         await arrival();
-        const body = await request.json();
-        if (variant && "sortOrder" in body) {
+        const body: { sortOrder?: number } = await request.json();
+        if (variant && body.sortOrder !== undefined) {
           // The server numbers the variants by place once one has moved.
           const others = stored.variants.filter(({ id }) => id !== variant.id);
           others.splice(body.sortOrder, 0, variant);
