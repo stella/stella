@@ -514,6 +514,7 @@ const MUTATION_PATHS = {
   "chat save_skill_package update": async () => {
     const skillId = await seedSkillWithResource();
     return await savePackage({
+      expectedCopyVersion: await skillBase(testDb, skillId),
       skillId,
       skillMd: `---\nname: hashed-update\ndescription: Updated.\n---\n${REPLACEMENT}`,
       resources: [

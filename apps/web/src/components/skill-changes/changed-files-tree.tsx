@@ -92,6 +92,7 @@ export const ChangedFilesTree = ({
         )}
         <FileTree
           expandedIds={expanded}
+          interaction={{ type: "open" }}
           nodes={nodes}
           onSelect={({ id }) => onSelect(id)}
           onToggle={(id) =>

@@ -46,6 +46,8 @@ const UNPROJECTED_SKILL_HANDLE_COLUMNS = [
   "sourceUrl",
   // Body integrity is checked when the skill is read or edited.
   "contentHash",
+  // Counts the writes behind an edit's version, not eligibility.
+  "copyWrites",
   // Skill content is not part of catalogue handles.
   "body",
   // Slash-command discovery owns command handles separately.

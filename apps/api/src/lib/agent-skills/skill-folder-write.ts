@@ -48,6 +48,7 @@ import {
   AUDIT_RESOURCE_TYPE,
   type AuditEvent,
   type AuditRecorder,
+  type FieldDiffs,
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -191,20 +192,24 @@ export type SkillEditAudit = Pick<
   "action" | "changes" | "metadata"
 >;
 
+type FileAudit = { changes: FieldDiffs; metadata: Record<string, string> };
+
 /** Records a save as one event for each file it touched. */
 export const auditEachFile =
   (
     recordAuditEvent: AuditRecorder,
-    files: readonly Pick<AuditEvent, "changes" | "metadata">[],
+    files: readonly FileAudit[],
   ): AuditRecorder =>
   async (tx, saved) =>
     await recordAuditEvent(
       tx,
       [saved].flat().flatMap((event) =>
         files.map(({ changes, metadata }) => ({
-          ...event,
+          action: event.action,
           changes,
           metadata: { ...event.metadata, ...metadata },
+          resourceId: event.resourceId,
+          resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
         })),
       ),
     );
