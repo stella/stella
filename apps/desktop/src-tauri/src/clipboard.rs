@@ -2119,7 +2119,7 @@ impl ClipboardManager {
     if item.group_id() != group_id.as_deref() {
       item.set_group_id(group_id, Utc::now());
     }
-    prune_items_preserving(&mut self.items, self.retention, Utc::now(), Some(id));
+    prune_items_preserving(&mut self.items, self.retention, Utc::now(), &[id]);
     self.persist_or_restore(checkpoint)?;
     Ok(true)
   }
@@ -2148,7 +2148,7 @@ impl ClipboardManager {
     }
     // Ungrouping puts the clip back under the history rules.
     prune_items(&mut self.items, self.retention, Utc::now());
-    prune_image_history_preserving(&mut self.items, Some(id));
+    prune_image_history_preserving(&mut self.items, &[id]);
     self.persist_or_restore(checkpoint)?;
     Ok(true)
   }
@@ -2167,8 +2167,8 @@ impl ClipboardManager {
       self.restore(checkpoint);
       return Err(error);
     }
-    prune_items_preserving(&mut self.items, self.retention, Utc::now(), Some(id));
-    prune_image_history_preserving(&mut self.items, Some(id));
+    prune_items_preserving(&mut self.items, self.retention, Utc::now(), &[id]);
+    prune_image_history_preserving(&mut self.items, &[id]);
     self.persist_or_restore(checkpoint)?;
     Ok(true)
   }
@@ -2249,8 +2249,71 @@ impl ClipboardManager {
     if edited {
       self.move_to_front(index, now);
     }
-    prune_items_preserving(&mut self.items, self.retention, now, Some(id));
-    prune_image_history_preserving(&mut self.items, Some(id));
+    prune_items_preserving(&mut self.items, self.retention, now, &[id]);
+    prune_image_history_preserving(&mut self.items, &[id]);
+    self.persist_or_restore(checkpoint)?;
+    Ok(true)
+  }
+
+  /// Saves a marked-up copy of the image clip `source_id` as a clip of its
+  /// own at the front of history; the picture it was drawn on is untouched.
+  fn save_marked_up_image(
+    &mut self,
+    source_id: &str,
+    name: ClipboardEditorNameUpdate,
+    group_id: Option<String>,
+    capture: ClipboardImageCapture,
+  ) -> Result<bool, String> {
+    let new_name = match name {
+      ClipboardEditorNameUpdate::Preserve => None,
+      ClipboardEditorNameUpdate::Set { value } => Some(valid_item_name(&value)?),
+    };
+    if let Some(group_id) = &group_id
+      && !self.groups.iter().any(|group| group.id == *group_id)
+    {
+      return Err("clipboard group does not exist".to_string());
+    }
+    let Some(source) = self.items.iter().find(|item| item.id() == source_id) else {
+      return Ok(false);
+    };
+    let ClipboardItem::Image {
+      name,
+      source_app,
+      source_file_name,
+      ..
+    } = source
+    else {
+      return Err("clipboard item is not an image".to_string());
+    };
+    let id = uuid::Uuid::new_v4().to_string();
+    let copied_at = capture.copied_at;
+    let marked_up = ClipboardItem::Image {
+      blob_id: uuid::Uuid::new_v4().to_string(),
+      byte_size: capture.image.len(),
+      checksum: capture.checksum,
+      copied_at,
+      grouped_at: group_id.as_ref().map(|_| copied_at),
+      group_id,
+      height: capture.height,
+      id: id.clone(),
+      image: Some(capture.image.into()),
+      name: new_name.unwrap_or_else(|| name.clone()),
+      preview: Some(capture.preview.into()),
+      retention_class: ClipboardItemRetentionClass::History,
+      source_app: source_app.clone(),
+      source_file_name: source_file_name.clone(),
+      width: capture.width,
+    };
+    let checkpoint = self.checkpoint();
+    self.items.insert(0, marked_up);
+    if let Err(error) = check_organised_quotas(&checkpoint.items, &self.items) {
+      self.restore(checkpoint);
+      return Err(error);
+    }
+    // Room for the copy never comes from the picture it was drawn on.
+    let preserved = [id.as_str(), source_id];
+    prune_items_preserving(&mut self.items, self.retention, copied_at, &preserved);
+    prune_image_history_preserving(&mut self.items, &preserved);
     self.persist_or_restore(checkpoint)?;
     Ok(true)
   }
@@ -2950,7 +3013,7 @@ fn prune_items(
   retention: ClipboardRetention,
   now: DateTime<Utc>,
 ) -> bool {
-  prune_items_preserving(items, retention, now, None)
+  prune_items_preserving(items, retention, now, &[])
 }
 
 /// The start of a long clip the windows show: at most `MAX_ITEM_TEXT_BYTES`,
@@ -3147,17 +3210,17 @@ fn organised_large_text_bytes(items: &[ClipboardItem]) -> usize {
 }
 
 fn prune_image_history(items: &mut Vec<ClipboardItem>) -> bool {
-  prune_image_history_preserving(items, None)
+  prune_image_history_preserving(items, &[])
 }
 
 fn prune_image_history_preserving(
   items: &mut Vec<ClipboardItem>,
-  preserved_id: Option<&str>,
+  preserved_ids: &[&str],
 ) -> bool {
   let original_len = items.len();
   while plain_image_history_bytes(items) > MAX_HISTORY_IMAGE_BYTES {
     let Some(index) = items.iter().rposition(|item| {
-      Some(item.id()) != preserved_id
+      !preserved_ids.contains(&item.id())
         && item.image_byte_size() > 0
         && !item.is_organised()
     }) else {
@@ -3206,13 +3269,13 @@ fn prune_items_preserving(
   items: &mut Vec<ClipboardItem>,
   retention: ClipboardRetention,
   now: DateTime<Utc>,
-  preserved_id: Option<&str>,
+  preserved_ids: &[&str],
 ) -> bool {
   let original_len = items.len();
   let oldest = now - Duration::days(retention.days());
   let oldest_large_text = now - Duration::hours(LARGE_TEXT_RETENTION_HOURS);
   items.retain(|item| {
-    Some(item.id()) == preserved_id
+    preserved_ids.contains(&item.id())
       || item.is_organised()
       || (item.copied_at() >= oldest
         && (!item.is_large_text() || item.copied_at() >= oldest_large_text))
@@ -3220,7 +3283,7 @@ fn prune_items_preserving(
 
   // Items are newest first, so `rposition` picks the oldest candidate.
   let is_plain =
-    |item: &ClipboardItem| Some(item.id()) != preserved_id && !item.is_organised();
+    |item: &ClipboardItem| !preserved_ids.contains(&item.id()) && !item.is_organised();
 
   // Long clips have their own budget in plain history, so a burst of them
   // drops older long clips rather than short ones. The preserved item counts
@@ -3265,7 +3328,7 @@ fn prune_items_preserving(
       .or_else(|| {
         items
           .iter()
-          .rposition(|item| Some(item.id()) != preserved_id)
+          .rposition(|item| !preserved_ids.contains(&item.id()))
       })
     else {
       break;
@@ -4322,6 +4385,23 @@ fn normalized_image_capture(
     source_file_name: None,
     width,
   })
+}
+
+/// Decodes the marked-up PNG before taking the lock, so capture and the
+/// clipboard window never wait for it.
+pub(crate) fn save_marked_up_image(
+  state: &ClipboardAppState,
+  source_id: &str,
+  name: ClipboardEditorNameUpdate,
+  group_id: Option<String>,
+  png: Vec<u8>,
+) -> Result<bool, String> {
+  let capture =
+    normalized_image_capture(decode_bounded_clipboard_image(png)?, None, None)?;
+  state
+    .lock()
+    .map_err(crate::clipboard_commands::lock_error)?
+    .save_marked_up_image(source_id, name, group_id, capture)
 }
 
 struct BoundedImageWriter {
@@ -7395,6 +7475,106 @@ mod tests {
   }
 
   #[test]
+  fn a_marked_up_image_is_stored_beside_its_untouched_original() {
+    let store = ClipboardStore::new([7; 32], unique_store_path());
+    let mut manager = ready_manager();
+    manager.persistence = ClipboardPersistence::Encrypted(store);
+    let capture = |checksum: &str, image: Vec<u8>| ClipboardImageCapture {
+      checksum: checksum.to_string(),
+      copied_at: Utc::now(),
+      height: 1,
+      image,
+      preview: vec![4, 5],
+      source_app: None,
+      source_app_visual: None,
+      source_file_name: None,
+      width: 1,
+    };
+    manager
+      .capture(ClipboardCapture::Image(capture("original", vec![1, 2, 3])))
+      .unwrap();
+    let original_id = manager.items[0].id().to_string();
+    let rename = || ClipboardEditorNameUpdate::Set {
+      value: "Marked".to_string(),
+    };
+
+    assert!(
+      manager
+        .save_marked_up_image(
+          &original_id,
+          rename(),
+          Some("missing-group".to_string()),
+          capture("refused", vec![9]),
+        )
+        .is_err()
+    );
+    assert_eq!(manager.items.len(), 1);
+    assert!(
+      !manager
+        .save_marked_up_image("gone", rename(), None, capture("gone", vec![9]))
+        .unwrap()
+    );
+    assert!(
+      manager
+        .save_marked_up_image(
+          &original_id,
+          rename(),
+          None,
+          capture("marked", vec![6, 7, 8]),
+        )
+        .unwrap()
+    );
+
+    let [marked, original] = manager.items.as_slice() else {
+      panic!("expected the marked-up clip and its original");
+    };
+    assert_eq!(marked.name(), Some("Marked"));
+    assert_eq!(original.id(), original_id);
+    assert_eq!(original.name(), None);
+    let bytes = |id: &str| manager.image(id).unwrap().load().unwrap();
+    assert_eq!(bytes(marked.id()), vec![6, 7, 8]);
+    assert_eq!(bytes(&original_id), vec![1, 2, 3]);
+  }
+
+  #[test]
+  fn room_for_a_marked_up_image_never_comes_from_its_original() {
+    let mut manager = ready_manager();
+    manager
+      .items
+      .push(image_item("newer", "newer-blob", "newer-checksum", 1));
+    manager.items.push(image_item(
+      "original",
+      "original-blob",
+      "original-checksum",
+      MAX_HISTORY_IMAGE_BYTES - 2 * MAX_ITEM_IMAGE_PREVIEW_BYTES - 1,
+    ));
+
+    assert!(
+      manager
+        .save_marked_up_image(
+          "original",
+          ClipboardEditorNameUpdate::Preserve,
+          None,
+          ClipboardImageCapture {
+            checksum: "marked".to_string(),
+            copied_at: Utc::now(),
+            height: 1,
+            image: vec![1],
+            preview: vec![1],
+            source_app: None,
+            source_app_visual: None,
+            source_file_name: None,
+            width: 1,
+          },
+        )
+        .unwrap()
+    );
+
+    assert!(manager.items.iter().any(|item| item.id() == "original"));
+    assert!(manager.items.iter().all(|item| item.id() != "newer"));
+  }
+
+  #[test]
   fn copied_image_files_stay_plain_history_and_bounded_on_disk() {
     let store_path = unique_store_path();
     let store = ClipboardStore::new([7; 32], store_path.clone());
@@ -8708,7 +8888,7 @@ mod tests {
       &mut items,
       ClipboardRetention::Month,
       now,
-      Some(&preserved),
+      &[&preserved],
     ));
     assert!(items.iter().any(|item| item.id() == preserved));
     assert!(items.iter().all(|item| item.id() != next_oldest));

@@ -143,6 +143,12 @@ const colourExemptions = [
     ],
   },
   {
+    reason:
+      "Ink drawn into the picture a clip is saved as: document data that " +
+      "must look the same whatever theme it was drawn in.",
+    files: ["apps/desktop/src/clipboard/clip-markup.ts"],
+  },
+  {
     reason: "Third-party brand artwork, drawn in its owner's colours.",
     files: [...THIRD_PARTY_ARTWORK_FILES],
   },
