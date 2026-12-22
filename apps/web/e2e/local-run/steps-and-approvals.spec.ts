@@ -27,7 +27,9 @@ const STEPS = {
       "Running a command",
       `/bin/zsh -lc "cat > notes.md <<'EOF'`,
       "Changing files",
-      "/workspace/drafts/lease.md, /workspace/drafts/notice.md",
+      // Beside a move, each path is isolated so the line keeps its order.
+      "\u2068/workspace/drafts/lease.md\u2069, \u2068/workspace/drafts/notice.md\u2069",
+      "\u2068/workspace/drafts/annex.md\u2069 → \u2068/workspace/final/annex.md\u2069",
     ],
     stored: ["zsh: permission denied", "Rent is due quarterly."],
     hidden: [
