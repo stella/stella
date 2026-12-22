@@ -20,7 +20,7 @@
  * docket where a decision has no ECLI, and one docket can hold several
  * decisions. Two rows of one language in one group are therefore distinct
  * decisions, never one work. A row is a version of a multilingual work only
- * when its own language, and every other member's, occurs exactly once among
+ * when every member has a nonempty language that occurs exactly once among
  * the group's public rows, languages compared as the public routes spell them
  * (lower case, hyphenated); any other row is a work of its own. The relation
  * is an equivalence, so every member computes the same member set and every
@@ -140,6 +140,9 @@ const publicGroupRowsSql = (as: string, languageGroupKey: SQLWrapper): SQL => {
        WHERE ${row}.language_group_key = ${languageGroupKey}`;
 };
 
+const hasVersionLanguageSql = (normalized: SQLWrapper) =>
+  sql<boolean>`btrim(${normalized}) <> ''`;
+
 type WorkVersionRow = {
   id: SQLWrapper;
   languageGroupKey: SQLWrapper;
@@ -163,15 +166,29 @@ type WorkVersionRow = {
  * a source that withholds them) still count toward the ceiling: they are
  * members of the group whether or not a page shows them.
  */
-export const isWorkVersionSql = ({
-  id,
-  languageGroupKey,
-  language,
-}: WorkVersionRow): SQL<boolean> => sql<boolean>`CASE
+export const isWorkVersionSql = (
+  { id, languageGroupKey, language }: WorkVersionRow,
+  sibling?: Pick<WorkVersionRow, "id" | "language">,
+): SQL<boolean> => {
+  // For a pair known to share a key, check the size once and look for
+  // either namesake in the same pass over the public group.
+  const rows =
+    sibling === undefined ? [{ id, language }] : [{ id, language }, sibling];
+  return sql<boolean>`CASE
     WHEN ${languageGroupKey} IS NULL THEN false
+    WHEN NOT (${sql.join(
+      rows.map((row) =>
+        hasVersionLanguageSql(normalizedDecisionLanguageSql(row.language)),
+      ),
+      sql` AND `,
+    )}) THEN false
     WHEN ${groupOverflowsSql(languageGroupKey)} THEN false
-    ELSE NOT ${holdsNamesakeSql({ id, languageGroupKey, language })}
+    ELSE NOT EXISTS (
+      SELECT 1 ${publicGroupRowsSql("work_namesake", languageGroupKey)}
+         AND (${sql.join(rows.map(namesakeOfSql), sql` OR `)})
+    )
   END`;
+};
 
 /** Whether the group holds more published rows than one work may span. */
 const groupOverflowsSql = (languageGroupKey: SQLWrapper): SQL<boolean> =>
@@ -180,17 +197,13 @@ const groupOverflowsSql = (languageGroupKey: SQLWrapper): SQL<boolean> =>
       OFFSET ${DECISION_WORK_MANIFESTATIONS_MAX}
     )`;
 
-/** Whether another public row of the group holds the row's language. */
-const holdsNamesakeSql = ({
+const namesakeOfSql = ({
   id,
-  languageGroupKey,
   language,
-}: WorkVersionRow): SQL<boolean> => sql<boolean>`EXISTS (
-      SELECT 1 ${publicGroupRowsSql("work_namesake", languageGroupKey)}
-         AND work_namesake.id <> ${id}
-         AND ${normalizedDecisionLanguageSql(sql`work_namesake.language`)}
-           = ${normalizedDecisionLanguageSql(language)}
-    )`;
+}: Pick<WorkVersionRow, "id" | "language">) =>
+  sql`(work_namesake.id <> ${id}
+    AND ${normalizedDecisionLanguageSql(sql`work_namesake.language`)}
+      = ${normalizedDecisionLanguageSql(language)})`;
 
 /**
  * The public rows of the group `languageGroupKey` names (an expression, which
@@ -202,23 +215,35 @@ const holdsNamesakeSql = ({
  * count rather than a probe per row so a read of a group costs one pass over
  * it.
  */
-export const groupWorkVersionsSql = (languageGroupKey: SQLWrapper): SQL => {
+export const groupWorkVersionsSql = (
+  languageGroupKey: SQLWrapper,
+  columns: readonly string[] = [],
+): SQL => {
+  // A page can carry its fields through the bounded read instead of looking
+  // up every version again by id. Membership alone only needs the id.
+  const fields = (alias: string) =>
+    sql.join(
+      columns.map(
+        (column) => sql`, ${sql.identifier(alias)}.${sql.identifier(column)}`,
+      ),
+    );
   const isPublic = redistributableCaseLawSourceFor(
     sql`group_row_source.descriptor`,
   );
   return sql`
-  SELECT counted_group.id, counted_group.is_version
+  SELECT counted_group.id, counted_group.is_version${fields("counted_group")}
     FROM (
-      SELECT bounded_group.id,
+      SELECT bounded_group.id${fields("bounded_group")},
              ${isPublic} AS is_public,
              count(*) OVER () <= ${DECISION_WORK_MANIFESTATIONS_MAX}
+               AND ${hasVersionLanguageSql(sql`bounded_group.normalized_language`)}
                AND count(*) FILTER (WHERE ${isPublic})
-                 OVER (PARTITION BY bounded_group.language) = 1
+                 OVER (PARTITION BY bounded_group.normalized_language) = 1
                AS is_version
         FROM (
-          SELECT group_row.id,
+          SELECT group_row.id${fields("group_row")},
                  group_row.source_id,
-                 ${normalizedDecisionLanguageSql(sql`group_row.language`)} AS language
+                 ${normalizedDecisionLanguageSql(sql`group_row.language`)} AS normalized_language
             ${publishedGroupRowsSql("group_row", languageGroupKey)}
            LIMIT ${DECISION_WORK_MANIFESTATIONS_MAX + 1}
         ) bounded_group

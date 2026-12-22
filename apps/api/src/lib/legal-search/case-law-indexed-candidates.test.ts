@@ -23,7 +23,7 @@ const copyAt = (
   ),
   appliedGeneration: "case_law_v11",
   instance,
-  workGroupKey: null,
+  languageGroupKey: null,
 });
 
 test("an index hit ranks at the instance its servable copy states", () => {
@@ -47,21 +47,19 @@ test("a field on the passage never overrides the copy's instance", () => {
   expect(row?.instance).toBeNull();
 });
 
-test("a hit folds by the work its servable copy names, never by the index's group key", () => {
-  // The stored key also groups distinct decisions of one docket; the copy's
-  // work key says whether this decision is a version of a work at all.
+test("the group lookup starts from the published key even when the passage has another", () => {
   const stored = {
     ...HIT,
     [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupKey]: "src:docket-1",
     [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupShared]: true,
   };
   expect(
-    indexedCaseLawCandidateRow(copyAt(null), stored)?.workGroupKey,
+    indexedCaseLawCandidateRow(copyAt(null), stored)?.languageGroupKey,
   ).toBeNull();
   expect(
     indexedCaseLawCandidateRow(
-      { ...copyAt(null), workGroupKey: "ECLI:XX:TEST:1" },
+      { ...copyAt(null), languageGroupKey: "ECLI:XX:TEST:1" },
       stored,
-    )?.workGroupKey,
+    )?.languageGroupKey,
   ).toBe("ECLI:XX:TEST:1");
 });

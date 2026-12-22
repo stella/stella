@@ -224,6 +224,8 @@ export type CorpusCandidateRankingInput =
  * by offset, or one that read past windows holding nothing to show.
  */
 type CorpusIndexRankingScope = {
+  /** Only a capped window can hand this ranking's groups to a later one. */
+  carryGroups: boolean;
   excludedGroups: ReadonlySet<string>;
   /**
    * The hit the page before this one ended on, for a ranker that folds hits
@@ -304,6 +306,7 @@ const rankingScopeOf = ({
   passages,
   unseenScoreUpperBound,
 }: RankingScopeOptions): CorpusIndexRankingScope => ({
+  carryGroups: false,
   excludedGroups: carriedGroups,
   // No hit of a later window scores as high as its edge, so a cursor there
   // with that score was cut at the edge.
@@ -1661,7 +1664,6 @@ const readWindowPage = async <TContext>({
     passages,
     unseenScoreUpperBound,
   });
-  const rankingScope = { ...wholeScope, demand: demand ?? undefined };
   const scores = scanScoreRecorder(bestScoreById);
   let ranking: CorpusIndexRanking<TContext> | null = null;
   let windowed: RankedHit[] = [];
@@ -1679,12 +1681,22 @@ const readWindowPage = async <TContext>({
   let earlyStopped = false;
   let indexMs = 0;
 
+  const rankWindow = async (kind: "whole" | "page") => {
+    const scope = {
+      ...wholeScope,
+      demand: kind === "whole" ? undefined : (demand ?? undefined),
+      carryGroups: rounds >= maxRounds && startOffset < totalHits,
+    };
+    const result = passages.admit(await rankCandidates(candidates, scope));
+    windowed = windowAfterCursor(result.ranked, parsedCursor);
+    return result;
+  };
+
   // Recomputed from what the scan has seen; a partial ranking whose bounds
   // do not decide it is read whole first (`unitsDecideBudget`).
   const scanBudget = async (): Promise<number> => {
     if (!unitsDecideBudget(scanned, ranking)) {
-      ranking = passages.admit(await rankCandidates(candidates, wholeScope));
-      windowed = windowAfterCursor(ranking.ranked, parsedCursor);
+      ranking = await rankWindow("whole");
     }
     return scanBudgetFor(scanned, resultUnitsOf(ranking, candidates.length));
   };
@@ -1754,8 +1766,7 @@ const readWindowPage = async <TContext>({
     hitDispositions.record({ malformed: recorded.malformed });
     startOffset += hits.length;
     scanned += hits.length;
-    ranking = passages.admit(await rankCandidates(candidates, rankingScope));
-    windowed = windowAfterCursor(ranking.ranked, parsedCursor);
+    ranking = await rankWindow("page");
     if (windowed.length > limit) {
       const cursorScore = windowed.at(limit - 1)?.score ?? 0;
       const nextUnseen = unseenScoreUpperBound(
@@ -1768,13 +1779,9 @@ const readWindowPage = async <TContext>({
     }
   }
 
-  if (ranking === null) {
-    ranking = passages.admit(await rankCandidates(candidates, rankingScope));
-    windowed = windowAfterCursor(ranking.ranked, parsedCursor);
-  }
+  ranking ??= await rankWindow("page");
   if (!partialSettlesPage(ranking, windowed.length > limit)) {
-    ranking = passages.admit(await rankCandidates(candidates, wholeScope));
-    windowed = windowAfterCursor(ranking.ranked, parsedCursor);
+    ranking = await rankWindow("whole");
   }
   const hasMoreInWindow = windowed.length > limit;
   const pageRanked = hasMoreInWindow ? windowed.slice(0, limit) : windowed;

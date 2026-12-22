@@ -48,12 +48,10 @@ export type ServableCaseLawCopy = {
    */
   instance: DecisionInstance | null;
   /**
-   * The key that folds the decision with the other versions of its work, or
-   * null when it stands alone (`workGroupKeySql`). Read here rather than off
-   * the index, whose stored group key also groups distinct decisions of one
-   * docket.
+   * The published key for a batched work lookup. A shared key alone does
+   * not establish that the decisions are translations.
    */
-  workGroupKey: string | null;
+  languageGroupKey: string | null;
 };
 
 /** The candidate row, in the shape the database read returns it. */
@@ -64,7 +62,7 @@ export type IndexedCaseLawCandidateRow = {
   country: string;
   courtId: string | null;
   instance: DecisionInstance | null;
-  workGroupKey: string | null;
+  languageGroupKey: string | null;
   appliedRevision: CorpusProjectionRevision;
   appliedGeneration: string;
   canRecur: boolean;
@@ -95,7 +93,11 @@ const boundedInteger = (
  */
 export type CaseLawRankingSignals = Omit<
   IndexedCaseLawCandidateRow,
-  "id" | "appliedRevision" | "appliedGeneration" | "instance" | "workGroupKey"
+  | "id"
+  | "appliedRevision"
+  | "appliedGeneration"
+  | "instance"
+  | "languageGroupKey"
 >;
 
 /**
@@ -159,7 +161,7 @@ export const indexedCaseLawCandidateRow = (
         id: copy.id,
         ...signals,
         instance: copy.instance,
-        workGroupKey: copy.workGroupKey,
+        languageGroupKey: copy.languageGroupKey,
         appliedRevision: copy.appliedRevision,
         appliedGeneration: copy.appliedGeneration,
       };

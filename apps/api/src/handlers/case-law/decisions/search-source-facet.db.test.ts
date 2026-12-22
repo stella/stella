@@ -1,4 +1,5 @@
 import type { PGlite } from "@electric-sql/pglite";
+import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -22,6 +23,7 @@ import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-see
 import { caseLawSearchPlan } from "@/api/handlers/case-law/decisions/search";
 import { createSafeId } from "@/api/lib/branded-types";
 import { cappedSourceFacetBuckets } from "@/api/lib/case-law/decision-search-facets";
+import { DECISION_WORK_MANIFESTATIONS_MAX } from "@/api/lib/case-law/decision-work";
 import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/projections";
 import { LIMITS } from "@/api/lib/limits";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
@@ -112,6 +114,28 @@ beforeAll(
         languageGroupKey: "one-docket",
       })),
     );
+    // All versions match at the group bound. One more member outside
+    // the country still makes the second group too large to fold.
+    const languages =
+      "de en cs fr it sk hu es nl pt lv lt et hr da el mt ga ro bg sv sl fi pl no is uk tr sq sr".split(
+        " ",
+      );
+    expect(languages).toHaveLength(DECISION_WORK_MANIFESTATIONS_MAX);
+    const atBound = languages.map((language) => ({
+      ...unmatched,
+      id: createSafeId<"caseLawDecision">(),
+      caseNumber: `at-bound-${language}`,
+      languageGroupKey: "at-bound",
+      language,
+    }));
+    const oversized = [...languages, "da"].map((language, index) => ({
+      ...unmatched,
+      id: createSafeId<"caseLawDecision">(),
+      caseNumber: `oversized-${index}`,
+      languageGroupKey: "oversized",
+      country: index === languages.length ? "SVK" : "CZE",
+      language,
+    }));
     const singletons = ["singleton-1", "singleton-2"].map((caseNumber) => ({
       id: createSafeId<"caseLawDecision">(),
       sourceId: smallSource,
@@ -122,7 +146,7 @@ beforeAll(
       languageGroupKey: null,
     }));
     // Insert in bounded batches; the fixture has several thousand rows.
-    const decisions = [...rows, ...singletons];
+    const decisions = [...rows, ...singletons, ...atBound, ...oversized];
     const batchSize = 500;
     for (const batch of chunkItems(decisions, batchSize)) {
       await db.insert(caseLawDecisions).values(batch);
@@ -136,6 +160,9 @@ beforeAll(
         })),
       );
     }
+    await db.execute(sql`ANALYZE case_law_sources`);
+    await db.execute(sql`ANALYZE case_law_decisions`);
+    await db.execute(sql`ANALYZE case_law_search_documents`);
     readFacet = async (language, query = "facetword") =>
       await withPublicLawReaderRole(db, async (tx) => {
         const plan = caseLawSearchPlan({
@@ -147,7 +174,7 @@ beforeAll(
           },
           configs: [
             {
-              languages: ["cs", "en"],
+              languages,
               regconfig: "simple",
               includeDefault: false,
               useUnaccent: false,
@@ -166,23 +193,26 @@ beforeAll(
           count: Number(row["count"]),
         }));
       });
-    // The judgments each source holds, counted off the fixture: a row is a
-    // version of its group's work when no other row of the group shares its
-    // language; any other row is a judgment of its own.
-    const judgmentOf = (row: (typeof decisions)[number]) =>
-      row.languageGroupKey === null ||
-      decisions.some(
-        (other) =>
-          other.id !== row.id &&
-          other.languageGroupKey === row.languageGroupKey &&
-          other.language === row.language,
-      )
-        ? row.id
-        : row.languageGroupKey;
+    const groups = Map.groupBy(decisions, (row) => row.languageGroupKey);
+    const judgmentOf = (row: (typeof decisions)[number]) => {
+      const group =
+        groups.get(row.languageGroupKey) ?? panic("Fixture group missing");
+      if (
+        row.languageGroupKey === null ||
+        group.length > DECISION_WORK_MANIFESTATIONS_MAX ||
+        group.some(
+          (other) => other.id !== row.id && other.language === row.language,
+        )
+      ) {
+        return row.id;
+      }
+      return row.languageGroupKey;
+    };
     readExact = (language) => {
       const judgments = new Map<string, Set<string>>();
       for (const row of decisions) {
         if (
+          row.country !== "CZE" ||
           row.id === unmatched.id ||
           (language !== undefined && row.language !== language)
         ) {
@@ -268,9 +298,9 @@ test.each([undefined, "cs", "en"])(
     }
     expect(projected.find(({ value }) => value === smallSource)?.count).toBe(
       new Map([
-        [undefined, 7],
-        ["cs", 6],
-        ["en", 3],
+        [undefined, 8 + DECISION_WORK_MANIFESTATIONS_MAX],
+        ["cs", 8],
+        ["en", 5],
       ]).get(language),
     );
     for (const source of [belowSource, atSource]) {

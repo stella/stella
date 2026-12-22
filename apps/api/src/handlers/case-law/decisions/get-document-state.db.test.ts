@@ -53,7 +53,7 @@ if (!databaseUrl || !runPostgresTests) {
 
     let sourceId: SafeId<"caseLawSource">;
     const created: SafeId<"caseLawDecision">[] = [];
-    const suffix = Bun.randomUUIDv7().slice(0, 8);
+    const suffix = Bun.randomUUIDv7().slice(-12);
 
     const insertDecision = async (fulltext: string | null) => {
       const [row] = await db

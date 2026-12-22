@@ -60,6 +60,10 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { decisionDateRankSql } from "@/api/lib/case-law/decision-date-order";
+import {
+  type DecisionWorkGroups,
+  readPublicDecisionLanguageAlternatesByGroup,
+} from "@/api/lib/case-law/language-alternates";
 import { provisionScopeLinksQuery } from "@/api/lib/case-law/provision-filter";
 import { CASE_LAW_PROVISION_SEARCH_INDEX } from "@/api/lib/case-law/provision-search-index";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
@@ -732,45 +736,75 @@ test("the blend read carries what ranking and the fold need, and nothing a card 
       "courtId",
       "id",
       "instance",
-      "workGroupKey",
+      "languageGroupKey",
     ]);
   }
 });
 
-test("a candidate is read once however many rounds ask for it", async () => {
+test("a scan reads each candidate once and shares one group read with the page", async () => {
   const hydrated: HydratedRows = new Map();
-  await rehydrateCaseLawCandidates({
-    body: SEARCH_BODY,
-    candidates: candidatesOf(czechId),
-    caseLawDb,
-    courtWeights,
-    generation: GENERATION,
-    hydrated,
-  });
+  const groups: DecisionWorkGroups = new Map();
+  let candidateReads = 0;
+  const rank = async (candidates: ReturnType<typeof candidatesOf>) =>
+    await rehydrateCaseLawCandidates({
+      body: SEARCH_BODY,
+      candidates,
+      caseLawDb,
+      courtWeights,
+      generation: GENERATION,
+      hydrated,
+      groups,
+      carryGroups: false,
+      timeDbRead: async (run) => {
+        candidateReads += 1;
+        return await run();
+      },
+    });
+
+  await rank(candidatesOf(czechId));
+  expect(candidateReads).toBe(1);
   expect(reads).toBe(1);
+  expect(groups.size).toBe(0);
 
-  // The second round accumulates the first round's candidates plus one more:
-  // only the new id may reach the database.
-  await rehydrateCaseLawCandidates({
+  const pair = candidatesOf(czechId, slovakId);
+  expect((await rank(pair)).ranked.map((hit) => hit.id)).toEqual([czechId]);
+  expect(candidateReads).toBe(2);
+  expect(reads).toBe(3);
+  const page = await readPublicDecisionLanguageAlternatesByGroup({
+    caseLawDb,
+    groups,
+    languageGroupKeys: ["hydration-group"],
+  });
+  expect(
+    page
+      .alternatesFor({ id: czechId, languageGroupKey: "hydration-group" })
+      .map((row) => row.id),
+  ).toEqual([czechId, slovakId]);
+  await rank(pair);
+  expect(candidateReads).toBe(2);
+  expect(reads).toBe(3);
+});
+
+test("a window carries the work even when its translation is only in the next window", async () => {
+  const options = {
     body: SEARCH_BODY,
-    candidates: candidatesOf(czechId, slovakId),
     caseLawDb,
     courtWeights,
     generation: GENERATION,
-    hydrated,
+  };
+  const first = await rehydrateCaseLawCandidates({
+    ...options,
+    candidates: candidatesOf(czechId),
+    carryGroups: true,
   });
-  expect(reads).toBe(2);
-
-  // A round that adds nothing new asks the database for nothing at all.
-  await rehydrateCaseLawCandidates({
-    body: SEARCH_BODY,
-    candidates: candidatesOf(czechId, slovakId),
-    caseLawDb,
-    courtWeights,
-    generation: GENERATION,
-    hydrated,
+  expect(first.groups).toHaveLength(1);
+  const next = await rehydrateCaseLawCandidates({
+    ...options,
+    candidates: candidatesOf(slovakId),
+    carryGroups: false,
+    excludedGroups: new Set(first.groups),
   });
-  expect(reads).toBe(2);
+  expect(next.ranked).toEqual([]);
 });
 
 test("the page read carries what a result card shows, for the page ids only", async () => {
@@ -3562,6 +3596,7 @@ test("rehydration counts ids absent from the published surface as exclusions in 
     generation: GENERATION,
     hydrated,
     hitDispositions,
+    carryGroups: false,
     candidates: candidatesOf(czechId, foreignId, closedId, queuedId, missingId),
   };
   const result = await rehydrateCaseLawCandidates(options);
@@ -3886,6 +3921,7 @@ test.each(["off", "bm25-ratio"] as const)(
               courtWeights,
               generation: GENERATION,
               candidates,
+              carryGroups: scope.carryGroups,
               selectAppliedCandidates: scope.selectAppliedCandidates,
             }),
         });

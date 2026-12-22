@@ -630,9 +630,16 @@ test("empty language versions do not add citation ranges or change the reader pa
   for (const size of [3, 30]) {
     const base = size * 100;
     const id = decisionId(base);
+    const target = decisionId(base + size);
     // db-await-in-loop: one isolated fixture per group size.
-    await db.insert(caseLawDecisions).values(
-      languages.slice(0, size).map((language, index) =>
+    await db.insert(caseLawDecisions).values([
+      decisionRow({
+        id: target,
+        caseNumber: `target-${size}`,
+        language: "en",
+        languageGroupKey: null,
+      }),
+      ...languages.slice(0, size).map((language, index) =>
         decisionRow({
           id: decisionId(base + index),
           caseNumber: `sparse-${size}`,
@@ -640,7 +647,7 @@ test("empty language versions do not add citation ranges or change the reader pa
           languageGroupKey: `ECLI:XX:TEST:2099:SPARSE${size}`,
         }),
       ),
-    );
+    ]);
     const citing = decisionId(base + size - 1);
     // db-await-in-loop: only the last version carries references, across two pages.
     await db.insert(caseLawCitations).values(
@@ -650,7 +657,7 @@ test("empty language versions do not add citation ranges or change the reader pa
           edge({
             id: base + index,
             citing,
-            cited: index === 0 ? CITED.en : null,
+            cited: index === 0 ? target : null,
             text: `${UNRESOLVED_TEXT} ${index}`,
           }),
       ),
@@ -844,7 +851,7 @@ describe("the language versions a page offers", () => {
  * versions the decision page lists. Each must be the group's work by the
  * rule `decision-work.ts` states, worked out here independently: at most the
  * ceiling of published rows, withheld ones included, each public language
- * spelled once once lower-cased, and at least two such versions to choose
+ * nonempty and unique once lower-cased, and at least two such versions to choose
  * from.
  */
 const expectOneWorkRule = async (
@@ -889,6 +896,7 @@ const expectOneWorkRule = async (
         ? []
         : ids.filter(
             (_, index) =>
+              spelled[index]?.trim() !== "" &&
               spelled.filter((language) => language === spelled[index])
                 .length === 1,
           );
@@ -953,6 +961,10 @@ const expectOneWorkRule = async (
 };
 
 describe("one rule says which rows of a group are one work", () => {
+  test("a decision without a language stands apart from the versions of its group", async () => {
+    await expectOneWorkRule(["", "cs", "de"]);
+  });
+
   test("a group past the ceiling offers no versions, though only two of its languages occur once", async () => {
     await expectOneWorkRule([
       ...Array.from(

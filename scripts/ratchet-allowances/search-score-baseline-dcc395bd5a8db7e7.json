@@ -1,0 +1,6 @@
+{
+  "metric": "search-score-baseline",
+  "file": "term/courts/2-3/deep#pgSharedBlocks",
+  "delta": 3,
+  "reason": "Checking each language group for same-language judgments takes 3 bounded index descents instead of one bitmap scan over 2 heap pages. The group read shares the source lookup."
+}
