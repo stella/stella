@@ -3651,7 +3651,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "create"],
-    "description": "Author an agent skill from text: name, description, instruction body, an optional slash command, and an optional invocation (`auto`, the default: the assistant may use it on its own; `manual`: only when the user invokes it). Team scope requires admin or owner, private scope is your own. Pass `boundWorkspaceId` to bind the skill to one matter (any member who reaches the matter may, for team scope too) or `boundClientId` to bind it to one client (admins and owners only); a bound skill is visible and usable only there, and the binding cannot change later. A command must be lowercase letters, digits, hyphens, or underscores, must not be one of the reserved commands, and must be free in the organization, as must the skill name. Refused once the per-user or per-organization skill limit is reached. Use skills.upload or skills.from-url.import for a packaged skill instead.",
+    "description": "Author an agent skill from text: name, description, instruction body, an optional slash command, and an optional invocation (`auto`, the default: the assistant may use it on its own; `manual`: only when the user invokes it). Team scope requires admin or owner, private scope is your own. Pass `boundWorkspaceId` to bind the skill to one matter (any member who reaches the matter may, for team scope too) or `boundClientId` to bind it to one client (admins and owners only); a bound skill is visible and usable only there, and the binding cannot change later. A command must be lowercase letters, digits, hyphens, or underscores, must not be one of the reserved commands, and must be free in the organization, as must the skill name. Refused once the per-user or per-organization skill limit is reached. The skill starts unpublished and off; skills.publish puts it into use. Use skills.upload or skills.from-url.import for a packaged skill instead.",
     "name": "capability:skills.create",
     "title": "skills.create"
   },
@@ -3668,6 +3668,13 @@
     "description": "Discover importable skills from a GitHub repository or SKILL.md URL.",
     "name": "capability:skills.discover",
     "title": "skills.discover"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "skills", "draft-delete"],
+    "description": "Discard all unpublished changes of a skill, its text, settings and files, and go back to the published skill. This cannot be undone. Pass updatedAt from skills.get with state=draft as expectedUpdatedAt. A skill without unpublished changes is left as it is.",
+    "name": "capability:skills.draft.delete",
+    "title": "skills.draft.delete"
   },
   {
     "access": "write",
@@ -3700,7 +3707,7 @@
   {
     "access": "read",
     "command": ["capability", "skills", "get"],
-    "description": "Read one agent skill in full: its instruction body, scope, origin, version, license, compatibility, source URL, slash command, invocation (`auto` or `manual`: whether the assistant may use it on its own), the matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every resource file with its content. Pass updatedAt as expectedUpdatedAt when editing the skill or its files. A team skill is readable by every member of the organization, a bound one only by members who reach its matter or client; a private one only by its author.",
+    "description": "Read one agent skill in full: its instruction body, scope, origin, version, license, compatibility, source URL, slash command, invocation (`auto` or `manual`: whether the assistant may use it on its own), the matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every resource file with its content. `draft` lists the unpublished changes, null when there are none; edit from state=draft. Pass updatedAt as expectedUpdatedAt when editing the skill or its files. A team skill is readable by every member of the organization, a bound one only by members who reach its matter or client; a private one only by its author.",
     "name": "capability:skills.get",
     "title": "skills.get"
   },
@@ -3794,6 +3801,13 @@
   },
   {
     "access": "write",
+    "command": ["capability", "skills", "publish"],
+    "description": "Publish a skill's unpublished changes: from then on everyone who has the skill gets them, in one step and as one entry of its history. The first publication of a new skill also turns it on. Pass updatedAt from skills.get with state=draft as expectedUpdatedAt, so only what was reviewed is published. A 409 skill_draft_conflict means the published instructions changed since the draft changed them: compare both, then repeat with conflict=keep_draft, or save the published ones first.",
+    "name": "capability:skills.publish",
+    "title": "skills.publish"
+  },
+  {
+    "access": "write",
     "command": ["capability", "skills", "resources-changes-create"],
     "description": "Apply one reviewed set of text file changes to a skill. Pass the updatedAt returned by skills.resources.rewrite as expectedUpdatedAt on the package and each change. On version_conflict, reload the skill and review a new preview.",
     "name": "capability:skills.resources.changes.create",
@@ -3851,7 +3865,7 @@
   {
     "access": "write",
     "command": ["capability", "skills", "update"],
-    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Change an agent skill: enable or disable it, set its invocation (`auto`: the assistant may use it on its own; `manual`: only when the user invokes it), or edit its name, description, instruction body, version, or slash command. Pass command as null to clear it; at least one field is required. Enabling, disabling and the invocation work on any skill you may manage, but editing the content of a bundled skill is refused. A rename derives a new unique slug from the name; a command already taken in the organization is a 409.",
+    "description": "Pass updatedAt from skills.get as expectedUpdatedAt. On version_conflict, reload and reconcile your edits. Change an agent skill: enable or disable it, set its invocation (`auto`: the assistant may use it on its own; `manual`: only when the user invokes it), or edit its name, description, instruction body, version, or slash command. Pass command as null to clear it; at least one field is required. Enabling, disabling and the invocation work on any skill you may manage and apply at once, but editing the content of a bundled skill is refused. Edits of a published skill go to its draft until skills.publish; enabling an unpublished skill publishes it. A rename derives a new unique slug from the name; a command already taken in the organization is a 409.",
     "name": "capability:skills.update",
     "title": "skills.update"
   },
