@@ -36,9 +36,11 @@ const NOTICE_CLASS =
   "bg-muted/60 text-foreground mx-auto w-full max-w-prose rounded-md px-4 py-3 text-sm";
 
 /**
- * Shown over a version that cannot apply, opened by its id: what it is, and
- * the dates its publisher stated, so the wording below is never read as the
- * text in force on those dates.
+ * Shown over a version that cannot apply: what it is, and the dates its
+ * publisher stated, so the wording below is never read as the text in force
+ * on those dates. A promulgated text says what it leaves out instead of an
+ * open window, which would read as a period in force; the start of its window
+ * is not given as its publication day, which a source need not state.
  */
 export const StatuteIneligibleVersionNotice = ({
   version,
@@ -54,12 +56,20 @@ export const StatuteIneligibleVersionNotice = ({
   return (
     <div className={NOTICE_CLASS} role="note">
       <p className="font-medium">{t(label)}</p>
-      <p className="text-muted-foreground mt-0.5 text-xs tabular-nums">
-        <StatedWindowText
-          versionValidFrom={version.versionValidFrom}
-          versionValidTo={version.versionValidTo}
-        />
-      </p>
+      {version.expressionKind === "promulgated" && (
+        <p className="text-muted-foreground mt-0.5 text-pretty">
+          {t("statutes.expression.promulgatedNotice")}
+        </p>
+      )}
+      {(version.windowDisposition !== "effective" ||
+        version.versionValidTo !== null) && (
+        <p className="text-muted-foreground mt-0.5 text-xs tabular-nums">
+          <StatedWindowText
+            versionValidFrom={version.versionValidFrom}
+            versionValidTo={version.versionValidTo}
+          />
+        </p>
+      )}
     </div>
   );
 };

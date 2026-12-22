@@ -1,0 +1,6 @@
+{
+  "metric": "search-score-baseline",
+  "file": "term/none/1/first+broad#pgStatements",
+  "delta": 2,
+  "reason": "The seed now holds each pair as one judgment, so the page needs a second admission step."
+}

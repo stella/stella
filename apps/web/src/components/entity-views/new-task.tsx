@@ -22,7 +22,7 @@ import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 type NewEntityViewTaskProps = {
   organizationId: string;
@@ -102,8 +102,10 @@ export const NewEntityViewTask = ({
     } else {
       await Promise.all([
         onChanged(),
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(selectedWorkspaceId),
+        invalidateChangedEntities({
+          queryClient,
+          workspaceId: selectedWorkspaceId,
+          entityIds: [result.value.entityId],
         }),
       ]);
       useInspectorTabsStore.getState().openTask({

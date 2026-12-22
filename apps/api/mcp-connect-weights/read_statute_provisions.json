@@ -1,0 +1,9 @@
+{
+  "name": "read_statute_provisions",
+  "nameChars": 23,
+  "descriptionChars": 807,
+  "inputSchemaChars": 1964,
+  "totalChars": 2794,
+  "estimatedTokens": 1095,
+  "modelVisibleTokens": 1138
+}

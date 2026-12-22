@@ -77,7 +77,6 @@ describe("document deletion cache reconciliation", () => {
     }
 
     await reconcileDocumentDeletionToolCalls({
-      entityKeys: entitiesKeys,
       contextMatterIds: [],
       handledToolCallIds: new Set(),
       messages: deletionMessages({ document_id: "entity_ref_1" }),
@@ -120,7 +119,6 @@ describe("document deletion cache reconciliation", () => {
     });
 
     await reconcileDocumentDeletionToolCalls({
-      entityKeys: entitiesKeys,
       contextMatterIds: [],
       handledToolCallIds,
       messages,
@@ -139,7 +137,6 @@ describe("document deletion cache reconciliation", () => {
     seedQuery(queryClient, detailKey);
     seedQuery(queryClient, versionsKey);
     await reconcileDocumentDeletionToolCalls({
-      entityKeys: entitiesKeys,
       contextMatterIds: [],
       handledToolCallIds,
       messages,
@@ -160,7 +157,6 @@ describe("document deletion cache reconciliation", () => {
 
     await reconcileDocumentDeletionToolCalls({
       contextMatterIds: ["workspace-context"],
-      entityKeys: entitiesKeys,
       handledToolCallIds: new Set(),
       messages: deletionMessages({
         document_id: "entity_ref_1",

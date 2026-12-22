@@ -11,6 +11,7 @@ import type { Plugin, Variable } from "@oxlint/plugins";
 import { panic } from "better-result";
 
 import {
+  FUNCTION_NODE_TYPES,
   getImportedName,
   isAstNode,
   isIdentifier,
@@ -2211,12 +2212,6 @@ export default {
           const tag = resolveConstInitializer(node.tag);
           return isApprovedSqlReference(tag);
         };
-
-        const FUNCTION_NODE_TYPES = new Set([
-          "ArrowFunctionExpression",
-          "FunctionDeclaration",
-          "FunctionExpression",
-        ]);
 
         const functionReturnExpressions = (
           functionNode: AstNode,

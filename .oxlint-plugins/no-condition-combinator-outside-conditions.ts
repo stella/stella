@@ -38,6 +38,7 @@ import type { FoldHandlers } from "../packages/conditions/src/fold.ts";
 import {
   type AstNode,
   filenameForContext,
+  FUNCTION_NODE_TYPES,
   getPropertyName,
   isAstNode,
   isIdentifierReference,
@@ -58,11 +59,6 @@ const FOLD_HANDLER_PROPERTIES = {
   leaf: true,
   group: true,
 } as const satisfies Record<keyof FoldHandlers<unknown>, true>;
-const FUNCTION_NODE_TYPES = new Set([
-  "ArrowFunctionExpression",
-  "FunctionExpression",
-  "FunctionDeclaration",
-]);
 
 const SCOPE_PREFIXES = ["apps/web/src/", "apps/api/src/"];
 

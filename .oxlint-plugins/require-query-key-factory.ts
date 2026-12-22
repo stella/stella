@@ -11,6 +11,7 @@ import type { Plugin } from "@oxlint/plugins";
 // Flagged:
 //   queryClient.invalidateQueries({ queryKey: ["contacts", orgId] })
 //   queryClient.setQueryData(["chat", orgId, "thread"], next)
+//   queryClient.getQueryCache().findAll({ queryKey: ["chat", orgId] })
 //   queryClient.removeQueries({
 //     predicate: (query) => query.queryKey.at(0) === "chat",
 //   })
@@ -32,20 +33,40 @@ import {
   getPropertyName,
   isAstNode,
   isIdentifierReference,
+  isImportedFrom,
   resolveVariable,
   unwrapExpression,
 } from "./utils.ts";
 
-const CACHE_METHODS = new Set([
-  "invalidateQueries",
-  "setQueryData",
-  "removeQueries",
+// Every `QueryClient` and `QueryCache` method that looks a cached entry up by
+// its key. `find` and `findAll` also name array and mutation-cache methods;
+// only a filters object with a `queryKey` is read, which neither of those takes.
+const FILTER_METHODS = new Set([
   "cancelQueries",
+  "find",
+  "findAll",
+  "getQueriesData",
+  "invalidateQueries",
+  "isFetching",
+  "refetchQueries",
+  "removeQueries",
+  "resetQueries",
+  "setQueriesData",
 ]);
 
-// `setQueryData(key, updater)` takes the key positionally; the filter-based
-// methods take it as `queryKey` inside their options object.
-const POSITIONAL_KEY_METHODS = new Set(["setQueryData"]);
+// These take the key positionally; the filter-based methods take it as
+// `queryKey` inside their options object.
+const POSITIONAL_KEY_METHODS = new Set([
+  "getQueryData",
+  "getQueryState",
+  "setQueryData",
+]);
+
+// The hook form of `queryClient.isFetching(filters)`, under whatever name the
+// file imports it.
+const FETCHING_HOOK = "useIsFetching";
+const FETCHING_HOOK_NAMES: ReadonlySet<string> = new Set([FETCHING_HOOK]);
+const QUERY_MODULES = ["@tanstack/react-query"];
 
 const calleeMethodName = (callee) => {
   const unwrapped = unwrapExpression(callee);
@@ -215,10 +236,25 @@ export default {
         },
       },
       createOnce(context) {
+        let namesFetchingHook = false;
+        const isFetchingHook = (callee: unknown): boolean =>
+          namesFetchingHook &&
+          isImportedFrom({
+            context,
+            node: callee,
+            modules: QUERY_MODULES,
+            names: FETCHING_HOOK_NAMES,
+          });
+
         return {
+          before() {
+            namesFetchingHook = context.sourceCode.text.includes(FETCHING_HOOK);
+          },
           CallExpression(node) {
-            const method = calleeMethodName(node.callee);
-            if (method === null || !CACHE_METHODS.has(method)) {
+            const method = isFetchingHook(node.callee)
+              ? "isFetching"
+              : calleeMethodName(node.callee);
+            if (method === null) {
               return;
             }
             const args = Array.isArray(node.arguments) ? node.arguments : [];
@@ -235,6 +271,10 @@ export default {
                   messageId: "inlineQueryKey",
                 });
               }
+              return;
+            }
+            if (!FILTER_METHODS.has(method)) {
+              return;
             }
 
             for (const argument of args) {

@@ -195,13 +195,13 @@ for (const text of texts) {
       rawHash: text,
     } as const satisfies LegislationDocumentInput;
     const window = { versionValidFrom: null, versionValidTo: null };
-    const previous = [
+    const fields = (status: string) => [
       text,
       text,
       "CZE",
       "cs",
       null,
-      "current",
+      status,
       null,
       null,
       null,
@@ -249,7 +249,17 @@ for (const text of texts) {
             ]
           : [];
       expect(legislationSourceHash(input, window, classification)).toBe(
-        sha256Hex(JSON.stringify([...previous, ...suffix])),
+        sha256Hex(
+          JSON.stringify([
+            ...fields(
+              // Its window never answers for it, so no status is assumed.
+              classification.expressionKind === "promulgated"
+                ? "unknown"
+                : "current",
+            ),
+            ...suffix,
+          ]),
+        ),
       );
     }
     const populated = {

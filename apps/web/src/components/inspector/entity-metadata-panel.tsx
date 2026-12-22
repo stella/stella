@@ -51,7 +51,8 @@ import {
   isPlaybookVerdictProperty,
   playbookVerdictByAskId,
 } from "@/lib/workspaces/playbook-verdicts";
-import { entitiesKeys, entityOptions } from "@/lib/workspaces/queries/entities";
+import { entityOptions } from "@/lib/workspaces/queries/entities";
+import { invalidateEveryEntity } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { entityVersionsOptions } from "@/lib/workspaces/queries/entity-versions";
 import { propertiesOptions } from "@/lib/workspaces/queries/properties";
 import { useIsWorkflowRunning } from "@/lib/workspaces/queries/workspace";
@@ -235,9 +236,8 @@ const EntityMetadataContent = ({
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const refreshEntityFields = useCallback(async () => {
     await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: entitiesKeys.all(workspaceId),
-      }),
+      // The run fills columns across the matter, not only this entity's.
+      invalidateEveryEntity({ queryClient, workspaceId }),
       queryClient.invalidateQueries({
         queryKey: propertiesOptions(workspaceId).queryKey,
       }),

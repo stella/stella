@@ -7059,6 +7059,7 @@
   "statutes.emptyState": "No statutes found.",
   "statutes.expression.invalidWindow": "Publisher dates inconsistent",
   "statutes.expression.promulgated": "Text as promulgated",
+  "statutes.expression.promulgatedNotice": "Original wording as published. This text does not show later amendments or repeal, and it may differ from the law in force.",
   "statutes.expression.withdrawn": "No longer listed by the publisher",
   "statutes.inForceSince": "In force since {date}",
   "statutes.inForceSinceAtLeast": "In force since {date} or earlier",

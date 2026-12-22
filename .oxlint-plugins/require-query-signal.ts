@@ -1,5 +1,5 @@
-// Require queryFn to thread TanStack Query's abort `signal` into any
-// fetch()/API client api.* call it makes directly.
+// Require queryFn to thread TanStack Query's abort `signal` into every
+// fetch()/API client api.* call it makes, directly or through same-file helpers.
 //
 // TanStack Query passes an AbortSignal to every queryFn via the first
 // argument (`{ signal, ... }`). A queryFn that ignores it never cancels: a
@@ -7,22 +7,31 @@
 // keeps running, and its response can still resolve and land in the cache
 // after a fresher call already won — the classic out-of-order-response race.
 //
-// Detection is intentionally lexical and scoped to the queryFn's own
-// function body. Besides inline functions, it resolves an identifier through
-// stable same-file function declarations, const function initializers, and
-// const aliases. It does not follow calls made by the queryFn into another
-// helper or into nested closures defined inside it (e.g. a `.then(...)`
-// callback).
+// Detection stays within the file. It resolves an identifier through stable
+// same-file function declarations, const function initializers, and const
+// aliases, for the queryFn itself and for every helper it calls by name. An
+// imported helper and a nested closure (e.g. a `.then(...)` callback) stay
+// opaque: give an imported one a `signal` parameter and thread it by hand.
+// A same-file factory (`queryFn: load(id)`) is followed to the function it
+// returns, and reported when that function is not visible.
 // Flags a `queryFn` property when:
 //   - It sits inside an object that also has a `queryKey` property (covers
 //     `useQuery({...})`, `useInfiniteQuery({...})`, `queryOptions({...})`,
 //     `infiniteQueryOptions({...})`, and factory functions that return one
 //     of those), and
 //   - Its value is an inline function or one statically resolved same-file
-//     function whose body contains a *direct* browser-global `fetch(...)`
-//     call or an API client `api.*` call chain (`api.foo.bar.get(...)`, rooted at
-//     the named `api` import from `@/lib/api`), and
-//   - Its first parameter does not destructure `signal`.
+//     function that makes, itself or through same-file helpers, a
+//     browser-global `fetch(...)` call or an API client `api.*` call chain
+//     (`api.foo.bar.get(...)`, rooted at the named `api` import from
+//     `@/lib/api`), and
+//   - The query's signal does not reach that call. In a helper that was given
+//     the signal, only a call whose options are written out without it counts,
+//     another signal such as `AbortSignal.timeout(n)` included. A binding built
+//     from the signal, such as `AbortSignal.any([signal, timeout])`, carries it.
+//
+// A read that starts paid work must finish instead, so its answer is kept: it
+// says so with `finishPaidRead(read)` from `@/lib/ai-execution/paid-read`, which
+// this rule accepts only around a function that sends an API client POST.
 //
 // Flags:
 //   queryFn: async () => { return await fetch(url); }
@@ -30,10 +39,12 @@
 //   queryFn: async ({ pageParam }) => await api.things.get({ query: { pageParam } })
 //   const fetchThing = async () => await fetch(url);
 //   queryFn: fetchThing
+//   queryFn: async () => await fetchThing()
 //
 // Allows:
 //   queryFn: async ({ signal }) => await fetch(url, { signal })
 //   queryFn: async ({ signal }) => await api.things.get({ fetch: { signal } })
+//   queryFn: async ({ signal }) => await fetchThing(id, signal) // and it is used
 //   queryFn: importedFetchThing       // queryFn imports are deliberately opaque
 //   queryFn: mutableFetchThing        // mutable/reassigned queryFn bindings are opaque
 //   queryFn: async (fetch) => await fetch(url) // local fetch is unrelated
@@ -42,42 +53,35 @@
 //   { queryFn: async () => await fetch(url) }   // no sibling `queryKey` —
 //                                                // not a query-options object
 //
-// A queryFn that only calls another same-file or imported helper is not
-// flagged even if that nested helper drops the signal: verifying transitively
-// would require whole-program call-graph analysis, which this rule
-// deliberately avoids to stay fast and low-noise. Audit new nested helpers by
-// hand: give them a `{ signal }: { signal: AbortSignal }` parameter and thread
-// it into `fetch`/API client calls the same way the queryFn case does.
-//
 // Escape hatch: `// SAFETY:` + `// oxlint-disable-next-line
 // require-query-signal/require-query-signal` when the call genuinely cannot
-// race (e.g. a one-shot dev-only probe) or the signal already reaches the
-// call through an opaque context identifier instead of a destructure.
+// race (e.g. a one-shot dev-only probe).
 
 import type { ESTree, Plugin, Ranged, Variable } from "@oxlint/plugins";
 
 import { resolveApiClientReceiverRoot } from "./api-client-chain.ts";
 import {
+  FUNCTION_NODE_TYPES,
   getImportedName,
   getPropertyName,
   isAstNode,
   isIdentifier,
   isIdentifierReference,
-  isSingleAssignment,
+  isImportedFrom,
   isStringLiteral,
+  resolveLocalFunction,
   resolveVariable,
+  stableInitializer,
+  unwrapExpression,
 } from "./utils.ts";
-import type { AstNode } from "./utils.ts";
+import type { AstNode, ScopeContext } from "./utils.ts";
 
-const FUNCTION_TYPES = new Set([
-  "ArrowFunctionExpression",
-  "FunctionDeclaration",
-  "FunctionExpression",
-]);
+const PAID_READ_MODULE = "apps/web/src/lib/ai-execution/paid-read";
+const PAID_READ_NAMES: ReadonlySet<string> = new Set(["finishPaidRead"]);
 
 type NetworkCall = {
   kind: NetworkKind;
-  node: Ranged;
+  node: AstNode;
   owner: AstNode;
 };
 
@@ -85,10 +89,16 @@ type IdentifierNode = ESTree.IdentifierReference;
 
 type NetworkKind = "eden" | "fetch";
 
+type HelperCall = {
+  callee: IdentifierNode;
+  node: AstNode;
+  owner: AstNode;
+};
+
 const API_MODULE = "@/lib/api";
 const GLOBAL_FETCH_HOSTS = new Set(["globalThis", "self", "window"]);
 
-const isFunctionNode = (node) => FUNCTION_TYPES.has(node?.type);
+const isFunctionNode = (node) => FUNCTION_NODE_TYPES.has(node?.type);
 
 const unwrapTS = (node) => {
   let current = node;
@@ -119,17 +129,6 @@ const nearestEnclosingFunction = (node) => {
   return null;
 };
 
-const skipWrapperAncestors = (node) => {
-  let current = node;
-  while (
-    current?.type === "TSAsExpression" ||
-    current?.type === "TSSatisfiesExpression"
-  ) {
-    current = current.parent;
-  }
-  return current;
-};
-
 const isQueryFnProperty = (property) => {
   if (
     property?.type !== "Property" ||
@@ -146,13 +145,6 @@ const isQueryFnProperty = (property) => {
       sibling?.type === "Property" &&
       getPropertyName(sibling.key) === "queryKey",
   );
-};
-
-// True when `fn` is the direct value of a `queryFn` property inside an
-// object literal that also declares a `queryKey` property.
-const isQueryFnFunction = (fn) => {
-  const property = skipWrapperAncestors(fn.parent);
-  return isQueryFnProperty(property);
 };
 
 // TanStack Query always invokes queryFn with one context argument; the
@@ -237,30 +229,61 @@ const isApiClientCallee = (callee, isApiClientRoot) => {
   return isApiClientRoot(rootIdentifier(unwrapped.object));
 };
 
-const containsSignalIdentifier = (node, bindingName) => {
+/** Whether an expression reads an identifier that `matches` accepts. */
+const readsIdentifier = (
+  node: unknown,
+  matches: (identifier: AstNode & { name: string }) => boolean,
+): boolean => {
   const unwrapped = unwrapTS(node);
-  if (!unwrapped || typeof unwrapped.type !== "string") {
+  if (!isAstNode(unwrapped)) {
     return false;
   }
-  if (isIdentifier(unwrapped, bindingName)) {
-    return true;
+  if (isIdentifier(unwrapped)) {
+    return matches(unwrapped);
   }
   if (unwrapped.type === "MemberExpression" && !unwrapped.computed) {
-    return containsSignalIdentifier(unwrapped.object, bindingName);
+    return readsIdentifier(unwrapped.object, matches);
   }
   if (unwrapped.type === "Property" && !unwrapped.computed) {
-    return containsSignalIdentifier(unwrapped.value, bindingName);
+    return readsIdentifier(unwrapped.value, matches);
   }
   return Object.entries(unwrapped).some(([key, value]) => {
     if (key === "parent") {
       return false;
     }
     if (Array.isArray(value)) {
-      return value.some((item) => containsSignalIdentifier(item, bindingName));
+      return value.some((item) => readsIdentifier(item, matches));
     }
-    return containsSignalIdentifier(value, bindingName);
+    return readsIdentifier(value, matches);
   });
 };
+
+/** Whether an expression reads the query's signal. */
+type CarriesSignal = (node: unknown) => boolean;
+
+/**
+ * Reads of the names that hold the signal, directly or through a binding built
+ * from one, such as `const bounded = AbortSignal.any([signal, timeout])`.
+ */
+const carriesAny =
+  (context: ScopeContext, names: ReadonlySet<string>): CarriesSignal =>
+  (node) => {
+    const seen = new Set<Variable>();
+    const matches = (identifier: AstNode & { name: string }): boolean => {
+      if (names.has(identifier.name)) {
+        return true;
+      }
+      const variable = isIdentifierReference(identifier)
+        ? resolveVariable(context, identifier)
+        : null;
+      if (variable === null || seen.has(variable)) {
+        return false;
+      }
+      seen.add(variable);
+      return readsIdentifier(stableInitializer(variable), matches);
+    };
+    return readsIdentifier(node, matches);
+  };
 
 const getObjectPropertyValue = (node, name) => {
   const object = unwrapTS(node);
@@ -274,34 +297,176 @@ const getObjectPropertyValue = (node, name) => {
   return property?.value ?? null;
 };
 
-type CallThreadsSignalParams = {
-  bindingName: string;
-  kind: NetworkKind;
-  node: unknown;
-};
+const callArguments = (node: unknown): unknown[] =>
+  isAstNode(node) && Array.isArray(node.arguments) ? node.arguments : [];
 
-const callThreadsSignal = ({
-  bindingName,
-  kind,
-  node,
-}: CallThreadsSignalParams) => {
-  const call = isAstNode(node) && node.type === "CallExpression" ? node : null;
-  const argumentsList =
-    call !== null && Array.isArray(call.arguments) ? call.arguments : [];
+/** Whether a request's own options visibly carry the signal. */
+const callThreadsSignal = (
+  { kind, node }: NetworkCall,
+  carries: CarriesSignal,
+): boolean => {
+  const args = callArguments(node);
   if (kind === "fetch") {
-    return containsSignalIdentifier(
-      getObjectPropertyValue(argumentsList.at(1), "signal"),
-      bindingName,
-    );
+    return carries(getObjectPropertyValue(args.at(1), "signal"));
   }
-  return argumentsList.some((argument) =>
-    containsSignalIdentifier(
+  return args.some((argument) =>
+    carries(
       getObjectPropertyValue(
         getObjectPropertyValue(argument, "fetch"),
         "signal",
       ),
-      bindingName,
     ),
+  );
+};
+
+const isInside = (node: AstNode, ancestor: AstNode): boolean => {
+  let current: unknown = node.parent;
+  while (isAstNode(current)) {
+    if (current === ancestor) {
+      return true;
+    }
+    current = current.parent;
+  }
+  return false;
+};
+
+/** Names a function's parameters bind, by parameter. */
+const boundNames = (pattern: unknown): string[] => {
+  const node = unwrapTS(pattern);
+  switch (node?.type) {
+    case "Identifier":
+      return [node.name];
+    case "AssignmentPattern":
+      return boundNames(node.left);
+    case "RestElement":
+      return boundNames(node.argument);
+    case "ArrayPattern":
+      return node.elements.flatMap(boundNames);
+    case "ObjectPattern":
+      return node.properties.flatMap((property) =>
+        boundNames(property.type === "Property" ? property.value : property),
+      );
+    default:
+      return [];
+  }
+};
+
+/** The name of a query context taken whole, which hands its signal on. */
+const wholeContextNames = (queryFunction: AstNode): string[] => {
+  const context: unknown = Array.isArray(queryFunction.params)
+    ? unwrapTS(queryFunction.params.at(0))
+    : undefined;
+  return isIdentifier(context) ? [context.name] : [];
+};
+
+/** The names that hold the signal in a query function. */
+const signalNames = (queryFunction: AstNode): string[] => {
+  const bindingName = signalBindingName(queryFunction);
+  return bindingName === null
+    ? wholeContextNames(queryFunction)
+    : [bindingName];
+};
+
+/** The helper's parameter names that carry the signal at this call. */
+const signalNamesInHelper = (
+  call: AstNode,
+  helper,
+  carries: CarriesSignal,
+): Set<string> => {
+  const carried = new Set<string>();
+  for (const [index, argument] of callArguments(call).entries()) {
+    if (!carries(argument)) {
+      continue;
+    }
+    const last = helper.params.at(-1);
+    const parameter =
+      helper.params.at(index) ??
+      (last?.type === "RestElement" ? last : undefined);
+    const pattern = unwrapTS(
+      parameter?.type === "AssignmentPattern" ? parameter.left : parameter,
+    );
+    const value = unwrapTS(argument);
+    if (
+      pattern?.type === "ObjectPattern" &&
+      value?.type === "ObjectExpression" &&
+      value.properties.every((property) => property.type === "Property")
+    ) {
+      // Both sides name their properties, so only the signal's own one counts.
+      for (const property of pattern.properties) {
+        const passed =
+          property.type === "Property"
+            ? getObjectPropertyValue(value, getPropertyName(property.key))
+            : value;
+        if (carries(passed)) {
+          for (const name of boundNames(
+            property.type === "Property" ? property.value : property,
+          )) {
+            carried.add(name);
+          }
+        }
+      }
+      continue;
+    }
+    for (const name of boundNames(pattern)) {
+      carried.add(name);
+    }
+  }
+  return carried;
+};
+
+/** Whether an options argument is written out, so a missing signal shows. */
+const isVisibleObject = (node: unknown): boolean => {
+  const object = unwrapTS(node);
+  return (
+    object?.type === "ObjectExpression" &&
+    object.properties.every((property) => property.type === "Property")
+  );
+};
+
+/** Whether a request in a helper that was given the signal leaves it out. */
+const visiblyDropsSignal = (
+  request: NetworkCall,
+  carries: CarriesSignal,
+): boolean => {
+  if (callThreadsSignal(request, carries)) {
+    return false;
+  }
+  const args = callArguments(request.node);
+  if (request.kind === "fetch") {
+    const init = args.at(1);
+    // A `Request` built elsewhere may carry the signal itself. Options written
+    // out here do not, whatever other signal they name.
+    return init === undefined ? !carries(args.at(0)) : isVisibleObject(init);
+  }
+  return args.every((argument) => {
+    if (!isVisibleObject(argument)) {
+      // `post(body)` keeps its request options in the next argument.
+      return !carries(argument);
+    }
+    const options = getObjectPropertyValue(argument, "fetch");
+    return options === null || isVisibleObject(options);
+  });
+};
+
+/** What a function returns: its expression body or its closing `return`. */
+const returnedValue = (fn: AstNode): unknown => {
+  const { body } = fn;
+  if (!isAstNode(body) || body.type !== "BlockStatement") {
+    return body;
+  }
+  const last: unknown = Array.isArray(body.body) ? body.body.at(-1) : undefined;
+  return isAstNode(last) && last.type === "ReturnStatement"
+    ? last.argument
+    : null;
+};
+
+/** Whether a request can start work the server charges for. */
+const isPost = ({ kind, node }: NetworkCall): boolean => {
+  const callee =
+    kind === "eden" && isAstNode(node) ? unwrapTS(node.callee) : null;
+  return (
+    callee?.type === "MemberExpression" &&
+    getPropertyName(callee.property) === "post"
   );
 };
 
@@ -313,16 +478,30 @@ export default {
         type: "problem",
         messages: {
           missingQuerySignal:
-            "queryFn makes a network call without threading TanStack Query's " +
-            "abort signal: destructure `signal` from the queryFn argument and " +
-            "pass it through (`fetch(url, { signal })` or the API client's " +
+            "This request runs in a queryFn without TanStack Query's abort " +
+            "signal: destructure `signal` from the queryFn argument, hand it " +
+            "to any helper in between, and pass it to the request " +
+            "(`fetch(url, { signal })` or the API client's " +
             "`{ fetch: { signal } }`), or a superseded call can still resolve " +
-            "and apply stale data after a newer one wins.",
+            "and apply stale data after a newer one wins. A read that starts " +
+            "paid work and must finish uses `finishPaidRead` from " +
+            "`@/lib/ai-execution/paid-read` as its queryFn.",
+          unpaidRead:
+            "`finishPaidRead` is only for a read that starts paid work on the " +
+            "server, and no API client `post` runs in this one. Pass the " +
+            "query's signal to the request instead, or declare the function " +
+            "that sends the POST in this file.",
+          opaqueFactory:
+            "This call builds the queryFn, and the function it returns is not " +
+            "visible here, so nothing shows that its requests take the " +
+            "query's signal. Return the function directly from the factory, " +
+            "or write the queryFn inline and hand the signal on.",
         },
       },
       createOnce(context) {
         const networkCalls = new Array<NetworkCall>();
-        const queryFnReferences = new Array<IdentifierNode>();
+        const helperCalls = new Array<HelperCall>();
+        const queryFnValues = new Array<unknown>();
 
         const isGlobalReference = (node: unknown, name: string): boolean => {
           if (!isIdentifierReference(node) || node.name !== name) {
@@ -360,110 +539,162 @@ export default {
           return isApiClientCallee(callee, isApiClientRoot) ? "eden" : null;
         };
 
-        const resolveLocalQueryFunction = (
-          identifier: IdentifierNode,
-          visited = new Set<Variable>(),
-        ): AstNode | null => {
-          const variable = resolveVariable(context, identifier);
-          if (
-            variable?.defs.length !== 1 ||
-            visited.has(variable) ||
-            !isSingleAssignment(variable)
-          ) {
-            return null;
-          }
-          visited.add(variable);
-
-          const definition = variable.defs.at(0);
-          if (
-            definition?.type === "FunctionName" &&
-            isAstNode(definition.node) &&
-            definition.node.type === "FunctionDeclaration"
-          ) {
-            return definition.node;
-          }
-          if (
-            definition?.type !== "Variable" ||
-            !isAstNode(definition.node) ||
-            definition.node.type !== "VariableDeclarator" ||
-            !isIdentifier(definition.node.id, identifier.name) ||
-            !isAstNode(definition.parent) ||
-            definition.parent.type !== "VariableDeclaration" ||
-            definition.parent.kind !== "const"
-          ) {
-            return null;
-          }
-
-          const initializer = unwrapTS(definition.node.init);
-          if (isFunctionNode(initializer)) {
-            return initializer;
-          }
-          return isIdentifierReference(initializer)
-            ? resolveLocalQueryFunction(initializer, visited)
+        /** What `finishPaidRead(read)` wraps, or null for any other value. */
+        const paidRead = (value: AstNode): unknown =>
+          value.type === "CallExpression" &&
+          isImportedFrom({
+            context,
+            node: value.callee,
+            modules: [PAID_READ_MODULE],
+            names: PAID_READ_NAMES,
+          })
+            ? callArguments(value).at(0)
             : null;
-        };
+
+        /** Whether a function, or a same-file helper it runs, sends a POST. */
+        const sendsPost = (
+          owner: AstNode,
+          path: ReadonlySet<AstNode> = new Set([owner]),
+        ): boolean =>
+          networkCalls.some(
+            (request) =>
+              isPost(request) &&
+              (request.owner === owner || isInside(request.node, owner)),
+          ) ||
+          helperCalls.some((call) => {
+            if (call.owner !== owner && !isInside(call.node, owner)) {
+              return false;
+            }
+            const helper = resolveLocalFunction(context, call.callee);
+            return (
+              helper !== null &&
+              !path.has(helper) &&
+              sendsPost(helper, new Set([...path, helper]))
+            );
+          });
 
         return {
           before() {
             networkCalls.length = 0;
-            queryFnReferences.length = 0;
+            helperCalls.length = 0;
+            queryFnValues.length = 0;
+            return context.sourceCode.text.includes("queryFn");
           },
           Property(node) {
-            if (!isQueryFnProperty(node)) {
-              return;
-            }
-            const value = unwrapTS(node.value);
-            if (isIdentifierReference(value)) {
-              queryFnReferences.push(value);
+            if (isQueryFnProperty(node)) {
+              queryFnValues.push(node.value);
             }
           },
           CallExpression(node) {
             const kind = networkKind(node.callee);
-            if (kind === null) {
+            const callee = unwrapTS(node.callee);
+            if (kind === null && !isIdentifierReference(callee)) {
               return;
             }
-
             const owner = nearestEnclosingFunction(node);
-            if (!isAstNode(owner)) {
+            if (!isAstNode(owner) || !isAstNode(node)) {
               return;
             }
-
-            if (!isQueryFnFunction(owner)) {
+            if (kind !== null) {
               networkCalls.push({ kind, node, owner });
-              return;
+            } else if (isIdentifierReference(callee)) {
+              helperCalls.push({ callee, node, owner });
             }
-
-            const bindingName = signalBindingName(owner);
-            if (
-              bindingName !== null &&
-              callThreadsSignal({ bindingName, kind, node })
-            ) {
-              return;
-            }
-
-            context.report({ node, messageId: "missingQuerySignal" });
           },
           "Program:exit"() {
-            const queryFunctions = new Set<AstNode>();
-            for (const reference of queryFnReferences) {
-              const queryFunction = resolveLocalQueryFunction(reference);
-              if (queryFunction !== null) {
-                queryFunctions.add(queryFunction);
+            const reported = new Set<Ranged>();
+            const report = (node: Ranged) => {
+              if (!reported.has(node)) {
+                reported.add(node);
+                context.report({ node, messageId: "missingQuerySignal" });
               }
-            }
+            };
 
-            for (const { kind, node, owner } of networkCalls) {
-              if (!queryFunctions.has(owner)) {
-                continue;
+            const checkHelpers = (
+              owner: AstNode,
+              names: ReadonlySet<string>,
+              path: ReadonlySet<AstNode>,
+            ) => {
+              for (const call of helperCalls) {
+                if (call.owner !== owner) {
+                  continue;
+                }
+                const helper = resolveLocalFunction(context, call.callee);
+                if (helper === null || path.has(helper)) {
+                  continue;
+                }
+                // A helper declared inside its caller also reads the signal
+                // from the enclosing scope.
+                const carried = signalNamesInHelper(
+                  call.node,
+                  helper,
+                  carriesAny(context, names),
+                );
+                if (isInside(helper, owner)) {
+                  for (const name of names) {
+                    carried.add(name);
+                  }
+                }
+                for (const request of networkCalls) {
+                  if (
+                    request.owner === helper &&
+                    (carried.size === 0 ||
+                      visiblyDropsSignal(request, carriesAny(context, carried)))
+                  ) {
+                    report(request.node);
+                  }
+                }
+                checkHelpers(helper, carried, new Set([...path, helper]));
               }
-              const bindingName = signalBindingName(owner);
-              if (
-                bindingName !== null &&
-                callThreadsSignal({ bindingName, kind, node })
-              ) {
-                continue;
+            };
+
+            const checkQueryFunction = (value: unknown) => {
+              const node = unwrapExpression(value);
+              if (node === null) {
+                return;
               }
-              context.report({ node, messageId: "missingQuerySignal" });
+              if (node.type === "ConditionalExpression") {
+                checkQueryFunction(node.consequent);
+                checkQueryFunction(node.alternate);
+                return;
+              }
+              const paid = paidRead(node);
+              if (paid !== null) {
+                const read = resolveLocalFunction(context, paid);
+                if (read === null || !sendsPost(read)) {
+                  context.report({ node, messageId: "unpaidRead" });
+                }
+                return;
+              }
+              const factory =
+                node.type === "CallExpression"
+                  ? resolveLocalFunction(context, node.callee)
+                  : null;
+              const queryFunction = resolveLocalFunction(
+                context,
+                factory === null ? node : returnedValue(factory),
+              );
+              if (queryFunction === null) {
+                if (factory !== null) {
+                  context.report({ node, messageId: "opaqueFactory" });
+                }
+                return;
+              }
+              const names = new Set(signalNames(queryFunction));
+              const carries = carriesAny(context, names);
+              for (const request of networkCalls) {
+                if (
+                  request.owner === queryFunction &&
+                  !callThreadsSignal(request, carries)
+                ) {
+                  report(request.node);
+                }
+              }
+              checkHelpers(queryFunction, names, new Set([queryFunction]));
+            };
+
+            for (const value of queryFnValues) {
+              checkQueryFunction(value);
             }
           },
         };

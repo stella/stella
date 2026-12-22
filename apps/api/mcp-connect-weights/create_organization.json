@@ -1,0 +1,9 @@
+{
+  "name": "create_organization",
+  "nameChars": 19,
+  "descriptionChars": 275,
+  "inputSchemaChars": 513,
+  "totalChars": 807,
+  "estimatedTokens": 312,
+  "modelVisibleTokens": null
+}

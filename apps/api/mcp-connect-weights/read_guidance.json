@@ -1,0 +1,9 @@
+{
+  "name": "read_guidance",
+  "nameChars": 13,
+  "descriptionChars": 555,
+  "inputSchemaChars": 354,
+  "totalChars": 922,
+  "estimatedTokens": 337,
+  "modelVisibleTokens": 372
+}

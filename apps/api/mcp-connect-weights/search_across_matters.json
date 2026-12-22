@@ -1,0 +1,9 @@
+{
+  "name": "search_across_matters",
+  "nameChars": 21,
+  "descriptionChars": 151,
+  "inputSchemaChars": 475,
+  "totalChars": 647,
+  "estimatedTokens": 256,
+  "modelVisibleTokens": 256
+}

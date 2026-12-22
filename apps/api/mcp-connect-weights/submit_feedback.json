@@ -1,0 +1,9 @@
+{
+  "name": "submit_feedback",
+  "nameChars": 15,
+  "descriptionChars": 576,
+  "inputSchemaChars": 2374,
+  "totalChars": 2965,
+  "estimatedTokens": 1187,
+  "modelVisibleTokens": 1187
+}
