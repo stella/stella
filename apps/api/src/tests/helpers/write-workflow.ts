@@ -74,8 +74,13 @@ type Attempt<Input, Replay = "same-success" | "stored-response" | Refusal> =
   { retry: Input; replay?: never } | { retry: () => Input; replay: Replay };
 
 type CreatedResponse = {
+  /** The key of the created ID, or of its row for `readStoredRows`. */
   idKey: string;
   expected: (id: string) => unknown;
+  /** The answer holds whole rows: their generated columns, by response key. */
+  readStoredRows?: (
+    id: string,
+  ) => Promise<Record<string, Record<string, unknown>>>;
   readStoredFieldId?: (entityId: string) => Promise<string>;
   /** The size of the generated file, whose bytes differ per run. */
   readStoredSizeBytes?: (id: string) => Promise<number>;
@@ -152,6 +157,15 @@ type Scenario<Input> = {
       after?: never;
     })
 );
+/** The created ID an answer names, or the one of the row it holds. */
+const createdIdIn = (
+  value: unknown,
+  { idKey, inRow }: { idKey: string; inRow: boolean },
+): unknown => {
+  const named = isRecord(value) ? value[idKey] : undefined;
+  return inRow && isRecord(named) ? named["id"] : named;
+};
+
 type Setup<Input> = (
   verify: (scenario: Scenario<Input>) => Promise<void>,
 ) => Promise<void>;
@@ -168,6 +182,25 @@ const withStoredFields = async ({
   id: string;
 }) => {
   let response = declared;
+  if (createdResponse.readStoredRows) {
+    const stored = await createdResponse.readStoredRows(id);
+    ok(
+      Object.keys(stored).length > 0,
+      "expected the columns of a returned row",
+    );
+    ok(isRecord(response), "expected an answer of rows");
+    const rows = new Map(Object.entries(response));
+    for (const [key, columns] of Object.entries(stored)) {
+      const row = rows.get(key);
+      ok(isRecord(row), `the answer has no row ${key}`);
+      ok(
+        Object.keys(columns).every((column) => !(column in row)),
+        "omit the generated columns from the static response",
+      );
+      rows.set(key, { ...row, ...columns });
+    }
+    response = Object.fromEntries(rows);
+  }
   if (createdResponse.readStoredFieldId) {
     ok(
       isRecord(response) && !("fieldId" in response),
@@ -321,6 +354,7 @@ export const verifyWrite = async <Input>(
       const secondProbe = "<second-generated-id>";
       const idKey = createdPair?.keys[0] ?? createdResponse?.idKey ?? "id";
       const secondKey = createdPair?.keys[1];
+      const inRow = createdResponse?.readStoredRows !== undefined;
       const responseFor = (id: string, second: string) => {
         if (secondKey !== undefined) {
           return { [idKey]: id, [secondKey]: second };
@@ -390,7 +424,7 @@ export const verifyWrite = async <Input>(
           isRecord(value) && Object.hasOwn(value, idKey),
           "missing generated ID",
         );
-        const id = value[idKey];
+        const id = createdIdIn(value, { idKey, inRow });
         ok(typeof id === "string" && isUuid(id), "expected a generated UUID");
         ok(
           result.code === undefined ||
@@ -403,7 +437,7 @@ export const verifyWrite = async <Input>(
           "creation response oracle changed",
         );
         ok(
-          isRecord(expected.response) && expected.response[idKey] === probe,
+          createdIdIn(expected.response, { idKey, inRow }) === probe,
           "expected response must include the returned ID",
         );
         let second = secondProbe;
