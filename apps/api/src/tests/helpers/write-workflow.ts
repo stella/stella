@@ -9,6 +9,7 @@ import { unwrapStatus } from "@/api/http/status";
 import { isRecord } from "@/api/lib/type-guards";
 
 import type { StoredDelivery } from "./verify-stored-delivery";
+import type { ExpectedUploadSlot } from "./verify-upload-slot";
 
 type Subject<Input> = { handler: (input: Input) => unknown };
 type Refusal = {
@@ -81,6 +82,7 @@ type Scenario<Input> = {
   | (Attempt<Input> & {
       success: unknown;
       delivery?: never;
+      uploadSlot?: never;
       after: unknown;
       created?: never;
       createdResponse?: never;
@@ -97,9 +99,24 @@ type Scenario<Input> = {
       createdResponse?: never;
       createdPair?: never;
       seededIds?: never;
+      uploadSlot?: never;
+    }
+  | {
+      /** The answer reserves an upload; `after` is the state once it is used. */
+      uploadSlot: ExpectedUploadSlot;
+      retry: Input;
+      replay?: never;
+      delivery?: never;
+      success?: never;
+      after: unknown;
+      created?: never;
+      createdResponse?: never;
+      createdPair?: never;
+      seededIds?: never;
     }
   | (Attempt<Input, "stored-response"> & {
       delivery?: never;
+      uploadSlot?: never;
       created?: never;
       createdResponse?: never;
       createdPair: {
@@ -112,6 +129,7 @@ type Scenario<Input> = {
     })
   | (Attempt<Input, "stored-response"> & {
       delivery?: never;
+      uploadSlot?: never;
       createdPair?: never;
       created: (id: string) => unknown;
       createdResponse?: {
@@ -139,6 +157,26 @@ const snapshotDelivery = (delivery: StoredDelivery | undefined) => {
   }
   const { readContents, ...expectation } = delivery;
   return { ...structuredClone(expectation), readContents };
+};
+
+/** What follows the address an answer hands out to the file behind it. */
+const addressVerifier = (
+  delivery: StoredDelivery | undefined,
+  uploadSlot: ExpectedUploadSlot | undefined,
+): ((value: unknown) => Promise<void>) | undefined => {
+  const expectedDelivery = snapshotDelivery(delivery);
+  if (expectedDelivery) {
+    return async (value) => {
+      const { verifyStoredDelivery } = await import("./verify-stored-delivery");
+      await verifyStoredDelivery(value, expectedDelivery);
+    };
+  }
+  return uploadSlot === undefined
+    ? undefined
+    : async (value) => {
+        const { verifyUploadSlot } = await import("./verify-upload-slot");
+        await verifyUploadSlot(value, uploadSlot);
+      };
 };
 
 const observeAttempt = async <Input>(
@@ -186,6 +224,7 @@ export const verifyWrite = async <Input>(
       replay,
       success,
       delivery,
+      uploadSlot,
       after,
       created,
       createdPair,
@@ -220,7 +259,7 @@ export const verifyWrite = async <Input>(
       };
       // A handler can mutate a fixture by reference. Freeze the expected
       // projections before either invocation can change the oracle.
-      const expectedDelivery = snapshotDelivery(delivery);
+      const verifyAddress = addressVerifier(delivery, uploadSlot);
       const expected = structuredClone({
         before,
         seededIds: new Set(seededIds),
@@ -383,11 +422,9 @@ export const verifyWrite = async <Input>(
             value: response,
           };
         }
-      } else if (expectedDelivery) {
-        const { verifyStoredDelivery } =
-          await import("./verify-stored-delivery");
+      } else if (verifyAddress) {
         deepStrictEqual(result.code, undefined);
-        await verifyStoredDelivery(result.value, expectedDelivery);
+        await verifyAddress(result.value);
       } else {
         deepStrictEqual(result, expected.success);
       }
