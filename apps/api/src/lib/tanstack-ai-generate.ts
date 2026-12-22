@@ -84,10 +84,10 @@ import {
 } from "@/api/lib/chat/provider-data-policy";
 import { recordedStopReasonOf } from "@/api/lib/chat/provider-stop-reasons";
 import { readOutputCeilingStopAsLength } from "@/api/lib/chat/provider-stream-contract";
+import { runFinishedOutcomeOf } from "@/api/lib/chat/run-finished-outcome";
 import {
   finishReasonOf,
   generateChatObject,
-  runFinishedOutcomeOf,
   streamChatChunks,
   streamChatObject,
 } from "@/api/lib/chat/tanstack-chat-runtime";
