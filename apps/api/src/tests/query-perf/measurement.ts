@@ -2,10 +2,13 @@ import { panic } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
+import * as v from "valibot";
 
 import type { TransactionOf } from "@/api/db/scoped";
+import { forceClosePool } from "@/api/db/sql-close";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
+  QUERY_PERF_WRITING_FUNCTIONS,
   READ_BUDGETS,
   type ReadBudgetId,
   readBudgetPages,
@@ -16,7 +19,10 @@ import {
   explainAsStella,
   type ExplainPlanDocument,
 } from "@/api/tests/explain-as-stella";
-import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import type {
+  GatedTestClientScope,
+  GatedTestDb,
+} from "@/api/tests/gated-test-database";
 import {
   scanOccurrences,
   withoutAuthorizationSubplans,
@@ -30,6 +36,7 @@ import type { seedQueryPerf } from "./seed";
 import {
   applyPlannerSettings,
   assertPlannerSettings,
+  QUERY_PERF_CONNECTION_SETTINGS,
   QUERY_PERF_JIT,
 } from "./settings";
 
@@ -456,6 +463,200 @@ export const explainOwnerStatement = async (
     return panic("Could not decode EXPLAIN JSON plan");
   }
   return plan.at(0) ?? panic("Could not decode EXPLAIN JSON plan");
+};
+
+const IDENTIFIER = String.raw`(?:"(?:[^"]|"")+"|[a-z_][a-z0-9_$]*)`;
+const CALL = new RegExp(
+  String.raw`(?<![a-z0-9_$."])(?:${IDENTIFIER}\s*\.\s*)?(${IDENTIFIER})\s*\(`,
+  "giu",
+);
+
+/** An identifier as PostgreSQL resolves it: quoted verbatim, else lower-cased. */
+const resolvedIdentifier = (identifier: string) =>
+  identifier.startsWith('"')
+    ? identifier.slice(1, -1).replaceAll('""', '"')
+    : identifier.toLowerCase();
+
+/**
+ * The names a statement calls as functions, as PostgreSQL resolves them,
+ * quoted and schema-qualified names included. String literals and comments
+ * are left out first, so a parenthesis inside one names nothing. A keyword
+ * or a column list before a parenthesis is matched too; `placeCalledFunctions`
+ * leaves out every name no function has.
+ */
+export const calledFunctions = (statement: string) =>
+  [
+    ...statement
+      .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'/gu, " ")
+      .matchAll(CALL),
+  ].map((match) => resolvedIdentifier(match.at(1) ?? ""));
+
+/** Each function name in the database, and whether any overload is volatile. */
+export type FunctionCatalog = ReadonlyMap<string, { volatile: boolean }>;
+
+/**
+ * Volatile functions that change no table row: a measured statement may call
+ * them and stay a read. Every other volatile function must be a registered
+ * writer (`QUERY_PERF_WRITING_FUNCTIONS`) or listed here after reading it.
+ */
+const QUERY_PERF_READ_ONLY_VOLATILE_FUNCTIONS: ReadonlySet<string> = new Set([
+  "clock_timestamp",
+  "gen_random_uuid",
+  // Takes pg_advisory_xact_lock_shared and nothing else (migration
+  // 20260901060000_concurrent_corpus_projection_revision_fence).
+  "lock_corpus_projection_mutations_shared",
+  "nextval",
+  "pg_advisory_xact_lock",
+  "pg_advisory_xact_lock_shared",
+  // Queues a notification that only a commit sends; the case-law maintenance
+  // lane (lib/db/aggregate-lock.ts) announces a release with it.
+  "pg_notify",
+  "pg_try_advisory_xact_lock",
+  "pg_try_advisory_xact_lock_shared",
+  "random",
+  // PL/pgSQL, so volatile by default, but it only reads (migration
+  // 20261211180000_case_law_provision_revision_advance).
+  "read_case_law_provision_pending",
+  "set_config",
+  "setval",
+  "timeofday",
+  "uuidv4",
+  "uuidv7",
+]);
+
+/**
+ * Session advisory lock functions. What they take outlives a savepoint or
+ * transaction rollback and stacks with each call, so every rolled-back sample
+ * leaves one more hold on its session. A measured statement may call them
+ * only on a session opened for its run and ended after it
+ * (`withDedicatedMeasurementSession`).
+ */
+const QUERY_PERF_SESSION_LOCK_FUNCTIONS: ReadonlySet<string> = new Set([
+  "pg_advisory_lock",
+  "pg_advisory_lock_shared",
+  "pg_advisory_unlock",
+  "pg_advisory_unlock_all",
+  "pg_advisory_unlock_shared",
+  "pg_try_advisory_lock",
+  "pg_try_advisory_lock_shared",
+]);
+
+/**
+ * The session a measured statement runs on: `shared` outlives the
+ * measurement, `dedicated` is ended after the run with every lock it holds.
+ */
+export type MeasurementSessionKind = "shared" | "dedicated";
+
+/** A session opened for one measured run and ended after it. */
+export type DedicatedMeasurementSession = {
+  readonly database: GatedTestDb;
+  readonly kind: "dedicated";
+};
+
+/**
+ * Run `run` on a session of its own and end that session after it: the
+ * session locks its samples took are left and the session closed, so the
+ * next run's session never meets them.
+ */
+export const withDedicatedMeasurementSession = async <T>(
+  openClient: GatedTestClientScope["openClient"],
+  run: (session: DedicatedMeasurementSession) => Promise<T>,
+) => {
+  const { db, sql: client } = openClient({
+    connection: QUERY_PERF_CONNECTION_SETTINGS,
+  });
+  try {
+    const value = await run({ database: db, kind: "dedicated" });
+    // A closed session's locks end only once its backend exits; leave them
+    // here so the next session cannot race that exit.
+    await db.execute(sql`SELECT pg_catalog.pg_advisory_unlock_all()`);
+    return value;
+  } finally {
+    await forceClosePool(client);
+  }
+};
+
+/**
+ * Place every function a statement calls: a registered writer may write; a
+ * stable or immutable one cannot (PostgreSQL runs SQL and PL/pgSQL functions
+ * so labeled read-only); a listed volatile one changes no row; a session lock
+ * function changes no row but only a dedicated session may run it; a name no
+ * function has is not a call. Anything else is refused, so a writer the
+ * measurement does not know cannot pass as a read and escape the write
+ * checks.
+ */
+export const placeCalledFunctions = (
+  statement: string,
+  catalog: FunctionCatalog,
+  session: MeasurementSessionKind,
+) => {
+  const volatile = [...new Set(calledFunctions(statement))].filter(
+    (name) =>
+      !QUERY_PERF_WRITING_FUNCTIONS.has(name) &&
+      catalog.get(name)?.volatile === true &&
+      !QUERY_PERF_READ_ONLY_VOLATILE_FUNCTIONS.has(name),
+  );
+  const sessionLocks = volatile.filter((name) =>
+    QUERY_PERF_SESSION_LOCK_FUNCTIONS.has(name),
+  );
+  if (session === "shared" && sessionLocks.length > 0) {
+    panic(
+      `A measured statement takes or leaves session advisory locks on a session that outlives the measurement: ${sessionLocks.join(", ")}. A rolled-back sample keeps such a lock; measure the run through withDedicatedMeasurementSession`,
+      statement.slice(0, 160),
+    );
+  }
+  const unplaced = volatile.filter(
+    (name) => !QUERY_PERF_SESSION_LOCK_FUNCTIONS.has(name),
+  );
+  if (unplaced.length > 0) {
+    panic(
+      `A measured statement calls volatile functions the measurement cannot place: ${unplaced.join(", ")}. Register a function that changes rows in QUERY_PERF_WRITING_FUNCTIONS; list one that changes none in QUERY_PERF_READ_ONLY_VOLATILE_FUNCTIONS`,
+      statement.slice(0, 160),
+    );
+  }
+};
+
+const functionVolatility = v.array(
+  v.object({ name: v.string(), volatile: v.boolean() }),
+);
+
+/** The database's functions among `names`, read afresh: a fixture may add one. */
+const readFunctionCatalog = async (
+  tx: Pick<TransactionOf<GatedTestDb>, "execute">,
+  names: readonly string[],
+): Promise<FunctionCatalog> =>
+  new Map(
+    v
+      .parse(
+        functionVolatility,
+        executedRows(
+          await tx.execute(
+            sql`SELECT p.proname AS name, bool_or(p.provolatile = 'v') AS volatile
+            FROM pg_catalog.pg_proc p WHERE p.proname IN (${sql.join(
+              names.map((name) => sql`${name}`),
+              sql`, `,
+            )}) GROUP BY p.proname`,
+          ),
+        ),
+      )
+      .map(({ name, volatile }) => [name, { volatile }] as const),
+  );
+
+/**
+ * One captured statement analyzed as `explainOwnerStatement` does, once every
+ * function it calls is placed.
+ */
+export const explainCapturedStatement = async (
+  tx: TransactionOf<GatedTestDb>,
+  query: SQLWrapper,
+  text: string,
+  session: MeasurementSessionKind = "shared",
+) => {
+  const names = [...new Set(calledFunctions(text))];
+  if (names.length > 0) {
+    placeCalledFunctions(text, await readFunctionCatalog(tx, names), session);
+  }
+  return await explainOwnerStatement(tx, query);
 };
 
 /**
