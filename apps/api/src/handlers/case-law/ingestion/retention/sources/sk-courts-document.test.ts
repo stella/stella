@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
-import { parseSkDecisionPdf as uncheckedParseSkDecisionPdf } from "@stll/case-law-parsers/sk-courts";
+import {
+  buildSkDecisionPdfBlocks,
+  parseSkDecisionPdf as uncheckedParseSkDecisionPdf,
+} from "@stll/case-law-parsers/sk-courts";
 import {
   validateAst,
   type ValidationResult,
@@ -10,8 +13,8 @@ import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { RETENTION_PROJECTION_FAILURE } from "@/api/handlers/case-law/ingestion/retention/retention-policy";
 import {
+  decisionTextLines,
   projectSkCourtsDocument,
-  withoutMetadataTable,
 } from "@/api/handlers/case-law/ingestion/retention/sources/sk-courts-document";
 
 const parseSkDecisionPdf = guardParser(uncheckedParseSkDecisionPdf);
@@ -19,6 +22,46 @@ const parseSkDecisionPdf = guardParser(uncheckedParseSkDecisionPdf);
 const CASE_NUMBER = "8C/12/2025";
 const COURT = "Okresný súd Bratislava I";
 const ECLI = "ECLI:SK:OSBA1:2025:1234567890.1";
+
+const stored = {
+  court: COURT,
+  caseNumber: CASE_NUMBER,
+  identifikacneCislo: "1234567890",
+  decisionDate: "2025-03-03",
+  judge: "TEST",
+  ecli: ECLI,
+};
+
+const court = `Súd: ${COURT}`;
+const docket = `Spisová značka: ${CASE_NUMBER}`;
+const end = `ECLI: ${ECLI}`;
+const table = [
+  court,
+  docket,
+  `Identifikačné číslo súdneho spisu: ${stored.identifikacneCislo}`,
+  "Dátum vydania rozhodnutia: 3. 03. 2025",
+  `Meno a priezvisko sudcu, VSÚ: ${stored.judge}`,
+  end,
+];
+const body = ["Súd rozhodol o návrhu pre neprípustnosť."];
+
+const parseLines = (texts: string[]) => {
+  let omittedMetadataRows: readonly string[] = [];
+  const blocks = buildSkDecisionPdfBlocks({
+    lines: texts.map((text) => ({
+      text,
+      segments: [{ text }],
+      bold: false,
+      fontSize: 10,
+      pageIndex: 0,
+    })),
+    metadata: stored,
+    onOmittedMetadataRows: (rows) => {
+      omittedMetadataRows = rows;
+    },
+  });
+  return { blocks, omittedMetadataRows };
+};
 
 /** A two-page decision laid out as the court's PDFs are, header on each page. */
 const PAGES: readonly (readonly { text: string; bold?: boolean }[])[] = [
@@ -67,9 +110,13 @@ const decisionPdf = async (): Promise<Uint8Array> => {
   return pdf.bytes();
 };
 
-const parsed = async (pdfBytes: Uint8Array) =>
+const parsed = async (
+  pdfBytes: Uint8Array,
+  onOmittedMetadataRows: (rows: readonly string[]) => void,
+) =>
   await parseSkDecisionPdf({
     pdfBytes,
+    onOmittedMetadataRows,
     caseNumber: CASE_NUMBER,
     ecli: ECLI,
     court: COURT,
@@ -81,8 +128,14 @@ const retention = async (
   pdfBytes: Uint8Array,
   dropLongest = false,
 ): Promise<ValidationResult> => {
-  const { documentAst } = await parsed(pdfBytes);
-  const projection = await projectSkCourtsDocument(pdfBytes);
+  let omittedMetadataRows: readonly string[] = [];
+  const { documentAst } = await parsed(pdfBytes, (rows) => {
+    omittedMetadataRows = rows;
+  });
+  const projection = await projectSkCourtsDocument(pdfBytes, {
+    omittedMetadataRows,
+    decision: stored,
+  });
   if (projection.type !== "source") {
     throw new Error(`projection answered ${projection.type}`);
   }
@@ -111,67 +164,93 @@ describe("sk-courts document retention projection", () => {
     expect((await retention(await decisionPdf(), true)).ok).toBe(false);
   });
 
-  test("the six-row metadata table that opens a decision is not decision text", () => {
-    // As obcan.justice.sk prints it on decisions of the time (6CoP/12/2012).
-    const table = [
-      "Súd: Krajský súd Trenčín",
-      "Spisová značka: 6CoP/12/2012",
-      "Identifikačné číslo súdneho spisu: 3511207298",
-      "Dátum vydania rozhodnutia: 21. 02. 2012",
-      "Meno a priezvisko sudcu, VSÚ: JUDr. Stanislava Marková",
-      "ECLI: ECLI:SK:KSTN:2012:3511207298.1",
-    ];
-    const body = ["ROZSUDOK V MENE", "SLOVENSKEJ REPUBLIKY"];
-    expect(withoutMetadataTable([...table, ...body])).toEqual(body);
+  test("every combination of split label and value keeps the same body and detects a missing word", () => {
+    const { blocks, omittedMetadataRows } = parseLines([...table, ...body]);
+    expect(omittedMetadataRows).toEqual(table);
+    const lost = parseLines([...table, "Súd rozhodol o návrhu pre."]).blocks;
+    let layouts: string[][] = [[]];
+    for (const row of table) {
+      const colon = row.indexOf(":") + 1;
+      layouts = layouts.flatMap((lines) => [
+        [...lines, row],
+        [...lines, row.slice(0, colon), row.slice(colon).trim()],
+      ]);
+    }
+    for (const header of layouts) {
+      const paragraphs = decisionTextLines([...header, ...body], {
+        omittedMetadataRows,
+        decision: stored,
+      });
+      expect(paragraphs).toEqual(body);
+      const source = { type: "paragraphs", paragraphs } as const;
+      expect(validateAst(source, blocks).ok).toBe(true);
+      const result = validateAst(source, lost);
+      expect(result.ok).toBe(false);
+      expect(result.stats.missingWords).toContain("neprípustnosť");
+    }
   });
 
-  test("the three-row header is dropped the same way", () => {
-    const body = ["Rozsudok", "Okresný súd v konaní takto"];
+  test("the short table ends at the ECLI, even before another labelled line", () => {
+    const header = [court, docket, end];
+    const lines = [...header, docket, ...body];
+    const { omittedMetadataRows } = parseLines(lines);
     expect(
-      withoutMetadataTable([
-        `Súd: ${COURT}`,
-        `Spisová značka: ${CASE_NUMBER}`,
-        `ECLI: ${ECLI}`,
-        ...body,
-      ]),
-    ).toEqual(body);
+      decisionTextLines(lines, { omittedMetadataRows, decision: stored }),
+    ).toEqual([docket, ...body]);
   });
 
-  test("labelled lines without a closing ECLI row stay text", () => {
-    const lines = [
-      `Súd: ${COURT}`,
-      `Spisová značka: ${CASE_NUMBER}`,
-      "Rozsudok",
-    ];
-    expect(withoutMetadataTable(lines)).toEqual(lines);
+  test("each printed value must agree with the stored decision", () => {
+    const lines = [...table, ...body];
+    const { omittedMetadataRows } = parseLines(lines);
+    for (const field of Object.keys(stored)) {
+      for (const value of [null, "other"]) {
+        expect(
+          decisionTextLines(lines, {
+            omittedMetadataRows,
+            decision: { ...stored, [field]: value },
+          }),
+        ).toEqual(lines);
+      }
+    }
   });
 
-  test("a table with an empty row stays text", () => {
-    // As printed when the listing omits a value (5Co/387/2010).
-    const lines = [
-      "Súd: Krajský súd Žilina",
-      "Spisová značka: 5Co/387/2010",
-      "Identifikačné číslo súdneho spisu:",
-      "Dátum vydania rozhodnutia: 15. 03. 2011",
-      "Meno a priezvisko sudcu, VSÚ: JUDr. Miroslav Jamrich",
-      "ECLI:",
-      "ROZSUDOK V MENE",
-    ];
-    expect(withoutMetadataTable(lines)).toEqual(lines);
+  test("an incomplete, empty, unknown or displaced table supplies no exemption", () => {
+    for (const lines of [
+      [court, docket, ...body],
+      [court, docket, "Identifikačné číslo súdneho spisu:", end, ...body],
+      [court, docket, "Iné: 42", end, ...body],
+      [...body, ...table],
+    ]) {
+      const { omittedMetadataRows } = parseLines(lines);
+      expect(omittedMetadataRows).toEqual([]);
+      expect(
+        decisionTextLines(lines, { omittedMetadataRows, decision: stored }),
+      ).toEqual(lines);
+    }
   });
 
-  test("labelled lines inside the decision stay text", () => {
-    const lines = [
-      "Rozsudok",
-      `Spisová značka: ${CASE_NUMBER}`,
-      `ECLI: ${ECLI}`,
-    ];
-    expect(withoutMetadataTable(lines)).toEqual(lines);
+  test("the independent read must match the entire header up to a line boundary", () => {
+    for (const lines of [
+      [...body, ...table],
+      [court, docket, ...body, ...table.slice(2)],
+      [...table.slice(0, -1), `${end} Rozsudok`, ...body],
+      [...table.slice(1), ...body],
+    ]) {
+      expect(
+        decisionTextLines(lines, {
+          omittedMetadataRows: table,
+          decision: stored,
+        }),
+      ).toEqual(lines);
+    }
   });
 
   test("bytes no PDF opens from are an unreadable document", async () => {
     expect(
-      await projectSkCourtsDocument(new TextEncoder().encode("not a pdf")),
+      await projectSkCourtsDocument(new TextEncoder().encode("not a pdf"), {
+        omittedMetadataRows: [],
+        decision: stored,
+      }),
     ).toEqual({
       type: "unreadable",
       reason: RETENTION_PROJECTION_FAILURE.UNREADABLE_DOCUMENT,
