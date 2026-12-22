@@ -162,7 +162,7 @@ test("a call the history already holds is not counted again", async () => {
   const events = await runTurn({
     calls: [
       { id: "call-1", name: "suggest_changes" },
-      { id: "call-2", name: "suggest_changes" },
+      { id: "call-2", name: "execute_typescript" },
     ],
     history: [
       {
@@ -180,7 +180,11 @@ test("a call the history already holds is not counted again", async () => {
     ],
   });
 
-  expect(events).toHaveLength(1);
+  expect(events.map(({ properties }) => properties)).toEqual([
+    { tool: "execute_typescript", caller: "model" },
+    { tool: "search_case_law", caller: "script" },
+    { tool: "search_case_law", caller: "script" },
+  ]);
 });
 
 test("the service's own turns are not product usage", async () => {
