@@ -33,7 +33,10 @@ import {
 } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
-import { reportUserVisibleError } from "@/lib/errors/user-toast";
+import {
+  reportsOwnFailure,
+  reportUserVisibleError,
+} from "@/lib/errors/user-toast";
 import { endReadsWithRequest } from "@/ssr-read-lifetime";
 
 /**
@@ -424,7 +427,13 @@ const handleCacheError = (error: unknown, feature: "query" | "mutation") => {
 export const createAppQueryClient = () => {
   const queryClient = new QueryClient({
     mutationCache: new MutationCache({
-      onError: (error) => handleCacheError(error, "mutation"),
+      onError: (error, _variables, _onMutateResult, mutation) => {
+        if (reportsOwnFailure(mutation.meta)) {
+          notifySessionExpired(error);
+          return;
+        }
+        handleCacheError(error, "mutation");
+      },
     }),
     queryCache: new QueryCache({
       onError: (error) => handleCacheError(error, "query"),

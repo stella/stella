@@ -4,6 +4,7 @@ import {
   afterEach,
   beforeAll,
   beforeEach,
+  describe,
   expect,
   mock,
   setSystemTime,
@@ -23,6 +24,8 @@ import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   EMPTY_AST,
+  LISTING_EXCLUSION_EVIDENCE,
+  LISTING_EXCLUSION_REASON,
   listingIdentityKey,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
@@ -3760,6 +3763,113 @@ test("a failed slice still resting is left alone", async () => {
   expect(listed).toHaveLength(0);
 });
 
+describe("a slice a crawl page marked owed for an item it passed unread", () => {
+  /** Settled history and fresh tips, then the crawl's mark on one slice. */
+  const seedMarkedSlice = async () => {
+    const sourceId = await seedSource();
+    await seedFreshTip(sourceId);
+    await settleHistory(sourceId);
+    // The owner call the crawl pipeline makes as its page passes the item.
+    await recordSliceUnfinished(scopedDb, { sourceId, slices: [OWED_SLICE] });
+    return sourceId;
+  };
+
+  test("stays owed after a walk the publisher cut short", async () => {
+    const sourceId = await seedMarkedSlice();
+    // The mark leaves the settled counts and owes the slice a walk.
+    expect(await ledgerRow(sourceId, OWED_SLICE)).toEqual({
+      reported: 0,
+      collected: 0,
+      walkError: SLICE_LISTING_UNFINISHED,
+    });
+
+    const rejection = await rejectionOf(
+      runUnitWith({ sourceId, reconciliation: unwalkableSliceStub }),
+    );
+
+    expect(rejection).toBeInstanceOf(AdapterFetchError);
+    expect(listed.map(({ slice }) => slice)).toEqual([OWED_SLICE]);
+    expect(await ledgerRow(sourceId, OWED_SLICE)).toEqual({
+      reported: 0,
+      collected: 0,
+      walkError: "AdapterFetchError: listing refused",
+    });
+  });
+
+  test("is walked again, cleared by the whole read, and the item it lists comes back stored", async () => {
+    const fake = startFakeS3();
+    const sourceId = await seedMarkedSlice();
+    const documentId = "00000000-0000-4000-8000-0000000000f1";
+    const reconciliation: SourceReconciliation = {
+      ...stubReconciliation,
+      // Only the marked slice lists the item, so nothing else can recover it.
+      listSlicePage: async (options): Promise<ReconciliationSlicePage> => {
+        listed.push(options);
+        return await Promise.resolve({
+          items:
+            options.slice === OWED_SLICE
+              ? [
+                  {
+                    identity: {
+                      type: "document",
+                      sourceDocumentId: documentId,
+                    },
+                    payload: { unid: documentId },
+                  },
+                ]
+              : [],
+          totalPages: 1,
+        });
+      },
+      buildDecision: async (payload) => {
+        builds.push(payload);
+        return await Promise.resolve({
+          type: "built",
+          decision: plainTextIngestionResult({
+            caseNumber: FIXTURE_CASE_NUMBERS[0],
+            sourceDocumentId: documentId,
+            court: FIXTURE_COURT,
+            country: "CZE",
+            language: FIXTURE_LANGUAGE,
+            metadata: {},
+            textFields: absentDecisionTextFields(
+              TEXT_ABSENCE_REASON.NOT_PUBLISHED,
+            ),
+            rawHash: "f1".padEnd(64, "0"),
+            fulltext: "Soud rozhodl takto: žaloba se zamítá.",
+            documentAst: EMPTY_AST,
+          }),
+        });
+      },
+    };
+    try {
+      expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+        type: "worked",
+        summary: { unit: "slice", slice: OWED_SLICE, scheduled: 1 },
+      });
+      expect(await ledgerRow(sourceId, OWED_SLICE)).toEqual({
+        reported: 1,
+        collected: 0,
+        walkError: null,
+      });
+      expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+        type: "worked",
+        summary: { unit: "parked-retries", written: 1 },
+      });
+      expect(builds).toEqual([{ unid: documentId }]);
+      expect(
+        await db
+          .select({ fulltext: caseLawDecisions.fulltext })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceId, sourceId))
+          .limit(10),
+      ).toEqual([{ fulltext: "Soud rozhodl takto: žaloba se zamítá." }]);
+    } finally {
+      fake.stop();
+    }
+  });
+});
+
 test("held slices are excluded from the backlog window, not filtered after it", async () => {
   // The backlog read is a bounded oldest-first window. A held row filtered
   // out afterwards still occupies a place in it, so a full window of held
@@ -4312,6 +4422,224 @@ test("a listing-only row is not held where the source requires detail", async ()
   });
   // The stub row was hunted again; the row carrying detail was left alone.
   expect(builds).toHaveLength(1);
+});
+
+const NON_COURT_NONE = {
+  reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+  evidence: LISTING_EXCLUSION_EVIDENCE.COURT_CODE_NONE,
+} as const;
+
+test("a slice holding an excluded record and a missing decision still reads short", async () => {
+  // One listed record's build shows it excluded; the other's read stays
+  // unavailable, so that decision is still missing and parked for a retry.
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  const [excludedItem] = LISTING_ITEMS;
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    buildDecision: async (payload): Promise<ReconciliationBuildOutcome> => {
+      builds.push(payload);
+      // The build reads the stored copy of the listed payload.
+      return await Promise.resolve(
+        Bun.deepEquals(payload, excludedItem)
+          ? { type: "excluded", ...NON_COURT_NONE }
+          : { type: "detail-unavailable" },
+      );
+    },
+  };
+  await runUnit(sourceId, reconciliation);
+  await runUnit(sourceId, reconciliation);
+  expect(builds).toHaveLength(2);
+  const fallDue = async () => {
+    await db
+      .update(caseLawCoverageSlices)
+      .set({ checkedAt: addUtcDays(NOW, -2) })
+      .where(
+        and(
+          eq(caseLawCoverageSlices.sourceId, sourceId),
+          eq(caseLawCoverageSlices.slice, OWED_SLICE),
+        ),
+      );
+  };
+
+  // The re-walk reports only the decision: the excluded record is not one.
+  await fallDue();
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: {
+      slice: OWED_SLICE,
+      reason: SLICE_WALK_REASON.SHORT,
+      listed: 2,
+      keyable: 1,
+    },
+  });
+  // Its retired row must not stand in for the decision still missing: the
+  // slice stays short and is walked again when it next falls due.
+  await fallDue();
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: { slice: OWED_SLICE, reason: SLICE_WALK_REASON.SHORT },
+  });
+});
+
+test("a record whose read shows it excluded is retired with that evidence", async () => {
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  const [item] = LISTING_ITEMS;
+  const id = item.odkaz.split("/").at(-1) ?? panic("Fixture needs an id");
+  // The listing keys it as any document; only its build reads the evidence.
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: async (): Promise<ReconciliationSlicePage> =>
+      await Promise.resolve({
+        items: [
+          {
+            identity: { type: "document", sourceDocumentId: id },
+            payload: item,
+          },
+        ],
+        totalPages: 1,
+      }),
+    buildDecision: async (payload): Promise<ReconciliationBuildOutcome> => {
+      builds.push(payload);
+      return await Promise.resolve({
+        type: "excluded",
+        reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+        evidence: LISTING_EXCLUSION_EVIDENCE.COURT_CODE_ABSENT,
+      });
+    },
+  };
+
+  await runUnit(sourceId, reconciliation);
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", terminal: 1 },
+  });
+  expect(builds).toEqual([item]);
+  expect(
+    await db
+      .select({
+        status: caseLawReconciliationItems.status,
+        lastError: caseLawReconciliationItems.lastError,
+      })
+      .from(caseLawReconciliationItems)
+      .where(
+        and(
+          eq(caseLawReconciliationItems.sourceId, sourceId),
+          eq(
+            caseLawReconciliationItems.identityKey,
+            listingIdentityKey({ type: "document", sourceDocumentId: id }) ??
+              panic("A document keys on its publisher id"),
+          ),
+        ),
+      ),
+  ).toEqual([
+    {
+      status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+      lastError: "non_court_listing:court_code_absent",
+    },
+  ]);
+});
+
+test("a record its build cannot key is quarantined with what its document stated", async () => {
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  const [item] = LISTING_ITEMS;
+  const id = item.odkaz.split("/").at(-1) ?? panic("Fixture needs an id");
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: async (): Promise<ReconciliationSlicePage> =>
+      await Promise.resolve({
+        items: [
+          {
+            identity: { type: "document", sourceDocumentId: id },
+            payload: item,
+          },
+        ],
+        totalPages: 1,
+      }),
+    buildDecision: async (): Promise<ReconciliationBuildOutcome> =>
+      await Promise.resolve({
+        type: "unkeyable",
+        evidence: { kind: "court_code_unknown", courtCode: "ZZZZ" },
+      }),
+  };
+
+  await runUnit(sourceId, reconciliation);
+  await runUnit(sourceId, reconciliation);
+  expect(
+    await db
+      .select({
+        status: caseLawReconciliationItems.status,
+        lastError: caseLawReconciliationItems.lastError,
+      })
+      .from(caseLawReconciliationItems)
+      .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
+  ).toEqual([
+    {
+      status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+      lastError: "unkeyable:court_code_unknown:ZZZZ",
+    },
+  ]);
+});
+
+test("a record its build retired as excluded is accounted for by every later walk", async () => {
+  const sourceId = await seedSource();
+  await seedWalkableSlice(sourceId);
+  const [item] = LISTING_ITEMS;
+  const id = item.odkaz.split("/").at(-1) ?? panic("Fixture needs an id");
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: async (): Promise<ReconciliationSlicePage> =>
+      await Promise.resolve({
+        items: [
+          {
+            identity: { type: "document", sourceDocumentId: id },
+            payload: item,
+          },
+        ],
+        totalPages: 1,
+      }),
+    buildDecision: async (payload): Promise<ReconciliationBuildOutcome> => {
+      builds.push(payload);
+      return await Promise.resolve({ type: "excluded", ...NON_COURT_NONE });
+    },
+  };
+  // The first walk owes it, and its build reads it once and retires it.
+  await runUnit(sourceId, reconciliation);
+  await runUnit(sourceId, reconciliation);
+  expect(builds).toEqual([item]);
+
+  // The slice falls due again; the walk lists the record as before.
+  await db
+    .update(caseLawCoverageSlices)
+    .set({ reported: 2, collected: 0, checkedAt: addUtcDays(NOW, -2) })
+    .where(
+      and(
+        eq(caseLawCoverageSlices.sourceId, sourceId),
+        eq(caseLawCoverageSlices.slice, OWED_SLICE),
+      ),
+    );
+  expect(await runUnit(sourceId, reconciliation)).toMatchObject({
+    type: "worked",
+    summary: { unit: "slice", listed: 1, keyable: 0, scheduled: 0 },
+  });
+  expect(builds).toEqual([item]);
+  const [coverage] = await db
+    .select({
+      reported: caseLawCoverageSlices.reported,
+      collected: caseLawCoverageSlices.collected,
+    })
+    .from(caseLawCoverageSlices)
+    .where(
+      and(
+        eq(caseLawCoverageSlices.sourceId, sourceId),
+        eq(caseLawCoverageSlices.slice, OWED_SLICE),
+      ),
+    )
+    .limit(1);
+  // Accounted for as a record the listing excludes: the slice reads whole.
+  expect(coverage).toEqual({ reported: 0, collected: 0 });
 });
 
 test("without the declaration both rows count as held, whatever they carry", async () => {
@@ -6603,8 +6931,8 @@ test("an owed slice that was never read is due at once, under the previous selec
     collected: 1,
     checkedAt: NOW,
   });
-  await recordSliceUnfinished(scopedDb, { sourceId, slice: day(0) });
-  await recordSliceUnfinished(scopedDb, { sourceId, slice: day(-1) });
+  await recordSliceUnfinished(scopedDb, { sourceId, slices: [day(0)] });
+  await recordSliceUnfinished(scopedDb, { sourceId, slices: [day(-1)] });
   await recordSlicesOwed(scopedDb, { sourceId, slices: [day(-3), day(-2)] });
   const rows = await db
     .select({

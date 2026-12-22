@@ -1103,6 +1103,7 @@
       "resolve_comment": "Resolving comment",
       "review_folder_consistency": "Reviewing folder consistency",
       "run-stella-query": "Reading workspace data",
+      "run_document_review": "Start document review",
       "run_playbook": "Run playbook",
       "save_clause": "Save clause",
       "save_contact": "Save contact",
@@ -1124,7 +1125,6 @@
       "show_app": "Showing interactive view",
       "show_in_document": "Showing in document",
       "spawn_subagents": "Delegating to subagents",
-      "run_document_review": "Start document review",
       "suggestChangesApplied": "Applied {applied, plural, one {# edit} other {# edits}}",
       "suggestChangesAppliedWithSkipped": "Applied {applied, plural, one {# edit} other {# edits}} ({skipped, plural, one {# skipped} other {# skipped}})",
       "suggestChangesAuthorNameDialogDescription": "Automatic document edits are attributed to you as the tracked-changes author. Set a preferred name to continue.",
@@ -1155,6 +1155,7 @@
       "exactCall": "Exact call",
       "failed": "This step failed.",
       "field": "Field",
+      "fileMoved": "{from} → {to}",
       "input": "Input",
       "interrupted": "Interrupted before finishing",
       "localOutput": {

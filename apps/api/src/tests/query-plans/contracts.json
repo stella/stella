@@ -560,7 +560,7 @@
         "index": "case_law_decisions_citation_match_key_all_idx"
       },
       {
-        "position": "root/0/0/0/0/0/0/1/0/0",
+        "position": "root/0/0/0/0/0/0/1/1",
         "relation": "case_law_citations",
         "nodeType": "Index Only Scan",
         "index": "case_law_citations_cited_page_idx"
@@ -572,7 +572,7 @@
         "index": "case_law_decisions_citation_match_key_all_idx"
       },
       {
-        "position": "root/0/0/1/0/0/0/1/0/0",
+        "position": "root/0/0/1/0/0/0/1/1",
         "relation": "case_law_citations",
         "nodeType": "Index Only Scan",
         "index": "case_law_citations_cited_page_idx"
@@ -584,7 +584,7 @@
         "index": "case_law_decisions_citation_match_key_all_idx"
       },
       {
-        "position": "root/0/0/2/0/0/1/0/0",
+        "position": "root/0/0/2/0/0/1/1",
         "relation": "case_law_citations",
         "nodeType": "Index Only Scan",
         "index": "case_law_citations_cited_page_idx"
@@ -594,7 +594,7 @@
   "case-law.citation-key-reopen-contest": {
     "scans": [
       {
-        "position": "root/0/0",
+        "position": "root/0/2",
         "relation": "case_law_citations",
         "nodeType": "Index Scan",
         "index": "case_law_citations_cited_page_idx"

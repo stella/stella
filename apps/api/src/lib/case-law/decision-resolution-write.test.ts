@@ -39,6 +39,7 @@ const stored = (
   counted: ["source", "false", "false", "CZE", "2019-01-01"],
   retypeReads: [false],
   identifiers: [caseNumber, ecli],
+  copies: [],
   citationKey: "21cdo/5/2019",
   languageGroupKey: "docket",
   language: "cs",
@@ -91,6 +92,13 @@ describe("decision resolution diff", () => {
   test("an unchanged row changes nothing", () => {
     expect(holderChanged(stored(), stored())).toBe(false);
     expect(citingChanged(stored(), stored())).toBe(false);
+  });
+
+  test("a canonical decision changes when it loses a copy, not when it gains one", () => {
+    const linked = stored({ copies: ["copy"] });
+    expect(holderChanged(linked, stored())).toBe(true);
+    expect(holderChanged(stored(), linked)).toBe(false);
+    expect(holderChanged(linked, linked)).toBe(false);
   });
 
   test("text gained or lost changes the version, not the holder", () => {

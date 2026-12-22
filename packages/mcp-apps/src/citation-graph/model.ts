@@ -20,6 +20,7 @@ export type GraphModel = {
   direction: CitationPage["direction"];
   doctrine: CitationPage["doctrine"];
   polarity: CitationPage["polarity"];
+  passageQuery: CitationPage["passageQuery"];
   pages: readonly CitationPage[];
   expanded: readonly string[];
 };
@@ -29,17 +30,10 @@ export const createGraph = (page: CitationPage): GraphModel => ({
   direction: page.direction,
   doctrine: page.doctrine,
   polarity: page.polarity,
+  passageQuery: page.passageQuery,
   pages: [page],
   expanded: [],
 });
-
-/**
- * Whether every page of every decision read has been read. A page scanned
- * for a passage can come back empty with a cursor to the rest, so only a read
- * with no cursor left can say no citation was found.
- */
-export const citationsReadToEnd = (model: GraphModel) =>
-  model.pages.every(({ nextCursor }) => nextCursor === null);
 
 export const canExpand = (model: GraphModel, decisionId: string) =>
   decisionId !== model.subjectId &&
@@ -77,6 +71,7 @@ export const mergePage = (model: GraphModel, page: CitationPage) => {
     direction: model.direction,
     doctrine: model.doctrine,
     polarity: model.polarity,
+    passageQuery: model.passageQuery,
     pages,
     expanded:
       previous === undefined
@@ -134,6 +129,21 @@ export const graphElements = (model: GraphModel) => {
   }
   return { nodes: [...nodes.values()], edges: [...edges.values()] };
 };
+
+/** Only a completed filtered search can report a miss. */
+export const isCitationFilterMiss = ({
+  pages,
+  doctrine,
+  polarity,
+  passageQuery,
+}: GraphModel): boolean =>
+  (doctrine !== undefined ||
+    polarity !== undefined ||
+    passageQuery !== undefined) &&
+  pages.every(
+    ({ citations, nextCursor }) =>
+      citations.length === 0 && nextCursor === null,
+  );
 
 export const POLARITY_DASH = {
   negative: "2 2",

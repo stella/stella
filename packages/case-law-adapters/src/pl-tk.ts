@@ -48,6 +48,10 @@ import type {
   SyncPage,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import {
   isHeldRefusalDueForCanary,
@@ -80,6 +84,7 @@ import type {
 import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: [pl-tk] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 import { pushEach } from "@stll/collections";
 import { BodyByteLimitError } from "@stll/fetch/body-reader";
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
@@ -1868,19 +1873,12 @@ const tkHeldPage = ({
   resumeCursor: string;
   holdCursor: string;
   decisions: IngestionResult[];
-  itemBuildFailures: number;
+  itemBuildFailures: readonly ItemBuildFailure[];
   sourceUrl: string;
 }): Result<SyncPage, AdapterFetchError> =>
   Result.ok({
     decisions,
-    ...(itemBuildFailures === 0
-      ? {}
-      : {
-          itemBuildFailures: {
-            type: "item_build_failed",
-            count: itemBuildFailures,
-          },
-        }),
+    ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
     orderedDocumentHold: { ...hold, resumeCursor },
     unreadItemsHoldCursor: holdCursor,
     sourceUrl,
@@ -1929,7 +1927,7 @@ const plTkFetchPage = async (
     return listed;
   }
   const decisions: IngestionResult[] = [];
-  let itemBuildFailures = 0;
+  const itemBuildFailures: ItemBuildFailure[] = [];
   const pageCache = createPlTkPageCache();
   const position = (progress: number) =>
     encodePlTkCursor({ stage, read: { ...cursor.read, [stage]: progress } });
@@ -1952,7 +1950,7 @@ const plTkFetchPage = async (
       );
     }
     const positionRead = read + consumed;
-    const prefixBuildFailures = itemBuildFailures;
+    const prefixBuildFailures = itemBuildFailures.slice();
     const finishHold = (hold: OrderedDocumentHold) =>
       tkHeldPage({
         hold,
@@ -1975,7 +1973,10 @@ const plTkFetchPage = async (
     }
     const captured = await readTkRuling({ ...readOptions, row });
     if (captured.type === "item_build_failed") {
-      itemBuildFailures += 1;
+      itemBuildFailures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        reference: captured.decision.sourceDocumentId ?? null,
+      });
       decisions.push(captured.decision);
       consumed += 1;
       continue;
@@ -2008,14 +2009,7 @@ const plTkFetchPage = async (
   }
   return Result.ok({
     decisions,
-    ...(itemBuildFailures === 0
-      ? {}
-      : {
-          itemBuildFailures: {
-            type: "item_build_failed",
-            count: itemBuildFailures,
-          },
-        }),
+    ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
     sourceUrl: listed.value.url,
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     nextCursor: position(read + consumed),

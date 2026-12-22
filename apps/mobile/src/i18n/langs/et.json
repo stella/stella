@@ -182,6 +182,7 @@
       "commandExited": "{command} (väljumiskood {code})",
       "desktopSettingsSteps": "Ava oma arvutis stella desktopis Seaded › Üldine › AI-tellimused.",
       "errorLimitResetsAt": "Teie arvutis töötav programmeerimisagent jõudis kasutuslimiidini. Uuesti saate proovida alates {time}.",
+      "fileMoved": "{from} → {to}",
       "limitReminderCancel": "Tühista",
       "limitReminderNotify": "Teavita mind, kui limiit lähtestub",
       "limitReminderScheduled": "Teavitame teid alates {time}.",

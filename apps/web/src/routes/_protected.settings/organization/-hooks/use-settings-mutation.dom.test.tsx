@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
@@ -38,13 +38,20 @@ const { QueryClient, QueryClientProvider } =
 const testing = await import("@testing-library/react");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { getAnalytics } = await import("@/lib/analytics/provider");
 const { APIError } = await import("@/lib/errors/api");
+const { resetUserErrorReportDedupeForTests } =
+  await import("@/lib/errors/user-toast");
+const { createAppQueryClient } = await import("@/lib/react-query");
+const { stellaToast } = await import("@stll/ui/toast");
 const { SettingsOrganizationChangedError } =
   await import("@/lib/organization/settings-write");
 const { useSettingsMutation } = await import("./use-settings-mutation");
 
 afterEach(() => {
   testing.cleanup();
+  mock.restore();
+  resetUserErrorReportDedupeForTests();
   server.activeOrganizationId = ORGANIZATION;
 });
 afterAll(async () => {
@@ -76,10 +83,15 @@ const step: fc.Arbitrary<Step> = fc.oneof(
 const drain = async () =>
   await testing.act(async () => await Promise.resolve());
 
-const mountSettingsMutation = () => {
-  const client = new QueryClient({
+const mountSettingsMutation = ({
+  client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
-  });
+  }),
+  errorToast,
+}: {
+  client?: InstanceType<typeof QueryClient>;
+  errorToast?: { title: string };
+} = {}) => {
   const inFlight: InFlight[] = [];
   // Values the fake server has committed, in commit order.
   const applied: number[] = [];
@@ -121,6 +133,7 @@ const mountSettingsMutation = () => {
           return await settle.promise;
         },
         invalidate: SETTINGS_KEY,
+        ...(errorToast === undefined ? {} : { errorToast }),
         onError: (error) => {
           errors.push(error);
         },
@@ -269,6 +282,45 @@ test.each([
       refreshed,
     );
     expect(harness.sent).toEqual([1]);
+    harness.unmount();
+    harness.client.clear();
+  },
+);
+
+test.each([
+  { status: 409, errorToast: undefined },
+  { status: 409, errorToast: { title: "Not saved" } },
+  { status: 500, errorToast: undefined },
+  { status: 500, errorToast: { title: "Not saved" } },
+])(
+  "the app reports each failed save once, under the card that sent it ($status, $errorToast)",
+  async ({ status, errorToast }) => {
+    const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+      () => undefined,
+    );
+    const toast = spyOn(stellaToast, "add").mockReturnValue("toast");
+    const harness = mountSettingsMutation({
+      client: createAppQueryClient(),
+      ...(errorToast === undefined ? {} : { errorToast }),
+    });
+    for (const save of [1, 2]) {
+      await harness.submit(save);
+      const write = harness.inFlight.shift();
+      await testing.act(async () => {
+        write?.settle.reject(new APIError({ message: "Refused", status }));
+      });
+      await testing.waitFor(() => expect(harness.errors).toHaveLength(save));
+      expect(capture.mock.calls.map(([, options]) => options)).toEqual(
+        Array.from({ length: save }, () => ({
+          fingerprintKey: "useSettingsMutation:failure",
+          scope: {
+            type: "handler",
+            handlerId: "mountSettingsMutation.useSettingsMutation",
+          },
+        })),
+      );
+      expect(toast).toHaveBeenCalledTimes(errorToast === undefined ? 0 : save);
+    }
     harness.unmount();
     harness.client.clear();
   },

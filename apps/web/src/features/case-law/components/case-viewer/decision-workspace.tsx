@@ -172,6 +172,7 @@ import { useReaderAnswers } from "./use-reader-answers";
 type DecisionWorkspaceDecision = Pick<
   PublicCaseLawDecision,
   | keyof DecisionDocumentState
+  | "aiUse"
   | "caseNumber"
   | "appealReviews"
   | "caseNumberType"
@@ -928,7 +929,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
       decisionId,
       decisionUpdatedAt: decision.updatedAt,
       documentReady: ast !== null,
-      sourceAllowsDerivedAi: decision.source.allowsDerivedAi,
+      textAllowsDerivedAi: decision.aiUse.text,
       mode: props.aiMode,
     });
   const generate = async () => {

@@ -14,6 +14,10 @@
  *   are queued for reopening, and old and new identifiers are queued as
  *   arrivals. An arrival for a key the decision no longer holds revives the
  *   citations that key left ambiguous or unmatched.
+ * - An alias retired a copy into its canonical decision, or was undone: the
+ *   copy no longer answers, or answers again, so it changed as above. A
+ *   canonical decision that lost a copy may hold links only the copy's keys
+ *   gave it, so those are decided again too.
  * - A version of a judgment gained or lost its text, which picks the version
  *   a link opens: the links it may lose, or take from the other versions, are
  *   decided again. A decision with no other version held, or grouped with
@@ -51,7 +55,11 @@ import {
   type CaseLawDecisionResolutionColumn,
 } from "@/api/db/case-law-decision-trigger-inputs";
 import { stellaIngestion } from "@/api/db/rls";
-import { caseLawDecisionIdentifiers, caseLawDecisions } from "@/api/db/schema";
+import {
+  caseLawDecisionAliases,
+  caseLawDecisionIdentifiers,
+  caseLawDecisions,
+} from "@/api/db/schema";
 import { withTightenedSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseNumberMatchKey } from "@/api/lib/case-law/case-number-match-key";
@@ -129,6 +137,8 @@ export type DecisionResolutionState =
       /** Whether each identifier retype reads the row. */
       retypeReads: readonly boolean[];
       identifiers: readonly DecisionIdentifierState[];
+      /** The retired copies whose identifiers the decision answers for. */
+      copies: readonly string[];
       citationKey: string | null;
       languageGroupKey: string | null;
       language: string;
@@ -222,7 +232,12 @@ export const decisionResolutionSnapshotSql = (
                     )
                FROM ${caseLawDecisionIdentifiers} i
               WHERE i.decision_id = wanted.id
-           ), '[]'::jsonb) AS identifiers
+           ), '[]'::jsonb) AS identifiers,
+           ARRAY(
+             SELECT copy.retired_decision_id::text
+               FROM ${caseLawDecisionAliases} copy
+              WHERE copy.canonical_decision_id = wanted.id
+           ) AS copies
       FROM unnest(string_to_array(${decisionIds.join(
         ",",
       )}, ',')::uuid[]) AS wanted(id)
@@ -272,6 +287,7 @@ const decodeState = (row: Record<string, unknown>): DecisionResolutionState => {
   const isResolvable = row["resolvable"];
   const decisionDate = row["decision_date"];
   const retypeReads = row["retype_reads"];
+  const copies = row["copies"];
   if (
     typeof country !== "string" ||
     typeof language !== "string" ||
@@ -280,7 +296,9 @@ const decodeState = (row: Record<string, unknown>): DecisionResolutionState => {
     !(citationKey === null || typeof citationKey === "string") ||
     !(decisionDate === null || typeof decisionDate === "string") ||
     !Array.isArray(retypeReads) ||
-    !retypeReads.every((read) => typeof read === "boolean")
+    !retypeReads.every((read) => typeof read === "boolean") ||
+    !Array.isArray(copies) ||
+    !copies.every((copy) => typeof copy === "string")
   ) {
     return panic("Invalid decision resolution snapshot row");
   }
@@ -292,6 +310,7 @@ const decodeState = (row: Record<string, unknown>): DecisionResolutionState => {
     counted: nullableStrings(row["counted"]),
     retypeReads,
     identifiers: identifierStates(row["identifiers"]),
+    copies,
     citationKey,
     languageGroupKey,
     language,
@@ -459,7 +478,10 @@ export const holderChanged = (
     after.present &&
     (!sameStrings(before.holder, after.holder) ||
       !sameStrings(before.retypeReads, after.retypeReads) ||
-      !sameIdentities(before, after)));
+      !sameIdentities(before, after) ||
+      // A gained copy answered for itself before; the copy's own change
+      // announces it.
+      before.copies.some((copy) => !after.copies.includes(copy))));
 
 /**
  * Whether the decision may take a link from another version of its judgment,
@@ -651,6 +673,57 @@ export const citingChanged = (
     citationModeOf(after.country) === CITATION_MODE.GRAPH) &&
   !sameStrings(before.citing, after.citing);
 
+type DecisionChange = {
+  id: SafeId<"caseLawDecision">;
+  before: DecisionResolutionState;
+  after: DecisionResolutionState;
+};
+
+/**
+ * The copy announces its own keys when it retires or returns. While linked,
+ * those same keys answer with the canonical decision's date and jurisdiction.
+ * Announce that reach too, on both arrival and departure, through both queues.
+ */
+const changedAliasKeys = (states: readonly DecisionChange[]) => {
+  const byId = new Map<string, DecisionChange>(
+    states.map((change) => [change.id, change]),
+  );
+  return states.flatMap(({ id, before, after }) => {
+    if (
+      !before.present ||
+      !after.present ||
+      (before.copies.length === 0 && after.copies.length === 0)
+    ) {
+      return [];
+    }
+    const beforeIds = new Set(before.copies);
+    const afterIds = new Set(after.copies);
+    const changes = [];
+    for (const copyId of new Set([...beforeIds, ...afterIds])) {
+      if (beforeIds.has(copyId) === afterIds.has(copyId)) {
+        continue;
+      }
+      const side = beforeIds.has(copyId) ? "before" : "after";
+      const copy = byId.get(copyId)?.[side];
+      if (!copy?.present) {
+        return panic(
+          "An alias change must include its copy in the resolution write",
+        );
+      }
+      const holder = side === "before" ? before : after;
+      changes.push({
+        decisionId: id,
+        state: {
+          ...copy,
+          country: holder.country,
+          decisionDate: holder.decisionDate,
+        },
+      });
+    }
+    return changes;
+  });
+};
+
 /**
  * Queue the changed decisions' identifiers as arrivals, before and after, in
  * one statement. An identifier nothing holds now queues without a decision:
@@ -664,11 +737,13 @@ export const citingChanged = (
  */
 const enqueueHolderArrivals = async (
   tx: CitationGraphTransaction,
-  changed: readonly {
-    id: SafeId<"caseLawDecision">;
-    before: DecisionResolutionState;
-    after: DecisionResolutionState;
-  }[],
+  {
+    changed,
+    aliasKeys,
+  }: {
+    changed: readonly DecisionChange[];
+    aliasKeys: ReturnType<typeof changedAliasKeys>;
+  },
   reportUndeclared: ReportUndeclaredJurisdiction,
 ): Promise<void> => {
   const queued = changed.flatMap(({ id, before, after }) => {
@@ -718,7 +793,7 @@ const enqueueHolderArrivals = async (
   });
   const arrivals: DecisionIdentifiersArrival[] = [];
   const undeclared = new Set<string>();
-  for (const { decisionId, state } of queued) {
+  for (const { decisionId, state } of [...queued, ...aliasKeys]) {
     if (!state.present) {
       continue;
     }
@@ -775,11 +850,7 @@ type HolderReopen = "settle" | "keep-links";
 
 const invalidate = async <TTx extends CitationGraphTransaction>(
   tx: TTx,
-  states: readonly {
-    id: SafeId<"caseLawDecision">;
-    before: DecisionResolutionState;
-    after: DecisionResolutionState;
-  }[],
+  states: readonly DecisionChange[],
   {
     recordReopened,
     holderReopen,
@@ -792,6 +863,7 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
     reportUndeclared: ReportUndeclaredJurisdiction;
   },
 ): Promise<ReopenedCitations> => {
+  const aliasKeys = changedAliasKeys(states);
   const movedHolders = states.filter(({ before, after }) =>
     holderChanged(before, after),
   );
@@ -847,21 +919,25 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
     // a waiting successor without rewinding a partially scanned key.
     await enqueueCitationKeyReopens(
       tx,
-      movedHolders.flatMap(({ id, before, after }) =>
-        [before, after].flatMap((state) =>
-          state.present &&
-          state.citationKey !== null &&
-          isCaseLawJurisdiction(state.country)
-            ? [
-                {
-                  decisionId: id,
-                  citationKey: state.citationKey,
-                  jurisdiction: state.country,
-                  decisionDate: state.decisionDate,
-                },
-              ]
-            : [],
-        ),
+      [
+        ...movedHolders.flatMap(({ id, before, after }) => [
+          { decisionId: id, state: before },
+          { decisionId: id, state: after },
+        ]),
+        ...aliasKeys,
+      ].flatMap(({ decisionId, state }) =>
+        state.present &&
+        state.citationKey !== null &&
+        isCaseLawJurisdiction(state.country)
+          ? [
+              {
+                decisionId,
+                citationKey: state.citationKey,
+                jurisdiction: state.country,
+                decisionDate: state.decisionDate,
+              },
+            ]
+          : [],
       ),
     );
     // What the cap leaves of the withdrawn ones is pending without a link,
@@ -875,10 +951,13 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
   }
   await enqueueHolderArrivals(
     tx,
-    states.filter(
-      ({ before, after }) =>
-        holderChanged(before, after) || identifiersChanged(before, after),
-    ),
+    {
+      changed: states.filter(
+        ({ before, after }) =>
+          holderChanged(before, after) || identifiersChanged(before, after),
+      ),
+      aliasKeys,
+    },
     reportUndeclared,
   );
   await reopenCitationsFrom(

@@ -73,6 +73,7 @@ import {
   clearIngestionFailureEvidenceTx,
   parkIngestionFailureTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
+import { ITEM_BUILD_FAILURE_HOLD_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/pipeline/item-build-failure-hold";
 import {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
@@ -901,7 +902,10 @@ describe("crawl cancellation", () => {
       czNsAdapter.fetchPage = async () =>
         Result.ok({
           decisions: [failed],
-          itemBuildFailures: { type: "item_build_failed", count: reported },
+          itemBuildFailures: Array.from({ length: reported }, () => ({
+            kind: "refused_typed" as const,
+            reference: "failed-publisher-entry",
+          })),
           nextCursor: "next-page",
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
         });
@@ -936,12 +940,21 @@ describe("crawl cancellation", () => {
           expect(await sourceCursor(sourceId)).toBe("next-page");
         } else {
           expect(result.stopKind).toBe(INGESTION_STOP_KIND.ADAPTER_ERROR);
-          expect(result.haltReason).toContain(
-            "lack replayable per-item outcomes",
+          expect(result.haltReason).toBe(
+            "1 listed item(s) not built for 1 of 3 consecutive cycles; cursor held for retry",
           );
           expect(await sourceCursor(sourceId)).toBe(
             sourceLease.source.syncCursor,
           );
+          // The held cycle is durable, so the next run counts on from it.
+          const [stored] = await db
+            .select({ config: caseLawSources.config })
+            .from(caseLawSources)
+            .where(eq(caseLawSources.id, sourceId));
+          expect(stored?.config?.[ITEM_BUILD_FAILURE_HOLD_CONFIG_KEY]).toEqual({
+            sourceCursor: sourceLease.source.syncCursor,
+            cycles: 1,
+          });
         }
       } finally {
         await sourceLease.release();

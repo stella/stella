@@ -21,7 +21,7 @@ import {
   CITATION_TREATMENT_LABEL,
   CITATION_TREATMENT_ORDER,
   citationSummaryIsCapped,
-  totalCitations,
+  knownTotalCitations,
 } from "@/features/case-law/citation-treatment";
 import type {
   CitationTreatmentCounts,
@@ -105,7 +105,10 @@ export const CitationTimelinePanel = ({
 }: CitationTimelinePanelProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const total = totalCitations(summary.incoming);
+  const total = knownTotalCitations(summary, "incoming");
+  if (total === null) {
+    return null;
+  }
   const lastNegative = lastNegativeYear(summary.incomingByYear);
 
   return (

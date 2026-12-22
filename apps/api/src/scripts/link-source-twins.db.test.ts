@@ -5,24 +5,33 @@
  * compared, and it takes neither more nor fewer pairs than the file names.
  */
 import { panic } from "better-result";
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { defaultConfig, type Verdict } from "@stll/db-load-gate/health";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import {
   CASE_LAW_DECISION_ALIAS_PAIR_KIND,
+  caseLawCitations,
   caseLawDecisionAliases,
+  caseLawDecisionAliasMovedIdentities,
+  caseLawDecisionIdentifiers,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawSources,
 } from "@/api/db/schema";
+import { drainCitationArrivals } from "@/api/handlers/case-law/citation-arrivals";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { resolveCitationBatch } from "@/api/lib/case-law/citation-resolution";
+import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import { legacyTrustedUsaCourts } from "@/api/lib/case-law/decision-court-identity";
 import {
+  AliasPageTooLarge,
   applyRepublishedDecisionBatch,
   reverseRepublishedDecisionBatch,
 } from "@/api/scripts/link-republished-decisions-plan";
@@ -32,7 +41,12 @@ import {
   type SourceTwinPair,
   type SourceTwinRunOptions,
 } from "@/api/scripts/link-source-twins-plan";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
+import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -136,6 +150,7 @@ const SNAPSHOT_TABLES = [
   "case_law_decision_identifiers",
   "case_law_decision_aliases",
   "case_law_decision_alias_moved_identities",
+  "case_law_citations",
 ] as const;
 
 const snapshot = async () => {
@@ -237,6 +252,185 @@ test("linking then unlinking a file leaves every row as it was", async () => {
     counts: { written: 3 },
   });
   expect(await snapshot()).toEqual(before);
+});
+
+const storedCitationTwins = async () => {
+  const canonical = await store("earlier");
+  const copy = await store("later");
+  const citing = await store("citing");
+  await db
+    .update(caseLawDecisions)
+    .set({
+      country: "POL",
+      language: "pl",
+      courtId: null,
+      court: "Trybunał Konstytucyjny",
+      decisionDate: sql`CASE id WHEN ${canonical}::uuid THEN DATE '2010-01-01'
+      WHEN ${copy}::uuid THEN DATE '2015-01-01' ELSE DATE '2012-01-01' END`,
+    })
+    .where(inArray(caseLawDecisions.id, [canonical, copy, citing]));
+  const identifier = "iicsk/9/2011";
+  const legacy = "kio/77/2011";
+  await db
+    .update(caseLawDecisions)
+    .set({ citationKey: citationFixtureKeyOf(legacy) })
+    .where(eq(caseLawDecisions.id, copy));
+  await db.insert(caseLawDecisionIdentifiers).values({
+    decisionId: copy,
+    type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    value: identifier,
+    normalizedValue: identifier,
+  });
+  return {
+    canonical,
+    copy,
+    citing,
+    identifier,
+    legacy,
+    pairs: [twin("earlier", "later")],
+  };
+};
+
+const settledAnswers = async () => {
+  await drainCitationArrivals(db.transaction.bind(db));
+  await drainTestCitationKeyReopens(db);
+  await resolveCitationBatch(transactionScopedDb(db), {
+    limit: 50,
+    after: null,
+  });
+  const rows = await db.select().from(caseLawCitations);
+  return Object.fromEntries(
+    rows.map((row) => [
+      row.citationText,
+      row.resolutionStatus === CITATION_RESOLUTION_STATUS.RESOLVED
+        ? row.citedDecisionId
+        : row.resolutionStatus,
+    ]),
+  );
+};
+
+test("a 2012 citation of a 2015 copy reaches its 2010 canonical decision only while linked", async () => {
+  const { canonical, citing, identifier, legacy, pairs } =
+    await storedCitationTwins();
+  await db.insert(caseLawCitations).values(
+    [identifier, legacy].map((key) => ({
+      citingDecisionId: citing,
+      citationText: key,
+      citationKey: citationFixtureKeyOf(key),
+      identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      normalizedIdentifierValue: key,
+    })),
+  );
+  const unmatched = {
+    [identifier]: CITATION_RESOLUTION_STATUS.UNMATCHED,
+    [legacy]: CITATION_RESOLUTION_STATUS.UNMATCHED,
+  };
+  expect(await settledAnswers()).toEqual(unmatched);
+  await run({ pairs, action: "link" });
+  expect(await settledAnswers()).toEqual({
+    [identifier]: canonical,
+    [legacy]: canonical,
+  });
+  await run({ pairs, action: "unlink" });
+  expect(await settledAnswers()).toEqual(unmatched);
+});
+
+test("unlinking and relinking moves a citation left pointing at a previously retired copy", async () => {
+  const { canonical, copy, citing, identifier, pairs } =
+    await storedCitationTwins();
+  await db
+    .update(caseLawDecisions)
+    .set({ decisionDate: "2016-01-01" })
+    .where(eq(caseLawDecisions.id, citing));
+  await db
+    .update(caseLawDecisionSourceIdentities)
+    .set({ decisionId: canonical })
+    .where(eq(caseLawDecisionSourceIdentities.decisionId, copy));
+  await db.insert(caseLawDecisionAliases).values({
+    retiredDecisionId: copy,
+    canonicalDecisionId: canonical,
+    pairKind: CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
+  });
+  await db.insert(caseLawDecisionAliasMovedIdentities).values({
+    retiredDecisionId: copy,
+    sourceId: SOURCE_ID,
+    sourceDocumentId: "later",
+  });
+  await db.insert(caseLawCitations).values({
+    citingDecisionId: citing,
+    citedDecisionId: copy,
+    citationText: identifier,
+    citationKey: citationFixtureKeyOf(identifier),
+    identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    normalizedIdentifierValue: identifier,
+    resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+  });
+  expect((await run({ pairs, action: "unlink" })).outcome.counts).toEqual({
+    written: 1,
+  });
+  expect((await run({ pairs, action: "link" })).outcome.counts).toEqual({
+    written: 1,
+  });
+  expect(await settledAnswers()).toEqual({ [identifier]: canonical });
+});
+
+test("the locked page counts group edges and stale targets of any status before moving any pair", async () => {
+  const citing = await store("citing");
+  const member = await store("group-member");
+  const a = await store("a");
+  const b = await store("b");
+  await storeAll("a-2", "b-2");
+  await db
+    .update(caseLawDecisions)
+    .set({ languageGroupKey: "group-a" })
+    .where(inArray(caseLawDecisions.id, [a, member]));
+  await db.execute(sql`
+    INSERT INTO case_law_citations (id, citing_decision_id, cited_decision_id, citation_text, resolution_status)
+    SELECT gen_random_uuid(), ${citing}::uuid,
+           CASE WHEN n = 1 THEN ${a}::uuid ELSE ${member}::uuid END, n::text,
+           CASE WHEN n = 1 THEN 'resolved' ELSE 'pending' END
+      FROM generate_series(1, 5000) n
+    UNION ALL SELECT gen_random_uuid(), ${citing}::uuid, ${b}::uuid, 'extra', 'ambiguous'`);
+  const pairs = [twin("a", "a-2"), twin("b", "b-2")];
+  const refuse = async (action: SourceTwinRunOptions["action"]) => {
+    const before = await snapshot();
+    const events: string[] = [];
+    expect(
+      await rejectionOf(
+        run({
+          pairs,
+          action,
+          log: (event) => {
+            events.push(event);
+          },
+        }),
+      ),
+    ).toBeInstanceOf(AliasPageTooLarge);
+    expect(events).not.toContain("case_law.source_twins.page_committed");
+    expect(await snapshot()).toEqual(before);
+  };
+  await refuse("link");
+  const warning = spyOn(console, "warn").mockImplementation(() => undefined);
+  try {
+    expect((await run({ pairs, action: "link", pageSize: 1 })).pages).toEqual([
+      1, 2,
+    ]);
+    expect(warning).not.toHaveBeenCalled();
+    await refuse("unlink");
+    await db.execute(sql`
+      INSERT INTO case_law_citations (id, citing_decision_id, cited_decision_id, citation_text)
+      VALUES (gen_random_uuid(), ${citing}::uuid, ${a}::uuid, 'one over')`);
+    expect((await run({ pairs, action: "unlink", pageSize: 1 })).pages).toEqual(
+      [1, 2],
+    );
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(warning).toHaveBeenCalledWith(
+      expect.stringContaining("more than 5,000"),
+    );
+    expect(await retiredDocuments()).toEqual([]);
+  } finally {
+    warning.mockRestore();
+  }
 });
 
 test("an action run again writes nothing", async () => {

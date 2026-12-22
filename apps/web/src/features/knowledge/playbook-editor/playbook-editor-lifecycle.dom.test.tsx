@@ -1966,6 +1966,71 @@ test("hidden lifecycle history preserves final intent across failed committed re
   }
 });
 
+test.each([{ result: "failed" }, { result: "rejected" }] as const)(
+  "a revert survives when the read after a $result reply first reveals the committed edit",
+  async ({ result }) => {
+    const backend: PropertyBackend = {
+      clock: 0,
+      rows: new Map([[PLAYBOOK_ID, detail("approved")]]),
+      pending: [],
+      putCount: 0,
+      missingMethods: [],
+      writes: [],
+      reads: [],
+    };
+    propertyBackend = backend;
+    const mounted = await mountEditor("approved");
+    const real: LifecycleReal = { ...mounted, backend };
+    const initial = {
+      name: detail("approved").name,
+      description: detail("approved").description,
+    };
+    const model: LifecycleModel = {
+      mode: "open",
+      status: "approved",
+      draft: { ...initial },
+      baseline: { ...initial },
+      baselineVersion: 0,
+      server: { ...initial },
+      serverVersion: 0,
+      observedServer: { ...initial },
+      observedVersion: 0,
+      clock: 0,
+      saveFailed: false,
+      confirmation: "none",
+      pending: [],
+      unacknowledged: [],
+      steps: 0,
+    };
+    jest.useFakeTimers();
+    try {
+      await new LifecycleCommand({
+        type: "edit",
+        field: "name",
+        value: "a",
+      }).run(model, real);
+      await new LifecycleCommand({ type: "save" }).run(model, real);
+      await new LifecycleCommand({ type: "commit" }).run(model, real);
+      await new LifecycleCommand({ type: "revert" }).run(model, real);
+      // No refetch here: the editor learns of the commit only after the reply.
+      expect(backend.reads).toHaveLength(0);
+      expect(backend.rows.get(PLAYBOOK_ID)?.name).toBe("a");
+      await new LifecycleCommand({ type: "complete", result }).run(model, real);
+      expect(real.view.getByDisplayValue(initial.name)).toBeDefined();
+      expect(hasUnsavedWork()).toBe(true);
+      await new LifecycleCommand({ type: "save" }).run(model, real);
+      await new LifecycleCommand({ type: "complete", result: "saved" }).run(
+        model,
+        real,
+      );
+      expect(backend.rows.get(PLAYBOOK_ID)?.name).toBe(initial.name);
+      expect(hasUnsavedWork()).toBe(false);
+    } finally {
+      await disposeLifecycleFixture(real);
+    }
+  },
+);
+
 test("real editor lifecycle preserves user intent and rejects stale writes across generated commands", async () => {
   await assertProperty(
     "real editor lifecycle preserves user intent and rejects stale writes across generated commands",

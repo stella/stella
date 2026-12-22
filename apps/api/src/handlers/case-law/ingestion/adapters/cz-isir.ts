@@ -1,3 +1,4 @@
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: The checked SOAP boundary uses the existing event and tip parsers.
 // parser-output-unchanged: [cz-isir] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -128,6 +129,10 @@ import type {
   UnreadListedItem,
   UnreadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import {
@@ -862,7 +867,7 @@ const crawlPage = async ({
   );
   const decisions: IngestionResult[] = [];
   const unreadItems: UnreadListedItem[] = [];
-  let failed = 0;
+  const failed: ItemBuildFailure[] = [];
   for (const action of page.value.actions) {
     if (isStruckOff(action)) {
       continue;
@@ -874,7 +879,10 @@ const crawlPage = async ({
       ) {
         // A listed decision the reader cannot address: counted, never
         // taken for an update without a document.
-        failed += 1;
+        failed.push({
+          kind: ITEM_BUILD_FAILURE_KIND.LISTING_INVALID,
+          reference: String(action.id),
+        });
         getIngestionDiagnosticsSink().warn(
           "case_law.ingestion.cz_isir_document_reference_malformed",
           {
@@ -908,7 +916,10 @@ const crawlPage = async ({
     // A failed build keeps the listing, never the document; the reason is
     // counted and logged, and reconciliation builds it again.
     if (!isDeliberateSkip(read.value.reason)) {
-      failed += 1;
+      failed.push({
+        kind: ITEM_BUILD_FAILURE_KIND.BUILD_FAILED,
+        reference: selected.documentId,
+      });
       decisions.push(czIsirListingOnlyDecision(action, selected.documentId));
     }
     getIngestionDiagnosticsSink().info(
@@ -924,7 +935,7 @@ const crawlPage = async ({
   const lastId = page.value.lastId;
   return Result.ok({
     decisions,
-    itemBuildFailures: { type: "item_build_failed", count: failed },
+    itemBuildFailures: failed,
     ...(unreadItems.length === 0 ? {} : { unreadItems }),
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     // At the feed's end the cursor stays: the next cycle asks for what was
