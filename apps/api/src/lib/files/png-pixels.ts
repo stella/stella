@@ -2,6 +2,7 @@
 import { Result } from "better-result";
 import { inflateSync } from "node:zlib";
 
+import { readImageTag } from "@/api/lib/files/image-header";
 import { LIMITS } from "@/api/lib/limits";
 
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -64,7 +65,10 @@ const readChunks = (png: Uint8Array): PngLayout | null => {
   };
   while (offset + 8 <= png.length) {
     const length = view.getUint32(offset);
-    const type = String.fromCodePoint(...png.subarray(offset + 4, offset + 8));
+    const type = readImageTag(png, offset + 4);
+    if (type === null) {
+      return null;
+    }
     const body = png.subarray(offset + 8, offset + 8 + length);
     if (body.length !== length || offset + 12 + length > png.length) {
       return null;

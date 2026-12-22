@@ -167,6 +167,7 @@ import {
   ViesValidationError,
 } from "@stll/business-registries/vies";
 import { PUBLISHER_GATES } from "@stll/case-law-ingestion-core/publisher-gates";
+import { pushEach } from "@stll/collections";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import type { CountryCode } from "@stll/country-codes";
 import { classifyFailure } from "@stll/errors";
@@ -1353,7 +1354,7 @@ const readCompaniesHouseSection = async <T>({
       }
     }
     total = parsed.total;
-    items.push(...parsed.items);
+    pushEach(items, parsed.items);
     if (items.length === total) {
       return total === 0
         ? { status: "not-registered", sourceUrl }

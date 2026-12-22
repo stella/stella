@@ -5,6 +5,7 @@ import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
+import { allOf } from "@/api/db/predicates";
 import { searchHistoryEntries } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -153,7 +154,7 @@ const listSearchHistory = createSafeRootHandler(
           })
           .from(searchHistoryEntries)
           .where(
-            and(
+            allOf([
               ...conditions,
               notExists(
                 tx
@@ -172,7 +173,7 @@ const listSearchHistory = createSafeRootHandler(
                     ),
                   ),
               ),
-            ),
+            ]),
           )
           .orderBy(
             desc(searchHistoryEntries.lastUsedAt),

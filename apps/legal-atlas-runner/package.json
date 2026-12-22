@@ -37,6 +37,7 @@
     "@stll/agent-input": "workspace:*",
     "@stll/api": "workspace:*",
     "@stll/case-law-ingestion-core": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/concurrency": "workspace:*",
     "@stll/db-load-gate": "workspace:*",
     "@stll/errors": "workspace:*",

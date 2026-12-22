@@ -11,6 +11,7 @@ import {
   readReviewReplacements,
   REVIEW_REPLACEMENTS,
 } from "@stll/api-contract/review-replacements";
+import { pushEach } from "@stll/collections";
 import type {
   DocxEditorRef,
   FolioAIEditApplyMode,
@@ -144,7 +145,7 @@ const undoLandedOperations = (
   for (const applied of result.applied) {
     const ids = revisionIdsOf(applied);
     if (ids !== null) {
-      revisionIds.push(...ids);
+      pushEach(revisionIds, ids);
     }
   }
   if (revisionIds.length > 0) {

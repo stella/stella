@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { parentPort } from "node:worker_threads";
 
+import { pushEach } from "@stll/collections";
 import { buildScreeningIndex, screen } from "@stll/sanctions";
 import type {
   SanctionsEntry,
@@ -45,7 +46,7 @@ port.on("message", (request: SanctionsMatcherMessage) => {
     ) {
       panic("Invalid sanctions entry transfer sequence");
     }
-    assembly.entries.push(...request.entries);
+    pushEach(assembly.entries, request.entries);
     port.postMessage({
       status: "entries-loaded",
     } satisfies SanctionsMatcherReply);

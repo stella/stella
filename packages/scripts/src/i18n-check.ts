@@ -1,4 +1,8 @@
 #!/usr/bin/env bun
+import { parse, TYPE } from "@formatjs/icu-messageformat-parser";
+import type { MessageFormatElement } from "@formatjs/icu-messageformat-parser";
+import { panic } from "better-result";
+import path from "node:path";
 /**
  * Compare locale files against en.json (the source of truth).
  * Reports missing/extra keys, untranslated values (same as en), and
@@ -22,10 +26,6 @@
  * --unused-in=<dir>  Also report en.json keys no .ts/.tsx file under <dir>
  *                    names (repeatable; see i18n-usage.ts).
  */
-import { parse, TYPE } from "@formatjs/icu-messageformat-parser";
-import type { MessageFormatElement } from "@formatjs/icu-messageformat-parser";
-import { panic } from "better-result";
-import path from "node:path";
 
 import { findUnusedKeys, unusedKeysBaselineAfter } from "./i18n-usage";
 import type { SourceFile } from "./i18n-usage";
@@ -68,7 +68,9 @@ const flattenKeys = (obj: NestedMessages, prefix = ""): string[] => {
     if (typeof value === "string") {
       keys.push(fullKey);
     } else {
-      keys.push(...flattenKeys(value, fullKey));
+      for (const item of flattenKeys(value, fullKey)) {
+        keys.push(item);
+      }
     }
   }
 

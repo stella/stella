@@ -1,6 +1,8 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 import { useInspectorAnonymizationStore } from "@/components/inspector/inspector-anonymization-store";
 import {
   createPipelineRunRegistry,
@@ -208,7 +210,7 @@ const runPipelineAndCommit = async ({
         }),
       );
     }
-    overlayEntities.push(...located.value);
+    pushEach(overlayEntities, located.value);
   }
 
   if (signal.aborted || !pipelineRuns.canCommit(fieldId, run)) {

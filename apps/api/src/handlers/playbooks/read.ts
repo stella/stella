@@ -1,9 +1,10 @@
 import { Result } from "better-result";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { desc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
+import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { playbookDefinitions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -203,6 +204,10 @@ const listPlaybookDefinitionsHandler = async function* <Beside>(
 
   const { rows, beside } = yield* Result.await(
     safeDb(async (tx) => {
+      const {
+        member: [editorMember, editorMemberCondition],
+        user: [editorUser, editorUserCondition],
+      } = libraryEditorJoins(playbookDefinitions.updatedBy, organizationId);
       const pageRows = await tx
         .select({
           id: playbookDefinitions.id,
@@ -214,15 +219,9 @@ const listPlaybookDefinitionsHandler = async function* <Beside>(
           ...LIBRARY_EDITOR_COLUMNS,
         })
         .from(playbookDefinitions)
-        .leftJoin(
-          ...libraryEditorJoins(playbookDefinitions.updatedBy, organizationId)
-            .member,
-        )
-        .leftJoin(
-          ...libraryEditorJoins(playbookDefinitions.updatedBy, organizationId)
-            .user,
-        )
-        .where(and(...conditions))
+        .leftJoin(editorMember, editorMemberCondition)
+        .leftJoin(editorUser, editorUserCondition)
+        .where(allOf(conditions))
         .orderBy(
           desc(playbookDefinitions.createdAt),
           desc(playbookDefinitions.id),

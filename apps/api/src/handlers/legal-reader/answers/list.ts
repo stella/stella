@@ -5,6 +5,7 @@ import type * as v from "valibot";
 import { READER_ANSWER_MAX_MESSAGES } from "@stll/api-contract/reader-answers";
 import type { ReaderAnswer } from "@stll/api-contract/reader-answers";
 
+import { allOf } from "@/api/db/predicates";
 import { legalReaderAnswerMessages, legalReaderAnswers } from "@/api/db/schema";
 import { readerAnswerSpansOf } from "@/api/handlers/legal-reader/answers/operation";
 import { listAnswersQuerySchema } from "@/api/handlers/legal-reader/answers/schema";
@@ -153,7 +154,7 @@ export const listReaderAnswersHandler = async function* ({
           createdAtCursor: cursorCodec.cursorValue.as("created_at_cursor"),
         })
         .from(legalReaderAnswers)
-        .where(and(...conditions))
+        .where(allOf(conditions))
         .orderBy(asc(legalReaderAnswers.createdAt), asc(legalReaderAnswers.id))
         .limit(limit + 1);
       const loadedPage = createCursorPage({

@@ -920,7 +920,9 @@ const followAll = async ({
         }
         streamedCount += pageItems.length;
       } else {
-        items.push(...pageItems);
+        for (const item of pageItems) {
+          items.push(item);
+        }
       }
     }
 

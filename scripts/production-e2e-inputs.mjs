@@ -240,7 +240,9 @@ export const productionWebPackages = (root = REPOSITORY_ROOT) => {
         .filter((target) => target.startsWith("./"))
         .map((target) => path.posix.normalize(target)),
     });
-    pending.push(...runtimeWorkspaceDependencies(manifest));
+    for (const item of runtimeWorkspaceDependencies(manifest)) {
+      pending.push(item);
+    }
   }
   return [...packages.values()]
     .filter(({ directory }) => directory !== WEB_PACKAGE_DIRECTORY)

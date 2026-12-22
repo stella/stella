@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { lintSingleRule } from "./lint-single-rule.ts";
+import { lintSingleRule, runSingleRule } from "./lint-single-rule.ts";
 
 const DECLARATIONS = `declare const values: number[];
 declare const target: number[];
@@ -147,4 +147,138 @@ test("resolves static apply keys and the global Reflect receiver", async () => {
       "f(...(values as readonly number[]));",
     ]),
   ).toEqual([[5], [5], [5], [5], [5], [], [], [5], [], [], [5]]);
+});
+
+test("only a proxy apply trap receives the original argument list", async () => {
+  expect(
+    await lintAll([
+      "new Proxy(f, { apply(target, receiver, args) { return Reflect.apply(target, receiver, args); } });",
+      "new Proxy(f, { apply: (target, receiver, args) => Reflect.apply(target, receiver, args) });",
+      "const handler = { apply(target, receiver, args) { return Reflect.apply(target, receiver, args); } };",
+      "new Proxy(f, { apply(target, receiver, args) { args = values; return Reflect.apply(target, receiver, args); } });",
+      "new Proxy(f, { apply(target, receiver, args) { return Reflect.apply(target, receiver, values); } });",
+      "const forward = (...args: number[]) => f(...args.map(Math.abs));",
+      "const forward = (...args: number[]) => f(...args.flatMap(() => values));",
+      "const forward = (args: number[]) => f(...args.map(Math.abs));",
+    ]),
+  ).toEqual([[], [], [5], [5], [5], [], [5], [5]]);
+});
+
+const fixSource = async (source: string, sourcePath: string) =>
+  await runSingleRule("no-spread-into-call", source, { sourcePath, fix: true });
+
+test("private workspaces use the shared operations and reach a fixed point", async () => {
+  const header = 'import { values } from "./source";\n';
+  for (const [source, helper, expected] of [
+    [
+      "const target: number[] = []; target.push(...values);",
+      "pushEach",
+      "const target: number[] = []; pushEach(target, values);",
+    ],
+    [
+      "const render = () => Math.min(...values); render();",
+      "minOf",
+      "const render = () => minOf(values); render();",
+    ],
+    ["Math.min(...values);", "minOf", "minOf(values);"],
+    ["Math.max(...values);", "maxOf", "maxOf(values);"],
+  ] as const) {
+    const file = "apps/api/src/example.ts";
+    const fixed = await fixSource(header + source, file);
+    expect(fixed).toEqual({
+      lines: [],
+      source: `import { ${helper} } from "@stll/collections";\n${header}${expected}`,
+    });
+    expect(await fixSource(fixed.source, file)).toEqual(fixed);
+  }
+});
+
+test("published workspaces and install-free scripts iterate without private imports", async () => {
+  for (const file of ["packages/ui/src/example.ts", "scripts/example.ts"]) {
+    const fixed = await fixSource(
+      "const list = [1]; list.push(...list);",
+      file,
+    );
+    expect(fixed).toEqual({
+      lines: [],
+      source:
+        "const list = [1]; for (const appendedItem of [...(list)]) { list.push(appendedItem); }",
+    });
+  }
+});
+
+test("uncertain receivers and observable push results stay for review", async () => {
+  for (const call of [
+    "target.push(...values);",
+    "const list = []; list.push(...values);",
+    "const list = []; const length = list.push(...values);",
+    "const Math = custom; Math.max(...values);",
+    "const list = []; list.push(.../* keep */ values);",
+    "const list = []; list?.push(...values);",
+  ]) {
+    const source = `import { values } from "./source";\n${call}`;
+    expect(await fixSource(source, "apps/api/src/example.ts")).toEqual({
+      lines: [2],
+      source,
+    });
+  }
+});
+
+test("script fixes preserve bootstrap imports and use installed workspace dependencies", async () => {
+  const local =
+    'import { readFile } from "node:fs/promises";\nconst output = []; output.push(...values);';
+  const installed =
+    'import { Result } from "better-result";\nMath.max(...values);';
+  const file = "scripts/example.ts";
+  const standalone = await fixSource(local, file);
+  expect(standalone.lines).toEqual([]);
+  expect(standalone.source).not.toContain("@stll/collections");
+  expect(await fixSource(installed, file)).toEqual({
+    lines: [],
+    source:
+      'import { maxOf } from "@stll/collections";\nimport { Result } from "better-result";\nmaxOf(values);',
+  });
+});
+
+test("mapped forwarding loses its bound when the source has writes", async () => {
+  expect(
+    await lintAll([
+      "const fwd = (...args: number[]) => { args[99] = 3; return f(...args.map(Math.abs)); };",
+      "new Proxy(f, { apply(target, receiver, args) { args.length = 99; return Reflect.apply(target, receiver, args); } });",
+      "f.apply(null, values, extra);",
+    ]),
+  ).toEqual([[5], [5], [5]]);
+});
+
+test("the automatic append requires the variable itself to hold the literal", async () => {
+  for (const file of ["apps/api/src/example.ts", "scripts/example.ts"]) {
+    for (const binding of [
+      "const [sink] = [{ push(...args) { observe(args); } }];",
+      "const [{ sink }] = [{ sink: custom }];",
+      "const [sink = custom] = [];",
+    ]) {
+      const source = `import { values } from "./source";\n${binding} sink.push(...values);`;
+      expect(await fixSource(source, file)).toEqual({ lines: [2], source });
+    }
+  }
+});
+
+test("serialized callbacks keep their diagnostic without acquiring module imports", async () => {
+  for (const call of [
+    "row.evaluate(() => { const rects = [0]; rects.push(...values); });",
+    "page.evaluateHandle(() => Math.max(...values));",
+    "page.addInitScript(() => Math.min(...values));",
+    "locator.evaluateAll(xs => xs.map(x => Math.max(...x)));",
+    "page.waitForFunction(() => Math.max(...values));",
+    "const render = () => Math.min(...values); page.evaluate(render);",
+    "function worker() { return Math.min(...values); } new Blob([worker.toString()]);",
+    "export const pageScript = () => { const out = [0]; out.push(...values); };",
+    "chrome.scripting.executeScript({ func: () => Math.max(...values) });",
+  ]) {
+    const source = `import { values } from "./source";\n${call}`;
+    expect(await fixSource(source, "apps/web/src/example.ts")).toEqual({
+      lines: [2],
+      source,
+    });
+  }
 });

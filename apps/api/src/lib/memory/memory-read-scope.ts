@@ -3,6 +3,7 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 
 import type { ChatThreadContextMode } from "@stll/api-contract/chat-thread-shares";
 
+import { anyOf } from "@/api/db/predicates";
 import { aiMemories } from "@/api/db/schema";
 import type { AiMemoryScope } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -163,7 +164,7 @@ const buildMemoryScopePredicate = ({
 
   return branches.length === 1
     ? (branches.at(0) ?? null)
-    : (or(...branches) ?? null);
+    : (anyOf(branches) ?? null);
 };
 
 type BuildMemoryReadPredicateOptions = BuildMemoryBaseReadPredicateOptions &

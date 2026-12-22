@@ -538,12 +538,13 @@ const renderTable = ({
     keep.some(Boolean) ? row.filter((_cell, index) => keep[index]) : row,
   );
   const widths = fitWidths(
-    cols.map((col, index) =>
-      Math.max(
-        displayWidth(col),
-        ...rows.map((row) => displayWidth(row[index] ?? "")),
-      ),
-    ),
+    cols.map((col, index) => {
+      let columnWidth = displayWidth(col);
+      for (const row of rows) {
+        columnWidth = Math.max(columnWidth, displayWidth(row[index] ?? ""));
+      }
+      return columnWidth;
+    }),
     width,
   );
   const pad = (cells: readonly string[]): string =>
@@ -592,7 +593,10 @@ const renderKeyValue = (
   if (entries.length === 0) {
     return "(empty)";
   }
-  const keyWidth = Math.max(...entries.map(([key]) => displayWidth(key)));
+  let keyWidth = -Infinity;
+  for (const [key] of entries) {
+    keyWidth = Math.max(keyWidth, displayWidth(key));
+  }
   const valueWidth =
     width === undefined
       ? undefined

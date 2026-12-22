@@ -731,7 +731,7 @@ for (const [serviceName, variables] of templateVariableSets) {
 }
 
 const webBuildEnvContract = readJson(WEB_BUILD_ENV_CONTRACT_PATH);
-failures.push(
+for (const item of [
   ...railwayDockerfileMountViolations(".", readJson(TEMPLATE_MANIFEST_PATH)),
   ...checkoutTemplatePacksPinViolations("."),
   ...railwayWebBuildVariableViolations({
@@ -752,7 +752,9 @@ failures.push(
     templateVariables: webTemplateVariables,
     dockerfile: readText(WEB_DOCKERFILE_PATH),
   }),
-);
+]) {
+  failures.push(item);
+}
 
 const apiDockerfile = readText(API_DOCKERFILE_PATH);
 for (const requiredText of [

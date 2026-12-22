@@ -1834,8 +1834,19 @@ const clearMemberConnectorAuthorization = async ({
       ),
     );
   }
+  const [tools, reminders, notes, shares, readers] = clearedSettings;
+  if (
+    !tools ||
+    !reminders ||
+    !notes ||
+    !shares ||
+    !readers ||
+    clearedSettings.length !== 5
+  ) {
+    panic("Every member setting must have a clearing CTE");
+  }
   await tx
-    .with(...clearedSettings)
+    .with(tools, reminders, notes, shares, readers)
     .delete(chatBrowserSiteGrants)
     .where(
       and(

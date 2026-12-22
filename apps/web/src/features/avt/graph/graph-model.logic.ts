@@ -8,6 +8,8 @@
 
 import { panic } from "better-result";
 
+import { minOf } from "@stll/collections";
+
 import type { ClaimState, VerificationGraphPage } from "@/features/avt/types";
 import { isConflictState } from "@/features/avt/verdict";
 
@@ -442,7 +444,7 @@ export const layoutGraph = (model: GraphModel): GraphLayout => {
     // reads from the top rather than drifting to the middle of a long list.
     (source) => {
       const centres = sourceLinks.get(source.id);
-      return centres === undefined ? null : Math.min(...centres);
+      return centres === undefined ? null : minOf(centres);
     },
     sourceHeight,
   );

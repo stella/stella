@@ -1,3 +1,4 @@
+import { pushEach } from "@stll/collections";
 // Decides whether React commits have a cause outside the app.
 //
 // A render storm is not a high commit rate: six menus opened by a test in
@@ -157,7 +158,7 @@ export const createStormLedger = (
       tokens = limits.bucketCapacity;
     }
 
-    violations.push(...found);
+    pushEach(violations, found);
     return found;
   };
 

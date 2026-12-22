@@ -579,7 +579,7 @@ if (import.meta.main) {
     enforce: (file) =>
       guardEnforcesFile({ guard: "workflow-evidence", file, changedLines }),
   });
-  failures.push(
+  for (const item of [
     ...missingBrowserOutcomes(readBase(browser), Object.values(CORE_WORKFLOW)),
     ...missingMutationOutcomes(
       matrices.flatMap((file) => parseMutationMatrix(file, readBase(file))),
@@ -599,7 +599,9 @@ if (import.meta.main) {
         return relocated !== target;
       },
     ),
-  );
+  ]) {
+    failures.push(item);
+  }
   if (failures.length) {
     panic(`${failures.join("\n")}\nSee conventions-testing, Core workflows.`);
   }

@@ -1,3 +1,4 @@
+import { pushEach } from "@stll/collections";
 /**
  * Image dimensions read from the container header, without decoding pixels.
  *
@@ -82,6 +83,18 @@ const header = (
 
 const view = (bytes: Uint8Array) =>
   new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+// Container tags are four literal bytes, including values above 0x7f.
+export const readImageTag = (bytes: Uint8Array, offset: number) => {
+  if (!Number.isInteger(offset) || offset < 0 || offset + 4 > bytes.length) {
+    return null;
+  }
+  let tag = "";
+  for (const byte of bytes.subarray(offset, offset + 4)) {
+    tag += String.fromCodePoint(byte);
+  }
+  return tag;
+};
 
 const startsWith = (bytes: Uint8Array, offset: number, ascii: string) => {
   if (offset + ascii.length > bytes.length) {
@@ -449,8 +462,12 @@ const heifBoxes = (
     if (size < headerSize || offset + size > end) {
       return null;
     }
+    const type = readImageTag(bytes, offset + 4);
+    if (type === null) {
+      return null;
+    }
     boxes.push({
-      type: String.fromCodePoint(...bytes.subarray(offset + 4, offset + 8)),
+      type,
       start: offset + headerSize,
       end: offset + size,
     });
@@ -660,7 +677,7 @@ const heifPrimaryProperties = (
     if (own === null) {
       return null;
     }
-    associated.push(...own);
+    pushEach(associated, own);
   }
   return associated;
 };
@@ -697,9 +714,9 @@ const readHeifHeader = (bytes: Uint8Array): ImageHeader | null => {
   }
   const colour = associated.find((box) => box.type === "colr");
   const colourType =
-    colour === undefined || colour.start + 4 > colour.end
+    colour === undefined
       ? null
-      : String.fromCodePoint(...bytes.subarray(colour.start, colour.start + 4));
+      : readImageTag(bytes.subarray(colour.start, colour.end), 0);
   const data = view(bytes);
   // ispe is a full box: version and flags, then width and height.
   return header(

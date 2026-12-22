@@ -1,5 +1,6 @@
-import { and, eq, or } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
+import { anyOf } from "@/api/db/predicates";
 import { clauseVersions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { brandPersistedClauseId } from "@/api/lib/safe-id-boundaries";
@@ -46,6 +47,6 @@ export const playbookClauseRefs = (
     versionFilter:
       pairs.length === 0
         ? undefined
-        : and(eq(clauseVersions.organizationId, organizationId), or(...pairs)),
+        : and(eq(clauseVersions.organizationId, organizationId), anyOf(pairs)),
   };
 };

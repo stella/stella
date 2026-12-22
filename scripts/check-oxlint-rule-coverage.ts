@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 import config from "../oxlint.config.ts";
 import {
   createFileIndex,
@@ -184,7 +186,7 @@ export const repositoryRules = async () => {
       continue;
     }
     const exported = exportedRuleIds(module.default);
-    ruleIds.push(...exported);
+    pushEach(ruleIds, exported);
     for (const ruleId of fixableRuleIds(module.default)) {
       fixable.add(ruleId);
     }

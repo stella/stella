@@ -892,7 +892,9 @@ export const createAuditOnMutationPlugin = (
             }
             if (isBudgeted()) {
               const owned = unauditedByOwner.get(scope.owner) ?? [];
-              owned.push(...scope.mutationNodes);
+              for (const item of scope.mutationNodes) {
+                owned.push(item);
+              }
               unauditedByOwner.set(scope.owner, owned);
               return;
             }

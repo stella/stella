@@ -129,7 +129,9 @@ const checksContextMenuTarget = (context: Context, handler: unknown) => {
     if (isIdentifierReference(node)) {
       const variable = resolveVariable(context, node);
       if (variable !== null) {
-        pending.push(...everyNode(stableInitializer(variable)));
+        for (const item of everyNode(stableInitializer(variable))) {
+          pending.push(item);
+        }
       }
     }
   }

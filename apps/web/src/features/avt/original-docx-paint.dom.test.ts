@@ -60,12 +60,8 @@ describe("resolveHighlightApi", () => {
   test("needs both the Highlight constructor and the CSS registry", () => {
     // happy-dom has neither half of the API: both are stood in by doubles of
     // the members the view uses.
-    class FakeHighlight {
+    class FakeHighlight extends Set<Range> {
       priority = 0;
-      readonly ranges: readonly Range[];
-      constructor(...ranges: Range[]) {
-        this.ranges = ranges;
-      }
     }
     const registry = new Map<string, FakeHighlight>();
     const highlights = {
@@ -86,6 +82,7 @@ describe("resolveHighlightApi", () => {
     paintClaimRanges({ root: paintedPage(), marks, scope: "run", api });
     const painted = registry.get("stella-avt-claim-run-supported-active");
     expect(painted).toBeInstanceOf(FakeHighlight);
+    expect(painted?.size).toBeGreaterThan(0);
     expect(painted instanceof FakeHighlight ? painted.priority : null).toBe(2);
   });
 });

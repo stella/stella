@@ -33,6 +33,7 @@
     "@atlaskit/pragmatic-drag-and-drop-hitbox": "^3.0.0",
     "@stll/api-contract": "workspace:*",
     "@stll/business-registries": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/concurrency": "workspace:*",
     "@stll/decision-reader": "workspace:*",
     "@stll/docx-authoring": "workspace:*",

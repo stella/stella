@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import type { NumberFormatOptions } from "use-intl";
 
+import { pushEach } from "@stll/collections";
 import type { TextDirection } from "@stll/locales";
 import {
   findSearchMatchRanges,
@@ -466,7 +467,7 @@ export const highlightClipboardText = (
   const foldedText = foldSearchMatchTextWithOffsetsAndOptions(text, options);
   const ranges: SearchMatchRange[] = [];
   for (const term of terms) {
-    ranges.push(...findSearchMatchRanges(foldedText, term, options));
+    pushEach(ranges, findSearchMatchRanges(foldedText, term, options));
   }
   // Same start prefers the longer term; a range starting inside an already
   // highlighted one is dropped.

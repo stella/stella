@@ -294,6 +294,7 @@
   },
   "dependencies": {
     "@stll/agent-input": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/sha256": "workspace:*",
     "@stll/text-normalize": "workspace:*",
     "better-result": "catalog:",

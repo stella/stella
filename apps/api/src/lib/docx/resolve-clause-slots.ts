@@ -6,11 +6,12 @@
  */
 
 import { panic } from "better-result";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import type { ClauseSlot } from "@stll/docx-engine/clause-slots";
 import type { ClauseProvenance } from "@stll/docx-engine/types";
 
+import { anyOf } from "@/api/db/predicates";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { clauseVersions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -347,7 +348,7 @@ export const resolveClauseSlotSources = async (
         .where(
           and(
             eq(clauseVersions.organizationId, organizationId),
-            or(...versionPredicates),
+            anyOf(versionPredicates),
           ),
         )
         .limit(versionPairs.size + pinnedVersionIds.size);

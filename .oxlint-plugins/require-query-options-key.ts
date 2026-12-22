@@ -205,7 +205,9 @@ const outerReturns = (node): unknown[] => {
   ]) {
     const child = node[key];
     for (const statement of Array.isArray(child) ? child : [child]) {
-      returns.push(...outerReturns(statement));
+      for (const item of outerReturns(statement)) {
+        returns.push(item);
+      }
     }
   }
   return returns;

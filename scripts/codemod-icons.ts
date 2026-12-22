@@ -23,6 +23,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import {
@@ -522,10 +523,10 @@ const renderGeneratedBlock = (
     `${GENERATED_START} by scripts/codemod-icons.ts: edit by importing a lucide name and rerunning it`,
   ];
   if (types.size > 0) {
-    lines.push(...renderExport("export type", [...types].toSorted()));
+    pushEach(lines, renderExport("export type", [...types].toSorted()));
   }
   if (values.size > 0) {
-    lines.push(...renderExport("export", [...values].toSorted()));
+    pushEach(lines, renderExport("export", [...values].toSorted()));
   }
   lines.push(GENERATED_END);
   return lines.join("\n");

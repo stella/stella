@@ -6,6 +6,7 @@ import { numberFromString } from "@stll/api-contract/http-input";
 import { listSkillMetadata, listSkillResources } from "@stll/skills";
 import { readSkillDisplayName } from "@stll/skills/frontmatter";
 
+import { allOf } from "@/api/db/predicates";
 import {
   AGENT_SKILL_SCOPES,
   agentSkills,
@@ -167,6 +168,13 @@ const listSkills = createSafeRootHandler(
 
     const { installedRows, usageOf } = yield* Result.await(
       safeDb(async (tx) => {
+        const {
+          member: [editorMember, editorMemberCondition],
+          user: [editorUser, editorUserCondition],
+        } = libraryEditorJoins(
+          agentSkills.updatedBy,
+          session.activeOrganizationId,
+        );
         const rows = await tx
           .select({
             id: agentSkills.id,
@@ -197,19 +205,9 @@ const listSkills = createSafeRootHandler(
             ...LIBRARY_EDITOR_COLUMNS,
           })
           .from(agentSkills)
-          .leftJoin(
-            ...libraryEditorJoins(
-              agentSkills.updatedBy,
-              session.activeOrganizationId,
-            ).member,
-          )
-          .leftJoin(
-            ...libraryEditorJoins(
-              agentSkills.updatedBy,
-              session.activeOrganizationId,
-            ).user,
-          )
-          .where(and(...conditions))
+          .leftJoin(editorMember, editorMemberCondition)
+          .leftJoin(editorUser, editorUserCondition)
+          .where(allOf(conditions))
           .orderBy(
             desc(agentSkills.enabled),
             asc(agentSkills.scope),

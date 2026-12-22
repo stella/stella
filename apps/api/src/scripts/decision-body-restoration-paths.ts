@@ -62,7 +62,7 @@ const resolveDestination = async (destination: string): Promise<string> => {
     }
     parent = next;
   }
-  return path.join(await realpath(parent), ...missing);
+  return path.join(await realpath(parent), missing.join(path.sep));
 };
 
 /** Local output admission; same-user hostile processes are outside this contract. */

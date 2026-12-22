@@ -83,23 +83,23 @@ const readContainedTabsList = async (): Promise<chrome.tabs.Tab[]> => {
 const renderContainedTabs = (tabs: readonly chrome.tabs.Tab[]): void => {
   const rows = containedTabRows(tabs);
   containedTabsElement.hidden = rows.length === 0;
-  containedTabList.replaceChildren(
-    ...rows.map(({ host, name }) => {
-      const item = document.createElement("li");
-      const nameElement = document.createElement("span");
-      nameElement.className = "tab-name";
-      nameElement.textContent = name;
-      nameElement.title = name;
-      item.append(nameElement);
-      if (host !== null) {
-        const hostElement = document.createElement("span");
-        hostElement.className = "tab-host";
-        hostElement.textContent = host;
-        item.append(hostElement);
-      }
-      return item;
-    }),
-  );
+  const items = document.createDocumentFragment();
+  for (const { host, name } of rows) {
+    const item = document.createElement("li");
+    const nameElement = document.createElement("span");
+    nameElement.className = "tab-name";
+    nameElement.textContent = name;
+    nameElement.title = name;
+    item.append(nameElement);
+    if (host !== null) {
+      const hostElement = document.createElement("span");
+      hostElement.className = "tab-host";
+      hostElement.textContent = host;
+      item.append(hostElement);
+    }
+    items.append(item);
+  }
+  containedTabList.replaceChildren(items);
 };
 
 const renderNotice = (text: string): void => {
@@ -159,18 +159,18 @@ const render = (
   }
   renderContainedTabs(origin === null ? [] : containedTabs);
   adoptButton.hidden = !view.offerTab;
-  footerElement.replaceChildren(
-    ...view.footer.map((link) => {
-      const button = document.createElement("button");
-      button.className = "link";
-      button.type = "button";
-      button.textContent = message(link.messageKey);
-      button.addEventListener("click", () =>
-        execute(button, { action: link.action }),
-      );
-      return button;
-    }),
-  );
+  const buttons = document.createDocumentFragment();
+  for (const link of view.footer) {
+    const button = document.createElement("button");
+    button.className = "link";
+    button.type = "button";
+    button.textContent = message(link.messageKey);
+    button.addEventListener("click", () =>
+      execute(button, { action: link.action }),
+    );
+    buttons.append(button);
+  }
+  footerElement.replaceChildren(buttons);
 };
 
 /**

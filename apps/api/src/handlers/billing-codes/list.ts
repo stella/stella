@@ -7,6 +7,7 @@ import {
   numberFromString,
 } from "@stll/api-contract/http-input";
 
+import { allOf, anyOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db";
 import { billingCodes } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -108,7 +109,7 @@ export const readBillingCodesForOwners = async function* ({
   const ownerConditions = owners.map((owner) =>
     billingCodeOwnerCondition(organizationId, owner),
   );
-  const conditions = [or(...ownerConditions)];
+  const conditions = [anyOf(ownerConditions)];
 
   if (query.type) {
     conditions.push(eq(billingCodes.type, query.type));
@@ -160,7 +161,7 @@ export const readBillingCodesForOwners = async function* ({
           sortOrder: billingCodes.sortOrder,
         })
         .from(billingCodes)
-        .where(and(...conditions))
+        .where(allOf(conditions))
         .orderBy(
           asc(billingCodes.sortOrder),
           asc(billingCodes.code),

@@ -14,6 +14,7 @@
         "@oxlint/plugins": "catalog:",
         "@shadcn/lint": "catalog:",
         "@stll/collation": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/concurrency": "workspace:*",
         "@stll/env": "workspace:*",
         "@stll/html": "workspace:*",
@@ -97,6 +98,7 @@
         "@stll/chat-limits": "workspace:*",
         "@stll/cli": "workspace:*",
         "@stll/collation": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/concurrency": "workspace:*",
         "@stll/conditions": "workspace:*",
         "@stll/country-codes": "workspace:*",
@@ -281,6 +283,7 @@
         "@atlaskit/pragmatic-drag-and-drop-hitbox": "^3.0.0",
         "@stll/api-contract": "workspace:*",
         "@stll/business-registries": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/concurrency": "workspace:*",
         "@stll/decision-reader": "workspace:*",
         "@stll/docx-authoring": "workspace:*",
@@ -397,6 +400,7 @@
         "@stll/agent-input": "workspace:*",
         "@stll/api": "workspace:*",
         "@stll/case-law-ingestion-core": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/concurrency": "workspace:*",
         "@stll/db-load-gate": "workspace:*",
         "@stll/errors": "workspace:*",
@@ -426,6 +430,7 @@
         "@stll/api-contract": "workspace:*",
         "@stll/brand": "workspace:*",
         "@stll/chat-limits": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/concurrency": "workspace:*",
         "@stll/decision-reader": "workspace:*",
         "@stll/docx-authoring": "workspace:*",
@@ -625,6 +630,7 @@
         "@stll/chat-limits": "workspace:*",
         "@stll/clipboard": "workspace:*",
         "@stll/collation": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/concurrency": "workspace:*",
         "@stll/conditions": "workspace:*",
         "@stll/country-codes": "workspace:*",
@@ -773,6 +779,7 @@
       "dependencies": {
         "@stll/api-contract": "workspace:*",
         "@stll/browser-page": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/errors": "workspace:*",
         "@stll/fetch": "workspace:*",
         "@stll/portable-path": "workspace:*",
@@ -878,6 +885,7 @@
         "@stll/agent-input": "workspace:*",
         "@stll/aho-corasick": "catalog:",
         "@stll/anonymize-chat": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/errors": "workspace:*",
         "@stll/http-wire": "workspace:*",
         "@stll/legal-ast": "workspace:*",
@@ -985,6 +993,7 @@
         "@stll/api-contract": "workspace:*",
         "@stll/case-law-ingestion-core": "workspace:*",
         "@stll/case-law-parsers": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/concurrency": "workspace:*",
         "@stll/errors": "workspace:*",
         "@stll/fetch": "workspace:*",
@@ -1068,6 +1077,7 @@
       "name": "@stll/catalogue",
       "version": "0.0.0",
       "dependencies": {
+        "@stll/collections": "workspace:*",
         "@stll/portable-path": "workspace:*",
         "better-result": "catalog:",
         "valibot": "catalog:",
@@ -1251,6 +1261,7 @@
       "dependencies": {
         "@fontsource-variable/source-serif-4": "^5.3.2",
         "@stll/api-contract": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/legal-ast": "workspace:*",
         "@stll/legal-atlas": "workspace:*",
         "@stll/locales": "workspace:*",
@@ -1305,6 +1316,7 @@
         "@stll/agent-input": "workspace:*",
         "@stll/api-contract": "workspace:*",
         "@stll/collation": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/concurrency": "workspace:*",
         "@stll/docx-core": "catalog:",
         "@stll/docx-utils": "workspace:*",
@@ -1326,6 +1338,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@stll/agent-input": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/docx-core": "catalog:",
         "@stll/legal-ast": "workspace:*",
         "better-result": "catalog:",
@@ -1368,6 +1381,7 @@
       "name": "@stll/errors",
       "version": "0.0.0",
       "dependencies": {
+        "@stll/collections": "workspace:*",
         "better-result": "catalog:",
       },
       "devDependencies": {
@@ -1455,6 +1469,7 @@
       "dependencies": {
         "@stll/agent-input": "workspace:*",
         "@stll/api-contract": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/money": "workspace:*",
         "@stll/sha256": "workspace:*",
         "@stll/text-normalize": "workspace:*",
@@ -1476,6 +1491,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@stll/agent-input": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/sha256": "workspace:*",
         "@stll/text-normalize": "workspace:*",
         "better-result": "catalog:",
@@ -1494,6 +1510,7 @@
       "dependencies": {
         "@stll/agent-input": "workspace:*",
         "@stll/api-contract": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/concurrency": "workspace:*",
         "@stll/errors": "workspace:*",
         "@stll/legal-ast": "workspace:*",
@@ -1516,6 +1533,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@stll/api-contract": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/concurrency": "workspace:*",
         "@stll/text-normalize": "workspace:*",
         "better-result": "catalog:",
@@ -1567,6 +1585,7 @@
         "@stll/agent-input": "workspace:*",
         "@stll/api-contract": "workspace:*",
         "@stll/collation": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/decision-reader": "workspace:*",
         "@stll/errors": "workspace:*",
         "@stll/fetch": "workspace:*",
@@ -1785,6 +1804,7 @@
       "name": "@stll/render-probe",
       "version": "0.0.0",
       "dependencies": {
+        "@stll/collections": "workspace:*",
         "better-result": "catalog:",
       },
       "devDependencies": {
@@ -1812,6 +1832,7 @@
       "name": "@stll/sanctions",
       "version": "0.0.0",
       "dependencies": {
+        "@stll/collections": "workspace:*",
         "@stll/country-codes": "workspace:*",
         "@stll/fuzzy-search": "catalog:",
         "@stll/sha256": "workspace:*",
@@ -1852,6 +1873,7 @@
         "@formatjs/icu-messageformat-parser": "3.5.23",
         "@stll/ai-catalog": "workspace:*",
         "@stll/api-contract": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/fetch": "workspace:*",
         "@stll/locales": "workspace:*",
         "@stll/permissions": "workspace:*",
@@ -1887,6 +1909,7 @@
       "name": "@stll/skills",
       "version": "0.0.0",
       "dependencies": {
+        "@stll/collections": "workspace:*",
         "@stll/portable-path": "workspace:*",
         "@stll/sha256": "workspace:*",
         "@stll/text-normalize": "workspace:*",
@@ -2007,6 +2030,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@stll/api-contract": "workspace:*",
+        "@stll/collections": "workspace:*",
         "@stll/country-codes": "workspace:*",
         "@stll/locales": "workspace:*",
         "@stll/png-encode": "workspace:*",
@@ -2027,6 +2051,7 @@
       "name": "@stll/transcript",
       "version": "0.0.0",
       "dependencies": {
+        "@stll/collections": "workspace:*",
         "@stll/text-normalize": "workspace:*",
         "better-result": "catalog:",
         "valibot": "catalog:",

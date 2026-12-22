@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { DESKTOP_FEATURE_IDS } from "@stll/api-contract/desktop-feature-access";
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import {
   type ImportDeclaration,
   type ModuleExportName,
@@ -740,7 +741,7 @@ class DeclarationSourceGraph {
         targets.push(target);
       } else {
         for (const name of plan.names) {
-          targets.push(...this.symbolModules(target, name));
+          pushEach(targets, this.symbolModules(target, name));
         }
       }
     }
@@ -1075,7 +1076,7 @@ const collectModuleUses = (
   for (const text of summary.texts) {
     for (const { matcher, owners } of tables) {
       if (matcher.test(text)) {
-        uses.push(...owners);
+        pushEach(uses, owners);
       }
     }
   }
@@ -1390,8 +1391,9 @@ export const validateFeatureAccessDeclarations = ({
     ...tasks.values(),
     ...dispatch.entries,
   ]) {
-    violations.push(
-      ...inspectEndpoint({
+    pushEach(
+      violations,
+      inspectEndpoint({
         endpoint,
         registry,
         graph,

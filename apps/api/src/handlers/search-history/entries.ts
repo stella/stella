@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -16,6 +16,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import { member } from "@/api/db/auth-schema";
+import { anyOf } from "@/api/db/predicates";
 import type { Transaction } from "@/api/db/root";
 import { abortTransaction } from "@/api/db/safe-db";
 import {
@@ -643,8 +644,8 @@ export const upsertSearchHistoryRows = async ({
             and(
               eq(searchHistoryTombstones.organizationId, owner.organizationId),
               eq(searchHistoryTombstones.userId, owner.userId),
-              or(
-                ...SEARCH_HISTORY_KINDS.map((kind) =>
+              anyOf(
+                SEARCH_HISTORY_KINDS.map((kind) =>
                   and(
                     eq(searchHistoryTombstones.kind, kind),
                     inArray(

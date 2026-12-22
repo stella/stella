@@ -1,3 +1,4 @@
+import { maxOf } from "@stll/collections";
 /**
  * The one owner of text the server sends to GitHub on behalf of someone else.
  *
@@ -58,10 +59,7 @@ const BACKTICK_RUN = /`+/gu;
 const MIN_FENCE_LENGTH = 3;
 
 const longestBacktickRun = (text: string): number =>
-  Math.max(
-    0,
-    ...Array.from(text.matchAll(BACKTICK_RUN), ([run]) => run.length),
-  );
+  maxOf([0, ...Array.from(text.matchAll(BACKTICK_RUN), ([run]) => run.length)]);
 
 /**
  * User text as a fenced code block; any text, any length, renders verbatim.

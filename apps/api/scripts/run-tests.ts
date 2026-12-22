@@ -9,6 +9,7 @@ import {
 import { availableParallelism, tmpdir, totalmem } from "node:os";
 import path from "node:path";
 
+import { maxOf, pushEach } from "@stll/collections";
 import { PROPERTY_TEST_TIMEOUT_BASE_MS_ENV } from "@stll/property-testing";
 import {
   matrixScenariosToCheck,
@@ -397,8 +398,8 @@ const testLanes =
         env: process.env,
         // At most one heavy batch runs at a time, so sizing every lane for the
         // heavy budget over-reserves; that slack covers the runner's own processes.
-        laneMemoryBudgetMb: Math.max(
-          ...composedBatches.map(({ maxPeakRssMb }) => maxPeakRssMb),
+        laneMemoryBudgetMb: maxOf(
+          composedBatches.map(({ maxPeakRssMb }) => maxPeakRssMb),
         ),
         totalMemoryBytes: totalmem(),
       });
@@ -496,7 +497,7 @@ const runTests = async ({
   if (isolate) {
     testArguments.push("--isolate");
   }
-  testArguments.push(...bunArguments);
+  pushEach(testArguments, bunArguments);
   const startedAt = performance.now();
   const { exitCode, junitPath, usage, output } = await processSupervisor.run({
     command: (reportPath) =>

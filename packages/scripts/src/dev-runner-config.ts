@@ -1,5 +1,7 @@
 import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 
+import { maxOf } from "@stll/collections";
+
 export const DEV_MODES = ["dev", "dev:web", "dev:api", "dev:desktop"] as const;
 export type DevMode = (typeof DEV_MODES)[number];
 
@@ -18,9 +20,8 @@ export const DEFAULT_INFRA_PORTS = {
 } as const;
 const MAX_PORT = 65_535;
 export const MAX_INFRA_OFFSET =
-  MAX_PORT - Math.max(...Object.values(DEFAULT_INFRA_PORTS));
-export const MAX_PORT_OFFSET =
-  MAX_PORT - Math.max(...Object.values(DEFAULT_PORTS));
+  MAX_PORT - maxOf(Object.values(DEFAULT_INFRA_PORTS));
+export const MAX_PORT_OFFSET = MAX_PORT - maxOf(Object.values(DEFAULT_PORTS));
 
 type DevRunnerEnvironment = Readonly<Record<string, string | undefined>>;
 

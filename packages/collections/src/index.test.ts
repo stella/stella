@@ -40,3 +40,11 @@ test("minOf and maxOf give what Math.min and Math.max give", () => {
     expect(Object.is(maxOf(values), Math.max(...values))).toBe(true);
   }
 });
+
+test("iterators are consumed before appending to their source", () => {
+  const values = [3, 1, 2];
+  pushEach(values, values.values());
+  expect(values).toEqual([3, 1, 2, 3, 1, 2]);
+  expect(minOf(values.values())).toBe(1);
+  expect(maxOf(values.values())).toBe(3);
+});

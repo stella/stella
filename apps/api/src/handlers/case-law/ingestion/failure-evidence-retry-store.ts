@@ -10,6 +10,8 @@ import {
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+import { anyOf } from "@/api/db/predicates";
 import {
   caseLawFailureEvidenceRetryRecords as records,
   caseLawIngestionFailureEvidence as evidence,
@@ -182,7 +184,7 @@ export const failureEvidenceDuePredicate = ({
         ordinaryDue,
       ),
       ruleDue.length > 0
-        ? and(inArray(evidence.retryClass, RULE_CLASSES), or(...ruleDue))
+        ? and(inArray(evidence.retryClass, RULE_CLASSES), anyOf(ruleDue))
         : undefined,
     ),
     utcDay === undefined

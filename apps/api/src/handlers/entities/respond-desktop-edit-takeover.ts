@@ -1,8 +1,9 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 
+import { allOf } from "@/api/db/predicates";
 import { desktopEditSessions } from "@/api/db/schema";
 import { status } from "@/api/http/status";
 import {
@@ -92,7 +93,7 @@ export const respondDesktopEditTakeoverHandler = async ({
   const txResult = await authorizedSession.value.scopedDb(async (tx) => {
     const session = await lockDesktopEditSession(
       tx,
-      and(
+      allOf([
         eq(desktopEditSessions.id, sessionId),
         eq(
           desktopEditSessions.sessionTokenHash,
@@ -101,7 +102,7 @@ export const respondDesktopEditTakeoverHandler = async ({
         // Browser holders finish their own draft before relinquishing the lock.
         eq(desktopEditSessions.onExpiry, "expire"),
         ...liveDesktopEditSessionPredicates(new Date()),
-      ),
+      ]),
     );
     if (!session || !session.takeoverRequestedBy) {
       return { outcome: "not_found" as const };

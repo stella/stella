@@ -1,10 +1,11 @@
 import { Result } from "better-result";
 import type { SQL } from "drizzle-orm";
-import { and, desc, eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 
+import { allOf } from "@/api/db/predicates";
 import { notifications } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -106,7 +107,7 @@ const listNotifications = createSafeRootHandler(
               notificationCursor.cursorValue.as("created_at_cursor"),
           })
           .from(notifications)
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(desc(notifications.createdAt), desc(notifications.id))
           .limit(limit + 1);
         // Counted server-side on every page so the badge is the truth for the

@@ -5,6 +5,7 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { maxOf } from "@stll/collections";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
@@ -605,10 +606,10 @@ export const OverviewView = ({ workspaceId }: OverviewViewProps) => {
                     </div>
                     <div className="divide-y">
                       {(() => {
-                        const maxDaily = Math.max(
+                        const maxDaily = maxOf([
                           ...teamHeatmap.flatMap((member) => member.daily),
                           0,
-                        );
+                        ]);
                         return teamHeatmap.map((member) => {
                           const total = member.daily.reduce(
                             (sum, hours) => sum + hours,

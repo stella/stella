@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { asc, desc, eq, ilike, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -25,7 +25,9 @@ import type {
   StatuteListSort,
   StatuteListSortKey,
 } from "@stll/api-contract/statute-list-sort";
+import { maxOf } from "@stll/collections";
 
+import { allOf } from "@/api/db/predicates";
 import {
   caseLawStatuteCitationCountState,
   LEGISLATION_TITLE_SORT_KEY_CHARS,
@@ -111,7 +113,7 @@ const CURSOR_ID_PLACEHOLDER = "00000000-0000-0000-0000-000000000000";
  * at most six JSON characters (`\u0000`); the other kinds carry a date or a
  * safe integer.
  */
-const LIST_CURSOR_MAX_CHARS = Math.max(
+const LIST_CURSOR_MAX_CHARS = maxOf([
   encodePaginationCursor([
     LEGISLATION_LIST_CURSOR_KIND.search,
     "1",
@@ -132,7 +134,7 @@ const LIST_CURSOR_MAX_CHARS = Math.max(
     "0000-00-00",
     CURSOR_ID_PLACEHOLDER,
   ]).length,
-);
+]);
 
 export const listStatutesQuerySchema = v.object({
   country: tPublicLawCountry,
@@ -801,7 +803,7 @@ export const buildListStatutesQuery = (
       eq(legislationSources.id, legislationDocuments.sourceId),
     )
     .leftJoin(caseLawStatuteCitationCountState, statuteCitationCountStateJoin)
-    .where(and(...conditions))
-    .orderBy(...ordering.orderBy)
+    .where(allOf(conditions))
+    .orderBy(() => [...ordering.orderBy])
     .limit(limit + 1);
 };

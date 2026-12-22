@@ -4,6 +4,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 import { MIGRATION_LOCK_BASELINE } from "./migration-lock-baseline";
 import {
   checkMigrationLocks,
@@ -60,8 +62,8 @@ export const readMigrationLockAllowances = (): {
       continue;
     }
     const result = parseMigrationLockAllowances(file, parsed.value);
-    allowances.push(...result.allowances);
-    errors.push(...result.errors);
+    pushEach(allowances, result.allowances);
+    pushEach(errors, result.errors);
   }
   return { allowances, errors };
 };
@@ -129,8 +131,8 @@ const main = () => {
     baseline: MIGRATION_LOCK_BASELINE.entries,
     allowances: allowances.allowances,
   });
-  result.errors.push(...allowances.errors);
-  result.errors.push(...rowTriggerAdvisoryLockProblems(sources));
+  pushEach(result.errors, allowances.errors);
+  pushEach(result.errors, rowTriggerAdvisoryLockProblems(sources));
   const baselineFolders = new Set(
     MIGRATION_LOCK_BASELINE.entries.map(({ migration }) => migration),
   );
@@ -149,8 +151,9 @@ const main = () => {
   if (!existsSync(ownerPath)) {
     panic("Online DDL owner is missing");
   }
-  result.errors.push(
-    ...censusOnlineDdlSource(readFileSync(ownerPath, "utf-8")),
+  pushEach(
+    result.errors,
+    censusOnlineDdlSource(readFileSync(ownerPath, "utf-8")),
   );
   for (const mode of [...result.counts.keys()].toSorted()) {
     console.log(`${mode}: ${String(result.counts.get(mode))}`);

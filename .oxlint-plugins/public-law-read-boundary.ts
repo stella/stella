@@ -612,7 +612,7 @@ export default {
               functionEntry !== null &&
               SEARCH_FUNCTIONS.has(functionEntry[0])
             ) {
-              functions.set(...functionEntry);
+              functions.set(functionEntry[0], functionEntry[1]);
             }
           },
           "Program:exit"(node) {

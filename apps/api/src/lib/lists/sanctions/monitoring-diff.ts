@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
+import { pushEach } from "@stll/collections";
 import type { SanctionsSource } from "@stll/sanctions";
 import { stableStringify } from "@stll/stable-stringify";
 
@@ -755,8 +756,8 @@ export const commitSanctionsMonitoringBatch = async ({
         hashByEntry,
         now,
       });
-      checkpoint.rows.push(...diff.screenings);
-      terminalContactIds.push(...diff.terminalContactIds);
+      pushEach(checkpoint.rows, diff.screenings);
+      pushEach(terminalContactIds, diff.terminalContactIds);
       await persistMonitoringDiff(
         tx,
         diff,

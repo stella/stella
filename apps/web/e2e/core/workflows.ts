@@ -1,3 +1,5 @@
+import { pushEach } from "@stll/collections";
+
 import {
   EVIDENCE_ANNOTATION,
   MOCK_ANNOTATION,
@@ -241,7 +243,7 @@ export const workflowFailures = (runs: readonly WorkflowRun[]) => {
     ) {
       failures.push(`${tag} must pass on its first and only attempt`);
     } else {
-      failures.push(...evidenceFailures(tag, result.annotations));
+      pushEach(failures, evidenceFailures(tag, result.annotations));
     }
   }
   for (const run of runs) {

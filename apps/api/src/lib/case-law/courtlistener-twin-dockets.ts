@@ -1,3 +1,4 @@
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 /**
  * What two printed docket strings say of each other: that they name one
  * docket, that they name two, or nothing.
@@ -56,6 +57,7 @@
 import { panic } from "better-result";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
 import {
   CLOSING_CODES,
@@ -1235,7 +1237,7 @@ const tellingTextOf = (tokens: readonly Token[]): string | null => {
       continue;
     }
     const { after, before, number } = joinedPartsOf(joined);
-    words.push(...wordsOf(before));
+    pushEach(words, wordsOf(before));
     if (number.length === 0) {
       continue;
     }
@@ -1258,7 +1260,7 @@ const tellingTextOf = (tokens: readonly Token[]): string | null => {
     if (!isOpened || !areCodesListed(letters) || after.length > 0) {
       return null;
     }
-    runs.push(...digitRunsOf(number));
+    pushEach(runs, digitRunsOf(number));
     label ??= "none";
     words = [];
     isJoint = false;

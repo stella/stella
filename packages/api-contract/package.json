@@ -390,6 +390,7 @@
     "@stll/agent-input": "workspace:*",
     "@stll/aho-corasick": "catalog:",
     "@stll/anonymize-chat": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/errors": "workspace:*",
     "@stll/http-wire": "workspace:*",
     "@stll/legal-ast": "workspace:*",

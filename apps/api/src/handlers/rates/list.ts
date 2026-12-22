@@ -1,10 +1,11 @@
 import { Result } from "better-result";
-import { and, asc, inArray, sql } from "drizzle-orm";
+import { asc, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 
+import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db";
 import { rateEntries, rateTables } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -96,7 +97,7 @@ export const readRateTablesForOwner = async function* ({
           updatedAt: rateTables.updatedAt,
         })
         .from(rateTables)
-        .where(and(...conditions))
+        .where(allOf(conditions))
         .orderBy(asc(rateTables.createdAt), asc(rateTables.id))
         .limit(limit + 1);
 

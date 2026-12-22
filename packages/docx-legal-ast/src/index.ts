@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { pushEach } from "@stll/collections";
 import type {
   BlockContent,
   Endnote,
@@ -332,7 +333,7 @@ export const extractDocxParagraphInlines = (
     for (const item of items) {
       switch (item.type) {
         case "run":
-          target.push(...extractRunInlines(item, noteRefs, noteLabels));
+          pushEach(target, extractRunInlines(item, noteRefs, noteLabels));
           break;
         case "hyperlink": {
           const childInlines: Inline[] = [];
@@ -344,13 +345,13 @@ export const extractDocxParagraphInlines = (
               children: childInlines,
             });
           } else {
-            target.push(...childInlines);
+            pushEach(target, childInlines);
           }
           break;
         }
         case "complexField":
           for (const run of item.fieldResult) {
-            target.push(...extractRunInlines(run, noteRefs, noteLabels));
+            pushEach(target, extractRunInlines(run, noteRefs, noteLabels));
           }
           break;
         case "simpleField":
@@ -405,7 +406,7 @@ export const flattenDocxBlockContent = (
         break;
       case "blockSdt":
       case "blockCustomXml":
-        result.push(...flattenDocxBlockContent(item.content));
+        pushEach(result, flattenDocxBlockContent(item.content));
         break;
       case "preservedBlock":
       case "bookmarkStart":
@@ -509,7 +510,7 @@ export const convertDocxTableToBlock = ({
         if (pIndex > 0 && cellInlines.length > 0) {
           cellInlines.push({ type: "line-break" });
         }
-        cellInlines.push(...part);
+        pushEach(cellInlines, part);
       }
       cells.push({
         inlines: cellInlines,

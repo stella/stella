@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { API } from "tsrs/async";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import { gitRenameArguments, parseGitRenames } from "./git-renames";
@@ -137,7 +138,7 @@ const findFiles = (directoryPath: string): string[] => {
       if (entry.name.startsWith(".") || SKIPPED_SCAN_DIRS.has(entry.name)) {
         continue;
       }
-      files.push(...findFiles(path.join(directoryPath, entry.name)));
+      pushEach(files, findFiles(path.join(directoryPath, entry.name)));
       continue;
     }
 
@@ -558,8 +559,9 @@ const sourceImportSpecifiers = (sourcePath: string, text: string): string[] => {
       sourcePath.endsWith(".astro") ? `${sourcePath}.ts` : sourcePath,
       sourceText,
     );
-    importedFiles.push(
-      ...parsed.module.staticImports.map(
+    pushEach(
+      importedFiles,
+      parsed.module.staticImports.map(
         ({ moduleRequest }) => moduleRequest.value,
       ),
     );
@@ -676,7 +678,7 @@ const collectAppBoundaryResult = async (
             path: source,
           });
         }
-        aliases.push(...config.aliases);
+        pushEach(aliases, config.aliases);
 
         for (const { pattern, targets } of config.aliases) {
           for (const targetPath of targets) {

@@ -1201,7 +1201,7 @@ export const apply = ({
   const shapes = [
     treeModes(gitDir, headTree),
     treeModes(gitDir, planned.baseline),
-  ];
+  ] as const;
   const conflicted = new Set(planned.conflicts.map(({ path: file }) => file));
   const uncovered = new Set(conflicted);
   const seen = new Set<string>();

@@ -6,6 +6,7 @@ import type {
   ReaderAnswerStreamEvent,
 } from "@stll/api-contract/reader-answers";
 import { READER_ANSWER_DEADLINE_MS } from "@stll/api-contract/reader-answers";
+import { pushEach } from "@stll/collections";
 import { fetchWithTimeout } from "@stll/fetch";
 import {
   iterateBodyWithIdleDeadline,
@@ -80,7 +81,7 @@ export const readerAnswersOptions = ({
           return readQueryResult(Result.err(failure));
         }
         const page = fetched.value;
-        answers.push(...page.items);
+        pushEach(answers, page.items);
         cursor = page.nextCursor ?? undefined;
         if (cursor !== undefined) {
           if (cursors.has(cursor)) {

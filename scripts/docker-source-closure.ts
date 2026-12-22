@@ -12,6 +12,8 @@ import { builtinModules } from "node:module";
 import path from "node:path";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import {
   type ParsedSource,
@@ -1085,7 +1087,7 @@ export const installToolingCopies = ({
       continue;
     }
     const source = text(root, origin);
-    problems.push(...unresolvedRuntimeImports(file, source));
+    pushEach(problems, unresolvedRuntimeImports(file, source));
     for (const specifier of runtimeImports(file, source)) {
       if (
         !specifier.startsWith(".") &&
@@ -1623,7 +1625,7 @@ const sourceCommandEntries = (
         expand: options.expand,
       });
       if (expanded !== undefined) {
-        entries.push(...expanded);
+        pushEach(entries, expanded);
         return entries;
       }
     }
@@ -1912,7 +1914,7 @@ const walkCommand = (
       if (words.at(0) !== "-c" || script === undefined || words.length !== 2) {
         panic(`Unsupported source wrapper: ${program}`);
       }
-      entries.push(...walkCommand(runContext, script, cwd));
+      pushEach(entries, walkCommand(runContext, script, cwd));
       continue;
     }
     runContext.command?.({
@@ -1943,7 +1945,7 @@ const walkCommand = (
           )
           .map((file) => ({ file, args: [], mode: "build" as const })),
       ];
-      entries.push(...viteEntries);
+      pushEach(entries, viteEntries);
       for (const entry of viteEntries) {
         consumeSourceEntry(runContext, entry);
       }
@@ -1973,8 +1975,9 @@ const walkCommand = (
     if (["install", "i", "add"].includes(words[0] ?? "")) {
       continue;
     }
-    entries.push(
-      ...sourceCommandEntries(runContext, {
+    pushEach(
+      entries,
+      sourceCommandEntries(runContext, {
         command,
         words,
         cwd,
@@ -2049,8 +2052,9 @@ const generatorEntries = (
     ) {
       continue;
     }
-    result.push(
-      ...walkCommand(
+    pushEach(
+      result,
+      walkCommand(
         { root, tree: inventory, active: new Set() },
         words.join(" "),
         cwd,
@@ -2390,8 +2394,9 @@ const hydrateStageSources = ({
       );
     });
     if (missingInputs.length > 0) {
-      problems.push(
-        ...missingInputs.map(
+      pushEach(
+        problems,
+        missingInputs.map(
           ([file]) => `Generator input is unavailable: ${generator.id}/${file}`,
         ),
       );
@@ -2568,12 +2573,13 @@ export const checkDockerSource = (
                     },
                     entries: [entry.file],
                   });
-            problems.push(...closure);
+            pushEach(problems, closure);
             if (closure.length > 0) {
               return;
             }
-            problems.push(
-              ...hydrateStageSources({
+            pushEach(
+              problems,
+              hydrateStageSources({
                 root,
                 stage: runStage,
                 context,
@@ -2691,8 +2697,9 @@ export const checkRepositoryDockerSources = async (
           }
         }
       }
-      problems.push(
-        ...checkDockerSource(root, source, context, pruned).map(
+      pushEach(
+        problems,
+        checkDockerSource(root, source, context, pruned).map(
           (problem) => `${file}: ${problem}`,
         ),
       );

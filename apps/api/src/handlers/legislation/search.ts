@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, getColumns, inArray, sql } from "drizzle-orm";
+import { eq, getColumns, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type * as v from "valibot";
 
@@ -17,6 +17,7 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 import { isUuid } from "@stll/uuid-codec";
 
+import { allOf } from "@/api/db/predicates";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { projectLegislationSearchHit } from "@/api/handlers/legislation/search-response";
@@ -454,7 +455,7 @@ export const legislationWorkRepresentativesQuery = ({
       WHERE ${legislationDocuments.sourceId} = work.source_id
         AND ${legislationDocuments.eli} = work.eli
         AND ${legislationDocuments.language} = work.language
-        AND ${and(...filters)}
+        AND ${allOf(filters)}
       ORDER BY is_current DESC, eligible DESC, sort_key DESC, id DESC
       LIMIT 1
     ) AS r
@@ -596,11 +597,11 @@ export const legislationCandidateRowsStatement = (
       eq(legislationSources.id, legislationDocuments.sourceId),
     )
     .where(
-      and(
+      allOf([
         inArray(legislationDocuments.id, ids),
         ...legislationRequestFilters(body),
         servedLegislationCorpusProjection(generation, ids),
-      ),
+      ]),
     )
     // Bounds the content branch and keeps its subplans behind eligibility.
     .limit(ids.length)

@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 /**
  * Every JavaScript process the repository starts runs on Bun, the runtime
  * the service images run (`CMD ["bun", …]` in apps/web/Dockerfile and
@@ -310,7 +312,13 @@ export const launches = (command: string, context: LaunchContext): Launch[] => {
               ? undefined
               : literalDirectory(directory, words.at(1));
         } else {
-          found.push(...commandLaunches(words, { ...context, directory }));
+          pushEach(
+            found,
+            commandLaunches(words, {
+              ...context,
+              directory,
+            }),
+          );
         }
         break;
       }

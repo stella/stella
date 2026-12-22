@@ -2,6 +2,8 @@ import { Result } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
 import { justifications } from "@/api/db/schema";
 import type { BoundingBox } from "@/api/db/schema-validators";
 import { workspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -147,7 +149,7 @@ const generateBoundingBoxes = createSafeHandler(
         );
       }
 
-      boxes.push(...pageBoxesResult.value);
+      pushEach(boxes, pageBoxesResult.value);
     }
 
     yield* Result.await(

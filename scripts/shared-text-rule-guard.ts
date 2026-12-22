@@ -425,12 +425,7 @@ export const compareSharedTextRules = ({
     // Published audiences are durable obligations, even if a later parser no
     // longer consumes the rule. A version bump may append, never rewrite them.
     const changedAudiences = changedPublishedAudiences(original, rule);
-    errors.push(
-      ...changedAudiences.map(
-        ({ version }) =>
-          `Shared text rule ${id} must preserve the published replay audience for version ${version}`,
-      ),
-    );
+    appendAudienceErrors(errors, id, changedAudiences);
     let valid = changedAudiences.length === 0;
     if (
       rule.baseline !== original.baseline ||
@@ -494,4 +489,16 @@ export const compareSharedTextRules = ({
       return changed.every(([id]) => covered.get(id)?.has(source) === true);
     },
   };
+};
+
+const appendAudienceErrors = (
+  errors: string[],
+  id: string,
+  changed: readonly { version: number }[],
+) => {
+  for (const { version } of changed) {
+    errors.push(
+      `Shared text rule ${id} must preserve the published replay audience for version ${version}`,
+    );
+  }
 };

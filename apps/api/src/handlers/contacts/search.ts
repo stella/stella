@@ -1,9 +1,10 @@
 import { Result } from "better-result";
-import { and, eq, ilike, or, sql } from "drizzle-orm";
+import { eq, ilike, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { arabicNormalize } from "@stll/text-normalize";
 
+import { allOf } from "@/api/db/predicates";
 import { contacts } from "@/api/db/schema";
 import { contactTypeSchema } from "@/api/handlers/contacts/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -74,7 +75,7 @@ const searchContacts = createSafeRootHandler(
             color: contacts.color,
           })
           .from(contacts)
-          .where(and(...conditions))
+          .where(allOf(conditions))
           .orderBy(contacts.displayName)
           .limit(SEARCH_LIMIT),
       ),

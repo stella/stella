@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
+import { pushEach } from "@stll/collections";
 
 import { api } from "@/lib/api";
 import { STALE_TIME } from "@/lib/consts";
@@ -38,7 +39,7 @@ const fetchActiveChatRuns = async (signal: AbortSignal) => {
   await visitCursorPages({
     getPage: async (cursor) => await fetchActiveChatRunsPage(signal, cursor),
     visit: (page) => {
-      runs.push(...page.items);
+      pushEach(runs, page.items);
     },
   });
   return runs;

@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 
+import { allOf } from "@/api/db/predicates";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
@@ -102,8 +103,8 @@ const readExistingOpenDesktopEditSession = async ({
 }) =>
   (await lockDesktopEditSession(
     tx,
-    and(
-      ...resumableOwnDesktopEditSessionTargetPredicates({
+    allOf(
+      resumableOwnDesktopEditSessionTargetPredicates({
         entityId,
         now,
         propertyId,
@@ -145,7 +146,7 @@ const expireStaleOwnDesktopEditSessions = async ({
       closedAt: now,
     })
     .where(
-      and(
+      allOf([
         not(recoverableDocxDraft()),
         ...expiredOwnDesktopEditSessionTargetPredicates({
           entityId,
@@ -154,7 +155,7 @@ const expireStaleOwnDesktopEditSessions = async ({
           userId,
           workspaceId,
         }),
-      ),
+      ]),
     )
     .returning({
       checkpointFileId: sql<SafeId<"userFile">>`old.checkpoint_file_id`,
@@ -299,10 +300,10 @@ const buildExistingOpenDesktopEditSessionResponse = async ({
       tokenExpiresAt: computeTokenExpiresAt(onExpiry),
     })
     .where(
-      and(
+      allOf([
         eq(desktopEditSessions.id, existingSession.id),
         ...resumableEditSession(new Date()),
-      ),
+      ]),
     )
     .returning({ id: desktopEditSessions.id });
 
@@ -421,13 +422,13 @@ export const openDesktopEditSessionHandler = async function* ({
           })
           .from(desktopEditSessions)
           .where(
-            and(
+            allOf([
               eq(desktopEditSessions.entityId, entityId),
               eq(desktopEditSessions.propertyId, propertyId),
               eq(desktopEditSessions.workspaceId, workspaceId),
               eq(desktopEditSessions.onExpiry, "expire"),
               ...liveDesktopEditSessionPredicates(takeoverDecisionAt),
-            ),
+            ]),
           )
           .orderBy(desktopEditSessions.createdAt)
           .limit(1);
@@ -448,11 +449,11 @@ export const openDesktopEditSessionHandler = async function* ({
             takeoverRequestedAt: null,
           })
           .where(
-            and(
+            allOf([
               eq(desktopEditSessions.id, target.id),
               eq(desktopEditSessions.onExpiry, "expire"),
               ...liveDesktopEditSessionPredicates(takeoverDecisionAt),
-            ),
+            ]),
           )
           .returning({ id: desktopEditSessions.id });
         if (!updated.at(0)) {

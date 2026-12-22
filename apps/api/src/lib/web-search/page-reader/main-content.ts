@@ -1,3 +1,6 @@
+import { Result, TaggedError } from "better-result";
+
+import { htmlToMarkdown } from "@stll/chat/html-to-markdown";
 /**
  * Main-content extraction for a fetched web page: which part of the document
  * is the text a reader came for, as Markdown, plus what the page says about
@@ -15,9 +18,7 @@
  * Every walk is linear in the document: what an element holds is measured
  * once, bottom-up, and reused.
  */
-import { Result, TaggedError } from "better-result";
-
-import { htmlToMarkdown } from "@stll/chat/html-to-markdown";
+import { pushEach } from "@stll/collections";
 import {
   HtmlAllocationBudgetExceeded,
   loadWithAllocationBudget,
@@ -805,7 +806,7 @@ const scoreCandidates = (body: Element, analysis: Analysis): Scores => {
       }
       // Lists and tables inside a paragraph-like block still score below it.
       if (!SCORED_TAGS.has(tagOf(el)) || tagOf(el) === "li") {
-        pending.push(...children.toReversed());
+        pushEach(pending, children.toReversed());
       }
       continue;
     }
@@ -816,7 +817,7 @@ const scoreCandidates = (body: Element, analysis: Analysis): Scores => {
         creditParagraph(el, contentScore(run));
       }
     }
-    pending.push(...children.toReversed());
+    pushEach(pending, children.toReversed());
   }
 
   for (const [el, score] of scores) {
@@ -950,7 +951,7 @@ const noteReferenceIds = (
       continue;
     }
     if (tagOf(el) !== "a") {
-      pending.push(...el.children.filter(isTag));
+      pushEach(pending, el.children.filter(isTag));
       continue;
     }
     const id = fragmentId((el.attribs["href"] ?? "").trim());
@@ -1019,7 +1020,7 @@ const noteBlocks = (
       blocks.push(block);
       continue;
     }
-    pending.push(...el.children.filter(isTag).toReversed());
+    pushEach(pending, el.children.filter(isTag).toReversed());
   }
   return blocks;
 };
@@ -1398,7 +1399,7 @@ const findBody = (roots: readonly AnyNode[]): Element | undefined => {
     if (tagOf(node) === "body") {
       return node;
     }
-    pending.push(...node.children.toReversed());
+    pushEach(pending, node.children.toReversed());
   }
   return undefined;
 };

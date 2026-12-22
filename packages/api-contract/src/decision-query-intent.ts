@@ -1,9 +1,12 @@
+// parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
+import { panic } from "better-result";
+
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: [case-law-citations] only publisher record references are kept out of exact matching; no existing decision carries one.
 // parser-output-unchanged: the USA docket prefix is stripped during exact read-side matching only.
 // parser-output-unchanged: [case-law-citations] a file is narrowed by kind only for hits that carry one or a citation that states one, and the ingestion read passes neither.
 // parser-output-unchanged: [case-law-citations] a kind outside the named ones leaves a hit open only while a citation is matched to decisions found; the ingestion read passes no kind.
-import { panic } from "better-result";
-
+import { minOf } from "@stll/collections";
 import { normalizeUsDocketKeys } from "@stll/legal-ast/decision-docket-list";
 import {
   DECISION_IDENTIFIER_TYPES,
@@ -385,7 +388,7 @@ const embeddedReadingOf = (
   if (distinct.size !== 1 || only === undefined) {
     return null;
   }
-  const first = Math.min(...outermost.map(({ start }) => start));
+  const first = minOf(outermost.map(({ start }) => start));
   const outside = (index: number): boolean =>
     !outermost.some(({ start, end }) => start <= index && index < end);
   return {

@@ -56,6 +56,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 import { isUuid } from "@stll/uuid-codec";
 
+import { allOf } from "@/api/db/predicates";
 import {
   caseLawDecisionIdentifiers,
   caseLawSources,
@@ -2523,14 +2524,14 @@ export const unresolvedCandidateDecisionRowsStatement = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         inArray(publishedCaseLawDecisions.id, ids),
         ...caseLawNonProvisionRowFilters(
           withoutProvision(body),
           generation,
           admission,
         ),
-      ),
+      ]),
     )
     // Bounds the content branch and keeps its subplans behind eligibility.
     .limit(ids.length)
@@ -2621,14 +2622,14 @@ export const servableCandidateRevisionsStatement = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         inArray(publishedCaseLawDecisions.id, [...ids]),
         ...caseLawNonProvisionRowFilters(
           withoutProvision(body),
           generation,
           "indexed",
         ),
-      ),
+      ]),
     )
     .limit(ids.length)
     .as("servable_candidates");
@@ -2960,14 +2961,14 @@ export const unresolvedPageDecisionRowsStatement = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         inArray(publishedCaseLawDecisions.id, ids),
         ...caseLawNonProvisionRowFilters(
           withoutProvision(body),
           generation,
           admission,
         ),
-      ),
+      ]),
     )
     // Bounds the content branch and keeps its subplans behind eligibility.
     .limit(ids.length)
@@ -3558,9 +3559,15 @@ export const decisionIdsByIdentitiesQuery = ({
   const armOf = (entry: DecisionIdentityRead, read: number) =>
     decisionIdsByIdentityQuery({ ...entry, country, read, tx });
   const [second, ...others] = rest.map((read, index) => armOf(read, index + 1));
-  return second === undefined
-    ? armOf(first, 0)
-    : unionAll(armOf(first, 0), second, ...others);
+  const firstArm = armOf(first, 0);
+  if (second === undefined) {
+    return firstArm;
+  }
+  let merged = unionAll(firstArm, second);
+  for (const arm of others) {
+    merged = unionAll(firstArm, arm);
+  }
+  return merged;
 };
 
 /**
@@ -6497,7 +6504,7 @@ const provisionDecisionPageQuery = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         inArray(publishedCaseLawDecisions.id, decisionIds),
         ...caseLawNonProvisionRowFilters(
           withoutProvision(body),
@@ -6505,9 +6512,9 @@ const provisionDecisionPageQuery = (
           "indexed",
         ),
         after,
-      ),
+      ]),
     )
-    .orderBy(...orderBy)
+    .orderBy(() => [...orderBy])
     .limit(limit);
 
 type BroadProvisionBody = SearchDecisionsBody & {
@@ -6579,7 +6586,7 @@ export const provisionDecisionWalkQuery = (
     })
     .from(publishedCaseLawDecisions)
     .where(and(eq(publishedCaseLawDecisions.country, body.country), after))
-    .orderBy(...orderBy)
+    .orderBy(() => [...orderBy])
     .limit(budget)
     .as("ranked");
   // One filter check per pulled row, and one link probe per row the filters
@@ -6601,10 +6608,10 @@ export const provisionDecisionWalkQuery = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         sql`${publishedCaseLawDecisions.id} = ${ranked.id}`,
         ...broadCandidateFilters(body, generation),
-      ),
+      ]),
     )
     .limit(1)
     .as("probe");
@@ -6622,9 +6629,9 @@ export const provisionDecisionWalkQuery = (
     .where(
       sql`(${probe.provisionOutcome} ->> 'type' <> 'noMatch' OR ${ranked.ordinal} = ${budget})`,
     )
-    .orderBy(
+    .orderBy(() => [
       ...provisionRankOrderBy({ ...rank, key: ranked.rankKey }, ranked.id),
-    )
+    ])
     .limit(stopAfter);
 };
 
@@ -6692,10 +6699,10 @@ export const provisionDecisionProbeQuery = (
       eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
     )
     .where(
-      and(
+      allOf([
         ...broadCandidateFilters(body, generation),
         eq(publishedCaseLawDecisions.id, decisionId),
-      ),
+      ]),
     )
     .limit(1);
 

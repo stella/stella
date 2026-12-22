@@ -1,14 +1,4 @@
-import {
-  and,
-  desc,
-  eq,
-  gt,
-  ne,
-  notExists,
-  notInArray,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, desc, eq, gt, ne, notExists, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import {
@@ -16,6 +6,7 @@ import {
   type PushDeviceRegistration,
 } from "@stll/api-contract/mobile-push";
 
+import { anyOf } from "@/api/db/predicates";
 import { pushDevices } from "@/api/db/schema";
 import type { PushDeviceRow } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -187,8 +178,8 @@ export const removeDeadPushDevices = async (
     .where(
       and(
         eq(pushDevices.userId, userId),
-        or(
-          ...devices.map((device) =>
+        anyOf(
+          devices.map((device) =>
             and(
               eq(pushDevices.token, device.token),
               timestampMatchesCasToken(

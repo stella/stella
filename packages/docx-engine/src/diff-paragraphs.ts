@@ -6,6 +6,8 @@
  * tokenization so tracked changes align to word boundaries.
  */
 
+import { pushEach } from "@stll/collections";
+
 import type {
   DiffResult,
   DiffStats,
@@ -191,7 +193,7 @@ export const diffParagraphs = (
       }
     }
 
-    edits.push(...editsFromDiff(rewrite.paragraphIndex, diffs));
+    pushEach(edits, editsFromDiff(rewrite.paragraphIndex, diffs));
   }
 
   return { edits, skippedRewrites, stats };

@@ -299,7 +299,9 @@ export const desktopArtifacts = (directory: string): string[] => {
   for (const entry of readdirSync(directory)) {
     const candidate = path.join(directory, entry);
     if (statSync(candidate).isDirectory()) {
-      artifacts.push(...desktopArtifacts(candidate));
+      for (const item of desktopArtifacts(candidate)) {
+        artifacts.push(item);
+      }
     } else if (entry.startsWith("Stella-")) {
       artifacts.push(candidate);
     }

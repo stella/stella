@@ -1,6 +1,7 @@
 import { panic, type Result } from "better-result";
 import { Buffer } from "node:buffer";
 
+import { minOf } from "@stll/collections";
 import { streamWithConcurrency } from "@stll/concurrency";
 import { Temporal } from "@stll/time";
 
@@ -792,8 +793,8 @@ const paceProjectionRequest = async ({
   result,
 }: PaceProjectionRequestOptions): Promise<"paced" | "deadline"> => {
   const first = entries.at(0) ?? panic("A paced request carries no revision");
-  const earliestLeaseExpiresAtMs = Math.min(
-    ...entries.map(({ leaseExpiresAtMs }) => leaseExpiresAtMs),
+  const earliestLeaseExpiresAtMs = minOf(
+    entries.map(({ leaseExpiresAtMs }) => leaseExpiresAtMs),
   );
   const paced = await pacer.pace({
     indexId,

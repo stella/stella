@@ -746,7 +746,7 @@ const validateService = ({
     serviceName,
     template: serviceTemplate,
   });
-  failures.push(
+  for (const item of [
     ...extraVariableViolations({
       draftService,
       serviceName,
@@ -760,35 +760,41 @@ const validateService = ({
       serviceName,
       publicNetworking: serviceTemplate.publicNetworking,
     }),
-  );
+  ]) {
+    failures.push(item);
+  }
   if (serviceTemplate.build) {
     validateServiceBuild({
       draftService,
       serviceName,
       build: serviceTemplate.build,
     });
-    failures.push(
-      ...serviceSourceViolations({ draftService, serviceName, repository }),
-    );
+    for (const item of serviceSourceViolations({
+      draftService,
+      serviceName,
+      repository,
+    })) {
+      failures.push(item);
+    }
   }
   if (serviceTemplate.configFile !== undefined) {
-    failures.push(
-      ...serviceDeployViolations({
-        draftService,
-        serviceName,
-        configFile: serviceTemplate.configFile,
-        configDeploy: readConfigDeploy(serviceTemplate.configFile),
-      }),
-    );
+    for (const item of serviceDeployViolations({
+      draftService,
+      serviceName,
+      configFile: serviceTemplate.configFile,
+      configDeploy: readConfigDeploy(serviceTemplate.configFile),
+    })) {
+      failures.push(item);
+    }
   }
   if (serviceTemplate.volumeMountPath !== undefined) {
-    failures.push(
-      ...serviceVolumeMountViolations({
-        draftService,
-        serviceName,
-        volumeMountPath: serviceTemplate.volumeMountPath,
-      }),
-    );
+    for (const item of serviceVolumeMountViolations({
+      draftService,
+      serviceName,
+      volumeMountPath: serviceTemplate.volumeMountPath,
+    })) {
+      failures.push(item);
+    }
   }
 };
 
@@ -826,13 +832,13 @@ const main = async () => {
   }
 
   validateBuckets(serializedConfig, manifest.buckets);
-  failures.push(
-    ...unexpectedEntryViolations({
-      serializedConfig,
-      services: Object.keys(manifest.services),
-      buckets: manifest.buckets,
-    }),
-  );
+  for (const item of unexpectedEntryViolations({
+    serializedConfig,
+    services: Object.keys(manifest.services),
+    buckets: manifest.buckets,
+  })) {
+    failures.push(item);
+  }
 
   if (failures.length > 0) {
     for (const failure of failures) {

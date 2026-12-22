@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import type {
@@ -236,7 +237,7 @@ await runScriptWithErrorOutput(async () => {
         abort(`search against ${indexId} failed: ${searched.error.message}`);
       }
       totalHits = searched.value.numHits;
-      scanned.push(...searched.value.hits);
+      pushEach(scanned, searched.value.hits);
       startOffset += searched.value.hits.length;
       ranked = rankDocumentHits(scanned, depth);
       const exhausted =

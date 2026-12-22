@@ -268,7 +268,9 @@ const configuredEntries = (context: {
   if (!Array.isArray(entries)) {
     return configured;
   }
-  tableDeleteEntries.push(...tableDeleteEntriesFrom(entries));
+  for (const item of tableDeleteEntriesFrom(entries)) {
+    tableDeleteEntries.push(item);
+  }
 
   for (const entry of entries) {
     if (typeof entry !== "object" || entry === null) {
@@ -891,7 +893,9 @@ const withCandidates = (
         continue;
       }
       const inherited = withCandidates(context, spread, seen);
-      candidates.push(...inherited.candidates);
+      for (const item of inherited.candidates) {
+        candidates.push(item);
+      }
       unknown ||= inherited.unknown;
       continue;
     }

@@ -311,7 +311,9 @@ const descendantCalls = (root: AstNode): AstNode[] => {
   while (pending.length > 0) {
     const value = pending.pop();
     if (Array.isArray(value)) {
-      pending.push(...value);
+      for (const item of value) {
+        pending.push(item);
+      }
       continue;
     }
     if (!isAstNode(value)) {

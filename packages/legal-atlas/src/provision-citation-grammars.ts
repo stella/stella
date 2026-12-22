@@ -4,6 +4,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import { CZE_CASE_LAW_REPORTER_SUFFIX_SOURCE } from "@stll/api-contract/statute-gazette";
+import { pushEach } from "@stll/collections";
 import type {
   ProvisionReference,
   ProvisionUnit,
@@ -1389,7 +1390,7 @@ export const createProvisionCitationGrammar = <
       if (group > 1 && next.from > deepestNamed(previous.values)) {
         return null;
       }
-      elements.push(...next.elements);
+      pushEach(elements, next.elements);
       group = next.elements.length;
       position = last.end;
     }

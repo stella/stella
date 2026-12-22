@@ -29,6 +29,7 @@
 import { panic } from "better-result";
 import type { Result } from "better-result";
 
+import { pushEach } from "@stll/collections";
 import type {
   DocumentAst,
   DocumentAstMetadata,
@@ -351,13 +352,14 @@ const bodyLines = (
       MARK_RUN_LINE.test(trimmed) &&
       cursor.takeRun(trimmed.split(" ").map(Number))
     ) {
-      pending.push(...trimmed.split(" "));
+      pushEach(pending, trimmed.split(" "));
       continue;
     }
     const line = liftGluedMarks(trimmed, cursor);
     if (pending.length > 0 && trimmed !== "") {
-      line.marks.push(
-        ...pending.map((label) => ({ offset: line.text.length, label })),
+      pushEach(
+        line.marks,
+        pending.map((label) => ({ offset: line.text.length, label })),
       );
       pending = [];
     }
@@ -365,8 +367,9 @@ const bodyLines = (
   }
   const last = out.findLast((line) => line.text !== "");
   if (pending.length > 0 && last !== undefined) {
-    last.marks.push(
-      ...pending.map((label) => ({ offset: last.text.length, label })),
+    pushEach(
+      last.marks,
+      pending.map((label) => ({ offset: last.text.length, label })),
     );
   }
   return out;
@@ -384,8 +387,9 @@ const joinLines = (lines: readonly Line[]): Line => {
     const separator = text === "" || HYPHENATED_END.test(text) ? "" : " ";
     const base = text.length + separator.length;
     text += separator + line.text;
-    marks.push(
-      ...line.marks.map(({ label, offset }) => ({
+    pushEach(
+      marks,
+      line.marks.map(({ label, offset }) => ({
         label,
         offset: base + offset,
       })),
@@ -699,8 +703,11 @@ export const buildPdfTextDocumentAst = ({
       withoutFurniture(page, furniture),
       notes.at(-1)?.label ?? 0,
     );
-    notes.at(-1)?.lines.push(...split.carried);
-    notes.push(...split.notes);
+    const previousNote = notes.at(-1);
+    if (previousNote !== undefined) {
+      pushEach(previousNote.lines, split.carried);
+    }
+    pushEach(notes, split.notes);
     return split;
   });
   const lines = pageBodies.flatMap(({ body, notes: pageNotes }) =>

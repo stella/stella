@@ -1060,7 +1060,7 @@ export const uploadUserFile = async ({
     }
     const sourceCleanupIntentIds = reserved.value.source;
     let thumbnailCleanupIntentIds = reserved.value.thumbnail;
-    const cleanupIntentIds = [
+    let cleanupIntentIds = [
       ...sourceCleanupIntentIds,
       ...thumbnailCleanupIntentIds,
     ];
@@ -1273,12 +1273,8 @@ export const uploadUserFile = async ({
           return Result.err(settlement.error);
         }
         const settledThumbnailIds = new Set(thumbnailCleanupIntentIds);
-        cleanupIntentIds.splice(
-          0,
-          cleanupIntentIds.length,
-          ...cleanupIntentIds.filter(
-            (intentId) => !settledThumbnailIds.has(intentId),
-          ),
+        cleanupIntentIds = cleanupIntentIds.filter(
+          (intentId) => !settledThumbnailIds.has(intentId),
         );
         thumbnailCleanupIntentIds = [];
       } else {

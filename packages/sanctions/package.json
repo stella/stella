@@ -22,6 +22,7 @@
     "test:property": "./scripts/test-property.sh --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts') --"
   },
   "dependencies": {
+    "@stll/collections": "workspace:*",
     "@stll/country-codes": "workspace:*",
     "@stll/fuzzy-search": "catalog:",
     "@stll/sha256": "workspace:*",

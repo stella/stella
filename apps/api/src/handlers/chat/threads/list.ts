@@ -16,6 +16,7 @@ import {
 import { numberFromString } from "@stll/api-contract/http-input";
 import { classifyFailure } from "@stll/errors";
 
+import { allOf } from "@/api/db/predicates";
 import {
   chatThreadReaderStates,
   chatThreads,
@@ -562,12 +563,12 @@ export const createGetThreads = ({
                   });
             return await listQuery
               .where(
-                and(
+                allOf([
                   ...conditions,
                   streamConditions[stream],
                   searchCondition,
                   keyset,
-                ),
+                ]),
               )
               .orderBy(desc(chatThreads.updatedAt), desc(chatThreads.id))
               .limit(limit + 1);

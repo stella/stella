@@ -1,5 +1,7 @@
 import { panic, Result } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 import { contextStore } from "@/api/lib/async-context/context-stores";
 
 /**
@@ -148,7 +150,7 @@ export const openTransactionCommitEffects = ({
         target = target.parent;
       }
       if (target?.state === "open") {
-        target.effects.push(...owed);
+        pushEach(target.effects, owed);
         return;
       }
       runEffects(

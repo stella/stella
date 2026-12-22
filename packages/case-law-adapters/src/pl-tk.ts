@@ -1,4 +1,3 @@
-// parser-output-unchanged: [pl-tk] a failed source total keeps the refusal behind it; no decision it builds changes.
 import { panic, Result } from "better-result";
 
 import { isPolishConstitutionalDocket } from "@stll/api-contract/decision-docket-grammar";
@@ -79,6 +78,9 @@ import type {
   PlTkRuling,
 } from "@stll/case-law-parsers/pl-tk";
 import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+// parser-output-unchanged: [pl-tk] a failed source total keeps the refusal behind it; no decision it builds changes.
+import { pushEach } from "@stll/collections";
 import { BodyByteLimitError } from "@stll/fetch/body-reader";
 // parser-output-unchanged: HTML loads through @stll/html, which reproduces cheerio.load output; parsed content is unchanged.
 // parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
@@ -2122,8 +2124,9 @@ const listStageYear = async (
       return read;
     }
     const { page } = read.value;
-    rows.push(
-      ...page.rows.filter(
+    pushEach(
+      rows,
+      page.rows.filter(
         (row) =>
           row.decisionDate !== undefined &&
           row.decisionDate >= yearStart &&
