@@ -256,7 +256,7 @@ describe("available active chat skills", () => {
     });
 
     const activeLoadResult = await loadAvailableChatSkill({
-      activeSkillId: activeTeamSkillId,
+      activeSkill: { id: activeTeamSkillId, state: "published" },
       bindingScope: NO_SKILL_BINDING_SCOPE,
       organizationId: ids.orgA,
       safeDb,
@@ -271,7 +271,7 @@ describe("available active chat skills", () => {
       userId: ids.userA2,
     });
     const activeReadResult = await readAvailableChatSkillResource({
-      activeSkillId: activeTeamSkillId,
+      activeSkill: { id: activeTeamSkillId, state: "published" },
       bindingScope: NO_SKILL_BINDING_SCOPE,
       organizationId: ids.orgA,
       path: "references/shared.md",
