@@ -8,6 +8,7 @@ import { useTranslations } from "use-intl";
 import {
   canSendInThread,
   type ChatThreadSeat,
+  isThreadShared,
   type QueuedMessageRights,
   queuedMessageRights,
   threadPersonName,
@@ -38,8 +39,8 @@ import type { MemberCandidate } from "@/state/matters";
 
 /**
  * Where the signed-in member sits in the thread, as its latest read says,
- * and which of its turns are theirs to act on: in a shared thread a turn is
- * its sender's alone, so only they retry, edit or answer what it asks. A
+ * and which of its turns are theirs to act on: a turn is its sender's
+ * alone, so only they retry, edit or answer what it asks. A
  * message the page does not name yet is one on its way from this phone.
  */
 export const useThreadSeat = ({
@@ -51,7 +52,7 @@ export const useThreadSeat = ({
 }): {
   readonly access: ChatThreadAccess;
   readonly seat: ChatThreadSeat;
-  /** Whether anyone besides its owner reads the thread. */
+  /** Whether anyone besides its owner reads the thread now. */
   readonly shared: boolean;
   readonly actsOn: (entry: ChatEntry | undefined) => boolean;
   /** What the member may do with a message someone queued. */
@@ -59,7 +60,7 @@ export const useThreadSeat = ({
   /**
    * Who a user id is in this chat, as far as the phone knows (the
    * organization's members, read once the chat is shared, and everyone the
-   * chat's pages named); undefined while no one else reads the chat.
+   * chat's pages named); undefined while the chat names no one.
    */
   readonly personOf:
     ((userId: string) => ChatThreadPerson | undefined) | undefined;
@@ -75,10 +76,7 @@ export const useThreadSeat = ({
   /** Learns who an older page names; the seat itself stays as it was. */
   readonly readOlder: (authorship: ChatMessagesPage["authorship"]) => void;
 } => {
-  const [{ access, authorship }, setPage] = useState({
-    access: firstPage.access,
-    authorship: firstPage.authorship,
-  });
+  const [access, setAccess] = useState(firstPage.access);
   const [named, setNamed] = useState(() =>
     namedPeople(new Map(), firstPage.authorship),
   );
@@ -99,22 +97,25 @@ export const useThreadSeat = ({
     })();
   };
   useMountEffect(() => {
-    if (firstPage.authorship.type === "shared") {
+    if (isThreadShared(firstPage.access)) {
       readMembers();
     }
   });
   // A session another transition owns names no one, so no turn is theirs.
   const viewerUserId = source.session()?.userId ?? "";
   const seat = threadSeatOf(access);
-  const shared = authorship.type === "shared";
+  const shared = isThreadShared(access);
+  // A chat others wrote in keeps naming them once no one else reads it.
+  const namesPeople = shared || named.size > 0;
   const personOf = (userId: string) =>
     chatThreadPersonOf({ members, named, userId });
   return {
     access,
     seat,
     shared,
-    personOf: shared ? personOf : undefined,
-    self: shared && viewerUserId !== "" ? personOf(viewerUserId) : undefined,
+    personOf: namesPeople ? personOf : undefined,
+    self:
+      namesPeople && viewerUserId !== "" ? personOf(viewerUserId) : undefined,
     queuedRightsOf: (senderUserId) =>
       queuedMessageRights({ seat, senderUserId, viewerUserId }),
     // A viewer acts on no turn, not even one they sent before their share
@@ -122,7 +123,6 @@ export const useThreadSeat = ({
     actsOn: (entry) =>
       canSendInThread(seat) &&
       viewerActsOnTurn({
-        authorship,
         authorOf: entry?.author ?? null,
         viewerUserId,
       }),
@@ -134,12 +134,13 @@ export const useThreadSeat = ({
       );
     },
     read: (page) => {
-      setPage({ access: page.access, authorship: page.authorship });
+      setAccess(page.access);
       setNamed((known) => namedPeople(known, page.authorship));
-      if (page.authorship.type === "shared") {
+      const sharedNow = isThreadShared(page.access);
+      if (sharedNow) {
         readMembers();
       }
-      return (page.authorship.type === "shared") !== shared;
+      return sharedNow !== shared;
     },
   };
 };
