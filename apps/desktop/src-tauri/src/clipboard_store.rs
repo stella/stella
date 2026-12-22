@@ -15,6 +15,8 @@ use crate::foreground_app_visual::ClipboardSourceAppVisual;
 use crate::local_store::{EncryptedJsonFile, create_private_dir, write_private_atomic};
 use serde::{Deserialize, Serialize};
 
+/// Threads that read the records of a history at startup.
+const RECORD_READERS: usize = 8;
 const IMAGE_BLOB_VERSION: u8 = 1;
 const IMAGE_BLOB_NONCE_BYTES: usize = 12;
 const IMAGE_BLOB_HEADER_BYTES: usize = 1 + IMAGE_BLOB_NONCE_BYTES;
@@ -232,27 +234,7 @@ impl ClipboardStore {
         .source_app_visuals
         .sort_by(|left, right| left.key.cmp(&right.key));
     }
-    let mut records = BTreeMap::new();
-    if self.record_directory().exists() {
-      for entry in fs::read_dir(self.record_directory())
-        .map_err(|error| format!("clipboard records read failed: {error}"))?
-      {
-        let path = entry
-          .map_err(|error| format!("clipboard record read failed: {error}"))?
-          .path();
-        if path.extension().and_then(|value| value.to_str()) != Some("enc") {
-          continue;
-        }
-        let item = self
-          .record_file_at(path.clone())
-          .load::<ClipboardItemRecord>()?
-          .ok_or_else(|| "clipboard record disappeared during load".to_string())?;
-        if self.record_path(item.item.id()) != path {
-          return Err("clipboard record identity does not match its path".to_string());
-        }
-        records.insert(item.item.id().to_string(), item);
-      }
-    }
+    let mut records = self.load_records()?;
     let mut head = self
       .head_file()
       .load::<ClipboardRecordHead>()?
@@ -275,6 +257,64 @@ impl ClipboardStore {
         "clipboard checkpoint lock is poisoned",
       ))? = Some(state.clone());
     Ok(Some(state))
+  }
+
+  /// Every record by its clip's id. The records are one small file each, and
+  /// most of the time goes to waiting for the disk, so several threads read
+  /// them.
+  fn load_records(&self) -> Result<BTreeMap<String, ClipboardItemRecord>, String> {
+    let directory = self.record_directory();
+    if !directory.exists() {
+      return Ok(BTreeMap::new());
+    }
+    let mut paths = Vec::new();
+    for entry in fs::read_dir(directory)
+      .map_err(|error| format!("clipboard records read failed: {error}"))?
+    {
+      let path = entry
+        .map_err(|error| format!("clipboard record read failed: {error}"))?
+        .path();
+      if path.extension().and_then(|value| value.to_str()) == Some("enc") {
+        paths.push(path);
+      }
+    }
+    let share = paths.len().div_ceil(RECORD_READERS).max(1);
+    std::thread::scope(|scope| {
+      let readers = paths
+        .chunks(share)
+        .map(|paths| {
+          scope.spawn(move || {
+            paths
+              .iter()
+              .map(|path| self.load_record(path))
+              .collect::<Result<Vec<_>, String>>()
+          })
+        })
+        .collect::<Vec<_>>();
+      let mut records = BTreeMap::new();
+      for reader in readers {
+        let read = reader
+          .join()
+          .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+        records.extend(
+          read
+            .into_iter()
+            .map(|record| (record.item.id().to_string(), record)),
+        );
+      }
+      Ok(records)
+    })
+  }
+
+  fn load_record(&self, path: &Path) -> Result<ClipboardItemRecord, String> {
+    let record = self
+      .record_file_at(path.to_path_buf())
+      .load::<ClipboardItemRecord>()?
+      .ok_or_else(|| "clipboard record disappeared during load".to_string())?;
+    if self.record_path(record.item.id()) != path {
+      return Err("clipboard record identity does not match its path".to_string());
+    }
+    Ok(record)
   }
 
   fn head_file(&self) -> EncryptedJsonFile {
@@ -1297,6 +1337,35 @@ mod tests {
     assert_eq!(loaded.items, state.items);
 
     ClipboardStore::remove(&path).unwrap();
+  }
+
+  #[test]
+  fn a_history_loads_whole_or_not_at_all() {
+    // Fewer records than readers, an even share each, and a remainder.
+    for count in [1, RECORD_READERS, RECORD_READERS * 3 + 1] {
+      let path = unique_path();
+      let store = ClipboardStore::new([7; 32], path.clone());
+      let mut state = stored_snapshot_fixture();
+      let item = state.items[0].clone();
+      state.items = (0..count)
+        .map(|index| {
+          let mut value = serde_json::to_value(&item).unwrap();
+          value["id"] = serde_json::json!(format!("clip-{index}"));
+          serde_json::from_value(value).unwrap()
+        })
+        .collect();
+      store.persist(&state).unwrap();
+      assert_eq!(store.load().unwrap().unwrap().items, state.items);
+
+      for id in ["clip-0".to_string(), format!("clip-{}", count - 1)] {
+        let record = store.record_path(&id);
+        let intact = fs::read(&record).unwrap();
+        fs::write(&record, b"damaged").unwrap();
+        assert!(store.load().is_err(), "{id} of {count}");
+        fs::write(&record, intact).unwrap();
+      }
+      ClipboardStore::remove(&path).unwrap();
+    }
   }
 
   #[test]

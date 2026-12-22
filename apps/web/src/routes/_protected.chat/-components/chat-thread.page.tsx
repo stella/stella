@@ -22,7 +22,7 @@ import {
 import {
   type ChatThreadSeat,
   sharedChatEnded,
-  withOlderAuthors,
+  threadAuthorshipOf,
 } from "@stll/api-contract/chat-thread-seat";
 import { Button, buttonVariants } from "@stll/ui/button";
 import {
@@ -278,7 +278,7 @@ export const ChatThreadPage = ({
     viewOnly,
     participantOnly,
     readOnly,
-    viewer,
+    viewerOf,
     shared,
     seat,
     sendsAs,
@@ -338,7 +338,7 @@ export const ChatThreadPage = ({
     messages,
     refreshAnswers,
     loadOlder,
-    olderAuthors,
+    olderPages,
     olderCursor,
     isLoadingOlder,
     loadOlderError,
@@ -410,6 +410,13 @@ export const ChatThreadPage = ({
     threadRef,
     workspaceId,
   });
+  const authorship = threadAuthorshipOf([
+    ...olderPages,
+    {
+      authorship: data.authorship,
+      messageIds: data.messages.map((message) => message.id),
+    },
+  ]);
   const userMessageEdit = useUserMessageEditActions({
     editUserMessage,
     ensureAIAvailable,
@@ -878,10 +885,7 @@ export const ChatThreadPage = ({
                           <ChatThreadMessages
                             activeSkill={activeSkill}
                             activitySession={activitySession}
-                            authorship={withOlderAuthors(
-                              data.authorship,
-                              olderAuthors,
-                            )}
+                            authorship={authorship}
                             onAnswerEdited={writerOnly(refreshAnswers)}
                             answerRewriteAvailability={
                               data.usedAnonymization
@@ -956,7 +960,7 @@ export const ChatThreadPage = ({
                             )}
                             queue={writerOnly(queue)}
                             readOnly={readOnly}
-                            viewer={viewer}
+                            viewer={viewerOf(authorship)}
                             stickyUserMessages
                             streamdownComponents={streamdownComponents}
                             computerWait={computerWait}

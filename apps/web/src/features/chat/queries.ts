@@ -192,8 +192,8 @@ const OWN_THREAD_ACCESS: ChatThreadAccess = {
   sharing: CHAT_THREAD_SHARING.private,
 };
 
-/** A page that names no one: the thread is shared with nobody. */
-const PRIVATE_AUTHORSHIP: ChatThreadAuthorship = { type: "private" };
+/** A page that names no one: its owner alone wrote it. */
+const OWNER_AUTHORSHIP: ChatThreadAuthorship = { type: "owner" };
 
 type ThreadFetch = {
   access: ChatThreadAccess;
@@ -310,7 +310,7 @@ const fetchThreadMessages = async (
   if (response.error && allowMissingThread && response.error.status === 404) {
     return {
       access: OWN_THREAD_ACCESS,
-      authorship: PRIVATE_AUTHORSHIP,
+      authorship: OWNER_AUTHORSHIP,
       activeSkill: null,
       activeTurnId: null,
       activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
@@ -610,8 +610,8 @@ export type ChatThreadFetched = {
    */
   readAt: ChatThreadTick;
   /**
-   * Who wrote the page of a shared thread (its owner and each message's
-   * author); `private` for a thread shared with no one, which names no one.
+   * Who wrote the page: its owner and each message's author where members
+   * wrote it; `owner`, which names no one, where the owner alone did.
    */
   authorship: ChatThreadAuthorship;
   activeSkill: ActiveSkillChatContext | null;
@@ -778,7 +778,7 @@ const seedFileThreadMessageCache = ({
       forkProvenance: { type: "none" } as const,
       // The file-thread endpoint opens the caller's own thread.
       access: OWN_THREAD_ACCESS,
-      authorship: PRIVATE_AUTHORSHIP,
+      authorship: OWNER_AUTHORSHIP,
       activeTurnId: fetched.activeTurnId,
       attachedFiles: fetched.attachedFiles,
       messages: sanitizeRunningToolCalls(fetched.messages),

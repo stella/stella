@@ -407,7 +407,7 @@ describe("what a thread shows of a stored message", () => {
 /** A thread of the reader's own that no one else reads. */
 const OWN_THREAD: { access: unknown; authorship: unknown } = {
   access: { type: "owner", sharing: "private" },
-  authorship: { type: "private" },
+  authorship: { type: "owner" },
 };
 
 describe("reading a thread", () => {
@@ -460,7 +460,7 @@ describe("reading a thread", () => {
     ).toEqual(["m0"]);
     // It says who wrote it, so the thread knows those people too.
     expect(older.isOk() ? older.value.authorship : null).toEqual({
-      type: "private",
+      type: "owner",
     });
     expect(calls).toEqual([
       "https://stella.example.com/v1/chat/threads/t%201/messages?workspaceId=matter%201",
@@ -500,7 +500,7 @@ describe("reading a thread", () => {
         },
         // The page names the messages it holds; a2 is not named yet.
         authorship: {
-          type: "shared",
+          type: "members",
           owner,
           authors: [
             { messageId: "q1", author: owner, edit: null, rewrite: null },

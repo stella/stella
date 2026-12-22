@@ -83,7 +83,7 @@ type ThreadResponse =
 
 const EMPTY_THREAD = {
   access: { type: "owner", sharing: "private" },
-  authorship: { type: "private" },
+  authorship: { type: "owner" },
   activeSkill: null,
   activeTurnId: null,
   activeTurnSteering: "not_steerable",
