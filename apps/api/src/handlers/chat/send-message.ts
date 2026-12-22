@@ -300,7 +300,6 @@ import type {
 } from "@/api/handlers/chat/tools/external-mcp-tools";
 import {
   libraryToolsOffered,
-  loadLibraryReadable,
   readableOpenLibraryEdition,
 } from "@/api/handlers/chat/tools/library-tools";
 import {
@@ -3147,24 +3146,17 @@ export const createSendMessage = (
             cause,
           }),
       });
-      const orgSettingsForChat = yield* Result.await(
-        safeDb((tx) =>
-          tx.query.organizationSettings.findFirst({
-            where: {
-              organizationId: { eq: session.activeOrganizationId },
-            },
-            columns: {
-              practiceJurisdictions: true,
-              nativeToolOverrides: true,
-            },
-          }),
-        ),
+      const turnOrganization = yield* Result.await(
+        loadTurnOrganization({
+          organizationId: session.activeOrganizationId,
+          safeDb,
+        }),
       );
       const disabledNativeToolSlugs = getDisabledNativeToolSlugs({
         practiceJurisdictions: normalizeOptionalArray(
-          orgSettingsForChat?.practiceJurisdictions,
+          turnOrganization.practiceJurisdictions,
         ),
-        nativeToolOverrides: orgSettingsForChat?.nativeToolOverrides ?? {},
+        nativeToolOverrides: turnOrganization.nativeToolOverrides ?? {},
       });
       const registryDispatch = yield* Result.await(registryDispatchResult);
 
@@ -3819,13 +3811,7 @@ export const createSendMessage = (
             createAbortSignal: createMeteredAIAbortSignal,
           }),
         );
-        const libraryReadable = yield* Result.await(
-          loadLibraryReadable({
-            memberRole,
-            organizationId: session.activeOrganizationId,
-            safeDb,
-          }),
-        );
+        const { libraryReadable } = turnOrganization;
         const chatToolContext = {
           calendarTools,
           libraryReadable,

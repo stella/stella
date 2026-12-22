@@ -22,7 +22,6 @@ import {
 } from "@/api/lib/custom-schema";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import {
-  hasReadableLibraryEdition,
   libraryWorkCursor,
   listLibraryWorks,
   readActiveLibrarySectionText,
@@ -99,18 +98,6 @@ export const libraryToolsOffered = ({
   areLibraryToolsRegistered(availability) &&
   (toolScope === undefined ||
     scopeAllowsTool(toolScope, SEARCH_LIBRARY_TOOL_NAME));
-
-/** One existence read; a member who may not read the library causes none. */
-export const loadLibraryReadable = async ({
-  memberRole,
-  organizationId,
-  safeDb,
-}: LibraryContext & { memberRole: AuthorizedMemberRole }) =>
-  mayReadLibrary(memberRole)
-    ? await safeDb(
-        async (tx) => await hasReadableLibraryEdition(tx, organizationId),
-      )
-    : Result.ok(false);
 
 const searchLibraryInputSchema = v.strictObject({
   query: v.optional(

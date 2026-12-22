@@ -414,12 +414,12 @@ export const searchLibrary = async (
   };
 };
 
-/** Whether the organization has an edition somebody can read. */
-export const hasReadableLibraryEdition = async (
+/** An edition of the organization somebody can read, if it has one. */
+export const readableLibraryEdition = (
   tx: Transaction,
   organizationId: SafeId<"organization">,
-): Promise<boolean> => {
-  const [edition] = await tx
+) =>
+  tx
     .select({ id: libraryEditions.id })
     .from(libraryEditions)
     .innerJoin(
@@ -432,8 +432,13 @@ export const hasReadableLibraryEdition = async (
     )
     .where(eq(libraryEditions.organizationId, organizationId))
     .limit(1);
-  return edition !== undefined;
-};
+
+/** Whether the organization has an edition somebody can read. */
+export const hasReadableLibraryEdition = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+): Promise<boolean> =>
+  (await readableLibraryEdition(tx, organizationId)).length > 0;
 
 type LibrarySectionPosition = {
   organizationId: SafeId<"organization">;

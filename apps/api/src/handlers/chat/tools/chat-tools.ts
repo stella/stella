@@ -544,7 +544,7 @@ export type GetChatToolsProps = {
   calendarTools?: ReturnType<typeof createCalendarTools> | undefined;
   /**
    * The organization has a library book somebody can read
-   * (`loadLibraryReadable`). Omitted means none, so no library tools.
+   * (`loadTurnOrganization`). Omitted means none, so no library tools.
    */
   libraryReadable?: boolean | undefined;
   safeDb: SafeDb;

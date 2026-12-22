@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -9,14 +9,14 @@ import {
 } from "@stll/api-contract/untrusted-content-fence";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { libraryWorks } from "@/api/db/schema";
+import { libraryWorks, organizationSettings } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import {
   areLibraryToolsRegistered,
   createLibraryTools,
-  loadLibraryReadable,
   readableOpenLibraryEdition,
 } from "@/api/handlers/chat/tools/library-tools";
+import { loadTurnOrganization } from "@/api/handlers/chat/turn-organization";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import {
@@ -136,9 +136,7 @@ const sectionIdOf = (revision: number, section: number) =>
 beforeAll(async () => {
   ({ testDb, ids } = await getRlsFixture());
   const readable = async () =>
-    (
-      await loadLibraryReadable({ ...contextOf("A"), memberRole: member })
-    ).unwrap();
+    (await loadTurnOrganization(contextOf("A"))).unwrap().libraryReadable;
   expect(await readable()).toBe(false);
   queued = await seed({
     title: "Queued Commentary",
@@ -360,9 +358,27 @@ describe("library tools", () => {
       kind: "not-found",
       message: expect.stringContaining("No library section"),
     });
-    expect(
-      (await loadLibraryReadable({ ...context, memberRole: member })).unwrap(),
-    ).toBe(false);
+    expect((await loadTurnOrganization(context)).unwrap().libraryReadable).toBe(
+      false,
+    );
+  });
+
+  test("are found for an organization that saved no settings", async () => {
+    const ofA = eq(organizationSettings.organizationId, ids.orgA);
+    const [saved] = await testDb.select().from(organizationSettings).where(ofA);
+    if (saved === undefined) {
+      expect.unreachable("The fixture organization has settings");
+    }
+    await testDb.delete(organizationSettings).where(ofA);
+    try {
+      expect((await loadTurnOrganization(contextOf("A"))).unwrap()).toEqual({
+        practiceJurisdictions: null,
+        nativeToolOverrides: null,
+        libraryReadable: true,
+      });
+    } finally {
+      await testDb.insert(organizationSettings).values(saved);
+    }
   });
 
   test("a failed read is a failure, never an empty library", async () => {
@@ -371,10 +387,7 @@ describe("library tools", () => {
       organizationId: ids.orgA,
       safeDb: async () => Result.err(failure),
     };
-    const readable = await loadLibraryReadable({
-      ...context,
-      memberRole: member,
-    });
+    const readable = await loadTurnOrganization(context);
     expect(readable).toEqual(Result.err(failure));
     const { read, search } = toolsFor(context);
     for (const attempt of [
@@ -386,7 +399,7 @@ describe("library tools", () => {
     }
   });
 
-  test("a credential for chat alone reads no library", async () => {
+  test("a credential for chat alone reads no library", () => {
     const activeLibraryEdition = { editionId: current.editionId };
     expect(
       readableOpenLibraryEdition({ activeLibraryEdition, memberRole: member }),
@@ -402,11 +415,6 @@ describe("library tools", () => {
         libraryReadable: true,
         memberRole: chatOnly,
       }),
-    ).toBe(false);
-    expect(
-      (
-        await loadLibraryReadable({ ...contextOf("A"), memberRole: chatOnly })
-      ).unwrap(),
     ).toBe(false);
   });
 
