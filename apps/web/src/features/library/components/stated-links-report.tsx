@@ -66,9 +66,11 @@ const FileReport = ({ filename, report }: FileReportProps) => {
                         line: format.number(link.line),
                       })}
                     </span>
-                    <TruncatedText className="min-w-0 flex-1">
-                      {link.text}
-                    </TruncatedText>
+                    {/* The book's words keep their own direction and still start
+                        at the line number. */}
+                    <span className="flex min-w-0 flex-1">
+                      <TruncatedText>{link.text}</TruncatedText>
+                    </span>
                     <span className="text-muted-foreground">
                       {t(REASON_LABELS[link.reason])}
                     </span>
