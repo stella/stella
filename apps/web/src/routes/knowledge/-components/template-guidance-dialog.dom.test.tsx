@@ -57,7 +57,9 @@ const mountDialog = () => {
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <TooltipProvider>
           <TemplateGuidanceDialog
-            onOpenChange={(open) => opens.push(open)}
+            onOpenChange={(open) => {
+              opens.push(open);
+            }}
             open
             template={template}
           />

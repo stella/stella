@@ -52,7 +52,9 @@ test("a tag typed without confirming it is saved with the others", async () => {
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <TooltipProvider>
           <TemplateTagsDialog
-            onOpenChange={(open) => opens.push(open)}
+            onOpenChange={(open) => {
+              opens.push(open);
+            }}
             open
             suggestions={[]}
             template={TEMPLATE}

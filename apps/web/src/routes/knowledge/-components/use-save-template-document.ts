@@ -57,7 +57,6 @@ export const useSaveTemplateDocument = (templateId: string) => {
       const resolved: PendingSlotRename[] = [];
       for (const step of slotRenames) {
         // A network rejection must preserve the same retryable suffix as a refused PATCH.
-        // oxlint-disable-next-line no-network-await-in-loop/no-network-await-in-loop -- ordered replay: a later rename reuses the slot name an earlier one frees, and the first hard failure must stop the run
         const renamed = await Result.tryPromise(async () =>
           unwrapApiResponse(
             await invokeCapability(
