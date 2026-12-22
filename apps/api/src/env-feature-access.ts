@@ -39,10 +39,12 @@ type FeatureAccessGrantSource = {
   readVersion: (signal: AbortSignal) => Promise<number>;
 };
 
+type UnreachableError = TimeoutError | ParameterStoreError;
+
 type RefreshFailure =
   | { type: "refused"; error: unknown }
-  | { type: "unreachable"; error: unknown }
-  | { type: "unreachable-sustained"; error: unknown };
+  | { type: "unreachable"; error: UnreachableError }
+  | { type: "unreachable-sustained"; error: UnreachableError };
 
 type CreateFeatureAccessGrantsOwnerOptions = {
   initial: FeatureAccessGrantsState;
@@ -56,7 +58,7 @@ type CreateFeatureAccessGrantsOwnerOptions = {
  * unreachable, keeps the last committed grants and is retried on the next
  * tick. A refusal or a missing parameter keeps its default grade.
  */
-const isUnreachable = (error: unknown): boolean =>
+const isUnreachable = (error: unknown): error is UnreachableError =>
   TimeoutError.is(error) ||
   (ParameterStoreError.is(error) &&
     (error.reason === "timeout" || error.reason === "unavailable"));
