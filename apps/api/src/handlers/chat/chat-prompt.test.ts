@@ -2085,12 +2085,12 @@ describe("system prompt tool-reference guard", () => {
 
   const DOCX_FILE = {
     docxEditSnapshot: {
-      blocks: [{ id: "b-1", kind: "paragraph", text: "Guard block" }],
+      blocks: [{ id: "b-1", kind: "paragraph" as const, text: "Guard block" }],
     },
     entityId: toSafeId<"entity">("entity_guard"),
     fileName: "Guard.docx",
     supportsDocxEdits: true,
-  } as const;
+  };
 
   /** Every section that names a read or a chat ref, in each of its shapes. */
   const buildReadNamingSections = (): string[] => {
