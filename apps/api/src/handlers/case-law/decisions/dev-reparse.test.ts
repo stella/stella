@@ -30,7 +30,7 @@ test("a development re-parse waits for the publisher's slot before its one reque
   testFetch.set(
     asFetchMock(
       mock(async (_input: unknown, init?: RequestInit) => {
-        events.push(`fetch ${init?.redirect}`);
+        events.push(`fetch ${init?.redirect ?? "follow"}`);
         return await Promise.resolve(new Response("short"));
       }),
     ),
