@@ -96,6 +96,27 @@ test("case-law body absence remains explicit in CLI JSON and readable output", (
   }
 });
 
+test("a continuing scan offers the cursor without a stop notice", () => {
+  const plan = buildRenderPlan({
+    payload: {
+      searches: [
+        { query: "contract", paginationOutcome: { type: "complete" } },
+      ],
+      results: [{ decisionId: "award" }],
+      paginationOutcome: { type: "truncated", reason: "scan_budget" },
+      nextCursor: "contract-2",
+    },
+    itemsKey: TOOL_ANNOTATIONS["search_case_law"]?.itemsKey,
+    textPath: undefined,
+    singleReadActive: false,
+    columns: undefined,
+  });
+  const { err, writers } = capture();
+  renderResult({ plan, format: "table", writers, allActive: false });
+  expect(err.join("")).toContain("more: --cursor contract-2");
+  expect(err.join("")).not.toContain("stopped:");
+});
+
 test("a stopped phrasing and another phrasing's cursor both reach the reader", () => {
   const stopped = { type: "truncated", reason: "scan_budget" };
   const plan = buildRenderPlan({

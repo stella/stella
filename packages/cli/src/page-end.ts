@@ -4,6 +4,7 @@ import {
   SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
   SEARCH_STOPPED_HINT,
   type SearchPageEnd,
 } from "./generated/mcp-contract.js";
@@ -15,11 +16,7 @@ const pageEndFieldsSchema = v.object({
   pageReach: v.optional(v.picklist(Object.values(SEARCH_PAGE_REACH))),
 });
 
-/**
- * A merged page can stop one phrasing and continue another. Report an
- * incomplete search even when the renderer also offers its resume cursor.
- * Plain lists omit both search fields and end at their last cursor.
- */
+/** A cursor continues the search unless the scan read an empty page. */
 export const pageEndOf = (
   payload: unknown,
   nextCursor: string | null,
@@ -29,15 +26,22 @@ export const pageEndOf = (
     return SEARCH_PAGE_END.STOPPED;
   }
   const { paginationOutcome, pageReach } = read.output;
+  if (
+    paginationOutcome?.reason === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason
+  ) {
+    return SEARCH_PAGE_END.STOPPED;
+  }
+  if (nextCursor !== null) {
+    return SEARCH_PAGE_END.MORE;
+  }
   const outcomeComplete =
     paginationOutcome === undefined ||
     paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type;
   const reached =
     pageReach === undefined || pageReach === SEARCH_PAGE_REACH.REACHED;
-  if (!outcomeComplete || !reached) {
-    return SEARCH_PAGE_END.STOPPED;
-  }
-  return nextCursor === null ? SEARCH_PAGE_END.COMPLETE : SEARCH_PAGE_END.MORE;
+  return outcomeComplete && reached
+    ? SEARCH_PAGE_END.COMPLETE
+    : SEARCH_PAGE_END.STOPPED;
 };
 
 const PAGE_END_KEYS = ["paginationOutcome", "pageReach"] as const;
@@ -62,6 +66,19 @@ const mergeEndFields = (
 });
 
 const phrasings = v.array(v.looseObject({ query: v.string() }));
+const mergedSearch = v.object({ searches: phrasings });
+
+/** The merged cursor can continue a different phrasing from the one that stopped. */
+export const shouldReportStop = (
+  payload: unknown,
+  end: SearchPageEnd,
+): boolean =>
+  end === SEARCH_PAGE_END.STOPPED ||
+  (v.is(mergedSearch, payload) &&
+    payload.searches.some(
+      (search) => pageEndOf(search, null) === SEARCH_PAGE_END.STOPPED,
+    ));
+
 const retryWarning = v.object({
   code: v.picklist(["phrasing_timed_out", "partial_matches_unread"]),
 });

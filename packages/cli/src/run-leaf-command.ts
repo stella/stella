@@ -19,7 +19,6 @@ import type { Context } from "./context.js";
 import { expandSchemaDefs } from "./expand-schema-defs.js";
 import { flagKey } from "./flag-name.js";
 import { kebabCase } from "./generate-route-map.js";
-import { SEARCH_PAGE_END } from "./generated/mcp-contract.js";
 import { normalizeInputKeyCasing } from "./input-key-casing.js";
 import {
   LOCAL_FILE_FLAG,
@@ -55,7 +54,12 @@ import {
   valueAtPath,
   type Writers,
 } from "./output.js";
-import { pageEndOf, STOPPED_NOTICE, withLastPageEnd } from "./page-end.js";
+import {
+  pageEndOf,
+  shouldReportStop,
+  STOPPED_NOTICE,
+  withLastPageEnd,
+} from "./page-end.js";
 import { RESERVED_FLAG_KEYS } from "./reserved-flag-keys.js";
 import type {
   CompositeView,
@@ -1100,7 +1104,7 @@ export const streamOrRenderAllPages = async ({
         setPlanExit(context, plan);
       }
       const { count, payload, resumeCursor } = outcome.value;
-      if (pageEndOf(payload, resumeCursor) === SEARCH_PAGE_END.STOPPED) {
+      if (shouldReportStop(payload, pageEndOf(payload, resumeCursor))) {
         writers.stderr(STOPPED_NOTICE);
       }
       if (resumeCursor !== null) {

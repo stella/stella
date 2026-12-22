@@ -2,9 +2,10 @@ import { panic, Result } from "better-result";
 
 import {
   type FACET_COUNT_TYPE,
+  isEmptySearchPage,
   mergedScanOutcome,
   SEARCH_PAGE_END,
-  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  type SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   type SearchPageEnd,
   type SearchPaginationOutcome,
@@ -165,10 +166,7 @@ export const relaxedPhaseOutcome = (
   read: RelaxedPhaseRead,
   scan: SearchPaginationOutcome,
 ): RelaxedPhaseCompletion => {
-  if (
-    scan.type === "truncated" &&
-    scan.reason === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason
-  ) {
+  if (isEmptySearchPage(scan)) {
     return read.provider === "index" && read.shown === 0
       ? { state: "skipped" }
       : { state: "finished", outcome: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET };

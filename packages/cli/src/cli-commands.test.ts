@@ -883,7 +883,13 @@ describe("list rendering and pagination (S4)", () => {
   test("--all follows cursors and merges pages", async () => {
     const server = startMockServer((_req, index) =>
       index === 0
-        ? { toolPayload: { matters: [{ id: "m1" }], nextCursor: "c1" } }
+        ? {
+            toolPayload: {
+              matters: [{ id: "m1" }],
+              nextCursor: "c1",
+              paginationOutcome: scanStop,
+            },
+          }
         : { toolPayload: { matters: [{ id: "m2" }], nextCursor: null } },
     );
     const result = await runCli({
@@ -894,6 +900,7 @@ describe("list rendering and pagination (S4)", () => {
     await server.stop();
     expect(result.exitCode).toBe(0);
     const output: { matters: unknown } = JSON.parse(result.stdout);
+    expect(result.stderr).not.toContain("stopped:");
     expect(output.matters).toEqual([{ id: "m1" }, { id: "m2" }]);
     expect(server.requests).toHaveLength(2);
     expect(server.requests.at(1)?.params.arguments?.["cursor"]).toBe("c1");

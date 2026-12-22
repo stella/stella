@@ -327,6 +327,13 @@ export type SearchScanTruncation = Exclude<
   typeof SEARCH_PAGINATION_COMPLETE
 >;
 
+export const isEmptySearchPage = (
+  outcome:
+    | SearchScanTruncation
+    | (typeof SEARCH_PAGINATION_COMPLETE & { readonly reason?: never }),
+): outcome is typeof SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE =>
+  outcome.reason === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason;
+
 /**
  * Every way a case-law page can end: a scan outcome, or partial matches due
  * and unread. A named union, so the type keeps its name wherever it is read.
@@ -588,11 +595,11 @@ export const searchPageOutcome = <
  * an empty page proves nothing either, since no hit was read yet.
  */
 export const SEARCH_PAGE_END = {
-  /** A cursor follows a page the search reached without stopping. */
+  /** A cursor follows a page with hits: results remain. */
   MORE: "more",
   /** No cursor, the page was reached and nothing was truncated: the set ends here. */
   COMPLETE: "complete",
-  /** The scan stopped. A cursor can still resume the parts that can continue. */
+  /** A budget or truncation stopped the scan: results may remain. */
   STOPPED: "stopped",
 } as const;
 
@@ -619,12 +626,17 @@ export const searchPageEnd = ({
   reach,
 }: SearchPageAnswer): SearchPageEnd => {
   if (
-    reach !== SEARCH_PAGE_REACH.REACHED ||
-    paginationOutcome.type !== SEARCH_PAGINATION_COMPLETE.type
+    paginationOutcome.reason === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason
   ) {
     return SEARCH_PAGE_END.STOPPED;
   }
-  return nextCursor === null ? SEARCH_PAGE_END.COMPLETE : SEARCH_PAGE_END.MORE;
+  if (nextCursor !== null) {
+    return SEARCH_PAGE_END.MORE;
+  }
+  return reach === SEARCH_PAGE_REACH.REACHED &&
+    paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type
+    ? SEARCH_PAGE_END.COMPLETE
+    : SEARCH_PAGE_END.STOPPED;
 };
 
 type ToolPageAnswer = {

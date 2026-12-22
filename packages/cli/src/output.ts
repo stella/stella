@@ -12,7 +12,7 @@ import {
   type SearchPageEnd,
 } from "./generated/mcp-contract.js";
 import { EXIT_CODES, type ExitCode } from "./mcp-constants.js";
-import { pageEndOf, STOPPED_NOTICE } from "./page-end.js";
+import { pageEndOf, shouldReportStop, STOPPED_NOTICE } from "./page-end.js";
 import type { CompositeView } from "./route-types.js";
 
 export type OutputFormat = "json" | "table" | "jsonl";
@@ -718,9 +718,9 @@ export type Writers = {
 const writeStop = (
   writers: Writers,
   allActive: boolean,
-  end: SearchPageEnd,
+  { end, payload }: Extract<RenderPlan, { kind: "page" | "full-read" }>,
 ): void => {
-  if (!allActive && end === SEARCH_PAGE_END.STOPPED) {
+  if (!allActive && shouldReportStop(payload, end)) {
     writers.stderr(STOPPED_NOTICE);
   }
 };
@@ -816,7 +816,7 @@ export const renderResult = ({
     } else {
       writers.stdout(`${renderSingle(flattenFullRead(plan.record), width)}\n`);
     }
-    writeStop(writers, allActive, plan.end);
+    writeStop(writers, allActive, plan);
     return;
   }
 
@@ -836,7 +836,7 @@ export const renderResult = ({
   if (!allActive && plan.nextCursor !== null) {
     writers.stderr(`more: --cursor ${plan.nextCursor}\n`);
   }
-  writeStop(writers, allActive, plan.end);
+  writeStop(writers, allActive, plan);
 };
 
 /** The terminal's column count when stdout is a TTY, else undefined (no fitting). */

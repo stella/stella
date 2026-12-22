@@ -6,8 +6,6 @@ import {
 } from "@stll/api-contract/limits";
 import {
   SEARCH_PAGE_END,
-  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
-  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   SEARCH_TOTAL_NOT_COUNTED,
   SEARCH_TOTAL_TYPE,
   type SearchTotal,
@@ -206,20 +204,17 @@ describe("what follows the page on screen", () => {
   test("is read only from the page's own answer", () => {
     expect(
       caseLawPageRest({
-        page: { end: COMPLETE, nextCursor: null, stopReason: null },
+        page: { end: COMPLETE },
         rows: "rows",
       }),
     ).toBe(PUBLIC_LAW_PAGE_REST.end);
-    expect(
-      caseLawPageRest({
-        page: { end: MORE, nextCursor: "next", stopReason: null },
-        rows: "rows",
-      }),
-    ).toBe(PUBLIC_LAW_PAGE_REST.more);
+    expect(caseLawPageRest({ page: { end: MORE }, rows: "rows" })).toBe(
+      PUBLIC_LAW_PAGE_REST.more,
+    );
     // Rows kept from the previous page while this one loads say nothing.
     expect(
       caseLawPageRest({
-        page: { end: COMPLETE, nextCursor: null, stopReason: null },
+        page: { end: COMPLETE },
         rows: "stale",
       }),
     ).toBe(PUBLIC_LAW_PAGE_REST.unknown);
@@ -228,60 +223,21 @@ describe("what follows the page on screen", () => {
     );
   });
 
-  test.each([
-    {
-      stopReason: SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason,
-      rest: PUBLIC_LAW_PAGE_REST.unknown,
-      nextPage: null,
-    },
-    {
-      stopReason: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason,
-      rest: PUBLIC_LAW_PAGE_REST.more,
-      nextPage: 2,
-    },
-  ])(
-    "an uncounted $stopReason page with a cursor offers offset page $nextPage",
-    ({ stopReason, rest, nextPage }) => {
-      const page = { end: STOPPED, nextCursor: "next", stopReason };
-      expect(caseLawSearchStopped({ page, rows: "rows" })).toBe(true);
-      const actual = caseLawPageRest({ page, rows: "rows" });
-      expect(actual).toBe(rest);
-      expect(
-        publicLawNumberedPagerModel({
-          deepestPage: 20,
-          page: 1,
-          pageSize: PAGE_SIZE,
-          rest: actual,
-          total: SEARCH_TOTAL_NOT_COUNTED,
-        }).nextPage,
-      ).toBe(nextPage);
-    },
-  );
-
   test("a page the search stopped short of placing ends nothing", () => {
     expect(
       caseLawPageRest({
-        page: { end: STOPPED, nextCursor: null, stopReason: null },
+        page: { end: STOPPED },
         rows: "rows",
       }),
     ).toBe(PUBLIC_LAW_PAGE_REST.unknown);
   });
 
   test("a search reads as stopped only from its own settled page", () => {
-    const stopped = { end: STOPPED, nextCursor: null, stopReason: null };
+    const stopped = { end: STOPPED };
     expect(caseLawSearchStopped({ page: stopped, rows: "rows" })).toBe(true);
     expect(caseLawSearchStopped({ page: stopped, rows: "stale" })).toBe(false);
     for (const end of [COMPLETE, MORE]) {
-      expect(
-        caseLawSearchStopped({
-          page: {
-            end,
-            nextCursor: end === MORE ? "next" : null,
-            stopReason: null,
-          },
-          rows: "rows",
-        }),
-      ).toBe(false);
+      expect(caseLawSearchStopped({ page: { end }, rows: "rows" })).toBe(false);
     }
   });
 
@@ -293,7 +249,7 @@ describe("what follows the page on screen", () => {
       page: 20,
       pageSize: 25,
       rest: caseLawPageRest({
-        page: { end: STOPPED, nextCursor: null, stopReason: null },
+        page: { end: STOPPED },
         rows: "rows",
       }),
       total: { type: SEARCH_TOTAL_TYPE.ESTIMATE, count: 58_150 },
