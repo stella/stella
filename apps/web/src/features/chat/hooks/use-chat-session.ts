@@ -25,7 +25,7 @@ import {
   chatSendIntent,
   type ChatThreadSendState,
 } from "@stll/api-contract/chat-send-intent";
-import type { OlderPageAuthors } from "@stll/api-contract/chat-thread-seat";
+import type { ThreadPageAuthorship } from "@stll/api-contract/chat-thread-seat";
 import type { ChatToolGrantScope } from "@stll/api-contract/chat-tool-grants";
 import { sleep } from "@stll/concurrency/sleep";
 import type { HandlerExceptionScope } from "@stll/errors";
@@ -794,9 +794,9 @@ export const useChatSession = ({
   // auto-trigger is suppressed (see ChatThreadMessages) so a still-visible
   // sentinel cannot loop the request. Cleared on a manual retry or a re-seed.
   const [loadOlderError, setLoadOlderError] = useState(false);
-  // Who wrote each older page loaded since the last seed, for a shared
-  // thread: the thread read names only its newest page.
-  const [olderAuthors, setOlderAuthors] = useState<OlderPageAuthors>([]);
+  // Who wrote each older page loaded since the last seed, oldest first: the
+  // thread read says so of its newest page alone.
+  const [olderPages, setOlderPages] = useState<ThreadPageAuthorship[]>([]);
   const [seededChat, setSeededChat] = useState(chat);
   const isLoadingOlderRef = useRef(false);
   const olderCursorRef = useRef(olderCursor);
@@ -810,7 +810,7 @@ export const useChatSession = ({
   const seededChatRef = useRef(chat);
   if (seededChat !== chat) {
     setSeededChat(chat);
-    setOlderAuthors([]);
+    setOlderPages([]);
     setOlderCursor(initialOlderCursor);
     setIsLoadingOlder(false);
     setLoadOlderError(false);
@@ -917,10 +917,11 @@ export const useChatSession = ({
       });
       showOlderChatMessages(requestedRuntime, prepend);
     }
-    if (older.authorship.type === "shared") {
-      const { authors } = older.authorship;
-      setOlderAuthors((known) => [...authors, ...known]);
-    }
+    const page = {
+      authorship: older.authorship,
+      messageIds: older.messages.map((message) => message.id),
+    };
+    setOlderPages((known) => [page, ...known]);
     olderCursorRef.current = older.olderCursor;
     setOlderCursor(older.olderCursor);
   }, [liveChat, t, threadRef, exceptionHandlerId]);
@@ -1733,23 +1734,29 @@ export const useChatSession = ({
         !requiresPerCallChatApproval(toolName) &&
         !isNonPersistentGrantChatToolName(toolName)
       ) {
-        const stored = await Result.tryPromise({
-          try: async () =>
-            await storeChatToolGrant({
-              scope,
-              threadId: conversationId,
-              toolName,
-            }),
-          catch: (cause) =>
-            cause instanceof Error
-              ? cause
-              : new Error("Could not store the approval"),
-        });
-        if (Result.isError(stored)) {
-          notifyError(stored.error);
-        }
-        await queryClient.invalidateQueries({
-          queryKey: chatKeys.toolGrants(organizationId, userId, conversationId),
+        await liveChat().holdToolApproval(id, async () => {
+          const stored = await Result.tryPromise({
+            try: async () =>
+              await storeChatToolGrant({
+                scope,
+                threadId: conversationId,
+                toolName,
+              }),
+            catch: (cause) =>
+              cause instanceof Error
+                ? cause
+                : new Error("Could not store the approval"),
+          });
+          if (Result.isError(stored)) {
+            notifyError(stored.error);
+          }
+          await queryClient.invalidateQueries({
+            queryKey: chatKeys.toolGrants(
+              organizationId,
+              userId,
+              conversationId,
+            ),
+          });
         });
       }
       // The runtime the page shows once the grant is stored: a thread read
@@ -2756,7 +2763,7 @@ export const useChatSession = ({
     error,
     messages,
     loadOlder,
-    olderAuthors,
+    olderPages,
     olderCursor,
     isLoadingOlder,
     loadOlderError,

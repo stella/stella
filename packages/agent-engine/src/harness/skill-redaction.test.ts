@@ -405,6 +405,11 @@ describe("what a turn reports about its skill folders", () => {
         name: HARNESS_TOOL_NAMES.commandExecution,
         input: { command: `bun ${FOLDER}/scripts/run.ts` },
       },
+      paths: [],
+      fields: [],
+      grants: [],
+      lasting: null,
+      toolNamedBy: "harness",
       reason: `Runs a script in ${FOLDER}`,
       options: [],
     };

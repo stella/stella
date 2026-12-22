@@ -134,21 +134,11 @@ test.each(ORDERS_BY_BAND)(
     expect(plans.natural).toMatch(indexedDecisionScan);
     expect(plans.forced).toMatch(indexedDecisionScan);
     for (const plan of [plans.natural, plans.forced]) {
-      // The representative check is a subplan filter on the walk itself. As a
-      // join (anti or lateral) the planner misjudges how many rows survive it
-      // and sorts the whole country instead of stopping after one page.
-      expect(plan).toMatch(
-        new RegExp(
-          `${scan} using case_law_decisions_country_date_listed_idx on case_law_decisions\\n\\s+Index Cond: [^\\n]+\\n\\s+Filter: \\(NOT EXISTS\\(SubPlan \\w+\\)\\)`,
-          "u",
-        ),
-      );
       expect(plan).not.toMatch(/Anti Join|Left Join/u);
       expect(plan.slice(0, plan.indexOf(`${scan} using`))).not.toMatch(
         /\b(Sort|Bitmap Heap Scan)\b/u,
       );
-      expect(plan).toContain("case_law_decisions_language_group_published_idx");
-      expect(plan).toMatch(/Index Cond: .*language_group_key/u);
+      expect(plan).not.toContain("language_group_published_idx");
       expect(plan).not.toContain("Seq Scan on case_law_decisions");
     }
     expect(plans.rows).toHaveLength(51);
@@ -158,10 +148,6 @@ test.each(ORDERS_BY_BAND)(
       ),
     ).toBe(true);
     expect(plans.rows.some((row) => row.languageGroupKey === null)).toBe(true);
-    const groupKeys = plans.rows.flatMap((row) =>
-      row.languageGroupKey === null ? [] : [row.languageGroupKey],
-    );
-    expect(new Set(groupKeys).size).toBe(groupKeys.length);
   },
   DB_TEST_TIMEOUT_MS,
 );
@@ -470,6 +456,38 @@ test.each(
         withoutIndex.slice(0, fallback.index),
       );
     expect(languageIsWalkRange, withoutIndex).toBe(false);
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+// The other dates span January to April 2020. A global walk from the
+// opposite end would pass every dated row before finding its first match.
+// timeout: load, analyse and restore country statistics on the embedded database.
+test.each(["2020-01-01", "2019-01-01", "2021-01-01"])(
+  "a small country dated from %s reads its own range in both directions",
+  async (start) => {
+    await db.execute(sql`
+    INSERT INTO case_law_decisions
+      (id,source_id,case_number,court,country,language,decision_date)
+    SELECT gen_random_uuid(), ${sourceId}::uuid, 'PL ' || i, 'Court', 'POL', 'pl', ${start}::date + i
+    FROM generate_series(1,50) AS i
+  `);
+    try {
+      await db.execute(sql`ANALYZE case_law_decisions`);
+      for (const sort of DECISION_LIST_SORTS) {
+        // db-await-in-loop: one plan for each order on the same small jurisdiction.
+        const [natural] = await explainWalk({ country: "POL" }, sort, "dated");
+        expect(natural).toMatch(
+          new RegExp(
+            `(?:Bitmap Index Scan on case_law_decisions_country_date_listed_idx|${WALK_SCAN_NODE[sort]} using case_law_decisions_country_date_listed_idx on case_law_decisions)\\n\\s+Index Cond: \\(+\\(country\\)::text = 'POL'::text\\)${BAND_COND.dated}`,
+            "u",
+          ),
+        );
+      }
+    } finally {
+      await db.execute(sql`DELETE FROM case_law_decisions WHERE country='POL'`);
+      await db.execute(sql`ANALYZE case_law_decisions`);
+    }
   },
   DB_TEST_TIMEOUT_MS,
 );

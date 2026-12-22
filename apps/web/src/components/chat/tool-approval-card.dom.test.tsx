@@ -1,10 +1,25 @@
+import {
+  type ComponentProps,
+  type ReactNode,
+  useSyncExternalStore,
+} from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { endedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
+import type { ChatLocalRunApprovalAnswer } from "@stll/api-contract/chat-local-run-approval-answers";
+import type { ChatLocalRunApprovalScope } from "@stll/api-contract/chat-local-run-approval-paths";
+import type {
+  ChatLocalRunRequest,
+  ChatLocalRunToolNamedBy,
+} from "@stll/api-contract/chat-local-run-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
+import { createShownQuestionAnswers } from "@/components/chat/chat-question-answers.test-fixtures";
+import type { ToolApprovalGrant } from "@/components/chat/chat-ui-tools-types";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 
 import type { ProposedDocxInput } from "./tool-approval-card.logic";
 
@@ -19,6 +34,8 @@ const { default: czech } = await import("@/i18n/langs/cs.json");
 const { installReadyTranslators } = await import("@/testing/i18n-catalog");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
+const { askedLocalRunCall, awaitedLocalRunApproval } =
+  await import("./local-run-request.logic");
 
 afterEach(() => {
   cleanup();
@@ -38,43 +55,94 @@ const pendingWebSearch = {
   type: "tool-call",
 } as const;
 
+const DELIVERED = async (): Promise<ChatAnswerDelivery> =>
+  await Promise.resolve("sent");
+
+type ChatApproval = ComponentProps<typeof ChatApprovalContext>["value"];
+
+/**
+ * The card's context over the page's answers: each answer the card gives is
+ * `take`n, and is on its way until its server says what became of it.
+ */
+const AnsweringChat = ({
+  answers,
+  children,
+  deliver = DELIVERED,
+  take,
+  value,
+}: {
+  answers: ReturnType<typeof createShownQuestionAnswers>;
+  children: ReactNode;
+  deliver?: () => Promise<ChatAnswerDelivery>;
+  take: (how: string, id: string) => void;
+  value?: Partial<ChatApproval>;
+}) => {
+  const answer = (how: string) => async (id: string) => {
+    take(how, id);
+    await answers.send({
+      content: how,
+      deliver,
+      questionId: id,
+      reply: "answers",
+    });
+  };
+  return (
+    <ChatApprovalContext
+      value={{
+        ...testChatApprovalContextValue,
+        questionAnswers: useSyncExternalStore(answers.subscribe, answers.read),
+        handleAllowInConversation: answer("conversation"),
+        handleAlwaysAllow: answer("always"),
+        handleApprove: answer("once"),
+        handleApproveForRun: answer("run"),
+        handleDeny: answer("deny"),
+        ...value,
+      }}
+    >
+      {children}
+    </ChatApprovalContext>
+  );
+};
+
 const renderPendingCard = (
   confirmStoredApprovalGrant: () => Promise<boolean>,
   {
     approvalIdsAwaitedAtOpen = new Set<string>(),
     blockedApprovalTools,
+    deliver,
   }: {
     approvalIdsAwaitedAtOpen?: ReadonlySet<string>;
     blockedApprovalTools?: ReadonlySet<"web_search">;
+    deliver?: () => Promise<ChatAnswerDelivery>;
   } = {},
 ) => {
   const approved: string[] = [];
   const denied: string[] = [];
+  const answers = createShownQuestionAnswers();
   const queryClient = new QueryClient();
   const view = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
-        <ChatApprovalContext
+        <AnsweringChat
+          answers={answers}
+          take={(how, id) => {
+            (how === "deny" ? denied : approved).push(id);
+          }}
           value={{
-            ...testChatApprovalContextValue,
             approvalIdsAwaitedAtOpen,
             conversationApprovedTools: new Set(["web_search"]),
             confirmStoredApprovalGrant,
-            handleApprove: (id: string) => {
-              approved.push(id);
-            },
-            handleDeny: (id: string) => {
-              denied.push(id);
-            },
             blockedApprovalTools,
           }}
+          {...(deliver === undefined ? {} : { deliver })}
         >
           <ToolApprovalCard
             isAwaitingUser
             isTurnActive={false}
             part={pendingWebSearch}
+            asked={null}
           />
-        </ChatApprovalContext>
+        </AnsweringChat>
       </IntlProvider>
     </QueryClientProvider>,
   );
@@ -216,6 +284,7 @@ test("a coding agent's web search asks with its query on the card", () => {
           <ToolApprovalCard
             isAwaitingUser
             isTurnActive
+            asked={null}
             part={{
               approval: { id: "harness-search-approval", needsApproval: true },
               arguments: JSON.stringify(input),
@@ -245,6 +314,7 @@ test("a denied approval restored as an SDK error shows only its denial status", 
           <ToolApprovalCard
             isAwaitingUser={false}
             isTurnActive={false}
+            asked={null}
             part={{
               approval: {
                 approved: false,
@@ -287,6 +357,7 @@ test("an approved call its turn ended before it started shows as stopped, as its
           <ToolApprovalCard
             isAwaitingUser={false}
             isTurnActive={false}
+            asked={null}
             part={{
               approval: {
                 approved: true,
@@ -328,6 +399,7 @@ const renderDocxEditApproval = (
           <ToolApprovalCard
             isAwaitingUser
             isTurnActive={false}
+            asked={null}
             part={{
               approval: { id: "pending-docx-edit", needsApproval: true },
               arguments: JSON.stringify(input),
@@ -395,6 +467,7 @@ test("a document edit approval says what changes, never a block id", () => {
           <ToolApprovalCard
             isAwaitingUser
             isTurnActive={false}
+            asked={null}
             part={{
               approval: { id: "pending-docx-edit", needsApproval: true },
               arguments: JSON.stringify(input),
@@ -431,6 +504,7 @@ test("a coding agent's step names what it acts on before it is allowed", () => {
           <ToolApprovalCard
             isAwaitingUser
             isTurnActive
+            asked={null}
             part={{
               approval: { id: "native-approval", needsApproval: true },
               arguments: JSON.stringify(input),
@@ -448,4 +522,582 @@ test("a coding agent's step names what it acts on before it is allowed", () => {
 
   expect(view.getByText("../shared/client-notes.md")).toBeDefined();
   queryClient.clear();
+});
+
+test("every kind of tool's card lists all the files its action touches, the first of them at once", async () => {
+  const long = `/elsewhere/${"deep/".repeat(60)}a.md`;
+  const paths = [
+    long,
+    "docs/a.md",
+    "archive/a.md",
+    ...Array.from({ length: 57 }, (_, index) => `files/${String(index)}.md`),
+  ];
+  const scope = {
+    type: "known" as const,
+    paths,
+    command: null,
+    fields: [],
+    grants: [],
+    lasting: null,
+  };
+  for (const { input, name } of [
+    { name: "harness_native_tool", input: {} },
+    {
+      name: "file_change",
+      input: { changes: [{ path: "docs/a.md", kind: "update" }] },
+    },
+    { name: "mcp__files__change", input: { paths: ["docs/a.md"] } },
+    { name: "web_search", input: { query: "court fees" } },
+    { name: "request_permissions", input: { network: { enabled: true } } },
+  ] as const) {
+    const step = { ...pendingWebSearch, id: "paths-call" };
+    const request: ChatLocalRunRequest = {
+      requestId: "00000000-0000-7000-8000-0000000000a1",
+      toolCallId: "paths-call",
+      status: "pending",
+      ask: {
+        kind: "approval",
+        message: "Changes files",
+        reason: null,
+        toolName: name,
+        toolNamedBy: "harness",
+        input,
+        scope,
+        approvalKind: null,
+        decisions: ["approve", "deny"],
+      },
+    };
+    const part = awaitedLocalRunApproval(step, request, true);
+    if (part === null) {
+      throw new Error(`${name} asks nothing`);
+    }
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { enabled: false } },
+    });
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <ChatApprovalContext value={testChatApprovalContextValue}>
+            <ToolApprovalCard
+              isAwaitingUser
+              isTurnActive
+              asked={askedLocalRunCall(step, request).asked}
+              part={part}
+            />
+          </ChatApprovalContext>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+    const listed = () =>
+      view
+        .getByRole("list", { name: "Files and folders" })
+        .textContent.split(".md")
+        .slice(0, -1)
+        .map((path) => `${path}.md`);
+    expect(listed()).toEqual(paths.slice(0, 10));
+    await act(async () => {
+      view.getByRole("button", { name: "and 50 more files" }).click();
+      await Promise.resolve();
+    });
+    expect(listed()).toEqual(paths);
+    cleanup();
+    queryClient.clear();
+  }
+});
+
+type RunAsk = {
+  requestId?: string;
+  scope?: ChatLocalRunApprovalScope;
+  command?: string;
+  tool?: { name: string; input: unknown };
+  decisions?: ChatLocalRunApprovalAnswer[];
+  toolNamedBy?: ChatLocalRunToolNamedBy;
+  /** The tools the member always allows. */
+  allowed?: ToolApprovalGrant[];
+  /** The harness's own reason. */
+  reason?: string;
+  deliver?: () => Promise<ChatAnswerDelivery>;
+};
+
+/** The card of a step a run asks about, its next request, and its answers. */
+const renderRunAsk = (first: RunAsk) => {
+  const answered: string[] = [];
+  const answers = createShownQuestionAnswers();
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { enabled: false } },
+  });
+  const card = ({
+    requestId = "00000000-0000-7000-8000-0000000000a2",
+    scope = {
+      type: "known",
+      paths: [],
+      command: null,
+      fields: [],
+      grants: [],
+      lasting: null,
+    },
+    command = "ls",
+    tool = { name: "command_execution", input: { command } },
+    decisions = ["approve", "approve_for_session", "deny"],
+    toolNamedBy = "harness",
+    allowed = [],
+    reason = null,
+  }: Omit<RunAsk, "reason"> & { reason?: string | null }) => {
+    const step = { ...pendingWebSearch, id: "scope-call" };
+    const request: ChatLocalRunRequest = {
+      requestId,
+      toolCallId: "scope-call",
+      status: "pending",
+      ask: {
+        kind: "approval",
+        message: command,
+        reason,
+        toolName: tool.name,
+        toolNamedBy,
+        input: tool.input,
+        scope,
+        approvalKind: "command",
+        decisions,
+      },
+    };
+    const part = awaitedLocalRunApproval(step, request, true);
+    if (part === null) {
+      throw new Error("The run asks nothing");
+    }
+    return (
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={messages} timeZone="UTC">
+          <AnsweringChat
+            answers={answers}
+            take={(how, id) => {
+              answered.push(`${how} ${id}`);
+            }}
+            value={{
+              alwaysApprovedTools: new Set(allowed),
+              confirmStoredApprovalGrant: async () =>
+                await Promise.resolve(true),
+            }}
+            {...(first.deliver === undefined ? {} : { deliver: first.deliver })}
+          >
+            <ToolApprovalCard
+              asked={askedLocalRunCall(step, request).asked}
+              isAwaitingUser
+              isTurnActive
+              part={part}
+            />
+          </AnsweringChat>
+        </IntlProvider>
+      </QueryClientProvider>
+    );
+  };
+  const view = render(card(first));
+  return {
+    answered,
+    askAgain: (next: RunAsk) => {
+      view.rerender(card(next));
+    },
+    view,
+  };
+};
+const renderScope = (
+  scope: ChatLocalRunApprovalScope,
+  command: string,
+  tool?: RunAsk["tool"],
+) =>
+  renderRunAsk({ scope, command, ...(tool === undefined ? {} : { tool }) })
+    .view;
+
+const ANSWER_NAMES = {
+  approve: messages.chat.approval.allowOnce,
+  approve_for_session: messages.chat.approval.allowInConversation,
+  deny: messages.chat.approval.deny,
+} as const satisfies Record<ChatLocalRunApprovalAnswer, string>;
+
+test("a run's card offers the answers the run takes, and always a denial", async () => {
+  const command = { name: "command_execution", input: { command: "ls" } };
+  const once = { name: "suggest_changes", input: {} };
+  for (const { tool, decisions, offered } of [
+    {
+      tool: command,
+      decisions: ["approve", "approve_for_session", "deny"],
+      offered: ["approve", "approve_for_session", "deny"],
+    },
+    {
+      tool: command,
+      decisions: ["approve_for_session"],
+      offered: ["approve_for_session", "deny"],
+    },
+    { tool: command, decisions: [], offered: ["deny"] },
+    {
+      tool: once,
+      decisions: ["approve", "approve_for_session"],
+      offered: ["approve", "deny"],
+    },
+  ] as const) {
+    const { answered, view } = renderRunAsk({
+      tool,
+      decisions: [...decisions],
+    });
+    expect(
+      view
+        .getAllByRole("button")
+        .map(({ textContent }) => textContent)
+        .filter((name) => Object.values(ANSWER_NAMES).includes(name)),
+    ).toEqual(offered.map((answer) => ANSWER_NAMES[answer]));
+    await act(async () => {
+      view.getByRole("button", { name: ANSWER_NAMES[offered[0]] }).click();
+      await Promise.resolve();
+    });
+    const sent = { approve: "once", approve_for_session: "run", deny: "deny" };
+    expect(answered).toEqual([
+      `${sent[offered[0]]} 00000000-0000-7000-8000-0000000000a2`,
+    ]);
+    cleanup();
+  }
+});
+
+test("a run's card stores an approval of a tool its harness names", async () => {
+  const tool = { name: "web_search", input: { query: "court fees" } };
+  const { answered, view } = renderRunAsk({ requestId: "first", tool });
+  await act(async () => {
+    view
+      .getByRole("button", { name: messages.chat.approval.alwaysAllow })
+      .click();
+    await Promise.resolve();
+  });
+  expect(answered).toEqual(["always first"]);
+});
+
+test("a tool only the agent names is neither stored nor answered by what is", async () => {
+  const tool = { name: "web_search", input: { query: "court fees" } };
+  for (const { toolNamedBy, answers } of [
+    { toolNamedBy: "harness", answers: ["once first"] },
+    { toolNamedBy: "agent", answers: [] },
+  ] as const) {
+    const { answered, view } = renderRunAsk({
+      requestId: "first",
+      tool,
+      toolNamedBy,
+      allowed: ["web_search"],
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(answered).toEqual([...answers]);
+    if (toolNamedBy === "agent") {
+      expect(
+        view.queryByRole("button", {
+          name: messages.chat.approval.alwaysAllow,
+        }),
+      ).toBeNull();
+      expect(
+        view.getByRole("button", { name: ANSWER_NAMES.approve }),
+      ).toBeTruthy();
+    }
+    cleanup();
+  }
+});
+
+test("says that the agent decides what it remembers, under its own name for it", () => {
+  const scope = {
+    type: "known" as const,
+    paths: [],
+    command: "ls",
+    fields: [],
+    grants: [],
+    lasting: { option: "Always, in every folder" },
+  };
+  const { approvalAgentRemembers } = messages.chat.localRun;
+  const lasting = renderRunAsk({ scope }).view;
+  expect(lasting.getByText(approvalAgentRemembers)).toBeTruthy();
+  expect(lasting.getByText("Always, in every folder")).toBeTruthy();
+  cleanup();
+  const once = renderRunAsk({ scope, decisions: ["approve"] }).view;
+  expect(once.queryByText(approvalAgentRemembers)).toBeNull();
+});
+
+test("an answer that did not go out leaves the card asking", async () => {
+  const deliveries: ChatAnswerDelivery[] = ["not_sent", "sent"];
+  const { answered, view } = renderRunAsk({
+    requestId: "first",
+    deliver: async () => await Promise.resolve(deliveries.shift() ?? "sent"),
+  });
+  const allow = async () => {
+    await act(async () => {
+      view.getByRole("button", { name: ANSWER_NAMES.approve }).click();
+      await Promise.resolve();
+    });
+  };
+  await allow();
+  await waitFor(() => {
+    expect(
+      view.getByRole("button", { name: ANSWER_NAMES.approve }),
+    ).toBeDefined();
+  });
+  await allow();
+  expect(answered).toEqual(["once first", "once first"]);
+  expect(view.queryByRole("button", { name: ANSWER_NAMES.approve })).toBeNull();
+});
+
+test("a card whose own answer did not go out asks, and answers itself no more", async () => {
+  const { approved, queryClient, view } = renderPendingCard(
+    async () => await Promise.resolve(true),
+    { deliver: async () => await Promise.resolve("not_sent") },
+  );
+  await waitFor(() => {
+    expect(approved).toEqual(["pending-approval"]);
+    expect(
+      view.getByRole("button", { name: ANSWER_NAMES.approve }),
+    ).toBeDefined();
+  });
+  expect(approved).toEqual(["pending-approval"]);
+  queryClient.clear();
+});
+
+test("a blocked card whose denial did not go out offers a denial only", async () => {
+  const { denied, queryClient, view } = renderPendingCard(
+    async () => await Promise.resolve(true),
+    {
+      blockedApprovalTools: new Set(["web_search"]),
+      deliver: async () => await Promise.resolve("not_sent"),
+    },
+  );
+  await waitFor(() => {
+    expect(view.getByRole("button", { name: ANSWER_NAMES.deny })).toBeDefined();
+  });
+  expect(view.queryByRole("button", { name: ANSWER_NAMES.approve })).toBeNull();
+  expect(denied).toEqual(["pending-approval"]);
+  queryClient.clear();
+});
+
+test("the question of a connected tool names the tool and its connector", () => {
+  const { view } = renderRunAsk({
+    tool: { name: "mcp__files__delete_file", input: { path: "a.md" } },
+  });
+  expect(
+    view.getByText(
+      messages.chat.approval.externalMcpToolQuestion
+        .replace("{tool}", "delete_file")
+        .replace("{provider}", "Files"),
+    ),
+  ).toBeDefined();
+});
+
+test("a run's card says why its harness asks", () => {
+  const { view } = renderRunAsk({ reason: "It writes outside the folder" });
+  expect(view.getByText("It writes outside the folder")).toBeDefined();
+});
+
+test("a call that asks again can be answered again", async () => {
+  const { answered, askAgain, view } = renderRunAsk({ requestId: "first" });
+  const allow = async () => {
+    await act(async () => {
+      view.getByRole("button", { name: ANSWER_NAMES.approve }).click();
+      await Promise.resolve();
+    });
+  };
+  await allow();
+  expect(view.queryByRole("button", { name: ANSWER_NAMES.approve })).toBeNull();
+  askAgain({ requestId: "second" });
+  await allow();
+  expect(answered).toEqual(["once first", "once second"]);
+});
+
+test("a shortened command says so and opens whole", async () => {
+  const command = "cat > a.md <<'EOF'\nfirst  line\nEOF\nrm b.md";
+  const view = renderScope(
+    {
+      type: "known",
+      paths: [],
+      command,
+      fields: [],
+      grants: [],
+      lasting: null,
+    },
+    command,
+  );
+  expect(
+    view.getByText("Only the start of the command is shown."),
+  ).toBeDefined();
+  expect(view.queryByLabelText("Full command")).toBeNull();
+  await act(async () => {
+    view.getByRole("button", { name: "Show full command" }).click();
+    await Promise.resolve();
+  });
+  expect(view.getByLabelText("Full command").textContent).toBe(command);
+});
+
+test("a short command keeps its spaces, its hidden characters spelled out", () => {
+  const command = "rm  'a  b\\u{a0}.md'";
+  const view = renderScope(
+    {
+      type: "known",
+      paths: [],
+      command,
+      fields: [],
+      grants: [],
+      lasting: null,
+    },
+    "rm  'a  b\u00A0.md'",
+  );
+  const line = view.getByText(
+    (_, element) => element?.textContent === command,
+    {
+      selector: "p",
+    },
+  );
+  expect(line.className).toContain("whitespace-pre-wrap");
+});
+
+test("a change says what it does to each file and opens its contents", async () => {
+  const view = renderScope(
+    {
+      type: "known",
+      paths: ["old.md", "long.md"],
+      command: null,
+      fields: [
+        {
+          type: "change",
+          kind: "delete",
+          path: "old.md",
+          movedTo: null,
+          content: "",
+          hiddenLines: 0,
+        },
+        {
+          type: "change",
+          kind: "add",
+          path: "long.md",
+          movedTo: null,
+          content: "+first line",
+          hiddenLines: 12,
+        },
+      ],
+      grants: [],
+      lasting: null,
+    },
+    "ls",
+    { name: "file_change", input: { changes: [] } },
+  );
+  expect(view.getAllByText("old.md")).toHaveLength(1);
+  expect(view.getByText(messages.common.deleteFile)).toBeTruthy();
+  expect(view.getByText(messages.chat.localRun.approvalChangeAdd)).toBeTruthy();
+  expect(view.getByText("12 lines are not shown.")).toBeTruthy();
+  expect(view.queryByText("+first line")).toBeNull();
+  await act(async () => {
+    view
+      .getByRole("button", { name: messages.chat.localRun.approvalContentShow })
+      .click();
+    await Promise.resolve();
+  });
+  expect(view.getByText("+first line")).toBeTruthy();
+});
+
+test("a tool with no display of its own shows what it was given", () => {
+  const view = renderScope(
+    {
+      type: "known",
+      paths: [],
+      command: null,
+      fields: [
+        {
+          type: "value",
+          name: "host",
+          value: "files.example.com",
+          hiddenLines: 0,
+        },
+      ],
+      grants: [],
+      lasting: null,
+    },
+    "",
+    { name: "harness_native_tool", input: { tool: "SandboxNetworkAccess" } },
+  );
+  expect(view.getByText("Host")).toBeDefined();
+  expect(view.getByText("files.example.com")).toBeDefined();
+});
+
+test("a stella tool a run asks about shows every argument whole", () => {
+  const text = `${"long ".repeat(80)}end`;
+  const view = renderScope(
+    {
+      type: "known",
+      paths: [],
+      command: null,
+      fields: [],
+      grants: [],
+      lasting: null,
+    },
+    "",
+    { name: "add_comment", input: { text } },
+  );
+  expect(
+    view.getByText((_, element) => element?.textContent === text, {
+      selector: "span",
+    }),
+  ).toBeDefined();
+});
+
+test("a run's call shows its arguments whatever their shape", () => {
+  const view = renderRunAsk({
+    tool: { name: "suggest_changes", input: { operations: "all of them" } },
+  }).view;
+  expect(view.getByText("all of them")).toBeDefined();
+});
+
+test("a command shown whole offers nothing more", () => {
+  const view = renderScope(
+    {
+      type: "known",
+      paths: [],
+      command: "ls",
+      fields: [],
+      grants: [],
+      lasting: null,
+    },
+    "ls",
+  );
+  expect(view.queryByRole("button", { name: "Show full command" })).toBeNull();
+});
+
+test("what an answer allows beyond the action is listed under that answer", () => {
+  const view = renderScope(
+    {
+      type: "known",
+      paths: ["a  b.md"],
+      command: "ls",
+      fields: [],
+      grants: [
+        { type: "folder", by: "approve", name: "/elsewhere" },
+        { type: "rule", by: "approve_for_session", name: "Bash(git push:*)" },
+        { type: "tool", by: "approve_for_session", name: "WebSearch" },
+      ],
+      lasting: null,
+    },
+    "ls",
+  );
+  expect(
+    view.getByRole("list", { name: "Allowing this also allows:" }).textContent,
+  ).toBe("Everything in the folder/elsewhere");
+  expect(
+    view.getByRole("list", {
+      name: "Allowing this in the conversation also allows, without asking again:",
+    }).textContent,
+  ).toBe(
+    "Every action matching the ruleBash(git push:*)Every use of the toolWebSearch",
+  );
+  const [path] = view
+    .getByRole("list", { name: "Files and folders" })
+    .querySelectorAll("li");
+  expect(path?.textContent).toBe("a  b.md");
+  expect(path?.className).toContain("whitespace-pre-wrap");
+});
+
+test("an approval that does not say what it touches states that", () => {
+  const view = renderScope({ type: "unknown" }, "ls");
+  expect(
+    view.getByText(
+      "It is not known which files this touches or what else it allows.",
+    ),
+  ).toBeDefined();
 });

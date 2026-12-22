@@ -300,6 +300,11 @@ describe("local harness chunks", () => {
           requestId: "approval-1",
           kind: "command",
           toolCall: deleteCall,
+          paths: [],
+          fields: [],
+          grants: [],
+          lasting: null,
+          toolNamedBy: "harness",
           reason: "Deletes a file",
           options: [
             { id: "accept", decision: "approve" },
@@ -375,6 +380,11 @@ describe("local harness chunks", () => {
           requestId: "approval-1",
           kind: "command",
           toolCall: write,
+          paths: [],
+          fields: [],
+          grants: [],
+          lasting: null,
+          toolNamedBy: "harness",
           reason: null,
           options: [{ id: "accept", decision: "approve" }],
         },
@@ -722,9 +732,56 @@ describe("approval messages", () => {
     requestId: "request-1",
     kind: "command",
     toolCall: { id: "call-1", name: "command_execution", input: {} },
+    paths: [],
+    fields: [],
+    grants: [],
+    lasting: null,
+    toolNamedBy: "harness",
     reason: "Lists the folder",
     options: [],
     ...overrides,
+  });
+
+  test("a request spells out what does not draw in every text it carries", async () => {
+    const hidden = "a\u202Eb";
+    const chunks = await localChunks([
+      {
+        type: "approval.requested",
+        request: request({
+          kind: "tool",
+          toolCall: {
+            id: "call-1",
+            name: `mcp__files__${hidden}`,
+            input: { [hidden]: [hidden, { to: hidden }] },
+          },
+          paths: [{ type: "unplaced", path: hidden }],
+          fields: [
+            { type: "value", name: hidden, value: hidden, shows: "whole" },
+            {
+              type: "change",
+              kind: "add",
+              path: { type: "unplaced", path: hidden },
+              movedTo: null,
+              content: hidden,
+            },
+          ],
+          grants: [{ type: "rule", by: "approve_for_session", name: hidden }],
+          lasting: null,
+          toolNamedBy: "harness",
+          reason: hidden,
+        }),
+      },
+    ]);
+    const asked = JSON.stringify(
+      chunks.flatMap((chunk) =>
+        chunk.type === EventType.RUN_FINISHED &&
+        chunk.outcome?.type === "interrupt"
+          ? chunk.outcome.interrupts
+          : [],
+      ),
+    );
+    expect(asked).toContain(JSON.stringify(String.raw`a\u{202e}b`));
+    expect(asked).not.toContain("\u202E");
   });
 
   test("a command approval names the command, not the harness's summary", () => {
@@ -813,6 +870,11 @@ describe("chunk stream invariants", () => {
         requestId: `approval-${call.id}`,
         kind: "command" as const,
         toolCall: call,
+        paths: [],
+        fields: [],
+        grants: [],
+        lasting: null,
+        toolNamedBy: "harness" as const,
         reason: null,
         options: [{ id: "accept", decision: "approve" as const }],
       },
@@ -1202,6 +1264,11 @@ describe("a request the run asks the member", () => {
       requestId: "request-1",
       kind: "command",
       toolCall: stepCall,
+      paths: [],
+      fields: [],
+      grants: [],
+      lasting: null,
+      toolNamedBy: "harness",
       reason: null,
       options: [
         { id: "accept", decision: "approve" },

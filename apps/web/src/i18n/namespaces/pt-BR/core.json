@@ -160,6 +160,7 @@
     "delete": "Excluir",
     "deleteCategory": "Excluir categoria",
     "deleteConfirmDescription": "Tem certeza de que deseja excluir \"{name}\"? Esta ação não pode ser desfeita.",
+    "deleteFile": "Excluir arquivo",
     "deletedCount": "{count, plural, one {# item excluído} many {# itens excluídos} other {# itens excluídos}}",
     "deleting": "Excluindo…",
     "description": "Descrição",

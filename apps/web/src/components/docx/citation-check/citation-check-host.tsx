@@ -24,6 +24,7 @@ import type {
 import { CitationCheckCard } from "@/features/case-law/citation-check/citation-check-card";
 import { citationCheckCatalog } from "@/features/case-law/citation-check/citation-check-catalog";
 import { decisionReferencesIn } from "@/features/case-law/citation-check/decision-reference.logic";
+import { useCheckCitationsWhileWriting } from "@/features/case-law/citation-check/use-check-citations-while-writing";
 import { useCitationCheck } from "@/features/case-law/citation-check/use-citation-check";
 import { detached } from "@/lib/detached";
 
@@ -51,12 +52,16 @@ const CitationCheckHostContents = ({
   // highlighted is read from here rather than from the view.
   const lastSelectionRef = useRef<TextSelection | null>(null);
   const citationCheck = useCitationCheck();
+  const whileWriting = useCheckCitationsWhileWriting();
   // The check also runs unasked, on whatever paragraph the caret settles in,
   // in read-only documents too: reading a colleague's draft is when a
   // citation most wants checking, and the check only reads.
+  // The writer can switch it off; asking for a check works either way.
   const automaticCheck = useAutomaticCitationCheck({
     editorRef,
+    enabled: whileWriting.confirmedOn,
     checkParagraph: citationCheck.runSettledParagraph,
+    stopRunning: citationCheck.stopAutomatic,
   });
 
   const runSelectedCheck = useLatestCallback(
@@ -144,6 +149,7 @@ const CitationCheckHostContents = ({
         editorRef.current?.scrollToBlock(blockId);
       }}
       state={citationCheck.state}
+      whileWriting={whileWriting}
     />
   );
 };

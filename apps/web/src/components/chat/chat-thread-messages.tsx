@@ -207,6 +207,7 @@ import { LocalRunQuestionCard } from "@/components/chat/local-run-question-card"
 import { localRunQuestionCallId } from "@/components/chat/local-run-question.logic";
 import { LocalRunRequestNotice } from "@/components/chat/local-run-request-notice";
 import {
+  askedLocalRunCall,
   awaitedLocalRunApproval,
   localRunRequestOfCall,
 } from "@/components/chat/local-run-request.logic";
@@ -565,7 +566,7 @@ const placeLiveTurnStatus = ({
 };
 
 /** A page that names no one: the thread is shared with nobody. */
-const PRIVATE_AUTHORSHIP: ChatThreadAuthorship = { type: "private" };
+const OWNER_AUTHORSHIP: ChatThreadAuthorship = { type: "owner" };
 
 type ChatMessageNodeProps = {
   turnConsult: ChatActivityPartProps["part"] | undefined;
@@ -879,7 +880,7 @@ export const ChatThreadMessages = ({
   onOpenCreatedDocument,
   onOpenPlaybook,
   readOnly = false,
-  authorship = PRIVATE_AUTHORSHIP,
+  authorship = OWNER_AUTHORSHIP,
   viewer,
   showToolCallDetails,
   showToolCalls,
@@ -901,7 +902,7 @@ export const ChatThreadMessages = ({
   // A reader of a shared chat answers and approves nothing: no card waits on
   // them, so each shows its settled face.
   const authorOf = viewerMessageAuthors(authorship, viewer);
-  const turnActionFor = turnActionsBy({ authorOf, authorship, viewer });
+  const turnActionFor = turnActionsBy({ authorOf, viewer });
   const rewrites = transcriptRewrites({
     authorOf,
     authorship,
@@ -2434,15 +2435,15 @@ type ChatThreadMessagesProps = {
    */
   readOnly?: boolean | undefined;
   /**
-   * Who wrote each message of a shared thread, from the page's read: a
-   * member's message names its sender and an answer whom it answered. A
-   * private thread names no one and renders as it always has.
+   * Who wrote each loaded message, from the pages' reads: a member's message
+   * names its sender and an answer whom it answered. A thread its owner
+   * alone wrote names no one and renders as it always has.
    */
   authorship?: ChatThreadAuthorship | undefined;
   /**
-   * Who looks at a shared chat, for what is theirs in it: the prompts of an
-   * answer they asked for, and the queued messages they may change. Omitted
-   * where the chat is the member's alone.
+   * Who looks at a chat others read or wrote in, for what is theirs in it:
+   * the prompts of an answer they asked for, and the queued messages they may
+   * change. Omitted where the chat is the member's alone.
    */
   viewer?: ChatThreadViewer | undefined;
   /** Editing the user's sent messages; omitted, no message offers it. */
@@ -2487,18 +2488,16 @@ type TurnActionsFor = (message: {
 const turnActionsBy =
   ({
     authorOf,
-    authorship,
     viewer,
   }: {
     authorOf: (message: {
       id: string;
       role: string;
     }) => ChatThreadPerson | null;
-    authorship: ChatThreadAuthorship;
     viewer: ChatThreadViewer | undefined;
   }): TurnActionsFor =>
   (message) =>
-    turnActionOf({ author: authorOf(message), authorship, viewer });
+    turnActionOf({ author: authorOf(message), viewer });
 
 /**
  * A turn's per-turn actions (continue, an answer's edit and revision
@@ -2509,17 +2508,14 @@ const turnActionsBy =
 const turnActionOf =
   ({
     author,
-    authorship,
     viewer,
   }: {
     author: ChatThreadPerson | null;
-    authorship: ChatThreadAuthorship;
     viewer: ChatThreadViewer | undefined;
   }) =>
   <T,>(action: T): T | undefined =>
     viewer === undefined ||
     viewerActsOnTurn({
-      authorship,
       authorOf: author,
       viewerUserId: viewer.userId,
     })
@@ -3551,14 +3547,21 @@ const renderToolCallPart = (
     stepRefTargets: ReturnType<typeof stepFindsContext>["stepRefTargets"];
   },
 ): ReactElement => {
-  const approvalCard = (asked: ApprovalToolPart, awaiting: boolean) => (
+  // A reader of a shared chat answers no step a run on someone else's
+  // computer asks about.
+  const request = readOnly
+    ? null
+    : localRunRequestOfCall(message.metadata, part.id);
+  const { part: askedPart, asked } = askedLocalRunCall(part, request);
+  const approvalCard = (shown: ApprovalToolPart, awaiting: boolean) => (
     <ToolApprovalCard
       action={action}
       activeFileName={activeFileName}
       isAwaitingUser={awaiting}
       isTurnActive={isTurnActive}
       key={part.id}
-      part={asked}
+      asked={asked}
+      part={shown}
     />
   );
   const toolCallCard = (
@@ -3575,11 +3578,6 @@ const renderToolCallPart = (
       threadId={threadRef?.threadId}
     />
   );
-  // A reader of a shared chat answers no step a run on someone else's
-  // computer asks about.
-  const request = readOnly
-    ? null
-    : localRunRequestOfCall(message.metadata, part.id);
   const awaited = awaitedLocalRunApproval(part, request, isGenerating);
   if (awaited !== null) {
     return approvalCard(awaited, true);
@@ -3594,8 +3592,8 @@ const renderToolCallPart = (
       />
     );
   }
-  if (isApprovalPart(part)) {
-    return approvalCard(part, isAwaitingUser);
+  if (isApprovalPart(askedPart)) {
+    return approvalCard(askedPart, isAwaitingUser);
   }
   if (isPendingApprovalPart(part)) {
     return <PendingToolApprovalCard key={part.id} part={part} />;

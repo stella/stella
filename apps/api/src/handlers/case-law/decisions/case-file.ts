@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, or, sql } from "drizzle-orm";
+import { and, eq, getColumns, gt, inArray, or, sql } from "drizzle-orm";
 
 import { decisionDocketGrammarForJurisdiction } from "@stll/api-contract/decision-docket-grammar";
 import { readDecisionDocketReference } from "@stll/api-contract/decision-docket-reference";
@@ -12,6 +12,10 @@ import {
 } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import type { DecisionIdentityLocator } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import {
+  decisionWorkIdArraySql,
+  workGroupKeySql,
+} from "@/api/lib/case-law/decision-work";
 import { readPublicDecisionLanguageAlternatesInTx } from "@/api/lib/case-law/language-alternates";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution-sql";
 import { LIMITS } from "@/api/lib/limits";
@@ -27,6 +31,7 @@ import type {
 
 type CaseFileSubject = Pick<
   typeof publishedCaseLawDecisions.$inferSelect,
+  | "id"
   | "caseNumber"
   | "caseNumberType"
   | "country"
@@ -97,10 +102,7 @@ const caseFileCourtCondition = ({ tx, decision }: ListCaseFileOptions) => {
         eq(publishedCaseLawDecisions.sourceId, decision.sourceId),
         redistributableCaseLawSourceFor(caseLawSources.descriptor),
         eq(publishedCaseLawDecisions.country, decision.country),
-        eq(
-          publishedCaseLawDecisions.languageGroupKey,
-          decision.languageGroupKey,
-        ),
+        sql`${publishedCaseLawDecisions.id} = ANY(${decisionWorkIdArraySql(sql`${decision.id}`)})`,
       ),
     );
   // sql-perf-allow: bounded by indexed namedPublishedDecisionsCondition membership for this one docket
@@ -110,7 +112,7 @@ const caseFileCourtCondition = ({ tx, decision }: ListCaseFileOptions) => {
   );
 };
 
-/** One document per language group, inside the subject's court. */
+/** One document per judgment, inside the subject's court. */
 export const listCaseFileDocuments = async ({
   tx,
   decision,
@@ -153,11 +155,9 @@ export const listCaseFileDocuments = async ({
     country: decision.country,
     locator,
   });
-  const documentKey = sql<string>`CASE
-    WHEN ${publishedCaseLawDecisions.languageGroupKey} IS NULL THEN 'document:' || ${publishedCaseLawDecisions.id}::text
-    ELSE 'language:' || ${publishedCaseLawDecisions.languageGroupKey}
-  END`;
-  const versions = tx
+  // Check the whole public group only for peers in this docket. The
+  // window keeps the resulting key in one projection for both rankings.
+  const file = tx
     .select({
       id: publishedCaseLawDecisions.id,
       caseNumber: publishedCaseLawDecisions.caseNumber,
@@ -169,14 +169,11 @@ export const listCaseFileDocuments = async ({
       language: publishedCaseLawDecisions.language,
       languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
       slug: publishedCaseLawDecisions.slug,
-      documentKey:
-        sql<string>`min(${publishedCaseLawDecisions.id}::text) over (partition by ${documentKey})`.as(
-          "document_key",
-        ),
-      versionRank:
-        sql<number>`row_number() over (partition by ${documentKey} order by (${publishedCaseLawDecisions.language} = ${decision.language}) desc, ${publishedCaseLawDecisions.language}, ${publishedCaseLawDecisions.id})`.as(
-          "version_rank",
-        ),
+      workKey: sql<string | null>`CASE
+        WHEN ${publishedCaseLawDecisions.languageGroupKey} IS NOT NULL
+         AND nth_value(${publishedCaseLawDecisions.id}, 2) OVER (PARTITION BY ${publishedCaseLawDecisions.languageGroupKey}) IS NOT NULL
+        THEN ${workGroupKeySql(publishedCaseLawDecisions)}
+      END`.as("work_key"),
     })
     .from(publishedCaseLawDecisions)
     .innerJoin(
@@ -196,6 +193,22 @@ export const listCaseFileDocuments = async ({
         redistributableCaseLawSourceFor(caseLawSources.descriptor),
       ),
     )
+    .as("file_members");
+  const { workKey, ...columns } = getColumns(file);
+  const documentKey = sql`coalesce('language:' || ${workKey}, 'document:' || ${file.id}::text)`;
+  const versions = tx
+    .select({
+      ...columns,
+      documentKey:
+        sql<string>`min(${file.id}::text) over (partition by ${documentKey})`.as(
+          "document_key",
+        ),
+      versionRank:
+        sql<number>`row_number() over (partition by ${documentKey} order by (${file.language} = ${decision.language}) desc, ${file.language}, ${file.id})`.as(
+          "version_rank",
+        ),
+    })
+    .from(file)
     .as("case_file_versions");
   const rows = await tx
     .select()

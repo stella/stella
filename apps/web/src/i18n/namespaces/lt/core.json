@@ -160,6 +160,7 @@
     "delete": "Ištrinti",
     "deleteCategory": "Ištrinti kategoriją",
     "deleteConfirmDescription": "Ar tikrai norite ištrinti \"{name}\"? Šio veiksmo negalima atšaukti.",
+    "deleteFile": "Ištrinti failą",
     "deletedCount": "{count, plural, one {# elementas ištrintas} few {# elementai ištrinti} other {# elementų ištrinta} many {# elementų ištrinta}}",
     "deleting": "Naikinama…",
     "description": "Aprašymas",

@@ -12,7 +12,11 @@
 import { useRef } from "react";
 import type { RefObject } from "react";
 
-import { useDebouncedCallback } from "@stll/ui/effects";
+import {
+  useDebouncedCallback,
+  useExternalSyncEffect,
+  useLatestCallback,
+} from "@stll/ui/effects";
 
 import type { DocxEditorRef } from "@/components/docx/app-docx-editor";
 import { detached } from "@/lib/detached";
@@ -46,11 +50,15 @@ export const blocksTouching = (
 };
 
 type AutomaticCitationCheckOptions = {
+  /** Whether the writer is known to want paragraphs checked unasked. */
+  enabled: boolean;
   editorRef: RefObject<DocxEditorRef | null>;
   checkParagraph: (request: {
     paragraphText: string;
     blockId: string | null;
   }) => Promise<void>;
+  /** Ends the checks already sent. */
+  stopRunning: () => void;
 };
 
 type AutomaticCitationCheck = {
@@ -75,6 +83,8 @@ type AutomaticCitationCheck = {
 export const useAutomaticCitationCheck = ({
   checkParagraph,
   editorRef,
+  enabled,
+  stopRunning,
 }: AutomaticCitationCheckOptions): AutomaticCitationCheck => {
   const caretRef = useRef<number | null>(null);
   const yieldedRef = useRef<readonly DocumentBlock[]>([]);
@@ -102,6 +112,13 @@ export const useAutomaticCitationCheck = ({
       "docx.citation-check-automatic",
     );
   }, SETTLE_MS);
+  const stop = useLatestCallback(() => {
+    checkSettledParagraph.cancel();
+    stopRunning();
+  });
+  // Switching off, or closing the editor, reaches the check already under way:
+  // the timer and the requests outlive the render that started them.
+  useExternalSyncEffect(() => (enabled ? stop : undefined), [enabled, stop]);
   const yieldTo = (blocks: readonly DocumentBlock[]) => {
     checkSettledParagraph.cancel();
     yieldedRef.current = blocks;
@@ -110,7 +127,9 @@ export const useAutomaticCitationCheck = ({
   return {
     caretMoved: (position) => {
       caretRef.current = position;
-      checkSettledParagraph();
+      if (enabled) {
+        checkSettledParagraph();
+      }
     },
     yieldTo,
     yieldCaretBlock: () => {

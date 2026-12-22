@@ -559,6 +559,8 @@ export const CanUseToolRequestSchema = v.object({
   tool_name: v.string(),
   input: v.record(v.string(), v.unknown()),
   tool_use_id: v.string(),
+  /** The path that made the CLI ask, when one did. */
+  blocked_path: v.nullish(v.string()),
   permission_suggestions: v.optional(
     v.array(v.looseObject({ type: v.string() })),
   ),

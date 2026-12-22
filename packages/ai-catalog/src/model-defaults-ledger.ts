@@ -106,7 +106,13 @@ type ProviderModelModeShape<TProvider extends AIProvider> =
   TProvider extends "google"
     ? Extract<ModelMode, { type: "google-thinking" }>
     : TProvider extends "anthropic"
-      ? Extract<ModelMode, { type: "provider-default" | "anthropic-thinking" }>
+      ? Extract<
+          ModelMode,
+          {
+            type:
+              "provider-default" | "anthropic-thinking" | "reasoning-effort";
+          }
+        >
       : TProvider extends "openai" | "openrouter"
         ? Extract<ModelMode, { type: "provider-default" | "reasoning-effort" }>
         : Extract<ModelMode, { type: "provider-default" }>;
@@ -447,7 +453,9 @@ const FAST_DEFAULTS = {
   openrouter: {
     kind: "candidate",
     candidate: {
-      modelId: "anthropic/claude-haiku-5.5",
+      modelId: "anthropic/claude-sonnet-5.6",
+      // The weakest effort of the model that runs: low on Sonnet, which always
+      // reasons, and none on a picked model that can answer without reasoning.
       mode: {
         type: "reasoning-effort",
         effort: "none",
@@ -470,8 +478,13 @@ const FAST_DEFAULTS = {
   anthropic: {
     kind: "candidate",
     candidate: {
-      modelId: "claude-haiku-5-5",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
+      modelId: "claude-sonnet-5-6",
+      // The model always reasons; low effort is its fastest level.
+      mode: {
+        type: "reasoning-effort",
+        effort: "low",
+        temperaturePolicy: "omit",
+      },
     },
     quality: UNMEASURED_SEED_QUALITY,
     rationale: DEFAULT_RATIONALE_BY_GROUP.fast,

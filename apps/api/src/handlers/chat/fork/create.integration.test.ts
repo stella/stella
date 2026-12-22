@@ -8,8 +8,10 @@ import { DESKTOP_RUNNER_PROTOCOL } from "@stll/api-contract/desktop-runner";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
+  bufferObjectCleanupIntents,
   chatLocalRunStepContents,
   chatMessages,
   chatThreads,
@@ -54,6 +56,10 @@ import { createUserFileKey } from "@/api/lib/files/utils";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { actBeforeStatement } from "@/api/tests/helpers/act-before-statement";
+import {
+  COMMIT_FAULTS,
+  withCommitFault,
+} from "@/api/tests/helpers/commit-faults";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
@@ -322,6 +328,7 @@ const forkContext = ({
   db = rootSafeDb(),
   newThreadId,
   organizationId,
+  recordAuditEvent = async () => await Promise.resolve(),
   threadId,
   upToMessageId,
   userId,
@@ -330,6 +337,7 @@ const forkContext = ({
   db?: SafeDb;
   newThreadId: SafeId<"chatThread">;
   organizationId?: SafeId<"organization">;
+  recordAuditEvent?: () => Promise<void>;
   threadId: SafeId<"chatThread">;
   /** Left out, every answer so far is copied. */
   upToMessageId?: SafeId<"chatMessage">;
@@ -345,7 +353,7 @@ const forkContext = ({
     memberRole: sessionMemberRole("owner"),
     params: { threadId },
     query: workspaceId ? { workspaceId } : {},
-    recordAuditEvent: async () => await Promise.resolve(),
+    recordAuditEvent,
     request: new Request("http://localhost/v1/chat/threads/fork"),
     route: "/v1/chat/threads/:threadId/fork" satisfies ApiRoutePath,
     safeDb: db,
@@ -701,6 +709,62 @@ test("duplicates attachments so neither thread's deletion touches the other's ob
   expect(serialized).not.toContain(toUserFileUrl(attachment.fileId));
 });
 
+test("copies an attachment another member uploaded to the thread", async () => {
+  const source = await seedThread({ texts: ["See the exhibit", "Reviewed"] });
+  const attachment = await seedAttachment({
+    organizationId: ids.orgA,
+    threadId: source.threadId,
+    userId: ids.userA2,
+  });
+  await testDb
+    .update(chatMessages)
+    .set({
+      content: toPersistedChatMessageContentV3({
+        data: [
+          { content: "See the exhibit", type: "text" },
+          createChatAttachmentPart({
+            filename: "exhibit.png",
+            mimeType: IMAGE_MIME_TYPE,
+            url: toUserFileUrl(attachment.fileId),
+          }),
+        ],
+      }),
+      userId: ids.userA2,
+    })
+    .where(eq(chatMessages.id, messageAt(source, 0)));
+  const newThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+  seededThreadIds.push(newThreadId);
+
+  await expectForked(
+    forkThread.handler(
+      forkContext({
+        newThreadId,
+        threadId: source.threadId,
+        upToMessageId: messageAt(source, 1),
+      }),
+    ),
+  );
+
+  const copied = await testDb
+    .select({
+      id: userFiles.id,
+      s3Key: userFiles.s3Key,
+      userId: userFiles.userId,
+    })
+    .from(userFiles)
+    .where(eq(userFiles.threadId, newThreadId))
+    .limit(2);
+  expect(copied).toHaveLength(1);
+  const [file] = copied;
+  if (file === undefined) {
+    throw new TypeError("expected the fork to own a copy of the file");
+  }
+  expect(file.userId).toBe(ids.userA1);
+  expect(fakeS3.objects.has(`${BUCKET}/${file.s3Key}`)).toBe(true);
+  const [ask] = await readMessages(newThreadId);
+  expect(JSON.stringify(ask?.content)).toContain(toUserFileUrl(file.id));
+});
+
 test("a retried fork returns the existing copy instead of duplicating it", async () => {
   const source = await seedThread({ texts: ["Ask", "Answer"] });
   const newThreadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
@@ -859,15 +923,7 @@ test("a fork keeps a message's metadata whole for its author, and as a reader se
     requestId: Bun.randomUUIDv7(),
     toolCallId: `call-${answer}`,
     status: "resolved",
-    ask: {
-      kind: "approval",
-      message: "Run a command",
-      reason: null,
-      toolName: "command_execution",
-      input: { command: `cat notes-${answer}.md` },
-      approvalKind: "command",
-      decisions: ["approve", "deny"],
-    },
+    ask: { kind: "approval", approvalKind: "command" },
   });
   for (const { author, ask, answer } of turns) {
     await testDb
@@ -1968,3 +2024,74 @@ test("a fork whose step content did not copy says so, and the same request again
   expect(await stepRows(newThreadId)).toEqual(copied);
   expect(await readMessages(newThreadId)).toHaveLength(2);
 });
+
+test.each(COMMIT_FAULTS)(
+  "a fork settles its copied files after %s",
+  async (fault) => {
+    const source = await seedThread({
+      texts: ["See the exhibit", "Reviewed"],
+      withAttachment: true,
+    });
+    const newThreadId = createSafeId<"chatThread">();
+    seededThreadIds.push(newThreadId);
+    const faulty = withCommitFault(
+      driverScopedDb(
+        createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
+      ),
+      fault,
+    );
+    const response = await forkThread.handler(
+      forkContext({
+        db: safeDbFromScoped(faulty.scopedDb),
+        newThreadId,
+        recordAuditEvent: faulty.insideWrite,
+        threadId: source.threadId,
+        upToMessageId: messageAt(source, 1),
+      }),
+    );
+    const copiedKeys = fakeS3.requests
+      .filter(({ method }) => method === "COPY")
+      .map(({ key }) => key.replace(`${BUCKET}/`, ""));
+    // The attachment and its thumbnail.
+    expect(copiedKeys).toHaveLength(2);
+    const storedCopies = copiedKeys.filter((key) =>
+      fakeS3.objects.has(`${BUCKET}/${key}`),
+    );
+    const intents = await testDb
+      .select({ objectKey: bufferObjectCleanupIntents.objectKey })
+      .from(bufferObjectCleanupIntents)
+      .where(inArray(bufferObjectCleanupIntents.objectKey, copiedKeys));
+    const ownedByIntents = new Set(intents.map(({ objectKey }) => objectKey));
+    const fork = await readFork(newThreadId);
+    switch (fault) {
+      case "write-refused":
+        expect(response).toMatchObject({ code: 500 });
+        expect(fork).toBeUndefined();
+        expect(storedCopies).toEqual([]);
+        break;
+      case "commit-answer-lost":
+        expect(response).toMatchObject({ threadId: newThreadId });
+        expect(fork).toBeDefined();
+        expect(await readMessages(newThreadId)).toHaveLength(2);
+        expect(storedCopies).toEqual(copiedKeys);
+        expect(ownedByIntents).toEqual(new Set());
+        expect(indexChatThreadMock).toHaveBeenCalledTimes(1);
+        break;
+      case "commit-answer-and-read-lost":
+        expect(response).toMatchObject({ code: 500 });
+        expect(fork).toBeDefined();
+        expect(storedCopies).toEqual(copiedKeys);
+        expect(ownedByIntents).toEqual(new Set());
+        break;
+      case "commit-lost":
+        expect(response).toMatchObject({ code: 500 });
+        expect(fork).toBeUndefined();
+        expect(storedCopies).toEqual(copiedKeys);
+        // The sweeper owns what no stored row refers to.
+        expect(ownedByIntents).toEqual(new Set(copiedKeys));
+        break;
+      default:
+        fault satisfies never;
+    }
+  },
+);
