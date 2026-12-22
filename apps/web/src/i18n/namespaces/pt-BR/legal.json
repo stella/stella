@@ -414,7 +414,7 @@
       "paragraphReference": "Parágrafo {number}",
       "popularName": "Nome popular",
       "portraitCredit": "Fonte dos retratos: {source}",
-      "precedentialStatus": "Caráter vinculante",
+      "precedentialStatus": "Valor precedencial",
       "provisionMentions": "{count, number}×",
       "provisionMentionsLabel": "{count, plural, one {# menção} other {# menções} many {# menções}}",
       "provisionsCited": "Dispositivos citados",

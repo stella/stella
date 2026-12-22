@@ -58,6 +58,18 @@ describe("decision facts", () => {
     expect(hasDecisionFacts({ facts, kinds: DECISION_FACT_KINDS })).toBe(true);
   });
 
+  test("a status the source does not know is no fact", () => {
+    const facts = buildDecisionFacts({
+      decisionType: null,
+      judges: [],
+      metadata: { precedentialStatus: "Unknown" },
+      source: { name: "x" },
+      sourceUrl: null,
+    });
+
+    expect(facts.precedentialStatus).toBeNull();
+  });
+
   test("the reader's fact order covers every fact it can build", () => {
     const facts = buildDecisionFacts({
       decisionType: "rozsudek",
