@@ -930,11 +930,8 @@ const walkJudgments = async <Row extends WalkRow>(
         }
       }
       for (const versionRow of versions) {
-        const key = versionRow.languageGroupKey;
-        if (
-          key !== null &&
-          shown.get(key)?.members.has(versionRow.id) === true
-        ) {
+        const group = shown.get(versionRow.languageGroupKey);
+        if (group?.members.has(versionRow.id) === true) {
           alternates.push(versionRow);
         }
       }
