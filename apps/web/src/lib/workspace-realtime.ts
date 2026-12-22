@@ -472,6 +472,50 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   editSkillBuild: {
     resources: [RESOURCE_TYPE.AGENT_SKILL],
   },
+  createClause: {
+    resources: [RESOURCE_TYPE.CLAUSE],
+  },
+  importClauses: {
+    resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.CLAUSE_CATEGORY],
+  },
+  // A clause's title, category, language, description or usage notes.
+  updateClause: {
+    resources: [RESOURCE_TYPE.CLAUSE],
+  },
+  // The working text, saved while the person types. The open clause takes the
+  // saved text from the answer in place; templates insert published versions
+  // only, so they stay as they are.
+  saveClauseBody: {
+    resources: [RESOURCE_TYPE.CLAUSE],
+  },
+  // A new version of the text, which templates then insert.
+  publishClauseVersion: {
+    resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.CLAUSE_VERSION],
+  },
+  deleteClause: {
+    resources: [
+      RESOURCE_TYPE.CLAUSE,
+      RESOURCE_TYPE.CLAUSE_VARIANT,
+      RESOURCE_TYPE.CLAUSE_VERSION,
+    ],
+  },
+  changeClauseVariant: {
+    resources: [RESOURCE_TYPE.CLAUSE_VARIANT],
+  },
+  saveClauseCategory: {
+    resources: [RESOURCE_TYPE.CLAUSE_CATEGORY],
+  },
+  // The category's clauses stay, uncategorized.
+  deleteClauseCategory: {
+    resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.CLAUSE_CATEGORY],
+  },
+  saveTemplateCategory: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CATEGORY],
+  },
+  // The category's templates stay, uncategorized.
+  deleteTemplateCategory: {
+    resources: [RESOURCE_TYPE.TEMPLATE, RESOURCE_TYPE.TEMPLATE_CATEGORY],
+  },
   updateNativeTool: {
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
   },

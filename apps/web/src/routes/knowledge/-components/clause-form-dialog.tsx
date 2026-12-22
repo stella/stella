@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -32,12 +34,14 @@ import { stellaToast } from "@stll/ui/toast";
 import type { ClauseParagraph } from "@/components/templates/clause-editor-types";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
-import { userErrorMessage } from "@/lib/errors/user-safe";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 import { ClauseEditor, type ClauseEditorReviewStatus } from "./clause-editor";
 
@@ -49,7 +53,6 @@ type CategoryOption = {
 };
 
 type ClauseFormData = {
-  id?: string | undefined;
   title: string;
   description: string;
   usageNotes: string;
@@ -61,42 +64,34 @@ type ClauseFormData = {
 type ClauseFormDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSaved: () => void;
   categories: CategoryOption[];
-  initial?: {
-    id: string;
-    title: string;
-    description: string | null;
-    usageNotes: string | null;
-    language: string | null;
-    categoryId: string | null;
-    bodyParagraphs: ClauseParagraph[];
-  };
 };
 
-const DEFAULT_BODY: ClauseParagraph[] = [{ text: "" }];
+const EMPTY_FORM: ClauseFormData = {
+  title: "",
+  description: "",
+  usageNotes: "",
+  language: "",
+  categoryId: "",
+  bodyParagraphs: [{ text: "" }],
+};
+
+type CreateClauseBody = Parameters<typeof api.clauses.put>[0];
 
 // ── Component ────────────────────────────────────────
 
 export const ClauseFormDialog = ({
   open,
   onOpenChange,
-  onSaved,
   categories,
-  initial,
 }: ClauseFormDialogProps) => (
   <Dialog onOpenChange={onOpenChange} open={open}>
     {/* Mount only while open so each open instantiates a fresh
-        form: cancel-then-reopen discards unsaved edits (the
-        behaviour the removed `open`-driven reset effect provided),
-        and switching between create/edit-for-same-id re-seeds from
-        `initial` without an effect. */}
+        form: cancel-then-reopen discards unsaved edits. */}
     {open ? (
       <ClauseFormDialogBody
         categories={categories}
-        initial={initial}
         onOpenChange={onOpenChange}
-        onSaved={onSaved}
       />
     ) : null}
   </Dialog>
@@ -104,32 +99,37 @@ export const ClauseFormDialog = ({
 
 type ClauseFormDialogBodyProps = {
   onOpenChange: (open: boolean) => void;
-  onSaved: () => void;
   categories: CategoryOption[];
-  initial: ClauseFormDialogProps["initial"];
 };
 
 const ClauseFormDialogBody = ({
   onOpenChange,
-  onSaved,
   categories,
-  initial,
 }: ClauseFormDialogBodyProps) => {
   const idempotentSubmit = useIdempotentSubmit();
   const t = useTranslations();
-  const isEdit = !!initial?.id;
+  const queryClient = useQueryClient();
 
-  const [form, setForm] = useState<ClauseFormData>(() => ({
-    id: initial?.id,
-    title: initial?.title ?? "",
-    description: initial?.description ?? "",
-    usageNotes: initial?.usageNotes ?? "",
-    language: initial?.language ?? "",
-    categoryId: initial?.categoryId ?? "",
-    bodyParagraphs: initial?.bodyParagraphs ?? DEFAULT_BODY,
-  }));
-  const [initialForm] = useState(form);
-  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState<ClauseFormData>(EMPTY_FORM);
+  const createClause = useMutation({
+    mutationFn: resourceMutation({
+      mutation: "createClause",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async (body: CreateClauseBody) =>
+        unwrapApiResponse(
+          await idempotentSubmit.run({
+            operation: "clauses.create",
+            send: async (creationPayload) =>
+              await invokeCapability("clauses.create", async (request) =>
+                api.clauses.put(creationPayload, request),
+              ),
+            body,
+          }),
+        ),
+    }),
+  });
+  const saving = createClause.isPending;
   // The create goes through the API directly, not a create hook, so the
   // census cannot find it: guard it here the same way.
   const once = useSingleFlight();
@@ -141,83 +141,40 @@ const ClauseFormDialogBody = ({
       return;
     }
 
-    setSaving(true);
+    const description = form.description.trim() || undefined;
+    const usageNotes = form.usageNotes.trim() || undefined;
+    const language = form.language.trim() || undefined;
+    const categoryId =
+      form.categoryId === ""
+        ? undefined
+        : toSafeId<"clauseCategory">(form.categoryId);
 
-    const body = form.bodyParagraphs;
-
-    if (isEdit && form.id) {
-      const response = await api
-        .clauses({ clauseId: toSafeId<"clause">(form.id) })
-        .post({
-          title: form.title.trim(),
-          description: form.description.trim() || null,
-          usageNotes: form.usageNotes.trim() || null,
-          language: form.language.trim() || null,
-          categoryId:
-            form.categoryId === ""
-              ? null
-              : toSafeId<"clauseCategory">(form.categoryId),
-          body,
-        });
-
-      setSaving(false);
-
-      if (response.error) {
-        notifyUserError(toAPIError(response.error), t("clauses.updateFailed"), {
-          description: userErrorMessage(
-            response.error,
-            t("common.unexpectedError"),
-          ),
-        });
-        return;
-      }
-
-      stellaToast.add({
-        type: "success",
-        title: t("clauses.clauseUpdated"),
-      });
-    } else {
-      const description = form.description.trim() || undefined;
-      const usageNotes = form.usageNotes.trim() || undefined;
-      const language = form.language.trim() || undefined;
-      const categoryId =
-        form.categoryId === ""
-          ? undefined
-          : toSafeId<"clauseCategory">(form.categoryId);
-
-      const response = await idempotentSubmit.run({
-        operation: "clauses.create",
-        send: async (creationPayload) => api.clauses.put(creationPayload),
-        body: {
+    const created = await Result.tryPromise(
+      async () =>
+        await createClause.mutateAsync({
           title: form.title.trim(),
           ...(description && { description }),
           ...(usageNotes && { usageNotes }),
           ...(language && { language }),
           ...(categoryId && { categoryId }),
-          body,
-        },
+          body: form.bodyParagraphs,
+        }),
+    );
+    if (created.isErr()) {
+      notifyUserError(created.error.cause, t("clauses.createFailed"), {
+        description: userErrorFromThrown(
+          created.error,
+          t("common.unexpectedError"),
+        ),
       });
-
-      setSaving(false);
-
-      if (response.error) {
-        notifyUserError(toAPIError(response.error), t("clauses.createFailed"), {
-          description: userErrorMessage(
-            response.error,
-            t("common.unexpectedError"),
-          ),
-        });
-        return;
-      }
-
-      stellaToast.add({
-        type: "success",
-        title: t("clauses.clauseCreated"),
-      });
+      return;
     }
 
+    stellaToast.add({
+      type: "success",
+      title: t("clauses.clauseCreated"),
+    });
     onOpenChange(false);
-    onSaved();
   };
 
   const resolveSaveClauseDisabledReason = () => {
@@ -233,13 +190,11 @@ const ClauseFormDialogBody = ({
   return (
     <DialogPopup className="sm:max-w-lg">
       <DialogFormState
-        dirty={JSON.stringify(form) !== JSON.stringify(initialForm)}
-        onDiscard={() => setForm(initialForm)}
+        dirty={JSON.stringify(form) !== JSON.stringify(EMPTY_FORM)}
+        onDiscard={() => setForm(EMPTY_FORM)}
       />
       <DialogHeader>
-        <DialogTitle>
-          {isEdit ? t("clauses.editClause") : t("clauses.createClause")}
-        </DialogTitle>
+        <DialogTitle>{t("clauses.createClause")}</DialogTitle>
       </DialogHeader>
       <DialogPanel className="grid gap-4">
         <div className="grid gap-1.5">

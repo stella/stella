@@ -3,11 +3,15 @@ import { deepEquals } from "bun";
 import { and, desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { CLAUSE_VERSION_LIMIT_ERROR_CODE } from "@stll/api-contract";
+import {
+  CLAUSE_VERSION_LIMIT_ERROR_CODE,
+  RESOURCE_TYPE,
+} from "@stll/api-contract";
 import { CLAUSE_LANGUAGE_MAX_LENGTH } from "@stll/api-contract/limits";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { clauses, clauseVersions } from "@/api/db/schema";
+import { clauseRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -31,6 +35,7 @@ import { libraryEdit } from "@/api/lib/library/last-editor";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { pickDefined } from "@/api/lib/pick-defined";
+import { broadcastOrganizationResourceSetUpdated } from "@/api/lib/resource-realtime";
 
 import type { ClauseMetadata } from "./metadata";
 import { normalizeClauseMetadata } from "./metadata";
@@ -225,6 +230,7 @@ export const updateClauseHandler = async function* ({
             currentVersion,
             updatedAt,
           },
+          publishedVersion: false,
           searchSource: null,
         };
       }
@@ -266,6 +272,7 @@ export const updateClauseHandler = async function* ({
       return {
         ok: true as const,
         row,
+        publishedVersion: newVersion !== null,
         searchSource: {
           title: locked.title,
           description: locked.description,
@@ -343,6 +350,15 @@ export const updateClauseHandler = async function* ({
     panic("Failed to update clause");
   }
 
+  // The config announces every update; templates read published versions
+  // only, so an autosave leaves them alone.
+  if (updated.publishedVersion) {
+    broadcastOrganizationResourceSetUpdated(
+      organizationId,
+      RESOURCE_TYPE.CLAUSE_VERSION,
+    );
+  }
+
   return Result.ok(updated.row);
 };
 
@@ -364,6 +380,7 @@ const config = {
     "copy still matches; a changed body returns a conflict without writing.",
   permissions: { clause: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: clauseRealtimeUpdates,
   mcp: { type: "covered", by: "save_clause" },
   params: updateClauseParamsSchema,
   body: updateClauseBodySchema,

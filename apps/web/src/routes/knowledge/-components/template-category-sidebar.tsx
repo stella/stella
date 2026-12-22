@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -5,6 +6,9 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   CategoryFormDialog as SharedCategoryFormDialog,
   CategorySidebar,
@@ -30,7 +34,6 @@ type TemplateCategorySidebarProps = {
   categories: TemplateCategoryItem[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
-  onCategoriesChanged: () => void;
   onAssignCategory: (
     templateId: string,
     categoryId: string | null,
@@ -47,24 +50,51 @@ type TemplateCategorySidebarProps = {
  *  category or `null`; success boolean). */
 const useTemplateCategoryOps = (): CategoryOps => {
   const t = useTranslations();
+  const queryClient = useQueryClient();
+  const createCategory = resourceMutation({
+    mutation: "saveTemplateCategory",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (name: string) =>
+      unwrapApiResponse(
+        await invokeCapability("templates.categories.create", async (request) =>
+          api["template-categories"].put({ name }, request),
+        ),
+      ),
+  });
+  const renameCategory = resourceMutation({
+    mutation: "saveTemplateCategory",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async ({ id, name }: { id: string; name: string }) =>
+      unwrapApiResponse(
+        await invokeCapability("templates.categories.update", async (request) =>
+          api["template-categories"]({ categoryId: id }).post(
+            { name },
+            request,
+          ),
+        ),
+      ),
+  });
+  const deleteCategory = resourceMutation({
+    mutation: "deleteTemplateCategory",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (id: string) =>
+      unwrapApiResponse(
+        await invokeCapability("templates.categories.delete", async (request) =>
+          api["template-categories"]({ categoryId: id }).delete(
+            undefined,
+            request,
+          ),
+        ),
+      ),
+  });
 
   return useCategoryOps({
-    create: async (name) => {
-      const { data, error } = await api["template-categories"].put({ name });
-      return { data, error };
-    },
-    rename: async (id, name) => {
-      const { data, error } = await api["template-categories"]({
-        categoryId: id,
-      }).post({ name });
-      return { data, error };
-    },
-    remove: async (id) => {
-      const { data, error } = await api["template-categories"]({
-        categoryId: id,
-      }).delete();
-      return { data, error };
-    },
+    create: async (name) => await createCategory(name),
+    rename: renameCategory,
+    remove: deleteCategory,
     saveFailedTitle: t("templates.categorySaveFailed"),
     deleteFailedTitle: t("templates.categoryDeleteFailed"),
   });
@@ -89,7 +119,6 @@ export const TemplateCategorySidebar = ({
   categories,
   selectedId,
   onSelect,
-  onCategoriesChanged,
   onAssignCategory,
   tags,
   selectedTag,
@@ -111,7 +140,6 @@ export const TemplateCategorySidebar = ({
         onAssign: onAssignCategory,
       }}
       labels={labels}
-      onChanged={onCategoriesChanged}
       onSelect={onSelect}
       ops={ops}
       selectedId={selectedId}
@@ -144,7 +172,6 @@ export const TemplateCategorySidebar = ({
 type CategoryFormDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSaved: () => void;
   onCreated?: (category: CategoryEntity) => void;
   initial?: CategoryEntity;
 };
@@ -155,7 +182,6 @@ type CategoryFormDialogProps = {
 export const CategoryFormDialog = ({
   open,
   onOpenChange,
-  onSaved,
   onCreated,
   initial,
 }: CategoryFormDialogProps) => {
@@ -166,7 +192,6 @@ export const CategoryFormDialog = ({
     <SharedCategoryFormDialog
       initial={initial}
       labels={labels}
-      onChanged={onSaved}
       onCreated={onCreated}
       onOpenChange={onOpenChange}
       open={open}

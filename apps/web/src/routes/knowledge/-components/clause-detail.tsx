@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { CLAUSE_DIRECTIVES_INVALID_CODE } from "@stll/api-contract";
@@ -64,19 +65,16 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { APIError, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
-import {
-  clauseDetailOptions,
-  invalidateClauseBody,
-  invalidateClauses,
-  invalidateTemplateClauseSources,
-} from "@/lib/knowledge/queries";
+import { clauseDetailOptions } from "@/lib/knowledge/queries";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import type { ClauseEditorReviewStatus } from "@/routes/knowledge/-components/clause-ai-tracked-changes";
 import { ClauseBody } from "@/routes/knowledge/-components/clause-body";
 import { diffClauseBodies } from "@/routes/knowledge/-components/clause-diff";
@@ -88,6 +86,7 @@ import { ClauseLanguageField } from "@/routes/knowledge/-components/clause-langu
 import type { ClauseBodyWrite } from "@/routes/knowledge/-components/use-clause-body-save";
 import { useClauseBodySave } from "@/routes/knowledge/-components/use-clause-body-save";
 import { useClauseFieldSave } from "@/routes/knowledge/-components/use-clause-field-save";
+import { useUpdateClause } from "@/routes/knowledge/-components/use-clause-mutations";
 import { useClauseNavStore } from "@/stores/knowledge/clause-nav-store";
 
 // ── Types ────────────────────────────────────────────
@@ -166,28 +165,11 @@ export const ClauseDetailView = ({
   onDeleted,
 }: ClauseDetailViewProps) => {
   const t = useTranslations();
-  const queryClient = useQueryClient();
   const canEditClause = usePermissions({ clause: ["update"] });
   const canDeleteClause = usePermissions({ clause: ["delete"] });
   const detailQuery = useQuery(clauseDetailOptions(organizationId, clauseId));
 
   const detail = detailQuery.data;
-
-  // Every write refreshes the clause's collection (the library, the list),
-  // not only this detail, whether or not the detail then closes.
-  const refreshDetail = () => {
-    detached(
-      invalidateClauses(queryClient, organizationId),
-      "clause-detail.invalidate",
-    );
-  };
-  const handleDeleted = () => {
-    detached(
-      invalidateClauses(queryClient, organizationId, { deleted: clauseId }),
-      "clause-detail.invalidate-deleted",
-    );
-    onDeleted();
-  };
 
   const retry = (
     <Button
@@ -250,8 +232,7 @@ export const ClauseDetailView = ({
           organizationId={organizationId}
           key={clauseId}
           onBack={onBack}
-          onDeleted={handleDeleted}
-          onRefresh={refreshDetail}
+          onDeleted={onDeleted}
         />
       </>
     );
@@ -271,6 +252,37 @@ export type ClauseHead = {
   currentVersion: number;
   updatedAt: string;
 };
+
+const postClauseBody = async (
+  clauseId: string,
+  write: ClauseBodyWrite,
+): Promise<ClauseHead> => {
+  const saved = unwrapApiResponse(
+    await invokeCapability("clauses.update", async (request) =>
+      api.clauses({ clauseId }).post(write, request),
+    ),
+  );
+  return { ...saved, body: write.body };
+};
+
+const restoreClauseVersion = async (
+  clauseId: string,
+  { versionId, expectedBody }: ClauseVersionRestore,
+): Promise<ClauseHead> =>
+  unwrapApiResponse(
+    await invokeCapability("clauses.versions.restore", async (request) =>
+      api
+        .clauses({ clauseId })
+        .versions({ versionId })
+        .restore.post({ expectedBody }, request),
+    ),
+  );
+
+type ClauseVersionRestore = {
+  versionId: string;
+  expectedBody: ClauseParagraph[];
+};
+
 export type ClauseDetailTransport = {
   save: (write: ClauseBodyWrite) => Promise<ClauseHead>;
   read: () => Promise<ClauseParagraph[]>;
@@ -295,7 +307,6 @@ export const DetailContent = ({
   canDelete,
   onBack,
   onDeleted,
-  onRefresh,
 }: {
   detail: ClauseDetail;
   organizationId: string;
@@ -306,49 +317,14 @@ export const DetailContent = ({
   canDelete: boolean;
   onBack: () => void;
   onDeleted: () => void;
-  onRefresh: () => void;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
   const queryClient = useQueryClient();
   const options = clauseDetailOptions(organizationId, clauseId);
-  const resolvedTransport =
-    transport ??
-    ({
-      save: async (write: ClauseBodyWrite) => {
-        const saved = unwrapApiResponse(
-          await api.clauses({ clauseId }).post(write),
-        );
-        return { ...saved, body: write.body };
-      },
-      read: async () =>
-        unwrapApiResponse(await api.clauses({ clauseId }).get()).body,
-      restore: async (versionId: string, expectedBody: ClauseParagraph[]) =>
-        unwrapApiResponse(
-          await api
-            .clauses({ clauseId })
-            .versions({ versionId })
-            .restore.post({ expectedBody }),
-        ),
-      promote: async (
-        body: ClauseParagraph[],
-        expectedBody: ClauseParagraph[],
-      ) => {
-        const saved = unwrapApiResponse(
-          await api
-            .clauses({ clauseId })
-            .post({ body, expectedBody, snapshotVersion: true }),
-        );
-        return { ...saved, body };
-      },
-      rewrite: undefined,
-    } satisfies ClauseDetailTransport);
   const [directiveRefusal, setDirectiveRefusal] = useState(false);
   const cacheHead = async (head: ClauseHead) => {
     setDirectiveRefusal(false);
-    if (head.currentVersion !== detail.currentVersion) {
-      await invalidateTemplateClauseSources(queryClient, organizationId);
-    }
     await queryClient.cancelQueries({
       queryKey: options.queryKey,
       exact: true,
@@ -356,10 +332,66 @@ export const DetailContent = ({
     queryClient.setQueryData(options.queryKey, (previous) =>
       previous ? { ...previous, ...head } : previous,
     );
-    // A body save (every autosave) re-reads only this detail; the lists
-    // just go stale, since the save moves the clause's last change.
-    await invalidateClauseBody(queryClient, organizationId, clauseId);
   };
+  // Each write puts the answered head in place before its readers refresh, so
+  // the editor never sees the text from before the save again.
+  const saveBody = resourceMutation({
+    mutation: "saveClauseBody",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (write: ClauseBodyWrite) => {
+      const head = transport
+        ? await transport.save(write)
+        : await postClauseBody(clauseId, write);
+      await cacheHead(head);
+      return head;
+    },
+  });
+  const publishBody = resourceMutation({
+    mutation: "publishClauseVersion",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (write: ClauseBodyWrite) => {
+      const head = transport
+        ? await transport.save(write)
+        : await postClauseBody(clauseId, write);
+      await cacheHead(head);
+      return head;
+    },
+  });
+  const promoteVariant = useMutation({
+    mutationFn: resourceMutation({
+      mutation: "publishClauseVersion",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async ({ body, expectedBody }: ClauseBodyWrite) => {
+        const head = transport
+          ? await transport.promote(body, expectedBody)
+          : await postClauseBody(clauseId, {
+              body,
+              expectedBody,
+              snapshotVersion: true,
+            });
+        await cacheHead(head);
+        return head;
+      },
+    }),
+  });
+  const restoreVersion = useMutation({
+    mutationFn: resourceMutation({
+      mutation: "publishClauseVersion",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async (restore: ClauseVersionRestore) => {
+        const head = transport
+          ? await transport.restore(restore.versionId, restore.expectedBody)
+          : await restoreClauseVersion(clauseId, restore);
+        await cacheHead(head);
+        return head;
+      },
+    }),
+  });
+  const updateClause = useUpdateClause(clauseId);
   const reportBodyError = (error: unknown) => {
     if (APIError.is(error) && error.code === CLAUSE_DIRECTIVES_INVALID_CODE) {
       setDirectiveRefusal(true);
@@ -378,13 +410,14 @@ export const DetailContent = ({
   };
   const bodySave = useClauseBodySave({
     initialBody: detail.body,
-    persist: async (write) => {
-      const saved = await resolvedTransport.save(write);
-      await cacheHead(saved);
-      return saved;
-    },
+    persist: async (write) =>
+      write.snapshotVersion === true
+        ? await publishBody(write)
+        : await saveBody(write),
     readHead: async () => {
-      const body = await resolvedTransport.read();
+      const body = transport
+        ? await transport.read()
+        : unwrapApiResponse(await api.clauses({ clauseId }).get()).body;
       queryClient.setQueryData(options.queryKey, (previous) =>
         previous ? { ...previous, body } : previous,
       );
@@ -409,8 +442,7 @@ export const DetailContent = ({
       return false;
     }
     return bodySave.sequenceHead(async (expectedBody) => {
-      const head = await resolvedTransport.promote(body, expectedBody);
-      await cacheHead(head);
+      const head = await promoteVariant.mutateAsync({ body, expectedBody });
       return head.body;
     });
   };
@@ -420,27 +452,27 @@ export const DetailContent = ({
       return false;
     }
     return bodySave.sequenceHead(async (expectedBody) => {
-      const head = await resolvedTransport.restore(versionId, expectedBody);
-      await cacheHead(head);
+      const head = await restoreVersion.mutateAsync({
+        versionId,
+        expectedBody,
+      });
       return head.body;
     });
   };
 
   // The clause language autosaves on pick; clearing it saves `null`.
   const saveLanguage = async (language: string | null) => {
-    const response = await api.clauses({ clauseId }).post({ language });
-
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("clauses.saveFailed"), {
-        description: userErrorMessage(
-          response.error,
+    const saved = await Result.tryPromise(
+      async () => await updateClause.mutateAsync({ language }),
+    );
+    if (saved.isErr()) {
+      notifyUserError(saved.error.cause, t("clauses.saveFailed"), {
+        description: userErrorFromThrown(
+          saved.error,
           t("common.unexpectedError"),
         ),
       });
-      return;
     }
-
-    onRefresh();
   };
   return (
     <div className="mx-auto w-full max-w-2xl p-6">
@@ -454,7 +486,6 @@ export const DetailContent = ({
         reviewStatus={reviewStatus}
         onBack={onBack}
         onDeleted={onDeleted}
-        onRefresh={onRefresh}
         onSaveVersion={bodySave.snapshot}
         onFlushBody={bodySave.flush}
       />
@@ -497,7 +528,6 @@ export const DetailContent = ({
           field="description"
           label={t("common.description")}
           placeholder={t("clauses.descriptionPlaceholder")}
-          onRefresh={onRefresh}
           value={detail.description}
         />
         <ClauseLanguageField
@@ -521,7 +551,7 @@ export const DetailContent = ({
             canEdit={canEdit}
             detail={detail}
             bodySave={bodySave}
-            rewrite={resolvedTransport.rewrite}
+            rewrite={transport?.rewrite}
           />
           {directiveRefusal && (
             <p role="alert" className="text-destructive mt-2 text-sm">
@@ -531,7 +561,6 @@ export const DetailContent = ({
           <ClauseUsageNotesField
             canEdit={canEdit}
             clauseId={clauseId}
-            onRefresh={onRefresh}
             value={detail.usageNotes}
           />
         </TabsPanel>
@@ -539,13 +568,6 @@ export const DetailContent = ({
         <TabsPanel value="variants">
           <VariantsTab
             clauseId={clauseId}
-            onRefresh={() => {
-              onRefresh();
-              detached(
-                invalidateTemplateClauseSources(queryClient, organizationId),
-                "clause-detail.variant-invalidate",
-              );
-            }}
             onPromote={promoteBody}
             variants={detail.variants}
           />
@@ -695,7 +717,6 @@ const ClauseHeader = ({
   reviewStatus,
   onBack,
   onDeleted,
-  onRefresh,
   onSaveVersion,
   onFlushBody,
 }: {
@@ -708,11 +729,12 @@ const ClauseHeader = ({
   reviewStatus: ClauseEditorReviewStatus;
   onBack: () => void;
   onDeleted: () => void;
-  onRefresh: () => void;
   onSaveVersion: () => Promise<boolean>;
   onFlushBody: () => Promise<boolean>;
 }) => {
   const t = useTranslations();
+  const queryClient = useQueryClient();
+  const updateClause = useUpdateClause(clauseId);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(detail.title);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -783,13 +805,14 @@ const ClauseHeader = ({
       return;
     }
 
-    const response = await api.clauses({ clauseId }).post({ title: trimmed });
-
-    if (response.error) {
+    const saved = await Result.tryPromise(
+      async () => await updateClause.mutateAsync({ title: trimmed }),
+    );
+    if (saved.isErr()) {
       setTitleDraft(detail.title);
-      notifyUserError(toAPIError(response.error), t("clauses.saveFailed"), {
-        description: userErrorMessage(
-          response.error,
+      notifyUserError(saved.error.cause, t("clauses.saveFailed"), {
+        description: userErrorFromThrown(
+          saved.error,
           t("common.unexpectedError"),
         ),
       });
@@ -798,32 +821,37 @@ const ClauseHeader = ({
 
     // Reflect the rename in the breadcrumb instantly, ahead of the refetch.
     setNavName(clauseId, trimmed);
-    onRefresh();
   };
 
   const saveCategory = async (value: string) => {
-    const response = await api.clauses({ clauseId }).post({
-      categoryId: value === "" ? null : toSafeId<"clauseCategory">(value),
-    });
-
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("clauses.saveFailed"), {
-        description: userErrorMessage(
-          response.error,
+    const saved = await Result.tryPromise(
+      async () =>
+        await updateClause.mutateAsync({
+          categoryId: value === "" ? null : toSafeId<"clauseCategory">(value),
+        }),
+    );
+    if (saved.isErr()) {
+      notifyUserError(saved.error.cause, t("clauses.saveFailed"), {
+        description: userErrorFromThrown(
+          saved.error,
           t("common.unexpectedError"),
         ),
       });
-      return;
     }
-
-    onRefresh();
   };
 
   const deleteClause = useMutation({
-    mutationFn: async () => {
-      const response = await api.clauses({ clauseId }).delete();
-      return unwrapApiResponse(response);
-    },
+    mutationFn: resourceMutation({
+      mutation: "deleteClause",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async () =>
+        unwrapApiResponse(
+          await invokeCapability("clauses.delete", async (request) =>
+            api.clauses({ clauseId }).delete(undefined, request),
+          ),
+        ),
+    }),
     onSuccess: () => {
       stellaToast.add({
         type: "success",
@@ -1014,7 +1042,6 @@ const ClauseInlineTextField = ({
   placeholder,
   clauseId,
   canEdit,
-  onRefresh,
 }: {
   field: "description";
   value: string | null;
@@ -1022,19 +1049,11 @@ const ClauseInlineTextField = ({
   placeholder: string;
   clauseId: string;
   canEdit: boolean;
-  onRefresh: () => void;
 }) => {
-  const [draft, setDraft] = useState(value ?? "");
-
-  const commit = useClauseFieldSave({
+  const updateClause = useUpdateClause(clauseId);
+  const draft = useClauseFieldSave({
     value,
-    persist: async (next) => {
-      const { data, error } = await api
-        .clauses({ clauseId })
-        .post({ [field]: next });
-      return { data, error };
-    },
-    onRefresh,
+    persist: async (next) => await updateClause.mutateAsync({ [field]: next }),
   });
 
   if (!canEdit) {
@@ -1057,11 +1076,11 @@ const ClauseInlineTextField = ({
       <Input
         id={`clause-${field}`}
         onBlur={() => {
-          commit(draft);
+          draft.save(draft.text);
         }}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => draft.change(e.target.value)}
         placeholder={placeholder}
-        value={draft}
+        value={draft.text}
       />
     </div>
   );
@@ -1073,29 +1092,21 @@ const ClauseUsageNotesField = ({
   value,
   clauseId,
   canEdit,
-  onRefresh,
 }: {
   value: string | null;
   clauseId: string;
   canEdit: boolean;
-  onRefresh: () => void;
 }) => {
   const t = useTranslations();
-  const [draft, setDraft] = useState(value ?? "");
-
-  const save = useClauseFieldSave({
+  const updateClause = useUpdateClause(clauseId);
+  const draft = useClauseFieldSave({
     value,
-    persist: async (next) => {
-      const { data, error } = await api
-        .clauses({ clauseId })
-        .post({ usageNotes: next });
-      return { data, error };
-    },
-    onRefresh,
+    persist: async (usageNotes) =>
+      await updateClause.mutateAsync({ usageNotes }),
   });
 
   const debouncedSave = useDebouncedCallback((text: string) => {
-    save(text);
+    draft.save(text);
   }, 1200);
 
   if (!canEdit) {
@@ -1120,14 +1131,14 @@ const ClauseUsageNotesField = ({
         id="clause-usage-notes"
         onBlur={() => {
           debouncedSave.cancel();
-          save(draft);
+          draft.save(draft.text);
         }}
         onChange={(e) => {
-          setDraft(e.target.value);
+          draft.change(e.target.value);
           debouncedSave(e.target.value);
         }}
         placeholder={t("clauses.usageNotesPlaceholder")}
-        value={draft}
+        value={draft.text}
       />
     </div>
   );
@@ -1138,12 +1149,10 @@ const ClauseUsageNotesField = ({
 const VariantsTab = ({
   clauseId,
   variants,
-  onRefresh,
   onPromote,
 }: {
   clauseId: string;
   variants: VariantItem[];
-  onRefresh: () => void;
   onPromote: (body: ClauseParagraph[]) => Promise<boolean>;
 }) => {
   const t = useTranslations();
@@ -1175,7 +1184,6 @@ const VariantsTab = ({
               clauseId={clauseId}
               index={index}
               key={variant.id}
-              onChanged={onRefresh}
               onPromote={onPromote}
               variant={variant}
               variants={variants}
@@ -1187,7 +1195,6 @@ const VariantsTab = ({
       <VariantFormDialog
         clauseId={clauseId}
         onOpenChange={setAddOpen}
-        onSaved={onRefresh}
         open={addOpen}
       />
     </div>
@@ -1206,50 +1213,49 @@ const VariantRow = ({
   variants,
   index,
   clauseId,
-  onChanged,
   onPromote,
 }: {
   variant: VariantItem;
   variants: VariantItem[];
   index: number;
   clauseId: string;
-  onChanged: () => void;
   onPromote: (body: ClauseParagraph[]) => Promise<boolean>;
 }) => {
   const t = useTranslations();
+  const queryClient = useQueryClient();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [promoteOpen, setPromoteOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [promoting, setPromoting] = useState(false);
-  const [reordering, setReordering] = useState(false);
 
-  const handleDelete = async () => {
-    setDeleting(true);
-    const response = await api
-      .clauses({ clauseId })
-      .variants({ variantId: variant.id })
-      .delete();
-
-    setDeleting(false);
-
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("clauses.deleteFailed"), {
-        description: userErrorMessage(
-          response.error,
-          t("common.unexpectedError"),
+  const deleteVariant = useMutation({
+    mutationFn: resourceMutation({
+      mutation: "changeClauseVariant",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async () =>
+        unwrapApiResponse(
+          await invokeCapability("clauses.variants.delete", async (request) =>
+            api
+              .clauses({ clauseId })
+              .variants({ variantId: variant.id })
+              .delete(undefined, request),
+          ),
         ),
+    }),
+    onSuccess: () => {
+      stellaToast.add({
+        type: "success",
+        title: t("clauses.variantDeleted"),
       });
-      return;
-    }
-
-    stellaToast.add({
-      type: "success",
-      title: t("clauses.variantDeleted"),
-    });
-    setDeleteOpen(false);
-    onChanged();
-  };
+      setDeleteOpen(false);
+    },
+    onError: (error) => {
+      notifyUserError(error, t("clauses.deleteFailed"), {
+        description: userErrorFromThrown(error, t("common.unexpectedError")),
+      });
+    },
+  });
 
   const handlePromote = async () => {
     const body = isClauseParagraphs(variant.body) ? variant.body : [];
@@ -1269,41 +1275,56 @@ const VariantRow = ({
       title: t("clauses.variantPromoted"),
     });
     setPromoteOpen(false);
-    onChanged();
   };
 
-  const handleReorder = async (direction: "up" | "down") => {
+  // Swap sortOrder with the neighbor; the list query orders by sortOrder asc
+  // so the rows visually exchange places. One of the two can be stored while
+  // the other is refused, so both answers come back and the order is read
+  // again either way.
+  const swapVariants = useMutation({
+    mutationFn: resourceMutation({
+      mutation: "changeClauseVariant",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async (neighbor: VariantItem) => {
+        const [moved, displaced] = await Promise.all([
+          invokeCapability("clauses.variants.update", async (request) =>
+            api
+              .clauses({ clauseId })
+              .variants({ variantId: variant.id })
+              .post({ sortOrder: neighbor.sortOrder }, request),
+          ),
+          invokeCapability("clauses.variants.update", async (request) =>
+            api
+              .clauses({ clauseId })
+              .variants({ variantId: neighbor.id })
+              .post({ sortOrder: variant.sortOrder }, request),
+          ),
+        ]);
+        return { refusal: moved.error ?? displaced.error };
+      },
+    }),
+    onSuccess: ({ refusal }) => {
+      if (refusal) {
+        notifyUserError(toAPIError(refusal), t("clauses.saveFailed"), {
+          description: userErrorMessage(refusal, t("common.unexpectedError")),
+        });
+      }
+    },
+    onError: (error) => {
+      notifyUserError(error, t("clauses.saveFailed"), {
+        description: userErrorFromThrown(error, t("common.unexpectedError")),
+      });
+    },
+  });
+  const reordering = swapVariants.isPending;
+
+  const handleReorder = (direction: "up" | "down") => {
     const neighborIndex = direction === "up" ? index - 1 : index + 1;
     const neighbor = variants.at(neighborIndex);
-    if (!neighbor) {
-      return;
+    if (neighbor) {
+      swapVariants.mutate(neighbor);
     }
-
-    setReordering(true);
-    // Swap sortOrder with the neighbor; the list query orders by
-    // sortOrder asc so the rows visually exchange places.
-    const [first, second] = await Promise.all([
-      api
-        .clauses({ clauseId })
-        .variants({ variantId: variant.id })
-        .post({ sortOrder: neighbor.sortOrder }),
-      api
-        .clauses({ clauseId })
-        .variants({ variantId: neighbor.id })
-        .post({ sortOrder: variant.sortOrder }),
-    ]);
-
-    setReordering(false);
-
-    const failure = first.error ?? second.error;
-    if (failure) {
-      notifyUserError(toAPIError(failure), t("clauses.saveFailed"), {
-        description: userErrorMessage(failure, t("common.unexpectedError")),
-      });
-      return;
-    }
-
-    onChanged();
   };
 
   const body = isClauseParagraphs(variant.body) ? variant.body : [];
@@ -1322,7 +1343,7 @@ const VariantRow = ({
               reordering ? t("common.saving") : t("common.alreadyFirst")
             }
             onClick={() => {
-              detached(handleReorder("up"), "clause-detail.reorder");
+              handleReorder("up");
             }}
             size="icon-xs"
             variant="ghost"
@@ -1336,7 +1357,7 @@ const VariantRow = ({
               reordering ? t("common.saving") : t("common.alreadyLast")
             }
             onClick={() => {
-              detached(handleReorder("down"), "clause-detail.reorder");
+              handleReorder("down");
             }}
             size="icon-xs"
             variant="ghost"
@@ -1390,10 +1411,10 @@ const VariantRow = ({
               {t("common.cancel")}
             </AlertDialogClose>
             <Button
-              disabled={deleting}
+              disabled={deleteVariant.isPending}
               disabledReason={t("common.deleting")}
               onClick={() => {
-                detached(handleDelete(), "clause-detail.delete");
+                deleteVariant.mutate();
               }}
               variant="destructive"
             >
@@ -1431,7 +1452,6 @@ const VariantRow = ({
       <VariantFormDialog
         clauseId={clauseId}
         onOpenChange={setEditOpen}
-        onSaved={onChanged}
         open={editOpen}
         variant={variant}
       />
@@ -1445,13 +1465,11 @@ const VariantFormDialog = ({
   clauseId,
   open,
   onOpenChange,
-  onSaved,
   variant,
 }: {
   clauseId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSaved: () => void;
   variant?: VariantItem;
 }) => (
   <Dialog onOpenChange={onOpenChange} open={open}>
@@ -1462,7 +1480,6 @@ const VariantFormDialog = ({
       <VariantFormDialogBody
         clauseId={clauseId}
         onOpenChange={onOpenChange}
-        onSaved={onSaved}
         variant={variant}
       />
     ) : null}
@@ -1472,65 +1489,79 @@ const VariantFormDialog = ({
 const VariantFormDialogBody = ({
   clauseId,
   onOpenChange,
-  onSaved,
   variant,
 }: {
   clauseId: string;
   onOpenChange: (open: boolean) => void;
-  onSaved: () => void;
   variant: VariantItem | undefined;
 }) => {
   const idempotentSubmit = useIdempotentSubmit();
   const t = useTranslations();
+  const queryClient = useQueryClient();
   const isEdit = !!variant;
   const [label, setLabel] = useState(() => variant?.label ?? "");
   const [bodyText, setBodyText] = useState(() =>
     variant ? variantBodyToText(variant.body) : "",
   );
-  const [saving, setSaving] = useState(false);
+  const saveVariant = useMutation({
+    mutationFn: resourceMutation({
+      mutation: "changeClauseVariant",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async (payload: {
+        label: string;
+        body: { text: string }[];
+      }) =>
+        unwrapApiResponse(
+          variant === undefined
+            ? await idempotentSubmit.run({
+                operation: `clauses.${clauseId}.variants.create`,
+                body: payload,
+                send: async (creationPayload) =>
+                  await invokeCapability(
+                    "clauses.variants.create",
+                    async (request) =>
+                      api
+                        .clauses({ clauseId })
+                        .variants.put(creationPayload, request),
+                  ),
+              })
+            : await invokeCapability(
+                "clauses.variants.update",
+                async (request) =>
+                  api
+                    .clauses({ clauseId })
+                    .variants({ variantId: variant.id })
+                    .post(payload, request),
+              ),
+        ),
+    }),
+    onSuccess: () => {
+      stellaToast.add({
+        type: "success",
+        title: isEdit
+          ? t("clauses.variantUpdated")
+          : t("clauses.variantCreated"),
+      });
+      onOpenChange(false);
+    },
+    onError: (error) => {
+      notifyUserError(error, t("clauses.saveFailed"), {
+        description: userErrorFromThrown(error, t("common.unexpectedError")),
+      });
+    },
+  });
+  const saving = saveVariant.isPending;
 
-  const handleSave = async () => {
+  const handleSave = () => {
     if (!label.trim()) {
       return;
     }
 
-    setSaving(true);
-
-    const body = bodyText.split("\n").map((line) => ({ text: line }));
-    const payload = { label: label.trim(), body };
-
-    const response =
-      variant !== undefined
-        ? await api
-            .clauses({ clauseId })
-            .variants({ variantId: variant.id })
-            .post(payload)
-        : await idempotentSubmit.run({
-            operation: `clauses.${clauseId}.variants.create`,
-            body: payload,
-            send: async (creationPayload) =>
-              api.clauses({ clauseId }).variants.put(creationPayload),
-          });
-
-    setSaving(false);
-
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("clauses.saveFailed"), {
-        description: userErrorMessage(
-          response.error,
-          t("common.unexpectedError"),
-        ),
-      });
-      return;
-    }
-
-    stellaToast.add({
-      type: "success",
-      title: isEdit ? t("clauses.variantUpdated") : t("clauses.variantCreated"),
+    saveVariant.mutate({
+      label: label.trim(),
+      body: bodyText.split("\n").map((line) => ({ text: line })),
     });
-
-    onOpenChange(false);
-    onSaved();
   };
 
   return (
@@ -1578,9 +1609,7 @@ const VariantFormDialogBody = ({
         <Button
           disabled={saving || !label.trim()}
           disabledReason={saving ? t("common.saving") : t("common.enterName")}
-          onClick={() => {
-            detached(handleSave(), "clause-detail.save");
-          }}
+          onClick={handleSave}
         >
           {t("common.save")}
         </Button>
