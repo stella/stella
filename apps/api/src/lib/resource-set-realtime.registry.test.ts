@@ -63,7 +63,6 @@ const UNCLASSIFIED_WRITE_CAPABILITIES: readonly string[] = [
   "organization-settings.correspondence.allowed-senders.list",
   "organization-settings.correspondence.allowed-senders.scope.add",
   "organization-settings.correspondence.allowed-senders.scope.remove",
-  "organization-settings.practice-jurisdictions.update",
   "organization-settings.update",
   "playbooks.approve",
   "playbooks.create",

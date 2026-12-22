@@ -539,6 +539,8 @@ export type StructuralApiRefusalCode =
   | "pending_not_found"
   | "permission_denied"
   | "playbook_scope_unresolved"
+  | "practice_jurisdiction_limit_reached"
+  | "practice_jurisdiction_unknown"
   | "previous_version_not_found"
   | "professional_use_statement_outdated"
   | "properties_limit_reached"

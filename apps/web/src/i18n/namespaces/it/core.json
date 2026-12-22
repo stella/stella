@@ -633,6 +633,7 @@
       "organizationDataBoxesChanged": "Le caselle dati dell’organizzazione sono cambiate nel frattempo. Ricarica la pagina e riprova.",
       "organizationLastOwner": "Un’organizzazione deve avere un proprietario. Trasferisci prima la proprietà.",
       "organizationMemberLimitReached": "Questa organizzazione ha raggiunto il limite di membri.",
+      "practiceJurisdictionLimitReached": "La tua organizzazione ha raggiunto il numero massimo di giurisdizioni. Rimuovine una prima di aggiungerne un’altra.",
       "providerKeyRejected": "Il provider ha rifiutato la chiave API.",
       "providerRateLimited": "È stato raggiunto il limite di richieste del provider. Riprova tra poco.",
       "runActiveLimitReached": "La tua organizzazione ha raggiunto il limite di esecuzioni in corso. Attendi che una termini, poi riprova.",

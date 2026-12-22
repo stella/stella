@@ -633,6 +633,7 @@
       "organizationDataBoxesChanged": "Organizacijos duomenų dėžutės per tą laiką pasikeitė. Įkelkite puslapį iš naujo ir bandykite dar kartą.",
       "organizationLastOwner": "Organizacija turi turėti savininką. Pirmiausia perduokite nuosavybę.",
       "organizationMemberLimitReached": "Ši organizacija pasiekė narių ribą.",
+      "practiceJurisdictionLimitReached": "Jūsų organizacija jau pasiekė didžiausią jurisdikcijų skaičių. Prieš pridėdami kitą, vieną pašalinkite.",
       "providerKeyRejected": "Teikėjas atmetė API raktą.",
       "providerRateLimited": "Pasiektas teikėjo užklausų limitas. Netrukus bandykite dar kartą.",
       "runActiveLimitReached": "Jūsų organizacija pasiekė vienu metu vykdomų užduočių limitą. Palaukite, kol viena užduotis bus baigta, ir bandykite dar kartą.",

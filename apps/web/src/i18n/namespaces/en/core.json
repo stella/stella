@@ -633,6 +633,7 @@
       "organizationDataBoxesChanged": "The organization's data boxes changed in the meantime. Reload the page and try again.",
       "organizationLastOwner": "An organization needs an owner. Transfer ownership first.",
       "organizationMemberLimitReached": "This organization has reached its member limit.",
+      "practiceJurisdictionLimitReached": "Your organization lists as many jurisdictions as it can. Remove one before adding another.",
       "providerKeyRejected": "The provider rejected the API key.",
       "providerRateLimited": "The provider rate limit was reached. Try again shortly.",
       "runActiveLimitReached": "Your organization has reached its limit of runs in progress. Wait for one to finish, then try again.",

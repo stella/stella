@@ -633,6 +633,7 @@
       "organizationDataBoxesChanged": "Skrzynki danych organizacji zmieniły się w międzyczasie. Odśwież stronę i spróbuj ponownie.",
       "organizationLastOwner": "Organizacja musi mieć właściciela. Najpierw przekaż własność.",
       "organizationMemberLimitReached": "Ta organizacja osiągnęła limit członków.",
+      "practiceJurisdictionLimitReached": "Organizacja ma już maksymalną liczbę jurysdykcji. Usuń jedną, zanim dodasz kolejną.",
       "providerKeyRejected": "Dostawca odrzucił klucz API.",
       "providerRateLimited": "Osiągnięto limit żądań dostawcy. Spróbuj ponownie za chwilę.",
       "runActiveLimitReached": "Twoja organizacja osiągnęła limit jednocześnie trwających zadań. Poczekaj na zakończenie jednego z nich i spróbuj ponownie.",

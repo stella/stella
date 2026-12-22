@@ -633,6 +633,7 @@
       "organizationDataBoxesChanged": "Los buzones de datos de la organización cambiaron mientras tanto. Vuelva a cargar la página e inténtelo de nuevo.",
       "organizationLastOwner": "Una organización necesita un propietario. Transfiera primero la propiedad.",
       "organizationMemberLimitReached": "Esta organización ha alcanzado su límite de miembros.",
+      "practiceJurisdictionLimitReached": "Su organización ha alcanzado el número máximo de jurisdicciones. Quite una antes de añadir otra.",
       "providerKeyRejected": "El proveedor rechazó la clave de API.",
       "providerRateLimited": "Se alcanzó el límite de solicitudes del proveedor. Inténtalo de nuevo en breve.",
       "runActiveLimitReached": "Su organización ha alcanzado el límite de procesos simultáneos. Espere a que termine uno y vuelva a intentarlo.",

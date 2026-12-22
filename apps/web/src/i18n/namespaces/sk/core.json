@@ -633,6 +633,7 @@
       "organizationDataBoxesChanged": "Dátové schránky organizácie sa medzitým zmenili. Načítajte stránku znova a akciu zopakujte.",
       "organizationLastOwner": "Organizácia musí mať vlastníka. Najprv preveďte vlastníctvo.",
       "organizationMemberLimitReached": "Táto organizácia dosiahla limit členov.",
+      "practiceJurisdictionLimitReached": "Vaša organizácia už má najvyšší možný počet jurisdikcií. Skôr než pridáte ďalšiu, niektorú odstráňte.",
       "providerKeyRejected": "Poskytovateľ odmietol kľúč API.",
       "providerRateLimited": "Bol dosiahnutý limit požiadaviek poskytovateľa. Skúste to čoskoro znova.",
       "runActiveLimitReached": "Vaša organizácia dosiahla limit súčasne prebiehajúcich úloh. Počkajte, kým niektorá dobehne, a skúste to znova.",

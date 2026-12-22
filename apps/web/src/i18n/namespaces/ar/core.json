@@ -633,6 +633,7 @@
       "organizationDataBoxesChanged": "تغيّرت صناديق بيانات المؤسسة في الأثناء. أعد تحميل الصفحة وحاول مرة أخرى.",
       "organizationLastOwner": "يجب أن يكون للمؤسسة مالك. انقل الملكية أولًا.",
       "organizationMemberLimitReached": "بلغت هذه المؤسسة الحد الأقصى للأعضاء.",
+      "practiceJurisdictionLimitReached": "بلغت مؤسستك الحد الأقصى لعدد الولايات القضائية. أزل واحدة قبل إضافة أخرى.",
       "providerKeyRejected": "رفض مزود الخدمة مفتاح API.",
       "providerRateLimited": "تم بلوغ حد طلبات مزود الخدمة. حاول مرة أخرى بعد قليل.",
       "runActiveLimitReached": "وصلت مؤسستك إلى الحد الأقصى للمهام الجارية في الوقت نفسه. انتظر حتى تكتمل إحداها، ثم حاول مرة أخرى.",

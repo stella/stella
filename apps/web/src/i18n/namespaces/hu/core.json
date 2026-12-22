@@ -633,6 +633,7 @@
       "organizationDataBoxesChanged": "A szervezet adatfiókjai időközben megváltoztak. Töltse be újra az oldalt, és próbálja újra.",
       "organizationLastOwner": "A szervezetnek kell, hogy legyen tulajdonosa. Először adja át a tulajdonjogot.",
       "organizationMemberLimitReached": "Ez a szervezet elérte a tagok korlátját.",
+      "practiceJurisdictionLimitReached": "A szervezet elérte a joghatóságok maximális számát. Távolítson el egyet, mielőtt újat adna hozzá.",
       "providerKeyRejected": "A szolgáltató elutasította az API-kulcsot.",
       "providerRateLimited": "Elérte a szolgáltató kérési korlátját. Próbálja újra rövidesen.",
       "runActiveLimitReached": "A szervezet elérte az egyidejűleg futó feladatok korlátját. Várja meg, amíg az egyik befejeződik, majd próbálja újra.",

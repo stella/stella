@@ -633,6 +633,7 @@
       "organizationDataBoxesChanged": "Organizācijas datu pastkastes pa to laiku ir mainījušās. Pārlādējiet lapu un mēģiniet vēlreiz.",
       "organizationLastOwner": "Organizācijai ir jābūt īpašniekam. Vispirms nododiet īpašumtiesības.",
       "organizationMemberLimitReached": "Šī organizācija ir sasniegusi dalībnieku limitu.",
+      "practiceJurisdictionLimitReached": "Jūsu organizācijai jau ir lielākais atļautais jurisdikciju skaits. Pirms pievienojat vēl vienu, kādu noņemiet.",
       "providerKeyRejected": "Pakalpojuma sniedzējs noraidīja API atslēgu.",
       "providerRateLimited": "Sasniegts pakalpojuma sniedzēja pieprasījumu limits. Drīzumā mēģiniet vēlreiz.",
       "runActiveLimitReached": "Jūsu organizācija ir sasniegusi vienlaicīgi izpildāmo uzdevumu limitu. Pagaidiet, līdz kāds uzdevums beidzas, un mēģiniet vēlreiz.",

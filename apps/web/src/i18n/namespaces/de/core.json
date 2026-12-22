@@ -633,6 +633,7 @@
       "organizationDataBoxesChanged": "Die Databoxen der Organisation wurden zwischenzeitlich geändert. Laden Sie die Seite neu und versuchen Sie es erneut.",
       "organizationLastOwner": "Eine Organisation braucht einen Eigentümer. Übertragen Sie zuerst die Eigentümerschaft.",
       "organizationMemberLimitReached": "Diese Organisation hat ihr Mitgliederlimit erreicht.",
+      "practiceJurisdictionLimitReached": "Ihre Organisation hat die Höchstzahl an Jurisdiktionen erreicht. Entfernen Sie eine, bevor Sie eine weitere hinzufügen.",
       "providerKeyRejected": "Der Anbieter hat den API-Schlüssel abgelehnt.",
       "providerRateLimited": "Das Anfragelimit des Anbieters wurde erreicht. Versuchen Sie es in Kürze erneut.",
       "runActiveLimitReached": "Ihre Organisation hat das Limit für gleichzeitig laufende Vorgänge erreicht. Warten Sie, bis einer abgeschlossen ist, und versuchen Sie es erneut.",

@@ -633,6 +633,7 @@
       "organizationDataBoxesChanged": "Organisatsiooni andmepostkastid on vahepeal muutunud. Laadige leht uuesti ja proovige uuesti.",
       "organizationLastOwner": "Organisatsioonil peab olema omanik. Andke esmalt omandiõigus üle.",
       "organizationMemberLimitReached": "See organisatsioon on jõudnud liikmete piirangu täitumiseni.",
+      "practiceJurisdictionLimitReached": "Teie organisatsioonil on juba suurim lubatud arv jurisdiktsioone. Enne uue lisamist eemaldage mõni.",
       "providerKeyRejected": "Teenusepakkuja lükkas API-võtme tagasi.",
       "providerRateLimited": "Teenusepakkuja päringulimiit on täis. Proovige varsti uuesti.",
       "runActiveLimitReached": "Teie organisatsioon on jõudnud samaaegsete tööde piirmäärani. Oodake, kuni mõni töö lõpeb, ja proovige uuesti.",

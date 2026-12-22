@@ -665,6 +665,8 @@ const CODE_ERROR_KEYS = {
   mcp_oauth_registration_refused: "errors.apiCodes.mcpOAuthRegistrationRefused",
   mcp_oauth_registration_unusable:
     "errors.apiCodes.mcpOAuthRegistrationAnswerUnusable",
+  practice_jurisdiction_limit_reached:
+    "errors.apiCodes.practiceJurisdictionLimitReached",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",
   provider_rate_limited: "errors.apiCodes.providerRateLimited",
   [SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread]:

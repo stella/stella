@@ -1195,11 +1195,6 @@
     "reason": "Existing POST route awaits ownership declaration at its route definition."
   },
   {
-    "key": "POST /v1/organization-settings/practice-jurisdictions",
-    "count": 1,
-    "reason": "Existing POST route awaits ownership declaration at its route definition."
-  },
-  {
     "key": "POST /v1/organization-settings/preview",
     "count": 1,
     "reason": "Existing POST route awaits ownership declaration at its route definition."

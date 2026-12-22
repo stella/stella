@@ -2975,7 +2975,7 @@
       "organization-settings",
       "practice-jurisdictions-update"
     ],
-    "description": "Set the practice jurisdictions for the user's stella organization. Call this when the org's practice jurisdictions are empty (e.g., the user signed up via an OAuth client and skipped onboarding). Pass an array of {countryCode, isPrimary}; exactly one entry should be primary.",
+    "description": "Add practice jurisdictions to the user's stella organization, remove others, or choose the primary one; every country you do not name stays as it is. A country already listed is skipped, and removing one that is not listed succeeds, so the same change can be sent again. Exactly one listed country is primary: the first one, until another is chosen. The change is refused whole when it would take the list over its limit.",
     "name": "capability:organization-settings.practice-jurisdictions.update",
     "title": "organization-settings.practice-jurisdictions.update"
   },
