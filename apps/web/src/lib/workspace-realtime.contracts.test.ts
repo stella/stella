@@ -370,11 +370,13 @@ test("each migrated mutation still invalidates every prior cache target", async 
         queryClient,
         mutationFn: async ({
           workspaceId,
+          entityId,
         }: {
           workspaceId: string;
           entityId: string;
         }) => ({
           workspaceId,
+          changedEntities: { type: "named" as const, entityIds: [entityId] },
         }),
       });
       await write({ workspaceId: WORKSPACE_ID, entityId: ENTITY_ID });
