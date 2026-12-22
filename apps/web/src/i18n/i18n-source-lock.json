@@ -907,6 +907,7 @@
   "billing.invoices.sending.notDelivered": "Not delivered to {addresses}",
   "billing.invoices.sending.notOpened": "Not opened yet",
   "billing.invoices.sending.opened": "Opened {date}",
+  "billing.invoices.sending.outcomeUnknown": "It is unclear whether this invoice was emailed. Check with the recipients or in the sending history before you send it again.",
   "billing.invoices.sending.recipients": "Send to",
   "billing.invoices.sending.recipientsHint": "One address per line or separated by commas, at most {max, number}.",
   "billing.invoices.sending.recipientsInvalid": "Check the email addresses.",

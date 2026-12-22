@@ -273,15 +273,10 @@ const lockSendCapacity = async (
     aggregate: "invoiceSendCapacity",
     id: { organizationId },
   });
-  switch (capacity.status) {
-    case "locked":
-      break;
-    case "missing":
-    case "busy":
-      return panic("A blocking invoice-send capacity lock was not acquired");
-    default:
-      capacity satisfies never;
-      return panic("Unhandled invoice-send capacity lock status");
+  if (capacity.status !== "locked") {
+    panic(
+      `The invoice-send capacity lock was not acquired: ${capacity.status}`,
+    );
   }
 };
 
