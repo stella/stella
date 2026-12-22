@@ -268,6 +268,7 @@ const SkillBodyPanel = ({
                   {countOpenProposals(review.proposals) > 0 && (
                     <ProposalMenu
                       authorName={review.authorName}
+                      compact={false}
                       onOpenProposal={review.openProposal}
                       openProposalId={review.openProposalId}
                       proposals={review.proposals}

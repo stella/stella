@@ -11,6 +11,7 @@ test("every changed detail is shown with its old and new wording", () => {
     license: "MIT",
     metadata: { author: "Harbrook" },
     name: "Same",
+    slug: "same",
     version: "1",
   };
   expect(

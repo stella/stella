@@ -1183,26 +1183,29 @@ export function SkillEditor({
           moves: new Map(
             moves.map(({ oldPath, newPath }) => [oldPath, newPath]),
           ),
-          rewritten: ({ rewrites }) =>
-            rewrites === undefined
-              ? []
-              : [
-                  ...rewrites.resources,
-                  ...(rewrites.body === undefined
-                    ? []
-                    : [{ content: rewrites.body, path: SKILL_FILE_NAME }]),
-                ],
         },
         async (expectedCopyVersion) => {
           const payload =
             moves.length === 1 && moves[0]
               ? { ...moves[0], expectedCopyVersion }
               : { moves, expectedCopyVersion };
-          return unwrapApiResponse(
+          const { copyVersion, rewrites } = unwrapApiResponse(
             await api
               .skills({ skillId: safeSkillId })
               .resources.rename.post(payload),
           );
+          return {
+            copyVersion,
+            rewritten:
+              rewrites === undefined
+                ? []
+                : [
+                    ...rewrites.resources,
+                    ...(rewrites.body === undefined
+                      ? []
+                      : [{ content: rewrites.body, path: SKILL_FILE_NAME }]),
+                  ],
+          };
         },
       );
     },

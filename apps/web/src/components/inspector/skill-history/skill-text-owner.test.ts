@@ -308,7 +308,7 @@ const createSession = () => {
   const start = (work: Promise<unknown>) => {
     // What a refusal leaves behind is what the property looks at.
     const refused = (error: unknown) =>
-      expect([CONFLICT, LOST]).toContain(error);
+      expect(error === CONFLICT || error === LOST).toBe(true);
     running.push(work.then(() => undefined, refused));
   };
 
@@ -335,13 +335,9 @@ const createSession = () => {
           moves: new Map(
             [...targets].map(([id, to]) => [shownFile(id).path, to]),
           ),
-          rewritten: () =>
-            links
-              ? [...targets.values()].map((path) => ({ content: linked, path }))
-              : [],
         },
-        async (expected) =>
-          await server.request({
+        async (expected) => ({
+          ...(await server.request({
             apply: () => {
               for (const [id, path] of targets) {
                 const file = server.file(id);
@@ -356,7 +352,11 @@ const createSession = () => {
             by,
             expected,
             path: null,
-          }),
+          })),
+          rewritten: links
+            ? [...targets.values()].map((path) => ({ content: linked, path }))
+            : [],
+        }),
       ),
     );
   };
@@ -606,7 +606,6 @@ test("a file keeps its name until its text is saved", async () => {
     {
       base: server.version(),
       moves: new Map([["context", "context-1"]]),
-      rewritten: () => [],
     },
     async () => await Promise.resolve(panic("Moved too early")),
   );

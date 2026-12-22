@@ -101,13 +101,14 @@ type WriteOptions = {
   replaced?: ReplacedFiles | undefined;
 };
 
-type MoveOptions<T> = {
+type MoveOptions = {
   /** The version of the copy the person looks at. */
   base: string;
   moves: SkillFileMoves;
-  /** The files whose links followed the moves, with their new text. */
-  rewritten: (result: T) => readonly SkillFileText[];
 };
+
+/** The copy a move made, and the files whose links followed it. */
+type SavedMove = Pick<SkillCopyWrite, "copyVersion" | "rewritten">;
 
 /**
  * What a change of several files came to. It waits, and nothing is written,
@@ -144,7 +145,8 @@ const createWriteLine = (onWritten: (write: SkillCopyWrite) => void) => {
     let hasSameText = true;
     let next = successors.get(copyVersion);
     while (next !== undefined) {
-      const movedTo = at === undefined ? undefined : next.moves.get(at);
+      const movedTo: string | undefined =
+        at === undefined ? undefined : next.moves.get(at);
       if (!keepsText(next, at)) {
         if (movedTo === undefined) {
           break;
@@ -338,10 +340,10 @@ const createFileChanges = ({
      * so their text has to be saved as well. Text typed for another file that
      * still waits at a new path keeps the files where they are.
      */
-    move: async <T extends { copyVersion: string }>(
-      { base, moves, rewritten }: MoveOptions<T>,
-      run: (expectedCopyVersion: string) => Promise<T>,
-    ): Promise<SkillFilesChange<T>> => {
+    move: async (
+      { base, moves }: MoveOptions,
+      run: (expectedCopyVersion: string) => Promise<SavedMove>,
+    ): Promise<SkillFilesChange<SavedMove>> => {
       await settle();
       return await inTurn(async () => {
         // Text typed since then has no failure yet: it moves along.
@@ -357,7 +359,6 @@ const createFileChanges = ({
         const expectedCopyVersion = newestCopy(base);
         const result = await run(expectedCopyVersion);
         const oldPaths = new Map([...moves].map(([from, to]) => [to, from]));
-        const files = rewritten(result);
         texts.change((next) => {
           const moving = [...moves].flatMap(([from, to]) => {
             const text = next.get(from);
@@ -374,8 +375,10 @@ const createFileChanges = ({
           copyVersion: result.copyVersion,
           expectedCopyVersion,
           moves,
-          replaced: files.map(({ path }) => oldPaths.get(path) ?? path),
-          rewritten: files,
+          replaced: result.rewritten.map(
+            ({ path }) => oldPaths.get(path) ?? path,
+          ),
+          rewritten: result.rewritten,
         });
         return { type: "done", result };
       });

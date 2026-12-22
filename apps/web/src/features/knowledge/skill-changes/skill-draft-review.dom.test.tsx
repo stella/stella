@@ -38,9 +38,14 @@ const user = {
 };
 const details = {
   command: null,
+  compatibility: null,
   description: "Checks clauses.",
+  invocation: "auto" as const,
+  license: null,
+  metadata: {},
   name: "Clause review",
   slug: "clause-review",
+  version: null,
 };
 const changes = {
   billingFiles: [],

@@ -33,6 +33,7 @@ const ROW_HEIGHT_PX = {
   moved: 40,
   other: 40,
   pending: 128,
+  replaced: 40,
 } as const satisfies Record<Exclude<ReviewItem["type"], "line">, number>;
 
 const estimateRowHeight = (item: ReviewItem | undefined, textWidth: number) => {

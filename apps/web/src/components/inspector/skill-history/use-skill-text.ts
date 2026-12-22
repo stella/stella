@@ -73,7 +73,11 @@ export const skillTabPath = ({
 /** Opens the file of a tab again at the path a move gave it. */
 const reopenTab = (
   tab: SkillResourceTab,
-  { copyVersion, content, path }: SkillFileText & { copyVersion?: string },
+  {
+    copyVersion,
+    content,
+    path,
+  }: SkillFileText & Pick<SkillResourceTab, "copyVersion">,
 ) => {
   const { activeId, closeTab, openSkillResourceTab } =
     useInspectorTabsStore.getState();

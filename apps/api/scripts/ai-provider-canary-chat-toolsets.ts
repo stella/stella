@@ -112,7 +112,7 @@ const ownSkillContext: ActiveChatSkillContext = {
   state: "published",
   unpublishedChanges: false,
   toolName: "provider-schema-canary",
-  updatedAt: "2026-03-01T10:00:00.000Z",
+  copyVersion: "working-1.0",
   version: null,
 };
 
