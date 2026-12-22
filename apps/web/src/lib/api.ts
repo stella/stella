@@ -69,29 +69,33 @@ export type {
   TierRule,
 } from "@/lib/api-contract";
 
+export const browserSchemaReporting = {
+  mode: "report-only",
+  report({ method, routeTemplate, httpStatus, reason }) {
+    getAnalytics().captureError(
+      new ApiProtocolFailure({
+        message: "API response does not match the declared schema",
+        method,
+        routeTemplate,
+        httpStatus,
+        reason,
+      }),
+      {
+        fingerprintKey: "apiResponse:schema",
+        scope: { type: "request", method, routeTemplate },
+      },
+    );
+  },
+} satisfies NonNullable<ApiClientOptions["schemaValidation"]>;
+
 export const webApiClientOptions = {
   responseContract: liveBrowserResponseContract,
   schemaValidation:
-    import.meta.env.DEV || import.meta.env.NODE_ENV === "test"
+    import.meta.env.DEV ||
+    import.meta.env.MODE === "test" ||
+    import.meta.env.NODE_ENV === "test"
       ? { mode: "strict" }
-      : {
-          mode: "report-only",
-          report({ method, routeTemplate, httpStatus, reason }) {
-            getAnalytics().captureError(
-              new ApiProtocolFailure({
-                message: "API response does not match the declared schema",
-                method,
-                routeTemplate,
-                httpStatus,
-                reason,
-              }),
-              {
-                fingerprintKey: "apiResponse:schema",
-                scope: { type: "request", method, routeTemplate },
-              },
-            );
-          },
-        },
+      : browserSchemaReporting,
   requestReplayRoutes: REPLAY_CAPABLE_ROUTES,
   fetcher: createWebApiFetcher(fetchWithTimeout),
   async onRequest() {
