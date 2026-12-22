@@ -191,9 +191,7 @@ test("a failed post-create refresh preserves configuration submission and reache
     ).toHaveLength(1);
     expect(
       writes.find(({ path }) => path.endsWith("/practice-jurisdictions"))?.body,
-    ).toEqual({
-      practiceJurisdictions: [{ countryCode: "CZ", isPrimary: true }],
-    });
+    ).toEqual({ add: ["CZ"], remove: [] });
     expect(
       writes.find(({ path }) => path.endsWith("/invite-member"))?.body,
     ).toMatchObject({

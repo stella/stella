@@ -1103,7 +1103,7 @@ export const RESOURCE_MUTATION_WRITES = {
   updateAnonymizationDenyList: [
     {
       type: "handler-route",
-      method: "PUT",
+      method: "PATCH",
       route: "/organization-settings/anonymization-blacklist",
     },
   ],

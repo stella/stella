@@ -13,7 +13,9 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
+import { LIMITS } from "@/api/lib/limits";
 import { LIBRARY_USAGE_DUE_NOW } from "@/api/lib/templates/library-usage/recount";
 import { publishMcpToolProjectionChange } from "@/api/mcp/tool-freshness";
 
@@ -82,6 +84,7 @@ const identifyOrganizationJurisdictions = (
 type UpsertPracticeJurisdictionsOptions = {
   organizationId: SafeId<"organization">;
   practiceJurisdictions: PracticeJurisdiction[];
+  previous: readonly PracticeJurisdiction[];
   recordAuditEvent: AuditRecorder;
   tx: Transaction;
 };
@@ -89,14 +92,10 @@ type UpsertPracticeJurisdictionsOptions = {
 const upsertPracticeJurisdictions = async ({
   organizationId,
   practiceJurisdictions,
+  previous,
   recordAuditEvent,
   tx,
 }: UpsertPracticeJurisdictionsOptions) => {
-  const previous = await tx.query.organizationSettings.findFirst({
-    where: { organizationId: { eq: organizationId } },
-    columns: { practiceJurisdictions: true },
-  });
-
   await tx
     .insert(organizationSettings)
     .values({
@@ -124,11 +123,40 @@ const upsertPracticeJurisdictions = async ({
     resourceId: organizationId,
     changes: {
       practiceJurisdictions: {
-        old: arrayOrEmpty(previous?.practiceJurisdictions),
+        old: [...previous],
         new: practiceJurisdictions,
       },
     },
   });
+  // Never inside the transaction: a rollback must not leave a phantom
+  // analytics profile or a projection that announces a change.
+  afterCommit(() => {
+    identifyOrganizationJurisdictions(organizationId, practiceJurisdictions);
+    detached(
+      async () => await publishMcpToolProjectionChange({ organizationId }),
+      "mcp.practice-jurisdiction-tool-projection",
+    );
+  });
+};
+
+/** A new organization has no row to lock yet. */
+const ensureOrganizationSettings = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+  recordAuditEvent: AuditRecorder,
+): Promise<void> => {
+  const [created] = await tx
+    .insert(organizationSettings)
+    .values({ id: createSafeId<"organizationSettings">(), organizationId })
+    .onConflictDoNothing({ target: organizationSettings.organizationId })
+    .returning({ organizationId: organizationSettings.organizationId });
+  if (created) {
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.CREATE,
+      resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+      resourceId: organizationId,
+    });
+  }
 };
 
 /** More than one requested jurisdiction was marked primary. */
@@ -144,11 +172,9 @@ type SavePracticeJurisdictionsOptions = {
 };
 
 /**
- * The one way an organization's practice jurisdictions change, for the
- * settings page, onboarding and the MCP tool alike: refuse a second primary,
- * keep known countries once each with exactly one primary, store and audit
- * them, then, once committed, update the analytics profile and the MCP tool
- * projection that depends on them.
+ * Sets the organization's whole list, for the MCP tool: refuse a second
+ * primary, keep known countries once each with exactly one primary, store and
+ * audit them.
  */
 export const savePracticeJurisdictions = async ({
   organizationId,
@@ -166,20 +192,115 @@ export const savePracticeJurisdictions = async ({
     );
   }
   const practiceJurisdictions = normalizePracticeJurisdictions(requested);
+  await ensureOrganizationSettings(tx, organizationId, recordAuditEvent);
+  const { rows } = await withAggregateRowQuery({
+    aggregate: "organizationSettings",
+    id: organizationId,
+    tx,
+    mode: "update",
+    select: (lockTx) =>
+      lockTx
+        .select({
+          organizationId: organizationSettings.organizationId,
+          practiceJurisdictions: organizationSettings.practiceJurisdictions,
+        })
+        .from(organizationSettings),
+  });
+  const previous = arrayOrEmpty(rows.at(0)?.practiceJurisdictions);
   await upsertPracticeJurisdictions({
     organizationId,
     practiceJurisdictions,
+    previous,
     recordAuditEvent,
     tx,
   });
-  // Never inside the transaction: a rollback must not leave a phantom
-  // analytics profile or a projection that announces a change.
-  afterCommit(() => {
-    identifyOrganizationJurisdictions(organizationId, practiceJurisdictions);
-    detached(
-      async () => await publishMcpToolProjectionChange({ organizationId }),
-      "mcp.practice-jurisdiction-tool-projection",
-    );
-  });
   return Result.ok(practiceJurisdictions);
+};
+
+type ChangePracticeJurisdictionsOptions = {
+  organizationId: SafeId<"organization">;
+  add: readonly string[];
+  remove: readonly string[];
+  /** The country to make primary, added when it is not listed. */
+  primary: string | undefined;
+  recordAuditEvent: AuditRecorder;
+  tx: Transaction;
+};
+
+type ChangePracticeJurisdictionsResult =
+  | { type: "saved"; practiceJurisdictions: PracticeJurisdiction[] }
+  | { type: "full"; total: number }
+  | { type: "unknown"; countryCodes: string[] };
+
+/**
+ * Changes only the countries it names, for the settings page and onboarding:
+ * a colleague's countries stay, and the same change can be sent again. When
+ * the primary country is removed, the first one left takes its place.
+ */
+export const changePracticeJurisdictions = async ({
+  organizationId,
+  add,
+  remove,
+  primary,
+  recordAuditEvent,
+  tx,
+}: ChangePracticeJurisdictionsOptions): Promise<ChangePracticeJurisdictionsResult> => {
+  const added = [...add, ...(primary === undefined ? [] : [primary])];
+  const unknown = added.filter((code) => !isCountryCode(code.toUpperCase()));
+  if (unknown.length > 0) {
+    return { type: "unknown", countryCodes: unknown };
+  }
+  await ensureOrganizationSettings(tx, organizationId, recordAuditEvent);
+  const { rows } = await withAggregateRowQuery({
+    aggregate: "organizationSettings",
+    id: organizationId,
+    tx,
+    mode: "update",
+    select: (lockTx) =>
+      lockTx
+        .select({
+          organizationId: organizationSettings.organizationId,
+          practiceJurisdictions: organizationSettings.practiceJurisdictions,
+        })
+        .from(organizationSettings),
+  });
+  const previous = arrayOrEmpty(rows.at(0)?.practiceJurisdictions);
+  const removed = new Set(remove.map((code) => code.toUpperCase()));
+  const primaryCode = primary?.toUpperCase();
+  const requested = [
+    ...previous.filter(({ countryCode }) => !removed.has(countryCode)),
+    ...added.map((countryCode) => ({ countryCode, isPrimary: false })),
+  ];
+  const practiceJurisdictions = normalizePracticeJurisdictions(
+    primaryCode === undefined
+      ? requested
+      : requested.map(({ countryCode }) => ({
+          countryCode,
+          isPrimary: countryCode.toUpperCase() === primaryCode,
+        })),
+  );
+  if (
+    practiceJurisdictions.length > previous.length &&
+    practiceJurisdictions.length > LIMITS.practiceJurisdictionsPerOrganization
+  ) {
+    return { type: "full", total: previous.length };
+  }
+  const unchanged =
+    practiceJurisdictions.length === previous.length &&
+    practiceJurisdictions.every(({ countryCode, isPrimary }, index) => {
+      const before = previous.at(index);
+      return (
+        before?.countryCode === countryCode && before.isPrimary === isPrimary
+      );
+    });
+  if (!unchanged) {
+    await upsertPracticeJurisdictions({
+      organizationId,
+      practiceJurisdictions,
+      previous,
+      recordAuditEvent,
+      tx,
+    });
+  }
+  return { type: "saved", practiceJurisdictions };
 };

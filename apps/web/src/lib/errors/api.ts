@@ -633,6 +633,9 @@ const CODE_ERROR_KEYS = {
   ai_config_provider_unavailable: "errors.apiCodes.aiConfigProviderUnavailable",
   ai_config_provider_validation_failed:
     "errors.apiCodes.aiConfigProviderValidationFailed",
+  anonymization_term_conflict: "errors.apiCodes.anonymizationTermConflict",
+  anonymization_term_limit_reached:
+    "errors.apiCodes.anonymizationTermLimitReached",
   deepl_key_rejected: "errors.apiCodes.deeplKeyRejected",
   deepl_quota_exceeded: "errors.apiCodes.deeplQuotaExceeded",
   [ENCRYPTED_CONTENT_ERROR_CODE]: "errors.apiCodes.encryptedContent",
@@ -663,6 +666,8 @@ const CODE_ERROR_KEYS = {
   mcp_oauth_registration_refused: "errors.apiCodes.mcpOAuthRegistrationRefused",
   mcp_oauth_registration_unusable:
     "errors.apiCodes.mcpOAuthRegistrationAnswerUnusable",
+  practice_jurisdiction_limit_reached:
+    "errors.apiCodes.practiceJurisdictionLimitReached",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",
   provider_rate_limited: "errors.apiCodes.providerRateLimited",
   [SKILL_FROM_CHAT_REFUSAL_CODE.anonymizedThread]:
