@@ -26,6 +26,7 @@ import {
   citationCheckKey,
   citationCheckTransition,
   decideAutomaticCitationCheck,
+  linkedCitationCheckKey,
   shownCitationChecks,
 } from "@/features/case-law/citation-check/citation-check.logic";
 import type {
@@ -366,7 +367,7 @@ export const useCitationCheck = (): CitationCheckController => {
         citation,
         cited: { as: CITED_AS.LINK, decisionId, threadId },
         claim,
-        key: citationCheckKey({ citation: decisionId, claim }),
+        key: linkedCitationCheckKey({ claim, decisionId }),
         origin: "manual",
       });
     },

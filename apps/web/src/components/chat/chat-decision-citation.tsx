@@ -1,5 +1,5 @@
 import { createContext, lazy, Suspense, useContext } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { QueryFunctionContext } from "@tanstack/react-query";
@@ -38,6 +38,7 @@ import { CitationChip } from "@/components/references/citation-chip";
 import { InlineDecisionCitation } from "@/components/references/inline-decision-citation";
 import { env } from "@/env";
 import { publicCaseLawPageCountryFromParam } from "@/features/case-law/case-law-jurisdiction";
+import { useCitationCheck } from "@/features/case-law/citation-check/use-citation-check";
 import { useOpenDecisionTab } from "@/features/case-law/open-decision-tab";
 import type { PublicCaseLawDecision } from "@/features/case-law/public-decision";
 import {
@@ -90,9 +91,9 @@ type ChatRouteDecisionCitationProps = CommonCitationProps & {
   params: CaseLawDecisionRouteParams;
 };
 
-const CheckedInlineCitation = lazy(async () => {
-  const module = await import("@/components/chat/checked-inline-citation");
-  return { default: module.CheckedInlineCitation };
+const LinkedCitationCheck = lazy(async () => {
+  const module = await import("@/components/chat/linked-citation-check");
+  return { default: module.LinkedCitationCheck };
 });
 
 const AnswerDecisionContext = createContext<AnswerDecisionContextValue | null>(
@@ -110,6 +111,44 @@ const withAnchor = (href: string, anchorId: string | undefined): string => {
   return `${base}#${encodeURIComponent(anchorId)}`;
 };
 
+type InlineCitationProps = Omit<
+  ComponentProps<typeof InlineDecisionCitation>,
+  "check"
+> &
+  Pick<CommonCitationProps, "citingLink">;
+
+/**
+ * One chip whether or not its answer can be checked right now. Every new turn
+ * leaves that open until the chat is read again, and a chip drawn anew would
+ * close the card a person has open and drop an answer already paid for.
+ */
+const InlineCitation = ({ citingLink, ...inline }: InlineCitationProps) => {
+  const citationCheck = useCitationCheck();
+  const offer = useContext(AnswerDecisionContext)?.citationCheck;
+  // Only a finished answer's check asks for the sentence: finding it reads
+  // the whole paragraph for case numbers.
+  const sentence =
+    offer?.type === "on" ? citingSentenceOfLink(citingLink) : null;
+
+  return (
+    <InlineDecisionCitation
+      {...inline}
+      check={
+        offer?.type === "on" && sentence !== null ? (
+          <Suspense fallback={null}>
+            <LinkedCitationCheck
+              citationCheck={citationCheck}
+              decision={inline.decision}
+              sentence={sentence}
+              threadId={offer.threadId}
+            />
+          </Suspense>
+        ) : undefined
+      }
+    />
+  );
+};
+
 const CitationView = ({
   read,
   passage,
@@ -125,7 +164,6 @@ const CitationView = ({
   read: DecisionCitationRead;
   onOpen: () => void;
 }) => {
-  const citationCheck = useContext(AnswerDecisionContext)?.citationCheck;
   const metadata = readyCitationMetadata(read);
   if (metadata === null) {
     // Inside an answer's prose the citation stays the answer's words; only a
@@ -152,31 +190,16 @@ const CitationView = ({
   // A failed refresh of a decision already shown keeps the chip as it is:
   // inside prose nothing is added to the line (the query cache reports it).
   if (renderPassage) {
-    const inline = {
-      absorbedCourt,
-      citingText: passage,
-      decision,
-      leadIn,
-      onOpenInSidePanel: onOpen,
-      paragraphNumber: paragraph?.courtParagraphNumber ?? null,
-    };
-    // Only a finished answer's check asks for the sentence: finding it reads
-    // the whole paragraph for case numbers.
-    const citingSentence =
-      citationCheck?.type === "on" ? citingSentenceOfLink(citingLink) : null;
-    if (citationCheck?.type !== "on" || citingSentence === null) {
-      return <InlineDecisionCitation {...inline} />;
-    }
     return (
-      <Suspense fallback={<InlineDecisionCitation {...inline} />}>
-        {/* A finding is about this sentence and decision, never another. */}
-        <CheckedInlineCitation
-          key={`${metadata.decisionId} ${citingSentence}`}
-          {...inline}
-          sentence={citingSentence}
-          threadId={citationCheck.threadId}
-        />
-      </Suspense>
+      <InlineCitation
+        absorbedCourt={absorbedCourt}
+        citingLink={citingLink}
+        citingText={passage}
+        decision={decision}
+        leadIn={leadIn}
+        onOpenInSidePanel={onOpen}
+        paragraphNumber={paragraph?.courtParagraphNumber ?? null}
+      />
     );
   }
   return (

@@ -50,7 +50,7 @@ beforeAll(async () => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
   citationCheckCatalog.preload("en");
   await import("@/features/case-law/citation-check/i18n/langs/en.json");
-  await import("./checked-inline-citation");
+  await import("./linked-citation-check");
 });
 afterEach(() => {
   cleanup();
@@ -77,6 +77,24 @@ const cited = {
   ...dockedChatLegalPayloads.decision,
   id: toSafeId<"caseLawDecision">("019a0000-0000-7000-8000-000000000301"),
 } satisfies PublicCaseLawDecision;
+
+const SUPPORTED = {
+  status: "checked",
+  decision: {
+    id: cited.id,
+    caseNumber: cited.caseNumber,
+    ecli: null,
+    court: "Example Court",
+    decisionDate: null,
+    decisionTypeKind: "judgment",
+    country: "CZE",
+    slug: null,
+  },
+  relation: "supports",
+  probability: 0.9,
+  confidence: 0.9,
+  passage: { anchor: "p-1", text: "The debtor acknowledged the debt." },
+};
 
 const answerText = (name: string) =>
   `${name} acknowledged the debt, so the period runs anew ([${cited.caseNumber}](${CHAT_RESOURCE_HREF_PREFIX.case_law_decision}${cited.id})).`;
@@ -183,7 +201,9 @@ const openPage = async (
     await Promise.resolve(threadPage(first)),
 ) => {
   let opened = false;
+  let isFetching = () => 0;
   let rereads = 0;
+  let checks = 0;
   routeRequest = async (request) => {
     const { pathname } = new URL(request.url);
     if (request.method === "POST" && pathname === "/v1/chat") {
@@ -196,6 +216,10 @@ const openPage = async (
       rereads += 1;
       return await reread();
     }
+    if (pathname === "/v1/case/citations/check") {
+      checks += 1;
+      return Response.json(SUPPORTED);
+    }
     if (pathname === `/v1/chat/threads/${THREAD_ID}/queue`) {
       return Response.json({ hold: null, items: [] });
     }
@@ -205,6 +229,7 @@ const openPage = async (
     organizationId: ORGANIZATION_ID,
     threadId: THREAD_ID,
     seedQueries: (queryClient) => {
+      isFetching = () => queryClient.isFetching();
       queryClient.setQueryData(decisionOptions(cited.id).queryKey, cited);
       queryClient.setQueryData(
         organizationSettingsOptions({
@@ -221,7 +246,9 @@ const openPage = async (
   ];
   return {
     citations,
+    checks: () => checks,
     rereads: () => rereads,
+    rereadLanded: async () => await waitFor(() => expect(isFetching()).toBe(0)),
     sendSecondTurn: async () => {
       await page.session().sendMessage({
         content: "And the second one?",
@@ -241,30 +268,56 @@ const checkButton = () =>
     (button) => button.textContent.trim() === "Check citation",
   );
 
-/** Opens the card of the page's last citation. */
+const card = () => document.querySelector('[data-slot="reference-peek"]');
+
+/** Opens the card of the page's last citation. No other card may be open. */
 const openLastCard = async (citations: () => Element[]) => {
   const chip = await waitFor(
     () => citations().at(-1) ?? panic("The page drew no citation"),
   );
+  expect(card() === null).toBe(true);
   fireEvent.click(chip);
-  await waitFor(() => {
-    if (document.querySelector('[data-slot="reference-peek"]') === null) {
-      panic("The card is not open");
-    }
-  });
+  return await waitFor(() => card() ?? panic("The card is not open"));
 };
 
-test("a chat that never anonymized offers the check, on a new answer too", async () => {
-  const page = await openPage(
-    FIRST_READ,
-    async () => await Promise.resolve(threadPage(afterSecondTurn(false))),
-  );
+test("a chat that never anonymized offers the check", async () => {
+  const page = await openPage(FIRST_READ);
   await openLastCard(page.citations);
   await waitFor(() => expect(checkButton() !== undefined).toBe(true));
+});
+
+test("a new answer's open card gains the check when the chat is read again", async () => {
+  const reread = Promise.withResolvers<Response>();
+  const page = await openPage(FIRST_READ, async () => await reread.promise);
+  await page.sendSecondTurn();
+  const opened = await openLastCard(page.citations);
+  const chip = page.citations().at(-1);
+  expect(checkButton() === undefined).toBe(true);
+
+  reread.resolve(threadPage(afterSecondTurn(false)));
+  await waitFor(() => expect(checkButton() !== undefined).toBe(true));
+  expect(card() === opened).toBe(true);
+  expect(page.citations().at(-1) === chip).toBe(true);
+});
+
+test("an open card and its finding outlast the next question", async () => {
+  const reread = Promise.withResolvers<Response>();
+  const page = await openPage(FIRST_READ, async () => await reread.promise);
+  const opened = await openLastCard(page.citations);
+  const chip = page.citations().at(0);
+  const button = await waitFor(
+    () => checkButton() ?? panic("The card offers no check"),
+  );
+  fireEvent.click(button);
+  await waitFor(() => expect(opened.textContent).toContain("Supports"));
 
   await page.sendSecondTurn();
-  await openLastCard(page.citations);
-  await waitFor(() => expect(checkButton() !== undefined).toBe(true));
+  expect(card() === opened).toBe(true);
+  reread.resolve(threadPage(afterSecondTurn(false)));
+  await waitFor(() => expect(opened.textContent).toContain("Supports"));
+  expect(card() === opened).toBe(true);
+  expect(page.citations().at(0) === chip).toBe(true);
+  expect(page.checks()).toBe(1);
 });
 
 test("an anonymized chat offers no check", async () => {
@@ -279,13 +332,13 @@ test("a finished answer offers no check until the chat is read again", async () 
   const page = await openPage(FIRST_READ, async () => await reread.promise);
   await page.sendSecondTurn();
   await waitFor(() => expect(page.rereads()).toBeGreaterThan(0));
-  await openLastCard(page.citations);
+  const opened = await openLastCard(page.citations);
   expect(checkButton() === undefined).toBe(true);
 
   // The turn was anonymized, which only the read says.
   reread.resolve(threadPage(afterSecondTurn(true)));
-  await waitFor(() => expect(page.citations()).toHaveLength(2));
-  await openLastCard(page.citations);
+  await page.rereadLanded();
+  expect(card() === opened).toBe(true);
   expect(checkButton() === undefined).toBe(true);
 });
 

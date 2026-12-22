@@ -11,6 +11,7 @@ import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 import type { CitationCheckTranslationKey } from "@/features/case-law/citation-check/citation-check-catalog";
 import { citingSentenceOf } from "@/features/case-law/citation-check/citing-sentence.logic";
 import { decisionReferencesIn } from "@/features/case-law/citation-check/decision-reference.logic";
+import type { SafeId } from "@/lib/safe-id";
 
 /**
  * What makes two checks the same check: the reference and the sentence it
@@ -24,6 +25,15 @@ export const citationCheckKey = ({
   citation: string;
   claim: string;
 }): string => `${citation}\u0000${claim.replace(/\s+/gu, " ").trim()}`;
+
+/** The key of a check of a sentence against the decision its link names. */
+export const linkedCitationCheckKey = ({
+  claim,
+  decisionId,
+}: {
+  claim: string;
+  decisionId: SafeId<"caseLawDecision">;
+}): string => citationCheckKey({ citation: decisionId, claim });
 
 /** Why an automatic check did not run, when it did not. */
 type AutomaticCitationCheckSkip =

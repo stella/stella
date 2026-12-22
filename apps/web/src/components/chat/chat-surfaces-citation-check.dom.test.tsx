@@ -189,7 +189,7 @@ beforeAll(async () => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", false);
   citationCheckCatalog.preload("en");
   await import("@/features/case-law/citation-check/i18n/langs/en.json");
-  await import("./checked-inline-citation");
+  await import("./linked-citation-check");
 });
 afterEach(() => {
   testing.cleanup();
