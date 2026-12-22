@@ -846,7 +846,6 @@ test("a fork keeps a message's metadata whole for its author, and as a reader se
       reason: null,
       toolName: "command_execution",
       input: { command: `cat notes-${answer}.md` },
-      scope: { type: "unknown" },
       approvalKind: "command",
       decisions: ["approve", "deny"],
     },
