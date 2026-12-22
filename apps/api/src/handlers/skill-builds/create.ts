@@ -23,6 +23,11 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "chat_thread_ui" },
   body: createSkillBuildBodySchema,
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Inserts one author-owned build whose unique indexes settle a repeated request; a repeat that changes the recorded build takes that build's row lock.",
+  },
 } satisfies HandlerConfig;
 
 const toNewBuild = (

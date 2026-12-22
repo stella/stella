@@ -22,6 +22,10 @@ import type { ReadWithdrawnCopies } from "@/api/lib/case-law/withdrawn-copy-read
 import { ChatToolError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
+import type {
+  UnbackedProjectionKeys,
+  UnprojectedColumns,
+} from "@/api/lib/projection-totality";
 import {
   createSkillBuild,
   findThreadSkillBuild,
@@ -262,6 +266,39 @@ const toToolBuild = (build: SkillBuildRow) => {
       .map(({ citation, path }) => ({ path, citation })),
   };
 };
+
+const UNPROJECTED_SKILL_BUILD_COLUMNS = [
+  // The model names its build by the chat it runs in, never by an id.
+  "id",
+  "threadId",
+  // The tool reads only the build of the author whose turn it is.
+  "organizationId",
+  "userId",
+  // `updatedAt` is what a change is based on; the start date decides nothing.
+  "createdAt",
+] as const satisfies readonly (keyof SkillBuildRow)[];
+
+/** Picked out of `checks`, which itself carries only counts. */
+type DerivedToolBuildField = "unverified";
+type ProjectedToolBuild = Omit<
+  ReturnType<typeof toToolBuild>,
+  DerivedToolBuildField
+>;
+
+true satisfies UnprojectedColumns<
+  SkillBuildRow,
+  ProjectedToolBuild,
+  (typeof UNPROJECTED_SKILL_BUILD_COLUMNS)[number]
+> extends never
+  ? true
+  : never;
+true satisfies UnbackedProjectionKeys<
+  SkillBuildRow,
+  ProjectedToolBuild,
+  (typeof UNPROJECTED_SKILL_BUILD_COLUMNS)[number]
+> extends never
+  ? true
+  : never;
 
 type CreateSkillBuildToolProps = {
   readWithdrawnCopies?: ReadWithdrawnCopies | undefined;

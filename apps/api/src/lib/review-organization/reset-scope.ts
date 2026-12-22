@@ -296,6 +296,9 @@ export const REVIEW_RESET_SHARED_STATEMENTS: readonly (readonly (typeof REVIEW_R
   [
     // Include all-skills grants, which have no individual skill to cascade from.
     ["agent_skill_grants", "agent_skill_comments"],
+    // A skill's earlier versions and the records of building it: neither
+    // references the other, and both go before the skills they point at.
+    ["agent_skill_revisions", "skill_builds"],
     // Clear both independent anonymization lists in one owner statement.
     ["anonymization_allowlist_entries", "anonymization_blacklist_entries"],
     ["clipboard_pin_envelopes", "dictation_learned_fixes"],
