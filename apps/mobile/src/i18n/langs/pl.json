@@ -175,6 +175,24 @@
     "loadMoreFailed": "Wczytaj więcej",
     "loadOlderFailed": "Wczytaj wcześniejsze wiadomości",
     "localRun": {
+      "approvalAgentRemembers": "O tym, co zapamięta z tej odpowiedzi, decyduje agent na Twoim komputerze.",
+      "approvalAlsoAllows": "Zezwolenie obejmuje także:",
+      "approvalAlsoAllowsInConversation": "Zezwolenie w tej rozmowie obejmuje także, bez ponownego pytania:",
+      "approvalChangeAdd": "Utwórz plik",
+      "approvalChangeDelete": "Usuń plik",
+      "approvalChangeMove": "Przenieś plik",
+      "approvalChangeUpdate": "Edytuj plik",
+      "approvalCommand": "Pełne polecenie",
+      "approvalCommandShortened": "Pokazano tylko początek polecenia.",
+      "approvalCommandShow": "Pokaż pełne polecenie",
+      "approvalContentShow": "Pokaż zawartość",
+      "approvalGrantFolder": "Wszystko w folderze",
+      "approvalGrantRule": "Każde działanie zgodne z regułą",
+      "approvalGrantTool": "Każde użycie narzędzia",
+      "approvalLinesNotShown": "{count, plural, one {# wiersz nie jest widoczny.} few {# wiersze nie są widoczne.} many {# wierszy nie jest widocznych.} other {# wiersza nie jest widoczne.}}",
+      "approvalMorePaths": "{count, plural, one {i jeszcze # plik} few {i jeszcze # pliki} many {i jeszcze # plików} other {i jeszcze # pliku}}",
+      "approvalPaths": "Pliki i foldery",
+      "approvalScopeUnknown": "Nie wiadomo, których plików to dotyczy ani na co jeszcze zezwala.",
       "browserClick": "Kliknij „{target}” na stronie {url}",
       "browserPressKey": "Naciśnij klawisz {key} w „{target}” na stronie {url}",
       "browserSelect": "Wybierz „{option}” w „{target}” na stronie {url}",
@@ -190,6 +208,8 @@
       "limitResumeScheduled": "Wznowimy automatycznie po {time}.",
       "notices": {
         "agentNotice": "Agent programistyczny na Twoim komputerze zgłosił problem i kontynuował pracę. Jeśli odpowiedź wygląda nie tak, sprawdź agenta na tym komputerze lub wyślij wiadomość ponownie.",
+        "approvalChanged": "Agent programistyczny na Twoim komputerze zmienił działanie po zapytaniu o zgodę, więc Twoja zgoda nie została użyta, a działanie odrzucono. Poproś o nie ponownie, jeśli nadal go chcesz.",
+        "approvalNotShown": "Agent programistyczny na Twoim komputerze poprosił o działanie, którego nie można było pokazać w całości, więc zostało odrzucone. Zleć pracę w mniejszych krokach.",
         "browserUnavailable": "Nie udało się uruchomić przeglądarki dla tej wiadomości, więc agent pracował bez niej.",
         "configWarning": "Agent programistyczny na Twoim komputerze ostrzegł o problemie we własnych ustawieniach i kontynuował pracę. Jeśli coś wygląda nie tak, sprawdź jego ustawienia na tym komputerze.",
         "recovered": "Model znów odpowiedział, gdy agent programistyczny na Twoim komputerze spróbował ponownie.",
@@ -997,6 +1017,59 @@
   },
   "network": {
     "offline": "Offline · zmiany zsynchronizują się po połączeniu"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-mail",
+        "inApp": "W aplikacji",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Gdy Twoja organizacja opublikuje ogłoszenie.",
+          "title": "Ogłoszenia"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Gdy przepływ pracy czeka na Twoje zatwierdzenie.",
+          "title": "Zatwierdzenia"
+        },
+        "flowRunCompleted": {
+          "description": "Gdy uruchomiony przez Ciebie przepływ pracy się zakończy.",
+          "title": "Zakończone przepływy pracy"
+        },
+        "flowRunFailed": {
+          "description": "Gdy uruchomiony przez Ciebie przepływ pracy się nie powiedzie.",
+          "title": "Nieudane przepływy pracy"
+        },
+        "localRunLimitReset": {
+          "description": "Gdy agent programistyczny na Twoim komputerze może kontynuować czat, o który pytałeś.",
+          "title": "Agent może kontynuować"
+        },
+        "mention": {
+          "description": "Gdy ktoś wspomni o Tobie w komentarzu.",
+          "title": "Wzmianki"
+        },
+        "reportExportFailed": {
+          "description": "Gdy uruchomiony przez Ciebie eksport raportu się nie powiedzie.",
+          "title": "Nieudane eksporty raportów"
+        },
+        "reportExportSucceeded": {
+          "description": "Gdy uruchomiony przez Ciebie eksport raportu jest gotowy.",
+          "title": "Gotowe eksporty raportów"
+        },
+        "taskAssigned": {
+          "description": "Gdy ktoś przypisze Ci zadanie.",
+          "title": "Przypisane zadania"
+        }
+      },
+      "loadFailed": "Nie udało się wczytać Twoich ustawień powiadomień.",
+      "pushNotAllowed": "Powiadomienia push dla aplikacji stella nie są włączone na tym telefonie. Zezwól na powiadomienia w Ustawieniach, a potem wróć tutaj.",
+      "pushUnsupported": "Ta wersja aplikacji nie może odbierać powiadomień push.",
+      "saveFailed": "Nie udało się zapisać tego ustawienia. Spróbuj ponownie.",
+      "saveUnconfirmed": "Serwer nie odpowiedział, więc to ustawienie mogło nie zostać zapisane. Wczytaj ponownie, aby zobaczyć, co zostało zapisane."
+    },
+    "title": "Powiadomienia"
   },
   "palette": {
     "noResults": "Nic nie pasuje do „{query}”",

@@ -1,11 +1,9 @@
 import { panic, TaggedError } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { and, eq, not, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, eq, sql } from "drizzle-orm";
 import fc from "fast-check";
 import * as v from "valibot";
 
-import { parseCaseLawReadingLanguages } from "@stll/api-contract/case-law-reading-languages";
 import {
   DECISION_LIST_SORTS,
   type DecisionListSort,
@@ -26,7 +24,6 @@ import {
   decisionDateBandOrderBySql,
   decisionDateBandSql,
 } from "@/api/lib/case-law/decision-date-order";
-import { languageVersionRankSql } from "@/api/lib/case-law/decision-language-sql";
 import {
   redistributableCaseLawSource,
   redistributableCaseLawSourceFor,
@@ -49,9 +46,6 @@ class ListedWalkFixtureRollback extends TaggedError(
 
 type Tx = CaseLawPublicReadTransaction;
 
-const oracleSibling = alias(publishedCaseLawDecisions, "oracle_sibling");
-const oracleSiblingSource = alias(caseLawSources, "oracle_sibling_source");
-
 /**
  * The walk before the listing indexes, kept only as this test's oracle: the
  * published rows of redistributable sources, by the source join alone.
@@ -66,31 +60,10 @@ const publishedWalkOracle = (
     decisionDate: publishedCaseLawDecisions.decisionDate,
     id: publishedCaseLawDecisions.id,
   };
-  const readingLanguages = parseCaseLawReadingLanguages(undefined);
-  const earlierSibling = tx
-    .select({ id: oracleSibling.id })
-    .from(oracleSibling)
-    .innerJoin(
-      oracleSiblingSource,
-      eq(oracleSiblingSource.id, oracleSibling.sourceId),
-    )
-    .where(
-      and(
-        eq(
-          oracleSibling.languageGroupKey,
-          publishedCaseLawDecisions.languageGroupKey,
-        ),
-        sql`(${languageVersionRankSql(oracleSibling, readingLanguages)}, ${oracleSibling.createdAt}, ${oracleSibling.id}) < (${languageVersionRankSql(publishedCaseLawDecisions, readingLanguages)}, ${publishedCaseLawDecisions.createdAt}, ${publishedCaseLawDecisions.id})`,
-        redistributableCaseLawSourceFor(oracleSiblingSource.descriptor),
-        ...decisionFilterConditions(query, oracleSibling),
-      ),
-    )
-    .limit(1);
   const conditions = [
     redistributableCaseLawSource,
     ...decisionFilterConditions(query, publishedCaseLawDecisions),
     decisionDateBandSql(band, columns.decisionDate),
-    not(sql`exists (${earlierSibling} offset 0)`),
   ];
   return tx
     .select({ id: publishedCaseLawDecisions.id })

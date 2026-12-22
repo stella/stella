@@ -11,7 +11,7 @@ type WebSearchKeysKey = {
   organizationId: string;
 };
 
-export const webSearchKeysKeys = {
+const webSearchKeysKeys = {
   all: ["organization-web-search-keys"] as const,
   config: ({ organizationId }: WebSearchKeysKey) => [
     ...webSearchKeysKeys.all,

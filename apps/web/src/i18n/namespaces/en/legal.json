@@ -744,6 +744,7 @@
     "dropOverlayTitle": "Drop books or chapter folders to import",
     "editionLabel": "Edition label",
     "editionLabelPlaceholder": "2nd edition, 2025",
+    "editionNotStated": "Edition not stated",
     "editionsCount": "{count, plural, one {# edition} other {# editions}}",
     "editionsHeading": "Editions",
     "empty": "No reference works in your library yet.",
@@ -928,7 +929,6 @@
         "writtenOn": "Draft written · switched on",
         "yourFiles": "Your files"
       },
-      "deleteFile": "Delete file",
       "deleteFileConfirm": "Delete file? This cannot be undone.",
       "disableSkill": "Disable skill",
       "discoverSkills": "Find skills",

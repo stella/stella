@@ -11,6 +11,10 @@ const decisionId = (id: string) => toSafeId<"caseLawDecision">(id);
 
 const DECISION = {
   id: decisionId("judgment-en"),
+  languageAlternates: [
+    { id: decisionId("judgment-en") },
+    { id: decisionId("judgment-cs") },
+  ],
   languageGroupKey: "C-673/17",
 };
 
@@ -32,6 +36,20 @@ describe("whether the case file is worth showing", () => {
         DECISION,
       ),
     ).toBe(false);
+  });
+
+  test("a namesake on the same docket remains a separate destination", () => {
+    const namesake = {
+      id: decisionId("other-en"),
+      languageGroupKey: DECISION.languageGroupKey,
+    };
+    expect(isCurrentCaseFileDocument(namesake, DECISION)).toBe(false);
+    expect(
+      hasOtherCaseFileDocuments(
+        { items: [namesake], nextCursor: null },
+        DECISION,
+      ),
+    ).toBe(true);
   });
 
   test("another document in the case file is worth showing", () => {
@@ -56,30 +74,21 @@ describe("whether the case file is worth showing", () => {
 describe("case-file documents", () => {
   test("the open decision and its translations are current; other documents are not", () => {
     expect(
-      isCurrentCaseFileDocument(
-        { id: decisionId("judgment-en"), languageGroupKey: null },
-        DECISION,
-      ),
+      isCurrentCaseFileDocument({ id: decisionId("judgment-en") }, DECISION),
     ).toBe(true);
     expect(
-      isCurrentCaseFileDocument(
-        { id: decisionId("judgment-cs"), languageGroupKey: "C-673/17" },
-        DECISION,
-      ),
+      isCurrentCaseFileDocument({ id: decisionId("judgment-cs") }, DECISION),
     ).toBe(true);
     expect(
-      isCurrentCaseFileDocument(
-        { id: decisionId("opinion-en"), languageGroupKey: "C-673/17-opinion" },
-        DECISION,
-      ),
+      isCurrentCaseFileDocument({ id: decisionId("opinion-en") }, DECISION),
     ).toBe(false);
   });
 
   test("a document without a language group is current only by its own id", () => {
     expect(
       isCurrentCaseFileDocument(
-        { id: decisionId("order-de"), languageGroupKey: null },
-        { id: decisionId("judgment-de"), languageGroupKey: null },
+        { id: decisionId("order-de") },
+        { id: decisionId("judgment-de"), languageAlternates: [] },
       ),
     ).toBe(false);
   });

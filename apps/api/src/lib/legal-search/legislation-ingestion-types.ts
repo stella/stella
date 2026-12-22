@@ -2,6 +2,7 @@ import type { Result } from "better-result";
 
 import type {
   LEGISLATION_WINDOW_DISPOSITION_BASES,
+  LegislationBindingStatus,
   LegislationExpressionKind,
 } from "@stll/api-contract/legislation-expression";
 import type { LegislationPublisherEvidence } from "@stll/api-contract/legislation-publisher-evidence";
@@ -265,6 +266,14 @@ export type LegislationDocumentInput = {
    * `incomplete-evidence` rather than naming the latest date it found.
    */
   wordingPublication?: LegislationWordingPublication | undefined;
+  /**
+   * Whether this text is the legally binding one, as the source states.
+   * Omitted by a source that makes no such statement, and stored as
+   * `not-stated`; a connector never infers it from the kind of text. Each
+   * observation is the source's complete statement, so omitting it replaces an
+   * earlier status with `not-stated` and never keeps the stored one.
+   */
+  bindingStatus?: LegislationBindingStatus | undefined;
   /**
    * Where the observation comes from. Only one declared `live` restores a
    * withdrawn version, and only one withdrawn for no longer being listed: an

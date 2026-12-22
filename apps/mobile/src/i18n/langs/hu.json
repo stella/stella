@@ -175,6 +175,24 @@
     "loadMoreFailed": "Továbbiak betöltése",
     "loadOlderFailed": "Korábbi üzenetek betöltése",
     "localRun": {
+      "approvalAgentRemembers": "A számítógépén futó ügynök dönti el, mit jegyez meg ebből a válaszból.",
+      "approvalAlsoAllows": "Az engedélyezéssel ezt is engedélyezi:",
+      "approvalAlsoAllowsInConversation": "A beszélgetésre szóló engedélyezéssel további kérdés nélkül ezt is engedélyezi:",
+      "approvalChangeAdd": "Fájl létrehozása",
+      "approvalChangeDelete": "Fájl törlése",
+      "approvalChangeMove": "Fájl áthelyezése",
+      "approvalChangeUpdate": "Fájl szerkesztése",
+      "approvalCommand": "Teljes parancs",
+      "approvalCommandShortened": "Csak a parancs eleje látható.",
+      "approvalCommandShow": "Teljes parancs megjelenítése",
+      "approvalContentShow": "Tartalom megjelenítése",
+      "approvalGrantFolder": "Minden a mappában",
+      "approvalGrantRule": "Minden, a szabálynak megfelelő művelet",
+      "approvalGrantTool": "Az eszköz minden használata",
+      "approvalLinesNotShown": "{count, plural, one {# sor nem látható.} other {# sor nem látható.}}",
+      "approvalMorePaths": "{count, plural, one {és további # fájl} other {és további # fájl}}",
+      "approvalPaths": "Fájlok és mappák",
+      "approvalScopeUnknown": "Nem ismert, mely fájlokat érinti, és mi mást engedélyez.",
       "browserClick": "Kattintás erre: „{target}” ({url})",
       "browserPressKey": "{key} billentyű lenyomása itt: „{target}” ({url})",
       "browserSelect": "„{option}” kiválasztása itt: „{target}” ({url})",
@@ -190,6 +208,8 @@
       "limitResumeScheduled": "{time} után automatikusan folytatódik.",
       "notices": {
         "agentNotice": "A számítógépén futó kódoló ügynök problémát jelzett, majd folytatta a munkát. Ha a válasz nem stimmel, ellenőrizze az ügynököt azon a számítógépen, vagy küldje el újra az üzenetét.",
+        "approvalChanged": "A számítógépén futó kódoló ügynök módosított egy műveletet, miután engedélyt kért rá, ezért a rendszer nem használta fel a jóváhagyását, és elutasította a műveletet. Kérje újra, ha továbbra is szeretné.",
+        "approvalNotShown": "A számítógépén futó kódoló ügynök olyan műveletet kért, amelyet nem lehetett teljes egészében megjeleníteni, ezért a rendszer elutasította. Kérje a munkát kisebb lépésekben.",
         "browserUnavailable": "A böngészőt nem sikerült elindítani ehhez az üzenethez, ezért az ügynök nélküle dolgozott.",
         "configWarning": "A számítógépén futó kódoló ügynök figyelmeztetett a saját beállításaira, majd folytatta a munkát. Ha valami nem stimmel, ellenőrizze a beállításait azon a számítógépen.",
         "recovered": "A modell ismét válaszolt, miután a számítógépén futó kódoló ügynök újra próbálkozott.",
@@ -997,6 +1017,59 @@
   },
   "network": {
     "offline": "Offline · a módosítások csatlakozáskor szinkronizálódnak"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-mail",
+        "inApp": "Az appban",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Amikor a szervezete közleményt tesz közzé.",
+          "title": "Közlemények"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Amikor egy munkafolyamat az Ön jóváhagyására vár.",
+          "title": "Jóváhagyások"
+        },
+        "flowRunCompleted": {
+          "description": "Amikor egy Ön által indított munkafolyamat befejeződik.",
+          "title": "Befejezett munkafolyamatok"
+        },
+        "flowRunFailed": {
+          "description": "Amikor egy Ön által indított munkafolyamat sikertelen.",
+          "title": "Sikertelen munkafolyamatok"
+        },
+        "localRunLimitReset": {
+          "description": "Amikor a számítógépén futó programozó ügynök folytathat egy csevegést, amelyre rákérdezett.",
+          "title": "Az ügynök folytathatja"
+        },
+        "mention": {
+          "description": "Amikor valaki megemlíti Önt egy megjegyzésben.",
+          "title": "Említések"
+        },
+        "reportExportFailed": {
+          "description": "Amikor egy Ön által indított jelentésexport sikertelen.",
+          "title": "Sikertelen jelentésexportok"
+        },
+        "reportExportSucceeded": {
+          "description": "Amikor egy Ön által indított jelentésexport elkészül.",
+          "title": "Elkészült jelentésexportok"
+        },
+        "taskAssigned": {
+          "description": "Amikor valaki feladatot oszt ki Önnek.",
+          "title": "Kiosztott feladatok"
+        }
+      },
+      "loadFailed": "Az értesítési beállításait nem sikerült betölteni.",
+      "pushNotAllowed": "A push értesítések nincsenek bekapcsolva a stella alkalmazáshoz ezen a telefonon. Engedélyezze az értesítéseket a Beállításokban, majd térjen vissza ide.",
+      "pushUnsupported": "Az alkalmazásnak ez a verziója nem tud push értesítéseket fogadni.",
+      "saveFailed": "Ezt a beállítást nem sikerült menteni. Próbálja újra.",
+      "saveUnconfirmed": "A kiszolgáló nem válaszolt, ezért lehet, hogy ez a beállítás nincs mentve. Töltse be újra, hogy lássa, mi lett mentve."
+    },
+    "title": "Értesítések"
   },
   "palette": {
     "noResults": "Semmi sem felel meg ennek: „{query}”",

@@ -175,6 +175,24 @@
     "loadMoreFailed": "تحميل المزيد",
     "loadOlderFailed": "تحميل الرسائل السابقة",
     "localRun": {
+      "approvalAgentRemembers": "يقرر الوكيل على حاسوبك ما يتذكره من هذه الإجابة.",
+      "approvalAlsoAllows": "السماح بهذا يسمح أيضًا بما يلي:",
+      "approvalAlsoAllowsInConversation": "السماح به في هذه المحادثة يسمح أيضًا، دون سؤال آخر، بما يلي:",
+      "approvalChangeAdd": "إنشاء ملف",
+      "approvalChangeDelete": "حذف الملف",
+      "approvalChangeMove": "نقل ملف",
+      "approvalChangeUpdate": "تعديل ملف",
+      "approvalCommand": "الأمر الكامل",
+      "approvalCommandShortened": "يظهر أول الأمر فقط.",
+      "approvalCommandShow": "عرض الأمر الكامل",
+      "approvalContentShow": "عرض المحتوى",
+      "approvalGrantFolder": "كل ما في المجلد",
+      "approvalGrantRule": "كل إجراء يطابق القاعدة",
+      "approvalGrantTool": "كل استخدام للأداة",
+      "approvalLinesNotShown": "{count, plural, zero {# سطر غير معروض.} one {سطر واحد غير معروض.} two {سطران غير معروضين.} few {# أسطر غير معروضة.} many {# سطرًا غير معروض.} other {# سطر غير معروض.}}",
+      "approvalMorePaths": "{count, plural, zero {و# ملف آخر} one {وملف واحد آخر} two {وملفان آخران} few {و# ملفات أخرى} many {و# ملفًا آخر} other {و# ملف آخر}}",
+      "approvalPaths": "الملفات والمجلدات",
+      "approvalScopeUnknown": "لا يُعرف أي ملفات يمسّها هذا ولا ما الذي يسمح به أيضًا.",
       "browserClick": "النقر على «{target}» في {url}",
       "browserPressKey": "الضغط على المفتاح {key} في «{target}» في {url}",
       "browserSelect": "تحديد «{option}» في «{target}» في {url}",
@@ -190,6 +208,8 @@
       "limitResumeScheduled": "ستُستأنف تلقائيًا بعد {time}.",
       "notices": {
         "agentNotice": "أبلغ وكيل البرمجة على حاسوبك عن مشكلة وواصل العمل. إن بدا لك الرد غير صحيح، فتحقق من الوكيل على ذلك الحاسوب أو أعد إرسال رسالتك.",
+        "approvalChanged": "غيّر وكيل البرمجة على حاسوبك إجراءً بعد أن طلب إذنك، لذا لم تُستخدم موافقتك ورُفض الإجراء. اطلبه مجددًا إن كنت لا تزال تريده.",
+        "approvalNotShown": "طلب وكيل البرمجة على حاسوبك تنفيذ إجراء تعذّر عرضه كاملًا، لذا رُفض. اطلب العمل على خطوات أصغر.",
         "browserUnavailable": "تعذّر تشغيل المتصفح لهذه الرسالة، لذا عمل الوكيل من دونه.",
         "configWarning": "نبّه وكيل البرمجة على حاسوبك إلى مشكلة في إعداداته وواصل العمل. إن بدا لك شيء غير صحيح، فراجع إعداداته على ذلك الحاسوب.",
         "recovered": "عاد النموذج إلى الاستجابة بعد أن أعاد وكيل البرمجة على حاسوبك المحاولة.",
@@ -997,6 +1017,59 @@
   },
   "network": {
     "offline": "دون اتصال · ستتزامن التغييرات عند عودة الاتصال"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "البريد الإلكتروني",
+        "inApp": "داخل التطبيق",
+        "push": "فوري"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "عندما تنشر مؤسستك إعلانًا.",
+          "title": "الإعلانات"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "عندما ينتظر سير عمل موافقتك.",
+          "title": "الموافقات"
+        },
+        "flowRunCompleted": {
+          "description": "عندما يكتمل سير عمل بدأته.",
+          "title": "سير العمل المكتمل"
+        },
+        "flowRunFailed": {
+          "description": "عندما يفشل سير عمل بدأته.",
+          "title": "سير العمل الفاشل"
+        },
+        "localRunLimitReset": {
+          "description": "عندما يستطيع وكيل البرمجة على حاسوبك متابعة دردشة سألت عنها.",
+          "title": "يمكن للوكيل المتابعة"
+        },
+        "mention": {
+          "description": "عندما يشير إليك أحد في تعليق.",
+          "title": "الإشارات"
+        },
+        "reportExportFailed": {
+          "description": "عندما يفشل تصدير تقرير بدأته.",
+          "title": "تصديرات التقارير الفاشلة"
+        },
+        "reportExportSucceeded": {
+          "description": "عندما يصبح تصدير تقرير بدأته جاهزًا.",
+          "title": "تصديرات التقارير الجاهزة"
+        },
+        "taskAssigned": {
+          "description": "عندما يسند إليك أحد مهمة.",
+          "title": "المهام المسندة"
+        }
+      },
+      "loadFailed": "تعذّر تحميل إعدادات الإشعارات.",
+      "pushNotAllowed": "الإشعارات الفورية غير مفعّلة لتطبيق stella على هذا الهاتف. اسمح بالإشعارات من الإعدادات، ثم عد إلى هنا.",
+      "pushUnsupported": "لا يمكن لهذا الإصدار من التطبيق تلقي الإشعارات الفورية.",
+      "saveFailed": "تعذّر حفظ هذا الإعداد. حاول مرة أخرى.",
+      "saveUnconfirmed": "لم يصل رد من الخادم، لذلك ربما لم يُحفظ هذا الإعداد. أعد التحميل لترى ما حُفظ."
+    },
+    "title": "الإشعارات"
   },
   "palette": {
     "noResults": "لا شيء يطابق «{query}»",

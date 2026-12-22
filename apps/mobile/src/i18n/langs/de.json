@@ -175,6 +175,24 @@
     "loadMoreFailed": "Mehr laden",
     "loadOlderFailed": "Ältere Nachrichten laden",
     "localRun": {
+      "approvalAgentRemembers": "Was der Agent auf Ihrem Computer sich von dieser Antwort merkt, entscheidet er selbst.",
+      "approvalAlsoAllows": "Mit der Freigabe erlauben Sie außerdem:",
+      "approvalAlsoAllowsInConversation": "Mit der Freigabe für diese Unterhaltung erlauben Sie außerdem ohne weitere Rückfrage:",
+      "approvalChangeAdd": "Datei erstellen",
+      "approvalChangeDelete": "Datei löschen",
+      "approvalChangeMove": "Datei verschieben",
+      "approvalChangeUpdate": "Datei bearbeiten",
+      "approvalCommand": "Vollständiger Befehl",
+      "approvalCommandShortened": "Nur der Anfang des Befehls wird angezeigt.",
+      "approvalCommandShow": "Vollständigen Befehl anzeigen",
+      "approvalContentShow": "Inhalt anzeigen",
+      "approvalGrantFolder": "Alles im Ordner",
+      "approvalGrantRule": "Jede Aktion, die der Regel entspricht",
+      "approvalGrantTool": "Jede Verwendung des Tools",
+      "approvalLinesNotShown": "{count, plural, one {# Zeile wird nicht angezeigt.} other {# Zeilen werden nicht angezeigt.}}",
+      "approvalMorePaths": "{count, plural, one {und # weitere Datei} other {und # weitere Dateien}}",
+      "approvalPaths": "Dateien und Ordner",
+      "approvalScopeUnknown": "Es ist nicht bekannt, welche Dateien betroffen sind und was sonst noch erlaubt wird.",
       "browserClick": "„{target}“ auf {url} anklicken",
       "browserPressKey": "Taste {key} in „{target}“ auf {url} drücken",
       "browserSelect": "„{option}“ in „{target}“ auf {url} auswählen",
@@ -190,6 +208,8 @@
       "limitResumeScheduled": "Wird ab {time} automatisch fortgesetzt.",
       "notices": {
         "agentNotice": "Der Coding-Agent auf Ihrem Computer hat ein Problem gemeldet und weitergearbeitet. Wenn Ihnen die Antwort seltsam vorkommt, prüfen Sie den Agenten auf diesem Computer oder senden Sie Ihre Nachricht erneut.",
+        "approvalChanged": "Der Coding-Agent auf Ihrem Computer hat eine Aktion nach der Rückfrage geändert. Ihre Freigabe wurde daher nicht verwendet und die Aktion abgelehnt. Fordern Sie sie erneut an, wenn Sie sie weiterhin wünschen.",
+        "approvalNotShown": "Der Coding-Agent auf Ihrem Computer wollte eine Aktion ausführen, die nicht vollständig angezeigt werden konnte. Sie wurde daher abgelehnt. Geben Sie die Arbeit in kleineren Schritten auf.",
         "browserUnavailable": "Der Browser konnte für diese Nachricht nicht gestartet werden. Der Agent hat daher ohne ihn gearbeitet.",
         "configWarning": "Der Coding-Agent auf Ihrem Computer hat vor seinen eigenen Einstellungen gewarnt und weitergearbeitet. Wenn Ihnen etwas seltsam vorkommt, prüfen Sie seine Einstellungen auf diesem Computer.",
         "recovered": "Das Modell hat wieder geantwortet, nachdem der Coding-Agent auf Ihrem Computer es erneut versucht hat.",
@@ -997,6 +1017,59 @@
   },
   "network": {
     "offline": "Offline · Änderungen werden bei Verbindung synchronisiert"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-Mail",
+        "inApp": "In der App",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Wenn Ihre Organisation eine Ankündigung veröffentlicht.",
+          "title": "Ankündigungen"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Wenn ein Workflow auf Ihre Freigabe wartet.",
+          "title": "Freigaben"
+        },
+        "flowRunCompleted": {
+          "description": "Wenn ein von Ihnen gestarteter Workflow abgeschlossen ist.",
+          "title": "Abgeschlossene Workflows"
+        },
+        "flowRunFailed": {
+          "description": "Wenn ein von Ihnen gestarteter Workflow fehlschlägt.",
+          "title": "Fehlgeschlagene Workflows"
+        },
+        "localRunLimitReset": {
+          "description": "Wenn der Coding-Agent auf Ihrem Computer einen Chat fortsetzen kann, nach dem Sie gefragt haben.",
+          "title": "Agent kann fortfahren"
+        },
+        "mention": {
+          "description": "Wenn Sie jemand in einem Kommentar erwähnt.",
+          "title": "Erwähnungen"
+        },
+        "reportExportFailed": {
+          "description": "Wenn ein von Ihnen gestarteter Berichtsexport fehlschlägt.",
+          "title": "Fehlgeschlagene Berichtsexporte"
+        },
+        "reportExportSucceeded": {
+          "description": "Wenn ein von Ihnen gestarteter Berichtsexport fertig ist.",
+          "title": "Fertige Berichtsexporte"
+        },
+        "taskAssigned": {
+          "description": "Wenn Ihnen jemand eine Aufgabe zuweist.",
+          "title": "Zugewiesene Aufgaben"
+        }
+      },
+      "loadFailed": "Ihre Benachrichtigungseinstellungen konnten nicht geladen werden.",
+      "pushNotAllowed": "Push ist für stella auf diesem Telefon nicht aktiv. Erlauben Sie Benachrichtigungen in den Einstellungen und kehren Sie dann hierher zurück.",
+      "pushUnsupported": "Diese Version der App kann keine Push-Benachrichtigungen empfangen.",
+      "saveFailed": "Diese Einstellung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
+      "saveUnconfirmed": "Ihr Server hat nicht geantwortet, daher ist diese Einstellung möglicherweise nicht gespeichert. Laden Sie neu, um zu sehen, was gespeichert ist."
+    },
+    "title": "Benachrichtigungen"
   },
   "palette": {
     "noResults": "Nichts passt zu „{query}“",

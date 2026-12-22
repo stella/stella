@@ -85,6 +85,7 @@ const activityView = ({
                 <ChatApprovalContext value={testChatApprovalContextValue}>
                   <ChatEditorProvider>
                     <ChatThreadMessages
+                      threadAnonymization={{ status: "unknown" }}
                       activitySession={activitySession}
                       messages={transcript}
                       onAskUserSubmit={() => {}}

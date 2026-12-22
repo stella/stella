@@ -36,14 +36,25 @@ export const measuredCaseLawDb = (
       options?: Parameters<CaseLawPublicReadDb>[1],
     ): Promise<T> => {
       onRead();
-      return await database.transaction(async (tx) => {
-        await configureReadTransaction(
-          tx,
-          options?.isolation ?? "read-committed",
-          SHARED_PUBLIC_LAW_READ_GUARDS,
-        );
-        return await read(asTestRaw<CaseLawPublicReadTransaction>(tx));
-      });
+      const isolation = options?.isolation ?? "read-committed";
+      // The measurement sets its planner options before this callback runs, and
+      // Postgres refuses to change the level after a query, so BEGIN names it.
+      return await database.transaction(
+        async (tx) => {
+          await configureReadTransaction(
+            tx,
+            isolation,
+            SHARED_PUBLIC_LAW_READ_GUARDS,
+          );
+          return await read(asTestRaw<CaseLawPublicReadTransaction>(tx));
+        },
+        {
+          isolationLevel:
+            isolation === "repeatable-read"
+              ? "repeatable read"
+              : "read committed",
+        },
+      );
     },
   );
 

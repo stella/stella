@@ -16,9 +16,11 @@ export const SKILL_SOURCE_UNREACHABLE_CODE = "skill_source_unreachable";
 /**
  * A skill resource refusal: an unsafe path, a DOCX or PDF whose text cannot
  * be read, or a file's text past what one stored resource may hold or past
- * what a model may read in one piece (an AI rewrite reads the whole file).
+ * what a model may read in one piece (an AI rewrite reads the whole file),
+ * or a move whose links run through more text than one request updates.
  */
 export const SKILL_RESOURCE_REFUSAL_CODE = {
+  linksTooLarge: "skill_resource_links_too_large",
   pathInvalid: "skill_resource_path_invalid",
   textUnreadable: "skill_resource_text_unreadable",
   tooLarge: "skill_resource_too_large",

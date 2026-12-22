@@ -175,6 +175,24 @@
     "loadMoreFailed": "Načíst další",
     "loadOlderFailed": "Načíst starší zprávy",
     "localRun": {
+      "approvalAgentRemembers": "Co si z této odpovědi zapamatuje, určuje agent ve vašem počítači.",
+      "approvalAlsoAllows": "Povolením zároveň povolíte:",
+      "approvalAlsoAllowsInConversation": "Povolením v této konverzaci zároveň bez dalšího dotazu povolíte:",
+      "approvalChangeAdd": "Vytvořit soubor",
+      "approvalChangeDelete": "Smazat soubor",
+      "approvalChangeMove": "Přesunout soubor",
+      "approvalChangeUpdate": "Upravit soubor",
+      "approvalCommand": "Celý příkaz",
+      "approvalCommandShortened": "Zobrazen je jen začátek příkazu.",
+      "approvalCommandShow": "Zobrazit celý příkaz",
+      "approvalContentShow": "Zobrazit obsah",
+      "approvalGrantFolder": "Vše ve složce",
+      "approvalGrantRule": "Každou akci odpovídající pravidlu",
+      "approvalGrantTool": "Každé použití nástroje",
+      "approvalLinesNotShown": "{count, plural, one {# řádek není zobrazen.} few {# řádky nejsou zobrazeny.} many {# řádku není zobrazeno.} other {# řádků není zobrazeno.}}",
+      "approvalMorePaths": "{count, plural, one {a # další soubor} few {a # další soubory} many {a # dalšího souboru} other {a # dalších souborů}}",
+      "approvalPaths": "Soubory a složky",
+      "approvalScopeUnknown": "Není známo, kterých souborů se akce dotkne ani co dalšího povolí.",
       "browserClick": "Kliknout na „{target}“ na stránce {url}",
       "browserPressKey": "Stisknout klávesu {key} v „{target}“ na stránce {url}",
       "browserSelect": "Vybrat „{option}“ v „{target}“ na stránce {url}",
@@ -190,6 +208,8 @@
       "limitResumeScheduled": "Automaticky pokračuje po {time}.",
       "notices": {
         "agentNotice": "Programovací agent ve vašem počítači nahlásil problém a pokračoval dál. Pokud vám odpověď nesedí, zkontrolujte agenta v tom počítači nebo zprávu pošlete znovu.",
+        "approvalChanged": "Programovací agent ve vašem počítači změnil akci poté, co vás o ni požádal, proto vaše schválení nebylo použito a akce byla zamítnuta. Pokud ji stále chcete, zadejte ji znovu.",
+        "approvalNotShown": "Programovací agent ve vašem počítači žádal o akci, kterou nebylo možné zobrazit celou, proto byla zamítnuta. Zadejte práci po menších krocích.",
         "browserUnavailable": "Prohlížeč se pro tuto zprávu nepodařilo spustit, agent proto pracoval bez něj.",
         "configWarning": "Programovací agent ve vašem počítači upozornil na problém ve svém nastavení a pokračoval dál. Pokud vám něco nesedí, zkontrolujte jeho nastavení v tom počítači.",
         "recovered": "Model znovu odpověděl poté, co to programovací agent ve vašem počítači zkusil znovu.",
@@ -997,6 +1017,59 @@
   },
   "network": {
     "offline": "Offline · změny se synchronizují po připojení"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-mail",
+        "inApp": "V aplikaci",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Když vaše organizace zveřejní oznámení.",
+          "title": "Oznámení organizace"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Když workflow čeká na vaše schválení.",
+          "title": "Schvalování"
+        },
+        "flowRunCompleted": {
+          "description": "Když workflow, které jste spustili, skončí.",
+          "title": "Dokončená workflow"
+        },
+        "flowRunFailed": {
+          "description": "Když workflow, které jste spustili, selže.",
+          "title": "Neúspěšná workflow"
+        },
+        "localRunLimitReset": {
+          "description": "Když agent pro programování ve vašem počítači může pokračovat v chatu, na který jste se ptali.",
+          "title": "Agent může pokračovat"
+        },
+        "mention": {
+          "description": "Když vás někdo zmíní v komentáři.",
+          "title": "Zmínky"
+        },
+        "reportExportFailed": {
+          "description": "Když export reportu, který jste spustili, selže.",
+          "title": "Neúspěšné exporty reportů"
+        },
+        "reportExportSucceeded": {
+          "description": "Když je export reportu, který jste spustili, připravený.",
+          "title": "Hotové exporty reportů"
+        },
+        "taskAssigned": {
+          "description": "Když vám někdo přidělí úkol.",
+          "title": "Přidělené úkoly"
+        }
+      },
+      "loadFailed": "Nastavení oznámení se nepodařilo načíst.",
+      "pushNotAllowed": "Push oznámení nejsou pro aplikaci stella v tomto telefonu zapnutá. Povolte oznámení v Nastavení a pak se vraťte sem.",
+      "pushUnsupported": "Tato verze aplikace neumí přijímat push oznámení.",
+      "saveFailed": "Toto nastavení se nepodařilo uložit. Zkuste to znovu.",
+      "saveUnconfirmed": "Server neodpověděl, takže toto nastavení možná není uložené. Načtěte znovu a uvidíte, co se uložilo."
+    },
+    "title": "Oznámení"
   },
   "palette": {
     "noResults": "Nic neodpovídá „{query}“",

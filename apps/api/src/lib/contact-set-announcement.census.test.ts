@@ -18,7 +18,7 @@ const ANNOUNCES = /\bannounceContactSetChanged\(/u;
 const ANNOUNCED_BY_CALLERS: Record<string, string[]> = {
   "lib/imports/upsert-by-external-id.ts": ["handlers/contacts/import.ts"],
   "lib/member-assignment-offboarding.ts": [
-    "lib/auth.ts",
+    "lib/auth/organization-member-removal.ts",
     "lib/delete-account.ts",
   ],
 };

@@ -978,6 +978,7 @@ if (!databaseUrl || !runPostgres) {
               toolAvailability: {
                 docxEditMode: null,
                 templateAuthoring: false,
+                documentReview: false,
                 webResearch: false,
                 folioAgentDocTools: false,
                 library: false,

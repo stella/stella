@@ -88,6 +88,10 @@ import {
   LibraryTabLabel,
 } from "@/features/knowledge/views/intelligence-library.pending";
 import {
+  ACCEPTED_BOOK_TYPES,
+  splitBookFiles,
+} from "@/features/library/book-files";
+import {
   collectSubtreeIds,
   LIBRARY_WORK_DRAG_MIME_TYPE,
   type LibraryCollectionItem,
@@ -150,9 +154,6 @@ import { LibraryPending } from "@/routes/knowledge/-member/library.pending";
 
 type LibraryTab = "all" | "commentaries" | "references" | "processing";
 type LibrarySort = "updated" | "title" | "year";
-
-const ACCEPTED_BOOK_TYPES =
-  ".docx,.pdf,.epub,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,application/epub+zip";
 
 const CreateWorkDialog = ({
   open,
@@ -479,6 +480,14 @@ const UploadEditionDialog = ({
   );
 };
 
+const EditionLabel = ({ label }: { label: string | null }) =>
+  label === null ? null : (
+    <>
+      <span aria-hidden="true">·</span>
+      <TruncatedText className="max-w-52">{label}</TruncatedText>
+    </>
+  );
+
 const LibraryWorkRow = ({
   work,
   collections,
@@ -606,10 +615,7 @@ const LibraryWorkRow = ({
               )}
               {primaryEdition ? (
                 <>
-                  <span aria-hidden="true">·</span>
-                  <TruncatedText className="max-w-52">
-                    {primaryEdition.editionLabel}
-                  </TruncatedText>
+                  <EditionLabel label={primaryEdition.editionLabel} />
                   {fileFormat ? (
                     <>
                       <span aria-hidden="true">·</span>
@@ -1367,7 +1373,7 @@ const filterAndSortWorks = <
         work.authors.join(" "),
         work.primaryActEli ?? "",
         statuteChip,
-        ...work.editions.map((ed) => ed.editionLabel),
+        ...work.editions.map((ed) => ed.editionLabel ?? ""),
       ].join(" ");
       return queryMatcher(haystack);
     })
@@ -1427,14 +1433,11 @@ const useLibraryCatalogMutations = ({
         "Read-only staging preview of dropped files; no durable state is mutated.",
     },
     mutationFn: async (files: File[]) => {
-      const supported = files.filter((file) =>
-        /\.(?:docx|pdf|epub)$/iu.test(file.name),
-      );
-      if (supported.length === 0) {
+      const { books, skippedNames } = splitBookFiles(files);
+      if (books.length === 0) {
         return null;
       }
-      const filesPayload =
-        supported.length === 1 && supported[0] ? supported[0] : supported;
+      const filesPayload = books.length === 1 && books[0] ? books[0] : books;
       const result = await invokeCapability(
         "library.imports.previews.create",
         async (request) =>
@@ -1445,7 +1448,7 @@ const useLibraryCatalogMutations = ({
             ),
           ),
       );
-      return { files: supported, plan: result.plan };
+      return { files: books, skippedNames, plan: result.plan };
     },
     onSuccess: (preview) => {
       if (!preview) {

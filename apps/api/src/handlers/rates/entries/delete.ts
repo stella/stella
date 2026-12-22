@@ -79,7 +79,7 @@ export const deleteRateEntryInTx = async ({
     return Result.err(
       new HandlerError({
         status: 404,
-        code: "not_found",
+        code: "rate_entry_not_found",
         message: "Rate entry not found",
       }),
     );

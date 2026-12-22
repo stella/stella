@@ -146,11 +146,24 @@ export const RESOURCE_AUTHORIZATION_DISPOSITION = {
     type: "domain_policy",
     owner: "templates",
   },
+  [RESOURCE_TYPE.TEMPLATE_CLAUSE]: {
+    type: "domain_policy",
+    owner: "templates",
+  },
+  [RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT]: {
+    type: "domain_policy",
+    owner: "templates",
+  },
+  [RESOURCE_TYPE.TEMPLATE_RECIPE]: {
+    type: "domain_policy",
+    owner: "templates",
+  },
   [RESOURCE_TYPE.TEMPLATE_VERSION]: {
     type: "domain_policy",
     owner: "templates",
   },
   [RESOURCE_TYPE.TIME_ENTRY]: { type: "domain_policy", owner: "time_entries" },
+  [RESOURCE_TYPE.TIME_TIMER]: { type: "domain_policy", owner: "time_entries" },
   [RESOURCE_TYPE.USER]: { type: "domain_policy", owner: "organization" },
   [RESOURCE_TYPE.USER_FILE]: { type: "domain_policy", owner: "user_files" },
   [RESOURCE_TYPE.WORKSPACE]: { type: "domain_policy", owner: "workspaces" },

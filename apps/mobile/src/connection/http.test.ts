@@ -149,6 +149,61 @@ describe("HTTP request deadline", () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
+  test("a caller's abort ends the request and leaves no timer", async () => {
+    jest.useFakeTimers();
+    const caller = new AbortController();
+    const request = fetchWithTimeout(
+      async () => await Promise.withResolvers<Response>().promise,
+      "https://example.com",
+      { signal: caller.signal },
+    ).catch((error: unknown) => error);
+    await flush();
+    caller.abort();
+
+    expect(await request).toMatchObject({ name: "AbortError" });
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test.each([0, 1, 2, 3, 4])(
+    "a caller's abort %i microtasks after the call ends the request",
+    async (microtasks) => {
+      const caller = new AbortController();
+      const signals: (AbortSignal | null | undefined)[] = [];
+      const request = fetchWithTimeout(
+        async (_input, init) => {
+          signals.push(init?.signal);
+          return await Promise.withResolvers<Response>().promise;
+        },
+        "https://example.com",
+        { signal: caller.signal },
+      ).catch((error: unknown) => error);
+      for (let step = 0; step < microtasks; step += 1) {
+        await Promise.resolve();
+      }
+      caller.abort();
+
+      expect(await request).toMatchObject({ name: "AbortError" });
+      expect(signals.every((signal) => signal?.aborted === true)).toBe(true);
+    },
+  );
+
+  test("a caller that aborted already sends nothing", async () => {
+    const caller = new AbortController();
+    caller.abort();
+    let sent = 0;
+    const outcome = await fetchWithTimeout(
+      async () => {
+        sent += 1;
+        return await Promise.resolve(new Response(null));
+      },
+      "https://example.com",
+      { signal: caller.signal },
+    ).catch((error: unknown) => error);
+
+    expect(outcome).toMatchObject({ name: "AbortError" });
+    expect(sent).toBe(0);
+  });
+
   test("returns a complete response without leaving a timer", async () => {
     jest.useFakeTimers();
     const fetch = async (): Promise<Response> =>

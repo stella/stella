@@ -175,6 +175,24 @@
     "loadMoreFailed": "Ielādēt vairāk",
     "loadOlderFailed": "Ielādēt agrākās ziņas",
     "localRun": {
+      "approvalAgentRemembers": "To, ko atcerēties no šīs atbildes, izlemj aģents jūsu datorā.",
+      "approvalAlsoAllows": "Atļaujot jūs atļaujat arī:",
+      "approvalAlsoAllowsInConversation": "Atļaujot šajā sarunā, jūs bez atkārtotas jautāšanas atļaujat arī:",
+      "approvalChangeAdd": "Izveidot failu",
+      "approvalChangeDelete": "Dzēst failu",
+      "approvalChangeMove": "Pārvietot failu",
+      "approvalChangeUpdate": "Rediģēt failu",
+      "approvalCommand": "Pilna komanda",
+      "approvalCommandShortened": "Redzams tikai komandas sākums.",
+      "approvalCommandShow": "Rādīt pilnu komandu",
+      "approvalContentShow": "Rādīt saturu",
+      "approvalGrantFolder": "Visu mapē",
+      "approvalGrantRule": "Katru darbību, kas atbilst kārtulai",
+      "approvalGrantTool": "Katru rīka lietojumu",
+      "approvalLinesNotShown": "{count, plural, zero {# rindu netiek rādītas.} one {# rinda netiek rādīta.} other {# rindas netiek rādītas.}}",
+      "approvalMorePaths": "{count, plural, zero {un vēl # failu} one {un vēl # fails} other {un vēl # faili}}",
+      "approvalPaths": "Faili un mapes",
+      "approvalScopeUnknown": "Nav zināms, kurus failus tas skar un ko vēl atļauj.",
       "browserClick": "Noklikšķināt uz „{target}” lapā {url}",
       "browserPressKey": "Nospiest taustiņu {key} elementā „{target}” lapā {url}",
       "browserSelect": "Atlasīt „{option}” elementā „{target}” lapā {url}",
@@ -190,6 +208,8 @@
       "limitResumeScheduled": "Automātiski turpināsies pēc {time}.",
       "notices": {
         "agentNotice": "Programmēšanas aģents jūsu datorā ziņoja par problēmu un turpināja darbu. Ja atbilde šķiet nepareiza, pārbaudiet aģentu šajā datorā vai nosūtiet ziņojumu vēlreiz.",
+        "approvalChanged": "Programmēšanas aģents jūsu datorā mainīja darbību pēc tam, kad lūdza atļauju, tāpēc jūsu apstiprinājums netika izmantots un darbība tika noraidīta. Ja to joprojām vēlaties, lūdziet vēlreiz.",
+        "approvalNotShown": "Programmēšanas aģents jūsu datorā lūdza atļaut darbību, kuru nevarēja parādīt pilnībā, tāpēc tā tika noraidīta. Uzdodiet darbu mazākos soļos.",
         "browserUnavailable": "Šim ziņojumam neizdevās palaist pārlūku, tāpēc aģents strādāja bez tā.",
         "configWarning": "Programmēšanas aģents jūsu datorā brīdināja par saviem iestatījumiem un turpināja darbu. Ja kaut kas šķiet nepareizi, pārbaudiet tā iestatījumus šajā datorā.",
         "recovered": "Modelis atkal atbildēja, kad programmēšanas aģents jūsu datorā mēģināja vēlreiz.",
@@ -997,6 +1017,59 @@
   },
   "network": {
     "offline": "Bezsaistē · izmaiņas sinhronizēsies, kad būs savienojums"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-pasts",
+        "inApp": "Lietotnē",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Kad jūsu organizācija publicē paziņojumu.",
+          "title": "Paziņojumi organizācijai"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Kad darbplūsma gaida jūsu apstiprinājumu.",
+          "title": "Apstiprinājumi"
+        },
+        "flowRunCompleted": {
+          "description": "Kad jūsu palaista darbplūsma tiek pabeigta.",
+          "title": "Pabeigtās darbplūsmas"
+        },
+        "flowRunFailed": {
+          "description": "Kad jūsu palaista darbplūsma neizdodas.",
+          "title": "Neizdevušās darbplūsmas"
+        },
+        "localRunLimitReset": {
+          "description": "Kad programmēšanas aģents jūsu datorā var turpināt tērzēšanu, par kuru jautājāt.",
+          "title": "Aģents var turpināt"
+        },
+        "mention": {
+          "description": "Kad kāds jūs piemin komentārā.",
+          "title": "Pieminējumi"
+        },
+        "reportExportFailed": {
+          "description": "Kad jūsu sāktais pārskata eksports neizdodas.",
+          "title": "Neizdevušies pārskatu eksporti"
+        },
+        "reportExportSucceeded": {
+          "description": "Kad jūsu sāktais pārskata eksports ir gatavs.",
+          "title": "Gatavie pārskatu eksporti"
+        },
+        "taskAssigned": {
+          "description": "Kad kāds jums piešķir uzdevumu.",
+          "title": "Piešķirtie uzdevumi"
+        }
+      },
+      "loadFailed": "Jūsu paziņojumu iestatījumus neizdevās ielādēt.",
+      "pushNotAllowed": "Push paziņojumi šajā tālrunī lietotnei stella nav ieslēgti. Atļaujiet paziņojumus iestatījumos un pēc tam atgriezieties šeit.",
+      "pushUnsupported": "Šī lietotnes versija nevar saņemt push paziņojumus.",
+      "saveFailed": "Šo iestatījumu neizdevās saglabāt. Mēģiniet vēlreiz.",
+      "saveUnconfirmed": "Jūsu serveris neatbildēja, tāpēc šis iestatījums, iespējams, nav saglabāts. Ielādējiet no jauna, lai redzētu, kas ir saglabāts."
+    },
+    "title": "Paziņojumi"
   },
   "palette": {
     "noResults": "Nekas neatbilst “{query}”",

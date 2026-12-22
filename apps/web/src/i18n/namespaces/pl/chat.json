@@ -196,6 +196,7 @@
       "deny": "Odmów",
       "externalMcpDescription": "Wysłane zostaną tylko informacje niezbędne do tego wywołania narzędzia.",
       "externalMcpQuestion": "Czy stella może wysłać to żądanie do {provider}?",
+      "externalMcpToolQuestion": "Czy stella może uruchomić narzędzie „{tool}” w {provider}?",
       "searchAllPastChatsDescription": "Przeszukane zostaną także Twoje czaty dotyczące innych spraw.",
       "searchAllPastChatsQuestion": "Przeszukać wszystkie Twoje czaty?",
       "uploadedDocumentPlaceholder": "(przesłany dokument)"
@@ -210,7 +211,8 @@
       "noOptionsSelected": "Nie wybrano żadnych opcji do wyczyszczenia.",
       "placeholder": "Twoja odpowiedź",
       "rerun": "Uruchom ponownie od tego miejsca",
-      "submit": "Wyślij odpowiedzi"
+      "submit": "Wyślij odpowiedzi",
+      "waitsForOthers": "Czeka na pozostałe odpowiedzi"
     },
     "attachFile": "Załącz plik",
     "attachedImage": "Załączony obraz",
@@ -507,6 +509,23 @@
       "sendKeepFiles": "Wyślij, zachowaj pliki"
     },
     "localRun": {
+      "approvalAgentRemembers": "O tym, co zapamięta z tej odpowiedzi, decyduje agent na Twoim komputerze.",
+      "approvalAlsoAllows": "Zezwolenie obejmuje także:",
+      "approvalAlsoAllowsInConversation": "Zezwolenie w tej rozmowie obejmuje także, bez ponownego pytania:",
+      "approvalChangeAdd": "Utwórz plik",
+      "approvalChangeMove": "Przenieś plik",
+      "approvalChangeUpdate": "Edytuj plik",
+      "approvalCommand": "Pełne polecenie",
+      "approvalCommandShortened": "Pokazano tylko początek polecenia.",
+      "approvalCommandShow": "Pokaż pełne polecenie",
+      "approvalContentShow": "Pokaż zawartość",
+      "approvalGrantFolder": "Wszystko w folderze",
+      "approvalGrantRule": "Każde działanie zgodne z regułą",
+      "approvalGrantTool": "Każde użycie narzędzia",
+      "approvalLinesNotShown": "{count, plural, one {# wiersz nie jest widoczny.} few {# wiersze nie są widoczne.} many {# wierszy nie jest widocznych.} other {# wiersza nie jest widoczne.}}",
+      "approvalMorePaths": "{count, plural, one {i jeszcze # plik} few {i jeszcze # pliki} many {i jeszcze # plików} other {i jeszcze # pliku}}",
+      "approvalPaths": "Pliki i foldery",
+      "approvalScopeUnknown": "Nie wiadomo, których plików to dotyczy ani na co jeszcze zezwala.",
       "backgroundTasks": "{count, plural, one {# zadanie działa w tle} few {# zadania działają w tle} many {# zadań działa w tle} other {# zadania działa w tle}}",
       "desktopSettingsSteps": "W stella desktop na swoim komputerze otwórz Ustawienia › Ogólne › Subskrypcje AI.",
       "errorActionsUnchecked": "Agent programistyczny na Twoim komputerze nie mógł sprawdzić niektórych swoich działań, więc nie zostały wykonane. Wybierz inną opcję w menu Uprawnienia, aby pytał Cię o nie, i wyślij to ponownie.",
@@ -539,6 +558,8 @@
       "limitResumeScheduled": "Wznowimy automatycznie po {time}.",
       "notices": {
         "agentNotice": "Agent programistyczny na Twoim komputerze zgłosił problem i kontynuował pracę. Jeśli odpowiedź wygląda nie tak, sprawdź agenta na tym komputerze lub wyślij wiadomość ponownie.",
+        "approvalChanged": "Agent programistyczny na Twoim komputerze zmienił działanie po zapytaniu o zgodę, więc Twoja zgoda nie została użyta, a działanie odrzucono. Poproś o nie ponownie, jeśli nadal go chcesz.",
+        "approvalNotShown": "Agent programistyczny na Twoim komputerze poprosił o działanie, którego nie można było pokazać w całości, więc zostało odrzucone. Zleć pracę w mniejszych krokach.",
         "browserUnavailable": "Nie udało się uruchomić przeglądarki dla tej wiadomości, więc agent pracował bez niej.",
         "configWarning": "Agent programistyczny na Twoim komputerze ostrzegł o problemie we własnych ustawieniach i kontynuował pracę. Jeśli coś wygląda nie tak, sprawdź jego ustawienia na tym komputerze.",
         "recovered": "Model znów odpowiedział, gdy agent programistyczny na Twoim komputerze spróbował ponownie.",
@@ -637,7 +658,7 @@
     "memoryAttribution": {
       "forget": "Zapomnij",
       "referenced": "Użyto",
-      "title": "Pamięć użyta w tej odpowiedzi",
+      "title": "Pamięć wyszukana lub zapisana na potrzeby tej odpowiedzi",
       "trigger": "Pamięć ({count})",
       "unavailable": "Ta pamięć nie jest już dostępna."
     },
@@ -1240,6 +1261,14 @@
     "deletedToast": "Pamięć usunięta",
     "empty": "Nic jeszcze w pamięci.",
     "enterMemory": "Wpisz tekst, który chcesz zapisać w pamięci.",
+    "everywhere": {
+      "action": "Używaj we wszystkich moich sprawach",
+      "alreadySaved": "Ta sama notatka jest już zapisana dla wszystkich Twoich spraw. Usuń tę kopię albo przywróć drugą, jeśli jest zarchiwizowana.",
+      "changed": "Ta notatka zmieniła się w międzyczasie. Sprawdź ją i spróbuj ponownie.",
+      "description": "Asystent będzie mógł używać tej notatki w każdej sprawie, nad którą pracujesz. Widzisz ją tylko Ty. Sprawdź, czy nie zawiera poufnych informacji z jednej sprawy.",
+      "doneToast": "Notatka obowiązuje teraz we wszystkich Twoich sprawach",
+      "title": "Używać tej notatki we wszystkich Twoich sprawach?"
+    },
     "kinds": {
       "decision": "Decyzja",
       "instruction": "Instrukcja",
@@ -1251,6 +1280,7 @@
     },
     "pageTitle": "Pamięć",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Dotyczy tylko: {matters}",
     "restoredToast": "Pamięć przywrócona",
     "searchEmpty": "Nic w pamięci nie pasuje do „{query}”.",
     "searchPlaceholder": "Szukaj w pamięci…",
@@ -1270,7 +1300,7 @@
       "mine": "Moje notatki"
     },
     "useInAnswers": "Używaj pamięci w odpowiedziach",
-    "useInAnswersDescription": "Asystent korzysta z zapisanej pamięci i może zapisywać lub proponować nowe wpisy. Po wyłączeniu nie robi ani jednego, ani drugiego.",
+    "useInAnswersDescription": "Asystent korzysta z zapisanej pamięci i może zapisywać lub proponować nowe wpisy. Po wyłączeniu nie robi ani jednego, ani drugiego, ale nadal stosuje się do instrukcji kancelarii.",
     "views": {
       "archived": "Zarchiwizowane"
     }

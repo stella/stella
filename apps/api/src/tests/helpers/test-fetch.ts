@@ -1,6 +1,24 @@
 import { panic } from "better-result";
 import { afterAll, afterEach, beforeAll, beforeEach } from "bun:test";
 
+import { provideExclusiveGateTestStore } from "@stll/case-law-adapters/publisher-gate-fixture-state";
+import { Temporal } from "@stll/time";
+
+/** A public holiday, when an exclusive gate is open all day. */
+const OPEN_AT = Temporal.Instant.from("2026-01-01T11:00:00Z").epochMilliseconds;
+
+// A stubbed request reaches no publisher, so an exclusive gate admits it at
+// once. Without a stub the gate finds no store and refuses, and a test whose
+// subject is the gate brings its own store.
+const admitStubbedRequests = () =>
+  provideExclusiveGateTestStore({
+    redis: () => ({
+      send: (_command, args) =>
+        args[2]?.endsWith(":connection") === true ? 1 : 0,
+    }),
+    now: () => OPEN_AT,
+  });
+
 type FetchInterception = { wrapper: typeof fetch; delegate: typeof fetch };
 let interception: FetchInterception | undefined;
 
@@ -14,6 +32,7 @@ const currentFetchReplacement = () =>
 export const installTestFetch = (replacement: typeof fetch) => {
   let previous = currentFetchReplacement();
   globalThis.fetch = replacement;
+  let admission = admitStubbedRequests();
   return {
     install: () => {
       if (currentFetchReplacement() === replacement) {
@@ -21,8 +40,11 @@ export const installTestFetch = (replacement: typeof fetch) => {
       }
       previous = currentFetchReplacement();
       globalThis.fetch = replacement;
+      admission.withdraw();
+      admission = admitStubbedRequests();
     },
     restore: () => {
+      admission.withdraw();
       if (currentFetchReplacement() === replacement) {
         globalThis.fetch = previous;
       }
@@ -201,6 +223,7 @@ export const withTestFetchInterceptor = async <T>(
     { preconnect: original.preconnect },
   );
   const currentInterception = { wrapper, delegate: original };
+  const admission = admitStubbedRequests();
   interception = currentInterception;
   Object.defineProperty(globalThis, "fetch", {
     configurable: true,
@@ -212,6 +235,7 @@ export const withTestFetchInterceptor = async <T>(
   try {
     return await operation();
   } finally {
+    admission.withdraw();
     interception = previousInterception;
     if (descriptor === undefined) {
       Reflect.deleteProperty(globalThis, "fetch");

@@ -794,6 +794,28 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
         actContextBasis: "none",
         temporalBasis: "unknown",
       });
+
+      // What a citation means is stored even where it could not be confirmed.
+      await tx.insert(libraryCitationOccurrences).values({
+        id: createSafeId<"libraryCitationOccurrence">(),
+        organizationId: ids.orgA,
+        editionId: graph.editionId,
+        revisionId: graph.revisionId,
+        sectionId: graph.sectionId,
+        blockAnchorId: "b-1",
+        startOffset: 0,
+        endOffset: 6,
+        rawText: "§ 1801",
+        relation: "cites",
+        evidence: "prose",
+        resolutionStatus: "unresolved",
+        targetKind: "statute_provision",
+        targetJurisdiction: "CZE",
+        targetEli: "eli/cz/sb/2012/89",
+        targetProvisionAnchor: "par_1801",
+        actContextBasis: "edition_primary_act",
+        temporalBasis: "unknown",
+      });
     });
 
     const safeDbA = createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1);
@@ -827,6 +849,15 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
       expect(falsePrefixHits.value).toHaveLength(1);
       expect(falsePrefixHits.value[0]?.matchKind).toBe("citation_occurrence");
     }
+
+    const unconfirmedHits = await findLibraryBacklinksForProvision({
+      safeDb: safeDbA,
+      organizationId: ids.orgA,
+      jurisdiction: "CZE",
+      eli: "eli/cz/sb/2012/89",
+      anchor: "par_1801",
+    });
+    expect(unconfirmedHits.unwrap()).toEqual([]);
 
     // Org B sees zero backlinks.
     const provisionHitsB = await findLibraryBacklinksForProvision({

@@ -7,13 +7,13 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { agentSkillCitations } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { locateLawCitations } from "@/api/handlers/legal-resolve/law";
-import { resolveStatuteExpressionBatch } from "@/api/handlers/legislation/by-eli";
 import {
   type ProvisionReading,
   readSkillProvisionBatch,
 } from "@/api/lib/agent-skills/law-history";
 import { loadLatestSkillRevision } from "@/api/lib/agent-skills/revisions";
 import type { SafeId } from "@/api/lib/branded-types";
+import { resolveStatuteExpressionBatch } from "@/api/lib/legal-search/statute-expression-batch";
 import {
   legislationPublicReadDb,
   type LegislationReadDb,

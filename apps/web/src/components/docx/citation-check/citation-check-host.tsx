@@ -13,18 +13,19 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { FileSearchIcon } from "@stll/ui/icons";
 
 import type { DocxEditorRef } from "@/components/docx/app-docx-editor";
-import { CitationCheckCard } from "@/components/docx/citation-check/citation-check-card";
-import { citationCheckCatalog } from "@/components/docx/citation-check/citation-check-catalog";
-import { findDecisionReference } from "@/components/docx/citation-check/citation-check.logic";
 import {
-  blockContaining,
+  blocksTouching,
   useAutomaticCitationCheck,
 } from "@/components/docx/citation-check/use-automatic-citation-check";
-import { useCitationCheck } from "@/components/docx/citation-check/use-citation-check";
 import type {
   CitationCheckMenu,
   TextSelection,
 } from "@/components/docx/citation-check/use-docx-citation-check";
+import { CitationCheckCard } from "@/features/case-law/citation-check/citation-check-card";
+import { citationCheckCatalog } from "@/features/case-law/citation-check/citation-check-catalog";
+import { decisionReferencesIn } from "@/features/case-law/citation-check/decision-reference.logic";
+import { useCheckCitationsWhileWriting } from "@/features/case-law/citation-check/use-check-citations-while-writing";
+import { useCitationCheck } from "@/features/case-law/citation-check/use-citation-check";
 import { detached } from "@/lib/detached";
 
 const CHECK_CITATION_CONTEXT_ID = "stella.check-citation";
@@ -51,12 +52,16 @@ const CitationCheckHostContents = ({
   // highlighted is read from here rather than from the view.
   const lastSelectionRef = useRef<TextSelection | null>(null);
   const citationCheck = useCitationCheck();
+  const whileWriting = useCheckCitationsWhileWriting();
   // The check also runs unasked, on whatever paragraph the caret settles in,
   // in read-only documents too: reading a colleague's draft is when a
   // citation most wants checking, and the check only reads.
-  const handleCaretMoved = useAutomaticCitationCheck({
+  // The writer can switch it off; asking for a check works either way.
+  const automaticCheck = useAutomaticCitationCheck({
     editorRef,
+    enabled: whileWriting.confirmedOn,
     checkParagraph: citationCheck.runSettledParagraph,
+    stopRunning: citationCheck.stopAutomatic,
   });
 
   const runSelectedCheck = useLatestCallback(
@@ -65,13 +70,16 @@ const CitationCheckHostContents = ({
       if (citedReference === null || selection === null) {
         return;
       }
+      // All of them: collapsing the selection leaves the caret at either end.
+      const blocks = blocksTouching(editorRef.current, range);
+      automaticCheck.yieldTo(blocks);
       detached(
         citationCheck.runSelected({
           citation: citedReference,
           // The writer's own selection is the sentence being checked; the
           // editor never widens it, so what is judged is what was highlighted.
           claim: selection.text,
-          blockId: blockContaining(editorRef.current, range.from)?.id ?? null,
+          blockId: blocks.at(0)?.id ?? null,
         }),
         "docx.citation-check",
       );
@@ -83,11 +91,11 @@ const CitationCheckHostContents = ({
     // Only the reference itself reaches state, so the host re-renders when
     // the "Check citation" entry appears or disappears and not on every
     // selection-bearing transaction.
-    const reference = findDecisionReference(selection.text);
+    const reference = decisionReferencesIn(selection.text).at(0)?.text ?? null;
     setCitedReference((current) =>
       current === reference ? current : reference,
     );
-    handleCaretMoved(selection.from);
+    automaticCheck.caretMoved(selection.from);
   });
 
   // The editor's props live in the component that renders it, so the
@@ -106,7 +114,7 @@ const CitationCheckHostContents = ({
             customContextMenuItems: [
               {
                 id: CHECK_CITATION_CONTEXT_ID,
-                label: t("docxCitationCheck.action"),
+                label: t("citationCheck.action"),
                 requiresSelection: true,
                 icon: <FileSearchIcon size={14} />,
               },
@@ -126,13 +134,22 @@ const CitationCheckHostContents = ({
   return (
     <CitationCheckCard
       onChoose={(request) => {
+        automaticCheck.yieldCaretBlock();
         detached(citationCheck.runChosen(request), "docx.citation-check");
       }}
-      onDismiss={citationCheck.dismiss}
+      onDismiss={() => {
+        automaticCheck.resume();
+        citationCheck.dismiss();
+      }}
+      onRetry={(result) => {
+        automaticCheck.yieldCaretBlock();
+        detached(citationCheck.runAgain(result), "docx.citation-check");
+      }}
       onRevealParagraph={(blockId) => {
         editorRef.current?.scrollToBlock(blockId);
       }}
       state={citationCheck.state}
+      whileWriting={whileWriting}
     />
   );
 };

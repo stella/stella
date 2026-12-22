@@ -151,41 +151,156 @@ const refuse = (code: string, message: string) => {
   return requests;
 };
 
-test("the last-owner leave refusal explains the refusal and keeps membership", async () => {
-  const explanation = "You cannot leave the organization as the last owner.";
-  const requests = refuse(
+test.each([
+  [
     "YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER",
-    explanation,
+    messages.admin.leaveRefusedOnlyOwner,
+  ],
+  ["matter_steward_handover_required", messages.admin.leaveRefusedLastAssigned],
+  [
+    "organization_leave_organization_changed",
+    messages.admin.leaveRefusedOrganizationChanged,
+  ],
+  ["time_period_locked", messages.admin.leaveRefusedLockedMonth],
+  ["member_removal_busy", messages.errors.actionAdmission.concurrencyBusy],
+])(
+  "leave refusal %s explains the next step and keeps membership",
+  async (code, explanation) => {
+    const requests = refuse(code, "Refused");
+    const completed = mount();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: messages.admin.leaveOrganization,
+      }),
+    );
+    expect(requests).toHaveLength(0);
+    const leaveDialog = await screen.findByRole("alertdialog");
+    const confirmLeave = within(leaveDialog).getByRole("button", {
+      name: messages.admin.leaveOrganization,
+    });
+    expect(confirmLeave.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.change(within(leaveDialog).getByRole("textbox"), {
+      target: { value: "Novak Legal" },
+    });
+    fireEvent.click(confirmLeave);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(explanation),
+    );
+    expect(requests).toEqual([
+      {
+        path: "/v1/organizations/leave",
+        body: { expectedOrganizationId: "organization-fixture" },
+      },
+    ]);
+    expect(completed()).toBe(0);
+  },
+);
+
+type LeaveAnswer = "lost" | "no longer a member";
+
+/** Leaving answers unhelpfully; the readback serves the membership list. */
+const answerLeave = (
+  answer: LeaveAnswer,
+  memberships: readonly string[] | "fails",
+) => {
+  const requests: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { pathname, search } = new URL(request.url);
+      requests.push(`${request.method} ${pathname}${search}`);
+      if (pathname === "/v1/organizations/leave") {
+        if (answer === "lost") {
+          throw new TypeError("Failed to fetch");
+        }
+        return Response.json(
+          { code: "not_found", message: "No longer a member" },
+          { status: 404, statusText: "Not Found" },
+        );
+      }
+      if (memberships === "fails") {
+        return Response.json(
+          { message: "Unavailable" },
+          { status: 503, statusText: "Service Unavailable" },
+        );
+      }
+      return Response.json(
+        pathname === "/api/auth/organization/list"
+          ? memberships.map((id) => ({ id, name: id, slug: id }))
+          : null,
+      );
+    },
   );
-  const completed = mount();
+  return requests;
+};
+
+const confirmLeaving = async () => {
   fireEvent.click(
     await screen.findByRole("button", {
       name: messages.admin.leaveOrganization,
     }),
   );
-  expect(requests).toHaveLength(0);
-  const leaveDialog = await screen.findByRole("alertdialog");
-  const confirmLeave = within(leaveDialog).getByRole("button", {
-    name: messages.admin.leaveOrganization,
-  });
-  expect(confirmLeave.getAttribute("aria-disabled")).toBe("true");
-  fireEvent.change(within(leaveDialog).getByRole("textbox"), {
+  const dialog = await screen.findByRole("alertdialog");
+  fireEvent.change(within(dialog).getByRole("textbox"), {
     target: { value: "Novak Legal" },
   });
-  fireEvent.click(confirmLeave);
-  await waitFor(() =>
-    expect(screen.getByRole("alert").textContent).toContain(
-      messages.admin.leaveRefusedOnlyOwner,
-    ),
+  fireEvent.click(
+    within(dialog).getByRole("button", {
+      name: messages.admin.leaveOrganization,
+    }),
   );
-  expect(requests).toEqual([
-    {
-      path: "/api/auth/organization/leave",
-      body: { organizationId: "organization-fixture" },
-    },
-  ]);
-  expect(completed()).toBe(0);
-});
+};
+
+const toastTitles = () =>
+  [...document.querySelectorAll('[data-slot="toast-title"]')].map(
+    (node) => node.textContent,
+  );
+
+test.each([
+  { answer: "lost" as const },
+  { answer: "no longer a member" as const },
+])(
+  "an answer $answer completes the departure once the membership is gone",
+  async ({ answer }) => {
+    const requests = answerLeave(answer, ["other-organization"]);
+    const completed = mount();
+    await confirmLeaving();
+    await waitFor(() => expect(completed()).toBe(1));
+    expect(toastTitles()).toContain(messages.admin.organizationLeft);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(requests).toEqual([
+      "POST /v1/organizations/leave",
+      "GET /api/auth/get-session?disableCookieCache=true",
+      "GET /api/auth/organization/list",
+    ]);
+  },
+);
+
+test.each([
+  { answer: "lost" as const, memberships: ["organization-fixture"] },
+  { answer: "lost" as const, memberships: "fails" as const },
+  {
+    answer: "no longer a member" as const,
+    memberships: ["organization-fixture"],
+  },
+  { answer: "no longer a member" as const, memberships: "fails" as const },
+])(
+  "an answer $answer stays an error while the membership read says $memberships",
+  async ({ answer, memberships }) => {
+    answerLeave(answer, memberships);
+    const completed = mount();
+    await confirmLeaving();
+    await waitFor(() =>
+      answer === "lost"
+        ? expect(toastTitles()).toHaveLength(1)
+        : expect(screen.getByRole("alert").textContent).toContain(
+            messages.errors.actionFailed,
+          ),
+    );
+    expect(toastTitles()).not.toContain(messages.admin.organizationLeft);
+    expect(completed()).toBe(0);
+  },
+);
 
 test("renewing-subscription deletion stays open and offers plan and usage recovery", async () => {
   const explanation =

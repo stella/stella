@@ -79,6 +79,8 @@ type ApiRequest<TSchema extends v.GenericSchema> = {
   readonly method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   /** For a route that is slow by design; the default suits the rest. */
   readonly timeoutMs?: number;
+  /** Ends the request early; one not sent yet is then never sent. */
+  readonly signal?: AbortSignal;
 };
 
 // PUT also serves idempotent setters. Those endpoints reject receipt keys.
@@ -140,6 +142,7 @@ const requestJson = async <TSchema extends v.GenericSchema>(
     body,
     method = body === undefined ? "GET" : "POST",
     timeoutMs,
+    signal,
     replay,
   }: Omit<ApiRequest<TSchema>, "path"> & {
     replay?: ReturnType<PutIntent["prepare"]> | undefined;
@@ -165,6 +168,7 @@ const requestJson = async <TSchema extends v.GenericSchema>(
             ...(replay === undefined ? {} : { "Idempotency-Key": replay.key }),
           },
           method,
+          ...(signal === undefined ? {} : { signal }),
           ...(body === undefined
             ? {}
             : { body: replay?.json ?? form ?? JSON.stringify(body) }),

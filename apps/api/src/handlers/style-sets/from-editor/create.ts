@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { styleSetRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { createStoredStyleSet } from "@/api/handlers/style-sets/storage";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -28,6 +29,7 @@ const config = {
     "style set's id, name, and updatedAt.",
   permissions: { styleSet: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: styleSetRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",

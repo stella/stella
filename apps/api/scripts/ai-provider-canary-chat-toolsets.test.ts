@@ -9,8 +9,10 @@ import * as nodeHttps from "node:https";
 
 import { BYOK_MODEL_OPTIONS, isBYOKModelRoleSupported } from "@stll/ai-catalog";
 import { BUILT_IN_CHAT_TOOL_POLICY_KINDS } from "@stll/api-contract";
+import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
 import { VISUAL_PREVIEW_TOOL_NAME } from "@stll/api-contract/visual-preview";
 
+import { SUGGEST_CHANGES_TOOL_NAME } from "@/api/handlers/chat/tools/folio-agent-tools";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import {
   CHAT_ONLY_FEATURE_TOOL_DEFINITIONS,
@@ -18,6 +20,12 @@ import {
 } from "@/api/lib/feature-access/registry";
 import { createTanStackTextAdapterFactory } from "@/api/lib/tanstack-ai-models";
 import { DEFAULT_MCP_TOOL_DEFINITIONS } from "@/api/mcp/static-tool-definitions";
+import {
+  estimatedWireTokens,
+  findToolsOverLimit,
+  findUnneededToolLimits,
+  readChatPromptBaseline,
+} from "@/api/tests/helpers/provider-request-cache";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
 import {
@@ -387,6 +395,39 @@ describe("AI provider production chat tool matrix", () => {
     expect([...registered].toSorted()).toEqual(
       catalogNames.filter((name) => !gated.has(name)).toSorted(),
     );
+  });
+
+  // The request check in `provider-request-cache.integration.test.ts` opens no
+  // document and pairs no browser. These toolsets hold every chat tool
+  // that no feature gates; that check sizes the gated ones.
+  test("every ungated chat tool fits its size limit, with a document open and a browser connected", () => {
+    const sizes = new Map<string, number>();
+    for (const provider of CANARY_PROVIDERS) {
+      for (const toolset of buildCanaryChatToolsets(canaryConfig(provider))) {
+        const tools = projectCanaryChatToolset({ provider, toolset });
+        for (const { description, inputSchema, name } of tools) {
+          const tokens = estimatedWireTokens({
+            name,
+            description,
+            input_schema:
+              convertSchemaToJsonSchema(inputSchema) ??
+              panic(`Chat tool "${name}" has no input schema to size`),
+          });
+          // A provider's schema dialect changes the size; the largest counts.
+          sizes.set(name, Math.max(sizes.get(name) ?? 0, tokens));
+        }
+      }
+    }
+    expect(sizes.has(SUGGEST_CHANGES_TOOL_NAME)).toBe(true);
+    expect(sizes.has(BROWSER_CONTROL_TOOL_NAME)).toBe(true);
+    const baseline = readChatPromptBaseline();
+    expect(
+      Object.keys(baseline.toolsOverBudget).filter(
+        (name) => !Object.hasOwn(BUILT_IN_CHAT_TOOL_POLICY_KINDS, name),
+      ),
+    ).toEqual([]);
+    expect(findToolsOverLimit(baseline, sizes)).toEqual([]);
+    expect(findUnneededToolLimits(baseline, sizes)).toEqual([]);
   });
 
   test("maps every advertised chat model and DOCX registry through its real SDK adapter with accepted enums", async () => {

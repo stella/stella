@@ -1,8 +1,9 @@
 import { Result } from "better-result";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { SKILL_PACKAGE_REFUSAL_CODE } from "@stll/api-contract";
 import {
+  isIgnoredSkillPackagePath,
   isKnownBinaryResourcePath,
   SKILL_FILE_NAME,
 } from "@stll/skills/format";
@@ -33,7 +34,11 @@ import {
 
 export type Snapshot = {
   skill: typeof agentSkills.$inferSelect;
-  files: (FileSnapshot & { sizeBytes: number })[];
+  /** SKILL.md is the skill's own row, so it has no resource id. */
+  files: (FileSnapshot & {
+    id?: SafeId<"agentSkillResource">;
+    sizeBytes: number;
+  })[];
 };
 export const readSkillSnapshot = async (
   safeDb: SafeDb,
@@ -43,11 +48,17 @@ export const readSkillSnapshot = async (
     userId,
     expectedUpdatedAt,
     resourcePath,
+    originalTextOf,
   }: {
     skillId: SafeId<"agentSkill">;
     organizationId: SafeId<"organization">;
     userId: SafeId<"user">;
     resourcePath?: string | undefined;
+    /**
+     * Of the files kept as their uploaded bytes, which come with their
+     * extracted text; the rest come with none. All of them when left out.
+     */
+    originalTextOf?: readonly string[] | undefined;
     expectedUpdatedAt?: string | undefined;
   },
 ): Promise<Result<Snapshot, HandlerError | SafeDbError>> => {
@@ -80,9 +91,16 @@ export const readSkillSnapshot = async (
     const resources = await readBounded(
       tx
         .select({
+          id: agentSkillResources.id,
           path: agentSkillResources.path,
           sizeBytes: agentSkillResources.sizeBytes,
-          content: agentSkillResources.content,
+          content:
+            originalTextOf === undefined
+              ? agentSkillResources.content
+              : sql<string>`case when ${or(
+                  isNull(agentSkillResources.originalMediaType),
+                  inArray(agentSkillResources.path, [...originalTextOf]),
+                )} then ${agentSkillResources.content} else '' end`,
           originalMediaType: agentSkillResources.originalMediaType,
         })
         .from(agentSkillResources)
@@ -167,6 +185,10 @@ export const buildPackage = (
       (!file && path !== to) ||
       (to !== null && isKnownBinaryResourcePath(to))
     ) {
+      return Result.err(invalidChanges());
+    }
+    // Checked where a path is new, so a file already there stays editable.
+    if (to !== null && !stored.has(to) && isIgnoredSkillPackagePath(to)) {
       return Result.err(invalidChanges());
     }
     touched.add(path);

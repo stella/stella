@@ -1,0 +1,454 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
+
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { deferred } from "@stll/test-kit";
+
+import messages from "@/i18n/langs/en.json";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/knowledge/clauses" });
+const originalFetch = globalThis.fetch;
+const { QueryClient, QueryClientProvider, useQuery, useInfiniteQuery } =
+  await import("@tanstack/react-query");
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
+  await import("@testing-library/react");
+const { IntlProvider } = await import("use-intl");
+const { TooltipProvider } = await import("@stll/ui/tooltip");
+const { stellaToast } = await import("@stll/ui/toast");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
+const { clauseCategoriesOptions, clauseListOptions, templateClausesOptions } =
+  await import("@/lib/knowledge/queries");
+const { ClauseDetailView } = await import("./clause-detail");
+
+const ORG = MEMBER_SESSION.session.activeOrganizationId;
+const CLAUSE = "11111111-1111-4111-8111-111111111111";
+const FIRST = "22222222-2222-4222-8222-222222222222";
+const SECOND = "33333333-3333-4333-8333-333333333333";
+const TEMPLATE = "44444444-4444-4444-8444-444444444444";
+const STAMP = "2026-01-01T00:00:00.000Z";
+
+afterEach(() => {
+  cleanup();
+  mock.restore();
+  globalThis.fetch = originalFetch;
+});
+afterAll(async () => await unregisterDomEnvironment());
+
+const CATEGORIES = [
+  { id: "55555555-5555-4555-8555-555555555555", name: "Lease" },
+  { id: "66666666-6666-4666-8666-666666666666", name: "Employment" },
+];
+
+type Refusal = (method: string, path: string) => boolean;
+
+/** The clause API over one stored clause, with every read and write logged. */
+const mountClause = async () => {
+  let refuses: Refusal = () => false;
+  let loses: Refusal = () => false;
+  let misses: Refusal = () => false;
+  let arrival = async () => await Promise.resolve();
+  let deleted = false;
+  const stored = {
+    title: "Term",
+    description: "Initial",
+    categoryId: null,
+    language: null,
+    variants: [
+      { id: FIRST, label: "Short", sortOrder: 0 },
+      { id: SECOND, label: "Long", sortOrder: 1 },
+    ],
+  };
+  const requests: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/get-active-member-role")) {
+        return Response.json({ role: "owner" });
+      }
+      if (path.startsWith("/api/auth/")) {
+        return Response.json(MEMBER_SESSION);
+      }
+      requests.push(`${request.method} ${path}`);
+      if (refuses(request.method, path)) {
+        return Response.json(
+          { code: API_VERSION_CONFLICT_ERROR_CODE, message: "Refused" },
+          { status: 409 },
+        );
+      }
+      if (misses(request.method, path)) {
+        return Response.json(
+          { code: "clause_not_found", message: "Clause not found" },
+          { status: 404 },
+        );
+      }
+      if (request.method === "GET" && deleted && path.endsWith(CLAUSE)) {
+        return Response.json({ message: "Clause not found" }, { status: 404 });
+      }
+      if (path === "/v1/clauses") {
+        return Response.json({
+          items: [{ id: CLAUSE, title: stored.title }],
+          nextCursor: null,
+        });
+      }
+      if (path === "/v1/clause-categories") {
+        return Response.json({ categories: [] });
+      }
+      if (path === `/v1/templates/${TEMPLATE}/clauses`) {
+        return Response.json({ links: [] });
+      }
+      const variant = stored.variants.find(({ id }) => path.endsWith(id));
+      if (request.method === "POST") {
+        await arrival();
+        const body: { sortOrder?: number } = await request.json();
+        if (variant && body.sortOrder !== undefined) {
+          // The server numbers the variants by place once one has moved.
+          const others = stored.variants.filter(({ id }) => id !== variant.id);
+          others.splice(body.sortOrder, 0, variant);
+          stored.variants = others.map((entry, sortOrder) => ({
+            ...entry,
+            sortOrder,
+          }));
+        } else {
+          Object.assign(variant ?? stored, body);
+        }
+      }
+      if (request.method === "DELETE" && path.endsWith(CLAUSE)) {
+        deleted = true;
+      }
+      if (loses(request.method, path)) {
+        throw new TypeError("Failed to fetch");
+      }
+      if (request.method === "DELETE" && variant) {
+        stored.variants = stored.variants.filter(({ id }) => id !== variant.id);
+      }
+      return Response.json({
+        id: CLAUSE,
+        title: stored.title,
+        categoryId: stored.categoryId,
+        description: stored.description,
+        usageNotes: null,
+        language: stored.language,
+        body: [{ text: "One year." }],
+        currentVersion: 1,
+        createdAt: STAMP,
+        updatedAt: STAMP,
+        variants: stored.variants
+          .toSorted((a, b) => a.sortOrder - b.sortOrder)
+          .map((entry) => ({
+            ...entry,
+            body: [{ text: entry.label }],
+            createdAt: STAMP,
+          })),
+        versions: [],
+      });
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  client.setQueryData(roleOptions.queryKey, "owner");
+  const toast = spyOn(stellaToast, "add").mockReturnValue("clause-toast");
+  const onDeleted = mock(() => undefined);
+  const Neighbours = () => {
+    useInfiniteQuery(clauseListOptions(ORG, { categoryId: null, search: "" }));
+    useQuery(clauseCategoriesOptions(ORG));
+    useQuery(templateClausesOptions(ORG, TEMPLATE));
+    return null;
+  };
+  render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <TooltipProvider>
+            <Neighbours />
+            <ClauseDetailView
+              categories={CATEGORIES}
+              clauseId={CLAUSE}
+              onBack={() => undefined}
+              onDeleted={onDeleted}
+              organizationId={ORG}
+            />
+          </TooltipProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("button", { name: "Term" });
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  requests.length = 0;
+  return {
+    client,
+    requests,
+    stored,
+    toast,
+    onDeleted,
+    missClause: (next: Refusal) => {
+      misses = next;
+    },
+    refuse: (next: Refusal) => {
+      refuses = next;
+    },
+    /** The server applies the write; its answer never arrives. */
+    loseAnswer: (next: Refusal) => {
+      loses = next;
+    },
+    /** Holds the first write on its way to the server. */
+    holdFirstWrite: () => {
+      const held = deferred<undefined>();
+      let writes = 0;
+      arrival = async () => {
+        writes += 1;
+        if (writes === 1) {
+          await held.promise;
+        }
+      };
+      return () => held.resolve(undefined);
+    },
+    settled: async () =>
+      await waitFor(() => {
+        expect(client.isMutating()).toBe(0);
+        expect(client.isFetching()).toBe(0);
+      }),
+  };
+};
+
+const rename = (title: string, shown = "Term") => {
+  fireEvent.click(screen.getByRole("button", { name: shown }));
+  const input = screen.getByDisplayValue(shown);
+  fireEvent.change(input, { target: { value: title } });
+  fireEvent.keyDown(input, { key: "Enter" });
+};
+
+const variantLabels = () =>
+  screen
+    .getAllByRole("listitem")
+    .map((row) => (row.textContent.startsWith("Short") ? "Short" : "Long"));
+
+test("a renamed clause is read again wherever its title shows", async () => {
+  const clause = await mountClause();
+  rename("Duration");
+  await screen.findByRole("button", { name: "Duration" });
+  await clause.settled();
+  expect(clause.requests.toSorted()).toEqual([
+    "GET /v1/clauses",
+    `GET /v1/clauses/${CLAUSE}`,
+    `GET /v1/templates/${TEMPLATE}/clauses`,
+    `POST /v1/clauses/${CLAUSE}`,
+  ]);
+});
+
+test("a title changed back before the refresh arrives is stored", async () => {
+  const clause = await mountClause();
+  const release = clause.holdFirstWrite();
+  rename("Duration");
+  rename("Term", "Duration");
+  release();
+  await waitFor(() =>
+    expect(
+      clause.requests.filter((call) => call.startsWith("POST")),
+    ).toHaveLength(2),
+  );
+  await clause.settled();
+  expect(clause.stored.title).toBe("Term");
+  screen.getByRole("button", { name: "Term" });
+});
+
+const choose = async (name: string | RegExp) => {
+  const option = await screen.findByRole("option", { name });
+  await act(async () => {
+    fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" });
+    fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" });
+    fireEvent.click(option, { button: 0, detail: 1 });
+  });
+};
+
+const pickCategory = async (name: string) => {
+  const trigger = screen
+    .getAllByRole("combobox")
+    .find((control) => control.id !== "clause-language");
+  if (!trigger) {
+    throw new Error("expected the category control");
+  }
+  await act(async () => {
+    fireEvent.mouseDown(trigger, { button: 0 });
+  });
+  await choose(name);
+};
+
+test("the last of two quick category picks is the one stored", async () => {
+  const clause = await mountClause();
+  const release = clause.holdFirstWrite();
+  await pickCategory("Lease");
+  await pickCategory("Employment");
+  release();
+  await waitFor(() =>
+    expect(
+      clause.requests.filter((call) => call.startsWith("POST")),
+    ).toHaveLength(2),
+  );
+  await clause.settled();
+  expect(clause.stored).toMatchObject({ categoryId: CATEGORIES[1]?.id });
+});
+
+const pickLanguage = async (name: string) => {
+  const input = screen.getByRole("combobox", {
+    name: messages.common.language,
+  });
+  await act(async () => {
+    input.focus();
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+  });
+  await choose(new RegExp(`^${name}`, "u"));
+  expect(input).toHaveProperty("value", name);
+};
+
+test("the last of two quick language picks is the one stored", async () => {
+  const clause = await mountClause();
+  const release = clause.holdFirstWrite();
+  await pickLanguage("German");
+  await pickLanguage("French");
+  release();
+  await waitFor(() =>
+    expect(
+      clause.requests.filter((call) => call.startsWith("POST")),
+    ).toHaveLength(2),
+  );
+  await clause.settled();
+  expect(clause.stored).toMatchObject({ language: "fr" });
+});
+
+test("a refused rename keeps the stored title and says why", async () => {
+  const clause = await mountClause();
+  clause.refuse((method) => method === "POST");
+  rename("Duration");
+  await waitFor(() => expect(clause.toast).toHaveBeenCalledTimes(1));
+  expect(clause.toast).toHaveBeenCalledWith(
+    expect.objectContaining({
+      description: messages.errors.apiCodes.versionConflict,
+    }),
+  );
+  screen.getByRole("button", { name: "Term" });
+  expect(clause.requests).toEqual([`POST /v1/clauses/${CLAUSE}`]);
+});
+
+const moveDown = (label: string) => {
+  const row = screen
+    .getAllByRole("listitem")
+    .find((item) => within(item).queryByText(label, { selector: "span" }));
+  if (!row) {
+    throw new Error(`expected the variant ${label}`);
+  }
+  fireEvent.click(
+    within(row).getByRole("button", { name: messages.common.moveDown }),
+  );
+};
+
+test("a variant moves past one that shares its position", async () => {
+  const clause = await mountClause();
+  clause.stored.variants = clause.stored.variants.map((variant) => ({
+    ...variant,
+    sortOrder: 0,
+  }));
+  await clause.client.invalidateQueries();
+  await clause.settled();
+  clause.requests.length = 0;
+  fireEvent.click(screen.getByRole("tab", { name: messages.clauses.variants }));
+  await waitFor(() => expect(variantLabels()).toEqual(["Short", "Long"]));
+  moveDown("Short");
+  await waitFor(() => expect(variantLabels()).toEqual(["Long", "Short"]));
+  expect(
+    clause.requests.filter((request) => request.startsWith("POST")),
+  ).toEqual([`POST /v1/clauses/${CLAUSE}/variants/${FIRST}`]);
+});
+
+test("a refused move keeps the stored order and says why", async () => {
+  const clause = await mountClause();
+  fireEvent.click(screen.getByRole("tab", { name: messages.clauses.variants }));
+  await waitFor(() => expect(variantLabels()).toEqual(["Short", "Long"]));
+  clause.refuse((method) => method === "POST");
+  moveDown("Short");
+  await waitFor(() =>
+    expect(clause.toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: messages.errors.apiCodes.versionConflict,
+      }),
+    ),
+  );
+  expect(variantLabels()).toEqual(["Short", "Long"]);
+});
+
+test("a variant is not deleted when the answer is that its clause is missing", async () => {
+  const clause = await mountClause();
+  fireEvent.click(screen.getByRole("tab", { name: messages.clauses.variants }));
+  await waitFor(() => expect(variantLabels()).toEqual(["Short", "Long"]));
+  clause.missClause((method) => method === "DELETE");
+  const [row] = screen.getAllByRole("listitem");
+  const menu = row?.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+  if (!menu) {
+    throw new Error("expected the variant menu");
+  }
+  fireEvent.click(menu);
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: messages.common.delete }),
+  );
+  const dialog = within(await screen.findByRole("alertdialog"));
+  fireEvent.click(dialog.getByRole("button", { name: messages.common.delete }));
+  await waitFor(() =>
+    expect(clause.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: messages.clauses.deleteFailed }),
+    ),
+  );
+  expect(screen.queryByRole("alertdialog")).not.toBeNull();
+});
+
+test("a deleted clause leaves its lists refreshed and never reads itself again", async () => {
+  const clause = await mountClause();
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.clauses.deleteClause }),
+  );
+  const dialog = within(await screen.findByRole("alertdialog"));
+  fireEvent.click(dialog.getByRole("button", { name: messages.common.delete }));
+  await waitFor(() => expect(clause.onDeleted).toHaveBeenCalledTimes(1));
+  await clause.settled();
+  expect(clause.requests.toSorted()).toEqual([
+    `DELETE /v1/clauses/${CLAUSE}`,
+    "GET /v1/clauses",
+    `GET /v1/templates/${TEMPLATE}/clauses`,
+  ]);
+});
+
+test("a clause deleted without an answer is read again and no longer editable", async () => {
+  const clause = await mountClause();
+  clause.loseAnswer((method) => method === "DELETE");
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.clauses.deleteClause }),
+  );
+  const dialog = within(await screen.findByRole("alertdialog"));
+  fireEvent.click(dialog.getByRole("button", { name: messages.common.delete }));
+  await screen.findByText(messages.clauses.notFound);
+  expect(clause.onDeleted).not.toHaveBeenCalled();
+  expect(clause.requests).toContain(`GET /v1/clauses/${CLAUSE}`);
+});
+
+test("a description saved on blur shows a colleague's later change", async () => {
+  const clause = await mountClause();
+  const field = screen.getByLabelText(messages.common.description);
+  fireEvent.change(field, { target: { value: "Edited here" } });
+  fireEvent.blur(field);
+  await clause.settled();
+  expect(clause.stored.description).toBe("Edited here");
+  clause.stored.description = "Edited elsewhere";
+  await clause.client.invalidateQueries();
+  await screen.findByDisplayValue("Edited elsewhere");
+  fireEvent.blur(field);
+  await clause.settled();
+  expect(clause.stored.description).toBe("Edited elsewhere");
+});

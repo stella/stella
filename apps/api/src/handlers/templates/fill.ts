@@ -20,6 +20,7 @@ import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observedResponse } from "@/api/lib/observability/server-error-answer";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { callerDownloadSource } from "@/api/lib/s3-presign";
 import {
   DOCX_EXT_RE,
@@ -297,6 +298,9 @@ const config = {
     "are drafted when you omit them. Returns an expiring download for DOCX or PDF, plus fill diagnostics.",
   permissions: { template: ["use"] },
   accountAccess: ACCOUNT_ACCESS.standard,
+  realtime: noResourceSetUpdates(
+    "The filled document goes back to the caller and the uploaded template is not stored.",
+  ),
   access: "write",
   mcp: { type: "tool", name: "fill_template" },
   transport: {

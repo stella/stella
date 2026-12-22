@@ -1,9 +1,13 @@
+import nodePath from "node:path";
+
 import { CHAT_LOCAL_RUN_STEP_MAX_BYTES } from "@stll/api-contract/chat-local-run-step-output";
 import {
   type ChatLocalRunFileChange,
   chatLocalRunToolResultContent,
 } from "@stll/api-contract/chat-local-run-tool";
 
+import type { GivenChange } from "../approval-fields";
+import { inputPaths, withInputPaths } from "../approval-paths";
 import type { HarnessToolCall, HarnessToolResult } from "../events";
 import {
   type HarnessFileDiff,
@@ -192,41 +196,57 @@ const COMMAND_KEYS = [
   "CommandLine",
   "command_line",
 ];
-/** Input fields that list several files. */
-const PATH_LIST_KEYS = ["paths", "files", "file_paths", "filePaths"];
-const PATH_KEYS = ["path", "file_path", "filePath", "abs_path", "AbsolutePath"];
 const PATTERN_KEYS = ["pattern", "query", "Query", "regex", "glob"];
 const URL_KEYS = ["url", "Url", "uri"];
 
 /** A title wrapped in backticks, as agents title a command. */
-const unquoted = (title: string) => title.replace(/^`([^`]*)`$/u, "$1").trim();
+export const unquoted = (title: string) =>
+  title.replace(/^`([^`]*)`$/u, "$1").trim();
 
 const diffsOf = (call: AcpToolCallState) =>
   call.content.flatMap((entry) => (entry.type === "diff" ? [entry] : []));
 
 /**
- * Every path a call names: its locations, the files its diffs change and the
- * path its input gives.
+ * Every path a call names: the files its diffs change, its locations and the
+ * paths its input gives.
  */
-export const toolCallPaths = (call: AcpToolCallState): string[] => {
-  const named = isRecord(call.rawInput)
-    ? [...PATH_KEYS, ...PATH_LIST_KEYS].flatMap((key) => {
-        const field = isRecord(call.rawInput) ? call.rawInput[key] : undefined;
-        if (typeof field === "string") {
-          return [field];
-        }
-        return Array.isArray(field)
-          ? field.filter((entry) => typeof entry === "string")
-          : [];
-      })
-    : [];
-  const located = call.locations.map((location) => location.path);
-  const changed = diffsOf(call).map((diff) => diff.path);
-  return [...new Set([...located, ...changed, ...named])];
+export const toolCallPaths = (call: AcpToolCallState): string[] => [
+  ...new Set([
+    ...diffsOf(call).map((diff) => diff.path),
+    ...call.locations.map((location) => location.path),
+    ...inputPaths(call.rawInput),
+  ]),
+];
+
+/**
+ * `call` with each relative path it names read against `cwd`, the folder its
+ * session works in. An MCP call's input is its own arguments and stays.
+ */
+export const withPathsIn = (
+  call: AcpToolCallState,
+  cwd: string,
+  names: AcpMcpNames,
+): AcpToolCallState => {
+  const placed = (file: string) =>
+    nodePath.isAbsolute(file) ? file : nodePath.join(cwd, file);
+  return {
+    ...call,
+    locations: call.locations.map((location) => ({
+      ...location,
+      path: placed(location.path),
+    })),
+    content: call.content.map((entry) =>
+      entry.type === "diff" ? { ...entry, path: placed(entry.path) } : entry,
+    ),
+    rawInput:
+      mcpToolOfTitle(call.title, names) === null
+        ? withInputPaths(call.rawInput, placed)
+        : call.rawInput,
+  };
 };
 
 const firstPath = (call: AcpToolCallState): string | null =>
-  call.locations[0]?.path ?? stringField(call.rawInput, PATH_KEYS);
+  call.locations[0]?.path ?? inputPaths(call.rawInput)[0] ?? null;
 
 const changeKind = (call: AcpToolCallState, diff: AcpToolCallContent) => {
   if (call.kind === "delete") {
@@ -394,13 +414,48 @@ const exitCodeOf = (call: AcpToolCallState): number | null => {
   return null;
 };
 
+type AcpDiff = Extract<AcpToolCallContent, { type: "diff" }>;
+
+const diffText = ({ oldText, newText }: AcpDiff) =>
+  oldText === null || oldText === undefined
+    ? wholeFileDiff(newText, "add")
+    : replacementDiff(oldText, newText);
+
+const CHANGE_KINDS: ReadonlySet<string> = new Set(["edit", "delete", "move"]);
+
+/**
+ * What a call asks to do to each file it changes, whatever its title names it
+ * as: its diffs, else the files a changing call names. A move without a diff
+ * names each file as moved, since ACP does not say which is the old one.
+ * `null` for a call that changes none.
+ */
+export const givenChanges = (call: AcpToolCallState): GivenChange[] | null => {
+  const diffs = diffsOf(call);
+  if (diffs.length > 0) {
+    return diffs.map((diff) => ({
+      kind: call.kind === "move" ? "move" : changeKind(call, diff),
+      path: diff.path,
+      content: diffText(diff),
+      drawn: [diff.oldText ?? "", diff.newText],
+    }));
+  }
+  if (call.kind === null || !CHANGE_KINDS.has(call.kind)) {
+    return null;
+  }
+  const kind =
+    call.kind === "delete" || call.kind === "move" ? call.kind : "update";
+  return toolCallPaths(call).map((path) => ({
+    kind,
+    path,
+    content: "",
+    drawn: [],
+  }));
+};
+
 const diffOutput = (call: AcpToolCallState): HarnessStepOutput | null => {
   const files: HarnessFileDiff[] = diffsOf(call).map((diff) => ({
     path: diff.path,
-    diff:
-      diff.oldText === null || diff.oldText === undefined
-        ? wholeFileDiff(diff.newText, "add")
-        : replacementDiff(diff.oldText, diff.newText),
+    diff: diffText(diff),
   }));
   return files.length === 0 ? null : { type: "diff", files };
 };

@@ -47,7 +47,13 @@ import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 
 // Compaction serves an interactive turn; a stalled summary falls back to the
 // bounded recent history and its visible context notice.
-const COMPACTION_GENERATION_DEADLINE_MS = 30_000;
+//
+// A send summarizes before its response starts. Together with the external
+// tool discovery that follows, it stays inside the 60 s an idle proxy
+// connection may last.
+const SEND_COMPACTION_DEADLINE_MS = 35_000;
+// A step summarizes inside an open stream, which the heartbeat keeps alive.
+const STEP_COMPACTION_DEADLINE_MS = 60_000;
 
 export const COMPACTION_SUMMARY_MESSAGE_ID = "stella-chat-compaction-summary";
 
@@ -678,16 +684,16 @@ type CompactModelMessagesForModelOptions = {
     | Parameters<typeof generateTanStackTextForTask>[0]["resolveTextModel"]
     | undefined;
   managedAIResidency: ManagedAIResidency;
-  preserveTokens?: number | undefined;
+  preserveTokens: number;
   task: ModelTask;
   summarizeWithModel?: ((transcript: string) => Promise<string>) | undefined;
   /** Tenant set for the model-ingress guard on the summarizer request. */
   tenantWorkspaceIds: readonly SafeId<"workspace">[];
-  triggerTokens?: number | undefined;
+  triggerTokens: number;
 };
 
 export const compactChatMessagesForModel = async ({
-  summaryDeadlineMs = COMPACTION_GENERATION_DEADLINE_MS,
+  summaryDeadlineMs = SEND_COMPACTION_DEADLINE_MS,
   abortSignal,
   aiAnalytics,
   boundary,
@@ -761,7 +767,7 @@ export const compactChatMessagesForModel = async ({
   });
 
 export const compactModelMessagesForModel = async ({
-  summaryDeadlineMs = COMPACTION_GENERATION_DEADLINE_MS,
+  summaryDeadlineMs = STEP_COMPACTION_DEADLINE_MS,
   abortSignal,
   aiAnalytics,
   modelId,
@@ -871,13 +877,7 @@ export const renderModelMessagesForCompaction = (
     .map((message, index) =>
       [
         `<message index="${index + 1}" role="${message.role}">`,
-        renderTaggedValue(
-          "content",
-          truncateForCompaction(
-            renderModelMessageContent(message),
-            MAX_STRUCTURED_PART_CHARS,
-          ),
-        ),
+        ...renderModelMessageParts(message),
         "</message>",
       ].join("\n"),
     )
@@ -964,6 +964,35 @@ const estimateMessageTokens = (
 const getProviderVisibleParts = (message: ChatMessage): ChatMessage["parts"] =>
   message.parts;
 
+/**
+ * The history with each file that a compaction would summarize away reduced to
+ * the name its summary would keep. A turn that compacts at its model steps
+ * prepares its files before the first of them, and must not read, or be refused
+ * for, a file that no model call will carry.
+ */
+export const omitSummarizedAttachments = ({
+  messages,
+  ...budget
+}: PlanChatCompactionOptions): ChatMessage[] => {
+  const plan = planChatCompaction({ messages, ...budget });
+  if (plan.type === "none") {
+    return messages;
+  }
+  const summarized = new Set(plan.messagesToSummarize);
+  return messages.map((message) =>
+    summarized.has(message) && message.parts.some(isChatAttachmentPart)
+      ? {
+          ...message,
+          parts: message.parts.map((part) =>
+            isChatAttachmentPart(part)
+              ? { type: "text", content: renderPartForCompaction(part) }
+              : part,
+          ),
+        }
+      : message,
+  );
+};
+
 const getProviderVisibleMessages = (
   messages: readonly ChatMessage[],
 ): ChatMessage[] => {
@@ -1002,8 +1031,41 @@ const estimateModelMessagesTokens = (
     0,
   );
 
-const estimateModelMessageTokens = (message: ModelMessage): number =>
-  MESSAGE_OVERHEAD_TOKENS + estimateTextTokens(safeStringify(message));
+const estimateModelMessageTokens = (message: ModelMessage): number => {
+  const { content, fileCount } = contentWithoutFilePayloads(message.content);
+  return (
+    MESSAGE_OVERHEAD_TOKENS +
+    fileCount * FILE_PART_ESTIMATED_TOKENS +
+    estimateTextTokens(safeStringify({ ...message, content }))
+  );
+};
+
+/**
+ * Message content with each file's payload left out. A file carries its bytes
+ * inline, and the length of that encoding is not what a model reads of it.
+ */
+const contentWithoutFilePayloads = (
+  content: ModelMessage["content"],
+): { content: unknown; fileCount: number } => {
+  if (!Array.isArray(content)) {
+    return { content, fileCount: 0 };
+  }
+  return {
+    content: content.map((part) =>
+      part.type === "text"
+        ? part
+        : {
+            type: part.type,
+            metadata: part.metadata,
+            content: OMITTED_ATTACHMENT_NOTE,
+          },
+    ),
+    fileCount: content.filter(({ type }) => type !== "text").length,
+  };
+};
+
+const OMITTED_ATTACHMENT_NOTE =
+  "omitted; attachments are not inlined during compaction";
 
 const renderPartForCompaction = (
   part: ChatMessage["parts"][number],
@@ -1027,7 +1089,7 @@ const renderPartForCompaction = (
       [
         `name: ${getChatAttachmentFilename(part) ?? "unnamed"}`,
         `mediaType: ${getChatAttachmentMimeType(part)}`,
-        "content: omitted; attachments are not inlined during compaction",
+        `content: ${OMITTED_ATTACHMENT_NOTE}`,
       ].join("\n"),
     );
   }
@@ -1045,19 +1107,25 @@ const renderPartForCompaction = (
   );
 };
 
-const renderModelMessageContent = (message: ModelMessage): string => {
-  if (message.toolCalls && message.toolCalls.length > 0) {
-    return safeStringify({
-      content: message.content,
-      toolCalls: message.toolCalls,
-    });
-  }
-
-  if (typeof message.content === "string") {
-    return message.content;
-  }
-
-  return safeStringify(message.content);
+/** Each part and call is cut on its own, so a long text hides no other part. */
+const renderModelMessageParts = (message: ModelMessage): string[] => {
+  const { content } = contentWithoutFilePayloads(message.content);
+  const maxChars =
+    message.role === "tool" ? MAX_STRUCTURED_PART_CHARS : MAX_TEXT_PART_CHARS;
+  return [
+    ...(Array.isArray(content) ? content : [content]).map((part: unknown) =>
+      renderTaggedValue(
+        "content",
+        truncateForCompaction(safeStringify(part), maxChars),
+      ),
+    ),
+    ...arrayOrEmpty(message.toolCalls).map((call) =>
+      renderTaggedValue(
+        "tool",
+        truncateForCompaction(safeStringify(call), MAX_STRUCTURED_PART_CHARS),
+      ),
+    ),
+  ];
 };
 
 const isChatToolPart = (part: ChatMessage["parts"][number]): boolean =>

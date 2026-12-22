@@ -34,6 +34,38 @@ export const removeJurisdiction = (
   return [{ ...first, isPrimary: true }, ...remaining.slice(1)];
 };
 
+type JurisdictionChangeOptions = {
+  from: readonly PracticeJurisdiction[];
+  to: readonly PracticeJurisdiction[];
+};
+
+/**
+ * What a save sends: the countries one selection adds to and removes from
+ * another. The primary country is named only when it was chosen; the server
+ * makes the first country left primary by itself, and naming that one here
+ * would add it back after a colleague removed it.
+ */
+export const jurisdictionChange = ({ from, to }: JurisdictionChangeOptions) => {
+  const before = new Set(from.map(({ countryCode }) => countryCode));
+  const after = new Set(to.map(({ countryCode }) => countryCode));
+  const kept = from.filter(({ countryCode }) => after.has(countryCode));
+  const add = to
+    .map(({ countryCode }) => countryCode)
+    .filter((countryCode) => !before.has(countryCode));
+  const unchosen =
+    kept.find(({ isPrimary }) => isPrimary)?.countryCode ??
+    kept.at(0)?.countryCode ??
+    add.at(0);
+  const primary = to.find(({ isPrimary }) => isPrimary)?.countryCode;
+  return {
+    add,
+    remove: from
+      .map(({ countryCode }) => countryCode)
+      .filter((countryCode) => !after.has(countryCode)),
+    ...(primary === undefined || primary === unchosen ? {} : { primary }),
+  };
+};
+
 export type CountryOption = {
   code: CountryCode;
   name: string;

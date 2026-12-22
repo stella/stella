@@ -472,6 +472,13 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "credential",
   },
+  // Sets one cell to a named value under the account row lock and answers
+  // with the matrix as stored: a repeat changes nothing, and a retained
+  // answer would show cells another device has since changed.
+  "PATCH /v1/me/notification-preferences": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PATCH /v1/memories/:memoryId": {
     type: "non-replay",
     reason: "current-state",
@@ -909,6 +916,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "authorization-in-handler",
   },
+  "POST /v1/memories/:memoryId/use-everywhere": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/memories/bulk": {
     type: "non-replay",
     reason: "current-state",
@@ -999,6 +1010,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/organization-settings/groups": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PATCH /v1/organization-settings/anonymization-blacklist": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -1115,6 +1130,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     reason: "current-state",
   },
   "POST /v1/organizations/audit-export": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "POST /v1/organizations/leave": {
     type: "non-replay",
     reason: "current-state",
   },
@@ -1553,10 +1572,6 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
-  "PUT /v1/organization-settings/anonymization-blacklist": {
-    type: "non-replay",
-    reason: "current-state",
-  },
   "PUT /v1/organization-settings/feature-enrolments/:featureId": {
     type: "non-replay",
     reason: "current-state",
@@ -1651,7 +1666,7 @@ const CREATE_MUTATION_DISPOSITIONS = {
   "src/handlers/invoices/sends/create.ts": {
     type: "non-replay",
     reason:
-      "SMTP and SES delivery cannot roll back with a JSON response receipt: the send commits pending state before transport and records delivery in a separate transaction.",
+      "SMTP and SES delivery cannot roll back with a JSON response receipt: the send commits pending state before transport and records delivery in a separate transaction. The send row is the receipt: a repeated requestId answers from it and starts no transport.",
   },
   "src/handlers/lists/verifications/claim-rechecks/bulk/create.ts": {
     type: "non-replay",

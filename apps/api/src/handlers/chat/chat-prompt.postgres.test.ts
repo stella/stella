@@ -53,6 +53,7 @@ describe.skipIf(!enabled)("active email storage boundaries", () => {
         toolAvailability: {
           docxEditMode: null,
           templateAuthoring: false,
+          documentReview: false,
           webResearch: false,
           folioAgentDocTools: false,
           library: false,

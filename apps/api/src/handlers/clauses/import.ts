@@ -4,6 +4,7 @@ import * as v from "valibot";
 import type { SafeDb } from "@/api/db/safe-db";
 import { resultTx } from "@/api/db/safe-db";
 import { clauseCategories, clauses, clauseVersions } from "@/api/db/schema";
+import { clauseAndCategoryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -208,11 +209,10 @@ export const importHandler = async function* ({
               currentVersion: 1,
               createdBy: userId,
             },
-            variants: variants.map((variant, sortOrder) => ({
+            variants: variants.map((variant) => ({
               clauseId,
               label: variant.label,
               body: variant.body,
-              sortOrder,
             })),
             version: {
               id: createSafeId<"clauseVersion">(),
@@ -472,6 +472,7 @@ const config = {
     "reported as skipped instead of failing the import.",
   permissions: { clause: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: clauseAndCategoryRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "knowledge_library_admin",

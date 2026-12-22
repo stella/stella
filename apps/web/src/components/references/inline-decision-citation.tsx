@@ -24,6 +24,8 @@ type InlineDecisionCitationProps = {
   absorbedCourt?: string | undefined;
   paragraphNumber: number | null;
   onOpenInSidePanel: () => void;
+  /** What the answer can check about the citation (`DecisionCitationChip`). */
+  check?: ReactNode;
   /** Punctuation after the citation, kept on the chip's line (`CitationClosing`). */
   closing?: ReactNode;
 };
@@ -40,6 +42,7 @@ export const InlineDecisionCitation = ({
   absorbedCourt,
   paragraphNumber,
   onOpenInSidePanel,
+  check,
   closing,
 }: InlineDecisionCitationProps) => {
   const { presentation, courtNamed, separator } = inlineDecisionCitationLayout(
@@ -58,6 +61,7 @@ export const InlineDecisionCitation = ({
   const chip = courtNamed ? (
     <CitationChip
       kind="decision"
+      check={check}
       decision={decision}
       label={
         <span className="whitespace-nowrap tabular-nums">
@@ -70,6 +74,7 @@ export const InlineDecisionCitation = ({
   ) : (
     <CitationChip
       kind="decision"
+      check={check}
       decision={decision}
       onOpenInSidePanel={onOpenInSidePanel}
       presentation="inline"

@@ -108,16 +108,18 @@ import { useFormattingLocale } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
+import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { toSafeId } from "@/lib/safe-id";
 import { downloadFile } from "@/lib/utils";
-import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
+import type { ChangedEntities } from "@/lib/workspace-realtime";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { resolveCanonicalDocumentDestinationQuery } from "@/lib/workspaces/resolve-document-destination-query";
 import { useCurrentWorkspaceView } from "@/lib/workspaces/use-workspace-view-params";
 import { resolveWorkspaceViewParams } from "@/lib/workspaces/view-params.logic";
@@ -2111,24 +2113,45 @@ export const TemplateForm = ({
       conditionFields: aiConditionFields,
       conditions,
     });
-    const response = await idempotentSubmit.run({
-      operation: `templates.${templateId}.fill-to.${workspaceId}`,
-      body: {
-        values: submitValues,
-        applyLetterhead,
-        clauseOverrides,
-        ...(parentId !== null && { parentId: toSafeId<"entity">(parentId) }),
+    const fillTo = api.templates({ templateId })["fill-to"];
+    const saveFill = resourceMutation({
+      mutation: "fillTemplateToMatter",
+      queryClient,
+      mutationFn: async (_matter: { workspaceId: string }) => {
+        const answer = unwrapApiResponse(
+          await idempotentSubmit.run({
+            operation: `templates.${templateId}.fill-to.${workspaceId}`,
+            body: {
+              values: submitValues,
+              applyLetterhead,
+              clauseOverrides,
+              ...(parentId !== null && {
+                parentId: toSafeId<"entity">(parentId),
+              }),
+            },
+            send: async (body) =>
+              await invokeCapability(
+                "templates.fills.create",
+                async (request) => fillTo({ workspaceId }).post(body, request),
+              ),
+          }),
+        );
+        const changedEntities: ChangedEntities = {
+          type: "named",
+          entityIds: [answer.entityId],
+        };
+        return { ...answer, changedEntities };
       },
-      send: async (body) =>
-        api.templates({ templateId })["fill-to"]({ workspaceId }).post(body),
     });
-
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("templates.fillFailed"));
+    const saved = await Result.tryPromise(
+      async () => await saveFill({ workspaceId }),
+    );
+    if (saved.isErr()) {
+      notifyUserError(saved.error.cause, t("templates.fillFailed"));
       return;
     }
 
-    const created = response.data;
+    const created = saved.value;
     for (const warning of created.clauseWarnings) {
       stellaToast.add({
         type: "warning",
@@ -2665,11 +2688,10 @@ export const TemplateForm = ({
 
 /**
  * A `chooseMatter` {@link SaveTarget} whose `onCreated` opens the filled DOCX
- * in the editable Folio editor: it invalidates the destination matter's entity
- * list, then opens the created file directly in the document view. Reused by
- * every "fill into a matter the user picks" surface (the Knowledge "Use
- * template" dialog and the Template Studio Fill facet) so the post-fill
- * behaviour stays identical.
+ * in the editable Folio editor, directly in the document view. Reused by every
+ * "fill into a matter the user picks" surface (the Knowledge "Use template"
+ * dialog and the Template Studio Fill facet) so the post-fill behaviour stays
+ * identical.
  *
  * `onDone` runs after the entity is created and navigation is kicked off (the
  * Studio facet has no use for it; the dialog uses it to close itself).
@@ -2677,21 +2699,12 @@ export const TemplateForm = ({
 export const useFillToMatterSaveTarget = (
   onDone?: () => void,
 ): Extract<SaveTarget, { kind: "chooseMatter" }> => {
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const currentView = useCurrentWorkspaceView();
   return {
     kind: "chooseMatter",
     onCreated: (created) => {
       const { workspaceId, entityId } = created;
-      detached(
-        invalidateChangedEntities({
-          queryClient,
-          workspaceId,
-          entityIds: [entityId],
-        }),
-        "template-form.invalidate",
-      );
       onDone?.();
       switch (created.type) {
         case "document":

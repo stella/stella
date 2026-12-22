@@ -108,6 +108,7 @@ import {
 import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
 import { resolveCourtFilter } from "@/api/mcp/case-law-court-filter";
 import {
+  caseLawJudgmentOf,
   hitInReadingLanguage,
   mcpCaseLawReadingLanguages,
 } from "@/api/mcp/case-law-reading-languages";
@@ -182,7 +183,7 @@ type MergedCaseLawHit = {
 };
 
 /**
- * Merge one page per query into one page of distinct decisions.
+ * Merge one page per query into one page of distinct judgments.
  *
  * A hit carries no score on the wire, so its rank position within its own
  * query's page is the only comparable signal: a decision keeps the hit from
@@ -206,9 +207,10 @@ export const mergeCaseLawSearchHits = (
   const merged = new Map<string, MergedCaseLawHit>();
   for (const [queryIndex, hits] of pagesByQuery.entries()) {
     for (const [rank, hit] of hits.entries()) {
-      const seen = merged.get(hit.decisionId);
+      const judgment = caseLawJudgmentOf(hit).key;
+      const seen = merged.get(judgment);
       if (seen === undefined) {
-        merged.set(hit.decisionId, {
+        merged.set(judgment, {
           hit,
           match: hit.match,
           matchedQueries: [queryIndex],
@@ -217,7 +219,9 @@ export const mergeCaseLawSearchHits = (
         });
       } else {
         // Queries are walked in index order, so this stays ascending.
-        seen.matchedQueries.push(queryIndex);
+        if (seen.matchedQueries.at(-1) !== queryIndex) {
+          seen.matchedQueries.push(queryIndex);
+        }
         // A full match represents the decision over any partial one: its hit
         // (excerpt) and rank stand, and ranks compare only within one class,
         // so a promoted decision never sorts by its partial rank.

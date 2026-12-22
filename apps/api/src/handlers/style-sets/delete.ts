@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { resultTx } from "@/api/db/safe-db";
 import { organizationSettings, styleSets } from "@/api/db/schema";
+import { styleSetRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -21,6 +22,7 @@ const config = {
     "unaffected, because they copied its styles at creation time.",
   permissions: { styleSet: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: styleSetRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",
@@ -50,6 +52,7 @@ export default createSafeRootHandler(
           return Result.err(
             new HandlerError({
               status: 404,
+              code: "style_set_not_found",
               message: "Style set not found",
             }),
           );

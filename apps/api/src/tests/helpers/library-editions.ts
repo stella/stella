@@ -9,17 +9,18 @@ export const seedLibraryEditions = async ({
   scope,
   organizationId,
   actorUserId,
-}: LibraryActors) => {
+}: Pick<LibraryActors, "actorUserId" | "organizationId" | "scope">) => {
   const workId = createSafeId<"libraryWork">();
   const editionId = createSafeId<"libraryEdition">();
   const siblingId = createSafeId<"libraryEdition">();
   const primaryActEli = "eli/cz/sb/2012/89";
+  const title = "Občanský zákoník s výkladem";
   await scope(async (tx) => {
     await tx.insert(libraryWorks).values({
       id: workId,
       organizationId,
       createdBy: actorUserId,
-      title: "Občanský zákoník s výkladem",
+      title,
       jurisdiction: "CZE",
       language: "cs",
       primaryActEli,
@@ -43,5 +44,5 @@ export const seedLibraryEditions = async ({
       })),
     );
   });
-  return { workId, editionId, siblingId, primaryActEli };
+  return { workId, editionId, siblingId, primaryActEli, title };
 };

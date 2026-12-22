@@ -10,6 +10,8 @@ import {
   LIBRARY_ISBN_MAX_LENGTH,
   LIBRARY_JURISDICTION_MAX_LENGTH,
   LIBRARY_LANGUAGE_MAX_LENGTH,
+  LIBRARY_PUBLICATION_YEAR_MAX,
+  LIBRARY_PUBLICATION_YEAR_MIN,
   LIBRARY_SOURCE_EMPTY_CODE,
   LIBRARY_WORK_KINDS,
   LIBRARY_WORK_NOT_FOUND_CODE,
@@ -44,10 +46,8 @@ import {
   assembleMultiPartLibraryRevision,
   type MultiPartRevisionInput,
 } from "@/api/lib/library/assemble-revision";
-import {
-  deriveLibraryFileMetadata,
-  toDerivedMetadataSnapshot,
-} from "@/api/lib/library/derive-metadata";
+import { toDerivedMetadataSnapshot } from "@/api/lib/library/derive-metadata";
+import { readScannedMetadata } from "@/api/lib/library/opening-text";
 import { libraryProcessingMode } from "@/api/lib/library/process-revision";
 import {
   cleanupLibrarySourceObject,
@@ -84,7 +84,12 @@ export const importCommitManifestSchema = v.strictObject({
   editionLabel: v.optional(trimmedString(LIBRARY_EDITION_LABEL_MAX_LENGTH)),
   publicationYear: v.optional(
     v.nullable(
-      v.pipe(v.number(), v.integer(), v.minValue(1400), v.maxValue(2100)),
+      v.pipe(
+        v.number(),
+        v.integer(),
+        v.minValue(LIBRARY_PUBLICATION_YEAR_MIN),
+        v.maxValue(LIBRARY_PUBLICATION_YEAR_MAX),
+      ),
     ),
   ),
   publisher: v.optional(v.nullable(trimmedString(160))),
@@ -501,9 +506,11 @@ const prepareImportParts = async ({
   };
   inputs: readonly ScannedLibraryImportInput[];
 }): Promise<Result<PreparedImportPart[], HandlerError | SafeDbError>> => {
+  const metadata = await readScannedMetadata(inputs);
   const partEntries = manifest.parts.flatMap((partDef, ordinal) => {
     const input = inputs[partDef.fileIndex];
-    return input ? [{ partDef, ordinal, input }] : [];
+    const derived = metadata[partDef.fileIndex];
+    return input && derived ? [{ partDef, ordinal, input, derived }] : [];
   });
   // db-await-in-loop: each staged part uploads and records its own pending-upload intent
   const preparedResults = await Promise.all(
@@ -511,17 +518,10 @@ const prepareImportParts = async ({
       async ({
         partDef,
         ordinal,
-        input,
+        input: { scanned },
+        derived,
       }): Promise<Result<PreparedImportPart, HandlerError | SafeDbError>> => {
-        const { format, scanned } = input;
         const safeFilename = sanitizeFilename(scanned.fileName);
-        const derived = deriveLibraryFileMetadata({
-          filename: safeFilename,
-          format,
-          sha256Hex: scanned.sha256Hex,
-          byteSize: scanned.byteSize,
-          bytes: new Uint8Array(scanned.file.bytes),
-        });
         const storedResult = await storeLibraryEditionSource({
           safeDb,
           organizationId,
@@ -745,7 +745,7 @@ const persistLibraryImportRows = async ({
         id: targetEditionId,
         organizationId,
         workId: targetWorkId,
-        editionLabel: manifest.editionLabel ?? "1st edition",
+        editionLabel: manifest.editionLabel ?? null,
         publicationYear: manifest.publicationYear ?? null,
         publisher: manifest.publisher ?? null,
         isbn: manifest.isbn ?? null,

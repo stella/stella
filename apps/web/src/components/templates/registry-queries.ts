@@ -13,6 +13,12 @@ type BusinessRegistryQueryOptions = {
   purpose?: "commercial-register-extract";
 };
 
+/** Every answer the business registries gave this organization. */
+export const businessRegistryKeys = {
+  scoped: (organizationId: string) =>
+    [...contactsKeys.scoped(organizationId), "business-registry"] as const,
+};
+
 export const businessRegistryQueryOptions = ({
   organizationId,
   registry,
@@ -26,11 +32,7 @@ export const businessRegistryQueryOptions = ({
     ...(purpose === undefined ? {} : { purpose }),
   } as const;
   return queryOptions({
-    queryKey: [
-      ...contactsKeys.scoped(organizationId),
-      "business-registry",
-      request,
-    ],
+    queryKey: [...businessRegistryKeys.scoped(organizationId), request],
     queryFn: async ({ signal }) =>
       unwrapApiResponse(
         await api.contacts["business-registries"].get({

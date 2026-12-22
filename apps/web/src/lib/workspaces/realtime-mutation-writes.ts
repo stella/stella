@@ -288,6 +288,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/invoices/:workspaceId/:invoiceId/transition",
     },
   ],
+  sendInvoice: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/invoices/:workspaceId/:invoiceId/sends",
+    },
+  ],
   revokeInvoiceSend: [
     {
       type: "handler-route",
@@ -321,6 +328,25 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "POST",
       route: "/public/email-unsubscribe/:token",
+    },
+  ],
+  updateWorkObligation: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/work-obligations/:workspaceId/:entityId",
+    },
+  ],
+  advanceWorkObligation: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/work-obligations/:workspaceId/:entityId/acknowledge",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/work-obligations/:workspaceId/:entityId/transition",
     },
   ],
   updateTask: [
@@ -511,8 +537,36 @@ export const RESOURCE_MUTATION_WRITES = {
   updateMemory: [
     { type: "handler-route", method: "PATCH", route: "/memories/:memoryId" },
   ],
+  widenMemory: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/memories/:memoryId/use-everywhere",
+    },
+  ],
   deleteMemory: [
     { type: "handler-route", method: "DELETE", route: "/memories/:memoryId" },
+  ],
+  createBillingCode: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/billing-codes/:workspaceId",
+    },
+  ],
+  updateBillingCode: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/billing-codes/:workspaceId",
+    },
+  ],
+  deleteBillingCode: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/billing-codes/:workspaceId",
+    },
   ],
   createTeamBillingCode: [
     { type: "handler-route", method: "PUT", route: "/firm-billing-codes" },
@@ -522,6 +576,48 @@ export const RESOURCE_MUTATION_WRITES = {
   ],
   deleteTeamBillingCode: [
     { type: "handler-route", method: "DELETE", route: "/firm-billing-codes" },
+  ],
+  createRateTable: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId",
+    },
+  ],
+  updateRateTable: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/rates/:workspaceId",
+    },
+  ],
+  deleteRateTable: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/rates/:workspaceId",
+    },
+  ],
+  createRateEntry: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId/:rateTableId/entries",
+    },
+  ],
+  deleteRateEntry: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/rates/:workspaceId/:rateTableId/entries",
+    },
+  ],
+  updateRateArrangement: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId/arrangement",
+    },
   ],
   createRateCard: [
     { type: "handler-route", method: "PUT", route: "/rate-cards" },
@@ -710,6 +806,289 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/skill-builds/:skillBuildId",
     },
   ],
+  createClause: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/clauses",
+    },
+  ],
+  importClauses: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/import",
+    },
+  ],
+  updateClause: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/:clauseId",
+    },
+  ],
+  renameClause: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/:clauseId",
+    },
+  ],
+  saveClauseBody: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/:clauseId",
+    },
+  ],
+  publishClauseVersion: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/:clauseId",
+    },
+  ],
+  restoreClauseVersion: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/:clauseId/versions/:versionId/restore",
+    },
+  ],
+  deleteClause: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/clauses/:clauseId",
+    },
+  ],
+  saveClauseVariant: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/clauses/:clauseId/variants",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/:clauseId/variants/:variantId",
+    },
+  ],
+  moveClauseVariant: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clauses/:clauseId/variants/:variantId",
+    },
+  ],
+  deleteClauseVariant: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/clauses/:clauseId/variants/:variantId",
+    },
+  ],
+  createClauseCategory: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/clause-categories",
+    },
+  ],
+  renameClauseCategory: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/clause-categories/:categoryId",
+    },
+  ],
+  deleteClauseCategory: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/clause-categories/:categoryId",
+    },
+  ],
+  createTemplateCategory: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/template-categories",
+    },
+  ],
+  renameTemplateCategory: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/template-categories/:categoryId",
+    },
+  ],
+  deleteTemplateCategory: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/template-categories/:categoryId",
+    },
+  ],
+  createTemplate: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/templates",
+    },
+  ],
+  createBlankTemplate: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/templates/blank",
+    },
+  ],
+  createTemplateFromStyleSet: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/templates/style-set",
+    },
+  ],
+  installCatalogueTemplate: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/template-packs/:packId/install",
+    },
+  ],
+  updateTemplate: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/templates/:templateId",
+    },
+  ],
+  saveTemplateDocument: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/templates/:templateId/document",
+    },
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/templates/:templateId/clauses/:linkId",
+    },
+  ],
+  deleteTemplate: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/templates/:templateId",
+    },
+  ],
+  linkTemplateClause: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/templates/:templateId/clauses",
+    },
+  ],
+  unlinkTemplateClause: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/templates/:templateId/clauses/:linkId",
+    },
+  ],
+  syncTemplateClause: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/templates/:templateId/clauses/:linkId/sync",
+    },
+  ],
+  syncTemplateClauses: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/templates/:templateId/clauses/sync",
+    },
+  ],
+  createTemplateLookupFormat: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/templates/lookup-formats",
+    },
+  ],
+  setTemplateLookupFormatDefault: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/templates/lookup-formats/default",
+    },
+  ],
+  setOwnTemplateLookupFormatDefault: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/templates/lookup-formats/my-default",
+    },
+  ],
+  importStyleSet: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/style-sets",
+    },
+  ],
+  renameStyleSet: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/style-sets/:styleSetId",
+    },
+  ],
+  replaceStyleSetSource: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/style-sets/:styleSetId/source",
+    },
+  ],
+  createStyleSetFromEditor: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/style-sets/editor",
+    },
+  ],
+  updateStyleSetFromEditor: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/style-sets/:styleSetId/editor",
+    },
+  ],
+  deleteStyleSet: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/style-sets/:styleSetId",
+    },
+  ],
+  createTemplateRecipe: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/template-recipes",
+    },
+  ],
+  fillTemplateToMatter: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/templates/:templateId/fill-to/:workspaceId",
+    },
+  ],
   updateNativeTool: [
     {
       type: "handler-route",
@@ -797,13 +1176,7 @@ export const RESOURCE_MUTATION_WRITES = {
       method: "POST",
       route: "/organization/delete",
     } satisfies AuthPluginEndpointWrite<"deleteOrganization">,
-    {
-      type: "auth-plugin-endpoint",
-      plugin: "organization",
-      endpoint: "leaveOrganization",
-      method: "POST",
-      route: "/organization/leave",
-    } satisfies AuthPluginEndpointWrite<"leaveOrganization">,
+    { type: "handler-route", method: "POST", route: "/organizations/leave" },
   ],
   addDictationVocabulary: [
     {
@@ -891,6 +1264,144 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "DELETE",
       route: "/organization-settings/web-search-key",
+    },
+  ],
+  updateAnonymizationDenyList: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/organization-settings/anonymization-blacklist",
+    },
+  ],
+  addOrganizationDataBox: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/correspondence/data-boxes",
+    },
+  ],
+  removeOrganizationDataBox: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/correspondence/data-boxes/:boxId",
+    },
+  ],
+  saveBusinessRegistryCredential: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/business-registry-credentials",
+    },
+  ],
+  removeBusinessRegistryCredential: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/business-registry-credentials",
+    },
+  ],
+  createDocumentType: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/document-types",
+    },
+  ],
+  renameDocumentType: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/document-types/:documentTypeId",
+    },
+  ],
+  reorderDocumentTypes: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/document-types/reorder",
+    },
+  ],
+  deleteDocumentType: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/document-types/:documentTypeId",
+    },
+  ],
+  changeNumberSeries: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/number-series",
+    },
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/number-series/:numberSeriesId",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/number-series/:numberSeriesId/default",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/number-series/:numberSeriesId/archive",
+    },
+  ],
+  changeVatRates: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/vat-rates",
+    },
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/vat-rates/:vatRateId",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/vat-rates/:vatRateId/archive",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/vat-rates/apply-preset",
+    },
+  ],
+  changeFeatureEnrolment: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/organization-settings/feature-enrolments/:featureId",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/feature-enrolments/:featureId",
+    },
+  ],
+  setSharepointEnablement: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/sharepoint/enablement",
+    },
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/sharepoint/capabilities",
+    },
+  ],
+  updateSkillResource: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/skills/:skillId/resources",
     },
   ],
   updateDocumentDesigns: [
@@ -990,6 +1501,69 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "DELETE",
       route: "/saved-time-narratives/:id",
+    },
+  ],
+  submitTimeEntries: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-entries/me/submissions",
+    },
+  ],
+  approveTimeEntries: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-entries/approve",
+    },
+  ],
+  returnTimeEntries: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-entries/approval-queue/return",
+    },
+  ],
+  startTimer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-timers/start",
+    },
+  ],
+  pauseTimer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-timers/:id/pause",
+    },
+  ],
+  resumeTimer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-timers/:id/resume",
+    },
+  ],
+  updateTimer: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/time-timers/:id",
+    },
+  ],
+  discardTimer: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/time-timers/:id",
+    },
+  ],
+  confirmTimer: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/time-timers/:id/confirm",
     },
   ],
   createTimeEntry: [

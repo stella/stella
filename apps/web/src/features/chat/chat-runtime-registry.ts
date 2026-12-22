@@ -15,6 +15,8 @@ import { getChatRuntimeContextKind } from "@/features/chat/chat-query-contract";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { emitDevCanaryError } from "@/lib/dev-canary";
+import { toSafeId } from "@/lib/safe-id";
+import type { SafeId } from "@/lib/safe-id";
 import { LifecycleRegistry } from "@/stores/lifecycle-registry";
 
 import { isClassifiedRunError } from "./chat-provider-diagnostic";
@@ -153,6 +155,25 @@ const learnedAt = (runtime: ChatRuntime, at: ChatThreadTick): void => {
     runtimesKnownAt.set(runtime, at);
   }
 };
+
+/**
+ * The latest point at which each runtime took on messages a thread read set
+ * out before would not account for: the read it was built from, each change
+ * a running turn made, and each message read from the server since.
+ */
+const runtimesShownAt = new WeakMap<ChatRuntime, ChatThreadTick>();
+
+/** The runtime took on messages at `at` that an earlier read may not cover. */
+const showedAt = (runtime: ChatRuntime, at: ChatThreadTick): void => {
+  const shown = runtimesShownAt.get(runtime);
+  if (shown === undefined || at > shown) {
+    runtimesShownAt.set(runtime, at);
+  }
+};
+
+const shownAt = (runtime: ChatRuntime): ChatThreadTick =>
+  runtimesShownAt.get(runtime) ??
+  panic("A registered chat runtime has no shown thread read");
 
 const knownAt = (runtime: ChatRuntime): ChatThreadTick =>
   runtimesKnownAt.get(runtime) ??
@@ -356,7 +377,13 @@ export type HeldChatRuntime = Pick<
  *  the surface whose later runtime takes over once it is replaced. */
 const builtRuntimes = new WeakMap<
   HeldChatRuntime,
-  { key: string; runtime: ChatRuntime }
+  {
+    key: string;
+    /** What `useChatThreadAnonymization` says of its thread when plain, held
+     *  so that every read of the store returns the same value. */
+    plain: Extract<ChatThreadAnonymization, { status: "plain" }>;
+    runtime: ChatRuntime;
+  }
 >();
 
 const builtRuntimeOf = (held: HeldChatRuntime) =>
@@ -395,6 +422,49 @@ export const useHeldChatSnapshot = (
   );
 };
 
+/**
+ * Whether the messages a chat shows may hold values withheld from a model.
+ * `unknown` until the server's word on the thread covers all of them. A plain
+ * chat names its thread: the server decides the same question again for
+ * whatever leaves an answer, and it needs to know which chat to look at.
+ */
+export type ChatThreadAnonymization =
+  | { status: "plain"; threadId: SafeId<"chatThread"> }
+  | { status: "anonymized" }
+  | { status: "unknown" };
+
+const ANONYMIZED_CHAT_THREAD = {
+  status: "anonymized",
+} as const satisfies ChatThreadAnonymization;
+const UNKNOWN_CHAT_THREAD = {
+  status: "unknown",
+} as const satisfies ChatThreadAnonymization;
+
+/**
+ * The thread's own record decides, never the messages: a finished answer
+ * shows its restored values before the page learns which ones they are. A
+ * read vouches only for what the page showed when it set out, so from the
+ * start of a turn until a later read lands (or if none does) the answer is
+ * `unknown`.
+ */
+export const useChatThreadAnonymization = (
+  held: HeldChatRuntime,
+  data: ChatThreadFetched,
+): ChatThreadAnonymization => {
+  const { plain, runtime } = builtRuntimeOf(held);
+  // Read through the store: a turn moves the runtime's point without giving
+  // the page a new runtime or a new read.
+  const read = (): ChatThreadAnonymization => {
+    if (data.usedAnonymization) {
+      return ANONYMIZED_CHAT_THREAD;
+    }
+    return data.threadExists && data.readAt >= shownAt(runtime)
+      ? plain
+      : UNKNOWN_CHAT_THREAD;
+  };
+  return useSyncExternalStore(runtime.subscribe, read, read);
+};
+
 /** How each registered runtime reads its thread as the server stores it:
  *  the thread query it was built from, read again. */
 const storedThreadReaders = new WeakMap<
@@ -424,6 +494,7 @@ export const showStoredChatThread = async (
     writer.show(fallback);
     return;
   }
+  showedAt(runtime, stored.value.readAt);
   writer.showStored(stored.value.messages);
   learnedAt(runtime, stored.value.readAt);
 };
@@ -455,6 +526,7 @@ export const showReadChatMessages = (
   messages: PersistedChatMessage[],
   readAt: ChatThreadTick,
 ): void => {
+  showedAt(runtime, readAt);
   chatRuntimeMessageWriter(runtime).show(messages);
   learnedAt(runtime, readAt);
 };
@@ -928,6 +1000,9 @@ export const acquireChatRuntime = ({
       // the refetch lands, then the idle reconcile replaces it.
       refreshPersistedThread();
     },
+    onTurnActivity: () => {
+      showedAt(runtime, nextChatThreadTick());
+    },
     reloadThread: refreshPersistedThread,
     storedRunTarget: data.runTarget,
     turnsStarted,
@@ -942,8 +1017,16 @@ export const acquireChatRuntime = ({
         }),
     );
   }
-  builtRuntimes.set(runtime, { key: registryKey, runtime });
+  builtRuntimes.set(runtime, {
+    key: registryKey,
+    plain: {
+      status: "plain",
+      threadId: toSafeId<"chatThread">(key.threadId),
+    },
+    runtime,
+  });
   learnedAt(runtime, data.readAt);
+  showedAt(runtime, data.readAt);
   chatRuntimeRegistry.set(registryKey, {
     runtime,
     surface,

@@ -175,6 +175,24 @@
     "loadMoreFailed": "Načítať ďalšie",
     "loadOlderFailed": "Načítať staršie správy",
     "localRun": {
+      "approvalAgentRemembers": "Čo si z tejto odpovede zapamätá, určuje agent vo vašom počítači.",
+      "approvalAlsoAllows": "Povolením zároveň povolíte:",
+      "approvalAlsoAllowsInConversation": "Povolením v tejto konverzácii zároveň bez ďalšej otázky povolíte:",
+      "approvalChangeAdd": "Vytvoriť súbor",
+      "approvalChangeDelete": "Vymazať súbor",
+      "approvalChangeMove": "Presunúť súbor",
+      "approvalChangeUpdate": "Upraviť súbor",
+      "approvalCommand": "Celý príkaz",
+      "approvalCommandShortened": "Zobrazený je len začiatok príkazu.",
+      "approvalCommandShow": "Zobraziť celý príkaz",
+      "approvalContentShow": "Zobraziť obsah",
+      "approvalGrantFolder": "Všetko v priečinku",
+      "approvalGrantRule": "Každú akciu zodpovedajúcu pravidlu",
+      "approvalGrantTool": "Každé použitie nástroja",
+      "approvalLinesNotShown": "{count, plural, one {# riadok nie je zobrazený.} few {# riadky nie sú zobrazené.} many {# riadka nie je zobrazeného.} other {# riadkov nie je zobrazených.}}",
+      "approvalMorePaths": "{count, plural, one {a # ďalší súbor} few {a # ďalšie súbory} many {a # ďalšieho súboru} other {a # ďalších súborov}}",
+      "approvalPaths": "Súbory a priečinky",
+      "approvalScopeUnknown": "Nie je známe, ktorých súborov sa akcia dotkne ani čo ďalšie povolí.",
       "browserClick": "Kliknúť na „{target}“ na stránke {url}",
       "browserPressKey": "Stlačiť kláves {key} v „{target}“ na stránke {url}",
       "browserSelect": "Vybrať „{option}“ v „{target}“ na stránke {url}",
@@ -190,6 +208,8 @@
       "limitResumeScheduled": "Automaticky pokračuje po {time}.",
       "notices": {
         "agentNotice": "Programovací agent vo vašom počítači nahlásil problém a pokračoval ďalej. Ak vám odpoveď nesedí, skontrolujte agenta v tom počítači alebo správu pošlite znova.",
+        "approvalChanged": "Programovací agent vo vašom počítači zmenil akciu po tom, čo vás o ňu požiadal, preto sa vaše schválenie nepoužilo a akcia bola zamietnutá. Ak ju stále chcete, zadajte ju znova.",
+        "approvalNotShown": "Programovací agent vo vašom počítači žiadal o akciu, ktorú nebolo možné zobraziť celú, preto bola zamietnutá. Zadajte prácu po menších krokoch.",
         "browserUnavailable": "Prehliadač sa pre túto správu nepodarilo spustiť, agent preto pracoval bez neho.",
         "configWarning": "Programovací agent vo vašom počítači upozornil na problém vo svojich nastaveniach a pokračoval ďalej. Ak vám niečo nesedí, skontrolujte jeho nastavenia v tom počítači.",
         "recovered": "Model znova odpovedal po tom, ako to programovací agent vo vašom počítači skúsil znova.",
@@ -997,6 +1017,59 @@
   },
   "network": {
     "offline": "Offline · zmeny sa zosynchronizujú po pripojení"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-mail",
+        "inApp": "V aplikácii",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Keď vaša organizácia zverejní oznámenie.",
+          "title": "Oznámenia organizácie"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Keď workflow čaká na vaše schválenie.",
+          "title": "Schvaľovanie"
+        },
+        "flowRunCompleted": {
+          "description": "Keď workflow, ktoré ste spustili, skončí.",
+          "title": "Dokončené workflow"
+        },
+        "flowRunFailed": {
+          "description": "Keď workflow, ktoré ste spustili, zlyhá.",
+          "title": "Neúspešné workflow"
+        },
+        "localRunLimitReset": {
+          "description": "Keď agent na programovanie vo vašom počítači môže pokračovať v chate, na ktorý ste sa pýtali.",
+          "title": "Agent môže pokračovať"
+        },
+        "mention": {
+          "description": "Keď vás niekto spomenie v komentári.",
+          "title": "Zmienky"
+        },
+        "reportExportFailed": {
+          "description": "Keď export reportu, ktorý ste spustili, zlyhá.",
+          "title": "Neúspešné exporty reportov"
+        },
+        "reportExportSucceeded": {
+          "description": "Keď je export reportu, ktorý ste spustili, pripravený.",
+          "title": "Hotové exporty reportov"
+        },
+        "taskAssigned": {
+          "description": "Keď vám niekto pridelí úlohu.",
+          "title": "Pridelené úlohy"
+        }
+      },
+      "loadFailed": "Nastavenia oznámení sa nepodarilo načítať.",
+      "pushNotAllowed": "Push oznámenia nie sú pre aplikáciu stella v tomto telefóne zapnuté. Povoľte oznámenia v Nastaveniach a potom sa vráťte sem.",
+      "pushUnsupported": "Táto verzia aplikácie nedokáže prijímať push oznámenia.",
+      "saveFailed": "Toto nastavenie sa nepodarilo uložiť. Skúste to znova.",
+      "saveUnconfirmed": "Server neodpovedal, takže toto nastavenie možno nie je uložené. Načítajte znova a uvidíte, čo sa uložilo."
+    },
+    "title": "Oznámenia"
   },
   "palette": {
     "noResults": "Nič nezodpovedá „{query}“",

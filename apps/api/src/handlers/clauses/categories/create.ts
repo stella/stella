@@ -1,3 +1,4 @@
+import { clauseCategoryRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 
@@ -13,6 +14,7 @@ const config = {
     "exist.",
   permissions: { clause: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: clauseCategoryRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "knowledge_library_admin",

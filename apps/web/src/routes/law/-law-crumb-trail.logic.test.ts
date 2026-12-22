@@ -30,7 +30,7 @@ const EMPTY_CASE_FILE = { items: [], nextCursor: null, limit: 50 };
 const OPEN_DECISION = {
   caseFile: EMPTY_CASE_FILE,
   id: decisionId("open"),
-  languageGroupKey: null,
+  languageAlternates: [],
 };
 
 describe("statute breadcrumb identity and destinations", () => {
@@ -300,7 +300,7 @@ describe("decision breadcrumb identity and destinations", () => {
     ).toEqual({
       ...EMPTY_CASE_FILE,
       items: [open, appeal],
-      current: { id: OPEN_DECISION.id, languageGroupKey: null },
+      current: { id: OPEN_DECISION.id, languageAlternates: [] },
     });
   });
 

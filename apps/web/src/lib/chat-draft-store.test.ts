@@ -118,6 +118,24 @@ describe("appendParagraphToDraftDoc", () => {
     ).toEqual([paragraph("Review clause 4"), paragraph("The guarantor signs")]);
   });
 
+  test("keeps the line breaks of recovered words", () => {
+    expect(
+      appendParagraphToDraftDoc(
+        createEmptyChatDraftDoc(),
+        "Who signs?\nThe guarantor",
+      ).content,
+    ).toEqual([
+      {
+        type: "paragraph",
+        content: [
+          { type: "text", text: "Who signs?" },
+          { type: "hardBreak" },
+          { type: "text", text: "The guarantor" },
+        ],
+      },
+    ]);
+  });
+
   test("an empty draft becomes just the recovered words", () => {
     expect(
       appendParagraphToDraftDoc(

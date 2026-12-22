@@ -175,14 +175,30 @@ type InlineEditorProps = {
   onManualSave: InlineEditorOnManualSave;
 };
 
+type FieldWriteRequest =
+  | EditableFieldContent
+  | {
+      type: "multi-select-change";
+      version: 1;
+      added: string[];
+      removed: string[];
+    }
+  | null;
+
 // Mutation-cache variables are unknown. A nominal write keeps null (clear)
 // distinct from no pending write, without trusting arbitrary cached data.
 class FieldWrite {
   readonly owner = storageOwner();
+  /** The whole value the cell shows while the write is pending. */
   readonly content: EditableFieldContent | null;
+  readonly request: FieldWriteRequest;
 
-  constructor(content: EditableFieldContent | null) {
+  constructor(
+    content: EditableFieldContent | null,
+    request: FieldWriteRequest = content,
+  ) {
     this.content = content;
+    this.request = request;
   }
 }
 
@@ -207,21 +223,27 @@ const InlineEditor = ({
   const mutationKey = [key];
   // A virtualized row may remount or the same field may open in a second
   // view. Compare the next edit with the latest submitted replacement.
-  const pending = useObservedMutationState({
-    filters: { mutationKey, status: "pending" },
-    select: ({ variables }) => {
+  const writes = useObservedMutationState({
+    filters: { mutationKey },
+    select: ({ status, variables }) => {
       if (!(variables instanceof FieldWrite)) {
         return panic("Unexpected inline field write");
       }
-      return isCurrentStorageOwner(variables.owner) ? variables : undefined;
+      return isCurrentStorageOwner(variables.owner)
+        ? { status, write: variables }
+        : undefined;
     },
-  }).findLast((write) => write !== undefined);
+  }).filter((entry) => entry !== undefined);
+  const pending = writes.findLast(({ status }) => status === "pending")?.write;
+  // A later write supersedes a refused one.
+  const latest = writes.at(-1);
+  const refused = latest?.status === "error" ? latest.write : undefined;
   const content = pending ? (pending.content ?? undefined) : stored;
 
   const upsertField = useMutation({
     mutationKey,
     scope: { id: key },
-    mutationFn: async ({ owner, content: newContent }: FieldWrite) => {
+    mutationFn: async ({ owner, request }: FieldWrite) => {
       if (!isCurrentStorageOwner(owner)) {
         return;
       }
@@ -230,7 +252,7 @@ const InlineEditor = ({
         .post({
           propertyId: toSafeId<"property">(propertyId),
           entityId: toSafeId<"entity">(entityId),
-          content: newContent,
+          content: request,
         });
       unwrapApiResponse(response);
     },
@@ -276,8 +298,21 @@ const InlineEditor = ({
     },
   });
 
-  const save = (newContent: EditableFieldContent | null) => {
-    upsertField.mutate(new FieldWrite(newContent));
+  const save = (
+    newContent: EditableFieldContent | null,
+    request?: FieldWriteRequest,
+  ) => {
+    upsertField.mutate(new FieldWrite(newContent, request));
+  };
+
+  const discardRefused = () => {
+    const mutations = queryClient.getMutationCache();
+    for (const mutation of mutations.findAll({
+      mutationKey,
+      status: "error",
+    })) {
+      mutations.remove(mutation);
+    }
   };
 
   if (type === "text") {
@@ -301,8 +336,12 @@ const InlineEditor = ({
         onLoadError={(error) => {
           notifyUserError(error, t("errors.actionFailed"));
         }}
+        onDiscardRefused={discardRefused}
         onSave={(value) => save({ type: "text", version: 1, value })}
         property={property}
+        refusedDraft={
+          refused?.content?.type === "text" ? refused.content.value : null
+        }
         stopPropagation={stopPropagation}
         value={content?.type === "text" ? content.value : ""}
       />
@@ -327,6 +366,7 @@ const InlineEditor = ({
       <InlineIntEditor
         currency={content?.type === "int" ? content.currency : null}
         displayVariant={displayVariant}
+        onDiscardRefused={discardRefused}
         onSave={(value, currency) =>
           // An int has no empty value, so a cleared cell sends null content.
           save(
@@ -335,6 +375,7 @@ const InlineEditor = ({
               : { type: "int", version: 1, value, currency },
           )
         }
+        refusedDraft={refused ? intDraft(refused.content) : null}
         stopPropagation={stopPropagation}
         value={content?.type === "int" ? content.value : null}
       />
@@ -361,16 +402,27 @@ const InlineEditor = ({
     );
   }
 
+  const selected = content?.type === "multi-select" ? content.value : [];
   return (
     <InlineSelectEditor
       content={content}
       displayVariant={displayVariant}
-      onChange={(value) => save({ type: "multi-select", version: 1, value })}
+      onChange={(value) =>
+        save(
+          { type: "multi-select", version: 1, value },
+          {
+            type: "multi-select-change",
+            version: 1,
+            added: value.filter((option) => !selected.includes(option)),
+            removed: selected.filter((option) => !value.includes(option)),
+          },
+        )
+      }
       options={options}
       property={property}
       stopPropagation={stopPropagation}
       type="multi-select"
-      value={content?.type === "multi-select" ? content.value : []}
+      value={selected}
     />
   );
 };
@@ -560,16 +612,31 @@ const InlineDateEditor = ({
 
 // -- Text inline editor --
 
+type TextEditorState =
+  | { status: "display" }
+  | { status: "loading" }
+  | {
+      status: "editing";
+      draft: string;
+      /** The value the draft started from; `null` when a save was refused. */
+      originalValue: string | null;
+    };
+
 const InlineTextEditor = ({
   value,
   displayVariant,
   loadValue,
+  onDiscardRefused,
   onLoadError,
   onSave,
   property,
+  refusedDraft,
   stopPropagation,
 }: {
   value: string;
+  /** What the last save sent when it was refused; the editor stays open on it. */
+  refusedDraft: string | null;
+  onDiscardRefused: () => void;
   loadValue: () => Promise<string>;
   onLoadError: (error: unknown) => void;
   displayVariant: FieldValueVariant;
@@ -578,11 +645,11 @@ const InlineTextEditor = ({
   stopPropagation: boolean;
 }) => {
   const t = useTranslations();
-  const [state, setState] = useState<
-    | { status: "display" }
-    | { status: "loading" }
-    | { status: "editing"; draft: string; originalValue: string }
-  >({ status: "display" });
+  const [local, setState] = useState<TextEditorState>({ status: "display" });
+  const state: TextEditorState =
+    local.status === "display" && refusedDraft !== null
+      ? { status: "editing", draft: refusedDraft, originalValue: null }
+      : local;
 
   if (state.status !== "editing") {
     return (
@@ -650,7 +717,8 @@ const InlineTextEditor = ({
 
   return (
     <Textarea
-      autoFocus
+      // A reopened draft must not take focus from the cell being edited now.
+      autoFocus={local.status === "editing"}
       className="min-w-0"
       fieldSizing="fixed"
       dir={contentDir(state.draft)}
@@ -681,6 +749,7 @@ const InlineTextEditor = ({
           e.stopPropagation();
         }
         if (e.key === "Escape") {
+          onDiscardRefused();
           setState({ status: "display" });
         }
         if (e.key === "Enter" && !e.shiftKey) {
@@ -700,13 +769,26 @@ type IntEditorState =
   | { status: "display" }
   | { status: "editing"; draft: string; invalid: boolean };
 
+/** The draft that stands for an int cell's content; an empty cell is blank. */
+const intDraft = (content: EditableFieldContent | null) => {
+  if (content === null) {
+    return "";
+  }
+  return content.type === "int" ? String(content.value) : null;
+};
+
 const InlineIntEditor = ({
   value,
   currency,
   displayVariant,
+  onDiscardRefused,
   onSave,
+  refusedDraft,
   stopPropagation,
 }: {
+  /** What the last save sent when it was refused; the editor stays open on it. */
+  refusedDraft: string | null;
+  onDiscardRefused: () => void;
   /** The stored value; `null` is an empty cell, distinct from a stored 0. */
   value: number | null;
   currency: string | null;
@@ -716,7 +798,11 @@ const InlineIntEditor = ({
   stopPropagation: boolean;
 }) => {
   const t = useTranslations();
-  const [state, setState] = useState<IntEditorState>({ status: "display" });
+  const [local, setState] = useState<IntEditorState>({ status: "display" });
+  const state: IntEditorState =
+    local.status === "display" && refusedDraft !== null
+      ? { status: "editing", draft: refusedDraft, invalid: false }
+      : local;
 
   if (state.status === "display") {
     return (
@@ -761,6 +847,8 @@ const InlineIntEditor = ({
     }
     if (result.kind === "save") {
       onSave(result.value, currency);
+    } else {
+      onDiscardRefused();
     }
     setState({ status: "display" });
   };
@@ -769,7 +857,8 @@ const InlineIntEditor = ({
     <span className="flex min-w-0 flex-col gap-1">
       <Input
         aria-invalid={state.invalid}
-        autoFocus
+        // A reopened draft must not take focus from the cell being edited now.
+        autoFocus={local.status === "editing"}
         className="h-8 text-sm"
         dir="ltr"
         inputMode="numeric"
@@ -787,6 +876,7 @@ const InlineIntEditor = ({
             e.stopPropagation();
           }
           if (e.key === "Escape") {
+            onDiscardRefused();
             setState({ status: "display" });
           }
           if (e.key === "Enter") {

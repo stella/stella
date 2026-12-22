@@ -325,30 +325,30 @@ chat_thread_compactions.memory_extraction_data_workspace_ids  safeWorkspaceId   
 chat_thread_compactions.created_at                            timestamptz         default,not null        chat.ts:1699
 ```
 
-## ai_memories · `aiMemories` · chat.ts:1830 · rls
+## ai_memories · `aiMemories` · chat.ts:1833 · rls
 
 Persistent AI memory: typed facts and preferences the assistant recalls across sessions, scoped to the firm (organization), the lawyer (user), or a matter (wor…
 
 ```text
-ai_memories.id                         pUuid               pk,not null             chat.ts:1833
-ai_memories.organization_id            safeOrganizationId  fk,not null             chat.ts:1834
-ai_memories.scope                      text                not null                chat.ts:1837
-ai_memories.user_id                    text                fk,null                 chat.ts:1838
-ai_memories.workspace_id               safeWorkspaceId     fk,null                 chat.ts:1842
-ai_memories.kind                       text                not null                chat.ts:1843
-ai_memories.content                    text                not null                chat.ts:1844
-ai_memories.dedup_key                  varchar             not null                chat.ts:1848  SHA-256 over canonical scope, owner, kind, sanitized content, and provenance.
-ai_memories.language                   varchar             null                    chat.ts:1849
-ai_memories.source_data_workspace_ids  safeWorkspaceId     array,default,not null  chat.ts:1853  Workspaces whose content this memory was derived from.
-ai_memories.status                     text                default,not null        chat.ts:1857
-ai_memories.pinned                     boolean             default,not null        chat.ts:1861
-ai_memories.source                     text                not null                chat.ts:1862
-ai_memories.source_message_id          safeUuid            fk,null                 chat.ts:1863
-ai_memories.confidence                 doublePrecision     null                    chat.ts:1867
-ai_memories.created_by                 text                fk,null                 chat.ts:1870  Initiating user for explicit writes and extracted suggestions.
-ai_memories.superseded_by_id           safeUuid            fk,null                 chat.ts:1874
-ai_memories.created_at                 timestamptz         default,not null        chat.ts:1878
-ai_memories.updated_at                 timestamptz         default,not null        chat.ts:1879
-ai_memories.last_used_at               timestamptz         default,not null        chat.ts:1884  Drives the curator lifecycle (active -> stale -> archived).
-ai_memories.archived_at                timestamptz         null                    chat.ts:1885
+ai_memories.id                         pUuid               pk,not null             chat.ts:1836
+ai_memories.organization_id            safeOrganizationId  fk,not null             chat.ts:1837
+ai_memories.scope                      text                not null                chat.ts:1840
+ai_memories.user_id                    text                fk,null                 chat.ts:1841
+ai_memories.workspace_id               safeWorkspaceId     fk,null                 chat.ts:1845
+ai_memories.kind                       text                not null                chat.ts:1846
+ai_memories.content                    text                not null                chat.ts:1847
+ai_memories.dedup_key                  varchar             not null                chat.ts:1851  SHA-256 over canonical scope, owner, kind, sanitized content, and provenance.
+ai_memories.language                   varchar             null                    chat.ts:1852
+ai_memories.source_data_workspace_ids  safeWorkspaceId     array,default,not null  chat.ts:1856  Workspaces whose content this memory was derived from.
+ai_memories.status                     text                default,not null        chat.ts:1860
+ai_memories.pinned                     boolean             default,not null        chat.ts:1864
+ai_memories.source                     text                not null                chat.ts:1865
+ai_memories.source_message_id          safeUuid            fk,null                 chat.ts:1866
+ai_memories.confidence                 doublePrecision     null                    chat.ts:1870
+ai_memories.created_by                 text                fk,null                 chat.ts:1873  Initiating user for explicit writes and extracted suggestions.
+ai_memories.superseded_by_id           safeUuid            fk,null                 chat.ts:1877
+ai_memories.created_at                 timestamptz         default,not null        chat.ts:1881
+ai_memories.updated_at                 timestamptz         default,not null        chat.ts:1882
+ai_memories.last_used_at               timestamptz         default,not null        chat.ts:1888  No longer written or read; drop with the `stale` status once no running release uses them.
+ai_memories.archived_at                timestamptz         null                    chat.ts:1889
 ```

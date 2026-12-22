@@ -8,16 +8,14 @@ import { Result } from "better-result";
  * to the chat prompt's UNTRUSTED suffix so it crosses the anonymizer before
  * reaching a third-party model.
  */
-import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
 import type { ChatThreadContextMode } from "@stll/api-contract/chat-thread-shares";
 import { sha256Hex } from "@stll/sha256/node";
-import { Temporal } from "@stll/time";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { aiMemories } from "@/api/db/schema";
-import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
 import { boundedReadLimit } from "@/api/lib/db/read-bounded";
@@ -26,9 +24,9 @@ import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { AI_MEMORY_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import {
   buildMemoryBaseReadPredicate,
+  MEMORY_CURRENT_STATUSES,
   resolveEffectiveMatterIds,
 } from "@/api/lib/memory/memory-read-scope";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import { stripPromptUnsafeChars } from "@/api/lib/prompt-safety";
 
@@ -51,13 +49,6 @@ const SCOPE_RESERVED_CHARS = {
   user: 600,
   workspace: 750,
 } as const;
-
-// Injection re-stamps `lastUsedAt` so the curator's stale/archive sweep
-// keeps in-use memories alive, but at most once per hour per row: chat
-// injects on every message, and stamping each one would rewrite up to
-// the block cap per message for a signal the 30-day staleness window cannot
-// even see.
-const STAMP_MIN_INTERVAL_MS = 60 * 60 * 1000;
 
 type MemoryRow = {
   id: SafeId<"aiMemory">;
@@ -120,14 +111,13 @@ export const buildMemoryPromptParts = async ({
     END`;
 
     // Single round-trip UNION ALL with per-scope row caps and cache-stable
-    // ordering (pinned -> createdAt -> id). Omitting `lastUsedAt` from the
-    // sort prevents hourly usage stamps from shuffling the prompt prefix.
+    // ordering (pinned -> createdAt -> id).
     const rows = yield* Result.await(
       safeDb(async (tx) => {
         const basePredicate = buildMemoryBaseReadPredicate({
           effectiveMatterIds,
           organizationId,
-          statuses: ["active"],
+          statuses: MEMORY_CURRENT_STATUSES,
           userId,
         });
 
@@ -207,37 +197,6 @@ export const buildMemoryPromptParts = async ({
       hydrateRefs,
       rows,
     });
-
-    if (renderedRowIds.length > 0) {
-      // Keep injected memories out of the curator's stale/archive sweep.
-      // The interval guard usually matches zero rows, so the write cost
-      // on the per-message chat path stays negligible.
-      const stampCutoff = new Date(
-        Temporal.Now.instant().epochMilliseconds - STAMP_MIN_INTERVAL_MS,
-      );
-      const stampResult = await safeDb(async (tx) => {
-        // audit: skip — usage-recency bookkeeping (lastUsedAt); no
-        // content or governance change.
-        await tx
-          .update(aiMemories)
-          .set({ lastUsedAt: new Date() })
-          .where(
-            and(
-              inArray(aiMemories.id, renderedRowIds),
-              lt(aiMemories.lastUsedAt, stampCutoff),
-            ),
-          );
-      });
-      if (Result.isError(stampResult)) {
-        // Recency bookkeeping must never make an otherwise valid chat fail.
-        captureError(
-          stampResult.error,
-          handlerErrorContext("chat.buildMemoryPromptParts.stampResult_error", {
-            feature: "memory.last_used_stamp",
-          }),
-        );
-      }
-    }
 
     if (omittedRowCount > 0) {
       logger.info("memory.block_truncated", {

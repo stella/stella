@@ -13,7 +13,7 @@ type DeepLAvailabilityKey = {
   organizationId: string;
 };
 
-export const deepLKeys = {
+const deepLKeys = {
   all: ["organization-deepl"] as const,
   availability: ({ organizationId }: DeepLAvailabilityKey) => [
     ...deepLKeys.all,

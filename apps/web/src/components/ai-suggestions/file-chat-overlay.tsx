@@ -160,6 +160,7 @@ import { useInspectorCommandStore } from "@/components/inspector/inspector-comma
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import { getLiveEditor } from "@/components/live-editor";
 import { useAIKeyGate } from "@/components/require-ai-key";
+import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { useChatSession } from "@/features/chat/hooks/use-chat-session";
 import { useChatThreadRuntime } from "@/features/chat/hooks/use-chat-thread-runtime";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
@@ -1521,6 +1522,7 @@ const FileChatOverlayInner = ({
     data,
     key: threadRef,
   });
+  const threadAnonymization = useChatThreadAnonymization(chat, data);
   // Until the user picks, the selection is the server's persisted set; for
   // a brand-new file thread (empty set) it is the file's own matter, so "the
   // matter this file lives in" is the default context. A global file preview
@@ -1546,6 +1548,7 @@ const FileChatOverlayInner = ({
     loadOlder,
     loadOlderError,
     approvalIdsAwaitedAtOpen,
+    questionAnswers,
     browserGate,
     workAwaitedAtOpen,
     continuePausedTurn,
@@ -2669,7 +2672,9 @@ const FileChatOverlayInner = ({
   const chatApproval = useMemo(
     () => ({
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,
@@ -2692,7 +2697,9 @@ const FileChatOverlayInner = ({
     }),
     [
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
+      questionAnswers,
       browserGate,
       alwaysApprovedTools,
       conversationApprovedTools,
@@ -2735,6 +2742,7 @@ const FileChatOverlayInner = ({
               answerRewriteAvailability={
                 data.usedAnonymization ? "anonymized" : "available"
               }
+              threadAnonymization={threadAnonymization}
               activeFileName={activeFile?.fileName}
               textDensity="compact"
               error={error}

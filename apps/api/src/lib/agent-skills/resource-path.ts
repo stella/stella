@@ -8,8 +8,9 @@ import { SKILL_PACKAGE_LIMITS } from "@stll/skills/format";
 //     of `< > : " | ? *` (Windows forbids them in file names).
 //   - No segment starts or ends with whitespace or ends with a dot.
 //
-// `update.ts` only enforces a length cap; this helper is used by
-// `create.ts` and `rename.ts`. The pattern is shared with the editor through
+// `update.ts` only enforces a length cap. A path that takes a new file goes
+// through `isStorableSkillResourcePath` in @stll/skills/format, which also
+// refuses the paths an import ignores. The pattern is shared with the editor through
 // @stll/api-contract and matches @stll/skills/format.
 export const RESOURCE_PATH_PATTERN = SKILL_RESOURCE_PATH_PATTERN;
 export const RESOURCE_PATH_MAX_CHARS =

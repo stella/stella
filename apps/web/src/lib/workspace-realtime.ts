@@ -236,6 +236,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   transitionInvoice: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
+  sendInvoice: {
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
   revokeInvoiceSend: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
@@ -254,6 +257,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   // by a signed token, outside any member session.
   unsubscribeFromEmail: {
     resources: [RESOURCE_TYPE.USER],
+  },
+  // A task's owner, kind of work and deadline, and its acknowledgement or
+  // reopening. The work belongs to its task, so the task's readers refresh.
+  updateWorkObligation: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  advanceWorkObligation: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
   },
   updateTask: {
     resources: [RESOURCE_TYPE.ENTITY],
@@ -372,10 +385,23 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updateMemory: {
     resources: [RESOURCE_TYPE.AI_MEMORY],
   },
+  widenMemory: {
+    resources: [RESOURCE_TYPE.AI_MEMORY],
+  },
   deleteMemory: {
     resources: [RESOURCE_TYPE.AI_MEMORY],
   },
   // The team's billing codes, offered in every matter beside its own.
+  // A matter's own time and activity codes, listed beside the team's.
+  createBillingCode: {
+    resources: [RESOURCE_TYPE.BILLING_CODE],
+  },
+  updateBillingCode: {
+    resources: [RESOURCE_TYPE.BILLING_CODE],
+  },
+  deleteBillingCode: {
+    resources: [RESOURCE_TYPE.BILLING_CODE],
+  },
   createTeamBillingCode: {
     resources: [RESOURCE_TYPE.BILLING_CODE],
   },
@@ -384,6 +410,26 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   deleteTeamBillingCode: {
     resources: [RESOURCE_TYPE.BILLING_CODE],
+  },
+  // A matter's rate tables, their rate lines and its billing arrangement.
+  // Every rate the matter resolves is read again.
+  createRateTable: {
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
+  updateRateTable: {
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
+  deleteRateTable: {
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
+  createRateEntry: {
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
+  deleteRateEntry: {
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
+  updateRateArrangement: {
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
   },
   // The team's and clients' rate cards and their rate lines.
   createRateCard: {
@@ -492,6 +538,145 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   editSkillBuild: {
     resources: [RESOURCE_TYPE.AGENT_SKILL],
   },
+  createClause: {
+    resources: [RESOURCE_TYPE.CLAUSE],
+  },
+  importClauses: {
+    resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.CLAUSE_CATEGORY],
+  },
+  // A clause's title, category, language, description or usage notes.
+  updateClause: {
+    resources: [RESOURCE_TYPE.CLAUSE],
+  },
+  // A linked slot shows the title of the clause it is filled from.
+  renameClause: {
+    resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.TEMPLATE_CLAUSE],
+  },
+  // The working text, saved while the person types. The open clause takes the
+  // saved text from the answer in place; templates insert published versions
+  // only, so they stay as they are.
+  saveClauseBody: {
+    resources: [RESOURCE_TYPE.CLAUSE],
+  },
+  // A new version of the text, which templates then insert.
+  publishClauseVersion: {
+    resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.CLAUSE_VERSION],
+  },
+  // An earlier version's text, published again as the newest one.
+  restoreClauseVersion: {
+    resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.CLAUSE_VERSION],
+  },
+  deleteClause: {
+    resources: [
+      RESOURCE_TYPE.CLAUSE,
+      RESOURCE_TYPE.CLAUSE_VARIANT,
+      RESOURCE_TYPE.CLAUSE_VERSION,
+    ],
+  },
+  saveClauseVariant: {
+    resources: [RESOURCE_TYPE.CLAUSE_VARIANT],
+  },
+  // Every variant after the new place is numbered again.
+  moveClauseVariant: {
+    resources: [RESOURCE_TYPE.CLAUSE_VARIANT],
+  },
+  deleteClauseVariant: {
+    resources: [RESOURCE_TYPE.CLAUSE_VARIANT],
+  },
+  createClauseCategory: {
+    resources: [RESOURCE_TYPE.CLAUSE_CATEGORY],
+  },
+  renameClauseCategory: {
+    resources: [RESOURCE_TYPE.CLAUSE_CATEGORY],
+  },
+  // The category's clauses stay, uncategorized.
+  deleteClauseCategory: {
+    resources: [RESOURCE_TYPE.CLAUSE, RESOURCE_TYPE.CLAUSE_CATEGORY],
+  },
+  createTemplateCategory: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CATEGORY],
+  },
+  renameTemplateCategory: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CATEGORY],
+  },
+  // The category's templates stay, uncategorized.
+  deleteTemplateCategory: {
+    resources: [RESOURCE_TYPE.TEMPLATE, RESOURCE_TYPE.TEMPLATE_CATEGORY],
+  },
+  createTemplate: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  createBlankTemplate: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  createTemplateFromStyleSet: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  installCatalogueTemplate: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  // A template's name, category, tags, languages or guidance.
+  updateTemplate: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  // The document and the slot names its markers carry change together.
+  saveTemplateDocument: {
+    resources: [
+      RESOURCE_TYPE.TEMPLATE,
+      RESOURCE_TYPE.TEMPLATE_CLAUSE,
+      RESOURCE_TYPE.TEMPLATE_VERSION,
+    ],
+  },
+  deleteTemplate: {
+    resources: [RESOURCE_TYPE.TEMPLATE],
+  },
+  linkTemplateClause: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CLAUSE],
+  },
+  unlinkTemplateClause: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CLAUSE],
+  },
+  syncTemplateClause: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CLAUSE],
+  },
+  syncTemplateClauses: {
+    resources: [RESOURCE_TYPE.TEMPLATE_CLAUSE],
+  },
+  createTemplateLookupFormat: {
+    resources: [RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT],
+  },
+  setTemplateLookupFormatDefault: {
+    resources: [RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT],
+  },
+  setOwnTemplateLookupFormatDefault: {
+    resources: [RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT],
+  },
+  importStyleSet: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  renameStyleSet: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  replaceStyleSetSource: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  createStyleSetFromEditor: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  updateStyleSetFromEditor: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  deleteStyleSet: {
+    resources: [RESOURCE_TYPE.STYLE_SET],
+  },
+  createTemplateRecipe: {
+    resources: [RESOURCE_TYPE.TEMPLATE_RECIPE],
+  },
+  // The filled template becomes a document of the matter, named by the answer.
+  fillTemplateToMatter: {
+    resources: [RESOURCE_TYPE.ENTITY, RESOURCE_TYPE.USER_FILE],
+    changedEntities: "answer",
+  },
   updateNativeTool: {
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
   },
@@ -560,6 +745,37 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   changeOrganizationAIConfig: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   changeOrganizationServiceKey: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateDocumentDesigns: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  // The organization-wide terms that are always masked.
+  updateAnonymizationDenyList: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  addOrganizationDataBox: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  removeOrganizationDataBox: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  // The key or identification a business registry asks of the organization.
+  saveBusinessRegistryCredential: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
+  removeBusinessRegistryCredential: {
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
+  createDocumentType: { resources: [RESOURCE_TYPE.DOCUMENT_TYPE] },
+  renameDocumentType: { resources: [RESOURCE_TYPE.DOCUMENT_TYPE] },
+  reorderDocumentTypes: { resources: [RESOURCE_TYPE.DOCUMENT_TYPE] },
+  deleteDocumentType: { resources: [RESOURCE_TYPE.DOCUMENT_TYPE] },
+  changeNumberSeries: { resources: [RESOURCE_TYPE.NUMBER_SERIES] },
+  changeVatRates: { resources: [RESOURCE_TYPE.VAT_RATE] },
+  // The member's own previews; what they may use, the matters navigation and
+  // their computers included, is read again.
+  changeFeatureEnrolment: { resources: [RESOURCE_TYPE.USER] },
+  // Turning SharePoint on may also let members save files to it.
+  setSharepointEnablement: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  // A file of a skill, edited in its editor or where the billing drafts
+  // settings attach it.
+  updateSkillResource: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ],
+  },
   updateOrganizationLetterhead: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
   },
@@ -606,6 +822,36 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   deleteTimeEntry: {
     resources: [RESOURCE_TYPE.TIME_ENTRY],
+  },
+  // Time of several matters at once: a person's week goes to its approvers,
+  // or an approver decides a selection.
+  submitTimeEntries: {
+    resources: [RESOURCE_TYPE.TIME_ENTRY],
+  },
+  approveTimeEntries: {
+    resources: [RESOURCE_TYPE.TIME_ENTRY],
+  },
+  returnTimeEntries: {
+    resources: [RESOURCE_TYPE.TIME_ENTRY],
+  },
+  // A person's running and paused timers. Only confirming one adds time.
+  startTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER],
+  },
+  pauseTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER],
+  },
+  resumeTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER],
+  },
+  updateTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER],
+  },
+  discardTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER],
+  },
+  confirmTimer: {
+    resources: [RESOURCE_TYPE.TIME_TIMER, RESOURCE_TYPE.TIME_ENTRY],
   },
   decideTimeSuggestion: {
     resources: [RESOURCE_TYPE.TIME_ENTRY],
@@ -731,11 +977,14 @@ const invalidateAfterResourceMutation = async ({
   queryClient,
   scope,
   owner,
+  outcome,
 }: {
   mutation: ResourceMutationName;
   queryClient: QueryClient;
   scope: ResourceMutationScope;
   owner: ResourceQueryOwner;
+  /** Whether the server answered, or its answer was lost on the way. */
+  outcome: "confirmed" | "unconfirmed";
 }) => {
   const resources = RESOURCE_MUTATION_CONTRACTS[mutation].resources;
   const invalidations: ResourceQueryInvalidation[] =
@@ -743,7 +992,9 @@ const invalidateAfterResourceMutation = async ({
       queryClient,
       resources,
       scope,
-      mutation,
+      // A reader the write keeps current has only the answer to go by; with
+      // none, it is read again like the others.
+      ...(outcome === "confirmed" && { mutation }),
       owner,
     })
       .filter(
@@ -913,6 +1164,7 @@ const wrapResourceMutation =
             ? scope
             : workspaceMutationScope(mutation, variables, outcome),
         owner,
+        outcome: Result.isOk(outcome) ? "confirmed" : "unconfirmed",
       });
     }
     return readQueryResult(outcome);
@@ -1228,8 +1480,13 @@ const RESOURCE_REALTIME_QUERY_POLICY = {
   [RESOURCE_TYPE.STYLE_SET]: [],
   [RESOURCE_TYPE.TEMPLATE]: [],
   [RESOURCE_TYPE.TEMPLATE_CATEGORY]: [],
+  [RESOURCE_TYPE.TEMPLATE_CLAUSE]: [],
+  [RESOURCE_TYPE.TEMPLATE_LOOKUP_FORMAT]: [],
+  [RESOURCE_TYPE.TEMPLATE_RECIPE]: [],
   [RESOURCE_TYPE.TEMPLATE_VERSION]: [],
   [RESOURCE_TYPE.TIME_ENTRY]: [RESOURCE_QUERY_SCOPE.TIME_ENTRIES],
+  // A person's own timers; only their registered reader holds them.
+  [RESOURCE_TYPE.TIME_TIMER]: [],
   [RESOURCE_TYPE.USER]: [],
   [RESOURCE_TYPE.USER_FILE]: [RESOURCE_QUERY_SCOPE.FILES],
   [RESOURCE_TYPE.WORKSPACE]: [
@@ -1471,8 +1728,8 @@ type RegisteredResourceQueryActionsOptions = {
   queryClient: QueryClient;
   resources: readonly ResourceType[];
   scope: ResourceChangeScopeIdentity;
-  /** This client's committed write, when the change is one; a realtime
-   *  event names none. */
+  /** This client's write the server confirmed, when the change is one; a
+   *  realtime event or an unconfirmed write names none. */
   mutation?: ResourceMutationName;
   owner?: ResourceQueryOwner;
 };

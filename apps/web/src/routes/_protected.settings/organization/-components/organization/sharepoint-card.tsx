@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { Microsoft365Capability } from "@stll/api-contract/microsoft365";
@@ -37,10 +37,7 @@ import {
   useSharepointAccess,
   useSharepointViewer,
 } from "@/features/sharepoint/sharepoint-hooks";
-import {
-  sharepointAccessOptions,
-  sharepointKeys,
-} from "@/features/sharepoint/sharepoint-queries";
+import { sharepointAccessOptions } from "@/features/sharepoint/sharepoint-queries";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
@@ -50,6 +47,7 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { SharepointSectionPending } from "@/routes/_protected.settings/-organization.connections.pending";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 /** The product name typed to confirm turning SharePoint off. */
@@ -156,11 +154,10 @@ const SharepointEnablement = ({
       ),
     );
   };
-  const mutation = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "SharepointEnablement.update:failure",
-    },
+  const saveEnablement = resourceMutation({
+    mutation: "setSharepointEnablement",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (next: boolean) => {
       const stored = await invokeAppOnlyWrite(
         "sharepoint.enablement.update",
@@ -169,14 +166,33 @@ const SharepointEnablement = ({
             await api.sharepoint.enablement.put({ enabled: next }),
           ),
       );
-      if (next) {
-        await turnOnFileWrite();
-      }
+      // SharePoint is on even when saving files fails to follow it, so that
+      // failure is handed back: the stored switch refreshes either way.
+      const fileWrite = await Result.tryPromise({
+        try: async () => {
+          if (next) {
+            await turnOnFileWrite();
+          }
+        },
+        catch: (error) =>
+          error instanceof Error
+            ? error
+            : panic("SharePoint write failed without an error", error),
+      });
+      return { stored, fileWrite };
+    },
+  });
+  const mutation = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "SharepointEnablement.update:failure",
+    },
+    mutationFn: async (next: boolean) => {
+      const { stored, fileWrite } = await saveEnablement(next);
+      readQueryResult(fileWrite);
       return stored;
     },
-    invalidate: sharepointKeys.root(),
-    // SharePoint may be on although saving failed to follow it.
-    invalidateOn: "settled",
+    saveOrder: SETTINGS_SAVE_ORDER.sharepoint,
     errorToast: { title: t("errors.actionFailed") },
     onSuccess: (_data, next) => {
       stellaToast.add({
@@ -315,8 +331,7 @@ const SharepointFileWriteRow = ({
       handlerId: "SharepointFileWrite.update:failure",
     },
     mutationFn: saveCapabilities,
-    invalidate: sharepointKeys.root(),
-    invalidateOn: "settled",
+    saveOrder: SETTINGS_SAVE_ORDER.sharepoint,
     successToast: { title: t("common.saved") },
     errorToast: { title: t("errors.actionFailed") },
   });

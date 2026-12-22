@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import type { ClipboardEditorContext } from "../../src/clipboard/clipboard-types";
+import { DESKTOP_USER_AGENTS } from "./desktop-window-harness";
 import { emitTauriEvent, installTauriIpc, tauriInvocations } from "./tauri-ipc";
 
 const IMAGE = { height: 520, width: 860 };
@@ -36,26 +37,77 @@ const imageContext = (byteSize: number) =>
     sourceAppVisual: null,
   }) satisfies ClipboardEditorContext;
 
-const openImageClip = async (page: Page, { holdSave = false } = {}) => {
+type OpenImageClipOptions = {
+  holdImageText?: boolean;
+  holdSave?: boolean;
+  /** What the native side reads in the picture. */
+  imageText?: {
+    language: "approximate" | "available" | "packMissing";
+    text: string;
+  };
+};
+
+const openImageClip = async (
+  page: Page,
+  {
+    holdImageText = false,
+    holdSave = false,
+    imageText = { language: "available", text: "Invoice 2026-0418" },
+  }: OpenImageClipOptions = {},
+) => {
   await page.setViewportSize(IMAGE);
   await page.setContent(INVOICE_HTML);
   const png = await page.screenshot({ scale: "css" });
   await page.setViewportSize({ height: 520, width: 700 });
+  // Copying text is offered only where the system can read it.
+  await page.addInitScript((userAgent) => {
+    Object.defineProperty(navigator, "userAgent", { get: () => userAgent });
+  }, DESKTOP_USER_AGENTS.windows);
   await installTauriIpc(page, {
     windowLabel: "clipboard-editor",
     unhandled: "resolveUndefined",
     arg: {
       context: imageContext(png.byteLength),
+      holdImageText,
       holdSave,
+      imageText,
       png: png.toString("base64"),
     },
-    handlers: ({ context, holdSave: held, png: base64 }) => ({
+    handlers: ({
+      context,
+      holdImageText: textHeld,
+      holdSave: held,
+      imageText: answer,
+      png: base64,
+    }) => ({
       clipboard_get_editor_context: () => structuredClone(context),
       clipboard_get_image: () =>
         Uint8Array.from(
           atob(base64),
           (character) => character.codePointAt(0) ?? 0,
         ).buffer,
+      clipboard_copy_image_text: () => "copied",
+      clipboard_read_image_text: async (args) => {
+        const body: unknown = args;
+        if (!(body instanceof ArrayBuffer)) {
+          throw new TypeError("The picture must be sent as bytes");
+        }
+        const read = await createImageBitmap(
+          new Blob([body], { type: "image/png" }),
+        );
+        const canvas = document.createElement("canvas");
+        canvas.width = read.width;
+        canvas.height = read.height;
+        const context2d = canvas.getContext("2d");
+        context2d?.drawImage(read, 0, 0);
+        Reflect.set(window, "savedClip", context2d);
+        if (textHeld) {
+          await new Promise((resolve) => {
+            Reflect.set(window, "finishImageText", resolve);
+          });
+        }
+        return { clipboardVersion: 7, ...answer };
+      },
       clipboard_get_image_preview: () => `data:image/png;base64,${base64}`,
       clipboard_save_marked_up_image: async (args) => {
         // The body arrives in place of named arguments.
@@ -126,6 +178,16 @@ const savedClip = async (page: Page, points: [number, number][]) => {
       width: context.canvas.width,
     };
   }, points);
+};
+
+/** Lets a held read end; the next one is held anew. */
+const finishImageText = async (page: Page) => {
+  await page.waitForFunction(() => Reflect.has(window, "finishImageText"));
+  await page.evaluate(() => {
+    const finish: () => void = Reflect.get(window, "finishImageText");
+    Reflect.deleteProperty(window, "finishImageText");
+    finish();
+  });
 };
 
 test("a marked-up image saves as a new clip with every mark in place", async ({
@@ -239,6 +301,37 @@ test("a save during a drag keeps the redaction on show, and saves once", async (
   expect(await callsTo(page, "clipboard_save_marked_up_image")).toHaveLength(1);
 });
 
+test("a save before the drag is drawn keeps the redaction", async ({
+  page,
+}) => {
+  const { canvas, drag, pick } = await openImageClip(page);
+  await pick("Redact");
+  await drag([85, 133], [85, 133], { release: false });
+  // One task: the page cannot render between the move and the shortcut.
+  await canvas.evaluate((element, width) => {
+    const box = element.getBoundingClientRect();
+    const scale = box.width / width;
+    element.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        clientX: box.x + 310 * scale,
+        clientY: box.y + 156 * scale,
+        pointerId: 1,
+      }),
+    );
+    globalThis.dispatchEvent(
+      new KeyboardEvent("keydown", { ctrlKey: true, key: "Enter" }),
+    );
+  }, IMAGE.width);
+  // Encoding the clip has no set duration, so wait for the clip itself.
+  const { pixels } = await savedClip(page, [[200, 140]]);
+  expect(pixels).toEqual([[17, 17, 17, 255]]);
+  const saves = (await tauriInvocations(page)).flatMap(({ command }) =>
+    command.startsWith("clipboard_save_") ? [command] : [],
+  );
+  expect(saves).toEqual(["clipboard_save_marked_up_image"]);
+});
+
 test("a save that ends after the editor was dismissed leaves the next clip open", async ({
   page,
 }) => {
@@ -276,4 +369,99 @@ test("a new group leaves the image where it was until it is saved", async ({
     .toHaveLength(1);
   const [call] = await callsTo(page, "clipboard_create_group");
   expect(call?.args).toMatchObject({ itemId: null, name: "Invoices" });
+});
+
+test("copied text is read from the picture as redacted", async ({
+  page,
+}, testInfo) => {
+  const { canvas, drag, pick } = await openImageClip(page);
+  const place = await canvas.boundingBox();
+  await testInfo.attach("text-open", { body: await page.screenshot() });
+  await pick("Redact");
+  await drag([85, 133], [310, 156]);
+  await pick("Copy text");
+  await expect(page.getByRole("status")).toHaveText("Text copied.");
+  await testInfo.attach("text-copied", { body: await page.screenshot() });
+  const { pixels } = await savedClip(page, [[200, 140]]);
+  expect(pixels).toEqual([[17, 17, 17, 255]]);
+
+  // Another mark makes it another picture, so the message goes. The picture
+  // stays put meanwhile, and the mark lands where it was drawn.
+  expect(await canvas.boundingBox()).toEqual(place);
+  await drag([85, 200], [310, 230]);
+  await expect(page.getByRole("status")).toHaveCount(0);
+  expect(await canvas.boundingBox()).toEqual(place);
+  await pick("Copy text");
+  await expect(page.getByRole("status")).toHaveText("Text copied.");
+  const second = await savedClip(page, [[200, 215]]);
+  expect(second.pixels).toEqual([[17, 17, 17, 255]]);
+});
+
+test("a missing Windows language pack is named and leads to its settings", async ({
+  page,
+}, testInfo) => {
+  const { canvas, pick } = await openImageClip(page, {
+    imageText: { language: "packMissing", text: "Invoice 2026-0418" },
+  });
+  const place = await canvas.boundingBox();
+  await pick("Copy text");
+  await expect(page.getByRole("status")).toContainText(
+    "Windows is missing text recognition for this language: English.",
+  );
+  expect(await canvas.boundingBox()).toEqual(place);
+  await testInfo.attach("text-pack", { body: await page.screenshot() });
+  await pick("Open Windows settings");
+  await expect
+    .poll(
+      async () =>
+        await callsTo(page, "clipboard_open_text_recognition_settings"),
+    )
+    .toHaveLength(1);
+});
+
+test("a slow first read says how long it can take", async ({
+  page,
+}, testInfo) => {
+  const { pick } = await openImageClip(page, { holdImageText: true });
+  await pick("Copy text");
+  const status = page.getByRole("status");
+  await expect(status).toHaveText("Reading the picture…");
+  await expect(status).toHaveText(
+    "Still reading. The first time can take up to a minute.",
+  );
+  await testInfo.attach("text-slow", { body: await page.screenshot() });
+  await finishImageText(page);
+  await expect(status).toHaveText("Text copied.");
+});
+
+test("text redacted while the picture is read is not copied", async ({
+  page,
+}) => {
+  const { drag, pick } = await openImageClip(page, { holdImageText: true });
+  await pick("Copy text");
+  await page.waitForFunction(() => Reflect.has(window, "finishImageText"));
+  await pick("Redact");
+  await drag([85, 133], [310, 156]);
+  await expect(page.getByRole("status")).toHaveCount(0);
+  await finishImageText(page);
+
+  // Asked again, it copies the text of the redacted picture, and only that.
+  await pick("Copy text");
+  await page.waitForFunction(() => Reflect.has(window, "finishImageText"));
+  expect(await callsTo(page, "clipboard_copy_image_text")).toHaveLength(0);
+  await finishImageText(page);
+  await expect(page.getByRole("status")).toHaveText("Text copied.");
+  expect(await callsTo(page, "clipboard_copy_image_text")).toHaveLength(1);
+  const { pixels } = await savedClip(page, [[200, 140]]);
+  expect(pixels).toEqual([[17, 17, 17, 255]]);
+});
+
+test("text read without the language's accents says so", async ({ page }) => {
+  const { pick } = await openImageClip(page, {
+    imageText: { language: "approximate", text: "Najemce plati najemne" },
+  });
+  await pick("Copy text");
+  await expect(page.getByRole("status")).toHaveText(
+    "Text copied, but accents may be wrong.",
+  );
 });

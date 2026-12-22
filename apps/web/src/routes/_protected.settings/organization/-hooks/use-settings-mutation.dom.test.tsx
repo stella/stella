@@ -4,6 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
+import { RESOURCE_TYPE } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -33,11 +34,12 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
-const { QueryClient, QueryClientProvider } =
+const { QueryClient, QueryClientProvider, QueryObserver, queryOptions } =
   await import("@tanstack/react-query");
 const testing = await import("@testing-library/react");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { getAnalytics } = await import("@/lib/analytics/provider");
 const { APIError } = await import("@/lib/errors/api");
 const { resetUserErrorReportDedupeForTests } =
@@ -46,6 +48,10 @@ const { createAppQueryClient } = await import("@/lib/react-query");
 const { stellaToast } = await import("@stll/ui/toast");
 const { SettingsOrganizationChangedError } =
   await import("@/lib/organization/settings-write");
+const { resourceMutation } = await import("@/lib/workspace-realtime");
+const { resourceQueryOptions } =
+  await import("@/lib/workspaces/resource-query-options");
+const { SETTINGS_SAVE_ORDER } = await import("./settings-save-order.logic");
 const { useSettingsMutation } = await import("./use-settings-mutation");
 
 afterEach(() => {
@@ -58,8 +64,6 @@ afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
 });
-
-const SETTINGS_KEY = ["settings-mutation-order-test"] as const;
 
 type InFlight = {
   value: number;
@@ -100,6 +104,8 @@ const mountSettingsMutation = ({
   let maxConcurrent = 0;
   // Errors the hook reported through `onError`, in order.
   const errors: unknown[] = [];
+  // Values the hook confirmed through `onSuccess`, in order.
+  const confirmed: number[] = [];
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
       <AuthenticatedUserProvider
@@ -118,6 +124,18 @@ const mountSettingsMutation = ({
       </AuthenticatedUserProvider>
     </QueryClientProvider>
   );
+  const save = resourceMutation({
+    mutation: "updateOrganizationSettings",
+    queryClient: client,
+    scope: { type: "organization" },
+    mutationFn: async (value: number) => {
+      const settle = Promise.withResolvers<number>();
+      sent.push(value);
+      inFlight.push({ value, settle });
+      maxConcurrent = Math.max(maxConcurrent, inFlight.length);
+      return await settle.promise;
+    },
+  });
   const { result, unmount } = testing.renderHook(
     () =>
       useSettingsMutation({
@@ -125,15 +143,12 @@ const mountSettingsMutation = ({
           type: "handler",
           handlerId: "mountSettingsMutation.useSettingsMutation",
         },
-        mutationFn: async (value: number) => {
-          const settle = Promise.withResolvers<number>();
-          sent.push(value);
-          inFlight.push({ value, settle });
-          maxConcurrent = Math.max(maxConcurrent, inFlight.length);
-          return await settle.promise;
-        },
-        invalidate: SETTINGS_KEY,
+        mutationFn: save,
+        saveOrder: SETTINGS_SAVE_ORDER.organizationSettings,
         ...(errorToast === undefined ? {} : { errorToast }),
+        onSuccess: (value) => {
+          confirmed.push(value);
+        },
         onError: (error) => {
           errors.push(error);
         },
@@ -168,6 +183,7 @@ const mountSettingsMutation = ({
     applied,
     sent,
     errors,
+    confirmed,
     maxConcurrent: () => maxConcurrent,
     submit: async (value: number) => {
       testing.act(() => {
@@ -256,34 +272,77 @@ test("a write submitted while another is in flight waits until it settles", asyn
   harness.client.clear();
 });
 
+const lost = (transportKind: "network" | "timeout") =>
+  new APIError({ message: "No reply", status: 0, transportKind });
+
+// Counts the reads the save itself causes. A live event the server sends for
+// the same write can add another; none is delivered here.
 test.each([
-  { outcome: "a lost reply", transportKind: "network", refreshed: true },
-  { outcome: "a timeout", transportKind: "timeout", refreshed: true },
-  { outcome: "a refusal", transportKind: undefined, refreshed: false },
-] as const)(
-  "$outcome leaves the settings refreshed: $refreshed",
-  async ({ transportKind, refreshed }) => {
-    const harness = mountSettingsMutation();
-    harness.client.setQueryData(SETTINGS_KEY, 0);
+  { outcome: "a success", failure: undefined, rereads: 1 },
+  { outcome: "a lost reply", failure: lost("network"), rereads: 1 },
+  { outcome: "a timeout", failure: lost("timeout"), rereads: 1 },
+  {
+    outcome: "a refusal",
+    failure: new APIError({ message: "Refused", status: 409 }),
+    rereads: 0,
+  },
+])(
+  "$outcome itself reads the settings again $rereads times without holding back the save",
+  async ({ failure, rereads }) => {
+    const client = new QueryClient({
+      defaultOptions: {
+        mutations: { retry: false },
+        queries: { retry: false },
+      },
+    });
+    await client.query(sessionOptions);
+    // The reads after the first stay open until the test releases them.
+    const held = Promise.withResolvers<undefined>();
+    let reads = 0;
+    const readSettings = async () => {
+      reads += 1;
+      if (reads > 1) {
+        await held.promise;
+      }
+      return reads;
+    };
+    const reader = new QueryObserver(
+      client,
+      resourceQueryOptions(
+        queryOptions({
+          queryKey: ["settings-mutation-reader"],
+          queryFn: readSettings,
+        }),
+        {
+          resources: [RESOURCE_TYPE.ORGANIZATION],
+          scope: { type: "organization", organizationId: ORGANIZATION },
+        },
+      ),
+    );
+    const stop = reader.subscribe(() => undefined);
+    await testing.waitFor(() => expect(client.isFetching()).toBe(0));
+    const harness = mountSettingsMutation({ client });
     await harness.submit(1);
     const [write] = harness.inFlight;
     await testing.act(async () => {
-      write?.settle.reject(
-        new APIError({
-          message: "Write failed",
-          status: transportKind === undefined ? 409 : 0,
-          transportKind,
-        }),
-      );
+      if (failure === undefined) {
+        write?.settle.resolve(1);
+      } else {
+        write?.settle.reject(failure);
+      }
     });
-    await testing.waitFor(() => expect(harness.errors).toHaveLength(1));
-    await testing.waitFor(() => expect(harness.client.isMutating()).toBe(0));
-    expect(harness.client.getQueryState(SETTINGS_KEY)?.isInvalidated).toBe(
-      refreshed,
-    );
+    // The save settles while the settings are still being read again.
+    await testing.waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(harness.confirmed).toEqual(failure === undefined ? [1] : []);
+    expect(harness.errors).toEqual(failure === undefined ? [] : [failure]);
+    expect(client.isFetching()).toBe(rereads);
+    held.resolve(undefined);
+    await testing.waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(reads).toBe(1 + rereads);
     expect(harness.sent).toEqual([1]);
+    stop();
     harness.unmount();
-    harness.client.clear();
+    client.clear();
   },
 );
 

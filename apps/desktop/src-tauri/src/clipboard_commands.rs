@@ -419,6 +419,99 @@ pub async fn clipboard_save_marked_up_image(
   Ok(())
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageTextRead {
+  /// The system clipboard's version when the read began.
+  clipboard_version: i64,
+  language: ImageTextLanguage,
+  text: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum ImageTextLanguage {
+  Available,
+  Approximate,
+  PackMissing,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ImageTextCopy {
+  Copied,
+  /// Something else was copied since the read began, and stays.
+  ClipboardChanged,
+}
+
+/// Reads the text in the PNG in the request body, on this computer. A read can
+/// take a while, so it copies nothing: the editor first checks that the picture
+/// is still the one it sent, or text redacted meanwhile would be copied.
+#[tauri::command]
+pub async fn clipboard_read_image_text(
+  _caller: ClipboardCaller,
+  request: tauri::ipc::Request<'_>,
+) -> Result<ImageTextRead, String> {
+  const FAILED: &str = "the text in the image could not be read";
+  let tauri::ipc::InvokeBody::Raw(png) = request.body() else {
+    return Err("the image must be sent as bytes".to_string());
+  };
+  let png = png.clone();
+  let language = crate::i18n::get_desktop_language();
+  let clipboard_version = crate::clipboard::system_clipboard_version();
+  tauri::async_runtime::spawn_blocking(move || {
+    let read = stella_desktop_image_text::read_image_text(&png, &language)
+      .map_err(crate::logging::with_cause_logged(FAILED))?;
+    Ok(ImageTextRead {
+      clipboard_version,
+      language: match read.language {
+        stella_desktop_image_text::LanguageSupport::Available => {
+          ImageTextLanguage::Available
+        }
+        stella_desktop_image_text::LanguageSupport::Approximate => {
+          ImageTextLanguage::Approximate
+        }
+        stella_desktop_image_text::LanguageSupport::PackMissing => {
+          ImageTextLanguage::PackMissing
+        }
+      },
+      text: read.text,
+    })
+  })
+  .await
+  .map_err(crate::logging::with_cause_logged(FAILED))?
+}
+
+/// Copies text `clipboard_read_image_text` returned, unless something else was
+/// copied since that read began.
+#[tauri::command]
+pub fn clipboard_copy_image_text(
+  _caller: ClipboardCaller,
+  text: String,
+  clipboard_version: i64,
+) -> Result<ImageTextCopy, String> {
+  if crate::clipboard::system_clipboard_version() != clipboard_version {
+    return Ok(ImageTextCopy::ClipboardChanged);
+  }
+  crate::clipboard::write_clips_selection(text, None)?;
+  Ok(ImageTextCopy::Copied)
+}
+
+/// Opens the Windows page that adds a language and its text recognition.
+#[tauri::command]
+pub fn clipboard_open_text_recognition_settings(
+  _caller: ClipboardCaller,
+  app: AppHandle,
+) -> Result<(), String> {
+  use tauri_plugin_opener::OpenerExt as _;
+  app
+    .opener()
+    .open_url("ms-settings:regionlanguage", None::<&str>)
+    .map_err(crate::logging::with_cause_logged(
+      "Windows settings could not be opened",
+    ))
+}
+
 #[tauri::command]
 pub fn clipboard_close_editor(
   _caller: ClipboardCaller,

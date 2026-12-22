@@ -9,13 +9,11 @@ import { stellaToast } from "@stll/ui/toast";
 
 import type { TranslationKey } from "@/i18n/types";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
-import {
-  sellerProfilesKeys,
-  sendSellerLogoCommand,
-} from "@/lib/organization/seller-profiles";
+import { sendSellerLogoCommand } from "@/lib/organization/seller-profiles";
 import type { SellerLogoCommand } from "@/lib/organization/seller-profiles";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { OrganizationProfileLogoRow } from "@/routes/_protected.settings/organization/-components/organization/profile-card.pending";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
 
 import {
@@ -59,7 +57,7 @@ export const SellerLogoRow = ({
       scope: { type: "organization" },
       mutationFn: sendSellerLogoCommand,
     }),
-    invalidate: sellerProfilesKeys.all(organizationId),
+    saveOrder: SETTINGS_SAVE_ORDER.sellerProfiles(organizationId),
     onSuccess: (_data, command) => {
       stellaToast.add({
         title: t(SUCCESS_KEYS[command.type]),

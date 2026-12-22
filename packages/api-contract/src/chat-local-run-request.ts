@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { chatLocalRunApprovalScopeSchema } from "./chat-local-run-approval-paths";
 import {
   chatLocalRunQuestionReplySchema,
   chatLocalRunQuestionsSchema,
@@ -56,6 +57,16 @@ export type ChatLocalRunRequestExpiry =
 const requestIdSchema = v.pipe(v.string(), v.uuid());
 const shownTextSchema = v.pipe(v.string(), v.maxLength(4000));
 
+/**
+ * Who says which tool an approval is about: the harness, in fields of its own
+ * for the server and the tool, or the agent, in words of its own that stella
+ * read a tool's name from. Only the first is sure enough for an approval that
+ * is stored, or answered by a stored one.
+ */
+export const CHAT_LOCAL_RUN_TOOL_NAMED_BY = ["harness", "agent"] as const;
+export type ChatLocalRunToolNamedBy =
+  (typeof CHAT_LOCAL_RUN_TOOL_NAMED_BY)[number];
+
 /** What an approval asks, as the card shows it. */
 const approvalAskSchema = v.object({
   kind: v.literal("approval"),
@@ -63,14 +74,23 @@ const approvalAskSchema = v.object({
   message: shownTextSchema,
   /** The harness's own reason, when it gave one. */
   reason: v.nullable(shownTextSchema),
-  /** The step's tool, when the run opened its call. */
+  /** The call's tool as it was when the run asked, if its step was opened. */
   toolName: v.nullable(v.pipe(v.string(), v.maxLength(256))),
-  /** What chat keeps of the step's input. */
+  /** An ask that does not say has a name nothing stored may rest on. */
+  toolNamedBy: v.optional(v.picklist(CHAT_LOCAL_RUN_TOOL_NAMED_BY), "agent"),
+  /** What chat keeps of the call's input, as it was when the run asked. */
   input: v.unknown(),
+  /**
+   * What the answer lets happen. An answer stored before approvals said, and
+   * a computer that does not, leave it unknown.
+   */
+  scope: v.optional(chatLocalRunApprovalScopeSchema, { type: "unknown" }),
   approvalKind: v.nullable(v.pipe(v.string(), v.maxLength(64))),
   /** The answers the harness accepts. */
   decisions: v.array(v.picklist(DESKTOP_RUNNER_APPROVAL_DECISIONS)),
 });
+
+export type ChatLocalRunApprovalAsk = v.InferOutput<typeof approvalAskSchema>;
 
 const questionAskSchema = v.object({
   kind: v.literal("question"),
@@ -85,12 +105,25 @@ export type ChatLocalRunRequestAsk = v.InferOutput<
   typeof chatLocalRunRequestAskSchema
 >;
 
+/**
+ * What a request asked, once it closed: what an approval was given was there
+ * to decide on, and its card draws the step, which keeps its own short form.
+ */
+const closedAskSchema = v.variant("kind", [
+  v.object({
+    kind: v.literal("approval"),
+    approvalKind: approvalAskSchema.entries.approvalKind,
+  }),
+  questionAskSchema,
+]);
+type ClosedAsk = v.InferOutput<typeof closedAskSchema>;
+
 const requestFields = {
   requestId: requestIdSchema,
   /** The chat call the request is about: the step, or the question's call. */
   toolCallId: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
-  ask: chatLocalRunRequestAskSchema,
 };
+const closedRequestFields = { ...requestFields, ask: closedAskSchema };
 
 /** The decision the member's answer to an approval gave, once the run took it. */
 const resolvedDecision = {
@@ -98,27 +131,57 @@ const resolvedDecision = {
 };
 
 export const chatLocalRunRequestSchema = v.variant("status", [
-  v.object({ ...requestFields, status: v.literal("pending") }),
   v.object({
     ...requestFields,
+    ask: chatLocalRunRequestAskSchema,
+    status: v.literal("pending"),
+  }),
+  v.object({
+    ...closedRequestFields,
     status: v.literal("resolved"),
     ...resolvedDecision,
   }),
   v.object({
-    ...requestFields,
+    ...closedRequestFields,
     status: v.literal("expired"),
     expiry: v.picklist(CHAT_LOCAL_RUN_REQUEST_EXPIRY),
   }),
-  v.object({ ...requestFields, status: v.literal("cancelled") }),
+  v.object({ ...closedRequestFields, status: v.literal("cancelled") }),
 ]);
 export type ChatLocalRunRequest = v.InferOutput<
   typeof chatLocalRunRequestSchema
 >;
 
+type PendingRequest = Extract<ChatLocalRunRequest, { status: "pending" }>;
+type ClosedRequest = Exclude<ChatLocalRunRequest, PendingRequest>;
+
+/** How a request ended. */
+export type ChatLocalRunRequestEnd = ClosedRequest extends infer Closed
+  ? Closed extends ClosedRequest
+    ? Omit<Closed, "requestId" | "toolCallId" | "ask">
+    : never
+  : never;
+
+const closedAskOf = (ask: ChatLocalRunRequestAsk): ClosedAsk =>
+  ask.kind === "approval"
+    ? { kind: ask.kind, approvalKind: ask.approvalKind }
+    : ask;
+
+/** `request` as `end` closed it, with what a closed card still draws. */
+export const closedLocalRunRequest = (
+  { requestId, toolCallId, ask }: PendingRequest,
+  end: ChatLocalRunRequestEnd,
+): ChatLocalRunRequest => ({
+  requestId,
+  toolCallId,
+  ask: closedAskOf(ask),
+  ...end,
+});
+
 /** Whether an answer to `request` can still reach its run. */
 export const isChatLocalRunRequestAnswerable = (
   request: ChatLocalRunRequest,
-): boolean => request.status === "pending";
+): request is PendingRequest => request.status === "pending";
 
 /** Most requests one answer names; a run asks one at a time, mostly. */
 export const CHAT_LOCAL_RUN_MAX_REQUESTS = 50;
@@ -151,6 +214,40 @@ export const chatLocalRunRequestsOf = (
 };
 
 /**
+ * The request each call asks its card about: the latest one the run waits
+ * on, else its latest. A call may ask again before its first request closes.
+ */
+export const localRunRequestsByCall = (
+  requests: readonly ChatLocalRunRequest[],
+): ReadonlyMap<string, ChatLocalRunRequest> => {
+  const byCall = new Map<string, ChatLocalRunRequest>();
+  for (const request of requests) {
+    if (
+      request.status === "pending" ||
+      byCall.get(request.toolCallId)?.status !== "pending"
+    ) {
+      byCall.set(request.toolCallId, request);
+    }
+  }
+  return byCall;
+};
+
+/**
+ * The one request to ask the member first, where only one shows: of the call
+ * that has waited longest, the request that call waits on.
+ */
+export const firstLocalRunRequest = (
+  requests: readonly ChatLocalRunRequest[],
+): PendingRequest | null => {
+  const waiting = requests.filter(isChatLocalRunRequestAnswerable);
+  const oldest = waiting.at(0);
+  return oldest === undefined
+    ? null
+    : (waiting.findLast(({ toolCallId }) => toolCallId === oldest.toolCallId) ??
+        oldest);
+};
+
+/**
  * The member's answer to a request: a decision for an approval, answers for
  * a question, or a dismissal of the question (which stops the run's turn).
  */
@@ -171,8 +268,8 @@ export type ChatLocalRunRequestAnswer = v.InferOutput<
 
 /**
  * `POST /chat/threads/:threadId/turns/:turnId/requests/:requestId/answer`.
- * An answer is keyed by its request: the first one reaches the run, and a
- * repeat replays its receipt.
+ * An answer is keyed by its request: the first one reaches the run, the same
+ * one again replays its receipt, and a different one is `already_resolved`.
  */
 export const chatLocalRunRequestAnswerRequestSchema = v.object({
   answer: chatLocalRunRequestAnswerSchema,
@@ -180,9 +277,10 @@ export const chatLocalRunRequestAnswerRequestSchema = v.object({
 
 /**
  * What became of an answer:
- * - `answered`: it is on its way to the run (a repeat while it is, too); the
- *   run's stream says once it resolved the request.
- * - `already_resolved`: the run had already taken an answer to it.
+ * - `answered`: it is on its way to the run (the same answer again while it
+ *   is, too); the run's stream says once it resolved the request.
+ * - `already_resolved`: another answer to it is on its way or was taken; this
+ *   one was not sent.
  * - `expired`: the run no longer waits for it (`expiry` says why); nothing
  *   was sent.
  * - `cancelled`: the member stopped the run's turn before; nothing was sent.
@@ -251,16 +349,16 @@ export const pendingLocalRunQuestionOf = (
   return null;
 };
 
-/** The approval a message's run still waits on for call `toolCallId`, if any. */
+/** The approval `requestId` of a message's run, while the run waits on it. */
 export const pendingLocalRunApprovalOf = (
   metadata: unknown,
-  toolCallId: string,
+  requestId: string,
 ): ChatLocalRunRequest | null =>
   chatLocalRunRequestsOf(metadata).find(
     (request) =>
       request.status === "pending" &&
       request.ask.kind === "approval" &&
-      request.toolCallId === toolCallId,
+      request.requestId === requestId,
   ) ?? null;
 
 /**

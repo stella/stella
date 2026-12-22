@@ -116,6 +116,7 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { entityReferenceHref } from "@/components/references/reference.logic";
 import { chatKeys } from "@/features/chat/chat-query-contract";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import {
   type ChatQueue,
   type ChatQueueItem,
@@ -1732,23 +1733,29 @@ export const useChatSession = ({
         !requiresPerCallChatApproval(toolName) &&
         !isNonPersistentGrantChatToolName(toolName)
       ) {
-        const stored = await Result.tryPromise({
-          try: async () =>
-            await storeChatToolGrant({
-              scope,
-              threadId: conversationId,
-              toolName,
-            }),
-          catch: (cause) =>
-            cause instanceof Error
-              ? cause
-              : new Error("Could not store the approval"),
-        });
-        if (Result.isError(stored)) {
-          notifyError(stored.error);
-        }
-        await queryClient.invalidateQueries({
-          queryKey: chatKeys.toolGrants(organizationId, userId, conversationId),
+        await liveChat().holdToolApproval(id, async () => {
+          const stored = await Result.tryPromise({
+            try: async () =>
+              await storeChatToolGrant({
+                scope,
+                threadId: conversationId,
+                toolName,
+              }),
+            catch: (cause) =>
+              cause instanceof Error
+                ? cause
+                : new Error("Could not store the approval"),
+          });
+          if (Result.isError(stored)) {
+            notifyError(stored.error);
+          }
+          await queryClient.invalidateQueries({
+            queryKey: chatKeys.toolGrants(
+              organizationId,
+              userId,
+              conversationId,
+            ),
+          });
         });
       }
       // The runtime the page shows once the grant is stored: a thread read
@@ -1818,14 +1825,12 @@ export const useChatSession = ({
     [liveChat],
   );
   const handleAskUserSubmit = useCallback(
-    async (toolCallId: string, output: AskUserOutput) => {
-      await addToolResult({
-        tool: "ask-user",
-        toolCallId,
-        output,
-      });
-    },
-    [addToolResult],
+    async (
+      toolCallId: string,
+      output: AskUserOutput,
+    ): Promise<ChatAnswerDelivery> =>
+      await liveChat().answerAskUser({ toolCallId, output }),
+    [liveChat],
   );
   // Submitting the decision and continuing the chat are separate
   // steps: once the server commits a decision, the card keeps the
@@ -1939,25 +1944,22 @@ export const useChatSession = ({
 
   /**
    * Answer an answered ask-user card again: its card goes back to awaiting
-   * the answer, and `addToolResult` writes the new one, which drives the
+   * the answer, and `answerAskUser` writes the new one, which drives the
    * next turn.
    */
   const handleAskUserEditAndRerun = useCallback(
-    async (toolCallId: string, output: AskUserOutput) => {
-      await replayFromTruncation(
+    async (
+      toolCallId: string,
+      output: AskUserOutput,
+    ): Promise<ChatAnswerDelivery> => {
+      const delivery = await replayFromTruncation(
         { type: "ask-user-answer", toolCallId },
-        async (options) => {
+        async (options) =>
           // The runtime the replay just rewound: nothing awaited since.
-          await liveChat().addToolResult(
-            {
-              tool: "ask-user",
-              toolCallId,
-              output,
-            },
-            options,
-          );
-        },
+          await liveChat().answerAskUser({ toolCallId, output }, options),
       );
+      // Nothing to replay from: the call left the transcript.
+      return delivery ?? "not_sent";
     },
     [liveChat, replayFromTruncation],
   );
@@ -2751,6 +2753,7 @@ export const useChatSession = ({
   return {
     activitySession: chat,
     approvalIdsAwaitedAtOpen: workAwaitedAtOpen.approvalIds,
+    questionAnswers: snapshot.questionAnswers,
     browserGate: chat.browserGate,
     workAwaitedAtOpen,
     clientStatus: status,

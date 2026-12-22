@@ -16,15 +16,18 @@ globalThis.fetch = Object.assign(async () => Response.json(null), {
 });
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { RowsSection } = await import("@stll/ui/rows");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { MemoryRow } = await import("./memory-row");
 
+const queryClient = new QueryClient();
+
 afterEach(() => {
   cleanup();
+  queryClient.clear();
   globalThis.fetch = originalFetch;
 });
 
@@ -45,20 +48,29 @@ const memory = {
   language: "en",
   workspaceId: null,
   sourceDataWorkspaceIds: [],
+  sourceMatters: [],
+} satisfies MemoryListItem;
+
+const matterId = toSafeId<"workspace">("matter-1");
+const confinedMemory = {
+  ...memory,
+  sourceDataWorkspaceIds: [matterId],
+  sourceMatters: [{ id: matterId, name: "Lease renewal" }],
 } satisfies MemoryListItem;
 
 const mount = (
   canManage: boolean,
   onSelectedChange?: (selected: boolean) => void,
+  shown: MemoryListItem = memory,
 ) =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
           <RowsSection>
             <MemoryRow
               activeOrganizationId="organization"
-              memory={memory}
+              memory={shown}
               canManage={canManage}
               onSelectedChange={onSelectedChange}
             />
@@ -120,4 +132,66 @@ test("editing from the actions menu saves trimmed text and locks the editor unti
   await waitFor(() => expect(editor.hasAttribute("disabled")).toBe(true));
   response.resolve(Response.json({ id: memory.id }));
   await waitFor(() => expect(editor.isConnected).toBe(false));
+});
+
+test("a note confined to a matter names it and applies everywhere only after its text is confirmed", async () => {
+  const received = Promise.withResolvers<Request>();
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method === "POST") {
+        received.resolve(request);
+        return Response.json({ id: memory.id });
+      }
+      return Response.json(null);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const view = mount(true, undefined, confinedMemory);
+  expect(view.getByText(/Only in: Lease renewal/u)).toBeDefined();
+  await act(async () => {
+    fireEvent.click(
+      view.getByRole("button", { name: messages.common.actions }),
+    );
+  });
+  fireEvent.click(
+    await view.findByRole("menuitem", {
+      name: messages.memory.everywhere.action,
+    }),
+  );
+  const dialog = await view.findByRole("dialog");
+  expect(dialog.textContent).toContain(memory.content);
+  fireEvent.click(
+    within(dialog).getByRole("button", {
+      name: messages.memory.everywhere.action,
+    }),
+  );
+  const request = await received.promise;
+  expect(new URL(request.url).pathname).toBe(
+    `/v1/memories/${memory.id}/use-everywhere`,
+  );
+  expect(await request.json()).toStrictEqual({ content: memory.content });
+  await waitFor(() => expect(dialog.isConnected).toBe(false));
+  // The dialog also closes on a failure: the write must have settled well.
+  await waitFor(() =>
+    expect(
+      queryClient
+        .getMutationCache()
+        .getAll()
+        .map(({ state }) => state.status),
+    ).toStrictEqual(["success"]),
+  );
+});
+
+test("a note that applies everywhere offers no such action", async () => {
+  const view = mount(true);
+  await act(async () => {
+    fireEvent.click(
+      view.getByRole("button", { name: messages.common.actions }),
+    );
+  });
+  await view.findByRole("menuitem", { name: messages.common.edit });
+  expect(
+    view.queryByRole("menuitem", { name: messages.memory.everywhere.action }),
+  ).toBeNull();
 });

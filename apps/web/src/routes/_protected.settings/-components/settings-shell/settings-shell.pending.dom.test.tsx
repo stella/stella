@@ -26,12 +26,10 @@ const { ProfilePending } =
   await import("@/routes/_protected.settings/-account.profile.pending");
 const { NotificationsPending } =
   await import("@/routes/_protected.settings/-account.notifications.pending");
-const { NOTIFICATION_KINDS } = await import("@stll/api-contract/notifications");
-const {
-  NOTIFICATION_CHANNEL_LABELS,
-  NOTIFICATION_KIND_LABELS,
-  NOTIFICATION_KIND_ORDER,
-} = await import("@/lib/notifications/notification-kind-labels.logic");
+const { NOTIFICATION_KIND_ORDER, NOTIFICATION_KINDS } =
+  await import("@stll/api-contract/notifications");
+const { NOTIFICATION_CHANNEL_LABELS, NOTIFICATION_KIND_LABELS } =
+  await import("@/lib/notifications/notification-kind-labels.logic");
 const { SecurityPending } =
   await import("@/routes/_protected.settings/-account.security.pending");
 const { ConnectionsPending } =
@@ -199,7 +197,7 @@ describe("the account pages' pending views", () => {
       (title) => title.textContent,
     );
     expect(titles).toEqual([
-      messages.settings.account.wordEditIdentity,
+      messages.common.documents,
       messages.settings.account.localePreferences,
       messages.navigation.chat,
       messages.settings.account.title,

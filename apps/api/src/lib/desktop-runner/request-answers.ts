@@ -1,4 +1,5 @@
 import { panic, Result } from "better-result";
+import { deepEquals } from "bun";
 import * as v from "valibot";
 
 import type {
@@ -35,9 +36,10 @@ import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
  * turn. The turn never pauses for it: the run may go on while the request
  * waits, and the turn's own read shows whatever it does. An answer goes to
  * the run's computer as a command keyed by the request (`insertRunCommand`),
- * so the first answer is the one the run gets and a repeat replays its
- * receipt. One that comes too late is told so in the request's terms, never
- * as the computer having stopped.
+ * so the first answer is the one the run gets: the same answer again is told
+ * so again, a different one that the request is resolved. One that comes too
+ * late is told so in the request's terms, never as the computer having
+ * stopped.
  */
 
 type AnswerControl = Pick<
@@ -45,7 +47,7 @@ type AnswerControl = Pick<
   | "answerApproval"
   | "answerQuestion"
   | "readChatRunForRequest"
-  | "readRunRequestAnswered"
+  | "readRunRequestAnswer"
   | "readRunRequestClosure"
 > & {
   /**
@@ -101,15 +103,18 @@ const closedOutcome = (
   }
 };
 
-/** What a queued command made of the answer; `ended` when the run had ended. */
+/**
+ * What a queued command made of the answer; `ended` when the run had ended,
+ * `duplicate` when an answer to the request was queued before.
+ */
 const queuedOutcome = (
   queued: QueueCommandOutcome,
-): ChatLocalRunRequestAnswerOutcome | "ended" => {
+): ChatLocalRunRequestAnswerOutcome | "duplicate" | "ended" => {
   switch (queued.type) {
-    // A duplicate: the first answer was queued already, its receipt stands.
     case "queued":
-    case "duplicate":
       return { type: "answered" };
+    case "duplicate":
+      return "duplicate";
     // The run ended between the read and the command.
     case "run_ended":
     case "run_not_found":
@@ -193,6 +198,41 @@ const requestState = async (
   return Result.ok({ run, closed: open ? null : endedRunOutcome(run.outcome) });
 };
 
+/**
+ * What an answer is told once the run has another or the same one: the same
+ * answer is told again that the run has it. The one place that says whether
+ * an answer is the one that was given. What a stored secret opens to is
+ * compared here and goes nowhere else.
+ */
+const givenAnswerOutcome = async (
+  control: Pick<AnswerControl, "readRunRequestAnswer">,
+  {
+    answer,
+    ...request
+  }: {
+    owner: RunOwner;
+    runId: string;
+    requestId: string;
+    answer: ChatLocalRunRequestAnswer;
+  },
+): Promise<Result<ChatLocalRunRequestAnswerOutcome, DatabaseError>> =>
+  (await control.readRunRequestAnswer(request)).map((given) =>
+    deepEquals(given, answer)
+      ? { type: "answered" }
+      : { type: "already_resolved" },
+  );
+
+/** What an answer to a closed request is told: `already_resolved` only once
+ *  it was compared with the answer that resolved it. */
+const closedAnswerOutcome = async (
+  control: Pick<AnswerControl, "readRunRequestAnswer">,
+  closed: ChatLocalRunRequestAnswerOutcome,
+  given: Parameters<typeof givenAnswerOutcome>[1],
+): Promise<Result<ChatLocalRunRequestAnswerOutcome, DatabaseError>> =>
+  closed.type === "already_resolved"
+    ? await givenAnswerOutcome(control, given)
+    : Result.ok(closed);
+
 export const answerRunRequest = async (
   control: AnswerControl,
   { owner, chat, requestId, answer }: AnswerRunRequestOptions,
@@ -207,8 +247,9 @@ export const answerRunRequest = async (
     return Result.ok(null);
   }
   const { run, closed } = state.value;
+  const given = { owner, runId: run.runId, requestId, answer };
   if (closed !== null) {
-    return Result.ok(closed);
+    return await closedAnswerOutcome(control, closed, given);
   }
   const asksApproval =
     run.askedBy === DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest;
@@ -240,16 +281,16 @@ export const answerRunRequest = async (
       }
       case "dismiss": {
         // Dismissing a question is the member's stop of the turn; one
-        // already answered keeps that answer, whose receipt stands.
+        // already answered keeps that answer, and the turn runs on.
         if (asksApproval) {
           return null;
         }
-        const answered = await control.readRunRequestAnswered({
+        const answered = await control.readRunRequestAnswer({
           owner,
           runId: run.runId,
           requestId,
         });
-        if (answered.isErr() || answered.value) {
+        if (answered.isErr() || answered.value !== null) {
           return answered.map((): QueueCommandOutcome => ({
             type: "duplicate",
           }));
@@ -272,10 +313,19 @@ export const answerRunRequest = async (
       : Result.err(queued.error);
   }
   const outcome = queuedOutcome(queued.value);
+  if (outcome === "duplicate") {
+    return await givenAnswerOutcome(control, given);
+  }
   if (outcome !== "ended") {
     return Result.ok(outcome);
   }
   // The run ended since it was read: the answer reads by how it ended.
   const ended = await requestState(control, { owner, chat, requestId });
-  return ended.map((now) => now?.closed ?? endedRunOutcome(null));
+  return ended.isErr()
+    ? Result.err(ended.error)
+    : await closedAnswerOutcome(
+        control,
+        ended.value?.closed ?? endedRunOutcome(null),
+        given,
+      );
 };

@@ -150,6 +150,15 @@ export const LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION = {
 } as const satisfies PublicLawColumnGrantsByRelation;
 
 /**
+ * Expansion release: permit whether a legislation version's text is the
+ * binding one before a later release grants the column and its readers return
+ * it. This release neither grants the column nor reads it.
+ */
+export const LEGISLATION_BINDING_STATUS_COLUMN_GRANTS_BY_RELATION = {
+  legislation_documents: { binding_status: "permitted" },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
+/**
  * Expansion release: permit when a legislation source was last read before a
  * later release grants the column and its readers return it. This release
  * neither grants the column nor reads it.
@@ -956,6 +965,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     expected_document_count: "required",
   },
   legislation_documents: {
+    ...LEGISLATION_BINDING_STATUS_COLUMN_GRANTS_BY_RELATION.legislation_documents,
     ...LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION.legislation_documents,
     id: "required",
     source_id: "required",

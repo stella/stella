@@ -1,3 +1,4 @@
+import { timerRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { startOwnedTimer, timerDetails } from "@/api/lib/billing/time-timers";
 
@@ -10,6 +11,7 @@ const startTimer = createSafeRootHandler(
     permissions: { timeEntry: ["create"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },
+    realtime: timerRealtimeUpdates,
     mcp: {
       type: "capability",
       reason: "billing_admin",

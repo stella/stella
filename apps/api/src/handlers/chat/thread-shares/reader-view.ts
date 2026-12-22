@@ -92,7 +92,7 @@ export const readerStreamChunk = (chunk: StreamChunk): StreamChunk | null => {
     case "drop":
       return null;
     case "pass":
-      return chunk;
+      return withReaderMetadata(chunk);
     case "strip":
       if (chunk.type === EventType.RUN_FINISHED) {
         return {
@@ -119,6 +119,39 @@ export const readerStreamChunk = (chunk: StreamChunk): StreamChunk | null => {
       decision satisfies never;
       return panic("Unhandled reader stream decision");
   }
+};
+
+/**
+ * `chunk` with what it says of its message picked as a stored message's is
+ * (`READER_SHOWN_METADATA`): a run's requests, its notices and its resume
+ * state ride there too, and stay the sender's. The SDK's own block passes.
+ */
+const withReaderMetadata = (chunk: StreamChunk): StreamChunk => {
+  if (chunk.type === EventType.MESSAGES_SNAPSHOT) {
+    return {
+      ...chunk,
+      messages: chunk.messages.map((message) =>
+        message.metadata === undefined
+          ? message
+          : { ...message, metadata: streamedReaderMetadata(message.metadata) },
+      ),
+    };
+  }
+  if (
+    chunk.type === EventType.TEXT_MESSAGE_START ||
+    chunk.type === EventType.TEXT_MESSAGE_CONTENT ||
+    chunk.type === EventType.TEXT_MESSAGE_END ||
+    chunk.type === EventType.TEXT_MESSAGE_CHUNK ||
+    chunk.type === EventType.REASONING_MESSAGE_START ||
+    chunk.type === EventType.REASONING_MESSAGE_CONTENT ||
+    chunk.type === EventType.REASONING_MESSAGE_END ||
+    chunk.type === EventType.REASONING_MESSAGE_CHUNK
+  ) {
+    return chunk.metadata === undefined
+      ? chunk
+      : { ...chunk, metadata: streamedReaderMetadata(chunk.metadata) };
+  }
+  return chunk;
 };
 
 type ReadNotices = (ids: SafeId<"signal">[]) => Promise<SkillLawNotice[]>;
@@ -264,6 +297,18 @@ const READER_SHOWN_METADATA = [
   "turnTiming",
 ] as const satisfies readonly (keyof ChatMessageMetadata)[];
 
+const STREAMED_READER_METADATA: ReadonlySet<string> = new Set([
+  ...READER_SHOWN_METADATA,
+  "tanstack",
+]);
+
+const streamedReaderMetadata = (metadata: Record<string, unknown>) =>
+  Object.fromEntries(
+    Object.entries(metadata).filter(([key]) =>
+      STREAMED_READER_METADATA.has(key),
+    ),
+  );
+
 const OWNER_ONLY_METADATA = [
   "activeDraftContext",
   "docxEditPreferences",
@@ -296,7 +341,10 @@ const copyMetadata = <K extends keyof ChatMessageMetadata>(
   }
 };
 
-const readerMetadata = (source: ChatMessageMetadata): ChatMessageMetadata => {
+/** What of a message's metadata everyone but its author reads. */
+export const readerMetadata = (
+  source: ChatMessageMetadata,
+): ChatMessageMetadata => {
   const picked: ChatMessageMetadata = {};
   for (const key of READER_SHOWN_METADATA) {
     copyMetadata(picked, source, key);

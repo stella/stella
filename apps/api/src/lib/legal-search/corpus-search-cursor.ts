@@ -46,9 +46,8 @@ import { sha256Base64Url as hashSha256Base64Url } from "@stll/sha256/bun";
  *
  *     base64("<score>:<windowStart>:<dictionary>:<sort>[:<target>][:x<tokens>][:p<phase>][:r-<mode>]:<id>")
  *
- *   - `x<tokens>`: a continuation that moved past a capped scan window of a
- *     ranker that folds hits into groups carries the groups earlier windows
- *     showed (`SearchCursor.excludedGroups`) as fixed-width group tokens;
+ *   - `x<tokens>`: a continuation carries the groups a pin or an earlier
+ *     scan window showed (`SearchCursor.excludedGroups`) as fixed-width group tokens;
  *     absent when there are none.
  *   - `p<phase>`: legislation carries base64url JSON for its strict or relaxed
  *     phase, query fingerprint, serving generation and, for relaxed results,

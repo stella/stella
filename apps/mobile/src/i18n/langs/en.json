@@ -175,6 +175,24 @@
     "loadMoreFailed": "Load more",
     "loadOlderFailed": "Load earlier messages",
     "localRun": {
+      "approvalAgentRemembers": "The agent on your computer decides what it remembers from this answer.",
+      "approvalAlsoAllows": "Allowing this also allows:",
+      "approvalAlsoAllowsInConversation": "Allowing this in the conversation also allows, without asking again:",
+      "approvalChangeAdd": "Create file",
+      "approvalChangeDelete": "Delete file",
+      "approvalChangeMove": "Move file",
+      "approvalChangeUpdate": "Edit file",
+      "approvalCommand": "Full command",
+      "approvalCommandShortened": "Only the start of the command is shown.",
+      "approvalCommandShow": "Show full command",
+      "approvalContentShow": "Show contents",
+      "approvalGrantFolder": "Everything in the folder",
+      "approvalGrantRule": "Every action matching the rule",
+      "approvalGrantTool": "Every use of the tool",
+      "approvalLinesNotShown": "{count, plural, one {# line is not shown.} other {# lines are not shown.}}",
+      "approvalMorePaths": "{count, plural, one {and # more file} other {and # more files}}",
+      "approvalPaths": "Files and folders",
+      "approvalScopeUnknown": "It is not known which files this touches or what else it allows.",
       "browserClick": "Click “{target}” on {url}",
       "browserPressKey": "Press {key} in “{target}” on {url}",
       "browserSelect": "Select “{option}” in “{target}” on {url}",
@@ -190,6 +208,8 @@
       "limitResumeScheduled": "Continues automatically at {time}.",
       "notices": {
         "agentNotice": "The coding agent on your computer reported a problem and carried on. If the answer looks off, check the agent on that computer or send your message again.",
+        "approvalChanged": "The coding agent on your computer changed an action after asking you about it, so your approval was not used and the action was declined. Ask for it again if you still want it.",
+        "approvalNotShown": "The coding agent on your computer asked to do something, but not all of it could be shown to you, so it was declined. Ask for the work in smaller steps.",
         "browserUnavailable": "The browser could not be started for this message, so the agent worked without it.",
         "configWarning": "The coding agent on your computer warned about its own settings and carried on. If something looks off, check its settings on that computer.",
         "recovered": "The model responded again after the coding agent on your computer retried.",
@@ -997,6 +1017,59 @@
   },
   "network": {
     "offline": "Offline · changes will sync when back online"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "Email",
+        "inApp": "In-app",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "When your organization posts an announcement.",
+          "title": "Announcements"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "When a workflow is waiting for your approval.",
+          "title": "Approvals"
+        },
+        "flowRunCompleted": {
+          "description": "When a workflow you started finishes.",
+          "title": "Finished workflows"
+        },
+        "flowRunFailed": {
+          "description": "When a workflow you started fails.",
+          "title": "Failed workflows"
+        },
+        "localRunLimitReset": {
+          "description": "When the coding agent on your computer can continue a chat you asked about.",
+          "title": "Agent can continue"
+        },
+        "mention": {
+          "description": "When someone mentions you in a comment.",
+          "title": "Mentions"
+        },
+        "reportExportFailed": {
+          "description": "When a report export you started fails.",
+          "title": "Failed report exports"
+        },
+        "reportExportSucceeded": {
+          "description": "When a report export you started is ready.",
+          "title": "Report exports ready"
+        },
+        "taskAssigned": {
+          "description": "When someone assigns a task to you.",
+          "title": "Assigned tasks"
+        }
+      },
+      "loadFailed": "Your notification settings could not be loaded.",
+      "pushNotAllowed": "Push is off for stella on this phone. Allow notifications in Settings, then come back here.",
+      "pushUnsupported": "This version of the app cannot receive push notifications.",
+      "saveFailed": "This setting could not be saved. Try again.",
+      "saveUnconfirmed": "Your server did not answer, so this setting may not be saved. Reload to see what was saved."
+    },
+    "title": "Notifications"
   },
   "palette": {
     "noResults": "Nothing matches “{query}”",

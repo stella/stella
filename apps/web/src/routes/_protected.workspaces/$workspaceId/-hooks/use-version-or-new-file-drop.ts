@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
+import { fileTreeDropFolder } from "@/components/file-tree/file-tree-drop.logic";
 import { getFirstFile } from "@/components/workspaces/entity-utils";
 import type { TableTreeNode } from "@/components/workspaces/table/types";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
@@ -130,6 +131,11 @@ export const useVersionOrNewFileDrop = ({
     );
   };
 
+  const parentId = fileTreeDropFolder({
+    id: entity.entityId,
+    isFolder,
+    parentId: entity.parentId ?? null,
+  });
   const { isDropTarget } = useExternalFileDrop({
     exceptionScope: {
       type: "handler",
@@ -140,22 +146,22 @@ export const useVersionOrNewFileDrop = ({
     onDrop: (files) => {
       createFileEntities({
         files,
-        parentId: isFolder ? entity.entityId : (entity.parentId ?? null),
+        parentId,
       });
     },
     onDropTree: (tree) => {
-      if (isFolder) {
-        createFileEntities({ tree, parentId: entity.entityId });
-        return;
-      }
-      if (tree.directoryPaths.length === 0 && tree.files.length === 1) {
+      if (
+        !isFolder &&
+        tree.directoryPaths.length === 0 &&
+        tree.files.length === 1
+      ) {
         const next = tree.files.at(0)?.file;
         if (next) {
           openDialogFor(next);
         }
         return;
       }
-      createFileEntities({ tree, parentId: entity.parentId ?? null });
+      createFileEntities({ tree, parentId });
     },
   });
 

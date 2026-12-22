@@ -80,8 +80,18 @@ const emptyContentHash =
   EMPTY_CORPUS_CONTENT_HASHES.at(0) ??
   panic("The empty corpus hash fixture must exist");
 
-/** In seed order: decision `n` is in `SEEDED_COUNTRIES[n % 3]`. */
-const SEEDED_COUNTRIES = ["CZE", "SVK", "POL"] as const;
+// Keep every third row Czech for the provision subtree. Dated walks
+// sample a tenth of the corpus (three Slovak rows per 30) and one in 39
+// (Hungary), so a global date walk has to skip other countries' rows.
+const decisionCountry = (n: number) => {
+  if (n % 3 === 0) {
+    return "CZE";
+  }
+  if (n % 3 === 1 && n % 30 < 9) {
+    return "SVK";
+  }
+  return n % 39 === 38 ? "HUN" : "POL";
+};
 
 /** Two Czech decisions published under one docket, so under one match key. */
 const SHARED_DOCKET = { first: 42, second: 57 } as const;
@@ -220,7 +230,7 @@ export const seedQueryPlanData = async (
     { length: QUERY_PLAN_ROW_COUNT },
     (_, index) => {
       const n = index + 1;
-      const country = SEEDED_COUNTRIES[n % SEEDED_COUNTRIES.length] ?? "CZE";
+      const country = decisionCountry(n);
       const columns = decisionDocketColumns({
         ...seededPrimaryReference(n),
         country,
@@ -433,12 +443,12 @@ export const seedQueryPlanData = async (
       (family, generation, entity_id, desired_action, desired_epoch,
        desired_fingerprint, desired_index_id)
     SELECT
-      'case_law', ${CASE_LAW_GENERATION},
-      (${sql.raw(`'${DECISION_ID_PREFIX}'`)} || lpad(n::text, 12, '0'))::uuid,
+      'case_law', ${CASE_LAW_GENERATION}, d.id,
       'upsert', 1, lpad(n::text, 64, '0'),
-      ${CASE_LAW_GENERATION} || '_' ||
-        lower(CASE n % 3 WHEN 0 THEN 'CZE' WHEN 1 THEN 'SVK' ELSE 'POL' END)
+      ${CASE_LAW_GENERATION} || '_' || lower(d.country)
     FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
+    JOIN ${caseLawDecisions} d
+      ON d.id = (${sql.raw(`'${DECISION_ID_PREFIX}'`)} || lpad(n::text, 12, '0'))::uuid
   `);
   await db.execute(sql`
     INSERT INTO ${corpusIndexProjectionStates}

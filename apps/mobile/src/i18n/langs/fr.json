@@ -175,6 +175,24 @@
     "loadMoreFailed": "Charger plus",
     "loadOlderFailed": "Charger les messages précédents",
     "localRun": {
+      "approvalAgentRemembers": "L’agent sur votre ordinateur décide de ce qu’il retient de cette réponse.",
+      "approvalAlsoAllows": "Autoriser cette action autorise aussi :",
+      "approvalAlsoAllowsInConversation": "L’autoriser dans la conversation autorise aussi, sans nouvelle demande :",
+      "approvalChangeAdd": "Créer le fichier",
+      "approvalChangeDelete": "Supprimer le fichier",
+      "approvalChangeMove": "Déplacer le fichier",
+      "approvalChangeUpdate": "Modifier le fichier",
+      "approvalCommand": "Commande complète",
+      "approvalCommandShortened": "Seul le début de la commande est affiché.",
+      "approvalCommandShow": "Afficher la commande complète",
+      "approvalContentShow": "Afficher le contenu",
+      "approvalGrantFolder": "Tout le contenu du dossier",
+      "approvalGrantRule": "Toute action correspondant à la règle",
+      "approvalGrantTool": "Toute utilisation de l’outil",
+      "approvalLinesNotShown": "{count, plural, one {# ligne n’est pas affichée.} many {# lignes ne sont pas affichées.} other {# lignes ne sont pas affichées.}}",
+      "approvalMorePaths": "{count, plural, one {et # autre fichier} many {et # autres fichiers} other {et # autres fichiers}}",
+      "approvalPaths": "Fichiers et dossiers",
+      "approvalScopeUnknown": "On ne sait pas quels fichiers sont concernés ni ce que cela autorise d’autre.",
       "browserClick": "Cliquer sur « {target} » sur {url}",
       "browserPressKey": "Appuyer sur la touche {key} dans « {target} » sur {url}",
       "browserSelect": "Sélectionner « {option} » dans « {target} » sur {url}",
@@ -190,6 +208,8 @@
       "limitResumeScheduled": "Reprendra automatiquement à partir du {time}.",
       "notices": {
         "agentNotice": "L’agent de code de votre ordinateur a signalé un problème et a poursuivi. Si la réponse vous semble anormale, vérifiez l’agent sur cet ordinateur ou renvoyez votre message.",
+        "approvalChanged": "L’agent de code de votre ordinateur a modifié une action après vous avoir demandé votre accord : celui-ci n’a donc pas été utilisé et l’action a été refusée. Redemandez-la si vous la souhaitez toujours.",
+        "approvalNotShown": "L’agent de code de votre ordinateur a demandé une action qui ne pouvait pas être affichée en entier : elle a donc été refusée. Demandez le travail par étapes plus petites.",
         "browserUnavailable": "Le navigateur n’a pas pu être lancé pour ce message : l’agent a donc travaillé sans lui.",
         "configWarning": "L’agent de code de votre ordinateur a signalé un problème dans ses propres réglages et a poursuivi. Si quelque chose vous semble anormal, vérifiez ses réglages sur cet ordinateur.",
         "recovered": "Le modèle a de nouveau répondu après une nouvelle tentative de l’agent de code de votre ordinateur.",
@@ -997,6 +1017,59 @@
   },
   "network": {
     "offline": "Hors ligne · synchronisation dès le retour en ligne"
+  },
+  "notifications": {
+    "preferences": {
+      "channel": {
+        "email": "E-mail",
+        "inApp": "Dans l’app",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Quand votre organisation publie une annonce.",
+          "title": "Annonces"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Quand un workflow attend votre approbation.",
+          "title": "Approbations"
+        },
+        "flowRunCompleted": {
+          "description": "Quand un workflow que vous avez lancé se termine.",
+          "title": "Workflows terminés"
+        },
+        "flowRunFailed": {
+          "description": "Quand un workflow que vous avez lancé échoue.",
+          "title": "Workflows échoués"
+        },
+        "localRunLimitReset": {
+          "description": "Quand l’agent de programmation de votre ordinateur peut reprendre une conversation que vous avez suivie.",
+          "title": "L’agent peut reprendre"
+        },
+        "mention": {
+          "description": "Quand quelqu’un vous mentionne dans un commentaire.",
+          "title": "Mentions"
+        },
+        "reportExportFailed": {
+          "description": "Quand un export de rapport que vous avez lancé échoue.",
+          "title": "Exports de rapports échoués"
+        },
+        "reportExportSucceeded": {
+          "description": "Quand un export de rapport que vous avez lancé est prêt.",
+          "title": "Exports de rapports prêts"
+        },
+        "taskAssigned": {
+          "description": "Quand quelqu’un vous attribue une tâche.",
+          "title": "Tâches attribuées"
+        }
+      },
+      "loadFailed": "Vos réglages de notifications n’ont pas pu être chargés.",
+      "pushNotAllowed": "Le push n’est pas activé pour stella sur ce téléphone. Autorisez les notifications dans Réglages, puis revenez ici.",
+      "pushUnsupported": "Cette version de l’app ne peut pas recevoir de notifications push.",
+      "saveFailed": "Ce réglage n’a pas pu être enregistré. Réessayez.",
+      "saveUnconfirmed": "Votre serveur n’a pas répondu : ce réglage n’est peut-être pas enregistré. Rechargez pour voir ce qui a été enregistré."
+    },
+    "title": "Vos notifications"
   },
   "palette": {
     "noResults": "Aucun résultat pour « {query} »",
