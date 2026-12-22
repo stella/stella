@@ -519,6 +519,7 @@
     "characterCount": "{count, plural, one {{count} caractere} other {{count} caracteres}}",
     "clear": "Limpar histórico",
     "clearConfirmation": "Limpar todo o histórico da área de transferência? Isso não pode ser desfeito.",
+    "clipDeleted": "Item excluído",
     "clipName": "Nome",
     "clipText": "Texto do recorte",
     "clips": "Recortes",

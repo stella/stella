@@ -519,6 +519,7 @@
     "characterCount": "{count, plural, one {1 znak} few {{count} znaky} other {{count} znaků}}",
     "clear": "Vymazat historii",
     "clearConfirmation": "Vymazat celou historii schránky? Tuto akci nelze vrátit zpět.",
+    "clipDeleted": "Položka smazána",
     "clipName": "Název",
     "clipText": "Text klipu",
     "clips": "Klipy",

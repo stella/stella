@@ -519,6 +519,7 @@
     "characterCount": "{count, plural, one {1 karakter} other {{count} karakter}}",
     "clear": "Előzmények törlése",
     "clearConfirmation": "Törli a vágólap teljes előzményét? Ez nem vonható vissza.",
+    "clipDeleted": "Elem törölve",
     "clipName": "Név",
     "clipText": "Elem szövege",
     "clips": "Vágólapelemek",

@@ -480,6 +480,7 @@
   "clipboard.characterCount": "{count, plural, one {1 character} other {{count} characters}}",
   "clipboard.clear": "Clear history",
   "clipboard.clearConfirmation": "Clear all clipboard history? This cannot be undone.",
+  "clipboard.clipDeleted": "Clip deleted",
   "clipboard.clipName": "Name",
   "clipboard.clipText": "Clip text",
   "clipboard.clips": "Clips",

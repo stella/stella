@@ -519,6 +519,7 @@
     "characterCount": "{count, plural, zero {{count} rakstzīmju} one {{count} rakstzīme} other {{count} rakstzīmes}}",
     "clear": "Notīrīt vēsturi",
     "clearConfirmation": "Notīrīt visu starpliktuves vēsturi? Šo darbību nevar atsaukt.",
+    "clipDeleted": "Vienums dzēsts",
     "clipName": "Nosaukums",
     "clipText": "Izgriezuma teksts",
     "clips": "Izgriezumi",

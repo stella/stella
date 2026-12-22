@@ -519,6 +519,7 @@
     "characterCount": "{count, plural, one {{count} caractère} other {{count} caractères}}",
     "clear": "Effacer l’historique",
     "clearConfirmation": "Effacer tout l’historique du presse-papiers ? Cette action est irréversible.",
+    "clipDeleted": "Élément supprimé",
     "clipName": "Nom",
     "clipText": "Texte de l’extrait",
     "clips": "Extraits",

@@ -519,6 +519,7 @@
     "characterCount": "{count, plural, one {1 Zeichen} other {{count} Zeichen}}",
     "clear": "Verlauf löschen",
     "clearConfirmation": "Den gesamten Zwischenablageverlauf löschen? Dies kann nicht rückgängig gemacht werden.",
+    "clipDeleted": "Eintrag gelöscht",
     "clipName": "Name",
     "clipText": "Clip-Text",
     "clips": "Clips",

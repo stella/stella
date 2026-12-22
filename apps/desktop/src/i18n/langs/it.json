@@ -519,6 +519,7 @@
     "characterCount": "{count, plural, one {1 carattere} other {{count} caratteri}}",
     "clear": "Cancella la cronologia",
     "clearConfirmation": "Cancellare tutta la cronologia degli appunti? L’operazione non può essere annullata.",
+    "clipDeleted": "Elemento eliminato",
     "clipName": "Nome",
     "clipText": "Testo dell’elemento",
     "clips": "Elementi",

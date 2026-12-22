@@ -146,6 +146,7 @@ macro_rules! with_stella_commands {
       clipboard_settings::clipboard_set_retention => "clipboard_set_retention",
       clipboard_settings::clipboard_set_screen_capture => "clipboard_set_screen_capture",
       clipboard_commands::clipboard_delete_item => "clipboard_delete_item",
+      clipboard_commands::clipboard_restore_deleted_item => "clipboard_restore_deleted_item",
       clipboard_commands::clipboard_duplicate_item => "clipboard_duplicate_item",
       clipboard_commands::clipboard_clear_history => "clipboard_clear_history",
       clipboard_settings::clipboard_create_group => "clipboard_create_group",

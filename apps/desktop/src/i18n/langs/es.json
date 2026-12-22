@@ -519,6 +519,7 @@
     "characterCount": "{count, plural, one {1 carácter} other {{count} caracteres}}",
     "clear": "Borrar historial",
     "clearConfirmation": "¿Borrar todo el historial del portapapeles? Esta acción no se puede deshacer.",
+    "clipDeleted": "Elemento eliminado",
     "clipName": "Nombre",
     "clipText": "Texto del clip",
     "clips": "Clips",

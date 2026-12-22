@@ -203,6 +203,19 @@ fn begin_window_session(app: &AppHandle) {
 
 fn end_window_session(app: &AppHandle, reason: HideReason) {
   change_window_session(app, |presence| presence.hide(reason));
+  // Off the main thread: a clipboard command may hold the lock while it
+  // waits for it.
+  let Some(clips) = app.try_state::<ClipboardAppState>() else {
+    return;
+  };
+  let clips = clips.inner().clone();
+  let ended = Instant::now();
+  tauri::async_runtime::spawn_blocking(move || match clips.lock() {
+    Ok(mut clips) => clips.forget_deleted_item(ended),
+    Err(error) => {
+      tracing::warn!(error = %error, "a deleted clip was not forgotten");
+    }
+  });
 }
 
 fn capture_window_timing(

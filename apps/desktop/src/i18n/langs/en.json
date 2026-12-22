@@ -519,6 +519,7 @@
     "characterCount": "{count, plural, one {1 character} other {{count} characters}}",
     "clear": "Clear history",
     "clearConfirmation": "Clear all clipboard history? This cannot be undone.",
+    "clipDeleted": "Clip deleted",
     "clipName": "Name",
     "clipText": "Clip text",
     "clips": "Clips",

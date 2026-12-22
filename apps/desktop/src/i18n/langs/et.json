@@ -519,6 +519,7 @@
     "characterCount": "{count, plural, one {1 märk} other {{count} märki}}",
     "clear": "Tühjenda ajalugu",
     "clearConfirmation": "Kas tühjendada kogu lõikelaua ajalugu? Seda ei saa tagasi võtta.",
+    "clipDeleted": "Kirje kustutatud",
     "clipName": "Nimi",
     "clipText": "Lõike tekst",
     "clips": "Lõiked",

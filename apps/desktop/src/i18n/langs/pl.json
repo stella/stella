@@ -519,6 +519,7 @@
     "characterCount": "{count, plural, one {1 znak} few {{count} znaki} many {{count} znaków} other {{count} znaków}}",
     "clear": "Wyczyść historię",
     "clearConfirmation": "Wyczyścić całą historię schowka? Tej operacji nie można cofnąć.",
+    "clipDeleted": "Element usunięty",
     "clipName": "Nazwa",
     "clipText": "Tekst wycinka",
     "clips": "Wycinki",

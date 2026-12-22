@@ -667,6 +667,19 @@ const ClipboardKindIcon = ({ item }: { item: ClipboardItem }) => {
   return <FileTextIcon aria-hidden="true" className={className} />;
 };
 
+const DELETE_ITEM_COMMAND = "clipboard_delete_item";
+const RESTORE_DELETED_ITEM_COMMAND = "clipboard_restore_deleted_item";
+const CLEAR_HISTORY_COMMAND = "clipboard_clear_history";
+/** After these the clip deleted last cannot be put back (again). */
+/** The native answer to a deletion says whether the clip can come back. */
+const isUndoableDeletion = (value: object) =>
+  "undo" in value && value.undo === "available";
+
+const ENDS_UNDO_COMMANDS = new Set([
+  CLEAR_HISTORY_COMMAND,
+  RESTORE_DELETED_ITEM_COMMAND,
+]);
+
 const CLIPBOARD_SKELETON_CARDS = ["first", "second", "third", "fourth"];
 
 /** Placeholder cards in the rail's own layout while history loads. */
@@ -1187,7 +1200,7 @@ const ClipboardDialog = ({
           destructive
           onClose={close}
           onSubmit={() => {
-            onCommand("clipboard_clear_history", {}, close);
+            onCommand(CLEAR_HISTORY_COMMAND, {}, close);
           }}
           submitLabel={t("clear")}
           title={t("clear")}
@@ -1797,6 +1810,7 @@ const ClipboardApp = () => {
   const t = useTranslations("clipboard");
   const locale = useLocale();
   const tTranscribe = useTranslations("transcribe");
+  const tAction = useTranslations("shortcut.action");
   const dictationAvailability = useDictationAvailability(
     DESKTOP_TELEMETRY_WINDOWS.clipboard,
   );
@@ -1852,6 +1866,9 @@ const ClipboardApp = () => {
   const [searchSource, setSearchSource] =
     useState<ClipboardSearchScope>("clips");
   const [registryQueryHeld, setRegistryQueryHeld] = useState(false);
+  // The clip deleted last can be put back until the window closes.
+  const [deletion, setDeletion] = useState<"none" | "undoable">("none");
+  const deletionShown = deletion === "undoable" && searchSource === "clips";
   const [searchComposing, setSearchComposing] = useState(false);
   const [cursor, setCursor] = useState<ClipboardCursor>({ id: null, index: 0 });
   const setSelectedIndex = (index: number) => setCursor({ id: null, index });
@@ -2213,6 +2230,7 @@ const ClipboardApp = () => {
 
   const startSession = () => {
     dispatchClipboard({ type: "sessionStarted" });
+    setDeletion("none");
     setAgeReferenceTime(Temporal.Now.instant().epochMilliseconds);
     // The pointer may have moved while the window was hidden; the next
     // pointer move only seeds the position.
@@ -2319,6 +2337,12 @@ const ClipboardApp = () => {
             holdCursor();
             dispatchClipboard({ type: "snapshotReceived", snapshot: value });
             snapshotAppliedRef.current = true;
+            if (command === DELETE_ITEM_COMMAND) {
+              setDeletion(isUndoableDeletion(value) ? "undoable" : "none");
+            }
+            if (ENDS_UNDO_COMMANDS.has(command)) {
+              setDeletion("none");
+            }
             onSuccess?.();
             return undefined;
           }
@@ -2348,6 +2372,14 @@ const ClipboardApp = () => {
     },
     [holdCursor, t],
   );
+
+  const deleteItem = (id: string) => {
+    applySnapshotCommand(DELETE_ITEM_COMMAND, { id });
+  };
+
+  const undoDeletion = () => {
+    applySnapshotCommand(RESTORE_DELETED_ITEM_COMMAND);
+  };
 
   /** Applies the settings a settings command answers with; the change event
    *  it sends brings the clips it touched. */
@@ -2969,6 +3001,18 @@ const ClipboardApp = () => {
       metaKey: event.metaKey,
     };
     const primaryModifier = hasClipboardPrimaryModifier(modifiers);
+    if (
+      deletionShown &&
+      primaryModifier &&
+      !event.shiftKey &&
+      event.key.toLocaleLowerCase() === "z" &&
+      // A field with text keeps its own undo.
+      !(event.target instanceof HTMLInputElement && event.target.value !== "")
+    ) {
+      event.preventDefault();
+      undoDeletion();
+      return;
+    }
     if (primaryModifier && event.key.toLocaleLowerCase() === "k") {
       event.preventDefault();
       searchInputRef.current?.focus();
@@ -3093,7 +3137,7 @@ const ClipboardApp = () => {
       const item = resolveActionItem();
       if (item) {
         event.preventDefault();
-        applySnapshotCommand("clipboard_delete_item", { id: item.id });
+        deleteItem(item.id);
       }
     }
   });
@@ -3253,9 +3297,7 @@ const ClipboardApp = () => {
               type: "createGroup",
             })
           }
-          onDelete={(id) =>
-            applySnapshotCommand("clipboard_delete_item", { id })
-          }
+          onDelete={deleteItem}
           onDuplicate={(id) =>
             applySnapshotCommand("clipboard_duplicate_item", { id })
           }
@@ -3717,6 +3759,29 @@ const ClipboardApp = () => {
                     </Button>
                   </div>
                 )}
+                <span className="sr-only" role="status">
+                  {deletionShown ? t("clipDeleted") : null}
+                </span>
+                {deletionShown ? (
+                  <div
+                    className="bg-foreground/6 flex shrink-0 items-center gap-0.5 rounded-full ps-3"
+                    data-clipboard-deletion-bar=""
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="text-xs font-medium whitespace-nowrap"
+                    >
+                      {t("clipDeleted")}
+                    </span>
+                    <Button
+                      className="h-11 rounded-full px-3 text-xs"
+                      onClick={undoDeletion}
+                      variant="ghost"
+                    >
+                      {tAction("undo")}
+                    </Button>
+                  </div>
+                ) : null}
                 {controls}
                 {registryFeedback}
                 <nav

@@ -519,6 +519,7 @@
     "characterCount": "{count, plural, zero {لا أحرف} one {حرف واحد} two {حرفان} few {{count} أحرف} many {{count} حرفًا} other {{count} حرف}}",
     "clear": "مسح السجل",
     "clearConfirmation": "هل تريد مسح كل سجل الحافظة؟ لا يمكن التراجع عن هذا الإجراء.",
+    "clipDeleted": "تم حذف العنصر",
     "clipName": "الاسم",
     "clipText": "نص المقتطف",
     "clips": "المقتطفات",
