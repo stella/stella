@@ -247,6 +247,14 @@
       "date": "2026-12-21"
     }
   ],
+  "apps/web/src/features/knowledge/playbook-editor/playbook-editor-lifecycle.dom.test.tsx::real editor lifecycle preserves user intent and rejects stale writes across generated commands": [
+    {
+      "seed": -1143057836,
+      "path": "86",
+      "note": "Revert during playbook save settlement",
+      "date": "2026-12-22"
+    }
+  ],
   "packages/agent-engine/src/harness/codex/turn.test.ts::an item of any kind and shape on a subagent's thread is a step of the subagent or an unsupported one, and the turn completes": [
     {
       "seed": 943168198,
@@ -399,6 +407,35 @@
       "seed": 386640019,
       "note": "Preparation work for initials without postings",
       "date": "2026-12-21"
+    }
+  ],
+  "packages/transcript/src/citations.test.ts::a sentence of counted units never changes": [
+    {
+      "seed": 1993409546,
+      "path": "17:3:2:4:2:4:3:3:3:3:2:2:2:2:2",
+      "note": "Counted quantities next to citation terms",
+      "date": "2026-12-22"
+    },
+    {
+      "seed": 1039674928,
+      "path": "113:2:0:0:3:2:3:1:1:1:2:2:2:2:2:2:2",
+      "note": "Counted quantities next to citation terms",
+      "date": "2026-12-22"
+    },
+    {
+      "seed": 1776573998,
+      "note": "Counted quantities next to citation terms",
+      "date": "2026-12-22"
+    },
+    {
+      "seed": 2017209798,
+      "note": "Counted quantities next to citation terms",
+      "date": "2026-12-22"
+    },
+    {
+      "seed": 869371178,
+      "note": "Counted quantities next to citation terms",
+      "date": "2026-12-22"
     }
   ],
   "packages/ui/src/calendar/day-calendar.logic.test.ts::day calendar snapping is idempotent and stays inside the day": [
