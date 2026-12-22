@@ -138,12 +138,6 @@
     "baselineId": "apps/api/src/handlers/case-law/research/columns-reorder.ts"
   },
   {
-    "key": "PUT /v1/lists/:workspaceId/item-fact-details",
-    "count": 1,
-    "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
-    "baselineId": "apps/api/src/handlers/lists/items/fact-details/update.ts"
-  },
-  {
     "key": "PUT /v1/organization-settings/anonymization-blacklist",
     "count": 1,
     "reason": "Existing replacement awaits required schema precondition and caller enrollment.",
