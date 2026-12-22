@@ -10,11 +10,14 @@ import type { FileTreeNode } from "@/components/file-tree/file-tree";
 export type SkillPathMove = { oldPath: string; newPath: string };
 
 export const fileTreeFolderIds = (nodes: readonly FileTreeNode[]): string[] =>
-  nodes.flatMap((node) =>
-    node.kind === "folder"
-      ? [node.id, ...fileTreeFolderIds(node.children ?? [])]
-      : [],
-  );
+  nodes.flatMap((node) => {
+    if (node.kind === "file") {
+      return [];
+    }
+    return node.children === undefined
+      ? [node.id]
+      : [node.id, ...fileTreeFolderIds(node.children)];
+  });
 
 type TreePath = { path: string; node: FileTreeNode };
 

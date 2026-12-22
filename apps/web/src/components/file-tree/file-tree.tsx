@@ -137,7 +137,9 @@ export const visibleFileTreeIds = (
   expandedIds: ReadonlySet<string>,
 ) => flatten(nodes, expandedIds).map(({ node }) => node.id);
 
-type Interaction = ReturnType<typeof useFileTreeSelection> & {
+type SelectInteraction = ReturnType<typeof useFileTreeSelection> & {
+  /** Rows can be selected, and an editable tree moves, renames and deletes. */
+  type: "select";
   editable: boolean;
   dragType: string;
   onMove: (ids: string[], folderId: string | null) => void;
@@ -146,10 +148,17 @@ type Interaction = ReturnType<typeof useFileTreeSelection> & {
   onRename?: (id: string) => void;
 };
 
+type Interaction =
+  | {
+      /** A click opens a file or turns a folder; the host owns the rest. */
+      type: "open";
+    }
+  | SelectInteraction;
+
 const handleRowKey = (
   event: KeyboardEvent,
   id: string,
-  interaction: Interaction,
+  interaction: SelectInteraction,
 ) => {
   if (event.defaultPrevented || event.altKey || event.nativeEvent.isComposing) {
     return;
@@ -213,17 +222,19 @@ const indexTree = (nodes: FileTreeNode[]) => {
   return { parentById, getAncestorIds, itemFor, selectedItems };
 };
 
-type FileTreeRowProps = {
+const ROW_CLASS = "group/row relative flex items-center";
+
+type SelectRowProps = {
   node: FileTreeNode;
   index: ReturnType<typeof indexTree>;
-  interaction: Interaction;
+  interaction: SelectInteraction;
   expanded: boolean;
   editing: boolean;
   onToggle: (id: string) => void;
   children: ReactNode;
 };
 
-const FileTreeRow = ({
+const SelectRow = ({
   node,
   index,
   interaction,
@@ -231,7 +242,7 @@ const FileTreeRow = ({
   editing,
   onToggle,
   children,
-}: FileTreeRowProps) => {
+}: SelectRowProps) => {
   const rowRef = useRef<HTMLDivElement>(null);
   const enabled = interaction.editable && !editing;
   const active = useFileTreeDrag({
@@ -260,7 +271,7 @@ const FileTreeRow = ({
     <div
       ref={rowRef}
       className={cn(
-        "group/row relative flex items-center",
+        ROW_CLASS,
         active && "bg-accent ring-primary rounded-sm ring-2 ring-inset",
       )}
       style={{ height: `${FILE_TREE_ROW_HEIGHT_PX}px` }}
@@ -325,10 +336,13 @@ export const FileTree = ({
   className,
 }: FileTreeProps) => {
   const rows = flatten(nodes, expandedIds);
-  const index = indexTree(nodes);
+  const select =
+    interaction.type === "select"
+      ? { interaction, index: indexTree(nodes) }
+      : null;
   return (
     <div className={cn("flex flex-col", className)}>
-      {interaction.editable && (
+      {interaction.type === "select" && interaction.editable && (
         <FileTreeRootDrop
           dragType={interaction.dragType}
           onMove={interaction.onMove}
@@ -338,9 +352,17 @@ export const FileTree = ({
         const isFolder = node.kind === "folder";
         const expanded = isFolder && expandedIds.has(node.id);
         const renameField = renderRenameField?.(node) ?? null;
-        const selected = interaction.selectedIds.size
-          ? interaction.selectedIds.has(node.id)
-          : selectedId === node.id;
+        const selected =
+          interaction.type === "select" && interaction.selectedIds.size > 0
+            ? interaction.selectedIds.has(node.id)
+            : selectedId === node.id;
+        const press = () => {
+          if (isFolder) {
+            onToggle(node.id);
+          } else {
+            onSelect(node);
+          }
+        };
         const rowSurface = cn(
           "hover:bg-muted flex h-full min-w-0 flex-1 items-center rounded-sm px-2 text-start text-sm",
           selected && "bg-accent",
@@ -356,59 +378,60 @@ export const FileTree = ({
             {content}
           </FileTreeNameCell>
         );
-        const row = (
-          <FileTreeRow
-            key={node.id}
-            node={node}
-            index={index}
-            interaction={interaction}
-            expanded={expanded}
-            editing={renameField !== null}
-            onToggle={onToggle}
-          >
+        const label = (
+          <span className={rowSurface}>
+            {nameCell(
+              renderName ? (
+                renderName(node)
+              ) : (
+                <TruncatedText render={<BidiText as="span" />}>
+                  {node.name}
+                </TruncatedText>
+              ),
+            )}
+          </span>
+        );
+        const button =
+          interaction.type === "open" ? (
+            <Button
+              aria-expanded={isFolder ? expanded : undefined}
+              className="flex h-full min-w-0 flex-1"
+              focusRing="inside"
+              onClick={press}
+              variant="plain"
+            >
+              {label}
+            </Button>
+          ) : (
+            <Button
+              aria-expanded={isFolder ? expanded : undefined}
+              className="flex h-full min-w-0 flex-1"
+              focusRing="inside"
+              aria-pressed={selected}
+              onKeyDown={(event) => {
+                handleRowKey(event, node.id, interaction);
+              }}
+              onClick={(event) => {
+                const meta = event.metaKey || event.ctrlKey;
+                const shift = event.shiftKey;
+                if (meta || shift || !isFolder) {
+                  interaction.onSelect(node.id, { meta, shift });
+                } else {
+                  interaction.clearSelection();
+                }
+                if (!meta && !shift) {
+                  press();
+                }
+              }}
+              variant="plain"
+            >
+              {label}
+            </Button>
+          );
+        const content = (
+          <>
             {renameField === null ? (
-              <Button
-                aria-expanded={isFolder ? expanded : undefined}
-                className="flex h-full min-w-0 flex-1"
-                focusRing="inside"
-                aria-pressed={selected}
-                onKeyDown={(event) => {
-                  handleRowKey(event, node.id, interaction);
-                }}
-                onClick={(event) => {
-                  const meta = event.metaKey || event.ctrlKey;
-                  if (meta || event.shiftKey) {
-                    interaction.onSelect(node.id, {
-                      meta,
-                      shift: event.shiftKey,
-                    });
-                    return;
-                  }
-                  if (isFolder) {
-                    interaction.clearSelection();
-                    onToggle(node.id);
-                  } else {
-                    interaction.onSelect(node.id, {
-                      meta: false,
-                      shift: false,
-                    });
-                    onSelect(node);
-                  }
-                }}
-                variant="plain"
-              >
-                <span className={rowSurface}>
-                  {nameCell(
-                    renderName ? (
-                      renderName(node)
-                    ) : (
-                      <TruncatedText render={<BidiText as="span" />}>
-                        {node.name}
-                      </TruncatedText>
-                    ),
-                  )}
-                </span>
-              </Button>
+              button
             ) : (
               // Renaming: the field takes the row's place, beside no button.
               <span className={rowSurface}>{nameCell(renameField)}</span>
@@ -418,8 +441,29 @@ export const FileTree = ({
                 {renderActions(node)}
               </span>
             )}
-          </FileTreeRow>
+          </>
         );
+        const row =
+          select !== null ? (
+            <SelectRow
+              key={node.id}
+              node={node}
+              {...select}
+              expanded={expanded}
+              editing={renameField !== null}
+              onToggle={onToggle}
+            >
+              {content}
+            </SelectRow>
+          ) : (
+            <div
+              className={ROW_CLASS}
+              key={node.id}
+              style={{ height: `${FILE_TREE_ROW_HEIGHT_PX}px` }}
+            >
+              {content}
+            </div>
+          );
         return renderRow ? renderRow(node, row) : row;
       })}
     </div>

@@ -1841,6 +1841,7 @@ export function SkillFileTree({
       <FileTree
         interaction={{
           ...selection,
+          type: "select",
           dragType: `skill-resource:${operations.skillId}`,
           editable,
           onMove: (ids, folder) => submit(ids, { folder }),
