@@ -398,6 +398,50 @@ test("each migrated mutation still invalidates every prior cache target", async 
   }
 });
 
+test.each([
+  { answer: "confirmed", readAgain: false },
+  { answer: "lost", readAgain: true },
+])(
+  "a reader a write keeps current is read again: $readAgain, with its answer $answer",
+  async ({ answer, readAgain }) => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(sessionOptions.queryKey, CONTRACT_SESSION);
+    const { queryKey, meta } = resourceQueryOptions(
+      queryOptions({ queryKey: ["kept-current"], queryFn: async () => null }),
+      {
+        resources: [RESOURCE_TYPE.CLAUSE],
+        scope: { type: "organization", organizationId: ORGANIZATION_ID },
+        keptCurrentBy: ["deleteClause"],
+      },
+    );
+    queryClient.getQueryCache().build(queryClient, { queryKey, meta });
+    const remove = resourceMutation({
+      mutation: "deleteClause",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async () => {
+        if (answer === "lost") {
+          throw new APIError({
+            status: 0,
+            transportKind: "network",
+            message: "Answer lost",
+          });
+        }
+        return await Promise.resolve(null);
+      },
+    });
+    try {
+      const outcome = await Promise.allSettled([remove()]);
+      expect(outcome[0].status).toBe(readAgain ? "rejected" : "fulfilled");
+      expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(
+        readAgain,
+      );
+    } finally {
+      queryClient.clear();
+    }
+  },
+);
+
 test("organization mutations invalidate organization readers without touching workspace readers", async () => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
