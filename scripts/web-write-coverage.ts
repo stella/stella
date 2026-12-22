@@ -464,6 +464,17 @@ class WebWriteScan {
         }
       }
     }
+    for (const [id, sites] of this.opaqueImports) {
+      if (AUTH_FACTORY.test(`${id}\0*`)) {
+        for (const site of sites) {
+          this.escape(
+            site,
+            trail,
+            "the client factory's module is imported or re-exported whole",
+          );
+        }
+      }
+    }
     if (this.servedAuth.size > 0 && clients === 0) {
       panic("The write scan finds no auth client");
     }

@@ -802,6 +802,13 @@ describe("auth client writes", () => {
         register(createAuthClient);`,
       expected: ["ANY /*: the client factory is used without calling it"],
     },
+    "a client factory imported whole at run time is open": {
+      page: `const auth = await import("better-auth/react");
+        await auth.createAuthClient().updateUser({});`,
+      expected: [
+        "ANY /*: the client factory's module is imported or re-exported whole",
+      ],
+    },
   };
   for (const [name, { page, expected }] of Object.entries(cases)) {
     test(name, () => {

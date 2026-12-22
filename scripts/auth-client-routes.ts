@@ -53,10 +53,10 @@ type AuthRouteEffect = {
   reason: string;
 };
 
-const REPLACES_SESSION = {
+const LEAVES_PAGE = {
   declares: "no-resource-updates",
   reason:
-    "it replaces the whole session, and the session cache guard starts the cache over for another member",
+    "it sends the browser to the provider, and the app then loads as a new document",
 } as const satisfies AuthRouteEffect;
 const SENDS_MAIL = {
   declares: "no-resource-updates",
@@ -71,7 +71,7 @@ const SENDS_MAIL = {
 export const AUTH_ROUTE_EFFECTS: Readonly<Record<string, AuthRouteEffect>> = {
   "/get-session": {
     declares: "read",
-    reason: "it may extend the session's expiry, which no query reads",
+    reason: "it may extend the session's expiry, which no page shows",
   },
   "/email-otp/sign-in-delivery": {
     declares: "read",
@@ -83,10 +83,10 @@ export const AUTH_ROUTE_EFFECTS: Readonly<Record<string, AuthRouteEffect>> = {
   },
   "/email-otp/send-verification-otp": SENDS_MAIL,
   "/sign-in-methods/send-otp": SENDS_MAIL,
-  "/sign-in/email": REPLACES_SESSION,
-  "/sign-in/email-otp": REPLACES_SESSION,
-  "/sign-in/social": REPLACES_SESSION,
-  "/sign-in/sso": REPLACES_SESSION,
-  "/sign-out": REPLACES_SESSION,
-  "/mcp-handoff/redeem": REPLACES_SESSION,
+  "/sign-in/social": LEAVES_PAGE,
+  "/sign-in/sso": LEAVES_PAGE,
+  "/sign-out": {
+    declares: "no-resource-updates",
+    reason: "it ends the session, and no member data is shown without one",
+  },
 };
