@@ -109,6 +109,7 @@ import {
   type LibraryInspectorWork,
   LibraryWorkInspector,
 } from "@/features/library/components/library-work-inspector";
+import { importFailureMessage } from "@/features/library/import-failure";
 import {
   collectionColorTokens,
   LibraryCollectionFolderIcon,
@@ -391,7 +392,7 @@ const UploadEditionDialog = ({
       stellaToast.success(uploadedLabel);
     },
     onError: (error) => {
-      notifyUserError(error, t("common.unexpectedError"));
+      notifyUserError(error, t(importFailureMessage(error)));
     },
   });
 

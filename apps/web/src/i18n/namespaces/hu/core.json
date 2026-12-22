@@ -189,6 +189,7 @@
       "droppedOn": "{count, plural, one {A(z) {itemName} a(z) {destinationName} elemre lett ejtve.} other {A(z) {itemName} a(z) {destinationName} elemre lett ejtve.}}",
       "movedNear": "{count, plural, one {A(z) {itemName} a(z) {destinationName} mellé került.} other {A(z) {itemName} a(z) {destinationName} mellé került.}}",
       "movedTo": "{count, plural, one {A(z) {itemName} a(z) {destinationName} helyre került.} other {A(z) {itemName} a(z) {destinationName} helyre került.}}",
+      "movedToPosition": "{itemName}: {position}. hely, összesen {total}",
       "movingNear": "{count, plural, one {A(z) {itemName} áthelyezése a(z) {destinationName} mellé.} other {A(z) {itemName} áthelyezése a(z) {destinationName} mellé.}}",
       "movingTo": "{count, plural, one {A(z) {itemName} áthelyezése a(z) {destinationName} helyre.} other {A(z) {itemName} áthelyezése a(z) {destinationName} helyre.}}",
       "pickedUp": "{count, plural, one {A(z) {itemName} felvéve.} other {A(z) {itemName} felvéve.}}",

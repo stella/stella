@@ -189,6 +189,7 @@
       "droppedOn": "{count, plural, one {{itemName} wurde auf {destinationName} abgelegt.} other {{itemName} wurden auf {destinationName} abgelegt.}}",
       "movedNear": "{count, plural, one {{itemName} wurde neben {destinationName} verschoben.} other {{itemName} wurden neben {destinationName} verschoben.}}",
       "movedTo": "{count, plural, one {{itemName} wurde nach {destinationName} verschoben.} other {{itemName} wurden nach {destinationName} verschoben.}}",
+      "movedToPosition": "{itemName}: Position {position} von {total}",
       "movingNear": "{count, plural, one {{itemName} wird neben {destinationName} verschoben.} other {{itemName} werden neben {destinationName} verschoben.}}",
       "movingTo": "{count, plural, one {{itemName} wird nach {destinationName} verschoben.} other {{itemName} werden nach {destinationName} verschoben.}}",
       "pickedUp": "{count, plural, one {{itemName} wurde aufgenommen.} other {{itemName} wurden aufgenommen.}}",

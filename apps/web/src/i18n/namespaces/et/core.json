@@ -189,6 +189,7 @@
       "droppedOn": "{count, plural, one {Üksus {itemName} asetati sihtkohale {destinationName}.} other {{itemName} asetati sihtkohale {destinationName}.}}",
       "movedNear": "{count, plural, one {Üksus {itemName} teisaldati üksuse {destinationName} kõrvale.} other {{itemName} teisaldati üksuse {destinationName} kõrvale.}}",
       "movedTo": "{count, plural, one {Üksus {itemName} teisaldati sihtkohta {destinationName}.} other {{itemName} teisaldati sihtkohta {destinationName}.}}",
+      "movedToPosition": "{itemName}: koht {position}/{total}",
       "movingNear": "{count, plural, one {Üksust {itemName} teisaldatakse üksuse {destinationName} kõrvale.} other {{itemName} teisaldatakse üksuse {destinationName} kõrvale.}}",
       "movingTo": "{count, plural, one {Üksust {itemName} teisaldatakse sihtkohta {destinationName}.} other {{itemName} teisaldatakse sihtkohta {destinationName}.}}",
       "pickedUp": "{count, plural, one {Üksus {itemName} võeti üles.} other {{itemName} võeti üles.}}",

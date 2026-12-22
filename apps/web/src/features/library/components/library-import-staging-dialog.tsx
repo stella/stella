@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -20,15 +20,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import {
-  AlertTriangleIcon,
-  ArrowDownIcon,
-  ArrowUpIcon,
-  FileTextIcon,
-  LibraryIcon,
-  SparklesIcon,
-  XIcon,
-} from "@stll/ui/icons";
+import { AlertTriangleIcon, LibraryIcon, SparklesIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { ScrollArea } from "@stll/ui/scroll-area";
@@ -44,13 +36,12 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { authorsOfLines } from "@/features/library/book-authors";
-import {
-  filenameAddsToLabel,
-  isMarkdownBook,
-} from "@/features/library/book-files";
+import { isMarkdownBook } from "@/features/library/book-files";
 import { BookAuthorsField } from "@/features/library/components/book-authors-field";
 import { ConvertSourceRow } from "@/features/library/components/convert-source-row";
+import { StagingPartsSection } from "@/features/library/components/staging-parts-section";
 import { StatedLinksReport } from "@/features/library/components/stated-links-report";
+import { importFailureMessage } from "@/features/library/import-failure";
 import {
   libraryEditionNames,
   type NamedEditionSummary,
@@ -71,7 +62,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";
@@ -176,174 +167,6 @@ const StagingSkippedFiles = ({ names }: { names: readonly string[] }) => {
       </ScrollArea>
       <span>{t("internalLibrary.supportedFormatsHint")}</span>
     </div>
-  );
-};
-
-const PartWarnings = ({
-  warnings,
-}: {
-  warnings: StagedPartItem["warnings"];
-}) =>
-  warnings.length > 0 ? (
-    <div className="flex flex-wrap gap-1">
-      {warnings.map(({ kind, message }) => (
-        <Badge key={`${kind}:${message}`}>{message}</Badge>
-      ))}
-    </div>
-  ) : null;
-
-type StagedPartRowProps = {
-  part: StagedPartItem;
-  index: number;
-  isLast: boolean;
-  onMovePart: (index: number, delta: -1 | 1) => void;
-  onRenamePart: (index: number, nextLabel: string) => void;
-  onRemovePart: (index: number) => void;
-};
-
-/**
- * The icon, the name and the actions share the line of the field; the file
- * name and the warnings stand under the field. The columns of the actions are
- * fixed, so a row without one of the arrows keeps its place.
- */
-const StagedPartRow = ({
-  part,
-  index,
-  isLast,
-  onMovePart,
-  onRenamePart,
-  onRemovePart,
-}: StagedPartRowProps) => {
-  const t = useTranslations();
-  const showsFilename = filenameAddsToLabel(part);
-  return (
-    <li className="grid grid-cols-[auto_minmax(0,1fr)_repeat(3,auto)] items-center gap-x-1 px-3 py-2 text-xs">
-      <FileTextIcon className="text-muted-foreground me-1 size-3.5" />
-      <Input
-        aria-label={t("internalLibrary.partTitlePlaceholder")}
-        onChange={(event) => onRenamePart(index, event.target.value)}
-        placeholder={t("internalLibrary.partTitlePlaceholder")}
-        size="sm"
-        value={part.partLabel}
-      />
-      <span className="size-8 sm:size-7">
-        {index > 0 ? (
-          <Button
-            aria-label={t("common.moveUp")}
-            onClick={() => onMovePart(index, -1)}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <ArrowUpIcon />
-          </Button>
-        ) : null}
-      </span>
-      <span className="size-8 sm:size-7">
-        {isLast ? null : (
-          <Button
-            aria-label={t("common.moveDown")}
-            onClick={() => onMovePart(index, 1)}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <ArrowDownIcon />
-          </Button>
-        )}
-      </span>
-      <Button
-        aria-label={t("common.delete")}
-        onClick={() => onRemovePart(index)}
-        size="icon-sm"
-        variant="ghost"
-      >
-        <XIcon />
-      </Button>
-      {showsFilename || part.warnings.length > 0 ? (
-        <div className="col-[2/-1] mt-1 flex min-w-0 flex-col items-start gap-1 px-2.5">
-          {showsFilename ? (
-            <TruncatedText className="text-muted-foreground text-2xs">
-              {part.filename}
-            </TruncatedText>
-          ) : null}
-          <PartWarnings warnings={part.warnings} />
-        </div>
-      ) : null}
-    </li>
-  );
-};
-
-const StagingPartsSection = ({
-  parts,
-  warnings,
-  onMovePart,
-  onRenamePart,
-  onRemovePart,
-}: {
-  parts: readonly StagedPartItem[];
-  warnings: readonly { kind: string; message: string }[];
-  onMovePart: (index: number, delta: -1 | 1) => void;
-  onRenamePart: (index: number, nextLabel: string) => void;
-  onRemovePart: (index: number) => void;
-}) => {
-  const t = useTranslations();
-  const format = useFormatter();
-  const onlyPart = parts.length === 1 ? parts.at(0) : undefined;
-
-  return (
-    <>
-      {warnings.length > 0 ? (
-        <div className="bg-muted/40 flex flex-col gap-1 rounded-md border px-3 py-2 text-xs">
-          {warnings.slice(0, 4).map((warning) => (
-            <div
-              key={`${warning.kind}:${warning.message}`}
-              className="flex items-center gap-1.5"
-            >
-              <AlertTriangleIcon className="text-muted-foreground size-3.5 shrink-0" />
-              <span>{warning.message}</span>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      {onlyPart ? (
-        <div className="flex min-w-0 flex-col gap-1.5 text-xs">
-          <div className="text-muted-foreground flex min-w-0 items-center gap-2">
-            <FileTextIcon className="size-3.5 shrink-0" />
-            <TruncatedText>{onlyPart.filename}</TruncatedText>
-          </div>
-          <PartWarnings warnings={onlyPart.warnings} />
-        </div>
-      ) : (
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium">
-              {t("internalLibrary.partsHeading")} ({format.number(parts.length)}
-              )
-            </span>
-            <span className="text-muted-foreground text-2xs">
-              {t("internalLibrary.partsOrderHint")}
-            </span>
-          </div>
-          <div className="rounded-md border">
-            <ScrollArea className="max-h-56">
-              <ul className="divide-y">
-                {parts.map((part, index) => (
-                  <StagedPartRow
-                    index={index}
-                    isLast={index === parts.length - 1}
-                    key={`${part.logicalPartId}:${part.filename}`}
-                    onMovePart={onMovePart}
-                    onRemovePart={onRemovePart}
-                    onRenamePart={onRenamePart}
-                    part={part}
-                  />
-                ))}
-              </ul>
-            </ScrollArea>
-          </div>
-        </div>
-      )}
-    </>
   );
 };
 
@@ -525,17 +348,20 @@ const StagingDestinationSection = ({
 }) => {
   const t = useTranslations();
   const format = useFormatter();
+  const groupName = useId();
+  const emptyReasonId = useId();
+  const isLibraryEmpty = existingWorks.length === 0;
   const selectedWorkForAppend = existingWorks.find(
     (w) => w.id === targetWorkId,
   );
 
   return (
     <>
-      <div className="flex flex-col gap-2">
-        <span className="text-xs font-medium">
+      <fieldset className="flex min-w-0 flex-col">
+        <legend className="mb-2 text-xs font-medium">
           {t("internalLibrary.destinationLabel")}
-        </span>
-        <div className="grid grid-cols-3 gap-2">
+        </legend>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {(
             [
               {
@@ -560,38 +386,42 @@ const StagingDestinationSection = ({
               },
             ] as const
           ).map((option) => {
-            const isDisabled =
-              option.id !== "new_work" && existingWorks.length === 0;
+            const isDisabled = option.id !== "new_work" && isLibraryEmpty;
             return (
-              <Button
-                key={option.id}
-                className="h-auto w-full flex-col items-start text-start"
-                disabled={isDisabled}
-                disabledReason={
-                  isDisabled ? t("internalLibrary.empty") : undefined
-                }
-                layout="wrap"
-                onClick={() => onModeChange(option.id)}
-                variant={mode === option.id ? "secondary" : "outline"}
-              >
-                <span className="text-foreground text-xs font-medium">
-                  {option.title}
+              <Label key={option.id} variant="choice-card">
+                <input
+                  aria-describedby={isDisabled ? emptyReasonId : undefined}
+                  checked={mode === option.id}
+                  className="accent-primary mt-0.5 size-4 shrink-0"
+                  disabled={isDisabled}
+                  name={groupName}
+                  onChange={() => onModeChange(option.id)}
+                  type="radio"
+                  value={option.id}
+                />
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-xs font-medium">{option.title}</span>
+                  <span className="text-muted-foreground text-2xs">
+                    {option.hint}
+                  </span>
                 </span>
-                <span className="text-muted-foreground text-2xs font-normal">
-                  {option.hint}
-                </span>
-              </Button>
+              </Label>
             );
           })}
         </div>
+        {isLibraryEmpty ? (
+          <p className="text-muted-foreground mt-2 text-xs" id={emptyReasonId}>
+            {t("internalLibrary.empty")}
+          </p>
+        ) : null}
         {suggestedTarget.kind !== "new_work" ? (
-          <p className="text-muted-foreground text-xs">
+          <p className="text-muted-foreground mt-2 text-xs">
             {t("internalLibrary.suggestedMatch", {
               reason: suggestedTarget.reason,
             })}
           </p>
         ) : null}
-      </div>
+      </fieldset>
 
       {mode !== "new_work" && existingWorks.length > 0 ? (
         <div className="grid grid-cols-2 gap-3">
@@ -784,10 +614,13 @@ const buildInitialStagingState = (
     target.kind === "new_edition" || target.kind === "append_parts"
       ? target.workId
       : (fallbackWork?.id ?? "");
+  // The edition belongs to the work it is offered with, so adding the parts to
+  // it never reaches into another book.
   const defaultEditionId =
     target.kind === "append_parts"
       ? target.editionId
-      : (fallbackWork?.editions.at(0)?.id ?? "");
+      : (existingWorks.find(({ id }) => id === defaultWorkId)?.editions.at(0)
+          ?.id ?? "");
 
   return {
     initialGroup,
@@ -908,6 +741,7 @@ export const LibraryImportStagingDialog = ({
     initial.targetEditionId,
   );
   const [parts, setParts] = useState(initial.parts);
+  const afterPartsRef = useRef<HTMLDivElement>(null);
 
   const importLinks = useImportLinks({
     organizationId,
@@ -1015,12 +849,7 @@ export const LibraryImportStagingDialog = ({
       onClose();
     },
     onError: (error) => {
-      notifyUserError(
-        error,
-        APIError.is(error) && error.code === "upstream_unavailable"
-          ? t("internalLibrary.importNothingSaved")
-          : t("common.unexpectedError"),
-      );
+      notifyUserError(error, t(importFailureMessage(error)));
     },
   });
 
@@ -1028,21 +857,12 @@ export const LibraryImportStagingDialog = ({
     return null;
   }
 
-  const movePart = (index: number, delta: -1 | 1) => {
-    const target = index + delta;
-    if (target < 0 || target >= parts.length) {
-      return;
-    }
+  const movePart = (from: number, to: number) => {
     setParts((current) => {
-      const next = [...current];
-      const item = next[index];
-      const other = next[target];
-      if (!item || !other) {
-        return current;
-      }
-      next[index] = other;
-      next[target] = item;
-      return next;
+      const moved = current.at(from);
+      return moved === undefined
+        ? current
+        : current.toSpliced(from, 1).toSpliced(to, 0, moved);
     });
   };
 
@@ -1095,6 +915,7 @@ export const LibraryImportStagingDialog = ({
           <div className="flex flex-col gap-5">
             <StagingSkippedFiles names={preview.skippedNames} />
             <StagingPartsSection
+              followingRef={afterPartsRef}
               onMovePart={movePart}
               onRemovePart={removePart}
               onRenamePart={(idx, nextLabel) => {
@@ -1107,52 +928,56 @@ export const LibraryImportStagingDialog = ({
               parts={parts}
               warnings={initialGroup.warnings}
             />
-            {parts.some(({ filename }) => isMarkdownBook(filename)) ? null : (
-              <ConvertSourceRow />
-            )}
-            <StatedLinksReport
-              files={importLinks.files}
-              status={importLinks.status}
-            />
-            <StagingDestinationSection
-              existingWorks={existingWorks}
-              mode={mode}
-              onModeChange={setMode}
-              onTargetEditionChange={setTargetEditionId}
-              onTargetWorkChange={(nextWorkId) => {
-                setTargetWorkId(nextWorkId);
-                const matched = existingWorks.find((w) => w.id === nextWorkId);
-                setTargetEditionId(matched?.editions.at(0)?.id ?? "");
-              }}
-              partsCount={parts.length}
-              suggestedTarget={initialGroup.suggestedTarget}
-              targetEditionId={targetEditionId}
-              targetWorkId={targetWorkId}
-            />
-
-            {mode !== "append_parts" ? (
-              <StagingMetadataFields
-                authorLines={authorLines}
-                editionLabel={editionLabel}
-                isbn={isbn}
-                lawAsOf={lawAsOf}
-                mode={mode}
-                onAuthorsChange={setAuthorLines}
-                onEditionLabelChange={setEditionLabel}
-                onIsbnChange={setIsbn}
-                onLawAsOfChange={setLawAsOf}
-                onPrimaryActEliChange={setPrimaryActEli}
-                onPublicationYearChange={setPublicationYear}
-                onPublisherChange={setPublisher}
-                onTitleChange={setTitle}
-                primaryActEli={primaryActEli}
-                publicationYear={publicationYear}
-                publisher={publisher}
-                statuteChip={statuteChip}
-                title={title}
-                titleSource={initialGroup.titleSource}
+            <div className="flex flex-col gap-5" ref={afterPartsRef}>
+              {parts.some(({ filename }) => isMarkdownBook(filename)) ? null : (
+                <ConvertSourceRow />
+              )}
+              <StatedLinksReport
+                files={importLinks.files}
+                status={importLinks.status}
               />
-            ) : null}
+              <StagingDestinationSection
+                existingWorks={existingWorks}
+                mode={mode}
+                onModeChange={setMode}
+                onTargetEditionChange={setTargetEditionId}
+                onTargetWorkChange={(nextWorkId) => {
+                  setTargetWorkId(nextWorkId);
+                  const matched = existingWorks.find(
+                    (w) => w.id === nextWorkId,
+                  );
+                  setTargetEditionId(matched?.editions.at(0)?.id ?? "");
+                }}
+                partsCount={parts.length}
+                suggestedTarget={initialGroup.suggestedTarget}
+                targetEditionId={targetEditionId}
+                targetWorkId={targetWorkId}
+              />
+
+              {mode !== "append_parts" ? (
+                <StagingMetadataFields
+                  authorLines={authorLines}
+                  editionLabel={editionLabel}
+                  isbn={isbn}
+                  lawAsOf={lawAsOf}
+                  mode={mode}
+                  onAuthorsChange={setAuthorLines}
+                  onEditionLabelChange={setEditionLabel}
+                  onIsbnChange={setIsbn}
+                  onLawAsOfChange={setLawAsOf}
+                  onPrimaryActEliChange={setPrimaryActEli}
+                  onPublicationYearChange={setPublicationYear}
+                  onPublisherChange={setPublisher}
+                  onTitleChange={setTitle}
+                  primaryActEli={primaryActEli}
+                  publicationYear={publicationYear}
+                  publisher={publisher}
+                  statuteChip={statuteChip}
+                  title={title}
+                  titleSource={initialGroup.titleSource}
+                />
+              ) : null}
+            </div>
           </div>
         </DialogPanel>
 
