@@ -1446,7 +1446,8 @@ type AuxiliaryRowIdentityOptions = Extract<
       | "searchHistory"
       | "agentSkill"
       | "agentSkillProposal"
-      | "savedSearch";
+      | "savedSearch"
+      | "skillBuild";
   }
 >;
 
@@ -1472,6 +1473,14 @@ const auxiliaryRowResource = (
     case "savedSearch":
       return {
         table: "saved_searches",
+        columns: ["id"],
+        values: [options.id.id],
+        scopeColumns: ["organization_id", "user_id"],
+        scopeValues: [options.id.organizationId, options.id.userId],
+      };
+    case "skillBuild":
+      return {
+        table: "skill_builds",
         columns: ["id"],
         values: [options.id.id],
         scopeColumns: ["organization_id", "user_id"],
@@ -1584,6 +1593,7 @@ const rowResource = (options: RowIdentityOptions): RowResource => {
     case "agentSkill":
     case "agentSkillProposal":
     case "savedSearch":
+    case "skillBuild":
     case "searchHistory":
       return auxiliaryRowResource(options);
     case "desktopCredential":

@@ -26,6 +26,7 @@ import {
   savedSearches,
   savedTimeNarratives,
   searchHistoryEntries,
+  skillBuilds,
   templateLookupFormatUserDefaults,
   userFiles,
   userProfessionalUseAcceptances,
@@ -418,6 +419,30 @@ const readSavedSearchesPage = async ({
     }));
   });
 
+const readSkillBuildsPage = async ({
+  projections,
+  narrowScopedDb,
+  organizationId,
+  userId,
+  cursor,
+}: OrganizationPageQueryOptions) =>
+  await narrowScopedDb(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(skillBuilds)
+      .where(
+        and(
+          eq(skillBuilds.organizationId, organizationId),
+          eq(skillBuilds.userId, userId),
+          stillMember(organizationId, userId),
+          after(skillBuilds.id, cursor),
+        ),
+      )
+      .orderBy(asc(skillBuilds.id))
+      .limit(ACCOUNT_EXPORT_PAGE_SIZE);
+    return projectRows(rows, projections.skill_builds);
+  });
+
 const readSearchHistoryPage = async ({
   projections,
   narrowScopedDb,
@@ -703,6 +728,8 @@ const readOrganizationPage = async ({
       return await readAgentSkillRevisionsPage(options);
     case "saved_searches":
       return await readSavedSearchesPage(options);
+    case "skill_builds":
+      return await readSkillBuildsPage(options);
     case "search_history_entries":
       return await readSearchHistoryPage(options);
     case "legal_reader_annotations":

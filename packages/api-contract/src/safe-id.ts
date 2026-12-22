@@ -43,6 +43,8 @@ export type SafeIdType =
   | "agentSkill"
   | "agentSkillComment"
   | "agentSkillProposal"
+  // parser-output-unchanged: Adds the skill build id kind; no parser reads or emits it.
+  | "skillBuild"
   | "agentSkillResource"
   | "agentSkillRevision"
   | "aiMemory"

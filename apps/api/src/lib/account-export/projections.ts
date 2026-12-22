@@ -16,6 +16,7 @@ import type {
   savedSearches,
   savedTimeNarratives,
   searchHistoryEntries,
+  skillBuilds,
   templateLookupFormatUserDefaults,
   userFiles,
   userProfessionalUseAcceptances,
@@ -66,6 +67,7 @@ type AccountExportProjectionSignatures = {
     row: typeof agentSkillRevisions.$inferSelect,
   ) => unknown;
   saved_searches: (row: typeof savedSearches.$inferSelect) => unknown;
+  skill_builds: (row: typeof skillBuilds.$inferSelect) => unknown;
   search_history_entries: (
     organizationId: SafeId<"organization">,
     row: typeof searchHistoryEntries.$inferSelect,
