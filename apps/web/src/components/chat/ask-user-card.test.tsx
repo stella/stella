@@ -75,7 +75,8 @@ describe("ask-user clarification card", () => {
         const html = renderWithIntl(
           <AskUserCard
             isAwaitingUser
-            onSubmit={() => {}}
+            onSubmit={async () => await Promise.resolve("sent")}
+            onUnsentWords={() => undefined}
             part={createAskUserPart(
               [
                 {
@@ -109,7 +110,8 @@ describe("ask-user clarification card", () => {
     const html = renderWithIntl(
       <AskUserCard
         isAwaitingUser={false}
-        onSubmit={() => {}}
+        onSubmit={async () => await Promise.resolve("sent")}
+        onUnsentWords={() => undefined}
         part={createAskUserPart([
           {
             question: "Which jurisdiction should I use?",
@@ -128,7 +130,8 @@ describe("ask-user clarification card", () => {
     const html = renderWithIntl(
       <AskUserCard
         isAwaitingUser
-        onSubmit={() => {}}
+        onSubmit={async () => await Promise.resolve("sent")}
+        onUnsentWords={() => undefined}
         part={createAskUserPart([
           {
             question: "Which jurisdiction should I use?",
@@ -149,7 +152,8 @@ describe("ask-user clarification card", () => {
     const html = renderWithIntl(
       <AskUserCard
         isAwaitingUser
-        onSubmit={() => {}}
+        onSubmit={async () => await Promise.resolve("sent")}
+        onUnsentWords={() => undefined}
         part={createAskUserPart([
           {
             options: ["Czech law", "Spanish law"],

@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 
 import type { ChatApprovalContext } from "@/components/chat/chat-approval-context";
+import { toChatThreadId } from "@/lib/chat-thread-ref";
 
 /**
  * The approval context every chat-thread render test provides: no grants,
@@ -11,6 +12,10 @@ const ignore = () => undefined;
 
 export const testChatApprovalContextValue = {
   activeOrganizationId: "test-active-organization",
+  threadRef: {
+    scope: "global",
+    threadId: toChatThreadId("00000000-0000-7000-8000-0000000000f2"),
+  },
   approvalIdsAwaitedAtOpen: new Set(),
   alwaysApprovedTools: new Set(),
   conversationApprovedTools: new Set(),

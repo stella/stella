@@ -205,9 +205,9 @@ type ChatRouteHandoffStart = {
  * open, so Stop stays available). A stop the server accepted never fails:
  * the page reloads the turn as the server stores it.
  */
-/** Whether a local question's answer went out; one that did not can be
- *  sent again. */
-export type LocalRunAnswerDelivery = "sent" | "not_sent";
+/** Whether an answer to a card went out; the words of one that did not are
+ *  still the member's to send. */
+export type ChatAnswerDelivery = "sent" | "not_sent";
 
 export type ChatStopState =
   | { status: "idle" }
@@ -343,13 +343,23 @@ export type ChatRuntime = ChatActivitySession & {
     options?: ChatSendMessageOptions,
   ) => Promise<void>;
   /**
+   * Answer the model's clarifying questions with `addToolResult`. A failure
+   * is shown as the turn's error, and the delivery says whether the server
+   * took the answers all the same. Answers that wait for the turn's other
+   * steps count as sent: they go out with the last one.
+   */
+  answerAskUser: (
+    result: Pick<ChatToolResultInput, "output" | "toolCallId">,
+    options?: ChatSendMessageOptions,
+  ) => Promise<ChatAnswerDelivery>;
+  /**
    * Answer the question a local run waits on, or, with `null`, dismiss it:
    * the server then stops the run's turn. A question is answered once.
    */
   answerLocalRunQuestion: (
     interruptId: string,
     answers: ChatLocalRunQuestionReply["answers"] | null,
-  ) => Promise<LocalRunAnswerDelivery>;
+  ) => Promise<ChatAnswerDelivery>;
   /**
    * Hand queued message `inputId`, read at `revision`, to the turn running
    * on the member's computer without stopping it; idempotent on `inputId`.
@@ -558,6 +568,8 @@ type CreateChatRuntimeProps = {
 };
 
 type ActiveToolResultOperation = {
+  /** What the server said to the request carrying the result. */
+  delivery: ChatAnswerDelivery;
   rejection: Error | undefined;
 };
 
@@ -919,12 +931,12 @@ export const createChatRuntime = ({
     return normalized;
   };
 
-  const enqueueToolResult = async (
-    operation: () => Promise<void>,
-  ): Promise<void> => {
+  const enqueueToolResult = async <T>(
+    operation: () => Promise<T>,
+  ): Promise<T> => {
     const queued = toolResultQueue.then(operation);
     toolResultQueue = Promise.allSettled([queued]).then(() => undefined);
-    await queued;
+    return await queued;
   };
 
   type PendingInterruptResolution = {
@@ -1024,6 +1036,12 @@ export const createChatRuntime = ({
         commandRunId !== undefined
           ? { runId: commandRunId, turnId: received.error.turnId }
           : undefined;
+      if (init?.method !== "GET" && activeToolResultOperation !== undefined) {
+        // A refusal that kept the answers comes back as a response
+        // (`refusedChatResponse`); every other one put them back.
+        activeToolResultOperation.delivery =
+          Result.isOk(received) || replayed !== undefined ? "sent" : "not_sent";
+      }
       if (Result.isError(received) && replayed === undefined) {
         acceptance?.resolve({ status: "failed", error: received.error });
         return readQueryResult(received);
@@ -1966,6 +1984,103 @@ export const createChatRuntime = ({
     return outcome;
   };
 
+  /** Adds a client tool's result and continues the turn with it. */
+  const deliverToolResult = async (
+    result: ChatToolResultInput,
+    options: ChatSendMessageOptions | undefined,
+  ): Promise<{
+    delivery: ChatAnswerDelivery;
+    outcome: Result<void, Error>;
+  }> => {
+    if (isStoppedTurn()) {
+      return { delivery: "not_sent", outcome: Result.ok() };
+    }
+    return await enqueueToolResult(async () => {
+      if (!(await awaitRequestEnd())) {
+        return { delivery: "not_sent", outcome: Result.ok() };
+      }
+      const messagesBeforeResult = snapshot.messages;
+      const errorBeforeResult = snapshot.error;
+      const operation: ActiveToolResultOperation = {
+        delivery: "sent",
+        rejection: undefined,
+      };
+      activeToolResultOperation = operation;
+      const outcome = await Result.tryPromise({
+        try: async () =>
+          await withBody(options, async () => {
+            try {
+              const resumingBefore = client.getInterruptState().resuming;
+              const continued = client.addToolResult({
+                tool: result.tool,
+                toolCallId: result.toolCallId,
+                output: result.output,
+                ...(result.state === undefined ? {} : { state: result.state }),
+                ...(result.errorText === undefined
+                  ? {}
+                  : { errorText: result.errorText }),
+              });
+              // A result the turn paused on resolves its interrupt, and
+              // TanStack posts the continuation on its own: the call above
+              // returns before the server answered it. The result is added
+              // once that submission ran, as a continuation the stream posts
+              // is, so a refused one fails this call and its caller can add
+              // the result again.
+              const resumedInterrupt =
+                !resumingBefore && client.getInterruptState().resuming;
+              await continued;
+              const submitted = resumedInterrupt
+                ? await Result.tryPromise({
+                    try: awaitInterruptSubmission,
+                    catch: toError,
+                  })
+                : Result.ok();
+              if (isStoppedTurn()) {
+                // The stop ends the turn, and the page reloads how it ended.
+                return;
+              }
+              if (
+                operation.rejection !== undefined &&
+                isSettledTurnRefusal(operation.rejection)
+              ) {
+                // The turn had settled: the result was never stored, and the
+                // reload shows the turn as the server ended it.
+                showMessages(messagesBeforeResult);
+                return;
+              }
+              readQueryResult(submitted);
+              if (
+                snapshot.error !== undefined &&
+                snapshot.error !== errorBeforeResult
+              ) {
+                throw snapshot.error;
+              }
+            } catch (error) {
+              if (
+                operation.rejection !== undefined ||
+                isRejectedChatContinuation(error)
+              ) {
+                // TanStack applies the result optimistically before it sends
+                // the continuation. A rejected request must not leave that
+                // local result looking durable: generated-document saving
+                // uses the completed server message as its authorization
+                // proof. A failure after a successful HTTP response is
+                // different: the server has already persisted the result, so
+                // the optimistic state is true.
+                showMessages(messagesBeforeResult);
+              }
+              throw error;
+            }
+          }),
+        catch: toError,
+      });
+      if (activeToolResultOperation === operation) {
+        activeToolResultOperation = undefined;
+      }
+      return { delivery: operation.delivery, outcome };
+    });
+  };
+
   /**
    * Answer the question a local run waits on beside its turn: the answers,
    * or a dismissal the server turns into a stop of the run's turn.
@@ -1973,7 +2088,7 @@ export const createChatRuntime = ({
   const answerLocalRunQuestion = async (
     interruptId: string,
     answers: ChatLocalRunQuestionReply["answers"] | null,
-  ): Promise<LocalRunAnswerDelivery> => {
+  ): Promise<ChatAnswerDelivery> => {
     if (isStoppedTurn()) {
       return "not_sent";
     }
@@ -2316,88 +2431,17 @@ export const createChatRuntime = ({
     answerLocalRunQuestion,
     steerLocalTurn,
     addToolResult: async (result, options) => {
-      if (isStoppedTurn()) {
-        return;
+      readQueryResult((await deliverToolResult(result, options)).outcome);
+    },
+    answerAskUser: async ({ output, toolCallId }, options) => {
+      const { delivery, outcome } = await deliverToolResult(
+        { tool: "ask-user", toolCallId, output },
+        options,
+      );
+      if (Result.isError(outcome)) {
+        captureRuntimeError(outcome.error);
       }
-      await enqueueToolResult(async () => {
-        if (!(await awaitRequestEnd())) {
-          return;
-        }
-        const messagesBeforeResult = snapshot.messages;
-        const errorBeforeResult = snapshot.error;
-        const operation: ActiveToolResultOperation = { rejection: undefined };
-        activeToolResultOperation = operation;
-        try {
-          await withBody(options, async () => {
-            try {
-              const resumingBefore = client.getInterruptState().resuming;
-              const continued = client.addToolResult({
-                tool: result.tool,
-                toolCallId: result.toolCallId,
-                output: result.output,
-                ...(result.state === undefined ? {} : { state: result.state }),
-                ...(result.errorText === undefined
-                  ? {}
-                  : { errorText: result.errorText }),
-              });
-              // A result the turn paused on resolves its interrupt, and
-              // TanStack posts the continuation on its own: the call above
-              // returns before the server answered it. The result is added
-              // once that submission ran, as a continuation the stream posts
-              // is, so a refused one fails this call and its caller can add
-              // the result again.
-              const resumedInterrupt =
-                !resumingBefore && client.getInterruptState().resuming;
-              await continued;
-              const submitted = resumedInterrupt
-                ? await Result.tryPromise({
-                    try: awaitInterruptSubmission,
-                    catch: toError,
-                  })
-                : Result.ok();
-              if (isStoppedTurn()) {
-                // The stop ends the turn, and the page reloads how it ended.
-                return;
-              }
-              if (
-                operation.rejection !== undefined &&
-                isSettledTurnRefusal(operation.rejection)
-              ) {
-                // The turn had settled: the result was never stored, and the
-                // reload shows the turn as the server ended it.
-                showMessages(messagesBeforeResult);
-                return;
-              }
-              readQueryResult(submitted);
-              if (
-                snapshot.error !== undefined &&
-                snapshot.error !== errorBeforeResult
-              ) {
-                throw snapshot.error;
-              }
-            } catch (error) {
-              if (
-                operation.rejection !== undefined ||
-                isRejectedChatContinuation(error)
-              ) {
-                // TanStack applies the result optimistically before it sends
-                // the continuation. A rejected request must not leave that
-                // local result looking durable: generated-document saving
-                // uses the completed server message as its authorization
-                // proof. A failure after a successful HTTP response is
-                // different: the server has already persisted the result, so
-                // the optimistic state is true.
-                showMessages(messagesBeforeResult);
-              }
-              throw error;
-            }
-          });
-        } finally {
-          if (activeToolResultOperation === operation) {
-            activeToolResultOperation = undefined;
-          }
-        }
-      });
+      return delivery;
     },
     getSnapshot: () => snapshot,
     reload: async (options) => {

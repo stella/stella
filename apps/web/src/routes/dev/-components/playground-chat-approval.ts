@@ -1,6 +1,7 @@
 import type { ContextType } from "react";
 
 import type { ChatApprovalContext } from "@/components/chat/chat-approval-context";
+import { toChatThreadId } from "@/lib/chat-thread-ref";
 
 type PlaygroundChatApproval = NonNullable<
   ContextType<typeof ChatApprovalContext>
@@ -18,6 +19,10 @@ export const createPlaygroundChatApproval = (
   activeOrganizationId: string,
 ): PlaygroundChatApproval => ({
   activeOrganizationId,
+  threadRef: {
+    scope: "global",
+    threadId: toChatThreadId("00000000-0000-7000-8000-0000000000f1"),
+  },
   approvalIdsAwaitedAtOpen: new Set(),
   alwaysApprovedTools: new Set(),
   conversationApprovedTools: new Set(),

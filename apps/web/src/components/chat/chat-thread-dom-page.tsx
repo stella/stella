@@ -155,6 +155,7 @@ const ChatThreadDomPage = ({
       <ChatApprovalContext
         value={{
           activeOrganizationId: organizationId,
+          threadRef,
           approvalIdsAwaitedAtOpen: session.approvalIdsAwaitedAtOpen,
           browserGate: session.browserGate,
           alwaysApprovedTools: session.alwaysApprovedTools,

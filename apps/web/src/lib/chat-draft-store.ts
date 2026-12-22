@@ -7,6 +7,7 @@ import type { ChatDraftAttachment } from "@/components/chat-editor-provider";
 import type { ChatMentionOption } from "@/components/chat-mention-extension";
 import { toChatMentionNodeAttrs } from "@/components/chat-mention-node-attrs";
 import { normalizeOptionalArray } from "@/lib/arrays";
+import { chatDraftTextContent } from "@/lib/chat-draft-text";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 
@@ -95,7 +96,7 @@ export const appendParagraphToDraftDoc = (
   text: string,
 ): JSONContent => {
   const content = normalizeOptionalArray(doc.content);
-  const paragraph = { type: "paragraph", content: [createTextNode(text)] };
+  const paragraph = { type: "paragraph", content: chatDraftTextContent(text) };
   if (content.every(isEmptyParagraph)) {
     return { ...doc, content: [paragraph] };
   }

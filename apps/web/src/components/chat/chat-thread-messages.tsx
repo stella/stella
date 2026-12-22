@@ -101,6 +101,7 @@ import {
   MessageContent,
   MessageResponse,
 } from "@/components/ai-elements/message";
+import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { AnonymizedSpan } from "@/components/chat/anonymized-span";
 import {
   rehypeWideAnswerBlocks,
@@ -273,6 +274,7 @@ import {
 } from "@/features/chat/chat-request-error";
 import {
   type ChatActivitySession,
+  type ChatAnswerDelivery,
   hasChatErrorCode,
 } from "@/features/chat/chat-runtime";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
@@ -2343,10 +2345,12 @@ type ChatThreadMessagesProps = {
    * that omit it show the pause without the Continue action.
    */
   onContinuePausedTurn?: (() => void | PromiseLike<void>) | undefined;
+  /** Resolves with whether the answers went out; a surface that sends
+   *  nothing anywhere returns nothing. */
   onAskUserSubmit: (
     toolCallId: string,
     output: AskUserOutput,
-  ) => void | PromiseLike<void>;
+  ) => PromiseLike<ChatAnswerDelivery> | undefined;
   /**
    * Re-run callback for answered ask-user cards. When omitted,
    * the edit affordance stays hidden — useful for surfaces that
@@ -2354,7 +2358,10 @@ type ChatThreadMessagesProps = {
    * mid-stream, etc.).
    */
   onAskUserEditAndRerun?:
-    | ((toolCallId: string, output: AskUserOutput) => void | PromiseLike<void>)
+    | ((
+        toolCallId: string,
+        output: AskUserOutput,
+      ) => PromiseLike<ChatAnswerDelivery> | undefined)
     | undefined;
   /** Mirrors an ask-user card's local edit-mode up to the page so it can
    *  keep treating a reopened answered card as a live clarification. */
@@ -3402,6 +3409,20 @@ const openPlaybookAction = ({
   return { label, onClick: () => onOpenPlaybook(playbookId) };
 };
 
+/** The ask-user card of a thread, whose composer keeps its unsent words. */
+const ThreadAskUserCard = (
+  props: Omit<ComponentProps<typeof AskUserCard>, "onUnsentWords">,
+) => {
+  const { threadRef } = useChatApproval();
+  const { appendParagraphToThread } = useChatEditorManager();
+  return (
+    <AskUserCard
+      {...props}
+      onUnsentWords={(words) => appendParagraphToThread(threadRef, words)}
+    />
+  );
+};
+
 /**
  * The paused question shows in place of its call while the turn waits on it,
  * live and after a reload alike: both read the pause from the turn's pending
@@ -3711,25 +3732,18 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
 
     if (part.type === "tool-call" && part.name === "ask-user") {
       return (
-        <AskUserCard
+        <ThreadAskUserCard
           discardsDownstream={!isLatestAssistantMessage}
           isAwaitingUser={isAwaitingUser}
           key={part.id}
           {...(onAskUserEditAndRerun && {
-            onEditAndRerun: (toolCallId, output) => {
-              detached(
-                onAskUserEditAndRerun(toolCallId, output),
-                "chat-thread-messages.ask-user-edit-and-rerun",
-              );
-            },
+            onEditAndRerun: async (toolCallId, output) =>
+              (await onAskUserEditAndRerun(toolCallId, output)) ?? "sent",
           })}
           onEditingChange={onAskUserEditingChange}
-          onSubmit={(toolCallId, output) => {
-            detached(
-              onAskUserSubmit(toolCallId, output),
-              "chat-thread-messages.ask-user-submit",
-            );
-          }}
+          onSubmit={async (toolCallId, output) =>
+            (await onAskUserSubmit(toolCallId, output)) ?? "sent"
+          }
           part={part}
           restorationPairs={restorationPairs}
           workspaceId={workspaceId}

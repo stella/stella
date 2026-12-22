@@ -782,6 +782,7 @@ export const ChatThreadPage = ({
         <ChatApprovalContext
           value={{
             activeOrganizationId,
+            threadRef,
             approvalIdsAwaitedAtOpen,
             browserGate,
             alwaysApprovedTools,

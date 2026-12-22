@@ -123,7 +123,7 @@ const Composer = ({ ref }: { ref: Ref<ChatEditorController> }) => {
 };
 
 const mountCard = (
-  delivery: "sent" | "not_sent" = "sent",
+  delivery: "sent" | "not_sent" | Promise<"not_sent"> = "sent",
   composer: "none" | "live" = "none",
 ) => {
   const answers: { interruptId: string; answers: unknown }[] = [];
@@ -142,8 +142,7 @@ const mountCard = (
                   threadRef={THREAD}
                   onAnswer={async (interruptId, given) => {
                     answers.push({ interruptId, answers: given });
-                    await Promise.resolve();
-                    return delivery;
+                    return await Promise.resolve(delivery);
                   }}
                   pause={pause}
                 />
@@ -289,6 +288,34 @@ describe("local run question card", () => {
     // The turn ended without the answer: the card goes.
     await act(async () => {
       view.unmount();
+    });
+    const draft = JSON.stringify(
+      useChatDraftStore.getState().getDraft(DRAFT_KEY)?.doc ?? null,
+    );
+    expect(draft).toContain("The guarantor signs too");
+    expect(draft).not.toContain("open sesame");
+  });
+
+  test("own words of an answer refused after the card closed go to the composer", async () => {
+    useChatDraftStore.setState({ draftsByThreadKey: {} });
+    const refused = Promise.withResolvers<"not_sent">();
+    const { view } = mountCard(refused.promise);
+    fireEvent.click(button("Czech"));
+    fireEvent.click(button(messages.chat.askUser.custom));
+    fireEvent.change(screen.getByLabelText(signatories.prompt), {
+      target: { value: "The guarantor signs too" },
+    });
+    fireEvent.change(screen.getByLabelText(passphrase.prompt), {
+      target: { value: "open sesame" },
+    });
+    fireEvent.click(submitButton());
+    await act(async () => {
+      view.unmount();
+    });
+    expect(useChatDraftStore.getState().getDraft(DRAFT_KEY)).toBeNull();
+    await act(async () => {
+      refused.resolve("not_sent");
+      await refused.promise;
     });
     const draft = JSON.stringify(
       useChatDraftStore.getState().getDraft(DRAFT_KEY)?.doc ?? null,

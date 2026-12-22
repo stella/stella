@@ -537,7 +537,8 @@ test("default markdown and clarification analysis share publisher aliases and in
       </section>
       <AskUserCard
         isAwaitingUser
-        onSubmit={() => undefined}
+        onSubmit={async () => await Promise.resolve("sent")}
+        onUnsentWords={() => undefined}
         part={{
           type: "tool-call",
           name: "ask-user",
@@ -577,7 +578,8 @@ test("Arabic clarification questions use automatic direction and localized numbe
         <WebReaderPresentationProvider>
           <AskUserCard
             isAwaitingUser
-            onSubmit={() => undefined}
+            onSubmit={async () => await Promise.resolve("sent")}
+            onUnsentWords={() => undefined}
             part={{
               type: "tool-call",
               name: "ask-user",
@@ -939,7 +941,8 @@ test("reply markdown and clarification analysis share bare-domain chips without 
       <MessageResponseImpl>{input.analysis}</MessageResponseImpl>
       <AskUserCard
         isAwaitingUser
-        onSubmit={() => undefined}
+        onSubmit={async () => await Promise.resolve("sent")}
+        onUnsentWords={() => undefined}
         part={{
           type: "tool-call",
           name: "ask-user",

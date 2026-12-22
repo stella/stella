@@ -16,6 +16,7 @@ import type {
   ChatBrowserGate,
   ChatSendMessageOptions,
 } from "@/features/chat/chat-runtime";
+import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 
 export type NormalConnectionAction = "preserve" | "replace-with-receipt-only";
 
@@ -47,6 +48,9 @@ export type RequestSecretDecision =
  */
 type ChatApprovalContextValue = {
   activeOrganizationId: string;
+  /** The surface's thread, whose composer keeps words typed into a card that
+   *  closed unsent. */
+  threadRef: ChatThreadRef;
   /**
    * The approvals the thread already waited on when the page opened it
    * (`ChatRuntime.approvalIdsAwaitedAtOpen`). A card among them never

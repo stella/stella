@@ -11,6 +11,7 @@ import type {
   RequestSecretDecision,
   SecretTargetResolution,
 } from "@/components/chat/chat-approval-context";
+import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
 import type { RegisteredChatUIToolCallPart } from "@/components/chat/chat-ui-tools";
 import messages from "@/i18n/langs/en.json";
 
@@ -95,6 +96,7 @@ const mountCard = ({
         <ChatApprovalContext
           value={{
             activeOrganizationId: "sample-organization",
+            threadRef: testChatApprovalContextValue.threadRef,
             approvalIdsAwaitedAtOpen: new Set(),
             alwaysApprovedTools: new Set(),
             conversationApprovedTools: new Set(),

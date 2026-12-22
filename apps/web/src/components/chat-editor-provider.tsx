@@ -101,6 +101,7 @@ import {
   useChatDraftStore,
   useHasUnsentChatDraft,
 } from "@/lib/chat-draft-store";
+import { chatDraftTextContent } from "@/lib/chat-draft-text";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
@@ -1588,16 +1589,16 @@ export const useChatEditor = ({
       }
 
       markDraftStarted();
-      const textNode = { type: "text", text };
+      const content = chatDraftTextContent(text);
       const { doc } = editor.state;
       // An empty composer is one empty paragraph: write inside it.
       if (editor.isEmpty && doc.firstChild?.type.name === "paragraph") {
-        editor.commands.insertContentAt(1, textNode);
+        editor.commands.insertContentAt(1, content);
         return;
       }
       editor.commands.insertContentAt(doc.content.size, {
         type: "paragraph",
-        content: [textNode],
+        content,
       });
     },
     [editor, markDraftStarted],

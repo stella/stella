@@ -749,6 +749,7 @@ export const ChatTabPanel = ({
   const chatApproval = useMemo(
     () => ({
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
       browserGate,
       alwaysApprovedTools,
@@ -768,6 +769,7 @@ export const ChatTabPanel = ({
     }),
     [
       activeOrganizationId,
+      threadRef,
       approvalIdsAwaitedAtOpen,
       browserGate,
       alwaysApprovedTools,

@@ -12,8 +12,9 @@ export const AskUserPlayground = () => (
       <section data-ask-user-case={id} key={id}>
         <AskUserCard
           isAwaitingUser
-          onEditAndRerun={noop}
-          onSubmit={noop}
+          onEditAndRerun={sent}
+          onSubmit={sent}
+          onUnsentWords={noop}
           part={part}
         />
       </section>
@@ -24,6 +25,7 @@ export const AskUserPlayground = () => (
 type AskUserPart = Extract<RegisteredChatUIToolCallPart, { name: "ask-user" }>;
 
 const noop = () => undefined;
+const sent = async () => await Promise.resolve("sent" as const);
 
 const MATTERS = [
   "Nordwind Logistik: supplier contracts",

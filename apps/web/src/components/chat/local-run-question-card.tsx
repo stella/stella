@@ -17,7 +17,6 @@ import {
 } from "@stll/api-contract/chat-local-run-question";
 import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-run-target";
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { HelpCircleIcon, PencilIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
@@ -27,8 +26,9 @@ import { contentDir } from "@stll/ui/use-content-dir";
 import { cn } from "@stll/ui/utils";
 
 import { useChatEditorManager } from "@/components/chat-editor-provider";
+import { useKeepUnsentWords } from "@/components/chat/use-keep-unsent-words";
 import { SecretInput } from "@/components/secret-input";
-import type { LocalRunAnswerDelivery } from "@/features/chat/chat-runtime";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-runtime";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
   useFormattingLocale,
@@ -42,7 +42,7 @@ type LocalRunQuestionCardProps = {
   onAnswer: (
     interruptId: string,
     answers: Record<string, string[]> | null,
-  ) => Promise<LocalRunAnswerDelivery>;
+  ) => Promise<ChatAnswerDelivery>;
   /** See `ChatLocalRunQuestionContextValue`. */
   threadRef: ChatThreadRef;
 };
@@ -91,34 +91,33 @@ export const LocalRunQuestionCard = ({
     }));
   };
 
-  const send = (answers: Record<string, string[]> | null) => {
-    setSent(answers === null ? { type: "dismissed" } : { type: "answered" });
-    detached(
-      (async () => {
-        // An answer that did not go out leaves the card usable again,
-        // never on a spinner that waits for nothing.
-        if ((await onAnswer(pause.interruptId, answers)) === "not_sent") {
-          setSent(null);
-        }
-      })(),
-      "local-run-question-card.answer",
-    );
-  };
-
   // Words typed into the card and not sent (the turn stopped, a new
   // message replaced it, it was answered elsewhere) go to the composer, so
   // they are not lost; a secret's never do.
   // Through the live composer when one is on screen, so the member's latest
   // typing there, not yet in the stored draft, stays.
   const { appendParagraphToThread } = useChatEditorManager();
-  const keepUnsent = useLatestCallback(() => {
-    const words = sent === null ? unsentOwnWords(questions, drafts) : "";
-    if (words !== "") {
-      appendParagraphToThread(threadRef, words);
-    }
+  const { markSent } = useKeepUnsentWords({
+    open: true,
+    words: unsentOwnWords(questions, drafts),
+    onKeep: (words) => appendParagraphToThread(threadRef, words),
   });
-  // Only on unmount: the callback is stable, so no re-render runs it.
-  useExternalSyncEffect(() => () => keepUnsent(), [keepUnsent]);
+
+  const send = (answers: Record<string, string[]> | null) => {
+    const notTaken = markSent();
+    setSent(answers === null ? { type: "dismissed" } : { type: "answered" });
+    detached(
+      (async () => {
+        // An answer that did not go out leaves the card usable again,
+        // never on a spinner that waits for nothing.
+        if ((await onAnswer(pause.interruptId, answers)) === "not_sent") {
+          notTaken();
+          setSent(null);
+        }
+      })(),
+      "local-run-question-card.answer",
+    );
+  };
 
   const handleSubmit: NonNullable<ComponentProps<"form">["onSubmit"]> = (
     event,

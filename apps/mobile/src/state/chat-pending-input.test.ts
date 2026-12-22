@@ -29,6 +29,7 @@ import {
   pendingInputKey,
   pendingInputOf,
   showsPendingInput,
+  unsentStepWords,
 } from "./chat-pending-input";
 import type { PendingInput } from "./chat-pending-input";
 import { chatContinueBody } from "./chat-stream";
@@ -1297,4 +1298,37 @@ test("a cloud conversation saved without a snapshot answers through the original
       })?.type,
     ).toBe("elsewhere");
   }
+});
+
+describe("words typed into a turn's steps that closed unsent", () => {
+  const side = {
+    question: "Which side are you on?",
+    reason: "Sets the terms.",
+  };
+  const deadline = {
+    question: "When is the deadline?",
+    reason: "Sets the schedule.",
+    default: "End of May",
+  };
+  const asks = [
+    { interruptId: "ask-1", questions: [side, deadline] },
+    { interruptId: "ask-2", questions: [side] },
+  ];
+  const typed = (text: string) => ({ picked: [], text, ownWords: false });
+
+  test("keep every question they answer, in the order asked", () => {
+    expect(
+      unsentStepWords(asks, {
+        "ask-2": { 0: typed("The guarantor") },
+        "ask-1": { 0: typed("Both, jointly"), 1: typed("End of May") },
+      }),
+    ).toBe(
+      `${side.question}\nBoth, jointly\n\n${side.question}\nThe guarantor`,
+    );
+  });
+
+  test("are none while the person typed nothing", () => {
+    expect(unsentStepWords(asks, {})).toBe("");
+    expect(unsentStepWords([], {})).toBe("");
+  });
 });

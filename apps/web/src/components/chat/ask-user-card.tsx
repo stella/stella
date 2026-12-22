@@ -30,6 +30,7 @@ import {
   initialAskUserDrafts,
   pickAllAskUserOptions,
   pickAskUserOption,
+  unsentAskUserWords,
 } from "@stll/api-contract/chat-ask-user-draft";
 import { rehypeChatLinks } from "@stll/chat/link-markdown";
 import { Button } from "@stll/ui/button";
@@ -59,6 +60,8 @@ import type {
 import { rehypeAnonSpans } from "@/components/chat/rehype-anon-spans";
 import { answerBaseRehypePlugins } from "@/components/chat/rehype-scope-answer-ids";
 import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link";
+import { useKeepUnsentWords } from "@/components/chat/use-keep-unsent-words";
+import type { ChatAnswerDelivery } from "@/features/chat/chat-runtime";
 import {
   useFormattingLocale,
   useStepsMarkerStyle,
@@ -76,7 +79,17 @@ type AskUserCardProps = {
    * shows only its heading, live as after a reload, and offers no form.
    */
   isAwaitingUser: boolean;
-  onSubmit: (toolCallId: string, output: AskUserOutput) => void;
+  /** Resolves with whether the answers went out. */
+  onSubmit: (
+    toolCallId: string,
+    output: AskUserOutput,
+  ) => Promise<ChatAnswerDelivery>;
+  /**
+   * Takes the user's own words when the card closes without sending them: a
+   * later message withdrew it, the turn ended, it was answered elsewhere, or
+   * the page left the thread.
+   */
+  onUnsentWords: (words: string) => void;
   /**
    * Optional re-run callback. When provided, an answered card
    * exposes an "Edit answers" affordance: the user can change
@@ -87,7 +100,10 @@ type AskUserCardProps = {
    * this ask-user turn.
    */
   onEditAndRerun?:
-    | ((toolCallId: string, output: AskUserOutput) => void | Promise<void>)
+    | ((
+        toolCallId: string,
+        output: AskUserOutput,
+      ) => Promise<ChatAnswerDelivery>)
     | undefined;
   /**
    * Reports the card's local edit-mode lifecycle to the parent so it can
@@ -340,10 +356,147 @@ const AskUserAnswerView = ({
   );
 };
 
+/**
+ * What the card is doing: taking answers (or showing the stored ones),
+ * reopened by "Edit answers", or sent. Sent answers that did not go out put
+ * the card back where it was sent from.
+ */
+type AskUserCardMode = "answering" | "editing" | "sent";
+
+type UseAskUserEntryOptions = {
+  toolCallId: string;
+  input: AskUserInput | null;
+  answeredOutput: AskUserOutput | null;
+  isAwaitingUser: boolean;
+  onUnsentWords: AskUserCardProps["onUnsentWords"];
+};
+
+/** What the user enters into the card, from its defaults until it is sent. */
+const useAskUserEntry = ({
+  toolCallId,
+  input,
+  answeredOutput,
+  isAwaitingUser,
+  onUnsentWords,
+}: UseAskUserEntryOptions) => {
+  const [drafts, setDrafts] = useState<Record<number, AskUserDraft>>(() =>
+    input ? initialAskUserDrafts(input.questions) : {},
+  );
+  const hasInput = input !== null;
+  const [prevHasInput, setPrevHasInput] = useState(hasInput);
+  // Seed defaults once the full input arrives (after streaming).
+  // The useState initializer only runs on mount, when input may
+  // still be null. `drafts` is user-mutated interactive state set in
+  // several handlers, so this is a one-shot prop-arrival merge into
+  // existing state, not plain derived state. Guarded render-time adjustment
+  // applies the transition before children render and avoids an extra commit.
+  if (prevHasInput !== hasInput) {
+    setPrevHasInput(hasInput);
+    if (input !== null) {
+      setDrafts({ ...initialAskUserDrafts(input.questions), ...drafts });
+    }
+  }
+
+  const [mode, setMode] = useState<AskUserCardMode>("answering");
+  // The stored answers "Edit answers" opened with; the user typed none of
+  // them since. Until then the card holds the questions' defaults.
+  const [storedDrafts, setStoredDrafts] = useState<Record<
+    number,
+    AskUserDraft
+  > | null>(null);
+  // Local "edit mode" lets the user flip an answered card back
+  // into its input form, pre-filled with the previous answers, so
+  // they can amend and re-run from this point. Cancel restores
+  // the read-only view. The card never mutates the persisted tool
+  // output itself; that's `useChatSession`'s job once submit fires.
+  const isEditing = mode === "editing";
+  const isAnswered = answeredOutput !== null || mode === "sent";
+  const isWithdrawn = !isAnswered && !isAwaitingUser;
+
+  const openedDrafts =
+    storedDrafts ?? (input ? initialAskUserDrafts(input.questions) : {});
+  const { discard, markSent, reopen } = useKeepUnsentWords({
+    open: hasInput && !isWithdrawn && (mode !== "answering" || !isAnswered),
+    words: input
+      ? unsentAskUserWords(input.questions, drafts, openedDrafts)
+      : "",
+    onKeep: (words) => {
+      onUnsentWords(words);
+      // They moved: a card that opens again must not hold them twice.
+      setDrafts(openedDrafts);
+    },
+  });
+
+  const updateDraft = (
+    index: number,
+    next: (draft: AskUserDraft) => AskUserDraft,
+  ) =>
+    setDrafts((current) => ({
+      ...current,
+      [index]: next(askUserDraftOf(current, index)),
+    }));
+
+  const answers = input ? askUserAnswersOf(input.questions, drafts) : null;
+
+  /** Sends the answers, once every question has one. */
+  const send = (deliver: AskUserCardProps["onSubmit"]) => {
+    if (answers === null || mode === "sent") {
+      return;
+    }
+    const sentFrom = mode;
+    const notTaken = markSent();
+    setMode("sent");
+    detached(
+      (async () => {
+        if ((await deliver(toolCallId, { answers })) === "not_sent") {
+          notTaken();
+          setMode((current) => (current === "sent" ? sentFrom : current));
+        }
+      })(),
+      "ask-user-card.send",
+    );
+  };
+
+  const startEdit = () => {
+    if (!input || !answeredOutput) {
+      return;
+    }
+    const stored = askUserDraftsFromAnswers(
+      input.questions,
+      answeredOutput.answers,
+    );
+    setDrafts(stored);
+    setStoredDrafts(stored);
+    reopen();
+    setMode("editing");
+  };
+
+  const cancelEdit = () => {
+    if (answeredOutput !== null) {
+      discard();
+    }
+    setDrafts(openedDrafts);
+    setMode("answering");
+  };
+
+  return {
+    answers,
+    cancelEdit,
+    drafts,
+    isAnswered,
+    isEditing,
+    isWithdrawn,
+    send,
+    startEdit,
+    updateDraft,
+  };
+};
+
 export const AskUserCard = ({
   part,
   isAwaitingUser,
   onSubmit,
+  onUnsentWords,
   onEditAndRerun,
   onEditingChange,
   discardsDownstream,
@@ -379,35 +532,25 @@ export const AskUserCard = ({
   const input: AskUserInput | null =
     (part.state !== "input-streaming" ? part.input : null) ?? null;
 
-  const [drafts, setDrafts] = useState<Record<number, AskUserDraft>>(() =>
-    input ? initialAskUserDrafts(input.questions) : {},
-  );
-  const hasInput = input !== null;
-  const [prevHasInput, setPrevHasInput] = useState(hasInput);
-  // Seed defaults once the full input arrives (after streaming).
-  // The useState initializer only runs on mount, when input may
-  // still be null. `drafts` is user-mutated interactive state set in
-  // several handlers, so this is a one-shot prop-arrival merge into
-  // existing state, not plain derived state. Guarded render-time adjustment
-  // applies the transition before children render and avoids an extra commit.
-  if (prevHasInput !== hasInput) {
-    setPrevHasInput(hasInput);
-    if (input !== null) {
-      setDrafts({ ...initialAskUserDrafts(input.questions), ...drafts });
-    }
-  }
-
-  const [submitted, setSubmitted] = useState(false);
-  // Local "edit mode" lets the user flip an answered card back
-  // into its input form, pre-filled with the previous answers, so
-  // they can amend and re-run from this point. Cancel restores
-  // the read-only view. The card never mutates the persisted tool
-  // output itself; that's `useChatSession`'s job once submit fires.
-  const [isEditing, setIsEditing] = useState(false);
+  const {
+    answers,
+    cancelEdit,
+    drafts,
+    isAnswered,
+    isEditing,
+    isWithdrawn,
+    send,
+    startEdit,
+    updateDraft,
+  } = useAskUserEntry({
+    toolCallId: part.id,
+    input,
+    answeredOutput,
+    isAwaitingUser,
+    onUnsentWords,
+  });
   const canRerun = onEditAndRerun !== undefined;
-  const isAnswered = answeredOutput !== null || submitted;
   const isDone = isAnswered && !isEditing;
-  const isWithdrawn = !isAnswered && !isAwaitingUser;
 
   // Mirror local edit-mode to the parent: a reopened answered card is a live
   // clarification again, so the parent can suppress competing affordances.
@@ -416,67 +559,17 @@ export const AskUserCard = ({
     return () => onEditingChange?.(part.id, false);
   }, [isEditing, onEditingChange, part.id]);
 
-  const updateDraft = (
-    index: number,
-    next: (draft: AskUserDraft) => AskUserDraft,
-  ) =>
-    setDrafts((current) => ({
-      ...current,
-      [index]: next(askUserDraftOf(current, index)),
-    }));
-
-  const answers = input ? askUserAnswersOf(input.questions, drafts) : null;
-  const buildOutput = (): AskUserOutput | null =>
-    answers === null ? null : { answers };
-
-  const handleSubmit = () => {
-    if (!input || submitted) {
-      return;
-    }
-    const output = buildOutput();
-    if (!output) {
-      return;
-    }
-    setSubmitted(true);
-    onSubmit(part.id, output);
-  };
-
-  const handleStartEdit = () => {
-    if (!input || !answeredOutput || !canRerun) {
-      return;
-    }
-    setDrafts(
-      askUserDraftsFromAnswers(input.questions, answeredOutput.answers),
-    );
-    setIsEditing(true);
-  };
-
-  const handleCancelEdit = () => {
-    setIsEditing(false);
-  };
-
-  const handleRerun = () => {
-    if (!input || !onEditAndRerun) {
-      return;
-    }
-    const output = buildOutput();
-    if (!output) {
-      return;
-    }
-    setIsEditing(false);
-    detached(onEditAndRerun(part.id, output), "ask-user-card.edit-and-rerun");
-  };
-
   const handleFormSubmit: NonNullable<ComponentProps<"form">["onSubmit"]> = (
     event,
   ) => {
     event.preventDefault();
-    if (isEditing) {
-      handleRerun();
+    if (!isEditing) {
+      send(onSubmit);
       return;
     }
-
-    handleSubmit();
+    if (onEditAndRerun !== undefined) {
+      send(onEditAndRerun);
+    }
   };
 
   if (!input || isWithdrawn) {
@@ -514,7 +607,7 @@ export const AskUserCard = ({
         {isDone && canRerun && answeredOutput !== null && (
           <Button
             aria-label={t("chat.askUser.edit")}
-            onClick={handleStartEdit}
+            onClick={startEdit}
             size="xs"
             variant="muted"
           >
@@ -635,7 +728,7 @@ export const AskUserCard = ({
                     : t("chat.askUser.submit")}
                 </Button>
                 {isEditing && (
-                  <Button onClick={handleCancelEdit} size="xs" variant="muted">
+                  <Button onClick={cancelEdit} size="xs" variant="muted">
                     {t("common.cancel")}
                   </Button>
                 )}
