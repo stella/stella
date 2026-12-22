@@ -547,6 +547,7 @@ export type StructuralApiRefusalCode =
   | "rate_entry_activity_code_not_found"
   | "rate_entry_invalid_range"
   | "rate_entry_limit_reached"
+  | "rate_entry_not_found"
   | "rate_entry_overlap"
   | "rate_entry_selector_conflict"
   | "rate_entry_user_not_member"

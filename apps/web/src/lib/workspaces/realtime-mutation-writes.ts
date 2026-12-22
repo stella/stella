@@ -514,6 +514,27 @@ export const RESOURCE_MUTATION_WRITES = {
   deleteMemory: [
     { type: "handler-route", method: "DELETE", route: "/memories/:memoryId" },
   ],
+  createBillingCode: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/billing-codes/:workspaceId",
+    },
+  ],
+  updateBillingCode: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/billing-codes/:workspaceId",
+    },
+  ],
+  deleteBillingCode: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/billing-codes/:workspaceId",
+    },
+  ],
   createTeamBillingCode: [
     { type: "handler-route", method: "PUT", route: "/firm-billing-codes" },
   ],
@@ -522,6 +543,48 @@ export const RESOURCE_MUTATION_WRITES = {
   ],
   deleteTeamBillingCode: [
     { type: "handler-route", method: "DELETE", route: "/firm-billing-codes" },
+  ],
+  createRateTable: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId",
+    },
+  ],
+  updateRateTable: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/rates/:workspaceId",
+    },
+  ],
+  deleteRateTable: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/rates/:workspaceId",
+    },
+  ],
+  createRateEntry: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId/:rateTableId/entries",
+    },
+  ],
+  deleteRateEntry: [
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/rates/:workspaceId/:rateTableId/entries",
+    },
+  ],
+  updateRateArrangement: [
+    {
+      type: "handler-route",
+      method: "PUT",
+      route: "/rates/:workspaceId/arrangement",
+    },
   ],
   createRateCard: [
     { type: "handler-route", method: "PUT", route: "/rate-cards" },

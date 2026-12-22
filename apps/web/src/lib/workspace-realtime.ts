@@ -376,6 +376,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.AI_MEMORY],
   },
   // The team's billing codes, offered in every matter beside its own.
+  // A matter's own time and activity codes, listed beside the team's.
+  createBillingCode: {
+    resources: [RESOURCE_TYPE.BILLING_CODE],
+  },
+  updateBillingCode: {
+    resources: [RESOURCE_TYPE.BILLING_CODE],
+  },
+  deleteBillingCode: {
+    resources: [RESOURCE_TYPE.BILLING_CODE],
+  },
   createTeamBillingCode: {
     resources: [RESOURCE_TYPE.BILLING_CODE],
   },
@@ -384,6 +394,26 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   },
   deleteTeamBillingCode: {
     resources: [RESOURCE_TYPE.BILLING_CODE],
+  },
+  // A matter's rate tables, their rate lines and its billing arrangement.
+  // Every rate the matter resolves is read again.
+  createRateTable: {
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
+  updateRateTable: {
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
+  deleteRateTable: {
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
+  createRateEntry: {
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
+  deleteRateEntry: {
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
+  updateRateArrangement: {
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
   },
   // The team's and clients' rate cards and their rate lines.
   createRateCard: {
