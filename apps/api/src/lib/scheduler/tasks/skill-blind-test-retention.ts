@@ -100,6 +100,7 @@ export const sweepSkillBlindTests: SchedulerTask = async ({
   const cutoff = dueAt.toDate().toISOString();
   let deleted = 0;
   for (let batch = 0; batch < SWEEP_BATCHES && !signal.aborted; batch += 1) {
+    // db-await-in-loop: each bounded batch commits before the next; SWEEP_BATCHES caps the rounds.
     const count = await deleteExpiredTests(db, cutoff);
     deleted += count;
     if (count < SWEEP_BATCH_SIZE) {
