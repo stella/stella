@@ -254,7 +254,8 @@ pub fn clipboard_open_editor(
   app: AppHandle,
   state: State<'_, ClipboardAppState>,
 ) -> Result<(), String> {
-  let content = match state.lock().map_err(lock_error)?.item(&id) {
+  let item = state.lock().map_err(lock_error)?.item(&id);
+  let content = match item {
     Some(ClipboardItem::Image { .. }) => clipboard_window::EditorContent::Image,
     Some(_) => clipboard_window::EditorContent::Text,
     None => return Err(ITEM_NOT_FOUND_ERROR.to_string()),
