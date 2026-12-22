@@ -161,6 +161,7 @@ macro_rules! with_stella_commands {
       clipboard_commands::clipboard_get_image_preview => "clipboard_get_image_preview",
       clipboard_commands::clipboard_save_editor_item => "clipboard_save_editor_item",
       clipboard_commands::clipboard_copy_image_text => "clipboard_copy_image_text",
+      clipboard_commands::clipboard_read_image_text => "clipboard_read_image_text",
       clipboard_commands::clipboard_open_text_recognition_settings => "clipboard_open_text_recognition_settings",
       clipboard_commands::clipboard_save_marked_up_image => "clipboard_save_marked_up_image",
       clipboard_commands::clipboard_close_editor => "clipboard_close_editor",

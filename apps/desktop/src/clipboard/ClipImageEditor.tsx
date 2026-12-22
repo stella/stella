@@ -56,6 +56,7 @@ import { hasClipboardPrimaryModifier } from "./clipboard-logic";
 import type { ClipboardItem } from "./clipboard-types";
 import { ClipboardImagePreview } from "./ClipboardImagePreview";
 import {
+  CAN_READ_IMAGE_TEXT,
   ImageTextButton,
   ImageTextMessage,
   useImageTextCopy,
@@ -440,16 +441,18 @@ export const ClipImageEditor = ({
     <>
       <MarkupToolbar
         copyText={
-          <ImageTextButton
-            disabled={phase !== "ready"}
-            disabledReason={disabled ? t("savingChanges") : undefined}
-            onClick={() => {
-              if (image !== null) {
-                imageText.copy(image);
-              }
-            }}
-            state={imageText.state}
-          />
+          CAN_READ_IMAGE_TEXT ? (
+            <ImageTextButton
+              disabled={phase !== "ready"}
+              disabledReason={disabled ? t("savingChanges") : undefined}
+              onClick={() => {
+                if (image !== null) {
+                  imageText.copy(image);
+                }
+              }}
+              state={imageText.state}
+            />
+          ) : null
         }
         history={history}
         item={item}
@@ -459,7 +462,7 @@ export const ClipImageEditor = ({
         shown={frame ?? item}
         tool={tool}
       />
-      <div className="bg-muted/60 ring-border min-h-0 flex-1 rounded-3xl p-4 ring-1 ring-inset">
+      <div className="bg-muted/60 ring-border relative min-h-0 flex-1 rounded-3xl p-4 ring-1 ring-inset">
         <div className="grid size-full place-items-center" ref={setStage}>
           {frame === null ? (
             <ClipboardImagePreview
@@ -567,8 +570,8 @@ export const ClipImageEditor = ({
             </div>
           )}
         </div>
+        <ImageTextMessage state={imageText.state} />
       </div>
-      <ImageTextMessage state={imageText.state} />
     </>
   );
 };

@@ -66,6 +66,8 @@ fn is_czech_or_slovak(text: &str, language: &str) -> bool {
   })
 }
 
+const ENGLISH_ENDINGS: [&str; 5] = ["s", "ll", "d", "re", "ve"];
+
 /// `ľ`, `ď` and `ť` carry a caron drawn like an apostrophe, and recognition
 /// often returns it as one: `podl'a` for `podľa`.
 fn join_carons(text: &str) -> String {
@@ -89,14 +91,13 @@ fn join_carons(text: &str) -> String {
       joined.push(letter);
       continue;
     }
-    // Names keep theirs: `d'Artagnan`, `Lloyd's`.
-    let mut rest = letters.clone();
-    let is_name = match rest.next() {
-      Some('s') => !rest.next().is_some_and(char::is_alphabetic),
-      Some(next) => next.is_uppercase(),
-      None => false,
-    };
-    if is_name {
+    // Names and English endings keep theirs: `d'Artagnan`, `Lloyd's`, `it'll`.
+    let rest: String = letters
+      .clone()
+      .take_while(|next| next.is_alphabetic())
+      .collect();
+    if rest.starts_with(char::is_uppercase) || ENGLISH_ENDINGS.contains(&rest.as_str())
+    {
       joined.push(letter);
       joined.push('\'');
     } else {
@@ -119,11 +120,12 @@ mod tests {
   }
 
   #[test]
-  fn a_name_keeps_its_apostrophe() {
+  fn names_and_english_words_keep_their_apostrophe() {
     for text in [
       "Dům pana d'Artagnana",
       "pojistka Lloyd's",
       "Lloyd's, Londýn",
+      "Článek 1: don't agree, it'll, that'd, what're",
     ] {
       assert_eq!(join_carons(text), text);
     }
