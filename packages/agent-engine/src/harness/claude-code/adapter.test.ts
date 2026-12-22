@@ -1081,8 +1081,17 @@ describe("Claude Code adapter over stream-json stdio", () => {
         },
       },
     ]);
-    expect(toolCompletions(events).map(({ toolCall }) => toolCall)).toEqual([
-      expect.objectContaining({ id: "ask-1", name: "request_user_input" }),
+    expect(toolCompletions(events)).toEqual([
+      expect.objectContaining({
+        toolCall: expect.objectContaining({
+          id: "ask-1",
+          name: "request_user_input",
+        }),
+        // Under the question's id, whatever the harness words its result as.
+        result: expect.objectContaining({
+          content: JSON.stringify({ answers: { "0": { answers: ["Czech"] } } }),
+        }),
+      }),
     ]);
     expect(terminal(events)?.type).toBe("turn.completed");
   });

@@ -770,6 +770,15 @@
     "removeSuggestion": "(eliminar)",
     "renameThread": "Cambiar el nombre de la conversación",
     "renameUnavailableEmptyThread": "Envía un mensaje primero; después podrás cambiar el nombre de la conversación.",
+    "replyKept": {
+      "messageRefused": "Se enviaron tus opciones, pero no tu mensaje",
+      "messageUnconfirmed": "Es posible que el agente no haya recibido tu mensaje. Revisa su respuesta antes de volver a enviarlo.",
+      "notSent": "Tu respuesta no se envió. Inténtalo de nuevo.",
+      "partialNotTaken": "Esta versión de stella desktop solo acepta respuestas a todas las preguntas a la vez. Actualiza stella desktop o responde a cada pregunta de la tarjeta.",
+      "questionChanged": "Se abrió otra pregunta antes de que se enviara tu mensaje. Léela y vuelve a enviarlo.",
+      "questionClosed": "Esta pregunta ya no está abierta, así que tu respuesta no se envió.",
+      "tooLong": "Tu mensaje es demasiado largo para responder a esta pregunta. Acórtalo y vuelve a enviarlo."
+    },
     "requestSecret": {
       "checkingTarget": "Comprobando los datos del conector…",
       "confirmReceiptOnly": "Confirme que el conector solo debe recibir un comprobante.",

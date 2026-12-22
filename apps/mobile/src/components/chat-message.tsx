@@ -249,20 +249,24 @@ const AnsweredQuestions = ({
   block,
 }: {
   block: Extract<ChatEntry["blocks"][number], { type: "asked" }>;
-}) => (
-  <View className="bg-secondary gap-2 rounded-lg px-2.5 py-2">
-    {block.questions.map(({ answers, question }, index) => (
-      // oxlint-disable-next-line react/no-array-index-key -- two questions may be worded alike; position is their identity.
-      <View className="gap-1" key={index}>
-        <Text variant="caption">{question}</Text>
-        {answers.map((answer) => (
-          <Text key={answer}>{answer}</Text>
-        ))}
-      </View>
-    ))}
-    {block.reply === null ? null : <Text>{block.reply}</Text>}
-  </View>
-);
+}) => {
+  const t = useTranslations("chat");
+  return (
+    <View className="bg-secondary gap-2 rounded-lg px-2.5 py-2">
+      {block.questions.map(({ answers, key, question, secret }) => (
+        <View className="gap-1" key={key}>
+          <Text variant="caption">{question}</Text>
+          {secret === true && answers.length > 0 ? (
+            <Text>{t("secretAnswer")}</Text>
+          ) : (
+            answers.map((answer) => <Text key={answer}>{answer}</Text>)
+          )}
+        </View>
+      ))}
+      {block.reply === null ? null : <Text>{block.reply}</Text>}
+    </View>
+  );
+};
 
 /** A day in a notice, as the web shows it. */
 const NOTICE_DAY_FORMAT = {

@@ -309,6 +309,12 @@
     "reasoning": "Argumentācija",
     "refreshChat": "Atsvaidzināt sarunu",
     "removeAttachment": "Noņemt {name}",
+    "replyKept": {
+      "notSent": "Jūsu atbilde netika nosūtīta. Mēģiniet vēlreiz.",
+      "partialNotTaken": "Šī stella desktop versija pieņem tikai atbildes uz visiem jautājumiem uzreiz. Atjauniniet stella desktop vai atbildiet uz katru kartītes jautājumu.",
+      "questionClosed": "Šis jautājums vairs nav atvērts, tāpēc jūsu atbilde netika nosūtīta.",
+      "tooLong": "Jūsu ziņa ir pārāk gara, lai atbildētu uz šo jautājumu. Saīsiniet to un nosūtiet vēlreiz."
+    },
     "resend": "Nosūtīt vēlreiz",
     "retry": "Mēģināt vēlreiz",
     "runBanner": {
@@ -319,6 +325,7 @@
     "runsLoadFailed": "Neizdevās pārbaudīt, kuras sarunas gaida jūs.",
     "scanDocument": "Skenēt dokumentu",
     "search": "Meklēt tērzēšanas",
+    "secretAnswer": "Atbilde ir paslēpta",
     "sections": {
       "earlier": "Agrāk",
       "needsYou": "Gaida jūs",
@@ -407,7 +414,8 @@
       "notTaken": "Aģents pašlaik nevarēja pieņemt jūsu ziņu.",
       "queuedMessageChanged": "Ziņa ir mainīta vai vairs nav rindā, tāpēc aģents to nesaņēma.",
       "runFull": "Aģents pašlaik nevar pieņemt vairāk ziņu.",
-      "turnNotRunning": "Aģents pašlaik nestrādā."
+      "turnNotRunning": "Aģents pašlaik nestrādā.",
+      "unconfirmed": "Aģents, iespējams, nesaņēma jūsu ziņu. Pirms sūtāt vēlreiz, pārbaudiet tā atbildi."
     },
     "stepCount": "{count, plural, zero {# soļu} one {# solis} other {# soļi}}",
     "stop": "Apturēt",

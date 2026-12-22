@@ -165,7 +165,7 @@ describe("answering what a run on the member's computer asked", () => {
     const refused = control({ run: questionAsked });
     expect(
       await answer(refused, { type: "question", answers: { scope: [] } }),
-    ).toEqual({ type: "refused", reason: "invalid_answer" });
+    ).toEqual({ type: "refused", reason: "partial_answer_not_taken" });
     expect(refused.sent).toEqual([]);
   });
 

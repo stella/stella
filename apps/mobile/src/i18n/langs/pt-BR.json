@@ -309,6 +309,12 @@
     "reasoning": "Raciocínio",
     "refreshChat": "Atualizar conversa",
     "removeAttachment": "Remover {name}",
+    "replyKept": {
+      "notSent": "Sua resposta não foi enviada. Tente novamente.",
+      "partialNotTaken": "Esta versão do stella desktop só aceita respostas a todas as perguntas de uma vez. Atualize o stella desktop ou responda a cada pergunta do cartão.",
+      "questionClosed": "Esta pergunta não está mais aberta, então sua resposta não foi enviada.",
+      "tooLong": "Sua mensagem é longa demais para responder a esta pergunta. Encurte-a e envie de novo."
+    },
     "resend": "Reenviar",
     "retry": "Tentar novamente",
     "runBanner": {
@@ -319,6 +325,7 @@
     "runsLoadFailed": "Não foi possível verificar quais conversas aguardam você.",
     "scanDocument": "Digitalizar um documento",
     "search": "Pesquisar conversas",
+    "secretAnswer": "Resposta oculta",
     "sections": {
       "earlier": "Anteriores",
       "needsYou": "Aguardando você",
@@ -407,7 +414,8 @@
       "notTaken": "O agente não conseguiu receber sua mensagem agora.",
       "queuedMessageChanged": "A mensagem mudou ou saiu da fila, então o agente não a recebeu.",
       "runFull": "O agente não pode aceitar mais mensagens agora.",
-      "turnNotRunning": "O agente não está trabalhando agora."
+      "turnNotRunning": "O agente não está trabalhando agora.",
+      "unconfirmed": "O agente pode não ter recebido sua mensagem. Confira a resposta dele antes de enviá-la de novo."
     },
     "stepCount": "{count, plural, one {# etapa} other {# etapas} many {# etapas}}",
     "stop": "Parar",

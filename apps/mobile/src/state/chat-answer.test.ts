@@ -518,9 +518,9 @@ describe("questions the person answered", () => {
         type: "asked",
         key: "ask",
         questions: [
-          { question: "Which side?", answers: ["Buyer"] },
+          { key: "0", question: "Which side?", answers: ["Buyer"] },
           // The reply may cover it: nothing says it was answered or not.
-          { question: "Which term?", answers: [] },
+          { key: "1", question: "Which term?", answers: [] },
         ],
         reply: replied.reply,
       },

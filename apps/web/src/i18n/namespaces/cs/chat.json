@@ -770,6 +770,15 @@
     "removeSuggestion": "(odebrat)",
     "renameThread": "Přejmenovat konverzaci",
     "renameUnavailableEmptyThread": "Nejprve odešlete zprávu, poté bude možné konverzaci přejmenovat.",
+    "replyKept": {
+      "messageRefused": "Vaše volby se odeslaly, zpráva ale ne",
+      "messageUnconfirmed": "Agent možná vaši zprávu nedostal. Než ji pošlete znovu, podívejte se na jeho odpověď.",
+      "notSent": "Odpověď se neodeslala. Zkuste to znovu.",
+      "partialNotTaken": "Tato verze stella desktop přijímá jen odpovědi na všechny otázky najednou. Aktualizujte stella desktop, nebo odpovězte na každou otázku na kartě.",
+      "questionChanged": "Než se zpráva odeslala, otevřela se další otázka. Přečtěte si ji a odešlete zprávu znovu.",
+      "questionClosed": "Tato otázka už není otevřená, proto se odpověď neodeslala.",
+      "tooLong": "Zpráva je na odpověď na tuto otázku příliš dlouhá. Zkraťte ji a odešlete znovu."
+    },
     "requestSecret": {
       "checkingTarget": "Ověřují se podrobnosti konektoru…",
       "confirmReceiptOnly": "Potvrďte, že má konektor obdržet pouze potvrzení.",

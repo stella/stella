@@ -309,6 +309,12 @@
     "reasoning": "Mąstymas",
     "refreshChat": "Atnaujinti pokalbį",
     "removeAttachment": "Pašalinti {name}",
+    "replyKept": {
+      "notSent": "Jūsų atsakymas neišsiųstas. Bandykite dar kartą.",
+      "partialNotTaken": "Ši „stella desktop“ versija priima tik atsakymus į visus klausimus iš karto. Atnaujinkite „stella desktop“ arba atsakykite į kiekvieną kortelės klausimą.",
+      "questionClosed": "Šis klausimas nebeatviras, todėl jūsų atsakymas neišsiųstas.",
+      "tooLong": "Jūsų žinutė per ilga atsakyti į šį klausimą. Sutrumpinkite ją ir išsiųskite dar kartą."
+    },
     "resend": "Siųsti dar kartą",
     "retry": "Bandyti dar kartą",
     "runBanner": {
@@ -319,6 +325,7 @@
     "runsLoadFailed": "Nepavyko patikrinti, kurie pokalbiai laukia jūsų.",
     "scanDocument": "Nuskenuoti dokumentą",
     "search": "Ieškoti pokalbių",
+    "secretAnswer": "Atsakymas paslėptas",
     "sections": {
       "earlier": "Anksčiau",
       "needsYou": "Laukia jūsų",
@@ -407,7 +414,8 @@
       "notTaken": "Agentas šiuo metu negalėjo priimti jūsų žinutės.",
       "queuedMessageChanged": "Žinutė pasikeitė arba jos nebėra eilėje, todėl agentas jos negavo.",
       "runFull": "Agentas šiuo metu negali priimti daugiau žinučių.",
-      "turnNotRunning": "Agentas šiuo metu nedirba."
+      "turnNotRunning": "Agentas šiuo metu nedirba.",
+      "unconfirmed": "Agentas galėjo negauti jūsų žinutės. Prieš siųsdami dar kartą peržiūrėkite jo atsakymą."
     },
     "stepCount": "{count, plural, one {# žingsnis} few {# žingsniai} other {# žingsnių} many {# žingsnių}}",
     "stop": "Sustabdyti",

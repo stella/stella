@@ -271,11 +271,14 @@ export const answerRunRequest = async (
           return null;
         }
         const reply = questionReplyOf({ answers: answer.answers }, questions);
+        if (reply.type === "refused") {
+          return null;
+        }
         // An answer its harness refuses would leave the question waiting with
         // its one answer spent.
-        return reply.type === "refused" ||
-          (leavesQuestionsUnanswered(reply.answers) && !run.takesPartialAnswers)
-          ? null
+        return leavesQuestionsUnanswered(reply.answers) &&
+          !run.takesPartialAnswers
+          ? "partial_answer_not_taken"
           : await control.answerQuestion({
               owner,
               runId: run.runId,
@@ -309,6 +312,9 @@ export const answerRunRequest = async (
   })();
   if (queued === null) {
     return Result.ok({ type: "refused", reason: "invalid_answer" });
+  }
+  if (queued === "partial_answer_not_taken") {
+    return Result.ok({ type: "refused", reason: queued });
   }
   if (queued.isErr()) {
     // The request's bounds are the command's, so only the store can fail.

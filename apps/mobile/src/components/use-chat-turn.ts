@@ -67,7 +67,11 @@ import type {
   StreamedAnswer,
   StreamEnd,
 } from "@/state/chat-stream";
-import type { ReturnDraft } from "@/state/composer-drafts";
+import {
+  DRAFT_TAKEN,
+  type DraftTake,
+  type ReturnDraft,
+} from "@/state/composer-drafts";
 
 /**
  * A turn on screen: the message it answers (when this phone sent it), the
@@ -226,9 +230,9 @@ export const useChatTurn = ({
     draft: ChatDraft,
     onRefused: ReturnDraft,
     mode: DraftSendMode,
-  ): boolean => {
+  ): DraftTake => {
     if (connection.current !== null) {
-      return false;
+      return "failed";
     }
     setSendError(undefined);
     const messageId = randomUUID();
@@ -265,7 +269,7 @@ export const useChatTurn = ({
         onRefused(refusal);
       },
     );
-    return true;
+    return DRAFT_TAKEN;
   };
 
   /**
@@ -309,10 +313,7 @@ export const useChatTurn = ({
             onAccepted(accepted);
           },
           runId: randomUUID(),
-          runTarget:
-            pending.owner.type === "harness"
-              ? pending.owner.runTarget
-              : undefined,
+          runTarget: pending.owner.runTarget,
           signal: opened.controller.signal,
         });
         // Leaving the thread ends the read without an error.
@@ -347,7 +348,7 @@ export const useChatTurn = ({
     void rejoin(turn.follow(turnId, continues));
   };
 
-  const steers = useTurnSteer({ signedOut, thread, turn });
+  const steers = turnSteerOf({ signedOut, thread, turn });
   const answerRequest = requestAnswerOf({ signedOut, thread, turn });
 
   const declineAndSteer = declineAndSteerOf({
@@ -512,9 +513,9 @@ function declineAndSteerOf({
       readonly onDeclineRefused: () => void;
       readonly onRefused: ReturnDraft;
     },
-  ): boolean => {
+  ): DraftTake => {
     if (busy() || !steersDraft(draft)) {
-      return false;
+      return "failed";
     }
     setSendError(undefined);
     void (async () => {
@@ -547,7 +548,7 @@ function declineAndSteerOf({
         onDeclineRefused();
       }
     })();
-    return true;
+    return DRAFT_TAKEN;
   };
 }
 
@@ -643,7 +644,7 @@ function useTurnQueue({
   };
 
   /** Queues the draft behind the turn answering now and what waits already. */
-  const queue = (draft: ChatDraft, onRefused: ReturnDraft): boolean => {
+  const queue = (draft: ChatDraft, onRefused: ReturnDraft): DraftTake => {
     setSendError(undefined);
     void enqueue({
       draft,
@@ -651,7 +652,7 @@ function useTurnQueue({
       mode: "as-thread",
       onRefused,
     });
-    return true;
+    return DRAFT_TAKEN;
   };
   return { enqueue, queue };
 }
@@ -697,12 +698,12 @@ function requestAnswerOf({
  * Hands a draft to the turn answering now, which goes on with it at the
  * agent's next step, unless no turn of this phone runs or the draft holds
  * files (only text is steered). `onRefused` hands the draft back when the
- * agent did not take it, with `steerRefusal` saying why. A turn that ends
- * before it said hands the draft back too: it may have taken it (its stored
+ * agent did not take it, with why. A turn that ends before it said hands
+ * the draft back too: it may have taken it (its stored
  * answer shows that), it may wait on the member now, and a message sent from
  * here would not go to the member's computer, so nothing is sent on its own.
  */
-function useTurnSteer({
+function turnSteerOf({
   signedOut,
   thread,
   turn,
@@ -711,7 +712,6 @@ function useTurnSteer({
   thread: { source: AccessTokenSource; threadId: string };
   turn: ReturnType<typeof useLiveTurn>;
 }) {
-  const [steerRefusal, onRefusal] = useState<ChatLocalRunSteerRefusal>();
   /**
    * A 422 is the API refusing the words before anything was handed over: no
    * stream will ever settle that steer, so it is settled here.
@@ -724,12 +724,11 @@ function useTurnSteer({
       turn.settleSteer(inputId, { type: "unsettled" });
     }
   };
-  const steer = (draft: ChatDraft, onRefused: () => void): boolean => {
+  const steer = (draft: ChatDraft, onRefused: ReturnDraft): DraftTake => {
     const { turnId } = turn;
     if (turnId === undefined || !steersDraft(draft)) {
-      return false;
+      return "failed";
     }
-    onRefusal(undefined);
     const inputId = randomUUID();
     const settled = turn.awaitSteer(inputId);
     void (async () => {
@@ -754,18 +753,17 @@ function useTurnSteer({
         case "steered":
           return;
         case "refused":
-          onRefusal(outcome.reason);
-          onRefused();
+          onRefused({ type: "steer", reason: outcome.reason });
           return;
         case "unsettled":
-          onRefused();
+          onRefused({ type: "steer", reason: "unconfirmed" });
           return;
         default:
           outcome satisfies never;
           panic("Unhandled steer outcome");
       }
     })();
-    return true;
+    return DRAFT_TAKEN;
   };
 
   /**
@@ -800,7 +798,7 @@ function useTurnSteer({
     }
     return (await settled).type === "steered";
   };
-  return { steer, steerQueued, steerQueuedInto, steerRefusal };
+  return { steer, steerQueued, steerQueuedInto };
 }
 
 /** A queued message read whole at `revision`, to hand to a running turn. */

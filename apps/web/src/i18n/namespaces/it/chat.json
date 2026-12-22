@@ -770,6 +770,15 @@
     "removeSuggestion": "(rimuovi)",
     "renameThread": "Rinomina conversazione",
     "renameUnavailableEmptyThread": "Invia prima un messaggio, poi la conversazione potrà essere rinominata.",
+    "replyKept": {
+      "messageRefused": "Le tue scelte sono state inviate, ma il messaggio no",
+      "messageUnconfirmed": "L’agente potrebbe non aver ricevuto il tuo messaggio. Controlla la sua risposta prima di inviarlo di nuovo.",
+      "notSent": "La tua risposta non è stata inviata. Riprova.",
+      "partialNotTaken": "Questa versione di stella desktop accetta solo le risposte a tutte le domande insieme. Aggiorna stella desktop o rispondi a ogni domanda nella scheda.",
+      "questionChanged": "Si è aperta un’altra domanda prima dell’invio del messaggio. Leggila, poi invia di nuovo.",
+      "questionClosed": "Questa domanda non è più aperta, quindi la tua risposta non è stata inviata.",
+      "tooLong": "Il tuo messaggio è troppo lungo per rispondere a questa domanda. Accorcialo e invialo di nuovo."
+    },
     "requestSecret": {
       "checkingTarget": "Verifica dei dettagli del connettore…",
       "confirmReceiptOnly": "Conferma che il connettore deve ricevere solo una ricevuta.",

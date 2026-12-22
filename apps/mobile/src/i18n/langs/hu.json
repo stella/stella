@@ -309,6 +309,12 @@
     "reasoning": "Érvelés",
     "refreshChat": "Beszélgetés frissítése",
     "removeAttachment": "{name} eltávolítása",
+    "replyKept": {
+      "notSent": "A válasza nem lett elküldve. Próbálja újra.",
+      "partialNotTaken": "A stella desktop ezen verziója csak az összes kérdésre adott választ fogadja el egyszerre. Frissítse a stella desktopot, vagy válaszoljon a kártya minden kérdésére.",
+      "questionClosed": "Ez a kérdés már nincs nyitva, ezért a válasza nem lett elküldve.",
+      "tooLong": "Az üzenete túl hosszú ahhoz, hogy erre a kérdésre válaszoljon. Rövidítse le, majd küldje el újra."
+    },
     "resend": "Újraküldés",
     "retry": "Újrapróbálás",
     "runBanner": {
@@ -319,6 +325,7 @@
     "runsLoadFailed": "Nem sikerült ellenőrizni, mely beszélgetések várnak Önre.",
     "scanDocument": "Dokumentum szkennelése",
     "search": "Csevegések keresése",
+    "secretAnswer": "Rejtett válasz",
     "sections": {
       "earlier": "Korábban",
       "needsYou": "Önre várnak",
@@ -407,7 +414,8 @@
       "notTaken": "Az ügynök most nem tudta fogadni az üzenetét.",
       "queuedMessageChanged": "Az üzenet időközben megváltozott vagy már nincs a sorban, ezért az ügynök nem kapta meg.",
       "runFull": "Az ügynök most nem fogad több üzenetet.",
-      "turnNotRunning": "Az ügynök jelenleg nem dolgozik."
+      "turnNotRunning": "Az ügynök jelenleg nem dolgozik.",
+      "unconfirmed": "Lehet, hogy az ügynök nem kapta meg az üzenetét. Mielőtt újra elküldi, nézze meg a válaszát."
     },
     "stepCount": "{count, plural, one {# lépés} other {# lépés}}",
     "stop": "Leállítás",

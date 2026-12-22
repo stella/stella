@@ -66,7 +66,10 @@ import type { ReadyFile } from "@/state/chat-attachments";
 import { streamedTurnFailure } from "@/state/chat-failure";
 import { contextNoticeIn, shownLocalRunNotices } from "@/state/chat-messages";
 import type { ChatEntry, ChatRetry } from "@/state/chat-messages";
-import type { LocalRunTarget } from "@/state/chat-pending-input";
+import type {
+  AnswerRunTarget,
+  LocalRunTarget,
+} from "@/state/chat-pending-input";
 import { storedToolInput } from "@/state/chat-tool-input";
 
 /** One server-sent event: the id it carried, if any, and its data lines joined. */
@@ -558,7 +561,7 @@ export const answerEntry = (
   role: "assistant",
   createdAt,
   text: messageText(answer.parts),
-  blocks: answerBlocks(endedParts(answer)),
+  blocks: answerBlocks(endedParts(answer), answer.localRunRequests),
   files: [],
   // The stored answer names its drafts once the thread is read again.
   drafts: [],
@@ -682,9 +685,8 @@ export const queuedChatSend = ({
  * it in a new run. The paused assistant message goes back with the calls the
  * answer settles, the paused run is named as the parent, and each interrupt
  * gets its resume item, at the top level and again in the forwarded props,
- * as the web sends one. A turn a coding agent on the person's computer runs
- * names the thread's local run target, so the server hands the answer to the
- * computer that paused.
+ * as the web sends one. It names where the turn that asked runs, so the
+ * answer reaches that turn whatever target the thread takes next.
  */
 export const chatContinueBody = ({
   anonymized,
@@ -698,7 +700,7 @@ export const chatContinueBody = ({
   readonly continuation: ChatContinuation;
   readonly matterId: string | undefined;
   readonly runId: string;
-  readonly runTarget: LocalRunTarget | undefined;
+  readonly runTarget: AnswerRunTarget | undefined;
   readonly threadId: string;
 }) => {
   // Snapshot-less cloud replies use the API's assistant message form.
@@ -1228,7 +1230,7 @@ export const continueChatTurn = async ({
   readonly onEvent: (event: ChatEvent) => void;
   readonly onTurn: (turnId: string) => void;
   readonly runId: string;
-  readonly runTarget: LocalRunTarget | undefined;
+  readonly runTarget: AnswerRunTarget | undefined;
   readonly signal: AbortSignal;
   readonly source: AccessTokenSource;
   readonly threadId: string;

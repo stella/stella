@@ -770,6 +770,15 @@
     "removeSuggestion": "(pašalinti)",
     "renameThread": "Pervadinti pokalbį",
     "renameUnavailableEmptyThread": "Pirmiausia išsiųskite žinutę, tada pokalbį bus galima pervadinti.",
+    "replyKept": {
+      "messageRefused": "Jūsų pasirinkimai išsiųsti, bet žinutė – ne",
+      "messageUnconfirmed": "Agentas galėjo negauti jūsų žinutės. Prieš siųsdami dar kartą peržiūrėkite jo atsakymą.",
+      "notSent": "Jūsų atsakymas neišsiųstas. Bandykite dar kartą.",
+      "partialNotTaken": "Ši „stella desktop“ versija priima tik atsakymus į visus klausimus iš karto. Atnaujinkite „stella desktop“ arba atsakykite į kiekvieną kortelės klausimą.",
+      "questionChanged": "Prieš išsiunčiant žinutę atsirado kitas klausimas. Perskaitykite jį ir siųskite dar kartą.",
+      "questionClosed": "Šis klausimas nebeatviras, todėl jūsų atsakymas neišsiųstas.",
+      "tooLong": "Jūsų žinutė per ilga atsakyti į šį klausimą. Sutrumpinkite ją ir išsiųskite dar kartą."
+    },
     "requestSecret": {
       "checkingTarget": "Tikrinama jungties informacija…",
       "confirmReceiptOnly": "Patvirtinkite, kad jungtis turi gauti tik patvirtinimą.",

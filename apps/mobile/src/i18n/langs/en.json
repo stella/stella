@@ -309,6 +309,12 @@
     "reasoning": "Reasoning trace",
     "refreshChat": "Refresh chat",
     "removeAttachment": "Remove {name}",
+    "replyKept": {
+      "notSent": "Your answer was not sent. Try again.",
+      "partialNotTaken": "This version of stella desktop takes only a complete set of answers. Update stella desktop, or answer every question in the card.",
+      "questionClosed": "This question is no longer open, so your answer was not sent.",
+      "tooLong": "Your message is too long to answer this question. Shorten it, then send it again."
+    },
     "resend": "Resend",
     "retry": "Try again",
     "runBanner": {
@@ -319,6 +325,7 @@
     "runsLoadFailed": "Could not check which conversations are waiting for you.",
     "scanDocument": "Scan a document",
     "search": "Search chats",
+    "secretAnswer": "Answer hidden",
     "sections": {
       "earlier": "Earlier",
       "needsYou": "Waiting for you",
@@ -407,7 +414,8 @@
       "notTaken": "The agent could not take your message just now.",
       "queuedMessageChanged": "The message changed or left the queue, so the agent was not handed it.",
       "runFull": "The agent cannot take more messages right now.",
-      "turnNotRunning": "The agent is not working right now."
+      "turnNotRunning": "The agent is not working right now.",
+      "unconfirmed": "The agent may not have received your message. Check its answer before you send it again."
     },
     "stepCount": "{count, plural, one {# step} other {# steps}}",
     "stop": "Stop",

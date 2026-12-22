@@ -770,6 +770,15 @@
     "removeSuggestion": "(eemalda)",
     "renameThread": "Nimeta vestlus ümber",
     "renameUnavailableEmptyThread": "Saada esmalt sõnum, seejärel saab vestluse ümber nimetada.",
+    "replyKept": {
+      "messageRefused": "Teie valikud saadeti, kuid sõnumit mitte",
+      "messageUnconfirmed": "Agent ei pruukinud teie sõnumit kätte saada. Enne uuesti saatmist vaadake tema vastust.",
+      "notSent": "Teie vastust ei saadetud. Proovige uuesti.",
+      "partialNotTaken": "See stella desktopi versioon võtab vastu ainult vastused kõigile küsimustele korraga. Uuendage stella desktopi või vastake kaardil igale küsimusele.",
+      "questionChanged": "Enne teie sõnumi saatmist avanes veel üks küsimus. Lugege see läbi ja saatke uuesti.",
+      "questionClosed": "See küsimus ei ole enam avatud, seetõttu teie vastust ei saadetud.",
+      "tooLong": "Teie sõnum on sellele küsimusele vastamiseks liiga pikk. Lühendage seda ja saatke uuesti."
+    },
     "requestSecret": {
       "checkingTarget": "Kontrollin ühenduse üksikasju…",
       "confirmReceiptOnly": "Kinnitage, et konnektorile saadetakse ainult kinnitus.",

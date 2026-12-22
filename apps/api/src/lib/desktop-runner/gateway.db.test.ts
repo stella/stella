@@ -5011,7 +5011,7 @@ describe("chat turns on a computer", () => {
         type: "question",
         answers: { ...ANSWERS, passphrase: [] },
       }),
-    ).toEqual({ type: "refused", reason: "invalid_answer" });
+    ).toEqual({ type: "refused", reason: "partial_answer_not_taken" });
     const takesPartialAnswers = async () =>
       (
         await control.readChatRunForRequest({

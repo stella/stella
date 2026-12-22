@@ -4,6 +4,11 @@ import { setImmediate } from "node:timers/promises";
 import { CHAT_CONTINUATION_REJECTED_ERROR_CODE } from "@stll/api-contract";
 import { ASK_USER_TOOL_NAME } from "@stll/api-contract/chat";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  type ChatLocalRunTarget,
+  type ChatRunTarget,
+} from "@stll/api-contract/chat-run-target";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import {
@@ -259,7 +264,14 @@ const TWO_CARDS_PAGES = [{ restored: false }, { restored: true }];
 const openTwoCards = async (
   restored: boolean,
   respond: () => Response,
-  earlier: PersistedChatMessage[] = [],
+  {
+    earlier = [],
+    ...targets
+  }: {
+    earlier?: PersistedChatMessage[];
+    picked?: ChatRunTarget;
+    stored?: ChatRunTarget;
+  } = {},
 ) => {
   const posted: string[] = [];
   globalThis.fetch = Object.assign(
@@ -280,7 +292,8 @@ const openTwoCards = async (
   );
   const runtime = createChatRuntime({
     activeTurnId: toSafeId<"chatTurn">(TURN_ID),
-    context: undefined,
+    context: { getRunTarget: () => targets.picked },
+    storedRunTarget: targets.stored,
     initialMessages: [...earlier, ...twoCards],
     key: { scope: "global", threadId: THREAD_ID },
     onError: () => undefined,
@@ -497,6 +510,60 @@ test.each(TWO_CARDS_PAGES)(
   },
 );
 
+const LOCAL_TARGET = {
+  kind: "local",
+  harness: "codex",
+  model: "gpt-5-codex",
+  approvals: "ask",
+  reasoningEffort: null,
+} as const satisfies ChatLocalRunTarget;
+
+test.each([
+  { page: "opened before", stored: CHAT_CLOUD_RUN_TARGET },
+  { page: "opened after", stored: LOCAL_TARGET },
+])(
+  "an answer goes to the cloud turn that asked, on a page $page the member picked their computer",
+  async ({ stored }) => {
+    const { answer, posted, unsubscribe } = await openTwoCards(
+      true,
+      finishedRun,
+      { picked: LOCAL_TARGET, stored },
+    );
+    try {
+      const first = answer(FIRST_CALL_ID, "Buyer words");
+      const second = answer(NEXT_CALL_ID, "Seller words");
+      expect(await Promise.all([first.delivery, second.delivery])).toEqual([
+        "sent",
+        "sent",
+      ]);
+      expect(posted).toHaveLength(1);
+      expect(JSON.parse(posted[0] ?? "{}")).toMatchObject({
+        forwardedProps: { runTarget: CHAT_CLOUD_RUN_TARGET },
+      });
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+test("the next message goes where the member picked, not where the last turn ran", async () => {
+  const { posted, runtime, unsubscribe } = await openTwoCards(
+    true,
+    finishedRun,
+    { picked: LOCAL_TARGET, stored: CHAT_CLOUD_RUN_TARGET },
+  );
+  try {
+    await sendThreadChatMessage(runtime, {
+      content: "Something else",
+      id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-0000000000e2"),
+    });
+    expect(JSON.parse(posted[0] ?? "{}")).toMatchObject({
+      forwardedProps: { runTarget: LOCAL_TARGET },
+    });
+  } finally {
+    unsubscribe();
+  }
+});
 const EARLIER_CALL_ID = "call-earlier";
 const EARLIER_ANSWER_ID = "018f0000-0000-7000-8000-0000000000d0";
 /** An exchange before the two cards, whose own card was answered. */
@@ -532,7 +599,7 @@ test.each(TWO_CARDS_PAGES)(
     const { answer, posted, runtime, unsubscribe } = await openTwoCards(
       restored,
       finishedRun,
-      earlierExchange("answered"),
+      { earlier: earlierExchange("answered") },
     );
     try {
       const held = answer(FIRST_CALL_ID, "Buyer words");

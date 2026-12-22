@@ -3,7 +3,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { plainTextOfChatHtml } from "@/lib/chat-draft-text";
+import { plainTextOfChatHtml } from "@/components/chat/chat-draft-text";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 

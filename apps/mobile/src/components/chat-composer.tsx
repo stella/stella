@@ -4,7 +4,6 @@ import { GlassView } from "expo-glass-effect";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useTranslations } from "use-intl";
 
-import type { ChatLocalRunSteerRefusal } from "@stll/api-contract/chat-run-target";
 import { CHAT_CONTEXT_FILE_MAX_MEGABYTES } from "@stll/chat-limits";
 import { Button } from "@stll/ui/button";
 import { ComposerFrame } from "@stll/ui/composer-frame";
@@ -48,9 +47,14 @@ import type {
   ChatAttachment,
   DraftSendMode,
   SendRefusal,
+  SteerDraftRefusal,
 } from "@/state/chat-attachments";
 import { canSubmit } from "@/state/composer-drafts";
-import type { ComposerDraft, TakeDraft } from "@/state/composer-drafts";
+import type {
+  Composer,
+  ComposerDraft,
+  TakeDraft,
+} from "@/state/composer-drafts";
 import { DICTATION_TOTAL_MAX_MS } from "@/state/dictation-chunks";
 import { readDictationChoice } from "@/state/dictation-preferences";
 import { sizeInUnits } from "@/state/scan-pages";
@@ -85,7 +89,6 @@ export const ChatComposer = ({
   onStop,
   placeholder,
   sendError,
-  steerRefusal,
 }: {
   busy: boolean;
   canStop: boolean;
@@ -94,12 +97,12 @@ export const ChatComposer = ({
    * button); undefined where the conversation keeps no queue.
    */
   onQueue?: TakeDraft | undefined;
-  /** Sends the draft; returns false when it was not taken, so it stays in the box. */
+  /** Sends the draft; says why when it was not taken, so it stays in the box. */
   onSend: TakeDraft;
   /**
    * Hands the draft to the turn answering now, while one that can take it
-   * runs (where a plain send steers, `chatSendIntent`); returns false when
-   * it was not taken.
+   * runs (where a plain send steers, `chatSendIntent`); says why when it was
+   * not taken.
    */
   onSteer: TakeDraft | undefined;
   onStop: () => void;
@@ -107,8 +110,6 @@ export const ChatComposer = ({
   placeholder?: string | undefined;
   /** Why the last message was not sent, if it was not. */
   sendError: SendRefusal | undefined;
-  /** Why the agent did not take the last steered message, if it did not. */
-  steerRefusal: ChatLocalRunSteerRefusal | undefined;
 }) => {
   const t = useTranslations("chat");
   const dictationEnabled = useDictationEnabled();
@@ -128,8 +129,7 @@ export const ChatComposer = ({
   const notice = useNoticeText({
     notice: files.notice,
     dictationNotice: dictation.notice,
-    sendError: active.refusal ?? sendError,
-    steerRefusal,
+    sendError: refusalShown(composer, sendError),
   });
   const hasDraft = message !== "" || attachments.length > 0;
   const canChange = canChangeDraft({ dictation, refreshing, importing });
@@ -452,23 +452,31 @@ const GlassBox = ({ children }: React.PropsWithChildren) => (
   </GlassView>
 );
 
+/**
+ * Why a message was not sent, as the composer says it: the draft in the box,
+ * else one handed back while another is written, else the last send.
+ */
+const refusalShown = (
+  { active, pending }: Pick<Composer, "active" | "pending">,
+  sendError: SendRefusal | undefined,
+): SendRefusal | undefined =>
+  active.refusal ?? pending.at(0)?.refusal ?? sendError;
+
 /** What a composer notice is about. */
-type NoticeOf = "dictation" | "file" | "send" | "steer";
+type NoticeOf = "dictation" | "file" | "send";
 
 /**
  * What the composer says went wrong: with a dictation, a file just added,
- * the last send, else the last steer.
+ * else a message that was not sent.
  */
 function useNoticeText({
   notice,
   dictationNotice,
   sendError,
-  steerRefusal,
 }: {
   notice: AttachmentNotice | undefined;
   dictationNotice: DictationNotice | undefined;
   sendError: SendRefusal | undefined;
-  steerRefusal: ChatLocalRunSteerRefusal | undefined;
 }): { readonly of: NoticeOf; readonly text: string } | undefined {
   const t = useTranslations("chat");
   const scanT = useTranslations("scan");
@@ -503,16 +511,17 @@ function useNoticeText({
       "file-refused": t("sendFileRefused"),
       "file-not-anonymizable": t("sendFileNotAnonymizable"),
       "local-run-not-anonymizable": t("sendLocalRunNotAnonymizable"),
+      "reply-too-long": t("replyKept.tooLong"),
+      "reply-partial-not-taken": t("replyKept.partialNotTaken"),
+      "reply-not-sent": t("replyKept.notSent"),
+      "reply-question-closed": t("replyKept.questionClosed"),
     } as const satisfies Record<Exclude<SendRefusal, object>, string>;
-    return {
-      of: "send",
-      text:
-        typeof sendError === "string"
-          ? sendErrorText[sendError]
-          : refusalText(sendError),
-    };
-  }
-  if (steerRefusal !== undefined) {
+    if (typeof sendError === "string") {
+      return { of: "send", text: sendErrorText[sendError] };
+    }
+    if (sendError.type === "shared-chat") {
+      return { of: "send", text: refusalText(sendError) };
+    }
     const steerRefusalText = {
       turn_not_running: t("steerRefused.turnNotRunning"),
       no_run: t("steerRefused.noRun"),
@@ -520,8 +529,9 @@ function useNoticeText({
       run_full: t("steerRefused.runFull"),
       queued_message_changed: t("steerRefused.queuedMessageChanged"),
       not_taken: t("steerRefused.notTaken"),
-    } as const satisfies Record<ChatLocalRunSteerRefusal, string>;
-    return { of: "steer", text: steerRefusalText[steerRefusal] };
+      unconfirmed: t("steerRefused.unconfirmed"),
+    } as const satisfies Record<SteerDraftRefusal["reason"], string>;
+    return { of: "send", text: steerRefusalText[sendError.reason] };
   }
   return undefined;
 }

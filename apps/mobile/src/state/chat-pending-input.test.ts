@@ -14,7 +14,10 @@ import type {
   ChatLocalRunRequest,
   ChatLocalRunRequestAnswerOutcome,
 } from "@stll/api-contract/chat-local-run-request";
-import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  type ChatLocalRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import {
   CHAT_SEND_WAIT,
   CHAT_TURN_STEERING,
@@ -47,6 +50,7 @@ import {
 } from "./chat-pending-input";
 import type { PendingInput } from "./chat-pending-input";
 import { chatContinueBody } from "./chat-stream";
+import { DRAFT_TAKEN, type DraftTake } from "./composer-drafts";
 
 /**
  * Conversations the API recorded against the web client: each step's
@@ -166,8 +170,7 @@ const wireBody = ({
       },
       matterId: undefined,
       runId,
-      runTarget:
-        pending.owner.type === "harness" ? pending.owner.runTarget : undefined,
+      runTarget: pending.owner.runTarget,
       threadId: THREAD_ID,
     }),
   );
@@ -196,7 +199,10 @@ describe("a turn waiting for an approval", () => {
   test("is read from the stored thread with the call it asks to run", () => {
     const pending = answerable(pendingOfPage(exchange(deny, 0)));
     expect(pending.type).toBe("steps");
-    expect(pending.owner).toEqual({ type: "cloud" });
+    expect(pending.owner).toEqual({
+      type: "cloud",
+      runTarget: undefined,
+    });
     expect(pending.parentRunId).toBe("run-recorded-1");
     expect(
       pending.type === "steps"
@@ -401,7 +407,10 @@ describe("a turn waiting for the model's questions", () => {
 
   test("is read from the stored thread with the questions it asks", () => {
     const pending = answerable(pendingOfPage(exchange(askUser, 0)));
-    expect(pending.owner).toEqual({ type: "cloud" });
+    expect(pending.owner).toEqual({
+      type: "cloud",
+      runTarget: undefined,
+    });
     expect(pending.parentRunId).toBe("run-recorded-1");
     expect(
       pending.type === "steps"
@@ -546,6 +555,21 @@ describe("a message sent while the turn waits", () => {
     allowsFreeText: true,
   });
 
+  test("goes to the cloud turn that asked, though the thread's next turn runs on the computer", () => {
+    const asked = exchange(recorded("ask-user"), 0);
+    const auto = { kind: "cloud", approvals: "auto" } as const;
+    for (const [threadTarget, answered] of [
+      [LOCAL_TARGET, CHAT_CLOUD_RUN_TARGET],
+      [auto, auto],
+      [undefined, undefined],
+    ] as const) {
+      expect(answerable(pendingOfPage(asked, threadTarget)).owner).toEqual({
+        type: "cloud",
+        runTarget: answered,
+      });
+    }
+  });
+
   test("answers a question only: never an approval, a secret or one of several", () => {
     for (const [pending, wait] of [
       [answerable(pendingOfPage(exchange(recorded("ask-user"), 0))), question],
@@ -572,7 +596,7 @@ describe("a message sent while the turn waits", () => {
     const interruptId =
       pending.type === "steps" ? (pending.asks[0]?.interruptId ?? "") : "";
     const unshare = askCardDrafts.share(interruptId, {
-      0: { ownWords: false, picked: ["Buyer"], text: "" },
+      0: { ownWords: false, picked: ["Buyer"], pickedBy: "user", text: "" },
     });
     const answer = pendingAnswerOfReply(
       pending,
@@ -627,7 +651,7 @@ describe("a message sent while the turn waits", () => {
   test("hands several questions' words over only once the run took the options", async () => {
     const handOver = async (
       outcome: ChatLocalRunRequestAnswerOutcome | null,
-      steers = true,
+      taken: DraftTake = DRAFT_TAKEN,
     ) => {
       const calls: string[] = [];
       await answerThenSteer({
@@ -635,28 +659,32 @@ describe("a message sent while the turn waits", () => {
           calls.push("answer");
           return await Promise.resolve(outcome);
         },
-        onNotTaken: () => {
-          calls.push("kept");
+        onNotTaken: (reason) => {
+          calls.push(`kept: ${typeof reason === "string" ? reason : "steer"}`);
         },
         steer: () => {
           calls.push("steer");
-          return steers;
+          return taken;
         },
       });
       return calls;
     };
     expect(await handOver({ type: "answered" })).toEqual(["answer", "steer"]);
-    expect(await handOver({ type: "answered" }, false)).toEqual([
+    expect(await handOver({ type: "answered" }, "failed")).toEqual([
       "answer",
       "steer",
-      "kept",
+      "kept: failed",
     ]);
-    for (const outcome of [
-      null,
-      { type: "already_resolved" },
-      { type: "refused", reason: "run_full" },
+    for (const [outcome, reason] of [
+      [null, "reply-not-sent"],
+      [{ type: "already_resolved" }, "reply-question-closed"],
+      [{ type: "refused", reason: "run_full" }, "reply-not-sent"],
+      [
+        { type: "refused", reason: "partial_answer_not_taken" },
+        "reply-partial-not-taken",
+      ],
     ] as const) {
-      expect(await handOver(outcome)).toEqual(["answer", "kept"]);
+      expect(await handOver(outcome)).toEqual(["answer", `kept: ${reason}`]);
     }
   });
 });
@@ -1478,7 +1506,12 @@ describe("words typed into a turn's steps that closed unsent", () => {
     { interruptId: "ask-1", questions: [side, deadline] },
     { interruptId: "ask-2", questions: [side] },
   ];
-  const typed = (text: string) => ({ picked: [], text, ownWords: false });
+  const typed = (text: string) => ({
+    picked: [],
+    pickedBy: "card" as const,
+    text,
+    ownWords: false,
+  });
 
   test("keep every question they answer, in the order asked", () => {
     expect(

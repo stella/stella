@@ -40,6 +40,11 @@ import {
 import { memberWaitPartsOf } from "@stll/api-contract/chat-member-wait";
 import { createQuestionDrafts } from "@stll/api-contract/chat-question-drafts";
 import {
+  CHAT_CLOUD_RUN_TARGET,
+  type ChatCloudRunTarget,
+  chatCloudRunTargetSchema,
+} from "@stll/api-contract/chat-run-target";
+import {
   REQUEST_SECRET_TOOL_NAME,
   requiresPerCallChatApproval,
 } from "@stll/api-contract/chat-secret";
@@ -56,7 +61,13 @@ import {
   isGrantableChatTool,
 } from "@stll/api-contract/chat-tool-grants";
 
+import type { SendRefusal } from "@/state/chat-attachments";
 import { storedToolInput } from "@/state/chat-tool-input";
+import {
+  DRAFT_TAKEN,
+  type DraftTake,
+  type ReturnDraft,
+} from "@/state/composer-drafts";
 
 /**
  * A tool call as the thread stores it. A continuation names each call it
@@ -184,8 +195,17 @@ export const unsentStepWords = (
  * server forwards to that computer and which a continuation must say runs
  * there.
  */
+/** Where the turn an answer goes to runs, as the answer names it. */
+export type AnswerRunTarget = LocalRunTarget | ChatCloudRunTarget;
+
 type PendingOwner =
-  | { readonly type: "cloud" }
+  | {
+      readonly type: "cloud";
+      /** The thread's own, or stella's default once the thread has moved to a
+       *  computer: the turn that asked still runs in the cloud. `undefined`
+       *  where the thread names no target the phone can read. */
+      readonly runTarget: ChatCloudRunTarget | undefined;
+    }
   | { readonly type: "harness"; readonly runTarget: LocalRunTarget };
 
 type Resumable = {
@@ -486,7 +506,8 @@ function clientStepOf(interruptId: string, call: StoredToolCall): ClientStep {
 /**
  * Who answers the calls: all stella's, or all the computer's, never a mix.
  * A computer's calls are answered through the thread's local run target,
- * so a thread without one cannot answer them from here.
+ * so a thread without one cannot answer them from here. stella's own calls
+ * are answered in the cloud, whatever target the thread takes next.
  */
 function ownerOf(
   calls: readonly StoredToolCall[],
@@ -494,7 +515,17 @@ function ownerOf(
 ): PendingOwner | undefined {
   const harness = calls.filter((call) => isHarnessChatToolCall(call));
   if (harness.length === 0) {
-    return { type: "cloud" };
+    const own = v.safeParse(chatCloudRunTargetSchema, runTarget);
+    if (own.success) {
+      return { type: "cloud", runTarget: own.output };
+    }
+    return {
+      type: "cloud",
+      runTarget:
+        localRunTargetOf(runTarget) === undefined
+          ? undefined
+          : CHAT_CLOUD_RUN_TARGET,
+    };
   }
   if (harness.length !== calls.length) {
     return undefined;
@@ -670,10 +701,37 @@ export const liveQuestionOf = (
 };
 
 /**
+ * Why the run did not take the answer a message gave it, or `null` when it
+ * did. No outcome is a request that failed.
+ */
+export const liveReplyRefusalOf = (
+  outcome: ChatLocalRunRequestAnswerOutcome | null,
+): SendRefusal | null => {
+  if (outcome === null) {
+    return "reply-not-sent";
+  }
+  switch (outcome.type) {
+    case "answered":
+      return null;
+    case "refused":
+      return outcome.reason === "partial_answer_not_taken"
+        ? "reply-partial-not-taken"
+        : "reply-not-sent";
+    case "already_resolved":
+    case "cancelled":
+    case "expired":
+      return "reply-question-closed";
+    default:
+      outcome satisfies never;
+      return panic("Unhandled request answer outcome");
+  }
+};
+
+/**
  * Hands a message to a run that asked several questions: the options picked
  * as their answer, then the words as a message to the run. The words follow
- * only an answer the run took; `onNotTaken` hands them back when either did
- * not go.
+ * only an answer the run took; `onNotTaken` hands them back, with why, when
+ * either did not go.
  */
 export const answerThenSteer = async ({
   answer,
@@ -681,14 +739,19 @@ export const answerThenSteer = async ({
   steer,
 }: {
   readonly answer: () => Promise<ChatLocalRunRequestAnswerOutcome | null>;
-  readonly onNotTaken: () => void;
-  /** Whether the words went to the running turn; it reports a later refusal
+  readonly onNotTaken: ReturnDraft;
+  /** Hands the words to the running turn; it reports a later refusal
    *  through `onNotTaken` itself. */
-  readonly steer: () => boolean;
+  readonly steer: () => DraftTake;
 }): Promise<void> => {
-  const outcome = await answer();
-  if (outcome?.type !== "answered" || !steer()) {
-    onNotTaken();
+  const refusal = liveReplyRefusalOf(await answer());
+  if (refusal !== null) {
+    onNotTaken(refusal);
+    return;
+  }
+  const taken = steer();
+  if (taken !== DRAFT_TAKEN) {
+    onNotTaken(taken);
   }
 };
 

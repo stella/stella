@@ -89,6 +89,7 @@ import {
   declinedForSteer,
   isSamePendingInput,
   liveQuestionOf,
+  liveReplyRefusalOf,
   pendingAnswerOfReply,
   questionCardDrafts,
   replyPlaceholderKey,
@@ -98,7 +99,11 @@ import {
 import type { PendingInput } from "@/state/chat-pending-input";
 import { answerEntry } from "@/state/chat-stream";
 import { OWN_PRIVATE_ACCESS } from "@/state/chat-thread-shares";
-import type { ReturnDraft } from "@/state/composer-drafts";
+import {
+  DRAFT_TAKEN,
+  type DraftTake,
+  type ReturnDraft,
+} from "@/state/composer-drafts";
 import { createUserFileLinks } from "@/state/user-file-image";
 import { useAppColors } from "@/theme";
 
@@ -805,7 +810,6 @@ const ThreadBottom = ({
             (seat.type === "cowork" ? tShare("coworkPlaceholder") : undefined)
           }
           sendError={turn.sendError}
-          steerRefusal={turn.steerRefusal}
         />
       </View>
     </View>
@@ -943,10 +947,16 @@ const sendRoutingOf = ({
   );
   const steers = intent === CHAT_SEND_INTENT.steer;
   const answersQuestion = intent === CHAT_SEND_INTENT.answerQuestion;
-  /** Whether the draft went out as the answer to the question shown. */
-  const reply = (draft: ChatDraft, onRefused: ReturnDraft): boolean => {
+  /**
+   * Sends the draft as the answer to the question shown; `null` when it
+   * answers none, so it goes the ordinary way.
+   */
+  const reply = (
+    draft: ChatDraft,
+    onRefused: ReturnDraft,
+  ): DraftTake | null => {
     if (!answersQuestion || answerable === null || !steersDraft(draft)) {
-      return false;
+      return null;
     }
     const answer = pendingAnswerOfReply(
       answerable,
@@ -956,19 +966,22 @@ const sendRoutingOf = ({
         : {},
     );
     if (answer === null) {
-      return false;
+      return "reply-too-long";
     }
     setInputNotice(undefined);
-    return turn.answer(answerable, answer, {
+    const isAnswering = turn.answer(answerable, answer, {
       onAccepted: () => {
         setPending(null);
       },
       // Whatever became of the question, the words are not lost.
-      onNotTaken: onRefused,
+      onNotTaken: () => {
+        onRefused("reply-not-sent");
+      },
       onRefused: () => {
         answerRefused(answerable);
       },
     });
+    return isAnswering ? DRAFT_TAKEN : null;
   };
   const declineOffered =
     !turn.busy && steers && answerable !== null && decline !== null;
@@ -976,9 +989,10 @@ const sendRoutingOf = ({
     draft: ChatDraft,
     onRefused: ReturnDraft,
     mode: DraftSendMode,
-  ): boolean => {
-    if (reply(draft, onRefused)) {
-      return true;
+  ): DraftTake => {
+    const replied = reply(draft, onRefused);
+    if (replied !== null) {
+      return replied;
     }
     // Only text declines and steers; a draft with files goes the ordinary
     // way, which the server queues behind the wait the member still answers.
@@ -1031,11 +1045,12 @@ const liveReplyOf = (turn: ReturnType<typeof useChatTurn>) => {
     intent,
     pause: { interruptId, questions },
   } = question;
-  const reply = (draft: ChatDraft, onRefused: ReturnDraft): boolean => {
+  const reply = (draft: ChatDraft, onRefused: ReturnDraft): DraftTake => {
+    // The composer hands a running turn text only.
+    if (!steersDraft(draft)) {
+      return "failed";
+    }
     if (intent === CHAT_SEND_INTENT.answerThenSteer) {
-      if (!steersDraft(draft)) {
-        return false;
-      }
       const picked = localRunPickedAnswers(
         questions,
         questionCardDrafts.read(interruptId),
@@ -1049,28 +1064,25 @@ const liveReplyOf = (turn: ReturnType<typeof useChatTurn>) => {
         onNotTaken: onRefused,
         steer: () => turn.steer(draft, onRefused),
       });
-      return true;
+      return DRAFT_TAKEN;
     }
-    const answers = steersDraft(draft)
-      ? localRunAnswersOfReply(
-          questions,
-          questionCardDrafts.read(interruptId),
-          draft.text,
-        )
-      : null;
+    const answers = localRunAnswersOfReply(
+      questions,
+      questionCardDrafts.read(interruptId),
+      draft.text,
+    );
     if (answers === null) {
-      return false;
+      return "reply-too-long";
     }
     void (async () => {
-      const outcome = await turn.answerRequest(interruptId, {
-        type: "question",
-        answers,
-      });
-      if (outcome?.type !== "answered") {
-        onRefused();
+      const refusal = liveReplyRefusalOf(
+        await turn.answerRequest(interruptId, { type: "question", answers }),
+      );
+      if (refusal !== null) {
+        onRefused(refusal);
       }
     })();
-    return true;
+    return DRAFT_TAKEN;
   };
   return { questions, reply };
 };
@@ -1202,7 +1214,6 @@ const EmptyThreadLanding = ({
           onSteer={undefined}
           onStop={turn.stop}
           sendError={turn.sendError}
-          steerRefusal={undefined}
         />
       </View>
     </View>

@@ -1,6 +1,12 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, jest, spyOn, test } from "bun:test";
+import * as v from "valibot";
 
+import {
+  CHAT_LOCAL_RUN_QUESTION_TOOL,
+  localRunQuestionResultContent,
+} from "@stll/api-contract/chat-local-run-question";
+import { CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY } from "@stll/api-contract/chat-local-run-request";
 import type { ChatLocalRunComputerWait } from "@stll/api-contract/chat-run-target";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
@@ -52,6 +58,14 @@ const partialAnswer = {
   parts: [{ type: "text", content: "Lease " }],
   role: "assistant",
 } satisfies ChatUIMessage;
+
+const storedMessageSchema = v.custom<ChatUIMessage>(
+  (value) =>
+    typeof value === "object" &&
+    value !== null &&
+    "parts" in value &&
+    Array.isArray(value.parts),
+);
 
 const WAITING = messages.chat.localRun.waitingForComputer;
 const PICKUP = messages.chat.localRun.waitingForPickup;
@@ -246,4 +260,65 @@ test("a running turn this page joined counts from when it showed it until the se
     await clock.advance(6000);
     expect(liveStatus()).toBe(`${THINKING}6s`);
   });
+});
+
+test("what the member answered a coding agent stays in the answer, while the turn runs and once stored", async () => {
+  const callId = "local:run-1:item_ask";
+  const law = {
+    id: "law",
+    header: "Governing law",
+    prompt: "Which law governs the lease?",
+    options: [{ label: "Czech", description: "" }],
+    allowsFreeText: true,
+    multiSelect: false,
+    secret: false,
+  };
+  const key = { ...law, id: "key", prompt: "The archive key?", secret: true };
+  // Stored parts reach the chat as JSON; their type names stella's own tools.
+  const answered = v.parse(storedMessageSchema, {
+    id: "answer",
+    metadata: {
+      [CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY]: [
+        {
+          requestId: "00000000-0000-7000-8000-0000000000a2",
+          toolCallId: callId,
+          status: "resolved",
+          ask: { kind: "question", questions: [law, key] },
+        },
+      ],
+    },
+    parts: [
+      { type: "text", content: "Two things first." },
+      {
+        type: "tool-call",
+        id: callId,
+        name: CHAT_LOCAL_RUN_QUESTION_TOOL,
+        arguments: "{}",
+        state: "complete",
+        output: localRunQuestionResultContent([law, key], {
+          law: ["Austrian law, in German"],
+          key: ["open sesame"],
+        }),
+      },
+      { type: "text", content: "Drafting now." },
+    ],
+    role: "assistant",
+  });
+  for (const isGenerating of [true, false]) {
+    await renderTurn({
+      isGenerating,
+      computerWait: null,
+      turnMessages: [question, answered],
+    });
+    // Beside the steps, not folded among them.
+    expect(screen.getByText(law.prompt)).toBeTruthy();
+    expect(screen.getByText("Austrian law, in German")).toBeTruthy();
+    expect(
+      screen.getByText(messages.chat.localRunQuestion.secretAnswer),
+    ).toBeTruthy();
+    // The text before it is not lost with the run it would introduce.
+    expect(screen.getByText("Two things first.")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("open sesame");
+    await act(async () => cleanup());
+  }
 });

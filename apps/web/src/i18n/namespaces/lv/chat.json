@@ -770,6 +770,15 @@
     "removeSuggestion": "(noņemt)",
     "renameThread": "Pārdēvēt sarunu",
     "renameUnavailableEmptyThread": "Vispirms nosūtiet ziņu, pēc tam sarunu varēs pārdēvēt.",
+    "replyKept": {
+      "messageRefused": "Jūsu izvēles tika nosūtītas, bet ziņa ne",
+      "messageUnconfirmed": "Aģents, iespējams, nesaņēma jūsu ziņu. Pirms sūtāt vēlreiz, pārbaudiet tā atbildi.",
+      "notSent": "Jūsu atbilde netika nosūtīta. Mēģiniet vēlreiz.",
+      "partialNotTaken": "Šī stella desktop versija pieņem tikai atbildes uz visiem jautājumiem uzreiz. Atjauniniet stella desktop vai atbildiet uz katru kartītes jautājumu.",
+      "questionChanged": "Pirms jūsu ziņas nosūtīšanas atvērās cits jautājums. Izlasiet to un sūtiet vēlreiz.",
+      "questionClosed": "Šis jautājums vairs nav atvērts, tāpēc jūsu atbilde netika nosūtīta.",
+      "tooLong": "Jūsu ziņa ir pārāk gara, lai atbildētu uz šo jautājumu. Saīsiniet to un nosūtiet vēlreiz."
+    },
     "requestSecret": {
       "checkingTarget": "Tiek pārbaudīta savienotāja informācija…",
       "confirmReceiptOnly": "Apstipriniet, ka savienotājam jāsaņem tikai apliecinājums.",

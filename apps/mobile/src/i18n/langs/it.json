@@ -309,6 +309,12 @@
     "reasoning": "Traccia del ragionamento",
     "refreshChat": "Aggiorna chat",
     "removeAttachment": "Rimuovi {name}",
+    "replyKept": {
+      "notSent": "La tua risposta non è stata inviata. Riprova.",
+      "partialNotTaken": "Questa versione di stella desktop accetta solo le risposte a tutte le domande insieme. Aggiorna stella desktop o rispondi a ogni domanda nella scheda.",
+      "questionClosed": "Questa domanda non è più aperta, quindi la tua risposta non è stata inviata.",
+      "tooLong": "Il tuo messaggio è troppo lungo per rispondere a questa domanda. Accorcialo e invialo di nuovo."
+    },
     "resend": "Invia di nuovo",
     "retry": "Riprova",
     "runBanner": {
@@ -319,6 +325,7 @@
     "runsLoadFailed": "Non è stato possibile verificare quali conversazioni sono in attesa di te.",
     "scanDocument": "Scansiona un documento",
     "search": "Cerca nelle chat",
+    "secretAnswer": "Risposta nascosta",
     "sections": {
       "earlier": "Precedenti",
       "needsYou": "In attesa di te",
@@ -407,7 +414,8 @@
       "notTaken": "L’agente non ha potuto ricevere il tuo messaggio proprio ora.",
       "queuedMessageChanged": "Il messaggio è cambiato o ha lasciato la coda, quindi non è stato consegnato all’agente.",
       "runFull": "L’agente non può ricevere altri messaggi in questo momento.",
-      "turnNotRunning": "L’agente non sta lavorando in questo momento."
+      "turnNotRunning": "L’agente non sta lavorando in questo momento.",
+      "unconfirmed": "L’agente potrebbe non aver ricevuto il tuo messaggio. Controlla la sua risposta prima di inviarlo di nuovo."
     },
     "stepCount": "{count, plural, one {# passaggio} many {# passaggi} other {# passaggi}}",
     "stop": "Ferma",

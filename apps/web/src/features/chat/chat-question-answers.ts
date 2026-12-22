@@ -1,10 +1,12 @@
 /**
  * What became of an answer to a card. Only `sent` took the words: the server
  * has a request that carries them. Those of any other are still the member's
- * to send: `not_sent` leaves the card open for another try, `closed` came
- * after another answer or the question's end.
+ * to send: `not_sent` leaves the card open for another try, as does
+ * `partial_not_taken` (the computer's stella desktop takes only a whole set of
+ * answers), `closed` came after another answer or the question's end.
  */
-export type ChatAnswerDelivery = "sent" | "not_sent" | "closed";
+export type ChatAnswerDelivery =
+  "sent" | "not_sent" | "partial_not_taken" | "closed";
 
 /**
  * Where the answer to a question is. A question without one is open.
@@ -112,7 +114,11 @@ export const createQuestionAnswers = ({
           );
         } finally {
           onTheirWay.delete(questionId);
-          if (delivery === "not_sent" || !isAsked(questionId)) {
+          if (
+            delivery === "not_sent" ||
+            delivery === "partial_not_taken" ||
+            !isAsked(questionId)
+          ) {
             reopen(questionId);
           } else {
             put(questionId, { reply, status: delivery });

@@ -196,7 +196,7 @@ describe("a message that answers the card", () => {
   test("goes beside the options picked on the only question", () => {
     const output = askUserOutputOfReply(
       [documents],
-      { 0: draft({ picked: ["NDA C"] }) },
+      { 0: draft({ picked: ["NDA C"], pickedBy: "user" }) },
       words,
     );
     expect(output).toEqual({
@@ -215,7 +215,7 @@ describe("a message that answers the card", () => {
       questions,
       {
         ...initialAskUserDrafts(questions),
-        0: draft({ picked: ["Lease A"] }),
+        0: draft({ picked: ["Lease A"], pickedBy: "user" }),
         2: draft({ text: "typed here, never sent" }),
       },
       words,
@@ -231,6 +231,29 @@ describe("a message that answers the card", () => {
       answers: [],
       reply: words,
     });
+  });
+
+  test("takes a default the user picked themselves as their choice", () => {
+    const questions = [documents, { ...side, default: "Landlord" }];
+    const opened = initialAskUserDrafts(questions);
+    const picked = pickAskUserOption(side, opened[1] ?? draft({}), "Landlord");
+    expect(
+      askUserOutputOfReply(questions, { ...opened, 1: picked }, words),
+    ).toEqual({
+      answers: [{ index: 1, question: side.question, selected: ["Landlord"] }],
+      reply: words,
+    });
+    // Ticked off and on again, it is as much their choice.
+    const several = [{ ...documents, default: "Lease A" }, side];
+    const off = pickAskUserOption(
+      documents,
+      initialAskUserDrafts(several)[0] ?? draft({}),
+      "Lease A",
+    );
+    const again = pickAskUserOption(documents, off, "Lease A");
+    expect(askUserOutputOfReply(several, { 0: again }, words).answers).toEqual([
+      { index: 0, question: documents.question, selected: ["Lease A"] },
+    ]);
   });
 
   test("takes only options the card offered beside a reply, each question once", () => {
@@ -279,7 +302,7 @@ describe("a message that answers the card", () => {
     const questions = [side, side];
     const output = askUserOutputOfReply(
       questions,
-      { 1: draft({ picked: ["Tenant"] }) },
+      { 1: draft({ picked: ["Tenant"], pickedBy: "user" }) },
       words,
     );
     expect(askUserOutputRefusal(questions, output)).toBeNull();

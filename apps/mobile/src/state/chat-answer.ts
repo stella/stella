@@ -28,6 +28,10 @@ import {
   type CodeToolResearch,
 } from "@stll/api-contract/chat-code-step";
 import {
+  answeredLocalRunQuestions,
+  type ChatLocalRunRequest,
+} from "@stll/api-contract/chat-local-run-request";
+import {
   isLocalRunInterruptedOutput,
   type LocalRunStepCall,
   localRunStepFailed,
@@ -43,6 +47,7 @@ import {
 } from "@stll/api-contract/chat-local-run-steps";
 import { chatLocalRunParentCallId } from "@stll/api-contract/chat-local-run-tool";
 import {
+  CHAT_LOCAL_RUN_QUESTION_TOOL,
   CHAT_LOCAL_RUN_STEER_TOOL,
   chatLocalRunSteerInputSchema,
 } from "@stll/api-contract/chat-run-target";
@@ -162,7 +167,11 @@ export type AnswerBlock =
       readonly questions: readonly {
         readonly question: string;
         /** Its own answers; none for one only the reply may cover. */
+        /** Its place or id: two questions may be worded alike. */
+        readonly key: string;
         readonly answers: readonly string[];
+        /** Its answer is never shown back, only that it was given. */
+        readonly secret?: true;
       }[];
       /** The person's words to all of them together, if they wrote any. */
       readonly reply: string | null;
@@ -355,6 +364,7 @@ const askedBlock = (
     questions: questions.map(({ question }, index) => {
       const answer = answers.at(index);
       return {
+        key: String(index),
         question,
         answers: answer ? askUserAnswerValues(answer) : [],
       };
@@ -362,6 +372,58 @@ const askedBlock = (
     reply: askUserReplyOf(output.output),
   };
 };
+
+/**
+ * The questions a run on the person's computer asked, answered, as the web
+ * shows them; `null` for any other part, and for one still open.
+ */
+const localRunAskedBlock = (
+  part: AnswerPart,
+  localRunRequests: readonly ChatLocalRunRequest[],
+): Extract<AnswerBlock, { type: "asked" }> | null => {
+  if (
+    part.type !== "tool-call" ||
+    part.name !== CHAT_LOCAL_RUN_QUESTION_TOOL ||
+    typeof part.id !== "string" ||
+    // A subagent's question stays among the steps it took.
+    chatLocalRunParentCallId(part.metadata) !== null
+  ) {
+    return null;
+  }
+  const answered = answeredLocalRunQuestions(localRunRequests, {
+    result: part.output,
+    toolCallId: part.id,
+  });
+  return answered === null
+    ? null
+    : {
+        type: "asked",
+        key: part.id,
+        questions: answered.map(({ answers, question }) => ({
+          key: question.id,
+          question: question.prompt,
+          answers,
+          ...(question.secret ? { secret: true } : {}),
+        })),
+        reply: null,
+      };
+};
+
+/**
+ * The answered questions among `parts`. They are the person's own words, so
+ * they stand beside the steps instead of folded among them.
+ */
+const askedBlocksOf = (
+  parts: readonly AnswerPart[],
+  localRunRequests: readonly ChatLocalRunRequest[],
+) =>
+  new Map(
+    parts.flatMap((part) => {
+      const asked =
+        askedBlock(part) ?? localRunAskedBlock(part, localRunRequests);
+      return asked === null ? [] : [[part, asked] as const];
+    }),
+  );
 
 /** A tool call the grouping can name: one with an id. */
 type IdentifiedCall = { readonly id: string; readonly part: AnswerPart };
@@ -384,9 +446,13 @@ const isStep = (part: AnswerPart): boolean =>
  * that are neither text nor steps (files, and the cards a person has yet to
  * answer). Questions they answered stay, with their answers.
  * A subagent's step is a block of its own, where the step stood, with the
- * steps it took inside, wherever in the answer they were taken.
+ * steps it took inside, wherever in the answer they were taken. `localRunRequests`
+ * are what a run on the person's computer asked in it.
  */
-export const answerBlocks = (parts: readonly AnswerPart[]): AnswerBlock[] => {
+export const answerBlocks = (
+  parts: readonly AnswerPart[],
+  localRunRequests: readonly ChatLocalRunRequest[] = [],
+): AnswerBlock[] => {
   const blocks: AnswerBlock[] = [];
   // A text with nothing in it (a stream opens one before its first word)
   // must not split a run of steps.
@@ -442,14 +508,16 @@ export const answerBlocks = (parts: readonly AnswerPart[]): AnswerBlock[] => {
         .map(({ part }) => toStep(part)),
     };
   };
+  const askedBlocks = askedBlocksOf(drawn, localRunRequests);
   for (const group of groupProcessParts(
     drawn,
-    (part) => part === intent || isProcessPart(part),
+    (part) =>
+      part === intent || (isProcessPart(part) && !askedBlocks.has(part)),
   )) {
     if (group.kind === "standard") {
       const { item } = group;
-      const asked = askedBlock(item);
-      if (asked !== null) {
+      const asked = askedBlocks.get(item);
+      if (asked !== undefined) {
         blocks.push(asked);
         continue;
       }

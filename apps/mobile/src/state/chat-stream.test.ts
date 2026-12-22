@@ -13,6 +13,10 @@ import {
 } from "@stll/api-contract/chat-context-notice";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
+  CHAT_LOCAL_RUN_QUESTION_TOOL,
+  localRunQuestionResultContent,
+} from "@stll/api-contract/chat-local-run-question";
+import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
@@ -36,6 +40,8 @@ import {
   type StoredSession,
 } from "@/connection/session";
 
+import type { AnswerBlock } from "./chat-answer";
+import { toChatEntry } from "./chat-messages";
 import { queuesInstead } from "./chat-queue";
 import { createTurnRecovery } from "./chat-recovery";
 import {
@@ -338,6 +344,88 @@ describe("what the run on the person's computer asks", () => {
     expect(answerEntry(ended, "2026-10-20T10:00:00.000Z")).toEqual(
       answerEntry(plain, "2026-10-20T10:00:00.000Z"),
     );
+  });
+
+  test("keeps the person's answer to its question, live and once stored", () => {
+    const questionCall = "local:run-1:item_ask";
+    const law = {
+      id: "law",
+      header: "Governing law",
+      prompt: "Which law governs the lease?",
+      options: [{ label: "Czech", description: "" }],
+      allowsFreeText: true,
+      multiSelect: false,
+      secret: false,
+    };
+    const key = { ...law, id: "key", prompt: "The key?", secret: true };
+    const request = {
+      requestId: "00000000-0000-7000-8000-0000000000a2",
+      toolCallId: questionCall,
+      status: "resolved",
+      ask: { kind: "question", questions: [law, key] },
+    } as const satisfies ChatLocalRunRequest;
+    const content = localRunQuestionResultContent([law, key], {
+      law: ["Austrian law, in German"],
+      key: ["open sesame"],
+    });
+    const live = reduce(
+      parsed([
+        ...asking.slice(0, 2),
+        {
+          type: "TOOL_CALL_START",
+          toolCallId: questionCall,
+          toolCallName: CHAT_LOCAL_RUN_QUESTION_TOOL,
+        },
+        restated(request),
+        { type: "TOOL_CALL_END", toolCallId: questionCall },
+        {
+          type: "TOOL_CALL_RESULT",
+          messageId: "result",
+          toolCallId: questionCall,
+          content,
+        },
+        ...finishing,
+      ]),
+    );
+    const answered: AnswerBlock = {
+      type: "asked",
+      key: questionCall,
+      questions: [
+        {
+          key: "law",
+          question: law.prompt,
+          answers: ["Austrian law, in German"],
+        },
+        {
+          key: "key",
+          question: key.prompt,
+          answers: ["[secret answer]"],
+          secret: true,
+        },
+      ],
+      reply: null,
+    };
+    const shown = answerEntry(live, "2026-10-20T10:00:00.000Z").blocks;
+    expect(shown).toContainEqual(answered);
+    expect(JSON.stringify(shown)).not.toContain("open sesame");
+    // The stored message, whose metadata keeps the same requests.
+    const stored = toChatEntry({
+      id: ANSWER_ID,
+      role: "assistant",
+      createdAt: "2026-10-20T10:00:00.000Z",
+      metadata: { [CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY]: [request] },
+      parts: [
+        {
+          type: "tool-call",
+          id: questionCall,
+          name: CHAT_LOCAL_RUN_QUESTION_TOOL,
+          arguments: "{}",
+          state: "complete",
+          output: content,
+        },
+      ],
+    });
+    expect(stored?.blocks).toEqual([answered]);
   });
 
   test("a restatement that does not read names no request, and a start without one opens text", () => {

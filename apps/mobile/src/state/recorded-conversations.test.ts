@@ -232,8 +232,8 @@ describe("recorded conversations on the phone", () => {
     expect(drawn(asked)).toEqual([
       {
         questions: [
-          { question: expect.any(String), answers: ["Buyer"] },
-          { question: expect.any(String), answers: [] },
+          { key: "0", question: expect.any(String), answers: ["Buyer"] },
+          { key: "1", question: expect.any(String), answers: [] },
         ],
         reply: "Two years, and keep it short",
       },

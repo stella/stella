@@ -3,6 +3,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import type { ChatLocalRunNoticeCapability } from "@stll/api-contract/chat-local-run-notice";
+import { localRunQuestionResultContent } from "@stll/api-contract/chat-local-run-question";
 import { CHAT_LOCAL_RUN_TOOL_LIMITS } from "@stll/api-contract/chat-local-run-tool";
 import {
   chatLocalRunAnswersRefusal,
@@ -205,6 +206,7 @@ type PendingInteraction =
       questions: readonly HarnessQuestion[];
       /** Question id to the question text the native answer is keyed by. */
       texts: ReadonlyMap<string, string>;
+      toolUseId: string;
     };
 
 type EarlyMessage =
@@ -570,6 +572,9 @@ export class ClaudeCodeTurnSession {
   private readonly rejectedResets: Temporal.Instant[] = [];
   private readonly early: EarlyMessage[] = [];
   private readonly toolUses = new Map<string, HeldToolUse>();
+  /** What was answered to a question's call, as chat shows it, until the
+   *  call's own result, which only words it for the model. */
+  private readonly answeredQuestions = new Map<string, string>();
   /**
    * What each subagent at work has written, by the call that started it,
    * held until that call's result ends the subagent. It never leaves this
@@ -1287,11 +1292,17 @@ export class ClaudeCodeTurnSession {
       // is released with it.
       if (held !== undefined) {
         this.toolUses.delete(block.tool_use_id);
-        const result = this.withConversation(
+        const reported = this.withConversation(
           block,
           held,
           toolResultFor(held.use, block),
         );
+        const answered = this.answeredQuestions.get(block.tool_use_id);
+        this.answeredQuestions.delete(block.tool_use_id);
+        const result =
+          answered === undefined || block.is_error === true
+            ? reported
+            : { ...reported, content: answered };
         this.emit({
           type: "tool.completed",
           toolCall: held.toolCall,
@@ -1599,7 +1610,7 @@ export class ClaudeCodeTurnSession {
       parentCallId,
     });
     if (parsed.tool_name === ASK_USER_QUESTION_TOOL) {
-      this.question(controlId, toolCall, parsed.input);
+      this.question(controlId, parsed.tool_use_id, toolCall, parsed.input);
       return;
     }
     const plan = parsed.input["plan"];
@@ -1657,6 +1668,7 @@ export class ClaudeCodeTurnSession {
 
   private question(
     controlId: string,
+    toolUseId: string,
     toolCall: HarnessToolCall,
     input: Readonly<Record<string, unknown>>,
   ) {
@@ -1696,6 +1708,7 @@ export class ClaudeCodeTurnSession {
       input,
       questions,
       texts,
+      toolUseId,
     });
     this.emit({
       type: "question.requested",
@@ -1748,6 +1761,12 @@ export class ClaudeCodeTurnSession {
       response.decision === "approve"
     ) {
       this.approvedPlans.add(interaction.planToolUseId);
+    }
+    if (interaction.type === "question" && response.type === "answers") {
+      this.answeredQuestions.set(
+        interaction.toolUseId,
+        localRunQuestionResultContent(interaction.questions, response.answers),
+      );
     }
     this.settle(requestId);
     return Result.ok();

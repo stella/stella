@@ -770,6 +770,15 @@
     "removeSuggestion": "(supprimer)",
     "renameThread": "Renommer la conversation",
     "renameUnavailableEmptyThread": "Envoyez d'abord un message, la conversation pourra ensuite être renommée.",
+    "replyKept": {
+      "messageRefused": "Vos choix ont été envoyés, mais pas votre message",
+      "messageUnconfirmed": "L’agent n’a peut-être pas reçu votre message. Vérifiez sa réponse avant de le renvoyer.",
+      "notSent": "Votre réponse n’a pas été envoyée. Réessayez.",
+      "partialNotTaken": "Cette version de stella desktop n’accepte que des réponses à toutes les questions à la fois. Mettez à jour stella desktop ou répondez à chaque question de la carte.",
+      "questionChanged": "Une autre question s’est ouverte avant l’envoi de votre message. Lisez-la, puis renvoyez-le.",
+      "questionClosed": "Cette question n’est plus ouverte, votre réponse n’a donc pas été envoyée.",
+      "tooLong": "Votre message est trop long pour répondre à cette question. Raccourcissez-le, puis renvoyez-le."
+    },
     "requestSecret": {
       "checkingTarget": "Vérification des détails du connecteur…",
       "confirmReceiptOnly": "Confirmez que le connecteur doit recevoir uniquement un reçu.",

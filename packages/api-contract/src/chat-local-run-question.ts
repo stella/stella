@@ -121,6 +121,69 @@ export const leavesQuestionsUnanswered = (
   answers: Readonly<Record<string, readonly string[]>>,
 ): boolean => Object.values(answers).some((given) => given.length === 0);
 
+/** What stands in an answered question's result for a secret's answer. */
+export const CHAT_LOCAL_RUN_SECRET_ANSWER = "[secret answer]";
+
+const localRunQuestionResultSchema = v.object({
+  answers: v.record(v.string(), v.object({ answers: v.array(v.string()) })),
+});
+
+/**
+ * The result an answered question's call ends with, for every harness: what
+ * was answered under each question's id, a secret only as answered.
+ */
+export const localRunQuestionResultContent = (
+  questions: readonly ChatLocalRunQuestion[],
+  answers: Readonly<Record<string, readonly string[]>>,
+): string =>
+  JSON.stringify({
+    answers: Object.fromEntries(
+      questions.map(({ id, secret }) => {
+        const given = answers[id] ?? [];
+        return [
+          id,
+          {
+            answers: secret
+              ? given.map(() => CHAT_LOCAL_RUN_SECRET_ANSWER)
+              : [...given],
+          },
+        ];
+      }),
+    ),
+  } satisfies v.InferOutput<typeof localRunQuestionResultSchema>);
+
+export type LocalRunAnsweredQuestion = {
+  readonly question: ChatLocalRunQuestion;
+  /** None for a question the answer left open. */
+  readonly answers: readonly string[];
+};
+
+/**
+ * What the member answered `questions`, read from the result their call ended
+ * with (`localRunQuestionResultContent`), as streamed or as stored; `null`
+ * while the call has no such result.
+ */
+export const localRunAnsweredQuestionsOf = (
+  questions: readonly ChatLocalRunQuestion[],
+  result: unknown,
+): readonly LocalRunAnsweredQuestion[] | null => {
+  const parsed = v.safeParse(
+    v.union([
+      localRunQuestionResultSchema,
+      v.pipe(v.string(), v.parseJson(), localRunQuestionResultSchema),
+    ]),
+    result,
+  );
+  if (!parsed.success) {
+    return null;
+  }
+  const { answers } = parsed.output;
+  return questions.map((question) => ({
+    question,
+    answers: answers[question.id]?.answers ?? [],
+  }));
+};
+
 /**
  * A local run paused on a blocking question: the interrupt an answer resumes
  * and the questions it asks. The harness asks one question request at a time,

@@ -8,16 +8,11 @@ import { useTranslations } from "use-intl";
 
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { CHAT_MESSAGE_EDIT_ERROR_CODE } from "@stll/api-contract";
-import { askUserOutputOfReply } from "@stll/api-contract/chat-ask-user-draft";
 import type {
   ConnectConnectorDecision,
   ConnectConnectorOutput,
 } from "@stll/api-contract/chat-connector";
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
-import {
-  localRunAnswersOfReply,
-  localRunPickedAnswers,
-} from "@stll/api-contract/chat-local-run-question";
 import { CHAT_QUEUE_ERROR_CODE } from "@stll/api-contract/chat-queue";
 import { CHAT_LOCAL_RUN_STEER_SOURCE } from "@stll/api-contract/chat-run-target";
 import { requiresPerCallChatApproval } from "@stll/api-contract/chat-secret";
@@ -25,7 +20,6 @@ import type { RequestSecretOutput } from "@stll/api-contract/chat-secret";
 import {
   CHAT_MEMBER_SEND_ACTION,
   CHAT_SEND_INTENT,
-  CHAT_SEND_WAIT,
   CHAT_TURN_STEERING,
   type ChatMemberSendAction,
   type ChatSendIntent,
@@ -121,14 +115,16 @@ import "@/components/chat/create-document-draft-inspector";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
+import { plainTextOfChatHtml } from "@/components/chat/chat-draft-text";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { entityReferenceHref } from "@/components/references/reference.logic";
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import {
-  askUserCardDrafts,
-  localRunCardDrafts,
-} from "@/features/chat/chat-question-drafts";
+  questionReplyNotice,
+  type QuestionReplyRefusal,
+  replyToOpenQuestion,
+} from "@/features/chat/chat-question-reply";
 import {
   type ChatQueue,
   type ChatQueueItem,
@@ -226,7 +222,6 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import type { ChatTimingSurface } from "@/lib/analytics/types";
 import { api, chatConnectorReceipt } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { plainTextOfChatHtml } from "@/lib/chat-draft-text";
 import type {
   ChatEditApplyMode,
   DocxEditRepresentation,
@@ -1283,14 +1278,23 @@ export const useChatSession = ({
     text: string;
   } | null>(null);
 
+  /** Says why the composer still holds a message sent to answer a question. */
+  const notifyReplyKept = useCallback(
+    (reason: QuestionReplyRefusal) => {
+      const { description, title } = questionReplyNotice(reason);
+      stellaToast.add({
+        title: t(title),
+        ...(description === undefined ? {} : { description: t(description) }),
+        type: "info",
+      });
+    },
+    [t],
+  );
+
   /**
-   * Answers the question the turn waits on with the words of `message` and
-   * the options picked on its card, as the card's own answer. `null` when the
-   * question closed meanwhile, so the message goes where the thread now
-   * takes it; a question still open gives the words back to the composer.
-   * Several questions of a local run take the options picked as their answer
-   * and the words as a message to the run right after; words the run did not
-   * take stay in the composer.
+   * Answers the question the turn waits on with the words of `message`
+   * (`replyToOpenQuestion`). `null` when the question closed meanwhile, so
+   * the message goes where the thread now takes it.
    */
   const answerQuestionWith = useCallback(
     async (
@@ -1303,84 +1307,42 @@ export const useChatSession = ({
         // Files, mentions or an anonymized message: an answer holds words.
         return await enqueueMessage(message, options);
       }
-      const runtime = liveChat();
-      const openWait = () => {
-        const { localRunQuestion, messages: shown } = liveChat().getSnapshot();
-        return openSendWaitOf({
-          actsOnTurnOf,
-          localRunQuestion,
-          messages: projectCanonicalChatUIMessages(shown),
-        });
-      };
-      const waiting = openWait();
-      if (waiting?.wait === CHAT_SEND_WAIT.questionSet) {
-        const { interruptId, questions } = waiting.pause;
-        // The words follow only an answer the run took, so it never reads
-        // them before what was picked.
-        const delivery = await runtime.answerLocalRunQuestion(
-          interruptId,
-          localRunPickedAnswers(
-            questions,
-            localRunCardDrafts.read(interruptId),
-          ),
-        );
-        if (delivery !== "sent") {
-          return CHAT_SEND_KEPT;
-        }
-        const steered = await runtime.steerLocalTurn({
-          inputId: createUuid(),
-          source: { type: CHAT_LOCAL_RUN_STEER_SOURCE.composer },
-          text: html,
-        });
-        return steered.type === "steered" ? CHAT_SEND_SENT : CHAT_SEND_KEPT;
-      }
-      if (waiting?.wait !== CHAT_SEND_WAIT.question) {
-        return null;
-      }
-      const { question } = waiting;
-      let delivery: ChatAnswerDelivery;
-      switch (question.type) {
-        case "ask-user":
-          delivery = await runtime.answerAskUser({
-            toolCallId: question.toolCallId,
-            output: askUserOutputOfReply(
-              question.questions,
-              askUserCardDrafts.read(question.toolCallId),
-              words,
-            ),
+      const outcome = await replyToOpenQuestion({
+        html,
+        openWait: () => {
+          const { localRunQuestion, messages: shown } =
+            liveChat().getSnapshot();
+          return openSendWaitOf({
+            actsOnTurnOf,
+            localRunQuestion,
+            messages: projectCanonicalChatUIMessages(shown),
           });
-          break;
-        case "local-run": {
-          const { interruptId, questions } = question.pause;
-          const answers = localRunAnswersOfReply(
-            questions,
-            localRunCardDrafts.read(interruptId),
-            words,
-          );
-          if (answers === null) {
-            // Longer than one answer may be: a message of its own.
-            return await enqueueMessage(message, options);
-          }
-          delivery = await runtime.answerLocalRunQuestion(interruptId, answers);
-          break;
-        }
+        },
+        runtime: liveChat(),
+        words,
+      });
+      switch (outcome.type) {
+        case "sent":
+          return CHAT_SEND_SENT;
+        case "rerouted":
+          return null;
+        case "own_message":
+          return await enqueueMessage(message, options);
+        case "kept":
+          notifyReplyKept(outcome.reason);
+          return CHAT_SEND_KEPT;
         default:
-          question satisfies never;
-          return panic("Unhandled chat question");
+          outcome satisfies never;
+          return panic("Unhandled question reply outcome");
       }
-      if (delivery === "sent") {
-        return CHAT_SEND_SENT;
-      }
-      if (openWait()?.wait !== CHAT_SEND_WAIT.question) {
-        return null;
-      }
-      // Answered or over while its card still shows: the words wait their
-      // turn as a message of their own.
-      return delivery === "closed"
-        ? await enqueueMessage(message, options)
-        : CHAT_SEND_KEPT;
     },
-    [actsOnTurnOf, enqueueMessage, liveChat, withRequestSnapshots],
+    [
+      actsOnTurnOf,
+      enqueueMessage,
+      liveChat,
+      notifyReplyKept,
+      withRequestSnapshots,
+    ],
   );
 
   // Where a message goes is `chatSendIntent`'s call, by what the thread is
@@ -1412,6 +1374,7 @@ export const useChatSession = ({
         case CHAT_SEND_INTENT.answerQuestion:
         case CHAT_SEND_INTENT.answerThenSteer:
           // Another question opened meanwhile, which the words do not answer.
+          notifyReplyKept("question_changed");
           return CHAT_SEND_KEPT;
         case CHAT_SEND_INTENT.steer: {
           const text = steerableMessageText(
@@ -1556,6 +1519,7 @@ export const useChatSession = ({
       answerQuestionWith,
       enqueueMessage,
       liveChat,
+      notifyReplyKept,
       notifySendRefused,
       notifySteerRefused,
       steerQueuedMessage,

@@ -770,6 +770,15 @@
     "removeSuggestion": "(remove)",
     "renameThread": "Rename conversation",
     "renameUnavailableEmptyThread": "Send a message first, then the conversation can be renamed.",
+    "replyKept": {
+      "messageRefused": "Your choices were sent, but not your message",
+      "messageUnconfirmed": "The agent may not have received your message. Check its answer before you send it again.",
+      "notSent": "Your answer was not sent. Try again.",
+      "partialNotTaken": "This version of stella desktop takes only a complete set of answers. Update stella desktop, or answer every question in the card.",
+      "questionChanged": "Another question opened before your message was sent. Read it, then send again.",
+      "questionClosed": "This question is no longer open, so your answer was not sent.",
+      "tooLong": "Your message is too long to answer this question. Shorten it, then send it again."
+    },
     "requestSecret": {
       "checkingTarget": "Checking connector details…",
       "confirmReceiptOnly": "Confirm that the connector should receive a receipt only.",

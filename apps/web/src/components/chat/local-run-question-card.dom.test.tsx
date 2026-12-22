@@ -2,7 +2,7 @@ import type { Ref } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test";
 
 import type { LocalRunQuestionPause } from "@stll/api-contract/chat-local-run-question";
 import {
@@ -14,6 +14,7 @@ import {
   CHAT_LOCAL_RUN_STEER_EVENT,
   type ChatLocalRunQuestion,
 } from "@stll/api-contract/chat-run-target";
+import { DESKTOP_RUNNER_ANSWER_LIMITS } from "@stll/api-contract/desktop-runner";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";
@@ -54,6 +55,7 @@ const { __resetChatRequestStateForTests } =
   await import("@/features/chat/chat-runtime-registry");
 const { invalidateChatThread } = await import("@/features/chat/queries");
 const { toSafeId } = await import("@/lib/safe-id");
+const { stellaToast } = await import("@stll/ui/toast");
 const { detached } = await import("@/lib/detached");
 const { useChatDraftStore } = await import("@/lib/chat-draft-store");
 const { getChatThreadKey, toChatThreadId } =
@@ -1289,6 +1291,29 @@ describe("a local run's question beside its running turn", () => {
     expect(server.unexpected).toEqual([]);
   });
 
+  const KEPT = messages.chat.replyKept;
+  /** What the page tells the member from now on, once read. */
+  const heardNotices = () => {
+    const add = spyOn(stellaToast, "add").mockReturnValue("notice");
+    return () => {
+      const heard = add.mock.calls.map(([notice]) => notice);
+      add.mockRestore();
+      return heard;
+    };
+  };
+
+  test("a message longer than an answer may be says so and stays with the member", async () => {
+    const { queued, send, server } = await openAsking([openLaw]);
+    const notices = heardNotices();
+    const words = "a".repeat(DESKTOP_RUNNER_ANSWER_LIMITS.maxAnswerLength + 1);
+    expect(await send("sendMessage", `<p>${words}</p>`)).toEqual({
+      kind: "kept",
+    });
+    expect(notices()).toMatchObject([{ title: KEPT.tooLong }]);
+    expect(queued).toEqual([]);
+    expect(server.answers).toEqual([]);
+  });
+
   const PICKED_LAW = {
     answer: { type: "question", answers: { law: ["Czech"], parties: [] } },
   };
@@ -1312,21 +1337,35 @@ describe("a local run's question beside its running turn", () => {
   });
 
   test("a message to several questions stays with the member when either half is not taken", async () => {
-    for (const { handed: expected, outcome, steer } of [
+    for (const { handed: expected, outcome, steer, told } of [
       {
         outcome: { type: "already_resolved" },
         steer: "steered",
         handed: [PICKED_LAW],
+        told: [{ title: KEPT.questionClosed }],
       },
       {
         outcome: { type: "refused", reason: "run_full" },
         steer: "steered",
         handed: [PICKED_LAW],
+        told: [{ title: KEPT.notSent }],
+      },
+      {
+        outcome: { type: "refused", reason: "partial_answer_not_taken" },
+        steer: "steered",
+        handed: [PICKED_LAW],
+        told: [{ title: KEPT.partialNotTaken }],
       },
       {
         outcome: { type: "answered" },
         steer: "refused",
         handed: [PICKED_LAW, STEERED],
+        told: [
+          {
+            title: KEPT.messageRefused,
+            description: messages.chat.steerRefused.notTaken,
+          },
+        ],
       },
     ] as const) {
       const { card, handed, queued, send } = await openAsking(
@@ -1335,7 +1374,9 @@ describe("a local run's question beside its running turn", () => {
         steer,
       );
       fireEvent.click(within(card).getByRole("button", { name: "Czech" }));
+      const notices = heardNotices();
       expect(await send("sendMessage", STEERED.text)).toEqual({ kind: "kept" });
+      expect(notices()).toMatchObject([...told]);
       expect(handed).toEqual([...expected]);
       expect(queued).toEqual([]);
       await act(async () => cleanup());
@@ -1392,9 +1433,11 @@ describe("a local run's question beside its running turn", () => {
       type: "refused",
       reason: "run_full",
     });
+    const notices = heardNotices();
     expect(await send("sendMessage", "<p>Czech law</p>")).toEqual({
       kind: "kept",
     });
+    expect(notices()).toMatchObject([{ title: KEPT.notSent }]);
     expect(queued).toEqual([]);
   });
 });

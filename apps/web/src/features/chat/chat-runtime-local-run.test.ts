@@ -896,6 +896,10 @@ describe("a question the run asks beside its turn", () => {
     [{ type: "expired", expiry: "withdrawn" }, "closed"],
     [{ type: "cancelled" }, "closed"],
     [{ type: "refused", reason: "run_full" }, "not_sent"],
+    [
+      { type: "refused", reason: "partial_answer_not_taken" },
+      "partial_not_taken",
+    ],
   ] as const)("an answer told %o is %s", async (told, delivery) => {
     const { close, runtime, server } = await openAsking(
       questionRequest,

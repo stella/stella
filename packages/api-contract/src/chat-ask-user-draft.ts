@@ -18,12 +18,15 @@ import {
  */
 export type AskUserDraft = {
   picked: readonly string[];
+  /** Whose pick it is: the one the card opened with, or the user's. */
+  pickedBy: "card" | "user";
   text: string;
   ownWords: boolean;
 };
 
 export const EMPTY_ASK_USER_DRAFT: AskUserDraft = Object.freeze({
   picked: Object.freeze([]),
+  pickedBy: "card",
   text: "",
   ownWords: false,
 });
@@ -47,13 +50,14 @@ export const pickAskUserOption = (
   const selection = askUserSelectionOf(question);
   switch (selection) {
     case ASK_USER_SELECTION.single:
-      return { ...draft, picked: [option] };
+      return { ...draft, picked: [option], pickedBy: "user" };
     case ASK_USER_SELECTION.multiple:
       return {
         ...draft,
         picked: draft.picked.includes(option)
           ? draft.picked.filter((picked) => picked !== option)
           : [...draft.picked, option],
+        pickedBy: "user",
       };
     default:
       selection satisfies never;
@@ -64,7 +68,11 @@ export const pickAskUserOption = (
 export const pickAllAskUserOptions = (
   question: AskUserQuestion,
   draft: AskUserDraft,
-): AskUserDraft => ({ ...draft, picked: [...askUserOptionsOf(question)] });
+): AskUserDraft => ({
+  ...draft,
+  picked: [...askUserOptionsOf(question)],
+  pickedBy: "user",
+});
 
 /**
  * The answer a draft gives, or `null` while it gives none. Ticked options
@@ -201,22 +209,19 @@ const askUserPicksOf = (
 };
 
 /**
- * The options picked on the card since it opened. A default
- * nobody touched is not the user's choice, and words typed into the card were
- * not sent, so neither is among them.
+ * The options the user picked on the card, a default they picked themselves
+ * included. A default nobody touched is not the user's choice, and words
+ * typed into the card were not sent, so neither is among them.
  */
-const pickedSinceOpened = (
+const pickedByUser = (
   questions: readonly AskUserQuestion[],
   drafts: Readonly<Record<number, AskUserDraft>>,
-  opened: Readonly<Record<number, AskUserDraft>>,
 ): AskUserPick[] =>
   questions.flatMap((question, index) => {
     const draft = askUserDraftOf(drafts, index);
-    const before = askUserDraftOf(opened, index).picked;
-    const isUntouched =
-      draft.picked.length === before.length &&
-      draft.picked.every((option) => before.includes(option));
-    return isUntouched ? [] : askUserPicksOf(question, index, draft);
+    return draft.pickedBy === "user"
+      ? askUserPicksOf(question, index, draft)
+      : [];
   });
 
 /**
@@ -229,8 +234,7 @@ export const askUserOutputOfReply = (
   drafts: Readonly<Record<number, AskUserDraft>> | undefined,
   words: string,
 ): AskUserOutput => {
-  const opened = initialAskUserDrafts(questions);
-  const answers = pickedSinceOpened(questions, drafts ?? opened, opened);
+  const answers = pickedByUser(questions, drafts ?? {});
   const [only] = questions;
   return only !== undefined && questions.length === 1 && answers.length === 0
     ? { answers: [{ question: only.question, answer: words }] }

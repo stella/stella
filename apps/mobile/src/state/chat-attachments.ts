@@ -5,7 +5,10 @@ import {
   chatFileMimeType,
 } from "@stll/api-contract/chat-file-types";
 import type { ChatFileMimeType } from "@stll/api-contract/chat-file-types";
-import { CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE } from "@stll/api-contract/chat-run-target";
+import {
+  CHAT_LOCAL_RUN_ANONYMIZED_REFUSAL_CODE,
+  type ChatLocalRunSteerRefusal,
+} from "@stll/api-contract/chat-run-target";
 import { CHAT_CONTEXT_FILE_MAX_BYTES } from "@stll/chat-limits";
 
 import type { ApiError } from "@/state/api-request";
@@ -288,15 +291,36 @@ export const attachmentParts = (files: readonly ReadyFile[]) =>
   }));
 
 /**
- * Why a message was refused: a file the server would not take, an anonymized
+ * Why the turn running on the person's computer does not hold a message
+ * handed to it: it said so, or it ended (`unconfirmed`) before it said.
+ */
+export type SteerDraftRefusal = {
+  readonly type: "steer";
+  readonly reason: ChatLocalRunSteerRefusal | "unconfirmed";
+};
+
+/**
+ * Why the server refused a message: a file it would not take, an anonymized
  * message to the agent on the member's computer, or anything else.
  */
-export type SendRefusal =
+export type ServerSendRefusal =
   | "failed"
   | "file-refused"
   | "file-not-anonymizable"
   | "local-run-not-anonymizable"
   | SharedChatRefusal;
+
+/**
+ * Why a message was not sent: the server refused it, it could not answer the
+ * question it was written to (`reply-*`), or a running turn did not take it.
+ */
+export type SendRefusal =
+  | ServerSendRefusal
+  | "reply-too-long"
+  | "reply-partial-not-taken"
+  | "reply-not-sent"
+  | "reply-question-closed"
+  | SteerDraftRefusal;
 
 /**
  * How a draft's text goes: as the thread sends it (anonymized once the thread
@@ -348,7 +372,7 @@ export const waitSendRoute = ({
 export const sendRefusal = (
   error: ApiError,
   withFiles: boolean,
-): SendRefusal => {
+): ServerSendRefusal => {
   const shared = sharedChatRefusalOf(error);
   if (shared !== null) {
     return shared;

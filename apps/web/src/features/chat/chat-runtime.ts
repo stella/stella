@@ -19,6 +19,7 @@ import {
   CHAT_TURN_NOT_OWNED_ERROR_CODE,
 } from "@stll/api-contract";
 import type { ChatSendRequest } from "@stll/api-contract";
+import { isHarnessChatToolCall } from "@stll/api-contract/chat";
 import { CHAT_COMMAND_MAX_RETRIES } from "@stll/api-contract/chat-command";
 import {
   isSameLocalRunQuestionPause,
@@ -861,6 +862,10 @@ export const createChatRuntime = ({
   /** The server turn the latest request runs; null from a new message until
    *  the server names its turn. */
   let turnId = activeTurnId;
+  /** Where the turn the page last sent, or loaded, runs. Its answers go there
+   *  whatever the composer has chosen since, which the next turn takes. */
+  let turnRunTarget = storedRunTarget;
+  let postedRunTarget: ChatRunTarget | undefined;
   /** The turn the user last stopped. Its continuations never leave the page:
    *  the server settles it, and a result for it would only be refused. */
   let stoppedTurnId: SafeId<"chatTurn"> | null = null;
@@ -1149,6 +1154,8 @@ export const createChatRuntime = ({
       return {
         settle: (failure) => {
           if (failure === null) {
+            // The member's own message starts a turn where it was sent to.
+            turnRunTarget = postedRunTarget;
             settleHeldAnswers(superseded, "closed");
           }
         },
@@ -1397,6 +1404,7 @@ export const createChatRuntime = ({
             messages: toPersistedChatMessages(messages),
             run: runContext,
             requestBody: normalizeChatContinuationRequestBody(data),
+            turnRunTarget,
           }),
         catch: (cause) =>
           new ChatRequestError({
@@ -1410,6 +1418,7 @@ export const createChatRuntime = ({
       // composer applies to the next turn, never to this one's browser
       // steps. A send that names no target runs where the thread runs.
       if (requestBody.message.role === "user") {
+        postedRunTarget = requestBody.runTarget ?? storedRunTarget;
         recordBrowserTurnLevel(
           key.threadId,
           requestBody.message.id,
@@ -2329,8 +2338,11 @@ export const createChatRuntime = ({
         return "sent";
       // Unsent: the question stays open for another answer.
       case undefined:
-      case "refused":
         return "not_sent";
+      case "refused":
+        return outcome.reason === "partial_answer_not_taken"
+          ? "partial_not_taken"
+          : "not_sent";
       case "already_resolved":
       case "expired":
       case "cancelled":
@@ -2884,6 +2896,7 @@ export const buildSendRequestBody = ({
   purpose = "send",
   run,
   requestBody,
+  turnRunTarget,
 }: {
   context: ChatThreadOptionsContext | undefined;
   key: ChatThreadKey;
@@ -2894,6 +2907,8 @@ export const buildSendRequestBody = ({
     "parentRunId" | "resume" | "runId" | "threadId"
   >;
   requestBody?: ChatContinuationRequestBody | undefined;
+  /** Where the turn a continuation resumes runs; see `continuationRunTarget`. */
+  turnRunTarget?: ChatRunTarget | undefined;
 }): ChatSendRequest => {
   const message = messages.at(-1);
   if (!message) {
@@ -2959,7 +2974,11 @@ export const buildSendRequestBody = ({
     context,
     key,
     messageRole: message.role,
-    requestedTarget: requestBody?.runTarget,
+    requestedTarget:
+      message.role === "assistant"
+        ? (continuationRunTarget(message, turnRunTarget) ??
+          requestBody?.runTarget)
+        : requestBody?.runTarget,
     resumesRun: run.resume !== undefined,
   });
 
@@ -3050,6 +3069,28 @@ export const ACTIVE_DOCUMENT_SEND_FIELD = {
   Extract<keyof ChatThreadOptionsContext, `getActive${string}`>,
   keyof ChatSendRequestDraft
 >;
+
+/**
+ * Where an answer to `message` goes: to the turn that asked, never to a
+ * target picked since. The server takes a computer's calls back only for a
+ * computer, and stella's own only for stella, so a thread read after the
+ * pick, which names the new target, is held to whose calls they are.
+ */
+const continuationRunTarget = (
+  message: PersistedChatMessage,
+  turnRunTarget: ChatRunTarget | undefined,
+): ChatRunTarget | undefined => {
+  if (turnRunTarget === undefined) {
+    return undefined;
+  }
+  const asked = message.parts.some((part) => isHarnessChatToolCall(part))
+    ? "local"
+    : "cloud";
+  if (turnRunTarget.kind === asked) {
+    return turnRunTarget;
+  }
+  return asked === "cloud" ? CHAT_CLOUD_RUN_TARGET : undefined;
+};
 
 const applyConsultAndRunTarget = ({
   body,

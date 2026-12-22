@@ -309,6 +309,12 @@
     "reasoning": "Rozumowanie",
     "refreshChat": "Odśwież czat",
     "removeAttachment": "Usuń {name}",
+    "replyKept": {
+      "notSent": "Odpowiedź nie została wysłana. Spróbuj ponownie.",
+      "partialNotTaken": "Ta wersja stella desktop przyjmuje tylko odpowiedzi na wszystkie pytania naraz. Zaktualizuj stella desktop lub odpowiedz na każde pytanie na karcie.",
+      "questionClosed": "To pytanie nie jest już otwarte, więc odpowiedź nie została wysłana.",
+      "tooLong": "Wiadomość jest za długa, aby odpowiedzieć na to pytanie. Skróć ją i wyślij ponownie."
+    },
     "resend": "Wyślij ponownie",
     "retry": "Spróbuj ponownie",
     "runBanner": {
@@ -319,6 +325,7 @@
     "runsLoadFailed": "Nie udało się sprawdzić, które rozmowy czekają na Ciebie.",
     "scanDocument": "Zeskanuj dokument",
     "search": "Szukaj czatów",
+    "secretAnswer": "Odpowiedź ukryta",
     "sections": {
       "earlier": "Wcześniej",
       "needsYou": "Czekają na Ciebie",
@@ -407,7 +414,8 @@
       "notTaken": "Agent nie mógł teraz przyjąć twojej wiadomości.",
       "queuedMessageChanged": "Wiadomość się zmieniła lub nie ma jej już w kolejce, więc agent jej nie otrzymał.",
       "runFull": "Agent nie przyjmie teraz kolejnych wiadomości.",
-      "turnNotRunning": "Agent w tej chwili nie pracuje."
+      "turnNotRunning": "Agent w tej chwili nie pracuje.",
+      "unconfirmed": "Agent mógł nie otrzymać twojej wiadomości. Sprawdź jego odpowiedź, zanim wyślesz ją ponownie."
     },
     "stepCount": "{count, plural, one {# krok} few {# kroki} many {# kroków} other {# kroku}}",
     "stop": "Zatrzymaj",

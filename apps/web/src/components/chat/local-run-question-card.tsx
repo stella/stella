@@ -7,6 +7,7 @@ import {
   answersInOwnWords,
   canSubmitLocalRunAnswers,
   EMPTY_LOCAL_RUN_QUESTION_DRAFT,
+  type LocalRunAnsweredQuestion,
   localRunAnswerOf,
   localRunAnswersOf,
   localRunOptionLayout,
@@ -19,7 +20,7 @@ import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-run-target";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
-import { HelpCircleIcon, PencilIcon } from "@stll/ui/icons";
+import { CheckIcon, HelpCircleIcon, PencilIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { Loader } from "@stll/ui/loader";
 import { Step, Steps } from "@stll/ui/steps";
@@ -114,6 +115,23 @@ export const LocalRunQuestionCard = ({
     [drafts, pause.interruptId],
   );
 
+  /** What the card shows as the answer to `question` once one is on its way. */
+  const shownAnswerOf = (
+    question: ChatLocalRunQuestion,
+    { reply, status }: ChatQuestionAnswer,
+  ): readonly string[] | null => {
+    // The answer that closed the question was given elsewhere, and what this
+    // card holds is not it.
+    if (status === "closed") {
+      return null;
+    }
+    if (reply === "dismissal") {
+      return [];
+    }
+    const given = localRunAnswerOf(question, draftOf(question));
+    return given.length === 0 ? null : given;
+  };
+
   const send = (answers: Record<string, string[]> | null) => {
     const notTaken = markSent();
     detached(
@@ -187,8 +205,7 @@ export const LocalRunQuestionCard = ({
 
                       {isDone ? (
                         <LocalRunQuestionSentAnswer
-                          answer={answer}
-                          answers={localRunAnswerOf(question, draft)}
+                          answers={shownAnswerOf(question, answer)}
                           question={question}
                         />
                       ) : (
@@ -350,29 +367,61 @@ export const LocalRunQuestionCard = ({
 };
 
 /**
- * What was sent for one question; a secret's answer is never shown back. A
- * card opened after its answer went does not hold what it said, so it shows
- * none.
+ * A question the member answered, where the agent asked it: what they picked
+ * or wrote, which the call itself only holds as its result.
+ */
+export const LocalRunAnsweredQuestions = ({
+  answered,
+}: {
+  answered: readonly LocalRunAnsweredQuestion[];
+}) => {
+  const t = useTranslations();
+  const formattingLocale = useFormattingLocale();
+  const markerStyle = useStepsMarkerStyle();
+  return (
+    <div className="bg-muted/40 my-1 rounded-lg border border-transparent text-sm">
+      <div className="flex items-center gap-2 px-3 py-2">
+        <HelpCircleIcon className="text-muted-foreground size-4 shrink-0" />
+        <span className="font-medium">{t("chat.tool.ask-user")}</span>
+        <CheckIcon className="text-success ms-auto size-3.5 shrink-0" />
+      </div>
+      <div className="border-border/50 border-t px-3 py-3">
+        <Steps lang={formattingLocale} markerStyle={markerStyle}>
+          {answered.map(({ answers, question }) => (
+            <Step key={question.id}>
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium" dir="auto">
+                  {question.prompt}
+                </p>
+                <LocalRunQuestionSentAnswer
+                  answers={answers}
+                  question={question}
+                />
+              </div>
+            </Step>
+          ))}
+        </Steps>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * What answered one question; a secret's answer is never shown back. `null`
+ * for a card opened after its answer went, which does not hold what it said.
  */
 const LocalRunQuestionSentAnswer = ({
-  answer,
   question,
   answers,
 }: {
-  answer: ChatQuestionAnswer;
   question: ChatLocalRunQuestion;
-  answers: readonly string[];
+  answers: readonly string[] | null;
 }) => {
   const t = useTranslations();
-  // The answer that closed the question was given elsewhere, and what this
-  // card holds is not it.
-  if (
-    answer.status === "closed" ||
-    (answer.reply === "answers" && answers.length === 0)
-  ) {
+  if (answers === null) {
     return null;
   }
-  if (answer.reply === "dismissal") {
+  if (answers.length === 0) {
     return (
       <p className="text-muted-foreground text-xs">
         {t("chat.askUser.noAnswer")}

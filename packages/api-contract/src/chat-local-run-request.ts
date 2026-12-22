@@ -4,6 +4,8 @@ import * as v from "valibot";
 import {
   chatLocalRunQuestionReplySchema,
   chatLocalRunQuestionsSchema,
+  type LocalRunAnsweredQuestion,
+  localRunAnsweredQuestionsOf,
   type LocalRunQuestionPause,
 } from "./chat-local-run-question";
 import { DESKTOP_RUNNER_APPROVAL_DECISIONS } from "./desktop-runner-answers";
@@ -151,6 +153,21 @@ export const chatLocalRunRequestsOf = (
 };
 
 /**
+ * The questions the run asked with call `toolCallId` and what the member
+ * answered, once the call ended with `result`; `null` for any other call and
+ * for a question still open.
+ */
+export const answeredLocalRunQuestions = (
+  requests: readonly ChatLocalRunRequest[],
+  { result, toolCallId }: { result: unknown; toolCallId: string },
+): readonly LocalRunAnsweredQuestion[] | null => {
+  const request = requests.findLast((asked) => asked.toolCallId === toolCallId);
+  return request?.ask.kind === "question"
+    ? localRunAnsweredQuestionsOf(request.ask.questions, result)
+    : null;
+};
+
+/**
  * The member's answer to a request: a decision for an approval, answers for
  * a question, or a dismissal of the question (which stops the run's turn).
  */
@@ -188,7 +205,8 @@ export const chatLocalRunRequestAnswerRequestSchema = v.object({
  *   was sent.
  * - `cancelled`: the member stopped the run's turn before; nothing was sent.
  * - `refused`: the answer cannot be sent (`reason`): it does not answer the
- *   request, or the run holds as many commands as it may.
+ *   request, it leaves questions open and the run's computer takes only a
+ *   whole set, or the run holds as many commands as it may.
  */
 export const chatLocalRunRequestAnswerOutcomeSchema = v.variant("type", [
   v.object({ type: v.literal("answered") }),
@@ -200,7 +218,11 @@ export const chatLocalRunRequestAnswerOutcomeSchema = v.variant("type", [
   v.object({ type: v.literal("cancelled") }),
   v.object({
     type: v.literal("refused"),
-    reason: v.picklist(["invalid_answer", "run_full"]),
+    reason: v.picklist([
+      "invalid_answer",
+      "partial_answer_not_taken",
+      "run_full",
+    ]),
   }),
 ]);
 export type ChatLocalRunRequestAnswerOutcome = v.InferOutput<
