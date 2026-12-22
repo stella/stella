@@ -48,6 +48,9 @@ export const SOLO_TEST_PATHS: ReadonlySet<string> = new Set([
   // 1440 MB on Linux, and sharing with corpus-index-projection-publish-fence
   // reached 2660 MB against the 2560 MB cap.
   "src/lib/legal-search/corpus-index-projection-served-copy-legacy.db.test.ts",
+  // Split from the file above; alone its 64 generated histories peaked at
+  // 1190 MB on macOS.
+  "src/lib/legal-search/corpus-index-projection-restore-guard.db.test.ts",
   // Auth captures deployment config (public, auth and web addresses, rate
   // limits) once when it is built; this file sets the https public address,
   // so it owns its process.
