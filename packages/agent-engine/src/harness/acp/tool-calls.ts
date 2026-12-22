@@ -1,6 +1,6 @@
 import { CHAT_LOCAL_RUN_STEP_MAX_BYTES } from "@stll/api-contract/chat-local-run-step-output";
 import {
-  type CHAT_LOCAL_RUN_FILE_CHANGE_KINDS,
+  type ChatLocalRunFileChange,
   chatLocalRunToolResultContent,
 } from "@stll/api-contract/chat-local-run-tool";
 
@@ -201,7 +201,13 @@ const URL_KEYS = ["url", "Url", "uri"];
 /** A title wrapped in backticks, as agents title a command. */
 const unquoted = (title: string) => title.replace(/^`([^`]*)`$/u, "$1").trim();
 
-/** Every path a call names: its locations and the path its input gives. */
+const diffsOf = (call: AcpToolCallState) =>
+  call.content.flatMap((entry) => (entry.type === "diff" ? [entry] : []));
+
+/**
+ * Every path a call names: its locations, the files its diffs change and the
+ * path its input gives.
+ */
 export const toolCallPaths = (call: AcpToolCallState): string[] => {
   const named = isRecord(call.rawInput)
     ? [...PATH_KEYS, ...PATH_LIST_KEYS].flatMap((key) => {
@@ -215,7 +221,8 @@ export const toolCallPaths = (call: AcpToolCallState): string[] => {
       })
     : [];
   const located = call.locations.map((location) => location.path);
-  return [...new Set([...located, ...named])];
+  const changed = diffsOf(call).map((diff) => diff.path);
+  return [...new Set([...located, ...changed, ...named])];
 };
 
 const firstPath = (call: AcpToolCallState): string | null =>
@@ -231,15 +238,12 @@ const changeKind = (call: AcpToolCallState, diff: AcpToolCallContent) => {
     : ("update" as const);
 };
 
-const diffsOf = (call: AcpToolCallState) =>
-  call.content.flatMap((entry) => (entry.type === "diff" ? [entry] : []));
-
-/** The files a change touched: its diffs, else its locations. */
-type FileChangeKind = (typeof CHAT_LOCAL_RUN_FILE_CHANGE_KINDS)[number];
-
-const fileChanges = (
-  call: AcpToolCallState,
-): { path: string; kind: FileChangeKind }[] => {
+/**
+ * The files a change touched: its diffs, else its locations. ACP has no field
+ * for which of a move's files is the old one, so a move lists both as they
+ * come rather than claim a direction.
+ */
+const fileChanges = (call: AcpToolCallState): ChatLocalRunFileChange[] => {
   const diffs = diffsOf(call);
   if (diffs.length > 0) {
     return diffs.map((diff) => ({
@@ -247,7 +251,7 @@ const fileChanges = (
       kind: changeKind(call, diff),
     }));
   }
-  const kind: FileChangeKind = call.kind === "delete" ? "delete" : "update";
+  const kind = call.kind === "delete" ? "delete" : "update";
   return call.locations.map(({ path }) => ({ path, kind }));
 };
 

@@ -182,6 +182,7 @@
       "commandExited": "{command} (Exit-Code {code})",
       "desktopSettingsSteps": "Öffnen Sie in stella desktop auf Ihrem Computer Einstellungen › Allgemein › KI-Abonnements.",
       "errorLimitResetsAt": "Der Coding-Agent auf Ihrem Computer hat sein Nutzungslimit erreicht. Sie können es ab {time} erneut versuchen.",
+      "fileMoved": "{from} → {to}",
       "limitReminderCancel": "Abbrechen",
       "limitReminderNotify": "Benachrichtigen, sobald es zurückgesetzt ist",
       "limitReminderScheduled": "Wir benachrichtigen Sie ab {time}.",

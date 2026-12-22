@@ -182,6 +182,7 @@
       "commandExited": "{command} (codice di uscita {code})",
       "desktopSettingsSteps": "In stella desktop sul tuo computer, apri Impostazioni › Generale › Abbonamenti AI.",
       "errorLimitResetsAt": "L’agente di programmazione sul tuo computer ha raggiunto il limite di utilizzo. Puoi riprovare dopo le {time}.",
+      "fileMoved": "{from} → {to}",
       "limitReminderCancel": "Annulla",
       "limitReminderNotify": "Avvisami quando si azzera",
       "limitReminderScheduled": "Ti avviseremo dopo le {time}.",

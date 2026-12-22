@@ -160,6 +160,7 @@
   "chat.localRun.commandExited": "{command} (exit code {code})",
   "chat.localRun.desktopSettingsSteps": "In stella desktop on your computer, open Settings › General › AI subscriptions.",
   "chat.localRun.errorLimitResetsAt": "The coding agent on your computer reached its usage limit. You can try again after {time}.",
+  "chat.localRun.fileMoved": "{from} → {to}",
   "chat.localRun.limitReminderCancel": "Cancel",
   "chat.localRun.limitReminderNotify": "Notify me when it resets",
   "chat.localRun.limitReminderScheduled": "We will notify you after {time}.",

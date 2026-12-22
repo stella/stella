@@ -1103,6 +1103,7 @@
       "resolve_comment": "Riešenie komentára",
       "review_folder_consistency": "Kontrola konzistentnosti priečinka",
       "run-stella-query": "Čítam dáta spisu",
+      "run_document_review": "Spustiť kontrolu dokumentu",
       "run_playbook": "Spustiť playbook",
       "save_clause": "Uložiť ustanovenie",
       "save_contact": "Uložiť kontakt",
@@ -1124,7 +1125,6 @@
       "show_app": "Zobrazenie interaktívneho prehľadu",
       "show_in_document": "Zobrazenie v dokumente",
       "spawn_subagents": "Delegovanie na čiastkových agentov",
-      "run_document_review": "Spustiť kontrolu dokumentu",
       "suggestChangesApplied": "{applied, plural, one {Použitá # úprava} few {Použité # úpravy} many {Použitých # úprav} other {Použitých # úpravy}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {Použitá # úprava} few {Použité # úpravy} many {Použitých # úprav} other {Použitých # úpravy}} ({skipped, plural, one {preskočená # úprava} few {preskočené # úpravy} many {preskočených # úprav} other {preskočených # úpravy}})",
       "suggestChangesAuthorNameDialogDescription": "Automatické úpravy dokumentu sa pripisujú vám ako autorovi sledovaných zmien. Ak chcete pokračovať, nastavte si preferované meno.",
@@ -1155,6 +1155,7 @@
       "exactCall": "Presné volanie",
       "failed": "Tento krok zlyhal.",
       "field": "Pole",
+      "fileMoved": "{from} → {to}",
       "input": "Vstup",
       "interrupted": "Prerušené pred dokončením",
       "localOutput": {
