@@ -1185,6 +1185,24 @@ const readProvisionMetadata = async ({
   });
 };
 
+const decisionIdentifierFields = (
+  decision: ResolveDecisionBodyOptions["decision"],
+) => {
+  const shown = shownDecisionIdentifiers(
+    decisionIdentifierProjection(decision.identifiers, decision),
+    decision,
+  );
+  return {
+    identifiers: shown.identifiers,
+    ...(shown.identifiersOmitted === 0
+      ? {}
+      : {
+          identifiersOmitted: shown.identifiersOmitted,
+          identifiersOmittedByType: shown.identifiersOmittedByType,
+        }),
+  };
+};
+
 export const readDecisionHandler = definePublicLawSharedQuery(
   PUBLIC_LAW_SHARED_QUERY.caseLawDecisionRead,
   async ({
@@ -1323,11 +1341,6 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       ecli: decision.ecli,
     });
 
-    const shown = shownDecisionIdentifiers(
-      decisionIdentifierProjection(decision.identifiers, decision),
-      decision,
-    );
-
     return withResolvedDecisionBody(
       {
         ...decisionTextCompletionReasons({ type: "eligible" }),
@@ -1341,13 +1354,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         caseNumberType: decision.caseNumberType,
         slug: decision.slug,
         ecli: decision.ecli,
-        identifiers: shown.identifiers,
-        ...(shown.identifiersOmitted === 0
-          ? {}
-          : {
-              identifiersOmitted: shown.identifiersOmitted,
-              identifiersOmittedByType: shown.identifiersOmittedByType,
-            }),
+        ...decisionIdentifierFields(decision),
         court: decision.court,
         courtId: decision.courtId,
         courtAbbreviation: presentation.courtAbbreviation,
