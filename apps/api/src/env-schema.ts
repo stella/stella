@@ -911,8 +911,8 @@ export const envApiServerSchema = {
   /** Dark-launch internal conflict-of-interest checks until intake review. */
   FEATURE_CONFLICT_CHECK: featureFlagSchema,
   /**
-   * Dark-launch the editor's citation check: one decision-model request per
-   * checked sentence. Organizations also need the `citation-check` grant.
+   * Dark-launch the citation check in documents and chat answers: one
+   * decision-model request per checked sentence. Organizations also need the `citation-check` grant.
    */
   FEATURE_CITATION_CHECK: featureFlagSchema,
   /** Dark-launch statutory deadlines on matters until their wording is reviewed. */

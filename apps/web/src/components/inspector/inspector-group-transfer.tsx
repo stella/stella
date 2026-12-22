@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import { type ReactNode, type RefObject, useRef } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic, Result, TaggedError } from "better-result";
@@ -30,6 +30,7 @@ import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { createUuid } from "@/lib/uuid";
 import { workspacesRouteOptions } from "@/lib/workspaces/queries";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
@@ -71,6 +72,7 @@ export const useInspectorGroupTransfer = (
     null,
   );
   const flight = useSingleFlight(owner);
+  const targetEntityIdsRef = useRef(new Map<string, string>());
   const dataQuery = useQuery({
     ...workspacesRouteOptions(activeOrganizationId),
     enabled: pending !== null,
@@ -163,6 +165,12 @@ export const useInspectorGroupTransfer = (
 
     let copiedFile = pending.copiedFile;
     if (copiedFile === null) {
+      // Kept until the copy is answered, so asking again after a lost reply
+      // returns the first copy.
+      const targetKey = JSON.stringify([source.id, pending.workspaceId]);
+      const targetEntityId =
+        targetEntityIdsRef.current.get(targetKey) ?? createUuid();
+      targetEntityIdsRef.current.set(targetKey, targetEntityId);
       const result = await Result.tryPromise(async () => {
         const entitiesApi = api.entities({
           workspaceId: toSafeId<"workspace">(source.workspaceId),
@@ -174,6 +182,7 @@ export const useInspectorGroupTransfer = (
           targetParentId: null,
           deleteSource: false,
           sourceFieldId: toSafeId<"field">(source.id),
+          targetEntityId: toSafeId<"entity">(targetEntityId),
         });
         return unwrapApiResponse(response);
       });
@@ -192,6 +201,7 @@ export const useInspectorGroupTransfer = (
         return;
       }
 
+      targetEntityIdsRef.current.delete(targetKey);
       const mappedField = result.value.field;
       copiedFile = {
         entityId: result.value.entityId,

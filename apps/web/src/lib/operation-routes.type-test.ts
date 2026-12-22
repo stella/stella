@@ -110,16 +110,29 @@ expectTypeOf<OpenValue>().toBeAny();
 // codes must survive and every operation and status must agree on additions.
 type Codes = NonNullable<Read["response"][409]["code"]>;
 type Additions = Exclude<Codes, ReleasedCode>;
-type Baseline = ReleasedOperations<Additions, OpenValue>;
+// Each provider setup code added since the release is named here. A tab still
+// on the release reports an unreadable response for it until it reloads.
+type AddedDiagnosticCode = "ai_config_anthropic_retention_required";
+type Baseline = ReleasedOperations<Additions, OpenValue, AddedDiagnosticCode>;
 expectTypeOf<string extends Codes ? true : false>().toEqualTypeOf<false>();
 expectTypeOf<Exclude<ReleasedCode, Codes>>().toEqualTypeOf<never>();
 expectTypeOf<never>().toEqualTypeOf<PilotDrift<Baseline, Client>>();
 
 type ChangedCodes = ReleasedOperations<
   Additions | "unreleased_probe",
-  OpenValue
+  OpenValue,
+  AddedDiagnosticCode
 >;
 expectTypeOf<PilotDrift<ChangedCodes, Client>>().not.toEqualTypeOf<never>();
+
+type ChangedDiagnosticCodes = ReleasedOperations<
+  Additions,
+  OpenValue,
+  AddedDiagnosticCode | "unreleased_probe"
+>;
+expectTypeOf<
+  PilotDrift<ChangedDiagnosticCodes, Client>
+>().not.toEqualTypeOf<never>();
 
 type MissingExport = Omit<Contacts, "export">;
 expectTypeOf<PilotDrift<MissingExport, Contacts>>().toEqualTypeOf<"/export">();

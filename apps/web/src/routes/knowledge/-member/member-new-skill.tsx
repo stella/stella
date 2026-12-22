@@ -12,6 +12,7 @@ import { SkillIcon } from "@stll/ui/icons";
 
 import { useChatEditorManager } from "@/components/chat-editor-provider";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
+import type { InspectorFocusIntent } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { skillStateLabel } from "@/components/skill-publishing/skill-publish.logic";
 import { SKILL_BUILDER_SKILL_NAME } from "@/features/chat/thread-active-skill-store";
@@ -186,11 +187,14 @@ const CHECK_PROMPT_KEY = {
   research: "researchLawPrompt",
 } as const satisfies Record<OwnFilesCheck, string>;
 
-const openBuildChat = (id: ChatThreadId) => {
+const openBuildChat = (
+  id: ChatThreadId,
+  focus: InspectorFocusIntent = INSPECTOR_FOCUS_INTENT.claim,
+) => {
   useInspectorTabsStore.getState().openChat({
     id,
     activeSkill: { skillName: SKILL_BUILDER_SKILL_NAME },
-    focus: INSPECTOR_FOCUS_INTENT.claim,
+    focus,
   });
 };
 
@@ -268,8 +272,9 @@ const NewSkill = ({
     recorded.type === "items" ? recorded.items.build?.skillId : null;
   const skillId = recordedSkill ?? savedInChat;
 
+  // A reload mounts the page too, so mounting it never asks for the caret.
   useMountEffect(() => {
-    openBuildChat(threadId);
+    openBuildChat(threadId, INSPECTOR_FOCUS_INTENT.reveal);
   });
 
   // The author's own files are not in the address: naming another chat starts

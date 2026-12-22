@@ -153,6 +153,7 @@
       "anthropicKeyDisabled": "Crea una clave de API activa en la consola de Anthropic y sustituye esta clave.",
       "anthropicNoCredits": "Añade saldo para la API en la sección de facturación de la consola de Anthropic y vuelve a intentarlo.",
       "anthropicOrganizationRestricted": "Pide acceso al administrador de tu organización de Anthropic o usa una clave de una organización permitida.",
+      "anthropicRetentionRequired": "Este modelo requiere que Anthropic conserve los datos durante 30 días. Activa la conservación para tu espacio de trabajo en la consola de Anthropic o elige otro modelo.",
       "anthropicSubscriptionToken": "Usa una clave de API creada en la consola de Anthropic en lugar de un token de suscripción a Claude.",
       "anthropicWorkspaceId": "ID del espacio de trabajo",
       "anthropicWorkspaceRequired": "Esta clave de Anthropic necesita un espacio de trabajo. Introduce su ID desde la consola de Anthropic y vuelve a guardar.",

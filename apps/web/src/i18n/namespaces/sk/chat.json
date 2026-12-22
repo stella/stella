@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Zabudnúť",
       "referenced": "Použité",
-      "title": "Pamäť použitá v tejto odpovedi",
+      "title": "Pamäť vyhľadaná alebo uložená pre túto odpoveď",
       "trigger": "Pamäť ({count})",
       "unavailable": "Táto pamäť už nie je dostupná."
     },
@@ -1271,7 +1271,7 @@
       "mine": "Moje poznámky"
     },
     "useInAnswers": "Používať pamäť v odpovediach",
-    "useInAnswersDescription": "Asistent vychádza z uloženej pamäte a môže ukladať alebo navrhovať nové položky. Po vypnutí nerobí ani jedno.",
+    "useInAnswersDescription": "Asistent vychádza z uloženej pamäte a môže ukladať alebo navrhovať nové položky. Po vypnutí nerobí ani jedno, pokyny vašej kancelárie však dodržiava ďalej.",
     "views": {
       "archived": "Archivované"
     }

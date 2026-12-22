@@ -25,7 +25,7 @@ type WorkspaceNavigationStatusScope =
   (typeof WORKSPACE_NAVIGATION_STATUS_SCOPE)[keyof typeof WORKSPACE_NAVIGATION_STATUS_SCOPE];
 
 export type MemoryScope = "organization" | "user" | "workspace";
-export type MemoryStatus = "suggested" | "active" | "stale" | "archived";
+export type MemoryStatus = "suggested" | "active" | "archived";
 type MemoryKind =
   "preference" | "instruction" | "fact" | "decision" | "relationship";
 

@@ -58,6 +58,7 @@ import { panic, Result } from "better-result";
  */
 
 // parser-output-unchanged: retry delays use the shared arithmetic owner; parsed content is unchanged.
+// parser-output-unchanged: an exclusive gate holds its connection until a body is read; the bytes a caller receives are unchanged.
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import type { FetchWithTimeoutInit } from "@stll/fetch";
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
@@ -71,7 +72,14 @@ import { ADAPTER_KEYS, type AdapterKey } from "./ingestion-constants";
 import { getIngestionDiagnosticsSink } from "./ingestion-diagnostics-sink";
 import { getIngestionUserAgent } from "./ingestion-user-agent-hook";
 import { withPublisherReadIo } from "./public-read-io-hook";
-import { PublisherPageError } from "./publisher-page";
+import {
+  type ExclusivePublisherGateId,
+  isExclusivePublisherGate,
+} from "./publisher-gates";
+import {
+  publisherGateClosedPageError,
+  PublisherPageError,
+} from "./publisher-page";
 import {
   ADAPTER_PUBLISHER_GATES,
   deferPublisherGate,
@@ -81,12 +89,18 @@ import {
   publisherGatePaceLimit,
   publisherRunControls,
   reservePublisherGateSlot,
+  withPublisherConnection,
 } from "./publisher-policy";
 import {
   abortableSleep,
+  EXCLUSIVE_REQUEST_DEADLINE_MS,
+  PublisherGateClosedError,
   type PublisherPaceStep,
 } from "./publisher-request-gate-hook";
-import { limitPublisherResponse } from "./publisher-response-limit";
+import {
+  bufferPublisherResponse,
+  limitPublisherResponse,
+} from "./publisher-response-limit";
 import {
   parsePublisherRetryAfter,
   publisherRefusalRetryCeiling,
@@ -132,12 +146,15 @@ const refusalDelayForGate = (gateId: PublisherGateId, delay: number): number =>
     ? delay
     : Math.min(delay, RETRY_AFTER_MAX_MS);
 
+/** Whether a refusal's stored hold can outlast the one this answer asks for. */
+const reportsStoredHold = (gateId: PublisherGateId): boolean =>
+  hasExtendedPublisherHold(gateId) || isExclusivePublisherGate(gateId);
+
 const effectiveRefusalDeadline = (
   gateId: PublisherGateId,
   stored: number | null,
   responseDeadline: number,
-): number =>
-  (hasExtendedPublisherHold(gateId) ? stored : null) ?? responseDeadline;
+): number => (reportsStoredHold(gateId) ? stored : null) ?? responseDeadline;
 
 /**
  * Which answers end the cycle instead of returning the response: none, only
@@ -435,12 +452,12 @@ const recordPublisherPace = async (
 };
 
 const reservePublisherDispatch = async (
-  gateId: PublisherGateId,
+  reserve: (signal: AbortSignal | undefined) => Promise<void>,
   signal: AbortSignal | undefined,
   fence: PublisherFetchInit["dispatchFence"],
 ) => {
   const result = await Result.tryPromise({
-    try: async () => await reservePublisherGateSlot(gateId, signal),
+    try: async () => await reserve(signal),
     catch: (cause) => cause,
   });
   if (result.isErr() && signal?.aborted !== true) {
@@ -542,6 +559,85 @@ const fetchPublisherWithoutControls = async ({
   });
 };
 
+/** Answers that mean the publisher refuses the client, not one document. */
+const EXCLUSIVE_REFUSAL_STATUSES = new Set([401, 403, 429, 451]);
+
+type ExclusiveFetchOptions = Omit<
+  FetchWithoutControlsOptions,
+  "reserve" | "redirects"
+> & {
+  gateId: ExclusivePublisherGateId;
+  signal: AbortSignal | undefined;
+  dispatchFence: PublisherFetchInit["dispatchFence"];
+};
+
+/**
+ * Send on the publisher's one connection. The body is read before the
+ * connection is released, so no second request starts while bytes of this
+ * one still arrive, and a refusal pauses every source of the publisher
+ * before the next caller can take the connection.
+ */
+const fetchOnPublisherConnection = async ({
+  gateId,
+  signal,
+  dispatchFence,
+  request,
+  ...options
+}: ExclusiveFetchOptions): Promise<Response> => {
+  const sent = await Result.tryPromise({
+    try: async () =>
+      await withPublisherConnection(
+        gateId,
+        signal,
+        async (connection) =>
+          await fetchPublisherWithoutControls({
+            ...options,
+            redirects: 0,
+            reserve: async () =>
+              await reservePublisherDispatch(
+                connection.reserve,
+                signal,
+                dispatchFence,
+              ),
+            request: async (target, requestInit) => {
+              const deadline = AbortSignal.timeout(
+                EXCLUSIVE_REQUEST_DEADLINE_MS,
+              );
+              const response = await request(target, {
+                ...requestInit,
+                signal:
+                  requestInit.signal === undefined
+                    ? deadline
+                    : AbortSignal.any([requestInit.signal, deadline]),
+              });
+              if (EXCLUSIVE_REFUSAL_STATUSES.has(response.status)) {
+                const { refusalPauseMs } =
+                  PUBLISHER_GATES[gateId].exclusiveAccess;
+                await connection.pause(
+                  Math.max(
+                    refusalPauseMs,
+                    parsePublisherRetryAfter(
+                      response.headers.get("Retry-After"),
+                      Temporal.Now.instant().epochMilliseconds,
+                    ) ?? 0,
+                  ),
+                );
+              }
+              return await bufferPublisherResponse(response);
+            },
+          }),
+      ),
+    catch: (cause) =>
+      cause instanceof PublisherGateClosedError
+        ? publisherGateClosedPageError(options.adapterKey, cause)
+        : cause,
+  });
+  if (sent.isErr()) {
+    throw sent.error;
+  }
+  return sent.value;
+};
+
 const fetchPublisherRequest = async (
   url: string | URL,
   init: PublisherFetchInit,
@@ -562,9 +658,6 @@ const fetchPublisherRequest = async (
       ? (dispatchFence?.signal ?? requestInit.signal)
       : AbortSignal.any([requestInit.signal, dispatchFence.signal]);
   const gateId = publisherGate ?? ADAPTER_PUBLISHER_GATES[adapterKey];
-  const controls = publisherRunControls(gateId);
-  const reserve = async () =>
-    await reservePublisherDispatch(gateId, gateSignal, dispatchFence);
   const request = publisherRequestSender({
     gateId,
     adapterKey,
@@ -574,6 +667,24 @@ const fetchPublisherRequest = async (
     isRateLimitRedirect: _isRateLimitRedirect,
     attempt,
   });
+  if (isExclusivePublisherGate(gateId)) {
+    return await fetchOnPublisherConnection({
+      gateId,
+      signal: gateSignal ?? undefined,
+      dispatchFence,
+      adapterKey,
+      requestedTarget: String(url),
+      requestInit,
+      request,
+    });
+  }
+  const controls = publisherRunControls(gateId);
+  const reserve = async () =>
+    await reservePublisherDispatch(
+      async (signal) => await reservePublisherGateSlot(gateId, signal),
+      gateSignal,
+      dispatchFence,
+    );
   if (controls === undefined) {
     return await fetchPublisherWithoutControls({
       adapterKey,

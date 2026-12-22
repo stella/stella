@@ -1,4 +1,7 @@
+import type { ReactNode } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, jest, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -24,12 +27,15 @@ const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
-const { roleOptions } = await import("@/lib/auth-queries");
+const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { GlobalTimerContent } =
   await import("@/features/time-timers/global-timer-content");
 
+const { useTimerMutation } = await import("@/features/time-timers/mutations");
 const { myTimeEntriesInfiniteOptions } =
   await import("@/lib/workspaces/queries/my-time-entries");
 const TIME_TIMERS_PATH = "/v1/time-timers";
@@ -80,11 +86,23 @@ const serveNoTimers = (start?: Promise<Response>) => {
   return paths;
 };
 
-const mountTimer = (onRender: () => void) => {
+const mountTimer = (
+  onRender: () => void,
+  children: ReactNode = <GlobalTimerContent />,
+) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   queryClient.setQueryData(roleOptions.queryKey, "owner");
+  queryClient.setQueryData(sessionOptions.queryKey, {
+    ...MEMBER_SESSION,
+    user: { ...MEMBER_SESSION.user, id: "member" },
+    session: {
+      ...MEMBER_SESSION.session,
+      userId: "member",
+      activeOrganizationId: "org-a",
+    },
+  });
   const view = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -102,7 +120,7 @@ const mountTimer = (onRender: () => void) => {
             }}
           >
             <Profiler id="global-timer" onRender={onRender}>
-              <GlobalTimerContent />
+              {children}
             </Profiler>
           </AuthenticatedUserProvider>
         </FormattingProvider>
@@ -323,4 +341,202 @@ test("a confirmed timer whose reply is lost still appears once on the open times
   } finally {
     stop();
   }
+});
+
+test.each([{ outcome: "saved" }, { outcome: "lost" }, { outcome: "refused" }])(
+  "pausing reads the timers back once and leaves the week alone ($outcome)",
+  async ({ outcome }) => {
+    const running = {
+      id: toSafeId<"timeTimer">("running-1"),
+      matterId: null,
+      description: "Draft the reply",
+      state: "running",
+      accumulatedSeconds: 60,
+      lastResumedAt: "2026-09-29T10:00:00Z",
+      startedAt: "2026-09-29T10:00:00Z",
+      createdAt: "2026-09-29T10:00:00Z",
+      updatedAt: "2026-09-29T10:00:00Z",
+    } satisfies TimeTimer;
+    serveNoTimers();
+    const fallback = globalThis.fetch;
+    const calls: string[] = [];
+    let paused = false;
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const path = new URL(request.url).pathname;
+        calls.push(`${request.method} ${path}`);
+        if (path === TIME_TIMERS_PATH) {
+          return Response.json({
+            items: [
+              paused
+                ? { ...running, state: "paused", lastResumedAt: null }
+                : running,
+            ],
+            nextCursor: null,
+          });
+        }
+        if (path === `${TIME_TIMERS_PATH}/${running.id}/pause`) {
+          if (outcome === "refused") {
+            return Response.json(
+              { message: "Timer changed elsewhere" },
+              { status: 409 },
+            );
+          }
+          paused = true;
+          if (outcome === "lost") {
+            throw new TypeError("Pause response lost");
+          }
+          return Response.json({});
+        }
+        return await fallback(request);
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    const { view, queryClient } = mountTimer(() => undefined);
+    const { queryKey, meta } = myTimeEntriesInfiniteOptions("org-a", "member", {
+      startDate: "2026-09-29",
+      endDate: "2026-09-29",
+    });
+    queryClient.getQueryCache().build(queryClient, { queryKey, meta });
+    queryClient.setQueryData(queryKey, { pages: [], pageParams: [] });
+    fireEvent.click(
+      view.getByRole("button", { name: messages.billing.globalTimer.title }),
+    );
+    // The header and the panel both offer it; press the panel's.
+    const pressable = (name: string) => view.queryAllByRole("button", { name });
+    const { pause: pauseLabel, resume } = messages.billing.globalTimer;
+    await waitFor(() => expect(pressable(pauseLabel)).toHaveLength(2));
+    const pause = pressable(pauseLabel).at(-1) ?? panic("Expected the panel");
+    const timerReads = () =>
+      calls.filter((call) => call === `GET ${TIME_TIMERS_PATH}`).length;
+    expect(timerReads()).toBe(1);
+    await act(async () => {
+      fireEvent.click(pause);
+    });
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+      expect(queryClient.isFetching()).toBe(0);
+    });
+
+    expect(timerReads()).toBe(2);
+    expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(false);
+    const refused = outcome === "refused";
+    expect(pressable(resume).length > 0).toBe(!refused);
+    expect(pressable(pauseLabel).length > 0).toBe(refused);
+    expect(view.queryByRole("alert") !== null).toBe(outcome !== "saved");
+  },
+);
+
+test("timer commands from two controls reach the server in order", async () => {
+  serveNoTimers();
+  const fallback = globalThis.fetch;
+  const paused = Promise.withResolvers<undefined>();
+  const writes: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (request.method !== "POST") {
+        return await fallback(request);
+      }
+      const { pathname } = new URL(request.url);
+      writes.push(pathname);
+      if (pathname.endsWith("/pause")) {
+        await paused.promise;
+      }
+      return Response.json({});
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const Controls = () => {
+    const header = useTimerMutation();
+    const form = useTimerMutation();
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => header.mutate({ type: "pause", id: "one" })}
+        >
+          {messages.billing.globalTimer.pause}
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            form.mutate({ type: "start", matterId: null, description: "Two" })
+          }
+        >
+          {messages.billing.startTimer}
+        </button>
+      </>
+    );
+  };
+  const { view } = mountTimer(() => undefined, <Controls />);
+  const pausePath = `${TIME_TIMERS_PATH}/one/pause`;
+  await act(async () => {
+    fireEvent.click(view.getByText(messages.billing.globalTimer.pause));
+  });
+  await waitFor(() => expect(writes).toEqual([pausePath]));
+  await act(async () => {
+    fireEvent.click(view.getByText(messages.billing.startTimer));
+  });
+  expect(writes).toEqual([pausePath]);
+  paused.resolve(undefined);
+  await waitFor(() =>
+    expect(writes).toEqual([pausePath, `${TIME_TIMERS_PATH}/start`]),
+  );
+});
+
+test.each([
+  { answer: "gone", code: "time_timer_not_found" },
+  // The timer still exists; only its original matter is out of reach.
+  { answer: "refused", code: undefined },
+])("a not-found answer to discarding a timer ($answer)", async ({ code }) => {
+  const timer = {
+    id: toSafeId<"timeTimer">("paused-1"),
+    matterId: null,
+    description: "Draft the reply",
+    state: "paused",
+    accumulatedSeconds: 60,
+    lastResumedAt: null,
+    startedAt: "2026-09-29T10:00:00Z",
+    createdAt: "2026-09-29T10:00:00Z",
+    updatedAt: "2026-09-29T10:00:00Z",
+  } satisfies TimeTimer;
+  serveNoTimers();
+  const fallback = globalThis.fetch;
+  let gone = false;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      if (request.method === "DELETE") {
+        gone = code !== undefined;
+        return Response.json({ code, message: "Not found" }, { status: 404 });
+      }
+      if (path === TIME_TIMERS_PATH && !gone) {
+        return Response.json({ items: [timer], nextCursor: null });
+      }
+      return await fallback(request);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const { view } = mountTimer(() => undefined);
+  fireEvent.click(
+    view.getByRole("button", { name: messages.billing.globalTimer.title }),
+  );
+  const discard = { name: messages.billing.globalTimer.discard };
+  fireEvent.click(await view.findByRole("button", discard));
+  await act(async () => {
+    fireEvent.click(await view.findByRole("button", discard));
+  });
+  if (code === undefined) {
+    await view.findByRole("alert");
+    expect(view.queryByText(timer.description) === null).toBe(false);
+    return;
+  }
+  await view.findByRole("button", { name: messages.billing.startTimer });
+  await waitFor(() =>
+    expect(view.queryByText(timer.description) === null).toBe(true),
+  );
+  expect(view.queryByRole("alert")).toBeNull();
 });

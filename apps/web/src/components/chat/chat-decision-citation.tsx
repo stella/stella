@@ -1,9 +1,10 @@
-import { createContext, useContext } from "react";
-import type { ReactNode } from "react";
+import { createContext, lazy, Suspense, useContext, useState } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { QueryFunctionContext } from "@tanstack/react-query";
 import { panic } from "better-result";
+import type { Element } from "hast";
 
 import { createCaseLawDecisionPath } from "@stll/api-contract/case-law-decision-route";
 import type { CaseLawDecisionRouteParams } from "@stll/api-contract/case-law-decision-route";
@@ -31,6 +32,7 @@ import {
 } from "@/components/chat/chat-decision-citations.logic";
 import type { ChatUIMessage } from "@/components/chat/chat-ui-tools-types";
 import { useExternalSourceStore } from "@/components/chat/external-source-store";
+import { citingSentenceOfLink } from "@/components/chat/rehype-citing-sentence";
 import { collectAnswerExternalSources } from "@/components/chat/source-chips.logic";
 import { CitationChip } from "@/components/references/citation-chip";
 import { InlineDecisionCitation } from "@/components/references/inline-decision-citation";
@@ -42,9 +44,13 @@ import {
   decisionBySlugOptions,
   decisionOptions,
 } from "@/features/case-law/queries/decisions";
+import type { ChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
 import { detached } from "@/lib/detached";
+import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
+import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
+import type { SafeId } from "@/lib/safe-id";
 
 type CitationCacheRequest =
   | { type: "id"; key: string; options: ReturnType<typeof decisionOptions> }
@@ -54,10 +60,15 @@ type CitationCacheRequest =
       options: ReturnType<typeof decisionBySlugOptions>;
     };
 
+/** Whether a reader may check this answer's citations. */
+type AnswerCitationCheck =
+  { type: "off" } | { type: "on"; threadId: SafeId<"chatThread"> };
+
 type AnswerDecisionContextValue = {
   reads: ReadonlyMap<string, DecisionCitationRead>;
   routes: ReadonlyMap<string, DecisionCitationRead>;
   quoteChecks: ReadonlyMap<string, AnswerQuoteCheck> | null;
+  citationCheck: AnswerCitationCheck;
 };
 type CommonCitationProps = {
   passage?: ReactNode;
@@ -71,11 +82,18 @@ type CommonCitationProps = {
   leadIn?: string | undefined;
   /** Trailing bare court abbreviation absorbed by `rehypeCitationLeadIn`. */
   absorbedCourt?: string | undefined;
+  /** The parsed link, which names the sentence the citation supports. */
+  citingLink?: Element | undefined;
 };
 type ChatDecisionCitationProps = CommonCitationProps & { decisionId: string };
 type ChatRouteDecisionCitationProps = CommonCitationProps & {
   params: CaseLawDecisionRouteParams;
 };
+
+const LinkedCitationCheck = lazy(async () => {
+  const module = await import("@/components/chat/linked-citation-check");
+  return { default: module.LinkedCitationCheck };
+});
 
 const AnswerDecisionContext = createContext<AnswerDecisionContextValue | null>(
   null,
@@ -92,6 +110,46 @@ const withAnchor = (href: string, anchorId: string | undefined): string => {
   return `${base}#${encodeURIComponent(anchorId)}`;
 };
 
+type InlineCitationProps = Omit<
+  ComponentProps<typeof InlineDecisionCitation>,
+  "check"
+> &
+  Pick<CommonCitationProps, "citingLink">;
+
+/**
+ * One chip whether or not its answer can be checked right now. Every new turn
+ * leaves that open until the chat is read again, and a chip drawn anew would
+ * close the card a person has open and drop an answer already paid for. The
+ * chip holds only the token those answers are kept under; what runs a check
+ * loads with its section.
+ */
+const InlineCitation = ({ citingLink, ...inline }: InlineCitationProps) => {
+  const [checks] = useState(() => ({}));
+  const offer = useContext(AnswerDecisionContext)?.citationCheck;
+  // Only a finished answer's check asks for the sentence: finding it reads
+  // the whole paragraph for case numbers.
+  const sentence =
+    offer?.type === "on" ? citingSentenceOfLink(citingLink) : null;
+
+  return (
+    <InlineDecisionCitation
+      {...inline}
+      check={
+        offer?.type === "on" && sentence !== null ? (
+          <Suspense fallback={null}>
+            <LinkedCitationCheck
+              checks={checks}
+              decision={inline.decision}
+              sentence={sentence}
+              threadId={offer.threadId}
+            />
+          </Suspense>
+        ) : undefined
+      }
+    />
+  );
+};
+
 const CitationView = ({
   read,
   passage,
@@ -101,6 +159,7 @@ const CitationView = ({
   renderPassage = true,
   leadIn,
   absorbedCourt,
+  citingLink,
   onOpen,
 }: CommonCitationProps & {
   read: DecisionCitationRead;
@@ -133,8 +192,9 @@ const CitationView = ({
   // inside prose nothing is added to the line (the query cache reports it).
   if (renderPassage) {
     return (
-      <InlineDecisionCitation
+      <InlineCitation
         absorbedCourt={absorbedCourt}
+        citingLink={citingLink}
         citingText={passage}
         decision={decision}
         leadIn={leadIn}
@@ -231,10 +291,16 @@ const ActiveChatRouteDecisionCitation = ({
 export const ChatAnswerDecisionProvider = ({
   message,
   isAwaitingUser,
+  threadAnonymization,
+  turnStatus,
   children,
 }: {
   message: ChatUIMessage;
+  /** Only an answer known to hold no withheld value offers a check. */
+  threadAnonymization: ChatThreadAnonymization;
   isAwaitingUser: boolean;
+  /** A running turn is still writing the sentences a check would judge. */
+  turnStatus: "running" | "finished";
   children: ReactNode;
 }) => {
   const storedSources = useExternalSourceStore((state) => state.sourcesByUrl);
@@ -246,6 +312,15 @@ export const ChatAnswerDecisionProvider = ({
     sources,
     appOrigins,
   });
+  const checkable =
+    turnStatus === "finished" && threadAnonymization.status === "plain";
+  const checkEnabled = useCallerFeatureEnabled(CALLER_FEATURE.citationCheck, {
+    enabled: checkable && targets.length > 0,
+  });
+  const citationCheck: AnswerCitationCheck =
+    checkEnabled && checkable
+      ? { type: "on", threadId: threadAnonymization.threadId }
+      : { type: "off" };
   const reads = new Map<string, DecisionCitationRead>();
   const routes = new Map<string, DecisionCitationRead>();
   for (const [id, metadata] of indexSourceCitationMetadata(
@@ -348,6 +423,7 @@ export const ChatAnswerDecisionProvider = ({
         reads,
         routes,
         quoteChecks: answerQuoteChecksByKey(message.metadata?.answerQuotes),
+        citationCheck,
       }}
     >
       {children}

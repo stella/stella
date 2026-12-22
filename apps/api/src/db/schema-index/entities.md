@@ -14,7 +14,7 @@ entities.kind                             text             default,not null  ent
 entities.list_item_type                   text             null              entities.ts:96
 entities.parent_id                        safeUuid         fk,null           entities.ts:97
 entities.name                             text             not null          entities.ts:103
-entities.duplicate_source_entity_id       safeUuid         null              entities.ts:106  The root of an in-matter copy records its source so a caller-provided target identity can be replayed without creating another document.
+entities.duplicate_source_entity_id       safeUuid         null              entities.ts:106  The root of a copy records its source so a caller-provided target identity can be replayed without creating another document.
 entities.display_name                     varchar          default,not null  entities.ts:107
 entities.created_by                       text             fk,null           entities.ts:111
 entities.last_edited_by                   text             fk,null           entities.ts:114

@@ -41,6 +41,10 @@ import {
   SuggestedReviveTabIcon,
 } from "@/components/inspector/inspector-tab-presentation";
 import {
+  reopenSuggestedInspectorTab,
+  toggleInspectorPane,
+} from "@/components/inspector/inspector-tab-selection";
+import {
   isGenericInspectorTab,
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
@@ -67,7 +71,6 @@ export const InspectorRail = ({
   onActivateTab,
   onCloseTab,
   onOpenChat,
-  onSetMinimized,
   tabs,
 }: InspectorRailProps) => {
   const routeErrorLifecycle = useRouteErrorLifecycle();
@@ -173,7 +176,7 @@ export const InspectorRail = ({
                   openContextChat();
                   return;
                 }
-                onSetMinimized(!minimized);
+                toggleInspectorPane();
               }}
             />
           }
@@ -243,7 +246,6 @@ type InspectorRailProps = {
   onActivateTab: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
   onOpenChat: InspectorTabsStore["openChat"];
-  onSetMinimized: (minimized: boolean) => void;
   tabs: InspectorTab[];
 };
 
@@ -303,7 +305,6 @@ const tabInactiveIcon = (
 const SuggestedReviveTab = () => {
   const t = useTranslations();
   const suggestion = useInspectorTabsStore((s) => s.reviveSuggestion);
-  const reviveSuggestedTab = useInspectorTabsStore((s) => s.reviveSuggestedTab);
   if (suggestion === null) {
     return null;
   }
@@ -312,7 +313,10 @@ const SuggestedReviveTab = () => {
     <Tooltip
       content={label}
       render={
-        <InspectorRailTab aria-label={label} onClick={reviveSuggestedTab} />
+        <InspectorRailTab
+          aria-label={label}
+          onClick={reopenSuggestedInspectorTab}
+        />
       }
       side="left"
     >

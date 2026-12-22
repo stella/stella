@@ -196,7 +196,7 @@ describe("scan globs", () => {
 
 describe("fixed layouts", () => {
   test("publisher gate keys keep the layout rolling workers share", () => {
-    const { key, cooldownKey, dispatchKey, paceKey } =
+    const { key, cooldownKey, dispatchKey, paceKey, connectionKey } =
       publisherGateKeys("ris-bka");
     expect(text(key)).toBe("case-law:publisher-gate:ris-bka");
     expect(text(cooldownKey)).toBe(
@@ -206,10 +206,14 @@ describe("fixed layouts", () => {
       "{case-law:publisher-gate:ris-bka}:dispatch",
     );
     expect(text(paceKey)).toBe("{case-law:publisher-gate:ris-bka}:pace");
+    expect(text(connectionKey)).toBe(
+      "{case-law:publisher-gate:ris-bka}:connection",
+    );
     // The braced keys hash on the unbraced key's full name.
     expect(hashtagOf(cooldownKey)).toBe(key);
     expect(hashtagOf(dispatchKey)).toBe(key);
     expect(hashtagOf(paceKey)).toBe(key);
+    expect(hashtagOf(connectionKey)).toBe(key);
   });
 
   test("a publisher gate slot cannot move its keys to another hashtag", () => {

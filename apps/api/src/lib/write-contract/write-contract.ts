@@ -29,7 +29,6 @@ const REPLACE_CONTRACT_DEBT_IDS = [
   "apps/api/src/handlers/fields/upsert.ts",
   "apps/api/src/handlers/folio-collab/snapshot-store.ts",
   "apps/api/src/handlers/legal-reader/annotations/update.ts",
-  "apps/api/src/handlers/lists/items/fact-details/update.ts",
   "apps/api/src/handlers/organization-settings/update-ai-config.ts",
   "apps/api/src/handlers/playbooks/update.ts",
   "apps/api/src/handlers/properties/update.ts",
@@ -40,7 +39,6 @@ const REPLACE_CONTRACT_DEBT_IDS = [
   "apps/api/src/handlers/templates/document/update.ts",
   "apps/api/src/handlers/templates/update.ts",
   "apps/api/src/handlers/views/reorder.ts",
-  "apps/api/src/handlers/views/update.ts",
   "POST /v1/desktop-edit-sessions/:sessionId/checkpoint",
 ] as const;
 

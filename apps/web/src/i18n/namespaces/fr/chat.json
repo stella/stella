@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Oublier",
       "referenced": "Référencée",
-      "title": "Mémoire utilisée dans cette réponse",
+      "title": "Mémoire consultée ou enregistrée pour cette réponse",
       "trigger": "Mémoire ({count})",
       "unavailable": "Cette mémoire n’est plus disponible."
     },
@@ -1271,7 +1271,7 @@
       "mine": "Mes notes"
     },
     "useInAnswers": "Utiliser la mémoire dans les réponses",
-    "useInAnswersDescription": "L'assistant s'appuie sur la mémoire enregistrée et peut enregistrer ou suggérer de nouveaux éléments. Désactivé, il ne fait ni l'un ni l'autre.",
+    "useInAnswersDescription": "L'assistant s'appuie sur la mémoire enregistrée et peut enregistrer ou suggérer de nouveaux éléments. Désactivé, il ne fait ni l'un ni l'autre, mais suit toujours les instructions de votre cabinet.",
     "views": {
       "archived": "Archivées"
     }

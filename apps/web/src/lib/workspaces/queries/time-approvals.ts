@@ -108,15 +108,21 @@ export const timeApprovalPendingOptions = (
   organizationId: string,
   userId: string,
 ) =>
-  queryOptions({
-    queryKey: timeApprovalsKeys.pending(organizationId, userId),
-    queryFn: async ({ signal }) =>
-      (
-        await fetchApprovalQueuePage({
-          filters: {},
-          limit: 1,
-          cursor: undefined,
-          signal,
-        })
-      ).pendingCount,
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: timeApprovalsKeys.pending(organizationId, userId),
+      queryFn: async ({ signal }) =>
+        (
+          await fetchApprovalQueuePage({
+            filters: {},
+            limit: 1,
+            cursor: undefined,
+            signal,
+          })
+        ).pendingCount,
+    }),
+    {
+      resources: [RESOURCE_TYPE.TIME_ENTRY],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );

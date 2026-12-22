@@ -316,22 +316,6 @@ export const formatShortcutBinding = (
 };
 
 /**
- * Whether a keyboard event originates from a text-entry control. Global
- * shortcut handlers (the `?` cheatsheet, the press-echo listener) share this
- * guard so they never fire while the user is typing.
- */
-export const isEditableEventTarget = (target: EventTarget | null): boolean => {
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
-  if (target.isContentEditable) {
-    return true;
-  }
-  const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-};
-
-/**
  * Keeps a key press inside a text surface from reaching its ancestors' key
  * handlers, unless an active app hotkey claims it. The hotkeys skip a press
  * that a React handler has already stopped, so a surface that stopped every

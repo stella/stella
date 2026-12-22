@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Dimentica",
       "referenced": "Richiamata",
-      "title": "Memoria utilizzata in questa risposta",
+      "title": "Memoria consultata o salvata per questa risposta",
       "trigger": "Memoria ({count})",
       "unavailable": "Questa memoria non è più disponibile."
     },
@@ -1271,7 +1271,7 @@
       "mine": "Le mie note"
     },
     "useInAnswers": "Usa la memoria nelle risposte",
-    "useInAnswersDescription": "L’assistente si basa sulla memoria salvata e può salvare o suggerire nuovi elementi. Se disattivato, non fa né l’una né l’altra cosa.",
+    "useInAnswersDescription": "L’assistente si basa sulla memoria salvata e può salvare o suggerire nuovi elementi. Se disattivato, non fa né l’una né l’altra cosa, ma continua a seguire le istruzioni del tuo studio.",
     "views": {
       "archived": "Archiviate"
     }

@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Forget",
       "referenced": "Referenced",
-      "title": "Memory used in this answer",
+      "title": "Memory looked up or saved for this answer",
       "trigger": "Memory ({count})",
       "unavailable": "This memory is no longer available."
     },
@@ -1271,7 +1271,7 @@
       "mine": "My notes"
     },
     "useInAnswers": "Use memory in answers",
-    "useInAnswersDescription": "The assistant draws on saved memory and may save or suggest new memories. Off, it does neither.",
+    "useInAnswersDescription": "The assistant draws on saved memory and may save or suggest new memories. When off, it does neither, but still follows your firm's instructions.",
     "views": {
       "archived": "Archived"
     }

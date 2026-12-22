@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
+import { templateRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type {
   HandlerConfig,
@@ -94,6 +95,7 @@ const config = {
     "templates.create to upload a DOCX that already has {{field}} markers.",
   permissions: { template: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: templateRealtimeUpdates,
   // Not reachable through create_template (which requires a DOCX).
   mcp: {
     type: "capability",

@@ -2,13 +2,11 @@ import type { ReactElement } from "react";
 import { useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { isBusinessRegistryExplicitOnly } from "@stll/api-contract";
-import {
-  DEFAULT_VARCHAR_MAX_LENGTH,
-  TEMPLATE_GUIDANCE_MAX_LENGTH,
-} from "@stll/api-contract/limits";
+import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import type {
   DirectiveRange,
   TemplatePreviewSpan,
@@ -36,7 +34,6 @@ import {
   SplitIcon,
   TextQuoteIcon,
 } from "@stll/ui/icons";
-import { Label } from "@stll/ui/label";
 import {
   MenuItem,
   MenuPopup,
@@ -48,7 +45,6 @@ import {
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { SplitButton } from "@stll/ui/split-button";
-import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -68,6 +64,10 @@ import {
 } from "@/components/templates/template-form";
 import { ARRAY_INDEX_KEY_PREFIX } from "@/components/templates/template-form.logic";
 import Tooltip from "@/components/tooltip";
+import {
+  templateFieldsScopeId,
+  useUpdateTemplate,
+} from "@/features/knowledge/member/use-update-template";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { languagePickerLabel } from "@/i18n/language-picker-options.logic";
@@ -76,14 +76,13 @@ import { api } from "@/lib/api";
 import { keysOf, optionalArray, optionalReadonlyArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { BoundedMap } from "@/lib/bounded-set";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { SIDE_RAIL_TAB_ICON_SIZE_PX, TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
-import { userErrorMessage } from "@/lib/errors/user-safe";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
-  invalidateTemplateClauseSources,
-  knowledgeKeys,
   templateCheckOptions,
   templateClausePreviewOptions,
   templateClausesOptions,
@@ -96,10 +95,12 @@ import { AVAILABLE_EVERYWHERE } from "@/lib/platform/requirements.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { LinkClauseDialog } from "@/routes/knowledge/-components/link-clause-dialog";
 import { parseArrayItemKey } from "@/routes/knowledge/-components/template-array-item-key";
 import { TemplateCheckDialog } from "@/routes/knowledge/-components/template-check-dialog";
 import type { LinkedClause } from "@/routes/knowledge/-components/template-clauses-tab";
+import { GuidanceFields } from "@/routes/knowledge/-components/template-guidance-fields";
 import {
   LOOP_INDEX_MARKER,
   LOOP_LENGTH_MARKER,
@@ -125,6 +126,7 @@ import {
   useTemplateStudioStore,
 } from "@/routes/knowledge/-components/template-studio-store";
 import { TemplateVersionsTab } from "@/routes/knowledge/-components/template-versions-tab";
+import { useSubmittedValue } from "@/routes/knowledge/-components/use-submitted-value";
 import { useTemplateNavStore } from "@/stores/knowledge/template-nav-store";
 
 export type TemplateStudioPayload = { templateId: string };
@@ -161,7 +163,6 @@ function TemplateStudioInspectorView({
   const selected = useTemplateStudioStore((s) => s.selected);
   const upsertField = useTemplateStudioStore((s) => s.upsertField);
 
-  const queryClient = useQueryClient();
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   // Labels follow the catalogue on screen, not a language still loading.
   const lang = useMessageLocale();
@@ -187,17 +188,23 @@ function TemplateStudioInspectorView({
     value: "",
   });
 
+  const updateTemplate = useUpdateTemplate();
+  const name =
+    useSubmittedValue(tab.label, {
+      scopeId: templateFieldsScopeId(templateId),
+      field: "name",
+    }) ?? tab.label;
   const commitRename = async () => {
     const next = rename.value.trim();
     setRename({ active: false, value: "" });
-    if (!next || next === tab.label) {
+    if (!next || next === name) {
       return;
     }
-    const response = await api
-      .templates({ templateId: toSafeId<"template">(templateId) })
-      .post({ name: next });
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("templates.renameFailed"));
+    const renamed = await Result.tryPromise(
+      async () => await updateTemplate({ templateId, patch: { name: next } }),
+    );
+    if (renamed.isErr()) {
+      notifyUserError(renamed.error.cause, t("templates.renameFailed"));
       return;
     }
     // Reflect the new name in the tab label, the breadcrumb, and the list.
@@ -209,12 +216,6 @@ function TemplateStudioInspectorView({
       ownerRouteId: TEMPLATES_ROUTE_ID,
     });
     setNavName(templateId, next);
-    detached(
-      queryClient.invalidateQueries({
-        queryKey: knowledgeKeys.templates.all(activeOrganizationId),
-      }),
-      "template-studio-inspector.invalidate",
-    );
     stellaToast.add({ type: "success", title: t("templates.templateRenamed") });
   };
 
@@ -249,7 +250,7 @@ function TemplateStudioInspectorView({
             render: () => <StudioSaveAction />,
           },
         ]}
-        label={tab.label}
+        label={name}
         matter={
           languages.length > 0 ? (
             <span className="flex shrink-0 items-center gap-1">
@@ -268,7 +269,7 @@ function TemplateStudioInspectorView({
           ) : undefined
         }
         onClose={onClose}
-        onStartRename={() => setRename({ active: true, value: tab.label })}
+        onStartRename={() => setRename({ active: true, value: name })}
         rename={{
           active: rename.active,
           value: rename.value,
@@ -989,7 +990,6 @@ const StudioInsertRow = () => {
   // Clause linking lives inline here (the standalone clauses tab was removed):
   // link a clause, then drop its slot at the caret from the same menu.
   const [linkClauseOpen, setLinkClauseOpen] = useState(false);
-  const queryClient = useQueryClient();
   const recipes =
     recipesData && "recipes" in recipesData ? recipesData.recipes : [];
   const linkedClauses =
@@ -1213,15 +1213,6 @@ const StudioInsertRow = () => {
       </SplitButton>
       {sessionTemplateId !== null && (
         <LinkClauseDialog
-          onLinked={() => {
-            detached(
-              invalidateTemplateClauseSources(
-                queryClient,
-                activeOrganizationId,
-              ),
-              "template-studio-inspector.link-clause-invalidate",
-            );
-          }}
           onOpenChange={setLinkClauseOpen}
           open={linkClauseOpen}
           reservedSlotNames={reservedSlotNames}
@@ -1371,36 +1362,44 @@ export const ClauseDriftPopover = ({
   const queryClient = useQueryClient();
   const [syncingAll, setSyncingAll] = useState(false);
 
-  const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
+  const syncClauses = resourceMutation({
+    mutation: "syncTemplateClauses",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async () =>
+      unwrapApiResponse(
+        await invokeCapability(
+          "templates.outdated-clauses.sync",
+          async (request) =>
+            api
+              .templates({ templateId: toSafeId<"template">(templateId) })
+              .clauses.sync.post(undefined, request),
+        ),
+      ),
+  });
   const handleSyncAll = async () => {
     setSyncingAll(true);
-    const response = await api
-      .templates({ templateId: toSafeId<"template">(templateId) })
-      .clauses.sync.post();
+    const synced = await Result.tryPromise(async () => await syncClauses());
     setSyncingAll(false);
 
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("clauses.syncFailed"), {
-        description: userErrorMessage(
-          response.error,
+    if (synced.isErr()) {
+      notifyUserError(synced.error.cause, t("clauses.syncFailed"), {
+        description: userErrorFromThrown(
+          synced.error,
           t("common.unexpectedError"),
         ),
       });
       return;
     }
 
-    if ("syncedCount" in response.data) {
+    if ("syncedCount" in synced.value) {
       stellaToast.add({
         type: "success",
         title: t("clauses.syncedAllResult", {
-          count: response.data.syncedCount,
+          count: synced.value.syncedCount,
         }),
       });
     }
-    detached(
-      invalidateTemplateClauseSources(queryClient, activeOrganizationId),
-      "template-studio-inspector.invalidate",
-    );
   };
 
   return (
@@ -1475,129 +1474,11 @@ const TemplateGuidanceFacet = ({ templateId }: { templateId: string }) => {
       <QueryViewFeedback view={detailDataView} />
       <GuidanceFields
         key={templateId}
-        languages={detail.languages}
-        organizationId={activeOrganizationId}
         templateId={templateId}
-        whenNotToUse={detail.whenNotToUse ?? ""}
-        whenToUse={detail.whenToUse ?? ""}
+        whenNotToUse={detail.whenNotToUse}
+        whenToUse={detail.whenToUse}
       />
     </>
-  );
-};
-
-/** Both guidance notes, committed on blur via the template update endpoint
- *  (the same fields the list's guidance dialog writes). Keyed on templateId so
- *  switching templates resets the local drafts. */
-const GuidanceFields = ({
-  organizationId,
-  templateId,
-  whenToUse,
-  whenNotToUse,
-  languages,
-}: {
-  organizationId: string;
-  templateId: string;
-  whenToUse: string;
-  whenNotToUse: string;
-  languages: string[];
-}) => {
-  const t = useTranslations();
-  const queryClient = useQueryClient();
-  const [useText, setUseText] = useState(whenToUse);
-  const [notText, setNotText] = useState(whenNotToUse);
-
-  const commit = async () => {
-    const nextUse = useText.trim() || null;
-    const nextNot = notText.trim() || null;
-    if (
-      nextUse === (whenToUse.trim() || null) &&
-      nextNot === (whenNotToUse.trim() || null)
-    ) {
-      return;
-    }
-    // The update endpoint replaces guidance wholesale, so send every field
-    // explicitly — omitting languages would clear them.
-    const response = await api.templates({ templateId }).post({
-      whenToUse: nextUse,
-      whenNotToUse: nextNot,
-      languages,
-    });
-    if (response.error) {
-      notifyUserError(toAPIError(response.error), t("templates.saveFailed"), {
-        description: userErrorMessage(
-          response.error,
-          t("common.unexpectedError"),
-        ),
-      });
-      return;
-    }
-    await queryClient.invalidateQueries({
-      queryKey: knowledgeKeys.templates.detail(organizationId, templateId),
-    });
-  };
-
-  return (
-    <div className="flex flex-col gap-4 p-4">
-      <GuidanceNote
-        label={t("common.whenToUse")}
-        onBlur={() => detached(commit(), "template-studio-inspector.commit")}
-        onChange={setUseText}
-        placeholder={t("templates.whenToUsePlaceholder")}
-        value={useText}
-      />
-      <GuidanceNote
-        label={t("templates.whenNotToUse")}
-        onBlur={() => detached(commit(), "template-studio-inspector.commit")}
-        onChange={setNotText}
-        placeholder={t("templates.whenNotToUsePlaceholder")}
-        value={notText}
-      />
-    </div>
-  );
-};
-
-// The live counter nudges authors well before the shared input limit.
-const GUIDANCE_RECOMMENDED_LENGTH = 500;
-
-/** One guidance note: label, a height-capped textarea that scrolls internally
- *  once it fills, and a live character count that warns past the soft limit. */
-const GuidanceNote = ({
-  label,
-  value,
-  onChange,
-  onBlur,
-  placeholder,
-}: {
-  label: string;
-  value: string;
-  onChange: (next: string) => void;
-  onBlur: () => void;
-  placeholder: string;
-}) => {
-  const format = useFormatter();
-  const overRecommended = value.length > GUIDANCE_RECOMMENDED_LENGTH;
-  return (
-    <div className="flex flex-col gap-1.5">
-      <Label className="text-sm">{label}</Label>
-      <Textarea
-        aria-label={label}
-        className="text-sm"
-        maxLength={TEMPLATE_GUIDANCE_MAX_LENGTH}
-        onBlur={onBlur}
-        onChange={(e) => onChange(e.target.value)}
-        maxRows={8}
-        placeholder={placeholder}
-        value={value}
-      />
-      <span
-        className={cn(
-          "text-2xs self-end tabular-nums",
-          overRecommended ? "text-warning" : "text-muted-foreground",
-        )}
-      >
-        {format.number(value.length)}
-      </span>
-    </div>
   );
 };
 

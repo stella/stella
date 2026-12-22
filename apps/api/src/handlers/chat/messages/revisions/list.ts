@@ -18,10 +18,10 @@ import type { ChatWorkspaceAccess } from "@/api/handlers/chat/chat-scope";
 import { CHAT_TURN_PERMISSIONS } from "@/api/handlers/chat/chat-turn-state";
 import { revisionParams } from "@/api/handlers/chat/messages/revisions/accept";
 import { serializeRevisionSnapshot } from "@/api/handlers/chat/messages/revisions/serialize-revision-snapshot";
-import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readableChatThreadPredicate } from "@/api/lib/chat/thread-access";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import {
   paginationCursorSchema,

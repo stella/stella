@@ -11,9 +11,12 @@
  * one the request offered, verbatim, which is what makes it citable.
  */
 
+import type { DecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
+import { checkedDocumentOf } from "@stll/api-contract/citation-check";
+import type { CheckedDocument } from "@stll/api-contract/citation-check";
+
 import {
-  CITATION_RELATION_CRITERIA,
-  NO_PASSAGE_CRITERION,
+  CITATION_RELATION_RUBRICS,
   readCitationRelation,
 } from "@/api/handlers/case-law/citations/check.logic";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
@@ -33,17 +36,18 @@ const CITATION_CHECK_DECISION_ID = "case-law.citation-check";
 /** One reading; the transport already retries the statuses worth retrying. */
 const REQUEST_TIMEOUT_MS = 15_000;
 
-/** The one question the vocabulary is fixed for; the criteria never vary. */
-const RELATION_QUESTION = choice(
-  {
-    task: "How does the decision in `decision` stand to the statement in `claim`?",
-    judge:
-      "Judge the court's own holding and reasoning in `passages`. What a party submitted, or what a lower court held and this decision merely recounts, is not this court's position.",
-    language_note:
-      "`claim` may be written in a language other than the decision's. Judge what it asserts, not how it is worded.",
-  },
-  CITATION_RELATION_CRITERIA,
-);
+type Rubric = (typeof CITATION_RELATION_RUBRICS)[CheckedDocument];
+
+const relationQuestion = ({ criteria, judge }: Rubric) =>
+  choice(
+    {
+      task: "How does the text in `decision` stand to the statement in `claim`?",
+      judge,
+      language_note:
+        "`claim` may be written in a language other than the decision's. Judge what it asserts, not how it is worded.",
+    },
+    criteria,
+  );
 
 export type CheckCitationDecisionOptions = {
   orgAIConfig: OrgAIConfig | null;
@@ -56,6 +60,7 @@ export type CheckCitationDecisionOptions = {
     court: string;
     country: string;
     decisionDate: string | null;
+    decisionTypeKind: DecisionTypeKind | null;
     language: string;
   };
   /** The decision's passages, in reading order or ranked against the claim. */
@@ -74,6 +79,9 @@ export const checkCitationDecision = async ({
   sources,
   usageMetering,
 }: CheckCitationDecisionOptions) => {
+  const document = checkedDocumentOf(decision.decisionTypeKind);
+  const rubric = CITATION_RELATION_RUBRICS[document];
+  const relation = relationQuestion(rubric);
   // The where-question offers one option per passage plus `__none`, so a
   // decision cut into more passages than a question may offer is judged
   // without naming the passage.
@@ -84,7 +92,7 @@ export const checkCitationDecision = async ({
             claim,
             task: "Which entry of `passages` carries the treatment you chose for `relation`? Choose `__none` when no single passage does.",
           },
-          sourceChoiceCriteria(sources, NO_PASSAGE_CRITERION),
+          sourceChoiceCriteria(sources, rubric.noPassage),
         )
       : null;
   const state = {
@@ -95,6 +103,9 @@ export const checkCitationDecision = async ({
       court: decision.court,
       country: decision.country,
       decisionDate: decision.decisionDate ?? "unknown",
+      // Whose voice `passages` speaks in, and the stated kind behind it.
+      document,
+      kind: decision.decisionTypeKind ?? "unknown",
       language: decision.language,
     },
     passages: sources.map((source) => ({ id: source.id, text: source.text })),
@@ -112,7 +123,7 @@ export const checkCitationDecision = async ({
   if (where === null) {
     const { decisions, model } = await decideWithoutRecovery({
       ...shared,
-      questions: { relation: RELATION_QUESTION },
+      questions: { relation },
     });
     return {
       model,
@@ -125,7 +136,7 @@ export const checkCitationDecision = async ({
   }
   const { decisions, model } = await decideWithoutRecovery({
     ...shared,
-    questions: { relation: RELATION_QUESTION, where },
+    questions: { relation, where },
   });
   return {
     model,

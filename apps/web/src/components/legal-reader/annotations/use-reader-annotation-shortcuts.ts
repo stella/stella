@@ -3,10 +3,10 @@ import type { RefObject } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
 
+import { isEditableEventTarget } from "@stll/ui/editable-target";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 
 import { detached } from "@/lib/detached";
-import { isEditableEventTarget } from "@/lib/hotkeys";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
 
 /**

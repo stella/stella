@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Pamiršti",
       "referenced": "Panaudota",
-      "title": "Šiame atsakyme naudota atmintis",
+      "title": "Šiam atsakymui rasta arba išsaugota atmintis",
       "trigger": "Atmintis ({count})",
       "unavailable": "Ši atmintis nebėra pasiekiama."
     },
@@ -1271,7 +1271,7 @@
       "mine": "Mano pastabos"
     },
     "useInAnswers": "Naudoti atmintį atsakymuose",
-    "useInAnswersDescription": "Asistentas remiasi išsaugota atmintimi ir gali išsaugoti ar pasiūlyti naujų įrašų. Išjungus nedaro nė vieno iš jų.",
+    "useInAnswersDescription": "Asistentas remiasi išsaugota atmintimi ir gali išsaugoti ar pasiūlyti naujų įrašų. Išjungus nedaro nė vieno iš jų, bet toliau laikosi jūsų kontoros nurodymų.",
     "views": {
       "archived": "Archyvuoti"
     }

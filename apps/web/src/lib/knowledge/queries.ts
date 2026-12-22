@@ -1,8 +1,4 @@
-import {
-  infiniteQueryOptions,
-  type QueryClient,
-  queryOptions,
-} from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
 import { RESOURCE_TYPE, type SkillState } from "@stll/api-contract";
@@ -66,8 +62,6 @@ type ClausesListKey = {
   search?: string | undefined;
   limit?: number | undefined;
 };
-
-const FILL_DISCOVER_SEGMENT = "fill-discover";
 
 const PLAYBOOK_DETAIL_KEY_SEGMENT = "detail";
 
@@ -231,37 +225,38 @@ export const knowledgeKeys = {
       "clauses",
     ],
     // Resolved plain text of each linked clause slot, for the Fill subtab's
-    // live in-document preview. Nested under the `clauses` key so invalidating
-    // the clause links (both edit sites do) prefix-matches and refreshes the
-    // preview text; keeping it a sibling would leave the preview stale.
+    // live in-document preview.
     clausePreview: (organizationId: string, templateId: string) => [
-      ...knowledgeKeys.templates.clauses(organizationId, templateId),
-      "preview",
+      ...knowledgeKeys.templates.all(organizationId),
+      templateId,
+      "clause-preview",
     ],
     check: (organizationId: string, templateId: string) => [
       ...knowledgeKeys.templates.all(organizationId),
       templateId,
       "check",
     ],
-    docxBuffer: (organizationId: string, templateId: string) => [
+    docxBuffer: (
+      organizationId: string,
+      templateId: string,
+      sha256: string,
+    ) => [
       ...knowledgeKeys.templates.all(organizationId),
       templateId,
       "docx-buffer",
+      sha256,
     ],
-    // Server re-discovered fill schema for the saved document. Nested under
-    // `detail` (the document reference it depends on), keyed on the stable
-    // template and clause/link stamps: the presigned URL rotates on detail refetch and
-    // must not be part of the cache identity.
-    fillDiscoverRoot: (organizationId: string, templateId: string) => [
-      ...knowledgeKeys.templates.detail(organizationId, templateId),
-      FILL_DISCOVER_SEGMENT,
-    ],
+    // Server re-discovered fill schema for the saved document, keyed on the
+    // stable template and clause/link stamps: the presigned URL rotates on
+    // detail refetch and must not be part of the cache identity.
     fillDiscover: (
       organizationId: string,
       templateId: string,
       sourceStamp: string,
     ) => [
-      ...knowledgeKeys.templates.fillDiscoverRoot(organizationId, templateId),
+      ...knowledgeKeys.templates.all(organizationId),
+      templateId,
+      "fill-discover",
       sourceStamp,
     ],
     // What the decision model makes of the values entered so far. `valuesHash`
@@ -391,16 +386,6 @@ export const knowledgeKeys = {
   },
 };
 
-/**
- * Whether a key is a `templates.fillDiscover` entry. The template editor
- * invalidates the templates subtree while excluding this one (it must refetch
- * only after the new detail lands), and reads the marker the factory appends
- * rather than restating it.
- */
-export const isTemplateFillDiscoverKey = (
-  queryKey: readonly unknown[],
-): boolean => queryKey.at(-2) === FILL_DISCOVER_SEGMENT;
-
 // ── Template queries ────────────────────────────────
 
 export const templatesOptions = (
@@ -494,29 +479,30 @@ export const templatePreviewOptions = (
 
 // Fetches the template's source .docx bytes via the expiring delivery URL
 // from templateDetailOptions, for a full-fidelity Folio preview. Keyed on the
-// template so the cache survives delivery URL rotation and
-// is cleared by templates-subtree invalidation on update.
+// file's hash: a rotated URL finds the bytes already read, and a saved
+// document is a new entry, so the bytes of an earlier version never stand in.
 export const templateDocxBufferOptions = (
   organizationId: string,
   templateId: string,
-  downloadUrl: string,
+  { downloadUrl, sha256 }: { downloadUrl: string; sha256: string },
 ) =>
   resourceQueryOptions(
-    // oxlint-disable-next-line @tanstack/query/exhaustive-deps -- the delivery URL rotates; keep the cache keyed on the stable template id.
+    // oxlint-disable-next-line @tanstack/query/exhaustive-deps -- the delivery URL rotates; the hash identifies the bytes it serves.
     queryOptions({
-      queryKey: knowledgeKeys.templates.docxBuffer(organizationId, templateId),
+      queryKey: knowledgeKeys.templates.docxBuffer(
+        organizationId,
+        templateId,
+        sha256,
+      ),
       queryFn: async ({ signal }) =>
         await fetchStorageArrayBuffer(downloadUrl, {
           signal,
           purpose: "display",
           deadlineMs: 15_000,
         }),
-      staleTime: STALE_TIME.FIVE.MINUTES,
+      staleTime: Infinity,
     }),
-    {
-      resources: [RESOURCE_TYPE.TEMPLATE_VERSION],
-      scope: { type: "organization", organizationId },
-    },
+    { type: "independent" },
   );
 
 // Re-parses a *saved* template's stored .docx server-side to recover the
@@ -579,6 +565,7 @@ export const templateFillDiscoverOptions = ({
     {
       resources: [
         RESOURCE_TYPE.TEMPLATE_VERSION,
+        RESOURCE_TYPE.TEMPLATE_CLAUSE,
         RESOURCE_TYPE.CLAUSE_VARIANT,
         RESOURCE_TYPE.CLAUSE_VERSION,
       ],
@@ -643,7 +630,6 @@ export const templateClausesOptions = (
       // A link shows the clause's title and versions, never its working text:
       // a rename changes the links, a deletion the versions.
       resources: [
-        RESOURCE_TYPE.TEMPLATE_VERSION,
         RESOURCE_TYPE.TEMPLATE_CLAUSE,
         RESOURCE_TYPE.CLAUSE_VARIANT,
         RESOURCE_TYPE.CLAUSE_VERSION,
@@ -677,6 +663,7 @@ export const templateClausePreviewOptions = (
     {
       resources: [
         RESOURCE_TYPE.TEMPLATE_VERSION,
+        RESOURCE_TYPE.TEMPLATE_CLAUSE,
         RESOURCE_TYPE.CLAUSE_VARIANT,
         RESOURCE_TYPE.CLAUSE_VERSION,
       ],
@@ -704,6 +691,7 @@ export const templateCheckOptions = (
     {
       resources: [
         RESOURCE_TYPE.TEMPLATE_VERSION,
+        RESOURCE_TYPE.TEMPLATE_CLAUSE,
         RESOURCE_TYPE.CLAUSE_VARIANT,
         RESOURCE_TYPE.CLAUSE_VERSION,
       ],
@@ -728,7 +716,7 @@ export const templateRecipesOptions = (organizationId: string) =>
       staleTime: STALE_TIME.FIVE.MINUTES,
     }),
     {
-      resources: [RESOURCE_TYPE.TEMPLATE],
+      resources: [RESOURCE_TYPE.TEMPLATE_RECIPE],
       scope: { type: "organization", organizationId },
     },
   );
@@ -1377,15 +1365,6 @@ export const mcpConnectionsOptions = (organizationId: string, userId: string) =>
 export type McpConnectionsResponse = Awaited<
   ReturnType<NonNullable<ReturnType<typeof mcpConnectionsOptions>["queryFn"]>>
 >;
-
-/** Clause publications and link edits refresh both schema discovery and slot previews. */
-export const invalidateTemplateClauseSources = async (
-  queryClient: QueryClient,
-  organizationId: string,
-) =>
-  await queryClient.invalidateQueries({
-    queryKey: knowledgeKeys.templates.all(organizationId),
-  });
 
 type ClauseSourceLink = {
   id: string;

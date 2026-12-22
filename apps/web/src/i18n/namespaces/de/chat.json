@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Vergessen",
       "referenced": "Verwendet",
-      "title": "In dieser Antwort verwendete Erinnerungen",
+      "title": "Für diese Antwort nachgeschlagene oder gespeicherte Erinnerungen",
       "trigger": "Erinnerungen ({count})",
       "unavailable": "Diese Erinnerung ist nicht mehr verfügbar."
     },
@@ -1271,7 +1271,7 @@
       "mine": "Meine Notizen"
     },
     "useInAnswers": "Gedächtnis in Antworten nutzen",
-    "useInAnswersDescription": "Der Assistent stützt sich auf das gespeicherte Gedächtnis und kann Neues speichern oder vorschlagen. Ausgeschaltet tut er beides nicht.",
+    "useInAnswersDescription": "Der Assistent stützt sich auf das gespeicherte Gedächtnis und kann Neues speichern oder vorschlagen. Ausgeschaltet tut er beides nicht, befolgt aber weiterhin die Anweisungen Ihrer Kanzlei.",
     "views": {
       "archived": "Archiviert"
     }

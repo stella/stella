@@ -638,7 +638,7 @@
     "memoryAttribution": {
       "forget": "Unusta",
       "referenced": "Viidatud",
-      "title": "Selles vastuses kasutatud mälu",
+      "title": "Selle vastuse jaoks otsitud või salvestatud mälu",
       "trigger": "Mälu ({count})",
       "unavailable": "See mälu pole enam saadaval."
     },
@@ -1271,7 +1271,7 @@
       "mine": "Minu märkused"
     },
     "useInAnswers": "Kasuta vastustes mälu",
-    "useInAnswersDescription": "Assistent toetub salvestatud mälule ning võib uusi asju salvestada või soovitada. Välja lülitatuna ei tee ta kumbagi.",
+    "useInAnswersDescription": "Assistent toetub salvestatud mälule ning võib uusi asju salvestada või soovitada. Välja lülitatuna ei tee ta kumbagi, kuid järgib endiselt teie büroo juhiseid.",
     "views": {
       "archived": "Arhiveeritud"
     }

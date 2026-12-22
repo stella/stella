@@ -256,6 +256,9 @@ type InspectorCommandState = {
     sequence: number;
   } | null;
   pendingRenameTabId: string | null;
+  /** The chat tab whose composer takes the caret once it can: the person just
+   *  opened or selected that tab, and has not moved on since. */
+  pendingComposerFocus: { tabId: string; sequence: number } | null;
   pendingBlockScroll: {
     tabId: string;
     blockId: string;
@@ -383,7 +386,11 @@ type InspectorPaneIntent =
 /**
  * Whether an opener takes the inspector's focus. Every opener says which:
  * - `claim`: the tab is what the user asked for (a click, or a navigation
- *   whose point is this tab), so it becomes the active tab.
+ *   whose point is this tab), so it becomes the active tab, and a chat's
+ *   composer takes the caret.
+ * - `reveal`: a page puts the tab it works with in front while mounting, on a
+ *   reload too. The tab becomes the active one, but nobody asked for it just
+ *   now, so the caret stays where it is.
  * - `ifIdle`: a page opens it on its own while mounting. The tab joins the
  *   rail but becomes active only when no tab is, so it never takes the
  *   place of what the user had open; a narrow inspector has no rail to go
@@ -391,6 +398,7 @@ type InspectorPaneIntent =
  */
 export const INSPECTOR_FOCUS_INTENT = {
   claim: "claim",
+  reveal: "reveal",
   ifIdle: "if-idle",
 } as const;
 
@@ -519,6 +527,11 @@ type InspectorCommandActions = {
   clearDesktopOpenAttention: (sequence: number) => void;
   requestRename: (id: string) => void;
   clearRenameRequest: () => void;
+  requestComposerFocus: (tabId: string) => void;
+  clearComposerFocus: (sequence: number) => void;
+  /** Drops a composer request whose tab is no longer the one on screen, so
+   *  it cannot move the caret when that tab next comes to the front. */
+  retainComposerFocusFor: (visibleTabId: string | null) => void;
   requestDocxEdit: (tabId: string) => void;
   clearDocxEditRequest: () => void;
   requestFileChatDraft: (request: {

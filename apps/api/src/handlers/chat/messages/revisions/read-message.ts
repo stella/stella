@@ -7,16 +7,16 @@ import { hasChatWorkspaceAccess } from "@/api/handlers/chat/chat-scope";
 import type { ChatWorkspaceAccess } from "@/api/handlers/chat/chat-scope";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/handlers/chat/chat-turn-state";
 import {
-  chatThreadWriterColumns,
-  readableChatThreadPredicate,
-} from "@/api/handlers/chat/thread-shares/access";
-import {
   chatAnswerEditRefusal,
   chatAnswerEditStandingOf,
 } from "@/api/handlers/chat/thread-shares/actor";
 import type { WorkspaceStatusAccess } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import { projectThreadArtefactProvenance } from "@/api/lib/chat/artefact-provenance";
+import {
+  chatThreadWriterColumns,
+  readableChatThreadPredicate,
+} from "@/api/lib/chat/thread-access";
 import { readThreadStoredContentSendModeOnTx } from "@/api/lib/chat/thread-stored-content-send-mode";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type {

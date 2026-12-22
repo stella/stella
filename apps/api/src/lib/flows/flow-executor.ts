@@ -8,7 +8,11 @@ import {
   TransactionRollbackError,
 } from "drizzle-orm";
 
-import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import {
+  FLOW_REVIEW_STEP_CHANGED_CODE,
+  RESOURCE_TYPE,
+  resourceRef,
+} from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
@@ -1466,7 +1470,8 @@ export type ResolveFlowReviewGateOptions = {
   workspaceId: SafeId<"workspace">;
   organizationId: SafeId<"organization">;
   runId: SafeId<"flowRun">;
-  reviewTaskEntityId?: SafeId<"entity">;
+  /** The step decided; refused unless the run waits on it. */
+  stepIndex: number;
   userId: SafeId<"user">;
   decision: FlowReviewDecision;
   note: string | null;
@@ -1521,6 +1526,16 @@ const lockRunAndCurrentStep = async (
   return { run, step: steps.at(0) };
 };
 
+const reviewStepChanged = (message: string) =>
+  new HandlerError({
+    status: 409,
+    code: FLOW_REVIEW_STEP_CHANGED_CODE,
+    message,
+    hint:
+      "Read the run with flows.runs.get. If it is awaiting review, check its " +
+      "current step and send that step's index as stepIndex.",
+  });
+
 /**
  * Record a reviewer's decision on the run's current review gate and either
  * advance to the next step (approved) or cancel the run (rejected). Scoped to
@@ -1532,7 +1547,7 @@ export const resolveFlowReviewGate = async (
     workspaceId,
     organizationId,
     runId,
-    reviewTaskEntityId,
+    stepIndex,
     userId,
     decision,
     note,
@@ -1570,27 +1585,19 @@ export const resolveFlowReviewGate = async (
         const { run, step } = current;
         if (!canReviewFlowRun(run.status)) {
           return Result.err(
-            new HandlerError({
-              status: 409,
-              message: "This run is not awaiting review.",
-            }),
+            reviewStepChanged("This run is not awaiting review."),
           );
         }
         if (
           !step ||
           step.kind !== "review-gate" ||
           step.status !== "awaiting_review" ||
-          (reviewTaskEntityId !== undefined &&
-            step.reviewTaskEntityId !== reviewTaskEntityId)
+          step.index !== stepIndex
         ) {
           return Result.err(
-            new HandlerError({
-              status: 409,
-              message: "This run has no open review gate.",
-            }),
+            reviewStepChanged("This review step is no longer open."),
           );
         }
-        const stepIndex = run.currentStepIndex;
         const resolution = resolveReviewGateTransition({
           decision,
           stepIndex,

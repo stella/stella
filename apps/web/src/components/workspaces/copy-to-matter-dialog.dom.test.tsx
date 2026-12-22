@@ -591,3 +591,79 @@ test("a transfer that started before the subscription renders blocks a still-ena
     queryClient.clear();
   }
 });
+
+test("a repeated copy keeps the target id of every item, and another folder gets its own", async () => {
+  const { view, queryClient, click, submit, isDisabled } = await renderTransfer(
+    ["first-item", "second-item"],
+  );
+  const labels = messages.workspaces.copyToMatter;
+  const targetIds = (from: number) =>
+    transfers.slice(from, from + 2).map((body) => {
+      if (
+        typeof body !== "object" ||
+        body === null ||
+        !("targetEntityId" in body)
+      ) {
+        return expect.unreachable("A copy names its target id");
+      }
+      return body.targetEntityId;
+    });
+  const ready = async () => {
+    await waitFor(() =>
+      expect(isDisabled(submit(messages.common.copy))).toBe(false),
+    );
+  };
+  const copyBoth = async (attempt: number) => {
+    click(messages.common.copy);
+    await waitFor(() => expect(transfers).toHaveLength(attempt * 2));
+    await ready();
+  };
+  const add = spyOn(stellaToast, "add").mockReturnValue("transfer");
+  try {
+    // The first reply is lost; the second item is copied.
+    transferResponse = async () => {
+      if (transfers.length === 1) {
+        throw new TypeError("Failed to fetch");
+      }
+      return Response.json({ entityId: "copied-item" });
+    };
+    await ready();
+    await copyBoth(1);
+    const first = targetIds(0);
+    expect(new Set(first).size).toBe(2);
+    expect(add).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "warning" }),
+    );
+
+    // The same items to the same place: the same ids, the copied one included.
+    transferResponse = async () =>
+      Response.json({ message: "Unavailable" }, { status: 503 });
+    await copyBoth(2);
+    expect(targetIds(2)).toEqual(first);
+
+    // Another folder is another copy.
+    createFolder = async () => Response.json({ entityId: "filing-folder" });
+    click(messages.workspaces.newFolder);
+    const input = view.getByRole("textbox", {
+      name: messages.workspaces.newFolder,
+    });
+    fireEvent.change(input, { target: { value: "Filing" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await copyBoth(3);
+    expect(transfers.at(-1)).toMatchObject({ targetParentId: "filing-folder" });
+    expect(new Set([...first, ...targetIds(4)]).size).toBe(4);
+
+    // A move takes no target id.
+    click(labels.moveOption);
+    click(labels.moveButton);
+    await waitFor(() => expect(transfers).toHaveLength(8));
+    for (const body of transfers.slice(6)) {
+      expect(body).toMatchObject({ deleteSource: true });
+      expect(body).not.toHaveProperty("targetEntityId");
+    }
+  } finally {
+    add.mockRestore();
+    view.unmount();
+    queryClient.clear();
+  }
+});
