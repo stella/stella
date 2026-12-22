@@ -1974,6 +1974,20 @@
       }
     },
     {
+      "id": "DELETE /v1/organization-settings/document-designs",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Remove an unused design or letterhead and record the setting change."
+      }
+    },
+    {
+      "id": "DELETE /v1/organization-settings/letterhead",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Clear one matching revision and record the setting change."
+      }
+    },
+    {
       "id": "DELETE /v1/organization-settings/sso/domains/:domainId",
       "reason": {
         "type": "awaits-write-harness",
@@ -2282,6 +2296,13 @@
       }
     },
     {
+      "id": "GET /v1/files/:workspaceId/document-mask/:fieldId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "The saved rendition read records a delivery audit. Measure it with the print PDF fixture and a populated organization vocabulary."
+      }
+    },
+    {
       "id": "GET /v1/files/:workspaceId/print-pdf/:fieldId",
       "reason": {
         "type": "awaits-write-harness",
@@ -2328,6 +2349,13 @@
       "reason": {
         "type": "awaits-write-harness",
         "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/organization-settings/letterhead/content",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Deliver one normalized DOCX and record the access audit row."
       }
     },
     {
@@ -3929,6 +3957,27 @@
       }
     },
     {
+      "id": "POST /v1/organization-settings/document-designs",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Save bounded design options under the organization settings lock."
+      }
+    },
+    {
+      "id": "POST /v1/organization-settings/document-designs/letterheads",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Scan and store a normalized named letterhead."
+      }
+    },
+    {
+      "id": "POST /v1/organization-settings/letterhead",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Replace one bounded DOCX after the upload scan and a revision check."
+      }
+    },
+    {
       "id": "POST /v1/organization-settings/local-runs",
       "reason": {
         "type": "awaits-write-harness"
@@ -4389,6 +4438,13 @@
       }
     },
     {
+      "id": "POST /v1/style-sets/preview-design",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "The preview records audited access to the selected document design assets."
+      }
+    },
+    {
       "id": "POST /v1/tasks/:workspaceId/assignees",
       "reason": {
         "type": "awaits-write-harness"
@@ -4588,6 +4644,12 @@
     },
     {
       "id": "POST /v1/time-timers/admin/:id/stop",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/time-timers/quick",
       "reason": {
         "type": "awaits-write-harness"
       }

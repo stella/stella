@@ -121,7 +121,8 @@ export const InvoicePaymentsSection = ({
             .void.post({}, request),
         ),
       ),
-    onSuccess: invalidate,
+    // A void can commit even if the response never reaches the browser.
+    onSettled: invalidate,
     onError: (error) => notifyUserError(error, t("common.somethingWentWrong")),
   });
 
@@ -372,6 +373,11 @@ const RecordPaymentForm = ({
           notifyUserError(
             toAPIError(response.error),
             t("billing.failedToSave"),
+            {
+              unconfirmedWriteMessage: t(
+                "billing.invoices.payments.unconfirmed",
+              ),
+            },
           );
           return;
         }

@@ -33,7 +33,10 @@ import {
   useSharepointImportOffered,
 } from "@/features/sharepoint/sharepoint-menu-item";
 import { StyleSetPickerDialog } from "@/features/style-sets/style-set-picker-dialog";
-import type { StyleSelection } from "@/features/style-sets/style-set-picker-dialog";
+import type {
+  DocumentDesign,
+  StyleSelection,
+} from "@/features/style-sets/style-set-picker-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
 import { toAPIError } from "@/lib/errors/api";
@@ -196,8 +199,10 @@ export const AddEntityMenu = ({
   const handleCreateDocument = async (
     name: string,
     style: StyleSelection,
+    design: DocumentDesign,
   ): Promise<boolean> => {
     const input = {
+      ...design,
       name,
       parentId: parentId ? toSafeId<"entity">(parentId) : null,
     };
@@ -386,6 +391,7 @@ export const AddEntityMenu = ({
       {canCreateStyledDocument && (
         <StyleSetPickerDialog
           initialName={t("styleSets.untitledDocument")}
+          kind="document"
           onCreate={handleCreateDocument}
           onOpenChange={setStyleDialogOpen}
           open={styleDialogOpen}

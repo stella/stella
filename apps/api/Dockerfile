@@ -220,6 +220,12 @@ RUN bun build --compile --aot --no-compile-runtime \
 #      "--extract-prefix", "<prefix/>", "--output-prefix", "<prefix/>",
 #      "--part", "<part>", "--source-id", "<uuid>"]
 #
+# The documents a source publishes twice are linked, or unlinked, the same way:
+# it counts without writing until `--apply`, and resumes when run again:
+#     ["bun", "/app/link-source-twins.js", "--bucket", "<bucket>",
+#      "--pairs-key", "<key>", "--pairs-sha256", "<sha256>",
+#      "--source-id", "<uuid>"]
+#
 # The image smoke probes run in the verification stage below, on the runner
 # filesystem, so their native addons and WASM load from the same sidecar
 # layout as the scripts: image-smoke.js initializes the anonymize and QuickJS
@@ -255,6 +261,7 @@ RUN bun build \
     apps/api/src/scripts/case-law-raw-layout.ts \
     apps/api/src/scripts/complete-sk-us-raw.ts \
     apps/api/src/scripts/load-bulk-case-law-part.ts \
+    apps/api/src/scripts/link-source-twins.ts \
     apps/api/src/scripts/decision-analysis-candidates.ts \
     apps/api/src/scripts/decision-analysis-input.ts \
     apps/api/src/scripts/decision-analysis-save.ts \
@@ -429,8 +436,8 @@ COPY --from=ocr-models-fetch /ocr-models/ /
 # Static CLI, pinned independently for the two API image platforms.
 FROM base AS darkline
 ARG TARGETARCH
-ADD --checksum=sha256:e7f681818c94a7b03d9783c211452e1718d290c5eacc29527a793d2f34cf019e https://github.com/anomalyco/darkline/releases/download/v1.2.0/darkline-1.2.0-linux-x64-musl.tar.gz /darkline-amd64.tar.gz
-ADD --checksum=sha256:79d1adb206acbabd45ece10065a422ac9fbbfec55be16e53324721ccb79d0b90 https://github.com/anomalyco/darkline/releases/download/v1.2.0/darkline-1.2.0-linux-arm64-musl.tar.gz /darkline-arm64.tar.gz
+ADD --checksum=sha256:e850afdeb7844b5201788b4306b17840805d6cfb62180facb69d0a877cc4c667 https://github.com/anomalyco/darkline/releases/download/v1.5.0/darkline-1.5.0-linux-x64-musl.tar.gz /darkline-amd64.tar.gz
+ADD --checksum=sha256:55ac23cd434accd27cfbbb78e44f45a87eecf9ab10c6d737fa08b640c1b42153 https://github.com/anomalyco/darkline/releases/download/v1.5.0/darkline-1.5.0-linux-arm64-musl.tar.gz /darkline-arm64.tar.gz
 RUN tar -xzf "/darkline-${TARGETARCH}.tar.gz" -C /usr/local/bin darkline && /usr/local/bin/darkline --version
 
 FROM base AS document-worker-build

@@ -170,6 +170,7 @@ const runOptions = (
     read: scopedDb,
     write: opened,
     putPacks: landing,
+    priorRows: null,
     prepare: prepareBulkChunk,
     readFreeStorage: async () =>
       await Promise.resolve({ type: "available", freeBytes: 10 ** 15 }),

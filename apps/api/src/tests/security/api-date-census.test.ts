@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import nodePath from "node:path";
 
+import { locator } from "@stll/scripts/src/syntax-tree";
+
 const repoRoot = nodePath.resolve(import.meta.dir, "../../../../..");
 
 // Where API schemas are written: the API itself and the contract package
@@ -36,9 +38,10 @@ describe("API dates and date-times", () => {
           continue;
         }
         const source = await Bun.file(nodePath.join(repoRoot, relative)).text();
+        const locate = locator(source);
         for (const pattern of UNCHECKED_STEPS) {
           for (const match of source.matchAll(pattern)) {
-            const line = source.slice(0, match.index).split("\n").length;
+            const line = locate(match.index).line;
             offenders.push(`${relative}:${line}`);
           }
         }

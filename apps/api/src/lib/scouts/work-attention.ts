@@ -5,6 +5,7 @@ import { SCOUT_KEY } from "@stll/api-contract/signals";
 import type { OpenWorkObligationStatus } from "@stll/api-contract/signals";
 import { WORK_OBLIGATION_STATUS } from "@stll/api-contract/workflow-status";
 import type { WorkObligationStatus } from "@stll/api-contract/workflow-status";
+import { pushEach } from "@stll/collections";
 import { DAY_IN_MS, parseTimeZoneId } from "@stll/time";
 import type { TimeZoneId } from "@stll/time";
 
@@ -338,7 +339,7 @@ const groupByOrganization = (
       });
       continue;
     }
-    batch.signals.push(...signals);
+    pushEach(batch.signals, signals);
     batch.obligationEntityIds.push(row.entityId);
     if (!batch.workspaceIds.includes(row.workspaceId)) {
       batch.workspaceIds.push(row.workspaceId);

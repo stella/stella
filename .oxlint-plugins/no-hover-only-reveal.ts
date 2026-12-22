@@ -30,7 +30,7 @@
 // recognised only where the string sits on the element's own `className`; a
 // class string held in a constant is judged as a control.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 import { panic } from "better-result";
 
 import {
@@ -316,7 +316,7 @@ const hidesUntilHover = (
   });
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-hover-only-reveal" },
   rules: {
     "no-hover-only-reveal": {
@@ -365,4 +365,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

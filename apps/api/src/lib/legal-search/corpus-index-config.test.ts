@@ -147,6 +147,7 @@ const COURT_DOMAIN_BOUND = {
   EU: 10,
   GBR: 200,
   HUN: 200,
+  ITA: 1,
   POL: 400,
   SVK: 200,
 } as const satisfies Record<CourtTaggedJurisdiction, number>;

@@ -6,13 +6,9 @@ import {
   SEARCH_QUERY_MAX_LENGTH,
   SEARCH_QUERY_PARAM_MAX_BYTES,
 } from "@stll/api-contract/limits";
-import {
-  AUTH_PROVIDER_ID_PATTERN,
-  safeIdSchema,
-} from "@stll/api-contract/safe-id";
+import { resourceIdSchema } from "@stll/api-contract/resource-id";
 import { uuidSchema } from "@stll/api-contract/uuid";
 
-import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
 import { utf8ByteLength } from "@/api/lib/json-schema/utf8-byte-length";
 
 type Utf8ByteBounds = { maxBytes: number; maxSegmentBytes?: number };
@@ -44,7 +40,7 @@ export const utf8ByteBounds = (bounds: Utf8ByteBounds) => {
   return check;
 };
 
-export { uuidSchema };
+export { resourceIdSchema, uuidSchema };
 
 /**
  * A shared schema with per-use prose. The branded schemas below are module
@@ -60,38 +56,6 @@ export const withDescription = <TSchema extends v.GenericSchema>(
   description: string,
 ) => v.pipe(schema, v.description(description));
 
-/** Metadata keys `resourcesAreVisible` and the capability exporter read. */
-const RESOURCE_KIND_METADATA_KEY = "x-stella-resource-kind";
-const RESOURCE_USAGE_METADATA_KEY = "x-stella-resource-usage";
-
-/**
- * The id of a stored resource. The metadata names its kind, so the safe
- * handler factories prove every referenced id is visible to the caller before
- * the handler runs; a `creation` id names a resource the request creates.
- */
-export const resourceIdSchema = <T extends SafeIdType>(
-  resourceKind: T,
-  {
-    usage = "reference",
-    description,
-  }: {
-    description?: string;
-    usage?: "reference" | "creation";
-  } = {},
-) =>
-  v.pipe(
-    uuidSchema,
-    safeIdSchema,
-    v.transform((id): SafeId<T> => id),
-    // One metadata step with a fixed shape: a spread of optional steps would
-    // leave `v.pipe` without a typed overload, and the id's input type with it.
-    v.metadata({
-      [RESOURCE_KIND_METADATA_KEY]: resourceKind,
-      [RESOURCE_USAGE_METADATA_KEY]: usage,
-      ...(description === undefined ? {} : { description }),
-    }),
-  );
-
 /**
  * A file a multipart body carries, at most `maxBytes` long. Agents and the
  * generated CLI see it as a binary string (`format: "binary"`), which is what
@@ -103,16 +67,7 @@ export const fileSchema = ({ maxBytes }: { maxBytes: number }) =>
     v.maxSize(maxBytes, `The file is larger than ${String(maxBytes)} bytes`),
   );
 
-export { userIdSchema } from "@stll/api-contract/safe-id";
-
-/**
- * The id of a row the auth provider writes (a user, a member, an OAuth
- * consent): base62 from its default generator, or a UUID.
- */
-export const authProviderIdSchema = v.pipe(
-  v.string(),
-  v.regex(AUTH_PROVIDER_ID_PATTERN),
-);
+export { authProviderIdSchema, userIdSchema } from "@stll/api-contract/safe-id";
 
 /** Every name a person gives something; see `display-name.ts` in api-contract. */
 export { displayNameSchema } from "@stll/api-contract/display-name";

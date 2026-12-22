@@ -118,6 +118,9 @@ const INTERNAL_SERVER_KEYS = new Set([
   "OPENROUTER_WIF_STS_REGION",
   "BETTER_AUTH_COOKIE_PREFIX",
   "BETTER_AUTH_URL",
+  "SESSION_LIFETIME_SECONDS",
+  "SESSION_UPDATE_AGE_SECONDS",
+  "CASE_LAW_PRIOR_ROWS_PREFIX",
   "CASE_LAW_PARSED_INPUT_STATE_BACKFILL_KILL_SWITCH",
   "CASE_LAW_EU_COMPLETION_ENABLED",
   "CASE_LAW_EU_COMPLETION_KILL_SWITCH",
@@ -382,6 +385,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Completion mode: dry-run by default; apply requires durable supervised approval.",
   CASE_LAW_EU_COMPLETION_MAX_ROWS:
     "Maximum completion documents per invocation, from 1 to 100. Defaults to 25.",
+  CASE_LAW_PRIOR_ROWS_PREFIX:
+    "Legal corpus bucket prefix, with a trailing slash, under which the bulk case-law loader saves the decisions it replaces and reads them back to restore them. Unset refuses both.",
   CASE_LAW_REPLAY_ENABLED:
     "Enable bounded background case-law replay. Defaults to false.",
   CASE_LAW_REPLAY_KILL_SWITCH:
@@ -425,6 +430,10 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Enable explicit agent-mode chat requests for this deployment.",
   DEPLOY_ENVIRONMENT:
     "Runtime deployment environment: production, staging, or development. Independent of NODE_ENV; unset events are excluded from production release health.",
+  SESSION_LIFETIME_SECONDS:
+    "Web session duration after sign-in or renewal, in whole seconds. Defaults to 604800 (7 days). Maximum 7776000 (90 days).",
+  SESSION_UPDATE_AGE_SECONDS:
+    "Minimum age before a request can renew a web session, in positive whole seconds. Defaults to 86400 (1 day). Must be shorter than SESSION_LIFETIME_SECONDS.",
   BETTER_AUTH_SECRET:
     "HMAC secret used to sign Better Auth sessions. Use at least 32 characters; rotation logs everyone out.",
   BETTER_AUTH_URL:
@@ -897,10 +906,13 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DEPLOY_ENVIRONMENT: ENV_CREDENTIAL_KIND.notCredential,
   BETTER_AUTH_SECRET: ENV_CREDENTIAL_KIND.credential,
   BETTER_AUTH_URL: ENV_CREDENTIAL_KIND.notCredential,
+  SESSION_LIFETIME_SECONDS: ENV_CREDENTIAL_KIND.notCredential,
+  SESSION_UPDATE_AGE_SECONDS: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_CANDIDATE_ADMISSION: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_DERIVED_AI: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_PARSED_INPUT_STATE_BACKFILL_KILL_SWITCH:
     ENV_CREDENTIAL_KIND.notCredential,
+  CASE_LAW_PRIOR_ROWS_PREFIX: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_REPLAY_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_REPLAY_KILL_SWITCH: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_REPLAY_DISABLED_SOURCES: ENV_CREDENTIAL_KIND.notCredential,

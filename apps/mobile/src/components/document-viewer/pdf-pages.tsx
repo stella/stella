@@ -3,6 +3,7 @@ import { memo, useRef, useState } from "react";
 import { panic, Result } from "better-result";
 
 import { NEUTRAL_COLORS } from "@stll/brand";
+import { pushEach } from "@stll/collections";
 import init, { PdfDocument } from "@stll/pdf-engine";
 import { readPageLines } from "@stll/pdf-engine/lines";
 import {
@@ -31,9 +32,12 @@ const DARK_PAGE_FILTER = "invert(1) hue-rotate(180deg)";
 let loading: ReturnType<typeof init> | undefined;
 const openDocument = async (bytes: Uint8Array, read: ReadAsset) => {
   loading ??= init({ module_or_path: readBundledAsset(read) });
-  const result = await Result.tryPromise(async () => await loading);
+  const current = loading;
+  const result = await Result.tryPromise(async () => await current);
   if (result.isErr()) {
-    loading = undefined;
+    if (loading === current) {
+      loading = undefined;
+    }
     return result;
   }
   return Result.try(() => new PdfDocument(bytes));
@@ -64,8 +68,9 @@ const usePdfFind = (
     let page = 0;
     const scan = () => {
       const result = Result.try(() => {
-        hits.push(
-          ...pageMatches({
+        pushEach(
+          hits,
+          pageMatches({
             page,
             pageWidth: pdf.width(page),
             lines: readPageLines(pdf, page),

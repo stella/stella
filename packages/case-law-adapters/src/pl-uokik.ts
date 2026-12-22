@@ -1,12 +1,3 @@
-// parser-output-unchanged: [pl-uokik] a failed source total keeps the refusal behind it; no decision it builds changes.
-// parser-output-unchanged: the MIME type constants moved to their shared owner with the same values; parsed output is unchanged.
-// parser-output-unchanged: [pl-uokik] extracted pl-uokik adapter into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: The decision page passes its byte count to failure evidence; the parsed page is unchanged.
-// parser-output-unchanged: [pl-uokik] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: Carry the existing view's observed byte count and transport failure facts without changing the parsed view or document.
-// parser-output-unchanged: The checked reader forwards valid decision markup, PDFs and scans unchanged.
-// parser-output-unchanged: The count probe reports a checked refusal without changing parsed decisions.
-// parser-output-unchanged: Only quarantined attachment inputs gain a replay envelope part.
 import { panic, Result } from "better-result";
 
 import { isPlUokikDecisionNumber } from "@stll/api-contract/decision-docket-grammar";
@@ -86,6 +77,17 @@ import {
   toMetadataUrl,
 } from "@stll/case-law-parsers/sanitize-url";
 import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+// parser-output-unchanged: [pl-uokik] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: the MIME type constants moved to their shared owner with the same values; parsed output is unchanged.
+// parser-output-unchanged: [pl-uokik] extracted pl-uokik adapter into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: The decision page passes its byte count to failure evidence; the parsed page is unchanged.
+// parser-output-unchanged: [pl-uokik] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: Carry the existing view's observed byte count and transport failure facts without changing the parsed view or document.
+// parser-output-unchanged: The checked reader forwards valid decision markup, PDFs and scans unchanged.
+// parser-output-unchanged: The count probe reports a checked refusal without changing parsed decisions.
+// parser-output-unchanged: Only quarantined attachment inputs gain a replay envelope part.
+import { pushEach } from "@stll/collections";
 /**
  * Polish competition and consumer protection authority (Prezes UOKiK) adapter.
  *
@@ -2710,7 +2712,7 @@ const collectDecisions = async (
     itemBuildFailures += rulingFailures;
     if (captured.type === "item_build_failed") {
       itemBuildFailures += 1;
-      decisions.push(captured.decision, ...rulings);
+      pushEach(decisions, [captured.decision, ...rulings]);
       continue;
     }
     switch (built.type) {
@@ -2718,7 +2720,7 @@ const collectDecisions = async (
       case "detail-unavailable":
         // The crawl keeps a row stored on its view row; only the census
         // refuses it, so the page is asked for again there.
-        decisions.push(built.decision, ...rulings);
+        pushEach(decisions, [built.decision, ...rulings]);
         break;
       case "unkeyable":
         getIngestionDiagnosticsSink().warn(

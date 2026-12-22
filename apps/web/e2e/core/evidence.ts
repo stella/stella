@@ -8,6 +8,11 @@ import type {
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+} from "@stll/api-contract/audit-log";
+
 import type { ApiOk } from "../helpers/route-mock";
 
 // Only the product's browser traffic can supply writes. Only direct test
@@ -15,6 +20,7 @@ import type { ApiOk } from "../helpers/route-mock";
 // Named captures bind the first successful write to its resource across
 // reloads and peer tabs. Setup reads never choose a target for the test.
 const writes = [
+  ["update-skill", /^PATCH \/v1\/skills\/(?<skillId>[^/]+)$/u],
   ["create-list", /^PUT \/v1\/lists\/(?<workspaceId>[^/]+)$/u],
   [
     "propose",
@@ -49,6 +55,8 @@ const writes = [
 ] as const;
 
 const reads = [
+  ["skill", /^GET \/v1\/skills\/(?<skillId>[^/]+)$/u],
+  ["skill-access", /^GET \/v1\/audit-logs$/u],
   ["tasks", /^GET \/v1\/tasks$/u],
   ["lists", /^GET \/v1\/lists\/(?<workspaceId>[^/]+)$/u],
   [
@@ -186,6 +194,23 @@ const withIdentity = (
   });
 };
 
+const storedTeamSkill = v.object({
+  id: v.string(),
+  scope: v.literal("team"),
+  enabled: v.literal(true),
+});
+
+const skillAccess = v.object({
+  nextCursor: v.null(),
+  items: v.strictTuple([
+    v.object({
+      action: v.literal(AUDIT_ACTION.ACCESS),
+      resourceType: v.literal(AUDIT_RESOURCE_TYPE.AGENT_SKILL),
+      resourceId: v.string(),
+    }),
+  ]),
+});
+
 const storedTasks = v.object({
   nextCursor: v.null(),
   items: v.strictTuple([v.object({ id: v.string() })]),
@@ -245,6 +270,25 @@ const classifyRead = (
   for (const [kind, pattern] of reads) {
     const match = pattern.exec(`${method} ${path}`);
     if (match && matchesTarget(owner, match.groups)) {
+      if (kind === "skill") {
+        const skill = v.safeParse(storedTeamSkill, value);
+        return skill.success && skill.output.id === owner.targets.get("skillId")
+          ? kind
+          : undefined;
+      }
+      if (kind === "skill-access") {
+        const skillId = owner.targets.get("skillId");
+        const query = url.searchParams;
+        const audit = v.safeParse(skillAccess, value);
+        return query.size === 3 &&
+          query.get("action") === AUDIT_ACTION.ACCESS &&
+          query.get("resourceType") === AUDIT_RESOURCE_TYPE.AGENT_SKILL &&
+          query.get("resourceId") === skillId &&
+          audit.success &&
+          audit.output.items[0].resourceId === skillId
+          ? kind
+          : undefined;
+      }
       if (owner.uploadFields && kind === "tree") {
         const tree = v.safeParse(uploadedTree, value);
         if (

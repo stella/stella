@@ -52,7 +52,17 @@ const lint = async (
       })};`,
     );
     const child = Bun.spawn(
-      ["bun", "--bun", "oxlint", "-c", config, "--format", "json", input],
+      [
+        "bun",
+        "lint",
+        "--no-script",
+        "--flavor=oxlint",
+        "-c",
+        config,
+        "--format",
+        "json",
+        input,
+      ],
       {
         cwd: path.resolve(import.meta.dir, ".."),
         stdin: "ignore",

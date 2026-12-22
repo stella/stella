@@ -52,7 +52,7 @@ const lettersAt = (place: number): string =>
   place === 0
     ? ""
     : LETTERS.charAt((place - 1) % LETTERS.length).repeat(
-        Math.floor((place - 1) / LETTERS.length) + 1,
+        Math.ceil(place / LETTERS.length),
       );
 
 /**

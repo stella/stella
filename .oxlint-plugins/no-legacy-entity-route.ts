@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // Prevent new internal navigation through the legacy entity detail route.
 //
 // The public `/workspaces/$workspaceId/entities/$entityId` route was removed.
@@ -106,7 +106,9 @@ const routeParts = (node: unknown): RoutePart[] => {
     parts.push(text);
     const expression = expressions[index];
     if (expression !== undefined) {
-      parts.push(...routeParts(expression));
+      for (const item of routeParts(expression)) {
+        parts.push(item);
+      }
     }
   }
   return parts;
@@ -139,7 +141,7 @@ const isLegacyEntityRouteConstruction = (node: unknown): boolean => {
   return LEGACY_ENTITY_ROUTE.test(routeParts(node).join(DYNAMIC_PART));
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-legacy-entity-route" },
   rules: {
     "no-legacy-entity-route": {
@@ -177,4 +179,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

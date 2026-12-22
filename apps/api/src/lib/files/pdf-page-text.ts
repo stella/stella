@@ -132,10 +132,18 @@ export const readPdfGlyphPages = async (
   );
   return original.map(({ pageNumber, text }) => {
     const encoded = alternate.get(pageNumber);
-    const periods =
-      encoded && encoded === text.replaceAll("\uFFFD", ".")
-        ? text.split("\uFFFD").length - 1
-        : 0;
+    // Only attest periods when every unknown glyph is accounted for
+    // and all other characters match, in order, within this decoder.
+    let periods = 0;
+    if (encoded) {
+      const repaired = text.replaceAll("\uFFFD", () => {
+        periods += 1;
+        return ".";
+      });
+      if (encoded !== repaired) {
+        periods = 0;
+      }
+    }
     return { pageNumber, text: periods ? text : (encoded ?? text), periods };
   });
 };

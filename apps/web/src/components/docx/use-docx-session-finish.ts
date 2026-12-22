@@ -13,6 +13,10 @@ import { getTranslator } from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
+import {
+  checkpointBeforeLeave,
+  type FinishAfterDrain,
+} from "./checkpoint-protocol";
 import { shouldFinalizeEditSession } from "./docx-browser-editor.logic";
 import type {
   DocxPreviewFile,
@@ -21,7 +25,6 @@ import type {
 } from "./docx-browser-editor.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
-import type { FinishAfterDrain } from "./use-docx-checkpoint-autosave";
 import { useEditSession } from "./use-edit-session";
 import type { EditSession } from "./use-edit-session";
 import { checkpointLeaveAction } from "./use-edit-session.logic";
@@ -127,44 +130,6 @@ export const useDocxEditSession = ({
       onClose();
     },
   });
-
-// Folio can deliver the last change notification after the locked snapshot
-// was taken. Re-read once under the same lock only after a successful upload.
-// A second invalidation leaves the editor open with its dirty guard intact.
-const FINAL_SNAPSHOT_LIMIT = 2;
-
-const checkpointBeforeLeave = async (
-  prepare: Parameters<FinishAfterDrain>[0],
-  editorRef: UseDocxSessionFinishOptions["editorRef"],
-  setAutosaveStatus: UseDocxSessionFinishOptions["setAutosaveStatus"],
-) => {
-  for (let attempt = 0; attempt < FINAL_SNAPSHOT_LIMIT; attempt++) {
-    const write = prepare();
-    if (!write) {
-      return null;
-    }
-    const editor = editorRef.current;
-    if (!editor) {
-      setAutosaveStatus("failed");
-      notifySaveUnavailable("editorUnmounted");
-      return null;
-    }
-    const buffer = await editor.save({ selective: true });
-    if (!buffer) {
-      setAutosaveStatus("failed");
-      notifySaveUnavailable("serializeFailed");
-      return null;
-    }
-    const checkpoint = await write(buffer);
-    if (!checkpoint) {
-      return null;
-    }
-    if (checkpoint.type !== "superseded") {
-      return { buffer, checkpoint };
-    }
-  }
-  return null;
-};
 
 export type UseDocxSessionFinishOptions = {
   finishAfterCheckpoints: (finish: FinishAfterDrain) => Promise<boolean>;
@@ -278,7 +243,10 @@ export const useDocxSessionFinish = ({
     const snapshot = await checkpointBeforeLeave(
       prepare,
       editorRef,
-      setAutosaveStatus,
+      (reason) => {
+        setAutosaveStatus("failed");
+        notifySaveUnavailable(reason);
+      },
     );
     if (!snapshot) {
       return false;

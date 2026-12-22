@@ -140,7 +140,7 @@ export const createDocxEditSnapshotSchema = ({
           text: boundedText(chatDocxSnapshotBlockTextMaxChars),
           displayLabel: v.exactOptional(boundedText(256)),
           styleId: v.exactOptional(boundedText(256)),
-          blockTextHash: v.exactOptional(boundedText(128)),
+          blockContentHash: v.exactOptional(boundedText(128)),
         }),
       ),
       v.maxLength(chatDocxSnapshotBlocksMax),

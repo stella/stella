@@ -16,7 +16,7 @@ import type {
 } from "@tanstack/ai";
 import { tanstackMetadata } from "@tanstack/ai/adapter-internals";
 import { panic, Result } from "better-result";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -77,6 +77,7 @@ import type { ChatTurnBudget } from "@stll/chat-limits";
 import { sanitizeErrorAttributesForOutput } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
+import { anyOf } from "@/api/db/predicates";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { userFiles } from "@/api/db/schema";
 import type { UsageEventLane } from "@/api/db/schema";
@@ -6781,8 +6782,8 @@ const persistAttachmentTextCacheWrites = async ({
     cacheWrites.map(({ file, text }) => sql`WHEN ${file.id} THEN ${text}`),
     sql` `,
   );
-  const fileOwnership = or(
-    ...cacheWrites.map(({ file }) =>
+  const fileOwnership = anyOf(
+    cacheWrites.map(({ file }) =>
       and(eq(userFiles.id, file.id), eq(userFiles.threadId, file.threadId)),
     ),
   );

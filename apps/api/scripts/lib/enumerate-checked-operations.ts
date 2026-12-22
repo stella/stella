@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
 import {
   type Expression,
   type ModuleExportName,
@@ -257,7 +258,7 @@ export const discoverConditionalOperations = async (): Promise<
       continue;
     }
     const text = await Bun.file(path.join(REPO_ROOT, file)).text();
-    operations.push(...enumerateWithSources({ file, text, sources }));
+    pushEach(operations, enumerateWithSources({ file, text, sources }));
   }
   return operations;
 };

@@ -5,7 +5,6 @@ import {
   type AIProvider,
   BYOK_DEFAULT_MODELS,
   isTanStackDeploymentAIProvider,
-  type ReasoningEffort,
   resolveReasoningEffort,
   TANSTACK_DEPLOYMENT_AI_PROVIDERS,
   type TanStackDeploymentAIProvider,
@@ -105,18 +104,6 @@ const GOOGLE_HIGH_HIGH = {
   thinkingLevel: "HIGH",
   temperaturePolicy: "omit",
 } as const;
-const GOOGLE_THINKING_LEVEL_BY_EFFORT = {
-  none: "MINIMAL",
-  minimal: "MINIMAL",
-  low: "LOW",
-  medium: "MEDIUM",
-  high: "HIGH",
-  xhigh: "HIGH",
-  max: "HIGH",
-} as const satisfies Record<
-  ReasoningEffort,
-  Extract<ModelMode, { type: "google-thinking" }>["thinkingLevel"]
->;
 const LEGACY_MODES = {
   google: {
     fast: GOOGLE_NONE_LOW,
@@ -360,11 +347,7 @@ describe("task default migration", () => {
       if (effort === null) {
         continue;
       }
-      const resolvedEffort: ReasoningEffort = effort;
-      expect(
-        candidate.mode.thinkingLevel ===
-          GOOGLE_THINKING_LEVEL_BY_EFFORT[resolvedEffort],
-      ).toBe(true);
+      expect(candidate.mode.thinkingLevel.toLowerCase()).toBe(effort);
     }
   });
 });

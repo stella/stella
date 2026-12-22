@@ -384,10 +384,10 @@ const lastOtp = defineEndpoint.public(
       email: v.pipe(v.string(), v.maxLength(254), v.email()),
     }),
   },
-  ({ query }) => {
+  ({ query, status }) => {
     const otp = readDevOtp(query.email);
     if (!otp) {
-      return new Response("No OTP", { status: 404 });
+      return status(404, "No OTP");
     }
     return { otp };
   },

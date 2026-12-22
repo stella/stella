@@ -7,8 +7,9 @@
   "type": "full",
   "check": [
     "bun",
-    "--bun",
-    "oxlint",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
     "-c",
     "oxlint.config.ts",
     "--allow",

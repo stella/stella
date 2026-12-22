@@ -92,17 +92,20 @@ describe("default MCP purpose-built tool guard", () => {
       ({ name }) => !defaultNames.has(name),
     );
 
-    expect(advancedOnly.map(({ name }) => name)).toEqual([
-      "create_organization",
+    const genericTools = [
       "list_capabilities",
       "describe_capability",
       "read_capability",
       "write_capability",
+    ];
+    expect(advancedOnly.map(({ name }) => name)).toEqual([
+      "run_document_review",
+      "read_document_review",
+      "create_organization",
+      ...genericTools,
     ]);
     expect(defaultSurfaceViolations(advancedOnly)).toEqual(
-      advancedOnly
-        .filter(({ name }) => name !== "create_organization")
-        .map(({ name }) => `${name}: operation selector`),
+      genericTools.map((name) => `${name}: operation selector`),
     );
   });
 });

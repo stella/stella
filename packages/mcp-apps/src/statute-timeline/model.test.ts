@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  LEGISLATION_DOCUMENT_STATUSES,
+  LEGISLATION_WINDOW_STATUSES,
+} from "@stll/api-contract/legislation-status";
+
+import {
   compareAdjacentVersions,
   isCurrentVersion,
   mergeHistory,
@@ -18,6 +23,7 @@ const version = (overrides: Partial<FoundVersion> = {}): FoundVersion => ({
   resourceName: "resource-1",
   versionValidFrom: "2024-01-01",
   versionValidTo: null,
+  documentStatus: "current",
   expressionKind: "consolidation",
   windowDisposition: "effective",
   windowDispositionBasis: null,
@@ -101,6 +107,13 @@ describe("statute timeline model", () => {
     expect(gap).toEqual([]);
   });
 
+  test("a window never makes a version current against its publisher's status", () => {
+    const current = LEGISLATION_DOCUMENT_STATUSES.filter((documentStatus) =>
+      isCurrentVersion(version({ documentStatus }), "2024-06-01"),
+    );
+    expect(current).toEqual([...LEGISLATION_WINDOW_STATUSES]);
+  });
+
   test("parses found, withheld and truncated wording using the exact projection", () => {
     const withheldVersion = {
       url: null,
@@ -108,6 +121,7 @@ describe("statute timeline model", () => {
       resourceName: "resource-2",
       versionValidFrom: "2023-01-01",
       versionValidTo: "2024-01-01",
+      documentStatus: "historical",
       expressionKind: "consolidation",
       windowDisposition: "effective",
       windowDispositionBasis: null,
@@ -156,6 +170,7 @@ describe("statute timeline model", () => {
       resourceName: base.resourceName,
       versionValidFrom: base.versionValidFrom,
       versionValidTo: base.versionValidTo,
+      documentStatus: base.documentStatus,
       expressionKind: base.expressionKind,
       windowDisposition: base.windowDisposition,
       windowDispositionBasis: base.windowDispositionBasis,
@@ -255,6 +270,7 @@ describe("statute timeline model", () => {
             resourceName: "resource-withheld",
             versionValidFrom: "2024-01-01",
             versionValidTo: null,
+            documentStatus: "current",
             expressionKind: "consolidation",
             windowDisposition: "effective",
             windowDispositionBasis: null,

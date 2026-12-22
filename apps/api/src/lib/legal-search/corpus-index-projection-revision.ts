@@ -1,8 +1,9 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 
 import { declareFingerprintFields } from "@stll/errors";
 
+import { anyOf } from "@/api/db/predicates";
 import {
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
@@ -101,8 +102,8 @@ export const lockCorpusIndexProjectionMutationsTx = async (
     panic("Corpus projection mutation requires a generation target");
   }
   await lockCorpusIndexProjectionWriterTx(tx);
-  const predicate = or(
-    ...ordered.map(({ family, generation }) =>
+  const predicate = anyOf(
+    ordered.map(({ family, generation }) =>
       and(
         eq(corpusIndexGenerations.family, family),
         eq(corpusIndexGenerations.generation, generation),

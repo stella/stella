@@ -104,6 +104,17 @@ export const RedlinePreview = ({
   };
 
   switch (preview.type) {
+    case "unverified":
+      return (
+        <p aria-label={srSummary} className={baseCls} role="group">
+          {preview.before && (
+            <ReviewDiffDeletion>{preview.before}</ReviewDiffDeletion>
+          )}
+          {preview.after && (
+            <ReviewDiffInsertion>{preview.after}</ReviewDiffInsertion>
+          )}
+        </p>
+      );
     case "replaceInBlock":
       if (isFormattedReplaceInBlockPreview(preview)) {
         return (

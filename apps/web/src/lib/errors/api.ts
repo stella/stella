@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat/transport-error";
 import type { ChatTransportErrorCode } from "@stll/anonymize-chat/transport-error";
+import { ApiProtocolFailure, type ApiTransportError } from "@stll/api-client";
 import {
   ACTION_ADMISSION_REFUSALS,
   isActionAdmissionCode,
@@ -51,6 +52,7 @@ import {
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import type { ModelRunCapCode } from "@stll/api-contract/model-run-caps";
 import { ORGANIZATION_GROUP_ERROR } from "@stll/api-contract/organization-groups";
+import { LETTERHEAD_NOT_APPLIED_CODE } from "@stll/api-contract/organization-letterhead";
 import { FILE_PROPERTY_TYPE_IMMUTABLE_CODE } from "@stll/api-contract/property-policy";
 import { providerDiagnosticSchema } from "@stll/api-contract/provider-setup";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
@@ -105,9 +107,16 @@ export class APIError extends TaggedError(API_ERROR_TAG)<{
   rawMessage?: string | undefined;
   details?: Record<string, unknown> | undefined;
   providerDiagnostic?: ProviderDiagnostic | undefined;
-  transportKind?: "network" | "timeout" | "aborted" | undefined;
+  transportKind?: ApiTransportError["kind"] | undefined;
   cause?: unknown;
 }> {}
+
+/** The server may have applied the write before its reply was lost. */
+export const isUnconfirmedWriteError = (
+  error: unknown,
+): error is APIError & { transportKind: "network" | "timeout" } =>
+  APIError.is(error) &&
+  (error.transportKind === "network" || error.transportKind === "timeout");
 
 export const isCancellation = (error: unknown): boolean =>
   (APIError.is(error) && error.transportKind === "aborted") ||
@@ -137,9 +146,19 @@ export const shouldRetryAPIRequest = (
     );
   }
   if (APIError.is(error) && error.transportKind !== undefined) {
-    return (
-      failureCount < MAX_API_RETRY_COUNT && error.transportKind !== "aborted"
-    );
+    if (failureCount >= MAX_API_RETRY_COUNT) {
+      return false;
+    }
+    if (error.transportKind === "protocol") {
+      // A proxy can answer a read with an HTML error page. A write may already have committed.
+      return (
+        ApiProtocolFailure.is(error.cause) &&
+        error.cause.method === "GET" &&
+        (error.cause.httpStatus === TOO_MANY_REQUESTS_STATUS ||
+          error.cause.httpStatus >= SERVER_ERROR_STATUS)
+      );
+    }
+    return isUnconfirmedWriteError(error);
   }
   // Any other typed error is a deliberate outcome (a disabled surface, a
   // refused operation), never a transient one: asking again cannot change it.
@@ -189,7 +208,7 @@ export const serverApiRetryDelayMs = (
 export type ToAPIErrorProps = {
   status: number;
   value: unknown;
-  kind?: "network" | "timeout" | "aborted" | undefined;
+  kind?: ApiTransportError["kind"] | undefined;
   cause?: unknown;
 };
 
@@ -221,6 +240,9 @@ export const toAPIError = (error: ToAPIErrorProps): APIError => {
         break;
       case "timeout":
         message = t("transportErrors.timeout");
+        break;
+      case "protocol":
+        message = t("errors.api.unknown");
         break;
       case "aborted":
         message = "Request aborted";
@@ -609,6 +631,7 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.legalSourceEntityLimitReached",
   legal_source_file_property_missing:
     "errors.apiCodes.legalSourceFilePropertyMissing",
+  [LETTERHEAD_NOT_APPLIED_CODE]: "errors.apiCodes.letterheadNotApplied",
   mcp_oauth_binding_invalid: "errors.apiCodes.mcpOAuthBindingInvalid",
   mcp_authorization_approval_required:
     "errors.apiCodes.mcpAuthorizationApprovalRequired",

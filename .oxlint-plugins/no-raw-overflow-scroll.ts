@@ -32,7 +32,7 @@
 // reports the string, not the element, and says nothing about whether a
 // `ScrollArea` is mounted elsewhere.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { classBaseName, classTokens, classVariants } from "./utils.ts";
 
@@ -152,7 +152,7 @@ const hasRawScrollingOverflow = (value: string): boolean =>
       !targetsNativeScrollContent(classVariants(token)),
   );
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-overflow-scroll" },
   rules: {
     "no-raw-overflow-scroll": {
@@ -198,4 +198,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

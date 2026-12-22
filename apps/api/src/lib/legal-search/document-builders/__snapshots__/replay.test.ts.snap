@@ -2,9 +2,9 @@
 
 exports[`replaying EDPB Guidelines 3/2025 (PDF) matches the reviewed outline 1`] = `
 {
-  "blocks": 222,
-  "digest": "181022642c7037a7788c650b83fbb2bd9be7107fa86b75126fce05b7a1eeac1b",
-  "footnotes": 31,
+  "blocks": 214,
+  "digest": "83b7c3c2b6da02ff6615e2ec80d2d1ea98d1b2ac180288c777c912dc6f65d7b4",
+  "footnotes": 33,
   "footnotesWithoutReference": [],
   "legislation": {
     "eu-directive 1995/46": 2,

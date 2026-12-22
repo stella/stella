@@ -398,15 +398,22 @@ type KeyboardExtension = {
 const KEYBOARD_EMOJI_BUNDLE = "KeyboardEmoji.bundle";
 const KEYBOARD_STRINGS_FILE = "KeyboardStrings.swift";
 const TIMER_STORE = "modules/timer-actions/ios/TimerActionsStore.swift";
+const SHARED_KEYBOARD_SOURCES = [
+  KEYBOARD_BRIDGE,
+  TIMER_STORE,
+  "modules/keyboard-dictation/ios/DotScopeSimulation.swift",
+  "modules/keyboard-dictation/ios/KeyboardWaveformView.swift",
+];
 export const KEYBOARD_SOURCES = [
-  path.basename(TIMER_STORE),
+  ...SHARED_KEYBOARD_SOURCES.map((file) => path.basename(file)),
   "KeyboardViewController.swift",
   "KeyboardKeys.swift",
+  "CzechTyping.swift",
   "KeyboardEmojiPanel.swift",
   "KeyboardHaptics.swift",
-  "KeyboardWaveformView.swift",
+  "KeyboardFieldKind.swift",
+  "KeyboardTouch.swift",
   "KeyboardUndo.swift",
-  path.basename(KEYBOARD_BRIDGE),
   KEYBOARD_STRINGS_FILE,
 ];
 
@@ -476,7 +483,7 @@ export const copyKeyboardExtension = ({
     writeFileSync(path.join(bundle, `${code}.txt`), keywords);
   }
   rmSync(archive);
-  for (const shared of [KEYBOARD_BRIDGE, TIMER_STORE]) {
+  for (const shared of SHARED_KEYBOARD_SOURCES) {
     cpSync(
       path.join(projectRoot, shared),
       path.join(destination, path.basename(shared)),
@@ -509,6 +516,12 @@ export const readKeyboardStrings = (
           typeof catalog.matter === "object" &&
           catalog.matter !== null &&
           "startTimer" in catalog.matter &&
+          "pauseTimer" in catalog.matter &&
+          "resumeTimer" in catalog.matter &&
+          "timers" in catalog &&
+          typeof catalog.timers === "object" &&
+          catalog.timers !== null &&
+          "title" in catalog.timers &&
           "link" in catalog &&
           typeof catalog.link === "object" &&
           catalog.link !== null &&
@@ -518,6 +531,9 @@ export const readKeyboardStrings = (
             ? {
                 ...catalog.keyboard,
                 startTimer: catalog.matter.startTimer,
+                pauseTimer: catalog.matter.pauseTimer,
+                resumeTimer: catalog.matter.resumeTimer,
+                timers: catalog.timers.title,
                 openFailed: catalog.link.openFailed,
               }
             : undefined;

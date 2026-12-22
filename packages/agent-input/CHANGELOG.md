@@ -1,5 +1,17 @@
 # @stll/agent-input
 
+## 0.7.4
+
+### Patch Changes
+
+- [#11927](https://github.com/stella/stella/pull/11927) [`4ae8ffe`](https://github.com/stella/stella/commit/4ae8ffe6785a3617cd80535c3b46c5397940e165) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `normalizeEli` takes an optional `readAddress` reader for work addresses that are neither an ELI nor a URN.
+
+## 0.7.3
+
+### Patch Changes
+
+- [#11849](https://github.com/stella/stella/pull/11849) [`d170022`](https://github.com/stella/stella/commit/d170022e35eed739c2329e67382d6850796e2490) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Parse decimal and grouping separators without allocating arrays of substrings.
+
 ## 0.7.2
 
 ### Patch Changes

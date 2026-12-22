@@ -44,8 +44,10 @@ export const DocumentMark = ({
   const gradients = mark.gradients.map((gradient) =>
     createElement(
       LinearGradient,
-      { ...gradient.attrs, id: `${scope}-${gradient.id}` },
-      ...gradient.stops.map((stop) => createElement(Stop, stop)),
+      { ...gradient.attrs, id: `${scope}-${gradient.id}`, key: gradient.id },
+      gradient.stops.map((stop) =>
+        createElement(Stop, { ...stop, key: JSON.stringify(stop) }),
+      ),
     ),
   );
 
@@ -58,8 +60,12 @@ export const DocumentMark = ({
       viewBox: mark.viewBox,
       width: size,
     },
-    ...(gradients.length === 0 ? [] : [createElement(Defs, {}, ...gradients)]),
-    ...mark.shapes.map((shape) => draw(shape, scope)),
+    [
+      ...(gradients.length === 0
+        ? []
+        : [createElement(Defs, { key: "defs" }, gradients)]),
+      ...mark.shapes.map((shape) => draw(shape, scope)),
+    ],
   );
 };
 
@@ -82,11 +88,10 @@ const scoped = (
     }),
   );
 
-// Children are passed as arguments, in paint order, so the fixed artwork
-// needs no keys.
+// The fixed artwork uses its shape data as a stable key.
 const draw = (shape: MarkShape, scope: string): ReactElement =>
   createElement(
     ELEMENTS[shape.tag],
-    scoped(shape.attrs, scope),
-    ...(shape.children ?? []).map((child) => draw(child, scope)),
+    { ...scoped(shape.attrs, scope), key: JSON.stringify(shape) },
+    (shape.children ?? []).map((child) => draw(child, scope)),
   );

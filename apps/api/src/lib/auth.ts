@@ -56,7 +56,12 @@ import {
 } from "@stll/auth-model";
 import { errorOutputLogger } from "@stll/errors";
 import { isUiLocale, type UiLocale } from "@stll/locales";
-import { ac, assignableRoles, roles } from "@stll/permissions";
+import {
+  ac,
+  assignableRoles,
+  isOrganizationManagementRole,
+  roles,
+} from "@stll/permissions";
 import { RUNTIME_MODE, type RuntimeMode } from "@stll/runtime-mode";
 import { isUuid } from "@stll/uuid-codec";
 
@@ -90,6 +95,7 @@ import {
 import type { TransactionOf } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import type { AppleSignIn } from "@/api/env-apple-sign-in";
+import { webSessionPolicy } from "@/api/env-session";
 import { appendSetCookieHeaders } from "@/api/http/context";
 import type { RequestContext, ResponseHeaders } from "@/api/http/context";
 import { status } from "@/api/http/status";
@@ -119,6 +125,7 @@ import {
   CredentialIssuanceFence,
   isPendingTwoFactorSignIn,
 } from "@/api/lib/auth-artifacts";
+import { observeMatterMiss } from "@/api/lib/auth/access-observation";
 import { revokeCredentialsForAccessReset } from "@/api/lib/auth/access-reset-revocation";
 import { ACCESS_TOKEN_EXPIRES_IN_SECONDS } from "@/api/lib/auth/access-token-lifetime";
 import {
@@ -382,6 +389,7 @@ import {
   findSignInAccountByEmail,
   hasAccountForProvider,
   hasCredentialAccount,
+  readAccountAccess,
 } from "@/api/lib/db/account-row";
 import {
   lockMemberBillingAccessRows,
@@ -399,7 +407,7 @@ import {
 import type { OrganizationRefusal } from "@/api/lib/db/organization-refusal-audit";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import {
-  liveSessionAdapterWhere,
+  hasRecentAdministratorSignIn,
   liveSessionPredicate,
 } from "@/api/lib/db/session-liveness";
 import {
@@ -1296,14 +1304,10 @@ const SIGN_IN_METHOD_CONFIRMATION_FAILED = failureSink({
   expected: [],
 });
 
-/** Session lifetime in seconds (7 days). */
-const SESSION_LIFETIME_SECONDS = 60 * 60 * 24 * 7;
-
-/** How often the session expiry is refreshed, in seconds (1 day). */
-const SESSION_UPDATE_AGE_SECONDS = 60 * 60 * 24;
+const sessionPolicy = webSessionPolicy(env);
 
 /** Signed session snapshots bound credential acceptance without storage reads. */
-export const SESSION_COOKIE_CACHE_MAX_AGE_SECONDS = 60;
+export const SESSION_COOKIE_CACHE_MAX_AGE_SECONDS = sessionPolicy.cacheMaxAge;
 
 const { cookiePrefix, useSecureCookies } = authCookiePolicy();
 
@@ -1779,6 +1783,13 @@ export const mintWebHandoff = async (
   return null;
 };
 
+const refuseUntilSignIn = (): never => {
+  throw new APIError("FORBIDDEN", {
+    code: MCP_HANDOFF_STEP_UP_REQUIRED,
+    message: "Sign in again to continue.",
+  });
+};
+
 /** The answer an organization deletion gives when its storage teardown fails. */
 const organizationTeardownRefusal = (error: unknown): APIError => {
   if (LegalHoldActiveError.is(error)) {
@@ -1830,10 +1841,7 @@ export const createAuth = (
     frameworkApi: requestBudgetFrameworkApi,
   });
   const sessionLifetime = createSessionLifetime({
-    store: createDatabaseSessionLifetimeStore(rootDb, {
-      expiresIn: SESSION_LIFETIME_SECONDS,
-      updateAge: SESSION_UPDATE_AGE_SECONDS,
-    }),
+    store: createDatabaseSessionLifetimeStore(rootDb, sessionPolicy.timing),
   });
   const syntheticAuthHooks = createSyntheticPrincipalAuthHooks();
   const demoConfig = getDemoAccountConfig();
@@ -1984,6 +1992,12 @@ export const createAuth = (
         message: "You cannot assign this membership role.",
       });
     }
+    if (
+      isOrganizationManagementRole(role) &&
+      !hasRecentAdministratorSignIn(session.session, new Date())
+    ) {
+      refuseUntilSignIn();
+    }
   };
 
   const refuseLastOwnerChange = async (
@@ -2038,12 +2052,12 @@ export const createAuth = (
     };
   };
 
-  const membershipAuthAdapter: typeof rawAuthAdapter = (options) => {
+  const membershipAuthAdapter: typeof rawAuthAdapter.adapter = (options) => {
     const adapter = withAuthRetention({
       // The provider reads OAuth resources only as this code configures
       // them, whatever a newer release has added to the stored policy.
       adapter: withConfiguredOAuthResources(
-        withBatchedOrganizationMemberships(rawAuthAdapter(options)),
+        withBatchedOrganizationMemberships(rawAuthAdapter.adapter(options)),
         oauthResources,
       ),
       ownClientResources: getOwnNativeClientResources,
@@ -2115,27 +2129,22 @@ export const createAuth = (
               userId: grant.userId,
               sessionId: grant.sessionId,
             });
-          }
-          // A grant that predates its recorded session takes the one its own
-          // token names; a recorded one is never replaced by a refresh.
-          if (
-            grant !== undefined &&
-            grant.organizationId !== null &&
-            grant.sessionId !== null &&
-            grant.clientId !== null
-          ) {
-            // audit: skip - grant provenance: records which session authorized the app grant for later token decisions; the grant and every refusal are audited by their owners.
-            await tx
-              .update(oauthConsent)
-              .set({ grantingSessionId: grant.sessionId })
-              .where(
-                and(
-                  eq(oauthConsent.clientId, grant.clientId),
-                  eq(oauthConsent.userId, grant.userId),
-                  eq(oauthConsent.referenceId, grant.organizationId),
-                  isNull(oauthConsent.grantingSessionId),
-                ),
-              );
+            // A grant that predates its recorded session takes the one its own
+            // token names; a recorded one is never replaced by a refresh.
+            if (grant.sessionId !== null && grant.clientId !== null) {
+              // audit: skip - grant provenance: records which session authorized the app grant for later token decisions; the grant and every refusal are audited by their owners.
+              await tx
+                .update(oauthConsent)
+                .set({ grantingSessionId: grant.sessionId })
+                .where(
+                  and(
+                    eq(oauthConsent.clientId, grant.clientId),
+                    eq(oauthConsent.userId, grant.userId),
+                    eq(oauthConsent.referenceId, grant.organizationId),
+                    isNull(oauthConsent.grantingSessionId),
+                  ),
+                );
+            }
           }
           if (clientId) {
             const clients = await tx.execute(
@@ -2717,8 +2726,7 @@ export const createAuth = (
         ...SESSION_LIFETIME_FIELDS,
         ...SSO_SESSION_FIELDS,
       },
-      expiresIn: SESSION_LIFETIME_SECONDS,
-      updateAge: SESSION_UPDATE_AGE_SECONDS,
+      ...sessionPolicy.timing,
       ...AUTH_SESSION_STORAGE_OPTIONS,
       // Cached snapshots perform no database work. Their lifetime bounds
       // prior-credential acceptance; startup reads bypass this snapshot.
@@ -2874,6 +2882,13 @@ export const createAuth = (
       session: {
         create: {
           before: async (session, ctx) => {
+            const access = await readAccountAccess(
+              rawAuthAdapter.reader(),
+              toSafeId<"user">(session.userId),
+            );
+            if (!access || access.pauseId !== null) {
+              return false;
+            }
             const accountPolicy =
               (await demoSessionPolicy(session)) ??
               (await reviewSessionPolicy(session)) ??
@@ -3568,10 +3583,7 @@ export const createAuth = (
         if (ctx.path !== "/" && requiresHandoffStepUpForAuthPath(ctx.path)) {
           const current = await getAuthoritativeSessionFromCtx(ctx);
           if (typeof current?.session["originConsentId"] === "string") {
-            throw new APIError("FORBIDDEN", {
-              code: MCP_HANDOFF_STEP_UP_REQUIRED,
-              message: "Sign in again to continue.",
-            });
+            refuseUntilSignIn();
           }
         }
         await assertSelfhostEmailOtpAllowed(ctx.path);
@@ -3766,6 +3778,27 @@ export const createAuth = (
     : auth;
   return {
     ...instrumentedAuth,
+    hasLiveSession: async ({
+      sessionId,
+      userId,
+    }: {
+      sessionId: string;
+      userId: SafeId<"user">;
+    }) => {
+      const rows = await rawAuthAdapter
+        .reader()
+        .select({ id: authSession.id })
+        .from(authSession)
+        .where(
+          and(
+            eq(authSession.id, sessionId),
+            eq(authSession.userId, userId),
+            liveSessionPredicate(new Date()),
+          ),
+        )
+        .limit(1);
+      return rows.length === 1;
+    },
     organizationCreateEndpoint: organizationPlugin.endpoints.createOrganization,
     organizationUpdateEndpoint: organizationPlugin.endpoints.updateOrganization,
   };
@@ -3773,7 +3806,7 @@ export const createAuth = (
 
 let _auth: ReturnType<typeof createAuth> | undefined;
 
-export const getAuth = () => {
+export const getAuth = (): ReturnType<typeof createAuth> => {
   if (_auth) {
     return _auth;
   }
@@ -4097,27 +4130,20 @@ export const authenticateSession = async (
     return { ok: false, answer: status(401, AUTH_REJECTION_BODY[401]) };
   }
 
-  // The signed snapshot may outlive its stored session for its cache
-  // lifetime; one indexed read confirms the session still exists. Signing
-  // out elsewhere deletes the row, and deleting the account cascades.
-  // The read goes through the auth layer's own database adapter, which
-  // only reaches auth tables.
-  const liveResult = await Result.tryPromise(async () => {
-    const { adapter } = await getAuth().$context;
-    return await adapter.findOne<{ id: string }>({
-      model: "session",
-      where: [
-        { field: "id", value: session.id },
-        { field: "userId", value: user.id },
-        ...liveSessionAdapterWhere(new Date()),
-      ],
-      select: ["id"],
-    });
-  });
+  const userId = toSafeId<"user">(user.id);
+  // Session-only requests have no membership lookup. Check the same live
+  // account and session as the uncached path even when a snapshot was used.
+  const liveResult = await Result.tryPromise(
+    async () =>
+      await getAuth().hasLiveSession({
+        sessionId: session.id,
+        userId,
+      }),
+  );
   if (Result.isError(liveResult)) {
     return { ok: false, answer: authUnavailableAnswer(liveResult.error) };
   }
-  if (liveResult.value === null) {
+  if (!liveResult.value) {
     return { ok: false, answer: status(401, AUTH_REJECTION_BODY[401]) };
   }
 
@@ -4130,7 +4156,6 @@ export const authenticateSession = async (
     return { ok: false, answer: stepUp };
   }
 
-  const userId = toSafeId<"user">(user.id);
   enrichRequestContext({
     posthogDistinctId: userId,
   });
@@ -4195,7 +4220,10 @@ const resolveOrgMemberAuthorization = async (
       aiClientAccess: aiClientAccessColumn(aiClient),
     })
     .from(member)
-    .innerJoin(authUser, eq(authUser.id, member.userId))
+    .innerJoin(
+      authUser,
+      and(eq(authUser.id, member.userId), isNull(authUser.accessPauseId)),
+    )
     .leftJoin(
       userProfessionalUseAcceptances,
       eq(userProfessionalUseAcceptances.userId, member.userId),
@@ -4274,7 +4302,10 @@ export const resolveMemberAuthorization = async (
       aiClientAccess: aiClientAccessColumn(aiClient),
     })
     .from(member)
-    .innerJoin(authUser, eq(authUser.id, member.userId))
+    .innerJoin(
+      authUser,
+      and(eq(authUser.id, member.userId), isNull(authUser.accessPauseId)),
+    )
     .leftJoin(
       userProfessionalUseAcceptances,
       eq(userProfessionalUseAcceptances.userId, member.userId),
@@ -5504,6 +5535,17 @@ export const authorizeWorkspace = async (
   admitted: WorkspaceStatusAccess,
 ): Promise<CallerOutcome<WorkspaceCaller>> => {
   const workspace = await memberCaller.getWorkspaceAccess(workspaceId);
+  if (!workspace) {
+    await observeMatterMiss(
+      {
+        userId: memberCaller.user.id,
+        organizationId: memberCaller.session.activeOrganizationId,
+        workspaceId,
+        surface: "http",
+      },
+      memberCaller.scopedDb,
+    );
+  }
   if (!admitsWorkspaceStatus(workspace?.status, admitted)) {
     return { ok: false, answer: status(404, AUTH_REJECTION_BODY[404]) };
   }

@@ -1,8 +1,12 @@
-import { useId, useState } from "react";
+import { lazy, Suspense, useId, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import type {
+  DocumentStarter,
+  Stationery,
+} from "@stll/api-contract/document-design";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import {
@@ -10,7 +14,6 @@ import {
   DialogClose,
   DialogDescription,
   DialogFooter,
-  DialogFormState,
   DialogHeader,
   DialogPanel,
   DialogPopup,
@@ -22,6 +25,7 @@ import { Input } from "@stll/ui/input";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { BlockingFields } from "@/components/blocking-form";
 import { styleSetsOptions } from "@/features/style-sets/style-set-queries";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -30,32 +34,67 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 export type StyleSelection =
   { type: "stella" } | { type: "custom"; styleSetId: string };
 
-type StyleSetPickerDialogProps = {
-  open: boolean;
+type PickerProps = {
   onOpenChange: (open: boolean) => void;
   initialName: string;
   title: string;
+};
+
+type TemplatePickerProps = PickerProps & {
+  kind: "template";
   onCreate: (name: string, style: StyleSelection) => Promise<boolean>;
 };
 
+export type DocumentDesign = {
+  stationery: Stationery;
+  starter?: DocumentStarter;
+};
+
+export type DocumentPickerProps = PickerProps & {
+  kind: "document";
+  onCreate: (
+    name: string,
+    style: StyleSelection,
+    design: DocumentDesign,
+  ) => Promise<boolean>;
+};
+
+type StyleSetPickerDialogProps = (TemplatePickerProps | DocumentPickerProps) & {
+  open: boolean;
+};
+
+const DocumentComposer = lazy(async () => {
+  const module = await import("./document-composer");
+  return { default: module.DocumentComposer };
+});
+
 export const StyleSetPickerDialog = ({
   open,
-  onOpenChange,
-  initialName,
-  title,
-  onCreate,
-}: StyleSetPickerDialogProps) => (
-  <Dialog onOpenChange={onOpenChange} open={open}>
-    {open ? (
-      <StyleSetPickerDialogBody
-        initialName={initialName}
-        onCreate={onCreate}
-        onOpenChange={onOpenChange}
-        title={title}
-      />
-    ) : null}
-  </Dialog>
-);
+  ...picker
+}: StyleSetPickerDialogProps) => {
+  const t = useTranslations();
+  return (
+    <Dialog onOpenChange={picker.onOpenChange} open={open}>
+      {open &&
+        (picker.kind === "document" ? (
+          <Suspense
+            fallback={
+              <DialogPopup>
+                <DialogHeader>
+                  <DialogTitle>{picker.title}</DialogTitle>
+                  <DialogDescription>{t("common.loading")}</DialogDescription>
+                </DialogHeader>
+              </DialogPopup>
+            }
+          >
+            <DocumentComposer {...picker} />
+          </Suspense>
+        ) : (
+          <StyleSetPickerDialogBody {...picker} />
+        ))}
+    </Dialog>
+  );
+};
 
 type StyleSetCreateDisabledReasonOptions = {
   creating: boolean;
@@ -87,7 +126,9 @@ const StyleSetPickerDialogBody = ({
   onCreate,
   onOpenChange,
   title,
-}: Omit<StyleSetPickerDialogProps, "open">) => {
+}: PickerProps & {
+  onCreate: TemplatePickerProps["onCreate"];
+}) => {
   const t = useTranslations();
   const nameId = useId();
   const organizationId = useAuthenticatedUser().activeOrganizationId;
@@ -134,13 +175,6 @@ const StyleSetPickerDialogBody = ({
 
   return (
     <DialogPopup className="sm:max-w-lg">
-      <DialogFormState
-        dirty={name !== initialName || selection.type !== "stella"}
-        onDiscard={() => {
-          setName(initialName);
-          setSelection({ type: "stella" });
-        }}
-      />
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>
@@ -148,51 +182,60 @@ const StyleSetPickerDialogBody = ({
         </DialogDescription>
       </DialogHeader>
       <DialogPanel className="space-y-4">
-        <Field>
-          <FieldLabel htmlFor={nameId}>{t("common.name")}</FieldLabel>
-          <Input
-            autoFocus
-            id={nameId}
-            maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-            onChange={(event) => setName(event.target.value)}
-            value={name}
-          />
-        </Field>
-        <div className="space-y-2">
-          <p className="text-sm font-medium">{t("styleSets.title")}</p>
-          <div className="max-h-64 space-y-2 overflow-y-auto">
-            <StyleChoice
-              description={t("styleSets.stellaDescription")}
-              name={t("styleSets.stellaStyle")}
-              onSelect={() => setSelection({ type: "stella" })}
-              selected={selection.type === "stella"}
+        <BlockingFields
+          pending={creating}
+          dirty={name !== initialName || selection.type !== "stella"}
+          onDiscard={() => {
+            setName(initialName);
+            setSelection({ type: "stella" });
+          }}
+        >
+          <Field>
+            <FieldLabel htmlFor={nameId}>{t("common.name")}</FieldLabel>
+            <Input
+              autoFocus
+              id={nameId}
+              maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+              onChange={(event) => setName(event.target.value)}
+              value={name}
             />
-            {data?.items.map((styleSet) => (
+          </Field>
+          <div className="space-y-2">
+            <p className="text-sm font-medium">{t("styleSets.title")}</p>
+            <div className="max-h-64 space-y-2 overflow-y-auto">
               <StyleChoice
-                description={t("styleSets.savedDescription")}
-                key={styleSet.id}
-                name={styleSet.name}
-                onSelect={() =>
-                  setSelection({ type: "custom", styleSetId: styleSet.id })
-                }
-                selected={
-                  selection.type === "custom" &&
-                  selection.styleSetId === styleSet.id
-                }
+                description={t("styleSets.stellaDescription")}
+                name={t("styleSets.stellaStyle")}
+                onSelect={() => setSelection({ type: "stella" })}
+                selected={selection.type === "stella"}
               />
-            ))}
-            {isLoading && (
-              <p className="text-muted-foreground p-2 text-sm">
-                {t("common.loading")}
-              </p>
-            )}
-            {isError && (
-              <p className="text-destructive p-2 text-sm">
-                {t("styleSets.loadFailed")}
-              </p>
-            )}
+              {data?.items.map((styleSet) => (
+                <StyleChoice
+                  description={t("styleSets.savedDescription")}
+                  key={styleSet.id}
+                  name={styleSet.name}
+                  onSelect={() =>
+                    setSelection({ type: "custom", styleSetId: styleSet.id })
+                  }
+                  selected={
+                    selection.type === "custom" &&
+                    selection.styleSetId === styleSet.id
+                  }
+                />
+              ))}
+              {isLoading && (
+                <p className="text-muted-foreground p-2 text-sm">
+                  {t("common.loading")}
+                </p>
+              )}
+              {isError && (
+                <p className="text-destructive p-2 text-sm">
+                  {t("styleSets.loadFailed")}
+                </p>
+              )}
+            </div>
           </div>
-        </div>
+        </BlockingFields>
       </DialogPanel>
       <DialogFooter>
         <DialogClose render={<Button variant="outline" />}>

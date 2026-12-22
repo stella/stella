@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { and, eq, inArray, ne } from "drizzle-orm";
 
+import { pushEach } from "@stll/collections";
+
 import { member, organization, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import { workspaceMembers, workspaces } from "@/api/db/schema";
@@ -319,7 +321,7 @@ export const verifyAndDeleteUser = async (
         afterConsume: async (tx) => {
           const { organizationIds, workspaceIds } =
             await collectUserOrganizationAndWorkspaceIds(tx, currentUserId);
-          memberOfOrganizationIds.push(...organizationIds);
+          pushEach(memberOfOrganizationIds, organizationIds);
 
           // The user row is retained for historical attribution in collaborative
           // records. Account deletion revokes access and clears private profile

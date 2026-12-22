@@ -34,8 +34,17 @@ const parsePropertySource = (file: string, source: string) => {
   }
   return parsed.program;
 };
-const lineOf = (source: string, offset: number) =>
-  source.slice(0, offset).split("\n").length;
+const lineOf = (source: string, offset: number) => {
+  let line = 1;
+  for (
+    let lf = source.indexOf("\n");
+    lf !== -1 && lf < offset;
+    lf = source.indexOf("\n", lf + 1)
+  ) {
+    line += 1;
+  }
+  return line;
+};
 
 // Repo root, four levels up from this file (packages/property-testing/src).
 const REPO_ROOT = path.resolve(import.meta.dir, "../../..");

@@ -8,6 +8,10 @@ import {
 } from "@stll/api-contract";
 import { MATTER_VISIBILITIES } from "@stll/api-contract/matter-visibility";
 import {
+  SANCTIONS_CONTACT_MODES,
+  TIME_BILLING_FORMATS,
+} from "@stll/api-contract/workspace-contacts";
+import {
   WORKSPACE_STATUS,
   WORKSPACE_STATUSES,
 } from "@stll/api-contract/workspace-status";
@@ -21,7 +25,6 @@ import {
 import type { AuditAction } from "@/api/lib/audit-log.constants";
 import { NARRATIVE_LANGUAGE_MAX_LENGTH } from "@/api/lib/billing/narrative-language";
 import type { SafeId } from "@/api/lib/branded-types";
-import { SANCTIONS_CONTACT_MODES } from "@/api/lib/lists/sanctions/monitoring-vocabulary";
 import { SCHEDULER_JOB_PARK_REASONS } from "@/api/lib/scheduler/parking-consts";
 
 import {
@@ -64,8 +67,6 @@ import type {
 } from "./common";
 
 const contactsOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.contacts'::regclass)`;
-
-export const TIME_BILLING_FORMATS = ["categories", "ledes"] as const;
 
 export const contacts = p.pgTable(
   "contacts",

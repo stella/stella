@@ -25,6 +25,7 @@ export const OFF_REPLAY_ENROLMENT_FIXTURE = {
   [ADAPTER_KEYS.PL_NSA]: { mode: "off" },
   [ADAPTER_KEYS.PL_NCOURT]: { mode: "off" },
   [ADAPTER_KEYS.AT_COURTS]: { mode: "off" },
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: { mode: "off" },
   [ADAPTER_KEYS.AT_VFGH]: { mode: "off" },
   [ADAPTER_KEYS.AT_VWGH]: { mode: "off" },
   [ADAPTER_KEYS.AT_BVWG]: { mode: "off" },

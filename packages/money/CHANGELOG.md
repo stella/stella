@@ -1,5 +1,11 @@
 # @stll/money
 
+## 0.5.2
+
+### Patch Changes
+
+- [#11849](https://github.com/stella/stella/pull/11849) [`d170022`](https://github.com/stella/stella/commit/d170022e35eed739c2329e67382d6850796e2490) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve decimal padding and CLI example lengths while avoiding unnecessary allocations when measuring textarea placeholders.
+
 ## 0.5.1
 
 ### Patch Changes

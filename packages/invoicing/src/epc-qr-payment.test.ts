@@ -145,7 +145,13 @@ describe("EPC QR payment payload", () => {
           expect(
             new TextEncoder().encode(value.payload).length,
           ).toBeLessThanOrEqual(331);
-          expect(value.payload.split("\n").length).toBeLessThanOrEqual(11);
+          let fields = 1;
+          for (const char of value.payload) {
+            if (char === "\n") {
+              fields += 1;
+            }
+          }
+          expect(fields).toBeLessThanOrEqual(11);
           expect(value.payload.endsWith("\n")).toBe(false);
         },
       ),

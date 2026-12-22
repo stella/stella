@@ -16,7 +16,7 @@ const COUNTRY_OF_LANGUAGE = {
   en: "EU",
   fr: "EU",
   de: "EU",
-  it: "EU",
+  it: "ITA",
   pt: "EU",
   es: "ESP",
 } as const satisfies Record<DecisionKindWordLanguage, string>;
@@ -34,10 +34,10 @@ const LANGUAGES = [
   "es",
 ] as const satisfies readonly DecisionKindWordLanguage[];
 
-// No stored decision type is spelled in French or Italian, so their
+// No stored decision type is spelled in French, so its
 // words are compared wherever the classifier knows one but need not match
 // any.
-const UNSTORED_LANGUAGES: readonly DecisionKindWordLanguage[] = ["fr", "it"];
+const UNSTORED_LANGUAGES: readonly DecisionKindWordLanguage[] = ["fr"];
 
 describe("decision kind words and stored decision types", () => {
   test("every language with kind words is compared", () => {

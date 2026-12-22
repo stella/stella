@@ -2,8 +2,7 @@
 // surface them; tests must assert outcomes or explain an intentional swallow
 // on the catch line or directly above it. Reasons document intent, not proof
 // that an arbitrary handler observes every failure.
-import type { ESTree } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 import { panic } from "better-result";
 
 import { createSha256 } from "@stll/sha256/node";
@@ -218,7 +217,7 @@ const hasSwallowedRejectionCallback = (
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     "no-test-swallowed-error": {
@@ -368,4 +367,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

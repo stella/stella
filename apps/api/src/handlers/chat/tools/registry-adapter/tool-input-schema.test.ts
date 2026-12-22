@@ -7,7 +7,7 @@ import type { JsonSchema } from "@/api/mcp/tool-types";
 import { toToolInputSchema } from "./tool-input-schema";
 
 describe("toToolInputSchema", () => {
-  test("preserves every JSON Schema keyword and boolean subschema", () => {
+  test("preserves unrelated JSON Schema keywords and boolean subschema", () => {
     const schema = {
       additionalProperties: false,
       properties: {
@@ -21,7 +21,7 @@ describe("toToolInputSchema", () => {
       type: "object",
     } as const satisfies JsonSchema;
 
-    expect(JSON.stringify(toToolInputSchema(schema))).toBe(
+    expect(JSON.stringify(toToolInputSchema(schema, { inputRefs: [] }))).toBe(
       JSON.stringify(schema),
     );
   });
@@ -33,7 +33,7 @@ describe("toToolInputSchema", () => {
       type: "object",
     } as const satisfies JsonSchema;
 
-    const projected = toToolInputSchema(schema);
+    const projected = toToolInputSchema(schema, { inputRefs: [] });
     expect(projected.required).toBeDefined();
     expect(projected.properties?.["query"]?.enum).toBeDefined();
     if (
@@ -64,7 +64,9 @@ describe("toToolInputSchema", () => {
       type: "object",
     } as const satisfies JsonSchema;
 
-    expect(toToolInputSchema(schema).properties?.["locale"]).toEqual({
+    expect(
+      toToolInputSchema(schema, { inputRefs: [] }).properties?.["locale"],
+    ).toEqual({
       description: "Use a BCP-47 language tag.",
       type: "string",
     });
@@ -84,7 +86,10 @@ describe("toToolInputSchema", () => {
       type: "object",
     } as const satisfies JsonSchema;
 
-    const projected = toToolInputSchema(schema, ["file"]);
+    const projected = toToolInputSchema(schema, {
+      inputRefs: [],
+      unavailableInputParams: ["file"],
+    });
 
     expect(projected.properties?.["file"]).toBeUndefined();
     expect(projected.required).toEqual(["template_id"]);
@@ -93,5 +98,48 @@ describe("toToolInputSchema", () => {
     });
     expect(schema.properties.file).toEqual({ type: "object" });
     expect(schema.required).toEqual(["file", "template_id"]);
+  });
+
+  test("a renamed reference path cannot fall back to the MCP id", () => {
+    expect(() =>
+      toToolInputSchema(
+        {
+          type: "object",
+          properties: { matter_id: { type: "string", format: "uuid" } },
+        },
+        { inputRefs: [{ kind: "matter", param: "workspace_id" }] },
+      ),
+    ).toThrow("workspace_id");
+  });
+
+  test("keeps null and drops storage id constraints only on a ref", () => {
+    const id = {
+      type: "string",
+      format: "uuid",
+      minLength: 36,
+      maxLength: 36,
+    } as const;
+    const schema = {
+      type: "object",
+      properties: {
+        matter_id: { anyOf: [id, { type: "null" }] },
+        playbook_id: id,
+      },
+    } as const satisfies JsonSchema;
+    const projected = toToolInputSchema(schema, {
+      inputRefs: [{ kind: "matter", param: "matter_id" }],
+    });
+    expect(projected.properties?.["playbook_id"]).toEqual(id);
+    expect(projected.properties?.["matter_id"]).toEqual({
+      anyOf: [
+        {
+          type: "string",
+          pattern: expect.any(String),
+          description: expect.stringContaining("mat_N"),
+        },
+        { type: "null" },
+      ],
+    });
+    expect(schema.properties.matter_id.anyOf[0].format).toBe("uuid");
   });
 });

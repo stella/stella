@@ -11,6 +11,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { clauseBodySchema } from "@/api/lib/clauses/body-schema";
 import { validateClauseBodyDirectives } from "@/api/lib/clauses/clause-directives";
 import { defaultVarcharSchema } from "@/api/lib/custom-schema";
+import { lockClauseVariantForEdit } from "@/api/lib/db/aggregate-lock";
 import { singleDeletedRow } from "@/api/lib/db/single-deletion";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { pickDefined } from "@/api/lib/pick-defined";
@@ -195,39 +196,32 @@ export const updateVariantHandler = async function* ({
     );
   }
 
-  const existing = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.clauseVariants.findFirst({
-        where: {
-          id: { eq: variantId },
-          clauseId: { eq: clauseId },
-          organizationId: { eq: organizationId },
-        },
-        columns: { id: true, label: true, body: true, sortOrder: true },
-      }),
-    ),
-  );
-
-  if (!existing) {
-    return Result.err(
-      new HandlerError({ status: 404, message: "Variant not found" }),
-    );
-  }
-
-  const updates = {
-    ...pickDefined(body, ["label", "body", "sortOrder"]),
-    updatedAt: new Date(),
-  };
-
   const updated = yield* Result.await(
     safeDb(async (tx) => {
+      const locked = await lockClauseVariantForEdit({
+        tx,
+        organizationId,
+        clauseId,
+        variantId,
+      });
+      const [existing] = locked.rows;
+      if (!existing) {
+        return null;
+      }
+
+      const updates = {
+        ...pickDefined(body, ["label", "body", "sortOrder"]),
+        updatedAt: new Date(),
+      };
       const [row] = await tx
         .update(clauseVariants)
         .set(updates)
         .where(
-          and(
-            eq(clauseVariants.id, variantId),
-            eq(clauseVariants.clauseId, clauseId),
+          locked.where(
+            and(
+              eq(clauseVariants.organizationId, organizationId),
+              eq(clauseVariants.clauseId, clauseId),
+            ),
           ),
         )
         .returning({
@@ -237,6 +231,9 @@ export const updateVariantHandler = async function* ({
           updatedAt: clauseVariants.updatedAt,
         });
 
+      if (!row) {
+        return panic("Locked clause variant was not updated");
+      }
       const changes: FieldDiffs = {};
       addFieldDiff(changes, "label", existing.label, updates.label);
       addFieldDiff(changes, "body", existing.body, updates.body);
@@ -254,7 +251,9 @@ export const updateVariantHandler = async function* ({
   );
 
   if (!updated) {
-    panic("Failed to update clause variant");
+    return Result.err(
+      new HandlerError({ status: 404, message: "Variant not found" }),
+    );
   }
 
   return Result.ok(updated);

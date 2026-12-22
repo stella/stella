@@ -2192,18 +2192,21 @@ export const caseLawDecisionFallbackIdentities = p.pgTable(
 );
 
 /**
- * Which kind of pair an alias joins: the same ruling from two publishers, or
- * a collection's post folded into the decision that holds it as a part. Each
- * kind is applied and reversed only as itself.
+ * Which kind of pair an alias joins: the same ruling from two publishers, a
+ * collection's post folded into the decision that holds it as a part, or one
+ * ruling a single source publishes as two documents. Each kind is applied and
+ * reversed only as itself.
  */
 export const CASE_LAW_DECISION_ALIAS_PAIR_KIND = {
   republished: "republished",
   collectionPart: "collection-part",
+  sourceTwin: "source-twin",
 } as const;
 
 export const CASE_LAW_DECISION_ALIAS_PAIR_KINDS = [
   CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished,
   CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart,
+  CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin,
 ] as const satisfies readonly (typeof CASE_LAW_DECISION_ALIAS_PAIR_KIND)[keyof typeof CASE_LAW_DECISION_ALIAS_PAIR_KIND][];
 
 export type CaseLawDecisionAliasPairKind =
@@ -6485,4 +6488,30 @@ export const caseLawIsirAttachmentRawScans = p.pgTable(
     revision: p.bigint("revision", { mode: "bigint" }).default(0n).notNull(),
   },
   () => caseLawIngestionOnlyPolicies(),
+);
+
+/** Publisher headnotes linked by the court to a judgment, never part of its text. */
+export const caseLawDecisionMassime = p.pgTable(
+  "case_law_decision_massime",
+  {
+    decisionId: safeUuid<"caseLawDecision">("decision_id").notNull(),
+    /** The publisher's massima number within the parent decision. */
+    massimaId: p.text("massima_id").notNull(),
+    /** Complete structured massima, including field presence and citations. */
+    payload: jsonb().$type<Record<string, unknown>>().notNull(),
+  },
+  (t) => [
+    p.primaryKey({
+      columns: [t.decisionId, t.massimaId],
+      name: "case_law_decision_massime_pk",
+    }),
+    p
+      .foreignKey({
+        name: "case_law_decision_massime_decision_fk",
+        columns: [t.decisionId],
+        foreignColumns: [caseLawDecisions.id],
+      })
+      .onDelete("cascade"),
+    ...caseLawIngestionOnlyPolicies(),
+  ],
 );

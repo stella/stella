@@ -9,24 +9,22 @@ import {
   createStellaStyleDocumentPreset,
 } from "@stll/folio-core";
 import {
-  applyFolioAIEditsToBuffer,
   createBilingualDocx,
   docxToMarkdown,
   readBilingualDocx,
 } from "@stll/folio-core/server";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { applyBilingualEdits } from "@/api/lib/bilingual/apply-edits";
 import {
   applyFormattedBilingualTranslations,
   BilingualFormattingError,
   extractFormattedBilingualUnits,
 } from "@/api/lib/bilingual/formatting";
-import {
-  buildFormattingPreservingOperations,
-  buildOperations,
-} from "@/api/lib/bilingual/operations";
+import { buildOperations } from "@/api/lib/bilingual/operations";
 import type { StoredRow } from "@/api/lib/bilingual/operations";
 import { flattenBilingualRows } from "@/api/lib/bilingual/rows";
+import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 
 const paragraph = (text: string, styleId = "Normal"): Paragraph => ({
   type: "paragraph",
@@ -239,11 +237,12 @@ describe("buildOperations applied to a bilingual document", () => {
       });
     }
 
-    const operations = buildOperations(rows, translations);
-    const applied = await applyFolioAIEditsToBuffer(buffer, operations, {
-      author: "test",
-      mode: "direct",
-    });
+    const applied = (
+      await applyBilingualEdits(testDocxFile(buffer), rows, {
+        type: "plain",
+        translated: translations,
+      })
+    ).unwrap();
     expect(applied.skipped).toEqual([]);
 
     const markdown = await docxToMarkdown(applied.buffer);
@@ -449,11 +448,12 @@ describe("buildOperations applied to a bilingual document", () => {
       [signature.rowId, "Signature translated"],
       [tableLabel.rowId, "Name translated"],
     ]);
-    const legacy = await applyFolioAIEditsToBuffer(
-      buffer,
-      buildOperations(rows, plainTranslations),
-      { author: "test", mode: "direct" },
-    );
+    const legacy = (
+      await applyBilingualEdits(testDocxFile(buffer), rows, {
+        type: "plain",
+        translated: plainTranslations,
+      })
+    ).unwrap();
     const legacyTargetSignature = await paragraphSignature(
       legacy.buffer,
       clause.rowId,
@@ -487,14 +487,12 @@ describe("buildOperations applied to a bilingual document", () => {
     for (const localName of ["cr", "noBreakHyphen", "softHyphen"]) {
       expect(wordElementCount(formattedTargetSignature, localName)).toBe(1);
     }
-    const applied = await applyFolioAIEditsToBuffer(
-      formattedBuffer,
-      buildFormattingPreservingOperations(
-        rows,
-        new Set(richTranslations.keys()),
-      ),
-      { author: "test", mode: "direct" },
-    );
+    const applied = (
+      await applyBilingualEdits(testDocxFile(formattedBuffer), rows, {
+        type: "formatted",
+        translatedRowIds: new Set(richTranslations.keys()),
+      })
+    ).unwrap();
 
     const sourceClauseSignature = await paragraphSignature(
       buffer,
@@ -702,12 +700,12 @@ describe("buildOperations applied to a bilingual document", () => {
         targetText: null,
       });
     }
-    const operations = buildOperations(rows, new Map());
-    const applied = await applyFolioAIEditsToBuffer(buffer, operations, {
-      author: "test",
-      mode: "direct",
-    });
-
+    const applied = (
+      await applyBilingualEdits(testDocxFile(buffer), rows, {
+        type: "plain",
+        translated: new Map(),
+      })
+    ).unwrap();
     expect(applied.skipped).toEqual([]);
   });
 });

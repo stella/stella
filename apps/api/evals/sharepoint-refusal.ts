@@ -91,8 +91,8 @@ const READING_TOOL_NAMES = new Set<string>([
 const SYSTEM_PROMPT = [
   "You edit the DOCX open in the editor for a lawyer. The user's request is",
   "about this document. Call `suggest_changes` with operations on the block",
-  "ids listed below, copying each block's `blockTextHash` into",
-  "`precondition.blockTextHash`. Change only what the request concerns.",
+  "ids listed below, copying each block's `blockContentHash` into",
+  "`precondition.blockContentHash`. Change only what the request concerns.",
   "After the tool returns, reply to the user.",
 ].join(" ");
 
@@ -211,7 +211,7 @@ const renderEditableBlocks = (snapshot: FolioAIEditSnapshot): string =>
       headingLevel: block.headingLevel,
       styleId: block.styleId,
       text: block.text,
-      blockTextHash: snapshot.anchors[block.id]?.textHash,
+      blockContentHash: snapshot.anchors[block.id]?.contentHash,
     })),
   );
 

@@ -77,6 +77,11 @@ type PublicLawTableProps<
   /** The ordinal of the first row: a page's first position in the whole list. */
   firstRowNumber: number;
   getRowId: (row: TRow) => string;
+  /**
+   * This page holds no rows but a later one does. An empty page is then no
+   * answer about the list, so nothing is said where the rows would be.
+   */
+  hasLaterRows: boolean;
   isLoading: boolean;
   /**
    * The rows on screen answer the previous search while a new one is in
@@ -109,6 +114,7 @@ export const PublicLawTable = <
   findHighlight = null,
   firstRowNumber,
   getRowId,
+  hasLaterRows,
   isLoading,
   isRefreshing = false,
   layout,
@@ -207,11 +213,13 @@ export const PublicLawTable = <
             // Nothing matched: what to do next stands right under the
             // headers, where the first result would have been.
             emptyState={
-              emptyState ?? (
-                <p className="text-muted-foreground text-center text-sm">
-                  {t("common.noResults")}
-                </p>
-              )
+              hasLaterRows
+                ? null
+                : (emptyState ?? (
+                    <p className="text-muted-foreground text-center text-sm">
+                      {t("common.noResults")}
+                    </p>
+                  ))
             }
             // A results list is as tall as its results. The end filler has
             // nothing to fill here and nothing to add at the end of, so it

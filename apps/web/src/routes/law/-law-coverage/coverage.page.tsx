@@ -6,6 +6,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import { maxOf } from "@stll/collections";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
@@ -356,6 +357,7 @@ const COLOR_BY_JURISDICTION = {
   EU: "var(--chart-3)",
   GBR: "var(--chart-4)",
   HUN: "var(--chart-5)",
+  ITA: "var(--chart-3)",
   POL: "var(--chart-6)",
   SVK: "var(--chart-7)",
   USA: "var(--chart-8)",
@@ -398,7 +400,7 @@ const CoverageLegendValues = ({
   const count = (country: CaseLawCoverageCountry) =>
     country.availability === "searchable" ? country.searchable : 0;
   const ordered = countries.toSorted((a, b) => count(b) - count(a));
-  const maximum = Math.max(1, ...ordered.map(count));
+  const maximum = maxOf([1, ...ordered.map(count)]);
   return (
     <CoverageLegend>
       {ordered.map((country) => (

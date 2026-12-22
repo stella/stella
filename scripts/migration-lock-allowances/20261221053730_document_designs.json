@@ -1,0 +1,6 @@
+{
+  "add-column": "The empty JSONB array is a constant default. PostgreSQL adds saved_designs to organization_settings without rewriting existing rows. The ACCESS EXCLUSIVE acquisition is bounded by the 1s lock timeout and the statement by 5s.",
+  "create-table-references": "The foreign key from the new empty organization_letterheads table takes a SHARE ROW EXCLUSIVE lock on organization with no existing child rows to validate. Lock acquisition is bounded by 1s and the statement by 5s.",
+  "row-level-security": "Only the new organization_letterheads table is locked to enable and force row security, before it is visible to other transactions.",
+  "create-policy": "All four tenant policies are created on the empty organization_letterheads table in the transaction that creates it, before application reads or writes are possible."
+}

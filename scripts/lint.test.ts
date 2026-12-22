@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
-import { isRuntimeCrashOutcome, runWithCrashRetry } from "./lint";
+import {
+  isRuntimeCrashOutcome,
+  runWithCrashRetry,
+  scopedLintReport,
+} from "./lint";
 import {
   formatLintCommand,
   lintCommand,
@@ -24,35 +28,35 @@ const commandFor = (argv: readonly string[]): string => {
 // replace it. The entry script must start exactly the old command.
 const EQUIVALENT_COMMANDS: readonly [string, readonly string[]][] = [
   [
-    "bun --bun oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error --type-aware --type-check packages/errors",
+    "bun lint --no-script --flavor=oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error --type-aware --type-check packages/errors",
     ["packages/errors"],
   ],
   [
-    "bun --bun oxlint -c oxlint.config.ts --type-aware --fix packages/errors",
+    "bun lint --no-script --flavor=oxlint -c oxlint.config.ts --type-aware --fix packages/errors",
     ["--fix", "packages/errors"],
   ],
   [
-    "bun --bun oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error --type-aware --type-check apps/landing/astro.config.mjs apps/landing/src",
+    "bun lint --no-script --flavor=oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error --type-aware --type-check apps/landing/astro.config.mjs apps/landing/src",
     ["apps/landing/astro.config.mjs", "apps/landing/src"],
   ],
   [
-    "bun --bun oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error --type-aware --type-check --ignore-pattern 'apps/api/src/lib/**' apps/api",
+    "bun lint --no-script --flavor=oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error --type-aware --type-check --ignore-pattern 'apps/api/src/lib/**' apps/api",
     ["--ignore-pattern", "apps/api/src/lib/**", "apps/api"],
   ],
   [
-    "bun --bun oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error --type-aware --debug timings --format=default apps/web",
+    "bun lint --no-script --flavor=oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error --type-aware --debug timings --format=default apps/web",
     ["--no-type-check", "--debug", "timings", "--format=default", "apps/web"],
   ],
   [
-    "bun --bun oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error .claude/mcp/doc-sources.ts",
+    "bun lint --no-script --flavor=oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error .claude/mcp/doc-sources.ts",
     ["--no-type-aware", ".claude/mcp/doc-sources.ts"],
   ],
   [
-    "bun --bun oxlint -c oxlint.design.config.ts packages/ui/src/button.tsx",
+    "bun lint --no-script --flavor=oxlint -c lint/design/oxlint.config.ts packages/ui/src/button.tsx",
     ["--config=design", "packages/ui/src/button.tsx"],
   ],
   [
-    "bun --bun oxlint -c oxlint.result-boundary.config.ts --deny-warnings apps/api/src/lib/a.ts",
+    "bun lint --no-script --flavor=oxlint -c lint/result-boundary/oxlint.config.ts --deny-warnings apps/api/src/lib/a.ts",
     ["--config=result-boundary", "--deny-warnings", "apps/api/src/lib/a.ts"],
   ],
 ];
@@ -66,10 +70,10 @@ describe("lint entry script", () => {
     // `bun run lint --fix` in a workspace appends `--fix` after the paths;
     // it reaches the linter on top of the full check, not as the fix pass.
     expect(commandFor(["packages/errors", "--fix"])).toBe(
-      "bun --bun oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error --type-aware --type-check packages/errors --fix",
+      "bun lint --no-script --flavor=oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error --type-aware --type-check packages/errors --fix",
     );
     expect(commandFor(["--", "--fix"])).toBe(
-      "bun --bun oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error --type-aware --type-check --fix",
+      "bun lint --no-script --flavor=oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error --type-aware --type-check --fix",
     );
   });
 
@@ -89,18 +93,16 @@ describe("lint entry script", () => {
     });
   });
 
-  test("builds the in-process command for the Tailwind pass", () => {
+  test("builds the native command for the Tailwind pass", () => {
     expect(
-      lintCommand({ config: "tailwind", inProcess: { root: ROOT } }, [
-        "--format",
-        "json",
-        "apps/web",
-      ]),
+      lintCommand({ config: "tailwind" }, ["--format", "json", "apps/web"]),
     ).toEqual([
-      process.execPath,
-      path.join(ROOT, "node_modules/oxlint/bin/oxlint"),
+      "bun",
+      "lint",
+      "--no-script",
+      "--flavor=oxlint",
       "-c",
-      "oxlint.tailwind.config.ts",
+      "lint/tailwind/oxlint.config.ts",
       "--format",
       "json",
       "apps/web",
@@ -112,8 +114,9 @@ describe("lint entry script", () => {
       lintCommand({ mode: "fix", typeAware: false }, ["--threads=2", "a.ts"]),
     ).toEqual([
       "bun",
-      "--bun",
-      "oxlint",
+      "lint",
+      "--no-script",
+      "--flavor=oxlint",
       "-c",
       "oxlint.config.ts",
       "--fix",
@@ -129,7 +132,7 @@ describe("lint entry script", () => {
     );
     expect(result.exitCode).toBe(0);
     expect(result.stdout.toString()).toBe(
-      "bun --bun oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error --type-aware --type-check packages/errors\n",
+      "bun lint --no-script --flavor=oxlint -c oxlint.config.ts --report-unused-disable-directives-severity=error --type-aware --type-check packages/errors\n",
     );
   });
 
@@ -180,4 +183,58 @@ describe("lint entry script", () => {
     expect(failed).toEqual({ exitCode: 1, signalCode: null });
     expect(lintErrorAttempts).toBe(1);
   });
+});
+
+test("only newly introduced native diagnostics on unchanged lines can be deferred", () => {
+  const filename = "scripts/example.ts";
+  const finding = {
+    code: "bun(no-array-just-to-count)",
+    message: "count separators",
+    severity: "error",
+    filename,
+    labels: [{ span: { line: 8, column: 2 } }],
+  };
+  const report = { diagnostics: [finding] };
+  expect(scopedLintReport(report, () => false)).toEqual({
+    messages: [],
+    deferred: new Map([[finding.code, 1]]),
+  });
+  expect(
+    scopedLintReport(report, (file, line) => file === filename && line === 8)
+      ?.messages,
+  ).toHaveLength(1);
+  const directive = {
+    message: "Unused oxlint-disable directive (no problems were reported).",
+    filename,
+    severity: "error",
+    labels: [{ span: { line: 12, column: 3 } }],
+  };
+  expect(
+    scopedLintReport({ diagnostics: [finding, directive] }, () => false),
+  ).toEqual({
+    messages: [`${filename}:12:3 error: ${directive.message}`],
+    deferred: new Map([[finding.code, 1]]),
+  });
+  for (const other of [
+    { code: "bun:test(valid-title)" },
+    { code: "typescript(no-floating-promises)" },
+    { code: "custom(no-array-just-to-count)" },
+    { labels: [] },
+    { severity: "warning" },
+  ]) {
+    expect(
+      scopedLintReport(
+        { diagnostics: [finding, { ...finding, ...other }] },
+        () => false,
+      )?.messages,
+    ).toHaveLength(1);
+  }
+  for (const malformed of [
+    null,
+    {},
+    { diagnostics: [] },
+    { diagnostics: [finding, {}] },
+  ]) {
+    expect(scopedLintReport(malformed, () => false)).toBeUndefined();
+  }
 });

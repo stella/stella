@@ -760,10 +760,16 @@ const manyRequiredTermsWarnings = ({
     return [];
   }
   const tokens = tokenizeCorpusFreeText(page.queryUsed);
-  const wordCount = tokens.reduce(
-    (count, { value }) => count + value.split(" ").length,
-    0,
-  );
+  let wordCount = tokens.length;
+  for (const { value } of tokens) {
+    for (
+      let space = value.indexOf(" ");
+      space !== -1;
+      space = value.indexOf(" ", space + 1)
+    ) {
+      wordCount += 1;
+    }
+  }
   return wordCount < MANY_REQUIRED_TERMS_THRESHOLD
     ? []
     : [
@@ -1203,7 +1209,7 @@ type ListSearchCaseLawProvisionOptions = {
 };
 
 /**
- * A provision with no queries: the complete list of decisions citing it, one
+ * A provision with no queries: decisions with a recorded link to it, one
  * page at a time, in the same result shape a search returns. The cursor is
  * the list's own, passed through unchanged.
  */

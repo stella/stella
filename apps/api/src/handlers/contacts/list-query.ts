@@ -4,6 +4,7 @@ import { and, count, eq, gt, ilike, or } from "drizzle-orm";
 import type { ContactType } from "@stll/api-contract";
 import { sha256Base64Url } from "@stll/sha256/bun";
 
+import { allOf } from "@/api/db/predicates";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { contacts, workspaces } from "@/api/db/schema";
@@ -251,7 +252,7 @@ export const listContactsPage = async ({
     }
 
     const rows = await selectContactListRows({ tx, organizationId })
-      .where(and(...conditions))
+      .where(allOf(conditions))
       .groupBy(contacts.id)
       .orderBy(contacts.displayName, contacts.id)
       .limit(limit + 1);

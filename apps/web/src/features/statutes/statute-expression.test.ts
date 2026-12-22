@@ -5,9 +5,11 @@ import {
   LEGISLATION_EXPRESSION_KINDS,
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
+import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 
 import {
   ineligibleExpressionLabelKey,
+  isVersionInForce,
   readExpressionEligibility,
 } from "@/features/statutes/statute-expression";
 import messages from "@/i18n/langs/en.json";
@@ -53,6 +55,25 @@ describe("the label a version that cannot apply carries", () => {
         windowDisposition: "effective",
       }),
     ).toBe("statutes.expression.promulgated");
+  });
+});
+
+describe("the version a list marks as in force", () => {
+  test("is the default, with a current status, that can apply", () => {
+    for (const expression of EVERY_EXPRESSION) {
+      for (const status of LEGISLATION_DOCUMENT_STATUSES) {
+        for (const isDefault of [true, false]) {
+          const version = { ...expression, isDefault, status };
+          expect({ version, marked: isVersionInForce(version) }).toEqual({
+            version,
+            marked:
+              isDefault &&
+              status === "current" &&
+              isEligibleLegislationExpression(expression),
+          });
+        }
+      }
+    }
   });
 });
 

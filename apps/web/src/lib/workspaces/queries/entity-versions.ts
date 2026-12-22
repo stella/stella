@@ -108,36 +108,46 @@ export const entityVersionsOptions = ({
   entityId,
   filePropertyId,
 }: EntityVersionsKey) =>
-  ({
-    queryKey: entityVersionsKeys.all({ workspaceId, entityId, filePropertyId }),
-    retry: shouldRetryAPIRequest,
-    queryFn: async ({
-      signal,
-    }: {
-      signal: AbortSignal;
-    }): Promise<EntityVersionsData> => {
-      const response = await api
-        .entities({ workspaceId })
-        .entity({ entityId })
-        .versions.get({
-          ...(filePropertyId === undefined
-            ? {}
-            : {
-                query: {
-                  filePropertyId: toSafeId<"property">(filePropertyId),
-                },
-              }),
-          fetch: { signal },
-        });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: entityVersionsKeys.all({
+        workspaceId,
+        entityId,
+        filePropertyId,
+      }),
+      retry: shouldRetryAPIRequest,
+      queryFn: async ({ signal }): Promise<EntityVersionsData> => {
+        const response = await api
+          .entities({ workspaceId })
+          .entity({ entityId })
+          .versions.get({
+            ...(filePropertyId === undefined
+              ? {}
+              : {
+                  query: {
+                    filePropertyId: toSafeId<"property">(filePropertyId),
+                  },
+                }),
+            fetch: { signal },
+          });
 
-      const data = unwrapApiResponse(response);
-      return {
-        versions: data.versions,
-        olderCursor: data.olderCursor,
-        currentVersionId: data.currentVersionId,
-      };
+        const data = unwrapApiResponse(response);
+        return {
+          versions: data.versions,
+          olderCursor: data.olderCursor,
+          currentVersionId: data.currentVersionId,
+        };
+      },
+    }),
+    {
+      resources: [
+        RESOURCE_TYPE.ENTITY,
+        RESOURCE_TYPE.ENTITY_VERSION,
+        RESOURCE_TYPE.FIELD,
+      ],
+      scope: { type: "workspace", workspaceId },
     },
-  }) as const;
+  );
 
 export const fetchOlderVersions = async ({
   workspaceId,

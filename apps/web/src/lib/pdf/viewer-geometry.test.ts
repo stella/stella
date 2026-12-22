@@ -1,8 +1,8 @@
-import { PDF, PdfArray, PdfDict, PdfNumber, PdfStream } from "@libpdf/core";
 import { beforeAll, expect, test } from "bun:test";
 
 import init, { PdfDocument } from "@stll/pdf-engine";
 import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
+import { PdfFixture, pdfObjects } from "@stll/pdf-engine/test-fixture";
 
 import { rotationOf, viewportFor } from "./viewer-geometry";
 
@@ -11,12 +11,12 @@ beforeAll(async () => {
 });
 test.each([0, 90, 180, 270] as const)(
   "maps search and manual masks through a %i degree page",
-  async (angle) => {
-    const source = PDF.create();
+  (angle) => {
+    const source = new PdfFixture();
     const page = source.addPage({ width: 400, height: 160 });
     page.setRotation(angle);
     page.drawText("Delivery", { x: 45, y: 90, size: 24 });
-    using doc = new PdfDocument(await source.save());
+    using doc = new PdfDocument(source.bytes());
     const geo = {
       matrix: doc.transform(0),
       width: doc.width(0),
@@ -61,26 +61,20 @@ test.each([0, 90, 180, 270] as const)(
     }
   },
 );
-test("rejects outlined content when checking a text page for masking", async () => {
-  const source = PDF.create();
+test("rejects outlined content when checking a text page for masking", () => {
+  const source = new PdfFixture();
   const page = source.addPage({ width: 400, height: 160 });
   page.drawText("Delivery", { x: 45, y: 90, size: 24 });
   page.drawRectangle({ x: 10, y: 15, width: 20, height: 30 });
-  using doc = new PdfDocument(await source.save());
+  using doc = new PdfDocument(source.bytes());
   expect(doc.canMask(0)).toBe(false);
 });
 
-test("mask coordinates stay aligned when the export width rounds up", async () => {
-  const source = PDF.create();
+test("mask coordinates stay aligned when the export width rounds up", () => {
+  const source = new PdfFixture();
   const page = source.addPage({ width: 100.01, height: 1000 });
-  const mark = source.context.registry.register(
-    new PdfStream(
-      new PdfDict(),
-      new TextEncoder().encode("0 g 10 10 2 2 re f"),
-    ),
-  );
-  page.dict.set("Contents", mark);
-  using doc = new PdfDocument(await source.save());
+  page.drawRectangle({ x: 10, y: 10, width: 2, height: 2 });
+  using doc = new PdfDocument(source.bytes());
   const pixels = doc.paint(0, 201, 2000, false, 2);
   // A two-point mark ten points above the bottom occupies rows 1976–1979.
   const redAt = (y: number) => pixels[(y * 201 + 21) * 4];
@@ -89,21 +83,16 @@ test("mask coordinates stay aligned when the export width rounds up", async () =
 });
 test.each([true, false])(
   "masking requires every content stream to resolve (complete %p)",
-  async (complete) => {
-    const source = PDF.create();
-    const page = source.addPage();
-    const stream = (text: string) =>
-      source.context.registry.register(
-        new PdfStream(new PdfDict(), new TextEncoder().encode(text)),
-      );
-    page.dict.set(
-      "Contents",
-      new PdfArray([
-        stream("q BT"),
-        complete ? stream("ET Q") : PdfNumber.of(0),
+  (complete) => {
+    using doc = new PdfDocument(
+      pdfObjects([
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources <<>> /Contents [4 0 R ${complete ? "5 0 R" : "0"}] >>`,
+        "<< /Length 4 >>\nstream\nq BT\nendstream",
+        "<< /Length 4 >>\nstream\nET Q\nendstream",
       ]),
     );
-    using doc = new PdfDocument(await source.save());
     expect(doc.canMask(0)).toBe(complete);
   },
 );

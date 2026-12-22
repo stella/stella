@@ -68,7 +68,7 @@ type VerifyMcpAccessTokenOptions = {
 export const verifyMcpAccessToken = async (
   bearerToken: string,
   { mode, verifyToken, admissionOptions }: VerifyMcpAccessTokenOptions,
-) =>
+): ReturnType<typeof verifyOAuthToken> =>
   await verifyOAuthToken(bearerToken, {
     ...getMcpAccessTokenVerificationOptions(mode),
     authServer: getAuth,

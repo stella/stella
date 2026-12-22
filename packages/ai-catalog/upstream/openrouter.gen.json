@@ -529,6 +529,12 @@
       }
     },
     {
+      "id": "meta/muse-glimmer-1.5",
+      "reasoning": {
+        "default_effort": "medium"
+      }
+    },
+    {
       "id": "meta/muse-glimmer-30b",
       "reasoning": {
         "default_effort": "medium"
@@ -1195,6 +1201,12 @@
       }
     },
     {
+      "id": "qwen/qwen4-35b-a3b:batch",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
       "id": "qwen/qwen4-35b-a3b:tee",
       "reasoning": {
         "default_effort": "high"
@@ -1280,6 +1292,12 @@
     },
     {
       "id": "thinkingmachines/inkling-2-small",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
+      "id": "thinkingmachines/inkling-2-small:tee",
       "reasoning": {
         "default_effort": "high"
       }

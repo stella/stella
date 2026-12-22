@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import baseline from "../scripts/aggregate-lock-baseline.json" with { type: "json" };
 import {
@@ -14,7 +14,7 @@ import { parseLintSource } from "./lint-source.ts";
 import { repoRelativeFilename } from "./utils.ts";
 
 const RULE_NAME = "confine-aggregate-lock";
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -98,4 +98,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

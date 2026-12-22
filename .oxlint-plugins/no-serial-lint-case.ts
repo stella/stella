@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   isAstNode,
@@ -29,7 +29,7 @@ const runsOncePerIteration = (node: unknown): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-serial-lint-case" },
   rules: {
     "no-serial-lint-case": {
@@ -60,4 +60,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

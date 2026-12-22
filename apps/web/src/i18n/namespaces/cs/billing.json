@@ -289,6 +289,7 @@
         "refundDue": "K vrácení",
         "summary": "Zaplaceno {paid}, zbývá zaplatit {outstanding}",
         "title": "Platby",
+        "unconfirmed": "Platba už může být zaevidovaná. Než ji zadáte znovu, zkontrolujte platby u této faktury.",
         "void": "Stornovat platbu",
         "voided": "Stornováno"
       },

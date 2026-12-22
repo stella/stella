@@ -4,7 +4,7 @@
  * table, and attachments with both their legacy attributes and their MAPI
  * properties. Every name, address and document is invented.
  */
-import { PDF, StandardFonts } from "@libpdf/core";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import {
   COMPRESSED_RTF_PREBUFFER,
@@ -364,15 +364,15 @@ export const tnefStream = (fixture: TnefFixture): Uint8Array => {
   ]);
 };
 
-const pdfBytes = async (text: string) => {
-  const pdf = PDF.create();
+const pdfBytes = (text: string) => {
+  const pdf = new PdfFixture();
   pdf.addPage({ width: 300, height: 200 }).drawText(text, {
     x: 20,
     y: 60,
     size: 14,
-    font: StandardFonts.Helvetica,
+    font: "Helvetica",
   });
-  return await pdf.save();
+  return pdf.bytes();
 };
 
 const EXHIBITS = new TextEncoder().encode(
@@ -384,8 +384,8 @@ const EXHIBITS = new TextEncoder().encode(
  * HTML body in compressed RTF, a plain text body, a PDF draft and a list of
  * exhibits.
  */
-export const wendlerMessage = async () => {
-  const DRAFT = await pdfBytes("Klageerwiderung 3 O 214/26");
+export const wendlerMessage = () => {
+  const DRAFT = pdfBytes("Klageerwiderung 3 O 214/26");
   const message = {
     subject: "Klageerwiderung Az. 3 O 214/26, Entwurf zur Abstimmung",
     from: {

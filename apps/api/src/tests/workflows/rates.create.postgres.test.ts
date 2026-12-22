@@ -12,7 +12,7 @@ testPostgresWriteWorkflow(
       async ({ context, seedTableCreation }) => {
         const input = (role: "intern" | "owner") =>
           createTestHandlerContext<Parameters<typeof create.handler>[0]>({
-            ...context("POST", role),
+            ...context("PUT", role),
             body: {
               name: "New default",
               currency: "USD",
@@ -23,7 +23,8 @@ testPostgresWriteWorkflow(
         await verify({
           ...creation,
           refused: input("intern"),
-          retry: input("owner"),
+          retry: () => input("owner"),
+          replay: "stored-response",
         });
       },
       "rates",

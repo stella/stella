@@ -1,6 +1,7 @@
 {
   "api": {
     "keys": [
+      "access-observation:*",
       "action-admission:*",
       "api-ratelimit:*",
       "auth-ratelimit:*",

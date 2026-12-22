@@ -56,6 +56,7 @@ import {
   CHAT_TURN_INTENT,
   type ChatRunMode,
 } from "@stll/api-contract/chat-turn-request";
+import { pushEach } from "@stll/collections";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { StoredFileRef } from "@/api/handlers/chat/attachment-validation";
@@ -2896,8 +2897,9 @@ export const parseMessage = ({
       const remainingMentionCapacity =
         CHAT_RICH_PART_LIMITS.mentionsMax - mentions.length;
       if (remainingMentionCapacity > 0) {
-        mentions.push(
-          ...normalizedText.mentions.slice(0, remainingMentionCapacity),
+        pushEach(
+          mentions,
+          normalizedText.mentions.slice(0, remainingMentionCapacity),
         );
       }
       normalizedParts.push({

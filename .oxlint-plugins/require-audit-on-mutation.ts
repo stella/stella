@@ -62,10 +62,10 @@
 //   - A justified directive immediately above a mutation expression marks
 //     that one call, including in an expression-bodied arrow.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
 import type {
   Context,
   ESTree,
+  Plugin,
   Ranged,
   RuleOptionsSchema,
   Variable,
@@ -830,7 +830,7 @@ export const createAuditOnMutationPlugin = (
     "schemaExport" | "sqlName" | "moduleId"
   >[],
 ) =>
-  eslintCompatPlugin({
+  ({
     meta: { name: "require-audit-on-mutation" },
     rules: {
       "require-audit-on-mutation": {
@@ -892,7 +892,9 @@ export const createAuditOnMutationPlugin = (
             }
             if (isBudgeted()) {
               const owned = unauditedByOwner.get(scope.owner) ?? [];
-              owned.push(...scope.mutationNodes);
+              for (const item of scope.mutationNodes) {
+                owned.push(item);
+              }
               unauditedByOwner.set(scope.owner, owned);
               return;
             }
@@ -1030,7 +1032,7 @@ export const createAuditOnMutationPlugin = (
         },
       },
     },
-  });
+  }) satisfies Plugin;
 
 export default createAuditOnMutationPlugin(
   () => PUBLIC_CORPUS_BOOKKEEPING_TABLES,

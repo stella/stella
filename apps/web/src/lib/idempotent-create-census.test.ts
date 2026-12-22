@@ -915,7 +915,7 @@ const createMutationViolations = ({
     }
     const method =
       node.type === "MemberExpression" ? memberName(node) : node.property.name;
-    if (method !== "put" && method !== "post") {
+    if (method !== "put" && method !== "post" && method !== "patch") {
       return;
     }
     for (const ancestor of selfAndAncestors(node, parents)) {

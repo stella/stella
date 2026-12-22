@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
+
 import {
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
@@ -53,18 +55,18 @@ const today = daysFromToday(0);
 type Seed = {
   id: SafeId<"legislationDocument">;
   eli: string;
-  stored: string;
+  stored: LegislationDocumentStatus;
   validFrom: string | null;
   validTo: string | null;
   /** The status every read must show today. */
-  expected: string;
+  expected: LegislationDocumentStatus;
 };
 
 const seed = (
   eli: string,
-  stored: string,
+  stored: LegislationDocumentStatus,
   [validFrom, validTo]: [string | null, string | null],
-  expected: string,
+  expected: LegislationDocumentStatus,
 ): Seed => ({
   id: createSafeId<"legislationDocument">(),
   eli,
@@ -317,6 +319,27 @@ describe("a version's status is read from its window on today's date", () => {
     expect(statuses.get(successor.id)).toBe("current");
     expect(statuses.get(repealed.id)).toBe("repealed");
   });
+
+  test.each([
+    { act: repealed, asOf: undefined },
+    { act: repealed, asOf: "2010-06-01" },
+    { act: draft, asOf: "2000-06-01" },
+  ])(
+    "an open window does not list a $act.stored act as in force (asOf $asOf)",
+    async ({ act, asOf }) => {
+      const page = await listStatutesHandler(
+        { country: "CZE", ...(asOf === undefined ? {} : { asOf }) },
+        legislationDb,
+      );
+      if (!("items" in page)) {
+        panic("statute list was refused");
+      }
+      expect(page.items.find(({ id }) => id === act.id)).toMatchObject({
+        status: act.expected,
+        validity: "unknown",
+      });
+    },
+  );
 
   describe.each(["pg-fts", "corpus-index"] as const)(
     "search over %s",

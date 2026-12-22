@@ -3,8 +3,7 @@
 // and scope bindings, not a TypeScript checker: aliases, literal members,
 // record annotations, reducer seeds and class fields are resolved locally.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -674,7 +673,7 @@ const isOpenModuleTable = (context: ScopeContext, value: unknown): boolean => {
   return moduleLevel && isOpenRecordType(context, shapeOf(context, { value }));
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-computed-key-record-assignment" },
   rules: {
     "no-computed-key-record-assignment": {
@@ -777,4 +776,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

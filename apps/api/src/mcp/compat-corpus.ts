@@ -954,7 +954,11 @@ export const readCompatStatute = async ({
 
   return {
     type: "read",
-    subject: { kind: "statute", wordingCheck: document.wordingCheck },
+    subject: {
+      kind: "statute",
+      documentStatus: document.status,
+      wordingCheck: document.wordingCheck,
+    },
     text: answer.text,
     title: document.title,
     url,

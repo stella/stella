@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "No se pudieron cargar los borradores guardados.",
     "redlinePreview": "Cambios controlados",
     "removeLabel": "Eliminar etiqueta",
+    "restoredFromVersion": "Restaurada a partir de la versión {version}",
     "saveComparison": "Guardar comparación",
     "savingComparison": "Guardando comparación…",
     "selectVersion": "Seleccione una versión",
@@ -1532,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Incluir resúmenes de IA",
         "completed": "Informe listo",
-        "customize": "Personalizar",
         "customized": "Copiado en tus plantillas",
         "deliveryLabel": "Entrega",
         "description": "Genera un documento de informe a partir de esta vista usando una plantilla de informe.",

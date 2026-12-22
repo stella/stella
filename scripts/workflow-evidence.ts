@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { existsSync, readFileSync } from "node:fs";
+import nodePath from "node:path";
 
 import apiPackage from "../apps/api/package.json" with { type: "json" };
 import {
@@ -7,6 +8,11 @@ import {
   isWellFormedCapabilityId,
 } from "../apps/api/scripts/lib/capability-catalog";
 import { CORE_WORKFLOW } from "../apps/web/e2e/core/workflows";
+import {
+  missingMutationOutcomes,
+  parseMutationMatrix,
+  readMutationMatrix,
+} from "../packages/scripts/src/chat-matrix-scenarios";
 import {
   gitIn,
   listCommitBlobs,
@@ -22,6 +28,7 @@ import {
 import { treeBaseRevision } from "../packages/scripts/src/tree-base-revision";
 import { buildImportGraph } from "./api-test-impact";
 import { guardEnforcesFile } from "./guard-rollouts";
+import { relocateLedgerEntries } from "./ledger-membership";
 
 const catalog = "docs/capability-coverage.md";
 const folder = "apps/api/src/tests/workflows";
@@ -120,6 +127,8 @@ const helperConsumers = (
   return consumers;
 };
 
+const isUpdate = (id: string) => id.endsWith(".update");
+
 // Enroll legacy writes when their handler or access classification changes.
 export const workflowScope = (
   base: string,
@@ -138,13 +147,19 @@ export const workflowScope = (
   );
   const consumers = helperConsumers(current, paths);
   const required = new Set<string>();
+  const requirePostgres = new Set<string>();
   for (const [id, access] of current) {
-    if (touched.has(id) || prior.get(id) !== access) {
-      required.add(id);
+    if (!touched.has(id) && prior.get(id) === access) {
+      continue;
+    }
+    required.add(id);
+    if (access === "write, destructive" || isUpdate(id)) {
+      requirePostgres.add(id);
     }
   }
   return {
     previous: new Set(prior.keys()),
+    requirePostgres,
     writes: [...current.keys()],
     consumers,
     required,
@@ -280,35 +295,30 @@ const awaitsVerification = (
   );
 };
 
+const workflowOwner = (register: string, postgres: boolean) => {
+  if (postgres) {
+    return register === "testPostgresWriteWorkflow" ? helper : undefined;
+  }
+  switch (register) {
+    case "testWriteWorkflow":
+      return helper;
+    case "testRlsWriteWorkflow":
+      return "@/api/tests/helpers/rls-write-workflow";
+    default:
+      return undefined;
+  }
+};
+
 export const registeredWorkflow = (
   id: string,
   file: string,
   source: string,
 ) => {
-  const register =
-    file === workflowTest(id, true)
-      ? "testPostgresWriteWorkflow"
-      : "testWriteWorkflow";
+  const postgres = file === workflowTest(id, true);
   const { program } = parseSource(file, source);
   const imports = program.body.filter(
     (node) => node.type === "ImportDeclaration",
   );
-  const bound = imports.some(
-    (node) =>
-      node.importKind === "value" &&
-      node.source.value === helper &&
-      node.specifiers.some(
-        (spec) =>
-          spec.type === "ImportSpecifier" &&
-          spec.importKind === "value" &&
-          spec.local.name === register &&
-          spec.imported.type === "Identifier" &&
-          spec.imported.name === register,
-      ),
-  );
-  if (!bound) {
-    return false;
-  }
   const subjects = new Set<string>();
   for (const node of imports) {
     const path = node.source.value;
@@ -337,11 +347,28 @@ export const registeredWorkflow = (
     return false;
   }
   const call = statement.expression;
-  if (
-    call.type !== "CallExpression" ||
-    call.callee.type !== "Identifier" ||
-    call.callee.name !== register
-  ) {
+  if (call.type !== "CallExpression" || call.callee.type !== "Identifier") {
+    return false;
+  }
+  const register = call.callee.name;
+  const owner = workflowOwner(register, postgres);
+  if (!owner) {
+    return false;
+  }
+  const bound = imports.some(
+    (node) =>
+      node.importKind === "value" &&
+      node.source.value === owner &&
+      node.specifiers.some(
+        (spec) =>
+          spec.type === "ImportSpecifier" &&
+          spec.importKind === "value" &&
+          spec.local.name === register &&
+          spec.imported.type === "Identifier" &&
+          spec.imported.name === register,
+      ),
+  );
+  if (!bound) {
     return false;
   }
   const [subject, title, setup, gate] = call.arguments;
@@ -349,7 +376,7 @@ export const registeredWorkflow = (
   // right runtime value while never being selected by the runner.
   const postgresGate = apiPackage.ciGateTestRunners["test:postgres"].gate;
   if (
-    register === "testPostgresWriteWorkflow" &&
+    postgres &&
     (gate?.type !== "Literal" ||
       gate.value !== postgresGate ||
       !source.includes(postgresGate))
@@ -367,13 +394,14 @@ export const registeredWorkflow = (
   ) {
     return false;
   }
-  return awaitsVerification(setup, register === "testPostgresWriteWorkflow");
+  return awaitsVerification(setup, postgres);
 };
 
 type Inventory = {
   consumers?: ReadonlyMap<string, ReadonlySet<string>>;
   previous: ReadonlySet<string>;
   required: ReadonlySet<string>;
+  requirePostgres: ReadonlySet<string>;
   previousFiles: ReadonlySet<string>;
   writes: readonly string[];
   source: (file: string) => string | undefined;
@@ -384,6 +412,7 @@ export const missingEvidence = ({
   consumers,
   previous,
   required,
+  requirePostgres,
   previousFiles,
   writes,
   source,
@@ -394,6 +423,7 @@ export const missingEvidence = ({
     [...(consumers?.values() ?? [])].flatMap((owners) => [...owners]),
   );
   const presentWrites = new Set<string>();
+  const postgresWrites = new Set<string>();
   for (const id of writes) {
     const files = [workflowTest(id), workflowTest(id, true)];
     const enrolled =
@@ -404,6 +434,13 @@ export const missingEvidence = ({
     if (!enrolled && previous.has(id) && !required.has(id) && !present.length) {
       continue;
     }
+    const postgres = workflowTest(id, true);
+    if (present.includes(postgres)) {
+      postgresWrites.add(id);
+    } else if (requirePostgres.has(id)) {
+      failures.push(`${id}: require Postgres readback in ${postgres}`);
+      continue;
+    }
     if (present.length === 0) {
       failures.push(
         `${id}: add ${workflowTest(id)} or ${workflowTest(id, true)}`,
@@ -412,7 +449,6 @@ export const missingEvidence = ({
     if (present.length) {
       presentWrites.add(id);
     }
-    const postgres = workflowTest(id, true);
     if (
       enrolled &&
       previousFiles.has(postgres) &&
@@ -432,7 +468,14 @@ export const missingEvidence = ({
     }
   }
   for (const [file, owners] of consumers ?? []) {
-    if (![...owners].some((owner) => presentWrites.has(owner))) {
+    const updates = [...owners].filter(isUpdate);
+    if (updates.length) {
+      if (!updates.some((owner) => postgresWrites.has(owner))) {
+        failures.push(
+          `${file}: require Postgres readback for an importing update: ${updates.toSorted().join(", ")}`,
+        );
+      }
+    } else if (![...owners].some((owner) => presentWrites.has(owner))) {
       failures.push(
         `${file}: add a workflow for an importing write: ${[...owners].toSorted().join(", ")}`,
       );
@@ -479,22 +522,29 @@ if (import.meta.main) {
   const base = treeBaseRevision({ repoRoot: process.cwd(), baseRef });
   const browser = "apps/web/e2e/core/workflows.ts";
   const repository = process.cwd();
-  const prior = readRevisionFiles({
-    repository,
-    revision: base,
-    files: [catalog, browser],
-    missingObjects: "fetch",
-  });
+  // Discover the base matrices independently of the current runner. Removing
+  // a matrix and its registration together must not lower the floor.
   const registrations = listCommitBlobs({
     repository,
     revision: base,
-    paths: [folder],
+    paths: [folder, "apps/api/scripts"],
+  });
+  if (registrations.type === "failed") {
+    panic(registrations.detail);
+  }
+  const matrices = registrations.blobs
+    .map(({ file }) => file)
+    .filter((file) =>
+      /^apps\/api\/scripts\/[^/]+-mutation-matrix\.json$/u.test(file),
+    );
+  const prior = readRevisionFiles({
+    repository,
+    revision: base,
+    files: [catalog, browser, ...matrices],
+    missingObjects: "fetch",
   });
   if (prior.type === "failed") {
     panic(prior.detail);
-  }
-  if (registrations.type === "failed") {
-    panic(registrations.detail);
   }
   const readBase = (file: string) =>
     new TextDecoder().decode(
@@ -529,9 +579,29 @@ if (import.meta.main) {
     enforce: (file) =>
       guardEnforcesFile({ guard: "workflow-evidence", file, changedLines }),
   });
-  failures.push(
+  for (const item of [
     ...missingBrowserOutcomes(readBase(browser), Object.values(CORE_WORKFLOW)),
-  );
+    ...missingMutationOutcomes(
+      matrices.flatMap((file) => parseMutationMatrix(file, readBase(file))),
+      readMutationMatrix(),
+      (file) => {
+        const target = nodePath.posix.join("apps/api", file);
+        if (existsSync(target)) {
+          return true;
+        }
+        // Only a proposed retirement pays for rename detection.
+        const [relocated] = relocateLedgerEntries({
+          baseCommit: base,
+          repoRoot: repository,
+          entries: [target],
+          current: [],
+        });
+        return relocated !== target;
+      },
+    ),
+  ]) {
+    failures.push(item);
+  }
   if (failures.length) {
     panic(`${failures.join("\n")}\nSee conventions-testing, Core workflows.`);
   }

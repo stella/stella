@@ -96,8 +96,8 @@ echo "Current tag $current_tag is on channel '$current_channel'" >&2
 #   - packages/ui/                           the settings UI's workspace
 #                                            dep (verified: no transitive
 #                                            runtime workspace deps)
-#   - packages/agent-engine/, packages/browser-page/, packages/errors/,
-#     packages/fetch/ and the api-contract
+#   - packages/agent-engine/, packages/browser-page/, packages/collections/,
+#     packages/errors/, packages/fetch/ and the api-contract
 #     modules listed below                   the bundled harness sidecar;
 #                                            build-sidecar.test.ts checks
 #                                            every workspace file the
@@ -128,6 +128,7 @@ rebuild_paths=(
   "packages/ui/"
   "packages/agent-engine/"
   "packages/browser-page/"
+  "packages/collections/"
   "packages/errors/"
   "packages/fetch/"
   "packages/portable-path/"
@@ -139,6 +140,7 @@ rebuild_paths=(
   "packages/api-contract/src/api-date.ts"
   "packages/api-contract/src/api-version.ts"
   "packages/api-contract/src/browser-control.ts"
+  "packages/api-contract/src/browser-control-codes.ts"
   "packages/api-contract/src/browser-downloads.ts"
   "packages/api-contract/src/browser-site-grants.ts"
   "packages/api-contract/src/browser-step-gate.ts"
@@ -149,6 +151,7 @@ rebuild_paths=(
   "packages/api-contract/src/chat-local-run-step-output.ts"
   "packages/api-contract/src/chat-local-run-tool.ts"
   "packages/api-contract/src/chat-run-target.ts"
+  "packages/api-contract/src/chat-run-target-codes.ts"
   "packages/api-contract/src/chat-tool-policy.ts"
   "packages/api-contract/src/desktop-dictation-cleanup.json"
   "packages/api-contract/src/desktop-dictation-cleanup.ts"

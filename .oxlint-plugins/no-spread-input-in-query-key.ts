@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // Disallow spreading a bare input object into a TanStack Query key array.
 //
 // A `queryKey` array (and the arrays returned by `*Keys` query-key-factory
@@ -227,7 +227,7 @@ const isQueryKeyFactoryReturn = (arrayNode) => {
   return isInsideKeysFactoryObject(objectExpression);
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-spread-input-in-query-key" },
   rules: {
     "no-spread-input-in-query-key": {
@@ -323,4 +323,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

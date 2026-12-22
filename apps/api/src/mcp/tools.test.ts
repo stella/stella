@@ -41,7 +41,10 @@ import {
   PPTX_MIME_TYPE,
   XLSX_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
-import { PUBLIC_COUNTRY_CAPABILITIES } from "@stll/api-contract/public-country-capability";
+import {
+  PUBLIC_COUNTRY_CAPABILITIES,
+  publicCountryUnavailable,
+} from "@stll/api-contract/public-country-capability";
 import {
   CASE_LAW_SEARCH_FACET_NAMES,
   countedSearchTotal,
@@ -157,6 +160,7 @@ import {
 } from "@/api/lib/legal-search/corpus-search-cursor";
 import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import { resolveLegislationAmendmentEffect } from "@/api/lib/legal-search/legislation-amendment-observations";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import type {
   LegislationAmendmentChannelObservation,
   LegislationAmendmentRelation,
@@ -928,9 +932,13 @@ const createStatuteReadResult = ({
   allowsDerivedAi = true,
 }: { allowsDerivedAi?: boolean } = {}) => ({
   wordingCheck: "dated_wording",
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
   allowsDerivedAi,
-  citationCaseCount: 0,
+  citedBy: {
+    status: "counted" as const,
+    count: 0,
+    tracking: "partly_tracked" as const,
+  },
   country: "CZE",
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   documentAst: createStatuteAst(),
@@ -959,18 +967,31 @@ const EFFECTIVE_LABEL = {
   windowDispositionBasis: null,
 } as const;
 
+/**
+ * The same consolidation behind a provision read. Its publisher states no
+ * status, which a `found` provision must still say.
+ */
+const PROVISION_LABEL = {
+  ...EFFECTIVE_LABEL,
+  documentStatus: "unknown",
+} as const;
+
 const createStatuteVersionsPage = () => ({
   items: [
     {
       id: STATUTE_ID,
+      status: "unknown",
       versionValidFrom: "2014-01-01",
       versionValidTo: null,
+      amendedBy: AMENDMENTS_NOT_TRACKED,
       ...EFFECTIVE_LABEL,
     },
     {
       id: STATUTE_PRIOR_ID,
+      status: "historical",
       versionValidFrom: "2012-03-22",
       versionValidTo: "2013-12-31",
+      amendedBy: AMENDMENTS_NOT_TRACKED,
       ...EFFECTIVE_LABEL,
     },
   ],
@@ -1001,7 +1022,7 @@ const createProvisionVersionRow = ({
   id: toSafeId<"legislationDocument">(id),
   versionValidFrom,
   versionValidTo: null,
-  ...EFFECTIVE_LABEL,
+  ...PROVISION_LABEL,
 });
 
 const createSelectBuilder = (rows: unknown[]) => {
@@ -1743,7 +1764,7 @@ describe("OpenAI-compatible MCP tools", () => {
         queries: {
           type: "array",
           description:
-            "Several phrasings of ONE question, at most 5. Their pages are merged and deduplicated within the page, so a reformulation costs no extra round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total.",
+            "Several phrasings of ONE question, at most 5. One phrasing is valid. Results merge and deduplicate within each page. Omit queries and pass provision to list decisions with a recorded link to the provision, by authority or date, paged without a total.",
           items: { type: "string", minLength: 1, maxLength: 500 },
           minItems: 1,
           maxItems: 5,
@@ -6752,20 +6773,22 @@ describe("OpenAI-compatible MCP tools", () => {
         versionValidFrom: "2014-01-01",
         versionValidTo: null,
         ...EFFECTIVE_LABEL,
-        pendingChanges: null,
+        pendingChanges: AMENDMENTS_NOT_TRACKED,
         versions: [
           {
-            amendedBy: null,
+            amendedBy: AMENDMENTS_NOT_TRACKED,
             documentId: STATUTE_ID,
             resourceName: `stella://resource/legislation_document/id=${STATUTE_ID}`,
+            status: "unknown",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
             ...EFFECTIVE_LABEL,
           },
           {
-            amendedBy: null,
+            amendedBy: AMENDMENTS_NOT_TRACKED,
             documentId: STATUTE_PRIOR_ID,
             resourceName: `stella://resource/legislation_document/id=${STATUTE_PRIOR_ID}`,
+            status: "historical",
             versionValidFrom: "2012-03-22",
             versionValidTo: "2013-12-31",
             ...EFFECTIVE_LABEL,
@@ -6911,7 +6934,10 @@ describe("OpenAI-compatible MCP tools", () => {
         expect(parseToolPayload(result)).toMatchObject({
           statute: {
             pendingChanges: expectedChanges,
-            versions: [{ amendedBy: expectedChanges }, { amendedBy: null }],
+            versions: [
+              { amendedBy: expectedChanges },
+              { amendedBy: AMENDMENTS_NOT_TRACKED },
+            ],
           },
         });
         expect(result.structuredContent).toMatchObject({
@@ -7589,6 +7615,7 @@ describe("OpenAI-compatible MCP tools", () => {
           documentId: STATUTE_ID,
           eli: STATUTE_ELI,
           status: "found",
+          documentStatus: "unknown",
           // A provision is bounded far below the document text window, so
           // this fixture's long body is cut here and says so.
           truncated: true,
@@ -8069,6 +8096,72 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(readVersionBlocksMock).not.toHaveBeenCalled();
   });
 
+  test("read_statute_provisions reads a work under another identifier the publisher gives it", async () => {
+    const alias = "https://www.e-sbirka.cz/eli/cz/sb/2012/8900";
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "expression",
+      asOf: "2020-01-01",
+      id: STATUTE_ID,
+    });
+    readLegislationProvisionVersionsMock.mockResolvedValue([
+      createProvisionVersionRow(),
+    ]);
+    readVersionBlocksMock.mockResolvedValue(structureOf(createStatuteBlocks()));
+
+    const read = async (eli: string) =>
+      asTestRaw<{ items: { eli: string; nextTextCursor: string }[] }>(
+        parseToolPayload(
+          await handleMcpToolCall({
+            args: { items: [{ anchor: PROVISION_ANCHOR, eli }] },
+            context: createContext(),
+            toolName: "read_statute_provisions",
+          }),
+        ),
+      ).items;
+    const named = await read(STATUTE_ELI);
+
+    expect(named).toMatchObject([{ status: "found" }]);
+    // A cursor continues the identifier it was issued for.
+    expect(await read(alias)).toEqual(
+      named.map((item) => ({
+        ...item,
+        eli: alias,
+        nextTextCursor: expect.any(String),
+      })),
+    );
+  });
+
+  test("read_statute_provisions does not blame the eli for a consolidation it no longer holds", async () => {
+    readLegislationProvisionVersionsMock.mockResolvedValue([]);
+
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: {
+          items: [
+            {
+              anchor: PROVISION_ANCHOR,
+              consolidation_id: STATUTE_ID,
+              eli: STATUTE_ELI,
+            },
+          ],
+        },
+        context: createContext(),
+        toolName: "read_statute_provisions",
+      }),
+    );
+
+    expect(payload).toMatchObject({
+      items: [
+        {
+          basis: { read: "document", completeness: "unchecked" },
+          message: "This wording is unavailable. Retry with read_statute.",
+          status: "not_found",
+        },
+      ],
+    });
+    expect(readVersionBlocksMock).not.toHaveBeenCalled();
+  });
+
   test("read_statute_provisions refuses a document handle with as_of", async () => {
     const payload = parseToolPayload(
       await handleMcpToolCall({
@@ -8396,7 +8489,7 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: "2014-01-01",
           versionValidTo: null,
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           country: "CZE",
@@ -8410,7 +8503,7 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: "2012-03-22",
           versionValidTo: "2013-12-31",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           // A consolidation whose structure could not be read: leaving it out
@@ -8423,7 +8516,7 @@ describe("OpenAI-compatible MCP tools", () => {
           documentId: STATUTE_UNREADABLE_ID,
           versionValidFrom: "2010-01-01",
           versionValidTo: "2012-03-21",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
       ],
       nextCursor: "history_cursor_2",
@@ -8466,7 +8559,7 @@ describe("OpenAI-compatible MCP tools", () => {
           truncated: false,
           versionValidFrom: "2014-01-01",
           versionValidTo: null,
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2012-03-22#${PROVISION_ANCHOR}`,
@@ -8481,7 +8574,7 @@ describe("OpenAI-compatible MCP tools", () => {
           versionValidFrom: "2012-03-22",
           nextTextCursor: null,
           versionValidTo: "2013-12-31",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2010-01-01#${PROVISION_ANCHOR}`,
@@ -8493,7 +8586,7 @@ describe("OpenAI-compatible MCP tools", () => {
           message: expect.stringContaining("was not checked"),
           versionValidFrom: "2010-01-01",
           versionValidTo: "2012-03-21",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
       ],
       nextCursor: "history_cursor_2",
@@ -8520,7 +8613,7 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: "2014-01-01",
           versionValidTo: null,
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           // The Work was re-licensed between consolidations, so the gate is
@@ -8536,7 +8629,7 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: "2012-03-22",
           versionValidTo: "2013-12-31",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
       ],
       nextCursor: null,
@@ -8567,7 +8660,7 @@ describe("OpenAI-compatible MCP tools", () => {
           versionValidFrom: "2014-01-01",
           nextTextCursor: null,
           versionValidTo: null,
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
         {
           url: `${APP_BASE_URL}/law/cze/statutes/89-2012-sb-obcansky-zakonik/v/2012-03-22#${PROVISION_ANCHOR}`,
@@ -8580,7 +8673,7 @@ describe("OpenAI-compatible MCP tools", () => {
           status: "text_withheld",
           versionValidFrom: "2012-03-22",
           versionValidTo: "2013-12-31",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
       ],
       nextCursor: null,
@@ -8604,7 +8697,7 @@ describe("OpenAI-compatible MCP tools", () => {
         documentId: STATUTE_UNREADABLE_ID,
         versionValidFrom: "2010-01-01",
         versionValidTo: "2012-03-21",
-        ...EFFECTIVE_LABEL,
+        ...PROVISION_LABEL,
       })),
       nextCursor: null,
     });
@@ -8643,7 +8736,7 @@ describe("OpenAI-compatible MCP tools", () => {
           governingText: [],
           versionValidFrom: null,
           versionValidTo: "2013-12-31",
-          ...EFFECTIVE_LABEL,
+          ...PROVISION_LABEL,
         },
       ],
       nextCursor: null,
@@ -9899,6 +9992,16 @@ describe("OpenAI-compatible MCP tools", () => {
       "123/2020. (IV. 30.) Korm. rendelet",
       "urn:hu:magyar-kozlony:123-2020-iv-30-korm-rendelet",
     ],
+    ["/us/usc/t42/s1983", "/us/usc/t42/s1983"],
+    ["42 U.S.C. § 1983", "/us/usc/t42/s1983"],
+    [
+      "ecfr.gov/current/title-31/appendix-Appendix A to Chapter V/",
+      "https://www.ecfr.gov/current/title-31/appendix-Appendix%20A%20to%20Chapter%20V",
+    ],
+    [
+      "ecfr.gov/current/title-41/section-101-26.506/",
+      "https://www.ecfr.gov/current/title-41/section-101-26.506",
+    ],
   ])(
     "read_statute reads the work identifier %p in its publisher's form",
     async (eli, canonical) => {
@@ -9917,6 +10020,94 @@ describe("OpenAI-compatible MCP tools", () => {
         resolveStatuteExpressionMock.mock.calls.at(0)?.at(0),
       ).toMatchObject({
         eli: canonical,
+      });
+    },
+  );
+
+  test.each([
+    ["CZE", "https://www.e-sbirka.cz/eli/cz/sb/9999/1"],
+    ["HUN", "urn:hu:magyar-kozlony:2013-evi-v-torveny"],
+    ["USA", "/us/usc/t42/s1983"],
+    ["USA", "https://www.ecfr.gov/current/title-12/section-1026.18"],
+    [
+      "USA",
+      "https://www.ecfr.gov/current/title-48/appendix-List%20of%20IAAR%20Forms",
+    ],
+  ])(
+    "statute tools answer an unresolved %s identifier %p with the country's admission",
+    async (country, eli) => {
+      const basis = { ...missingBasis, scope: eli };
+      resolveStatuteExpressionMock.mockResolvedValue({
+        type: "unknown-work",
+        basis,
+      });
+      resolveStatuteWorkVersionMock.mockResolvedValue({
+        type: "unknown-work",
+        basis,
+      });
+      readLegislationProvisionVersionsMock.mockResolvedValue([]);
+      const closed = publicCountryUnavailable(country, {
+        domain: "legislation",
+        surface: "search",
+      });
+      const requested = {
+        read: "request",
+        scope: eli,
+        asOf: null,
+        completeness: "unchecked",
+      } as const;
+
+      const unresolved = [
+        await handleMcpToolCall({
+          args: { eli },
+          context: createContext(),
+          toolName: "read_statute",
+        }),
+        await handleMcpToolCall({
+          args: { anchor: PROVISION_ANCHOR, eli },
+          context: createContext(),
+          toolName: "read_provision_history",
+        }),
+      ];
+      for (const result of unresolved) {
+        expectErrorEnvelope(
+          result,
+          closed === null
+            ? {
+                code: "not_found",
+                message: "Legislation document not found",
+                legalAnswer: { reason: "unknown_document", basis },
+                hint: "Find the ELI with search_legislation and pass it as eli.",
+              }
+            : {
+                code: "not_found",
+                message: closed.message,
+                legalAnswer: { reason: closed.code, basis: requested },
+                hint: closed.hint,
+              },
+        );
+      }
+
+      expect(
+        parseToolPayload(
+          await handleMcpToolCall({
+            args: { items: [{ anchor: PROVISION_ANCHOR, eli }] },
+            context: createContext(),
+            toolName: "read_statute_provisions",
+          }),
+        ),
+      ).toMatchObject({
+        items: [
+          {
+            basis: closed === null ? basis : requested,
+            ...(closed === null ? {} : { reason: closed.code }),
+            message:
+              closed === null
+                ? "No stored work matched this ELI. Find the ELI with search_legislation and pass it as eli."
+                : `${closed.message} ${closed.hint}`,
+            status: "not_found",
+          },
+        ],
       });
     },
   );
@@ -16601,6 +16792,24 @@ describe("undeclared-argument backstop", () => {
     ]);
   });
 });
+
+// timeout: initializes the PGlite tenant schema before dispatch.
+test("a document review pins one checklist, queues only its target and reads persisted findings in panel order", async () => {
+  const { exerciseDocumentReviewTools } =
+    await import("@/api/tests/helpers/mcp-document-review");
+  for (const mode of ["default", "anonymized"] as const) {
+    const tools = await listMcpTools(createBillingContext(), mode);
+    const names = tools.map((tool) => tool.name);
+    expect(names).not.toContain("run_document_review");
+    expect(names).not.toContain("read_document_review");
+    if (mode === "default") {
+      const matter = tools.find((tool) => tool.name === "run_playbook");
+      expect(matter?.description).toContain("matter-wide");
+      expect(matter?.description).not.toContain("run_document_review");
+    }
+  }
+  await exerciseDocumentReviewTools(handleMcpToolCall);
+}, 120_000);
 
 /**
  * Tools with an output schema that no test in this file has yet called to a

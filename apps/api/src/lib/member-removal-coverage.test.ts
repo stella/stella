@@ -85,6 +85,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "case_law_citations.polarity_evidence_windows",
   // Global corpus coverage counts and source metadata contain no member identifiers.
   "case_law_coverage_summaries.answer",
+  // Publisher headnotes contain court text, source identifiers and citation offsets.
+  "case_law_decision_massime.payload",
   // Review evidence quotes public court text and its offsets; no member ids.
   "case_law_decision_reviews.opening_evidence",
   "case_law_decision_supplements.document_ast",
@@ -245,6 +247,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "organization_settings.practice_jurisdictions",
   "organization_settings.native_tool_overrides",
   "organization_settings.disabled_native_tools",
+  // Saved designs reference only organization styles and stationery.
+  "organization_settings.saved_designs",
   "pdf_signing_sessions.signer_certificate_chain",
   "pdf_signing_sessions.stamp",
   "pending_uploads.purpose_data",

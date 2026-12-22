@@ -1,8 +1,14 @@
+// parser-output-unchanged: The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: exact-identity admission only changes read surfaces, not parsed decision records.
 // parser-output-unchanged: public admission metadata does not change parsed decision records.
 // parser-output-unchanged: the pages/search surface split gates public reads only; parsed decision records are identical.
 import { panic } from "better-result";
 import * as v from "valibot";
+
+// parser-output-unchanged: the HTTP refusal uses the same literal from its feature code module.
+import { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "./public-country-capability-codes";
+
+export { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "./public-country-capability-codes";
 
 /**
  * How far a country is open to the public.
@@ -76,6 +82,7 @@ export const PUBLIC_COUNTRY_CAPABILITIES = {
   EU: { caseLaw: "admitted", legislation: "pending_public" },
   GBR: { caseLaw: "pending_public", legislation: "pending_public" },
   HUN: { caseLaw: "admitted", legislation: "pending_public" },
+  ITA: { caseLaw: "pending_public", legislation: "pending_public" },
   // parser-output-unchanged: Poland's row is read by no parser; the EU and US parsers read only their own rows.
   POL: { caseLaw: "admitted", legislation: "pending_public" },
   SVK: { caseLaw: "admitted", legislation: "admitted" },
@@ -125,8 +132,6 @@ export const publicCountriesFor = <
         PUBLIC_COUNTRY_CAPABILITIES[country][domain]
       ],
   );
-
-export const PUBLIC_COUNTRY_UNAVAILABLE_CODE = "public_country_unavailable";
 
 // parser-output-unchanged: the refusal's HTTP status affects responses only, not parsed records.
 /**

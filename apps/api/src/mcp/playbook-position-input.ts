@@ -2,9 +2,8 @@
  * Snake_case MCP surface for `save_playbook`'s `positions` entries, and the
  * merge that lays them over a stored playbook.
  *
- * The input carries what `list_playbooks` returns, minus everything the server
- * owns (tier rule and fallback entry ids, the derived ask, the deterministic
- * `check`), and flatter: the ladder is `tiers`, lifted out of `standard`. The
+ * The input omits server-assigned ids and editor-only fields and flattens
+ * the ladder into `tiers`, lifted out of `standard`. The
  * CLI refuses a tool list whose schema nests deeper than `MAX_SCHEMA_DEPTH`
  * (`packages/cli/src/registry-trust.ts`), and installed CLIs cannot be told to
  * accept more, so the stored `standard.tiers.acceptable.rules[].text` nesting
@@ -19,6 +18,7 @@ import { arrayOrEmpty } from "@/api/lib/array";
 import { LIMITS } from "@/api/lib/limits";
 import { positionSourceKey } from "@/api/lib/workflow/playbook-position-sources";
 import {
+  clauseVersionNumberSchema,
   POSITION_LIMITS,
   POSITION_PURPOSE_MAX_LENGTH,
   POSITION_SEVERITIES,
@@ -33,6 +33,16 @@ import type {
 } from "@/api/lib/workflow/playbook-positions";
 import { gradedPositionHasContent } from "@/api/lib/workflow/playbook-positions-validation";
 import { uuidInputSchema } from "@/api/mcp/input-schemas";
+
+// These labels also appear on the tool. A field excluded from the input
+// census must tell the caller where it can be changed.
+export const PLAYBOOK_EDITOR_FIELDS = {
+  extract: {},
+  graded: {
+    check: "deterministic checks",
+    ask: "manual graded questions and answer types",
+  },
+} as const satisfies Record<Position["mode"], Record<string, string>>;
 
 /** Answer types an AI ask can extract that need no further configuration. */
 export const PLAYBOOK_ANSWER_TYPES = ["text", "date", "int"] as const;
@@ -75,88 +85,83 @@ const tierRulesInput = (description: string) =>
 
 const positionCommonInput = {
   source_id: v.optional(
-    uuidInputSchema(
-      "sourceId of the stored position to replace; omit to add a position",
-    ),
+    uuidInputSchema("Replace this sourceId; omit to append"),
   ),
-  issue: boundedText(
-    POSITION_LIMITS.issueMaxLength,
-    "Short name of the term under review; unique within the playbook",
-  ),
-  guidance: optionalText(
-    POSITION_LIMITS.guidanceMaxLength,
-    "What a reviewer examines in the clause",
-  ),
+  issue: boundedText(POSITION_LIMITS.issueMaxLength, "Unique term name"),
+  guidance: optionalText(POSITION_LIMITS.guidanceMaxLength, "Review focus"),
   sources: v.optional(
     v.pipe(
-      v.array(uuidInputSchema("Document id from list_documents or a search")),
+      v.array(uuidInputSchema("Id from list_documents or search")),
       v.maxLength(POSITION_LIMITS.sourcesMaxItems),
       v.description(
-        "Documents this position was taken or revised from; never name a " +
-          "document, matter, or counterparty in a text field. Omit on a " +
-          "replace to keep the stored sources",
+        "Source documents; omit to retain. Never name documents, matters or parties in text",
       ),
     ),
   ),
   enabled: v.optional(
     v.pipe(
       v.boolean(),
-      v.description(
-        "false skips the position in runs. Defaults to true; omit on a " +
-          "replace to keep the stored value",
-      ),
+      v.description("False skips runs; omit to retain (new: true)"),
     ),
   ),
 };
 
 const extractPositionInput = v.strictObject({
-  mode: v.pipe(
-    v.literal("extract"),
-    v.description("Captures a value from each document; no grading"),
-  ),
+  mode: v.pipe(v.literal("extract"), v.description("Extract only")),
   ...positionCommonInput,
   ask: v.strictObject({
     question: boundedText(
       POSITION_LIMITS.askQuestionMaxLength,
-      "Question answered from each document",
+      "Question per document",
     ),
     answer_type: v.optional(
       v.pipe(
         v.picklist(PLAYBOOK_ANSWER_TYPES),
-        v.description(
-          "Defaults to text; omit on a replace to keep the stored type",
-        ),
+        v.description("Omit to retain (new: text)"),
       ),
     ),
   }),
 });
 
+const idealInput = v.optional(
+  v.pipe(
+    v.union([
+      v.pipe(v.string(), v.maxLength(POSITION_LIMITS.languageTextMaxLength)),
+      v.strictObject({
+        source: v.pipe(v.literal("clause"), v.description("Library link")),
+        clause_id: uuidInputSchema("Clause id from list_clauses"),
+        // This identifier sits at the installed CLI's depth limit. Its wire
+        // value is a JSON integer; nested normalization metadata exceeds it.
+        clause_version: v.optional(
+          v.pipe(
+            clauseVersionNumberSchema,
+            v.description("Pin number; omit for latest"),
+          ),
+        ),
+      }),
+      v.strictObject({
+        source: v.pipe(v.literal("clear"), v.description("Remove ideal")),
+      }),
+    ]),
+    v.description("Wording, link or clear. Omission keeps links only"),
+  ),
+);
+
 const gradedPositionInput = v.strictObject({
   mode: v.pipe(
     v.literal("graded"),
-    v.description(
-      "Grades each document's clause against tiers. Its question is derived " +
-        "from them, so it takes no ask",
-    ),
+    v.description("Grade tiers; retain manual questions and checks"),
   ),
   ...positionCommonInput,
   severity: v.pipe(
     v.picklist(POSITION_SEVERITIES),
-    v.description("Weight of a deviation; blocker is a walk-away term"),
+    v.description("Blocker means walk away"),
   ),
-  purpose: optionalText(
-    POSITION_PURPOSE_MAX_LENGTH,
-    "One sentence on what the term is for, from the reviewing side",
-  ),
+  purpose: optionalText(POSITION_PURPOSE_MAX_LENGTH, "Reviewing side’s goal"),
   tiers: v.pipe(
     v.strictObject({
-      acceptable: v.optional(
-        tierRulesInput("What an acceptable clause provides"),
-      ),
-      ideal: optionalText(
-        POSITION_LIMITS.languageTextMaxLength,
-        "Preferred wording, inserted when a document deviates",
-      ),
+      acceptable: v.optional(tierRulesInput("Acceptable terms")),
+      ideal: idealInput,
       fallback: v.optional(
         v.pipe(
           v.array(
@@ -177,15 +182,13 @@ const gradedPositionInput = v.strictObject({
       ),
       not_acceptable: v.optional(tierRulesInput("Red lines")),
     }),
-    v.description(
-      "The grading ladder; a tier left out is empty, and at least one rule, fallback entry, or ideal is required",
-    ),
+    v.description("Include a rule, fallback or ideal. Omitted tiers reset"),
   ),
   negotiation: v.optional(
     v.strictObject({
       rationale: optionalText(
         POSITION_LIMITS.rationaleMaxLength,
-        "Why the organization holds this position",
+        "Reason for position",
       ),
       talking_points: v.optional(
         v.pipe(
@@ -407,21 +410,32 @@ const fallbackLines = (
         return { text: entry.text, ...(label === undefined ? {} : { label }) };
       });
 
-/**
- * The input writes inline ideal language only. A stored clause link is a
- * deliberate library binding the model cannot express, so omitting `ideal`
- * keeps it; an inline ideal it could see is replaced like any other field.
- */
 const resolveIdeal = ({
   input,
   storedTiers,
 }: {
-  input: string | undefined;
+  input: v.InferOutput<typeof idealInput>;
   storedTiers: Tiers | undefined;
 }): IdealLanguage | undefined => {
-  if (input !== undefined) {
-    return { source: "inline", text: input };
+  if (typeof input === "object") {
+    switch (input.source) {
+      case "clear":
+        return undefined;
+      case "clause":
+        return {
+          source: "clause",
+          clauseId: input.clause_id,
+          ...(input.clause_version === undefined
+            ? {}
+            : { clauseVersion: input.clause_version }),
+        };
+    }
   }
+  const text = presentText(input);
+  if (text !== undefined) {
+    return { source: "inline", text };
+  }
+  // Existing callers resend positions without their library bindings.
   const stored = storedTiers?.acceptable.ideal;
   return stored?.source === "clause" ? stored : undefined;
 };
@@ -443,7 +457,7 @@ const toGradedPosition = ({
     stored?.standard.source === "tiers" ? stored.standard.tiers : undefined;
   const { tiers } = input;
   const ideal = resolveIdeal({
-    input: presentText(tiers.ideal),
+    input: tiers.ideal,
     storedTiers,
   });
   const { negotiation } = input;

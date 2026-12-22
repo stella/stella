@@ -21,7 +21,7 @@
 //     | { type: "color"; value: string };
 //   useMutation({ mutationFn: async (update: Update) => save(update) })
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getImportedName,
@@ -97,7 +97,7 @@ const mutationFunctionFromOptions = (options: unknown) => {
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-optional-mutation-command" },
   rules: {
     "no-optional-mutation-command": {
@@ -196,4 +196,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

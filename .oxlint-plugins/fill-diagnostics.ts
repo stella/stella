@@ -37,8 +37,7 @@
 // longer reaches. Regenerate with `bun scripts/fill-diagnostics-ledger.ts
 // --write`.
 
-import type { Context, ESTree } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Context, ESTree, Plugin } from "@oxlint/plugins";
 
 import ledger from "../scripts/fill-diagnostics-ledger.json" with { type: "json" };
 import {
@@ -623,7 +622,7 @@ const reportStale = (
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "fill-diagnostics" },
   rules: {
     "fill-consumer-reads-decision": {
@@ -922,4 +921,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -2,7 +2,7 @@
 // still pass the ambient environment to child processes, but it must not parse
 // CLI or runner-specific environment inputs after side effects begin.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -76,7 +76,7 @@ const isRunnerConfigDestructuring = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "forbid-dev-runner-config-reads" },
   rules: {
     "forbid-dev-runner-config-reads": {
@@ -106,4 +106,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -2,14 +2,14 @@
 // detector lives in ./restricted-import.ts, and its rows are read from the
 // `ownedBy:` lines of packages/ui/src/icons.ts (./icon-ownership.ts).
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   restrictedImportMeta,
   restrictedImportVisitors,
 } from "./restricted-import.ts";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-unowned-icon" },
   rules: {
     "no-unowned-icon": {
@@ -19,4 +19,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

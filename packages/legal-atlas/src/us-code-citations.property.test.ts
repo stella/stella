@@ -9,11 +9,13 @@ import {
 
 import { PROVISION_CITATION_GRAMMARS } from "./provision-citation-grammars";
 import {
+  formatUsCodeReference,
   isConcurrentUsCodeSection,
   isUsCodeWork,
   locateUsCodeCitations,
   normalizeUsCodeReference,
   parseUsCodeAnchor,
+  parseUsCodeReference,
   parseUsCodeWorkIdentifier,
   readUsCodeCitations,
   US_CODE_CONCURRENT_SECTIONS,
@@ -649,6 +651,56 @@ const publisherSections = [
   ]),
 ];
 
+test(
+  "every listed parenthesized regulation keeps its section through each paragraph shape",
+  () => {
+    const sections = DASHED_REGULATIONS.filter(({ section }) =>
+      section.includes("("),
+    );
+    expect(sections.length).toBeGreaterThan(0);
+    const shapes = [
+      [],
+      ...LABELS.map((label) => [label]),
+      ["T"],
+      ["a", "1"],
+      ["a", "4", "iii"],
+      ["a", "1", "A", "i", "I", "aa"],
+    ];
+    for (const { title, section } of sections) {
+      const work = { code: "cfr", title, section } as const;
+      for (const labels of shapes) {
+        const suffix = labels.map((label) => `(${label})`).join("");
+        const text = `${usCodeWorkIdentifier(work)}${suffix}`;
+        const { citations } = readUsCodeCitations(text);
+        const reference = usCodeReference({
+          work,
+          path: labels,
+          openEnded: false,
+        });
+        if (reference === null) {
+          throw new TypeError(`Missing reference for ${text}`);
+        }
+        expect(
+          parseUsCodeReference(formatUsCodeReference(reference)),
+          text,
+        ).toEqual(reference);
+        expect(parseUsCodeAnchor(usCodeAnchor(reference)), text).toEqual(
+          reference,
+        );
+        expect([
+          text,
+          ...citations.map((citation) => [
+            citation.work,
+            citation.path,
+            citation.end,
+          ]),
+        ]).toEqual([text, [work, labels, text.length]]);
+      }
+    }
+  },
+  propertyTestTimeout(30_000),
+);
+
 test("only concurrent pages share a printed section identity", () => {
   const seen = new Set<string>();
   const shared: string[] = [];
@@ -665,10 +717,9 @@ test("only concurrent pages share a printed section identity", () => {
       expect(isConcurrentUsCodeSection(work)).toBe(
         publisherSections.includes(`${eli}/other`),
       );
-      // The reader takes no parenthesis before a regulation's dash.
       expect(
         locateUsCodeCitations(usCodeWorkIdentifier(work)).map((c) => c.work),
-      ).toEqual(work.section.includes(")-") ? [] : [work]);
+      ).toEqual([work]);
     }
   }
   expect(shared).toEqual([...US_CODE_CONCURRENT_SECTIONS]);

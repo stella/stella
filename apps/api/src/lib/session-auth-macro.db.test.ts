@@ -10,7 +10,7 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import { session as authSession } from "@/api/db/auth-schema";
+import { session as authSession, user } from "@/api/db/auth-schema";
 import { meRoute } from "@/api/handlers/me/routes";
 import { AUTH_REJECTION_BODY, getAuth } from "@/api/lib/auth";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -62,6 +62,20 @@ describe("account-route session liveness", () => {
     const response = await requestAccountRoute(browser);
 
     expect(response.status).toBe(200);
+  });
+
+  test("a cached account request follows the current pause", async () => {
+    const browser = await signIn();
+    expect((await requestAccountRoute(browser)).status).toBe(200);
+    const setPause = async (accessPauseId: string | null) =>
+      await testDb
+        .update(user)
+        .set({ accessPauseId })
+        .where(eq(user.id, browser.userId));
+    await setPause(Bun.randomUUIDv7());
+    await expectAuthRejection(await requestAccountRoute(browser), 401);
+    await setPause(null);
+    expect((await requestAccountRoute(browser)).status).toBe(200);
   });
 
   test("refuses a cached cookie after its stored session is deleted", async () => {
@@ -126,8 +140,7 @@ describe("account-route session liveness", () => {
 
   test("returns only the generic auth error when the liveness read fails", async () => {
     const browser = await signIn();
-    const { adapter } = await getAuth().$context;
-    const lookup = spyOn(adapter, "findOne").mockRejectedValueOnce(
+    const lookup = spyOn(getAuth(), "hasLiveSession").mockRejectedValueOnce(
       new Error("injected session liveness failure"),
     );
 
@@ -142,17 +155,13 @@ describe("account-route session liveness", () => {
 
   test("performs exactly one stored-session liveness read", async () => {
     const browser = await signIn();
-    const { adapter } = await getAuth().$context;
-    const lookup = spyOn(adapter, "findOne");
+    const lookup = spyOn(getAuth(), "hasLiveSession");
 
     try {
       const response = await requestAccountRoute(browser);
-      const sessionReads = lookup.mock.calls.filter(
-        ([input]) => input.model === "session",
-      );
 
       expect(response.status).toBe(200);
-      expect(sessionReads).toHaveLength(1);
+      expect(lookup).toHaveBeenCalledTimes(1);
     } finally {
       lookup.mockRestore();
     }

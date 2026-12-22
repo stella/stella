@@ -8,29 +8,29 @@
  */
 
 import type { ProvisionRef } from "@stll/api-contract/provision-key";
+import { cfrAppendixWorkIdentifier } from "@stll/legal-atlas/cfr-appendix";
+import { readCfrAppendixCitation } from "@stll/legal-atlas/cfr-appendix-citations";
 import type { SupportedProvisionJurisdiction } from "@stll/legal-atlas/provision-key";
-import {
-  isConcurrentUsCodeSection,
-  readUsCodeCitations,
-} from "@stll/legal-atlas/us-code-citations";
+import { isConcurrentUsCodeSection } from "@stll/legal-atlas/us-code-citations";
 
 import {
   provisionKey,
   provisionKeysOfLinks,
 } from "@/api/lib/case-law/provision-keys";
-import { usProvisionOf } from "@/api/lib/case-law/us-provision-keys";
+import {
+  appendixTermOf,
+  usProvisionOf,
+} from "@/api/lib/case-law/us-provision-keys";
+import {
+  readSingleUsProvision,
+  type SingleUsProvisionRefusal,
+} from "@/api/lib/case-law/us-single-provision";
 
 /** Why a text names no one provision a search can be narrowed to. */
 export type UsProvisionRefusalReason =
-  /** Nothing in it reads as a section of the Code. */
-  | "no_section"
+  | SingleUsProvisionRefusal
   /** A section of the Code of Federal Regulations. */
   | "regulation"
-  /** A span of sections or paragraphs, `et seq.` among them. */
-  | "range"
-  | "several_provisions"
-  /** Words, paragraphs or a year the reader does not take into the citation. */
-  | "unread_text"
   /** The Code prints two sections under this number. */
   | "printed_twice"
   /** More levels than any key holds. */
@@ -56,29 +56,22 @@ const refused = (reason: UsProvisionRefusalReason): UsProvisionFilterRead => ({
  * not name.
  */
 export const readUsProvisionFilter = (text: string): UsProvisionFilterRead => {
-  const { citations, ranges, unproven, undecided } = readUsCodeCitations(text);
-  const [citation, ...others] = citations;
-  if (citation === undefined) {
-    return refused("no_section");
+  const appendix = readCfrAppendixCitation(text);
+  if (appendix.type === "appendix") {
+    const term = appendixTermOf(cfrAppendixWorkIdentifier(appendix.target));
+    return term === null ? refused("too_deep") : { type: "resolved", ...term };
   }
-  if (ranges > 0 || citation.openEnded) {
-    return refused("range");
+  const read = readSingleUsProvision(text);
+  if (read.type === "refused") {
+    return refused(read.reason);
   }
-  if (others.length > 0 || unproven > 0 || undecided > 0) {
-    return refused("several_provisions");
-  }
-  const before = text.slice(0, citation.start).trim();
-  const after = text.slice(citation.end).trim();
-  if (before !== "" || (after !== "" && after !== ".")) {
-    return refused("unread_text");
-  }
-  if (citation.work.code === "cfr") {
+  if (read.citation.work.code === "cfr") {
     return refused("regulation");
   }
-  if (isConcurrentUsCodeSection(citation.work)) {
+  if (isConcurrentUsCodeSection(read.citation.work)) {
     return refused("printed_twice");
   }
-  const provision = usProvisionOf(citation);
+  const provision = usProvisionOf(read.citation);
   if (provision === null) {
     return refused("no_section");
   }

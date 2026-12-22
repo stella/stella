@@ -19,8 +19,7 @@
 // end-to-end guard is apps/api/src/env-public-corpus.test.ts, which loads the
 // reader in a strict runtime without a content key.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Context, Ranged } from "@oxlint/plugins";
+import type { Context, Plugin, Ranged } from "@oxlint/plugins";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
@@ -98,7 +97,7 @@ type ImportSite = Ranged & {
 const isTypeOnly = (node: ImportSite): boolean =>
   node.importKind === "type" || node.exportKind === "type";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -165,4 +164,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

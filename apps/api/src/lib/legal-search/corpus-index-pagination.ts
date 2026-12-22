@@ -11,6 +11,7 @@ import {
   type SearchScanTruncation,
 } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
+import { pushEach } from "@stll/collections";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
@@ -1974,7 +1975,7 @@ const readOffsetChainPage = async <TContext>(
       // not only its page's, so each step reads its whole ranking.
       admitLazily: false,
     });
-    chain.push(...step.pageRanked);
+    pushEach(chain, step.pageRanked);
     for (const [id, revision] of step.revisionById) {
       revisionById.set(id, revision);
     }

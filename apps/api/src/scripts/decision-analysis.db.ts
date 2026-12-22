@@ -11,11 +11,12 @@
  * more fails loudly instead of silently needing a wider login.
  */
 
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { SQL as SqlFragment } from "drizzle-orm";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import { databaseRelations } from "@/api/db/database-relations";
+import { allOf } from "@/api/db/predicates";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import { createDatabase, createSqlClient } from "@/api/db/sql-client";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -212,7 +213,7 @@ export const listCandidateRows = async (
     })
     .from(caseLawDecisions)
     .leftJoin(caseLawSources, eq(caseLawSources.id, caseLawDecisions.sourceId))
-    .where(and(...filters))
+    .where(allOf(filters))
     .orderBy(
       desc(caseLawDecisions.citationAuthority),
       desc(caseLawDecisions.citationCount),

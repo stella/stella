@@ -8,7 +8,7 @@
 // two letters across a gap (`(?<=\p{L}) (?=\p{L})`), or repeats a letter and
 // a gap (`(?:\p{L} )+`), in a regex literal or a `RegExp` string argument.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { regexSourceVisitors } from "./regex-sources.ts";
 
@@ -31,7 +31,7 @@ const SPACED_RUN = new RegExp(
 export const readsLetterSpacing = (pattern: string): boolean =>
   JOINED_LETTERS.test(pattern) || SPACED_RUN.test(pattern);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-local-letter-spacing" },
   rules: {
     "no-local-letter-spacing": {
@@ -51,4 +51,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

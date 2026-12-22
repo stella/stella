@@ -37,6 +37,7 @@ export const DECISION_DATE_BOUNDS = {
     EU: 1800,
     GBR: 1600,
     HUN: 1800,
+    ITA: 1800,
     POL: 1800,
     SVK: 1800,
     USA: 1600,

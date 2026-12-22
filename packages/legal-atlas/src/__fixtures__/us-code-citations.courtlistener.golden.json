@@ -1630,7 +1630,12 @@
  },
  {
   "opinionId": 7802162,
-  "citations": []
+  "citations": [
+   [
+    "26 C.F.R. 301.6231(a)(6)-1(a)(2)",
+    "Treas. Reg. § 301.6231(a)(6)-1(a)(2)"
+   ]
+  ]
  },
  {
   "opinionId": 8137754,
@@ -2322,7 +2327,12 @@
  },
  {
   "opinionId": 9838918,
-  "citations": []
+  "citations": [
+   [
+    "26 C.F.R. 1.367(d)-1T(c)(1)",
+    "Treas. Reg. § 1.367(d)-1T(c)(1)"
+   ]
+  ]
  },
  {
   "opinionId": 9870463,

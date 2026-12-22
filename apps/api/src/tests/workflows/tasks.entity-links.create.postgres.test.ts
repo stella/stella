@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import * as v from "valibot";
 
 import { entityLinks } from "@/api/db/schema";
 import createEntityLink from "@/api/handlers/tasks/entity-links/create";
@@ -43,7 +44,12 @@ testPostgresWriteWorkflow(
               ),
               "/v1/tasks/:workspaceId/links",
             ),
-            body: { sourceEntityId: writable.task.id, targetEntityId },
+            params: { workspaceId },
+            query: {},
+            body: v.parse(createEntityLink.config.body, {
+              sourceEntityId: writable.task.id,
+              targetEntityId,
+            }),
           });
         await verify({
           read: async () => {
@@ -60,7 +66,8 @@ testPostgresWriteWorkflow(
           before: { ...before, links: new Set([locked.link]) },
           refused: input(locked.task.id),
           refusal: { code: 409, response: { message: "Task is read-only" } },
-          retry: input(documentId),
+          retry: () => input(documentId),
+          replay: "stored-response",
           success: { success: true },
           after: {
             ...before,

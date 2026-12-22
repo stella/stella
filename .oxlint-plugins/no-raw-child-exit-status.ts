@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -488,7 +488,7 @@ const isRawStatus = ({
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-child-exit-status" },
   rules: {
     "no-raw-child-exit-status": {
@@ -530,4 +530,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

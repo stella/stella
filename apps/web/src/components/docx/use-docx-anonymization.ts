@@ -1,6 +1,5 @@
 import { useMemo, useRef } from "react";
 
-import { useQuery } from "@tanstack/react-query";
 import type { EditorView } from "@tiptap/pm/view";
 
 import type { FolioAnonymizationTerm } from "@stll/folio-react";
@@ -12,10 +11,7 @@ import {
   useIsAnonymizationActive,
 } from "@/components/inspector/inspector-anonymization-store";
 import { anonymizeChatTextInWorker } from "@/lib/anonymize/anonymize-chat-worker-client";
-import { queryView } from "@/lib/query-view.logic";
-import { useQueryViewError } from "@/lib/use-query-view";
-import { anonymizationAllowlistOptions } from "@/lib/workspaces/queries/anonymization-allowlist";
-import { anonymizationTermsOptions } from "@/lib/workspaces/queries/anonymization-terms";
+import { useDocumentMaskPolicy } from "@/lib/anonymize/use-document-mask-policy";
 
 import { startAnonymizationDetection } from "./docx-anonymization-detection";
 import {
@@ -24,6 +20,7 @@ import {
   mergeAnonymizationTerms,
 } from "./docx-edit-mode.logic";
 
+const NO_EXCLUSIONS: ReadonlySet<string> = new Set<string>();
 const NO_DETECTED_TERMS: FolioAnonymizationTerm[] = [];
 
 type UseDocxAnonymizationHighlightsOptions = {
@@ -51,19 +48,15 @@ export const useDocxAnonymizationHighlights = ({
   // overlay immediately and stops the wasm pipeline from running
   // in the background.
   const isAnonymizationActive = useIsAnonymizationActive();
-  const anonymizationTermsQuery = useQuery(
-    anonymizationTermsOptions(workspaceId),
-  );
-  const anonymizationTermsQueryView = queryView(anonymizationTermsQuery);
-  useQueryViewError(
-    anonymizationTermsQueryView,
-    "useDocxAnonymizationHighlights:query",
-  );
-  // The query's own entries, a stable reference while the read stands.
-  const workspaceTermEntries =
-    anonymizationTermsQueryView.type === "items"
-      ? anonymizationTermsQueryView.items.entries
-      : null;
+  const { policy, policyError: policyReadFailed } = useDocumentMaskPolicy({
+    workspaceId,
+    fieldId,
+    entityId,
+    enabled: isAnonymizationActive,
+  });
+  const policyReady = policy !== null;
+  const workspaceTermEntries = policy?.vocabulary.entries;
+  const organizationMatches = policy?.organization.matches;
   // Detected-entity highlights — runs the wasm anonymization
   // pipeline against the live doc text and exposes each detected
   // entity as a Folio decoration term. Combined with workspace
@@ -84,21 +77,6 @@ export const useDocxAnonymizationHighlights = ({
   // exclusions without re-installing itself on every keystroke /
   // mutation.
   const excludedCanonicalsRef = useRef<readonly string[]>([]);
-  const allowlistQuery = useQuery({
-    ...anonymizationAllowlistOptions({ workspaceId, entityId }),
-    enabled: isAnonymizationActive,
-  });
-  const allowlistQueryView = queryView(allowlistQuery);
-  useQueryViewError(
-    allowlistQueryView,
-    "useDocxAnonymizationHighlights:query-2",
-  );
-  const policyReady =
-    anonymizationTermsQuery.status === "success" &&
-    allowlistQuery.status === "success";
-  const policyReadFailed =
-    anonymizationTermsQuery.status === "error" ||
-    allowlistQuery.status === "error";
   useExternalSyncEffect(() => {
     if (isAnonymizationActive && policyReadFailed) {
       useInspectorAnonymizationStore
@@ -111,7 +89,10 @@ export const useDocxAnonymizationHighlights = ({
   // detected terms belong to one detecting stretch and start over with it.
   const detecting = editorView !== null && isAnonymizationActive && policyReady;
   const [detectedAnonymizationTerms, setDetectedAnonymizationTerms] =
-    useKeyedState<FolioAnonymizationTerm[]>(detecting, NO_DETECTED_TERMS);
+    useKeyedState<FolioAnonymizationTerm[]>(
+      detecting ? fieldId : null,
+      NO_DETECTED_TERMS,
+    );
   useExternalSyncEffect(() => {
     const view = editorView;
     if (!view || !isAnonymizationActive || !policyReady) {
@@ -146,9 +127,10 @@ export const useDocxAnonymizationHighlights = ({
   // detected entities itself; we still need to strip them from
   // the workspace catalog list, because catalog terms are sent
   // straight to Folio without going through the worker.
-  const excludedCanonicalsSet = buildExcludedCanonicalsSet(
-    allowlistQueryView.type === "items" ? allowlistQueryView.items.entries : [],
-  );
+  const excludedCanonicalsSet =
+    policy === null
+      ? NO_EXCLUSIONS
+      : buildExcludedCanonicalsSet(policy.allowlist.entries);
   useExternalSyncEffect(() => {
     excludedCanonicalsRef.current = [...excludedCanonicalsSet];
     // Kick the detection right away so worker-found terms that
@@ -156,30 +138,36 @@ export const useDocxAnonymizationHighlights = ({
     detectionRef.current?.run();
   }, [excludedCanonicalsSet]);
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
-  const mergedAnonymizationTerms = useMemo<FolioAnonymizationTerm[]>(
-    () =>
-      mergeAnonymizationTerms({
+  const mergedAnonymizationTerms = useMemo<FolioAnonymizationTerm[]>(() => {
+    if (
+      !isAnonymizationActive ||
+      !policyReady ||
+      !workspaceTermEntries ||
+      !organizationMatches
+    ) {
+      return NO_DETECTED_TERMS;
+    }
+    return [
+      ...organizationMatches.map(({ surface, label }) => ({
+        canonical: surface,
+        label,
+        variants: [],
+      })),
+      ...mergeAnonymizationTerms({
         isAnonymizationActive,
-        workspaceTerms:
-          workspaceTermEntries === null
-            ? []
-            : workspaceTermEntries
-                .filter((entry) => entry.enabled)
-                .map((entry) => ({
-                  canonical: entry.canonical,
-                  label: entry.label,
-                  variants: entry.variants,
-                })),
+        workspaceTerms: workspaceTermEntries,
         detectedTerms: detectedAnonymizationTerms,
         excludedCanonicals: excludedCanonicalsSet,
       }),
-    [
-      isAnonymizationActive,
-      workspaceTermEntries,
-      detectedAnonymizationTerms,
-      excludedCanonicalsSet,
-    ],
-  );
+    ];
+  }, [
+    policyReady,
+    isAnonymizationActive,
+    workspaceTermEntries,
+    organizationMatches,
+    detectedAnonymizationTerms,
+    excludedCanonicalsSet,
+  ]);
   // Publish Folio's match list to the inspector facet so it can
   // show counts and filter the workspace vocabulary list. Folio
   // reports it through `onAnonymizationMatchesChange` each time

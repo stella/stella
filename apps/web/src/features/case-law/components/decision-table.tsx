@@ -75,6 +75,8 @@ type DecisionTableProps = {
   extraColumns?: readonly DecisionExtraColumn[] | undefined;
   /** The find's marks, or null when no term is applied. */
   findHighlight?: TableFindHighlight | null | undefined;
+  /** See `PublicLawTable`. */
+  hasLaterRows: boolean;
   isLoading: boolean;
   /** See `PublicLawTable`. */
   isRefreshing?: boolean | undefined;
@@ -103,6 +105,7 @@ export const DecisionTable = ({
   extraColumns,
   findHighlight = null,
   firstRowNumber,
+  hasLaterRows,
   isLoading,
   isRefreshing = false,
   layout,
@@ -178,6 +181,7 @@ export const DecisionTable = ({
           findHighlight={findHighlight}
           firstRowNumber={firstRowNumber}
           getRowId={decisionRowId}
+          hasLaterRows={hasLaterRows}
           isLoading={isLoading}
           isRefreshing={isRefreshing}
           layout={layout}

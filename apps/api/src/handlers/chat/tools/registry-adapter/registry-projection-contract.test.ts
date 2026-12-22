@@ -48,6 +48,7 @@ import type { readGatedDecisionWithDocument } from "@/api/handlers/case-law/deci
 import type { CaseLawSearchHandlerAnswer } from "@/api/handlers/case-law/decisions/search";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { CHAT_READ_SCRIPT_POLICY } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
+import type { readLegislationProvisionVersions } from "@/api/handlers/legislation/provision-versions";
 import type { readWorkspaceHandler } from "@/api/handlers/workspaces/get";
 import type { readOverviewHandler } from "@/api/handlers/workspaces/read-overview";
 import type { readWorkspaceContactsHandler } from "@/api/handlers/workspaces/workspace-contacts-read";
@@ -68,6 +69,7 @@ import { describeFileDelivery } from "@/api/lib/file-delivery/delivery";
 import { FILE_DELIVERY_TEXT_MAX_BYTES } from "@/api/lib/file-delivery/text";
 import { scanFile } from "@/api/lib/file-scan/scan";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import type { readVersionBlocks } from "@/api/lib/legal-search/legislation-version-blocks";
 import {
   SOFT_LAW_DOCUMENT_CLASS,
@@ -164,7 +166,8 @@ const resolveStatuteWorkVersionMock = mock();
 const readPublicLegislationHandlerMock = mock();
 const listStatuteVersionsHandlerMock = mock();
 const readProvisionHistoryHandlerMock = mock();
-const readLegislationProvisionVersionsMock = mock();
+const readLegislationProvisionVersionsMock =
+  mock<typeof readLegislationProvisionVersions>();
 const readVersionBlocksMock = mock<typeof readVersionBlocks>();
 const searchConsolidatedLegislationMock = mock();
 const getLawTextBlockMock = mock();
@@ -409,7 +412,7 @@ const recordOutboundFetches = async <TResult>(
  */
 const statuteDocumentFixture = (documentId: string) => ({
   wordingCheck: "dated_wording",
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
   id: documentId,
   eli: "/eli/cz/sb/2012/89",
   slug: "89-2012-sb-obcansky-zakonik",
@@ -432,7 +435,11 @@ const statuteDocumentFixture = (documentId: string) => ({
   documentUrl: null,
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
   updatedAt: new Date("2026-01-01T00:00:00.000Z"),
-  citationCaseCount: 0,
+  citedBy: {
+    status: "counted" as const,
+    count: 0,
+    tracking: "partly_tracked" as const,
+  },
   allowsDerivedAi: true,
   documentAst: {
     blocks: provisionBlocksFixture(),
@@ -1545,6 +1552,50 @@ const CONTRACT_CORPUS = {
       expectRefPaths: [],
     },
   ],
+  read_document_review: [
+    {
+      mode: "running review",
+      buildArgs: (registry) => ({
+        matter_id: matterRef(registry),
+        document_id: entityRef(registry, uid(16)),
+        run_id: uid(62),
+      }),
+      tx: () => ({
+        select: selectQueue([
+          [
+            {
+              id: uid(62),
+              entityId: uid(16),
+              status: "running",
+              executor: "worker",
+              errorCode: null,
+              total: 1,
+              completed: 0,
+              createdAt: new Date("2026-01-01"),
+              startedAt: new Date("2026-01-01"),
+              finishedAt: null,
+              basis: {
+                references: [],
+                playbook: {
+                  definitionId: null,
+                  versionId: null,
+                  provenance: "ephemeral",
+                  definitionSnapshot: {
+                    name: "Contract",
+                    scope: null,
+                    positions: { items: [{ id: uid(55), sources: [] }] },
+                  },
+                },
+              },
+            },
+          ],
+          [],
+        ]),
+      }),
+      expectRefPaths: ["matterId", "documentId"],
+      expectPayloadContains: ["running", uid(62)],
+    },
+  ],
   list_playbooks: [
     {
       mode: "list",
@@ -2546,7 +2597,10 @@ const CONTRACT_CORPUS = {
             title: "Občanský zákoník",
             section: "2910",
             readerUrl: `https://example.test/legislation/${uid(98)}#par_2910`,
+            versionValidFrom: "2014-01-01",
+            versionValidTo: null,
             inForce: { from: "2014-01-01", to: null },
+            documentStatus: "current",
             wordingCheck: "dated_wording",
             versionStatus: "current",
             blocks: [
@@ -2561,6 +2615,32 @@ const CONTRACT_CORPUS = {
       },
       expectRefPaths: [],
       expectPayloadContains: ["Škůdce, který vlastním zaviněním"],
+    },
+    {
+      mode: "ambiguous",
+      buildArgs: () => ({
+        country: "CZE",
+        source: { type: "citation", citation: "89/2012 Sb." },
+        section: "2910",
+      }),
+      setup: () => {
+        resolveLawCitationMock.mockResolvedValue({
+          status: "ambiguous",
+          candidates: [],
+          provisionCandidates: [
+            {
+              consolidationId: uid(98),
+              eli: "/us/usc/t28/s1932",
+              title: "Judicial Panel on Multidistrict Litigation",
+              section: "§ 1932",
+              readerUrl: `https://example.test/legislation/${uid(98)}`,
+            },
+          ],
+          candidateSet: "truncated",
+        } satisfies LegalResolveResponse);
+      },
+      expectRefPaths: [],
+      expectPayloadContains: ["/us/usc/t28/s1932"],
     },
     {
       mode: "not-found",
@@ -2606,11 +2686,13 @@ const CONTRACT_CORPUS = {
           items: [
             {
               id: uid(71),
+              status: "current" as const,
               versionValidFrom: "2014-01-01",
               versionValidTo: null,
               expressionKind: "consolidation" as const,
               windowDisposition: "effective" as const,
               windowDispositionBasis: null,
+              amendedBy: AMENDMENTS_NOT_TRACKED,
             },
           ],
           nextCursor: null,
@@ -2639,10 +2721,12 @@ const CONTRACT_CORPUS = {
             eli: "/eli/cz/sb/2012/89",
             versionValidFrom: "2014-01-01",
             versionValidTo: null,
-            expressionKind: "consolidation" as const,
-            windowDisposition: "effective" as const,
+            documentStatus: "current",
+            expressionKind: "consolidation",
+            windowDisposition: "effective",
             windowDispositionBasis: null,
             country: "CZE",
+            language: "cs",
             slug: "89-2012-sb-obcansky-zakonik",
             sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
             allowsDerivedAi: true,
@@ -2676,6 +2760,7 @@ const CONTRACT_CORPUS = {
               documentId: uid(73),
               versionValidFrom: "2014-01-01",
               versionValidTo: null,
+              documentStatus: "current" as const,
               expressionKind: "consolidation" as const,
               windowDisposition: "effective" as const,
               windowDispositionBasis: null,

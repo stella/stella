@@ -1675,9 +1675,7 @@ describe("install-free invocation classification", () => {
         root: REPO_ROOT,
         entries: ["scripts/autofix-type-aware.test.ts"],
       }),
-    ).toContain(
-      "scripts/autofix-type-aware.test.ts launches installed Bun CLI oxlint",
-    );
+    ).toContain("packages/scripts/src/syntax-tree.ts imports oxc-parser");
   });
 
   test("an install through a retry helper copy outside scripts/ is an install", () => {

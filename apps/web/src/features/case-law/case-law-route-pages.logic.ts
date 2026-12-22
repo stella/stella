@@ -17,6 +17,7 @@ import {
   type SearchPageEnd,
   type SearchTotal,
 } from "@stll/api-contract/search";
+import { maxOf } from "@stll/collections";
 
 import { publicLawPageNumber } from "@/components/public-law-table/public-law-route-pagination.logic";
 import type { PublicLawPageSize } from "@/components/public-law-table/public-law-route-pagination.logic";
@@ -29,8 +30,8 @@ export const caseLawDeepestPage = (pageSize: PublicLawPageSize): number =>
  * The deepest page at any offered size: how far a URL's page is read before
  * its size is applied.
  */
-export const CASE_LAW_MAX_PAGE = Math.max(
-  ...PUBLIC_LAW_PAGE_SIZES.map((pageSize) => caseLawDeepestPage(pageSize)),
+export const CASE_LAW_MAX_PAGE = maxOf(
+  PUBLIC_LAW_PAGE_SIZES.map((pageSize) => caseLawDeepestPage(pageSize)),
 );
 
 /**

@@ -1,8 +1,7 @@
 import { panic, Result } from "better-result";
-import type { ReservedSQL, SQL } from "bun";
+import type { ReservedSQL } from "bun";
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import type { databaseRelations } from "@/api/db/database-relations";
 import {
   createDedicatedConnectionOwner,
   DEDICATED_CONNECTIONS_PER_PROCESS,
@@ -13,6 +12,7 @@ import {
 } from "@/api/db/dedicated-connection-timeouts";
 import { createDatabase, createSqlClient } from "@/api/db/sql-client";
 import { terminateReserved } from "@/api/db/sql-close";
+import type { RootDatabase } from "@/api/db/types";
 import { instrumentDedicatedSqlCounts } from "@/api/lib/db-query-counter";
 import type { assertDatabaseLoginPosture } from "@/api/lib/db/assert-database-login-posture";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -301,12 +301,9 @@ const transactionBudgetFor =
     );
   };
 
-const databaseFor = (client: SQL, relations: typeof databaseRelations) =>
-  createDatabase({ client, relations });
-
 type LongRunningHandle = {
   /** Drizzle is bound to the reserved session, not an application pool. */
-  db: ReturnType<typeof databaseFor>;
+  db: RootDatabase;
   /** Raw SQL is available for maintenance statements Drizzle cannot express. */
   connection: ReservedSQL;
   /** Installs a shorter LOCAL budget on this reserved connection. */
@@ -357,7 +354,7 @@ const reserveLongRunningConnection = async ({
     const connection = reserved.session;
     const setTransactionBudget = transactionBudgetFor(connection);
     const handle: LongRunningHandle = {
-      db: databaseFor(connection, databaseRelations),
+      db: createDatabase({ client: connection, relations: databaseRelations }),
       connection,
       setTransactionBudget: async ({
         statementTimeout: requestedStatementTimeout,

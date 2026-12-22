@@ -1,4 +1,4 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { beforeEach, describe, expect, test } from "bun:test";
 
@@ -7,6 +7,7 @@ import { deferred } from "@stll/test-kit";
 import {
   createdDocxSuggestionRows,
   DOCX_SUGGESTION_CACHE_WRITE,
+  refetchDocxSuggestionsList,
   revertedDocxSuggestionRow,
   writeDocxSuggestionsCache,
 } from "@/components/ai-suggestions/docx-suggestion-cache";
@@ -17,6 +18,7 @@ import {
 } from "@/components/ai-suggestions/review-session-writes";
 import { useReviewStore } from "@/components/ai-suggestions/review-store";
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
+import { parsePersistedDocxEdit } from "@/components/docx/operation-payload";
 import { toSafeId } from "@/lib/safe-id";
 import { docxSuggestionsOptions } from "@/lib/workspaces/queries/docx-suggestions";
 
@@ -189,6 +191,41 @@ describe("docx suggestion hydration cache", () => {
     ).toEqual(["s1", "s2", "s3"].map((id) => toSafeId<"docxSuggestion">(id)));
   });
 
+  test("reverting one finding restores all its paragraph edits together", () => {
+    const payload = {
+      type: "reviewReplacements",
+      operations: [
+        {
+          type: "replaceInBlock",
+          id: "one",
+          blockId: "p1",
+          find: "1. Net 60",
+          replace: "1. Net 30",
+        },
+        {
+          type: "replaceInBlock",
+          id: "two",
+          blockId: "p2",
+          find: "2. By post",
+          replace: "2. By email",
+        },
+      ],
+    };
+    const edit =
+      parsePersistedDocxEdit(payload, "review") ??
+      panic("Expected a grouped proposal");
+    const restored = revertedDocxSuggestionRow({
+      ...suggestion("server-1"),
+      ...edit,
+      origin: "review",
+      createdAt: CREATED_AT,
+      status: "accepted",
+    });
+    expect(restored?.opPayload).toEqual(payload);
+    expect(restored?.status).toBe("pending");
+    expect(parsePersistedDocxEdit(restored?.opPayload, "review")).toEqual(edit);
+  });
+
   test("a created batch shares the server createdAt, and a revert keeps it", async () => {
     const queryClient = new QueryClient();
     seedCache(queryClient, []);
@@ -283,6 +320,42 @@ describe("docx suggestion hydration cache", () => {
 
     hydrateFromCache(queryClient);
     expect(sessionIds()).toEqual(["s2"]);
+  });
+
+  test("a replay refresh replaces a mounted initial read with the post-write rows", async () => {
+    const queryClient = new QueryClient();
+    const first = deferred<undefined>();
+    let reads = 0;
+    const observer = new QueryObserver(queryClient, {
+      queryKey: listQueryKey(),
+      queryFn: async () => {
+        if (++reads === 1) {
+          await first.promise;
+          return { items: [row("s1")] };
+        }
+        return { items: [row("s2")] };
+      },
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    try {
+      expect(reads).toBe(1);
+      const refresh = refetchDocxSuggestionsList(target(queryClient));
+      first.resolve(undefined);
+      await refresh;
+      hydrateFromCache(queryClient);
+      expect(sessionIds()).toEqual(["s2"]);
+    } finally {
+      unsubscribe();
+      queryClient.clear();
+    }
+  });
+
+  test("an unmounted initial read cannot repopulate the list after replay", async () => {
+    const queryClient = new QueryClient();
+    const staleFetch = startStaleListFetch(queryClient, ["s1"]);
+    await refetchDocxSuggestionsList(target(queryClient));
+    await staleFetch.land();
+    expect(queryClient.getQueryData(listQueryKey())).toBeUndefined();
   });
 
   test("an initial list fetch in flight during a write never lands its rows", async () => {

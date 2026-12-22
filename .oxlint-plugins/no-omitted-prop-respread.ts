@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // `Omit<Props, "k">` on a component does not keep `k` off the element.
 //
 // Omitting a key narrows what a caller may write *literally*. It does not
@@ -461,7 +461,7 @@ type Scope = {
   upper: Scope | null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-omitted-prop-respread" },
   rules: {
     "no-omitted-prop-respread": {
@@ -661,4 +661,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

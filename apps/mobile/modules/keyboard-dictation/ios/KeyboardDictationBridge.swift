@@ -149,6 +149,7 @@ struct KeyboardCommand: Codable, Equatable {
 
 enum KeyboardPhase: String, Codable {
   case ready
+  case starting
   case recording
   case transcribing
 }
@@ -180,6 +181,7 @@ struct KeyboardSnapshot: Codable {
 }
 
 enum KeyboardOutcome: String, Codable {
+  case cancelled
   case text
   case silent
   case failed

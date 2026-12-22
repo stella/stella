@@ -1,8 +1,8 @@
-import { PDF } from "@libpdf/core";
 import { beforeAll, expect, test } from "bun:test";
 
 import init, { PdfDocument } from "@stll/pdf-engine";
 import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { portfolioFiles } from "@/lib/pdf/parse-attachments";
 
@@ -10,18 +10,18 @@ beforeAll(async () => {
   await init({ module_or_path: await Bun.file(enginePath).arrayBuffer() });
 });
 
-test("copies PDF children in name-tree order with original labels and bytes", async () => {
-  const parent = PDF.create();
+test("copies PDF children in name-tree order with original labels and bytes", () => {
+  const parent = new PdfFixture();
   parent.addPage();
-  const child = PDF.create();
+  const child = new PdfFixture();
   child.addPage();
-  const first = await child.save();
+  const first = child.bytes();
   child.addPage();
-  const second = await child.save();
+  const second = child.bytes();
   parent.addAttachment("z-žádost.PdF", second);
   parent.addAttachment("notes.txt", new TextEncoder().encode("notes"));
   parent.addAttachment("a-first.pdf", first);
-  using document = new PdfDocument(await parent.save());
+  using document = new PdfDocument(parent.bytes());
   const files = portfolioFiles(document);
   expect(files.map(({ filename }) => filename)).toEqual([
     "a-first.pdf",
@@ -31,13 +31,13 @@ test("copies PDF children in name-tree order with original labels and bytes", as
   expect(files[1]?.content).toEqual(second);
 });
 
-test("keeps the original pages when the document is not a portfolio", async () => {
-  const root = PDF.create();
+test("keeps the original pages when the document is not a portfolio", () => {
+  const root = new PdfFixture();
   root.addPage();
-  using plain = new PdfDocument(await root.save());
+  using plain = new PdfDocument(root.bytes());
   expect(portfolioFiles(plain)).toEqual([]);
   root.addPage();
-  root.addAttachment("hidden.pdf", await root.save());
-  using multi = new PdfDocument(await root.save());
+  root.addAttachment("hidden.pdf", root.bytes());
+  using multi = new PdfDocument(root.bytes());
   expect(portfolioFiles(multi)).toEqual([]);
 });

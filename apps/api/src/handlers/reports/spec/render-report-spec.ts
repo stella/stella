@@ -17,6 +17,7 @@
 import { panic, Result } from "better-result";
 
 import { compareByLocale } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { documentToDocx, stellaDocument } from "@stll/docx-authoring/document";
 import {
   createTableOfContentsField,
@@ -674,8 +675,8 @@ const renderFindings = (
         }
       }
       blocks.push(paragraph(lead));
-      blocks.push(...renderFindingParts(section, finding));
-      blocks.push(...inline);
+      pushEach(blocks, renderFindingParts(section, finding));
+      pushEach(blocks, inline);
     }
   }
   return blocks;
@@ -893,7 +894,7 @@ const renderInOrder = async <T>(
     if (item === undefined) {
       return blocks;
     }
-    blocks.push(...(await render(item)));
+    pushEach(blocks, await render(item));
     return await renderFrom(index + 1);
   };
   return await renderFrom(0);

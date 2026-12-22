@@ -2028,6 +2028,7 @@ describe("policy coverage", () => {
         .map((p) => p.column_name)
         .toSorted(),
     ).toEqual([
+      "enabled",
       "last_sync_at",
       "observation_order",
       "sync_cursor",

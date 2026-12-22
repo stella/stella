@@ -19,7 +19,7 @@
 // and `<Navigate>` are route control flow, not user-facing affordances,
 // and are intentionally not covered.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isAstNode, isFileIn, jsxName, staticStringValue } from "./utils.ts";
 
@@ -119,7 +119,7 @@ const hasListingWrapperAncestor = (node: unknown): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-matter-affordance" },
   rules: {
     "require-matter-affordance": {
@@ -176,4 +176,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

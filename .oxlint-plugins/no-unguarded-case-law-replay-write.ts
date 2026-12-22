@@ -1,5 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Context } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 import path from "node:path";
 
 import { enclosingScopePath } from "./budget-ledger.ts";
@@ -429,7 +428,7 @@ const handleCall = (
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-unguarded-case-law-replay-write" },
   rules: {
     "no-unguarded-case-law-replay-write": {
@@ -515,4 +514,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

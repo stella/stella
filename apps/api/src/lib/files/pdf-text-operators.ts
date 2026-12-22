@@ -1,3 +1,6 @@
+import { panic } from "better-result";
+
+import type { SrgbColor } from "@stll/brand";
 /**
  * Shaped stamp rows as PDF text: one Type0 font (CIDFontType2, Identity-H)
  * per face used, subset to the glyphs drawn, and the content operators
@@ -14,9 +17,7 @@
  * written in face order, subset tags are derived from their glyphs, and
  * nothing iterates in an order that depends on anything else.
  */
-import { panic } from "better-result";
-
-import type { SrgbColor } from "@stll/brand";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { subsetTrueType } from "@stll/folio-core/text-shaping";
 import { sha256Bytes as hashSha256Bytes } from "@stll/sha256/bun";
@@ -347,7 +348,7 @@ export const prepareTextGroups = (
       for (const run of row.runs) {
         const face =
           embedded.get(run.face) ?? panic(`${run.face.key} was not embedded`);
-        operators.push(
+        pushEach(operators, [
           `/${face.resource} ${pdfNumber(fontSize)} Tf`,
           `1 0 0 1 ${pdfNumber(pen)} ${pdfNumber(y)} Tm`,
           ...runOperators({
@@ -356,7 +357,7 @@ export const prepareTextGroups = (
             run,
             usage: usage.get(run.face) ?? panic("face usage vanished"),
           }),
-        );
+        ]);
         pen +=
           (run.glyphs.reduce((sum, { xAdvance }) => sum + xAdvance, 0) *
             fontSize) /

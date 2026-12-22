@@ -13,6 +13,7 @@ import { useMountEffect } from "@stll/ui/effects";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
+import { DictationLevel } from "@/components/dictate-button";
 import { screenStyles } from "@/components/empty-state-screen";
 import { LinkedScreenHeader } from "@/components/linked-screen-header";
 import { RetryButton } from "@/components/retry-button";
@@ -28,6 +29,7 @@ import {
   stopKeyboardCapture,
 } from "@/native/keyboard-dictation";
 import {
+  handoffSession,
   readKeyboardHandoff,
   startKeyboardHandoff,
 } from "@/state/keyboard-dictation";
@@ -46,6 +48,8 @@ const KeyboardDictateScreen = () => {
   const t = useTranslations("keyboardDictation");
   const { state } = useSession();
   const params = useLocalSearchParams();
+  const signInId =
+    state.status === "signed-in" ? state.source.session()?.signInId : undefined;
   return (
     <ScrollView
       alwaysBounceVertical={false}
@@ -60,16 +64,23 @@ const KeyboardDictateScreen = () => {
           const session = readKeyboardStatus()?.session;
           if (
             session?.type === "warm" &&
-            session.phase === "recording" &&
+            (session.phase === "starting" || session.phase === "recording") &&
             session.jobId !== undefined &&
             session.jobId === params["job"]
           ) {
-            stopKeyboardCapture(session.jobId);
+            if (session.phase === "starting") {
+              cancelKeyboardCapture(session.jobId);
+            } else {
+              stopKeyboardCapture(session.jobId);
+            }
           }
         }}
       />
-      {state.status === "signed-in" ? (
-        <Handoff key={String(params["job"])} params={params} />
+      {signInId !== undefined ? (
+        <Handoff
+          key={JSON.stringify([signInId, params["job"]])}
+          params={params}
+        />
       ) : null}
     </ScrollView>
   );
@@ -115,9 +126,16 @@ const StartHandoff = ({
   onOutcome: (outcome: HandoffStart) => void;
 }) => {
   const navigation = useNavigation();
+  const { state } = useSession();
   useMountEffect(() => {
     let mounted = true;
-    const current = () => mounted && navigation.isFocused();
+    const source = state.status === "signed-in" ? state.source : null;
+    const signInId = source?.session()?.signInId;
+    const current = () =>
+      mounted &&
+      navigation.isFocused() &&
+      signInId !== undefined &&
+      source?.session()?.signInId === signInId;
     void startKeyboardHandoff({
       current,
       active: () => AppState.currentState === "active",
@@ -189,18 +207,44 @@ const HandoffStatus = ({
       </View>
     );
   }
-  const session = status?.session ?? { type: "off" };
+  const session = handoffSession(status, outcome.jobId);
+  if (session.type === "failed") {
+    return (
+      <View className="gap-3">
+        <Text>{t("keyboardDictation.micFailed")}</Text>
+        <Text>{t("keyboardDictation.handoffFailed")}</Text>
+      </View>
+    );
+  }
   if (session.type === "off") {
     return <Text>{t("keyboardDictation.micOff")}</Text>;
   }
   switch (session.phase) {
+    case "starting":
+      return (
+        <View className="gap-3">
+          <View className="flex-row items-center gap-2">
+            <Loader />
+            <Text>{t("keyboard.starting")}</Text>
+          </View>
+          <Button
+            onPress={() => {
+              cancelKeyboardCapture(outcome.jobId);
+            }}
+            variant="outline"
+          >
+            {t("keyboard.cancel")}
+          </Button>
+        </View>
+      );
     case "recording":
       return (
         <View className="gap-3">
-          <Text>{t("keyboardDictation.recordingHere")}</Text>
-          {session.jobId === undefined ? null : (
-            <CaptureButtons jobId={session.jobId} />
+          {session.audioLevel === undefined ? null : (
+            <DictationLevel level={session.audioLevel} />
           )}
+          <Text>{t("keyboardDictation.recordingHere")}</Text>
+          <CaptureButtons jobId={outcome.jobId} />
         </View>
       );
     case "transcribing":

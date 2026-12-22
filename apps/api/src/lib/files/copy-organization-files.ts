@@ -1,6 +1,7 @@
 import { Panic, panic, Result } from "better-result";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { Temporal } from "@stll/time";
 
@@ -445,7 +446,7 @@ export const copyOrganizationFiles = async <T, E, Source>(
             ),
           ),
         );
-        roundCopies.push(...results);
+        pushEach(roundCopies, results);
       }
       const committed: FileUsageReservation[] = [];
       const released: FileUsageReservation[] = [];
@@ -499,8 +500,9 @@ export const copyOrganizationFiles = async <T, E, Source>(
       if (uncertainFailure !== undefined) {
         // Preserve input-order outcomes without starting more writes after an uncertain round.
         const failure = uncertainFailure.error;
-        copies.push(
-          ...inputs.slice(copies.length).map(() => Result.err(failure)),
+        pushEach(
+          copies,
+          inputs.slice(copies.length).map(() => Result.err(failure)),
         );
         return Result.ok(copies);
       }
@@ -594,7 +596,7 @@ export const copyOrganizationFilesForPublication = async <T, E, Source>(
             ),
           ),
         );
-        roundCopies.push(...results);
+        pushEach(roundCopies, results);
         // db-await-in-loop: renew the lease after each storage round it covered.
         const renewed = await heartbeatPrepublicationIntents({
           db: proof.input.value.db,
@@ -626,9 +628,9 @@ export const copyOrganizationFilesForPublication = async <T, E, Source>(
           input.confirmedDestinationAbsentOnCopyError?.(copied.error)
         ) {
           released.push(planned.reservation);
-          confirmedAbsentIntentIds.push(...planned.cleanupIntentIds);
+          pushEach(confirmedAbsentIntentIds, planned.cleanupIntentIds);
         } else {
-          uncertainIntentIds.push(...planned.cleanupIntentIds);
+          pushEach(uncertainIntentIds, planned.cleanupIntentIds);
           uncertainFailure ??= { error: copied.error };
         }
       }
@@ -654,7 +656,7 @@ export const copyOrganizationFilesForPublication = async <T, E, Source>(
             reason: "reservation_busy",
           });
           copies.push(Result.err(error));
-          uncertainIntentIds.push(...planned.cleanupIntentIds);
+          pushEach(uncertainIntentIds, planned.cleanupIntentIds);
           uncertainFailure ??= { error };
         } else {
           copies.push(copied);
@@ -676,8 +678,9 @@ export const copyOrganizationFilesForPublication = async <T, E, Source>(
       }
       if (uncertainFailure !== undefined) {
         const failure = uncertainFailure.error;
-        copies.push(
-          ...inputs.slice(copies.length).map(() => Result.err(failure)),
+        pushEach(
+          copies,
+          inputs.slice(copies.length).map(() => Result.err(failure)),
         );
         return Result.ok({ copies, publicationIntents });
       }

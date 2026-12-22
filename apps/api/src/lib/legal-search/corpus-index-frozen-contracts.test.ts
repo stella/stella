@@ -7,6 +7,7 @@ import {
 } from "@stll/api-contract/case-law-jurisdictions";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import { readUsProvisionFilter } from "@/api/lib/case-law/us-provision-filter";
 import {
   corpusIndexGroupConfig,
   corpusIndexGroupContractForJurisdiction,
@@ -40,6 +41,7 @@ const SAMPLE_LANGUAGE = {
   EU: "en",
   GBR: "en",
   HUN: "hu",
+  ITA: "it",
   POL: "pl",
   SVK: "sk",
   USA: "en",
@@ -56,6 +58,7 @@ const CITING_PAYLOAD = {
     PAYLOAD.text,
     "The claim arises under 42 U.S.C. §§ 2000e-2(a)(1), (b) and 2000e-5(f)(1)(A)-(C).",
     "See 28 U.S.C. § 1915(e)(2)(B)(i), (ii); 20 C.F.R. § 404.1520(a)(4)(v), (g); Treas. Reg. § 1.401(k)-1(a)(4)(iii).",
+    "See 12 C.F.R. pt. 1026, Supp. I. 10 CFR pt. 2, app. B. 31 CFR ch. V, app. A. 14 CFR pt. 91, SFAR No. 108.",
     "Nothing follows from 5 U.S.C. § 552(b)(6), 100 Stat. 1234.",
   ].join("\n\n"),
   ast: null,
@@ -211,32 +214,32 @@ const frozenContractOf = (manifest: CorpusIndexManifest) => {
  */
 const FROZEN_CONTRACTS = {
   case_law_v5: {
-    groups: "14e8c14dcd7e6a1fe54fbc293a3e680c13f2624429d6f7853a2f301f2ed5a295",
+    groups: "67bce130915ecfcc8b3083eb9a04f68914b52ea152def6c14a8892be3f2b21c4",
     fingerprints:
-      "f4d83a1bc64f0d8e9b276c8ee44dfe69d9284409db5e7551c134ae1d2f090409",
+      "d3a2e55c3f315a2e6eb5e82422d5cfd8eaf16968c4f9a747dfda3711f0775585",
     documents:
-      "dabbc744f529260fa830f22113ca3d903ea66396fc9b9b5fbd5b98c9a2bcd14f",
+      "5f494a1ad48a5d9e9012a5b9b72d655f0d4f92786bd38456592ba9b648a55b2e",
   },
   case_law_v6: {
-    groups: "5e0828ac45631ba8c31f5d4b651b9a61dc39b5fe6998c4cc45af953de34c94f0",
+    groups: "4490143d57997b01ea45eb4379f83bb9375f4ff4df2f4dd0ec644f1b02ea5b32",
     fingerprints:
-      "17ae52b45ea9e71f7a7342951848d343071c9008cb3506b3efeba640f381822e",
+      "b52d1541cdedf570edaaf937123642dddacfd9e6668342e5a9e98fd0ed7ca633",
     documents:
-      "fdf2cd03862886adb15bf90262738cfbcd76aa3fca3f76613a586cfb43a717f0",
+      "3212c7e382255a6cb2faef0894f4ad4a2587e6ad96a7e436231dd852eb7571e5",
   },
   case_law_v7: {
-    groups: "fc444cc3676c790ce373634ef54e592bc99b01a08eb9f438a69bf2aad10a6d91",
+    groups: "6dc1f7c0e814423fbd429c7685e94b2d7c2235ab4992c0195161f6f1effcd6cc",
     fingerprints:
-      "d88195698d9dc16bd745354f562418b0fd7d1b4246e77f2c3d661dc0aebd5cf8",
+      "69d6b1fd1d8c7ed5397011ce232780ff63337c9a8e5e22c3e1146961cbe0b05f",
     documents:
-      "12d7598d73412f0fd41824a1b88474d31797361901331ee59ce418cedf34ab13",
+      "4276b0e29192bb53d8466256114ae21d3f900d028eb195e3c4c4470592361a26",
   },
   case_law_v8: {
-    groups: "ce908b755ebbfc0524ce5ca94b3d82d6d8b99727a29411e632ef498a89e2c8a4",
+    groups: "330f489497850b392ad8a2681ff61dd07b6c3c027014e579158e0598bba66050",
     fingerprints:
-      "482ef79ae6a72648167b2ea78a4e1270e2a2479592479f12f1d5f148e3d4461b",
+      "90a133b258b3672a96a081a581ec8a4a20fc5626f65156e71730ea36b45edecc",
     documents:
-      "00797dc7e910d96a1a00ba87f00f79e7d2c09a059534c4023f35608f104aaf39",
+      "e51c3b2d22d0cfa515f8f0c45a2f83afe3f400659d1ef7d1f56ec4930e4a774f",
   },
   case_law_v9: {
     groups: "5ee5e92746b27ebc75f0b6033dad4c8b9de12cf2bb06922bbab53dbfd5afe459",
@@ -246,18 +249,18 @@ const FROZEN_CONTRACTS = {
       "283533037e10749f56c2de294e52a5da1a0a6d7f3eef94e787c21cc0c5e57325",
   },
   case_law_v10: {
-    groups: "6b3f806f5be0372452c1f8bfd227fcb4c42bf19648c76531d25b145c09f90786",
+    groups: "0676260ec2d41ed61521cfb114492774579049fb7f2f1dd352dc384fa3dd89d5",
     fingerprints:
-      "3d48b7861211c115bc48205c6460e6bab987190d0a1e14ed80174a10da9d02f1",
+      "13d1fb0294acd06792b6f92006d5758221a900eed6dc6eded89ae62f55aeced2",
     documents:
-      "4df81ba9320b50c4db12b1775e429411ff9833b05faad8e087686c7b75a4ed5a",
+      "5fad6985debe2ef6edf8d79d28d3fadcc5cd692dc3cf6d62ccef786d1887c8c7",
   },
   case_law_v11: {
-    groups: "42213c66cc567e71077a463ec5e5f58f8befb027cf9a9b5ec4ddd1848b116e92",
+    groups: "78c1c3d59586ae6e1b0f25196757bd568b425afdbff8b374d7572d663fd0ce1c",
     fingerprints:
-      "12c54b3c0d10307f7db024a71e67919b49943125bda5d202dd5a227ee566bfca",
+      "270f59ba6ae9dc71be4d0d7bb0092ee9344867f73d38840a5ae01cddaccc61cd",
     documents:
-      "c927e0d2eaaaa96b9adfff6acccf0ad233f63033842541ba896197cd8730511e",
+      "cacb3e3ddca19ddf330c16141916b650813b27e136e6767700241ad1fc7a691b",
   },
   case_law_v12: {
     groups: "02aad6904415f83ad2a765313fca878ab51476bb696c9122a8679b76a7b1a32c",
@@ -267,11 +270,11 @@ const FROZEN_CONTRACTS = {
       "01ad7f4e57a505dc5c8ac558fd98e40f5a7193251b0796d9719f2067c289fbe2",
   },
   case_law_v13: {
-    groups: "3f2718d86792a4e53e7ef8236d3a544a6bd3600e09bd907c3a79fee001013809",
+    groups: "60fabac78a4ddcb771e1116f33c90ea6db280bee70809b4ffb025a2151006b6b",
     fingerprints:
-      "101edc5cd59bcf7f48867e81726fb9fdeeeeb3448198b5a069906ac7325dac65",
+      "9244eeee0c191c7f122fb167dd1d5d27a453ee1829424ed9fc0349e442ac17fd",
     documents:
-      "045cafa765ed9064ad25e32ce12e37c2ae4ba241568b18b09c7ede62f0729631",
+      "325a8135695fbfd227a79af8093a5f281b0d5f200c95e6205615db9561e1bdd1",
   },
   legislation_v2: {
     groups: "42013b5f1ae0430d68165adf80e2094e438916f75ded71661bdaca7094180384",
@@ -328,13 +331,24 @@ test("the sampled decision of a group that reads its keys carries them on every 
     ({ jurisdiction }) => jurisdiction === "USA",
   );
   expect(samples).toHaveLength(1);
+  const appendixTerms = [
+    "12 CFR Supplement I to Part 1026",
+    "10 CFR Appendix B to Part 2",
+    "Appendix A to Chapter V, Title 31",
+    "14 CFR pt. 91, SFAR No. 108",
+  ].map((text) => {
+    const read = readUsProvisionFilter(text);
+    return read.type === "resolved" ? read.key : panic(text);
+  });
   for (const document of samples.flatMap(({ documents }) => documents)) {
     expect(document).toHaveProperty(
       "provision_keys",
       expect.arrayContaining([
         "42 U.S.C. 2000e-5|s2000e-5/f/1/C",
         "20 C.F.R. 404.1520|s404.1520/g",
+        "26 C.F.R. 1.401(k)-1|s1.401(k)-1/a/4/iii",
         "5 U.S.C. 552|s552/b/6",
+        ...appendixTerms,
       ]),
     );
   }

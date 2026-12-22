@@ -14,6 +14,7 @@ import type { DesktopHandoffFailureReason } from "@stll/api-contract/desktop-han
 import { Temporal } from "@stll/time";
 
 import { member } from "@/api/db/auth-schema";
+import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   entities,
@@ -139,12 +140,12 @@ export const openPdfSigningSession = async ({
     .update(pdfSigningSessions)
     .set({ closeReason: "expired", closedAt: now, status: "cancelled" })
     .where(
-      and(
+      allOf([
         eq(pdfSigningSessions.createdBy, values.createdBy),
         eq(pdfSigningSessions.entityId, values.entityId),
         eq(pdfSigningSessions.propertyId, values.propertyId),
         ...expiredOpenPdfSigningSessionPredicates(now),
-      ),
+      ]),
     )
     .returning({ id: pdfSigningSessions.id });
   await recordAuditEvent(

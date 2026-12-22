@@ -7,6 +7,7 @@ final class KeyboardViewController: UIInputViewController {
     let scheme: String
     let dictateRoute: String
     let setupRoute: String
+    let timersRoute = "timers"
   }
 
   private enum Mode: Equatable {
@@ -24,7 +25,7 @@ final class KeyboardViewController: UIInputViewController {
     case failed
     case offerApp
     case openApp
-    case timerStarted
+    case timerStarted, timerPaused, timerResumed, timerChoose
     case timerSetup, timerDenied, timerOffline, timerUnknown, timerFailed
   }
 
@@ -48,7 +49,8 @@ final class KeyboardViewController: UIInputViewController {
   private var insertionTarget: (jobId: String, document: UUID)?
   private var sessionId: UUID?
   private let dictateInApp = UIButton(type: .system)
-  private var startingTimer = false
+  private var changingTimer = false
+  private var timerTarget: (generation: UUID, id: UUID, paused: Bool)?
   private var pendingJob: String?
   private var pendingSince: Int64 = 0
   private var lastUndo: KeyboardDictationUndo?
@@ -70,6 +72,7 @@ final class KeyboardViewController: UIInputViewController {
   private var pinMenuLease: UUID?
   private let pinsButton = UIButton(type: .system)
   private let timerButton = UIButton(type: .system)
+  private let chooseTimerButton = UIButton(type: .system)
   private let cancelButton = UIButton(type: .system)
   private let noticeLabel = UILabel()
   private let waveform = KeyboardWaveformView()
@@ -99,8 +102,11 @@ final class KeyboardViewController: UIInputViewController {
       store.write(KeyboardDictationBridge.now(), KeyboardDictationBridge.keyboardSeenKey)
       startObserving(group: store.group)
     }
-    keys.returnKeyType = textDocumentProxy.returnKeyType ?? .default
-    keys.followCursor()
+    if !hasFullAccess || timerTarget?.generation != TimerActionsStore.load()?.generation {
+      timerTarget = nil
+    }
+    updateTimerButton()
+    syncField()
     refreshTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
       guard let self else { return }
       if let id = self.pinMenuLease {
@@ -168,15 +174,15 @@ final class KeyboardViewController: UIInputViewController {
       apply(offered: false, audioLevel: nil)
       return
     }
-    timerButton.isEnabled = !startingTimer
-    timerButton.configuration?.showsActivityIndicator = startingTimer
+    timerButton.isEnabled = !changingTimer
+    timerButton.configuration?.showsActivityIndicator = changingTimer
     let snapshot = store.snapshot
     sessionId = snapshot?.sessionId
     // A previous snapshot can outlive several successive cancellations.
     cancelledAt = cancelledAt.filter { now - $0.value < KeyboardDictationBridge.stalledAfterMs }
     // A reappearing keyboard can control the recording. Only the initiating
     // document can receive automatic insertion. Other fields offer Paste.
-    if pendingJob == nil, let snapshot, snapshot.phase == .recording,
+    if pendingJob == nil, let snapshot, snapshot.phase == .recording || snapshot.phase == .starting,
       let jobId = snapshot.jobId, cancelledAt[jobId] == nil, snapshot.isLive(at: now)
     {
       pendingJob = jobId
@@ -191,7 +197,11 @@ final class KeyboardViewController: UIInputViewController {
     }
     if let jobId = pendingJob {
       if let snapshot, snapshot.jobId == jobId, snapshot.isLive(at: now) {
-        mode = snapshot.phase == .transcribing ? .transcribing : .recording
+        switch snapshot.phase {
+        case .ready, .starting: mode = .starting
+        case .recording: mode = .recording
+        case .transcribing: mode = .transcribing
+        }
       } else if snapshot?.isLive(at: now) != true {
         mode =
           now - pendingSince >= KeyboardDictationBridge.stalledAfterMs ? .stalled : .starting
@@ -227,6 +237,7 @@ final class KeyboardViewController: UIInputViewController {
         let text = result.text, !text.isEmpty
       else { return }
       insert(text)
+    case .cancelled: break
     case .silent:
       showNotice(.silent)
     case .failed:
@@ -315,8 +326,11 @@ final class KeyboardViewController: UIInputViewController {
     noticeLabel.isHidden = !showingNotice || notice == .offerApp
     noticeLabel.text = noticeText
 
-    timerButton.isHidden = activeSession || showingNotice
-    pinsButton.isHidden = timerButton.isHidden || !hasFullAccess
+    let timerNotice = notice == .timerStarted || notice == .timerPaused || notice == .timerResumed
+    timerButton.isHidden = activeSession || (showingNotice && !timerNotice)
+    pinsButton.isHidden = timerButton.isHidden || showingNotice || !hasFullAccess
+    chooseTimerButton.isHidden = !showingNotice || notice != .timerChoose
+    if !chooseTimerButton.isHidden { noticeLabel.isHidden = true }
 
     // Secondary icon-only action (Undo or Paste) next to mic when applicable.
     switch nextAction {
@@ -346,6 +360,9 @@ final class KeyboardViewController: UIInputViewController {
     case .openApp: return strings.openFailed
     case .offerApp: return strings.openToDictate
     case .timerStarted: return strings.timerStarted
+    case .timerPaused: return strings.timerPaused
+    case .timerResumed: return strings.timerResumed
+    case .timerChoose: return strings.timerChoose
     case .timerSetup: return strings.timerSetup
     case .timerDenied: return strings.timerDenied
     case .timerOffline: return strings.timerOffline
@@ -355,32 +372,70 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
+  private func updateTimerButton() {
+    guard let target = timerTarget else {
+      timerButton.configuration = Self.iconCapsuleConfig(symbol: "timer")
+      timerButton.accessibilityLabel = strings.timers
+      return
+    }
+    timerButton.configuration = Self.iconCapsuleConfig(symbol: target.paused ? "play.fill" : "pause.fill")
+    timerButton.accessibilityLabel = target.paused ? strings.resumeTimer : strings.pauseTimer
+  }
+
   @objc private func timerTapped() {
     haptics.keyTap()
-    guard !startingTimer else { return }
-    guard hasFullAccess, let configuration = TimerActionsStore.load(),
-      let request = configuration.request(action: "start") else {
+    guard !changingTimer else { return }
+    guard hasFullAccess, let configuration = TimerActionsStore.load() else {
       showNotice(.timerSetup)
       render()
       return
     }
-    startingTimer = true
+    if let target = timerTarget, target.generation != configuration.generation {
+      timerTarget = nil
+      updateTimerButton()
+      showNotice(.timerChoose)
+      render()
+      return
+    }
+    let action = timerTarget.map { $0.paused ? "quickResume" : "quickPause" } ?? "quick"
+    guard let request = configuration.request(
+      action: action, timerId: timerTarget?.id.uuidString.lowercased()
+    ) else {
+      showNotice(.timerSetup)
+      render()
+      return
+    }
+    noticeTimer?.invalidate()
+    notice = nil
+    changingTimer = true
     render()
     TimerActionTransport.session.dataTask(with: request) { [weak self] data, response, error in
-      let outcome = TimerStartOutcome(data: data, response: response, error: error)
+      let outcome = KeyboardTimerOutcome(data: data, response: response, error: error)
       if outcome == .setup { TimerActionsStore.invalidate(configuration) }
       DispatchQueue.main.async {
         guard let self else { return }
-        self.startingTimer = false
+        self.changingTimer = false
+        defer { self.updateTimerButton(); self.render() }
+        self.timerTarget = nil
+        guard self.hasFullAccess, TimerActionsStore.load()?.generation == configuration.generation else {
+          self.showNotice(.timerSetup)
+          return
+        }
         switch outcome {
-        case .started: self.showNotice(.timerStarted)
+        case .changed(let id, let operation):
+          self.timerTarget = (configuration.generation, id, operation == .pause)
+          switch operation {
+          case .start: self.showNotice(.timerStarted)
+          case .pause: self.showNotice(.timerPaused)
+          case .resume: self.showNotice(.timerResumed)
+          }
+        case .choose: self.showNotice(.timerChoose)
         case .setup: self.showNotice(.timerSetup)
         case .denied: self.showNotice(.timerDenied)
         case .offline: self.showNotice(.timerOffline)
         case .uncertain: self.showNotice(.timerUnknown)
         case .refused: self.showNotice(.timerFailed)
         }
-        self.render()
       }
     }.resume()
   }
@@ -605,25 +660,26 @@ final class KeyboardViewController: UIInputViewController {
     let before = beforeContext.last
     let opensWord = text.first.map { !".,;:!?)]}…".contains($0) } ?? false
     let runsOn = before.map { !$0.isWhitespace && !"([{„“‚'\"".contains($0) } ?? false
-    let inserted = runsOn && opensWord ? " \(text)" : text
+    let inserted = keys.field.takesWords && runsOn && opensWord ? " \(text)" : text
     proxy.insertText(inserted)
     lastUndo = KeyboardDictationUndo(text: inserted, before: beforeContext, after: afterContext)
     keys.followCursor()
   }
 
-  override func selectionWillChange(_ textInput: UITextInput?) {
-    super.selectionWillChange(textInput)
-    keys.invalidateAccentTarget()
-  }
-
-  override func textWillChange(_ textInput: UITextInput?) {
-    super.textWillChange(textInput)
-    keys.invalidateAccentTarget()
-  }
-
   override func textDidChange(_ textInput: UITextInput?) {
     super.textDidChange(textInput)
-    keys.returnKeyType = textDocumentProxy.returnKeyType ?? .default
+    syncField()
+  }
+
+  override func selectionDidChange(_ textInput: UITextInput?) {
+    super.selectionDidChange(textInput)
+    syncField()
+  }
+
+  private func syncField() {
+    let proxy = textDocumentProxy
+    keys.setField(proxy.keyboardType, document: proxy.documentIdentifier)
+    keys.returnKeyType = proxy.returnKeyType ?? .default
     keys.followCursor()
   }
 
@@ -746,8 +802,7 @@ final class KeyboardViewController: UIInputViewController {
         })
       })
     }])
-    timerButton.configuration = Self.iconCapsuleConfig(symbol: "timer")
-    timerButton.accessibilityLabel = strings.startTimer
+    updateTimerButton()
     timerButton.addTarget(self, action: #selector(timerTapped), for: .touchUpInside)
 
     cancelButton.translatesAutoresizingMaskIntoConstraints = false
@@ -780,9 +835,17 @@ final class KeyboardViewController: UIInputViewController {
     dictateInApp.addTarget(self, action: #selector(startThroughApp), for: .touchUpInside)
     dictateInApp.isHidden = true
     leftControls.addArrangedSubview(dictateInApp)
+    chooseTimerButton.setTitle(strings.timerChoose, for: .normal)
+    chooseTimerButton.titleLabel?.adjustsFontSizeToFitWidth = true
+    chooseTimerButton.isHidden = true
+    chooseTimerButton.addAction(UIAction { [weak self] _ in
+      self?.open(route: \.timersRoute, query: [])
+    }, for: .touchUpInside)
+    leftControls.addArrangedSubview(chooseTimerButton)
     leftControls.addArrangedSubview(noticeLabel)
     accessoryRow.addSubview(leftControls)
 
+    waveform.backgroundColor = KeyboardPalette.accessoryCapsule
     waveform.translatesAutoresizingMaskIntoConstraints = false
     waveform.isHidden = true
     accessoryRow.addSubview(waveform)

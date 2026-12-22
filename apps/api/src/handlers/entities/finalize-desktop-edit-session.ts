@@ -7,6 +7,7 @@ import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
+import { allOf } from "@/api/db/predicates";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
   bufferObjectCleanupIntents,
@@ -382,7 +383,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         eq(desktopEditSessions.id, sessionId),
         options.type === "expiry"
           ? expiredDocxDraft(options.cutoff)
-          : and(...liveDesktopEditSessionPredicates(new Date())),
+          : allOf(liveDesktopEditSessionPredicates(new Date())),
         eq(
           desktopEditSessions.workspaceId,
           authorizedSession.value.workspaceId,
@@ -684,6 +685,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         } as const;
       }
 
+      // oxlint-disable-next-line no-network-in-transaction/no-network-in-transaction -- The session lock keeps the checkpoint bytes consistent with the recorded hash.
       const checkpointBytes = await readS3ObjectBounded({
         bucket: envBase.S3_BUCKET,
         key: checkpointKey,
@@ -757,6 +759,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
 
       if (!isDeploymentFeatureEnabled("FEATURE_FILE_USAGE_LIMITS")) {
         writeState = S3_OBJECT_WRITE_CERTAINTY.UNCERTAIN;
+        // oxlint-disable-next-line no-network-in-transaction/no-network-in-transaction -- Hold the session, entity and cleanup locks until the new version is published.
         writeState = await writeS3ObjectWithRetry(
           {
             contentType: canonicalMimeType,

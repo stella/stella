@@ -233,13 +233,11 @@ for (const controlled of [true, false]) {
   }
 }
 
-type AITranslationOutput = Extract<
-  WebRoutes["v1"]["workspaces"][":workspaceId"]["document-translations"]["runs"]["post"]["body"],
-  { engine: "ai" }
->;
+type TranslationStart =
+  WebRoutes["v1"]["workspaces"][":workspaceId"]["document-translations"]["runs"]["post"]["body"];
 
-const testAITranslationOutput = (
-  output: AITranslationOutput["output"],
+const testTranslationOutput = (
+  output: TranslationStart["output"],
   transition:
     | "stay"
     | "dismiss"
@@ -248,12 +246,15 @@ const testAITranslationOutput = (
     | "complete"
     | "replace"
     | "running-version"
+    | "lost-reply"
     | "reopen",
+  engine: TranslationStart["engine"] = "ai",
 ) =>
-  test(`AI ${output} translation settles on its source after ${transition}`, async () => {
+  test(`${engine} ${output} translation settles on its source after ${transition}`, async () => {
     const response = Promise.withResolvers<Response>();
     const runRequests: Request[] = [];
     const runReads: string[] = [];
+    const receipts = new Map<string | null, string>();
     globalThis.fetch = Object.assign(
       async (input: string | URL | Request, init?: RequestInit) => {
         const request = new Request(input, init);
@@ -269,6 +270,15 @@ const testAITranslationOutput = (
           request.method === "POST"
         ) {
           runRequests.push(request);
+          if (transition === "lost-reply") {
+            const key = request.headers.get("Idempotency-Key");
+            const runId = receipts.get(key) ?? `run-${receipts.size + 1}`;
+            receipts.set(key, runId);
+            if (runRequests.length === 1) {
+              throw new TypeError("Connection lost after starting translation");
+            }
+            response.resolve(Response.json({ type: "started", runId }));
+          }
           return response.promise;
         }
         if (pathname.endsWith("/document-translations/runs/run-1")) {
@@ -279,7 +289,7 @@ const testAITranslationOutput = (
               status: "completed",
               errorCode: null,
               output,
-              engine: "ai",
+              engine,
               completed: 1,
               total: 1,
               warnings: [],
@@ -295,7 +305,7 @@ const testAITranslationOutput = (
         if (pathname.startsWith("/api/auth/")) {
           return Response.json(null);
         }
-        return Response.json({ configured: false });
+        return Response.json({ configured: engine === "deepl" });
       },
       { preconnect: () => undefined },
     );
@@ -363,8 +373,8 @@ const testAITranslationOutput = (
           <ActionCapabilitiesProvider
             value={resolveActionCapabilities({
               role: "member",
-              ai: true,
-              deepl: false,
+              ai: engine === "ai",
+              deepl: engine === "deepl",
               ocr: DOCUMENT_OCR_AVAILABILITY.live,
               desktop: "current",
               settings: undefined,
@@ -397,9 +407,34 @@ const testAITranslationOutput = (
 
     await waitFor(() => expect(runRequests).toHaveLength(1));
     const request = runRequests[0];
-    expect(request?.headers.has("Idempotency-Key")).toBe(false);
-    expect(await request?.json()).toMatchObject({ output, engine: "ai" });
+    const key = request?.headers.get("Idempotency-Key");
+    expect(key).toBeTruthy();
+    const submitted = await request?.json();
+    expect(submitted).toMatchObject({
+      output,
+      engine,
+      entityId: "entity",
+      fieldId: "field",
+      ...(engine === "ai" ? { entityVersionId: "version" } : {}),
+    });
     switch (transition) {
+      case "lost-reply": {
+        await waitFor(() => expect(client.isMutating()).toBe(0));
+        expect(runReads).toHaveLength(0);
+        await waitFor(() =>
+          expect(startButton.getAttribute("aria-disabled")).not.toBe("true"),
+        );
+        await act(async () => {
+          fireEvent.click(startButton);
+          await response.promise;
+        });
+        expect(runRequests).toHaveLength(2);
+        const retry = runRequests.at(1);
+        expect(retry?.headers.get("Idempotency-Key")).toBe(key);
+        expect(await retry?.json()).toEqual(submitted);
+        expect([...receipts.values()]).toEqual(["run-1"]);
+        break;
+      }
       case "complete":
       case "stay":
         break;
@@ -423,15 +458,22 @@ const testAITranslationOutput = (
         break;
     }
     const complete =
-      transition === "complete" || transition === "running-version";
-    const started = complete || transition === "replace";
-    response.resolve(
-      Response.json(
-        started
-          ? { type: "started", runId: "run-1" }
-          : { type: "commentPolicyRequired" },
-      ),
-    );
+      transition === "complete" ||
+      transition === "running-version" ||
+      transition === "lost-reply";
+    if (transition !== "lost-reply") {
+      const started = complete || transition === "replace";
+      await act(async () => {
+        response.resolve(
+          Response.json(
+            started
+              ? { type: "started", runId: "run-1" }
+              : { type: "commentPolicyRequired" },
+          ),
+        );
+        await response.promise;
+      });
+    }
     await waitFor(() => expect(client.isMutating()).toBe(0));
     if (complete) {
       await waitFor(() =>
@@ -454,12 +496,15 @@ const testAITranslationOutput = (
     }
   });
 
-testAITranslationOutput("translated", "stay");
-testAITranslationOutput("bilingual", "stay");
-testAITranslationOutput("translated", "dismiss");
-testAITranslationOutput("translated", "return");
-testAITranslationOutput("translated", "version");
-testAITranslationOutput("translated", "complete");
-testAITranslationOutput("translated", "replace");
-testAITranslationOutput("translated", "running-version");
-testAITranslationOutput("translated", "reopen");
+testTranslationOutput("translated", "stay");
+testTranslationOutput("bilingual", "stay");
+testTranslationOutput("translated", "dismiss");
+testTranslationOutput("translated", "return");
+testTranslationOutput("translated", "version");
+testTranslationOutput("translated", "complete");
+testTranslationOutput("translated", "replace");
+testTranslationOutput("translated", "running-version");
+testTranslationOutput("translated", "reopen");
+testTranslationOutput("translated", "lost-reply");
+testTranslationOutput("bilingual", "lost-reply");
+testTranslationOutput("translated", "lost-reply", "deepl");

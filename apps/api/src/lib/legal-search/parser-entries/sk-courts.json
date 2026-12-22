@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "SK_COURTS",
   "key": "sk-courts",
-  "parserVersion": 38,
+  "parserVersion": 40,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Darkline reads positioned PDF glyphs and font changes for paragraph boundaries, emphasis and footnote references. These text layout changes have no separate feature index."
+    "reason": "Darkline 1.5 preserves the standard font for supported glyphs when a page also needs a supplementary font. Changes in glyph widths can affect line grouping. Stored decisions do not index font coverage."
   }
 }

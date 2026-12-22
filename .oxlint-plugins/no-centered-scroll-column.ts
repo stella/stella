@@ -14,7 +14,7 @@
 //   popovers/menus (`absolute`/`fixed`) and self-contained scroll boxes
 //   (`max-h-*`) legitimately scroll their own max-w box.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { classBaseName, classTokens } from "./utils.ts";
 
@@ -45,7 +45,7 @@ const isCenteredScrollColumn = (value: string): boolean => {
   return !exempt;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-centered-scroll-column" },
   rules: {
     "no-centered-scroll-column": {
@@ -80,4 +80,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

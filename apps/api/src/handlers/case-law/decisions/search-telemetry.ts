@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 
 import type { DecisionQueryIntent } from "@stll/api-contract/decision-query-intent";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
+import { maxOf } from "@stll/collections";
 
 import type { SearchCallProfile } from "@/api/handlers/case-law/decisions/search-call-shape";
 import { contextStore } from "@/api/lib/async-context/context-stores";
@@ -1089,7 +1090,7 @@ const reportCaseLawSearchIncomplete = (
     ...(trace.country === undefined ? {} : { country: trace.country }),
     ...dbAttributes(db),
     dbUnfinishedReads: unfinished.map(({ read }) => read).join(","),
-    dbUnfinishedMs: Math.round(Math.max(0, ...unfinished.map(({ ms }) => ms))),
+    dbUnfinishedMs: Math.round(maxOf([0, ...unfinished.map(({ ms }) => ms)])),
     engineRequests: trace.engineRequests,
     scanSettled: trace.scanSettled,
     facetMs: Math.round(trace.facetMs),

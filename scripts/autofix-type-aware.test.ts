@@ -152,8 +152,9 @@ test.each(cases)(
       const finding = Bun.spawnSync(
         [
           process.execPath,
-          "--bun",
-          "oxlint",
+          "lint",
+          "--no-script",
+          "--flavor=oxlint",
           "-c",
           "oxlint.config.ts",
           "--type-aware",
@@ -175,8 +176,8 @@ test.each(cases)(
 if [[ "$1" == scripts/ci-generated-sources.ts && "$2" == prepare ]]; then touch prepared; exit "$PREPARE_EXIT"; fi
 if [[ "$1" == "$GITHUB_WORKSPACE/scripts/generate-tailwind-classes.ts" && "$2" == --write ]]; then touch tailwind_cache_generated; exit 0; fi
 if [[ "$1" == scripts/autofix-plan.ts && "$2" == run ]]; then cp changed.ts generated.html.txt; exit 0; fi
-if [[ "$2" == oxlint && "$*" != *--type-aware* && -n "$PRECHECK_EXIT" ]]; then exit "$PRECHECK_EXIT"; fi
-if [[ "$2" == oxlint && "$*" == *--type-aware* && ! -f prepared ]]; then exit 2; fi
+if [[ "$1" == lint && "$2" == --no-script && "$*" != *--type-aware* && -n "$PRECHECK_EXIT" ]]; then exit "$PRECHECK_EXIT"; fi
+if [[ "$1" == lint && "$2" == --no-script && "$*" == *--type-aware* && ! -f prepared ]]; then exit 2; fi
 if [[ "$1" == scripts/typecheck-coverage.ts && "$2" == --autofix ]]; then touch compiler_checked; printf '%s\\n' "$@" > compiler_args; fi
 if [[ "$*" == *" --fix "* ]]; then touch fixer_ran; fi
 exec '${process.execPath}' "$@"
@@ -677,8 +678,9 @@ test("oxlint reports type-aware safe rules only where the pre-check flags", () =
     const result = Bun.spawnSync(
       [
         process.execPath,
-        "--bun",
-        "oxlint",
+        "lint",
+        "--no-script",
+        "--flavor=oxlint",
         "-c",
         "oxlint.config.ts",
         "--allow",

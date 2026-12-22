@@ -10,6 +10,7 @@
 import { panic } from "better-result";
 
 import type { SrgbColor } from "@stll/brand";
+import { maxOf, pushEach } from "@stll/collections";
 import {
   BIDI_DIRECTION,
   SHAPING_DIRECTION,
@@ -253,7 +254,7 @@ const wrapLine = (
       rows.push(row);
     }
     const pieces = breakWord(word, maxWidth, unitWidth);
-    rows.push(...pieces.slice(0, -1));
+    pushEach(rows, pieces.slice(0, -1));
     row = pieces.at(-1) ?? "";
   }
   return balanceIsolates(row === "" ? rows : [...rows, row]);
@@ -335,14 +336,14 @@ export const layoutStampColumns = ({
   const innerHeight = height - 2 * padding;
   const metrics = (rows: readonly StampRow[]) => {
     const faces = rows.flatMap(({ runs }) => runs.map(({ face }) => face));
-    const ascent = Math.max(
+    const ascent = maxOf([
       1,
       ...faces.map(({ font }) => font.ascender / font.unitsPerEm),
-    );
-    const descent = Math.max(
+    ]);
+    const descent = maxOf([
       0,
       ...faces.map(({ font }) => -font.descender / font.unitsPerEm),
-    );
+    ]);
     return {
       ascent,
       descent,
@@ -355,7 +356,7 @@ export const layoutStampColumns = ({
     return ascent + descent + Math.max(0, rows.length - 1) * leading;
   };
   const widestEms = (rows: readonly StampRow[]) =>
-    Math.max(0, ...rows.map((row) => row.width / STAMP_UNITS_PER_EM));
+    maxOf([0, ...rows.map((row) => row.width / STAMP_UNITS_PER_EM)]);
   /** The top of a block of `rows`, centred in the box. */
   const blockTop = (rows: readonly StampRow[], fontSize: number) =>
     height - padding - (innerHeight - fontSize * blockEms(rows)) / 2;
@@ -400,12 +401,12 @@ export const layoutStampColumns = ({
   const capEms =
     firstLine === undefined
       ? 0
-      : Math.max(
+      : maxOf([
           0,
           ...layoutRow(firstLine.text, weightOf(firstLine)).runs.map(
             ({ face: { font } }) => font.capHeight / font.unitsPerEm,
           ),
-        );
+        ]);
   const markEms = capEms * mark.aspect;
   const markAdvanceEms = markEms === 0 ? 0 : markEms + MARK_GAP;
 

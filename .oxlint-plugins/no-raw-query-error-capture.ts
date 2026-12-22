@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isAstNode, isIdentifier } from "./utils.ts";
 
@@ -23,7 +23,7 @@ const isQueryFunction = (node: unknown): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-query-error-capture" },
   rules: {
     "no-raw-query-error-capture": {
@@ -52,4 +52,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

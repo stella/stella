@@ -15,6 +15,7 @@ import { captureError } from "@/api/lib/analytics/capture";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { prepareAuthoredDocument } from "@/api/lib/docx-authoring/organization-letterhead";
 import {
   authorizeDocumentWrite,
   documentWriteRefusalChatToolError,
@@ -43,6 +44,7 @@ const createWorkspaceDocumentInputSchema = v.strictObject({
   // (`@valibot/to-json-schema`) cannot express the `trim` action, so a tool
   // input schema carrying it fails to serialize into any provider request.
   // Trimmed manually in the executor instead.
+  applyLetterhead: v.exactOptional(v.boolean()),
   title: v.pipe(
     v.string(),
     v.minLength(1),
@@ -186,7 +188,7 @@ export const createCreateWorkspaceDocumentTools = ({
       "when naming the document in your reply.",
     inputSchema: toTanStackToolSchema(createWorkspaceDocumentInputSchema),
     outputSchema: toTanStackToolSchema(createWorkspaceDocumentOutputSchema),
-  }).server(async ({ title, markdown }) => {
+  }).server(async ({ title, markdown, applyLetterhead }) => {
     const trimmedTitle = title.trim();
     if (trimmedTitle.length === 0) {
       throw new ChatToolError({
@@ -231,6 +233,23 @@ export const createCreateWorkspaceDocumentTools = ({
       return raiseChatToolError(toChatToolError(authorized.error));
     }
 
+    const authored = await prepareAuthoredDocument({
+      scopedDb,
+      organizationId,
+      document: docxResult.value,
+      kind: "generated",
+      applyLetterhead,
+    });
+    if (Result.isError(authored)) {
+      return raiseChatToolError(
+        new ChatToolError({
+          kind:
+            authored.error.status === 422 ? "invalid-input" : "server-defect",
+          message: authored.error.message,
+          cause: authored.error,
+        }),
+      );
+    }
     const created = await createEntity({
       authority: CALLER_AUTHORIZED,
       scopedDb,
@@ -238,7 +257,7 @@ export const createCreateWorkspaceDocumentTools = ({
       workspaceId: authorized.value.operation.workspaceId,
       userId,
       recordAuditEvent,
-      buffer: docxResult.value,
+      buffer: authored.value,
       fileName,
       mimeType: DOCX_MIME_TYPE,
       encryption: serverBuiltFileEncryption(),

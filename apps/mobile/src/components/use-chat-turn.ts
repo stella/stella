@@ -131,6 +131,17 @@ type Connection = {
   stopRequested: boolean;
 };
 
+type AnswerCallbacks = {
+  /** The server took the answer: `turnId` goes on with it. */
+  readonly onAccepted: (turnId: string) => void;
+  /**
+   * The request ended before the server said it took the answer, also
+   * when the person left the thread, where `onRefused` does not run.
+   */
+  readonly onNotTaken?: (() => void) | undefined;
+  readonly onRefused: () => void;
+};
+
 const nowIso = () => new Date(epochMilliseconds()).toISOString();
 
 const newConnection = (turnId: string | undefined): Connection => {
@@ -266,14 +277,7 @@ export const useChatTurn = ({
   const answer = (
     pending: AnswerablePendingInput,
     reply: PendingAnswer,
-    {
-      onAccepted,
-      onRefused,
-    }: {
-      /** The server took the answer: `turnId` goes on with it. */
-      readonly onAccepted: (turnId: string) => void;
-      readonly onRefused: () => void;
-    },
+    { onAccepted, onNotTaken, onRefused }: AnswerCallbacks,
   ): boolean => {
     const settles = continuationOf(pending, reply);
     if (connection.current !== null || settles === undefined) {
@@ -286,8 +290,8 @@ export const useChatTurn = ({
     });
     start(
       opened,
-      async () =>
-        await continueChatTurn({
+      async () => {
+        const read = await continueChatTurn({
           ...thread,
           anonymized,
           commandId: randomUUID(),
@@ -308,7 +312,13 @@ export const useChatTurn = ({
               ? pending.owner.runTarget
               : undefined,
           signal: opened.controller.signal,
-        }),
+        });
+        // Leaving the thread ends the read without an error.
+        if (opened.turnId === undefined) {
+          onNotTaken?.();
+        }
+        return read;
+      },
       onRefused,
     );
     return true;

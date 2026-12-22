@@ -37,7 +37,7 @@
 // shadowing binding is read from the statement list that declares it, so a
 // parameter named `panic` is out of scope too.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import {
@@ -186,7 +186,7 @@ const tailDisposition = (
     : "fallback";
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-exhaustive-panic" },
   rules: {
     "require-exhaustive-panic": {
@@ -322,4 +322,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

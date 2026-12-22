@@ -17,7 +17,7 @@
 // Known limit: a bare "working" literal is too common a word to count as a
 // run state on its own; a branch on it alone is not read.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   classBaseName,
@@ -93,7 +93,7 @@ const propertyKeyIsRunState = (property: unknown): boolean =>
 const propertyDraws = (property: unknown): boolean =>
   isAstNode(property) && property.type === "Property" && draws(property.value);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-hand-drawn-run-state" },
   rules: {
     "no-hand-drawn-run-state": {
@@ -153,4 +153,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

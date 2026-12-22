@@ -40,6 +40,7 @@ const EXPECTED_JURISDICTION_QUOTATIONS = {
   ESP: "«text»",
   COE: "“text”",
   GBR: "“text”",
+  ITA: "«text»",
   USA: "“text”",
 } as const satisfies Record<CaseLawJurisdiction, string>;
 

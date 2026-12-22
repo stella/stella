@@ -1,6 +1,0 @@
-{
-  "metric": "no-db-await-in-loop-suppressions",
-  "file": "apps/api/src/lib/scheduler/tasks/matter-deletion-finish.ts",
-  "delta": 2,
-  "reason": "The hourly run finishes at most 50 deleted matters, each in a transaction of its own under its organization's hold fence, so a matter that fails undoes only its own work. The second call moves such a matter to the back of the line once its transaction has rolled back."
-}

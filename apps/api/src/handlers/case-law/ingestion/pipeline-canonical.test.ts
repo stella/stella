@@ -26,6 +26,7 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  caseLawCorpusPackRefs,
   caseLawCorpusUploadIntents,
   caseLawDecisionFallbackIdentities,
   caseLawDecisionIdentifiers,
@@ -95,6 +96,7 @@ const unwrapPackFooter = (
 };
 
 const events: string[] = [];
+const registeredMembers: Record<string, unknown>[] = [];
 const insertedRows: Record<string, unknown>[] = [];
 /** Fallback identity aliases the row writes reserved, read back as owners. */
 const reservedFallbackAliases: Record<string, unknown>[] = [];
@@ -201,6 +203,7 @@ let intentStatus: "active" | "cleanup" = "active";
 afterEach(() => {
   czNsAdapter.fetchPage = originalCzNsFetchPage;
   events.length = 0;
+  registeredMembers.length = 0;
   insertedRows.length = 0;
   reservedFallbackAliases.length = 0;
   updatedDecisionRows.length = 0;
@@ -338,6 +341,21 @@ const scopedDb: ScopedDb = async (callback) => {
             // and this refresh's empty payload differs from what it holds.
             return [{ holdsDocument: false, differs: true }];
           }
+          if ("decisionId" in selection && "sections" in selection) {
+            const row = { ...existingDecision, ...insertedRows.at(-1) };
+            for (const patch of updatedDecisionRows) {
+              Object.assign(row, patch);
+            }
+            return [
+              {
+                decisionId: processedDecisionId(),
+                text: row["textS3Key"] ?? null,
+                sections: row["normalizedS3Key"] ?? null,
+                ast: row["astS3Key"] ?? null,
+                raw: row["sourceRawS3Key"] ?? null,
+              },
+            ];
+          }
           if ("id" in selection && "sections" in selection) {
             // The reservation reads the pointers of the decision it locked.
             return [
@@ -359,6 +377,16 @@ const scopedDb: ScopedDb = async (callback) => {
         };
         if (table === caseLawDecisionIdentifiers) {
           return { where: rows };
+        }
+        if (table === caseLawCorpusPackRefs) {
+          return {
+            leftJoin: () => ({
+              where: async () =>
+                registeredMembers.filter(
+                  (member) => member["decisionId"] === processedDecisionId(),
+                ),
+            }),
+          };
         }
         if (table === corpusIndexGenerations) {
           // The generation registry, read whole and in generation order: no
@@ -393,6 +421,8 @@ const scopedDb: ScopedDb = async (callback) => {
           if (table === caseLawDecisions) {
             events.push("row-insert");
             insertedRows.push(...inserted);
+          } else if (table === caseLawCorpusPackRefs) {
+            registeredMembers.push(...inserted);
           } else if (table === caseLawCorpusUploadIntents) {
             events.push("intent-reserve");
           } else if (table === caseLawDecisionFallbackIdentities) {
@@ -1066,6 +1096,7 @@ describe("processDecision — canonical storage mode", () => {
     const settled = updatedDecisionRows.at(-1) ?? expect.unreachable();
     expect(settled).toMatchObject({ corpusMirrorStatus: "settled" });
 
+    expect(registeredMembers.length).toBeGreaterThan(0);
     // The next crawl pass sees the row the settle produced — the addresses
     // it wrote, not a recomputation of them; with the source unchanged it
     // advances the watermark and touches no corpus state.

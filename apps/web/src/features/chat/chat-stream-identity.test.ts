@@ -6,7 +6,7 @@ import { normalizeApprovalSchema } from "@tanstack/ai/client";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { assertProperty } from "@stll/property-testing";
+import { assertProperty, propertyConfig } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
@@ -641,12 +641,44 @@ const awaitedCalls = (chunk: StreamChunk): readonly string[] =>
       )
     : [];
 
-/** Whether `chunk` may replace `part`, a part the page showed before it. */
-const chunkMayReplace = (
-  chunk: StreamChunk,
-  part: ChatUIMessage["parts"][number],
-  parts: readonly ChatUIMessage["parts"][number][],
-): boolean => {
+type PartReplacement = {
+  chunk: StreamChunk;
+  part: ChatUIMessage["parts"][number];
+  shown: ChatUIMessage;
+  previous: Emit;
+  next: Emit;
+};
+
+/** A repeated step id can update an earlier thinking part after a snapshot.
+ * The SDK keeps the keys private. Only the single position replaced in the
+ * raw message may change identity in the projected message. */
+const replacedThinking = ({ previous, next, shown }: PartReplacement) => {
+  const steps = (emit: Emit) =>
+    emit.raw
+      .find(({ id }) => id === shown.id)
+      ?.parts.filter(({ type }) => type === "thinking");
+  const before = steps(previous);
+  const after = steps(next);
+  if (!before || !after || before.length !== after.length) {
+    return undefined;
+  }
+  const changed = before.findIndex((step, index) => step !== after.at(index));
+  if (
+    changed === -1 ||
+    before.some((step, index) => index !== changed && step !== after.at(index))
+  ) {
+    return undefined;
+  }
+  return shown.parts.filter(({ type }) => type === "thinking").at(changed);
+};
+
+/** Whether a chunk may replace a part the page showed before it. */
+const chunkMayReplace = (replacement: PartReplacement): boolean => {
+  const {
+    chunk,
+    part,
+    shown: { parts },
+  } = replacement;
   switch (chunk.type) {
     case EventType.TEXT_MESSAGE_CONTENT:
     case EventType.TEXT_MESSAGE_END:
@@ -657,7 +689,7 @@ const chunkMayReplace = (
         (part.type === "tool-call" && awaitedCalls(chunk).includes(part.id))
       );
     case EventType.REASONING_MESSAGE_CONTENT:
-      return part === parts.findLast(({ type }) => type === "thinking");
+      return part === replacedThinking(replacement);
     case EventType.TOOL_CALL_START:
     case "TOOL_CALL_START":
     case EventType.TOOL_CALL_ARGS:
@@ -1011,7 +1043,13 @@ const expectStableStreamIdentity = ({
             chunk: cause.type,
             message: message.id,
             replaced: part,
-            allowed: chunkMayReplace(cause, part, shown.parts),
+            allowed: chunkMayReplace({
+              chunk: cause,
+              part,
+              shown,
+              previous,
+              next,
+            }),
           }).toMatchObject({ allowed: true });
         }
       }
@@ -1037,10 +1075,13 @@ describe("streamed chunks keep what they do not change", () => {
       }),
       { numRuns: 60 },
     );
-    // The runs reached every path the property claims to cover.
-    expect<readonly string[]>([...reached].toSorted()).toEqual(
-      Object.keys(SESSION_PATHS).toSorted(),
-    );
+    // A shrink path replays one session. Full batches, including pinned
+    // regressions plus generated sessions, must still exercise every path.
+    if (propertyConfig().path === undefined) {
+      expect(Object.keys(SESSION_PATHS).toSorted()).toEqual(
+        [...reached].toSorted(),
+      );
+    }
   });
 
   test("reused thinking step names do not exempt an earlier assistant clone", () => {
@@ -1102,6 +1143,37 @@ describe("streamed chunks keep what they do not change", () => {
         ],
       }),
     ).toThrow("expect(received).toBe(expected)");
+  });
+
+  test("a resumed earlier step cannot replace a sibling thinking part in the projection", () => {
+    const first = { type: "thinking" as const, content: "Started" };
+    const sibling = { type: "thinking" as const, content: "Unrelated" };
+    const answer = {
+      id: ANSWER_ID,
+      role: "assistant" as const,
+      parts: [first, sibling],
+    };
+    const cause = {
+      type: EventType.REASONING_MESSAGE_CONTENT,
+      messageId: "step",
+      delta: " again",
+    } as const;
+    const before = { cause, fresh: true, raw: [answer], shown: [answer] };
+    const resumed = { ...first, content: "Started again" };
+    const continued = { ...answer, parts: [resumed, sibling] };
+    const check = (shown: ChatUIMessage) =>
+      expectStableStreamIdentity({
+        changed: [],
+        history: [],
+        emits: [
+          before,
+          { cause, fresh: true, raw: [continued], shown: [shown] },
+        ],
+      });
+    check(continued);
+    expect(() =>
+      check({ ...continued, parts: [resumed, { ...sibling }] }),
+    ).toThrow("expect(received).toMatchObject(expected)");
   });
 
   test("whitespace text after a snapshot retains strict projected identity checks", async () => {

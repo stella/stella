@@ -919,7 +919,7 @@ jobs:
             # prepared. A finding, a warning or a failure of either takes the
             # full path below.
             precheck_status=0
-            bun --bun oxlint -c oxlint.config.ts --no-error-on-unmatched-pattern --max-warnings 0 "${safe_rule_args[@]}" "${lint_paths[@]}" || precheck_status=$?
+            bun lint --no-script --flavor=oxlint -c oxlint.config.ts --no-error-on-unmatched-pattern --max-warnings 0 "${safe_rule_args[@]}" "${lint_paths[@]}" || precheck_status=$?
             if (( precheck_status == 0 )); then
               bun scripts/autofix-type-aware-precheck.ts "${lint_paths[@]}" || precheck_status=$?
             fi
@@ -945,7 +945,7 @@ jobs:
               done
             }
             lint_status=0
-            bun --bun oxlint -c oxlint.config.ts --no-error-on-unmatched-pattern --type-aware --fix "${safe_rule_args[@]}" "${lint_paths[@]}" || lint_status=$?
+            bun lint --no-script --flavor=oxlint -c oxlint.config.ts --no-error-on-unmatched-pattern --type-aware --fix "${safe_rule_args[@]}" "${lint_paths[@]}" || lint_status=$?
             if (( lint_status > 1 )); then
               restore_lint_paths
               exit "$lint_status"

@@ -8,7 +8,7 @@ import {
   workflowTest,
   writeCapabilities,
 } from "./workflow-evidence";
-import { writeInventory } from "./workflow-inventory";
+import { modelActionInventory, writeInventory } from "./workflow-inventory";
 
 const id = "matters.archive";
 const file = workflowTest(id);
@@ -17,6 +17,20 @@ import archive from "@/api/handlers/workspaces/archive";
 import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 testWriteWorkflow(archive, "archive a matter", async verify => { await verify(fixture); });
 `;
+
+test("suite fixtures retain the real verifier and cannot replace gated Postgres", () => {
+  const suite = valid
+    .replaceAll("testWriteWorkflow", "testRlsWriteWorkflow")
+    .replace("helpers/write-workflow", "helpers/rls-write-workflow");
+  expect(registeredWorkflow(id, file, suite)).toBe(true);
+  expect(
+    registeredWorkflow(id, file, suite.replace("await verify", "verify")),
+  ).toBe(false);
+  expect(
+    registeredWorkflow(id, file, suite.replace("rls-write-workflow", "other")),
+  ).toBe(false);
+  expect(registeredWorkflow(id, workflowTest(id, true), suite)).toBe(false);
+});
 
 test("the public catalog distinguishes reads, writes and destructive writes", () => {
   const markdown = [
@@ -158,6 +172,7 @@ test("Postgres registrations verify inside the supplied database scope", () => {
 test("new gaps, deleted tests and weakened registrations fail while legacy gaps may shrink", () => {
   const current = {
     required: new Set<string>(),
+    requirePostgres: new Set<string>(),
     previous: new Set([id]),
     previousFiles: new Set([file]),
     writes: [id],
@@ -198,6 +213,7 @@ test("an ordinary registration cannot replace enrolled Postgres coverage", () =>
   const postgres = workflowTest(id, true);
   const regular = {
     required: new Set<string>(),
+    requirePostgres: new Set<string>(),
     previous: new Set([id]),
     writes: [id],
     enforce: () => true,
@@ -228,6 +244,38 @@ test("removing an outcome together with its evidence cannot lower the browser fl
     missingBrowserOutcomes(base, ["@core-close", "@core-edit", "@core-new"]),
   ).toEqual([]);
   expect(() => missingBrowserOutcomes("", [])).toThrow("No core");
+});
+
+test("model inventory retains indirect work, links background actions and ignores test fixtures", () => {
+  const { actions: rows, unresolved } = modelActionInventory(
+    ["worker.ts", "panel.ts", "chat.ts", "fake.test.ts"],
+    (path) =>
+      path === "worker.ts"
+        ? 'const job = {actionKind: "document-reviews.background", label:"templates.prefill"}; const queued = { actionKind: QUEUED_ACTION_KIND.flow };\nconst dynamic = { actionKind };\nconst delegated = {actionKind: opts.actionKind};'
+        : 'const start = {actionKind: "document-reviews.start"}; // "templates.prefill"',
+  );
+  expect(
+    rows.filter(({ parent }) => parent === "document-reviews.start"),
+  ).toEqual([
+    {
+      kind: "document-reviews.start",
+      parent: "document-reviews.start",
+      references: ["chat.ts", "panel.ts"],
+    },
+    {
+      kind: "document-reviews.background",
+      parent: "document-reviews.start",
+      references: ["worker.ts"],
+    },
+  ]);
+  expect(
+    rows.find(({ kind }) => kind === "templates.prefill")?.references,
+  ).toEqual([]);
+  expect(rows.find(({ kind }) => kind === "flow.start")?.references).toEqual([
+    "worker.ts",
+  ]);
+  expect(unresolved).toEqual(["worker.ts:2", "worker.ts:3"]);
+  expect(rows.some(({ kind }) => kind === "mcp.data/call")).toBe(false);
 });
 
 test("the inventory credits only the registered workflow tiers for each write", () => {
@@ -275,7 +323,7 @@ test("delegated writes follow runtime imports across the library alias and relat
 });
 
 test("each changed helper needs its own caller and rechecks every enrolled caller", () => {
-  const second = "tasks.update";
+  const second = "tasks.create";
   const third = "rates.create";
   const writes = [id, second, third];
   const shared = new Map([["shared.ts", new Set([id, second])]]);
@@ -284,6 +332,7 @@ test("each changed helper needs its own caller and rechecks every enrolled calle
     writes,
     previous: new Set(writes),
     required: new Set<string>(),
+    requirePostgres: new Set<string>(),
     previousFiles: new Set([file]),
     source: (path: string) => (path === file ? valid : undefined),
     enforce: () => false,
@@ -297,6 +346,89 @@ test("each changed helper needs its own caller and rechecks every enrolled calle
   ).toHaveLength(1);
   shared.set("other.ts", new Set([second, third]));
   expect(missingEvidence(snapshot)).toEqual([
-    "other.ts: add a workflow for an importing write: rates.create, tasks.update",
+    "other.ts: add a workflow for an importing write: rates.create, tasks.create",
   ]);
+});
+
+test("new and reclassified destructive writes require database readback even with a valid ordinary test", () => {
+  const ordinary = "| `matters.archive` | write |";
+  const destructive = ordinary.replace("write", "write, destructive");
+  const other = "| `tasks.create` | write |";
+  for (const base of [other, ordinary]) {
+    const scope = workflowScope(base, destructive, []);
+    const inventory = {
+      ...scope,
+      previousFiles: new Set([file]),
+      enforce: () => false,
+    };
+    expect(
+      missingEvidence({
+        ...inventory,
+        source: (path) => (path === file ? valid : undefined),
+      }),
+    ).toEqual([
+      `${id}: require Postgres readback in ${workflowTest(id, true)}`,
+    ]);
+    expect(
+      missingEvidence({
+        ...inventory,
+        source: (path) => (path === workflowTest(id, true) ? gated : undefined),
+      }),
+    ).toEqual([]);
+  }
+});
+
+test("new, reclassified and edited updates need readback, untouched legacy updates can wait", () => {
+  const update = "entities.versions.label.update";
+  const handler = "entities/versions/label/update";
+  const catalog = `| \`${update}\` | write |`;
+  const existing = valid.replace("workspaces/archive", () => handler);
+  const check = (base: string, paths: string[]) =>
+    missingEvidence({
+      ...workflowScope(base, catalog, paths),
+      previousFiles: new Set([workflowTest(update)]),
+      enforce: () => false,
+      source: (path) => (path === workflowTest(update) ? existing : undefined),
+    });
+  expect(check(catalog, [])).toEqual([]);
+  const failure = [
+    `${update}: require Postgres readback in ${workflowTest(update, true)}`,
+  ];
+  expect(check("| `tasks.create` | write |", [])).toEqual(failure);
+  expect(check(catalog.replace("write", "write, destructive"), [])).toEqual(
+    failure,
+  );
+  expect(check(catalog, [`apps/api/src/handlers/${handler}.ts`])).toEqual(
+    failure,
+  );
+});
+
+test("a different write cannot stand in for an update using the same helper", () => {
+  const update = "tasks.update";
+  const helper = "shared.ts";
+  const scope = {
+    ...workflowScope(
+      "| `tasks.update` | write |",
+      "| `tasks.update` | write |",
+      [],
+    ),
+    consumers: new Map([[helper, new Set([id, update])]]),
+    writes: [id, update],
+    previousFiles: new Set<string>(),
+    enforce: () => true,
+  };
+  const source = (path: string) =>
+    path === workflowTest(id, true) ? gated : undefined;
+  expect(missingEvidence({ ...scope, source })).toEqual([
+    "shared.ts: require Postgres readback for an importing update: tasks.update",
+  ]);
+  expect(
+    missingEvidence({
+      ...scope,
+      source: (path) =>
+        path === workflowTest(update, true)
+          ? gated.replace("workspaces/archive", "tasks/update")
+          : source(path),
+    }),
+  ).toEqual([]);
 });

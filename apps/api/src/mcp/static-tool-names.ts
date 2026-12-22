@@ -69,6 +69,8 @@ export const MCP_STATIC_TOOL_NAMES = [
   "delete_clause",
   "list_playbooks",
   "save_playbook",
+  "read_document_review",
+  "run_document_review",
   "run_playbook",
   "list_reader_annotations",
   "create_reader_annotation",

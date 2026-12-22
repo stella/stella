@@ -35,7 +35,7 @@
 // with a comment explaining why. New singleton modules must use the lazy
 // `getX()` pattern instead of adding to that exemption list.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isIdentifier } from "./utils.ts";
 
@@ -54,7 +54,7 @@ const NEW_DENYLIST = new Set([
   "SQL",
 ]);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-eager-singleton" },
   rules: {
     "no-eager-singleton": {
@@ -148,4 +148,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

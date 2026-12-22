@@ -4,7 +4,7 @@
 // prefix has one owner too (SKILL_REF_HREF_PREFIX in @stll/api-contract), so a
 // spelled-out copy cannot drift from what the readers match.
 
-import { eslintCompatPlugin, type Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import {
   getImportedName,
@@ -85,7 +85,7 @@ const templateRawPrefixMessageId = (
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-resource-uri" },
   rules: {
     "no-raw-resource-uri": {
@@ -326,4 +326,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -567,14 +567,14 @@ export const deriveCapabilityLeaf = (
     if (part === "body" && filelessField !== undefined) {
       skip.add(filelessField);
     }
-    candidates.push(
-      ...candidatesForPart({
-        part,
-        schema: expandedInputSchema[part],
-        skipProps: skip,
-        inputOnly,
-      }),
-    );
+    for (const candidate of candidatesForPart({
+      part,
+      schema: expandedInputSchema[part],
+      skipProps: skip,
+      inputOnly,
+    })) {
+      candidates.push(candidate);
+    }
   }
 
   const { flags: resolvedFlags, flagCollisions } = resolveFlags({

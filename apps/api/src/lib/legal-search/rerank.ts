@@ -17,6 +17,8 @@
 
 import { panic } from "better-result";
 
+import { maxOf, minOf } from "@stll/collections";
+
 export type ScoredCandidate = {
   id: string;
   /** Lexical relevance (BM25, or a fused RRF score). Higher is better. */
@@ -188,8 +190,8 @@ export const rrfMerge = (
 
 /** Min-max normalize to [0, 1]; all-equal collapses to 0 (no signal). */
 const normalize = (values: readonly number[]): number[] => {
-  const min = Math.min(...values);
-  const max = Math.max(...values);
+  const min = minOf(values);
+  const max = maxOf(values);
   const range = max - min;
   if (range <= 0) {
     return values.map(() => 0);

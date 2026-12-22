@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -9,7 +9,7 @@ import {
 const DELIVERY_KEYS = new Set(["downloadUrl", "download_url"]);
 const OWNER_CALLS = new Set(["deliverFile", "describeFileDelivery"]);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-ad-hoc-file-delivery" },
   rules: {
     "no-ad-hoc-file-delivery": {
@@ -69,4 +69,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

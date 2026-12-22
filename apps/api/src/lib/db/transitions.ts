@@ -23,6 +23,7 @@ import type {
 } from "drizzle-orm/pg-core";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import {
@@ -859,13 +860,14 @@ export const transitionUpsertBatch = async <
   if (values.length > 128) {
     const changedRows: ScopedChangedRow<TTable, TState>[] = [];
     for (const itemBatch of chunkItems(values, TRANSITION_INSERT_BATCH_SIZE)) {
-      changedRows.push(
-        ...(await transitionUpsertBatch({
+      pushEach(
+        changedRows,
+        await transitionUpsertBatch({
           tx,
           spec,
           values: itemBatch,
           recordTransitionAuditEvent: ignoreTransitionAudit,
-        })),
+        }),
       );
     }
     if (changedRows.length > 0) {

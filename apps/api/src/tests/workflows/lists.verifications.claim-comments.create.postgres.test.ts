@@ -1,3 +1,5 @@
+import { deepStrictEqual } from "node:assert";
+
 import createComment from "@/api/handlers/lists/verifications/claim-comments/create";
 import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -26,14 +28,15 @@ testPostgresWriteWorkflow(
               },
             },
           );
+        const success = { groupId: null, id: requestId, ids: [requestId] };
         await verify({
           read,
           before,
           refused: input(createSafeId<"legalListVerificationRun">()),
           refusal: { code: 404, response: { message: "Claim not found" } },
           retry: () => input(target.verificationRunId),
-          replay: "same-success",
-          success: { groupId: null, id: requestId, ids: [requestId] },
+          replay: "stored-response",
+          success,
           after: {
             ...before,
             author: new Set([
@@ -57,6 +60,13 @@ testPostgresWriteWorkflow(
             ],
           },
         });
+        // The comment's own requestId also protects callers without an HTTP receipt.
+        const saved = await read();
+        deepStrictEqual(
+          await createComment.handler(input(target.verificationRunId)),
+          success,
+        );
+        deepStrictEqual(await read(), saved);
       },
     );
   },

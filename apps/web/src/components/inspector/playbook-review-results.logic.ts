@@ -8,13 +8,10 @@
  */
 
 import type { ReviewFlag } from "@stll/api-contract";
-import { POSITION_SEVERITIES } from "@stll/api-contract/document-review";
+import { compareReviewFindingOrder } from "@stll/api-contract/document-review-order";
 
 import type { ReferenceFile } from "@/components/ai-suggestions/document-review-basis.logic";
-import type {
-  DecidedReviewDecision,
-  ReviewFinding,
-} from "@/components/ai-suggestions/document-review-queries";
+import type { DecidedReviewDecision } from "@/components/ai-suggestions/document-review-queries";
 import { isDecisionSettled } from "@/components/ai-suggestions/document-review-run.logic";
 import type {
   PinnedPosition,
@@ -157,9 +154,6 @@ export const firstSentence = (text: string): string => {
   return trimmed;
 };
 
-const severityRank = (severity: ReviewFinding["severity"]): number =>
-  POSITION_SEVERITIES.indexOf(severity);
-
 /**
  * The list a reviewer reads top to bottom: the most severe positions first,
  * then the order the positions were confirmed in. Direction and verdict are
@@ -168,14 +162,7 @@ const severityRank = (severity: ReviewFinding["severity"]): number =>
  */
 export const sortReviewResultItems = (
   items: readonly ReviewResultItem[],
-): ReviewResultItem[] =>
-  items
-    .slice()
-    .toSorted(
-      (a, b) =>
-        severityRank(a.finding.severity) - severityRank(b.finding.severity) ||
-        a.order - b.order,
-    );
+): ReviewResultItem[] => items.toSorted(compareReviewFindingOrder);
 
 export const SUMMARY_SEPARATOR = " · ";
 

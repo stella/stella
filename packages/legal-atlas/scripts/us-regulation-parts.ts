@@ -108,7 +108,7 @@ export type TitleParts = {
   sections: number;
   /** The parts with a section in force. */
   parts: string;
-  /** The sections in force with a dash, in the plain form. */
+  /** The sections in force with a dash, including parenthesized designators. */
   dashed: string;
   /**
    * The ones among them that print like a range to another section in force:
@@ -129,6 +129,12 @@ export const partsOfSections = (sections: readonly string[]): TitleParts => {
       continue;
     }
     parts.add(part);
+    // A parenthesized designator cannot be a shortened numeric range.
+    // Keep the entire publisher spelling, including a final (T).
+    if (number.includes("(") && number.includes("-")) {
+      dashed.add(section);
+      continue;
+    }
     const {
       digits,
       letters,

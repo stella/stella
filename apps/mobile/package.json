@@ -39,6 +39,7 @@
     "@stll/api-contract": "workspace:*",
     "@stll/brand": "workspace:*",
     "@stll/chat-limits": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/concurrency": "workspace:*",
     "@stll/decision-reader": "workspace:*",
     "@stll/docx-authoring": "workspace:*",
@@ -98,7 +99,7 @@
   },
   "devDependencies": {
     "@anomaly/tear": "catalog:",
-    "@babel/core": "^7.29.19",
+    "@babel/core": "^7.29.20",
     "@expo/fingerprint": "~0.22.0",
     "@stll/property-testing": "workspace:*",
     "@stll/scripts": "workspace:*",

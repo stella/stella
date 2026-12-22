@@ -241,7 +241,16 @@ updates:
     # Group related updates so they validate together; unmatched updates receive
     # standalone PRs.
     groups:
-      # Executable installs derive this exact root version at build time.
+      # The adapters declare peer ranges on the core. Keep their updates
+      # together and out of the general batch when a core release is pending.
+      tanstack-ai:
+        patterns:
+          - "@tanstack/ai"
+          - "@tanstack/ai-*"
+          - "@tanstack/openai-base"
+        update-types:
+          - "minor"
+          - "patch"
       minor-and-patch:
         patterns:
           - "*"

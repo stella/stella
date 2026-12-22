@@ -1,11 +1,11 @@
 import * as v from "valibot";
 
+export { CONNECT_CONNECTOR_NOT_CONNECTED_CODE } from "./chat-connector-codes";
+
 export const CONNECT_CONNECTOR_TOOL_NAME = "connect_connector";
 export const LIST_CONNECTABLE_CONNECTORS_TOOL_NAME =
   "list_connectable_connectors";
 export const CONNECTABLE_CONNECTORS_PAGE_SIZE = 20;
-export const CONNECT_CONNECTOR_NOT_CONNECTED_CODE =
-  "CHAT_CONNECTOR_NOT_CONNECTED";
 
 const connectorSlugSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(80));
 

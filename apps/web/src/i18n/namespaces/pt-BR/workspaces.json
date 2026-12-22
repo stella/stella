@@ -227,6 +227,7 @@
     "recoveryDraftsFailed": "Não foi possível carregar os rascunhos salvos.",
     "redlinePreview": "Controle de alterações",
     "removeLabel": "Remover rótulo",
+    "restoredFromVersion": "Restaurada a partir da versão {version}",
     "saveComparison": "Salvar comparação",
     "savingComparison": "Salvando comparação…",
     "selectVersion": "Selecione uma versão",
@@ -1532,7 +1533,6 @@
       "reportExport": {
         "aiSummaries": "Incluir resumos de IA",
         "completed": "Relatório pronto",
-        "customize": "Personalizar",
         "customized": "Copiado para seus modelos",
         "deliveryLabel": "Entrega",
         "description": "Gere um documento de relatório a partir desta visualização usando um modelo de relatório.",

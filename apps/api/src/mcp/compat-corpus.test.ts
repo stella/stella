@@ -9,6 +9,7 @@ import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-re
 import type { DecisionTextIncompleteReason } from "@stll/api-contract/case-law-text-field";
 import { DECISION_TEXT_INCOMPLETE_REASONS } from "@stll/api-contract/case-law-text-field";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
+import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import {
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
@@ -113,7 +114,7 @@ const statuteHit = {
   score: 1,
   headline: "<b>promlčení</b>",
   sourceUrl: "https://example.test/sb/2012/89",
-  status: "in_force",
+  status: "current",
 };
 
 /**
@@ -1704,6 +1705,38 @@ describe("compat fetch reaching the public corpus", () => {
           default:
             answer satisfies never;
         }
+      });
+    },
+  );
+
+  test.each(LEGISLATION_DOCUMENT_STATUSES)(
+    "a dated statute wording carries the document status %s beside its wording check",
+    async (status) => {
+      await withCorpus(async () => {
+        readPublicLegislationHandlerMock.mockResolvedValue({
+          ...statuteHit,
+          status,
+          wordingCheck: "dated_wording",
+          id: statuteHit.documentId,
+          documentAst: null,
+          fulltext: "§ 1",
+          allowsDerivedAi: true,
+          versionValidFrom: "2014-01-01",
+          versionValidTo: null,
+        });
+        const payload = await run({
+          context: createContext(),
+          call: async (callContext) =>
+            await mcpToolHandler(
+              COMPAT_TOOL_SET,
+              "fetch",
+            )({ args: { id: `statute:${STATUTE_ELI}` }, context: callContext }),
+        });
+        expect(payload.metadata).toMatchObject({
+          kind: "statute",
+          documentStatus: status,
+          wordingCheck: "dated_wording",
+        });
       });
     },
   );

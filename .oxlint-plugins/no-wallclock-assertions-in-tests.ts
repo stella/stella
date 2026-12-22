@@ -1,8 +1,4 @@
-import {
-  type Context,
-  eslintCompatPlugin,
-  type Variable,
-} from "@oxlint/plugins";
+import type { Context, Plugin, Variable } from "@oxlint/plugins";
 
 import { createTestDeterminismRule } from "./test-determinism-rule.ts";
 import { createTimeResolver } from "./test-time-resolver.ts";
@@ -459,7 +455,7 @@ const rule = createTestDeterminismRule({
   },
 });
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -469,4 +465,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

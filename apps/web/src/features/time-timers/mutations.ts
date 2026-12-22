@@ -84,21 +84,22 @@ export const useTimerMutation = () => {
           panic("Unknown timer command");
       }
     },
-    onSuccess: async (_, command) => {
+    onSettled: async (_, _error, command) => {
+      const timers = queryClient.invalidateQueries({
+        queryKey: timeTimersKeys.all(user.activeOrganizationId, user.id),
+      });
       if (command.type !== "confirm") {
+        await timers;
         return;
       }
+      // Confirmation can move a timer into the timesheet even if its reply is lost.
       await Promise.all([
+        timers,
         queryClient.invalidateQueries({
           queryKey: myTimeEntriesKeys.all(user.activeOrganizationId),
         }),
         queryClient.invalidateQueries({ queryKey: timeEntriesKeys.root() }),
       ]);
-    },
-    onSettled: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: timeTimersKeys.all(user.activeOrganizationId, user.id),
-      });
     },
     onError: (error, command) =>
       analytics.captureError(error, {

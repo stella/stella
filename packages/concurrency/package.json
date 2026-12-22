@@ -16,6 +16,7 @@
     "./chunk": "./src/chunk.ts",
     "./ttl-cache": "./src/ttl-cache.ts",
     "./ttl-flight-cache": "./src/ttl-flight-cache.ts",
+    "./load-once": "./src/load-once.ts",
     "./coalesced-drain": "./src/coalesced-drain.ts",
     "./hedged-attempts": "./src/hedged-attempts.ts",
     "./turn-batched-read": "./src/turn-batched-read.ts"

@@ -1,5 +1,5 @@
 import type { SQL } from "drizzle-orm";
-import { and, eq, inArray, not, or, sql } from "drizzle-orm";
+import { and, eq, inArray, not, sql } from "drizzle-orm";
 
 import {
   ADAPTER_KEYS,
@@ -10,6 +10,7 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { Temporal } from "@stll/time";
 
+import { anyOf } from "@/api/db/predicates";
 import { caseLawCoverageSlices } from "@/api/db/schema";
 import { readPublicationCoverageRows } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -127,6 +128,7 @@ const COVERAGE_SLICE_GRAMMAR = {
   [ADAPTER_KEYS.PL_NSA]: NOT_DATE_SLICED,
   [ADAPTER_KEYS.PL_NCOURT]: YEAR_PREFIX_SLICE,
   [ADAPTER_KEYS.AT_COURTS]: YEAR_PREFIX_SLICE,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: YEAR_PREFIX_SLICE,
   [ADAPTER_KEYS.AT_VFGH]: YEAR_PREFIX_SLICE,
   [ADAPTER_KEYS.AT_VWGH]: YEAR_PREFIX_SLICE,
   [ADAPTER_KEYS.AT_BVWG]: YEAR_PREFIX_SLICE,
@@ -314,7 +316,7 @@ export const summarizePublicationCoverage = (
       unlistedSlices: 0,
     };
     const proofObservedAt =
-      row !== undefined && row.reported !== null && row.collected !== null
+      typeof row?.reported === "number" && row.collected !== null
         ? row.checkedAt.toISOString()
         : null;
     if (recheck !== undefined && proofObservedAt !== null) {
@@ -439,7 +441,7 @@ export const readCaseLawCoverageYearsQuery = async (
           inArray(caseLawCoverageSlices.sourceId, reconciledSourceIds),
           undatedSlices.length === 0
             ? undefined
-            : not(or(...undatedSlices) ?? sql`false`),
+            : not(anyOf(undatedSlices) ?? sql`false`),
         ),
       )
       .groupBy(caseLawCoverageSlices.sourceId, sliceYear)

@@ -22,6 +22,8 @@ export const PROVISION_LINK_CAPABILITIES = {
   EU: { type: "notSupportedYet", reason: "no_multilingual_profile" },
   GBR: { type: "notSupportedYet", reason: "no_profile" },
   HUN: { type: "notSupportedYet", reason: "no_profile" },
+  // parser-output-unchanged: [at-findok] The fiscal parser reads only AUT.reason, which the Italian entry leaves unchanged.
+  ITA: { type: "notSupportedYet", reason: "no_profile" },
   POL: { type: "notSupportedYet", reason: "no_profile" },
   SVK: { type: "supported", languages: ["sk"] },
   USA: { type: "notSupportedYet", reason: "no_profile" },

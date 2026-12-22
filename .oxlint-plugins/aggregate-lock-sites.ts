@@ -1,4 +1,5 @@
 import {
+  locator,
   type Node,
   type ParsedSource,
   parseSource,
@@ -441,7 +442,7 @@ const enclosingSql = (
 ): SqlClauseContext => {
   let before = "";
   let after = "";
-  const expressionsBefore: Node[] = [];
+  const beforeGroups: Node[][] = [];
   const expressionsAfter: Node[] = [];
   for (const ancestor of ancestors.toReversed()) {
     if (ancestor.type !== "TemplateLiteral") {
@@ -456,10 +457,17 @@ const enclosingSql = (
     const parts = templateText(ancestor);
     before = `${parts.slice(0, at + 1).join(` ${PLACEHOLDER} `)} ${before}`;
     after = `${after} ${parts.slice(at + 1).join(` ${PLACEHOLDER} `)}`;
-    expressionsBefore.unshift(...ancestor.expressions.slice(0, at));
-    expressionsAfter.push(...ancestor.expressions.slice(at + 1));
+    beforeGroups.push(ancestor.expressions.slice(0, at));
+    for (const item of ancestor.expressions.slice(at + 1)) {
+      expressionsAfter.push(item);
+    }
   }
-  return { before, after, expressionsBefore, expressionsAfter };
+  return {
+    before,
+    after,
+    expressionsBefore: beforeGroups.toReversed().flat(),
+    expressionsAfter,
+  };
 };
 // Drizzle query-builder steps that add a relation to the FROM clause.
 const BUILDER_RELATION_METHODS: ReadonlySet<string> = new Set([
@@ -871,6 +879,7 @@ export const aggregateLockSites = (
 ): AggregateLockSite[] => {
   const source = typeof input === "string" ? input : input.sourceText;
   const textOf = (node: Node) => source.slice(node.start, node.end);
+  const locate = typeof input === "string" ? locator(source) : input.locate;
   const sites: AggregateLockSite[] = [];
   const add = ({
     primitive,
@@ -883,7 +892,7 @@ export const aggregateLockSites = (
       file,
       primitive,
       fingerprint: fingerprint(primitive, text),
-      line: source.slice(0, offset).split("\n").length,
+      line: locate(offset).line,
       ...(rowLock === undefined ? {} : { rowLock }),
       ...(rowLockOrdering === undefined ? {} : orderFields(rowLockOrdering)),
     });

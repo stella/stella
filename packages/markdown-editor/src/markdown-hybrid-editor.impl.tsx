@@ -339,21 +339,21 @@ export const MarkdownHybridEditor = ({
       .filter(({ start, end }) => start >= 0 && start < end && end <= length)
       .map(({ start, end }) => view.rangeRects(OffsetRange.fromTo(start, end)));
     const paint = createEffect((reader) => {
-      layer.replaceChildren(
-        ...ranges.flatMap((range) =>
-          range.read(reader).map((rect) => {
-            const mark = layer.ownerDocument.createElement("span");
-            mark.className = cn("absolute", textMarkBoxClass(COMMENT_MARK));
-            Object.assign(mark.style, {
-              left: `${String(rect.x)}px`,
-              top: `${String(rect.y)}px`,
-              width: `${String(rect.width)}px`,
-              height: `${String(rect.height)}px`,
-            });
-            return mark;
-          }),
-        ),
-      );
+      const marks = layer.ownerDocument.createDocumentFragment();
+      for (const range of ranges) {
+        for (const rect of range.read(reader)) {
+          const mark = layer.ownerDocument.createElement("span");
+          mark.className = cn("absolute", textMarkBoxClass(COMMENT_MARK));
+          Object.assign(mark.style, {
+            left: `${String(rect.x)}px`,
+            top: `${String(rect.y)}px`,
+            width: `${String(rect.width)}px`,
+            height: `${String(rect.height)}px`,
+          });
+          marks.append(mark);
+        }
+      }
+      layer.replaceChildren(marks);
     });
     return () => {
       paint.dispose();

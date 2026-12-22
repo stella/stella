@@ -1,8 +1,10 @@
 import { Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
+import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract";
+
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
-import { clauses } from "@/api/db/schema";
+import { clauses, clauseVersions } from "@/api/db/schema";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -10,7 +12,7 @@ import {
   referencePassageIds,
 } from "@/api/lib/document-review/reference-passages";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { brandPersistedClauseId } from "@/api/lib/safe-id-boundaries";
+import { playbookClauseRefs } from "@/api/lib/workflow/playbook-clause-refs";
 import {
   positionSourceEntityIds,
   positionSourceKey,
@@ -83,21 +85,10 @@ export const findDuplicateTierId = (
   return null;
 };
 
-const collectClauseRefIds = (
-  positions: PlaybookPositions,
-): SafeId<"clause">[] => {
-  const ids = new Set<string>();
-  for (const position of positions.items) {
-    // Clause ideal language lives at standard.tiers.acceptable.ideal.
-    if (
-      isTierStandard(position) &&
-      position.standard.tiers.acceptable.ideal?.source === "clause"
-    ) {
-      ids.add(position.standard.tiers.acceptable.ideal.clauseId);
-    }
-  }
-  return [...ids].map((id) => brandPersistedClauseId(id));
-};
+export const REFERENCED_CLAUSE_NOT_FOUND =
+  "Referenced clause not found in this organization";
+export const REFERENCED_CLAUSE_VERSION_NOT_FOUND =
+  "Referenced clause version not found in this organization";
 
 // A position may list each source document only once. The list records where
 // the position came from, and readers look sources up by document id.
@@ -116,6 +107,71 @@ type AssertPositionsValidArgs = {
   positions: PlaybookPositions;
   /** The playbook's positions as stored before this save; null on create. */
   storedPositions: PlaybookPositions | null;
+};
+
+const assertClauseRefsValid = async ({
+  positions,
+  organizationId,
+  safeDb,
+}: Pick<
+  AssertPositionsValidArgs,
+  "positions" | "organizationId" | "safeDb"
+>): Promise<Result<void, SafeDbError | HandlerError>> => {
+  const { clauseIds, pinnedCount, versionFilter } = playbookClauseRefs(
+    positions.items,
+    organizationId,
+  );
+  if (clauseIds.length > 0) {
+    const foundResult = await safeDb((tx) =>
+      tx
+        .select({ id: clauses.id })
+        .from(clauses)
+        .where(
+          and(
+            eq(clauses.organizationId, organizationId),
+            inArray(clauses.id, clauseIds),
+          ),
+        ),
+    );
+    if (Result.isError(foundResult)) {
+      return Result.err(foundResult.error);
+    }
+
+    const foundIds = new Set(foundResult.value.map((row) => row.id));
+    const missing = clauseIds.find((id) => !foundIds.has(id));
+    if (missing !== undefined) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: API_VALIDATION_ERROR_CODE,
+          message: REFERENCED_CLAUSE_NOT_FOUND,
+        }),
+      );
+    }
+  }
+
+  if (versionFilter !== undefined) {
+    const versions = await safeDb((tx) =>
+      tx
+        .select({ id: clauseVersions.id })
+        .from(clauseVersions)
+        .where(versionFilter),
+    );
+    if (Result.isError(versions)) {
+      return Result.err(versions.error);
+    }
+    if (versions.value.length !== pinnedCount) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: API_VALIDATION_ERROR_CODE,
+          message: REFERENCED_CLAUSE_VERSION_NOT_FOUND,
+        }),
+      );
+    }
+  }
+
+  return Result.ok(undefined);
 };
 
 /**
@@ -180,33 +236,13 @@ export const assertPositionsValid = async ({
     }
   }
 
-  const clauseIds = collectClauseRefIds(positions);
-  if (clauseIds.length > 0) {
-    const foundResult = await safeDb((tx) =>
-      tx
-        .select({ id: clauses.id })
-        .from(clauses)
-        .where(
-          and(
-            eq(clauses.organizationId, organizationId),
-            inArray(clauses.id, clauseIds),
-          ),
-        ),
-    );
-    if (Result.isError(foundResult)) {
-      return Result.err(foundResult.error);
-    }
-
-    const foundIds = new Set(foundResult.value.map((row) => row.id));
-    const missing = clauseIds.find((id) => !foundIds.has(id));
-    if (missing !== undefined) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Referenced clause not found in this organization",
-        }),
-      );
-    }
+  const references = await assertClauseRefsValid({
+    positions,
+    organizationId,
+    safeDb,
+  });
+  if (Result.isError(references)) {
+    return Result.err(references.error);
   }
 
   // A reference-derived position pins passages by id, and a later run grades

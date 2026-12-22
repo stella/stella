@@ -174,7 +174,8 @@ if (!databaseUrl || !runPostgresTests) {
             intervalMs: 50,
             timeoutMs: DEMAND_WRITE_TIMEOUT_MS * 3, // timeout: two lock waits in turn, each up to the write deadline
             read: async () => {
-              mostOpen = Math.max(mostOpen, await openDemandTransactions());
+              const open = await openDemandTransactions();
+              mostOpen = Math.max(mostOpen, open);
               return mostOpen > 1 || (await requestedAt(free)) !== null;
             },
           });

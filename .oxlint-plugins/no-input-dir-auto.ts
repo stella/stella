@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 // Forbid `dir="auto"` on free-text form controls. The shared `<Input>` and
 // `<Textarea>` (packages/ui) resolve direction themselves via `useContentDir`:
@@ -58,7 +58,7 @@ const getAttr = (node, name) =>
       attr.name.name === name,
   );
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-input-dir-auto" },
   rules: {
     "no-input-dir-auto": {
@@ -150,4 +150,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

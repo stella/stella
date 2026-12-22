@@ -13,6 +13,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { filtersFromFieldConfig } from "@stll/template-conditions";
 
 import type { ScopedDb } from "@/api/db/safe-db";
+import { organizationSettings } from "@/api/db/schema";
 import type { discoverHandler } from "@/api/handlers/templates/discover";
 import discoverEndpoint from "@/api/handlers/templates/discover";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
@@ -129,6 +130,24 @@ const extractTexts = async (file: ScannedFile): Promise<string[]> => {
 
 const organizationId = toSafeId<"organization">("org_1");
 
+const templateSelect = (clauseBody?: ClauseBody) => () => ({
+  from: (table: unknown) => ({
+    where: () => ({
+      limit: async () =>
+        table === organizationSettings
+          ? []
+          : [
+              {
+                id: toSafeId<"clauseVersion">("clsv_1"),
+                clauseId: toSafeId<"clause">("cls_1"),
+                version: 1,
+                body: clauseBody,
+              },
+            ],
+    }),
+  }),
+});
+
 const stubScopedDb = (
   clauseBody?: ClauseBody,
   storedS3Key?: string,
@@ -165,20 +184,7 @@ const stubScopedDb = (
               ],
       },
     },
-    select: () => ({
-      from: () => ({
-        where: () => ({
-          limit: async () => [
-            {
-              id: toSafeId<"clauseVersion">("clsv_1"),
-              clauseId: toSafeId<"clause">("cls_1"),
-              version: 1,
-              body: clauseBody,
-            },
-          ],
-        }),
-      }),
-    }),
+    select: templateSelect(clauseBody),
   };
   return async (run) => await run(transactionDouble(fakeTx));
 };
@@ -696,6 +702,7 @@ describe("fillStoredTemplateDocx on a stored template", () => {
   } => {
     let updates = 0;
     const fakeTx = {
+      select: templateSelect(),
       query: {
         businessRegistryCredentials: { findMany: async () => [] },
         templates: {
@@ -755,7 +762,12 @@ describe("fillStoredTemplateDocx on a stored template", () => {
   test("fills without writing to the template row", async () => {
     const { result, updates } = await fillStored({ organizationId });
 
-    expect("file" in result).toBe(true);
+    if (!("file" in result)) {
+      panic("Expected the filled template without organization stationery");
+    }
+    expect((await extractTexts(result.file)).join("")).toContain(
+      "Governed by Czech law.",
+    );
     expect(updates).toBe(0);
   });
 
@@ -1682,6 +1694,33 @@ test("filled clause directive trees match template body rendering", async () => 
       },
     ),
   );
+});
+
+test("strict fills retain supplied overrides while drafting omitted fields", async () => {
+  const file = await makeDocx(
+    WRAP(
+      P('{{ summary | ai("Summarize") }}') +
+        P('{{ closing | ai("Draft the closing") }}'),
+    ),
+  );
+  const result = await fillTemplateDocxStrict({
+    source: { name: "Agreement", fileName: "agreement.docx", file },
+    values: { summary: "Terms accepted without reservation." },
+    organizationId,
+    scopedDb: stubScopedDb(),
+    thirdPartyOutboundPermit: undefined,
+    requiredFields: "enforce",
+    aiFill: admittedAiFill(async () => ({
+      generateAiValue: async () => ({ type: "drafted", value: "So agreed." }),
+    })),
+  });
+  if (!("file" in result)) {
+    panic(`strict draft override rejected: ${JSON.stringify(result)}`);
+  }
+  expect(await extractTexts(result.file)).toEqual([
+    "Terms accepted without reservation.",
+    "So agreed.",
+  ]);
 });
 
 test("strict fills discover condition and loop inputs in linked and adjusted clauses", async () => {

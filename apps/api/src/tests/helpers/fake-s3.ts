@@ -92,7 +92,9 @@ export type FakeS3 = {
    */
   readonly modifiedAt: Map<string, Date>;
   readonly requests: FakeS3Request[];
-  readonly failNext: (failure: FakeS3Failure) => void;
+  readonly failNext: (failure: FakeS3Failure) => {
+    readonly triggered: boolean;
+  };
   /**
    * Hold the next matching request in flight, after it reached the store and
    * before it applies, until released: a test that needs one write to land
@@ -625,7 +627,14 @@ export const startFakeS3 = ({
     versions,
     requests,
     failNext: (failure) => {
-      failures.push({ failure, remaining: failure.times ?? 1 });
+      const times = failure.times ?? 1;
+      const entry = { failure, remaining: times };
+      failures.push(entry);
+      return {
+        get triggered() {
+          return entry.remaining < times;
+        },
+      };
     },
     holdNext: (match) => {
       let isReached = false;

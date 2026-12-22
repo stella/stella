@@ -18,10 +18,12 @@ import {
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import * as v from "valibot";
 
 import { account, session, user, verification } from "@/api/db/auth-schema";
 import { databaseRelations } from "@/api/db/database-relations";
 import type { rootDb } from "@/api/db/root";
+import { webSessionPolicy, webSessionSchema } from "@/api/env-session";
 import {
   createSessionLifetime,
   SESSION_LIFETIME_FIELDS,
@@ -509,7 +511,11 @@ const responseCookies = (response: Response) =>
     )
     .join("; ");
 
-const createHttpSession = async (cacheEnabled: boolean) => {
+const createHttpSession = async (
+  cacheEnabled: boolean,
+  settings: v.InferInput<typeof webSessionSchema> = {},
+) => {
+  const policy = webSessionPolicy(v.parse(webSessionSchema, settings));
   let clock = new Date();
   setSystemTime(clock);
   let authoritativeToken: string | null | undefined;
@@ -519,10 +525,10 @@ const createHttpSession = async (cacheEnabled: boolean) => {
     relations: databaseRelations,
     logger: queryCountLogger,
   });
-  const fixtureStore = createDatabaseSessionLifetimeStore(fixtureDb, {
-    expiresIn: 30 * 24 * 60 * 60,
-    updateAge: 24 * 60 * 60,
-  });
+  const fixtureStore = createDatabaseSessionLifetimeStore(
+    fixtureDb,
+    policy.timing,
+  );
   const lifetime = createSessionLifetime({
     store: fixtureStore,
     now: () => clock,
@@ -536,11 +542,10 @@ const createHttpSession = async (cacheEnabled: boolean) => {
     }),
     session: {
       additionalFields: SESSION_LIFETIME_FIELDS,
-      expiresIn: 30 * 24 * 60 * 60,
-      updateAge: 24 * 60 * 60,
+      ...policy.timing,
       cookieCache: {
         enabled: cacheEnabled,
-        maxAge: 60,
+        maxAge: policy.cacheMaxAge,
         version: lifetime.cookieCacheVersion,
       },
     },
@@ -633,6 +638,47 @@ const createHttpSession = async (cacheEnabled: boolean) => {
 };
 
 describe("native authentication session responses", () => {
+  test.each([
+    { lifetime: 300, renewal: 60 },
+    { lifetime: 30, renewal: 10 },
+  ])(
+    "sign-in, renewal and idle expiry respect a $lifetime-second lifetime",
+    async ({ lifetime, renewal }) => {
+      const fixture = await createHttpSession(true, {
+        SESSION_LIFETIME_SECONDS: String(lifetime),
+        SESSION_UPDATE_AGE_SECONDS: String(renewal),
+      });
+      const read = async () =>
+        await testDb.query.session.findFirst({
+          where: { id: { eq: fixture.original.id } },
+        });
+      const start = fixture.clock.getTime();
+      expect(fixture.original.expiresAt).toEqual(
+        new Date(start + lifetime * 1000),
+      );
+      fixture.advance(renewal * 1000 - 1);
+      expect(await (await fixture.requestSession()).json()).toMatchObject({
+        session: { id: fixture.original.id },
+      });
+      expect((await read())?.expiresAt).toEqual(fixture.original.expiresAt);
+      fixture.advance(2);
+      const refreshed = await fixture.requestSession();
+      const saved = await read();
+      expect(saved?.expiresAt).toEqual(
+        new Date(start + (lifetime + renewal) * 1000 + 1),
+      );
+      expect(saved?.token).not.toBe(fixture.original.token);
+      expect(await refreshed.json()).toMatchObject({
+        session: { id: fixture.original.id, token: saved?.token },
+      });
+      fixture.advance(lifetime * 1000 + 1);
+      const idle = await fixture.requestSession({
+        requestCookie: responseCookies(refreshed),
+      });
+      expect(await idle.json()).toBeNull();
+    },
+  );
+
   test.each(["cap", "revocation"] as const)(
     "cookie cache bounds stale %s snapshots to its window",
     async (transition) => {

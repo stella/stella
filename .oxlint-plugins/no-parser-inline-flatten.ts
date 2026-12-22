@@ -6,7 +6,7 @@
 // returns, local type aliases and opaque helper calls are outside this
 // syntactic guard. Inline tree transforms and source DOM text readers, in the
 // same helper or not, retain their separate contracts.
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -27,7 +27,7 @@ const unwrapType = (value: unknown) => {
   return node;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-parser-inline-flatten" },
   rules: {
     "no-parser-inline-flatten": {
@@ -205,4 +205,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

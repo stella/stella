@@ -1,7 +1,9 @@
+// parser-output-unchanged: [case-law-citations] Italian source registration adds no citation patterns or changes to existing court and docket keys.
 // parser-output-unchanged: [case-law-citations] RIS archive dates and census checks affect listing traversal only. Citation extraction uses the same decision text and identifiers.
 // parser-output-unchanged: archive bounds and census exceptions determine which rows are listed, not how their contents are read.
 // parser-output-unchanged: [case-law-citations] Only the new Spanish source reads the BOE manifest.
 // parser-output-unchanged: Only the new Spanish source reads the BOE manifest.
+// parser-output-unchanged: Italian archive registration leaves existing sources and their publisher policies unchanged.
 // parser-output-unchanged: Each source declares its language identity; parsed output is unchanged.
 // parser-output-unchanged: Source row controls gate when a cycle may run; parsed output is unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -34,6 +36,7 @@ import {
   ECHR_ECLI_COURTS,
   ES_ECLI_COURTS,
   EU_ECLI_COURTS,
+  IT_ECLI_COURTS,
   SK_ECLI_COURTS,
 } from "./ecli-court-codes";
 import {
@@ -346,8 +349,13 @@ type AdapterManifest<TKey extends string> = {
   readonly dateRange: AdapterDateRange;
   /** Required, so a new adapter states whether its publisher can still add. */
   readonly edition: AdapterEdition;
-  /** Required, so a new adapter states whether it runs on a schedule. */
+  /** Ingestion cycles have their own schedule, independent of maintenance. */
   readonly schedule: AdapterSchedule;
+  /** Active adapters participate in both daemon sweeps unless declared otherwise. */
+  readonly maintenanceSchedule?: {
+    readonly reconciliation: AdapterSchedule;
+    readonly publisherTotals: AdapterSchedule;
+  };
   /** Required, so a new adapter states what its total counts. */
   readonly publisherTotal: PublisherTotalDeclaration;
   /**
@@ -393,6 +401,10 @@ const PL_COMMON_COURT_THESIS_PLACEHOLDERS = [
 ] as const;
 const OPEN_RANGE = { type: "open" } as const;
 const ADAPTER_JURISDICTIONS = {
+  ITA: {
+    country: "ITA",
+    identifierGrammar: DECISION_DOCKET_GRAMMAR_UNAVAILABLE.ITA,
+  },
   AUT: {
     country: "AUT",
     identifierGrammar: DECISION_DOCKET_GRAMMARS.AUT,
@@ -786,6 +798,32 @@ export const ADAPTER_MANIFESTS = {
     dateRange: {
       type: "decision-date",
       fromInclusive: "1925-04-01",
+      through: OPEN_RANGE,
+    },
+  },
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: {
+    key: ADAPTER_KEYS.IT_CONSTITUTIONAL,
+    runnerActivation: "opt-in",
+    documentStage: "inline",
+    name: "Italian Constitutional Court (Corte costituzionale)",
+    publisher: "Corte costituzionale",
+    publicHomeUrl: "https://dati.cortecostituzionale.it",
+    ...ADAPTER_JURISDICTIONS.ITA,
+    ecliCourtCodes: IT_ECLI_COURTS,
+    statedEcliIdentity: STATED_ECLI_IDENTITY.NONE,
+    languageIdentity: DECISION_LANGUAGE_IDENTITY.SOURCE_DOCUMENT,
+    referenceNumberScope: REFERENCE_NUMBER_SCOPE.NONE,
+    placeholderPatterns: NO_PLACEHOLDER_PATTERNS,
+    edition: LIVE_EDITION,
+    schedule: ADAPTER_SCHEDULE.ON_REQUEST,
+    maintenanceSchedule: {
+      reconciliation: ADAPTER_SCHEDULE.ON_REQUEST,
+      publisherTotals: ADAPTER_SCHEDULE.ON_REQUEST,
+    },
+    publisherTotal: OWN_LISTING_ROWS,
+    dateRange: {
+      type: "decision-date",
+      fromInclusive: "1956-01-01",
       through: OPEN_RANGE,
     },
   },
@@ -1437,6 +1475,7 @@ export const SOURCE_APP_READER_TEXT = {
   [ADAPTER_KEYS.PL_NSA]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.PL_NCOURT]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.AT_COURTS]: APP_READER_TEXT.FULL,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.AT_VFGH]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.AT_VWGH]: APP_READER_TEXT.FULL,
   [ADAPTER_KEYS.AT_BVWG]: APP_READER_TEXT.FULL,

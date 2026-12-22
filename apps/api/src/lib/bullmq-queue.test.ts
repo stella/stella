@@ -1,4 +1,4 @@
-import type { BackendFactory, RedisQueueBackend } from "bullmq";
+import { type BackendFactory, RedisQueueBackend } from "bullmq";
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 
 import { BullMqWorker } from "@/api/lib/bullmq-queue";
@@ -94,32 +94,29 @@ const fakeBackend = (): FakeBackend => {
       return undefined;
     },
   };
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake answers the calls the fetch loop makes and every other backend call with a no-op
-  const backend = new Proxy(
-    {},
-    {
-      get: (_target, key) => {
-        if (typeof key !== "string" || key === "then") {
-          return undefined;
-        }
-        if (Object.hasOwn(handlers, key)) {
-          return handlers[key];
-        }
-        if (key === "on" || key === "once" || key === "removeListener") {
-          return () => backend;
-        }
-        return async () => undefined;
-      },
-      // The worker wraps the marker wait to see its failures.
-      set: (_target, key, value) => {
-        if (typeof key !== "string") {
-          return false;
-        }
-        handlers[key] = value;
-        return true;
-      },
+  // The traps own all state and never connect to Valkey.
+  const backend = new Proxy(RedisQueueBackend.prototype, {
+    get: (_target, key) => {
+      if (typeof key !== "string" || key === "then") {
+        return undefined;
+      }
+      if (Object.hasOwn(handlers, key)) {
+        return handlers[key];
+      }
+      if (key === "on" || key === "once" || key === "removeListener") {
+        return () => backend;
+      }
+      return async () => undefined;
     },
-  ) as RedisQueueBackend;
+    // The worker wraps the marker wait to see its failures.
+    set: (_target, key, value) => {
+      if (typeof key !== "string") {
+        return false;
+      }
+      handlers[key] = value;
+      return true;
+    },
+  });
   return state;
 };
 

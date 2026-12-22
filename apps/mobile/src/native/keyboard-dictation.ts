@@ -1,4 +1,5 @@
 import { requireOptionalNativeModule } from "expo";
+import * as Linking from "expo-linking";
 import { Platform } from "react-native";
 
 import type { PinGroups } from "@stll/api-contract/pin-sync";
@@ -23,6 +24,8 @@ import type {
   KeyboardOutcome,
   KeyboardPiece,
   KeyboardStatus,
+  KeyboardTimerHost,
+  KeyboardTimerNotice,
 } from "@/state/keyboard-dictation";
 
 type KeyboardDictationEvents = {
@@ -43,7 +46,11 @@ type KeyboardDictationModule = {
     listener: () => void,
   ) => { remove: () => void };
   takeTimerRequest?: () => string | null;
-  finishTimerRequest?: (id: string, started: boolean) => void;
+  finishTimerRequest?: (
+    id: string,
+    notice: KeyboardTimerNotice,
+    chooser: string | null,
+  ) => boolean;
   configure: (group: string) => boolean;
   setKeepWarm: (seconds: number) => boolean;
   setLanguage?: (language: KeyboardLanguage) => boolean;
@@ -271,7 +278,7 @@ export const onKeyboardDictation = (
 };
 
 /** Android owns the tap, the signed-in host owns the request and credentials. */
-export const onKeyboardTimer = (start: () => Promise<boolean>) => {
+export const onKeyboardTimer = (run: KeyboardTimerHost["run"]) => {
   const native = keyboardDictation();
   if (native === null) {
     return () => undefined;
@@ -282,10 +289,16 @@ export const onKeyboardTimer = (start: () => Promise<boolean>) => {
   ) {
     return () => undefined;
   }
+  const finish = native.finishTimerRequest.bind(native);
   const host = keyboardTimerHost({
     take: native.takeTimerRequest.bind(native),
-    finish: native.finishTimerRequest.bind(native),
-    start,
+    finish: (id, notice) =>
+      finish(
+        id,
+        notice,
+        notice === "timerChoose" ? Linking.createURL("/timers") : null,
+      ),
+    run,
   });
   const unsubscribe = onKeyboardDictation("onTimerRequest", () => {
     void host.drain();

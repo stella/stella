@@ -133,6 +133,7 @@ import {
   CASE_LAW_JURISDICTIONS,
   isCaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
+import { pushEach } from "@stll/collections";
 import {
   BackfillLockWaitError,
   type BackfillWaitRecord,
@@ -3512,7 +3513,7 @@ const readOwedIds = async (
     after,
     limit: WAKE_RECEIPT_PAGE_IDS,
   });
-  ids.push(...page);
+  pushEach(ids, page);
   const last = page.at(-1);
   return page.length < WAKE_RECEIPT_PAGE_IDS || last === undefined
     ? ids

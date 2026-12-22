@@ -29,8 +29,7 @@
 // sanctioned shape: the whole read belongs to the browser-side hook that
 // owns it, which never runs on a server.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Context, Ranged } from "@oxlint/plugins";
+import type { Context, Plugin, Ranged } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -97,7 +96,7 @@ const specifierName = (node: unknown): string | null => {
   return typeof node.value === "string" ? node.value : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -231,4 +230,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -25,7 +25,11 @@ const restMaximum = async (checker: Checker, type: Type): Promise<number> => {
         restMaximum(checker, member),
       ),
     );
-    return Math.max(...counts);
+    let max = -Infinity;
+    for (const count of counts) {
+      max = Math.max(max, count);
+    }
+    return max;
   }
   if (!isTupleType(type)) {
     return Infinity;

@@ -3,6 +3,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT } from "@stll/api-contract/legislation-expression";
 import type { ProvisionLinkStatus } from "@stll/api-contract/provision-link-status";
 import type { ProvisionVersionBasis } from "@stll/api-contract/provision-version-basis";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import { api } from "@/lib/api";
@@ -145,8 +146,8 @@ export const decisionProvisionsForLinkingOptions = (decisionId: string) =>
         limit: PROVISIONS_LINKING_PAGE_SIZE,
         signal,
       });
-      items.push(...first.items);
-      previews.push(...first.previews);
+      pushEach(items, first.items);
+      pushEach(previews, first.previews);
       let cursor = first.nextCursor;
       for (
         let page = 1;
@@ -159,8 +160,8 @@ export const decisionProvisionsForLinkingOptions = (decisionId: string) =>
           limit: PROVISIONS_LINKING_PAGE_SIZE,
           signal,
         });
-        items.push(...data.items);
-        previews.push(...data.previews);
+        pushEach(items, data.items);
+        pushEach(previews, data.previews);
         cursor = data.nextCursor;
         if (cursor === null) {
           break;

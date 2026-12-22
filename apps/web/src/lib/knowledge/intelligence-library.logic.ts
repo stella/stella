@@ -37,8 +37,8 @@ const sectionIcon = (key: KnowledgeSection["key"]): KindIcon => {
   return section.icon;
 };
 
-/** Each kind's tile: a skill is the open book everywhere it appears; the
- *  others keep the icon their section carries in Knowledge navigation. */
+/** Each kind's tile: a skill keeps its one icon everywhere it appears;
+ *  the others keep the icon their section carries in Knowledge navigation. */
 export const LIBRARY_KIND_ICONS = {
   skills: SkillIcon,
   templates: sectionIcon("templates"),

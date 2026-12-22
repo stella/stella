@@ -2,6 +2,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+import { allOf } from "@/api/db/predicates";
 import {
   caseLawProvisionCitations,
   caseLawSources,
@@ -413,7 +415,7 @@ export const provisionScopeLinksQuery = (
       })`.as("matches"),
     })
     .from(caseLawProvisionCitations)
-    .where(and(...provisionAnchorConditions(scope)))
+    .where(allOf(provisionAnchorConditions(scope)))
     .orderBy(
       caseLawProvisionCitations.jurisdiction,
       caseLawProvisionCitations.workIdentifier,
@@ -547,10 +549,10 @@ export const readProvisionCitingSentences = async (
       ),
     )
     .where(
-      and(
+      allOf([
         inArray(link.decisionId, decisionIds),
         ...provisionLinkConditions(scope),
-      ),
+      ]),
     )
     .groupBy(link.decisionId)
     // One row per decision, by the grouping.

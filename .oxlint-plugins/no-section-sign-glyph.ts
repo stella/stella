@@ -14,7 +14,7 @@
 //
 // Static HTML pages are outside oxlint; apps/desktop/tests covers them.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isAstNode } from "./utils.ts";
 
@@ -56,7 +56,7 @@ const isOnlyChild = (node: { parent?: unknown }) => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-section-sign-glyph" },
   rules: {
     "no-section-sign-glyph": {
@@ -119,4 +119,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

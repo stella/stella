@@ -4,8 +4,8 @@
  * the prod `rootDb = drizzle(DATABASE_URL, ...)` initialization.
  */
 
-import { panic, Result, UnhandledException } from "better-result";
-import { DrizzleQueryError, sql } from "drizzle-orm";
+import { panic, Result } from "better-result";
+import { sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 
 import {
@@ -17,6 +17,8 @@ import {
   stellaIngestion,
   WORKSPACE_ACCESS_MODE,
 } from "@/api/db/rls";
+import { toSafeDbError } from "@/api/db/safe-db";
+import type { SafeDbError } from "@/api/db/safe-db-types";
 import { workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -32,18 +34,9 @@ import {
   type FencedTransactionRunner,
   fenceTransactions,
 } from "@/api/lib/db/fenced-transaction";
-import {
-  DatabaseError,
-  DatabaseRlsError,
-} from "@/api/lib/errors/tagged-errors";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { getRequestRouteScope } from "@/api/lib/observability/exception-scope";
 import { logger } from "@/api/lib/observability/logger";
-import {
-  getPgDriverErrorCode,
-  getPgErrorCode,
-  PG_ERROR,
-} from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
 
 import { runUnderCorpusSchemaLane } from "./corpus-schema-lane";
@@ -100,8 +93,6 @@ export type SafeDbRetryConfig<E = unknown> = {
     shouldRetry?: (error: E) => boolean;
   };
 };
-
-type SafeDbError = DatabaseError | DatabaseRlsError | UnhandledException;
 
 export type WorkspaceScope =
   | {
@@ -767,41 +758,6 @@ export const createReceiptedIngestionDb = <
       await enterIngestionRole(tx);
     },
   });
-
-const toSafeDbError = (cause: unknown): SafeDbError => {
-  const code = getPgErrorCode(cause);
-  const driverCode = getPgDriverErrorCode(cause);
-
-  if (code === PG_ERROR.INSUFFICIENT_PRIVILEGE) {
-    return new DatabaseRlsError({
-      code,
-      message: "Database row-level security rejected the request",
-      cause,
-    });
-  }
-
-  // A SQLSTATE is proof the database rejected the work, whether or not the
-  // driver error reached here inside a `DrizzleQueryError`: only failures
-  // raised during prepared-query execution are wrapped, while the transaction
-  // lifecycle rejects with the bare driver error. Classifying on the wrapper
-  // alone files a `COMMIT`-time serialization failure or deadlock as an
-  // unhandled exception, which then never matches the retry predicate in
-  // `safe-db.ts` that exists for exactly those codes. The wrapper still
-  // classifies a query failure that carries no SQLSTATE.
-  if (
-    code !== undefined ||
-    driverCode !== undefined ||
-    cause instanceof DrizzleQueryError
-  ) {
-    return new DatabaseError({
-      message: "Database query failed",
-      cause,
-      code,
-    });
-  }
-
-  return new UnhandledException({ cause });
-};
 
 /** Result-wrapped form of createExplicitScopedDb. */
 export const createExplicitSafeDb = <

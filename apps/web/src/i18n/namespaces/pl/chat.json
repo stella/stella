@@ -1124,6 +1124,7 @@
       "show_app": "Wyświetlanie widoku interaktywnego",
       "show_in_document": "Pokazywanie w dokumencie",
       "spawn_subagents": "Delegowanie do subagentów",
+      "run_document_review": "Rozpocznij przegląd dokumentu",
       "suggestChangesApplied": "Zastosowano {applied, plural, one {# zmianę} few {# zmiany} many {# zmian} other {# zmiany}}",
       "suggestChangesAppliedWithSkipped": "Zastosowano {applied, plural, one {# zmianę} few {# zmiany} many {# zmian} other {# zmiany}} (pominięto {skipped, plural, one {#} few {#} many {#} other {#}})",
       "suggestChangesAuthorNameDialogDescription": "Automatyczne zmiany w dokumencie są przypisywane Tobie jako autorowi zmian śledzonych. Aby kontynuować, ustaw preferowaną nazwę.",

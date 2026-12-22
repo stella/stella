@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { sourceLineNumber } from "../../scripts/source-line-number.ts";
 import { lintSingleRule } from "./lint-single-rule.ts";
 
 const sources = [
@@ -16,7 +17,7 @@ test.each(sources)("rejects direct audit writes: %s", async (source) => {
     await lintSingleRule("no-direct-audit-log-insert", source, {
       sourcePath: "apps/api/src/handlers/example.ts",
     }),
-  ).toEqual([source.split("\n").length]);
+  ).toEqual([sourceLineNumber(source, source.length)]);
 });
 
 test("allows the audit owner and unrelated inserts", async () => {

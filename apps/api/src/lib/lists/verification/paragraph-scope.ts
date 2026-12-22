@@ -16,6 +16,7 @@
  * it. Only that text is sent for extraction.
  */
 
+import { maxOf, minOf, pushEach } from "@stll/collections";
 import { isHeadingTitleShape } from "@stll/legal-ast/case-law-heading";
 import {
   COURT_PARAGRAPH_NUMBERING_LIMITS,
@@ -184,7 +185,7 @@ const documentParagraphs = (
   const paragraphs: DocumentParagraph[] = [];
   let pdfRun: number[] = [];
   const flushPdf = () => {
-    paragraphs.push(...pdfParagraphs(blocks, pdfRun));
+    pushEach(paragraphs, pdfParagraphs(blocks, pdfRun));
     pdfRun = [];
   };
   for (const [blockIndex, block] of blocks.entries()) {
@@ -305,7 +306,7 @@ const availableRange = (
     return null;
   }
   const numbers = counted.map(({ number }) => number);
-  return { from: Math.min(...numbers), to: Math.max(...numbers) };
+  return { from: minOf(numbers), to: maxOf(numbers) };
 };
 
 const comesBefore = (a: TextPoint, b: TextPoint): boolean =>

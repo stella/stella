@@ -29,7 +29,8 @@ describe("the sections in force", () => {
       [49, "178.340-343", "none"],
       [17, "240.10a-10b", "none"],
       [12, "563.18-2", "none"],
-      [26, "1.401(k)-1", "none"],
+      [26, "1.401(k)-1", "alone"],
+      [17, "240.11a1-1(T)", "alone"],
       [35, "1.1-1", "none"],
     ] as const) {
       expect([section, dashedSectionInForce(title, section)]).toEqual([

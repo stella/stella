@@ -737,6 +737,25 @@ describe("list rendering and pagination (S4)", () => {
     expect(server.requests.at(0)?.params.name).toBe("list_matters");
   });
 
+  for (const [nextCursor, said] of [
+    ["cur-2", "(no results on this page)"],
+    [null, "(no results)"],
+  ] as const) {
+    test(`an empty page with cursor ${String(nextCursor)} prints ${said}`, async () => {
+      const server = startMockServer(() => ({
+        toolPayload: { matters: [], nextCursor },
+      }));
+      const result = await runCli({
+        args: ["matter", "list", "--table"],
+        url: server.url,
+        token: READ,
+      });
+      await server.stop();
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.trim()).toBe(said);
+    });
+  }
+
   test("matter list defaults to JSON off a TTY", async () => {
     const server = startMockServer(() => ({
       toolPayload: { matters: [{ id: "m1" }], nextCursor: null },

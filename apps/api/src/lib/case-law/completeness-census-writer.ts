@@ -3,6 +3,8 @@ import { sql } from "drizzle-orm";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { CensusListingIdentity } from "@stll/case-law-ingestion-core/ingestion-types";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+import { pushEach } from "@stll/collections";
 import { chunk } from "@stll/concurrency/chunk";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -155,7 +157,7 @@ export const recordCompletenessCensus = async (
         if (previous === undefined) {
           canonical.set(row.key, row);
         } else {
-          previous.decisions.push(...row.decisions);
+          pushEach(previous.decisions, row.decisions);
         }
       }
     }

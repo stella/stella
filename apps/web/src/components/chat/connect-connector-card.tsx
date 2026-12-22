@@ -448,6 +448,7 @@ export const ConnectConnectorCard = ({
         ) : (
           <CatalogueEntryIcon
             iconUrl={connector.iconUrl}
+            kind="mcp"
             size={16}
             tone="muted"
             {...(connectorSlug === undefined ? {} : { slug: connectorSlug })}

@@ -11,7 +11,7 @@ import { panic } from "better-result";
 // except the ones this baseline lists per rule (scripts/design-lint-policy.ts
 // turns the rule off there, or down to its ceiling for a size limit). Those files carry merged-code debt; this guard holds each file's
 // count at its baseline by running the rule-only pass
-// (`oxlint.design.config.ts`) over them. A rise fails, a file that reaches
+// (`lint/design/oxlint.config.ts`) over them. A rise fails, a file that reaches
 // zero fails until it is pruned (an override on a clean file would hide the
 // next finding), and a fall fails until the baseline is regenerated: a count
 // left above the tree's would let that file regress back up unnoticed.

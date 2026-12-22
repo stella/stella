@@ -22,7 +22,7 @@
 // happens to share a name is out of scope. Tests are out of scope too: a
 // harness mounts the chips bare to drive them.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import type { AstNode } from "./utils.ts";
@@ -96,7 +96,7 @@ const slotHolder = (node: AstNode): AstNode | null => {
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -152,4 +152,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

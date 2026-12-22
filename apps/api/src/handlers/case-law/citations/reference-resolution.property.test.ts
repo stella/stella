@@ -5,7 +5,10 @@ import {
   CASE_LAW_JURISDICTIONS,
   type CaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import {
+  DECISION_IDENTIFIER_TYPES,
+  type DecisionIdentifierType,
+} from "@stll/legal-ast/decision-identifier";
 import { assertProperty, drawPropertySamples } from "@stll/property-testing";
 
 import { resolveDecisionReference } from "@/api/handlers/case-law/citations/reference-resolution";
@@ -21,6 +24,7 @@ import {
 import { CITATION_DECISION_TYPE_HINTS } from "@/api/lib/case-law/citation-decision-type-hint";
 import {
   CITATION_COURT_COUNTRY_HOLDINGS,
+  citationReaches,
   heldWithin,
 } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
@@ -39,43 +43,35 @@ import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resoluti
  * function.
  */
 const REACH_BEFORE_COURT_COUNTRIES = {
-  AUT: ["AUT", "EU"],
-  BRA: ["BRA"],
-  ESP: ["ESP", "EU"],
-  COE: ["COE"],
-  CZE: ["CZE", "EU"],
-  EU: ["EU"],
-  GBR: ["GBR", "EU"],
-  HUN: ["HUN", "EU"],
-  POL: ["POL", "EU"],
-  SVK: ["SVK", "EU"],
-  USA: ["USA"],
-} as const satisfies Record<
-  CaseLawJurisdiction,
-  readonly CaseLawJurisdiction[]
->;
-
-/** The states whose courts reach the Court of Human Rights, by ECLI alone. */
-const REACHES_STRASBOURG_BY_ECLI: readonly CaseLawJurisdiction[] = [
-  "AUT",
-  "CZE",
-  "EU",
-  "GBR",
-  "HUN",
-  "POL",
-  "SVK",
-];
+  AUT: "european",
+  BRA: "domestic",
+  ESP: "european",
+  COE: "domestic",
+  CZE: "european",
+  EU: "european",
+  GBR: "european",
+  HUN: "european",
+  ITA: "european",
+  POL: "european",
+  SVK: "european",
+  USA: "domestic",
+} as const satisfies Record<CaseLawJurisdiction, "domestic" | "european">;
 
 const reachedBefore = (
-  { citing, identifierType }: Pick<GeneratedCase, "citing" | "identifierType">,
-  holder: ReferenceHolder,
+  {
+    citing,
+    identifierType,
+  }: {
+    citing: CaseLawJurisdiction;
+    identifierType: DecisionIdentifierType | null;
+  },
+  holder: Pick<ReferenceHolder, "jurisdiction">,
 ): boolean =>
-  REACH_BEFORE_COURT_COUNTRIES[citing].some(
-    (jurisdiction) => jurisdiction === holder.jurisdiction,
-  ) ||
-  (identifierType === DECISION_IDENTIFIER_TYPES.ECLI &&
-    holder.jurisdiction === "COE" &&
-    REACHES_STRASBOURG_BY_ECLI.includes(citing));
+  citing === holder.jurisdiction ||
+  (REACH_BEFORE_COURT_COUNTRIES[citing] === "european" &&
+    (holder.jurisdiction === "EU" ||
+      (identifierType === DECISION_IDENTIFIER_TYPES.ECLI &&
+        holder.jurisdiction === "COE")));
 
 const DATES = [
   null,
@@ -316,6 +312,28 @@ describe("language versions of one judgment", () => {
 });
 
 describe("court-country markers", () => {
+  test("unmarked reach covers every jurisdiction pair and identifier kind", () => {
+    for (const citing of CASE_LAW_JURISDICTIONS) {
+      for (const jurisdiction of CASE_LAW_JURISDICTIONS) {
+        for (const identifierType of [
+          null,
+          ...Object.values(DECISION_IDENTIFIER_TYPES),
+        ]) {
+          const holder = { jurisdiction, decisionDate: null };
+          expect(
+            citationReaches({
+              citing,
+              holder,
+              identifierType,
+              courtCountry: null,
+            }),
+            [citing, jurisdiction, identifierType].join(" / "),
+          ).toBe(reachedBefore({ citing, identifierType }, holder));
+        }
+      }
+    }
+  });
+
   test("an unmarked citation resolves as before markers were read", () => {
     assertProperty(
       "an unmarked citation resolves as before markers were read",

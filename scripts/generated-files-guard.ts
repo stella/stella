@@ -1,7 +1,9 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { pushEach } from "@stll/collections";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import {
@@ -10,6 +12,8 @@ import {
 } from "../packages/scripts/src/git-tracked-paths.ts";
 import { buildImportGraph } from "./api-test-impact";
 import {
+  CLI_REGISTRY,
+  CLI_REGISTRY_REFRESH,
   effectiveGeneratorInputs,
   type Generator,
   GENERATORS,
@@ -17,6 +21,7 @@ import {
   matchesGeneratedGlob,
   orderGenerators,
 } from "./generated-files";
+import { submodulePaths } from "./submodule-paths.ts";
 
 const ROOT = new URL("..", import.meta.url);
 
@@ -269,8 +274,9 @@ const commandModules = (command: readonly string[], base = "."): string[] => {
     if (/\.[cm]?[jt]sx?$/u.test(target)) {
       modules.push(path.posix.join(directory, target));
     } else {
-      modules.push(
-        ...commandModules([packageScript(directory, target)], directory),
+      pushEach(
+        modules,
+        commandModules([packageScript(directory, target)], directory),
       );
     }
   }
@@ -289,8 +295,9 @@ const commandModules = (command: readonly string[], base = "."): string[] => {
     if (/\.[cm]?[jt]sx?$/u.test(name)) {
       modules.push(path.posix.normalize(path.posix.join(directory, name)));
     } else {
-      modules.push(
-        ...commandModules([packageScript(directory, name)], directory),
+      pushEach(
+        modules,
+        commandModules([packageScript(directory, name)], directory),
       );
     }
   }
@@ -336,8 +343,9 @@ const commandModules = (command: readonly string[], base = "."): string[] => {
         panic(`Census cannot resolve the command: ${joined}`);
       }
       const directory = workspaceDirectory(name);
-      modules.push(
-        ...commandModules([packageScript(directory, script)], directory),
+      pushEach(
+        modules,
+        commandModules([packageScript(directory, script)], directory),
       );
       continue;
     }
@@ -390,6 +398,73 @@ const IMPLICIT_MODULE_INPUTS: Readonly<
   ],
 };
 
+const commandStarts = (generator: Generator) => [
+  ...new Set([
+    ...commandModules(generator.write),
+    ...commandModules(generator.prepare ?? []),
+    ...commandModules(generator.check ?? generator.checkedWith ?? []),
+  ]),
+];
+
+const coveredInputs = (
+  generator: Generator,
+  generators: readonly Generator[],
+) => [
+  ...effectiveGeneratorInputs(generator),
+  ...(generator.checkInputs ?? []),
+  ...generators
+    .filter(({ id }) => generator.after.includes(id))
+    .flatMap(({ outputs }) => outputs),
+];
+
+class IncompleteImportGraph extends TaggedError("IncompleteImportGraph")<{
+  message: string;
+}> {}
+
+const checkedClosure = (
+  graph: ReturnType<typeof buildImportGraph>,
+  starts: readonly string[],
+  generator: Generator,
+) => {
+  const closure = new Set(starts.flatMap((start) => [...graph.closure(start)]));
+  // Only the registry turns absence from the graph into a deletion from a
+  // committed input list. The shared graph can contain unrelated failures.
+  if (generator.id === CLI_REGISTRY.id) {
+    const failed = [...closure]
+      .filter((file) => graph.failed.has(file))
+      .toSorted();
+    if (failed.length > 0) {
+      return Result.err(
+        new IncompleteImportGraph({
+          message: `${generator.id}: incomplete import graph at ${failed.join(", ")}`,
+        }),
+      );
+    }
+  }
+  return Result.ok(closure);
+};
+
+export const deriveCheckInputs = (
+  generator: Generator,
+  generators: readonly Generator[],
+  root: string,
+) => {
+  const starts = commandStarts(generator);
+  const graph = buildImportGraph(root, starts);
+  const closure = checkedClosure(graph, starts, generator);
+  if (closure.isErr()) {
+    return closure;
+  }
+  const declared = coveredInputs(generator, generators);
+  return Result.ok(
+    [...closure.value]
+      .filter(
+        (file) => !declared.some((glob) => matchesGeneratedGlob(glob, file)),
+      )
+      .toSorted(),
+  );
+};
+
 /** Static proof that every local module capable of influencing a family is declared. */
 export const generatorInputCensus = (
   generators: readonly Generator[],
@@ -398,31 +473,29 @@ export const generatorInputCensus = (
   const failures: string[] = [];
   const entries = generators.map((generator) => ({
     generator,
-    starts: [
-      ...new Set([
-        ...commandModules(generator.write),
-        ...commandModules(generator.prepare ?? []),
-        ...commandModules(generator.check ?? generator.checkedWith ?? []),
-      ]),
-    ],
+    starts: commandStarts(generator),
   }));
   const graph = buildImportGraph(
     root,
     entries.flatMap(({ starts }) => starts),
   );
   for (const { generator, starts } of entries) {
-    const closure = new Set(
-      starts.flatMap((start) => [...graph.closure(start)]),
-    );
+    const outcome = checkedClosure(graph, starts, generator);
+    if (outcome.isErr()) {
+      failures.push(outcome.error.message);
+      continue;
+    }
+    const closure = outcome.value;
     const inputs = effectiveGeneratorInputs(generator);
     const checkInputs = generator.checkInputs ?? [];
-    const prerequisiteOutputs = generators
-      .filter(({ id }) => generator.after.includes(id))
-      .flatMap(({ outputs }) => outputs);
-    const coveredInputs = [...inputs, ...checkInputs, ...prerequisiteOutputs];
+    const declared = coveredInputs(generator, generators);
     for (const file of closure) {
-      if (!coveredInputs.some((glob) => matchesGeneratedGlob(glob, file))) {
-        failures.push(`${generator.id}: undeclared import ${file}`);
+      if (!declared.some((glob) => matchesGeneratedGlob(glob, file))) {
+        const remedy =
+          generator.id === CLI_REGISTRY.id
+            ? `. Run ${CLI_REGISTRY_REFRESH.join(" ")}`
+            : "";
+        failures.push(`${generator.id}: undeclared import ${file}${remedy}`);
       }
     }
     for (const file of closure) {
@@ -609,30 +682,6 @@ export const affectedCheckedGenerators = (
       affected.has(generator.id) &&
       (generator.check !== null || generator.checkedBy !== undefined),
   );
-};
-
-/** The paths `.gitmodules` declares. */
-const submodulePaths = (root: string): readonly string[] => {
-  const config = path.join(root, ".gitmodules");
-  if (!existsSync(config)) {
-    return [];
-  }
-  const paths: string[] = [];
-  for (const rawLine of readFileSync(config, "utf-8").split("\n")) {
-    const line = rawLine.trim();
-    if (!line.startsWith("path")) {
-      continue;
-    }
-    const rest = line.slice("path".length).trimStart();
-    if (!rest.startsWith("=")) {
-      continue;
-    }
-    const value = rest.slice(1).trim();
-    if (value !== "") {
-      paths.push(value);
-    }
-  }
-  return paths;
 };
 
 /** What to do when a check runs a file of a submodule that is not there. */
@@ -888,7 +937,7 @@ const guardB = async () => {
     }
     return result;
   });
-  failures.push(...unavailable);
+  pushEach(failures, unavailable);
   if (failures.length > 0) {
     panic(
       `Generator checks failed:\n${failures.map(({ id, failure }) => `${id}: ${failure}`).join("\n")}`,

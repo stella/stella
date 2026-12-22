@@ -35,6 +35,7 @@ import {
   listStatutesHandler,
   listValidity,
 } from "@/api/handlers/legislation/list";
+import { readLegislationProvisionVersions } from "@/api/handlers/legislation/provision-versions";
 import { createPublicLegislationRoute } from "@/api/handlers/legislation/public-routes";
 import { resolveStatutesHandler } from "@/api/handlers/legislation/resolve";
 import { searchLegislationHandler } from "@/api/handlers/legislation/search";
@@ -585,6 +586,32 @@ const resolveOne = async (eli: string, asOf: string) => {
   return { id: item.statute?.id ?? null, reason: item.unresolvedReason };
 };
 
+/** The status batch resolve, the provision reads and the document each state. */
+const statedStatuses = async (
+  eli: string,
+  id: SafeId<"legislationDocument">,
+) => {
+  const { items } = await resolveStatutesHandler(
+    { works: [{ country: "CZE", eli, asOf: "2010-01-01" }] },
+    legislationDb,
+  );
+  const versions = await readLegislationProvisionVersions({
+    documentIds: [id],
+    legislationDb,
+    surface: "pages",
+  });
+  const document = await readPublicLegislationHandler(
+    id,
+    legislationDb,
+    "pages",
+  );
+  return {
+    resolved: items.map(({ statute }) => statute?.status ?? null),
+    provision: versions.map(({ documentStatus }) => documentStatus),
+    document: "status" in document ? document.status : null,
+  };
+};
+
 const worksAtDate = async (
   eli: string,
   asOf: string,
@@ -937,6 +964,12 @@ describe("the gap reason", () => {
       id: unstated,
       reason: null,
     });
+    // Every read that serves it says so, whatever its window covers.
+    expect(await statedStatuses(UNSTATED_ELI, unstated)).toEqual({
+      resolved: ["unknown"],
+      provision: ["unknown"],
+      document: "unknown",
+    });
   });
 
   test("a wording whose publisher states no window status is never shelved or searched as in force", async () => {
@@ -1013,6 +1046,19 @@ describe("a Work held only as promulgated", () => {
         promulgatedOnly,
         "promulgated",
       ]);
+      // Neither address may present the promulgated text as a dated wording.
+      for (const read of [byEli, bySlug]) {
+        expect(read).toMatchObject({ wordingCheck: "original_wording" });
+      }
+    }
+  });
+
+  test("an undated read of an act no stored wording covers today does not claim today's wording", async () => {
+    for (const read of [
+      await readEli(BESIDE_ENDED_ELI),
+      await readSlug(BESIDE_ENDED_SLUG),
+    ]) {
+      expect(read).not.toMatchObject({ wordingCheck: "dated_wording" });
     }
   });
 

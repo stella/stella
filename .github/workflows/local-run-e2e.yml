@@ -32,7 +32,7 @@ on:
       - apps/desktop/src-tauri/src/desktop_runner/**
       - apps/desktop/src-tauri/src/harness_sidecar/**
       - apps/desktop/src-tauri/src/runner_protocol.rs
-      - packages/api-contract/src/chat-run-target.ts
+      - packages/api-contract/src/chat-run-target*.ts
       - packages/api-contract/src/chat-local-run*.ts
       - packages/api-contract/src/desktop-runner*.ts
       - apps/api/src/handlers/chat/local-run*.ts
@@ -68,10 +68,10 @@ env:
 
 permissions: {}
 
-# One run per pull request and one for main: a new push supersedes it.
+# Every main commit gets its own run. Only a newer PR run replaces an older one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request') && format('pr-{0}', github.event.pull_request.number || github.ref) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The stand-in computer: the desktop crate's runner built as an example. It

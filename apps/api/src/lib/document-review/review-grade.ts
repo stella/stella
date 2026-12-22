@@ -40,7 +40,11 @@ import type {
   PositionStandardSource,
   ResolvedTiers,
 } from "@/api/lib/workflow/playbook-positions";
-import { answerShapeForPosition } from "@/api/lib/workflow/position-runtime";
+import {
+  answerShapeForPosition,
+  type GradingContext,
+  gradingGuidance,
+} from "@/api/lib/workflow/position-runtime";
 import {
   askPresence,
   askText,
@@ -121,9 +125,8 @@ type GradingOutcome =
     };
 
 /**
- * A tier deviation replaces the block it was found in with the position's
- * ideal language: the difference is wording, so the delta is `language` and
- * the op is a whole-block replacement. A missing clause has no semantically
+ * A tier deviation proposes the position's ideal wording only where the
+ * cited paragraphs identify every edit. A missing clause has no semantically
  * verified insertion anchor, so it stays a finding until a reviewer chooses
  * where it belongs. Ideal language is authored, not generated, so one written
  * in another language than the document's yields a finding without a fix.
@@ -355,7 +358,7 @@ const REFERENCE_UNGRADED: ReferenceOutcome = { status: "ungraded" };
  *  finished batch can be projected into findings without a second lookup. */
 type ReferencePair = {
   position: Position;
-  reference: ReferenceStandardPosition;
+  reference: ReferenceStandardPosition & GradingContext;
 };
 
 /** A reference-standard position, as the reference grader reads it: its
@@ -381,7 +384,7 @@ const referencePair = (
       sourceId: position.sourceId,
       issue: position.issue,
       termKind: position.standard.termKind,
-      guidance: position.guidance,
+      guidance: gradingGuidance(position),
       passages,
     },
   };

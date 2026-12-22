@@ -99,10 +99,16 @@ export const checkBudget = (
  * The largest measured peak, in whole MiB. A peak is a maximum, not a typical
  * value: admitting a check by less would let concurrent peaks exceed the runner.
  */
-export const peakRssMiB = (samples: readonly number[]) =>
-  samples.length === 0
-    ? DEFAULT_PEAK_RSS_MIB
-    : Math.max(1, Math.ceil(Math.max(...samples)));
+export const peakRssMiB = (samples: readonly number[]) => {
+  if (samples.length === 0) {
+    return DEFAULT_PEAK_RSS_MIB;
+  }
+  let peak = -Infinity;
+  for (const sample of samples) {
+    peak = Math.max(peak, sample);
+  }
+  return Math.max(1, Math.ceil(peak));
+};
 
 // A run that calls ci.yml as a reusable workflow prefixes its jobs.
 const JOB_NAME = /^(?:[\w-]+ \/ )?(?<job>[\w-]+)(?: \(\d+\))?$/u;
@@ -148,8 +154,14 @@ export const fullRangeSeconds = (
   recorded: number | undefined,
   samples: readonly number[],
 ) => {
-  const all = recorded === undefined ? samples : [recorded, ...samples];
-  return all.length === 0 ? undefined : Math.ceil(Math.max(...all));
+  if (recorded === undefined && samples.length === 0) {
+    return undefined;
+  }
+  let longest = recorded ?? -Infinity;
+  for (const sample of samples) {
+    longest = Math.max(longest, sample);
+  }
+  return Math.ceil(longest);
 };
 
 /** A check's budget from its samples, minimum and full-range record. */

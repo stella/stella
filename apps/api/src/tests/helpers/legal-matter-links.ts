@@ -91,20 +91,33 @@ const seedLinks = async (
   const database = markRlsDatabase(db);
   const scopedDb = createScopedDb(database, scope, organizationId, userId);
   const context = (
-    route: ApiRoutePath,
-    linkId: SafeId<"caseLawMatterLink"> | SafeId<"legislationMatterLink">,
+    ...args:
+      | [
+          route: Extract<
+            ApiRoutePath,
+            "/v1/legislation/matter-links/:workspaceId"
+          >,
+        ]
+      | [
+          route: Extract<
+            ApiRoutePath,
+            `${string}/matter-links/:workspaceId/:linkId`
+          >,
+          linkId: SafeId<"legislationMatterLink"> | SafeId<"caseLawMatterLink">,
+        ]
   ) => {
-    const path = route
-      .replace(":workspaceId", () => workspaceId)
-      .replace(":linkId", () => linkId);
+    const [route, linkId] = args;
+    const base = route.replace(":workspaceId", () => workspaceId);
+    const path =
+      linkId === undefined ? base : base.replace(":linkId", () => linkId);
     const request = new Request(`https://example.test${path}`, {
-      method: "DELETE",
+      method: linkId === undefined ? "POST" : "DELETE",
     });
     return {
       route,
       request,
       workspaceId,
-      params: { workspaceId, linkId },
+      params: linkId === undefined ? { workspaceId } : { workspaceId, linkId },
       scopedDb,
       safeDb: createSafeDb(database, scope, organizationId, userId),
       memberRole: sessionMemberRole("owner"),
@@ -179,11 +192,18 @@ const seedLinks = async (
     context,
     read,
     citation,
+    db,
+    decision,
+    second,
+    scopedDb,
+    organizationId,
+    userId,
     siblingCitation,
     provision,
     siblingProvision,
     retainedCitations,
     retainedProvisions,
+    nextProvisionId: `p${links.length}`,
     event: { userId, workspaceId, action: AUDIT_ACTION.DELETE },
     before: {
       citations: new Set([citation, ...retainedCitations]),

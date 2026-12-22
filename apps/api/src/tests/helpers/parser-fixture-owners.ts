@@ -16,6 +16,7 @@ export const PARSER_FIXTURE_OWNERS = {
   "pl-nsa": ["parsePlNsaDecision"],
   "pl-ncourt": ["assemblePlNcourtDecision", "parsePlDecisionContent"],
   "at-courts": ["parseRisDecisionXml"],
+  "it-constitutional": ["buildItalianDecision"],
   "at-vfgh": ["parseRisDecisionXml"],
   "at-vwgh": ["parseRisDecisionXml"],
   "at-bvwg": ["parseRisDecisionXml"],

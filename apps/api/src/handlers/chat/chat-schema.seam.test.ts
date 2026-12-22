@@ -54,12 +54,14 @@ const canonicalInput = (blockIds: readonly [string, string]) => {
       {
         type: "deleteBlock",
         blockId: blockIds[0],
+        precondition: { blockContentHash: "a".repeat(32) },
         severity: "medium",
         area: "Profiling",
       },
       {
         type: "replaceBlock",
         blockId: blockIds[1],
+        precondition: { blockContentHash: "b".repeat(32) },
         text: "Personal data is retained for 30 days.",
         severity: "low",
         area: "Retention",

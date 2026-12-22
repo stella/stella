@@ -36,6 +36,9 @@ type ActNumberConditionOptions = {
 
 const MAGYAR_KOZLONY_PREFIX_LIKE = `${escapeLike(MAGYAR_KOZLONY_WORK_URN_PREFIX)}%`;
 
+/** A section of a code carries no act number or year, so none matches one. */
+const NO_ACT_NUMBER = sql`FALSE`;
+
 /**
  * The work an act number names, read in the form the jurisdiction's
  * publisher names its Works (`statuteWorkIdentifierForm`).
@@ -48,6 +51,7 @@ const MAGYAR_KOZLONY_PREFIX_LIKE = `${escapeLike(MAGYAR_KOZLONY_WORK_URN_PREFIX)
  *   (`urn:hu:magyar-kozlony:123-2020-iv-30-korm-rendelet`), matched with the
  *   pattern its owner states for a number in a series; without a series the
  *   law of that number and every numbered act qualify.
+ * - A section of a code has no act number, so nothing matches.
  *
  * The caller shows several candidates rather than picking one. Null for a
  * number or collection the form cannot carry.
@@ -87,6 +91,8 @@ export const actNumberCondition = ({
     AND ${legislationDocuments.eli} ~ ${pattern}
   )`;
     }
+    case "codified":
+      return NO_ACT_NUMBER;
     case "eli":
     case "undeclared": {
       if (collection !== undefined && !ELI_COLLECTION_RE.test(collection)) {
@@ -119,6 +125,8 @@ export const actYearCondition = (year: number, country: string): SQL => {
     ${legislationDocuments.eli} LIKE ${MAGYAR_KOZLONY_PREFIX_LIKE}
     AND ${legislationDocuments.eli} ~ ${magyarKozlonyYearPattern(year)}
   )`;
+    case "codified":
+      return NO_ACT_NUMBER;
     case "eli":
     case "undeclared": {
       const token = String(year);

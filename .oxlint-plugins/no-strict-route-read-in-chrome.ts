@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 // Ban strict, route-scoped reads in persistent chrome.
 //
 // TanStack Router's `from:` reads are strict by default: `useRouteContext`,
@@ -69,7 +69,7 @@ const namesRoute = (objectExpression) =>
       isIdentifier(property.key, "from"),
   );
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-strict-route-read-in-chrome" },
   rules: {
     "no-strict-route-read-in-chrome": {
@@ -156,4 +156,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

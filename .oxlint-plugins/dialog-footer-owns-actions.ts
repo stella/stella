@@ -35,7 +35,7 @@
 // toggle, and a container holding content beside its buttons (a view's root
 // with a heading and a back button), which is body layout, not a band.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   elementName,
@@ -281,7 +281,7 @@ const renderedElements = (node: unknown): AstNode[] => {
   return out;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "dialog-footer-owns-actions" },
   rules: {
     "dialog-footer-owns-actions": {
@@ -487,4 +487,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

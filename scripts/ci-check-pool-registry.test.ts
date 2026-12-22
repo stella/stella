@@ -6,6 +6,7 @@ import {
   conditionHolds,
   continueOnErrorHolds,
   jobTimeout,
+  partitionChecks,
   planChecks,
   type PlannedCheck,
   POOL_CONTEXT_ROOTS,
@@ -17,10 +18,12 @@ import {
   CHECK_POOL_JOBS,
   CHECK_POOL_STEP_NAMES,
   checkBudgetMinutes,
+  checkBudgetP95Seconds,
   checkPeakRssMiB,
   checkPoolJob,
   checkPoolStepRun,
   FULL_RANGE_HEADROOM,
+  type PoolCheck,
   readCheckBudgets,
   readCheckPool,
 } from "./ci-check-pool-registry";
@@ -36,6 +39,37 @@ const root = path.resolve(import.meta.dir, "..");
 const workflow: unknown = Bun.YAML.parse(
   readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf-8"),
 );
+
+test("the three repository partitions separate generator-heavy suites even as timings change", () => {
+  const job = "ci-checks-rest";
+  const checks = readCheckPool(job);
+  const budgets = readCheckBudgets();
+  const suites = [
+    "scripts/capability-shard-merge.test.ts",
+    "scripts/cli-runtime-merge.test.ts",
+    "scripts/run-unlisted-script-tests.ts --timeout",
+  ];
+  for (const weight of [
+    (check: PoolCheck) => checkBudgetP95Seconds(budgets, job, check.name),
+    (check: PoolCheck) => (check.id === "fork_contributor_commands" ? 600 : 1),
+  ]) {
+    const partitions = ["1/3", "2/3", "3/3"].map((partition) =>
+      partitionChecks(checks, partition, weight),
+    );
+    expect(
+      partitions
+        .flat()
+        .map(({ name }) => name)
+        .toSorted(),
+    ).toEqual(checks.map(({ name }) => name).toSorted());
+    const owners = suites.map((suite) =>
+      partitions.findIndex((part) =>
+        part.some(({ run }) => run.includes(suite)),
+      ),
+    );
+    expect(owners.toSorted((left, right) => left - right)).toEqual([0, 1, 2]);
+  }
+});
 
 test("each pooled job runs its registry from exactly one pool step", () => {
   for (const job of CHECK_POOL_JOBS) {

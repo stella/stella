@@ -35,6 +35,7 @@ export const TAGGED_FAILURE_REASON = {
   AggregateLockUpgradeRefused: "tagged_failure",
   AnonymizedFieldBoundaryError: "tagged_failure",
   ApiAccessTokenError: "tagged_failure",
+  ApiProtocolFailure: "tagged_failure",
   AppServerRequestError: "tagged_failure",
   ApnsProviderTokenError: "tagged_failure",
   ApnsTransportError: "upstream_unavailable",
@@ -192,6 +193,7 @@ export const TAGGED_FAILURE_REASON = {
   CorpusSliceManifestError: "tagged_failure",
   CorpusSliceTransferError: "tagged_failure",
   CorpusStatusError: "tagged_failure",
+  CorruptProvisionStorageError: "tagged_failure",
   CourtListenerRawDecodeError: "tagged_failure",
   CourtListenerRecordRejectedError: "tagged_failure",
   // The court filter's loader reads it as "keep the filter as sent" and logs
@@ -364,6 +366,7 @@ export const TAGGED_FAILURE_REASON = {
   IngestionFailureEvidenceError: "tagged_failure",
   IngestionStallError: "tagged_failure",
   InvalidCompactUuidError: "tagged_failure",
+  InvalidItalianIdentity: "tagged_failure",
   InvalidLegalSearchCursorError: "tagged_failure",
   InvalidNumericTokenError: "request_invalid",
   InvalidParentError: "tagged_failure",
@@ -379,6 +382,8 @@ export const TAGGED_FAILURE_REASON = {
   // The register's filings or document are left out of the answer, with the
   // reason.
   IsirReadError: "upstream_unavailable",
+  ItalianArchiveError: "tagged_failure",
+  ItalianArchiveTruncation: "tagged_failure",
   JustificationDataError: "tagged_failure",
   JustificationTextError: "tagged_failure",
   // The caller's own deadline passed before a kept answer was copied.
@@ -392,6 +397,7 @@ export const TAGGED_FAILURE_REASON = {
   LegalHoldActiveError: "conflict",
   LegalSearchUnavailableError: "tagged_failure",
   LegalSourceCompileError: "tagged_failure",
+  LetterheadApplicationError: "tagged_failure",
   LegislationAmendmentObservationError: "tagged_failure",
   LegislationCorpusReadError: "tagged_failure",
   LegislationCountryChangeRefused: "tagged_failure",
@@ -627,6 +633,7 @@ export const TAGGED_FAILURE_REASON = {
   SourceReportedTotalError: "tagged_failure",
   SourceStoredTotalAdmissionExpired: "tagged_failure",
   SourceStoredTotalOutcomeUnrecorded: "tagged_failure",
+  SourceTwinFileError: "tagged_failure",
   SqlClientCodecError: "invalid_declaration",
   SsrDocumentAssertionError: "tagged_failure",
   StaleCorrespondenceAttachmentError: "tagged_failure",

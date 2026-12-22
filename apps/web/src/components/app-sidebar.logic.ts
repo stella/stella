@@ -231,12 +231,10 @@ export const matterActivityIsKnownEmpty = ({
     return false;
   }
 
-  const lastPage = pages.at(-1);
-  if (lastPage === undefined || lastPage.nextCursor !== null) {
-    return false;
-  }
-
-  return pages.every((page) => page.items.length === 0);
+  return (
+    pages.at(-1)?.nextCursor === null &&
+    pages.every((page) => page.items.length === 0)
+  );
 };
 
 export type EntityActivityDestination =

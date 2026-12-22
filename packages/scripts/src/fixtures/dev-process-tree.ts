@@ -17,6 +17,9 @@ if (mode === "grandchild") {
   const ready = connect(readyPath, () => {
     ready.end(JSON.stringify({ pid: process.pid, port: server.port }));
   });
+  ready.on("error", (error) => {
+    panic(`Process tree fixture could not signal readiness: ${error.message}`);
+  });
 } else if (mode === "leader" || mode === "child") {
   Bun.spawn(
     [

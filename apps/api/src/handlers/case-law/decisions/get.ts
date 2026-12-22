@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { DecisionBodySource } from "@stll/api-contract/case-law-body-source";
@@ -34,6 +34,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import {
   caseLawDecisionIdentifiers,
   caseLawDecisionJudges,
+  caseLawDecisionMassime,
   caseLawJudges,
   caseLawSources,
   publishedCaseLawDecisions,
@@ -75,6 +76,7 @@ import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
 import { publicDateObservationMetadata } from "@/api/lib/case-law/decision-date-observation-metadata";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
+import { decisionReadTiming } from "@/api/lib/case-law/decision-read-timing";
 import {
   readDecisionReviewsWithin,
   requireDecisionReviews,
@@ -1077,6 +1079,38 @@ const selectedBodyText = ({
   return { type: "unavailable", reason: "absent" };
 };
 
+const readLinkedMassime = async ({
+  tx,
+  decisionId,
+  citationCount,
+}: Pick<ReaderDocumentStateOptions, "tx" | "decisionId"> & {
+  citationCount: number;
+}) => {
+  const { payload, massimaId } = caseLawDecisionMassime;
+  const attempt = await withExecutorSavepoint(tx, async () => ({
+    type: "commit",
+    value: await tx
+      .select({
+        massimaId,
+        testo: sql<unknown>`${payload}->'testo'`,
+        provisionCitations: sql<unknown>`${payload}->'provisionCitations'`,
+      })
+      .from(caseLawDecisionMassime)
+      .where(
+        and(
+          eq(caseLawDecisionMassime.decisionId, decisionId),
+          sql`jsonb_array_length(${payload}->'provisionCitations')>0`,
+        ),
+      )
+      .orderBy(sql`(${payload}->>'position')::integer`)
+      .limit(citationCount),
+  }));
+  if (attempt.isErr()) {
+    reportDecisionPayloadReadFailure(attempt.error, decisionId, "supplement");
+  }
+  return attempt;
+};
+
 // A usable AST normally suppresses fulltext I/O, but its blocks are not
 // the coordinate space for publisher offsets. Resolve before either the
 // reader or MCP paginates this result, under the same gated transaction.
@@ -1102,6 +1136,17 @@ const readProvisionMetadata = async ({
   }
   return await withProvisionQuotations({
     metadata,
+    readMassime: async (citationCount) => {
+      if (
+        body.bodySource.textSource !== "host" ||
+        (selectedText.type === "unavailable" &&
+          selectedText.reason !== "ast-only")
+      ) {
+        return [];
+      }
+      const linked = await readLinkedMassime({ tx, decisionId, citationCount });
+      return linked.isOk() ? linked.value : [];
+    },
     readFulltext: async (): Promise<SelectedBodyText> => {
       if (body.bodySource.textSource !== "host") {
         return { type: "unavailable", reason: "other-body" };
@@ -1158,7 +1203,13 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       return status(400, { message: "Invalid cursor" });
     }
 
+    const timing = decisionReadTiming();
+    const recordStart = performance.now();
     const decision = await readDecisionRecord(subject);
+    const relatedStart = performance.now();
+    if (timing) {
+      timing.recordMs = Math.round(relatedStart - recordStart);
+    }
 
     if (!decision) {
       // The subject existed moments ago; a redaction can race the read.
@@ -1234,6 +1285,11 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       to: citationStreamCursorFromNext(citationsToPage.nextCursor),
     });
 
+    // Wall time includes work membership and the parallel related reads once.
+    const bodyStart = performance.now();
+    if (timing) {
+      timing.relatedMs = Math.round(bodyStart - relatedStart);
+    }
     const resolvedBody = await resolveDecisionBody({
       tx,
       decision,
@@ -1254,6 +1310,9 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     const selectedText = selectedBodyText(readBody);
     const { documentState, normalizesEmptyAst } =
       await deriveBodyDocumentState(readBody);
+    if (timing) {
+      timing.documentMs = Math.round(performance.now() - bodyStart);
+    }
 
     const presentation = courtPresentation(courtWeights, {
       country: decision.country,

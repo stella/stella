@@ -224,12 +224,7 @@ export const DOC_SOURCES = {
     url: "https://zustand.docs.pmnd.rs/llms.txt",
   },
   Oxlint: {
-    dependencies: [
-      "oxlint",
-      "@oxlint/plugins",
-      "oxc-parser",
-      "oxc-transform-react",
-    ],
+    dependencies: ["@oxlint/plugins", "oxc-parser", "oxc-transform-react"],
     markdownPages: {
       pathIncludes: "/docs/",
       rewrite: "replace-html-with-md",
@@ -458,14 +453,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     dependency: "@jitl/quickjs-wasmfile-release-asyncify",
     explanation:
       "https://raw.githubusercontent.com/justjake/quickjs-emscripten/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@libpdf/core",
-    explanation:
-      "https://libpdf.documenso.com/llms.txt returns no llms.txt. Use the project's own documentation directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },

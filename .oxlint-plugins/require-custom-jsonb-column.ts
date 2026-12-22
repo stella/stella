@@ -1,5 +1,4 @@
-import type { ESTree } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { ESTree, Plugin } from "@oxlint/plugins";
 // Require the custom JSONB column in Drizzle schema files.
 //
 // Drizzle's stock `p.jsonb()` from drizzle-orm/pg-core hands the bun-sql
@@ -121,7 +120,7 @@ const hasJsonbDataType = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-custom-jsonb-column" },
   rules: {
     "require-custom-jsonb-column": {
@@ -262,4 +261,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

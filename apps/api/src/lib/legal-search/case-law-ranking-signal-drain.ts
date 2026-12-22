@@ -1,3 +1,5 @@
+import { and, asc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+
 /**
  * The drain of `case_law_ranking_signal_changes`: the decisions whose ranking
  * signals may have moved since their projection was derived, enqueued by the
@@ -17,8 +19,7 @@
  * change enqueued meanwhile bumps the count and keeps the row for the next
  * drain. A drain that dies leaves its claim to lapse.
  */
-import { and, asc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
-
+import { anyOf } from "@/api/db/predicates";
 import { caseLawDecisions, caseLawRankingSignalChanges } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -118,8 +119,8 @@ const releaseDrained = async (
   const deleted = await tx
     .delete(changes)
     .where(
-      or(
-        ...drained.map(({ decisionId, changeCount }) =>
+      anyOf(
+        drained.map(({ decisionId, changeCount }) =>
           and(
             eq(changes.decisionId, decisionId),
             eq(changes.changeCount, changeCount),

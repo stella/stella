@@ -1,3 +1,21 @@
+import { panic } from "better-result";
+
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import { CZE_CASE_LAW_REPORTER_SUFFIX_SOURCE } from "@stll/api-contract/statute-gazette";
+import { pushEach } from "@stll/collections";
+import type {
+  ProvisionReference,
+  ProvisionUnit,
+} from "@stll/legal-ast/provision-reference";
+import {
+  E_SBIRKA_ANCHORS,
+  statuteAnchorKindPrefix,
+} from "@stll/legal-ast/statute-anchor-scheme";
+import type { ListedAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
+import { normalizeUnicode, regExpEscape } from "@stll/text-normalize";
+
 /**
  * How each jurisdiction prints a statute citation, and where it links.
  *
@@ -14,23 +32,7 @@
  * (`odst. 1 a 2`, `§§ 60 a 120`, `ust. 1 i 2`). The parser owns that shape;
  * a grammar supplies the designators, the values, and the connectors.
  */
-import { panic } from "better-result";
-
-import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
-import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
-import { CZE_CASE_LAW_REPORTER_SUFFIX_SOURCE } from "@stll/api-contract/statute-gazette";
-import type {
-  ProvisionReference,
-  ProvisionUnit,
-} from "@stll/legal-ast/provision-reference";
-import {
-  E_SBIRKA_ANCHORS,
-  statuteAnchorKindPrefix,
-} from "@stll/legal-ast/statute-anchor-scheme";
-import type { ListedAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
-import { normalizeUnicode, regExpEscape } from "@stll/text-normalize";
-
+import { parseCfrAppendixWorkIdentifier } from "./cfr-appendix";
 import {
   CZ_PROFILE,
   CZ_STATUTE_COLLECTION,
@@ -535,7 +537,7 @@ const maskRemarks = (
   }
   let masked = text;
   for (const [from, to] of spans) {
-    masked = `${masked.slice(0, from)}${" ".repeat(to - from + 1)}${masked.slice(to + 1)}`;
+    masked = `${masked.slice(0, from).padEnd(to + 1)}${masked.slice(to + 1)}`;
   }
   return masked;
 };
@@ -1388,7 +1390,7 @@ export const createProvisionCitationGrammar = <
       if (group > 1 && next.from > deepestNamed(previous.values)) {
         return null;
       }
-      elements.push(...next.elements);
+      pushEach(elements, next.elements);
       group = next.elements.length;
       position = last.end;
     }
@@ -1871,6 +1873,7 @@ export const PROVISION_CITATION_GRAMMARS = {
   },
   GBR: unsupported("GBR"),
   HUN: unsupported("HUN"),
+  ITA: unsupported("ITA"),
   POL: unsupported("POL"),
   SVK: createProvisionCitationGrammar({
     abbreviations: profileAbbreviations(SK_PROFILE, ({ number, year }) =>
@@ -1949,6 +1952,9 @@ export const PROVISION_CITATION_GRAMMARS = {
     locateGazetteCitations: () => [],
     gazette: {
       parse: (raw: string) => {
+        if (raw.startsWith("[")) {
+          return parseCfrAppendixWorkIdentifier(raw);
+        }
         const work = parseUsCodeWorkIdentifier(raw) ?? onlyCitedWork(raw);
         return work === null
           ? null

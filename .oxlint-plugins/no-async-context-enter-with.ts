@@ -14,11 +14,11 @@
 // scope it at the boundary and have the hooks fill in a mutable store; see
 // `apps/api/src/lib/observability/request-scope.ts`.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isIdentifier } from "./utils.ts";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-async-context-enter-with" },
   rules: {
     "no-async-context-enter-with": {
@@ -50,4 +50,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

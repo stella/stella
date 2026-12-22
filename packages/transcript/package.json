@@ -34,6 +34,7 @@
     "fast-check": "catalog:"
   },
   "dependencies": {
+    "@stll/collections": "workspace:*",
     "@stll/text-normalize": "workspace:*",
     "better-result": "catalog:",
     "valibot": "catalog:"

@@ -87,11 +87,17 @@ enum TimerActionsStore {
   }
 }
 
-enum TimerStartOutcome {
-  case started, setup, denied, offline, refused, uncertain
+enum KeyboardTimerOutcome: Equatable {
+  case changed(UUID, Operation)
+  case choose, setup, denied, offline, refused, uncertain
 
-  private struct StartedTimer: Decodable {
-    let id: String
+  enum Operation: String, Decodable {
+    case start, pause, resume
+  }
+
+  private struct Change: Decodable {
+    let id: UUID
+    let action: Operation
     let state: String
   }
 
@@ -106,15 +112,16 @@ enum TimerStartOutcome {
     }
     switch http.statusCode {
     case 200..<300:
-      guard let data, let timer = try? JSONDecoder().decode(StartedTimer.self, from: data),
-        !timer.id.isEmpty, timer.state == "running"
+      guard let data, let change = try? JSONDecoder().decode(Change.self, from: data),
+        change.state == (change.action == .pause ? "paused" : "running")
       else {
         self = .uncertain
         return
       }
-      self = .started
+      self = .changed(change.id, change.action)
     case 401: self = .setup
     case 403: self = .denied
+    case 409: self = .choose
     case 408: self = .uncertain
     case 400..<500: self = .refused
     default: self = .uncertain

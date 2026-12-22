@@ -87,6 +87,11 @@ describe("public statute section results", () => {
     expect(render({ isLoading: true })).not.toContain("No results");
     expect(render({})).toContain("No results");
   });
+  test("an empty page with another behind it offers it and claims nothing", () => {
+    const markup = render({ hasNextPage: true });
+    expect(markup).toContain("Load more");
+    expect(markup).not.toContain("No results");
+  });
   test.each(["strict", "relaxed"])(
     "%s hits retain their act title and passage",
     (type) => {

@@ -1,0 +1,343 @@
+import { Result, TaggedError } from "better-result";
+import {
+  type Element,
+  Node,
+  parseXmlDocument,
+  serializeToWellFormedString,
+} from "slimdom";
+
+import { italianProvisionSpans } from "./it-provision-clauses";
+import { ParseXmlError } from "./parse-xml-error";
+
+const invalid = (message: string) =>
+  Result.err(new ParseXmlError({ message, cause: undefined }));
+const many = (parent: Element, name: string) =>
+  parent.children.filter((child) => child.tagName === name);
+const one = (parent: Element, name: string) => many(parent, name).at(0);
+const textOf = (element: Element) => element.textContent ?? "";
+
+const field = (parent: Element, name: string) => {
+  const child = one(parent, name);
+  if (!child) {
+    return { status: "absent" } as const;
+  }
+  const text =
+    name === "testo" && child.children.length
+      ? bodyContent(child).runs.join("\n\n")
+      : textOf(child);
+  return text.trim() === ""
+    ? ({ status: "empty", text } as const)
+    : ({ status: "present", text } as const);
+};
+
+class InvalidItalianIdentity extends TaggedError("InvalidItalianIdentity")<{
+  message: string;
+}> {}
+const invalidIdentity = (fieldName: string) =>
+  Result.err(
+    new InvalidItalianIdentity({
+      message: `Invalid Italian identity field ${fieldName}`,
+    }),
+  );
+const token = (parent: Element, name: string, pattern: RegExp) => {
+  const value = field(parent, name);
+  return value.status === "present" && pattern.test(value.text.trim())
+    ? Result.ok(value.text.trim())
+    : invalidIdentity(name);
+};
+
+export const ITALIAN_DECISION_TYPES = {
+  S: "sentenza",
+  O: "ordinanza",
+} as const;
+const isDecisionType = (
+  type: string,
+): type is keyof typeof ITALIAN_DECISION_TYPES =>
+  Object.hasOwn(ITALIAN_DECISION_TYPES, type);
+export const MASSIMA_NUMBER = /^\d{1,5}$/u;
+const header = (head: Element) =>
+  Result.gen(function* () {
+    const year = yield* token(head, "anno_pronuncia", /^\d{4}$/u);
+    if (year < "1956") {
+      return invalidIdentity("anno_pronuncia");
+    }
+    const number = yield* token(head, "numero_pronuncia", /^[1-9]\d{0,3}$/u);
+    const type = yield* token(head, "tipologia_pronuncia", /^[A-Z]$/u);
+    if (!isDecisionType(type)) {
+      return invalidIdentity("tipologia_pronuncia");
+    }
+    return Result.ok({
+      year,
+      number,
+      type,
+      decisionId: `${year}:${number}:${type}`,
+      data_decisione: field(head, "data_decisione"),
+      data_deposito: field(head, "data_deposito"),
+    });
+  });
+
+const serialize = (node: Element) =>
+  Result.try({
+    try: () => serializeToWellFormedString(node),
+    catch: (cause) =>
+      new ParseXmlError({ message: "Invalid archive fragment", cause }),
+  });
+
+const BLOCK_NAMES = new Set([
+  "p",
+  "paragrafo",
+  "paragraph",
+  "li",
+  "titolo",
+  "collegio",
+  "epigrafe",
+  "testo",
+  "fatto",
+  "diritto",
+  "dispositivo",
+  "dissenso",
+  "opinione",
+]);
+const isText = (node: Node) =>
+  node.nodeType === Node.TEXT_NODE || node.nodeType === Node.CDATA_SECTION_NODE;
+
+// Boundaries belong to structural elements. Inline descendants, including
+// their surrounding text nodes, contribute to the same run of prose.
+const bodyContent = (body: Element) => {
+  const sections = [];
+  const runs: string[] = [];
+  let pending = "";
+  const flush = () => {
+    if (pending.trim()) {
+      runs.push(pending);
+    }
+    pending = "";
+  };
+  const walk = (node: Node) => {
+    if (isText(node)) {
+      pending += node.nodeValue ?? "";
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) {
+      return;
+    }
+    if (node.nodeName === "br") {
+      pending += "\n";
+      return;
+    }
+    const block = BLOCK_NAMES.has(node.nodeName);
+    if (block) {
+      flush();
+    }
+    const start = runs.length;
+    for (const child of node.childNodes) {
+      walk(child);
+    }
+    if (block) {
+      flush();
+      if (runs.length === start) {
+        runs.push("");
+      }
+    }
+  };
+  for (const child of body.childNodes) {
+    if (child.nodeType === Node.ELEMENT_NODE || isText(child)) {
+      const status = child.textContent?.trim() ? "present" : "empty";
+      sections.push({ name: child.nodeName, status } as const);
+      walk(child);
+    }
+  }
+  flush();
+  const fullText = runs.join("\n");
+  return {
+    sections,
+    runs,
+    fullText,
+    paragraphs: fullText
+      .split(/\r?\n/u)
+      .filter((line) => line.trim().length > 0),
+  };
+};
+
+const UNVERIFIED = "gap:unverified";
+// Each unverified quotation is text.slice(leadStart, clauseEnd) in the
+// exposed record. Storing overlapping suffixes would duplicate whole clauses.
+export const italianProvisionCitations = (text: string) =>
+  ({
+    provisionCitationStatus: UNVERIFIED,
+    provisionCitations: Array.from(italianProvisionSpans(text)),
+  }) as const;
+
+const parseYear = (xml: string, rootName: string) =>
+  Result.gen(function* () {
+    if (/<!DOCTYPE/iu.test(xml)) {
+      return invalid("Unexpected document type");
+    }
+    const document = yield* Result.try({
+      try: () => parseXmlDocument(xml),
+      catch: (cause) =>
+        new ParseXmlError({
+          message: "Invalid constitutional archive XML",
+          cause,
+        }),
+    });
+    const root = document.documentElement;
+    if (!root || root.tagName !== rootName || !root.children.length) {
+      return invalid(`Expected nonempty ${rootName}`);
+    }
+    const entries = [];
+    for (const entry of root.children) {
+      const head = one(entry, "pronuncia_testata");
+      if (
+        entry.tagName !== "pronuncia" ||
+        !head ||
+        many(entry, "pronuncia_testata").length !== 1
+      ) {
+        return invalid("Invalid archive member");
+      }
+      const names = head.children.map((child) => child.tagName);
+      if (new Set(names).size !== names.length) {
+        return invalid("Repeated header field");
+      }
+      entries.push({ entry, head, identity: yield* header(head) });
+    }
+    return Result.ok(entries);
+  });
+
+export const parseItalianDecisions = (xml: string) =>
+  Result.gen(function* () {
+    const entries = yield* parseYear(xml, "elenco_pronunce");
+    const records = [];
+    const mappings = new Set<string>();
+    const ids = new Set<string>();
+    for (const { entry, head, identity } of entries) {
+      const body = one(entry, "pronuncia_testo");
+      if (
+        !body ||
+        many(entry, "pronuncia_testo").length !== 1 ||
+        ids.has(identity.decisionId)
+      ) {
+        return invalid("Missing or repeated decision");
+      }
+      ids.add(identity.decisionId);
+      const stated = field(head, "ecli");
+      const expected = `ECLI:IT:COST:${identity.year}:${identity.number}`;
+      const ecli = (() => {
+        if (stated.status !== "present") {
+          return stated;
+        }
+        if (stated.text.trim() !== expected) {
+          return { status: "conflict", text: stated.text } as const;
+        }
+        return {
+          status: "verified",
+          text: stated.text,
+          value: expected,
+        } as const;
+      })();
+      if (ecli.status === "verified") {
+        if (mappings.has(ecli.value)) {
+          return invalid("Ambiguous ECLI across decision types");
+        }
+        mappings.add(ecli.value);
+      }
+      const { sections, fullText, paragraphs } = yield* Result.try({
+        try: () => bodyContent(body),
+        catch: (cause) =>
+          new ParseXmlError({ message: "Invalid decision body", cause }),
+      });
+      const missing = ["collegio", "epigrafe", "testo", "dispositivo"].filter(
+        (name) => !one(body, name),
+      );
+
+      records.push({
+        ...identity,
+        ecli,
+        presidente: field(head, "presidente"),
+        relatore_pronuncia: field(head, "relatore_pronuncia"),
+        redattore_pronuncia: field(head, "redattore_pronuncia"),
+        sections,
+        missing,
+        fullText,
+        paragraphs,
+        sourceXml: yield* serialize(entry),
+      });
+    }
+    return Result.ok(records);
+  });
+
+const citations = (item: Element, group: string, tag: string) =>
+  Result.gen(function* () {
+    const containers = many(item, group);
+    if (!containers.length) {
+      return Result.ok({ status: "absent" } as const);
+    }
+    const entries = containers.flatMap((container) => many(container, tag));
+    if (!entries.length) {
+      return invalid(`Empty ${group}`);
+    }
+    const references = [];
+    for (const ref of entries) {
+      references.push({
+        codice: field(ref, "codice"),
+        descrizione: field(ref, "descrizione"),
+        numero: field(ref, "numero"),
+        data: field(ref, "data"),
+        articolo: field(ref, "articolo"),
+        specificazione_articolo: field(ref, "specificazione_articolo"),
+        comma: field(ref, "comma"),
+        specificazione_comma: field(ref, "specificazione_comma"),
+        status: UNVERIFIED,
+        original: yield* serialize(ref),
+      } as const);
+    }
+    return Result.ok({ status: "present", entries: references } as const);
+  });
+
+export const parseItalianMassime = (xml: string) =>
+  Result.gen(function* () {
+    const entries = yield* parseYear(
+      xml,
+      "corte_costituzionale_archiviomassime",
+    );
+    const records = [];
+    const headers = [];
+    const byDecision = new Map<string, Set<string>>();
+    for (const { entry, head, identity } of entries) {
+      const items = many(entry, "massime").flatMap((group) =>
+        many(group, "massima"),
+      );
+      if (!items.length) {
+        return invalid("Empty massime group");
+      }
+      // Preserve the publisher group intact. Its header and serialized
+      // XML belong to the group, regardless of how many children it has.
+      const headerIndex = headers.length;
+      headers.push({
+        fields: {
+          ...identity,
+          tipologia_giudizio: field(head, "tipologia_giudizio"),
+        },
+        sourceXml: yield* serialize(entry),
+      });
+      const ids = byDecision.get(identity.decisionId) ?? new Set<string>();
+      byDecision.set(identity.decisionId, ids);
+      for (const item of items) {
+        const massimaId = yield* token(item, "numero", MASSIMA_NUMBER);
+        if (ids.has(massimaId)) {
+          return invalid("Repeated massima");
+        }
+        ids.add(massimaId);
+        const testo = field(item, "testo");
+        records.push({
+          headerIndex,
+          massimaId,
+          titolo: field(item, "titolo"),
+          testo,
+          parametri: yield* citations(item, "parametri", "parametro"),
+          norme: yield* citations(item, "norme", "norma"),
+        });
+      }
+    }
+    return Result.ok({ headers, records });
+  });

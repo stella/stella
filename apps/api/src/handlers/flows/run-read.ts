@@ -1,6 +1,7 @@
 import { Result } from "better-result";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 
+import { allOf } from "@/api/db/predicates";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { flowRuns, flowRunSteps } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -91,7 +92,7 @@ export const listFlowRunsHandler = async function* ({
           createdAt: flowRuns.createdAt,
         })
         .from(flowRuns)
-        .where(and(...conditions))
+        .where(allOf(conditions))
         .orderBy(desc(flowRuns.createdAt), desc(flowRuns.id))
         .limit(limit + 1);
     }),

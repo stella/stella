@@ -29,6 +29,7 @@ import {
   ES_TC_BOE_HTML,
   esTcBoeFixture,
   euEcjFixture,
+  italianConstitutionalFixture,
   plCourtsFixture,
   plKioFixture,
   plKisFixture,
@@ -127,6 +128,13 @@ rozhodnutí a dospěl k závěru, že řízení bylo vedeno v souladu se zákone
     part: "detail",
     text: ES_TC_BOE_HTML,
     textRoot: "#textoxslt",
+  },
+  "it-constitutional": {
+    driver: "xml",
+    fixture: italianConstitutionalFixture,
+    part: "document",
+    textRoot: "pronuncia_testo > *",
+    jsonKeys: ["decisionXml"],
   },
   "pl-tk": {
     driver: "html",
@@ -263,16 +271,17 @@ const DEFAULT_JSON_TEXT_KEYS: readonly string[] = ["text", "full_text"];
 const slotsOf = (
   value: unknown,
   driver: SupportedDriver["driver"],
-  jsonKeys: readonly string[] = DEFAULT_JSON_TEXT_KEYS,
+  jsonKeys?: readonly string[],
   path: readonly (string | number)[] = [],
 ): Slot[] => {
   if (typeof value === "string") {
     const key = path.at(-1);
-    return (
-      driver === "json-text"
-        ? typeof key === "string" && jsonKeys.includes(key)
-        : /<[A-Za-z][^>]*>/u.test(value)
-    )
+    const keys =
+      jsonKeys ?? (driver === "json-text" ? DEFAULT_JSON_TEXT_KEYS : undefined);
+    if (keys && (typeof key !== "string" || !keys.includes(key))) {
+      return [];
+    }
+    return driver === "json-text" || /<[A-Za-z][^>]*>/u.test(value)
       ? [{ path, text: value }]
       : [];
   }

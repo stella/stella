@@ -13,6 +13,7 @@ import path from "node:path";
 import { parseEnv } from "node:util";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
 import { ENV_BUILDER_NAMES, ENV_BUILDER_PACKAGE } from "@stll/env";
 import { repoRelativePath } from "@stll/portable-path";
 
@@ -82,6 +83,7 @@ import {
   checkSourceEnvReaders,
   SOURCE_ENV_READERS,
 } from "./env-source-readers";
+import { sourceLineNumber } from "./source-line-number.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const API_EXAMPLE_PATH = path.join(REPO_ROOT, "apps/api/.env.example");
@@ -208,13 +210,13 @@ export const renderEnvironmentEntries = (
     for (const entry of sectionEntries) {
       const active = entry.requirement === "required" || isActive(entry);
       const prefix = active ? "" : "# ";
-      lines.push(
+      pushEach(lines, [
         ...wrapComment(
           `[${entry.exposure}] ${requirementLabel(entry)}. ${entry.description}`,
         ),
         `${prefix}${entry.name}=${quoteEnvValue(valueFor(entry))}`,
         "",
-      );
+      ]);
     }
   }
   return `${lines.join("\n").trimEnd()}\n`;
@@ -841,7 +843,7 @@ export const findEnvUsages = (file: string, text: string): EnvUsage[] => {
       }
       usages.push({
         file,
-        line: text.slice(0, match.index).split("\n").length,
+        line: sourceLineNumber(text, match.index),
         name,
       });
     }
@@ -1216,16 +1218,18 @@ const auditEnvironment = async () => {
   const context = { envModules, rustEnvHelpers, sources: texts };
   const reads = new Set<string>();
   for (const [file, text] of texts) {
-    unknown.push(
-      ...findEnvUsages(file, text).filter(({ name }) => !isKnownEnvName(name)),
+    pushEach(
+      unknown,
+      findEnvUsages(file, text).filter(({ name }) => !isKnownEnvName(name)),
     );
     if (file.endsWith(".rs") && isReaderSource(file)) {
-      unknown.push(
-        ...findRustLookups(file, text, rustEnvHelpers)
+      pushEach(
+        unknown,
+        findRustLookups(file, text, rustEnvHelpers)
           .filter((name) => !isKnownEnvName(name))
           .map((name) => ({
             file,
-            line: text.slice(0, text.indexOf(`"${name}"`)).split("\n").length,
+            line: sourceLineNumber(text, text.indexOf(`"${name}"`)),
             name,
           })),
       );

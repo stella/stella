@@ -5,8 +5,9 @@
   "expiresAt": "2026-12-27T00:00:00.000Z",
   "check": [
     "bun",
-    "--bun",
-    "oxlint",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
     "-c",
     "oxlint.config.ts",
     "--allow",

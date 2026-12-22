@@ -6,12 +6,20 @@ import {
   decisionReviewsSchema,
 } from "@stll/api-contract/case-law-reviews";
 
-import { passthroughId, projectionBranch } from "./projection-fields";
+import { PASSTHROUGH_ID_METADATA, projectionBranch } from "./projection-fields";
 
 const link = v.strictObject({
   ...decisionReviewLinkSchema.entries,
-  reviewingDecisionId: passthroughId(),
-  reviewedDecisionId: v.nullable(passthroughId()),
+  reviewingDecisionId: v.pipe(
+    decisionReviewLinkSchema.entries.reviewingDecisionId,
+    v.metadata(PASSTHROUGH_ID_METADATA),
+  ),
+  reviewedDecisionId: v.nullable(
+    v.pipe(
+      decisionReviewLinkSchema.entries.reviewedDecisionId.wrapped,
+      v.metadata(PASSTHROUGH_ID_METADATA),
+    ),
+  ),
 });
 const links = v.pipe(v.array(link), v.maxLength(DECISION_REVIEW_LINK_LIMIT));
 const edges = { reviewedBy: links, reviews: links };

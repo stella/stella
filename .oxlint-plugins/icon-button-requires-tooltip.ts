@@ -20,7 +20,7 @@
 // it; `tooltip` stays only for extra content such as a shortcut, beside the
 // `aria-label`.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import type { AstNode } from "./utils.ts";
@@ -542,7 +542,7 @@ const tooltipNameMessage = (
   return isTooltipPropOnlyName(node) ? "tooltipPropOnlyName" : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "icon-button-requires-tooltip" },
   rules: {
     "icon-button-requires-tooltip": {
@@ -605,4 +605,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

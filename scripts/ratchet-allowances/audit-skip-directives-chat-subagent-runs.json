@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 2,
-  "reason": "A subagent run is recorded by the chat's own spawn_subagents tool call, as the chat's messages are, so starting it writes no separate audit row. The retention sweep deletes expired runs under the aggregated scheduler audit."
-}

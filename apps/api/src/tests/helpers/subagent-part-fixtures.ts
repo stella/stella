@@ -22,6 +22,10 @@ export type SubagentStatus = ChatSubagentPart["subagent"]["status"];
 
 export const SUBAGENT_PARENT_CALL_ID = "call-browse-1";
 
+// Reserve space for the label in the page-text budget.
+const PAGE_FILLER_LENGTH = BROWSER_CONTROL_LIMITS.pageTextChars - 40;
+const PAGE_FILLER = "ž".repeat(PAGE_FILLER_LENGTH);
+
 /** A page snapshot whose text names `label`, so a stored copy is findable. */
 export const pageResult = (label: string): BrowserControlResult =>
   v.parse(browserControlResultSchema, {
@@ -34,7 +38,7 @@ export const pageResult = (label: string): BrowserControlResult =>
       revision: `rev-${label}`,
       tabId: 7,
       tabs: [{ active: true, tabId: 7, url: `https://example.cz/${label}` }],
-      text: `Stránka ${label} ${"ž".repeat(BROWSER_CONTROL_LIMITS.pageTextChars - 40)}`,
+      text: `Stránka ${label} ${PAGE_FILLER}`,
       title: `Page ${label}`,
       url: `https://example.cz/${label}`,
       window: {

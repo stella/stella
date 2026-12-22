@@ -6,6 +6,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import {
   defaultKeyboardLayout,
+  handoffSession,
   KEEP_WARM_CHOICES,
   keepWarmOf,
   KEYBOARD_HANDOFF_WINDOW_MS,
@@ -18,7 +19,12 @@ import {
   startKeyboardHandoff,
   transcriptionLanguage,
 } from "./keyboard-dictation";
-import type { KeyboardOutcome, KeyboardPiece } from "./keyboard-dictation";
+import type {
+  KeyboardOutcome,
+  KeyboardPiece,
+  KeyboardTimerNotice,
+} from "./keyboard-dictation";
+import type { KeyboardTimerAction, KeyboardTimerResult } from "./timers";
 
 const JOB = "0b9f6c2e-4d1a-4e8b-9c3f-2a7d5e6f8b10";
 const OTHER_JOB = "5c1d2e3f-6a7b-4c8d-9e0f-1a2b3c4d5e6f";
@@ -139,7 +145,7 @@ describe("keyboard microphone startup", () => {
         return attempts === 3 ? "started" : "failed";
       },
     });
-    expect(result.type).toBe("started");
+    expect(result).toEqual({ type: "started", jobId: JOB });
     expect(claims).toBe(1);
     expect(waits).toEqual([100, 100, 250, 500]);
   });
@@ -155,6 +161,24 @@ describe("keyboard microphone startup", () => {
       },
     });
     expect(result.type).toBe("ignored");
+  });
+
+  test("losing the sign-in between retries prevents another microphone open", async () => {
+    let signedIn = true;
+    let attempts = 0;
+    const result = await startKeyboardHandoff({
+      ...options,
+      current: () => signedIn,
+      wait: async () => {
+        signedIn = false;
+      },
+      open: () => {
+        attempts += 1;
+        return "failed";
+      },
+    });
+    expect(result).toEqual({ type: "ignored" });
+    expect(attempts).toBe(1);
   });
 
   test("a declined prompt and an unavailable audio session have distinct outcomes", async () => {
@@ -176,6 +200,70 @@ describe("the session's answers", () => {
       expect(keepWarmOf(choice)).toBe(choice);
     }
     expect(keepWarmOf(42)).toBe(0);
+  });
+
+  test("only the initiating link sees first audio, recording and transcription", () => {
+    for (const phase of ["starting", "recording", "transcribing"] as const) {
+      const status = parseKeyboardStatus({
+        active: true,
+        phase,
+        keepWarmSeconds: 0,
+        warmUntil: NOW,
+        jobId: JOB,
+      });
+      expect(handoffSession(status, JOB)).toEqual({
+        type: "warm",
+        phase,
+        warmUntil: NOW,
+        jobId: JOB,
+      });
+      expect(handoffSession(status, OTHER_JOB)).toEqual({ type: "off" });
+    }
+  });
+
+  test("only a recording exposes normalized energy, including silence", () => {
+    const status = {
+      active: true,
+      phase: "recording",
+      keepWarmSeconds: 0,
+      jobId: JOB,
+    };
+    for (const audioLevel of [0, 0.3, 1]) {
+      expect(
+        parseKeyboardStatus({ ...status, audioLevel }).session,
+      ).toMatchObject({ audioLevel });
+    }
+    for (const phase of ["ready", "starting", "transcribing"]) {
+      expect(
+        parseKeyboardStatus({ ...status, phase, audioLevel: 0.5 }).session,
+      ).not.toHaveProperty("audioLevel");
+    }
+    for (const audioLevel of [-1, 1.01, Number.NaN]) {
+      expect(() => parseKeyboardStatus({ ...status, audioLevel })).toThrow(
+        v.ValiError,
+      );
+    }
+  });
+
+  test("a failed microphone start is scoped to the closed job and clears on retry", () => {
+    const status = parseKeyboardStatus({
+      active: false,
+      phase: "ready",
+      keepWarmSeconds: 0,
+      failedStartJobId: JOB,
+    });
+    expect(handoffSession(status, JOB)).toEqual({ type: "failed" });
+    expect(handoffSession(status, OTHER_JOB)).toEqual({ type: "off" });
+    const retry = parseKeyboardStatus({
+      active: true,
+      phase: "starting",
+      keepWarmSeconds: 0,
+      jobId: OTHER_JOB,
+    });
+    expect(handoffSession(retry, JOB)).toEqual({ type: "off" });
+    expect(handoffSession(retry, OTHER_JOB)).toMatchObject({
+      phase: "starting",
+    });
   });
 
   test("a status reads as a warm session or none", () => {
@@ -536,18 +624,19 @@ describe("keyboard dictations", () => {
 
 describe("keyboard timer requests", () => {
   test("only the first signal claims a tap while the server is responding", async () => {
-    const result = Promise.withResolvers<boolean>();
+    const result = Promise.withResolvers<KeyboardTimerResult>();
     let starts = 0;
-    const replies: [string, boolean][] = [];
+    const replies: [string, KeyboardTimerNotice][] = [];
     const ids = [JOB, null, OTHER_JOB];
     const host = keyboardTimerHost({
       take: () => ids.shift() ?? null,
-      start: async () => {
+      run: async () => {
         starts++;
         return await result.promise;
       },
-      finish: (id, started) => {
-        replies.push([id, started]);
+      finish: (id, notice) => {
+        replies.push([id, notice]);
+        return id === OTHER_JOB;
       },
     });
     const first = host.drain();
@@ -556,12 +645,12 @@ describe("keyboard timer requests", () => {
     expect(replies).toEqual([]);
     await host.drain();
     expect(starts).toBe(1);
-    expect(replies).toEqual([[OTHER_JOB, false]]);
-    result.resolve(true);
+    expect(replies).toEqual([[OTHER_JOB, "timerUnknown"]]);
+    result.resolve({ action: "start", state: "running", id: JOB });
     await first;
     expect(replies).toEqual([
-      [OTHER_JOB, false],
-      [JOB, true],
+      [OTHER_JOB, "timerUnknown"],
+      [JOB, "timerStarted"],
     ]);
   });
 
@@ -573,9 +662,11 @@ describe("keyboard timer requests", () => {
         claims++;
         return JOB;
       },
-      start: async () => await Promise.resolve(true),
+      run: async () =>
+        ({ action: "start", state: "running", id: JOB }) as const,
       finish: (id) => {
         replies.push(id);
+        return true;
       },
     });
     const first = host.drain();
@@ -588,16 +679,60 @@ describe("keyboard timer requests", () => {
 
   test("reports an uncertain write once without retrying", async () => {
     const ids = [JOB];
-    const replies: boolean[] = [];
+    const replies: KeyboardTimerNotice[] = [];
     const host = keyboardTimerHost({
       take: () => ids.shift() ?? null,
-      start: async () => await Promise.resolve(false),
-      finish: (_id, started) => {
-        replies.push(started);
+      run: async () => "timerUnknown" as const,
+      finish: (_id, notice) => {
+        replies.push(notice);
+        return true;
       },
     });
     await host.drain();
     await host.drain();
-    expect(replies).toEqual([false]);
+    expect(replies).toEqual(["timerUnknown"]);
+  });
+
+  test("only a confirmed action accepted by this IME targets the same timer next", async () => {
+    const actions: KeyboardTimerAction[] = [];
+    const notices: KeyboardTimerNotice[] = [];
+    const results: KeyboardTimerResult[] = [
+      { id: JOB, action: "start", state: "running" },
+      { id: JOB, action: "pause", state: "paused" },
+      { id: JOB, action: "resume", state: "running" },
+      "timerChoose",
+      { id: OTHER_JOB, action: "pause", state: "paused" },
+      "timerDenied",
+    ];
+    const host = keyboardTimerHost({
+      take: () => String(actions.length),
+      run: async (action) => {
+        actions.push(action);
+        return results.shift() ?? "timerUnknown";
+      },
+      finish: (id, notice) => {
+        notices.push(notice);
+        return id !== "4";
+      },
+    });
+    for (let tap = 0; tap < 6; tap++) {
+      await host.drain();
+    }
+    expect(actions).toEqual([
+      { action: "quick" },
+      { action: "quickPause", timerId: JOB },
+      { action: "quickResume", timerId: JOB },
+      { action: "quickPause", timerId: JOB },
+      { action: "quick" },
+      { action: "quick" },
+    ]);
+    expect(notices).toEqual([
+      "timerStarted",
+      "timerPaused",
+      "timerResumed",
+      "timerChoose",
+      "timerPaused",
+      "timerDenied",
+    ]);
   });
 });

@@ -19,7 +19,7 @@
 // through a variable and component aliases are out of reach. The fix adds the
 // size's own line height after a bare scale size in a plain string attribute.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import {
@@ -149,7 +149,7 @@ const classNameAttribute = (openingElement: AstNode): AstNode | null => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "primitive-size-needs-leading" },
   rules: {
     "primitive-size-needs-leading": {
@@ -226,4 +226,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

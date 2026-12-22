@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { minOf } from "@stll/collections";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 /**
  * The standing walk that keeps every reconcilable source honest.
@@ -450,7 +451,7 @@ export const runCaseLawReconciliationLoop = async ({
         // moment its deadline expires, so the idle schedule must not sleep
         // past it, and the unit gap is the floor because a rotation of skips
         // costs no time of its own and must not spin.
-        const earliestRetryAt = Math.min(...retryAtMs.values());
+        const earliestRetryAt = minOf(retryAtMs.values());
         delayMs = Math.max(
           delayMs,
           Number.isFinite(earliestRetryAt)

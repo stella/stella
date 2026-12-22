@@ -16,9 +16,9 @@
     {
       "name": "case_law_coverage",
       "nameChars": 17,
-      "descriptionChars": 278,
-      "inputSchemaChars": 469,
-      "totalChars": 764,
+      "descriptionChars": 271,
+      "inputSchemaChars": 475,
+      "totalChars": 763,
       "estimatedTokens": 294
     },
     {
@@ -240,10 +240,10 @@
     {
       "name": "list_playbooks",
       "nameChars": 14,
-      "descriptionChars": 192,
+      "descriptionChars": 229,
       "inputSchemaChars": 587,
-      "totalChars": 793,
-      "estimatedTokens": 314
+      "totalChars": 830,
+      "estimatedTokens": 326
     },
     {
       "name": "list_properties",
@@ -438,6 +438,14 @@
       "estimatedTokens": 506
     },
     {
+      "name": "read_document_review",
+      "nameChars": 20,
+      "descriptionChars": 236,
+      "inputSchemaChars": 392,
+      "totalChars": 648,
+      "estimatedTokens": 249
+    },
+    {
       "name": "read_file_delivery_text",
       "nameChars": 23,
       "descriptionChars": 269,
@@ -488,18 +496,18 @@
     {
       "name": "reformat_into_template",
       "nameChars": 22,
-      "descriptionChars": 733,
-      "inputSchemaChars": 1857,
-      "totalChars": 2612,
-      "estimatedTokens": 1026
+      "descriptionChars": 313,
+      "inputSchemaChars": 1499,
+      "totalChars": 1834,
+      "estimatedTokens": 737
     },
     {
       "name": "reformat_into_template_download",
       "nameChars": 31,
-      "descriptionChars": 736,
-      "inputSchemaChars": 2040,
-      "totalChars": 2807,
-      "estimatedTokens": 1106
+      "descriptionChars": 375,
+      "inputSchemaChars": 1682,
+      "totalChars": 2088,
+      "estimatedTokens": 837
     },
     {
       "name": "remove_matter_member",
@@ -512,18 +520,18 @@
     {
       "name": "resolve_case_law_decision",
       "nameChars": 25,
-      "descriptionChars": 493,
+      "descriptionChars": 536,
       "inputSchemaChars": 609,
-      "totalChars": 1127,
-      "estimatedTokens": 427
+      "totalChars": 1170,
+      "estimatedTokens": 441
     },
     {
       "name": "resolve_law_citation",
       "nameChars": 20,
-      "descriptionChars": 719,
+      "descriptionChars": 673,
       "inputSchemaChars": 1797,
-      "totalChars": 2536,
-      "estimatedTokens": 996
+      "totalChars": 2490,
+      "estimatedTokens": 980
     },
     {
       "name": "resolve_rate",
@@ -534,12 +542,20 @@
       "estimatedTokens": 284
     },
     {
+      "name": "run_document_review",
+      "nameChars": 19,
+      "descriptionChars": 328,
+      "inputSchemaChars": 403,
+      "totalChars": 750,
+      "estimatedTokens": 284
+    },
+    {
       "name": "run_playbook",
       "nameChars": 12,
-      "descriptionChars": 272,
+      "descriptionChars": 250,
       "inputSchemaChars": 281,
-      "totalChars": 565,
-      "estimatedTokens": 212
+      "totalChars": 543,
+      "estimatedTokens": 205
     },
     {
       "name": "save_clause",
@@ -584,10 +600,10 @@
     {
       "name": "save_playbook",
       "nameChars": 13,
-      "descriptionChars": 396,
-      "inputSchemaChars": 6303,
-      "totalChars": 6712,
-      "estimatedTokens": 2763
+      "descriptionChars": 411,
+      "inputSchemaChars": 5767,
+      "totalChars": 6191,
+      "estimatedTokens": 2545
     },
     {
       "name": "save_site_notes",
@@ -641,9 +657,9 @@
       "name": "search_case_law",
       "nameChars": 15,
       "descriptionChars": 637,
-      "inputSchemaChars": 5047,
-      "totalChars": 5699,
-      "estimatedTokens": 2321
+      "inputSchemaChars": 5008,
+      "totalChars": 5660,
+      "estimatedTokens": 2305
     },
     {
       "name": "search_guidance",
@@ -727,7 +743,7 @@
     }
   ],
   "totals": {
-    "characters": 156238,
-    "estimatedTokens": 62188
+    "characters": 155590,
+    "estimatedTokens": 61932
   }
 }

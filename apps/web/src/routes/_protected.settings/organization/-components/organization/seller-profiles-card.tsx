@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -29,6 +29,7 @@ import type {
   SellerProfileCommand,
   SellerProfileInput,
 } from "@/lib/organization/seller-profiles";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   SELLER_PROFILE_COLUMNS,
   SellerProfilesCardShell,
@@ -72,12 +73,19 @@ const SellerProfilesCardBody = ({
   const t = useTranslations();
   const query = useInfiniteQuery(sellerProfilesOptions(organizationId));
   const [dialog, setDialog] = useState<ProfileDialog>({ type: "closed" });
+  const queryClient = useQueryClient();
+  const saveProfile = resourceMutation({
+    mutation: "changeSellerProfile",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: sendSellerProfileCommand,
+  });
   const mutation = useSettingsMutation({
     exceptionScope: (command) => ({
       type: "handler",
       handlerId: `settings.seller-profile.${command.type}`,
     }),
-    mutationFn: sendSellerProfileCommand,
+    mutationFn: saveProfile,
     invalidate: sellerProfilesKeys.all(organizationId),
   });
   const profiles =

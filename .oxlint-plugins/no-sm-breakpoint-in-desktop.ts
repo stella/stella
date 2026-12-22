@@ -21,7 +21,7 @@
 //
 // Scoped by the config's file globs to apps/desktop/src.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 const SPLIT = /[\s"'`{}()]+/u;
 
@@ -69,7 +69,7 @@ const MESSAGE =
   "width the layout follows (`min-[40rem]:`, `max-[40rem]:`), or drop the " +
   "variant. Pinning a design-system size (`text-base sm:text-base`) is fine.";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-sm-breakpoint-in-desktop" },
   rules: {
     "no-sm-breakpoint-in-desktop": {
@@ -96,4 +96,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -1,12 +1,15 @@
 import { panic } from "better-result";
 import { and, eq } from "drizzle-orm";
-import { deepStrictEqual } from "node:assert";
+import { deepStrictEqual, ok } from "node:assert";
 import * as v from "valibot";
+
+import { isHttpStatusResponse } from "@stll/http-wire/status";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import { contacts } from "@/api/db/schema";
 import createContact from "@/api/handlers/contacts/create";
 import getContact from "@/api/handlers/contacts/get";
+import { encodeResponseOutput } from "@/api/http/input";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -51,7 +54,7 @@ testPostgresWriteWorkflow(
           defaultHourlyRate: cents(12_345),
         };
         const input = (responsibleAttorneyId: string) => {
-          const request = new Request("https://example.test/contacts", {
+          const request = new Request("https://example.test/v1/contacts", {
             method: "PUT",
           });
           return createTestHandlerContext<
@@ -59,7 +62,7 @@ testPostgresWriteWorkflow(
           >({
             ...owner,
             request,
-            route: "/contacts",
+            route: "/v1/contacts",
             params: {},
             query: {},
             audit: createAuditRecorder({
@@ -162,7 +165,8 @@ testPostgresWriteWorkflow(
             code: 400,
             response: { message: "User is not a member of this organization" },
           },
-          retry: input(userId),
+          retry: () => input(userId),
+          replay: "stored-response",
           seededIds: [...before.contacts].map((row) => row.id),
           createdResponse: {
             idKey: "id",
@@ -207,6 +211,7 @@ testPostgresWriteWorkflow(
             params: { contactId: row.id },
           }),
         );
+        ok(!isHttpStatusResponse(detail));
         deepStrictEqual(detail, {
           ...expectedFields,
           id: row.id,
@@ -219,6 +224,18 @@ testPostgresWriteWorkflow(
           partyMatters: [],
           partyCount: 0,
         });
+        const encoded = await encodeResponseOutput(
+          getContact.config.response[200],
+          {
+            ...detail,
+            internalOnly: true,
+          },
+        );
+        deepStrictEqual(encoded, detail);
+        deepStrictEqual(
+          await Response.json(encoded).json(),
+          await Response.json(detail).json(),
+        );
       },
     );
   },

@@ -1,3 +1,4 @@
+import { pushEach } from "@stll/collections";
 import type { SearchMatchRange } from "@stll/text-normalize";
 
 const SINGLE_SEARCH_TERM = /^[\p{L}\p{N}]$/u;
@@ -75,7 +76,7 @@ export const getSearchTextCandidates = (
   const matchedTerms = normalizedSearchText.match(/[\p{L}\p{N}]+/gu);
   const terms: string[] = [];
   if (matchedTerms) {
-    terms.push(...matchedTerms);
+    pushEach(terms, matchedTerms);
   }
   return [normalizedSearchText, ...terms].filter(
     (candidate, index, candidates) =>

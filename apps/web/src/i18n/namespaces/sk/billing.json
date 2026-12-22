@@ -289,6 +289,7 @@
         "refundDue": "Na vrátenie",
         "summary": "Uhradené {paid}, zostáva uhradiť {outstanding}",
         "title": "Platby",
+        "unconfirmed": "Platba už môže byť zaevidovaná. Pred opätovným zadaním skontrolujte platby na tejto faktúre.",
         "void": "Zrušiť platbu",
         "voided": "Zrušená"
       },
