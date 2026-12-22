@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
+import type { PgInsertValue } from "drizzle-orm/pg-core";
 
 import { createTestClock } from "@stll/test-kit";
 
@@ -60,8 +61,9 @@ const clock = createTestClock();
 const desktopSession = (
   values: Pick<
     typeof desktopEditSessions.$inferInsert,
-    "checkpointUpdatedAt" | "closedAt" | "fileType"
-  >,
+    "checkpointUpdatedAt" | "fileType"
+  > &
+    Pick<PgInsertValue<typeof desktopEditSessions>, "closedAt">,
 ) => ({
   id: createSafeId<"desktopEditSession">(),
   workspaceId: ids.wsA1,
