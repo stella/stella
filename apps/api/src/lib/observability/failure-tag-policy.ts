@@ -614,6 +614,7 @@ export const TAGGED_FAILURE_REASON = {
   SignatureParseError: "request_invalid",
   SitemapShardFileEncodingError: "tagged_failure",
   SkCollectionIssueError: "tagged_failure",
+  SkCourtIndexReportError: "tagged_failure",
   SkDocumentRawMissingError: "tagged_failure",
   SkDocumentRawStorageError: "tagged_failure",
   SkillFileError: "tagged_failure",
