@@ -29,6 +29,7 @@ const scopeOf = (
   command: null,
   fields: [],
   grants: [],
+  lasting: null,
   ...part,
 });
 

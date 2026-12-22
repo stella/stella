@@ -1,9 +1,5 @@
 import {
-  type ChatLocalRunApprovalAnswer,
-  localRunApprovalAnswers,
-} from "@stll/api-contract/chat-local-run-approval-answers";
-import type { ChatLocalRunApprovalScope } from "@stll/api-contract/chat-local-run-approval-paths";
-import {
+  type ChatLocalRunApprovalAsk,
   type ChatLocalRunRequest,
   chatLocalRunRequestsOf,
 } from "@stll/api-contract/chat-local-run-request";
@@ -47,12 +43,6 @@ export const localRunRequestOfCall = (
 ): ChatLocalRunRequest | null =>
   localRunRequestsByCall(metadata)?.get(toolCallId) ?? null;
 
-/** What a run's approval lets happen, and the answers its card offers. */
-export type LocalRunAsked = {
-  scope: ChatLocalRunApprovalScope;
-  answers: readonly ChatLocalRunApprovalAnswer[];
-};
-
 /**
  * A call as the run asked about it, with all its approval allows: what its
  * card shows, asking and once answered. The step itself keeps the
@@ -61,7 +51,7 @@ export type LocalRunAsked = {
 export const askedLocalRunCall = <Part extends object>(
   part: Part,
   request: ChatLocalRunRequest | null,
-): { part: Part; asked: LocalRunAsked | null } =>
+): { part: Part; asked: ChatLocalRunApprovalAsk | null } =>
   request?.ask.kind !== "approval"
     ? { part, asked: null }
     : {
@@ -69,10 +59,7 @@ export const askedLocalRunCall = <Part extends object>(
           request.ask.toolName === null
             ? part
             : { ...part, name: request.ask.toolName, input: request.ask.input },
-        asked: {
-          scope: request.ask.scope,
-          answers: localRunApprovalAnswers(request.ask),
-        },
+        asked: request.ask,
       };
 
 /**

@@ -20,6 +20,7 @@ import {
   type BrowserStepDecision,
 } from "@stll/api-contract/browser-step-gate";
 import { isDeclinedChatToolCall } from "@stll/api-contract/chat-declined-call";
+import type { ChatLocalRunApprovalAnswer } from "@stll/api-contract/chat-local-run-approval-answers";
 import {
   CHAT_LOCAL_RUN_GRANTING_ANSWERS,
   type ChatLocalRunApprovalChange,
@@ -30,6 +31,7 @@ import {
   localRunApprovalListing,
   localRunApprovalPathsView,
 } from "@stll/api-contract/chat-local-run-approval-paths";
+import type { ChatLocalRunApprovalAsk } from "@stll/api-contract/chat-local-run-request";
 import {
   localRunApprovalSubtitle,
   localRunProposedPlan,
@@ -103,10 +105,10 @@ import {
   type LocalBrowserQuestion,
   localBrowserQuestion,
 } from "@/components/chat/local-browser-site";
-import type { LocalRunAsked } from "@/components/chat/local-run-request.logic";
 import { useLocalRunSubtitleText } from "@/components/chat/local-run-subtitle";
 import { findMcpConnectorIconHref } from "@/components/chat/mcp-connector-icon";
 import {
+  answersSentTo,
   canGrantExternalMcpTool,
   describeProposedDocxEdits,
   describeSuggestChangesApplyOutcome,
@@ -433,7 +435,7 @@ type ToolApprovalCardProps = {
   isTurnActive: boolean;
   part: ApprovalToolPart;
   /** What a run on the member's computer asked; `null` when stella asks. */
-  asked: LocalRunAsked | null;
+  asked: ChatLocalRunApprovalAsk | null;
 };
 
 // Connector reads only decorate the card with an icon; the approval stays
@@ -866,7 +868,6 @@ export const ToolApprovalCard = ({
   asked,
 }: ToolApprovalCardProps) => {
   const scope = asked?.scope ?? null;
-  const answers = asked?.answers ?? null;
   const {
     activeOrganizationId,
     approvalIdsAwaitedAtOpen,
@@ -940,7 +941,7 @@ export const ToolApprovalCard = ({
     unconfirmed: approvalId === unconfirmedGrantApprovalId,
   });
   const offered = offeredApprovals({
-    answers,
+    asked,
     canAllowInConversation,
     canAlwaysAllow,
     offeredSite: browserApproval.offeredSite,
@@ -964,13 +965,10 @@ export const ToolApprovalCard = ({
     !isBlocked &&
     !awaitedAtOpen(approvalId, approvalIdsAwaitedAtOpen) &&
     !requiresPerCallChatApproval(name) &&
-    takesStoredAnswer(
-      answers,
-      browserApproval.siteGrantOrigin === null ? "tool" : "site",
-    ) &&
-    (isGrantAutoApproval ||
-      browserApproval.answersByLevel ||
-      browserApproval.siteGrantOrigin !== null);
+    ((isGrantAutoApproval && takesStoredAnswer(asked, "tool")) ||
+      (browserApproval.answersByLevel && takesStoredAnswer(asked, "gate")) ||
+      (browserApproval.siteGrantOrigin !== null &&
+        takesStoredAnswer(asked, "site")));
   const automaticResponse =
     approvalId === null
       ? null
@@ -1074,7 +1072,9 @@ export const ToolApprovalCard = ({
         scope={scope}
         providerName={externalMcpProviderName ?? label}
       />
-      {asked !== null && <ApprovalScope {...asked} />}
+      {scope !== null && (
+        <ApprovalScope answers={answersSentTo(offered)} scope={scope} />
+      )}
       {failureLabelKey !== undefined && (
         <div className="px-3">
           <ToolCallRawError rawErrorDetails={rawErrorDetails} />
@@ -1549,7 +1549,14 @@ const WholeValue = ({ children }: { children: string }) => (
  * whole command, what else it was given, every path it touches, and what else
  * the answer opens.
  */
-const ApprovalScope = ({ answers, scope }: LocalRunAsked) => {
+const ApprovalScope = ({
+  answers,
+  scope,
+}: {
+  /** The answers the card's buttons send. */
+  answers: readonly ChatLocalRunApprovalAnswer[];
+  scope: ChatLocalRunApprovalScope;
+}) => {
   const t = useTranslations();
   switch (scope.type) {
     case "unknown":
@@ -1572,6 +1579,10 @@ const ApprovalScope = ({ answers, scope }: LocalRunAsked) => {
           <ApprovalGrants
             grants={scope.grants.filter(({ by }) => answers.includes(by))}
           />
+          {scope.lasting !== null &&
+            answers.includes("approve_for_session") && (
+              <ApprovalLasting option={scope.lasting.option} />
+            )}
         </>
       );
     }
@@ -1627,6 +1638,21 @@ const GRANTED_BY = {
   approve: "chat.localRun.approvalAlsoAllows",
   approve_for_session: "chat.localRun.approvalAlsoAllowsInConversation",
 } as const satisfies Record<ChatLocalRunApprovalGrant["by"], string>;
+
+/** Says that the agent decides what it remembers, and its name for it. */
+const ApprovalLasting = ({ option }: { option: string | null }) => {
+  const t = useTranslations();
+  return (
+    <div className="border-border/50 border-t px-3 py-2 text-xs">
+      <p>{t("chat.localRun.approvalAgentRemembers")}</p>
+      {option !== null && (
+        <p className="text-muted-foreground mt-1 wrap-anywhere">
+          <BidiText as="span">{option}</BidiText>
+        </p>
+      )}
+    </div>
+  );
+};
 
 /** What an answer allows beyond the one action, under the answer giving it. */
 const ApprovalGrants = ({

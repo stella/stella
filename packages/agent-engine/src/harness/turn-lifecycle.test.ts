@@ -199,6 +199,8 @@ describe("a turn whose model request goes unanswered", () => {
         paths: [],
         fields: [],
         grants: [],
+        lasting: null,
+        toolNamedBy: "harness",
         reason: null,
         options: [],
       },

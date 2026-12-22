@@ -1692,18 +1692,28 @@ export class AcpTurnSession {
         });
     const asked = this.named(call);
     const fields = this.givenFields(asked, state, touched, request.sessionId);
+    const always = request.options.find(
+      (option) => DECISION_OF_OPTION[option.kind] === "approve_for_session",
+    );
+    // ACP lets the agent decide what "always" covers.
+    const lasting =
+      always === undefined ? null : { option: always.name ?? null };
     const showable = canShowAll(
-      { toolCall: asked, paths: touched, fields, grants: [] },
+      { toolCall: asked, paths: touched, fields, grants: [], lasting },
       this.options.workspaceDir,
     );
-    if (decided === "ask" && !showable) {
+    // stella allows one step at a time: what only a lasting answer allows is
+    // the member's to give.
+    const wanted =
+      decided === "allow" && optionOf("allow_once") === null ? "ask" : decided;
+    if (wanted === "ask" && !showable) {
       this.emit({ type: "notice", notice: { kind: "approval_not_shown" } });
     }
-    const disposition = decided === "ask" && !showable ? "deny" : decided;
+    const disposition = wanted === "ask" && !showable ? "deny" : wanted;
     if (disposition !== "ask") {
       const optionId =
         disposition === "allow"
-          ? (optionOf("allow_once") ?? optionOf("allow_always"))
+          ? optionOf("allow_once")
           : optionOf("reject_once");
       answer(
         optionId === null
@@ -1755,9 +1765,11 @@ export class AcpTurnSession {
         requestId,
         kind: approvalKindOf(state, asked),
         toolCall: asked,
+        toolNamedBy: "agent",
         paths: touched,
         fields,
         grants: [],
+        lasting,
         reason: null,
         options,
       },

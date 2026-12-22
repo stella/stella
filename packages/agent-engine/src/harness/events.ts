@@ -9,6 +9,7 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import type { ChatLocalRunNoticeCapability } from "@stll/api-contract/chat-local-run-notice";
+import type { ChatLocalRunToolNamedBy } from "@stll/api-contract/chat-local-run-request";
 import { chatLocalRunApprovalMessage } from "@stll/api-contract/chat-local-run-tool";
 import type { ChatLocalRunQuestion } from "@stll/api-contract/chat-run-target";
 import {
@@ -23,6 +24,7 @@ import {
 import type {
   ApprovalField,
   ApprovalGrant,
+  AskedAction,
   TouchedPath,
 } from "./approval-paths";
 import { spelledOutName, spelledOutText, spelledOutValue } from "./shown-text";
@@ -185,12 +187,16 @@ export type HarnessApprovalRequest = {
    * open keeps the call it opened with.
    */
   toolCall: HarnessToolCall;
+  /** Whether the harness names the call's tool, or the agent's own words do. */
+  toolNamedBy: ChatLocalRunToolNamedBy;
   /** Everything the call touches: the values the adapter decided on. */
   paths: readonly TouchedPath[];
   /** What the call was given that its step does not show. */
   fields: readonly ApprovalField[];
   /** What the answer allows beyond this one action. */
   grants: readonly ApprovalGrant[];
+  /** Set where the agent decides what an approval for the session covers. */
+  lasting: AskedAction["lasting"];
   reason: string | null;
   options: readonly HarnessApprovalOption[];
 };

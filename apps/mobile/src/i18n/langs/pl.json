@@ -175,6 +175,7 @@
     "loadMoreFailed": "Wczytaj więcej",
     "loadOlderFailed": "Wczytaj wcześniejsze wiadomości",
     "localRun": {
+      "approvalAgentRemembers": "O tym, co zapamięta z tej odpowiedzi, decyduje agent na Twoim komputerze.",
       "approvalAlsoAllows": "Zezwolenie obejmuje także:",
       "approvalAlsoAllowsInConversation": "Zezwolenie w tej rozmowie obejmuje także, bez ponownego pytania:",
       "approvalChangeAdd": "Utwórz plik",

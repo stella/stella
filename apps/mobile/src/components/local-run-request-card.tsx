@@ -6,7 +6,8 @@ import { useTranslations } from "use-intl";
 
 import {
   type ChatLocalRunApprovalAnswer,
-  localRunApprovalAnswers,
+  localRunAnswersSent,
+  localRunApprovalOffers,
 } from "@stll/api-contract/chat-local-run-approval-answers";
 import {
   CHAT_LOCAL_RUN_GRANTING_ANSWERS,
@@ -19,6 +20,7 @@ import {
   localRunApprovalPathsView,
 } from "@stll/api-contract/chat-local-run-approval-paths";
 import {
+  type ChatLocalRunApprovalAsk,
   type ChatLocalRunRequest,
   type ChatLocalRunRequestAnswer,
   type ChatLocalRunRequestAnswerOutcome,
@@ -31,6 +33,10 @@ import {
   localRunToolView,
 } from "@stll/api-contract/chat-local-run-steps";
 import {
+  CHAT_TOOL_GRANT_SCOPES,
+  type ChatToolGrantScope,
+} from "@stll/api-contract/chat-tool-grants";
+import {
   getCompleteConnectorInputRows,
   humanizeIdentifier,
 } from "@stll/api-contract/chat-tool-input-rows";
@@ -39,6 +45,9 @@ import { Text } from "@stll/ui/text";
 
 import { QuestionCard } from "@/components/chat-input-card";
 import { useLocalRunSubtitleText } from "@/components/local-run-subtitle";
+import { useToolGrant } from "@/components/use-tool-grant";
+import { WriteFailureNotice } from "@/components/write-failure";
+import type { AccessTokenSource } from "@/connection/session";
 
 /**
  * Why steps the run asked about went on without the person's answer, said
@@ -57,8 +66,6 @@ export const LocalRunRequestNotices = ({
   ));
 };
 
-type ApprovalAsk = Extract<ChatLocalRunRequest["ask"], { kind: "approval" }>;
-
 /**
  * What the approval is about, beneath its message: the step a coding agent
  * takes itself, or every argument of another tool's call, uncut. A message
@@ -67,7 +74,7 @@ type ApprovalAsk = Extract<ChatLocalRunRequest["ask"], { kind: "approval" }>;
 const LocalRunApprovalAbout = ({
   ask: { input, message, scope, toolName },
 }: {
-  ask: ApprovalAsk;
+  ask: ChatLocalRunApprovalAsk;
 }) => {
   const t = useTranslations("chat");
   const subtitleText = useLocalRunSubtitleText();
@@ -267,6 +274,17 @@ const GRANTED_BY = {
   approve_for_session: "localRun.approvalAlsoAllowsInConversation",
 } as const satisfies Record<ChatLocalRunApprovalGrant["by"], string>;
 
+/** Says that the agent decides what it remembers, and its name for it. */
+const ApprovalLasting = ({ option }: { option: string | null }) => {
+  const t = useTranslations("chat");
+  return (
+    <View className="gap-0.5">
+      <Text variant="caption">{t("localRun.approvalAgentRemembers")}</Text>
+      {option === null ? null : <Text selectable>{option}</Text>}
+    </View>
+  );
+};
+
 /** What an answer allows beyond the one action, under the answer giving it. */
 const ApprovalGrants = ({
   grants,
@@ -323,6 +341,9 @@ const ApprovalScope = ({
           <ApprovalGrants
             grants={scope.grants.filter(({ by }) => answers.includes(by))}
           />
+          {scope.lasting !== null && answers.includes("approve_for_session") ? (
+            <ApprovalLasting option={scope.lasting.option} />
+          ) : null}
         </>
       );
     }
@@ -342,14 +363,17 @@ const ApprovalScope = ({
 export const LocalRunRequestCard = ({
   onAnswer,
   requests,
+  source,
+  threadId,
 }: {
   onAnswer: (
     requestId: string,
     answer: ChatLocalRunRequestAnswer,
   ) => Promise<ChatLocalRunRequestAnswerOutcome | null>;
   requests: readonly ChatLocalRunRequest[];
+  source: AccessTokenSource;
+  threadId: string;
 }) => {
-  const t = useTranslations("chat");
   // The request an answer is on its way for; the stream closes it.
   const [sent, setSent] = useState<string | null>(null);
   const request = requests.find(({ status }) => status === "pending");
@@ -405,40 +429,101 @@ export const LocalRunRequestCard = ({
       />
     );
   }
-  const answers = localRunApprovalAnswers(ask);
   return (
-    <View className="gap-3" key={request.requestId}>
+    <LocalRunApproval
+      ask={ask}
+      busy={busy}
+      key={request.requestId}
+      onAnswer={(decision) => {
+        answer({ type: "approval", decision });
+      }}
+      source={source}
+      threadId={threadId}
+    />
+  );
+};
+
+/** One action to allow or deny, with all that each answer allows. */
+const LocalRunApproval = ({
+  ask,
+  busy,
+  onAnswer,
+  source,
+  threadId,
+}: {
+  ask: ChatLocalRunApprovalAsk;
+  busy: boolean;
+  onAnswer: (decision: ChatLocalRunApprovalAnswer) => void;
+  source: AccessTokenSource;
+  threadId: string;
+}) => {
+  const t = useTranslations("chat");
+  const { failure, grant, granting } = useToolGrant({
+    onGranted: () => {
+      onAnswer("approve");
+    },
+    source,
+    threadId,
+  });
+  // The server refuses to store what this member may not.
+  const offers = localRunApprovalOffers(ask, CHAT_TOOL_GRANT_SCOPES);
+  const held = busy || granting !== undefined;
+  const store = (scope: ChatToolGrantScope) => {
+    if (ask.toolName !== null) {
+      void grant(ask.toolName, scope);
+    }
+  };
+  return (
+    <View className="gap-3">
       <Text variant="label">{ask.message}</Text>
       <LocalRunApprovalAbout ask={ask} />
-      <ApprovalScope answers={answers} scope={ask.scope} />
+      <ApprovalScope answers={localRunAnswersSent(offers)} scope={ask.scope} />
       <View className="flex-row flex-wrap gap-2">
-        {answers.includes("approve") ? (
+        {offers.once ? (
           <Button
-            disabled={busy}
+            disabled={held}
             onPress={() => {
-              answer({ type: "approval", decision: "approve" });
+              onAnswer("approve");
             }}
             size="sm"
           >
             {t("approvalAllowOnce")}
           </Button>
         ) : null}
-        {answers.includes("approve_for_session") ? (
+        {offers.conversation === null ? null : (
           <Button
-            disabled={busy}
+            disabled={held}
+            loading={granting === "conversation"}
             onPress={() => {
-              answer({ type: "approval", decision: "approve_for_session" });
+              if (offers.conversation === "grant") {
+                store("conversation");
+                return;
+              }
+              onAnswer("approve_for_session");
             }}
             size="sm"
             variant="outline"
           >
             {t("approvalAllowInConversation")}
           </Button>
+        )}
+        {offers.always ? (
+          <Button
+            disabled={held}
+            loading={granting === "always"}
+            onPress={() => {
+              store("always");
+            }}
+            size="sm"
+            variant="outline"
+          >
+            {t("approvalAlwaysAllow")}
+          </Button>
         ) : null}
         <Button
-          disabled={busy}
+          disabled={held}
           onPress={() => {
-            answer({ type: "approval", decision: "deny" });
+            onAnswer("deny");
           }}
           size="sm"
           variant="outline"
@@ -446,6 +531,7 @@ export const LocalRunRequestCard = ({
           {t("approvalDeny")}
         </Button>
       </View>
+      <WriteFailureNotice failure={failure} message={t("grantFailed")} />
     </View>
   );
 };

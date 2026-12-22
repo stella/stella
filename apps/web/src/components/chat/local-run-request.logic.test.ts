@@ -22,9 +22,17 @@ const REQUEST_ID = "00000000-0000-7000-8000-0000000000a1";
 const approvalAsk = {
   kind: "approval",
   message: "Run the formatter over the draft",
-  scope: { type: "known", paths: [], command: null, fields: [], grants: [] },
+  scope: {
+    type: "known",
+    paths: [],
+    command: null,
+    fields: [],
+    grants: [],
+    lasting: null,
+  },
   reason: null,
   toolName: "command_execution",
+  toolNamedBy: "harness",
   input: { command: "format draft.txt" },
   approvalKind: null,
   decisions: ["approve", "deny"],
@@ -163,10 +171,12 @@ describe("a step the run waits on the member's approval for", () => {
       command: null,
       fields: [],
       grants: [],
+      lasting: null,
     };
     const request = pending({
       ...approvalAsk,
       toolName: "file_change",
+      toolNamedBy: "harness",
       input,
       scope,
     });
@@ -181,10 +191,7 @@ describe("a step the run waits on the member's approval for", () => {
     });
     expect(answered.part).toHaveProperty("name", "file_change");
     expect(answered.part).toHaveProperty("input", input);
-    expect(answered.asked).toEqual({
-      scope,
-      answers: ["approve", "deny"],
-    });
+    expect(answered.asked).toEqual(request.ask);
   });
 
   test("is not asked in a turn that no longer runs", () => {

@@ -74,9 +74,17 @@ const declinedRemoval = {
   ask: {
     kind: "approval",
     message: "rm draft.md",
-    scope: { type: "known", paths: [], command: null, fields: [], grants: [] },
+    scope: {
+      type: "known",
+      paths: [],
+      command: null,
+      fields: [],
+      grants: [],
+      lasting: null,
+    },
     reason: null,
     toolName: "command_execution",
+    toolNamedBy: "harness",
     input: { command: "rm draft.md" },
     approvalKind: "command",
     decisions: ["approve", "approve_for_session", "deny"],

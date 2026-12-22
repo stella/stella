@@ -1,7 +1,10 @@
 import { panic } from "better-result";
 
-import type { ChatLocalRunRequestAsk } from "./chat-local-run-request";
+import type { ChatLocalRunApprovalAsk } from "./chat-local-run-request";
+import { requiresPerCallChatApproval } from "./chat-secret";
 import {
+  CHAT_TOOL_GRANT_SCOPES,
+  type ChatToolGrantScope,
   isApprovalGatedBuiltInChatTool,
   isGrantableChatTool,
 } from "./chat-tool-grants";
@@ -26,7 +29,7 @@ export const localRunApprovalAnswers = ({
   decisions,
   toolName,
 }: Pick<
-  Extract<ChatLocalRunRequestAsk, { kind: "approval" }>,
+  ChatLocalRunApprovalAsk,
   "decisions" | "toolName"
 >): readonly ChatLocalRunApprovalAnswer[] =>
   DESKTOP_RUNNER_APPROVAL_DECISIONS.filter((answer) => {
@@ -42,3 +45,63 @@ export const localRunApprovalAnswers = ({
         return panic("Unknown approval answer");
     }
   });
+
+/**
+ * The approvals of its tool a card may store with the answer, on the web and
+ * the phone alike, and the only ones that may answer it: for a tool the grant
+ * policy lets one cover, named by the harness itself, in a run that takes a
+ * single approval. A name the agent wrote never stands for a tool here.
+ */
+export const localRunGrantScopes = ({
+  decisions,
+  toolName,
+  toolNamedBy,
+}: Pick<
+  ChatLocalRunApprovalAsk,
+  "decisions" | "toolName" | "toolNamedBy"
+>): readonly ChatToolGrantScope[] =>
+  toolNamedBy === "harness" &&
+  toolName !== null &&
+  decisions.includes("approve") &&
+  isGrantableChatTool(toolName) &&
+  !requiresPerCallChatApproval(toolName)
+    ? CHAT_TOOL_GRANT_SCOPES
+    : [];
+
+/**
+ * What a card offers beside a denial: the action once; it in the rest of the
+ * conversation, by a stored approval of its tool where one may be stored
+ * (`grant`), else by the run's own answer (`run`); and a stored approval in
+ * every conversation. `storable` is what this member may store at all.
+ */
+export const localRunApprovalOffers = (
+  ask: Pick<ChatLocalRunApprovalAsk, "decisions" | "toolName" | "toolNamedBy">,
+  storable: readonly ChatToolGrantScope[],
+) => {
+  const answers = localRunApprovalAnswers(ask);
+  const scopes = localRunGrantScopes(ask).filter((scope) =>
+    storable.includes(scope),
+  );
+  const byRun = answers.includes("approve_for_session") ? "run" : null;
+  return {
+    once: answers.includes("approve"),
+    conversation: scopes.includes("conversation") ? "grant" : byRun,
+    always: scopes.includes("always"),
+  } as const;
+};
+
+/**
+ * The answers the run gets from what a card offers: storing an approval lets
+ * the run do its one action, so only the run's own answer for the
+ * conversation gives what the run would keep.
+ */
+export const localRunAnswersSent = ({
+  once,
+  conversation,
+  always,
+}: ReturnType<
+  typeof localRunApprovalOffers
+>): readonly ChatLocalRunApprovalAnswer[] => [
+  ...(once || always || conversation === "grant" ? (["approve"] as const) : []),
+  ...(conversation === "run" ? (["approve_for_session"] as const) : []),
+];

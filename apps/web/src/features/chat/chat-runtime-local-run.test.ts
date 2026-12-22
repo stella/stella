@@ -454,9 +454,17 @@ const approvalRequest = {
   ask: {
     kind: "approval",
     message: "Run the formatter over the draft",
-    scope: { type: "known", paths: [], command: null, fields: [], grants: [] },
+    scope: {
+      type: "known",
+      paths: [],
+      command: null,
+      fields: [],
+      grants: [],
+      lasting: null,
+    },
     reason: null,
     toolName: "command_execution",
+    toolNamedBy: "harness",
     input: { command: "format draft.txt" },
     approvalKind: null,
     decisions: ["approve", "approve_for_session", "deny"],

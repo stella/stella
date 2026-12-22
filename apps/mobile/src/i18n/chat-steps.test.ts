@@ -166,6 +166,7 @@ const WEB_LOCAL_RUN_KEYS = {
   },
   desktopSettingsSteps: ["chat", "localRun", "desktopSettingsSteps"],
   errorLimitResetsAt: ["chat", "localRun", "errorLimitResetsAt"],
+  approvalAgentRemembers: ["chat", "localRun", "approvalAgentRemembers"],
   approvalAlsoAllows: ["chat", "localRun", "approvalAlsoAllows"],
   approvalAlsoAllowsInConversation: [
     "chat",

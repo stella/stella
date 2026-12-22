@@ -248,6 +248,8 @@ describe("a turn on the member's computer", () => {
           paths: [],
           fields: [],
           grants: [],
+          lasting: null,
+          toolNamedBy: "harness",
           reason: "Run the test suite",
           options: [
             { id: "accept", decision: "approve" },
@@ -332,6 +334,8 @@ describe("a turn on the member's computer", () => {
           paths: [],
           fields: [],
           grants: [],
+          lasting: null,
+          toolNamedBy: "harness",
           reason: "Run the test suite",
           options: [
             { id: "accept", decision: "approve" },
@@ -398,6 +402,8 @@ describe("a turn on the member's computer", () => {
           paths: [],
           fields: [],
           grants: [],
+          lasting: null,
+          toolNamedBy: "harness",
           reason: "Click the button on the page",
           options: [
             { id: "approve", decision: "approve" },

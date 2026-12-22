@@ -728,6 +728,7 @@ describe("what an approval allows beyond its one action", () => {
       command: null,
       fields: [],
       grants: [{ type: "folder", by: "approve", name: OUTSIDE }],
+      lasting: null,
     });
   });
 });
@@ -1044,6 +1045,7 @@ describe("what a change does to its files", () => {
                     ];
               }),
               grants: [],
+              lasting: null,
             },
             WORKSPACE,
           );

@@ -682,6 +682,7 @@ class ChunkMapper {
                   spelledOutReason(request.reason),
                 ),
                 toolName: spelledOutName(request.toolCall.name),
+                toolNamedBy: request.toolNamedBy,
                 input: spelledOutValue(this.shownInput(request.toolCall)),
                 scope: approvalScope(request, this.context.workspaceDir),
                 approvalKind: request.kind,

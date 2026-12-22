@@ -3,7 +3,13 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { localRunApprovalAnswers } from "./chat-local-run-approval-answers";
+import {
+  localRunAnswersSent,
+  localRunApprovalAnswers,
+  localRunApprovalOffers,
+  localRunGrantScopes,
+} from "./chat-local-run-approval-answers";
+import { CHAT_TOOL_GRANT_SCOPES } from "./chat-tool-grants";
 import { DESKTOP_RUNNER_APPROVAL_DECISIONS } from "./desktop-runner-answers";
 
 describe("the answers an approval's card offers", () => {
@@ -37,4 +43,48 @@ describe("the answers an approval's card offers", () => {
       ),
     );
   });
+
+  const ask = {
+    decisions: [...DESKTOP_RUNNER_APPROVAL_DECISIONS],
+    toolName: "mcp__files__change",
+    toolNamedBy: "harness" as const,
+  };
+
+  test("stores an approval of a tool the harness names", () => {
+    const offers = localRunApprovalOffers(ask, CHAT_TOOL_GRANT_SCOPES);
+    expect(offers).toEqual({ once: true, conversation: "grant", always: true });
+    expect(localRunAnswersSent(offers)).toEqual(["approve"]);
+  });
+
+  test("leaves the conversation to the run where nothing may be stored", () => {
+    for (const asked of [
+      { ...ask, toolNamedBy: "agent" as const },
+      { ...ask, toolName: "command_execution" },
+    ]) {
+      const offers = localRunApprovalOffers(asked, CHAT_TOOL_GRANT_SCOPES);
+      expect(offers).toEqual({
+        once: true,
+        conversation: "run",
+        always: false,
+      });
+      expect(localRunAnswersSent(offers)).toEqual([
+        "approve",
+        "approve_for_session",
+      ]);
+    }
+    expect(localRunApprovalOffers(ask, []).conversation).toBe("run");
+  });
+
+  test.each([
+    { ...ask, toolNamedBy: "agent" as const },
+    { ...ask, toolName: null },
+    { ...ask, toolName: "use_connector_secret" },
+    { ...ask, toolName: "suggest_changes" },
+    { ...ask, decisions: ["approve_for_session" as const] },
+  ])(
+    "lets no stored approval stand for $toolName named by $toolNamedBy",
+    (asked) => {
+      expect(localRunGrantScopes(asked)).toEqual([]);
+    },
+  );
 });

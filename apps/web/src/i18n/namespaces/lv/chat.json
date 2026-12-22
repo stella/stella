@@ -508,6 +508,7 @@
       "sendKeepFiles": "Nosūtīt, saglabāt failus"
     },
     "localRun": {
+      "approvalAgentRemembers": "To, ko atcerēties no šīs atbildes, izlemj aģents jūsu datorā.",
       "approvalAlsoAllows": "Atļaujot jūs atļaujat arī:",
       "approvalAlsoAllowsInConversation": "Atļaujot šajā sarunā, jūs bez atkārtotas jautāšanas atļaujat arī:",
       "approvalChangeAdd": "Izveidot failu",

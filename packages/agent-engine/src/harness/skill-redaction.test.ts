@@ -408,6 +408,8 @@ describe("what a turn reports about its skill folders", () => {
       paths: [],
       fields: [],
       grants: [],
+      lasting: null,
+      toolNamedBy: "harness",
       reason: `Runs a script in ${FOLDER}`,
       options: [],
     };

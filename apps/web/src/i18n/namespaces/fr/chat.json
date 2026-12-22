@@ -508,6 +508,7 @@
       "sendKeepFiles": "Envoyer et garder les fichiers"
     },
     "localRun": {
+      "approvalAgentRemembers": "L’agent sur votre ordinateur décide de ce qu’il retient de cette réponse.",
       "approvalAlsoAllows": "Autoriser cette action autorise aussi :",
       "approvalAlsoAllowsInConversation": "L’autoriser dans la conversation autorise aussi, sans nouvelle demande :",
       "approvalChangeAdd": "Créer le fichier",

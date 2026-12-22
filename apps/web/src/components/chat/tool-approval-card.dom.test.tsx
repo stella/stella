@@ -4,7 +4,10 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import { endedApprovedCallOutput } from "@stll/api-contract/chat-approved-call";
 import type { ChatLocalRunApprovalAnswer } from "@stll/api-contract/chat-local-run-approval-answers";
 import type { ChatLocalRunApprovalScope } from "@stll/api-contract/chat-local-run-approval-paths";
-import type { ChatLocalRunRequest } from "@stll/api-contract/chat-local-run-request";
+import type {
+  ChatLocalRunRequest,
+  ChatLocalRunToolNamedBy,
+} from "@stll/api-contract/chat-local-run-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { testChatApprovalContextValue } from "@/components/chat/chat-approval-context.test-fixtures";
@@ -476,6 +479,7 @@ test("every kind of tool's card lists all the files its action touches, the firs
     command: null,
     fields: [],
     grants: [],
+    lasting: null,
   };
   for (const { input, name } of [
     { name: "harness_native_tool", input: {} },
@@ -549,6 +553,9 @@ type RunAsk = {
   command?: string;
   tool?: { name: string; input: unknown };
   decisions?: ChatLocalRunApprovalAnswer[];
+  toolNamedBy?: ChatLocalRunToolNamedBy;
+  /** The tools the member always allows. */
+  allowed?: string[];
 };
 
 /** The card of a step a run asks about, its next request, and its answers. */
@@ -565,10 +572,13 @@ const renderRunAsk = (first: RunAsk) => {
       command: null,
       fields: [],
       grants: [],
+      lasting: null,
     },
     command = "ls",
     tool = { name: "command_execution", input: { command } },
     decisions = ["approve", "approve_for_session", "deny"],
+    toolNamedBy = "harness",
+    allowed = [],
   }: RunAsk) => {
     const step = { ...pendingWebSearch, id: "scope-call" };
     const request: ChatLocalRunRequest = {
@@ -580,6 +590,7 @@ const renderRunAsk = (first: RunAsk) => {
         message: command,
         reason: null,
         toolName: tool.name,
+        toolNamedBy,
         input: tool.input,
         scope,
         approvalKind: "command",
@@ -596,6 +607,15 @@ const renderRunAsk = (first: RunAsk) => {
           <ChatApprovalContext
             value={{
               ...testChatApprovalContextValue,
+              alwaysApprovedTools: new Set(allowed),
+              confirmStoredApprovalGrant: async () =>
+                await Promise.resolve(true),
+              handleAllowInConversation: (id: string) => {
+                answered.push(`conversation ${id}`);
+              },
+              handleAlwaysAllow: (id: string) => {
+                answered.push(`always ${id}`);
+              },
               handleApprove: (id: string) => {
                 answered.push(`once ${id}`);
               },
@@ -684,6 +704,66 @@ test("a run's card offers the answers the run takes, and always a denial", async
   }
 });
 
+test("a run's card stores an approval of a tool its harness names", async () => {
+  const tool = { name: "web_search", input: { query: "court fees" } };
+  const { answered, view } = renderRunAsk({ requestId: "first", tool });
+  await act(async () => {
+    view
+      .getByRole("button", { name: messages.chat.approval.alwaysAllow })
+      .click();
+    await Promise.resolve();
+  });
+  expect(answered).toEqual(["always first"]);
+});
+
+test("a tool only the agent names is neither stored nor answered by what is", async () => {
+  const tool = { name: "web_search", input: { query: "court fees" } };
+  for (const { toolNamedBy, answers } of [
+    { toolNamedBy: "harness", answers: ["once first"] },
+    { toolNamedBy: "agent", answers: [] },
+  ] as const) {
+    const { answered, view } = renderRunAsk({
+      requestId: "first",
+      tool,
+      toolNamedBy,
+      allowed: ["web_search"],
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(answered).toEqual([...answers]);
+    if (toolNamedBy === "agent") {
+      expect(
+        view.queryByRole("button", {
+          name: messages.chat.approval.alwaysAllow,
+        }),
+      ).toBeNull();
+      expect(
+        view.getByRole("button", { name: ANSWER_NAMES.approve }),
+      ).toBeTruthy();
+    }
+    cleanup();
+  }
+});
+
+test("says that the agent decides what it remembers, under its own name for it", () => {
+  const scope = {
+    type: "known" as const,
+    paths: [],
+    command: "ls",
+    fields: [],
+    grants: [],
+    lasting: { option: "Always, in every folder" },
+  };
+  const { approvalAgentRemembers } = messages.chat.localRun;
+  const lasting = renderRunAsk({ scope }).view;
+  expect(lasting.getByText(approvalAgentRemembers)).toBeTruthy();
+  expect(lasting.getByText("Always, in every folder")).toBeTruthy();
+  cleanup();
+  const once = renderRunAsk({ scope, decisions: ["approve"] }).view;
+  expect(once.queryByText(approvalAgentRemembers)).toBeNull();
+});
+
 test("a call that asks again can be answered again", async () => {
   const { answered, askAgain, view } = renderRunAsk({ requestId: "first" });
   const allow = async () => {
@@ -702,7 +782,14 @@ test("a call that asks again can be answered again", async () => {
 test("a shortened command says so and opens whole", async () => {
   const command = "cat > a.md <<'EOF'\nfirst  line\nEOF\nrm b.md";
   const view = renderScope(
-    { type: "known", paths: [], command, fields: [], grants: [] },
+    {
+      type: "known",
+      paths: [],
+      command,
+      fields: [],
+      grants: [],
+      lasting: null,
+    },
     command,
   );
   expect(
@@ -719,7 +806,14 @@ test("a shortened command says so and opens whole", async () => {
 test("a short command keeps its spaces, its hidden characters spelled out", () => {
   const command = "rm  'a  b\\u{a0}.md'";
   const view = renderScope(
-    { type: "known", paths: [], command, fields: [], grants: [] },
+    {
+      type: "known",
+      paths: [],
+      command,
+      fields: [],
+      grants: [],
+      lasting: null,
+    },
     "rm  'a  b\u00A0.md'",
   );
   const line = view.getByText(
@@ -756,6 +850,7 @@ test("a change says what it does to each file and opens its contents", async () 
         },
       ],
       grants: [],
+      lasting: null,
     },
     "ls",
     { name: "file_change", input: { changes: [] } },
@@ -791,6 +886,7 @@ test("a tool with no display of its own shows what it was given", () => {
         },
       ],
       grants: [],
+      lasting: null,
     },
     "",
     { name: "harness_native_tool", input: { tool: "SandboxNetworkAccess" } },
@@ -802,7 +898,14 @@ test("a tool with no display of its own shows what it was given", () => {
 test("a stella tool a run asks about shows every argument whole", () => {
   const text = `${"long ".repeat(80)}end`;
   const view = renderScope(
-    { type: "known", paths: [], command: null, fields: [], grants: [] },
+    {
+      type: "known",
+      paths: [],
+      command: null,
+      fields: [],
+      grants: [],
+      lasting: null,
+    },
     "",
     { name: "add_comment", input: { text } },
   );
@@ -822,7 +925,14 @@ test("a run's call shows its arguments whatever their shape", () => {
 
 test("a command shown whole offers nothing more", () => {
   const view = renderScope(
-    { type: "known", paths: [], command: "ls", fields: [], grants: [] },
+    {
+      type: "known",
+      paths: [],
+      command: "ls",
+      fields: [],
+      grants: [],
+      lasting: null,
+    },
     "ls",
   );
   expect(view.queryByRole("button", { name: "Show full command" })).toBeNull();
@@ -840,6 +950,7 @@ test("what an answer allows beyond the action is listed under that answer", () =
         { type: "rule", by: "approve_for_session", name: "Bash(git push:*)" },
         { type: "tool", by: "approve_for_session", name: "WebSearch" },
       ],
+      lasting: null,
     },
     "ls",
   );

@@ -119,6 +119,9 @@ export const CODEX_APPROVAL_OPTIONS = [
   { id: "decline", decision: "deny" },
 ] as const satisfies readonly HarnessApprovalOption[];
 
+/** Codex keeps what it likes for the session, and names none of it. */
+const CODEX_REMEMBERS = { option: null };
+
 /** A permissions request is answered with a grant, not a decision id. */
 const PERMISSION_OPTIONS = [
   { id: "grant", decision: "approve" },
@@ -1480,9 +1483,11 @@ export class CodexTurnSession {
           asked.toolCall,
           this.toolCalls.get(itemId)?.parentCallId ?? null,
         ),
+        toolNamedBy: "harness",
         paths: asked.paths,
         fields: asked.fields,
         grants: asked.grants,
+        lasting: asked.lasting,
         reason,
         options: CODEX_APPROVAL_OPTIONS,
       },
@@ -1534,6 +1539,7 @@ export class CodexTurnSession {
               paths: paths(),
               fields: unreadFields(params, asked),
               grants: [],
+              lasting: CODEX_REMEMBERS,
               current: () => [
                 named ? null : this.toolCalls.get(asked.itemId)?.input,
                 paths(),
@@ -1586,6 +1592,7 @@ export class CodexTurnSession {
           ...unreadFields(params, parsed),
         ],
         grants: grants(),
+        lasting: CODEX_REMEMBERS,
         current: () => {
           const now = this.fileChanges.get(itemId);
           return [
@@ -1631,7 +1638,10 @@ export class CodexTurnSession {
     const fields = unreadFields(params, parsed);
     if (
       paths === null ||
-      !canShowAll({ toolCall, paths, fields, grants: [] }, this.workspaceDir)
+      !canShowAll(
+        { toolCall, paths, fields, grants: [], lasting: null },
+        this.workspaceDir,
+      )
     ) {
       this.client?.respond(id, { permissions: {}, scope: "turn" });
       this.emit({ type: "notice", notice: { kind: "approval_not_shown" } });
@@ -1650,9 +1660,11 @@ export class CodexTurnSession {
         requestId,
         kind: "tool",
         toolCall,
+        toolNamedBy: "harness",
         paths,
         fields,
         grants: [],
+        lasting: null,
         reason: parsed.reason ?? null,
         options: PERMISSION_OPTIONS,
       },

@@ -508,6 +508,7 @@
       "sendKeepFiles": "Küldés, fájlok megtartása"
     },
     "localRun": {
+      "approvalAgentRemembers": "A számítógépén futó ügynök dönti el, mit jegyez meg ebből a válaszból.",
       "approvalAlsoAllows": "Az engedélyezéssel ezt is engedélyezi:",
       "approvalAlsoAllowsInConversation": "A beszélgetésre szóló engedélyezéssel további kérdés nélkül ezt is engedélyezi:",
       "approvalChangeAdd": "Fájl létrehozása",

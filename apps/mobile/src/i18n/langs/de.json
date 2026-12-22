@@ -175,6 +175,7 @@
     "loadMoreFailed": "Mehr laden",
     "loadOlderFailed": "Ältere Nachrichten laden",
     "localRun": {
+      "approvalAgentRemembers": "Was der Agent auf Ihrem Computer sich von dieser Antwort merkt, entscheidet er selbst.",
       "approvalAlsoAllows": "Mit der Freigabe erlauben Sie außerdem:",
       "approvalAlsoAllowsInConversation": "Mit der Freigabe für diese Unterhaltung erlauben Sie außerdem ohne weitere Rückfrage:",
       "approvalChangeAdd": "Datei erstellen",

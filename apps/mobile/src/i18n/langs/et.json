@@ -175,6 +175,7 @@
     "loadMoreFailed": "Laadi veel",
     "loadOlderFailed": "Laadi varasemad sõnumid",
     "localRun": {
+      "approvalAgentRemembers": "Teie arvutis töötav agent otsustab ise, mida ta sellest vastusest meelde jätab.",
       "approvalAlsoAllows": "Lubades lubate ka:",
       "approvalAlsoAllowsInConversation": "Selles vestluses lubades lubate ilma uuesti küsimata ka:",
       "approvalChangeAdd": "Loo fail",

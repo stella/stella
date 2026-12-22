@@ -1,4 +1,13 @@
-import type { ChatLocalRunApprovalAnswer } from "@stll/api-contract/chat-local-run-approval-answers";
+import { panic } from "better-result";
+
+import {
+  type ChatLocalRunApprovalAnswer,
+  localRunAnswersSent,
+  localRunApprovalAnswers,
+  localRunApprovalOffers,
+  localRunGrantScopes,
+} from "@stll/api-contract/chat-local-run-approval-answers";
+import type { ChatLocalRunApprovalAsk } from "@stll/api-contract/chat-local-run-request";
 import { requiresPerCallChatApproval } from "@stll/api-contract/chat-secret";
 import {
   SHAREPOINT_REFUSAL_CODE,
@@ -102,23 +111,29 @@ export const hasAutomaticApproval = ({
     isToolApprovedByGrant(conversationApprovedTools, name)) ||
     (canAlwaysAllow && isToolApprovedByGrant(alwaysApprovedTools, name)));
 
+/** What a run's approval says of itself that decides what may answer it. */
+type AskedApproval = Pick<
+  ChatLocalRunApprovalAsk,
+  "decisions" | "toolName" | "toolNamedBy"
+>;
+
 /**
  * What a card offers beside a denial. A run's approval offers what the run
- * takes and nothing more: a grant stella stores would outlive the run, so it
- * is offered only where stella itself asks (`answers` is `null`).
+ * takes, and to store an approval only where the run's harness names the tool
+ * itself (`localRunApprovalOffers`); `asked` is `null` where stella asks.
  */
 export const offeredApprovals = ({
-  answers,
+  asked,
   canAllowInConversation,
   canAlwaysAllow,
   offeredSite,
 }: {
-  answers: readonly ChatLocalRunApprovalAnswer[] | null;
+  asked: AskedApproval | null;
   canAllowInConversation: boolean;
   canAlwaysAllow: boolean;
   offeredSite: string | null;
 }) => {
-  if (answers === null) {
+  if (asked === null) {
     return {
       once: true,
       site: offeredSite,
@@ -126,26 +141,56 @@ export const offeredApprovals = ({
       always: canAlwaysAllow,
     } as const;
   }
-  const forRun = answers.includes("approve_for_session");
-  return {
-    once: answers.includes("approve"),
-    site: forRun ? offeredSite : null,
-    // For a browser step the website is what the run keeps.
-    conversation: forRun && offeredSite === null ? "run" : null,
-    always: false,
-  } as const;
+  const offers = localRunApprovalOffers(asked, [
+    ...(canAllowInConversation ? (["conversation"] as const) : []),
+    ...(canAlwaysAllow ? (["always"] as const) : []),
+  ]);
+  // For a browser step the website is what the run keeps.
+  return offers.conversation === "run" &&
+    offeredSite !== null &&
+    asked.toolNamedBy === "harness"
+    ? ({ ...offers, site: offeredSite, conversation: null } as const)
+    : ({ ...offers, site: null } as const);
 };
 
+/** The answers a run gets from what its card offers. */
+export const answersSentTo = ({
+  site,
+  ...offers
+}: ReturnType<
+  typeof offeredApprovals
+>): readonly ChatLocalRunApprovalAnswer[] =>
+  site === null
+    ? localRunAnswersSent(offers)
+    : localRunAnswersSent({ ...offers, conversation: "run" });
+
 /**
- * Whether a stored grant may answer the card: a run takes only the answers
- * it named, a website's grant by the one for the rest of the run.
+ * Whether a card may be answered without the member, by a website's grant, a
+ * tool's grant or the browser gate: a run takes only the answers it named,
+ * and only for a tool its harness names itself.
  */
 export const takesStoredAnswer = (
-  answers: readonly ChatLocalRunApprovalAnswer[] | null,
-  by: "site" | "tool",
-) =>
-  answers === null ||
-  answers.includes(by === "site" ? "approve_for_session" : "approve");
+  asked: AskedApproval | null,
+  by: "gate" | "site" | "tool",
+): boolean => {
+  if (asked === null) {
+    return true;
+  }
+  if (asked.toolNamedBy !== "harness") {
+    return false;
+  }
+  switch (by) {
+    case "gate":
+      return asked.decisions.includes("approve");
+    case "site":
+      return localRunApprovalAnswers(asked).includes("approve_for_session");
+    case "tool":
+      return localRunGrantScopes(asked).length > 0;
+    default:
+      by satisfies never;
+      return panic("Unknown stored answer");
+  }
+};
 
 /**
  * Stable discriminator for the server-executed `suggest_changes` variant's

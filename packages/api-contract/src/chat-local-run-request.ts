@@ -57,6 +57,16 @@ export type ChatLocalRunRequestExpiry =
 const requestIdSchema = v.pipe(v.string(), v.uuid());
 const shownTextSchema = v.pipe(v.string(), v.maxLength(4000));
 
+/**
+ * Who says which tool an approval is about: the harness, in fields of its own
+ * for the server and the tool, or the agent, in words of its own that stella
+ * read a tool's name from. Only the first is sure enough for an approval that
+ * is stored, or answered by a stored one.
+ */
+export const CHAT_LOCAL_RUN_TOOL_NAMED_BY = ["harness", "agent"] as const;
+export type ChatLocalRunToolNamedBy =
+  (typeof CHAT_LOCAL_RUN_TOOL_NAMED_BY)[number];
+
 /** What an approval asks, as the card shows it. */
 const approvalAskSchema = v.object({
   kind: v.literal("approval"),
@@ -66,6 +76,8 @@ const approvalAskSchema = v.object({
   reason: v.nullable(shownTextSchema),
   /** The call's tool as it was when the run asked, if its step was opened. */
   toolName: v.nullable(v.pipe(v.string(), v.maxLength(256))),
+  /** An ask that does not say has a name nothing stored may rest on. */
+  toolNamedBy: v.optional(v.picklist(CHAT_LOCAL_RUN_TOOL_NAMED_BY), "agent"),
   /** What chat keeps of the call's input, as it was when the run asked. */
   input: v.unknown(),
   /**
@@ -77,6 +89,8 @@ const approvalAskSchema = v.object({
   /** The answers the harness accepts. */
   decisions: v.array(v.picklist(DESKTOP_RUNNER_APPROVAL_DECISIONS)),
 });
+
+export type ChatLocalRunApprovalAsk = v.InferOutput<typeof approvalAskSchema>;
 
 const questionAskSchema = v.object({
   kind: v.literal("question"),

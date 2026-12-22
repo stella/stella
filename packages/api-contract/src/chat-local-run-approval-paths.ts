@@ -173,6 +173,22 @@ const knownScopeSchema = v.object({
       "The approval's grants fit their bound",
     ),
   ),
+  /**
+   * Set where the coding agent itself decides what it remembers from an
+   * approval for the conversation, so no grant can say it. `option` is the
+   * agent's own name for that answer, if it has one.
+   */
+  lasting: v.nullable(
+    v.object({
+      option: v.nullable(
+        v.pipe(
+          v.string(),
+          v.nonEmpty(),
+          v.maxLength(2 * CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.characters),
+        ),
+      ),
+    }),
+  ),
 });
 export type ChatLocalRunKnownApprovalScope = v.InferOutput<
   typeof knownScopeSchema
@@ -196,11 +212,13 @@ export const fitsLocalRunApproval = ({
   command,
   fields,
   grants,
+  lasting,
 }: ChatLocalRunKnownApprovalScope): boolean => {
   const names = [
     ...paths,
     ...grants.map(({ name }) => name),
     ...fieldTexts(fields),
+    lasting?.option ?? "",
   ];
   return (
     paths.length + grants.length + fields.flatMap(valueOf).length <=

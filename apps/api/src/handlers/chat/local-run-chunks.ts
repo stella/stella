@@ -35,6 +35,7 @@ import {
 import {
   CHAT_LOCAL_RUN_MAX_REQUESTS,
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
+  CHAT_LOCAL_RUN_TOOL_NAMED_BY,
   type ChatLocalRunRequest,
   chatLocalRunRequestSchema,
   closedLocalRunAsk,
@@ -723,6 +724,10 @@ const APPROVAL_DECISIONS: ReadonlySet<unknown> = new Set(
   DESKTOP_RUNNER_APPROVAL_DECISIONS,
 );
 
+const TOOL_NAMED_BY: ReadonlySet<unknown> = new Set(
+  CHAT_LOCAL_RUN_TOOL_NAMED_BY,
+);
+
 const approvalInterrupt = (
   { id, toolCallId }: { id: string; toolCallId: string },
   metadata: Readonly<Record<string, unknown>>,
@@ -747,6 +752,9 @@ const approvalInterrupt = (
       kind: "approval",
       reason,
       ...(name === null ? {} : { toolName: name }),
+      ...(TOOL_NAMED_BY.has(metadata["toolNamedBy"])
+        ? { toolNamedBy: metadata["toolNamedBy"] }
+        : {}),
       input,
       scope: metadata["scope"],
       ...(APPROVAL_KINDS.has(approvalKind) ? { approvalKind } : {}),
@@ -1039,6 +1047,7 @@ const createRunRequests = (rewrite: RewriteContext) => {
             message: interrupt.message ?? "",
             reason: metadata["reason"] ?? null,
             toolName: metadata["toolName"] ?? null,
+            toolNamedBy: metadata["toolNamedBy"],
             input: metadata["input"],
             scope: metadata["scope"],
             approvalKind: metadata["approvalKind"] ?? null,

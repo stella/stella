@@ -508,6 +508,7 @@
       "sendKeepFiles": "Siųsti, palikti failus"
     },
     "localRun": {
+      "approvalAgentRemembers": "Ką įsiminti iš šio atsakymo, sprendžia jūsų kompiuteryje veikiantis agentas.",
       "approvalAlsoAllows": "Leisdami taip pat leidžiate:",
       "approvalAlsoAllowsInConversation": "Leisdami šiame pokalbyje taip pat be papildomo klausimo leidžiate:",
       "approvalChangeAdd": "Sukurti failą",

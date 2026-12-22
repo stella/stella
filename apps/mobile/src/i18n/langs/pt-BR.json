@@ -175,6 +175,7 @@
     "loadMoreFailed": "Carregar mais",
     "loadOlderFailed": "Carregar mensagens anteriores",
     "localRun": {
+      "approvalAgentRemembers": "O agente no seu computador decide o que lembrar desta resposta.",
       "approvalAlsoAllows": "Permitir isto também permite:",
       "approvalAlsoAllowsInConversation": "Permitir nesta conversa também permite, sem perguntar de novo:",
       "approvalChangeAdd": "Criar arquivo",

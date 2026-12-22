@@ -286,6 +286,8 @@ export type AskedAction = {
   /** What the call was given that its step does not show. */
   fields: readonly ApprovalField[];
   grants: readonly ApprovalGrant[];
+  /** Set where the agent decides what an approval for the session covers. */
+  lasting: ChatLocalRunKnownApprovalScope["lasting"];
 };
 
 const askedCommand = ({ name, input }: HarnessToolCall): string | null => {
@@ -409,7 +411,7 @@ const shownFields = (
 
 /** All an approval of `asked` lets happen, as the person asked reads it. */
 export const approvalScope = (
-  { toolCall, paths, fields, grants }: AskedAction,
+  { toolCall, paths, fields, grants, lasting }: AskedAction,
   workspaceDir: string,
 ): ChatLocalRunKnownApprovalScope => {
   const named = approvalPathNames(paths, workspaceDir);
@@ -422,6 +424,8 @@ export const approvalScope = (
         }))
       : [{ type: grant.type, by: grant.by, name: spelledOutName(grant.name) }],
   );
+  // A name of nothing is none.
+  const option = spelledOutName(lasting?.option ?? "") || null;
   return {
     type: "known",
     paths: named,
@@ -430,9 +434,14 @@ export const approvalScope = (
       fields,
       workspaceDir,
       CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.characters -
-        charactersIn([...named, ...given.map(({ name }) => name)]),
+        charactersIn([
+          ...named,
+          ...given.map(({ name }) => name),
+          option ?? "",
+        ]),
     ),
     grants: given,
+    lasting: lasting === null ? null : { option },
   };
 };
 

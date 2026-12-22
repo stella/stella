@@ -175,6 +175,7 @@
     "loadMoreFailed": "Načíst další",
     "loadOlderFailed": "Načíst starší zprávy",
     "localRun": {
+      "approvalAgentRemembers": "Co si z této odpovědi zapamatuje, určuje agent ve vašem počítači.",
       "approvalAlsoAllows": "Povolením zároveň povolíte:",
       "approvalAlsoAllowsInConversation": "Povolením v této konverzaci zároveň bez dalšího dotazu povolíte:",
       "approvalChangeAdd": "Vytvořit soubor",

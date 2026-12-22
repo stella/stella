@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { approvalScope } from "../approval-paths";
 import type { HarnessEvent } from "../events";
 import {
   antigravityCommandOutlivesPrompt,
@@ -499,14 +500,14 @@ describe("AcpTurnSession permission requests", () => {
     session.prompted(prompt.promise);
     const ask = (
       id: number,
-      options: readonly { optionId: string; kind: string }[],
+      options: readonly { optionId: string; kind: string; name?: string }[],
+      toolCall?: Record<string, unknown>,
     ) => {
       session.handlers.request(id, "session/request_permission", {
         sessionId: SESSION,
         toolCall: {
           toolCallId: `call-${String(id)}`,
-          title: "rm -rf build",
-          kind: "execute",
+          ...(toolCall ?? { title: "rm -rf build", kind: "execute" }),
         },
         options,
       });
@@ -598,6 +599,50 @@ describe("AcpTurnSession permission requests", () => {
       await end();
     },
   );
+
+  const readInside = {
+    title: "Read a.md",
+    kind: "read",
+    locations: [{ path: "/tmp/chat/a.md" }],
+  };
+
+  test("a step stella allows itself is allowed once", async () => {
+    const { ask, end, wire } = askingSession();
+    ask(8, [{ optionId: "always", kind: "allow_always" }, ...ONCE], readInside);
+    expect(wire).toContainEqual({
+      kind: "respond",
+      body: {
+        id: 8,
+        result: { outcome: { outcome: "selected", optionId: "yes" } },
+      },
+    });
+    await end();
+  });
+
+  test("a step that can only be allowed for good is the member's to allow", async () => {
+    const { ask, asked, end, wire } = askingSession();
+    ask(
+      9,
+      [
+        { optionId: "always", kind: "allow_always", name: "Always\u202E here" },
+        { optionId: "no", kind: "reject_once" },
+      ],
+      readInside,
+    );
+    const request = await asked();
+    expect(request.options.map(({ decision }) => decision)).toEqual([
+      "approve_for_session",
+      "deny",
+    ]);
+    expect(request.toolNamedBy).toBe("agent");
+    expect(approvalScope(request, "/tmp/chat").lasting).toEqual({
+      option: String.raw`Always\u{202e} here`,
+    });
+    expect(wire).not.toContainEqual(
+      expect.objectContaining({ kind: "respond" }),
+    );
+    await end();
+  });
 
   test("a prompt that refuses only with 'reject always' still offers Deny", async () => {
     const { ask, asked, end } = askingSession();

@@ -1749,7 +1749,13 @@ export class ClaudeCodeTurnSession {
             cwd: this.workspaceDir,
             workspaceDir: this.workspaceDir,
           });
-    const once = { toolCall: asked, paths: touched, fields, grants: [] };
+    const once = {
+      toolCall: asked,
+      paths: touched,
+      fields,
+      grants: [],
+      lasting: null,
+    };
     const lasting = { ...once, grants: grantsOf(offered, this.workspaceDir) };
     // Rules too many to show leave the approval of this one call.
     const suggestions = canShowAll(lasting, this.workspaceDir) ? offered : [];
@@ -1783,9 +1789,11 @@ export class ClaudeCodeTurnSession {
         requestId,
         kind: approvalKindForTool(parsed.tool_name),
         toolCall: asked,
+        toolNamedBy: "harness",
         paths,
         fields,
         grants,
+        lasting: null,
         reason: reason === null ? null : plainReason(reason),
         options:
           suggestions.length > 0 ? CLAUDE_APPROVAL_OPTIONS : ONE_OFF_OPTIONS,

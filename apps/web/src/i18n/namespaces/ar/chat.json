@@ -508,6 +508,7 @@
       "sendKeepFiles": "إرسال مع إبقاء الملفات"
     },
     "localRun": {
+      "approvalAgentRemembers": "يقرر الوكيل على حاسوبك ما يتذكره من هذه الإجابة.",
       "approvalAlsoAllows": "السماح بهذا يسمح أيضًا بما يلي:",
       "approvalAlsoAllowsInConversation": "السماح به في هذه المحادثة يسمح أيضًا، دون سؤال آخر، بما يلي:",
       "approvalChangeAdd": "إنشاء ملف",
