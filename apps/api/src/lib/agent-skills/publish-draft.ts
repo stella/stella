@@ -20,6 +20,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import type { prepareSkillCitations } from "@/api/lib/agent-skills/citations";
+import type { DraftFile } from "@/api/lib/agent-skills/draft-files";
 import {
   draftChangesText,
   type SkillDraftRow,
@@ -35,7 +36,7 @@ import {
   AUDIT_RESOURCE_TYPE,
   type AuditRecorder,
 } from "@/api/lib/audit-log";
-import type { SafeId } from "@/api/lib/branded-types";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -64,6 +65,30 @@ export const skillNameTaken = (command: string | null) =>
         ? "A skill with the same name already exists"
         : `A skill with the same name or the command "/${command}" already exists`,
   });
+
+/**
+ * Published files whose path a draft file took without naming them, as their
+ * removals: the editors see only the draft's file there.
+ */
+const replacedFiles = ({
+  draftFiles,
+  files,
+  publishedFiles,
+}: WorkingSkillFolder): DraftFile[] => {
+  const named = new Set(draftFiles.map(({ resourceId }) => resourceId));
+  return publishedFiles.flatMap(({ id, path }) =>
+    named.has(id) || files.get(path)?.id === id
+      ? []
+      : [
+          {
+            id: createSafeId<"agentSkillResource">(),
+            path: null,
+            resourceId: id,
+            text: { type: "published" },
+          },
+        ],
+  );
+};
 
 type PublishSkillOptions = {
   recordAuditEvent: AuditRecorder;
@@ -141,7 +166,7 @@ export const publishSkillFolder = async (
   await writePublishedFolder(tx, folder, {
     audit,
     editorId,
-    files: draftFiles,
+    files: [...draftFiles, ...replacedFiles(folder)],
     prepared,
     recordAuditEvent,
     text: {
@@ -159,7 +184,8 @@ export const publishSkillFolder = async (
 
 /**
  * Drop every unpublished change. The row stays, so its version moves on and
- * an editor still open on the old draft is told instead of restoring it.
+ * an editor still open on the old draft is told instead of restoring it. The
+ * hash goes, so a chat that read the draft loads the skill again.
  */
 export const emptySkillDraft = async (
   tx: Transaction,
@@ -180,6 +206,7 @@ export const emptySkillDraft = async (
     .set({
       baseBodySha256: null,
       body: null,
+      contentHash: null,
       fields: {},
       textUpdatedBy: null,
     })
@@ -233,7 +260,7 @@ const fileChangeOf = ({
   content: boolean;
   path: string | null;
   publishedPath: string | null;
-}): SkillDraftFileChange => {
+}): SkillDraftFileChange | null => {
   if (path === null) {
     return "deleted";
   }
@@ -243,7 +270,8 @@ const fileChangeOf = ({
   if (path !== publishedPath) {
     return "renamed";
   }
-  return content ? "changed" : panic("A draft file changes something");
+  // Without a text of its own the file moved, and was published there since.
+  return content ? "changed" : null;
 };
 
 /** The changes a person can name; the slug only follows the name. */
@@ -289,17 +317,23 @@ export const readSkillDraftSummary = async (
     .orderBy(asc(agentSkillDraftFiles.path), asc(agentSkillDraftFiles.id))
     // Per file at most one row for its published file and one of its own.
     .limit(LIMITS.agentSkillResourcesPerSkill * 2);
-  const files = rows.map(
-    ({ billing, content, path, publishedPath }): SkillDraftFileSummary => {
+  const files = rows.flatMap(
+    ({ billing, content, path, publishedPath }): SkillDraftFileSummary[] => {
       const change = fileChangeOf({ content, path, publishedPath });
-      return {
-        change,
-        path:
-          path ?? publishedPath ?? panic("A deleted draft file was published"),
-        publishedPath: change === "renamed" ? publishedPath : null,
-        textChanged: content,
-        usedByBilling: billing,
-      };
+      return change === null
+        ? []
+        : [
+            {
+              change,
+              path:
+                path ??
+                publishedPath ??
+                panic("A deleted draft file was published"),
+              publishedPath: change === "renamed" ? publishedPath : null,
+              textChanged: content,
+              usedByBilling: billing,
+            },
+          ];
     },
   );
   const instructionsChanged = draft.body !== null;

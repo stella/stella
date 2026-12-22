@@ -100,7 +100,12 @@ const useBillingDraftsQueries = ({
 }) => {
   const config = useResourceQuery({
     resourceReads: {
-      resources: [RESOURCE_TYPE.ORGANIZATION],
+      // Publishing a skill makes its chosen files count.
+      resources: [
+        RESOURCE_TYPE.ORGANIZATION,
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      ],
       scope: {
         type: "organization",
         organizationId: activeOrganizationId,
@@ -285,9 +290,28 @@ export const BillingDraftsCard = () => {
     return card(<BillingDraftsControlsPending />);
   }
   const updating = mutation.isPending || config.isFetching;
-  const attachedIds = config.data.files
-    .filter((file) => file.clientId === (client?.id ?? null))
-    .map((file) => file.fileId);
+  const isInScope = (file: { clientId: string | null }) =>
+    file.clientId === (client?.id ?? null);
+  const waitingFiles = config.data.unpublishedFiles.filter(isInScope);
+  const attachedIds = [
+    ...config.data.files.filter(isInScope),
+    ...waitingFiles,
+  ].map((file) => file.fileId);
+  const toggleFile = (id: KnowledgeFile["id"], attach: boolean) => {
+    let resourceIds = attachedIds.filter((attached) => attached !== id);
+    if (attach) {
+      resourceIds = client ? [...attachedIds, id] : [id];
+    }
+    mutation.mutate({
+      ...(client ? { clientId: client.id } : {}),
+      resourceIds,
+    });
+  };
+  const editFile = (file: KnowledgeFile) => {
+    if (!editor.data && editing?.id !== file.id) {
+      setEditing(file);
+    }
+  };
 
   const nextCursor = files.data?.nextCursor;
   const disabledReason = canEdit
@@ -359,6 +383,35 @@ export const BillingDraftsCard = () => {
       <Link to="/knowledge/tools" className="text-sm underline">
         {t("navigation.knowledge")}
       </Link>
+      {waitingFiles.length > 0 && (
+        <List>
+          {waitingFiles.map((waiting) => {
+            const file = {
+              id: waiting.fileId,
+              path: waiting.fileName,
+              skillId: waiting.skillId,
+              skillName: waiting.skillName,
+            };
+            return (
+              <BillingKnowledgeFileRow
+                key={file.id}
+                attached
+                canEdit={canEdit}
+                file={file}
+                mutationPending={updating}
+                editingPath={editor.data && editing?.path}
+                onEdit={() => editFile(file)}
+                onToggle={(attach) => toggleFile(file.id, attach)}
+              />
+            );
+          })}
+        </List>
+      )}
+      {[...new Set(waitingFiles.map(({ skillId }) => skillId))].map(
+        (skillId) => (
+          <BillingSkillPublishOffer key={skillId} skillId={skillId} />
+        ),
+      )}
       <SearchField
         ref={searchFieldRef}
         value={search}
@@ -382,22 +435,8 @@ export const BillingDraftsCard = () => {
             file={file}
             mutationPending={updating}
             editingPath={editor.data && editing?.path}
-            onEdit={() => {
-              if (editor.data || editing?.id === file.id) {
-                return;
-              }
-              setEditing(file);
-            }}
-            onToggle={(attach) => {
-              let resourceIds = attachedIds.filter((id) => id !== file.id);
-              if (attach) {
-                resourceIds = client ? [...attachedIds, file.id] : [file.id];
-              }
-              mutation.mutate({
-                ...(client ? { clientId: client.id } : {}),
-                resourceIds,
-              });
-            }}
+            onEdit={() => editFile(file)}
+            onToggle={(attach) => toggleFile(file.id, attach)}
           />
         ))}
         {!files.isPending &&

@@ -14,7 +14,7 @@ CREATE TABLE "agent_skill_drafts" (
   "fields" jsonb DEFAULT '{}' NOT NULL,
   "body" text,
   "base_body_sha256" varchar(64),
-  "content_hash" varchar(64) NOT NULL,
+  "content_hash" varchar(64),
   "text_updated_by" text,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -47,7 +47,7 @@ CREATE TABLE "agent_skill_draft_files" (
   ),
   CONSTRAINT "agent_skill_draft_files_organization_id_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE,
   CONSTRAINT "agent_skill_draft_files_draft_fk" FOREIGN KEY ("skill_id") REFERENCES "agent_skill_drafts"("skill_id") ON DELETE CASCADE,
-  CONSTRAINT "agent_skill_draft_files_resource_fk" FOREIGN KEY ("resource_id") REFERENCES "agent_skill_resources"("id") ON DELETE CASCADE,
+  CONSTRAINT "agent_skill_draft_files_resource_fk" FOREIGN KEY ("resource_id") REFERENCES "agent_skill_resources"("id"),
   CONSTRAINT "agent_skill_draft_files_updated_by_user_id_fkey" FOREIGN KEY ("updated_by") REFERENCES "user"("id") ON DELETE SET NULL
 );--> statement-breakpoint
 CREATE UNIQUE INDEX "agent_skill_draft_files_skill_path_uidx" ON "agent_skill_draft_files" ("skill_id", "path");--> statement-breakpoint
@@ -865,6 +865,69 @@ CREATE TRIGGER "agent_skill_draft_files_original_staleness"
   FOR EACH ROW
   WHEN (OLD.original_s3_key IS NOT NULL)
   EXECUTE FUNCTION "drop_stale_agent_skill_original"();--> statement-breakpoint
+
+-- Deleting a published file never removes what the draft holds in its place:
+-- the draft's file becomes one it adds, with the published text when it only
+-- moved the file. A removal of the deleted file has nothing left to do.
+-- stella-migration-safety: reviewed security-definer - trigger-only function with a fixed search path and PUBLIC execute revoked below; it only touches the draft row that names the deleted file
+CREATE FUNCTION "detach_agent_skill_draft_file"() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  DELETE FROM public.agent_skill_draft_files
+  WHERE resource_id = OLD.id AND path IS NULL;
+  UPDATE public.agent_skill_draft_files SET
+    resource_id = NULL,
+    content = OLD.content,
+    size_bytes = OLD.size_bytes,
+    original_s3_key = OLD.original_s3_key,
+    original_sha256 = OLD.original_sha256,
+    original_size_bytes = OLD.original_size_bytes,
+    original_media_type = OLD.original_media_type
+  WHERE resource_id = OLD.id AND content IS NULL;
+  UPDATE public.agent_skill_draft_files SET resource_id = NULL
+  WHERE resource_id = OLD.id;
+  RETURN OLD;
+END;
+$$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION "detach_agent_skill_draft_file"() FROM PUBLIC;--> statement-breakpoint
+CREATE TRIGGER "agent_skill_resources_detach_draft_file"
+  BEFORE DELETE ON "agent_skill_resources"
+  FOR EACH ROW EXECUTE FUNCTION "detach_agent_skill_draft_file"();--> statement-breakpoint
+
+-- A published original a draft file still names is not queued; the draft's
+-- own trigger queues it when the draft lets go of it.
+-- stella-migration-safety: reviewed security-definer - replaces the body of the existing trigger-only function; its fixed search path and revoked PUBLIC execute stay
+CREATE OR REPLACE FUNCTION "queue_agent_skill_original_cleanup"() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    INSERT INTO public.agent_skill_original_cleanup_requests (organization_id, s3_keys)
+    SELECT removed.organization_id,
+      pg_catalog.array_agg(removed.original_s3_key ORDER BY removed.original_s3_key)
+    FROM removed_rows removed
+    WHERE removed.original_s3_key IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM public.agent_skill_draft_files kept
+        WHERE kept.original_s3_key = removed.original_s3_key
+      )
+    GROUP BY removed.organization_id;
+  ELSE
+    INSERT INTO public.agent_skill_original_cleanup_requests (organization_id, s3_keys)
+    SELECT removed.organization_id,
+      pg_catalog.array_agg(removed.original_s3_key ORDER BY removed.original_s3_key)
+    FROM removed_rows removed
+    JOIN written_rows written ON written.id = removed.id
+    WHERE removed.original_s3_key IS NOT NULL
+      AND removed.original_s3_key IS DISTINCT FROM written.original_s3_key
+      AND NOT EXISTS (
+        SELECT 1 FROM public.agent_skill_draft_files kept
+        WHERE kept.original_s3_key = removed.original_s3_key
+      )
+    GROUP BY removed.organization_id;
+  END IF;
+  RETURN NULL;
+END;
+$$;--> statement-breakpoint
 
 -- stella-migration-safety: reviewed alter-policy - narrows the agent-skill branch: a key a draft file names cannot be reserved for cleanup either; every other branch is unchanged
 ALTER POLICY "buffer_object_cleanup_insert"

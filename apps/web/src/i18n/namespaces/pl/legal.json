@@ -995,6 +995,7 @@
       "pdfPreviewSoon": "Podgląd PDF będzie dostępny po wprowadzeniu obsługi binarnych zasobów umiejętności.",
       "publishing": {
         "billingFile": "Wytyczne rozliczeniowe korzystają z pliku {name}.",
+        "billingNeedsPublish": "Szkice rozliczeń nie korzystają z tej umiejętności, dopóki nie zostanie opublikowana.",
         "billingSaveNote": "Zapisanie tworzy nieopublikowaną zmianę. Możesz ją potem opublikować tutaj lub w umiejętności.",
         "changesBy": "Autorzy zmian: {names}",
         "chatUsesDraft": "Działa z nieopublikowanymi zmianami",

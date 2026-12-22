@@ -995,6 +995,7 @@
       "pdfPreviewSoon": "A pré-visualização de PDF ficará disponível assim que houver suporte a recursos binários de habilidades.",
       "publishing": {
         "billingFile": "As diretrizes de faturamento usam {name}.",
+        "billingNeedsPublish": "Os rascunhos de faturamento só usam esta habilidade depois de publicada.",
         "billingSaveNote": "Salvar cria uma alteração não publicada. Depois, você pode publicá-la aqui ou na habilidade.",
         "changesBy": "Alterações de: {names}",
         "chatUsesDraft": "Usa alterações não publicadas",

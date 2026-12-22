@@ -995,6 +995,7 @@
       "pdfPreviewSoon": "PDF eelvaade muutub saadavaks, kui binaarseid oskuseressursse hakatakse toetama.",
       "publishing": {
         "billingFile": "Arveldusjuhised kasutavad faili {name}.",
+        "billingNeedsPublish": "Arvelduse mustandid kasutavad seda oskust alles pärast avaldamist.",
         "billingSaveNote": "Salvestamine loob avaldamata muudatuse. Seejärel saate selle avaldada siin või oskuses.",
         "changesBy": "Muudatuste autorid: {names}",
         "chatUsesDraft": "Kasutab avaldamata muudatusi",

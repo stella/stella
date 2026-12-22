@@ -995,6 +995,7 @@
       "pdfPreviewSoon": "L’anteprima PDF sarà disponibile quando le risorse binarie delle skill saranno supportate.",
       "publishing": {
         "billingFile": "Le linee guida di fatturazione usano {name}.",
+        "billingNeedsPublish": "Le bozze di fatturazione non usano questa skill finché non viene pubblicata.",
         "billingSaveNote": "Il salvataggio crea una modifica non pubblicata. Puoi poi pubblicarla qui o nella skill.",
         "changesBy": "Modifiche di: {names}",
         "chatUsesDraft": "Usa le modifiche non pubblicate",

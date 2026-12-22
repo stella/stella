@@ -36,6 +36,7 @@ import {
   readSkillFolder,
   readSkillFolderFiles,
   readSkillFolderPaths,
+  skillNotPublished,
 } from "@/api/lib/agent-skills/skill-folder";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
@@ -315,12 +316,11 @@ const resolveInstalledActiveSkill = async ({
   if (Result.isError(read)) {
     return Result.err(read.error);
   }
-  if (read.value === null) {
-    return Result.err(
-      new HandlerError({ status: 404, message: "Skill not found" }),
-    );
+  if (Result.isError(read.value)) {
+    return Result.err(read.value.error);
   }
-  const { draft, published } = read.value;
+  const folder = read.value.value;
+  const { draft, published } = folder;
   const canEdit = canEditActiveSkill({
     boundClientId: published.boundClientId,
     boundWorkspaceId: published.boundWorkspaceId,
@@ -333,7 +333,10 @@ const resolveInstalledActiveSkill = async ({
   // A thread keeps the skill it was opened with. One whose member may no
   // longer edit the skill goes on with what everybody gets.
   const state = canEdit ? activeSkill.state : "published";
-  const skill = state === activeSkill.state ? read.value.skill : published;
+  const skill = state === activeSkill.state ? folder.skill : published;
+  if (state === "published" && published.publication === "unpublished") {
+    return Result.err(skillNotPublished());
+  }
 
   if (skill.scope === "private" && skill.userId !== userId) {
     return Result.err(
@@ -698,7 +701,6 @@ const ANY_READABLE_BINDING = Symbol("any readable binding");
 const findInstalledSkills = async ({
   activeSkill,
   bindingScope,
-  includeDisabled = false,
   organizationId,
   safeDb,
   skillNames,
@@ -706,19 +708,25 @@ const findInstalledSkills = async ({
 }: ChatSkillCaller & {
   activeSkill?: ActiveSkillRead | undefined;
   bindingScope: SkillBindingScope | typeof ANY_READABLE_BINDING;
-  includeDisabled?: boolean | undefined;
   skillNames: readonly string[];
 }) => {
   if (skillNames.length === 0) {
     return Result.ok(new Map<string, InstalledSkillRow>());
   }
-  const activeSkillEnabledCondition =
+  // A switched-off skill serves only the chat opened from it, and one nobody
+  // has published yet only the chat that reads its draft.
+  const enabledOrActive =
     activeSkill === undefined
       ? eq(agentSkills.enabled, true)
-      : or(eq(agentSkills.enabled, true), eq(agentSkills.id, activeSkill.id));
-  const enabledOrActive = includeDisabled
-    ? undefined
-    : activeSkillEnabledCondition;
+      : or(
+          eq(agentSkills.enabled, true),
+          and(
+            eq(agentSkills.id, activeSkill.id),
+            activeSkill.state === "draft"
+              ? undefined
+              : eq(agentSkills.publication, "published"),
+          ),
+        );
 
   const rows = await safeDb((tx) =>
     tx
@@ -787,8 +795,8 @@ const findInstalledSkills = async ({
     return Result.err(folder.error);
   }
   // The slug stays the published one: it names the tool in this chat.
-  if (folder.value !== null) {
-    bySlug.set(drafted.slug, folder.value.skill);
+  if (Result.isOk(folder.value)) {
+    bySlug.set(drafted.slug, folder.value.value.skill);
   }
   return Result.ok(bySlug);
 };

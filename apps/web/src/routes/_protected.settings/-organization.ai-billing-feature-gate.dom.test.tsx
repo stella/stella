@@ -138,6 +138,7 @@ const mount = async (
             mode: "disabled",
             updatedAt: "2026-10-01T12:00:00.000Z",
             files: [],
+            unpublishedFiles: [],
             timeBillingFormat: "categories",
           } satisfies BillingConfiguration);
         case `${BILLING_PATH}/knowledge-files`:
@@ -411,6 +412,7 @@ test("billing settings wait for the refreshed configuration revision before acce
       mode: "enabled",
       updatedAt,
       files: [],
+      unpublishedFiles: [],
       timeBillingFormat: "categories",
     } satisfies BillingConfiguration),
   );

@@ -196,7 +196,8 @@ const listSkills = createSafeRootHandler(
             command: agentSkills.command,
             body: sql<string | null>`
               case
-                when ${agentSkills.command} is not null then ${agentSkills.body}
+                when ${agentSkills.command} is not null
+                  and ${agentSkills.publication} = 'published' then ${agentSkills.body}
                 else null
               end
             `.as("body"),

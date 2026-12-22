@@ -995,6 +995,7 @@
       "pdfPreviewSoon": "Náhľad PDF bude dostupný, keď budú podporované binárne zdroje zručností.",
       "publishing": {
         "billingFile": "Súbor {name} používajú fakturačné pokyny.",
+        "billingNeedsPublish": "Návrhy vyúčtovania túto zručnosť nepoužijú, kým ju nezverejníte.",
         "billingSaveNote": "Uložením vznikne nezverejnená zmena. Zverejniť ju potom môžete tu alebo v zručnosti.",
         "changesBy": "Úpravy vykonali: {names}",
         "chatUsesDraft": "Beží s nezverejnenými zmenami",

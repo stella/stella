@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import fc from "fast-check";
 
 import {
@@ -31,7 +31,10 @@ import deleteSkillResource from "@/api/handlers/skills/resources/delete";
 import renameSkillResource from "@/api/handlers/skills/resources/rename";
 import updateSkillResource from "@/api/handlers/skills/resources/update";
 import updateSkill from "@/api/handlers/skills/update";
-import { resolveActiveSkillContext } from "@/api/lib/agent-skills/skills";
+import {
+  loadReadableChatSkillBindings,
+  resolveActiveSkillContext,
+} from "@/api/lib/agent-skills/skills";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -99,7 +102,12 @@ type SkillView = {
   body: string;
   draft: null | {
     conflict: boolean;
-    files: { change: string; path: string; publishedPath: string | null }[];
+    files: {
+      change: string;
+      path: string;
+      publishedPath: string | null;
+      textChanged: boolean;
+    }[];
     instructionsChanged: boolean;
   };
   name: string;
@@ -226,6 +234,33 @@ describe("a published skill's draft", () => {
     ).toMatchObject({ code: 409, refusal: API_VERSION_CONFLICT_ERROR_CODE });
   });
 
+  test("a chat stops trusting the draft's text once it is discarded", async () => {
+    const skillId = await seed();
+    const hashes = async () =>
+      (
+        await loadReadableChatSkillBindings({
+          organizationId: ids.orgA,
+          safeDb: asTestRaw<SafeDb>(
+            createSafeDb(testDb, [], ids.orgA, ids.userA1),
+          ),
+          skillIds: [skillId],
+          userId: ids.userA1,
+        })
+      )
+        .unwrap()
+        .get(skillId)?.contentHashes;
+    const published = await hashes();
+    expectOk(await saveBody(skillId, "Draft text."));
+    expect(await hashes()).toHaveLength(2);
+    expectOk(
+      await call(discardSkillDraft.handler, {
+        body: { expectedUpdatedAt: await base(skillId) },
+        params: { skillId },
+      }),
+    );
+    expect(await hashes()).toEqual(published);
+  });
+
   test("a file no package carries is refused, whichever way it is placed", async () => {
     const skillId = await seed();
     expectOk(await addFile(skillId, "notes.md", "Notes."));
@@ -252,6 +287,37 @@ describe("a published skill's draft", () => {
     expect(textsOf(await view(skillId, "draft"))).toEqual({
       "notes.md": "Notes.",
     });
+  });
+
+  test("a setting never replaces a changed one its caller has not seen", async () => {
+    const skillId = await seed();
+    const publishedVersion = (
+      await view(skillId, "published")
+    ).updatedAt.toISOString();
+    // A SKILL.md saved to the draft carries its own invocation.
+    await testDb.insert(agentSkillDrafts).values({
+      contentHash: "1".repeat(64),
+      fields: { invocation: "manual" },
+      organizationId: ids.orgA,
+      skillId,
+    });
+    const setInvocation = async (expectedUpdatedAt: string) =>
+      handlerFailure(
+        await call(updateSkill.handler, {
+          body: { expectedUpdatedAt, invocation: "auto" },
+          params: { skillId },
+        }),
+      );
+    const invocationOf = async () =>
+      asTestRaw<{ invocation: string }>(await view(skillId, "draft"))
+        .invocation;
+    expect(await setInvocation(publishedVersion)).toMatchObject({
+      code: 409,
+      refusal: API_VERSION_CONFLICT_ERROR_CODE,
+    });
+    expect(await invocationOf()).toBe("manual");
+    expect(await setInvocation(await base(skillId))).toBeNull();
+    expect(await invocationOf()).toBe("auto");
   });
 
   test("nothing to publish is refused", async () => {
@@ -438,6 +504,179 @@ test("any run of edits, publications and discards keeps both folders exact", asy
     }),
     { numRuns: 8 },
   );
+});
+
+const editStep = fc.record({
+  kind: fc.constantFrom("write" as const, "delete" as const, "move" as const),
+  path: pathOf,
+  text: textOf,
+  to: pathOf,
+});
+/** A write to the published rows by something that knows of no draft. */
+const publishedWrite = fc.record({
+  kind: fc.constantFrom(
+    "published-insert" as const,
+    "published-delete" as const,
+    "published-rename" as const,
+    "published-text" as const,
+  ),
+  path: pathOf,
+  text: textOf,
+  to: pathOf,
+});
+
+test("no write to the published files removes what the draft holds", async () => {
+  await assertProperty(
+    "agent-skills/skill-draft/published-writes-keep-the-draft",
+    fc.asyncProperty(
+      fc.array(textOf, { minLength: 1, maxLength: PATHS.length }),
+      fc.array(fc.oneof(editStep, publishedWrite), { maxLength: 10 }),
+      async (texts, steps) => {
+        const skillId = await seed();
+        const insertPublished = async (path: string, content: string) => {
+          await testDb.insert(agentSkillResources).values({
+            content,
+            id: toSafeId<"agentSkillResource">(Bun.randomUUIDv7()),
+            organizationId: ids.orgA,
+            path,
+            sizeBytes: content.length,
+            skillId,
+          });
+        };
+        for (const [index, text] of texts.entries()) {
+          await insertPublished(PATHS[index] ?? panic("No such path"), text);
+        }
+        for (const { kind, path, text, to } of steps) {
+          const published = textsOf(await view(skillId, "published"));
+          const before = await view(skillId, "draft");
+          const draft = textsOf(before);
+          const expectedUpdatedAt = before.updatedAt.toISOString();
+          const row = and(
+            eq(agentSkillResources.skillId, skillId),
+            eq(agentSkillResources.path, path),
+          );
+          switch (kind) {
+            case "write":
+              expectOk(
+                path in draft
+                  ? await call(updateSkillResource.handler, {
+                      body: { content: text, expectedUpdatedAt, path },
+                      params: { skillId },
+                    })
+                  : await addFile(skillId, path, text),
+              );
+              continue;
+            case "delete":
+              if (path in draft) {
+                expectOk(
+                  await call(deleteSkillResource.handler, {
+                    body: { expectedUpdatedAt, path },
+                    params: { skillId },
+                  }),
+                );
+              }
+              continue;
+            case "move":
+              if (path in draft && !(to in draft)) {
+                expectOk(
+                  await call(renameSkillResource.handler, {
+                    body: { expectedUpdatedAt, newPath: to, oldPath: path },
+                    params: { skillId },
+                  }),
+                );
+              }
+              continue;
+            case "published-insert":
+              if (!(path in published)) {
+                await insertPublished(path, text);
+              }
+              break;
+            case "published-delete":
+              await testDb.delete(agentSkillResources).where(row);
+              break;
+            case "published-rename":
+              if (!(to in published)) {
+                await testDb
+                  .update(agentSkillResources)
+                  .set({ path: to })
+                  .where(row);
+              }
+              break;
+            case "published-text":
+              await testDb
+                .update(agentSkillResources)
+                .set({ content: text, sizeBytes: text.length })
+                .where(row);
+              break;
+            default:
+              kind satisfies never;
+          }
+          const after = textsOf(await view(skillId, "draft"));
+          for (const file of before.draft?.files ?? []) {
+            if (file.change === "deleted") {
+              continue;
+            }
+            // A file the draft only moved keeps following the published text.
+            const follows =
+              kind === "published-text" &&
+              !file.textChanged &&
+              file.publishedPath === path;
+            expect(after[file.path]).toBe(follows ? text : draft[file.path]);
+          }
+        }
+        const pending = await view(skillId, "draft");
+        if ((pending.draft?.files ?? []).length > 0) {
+          expectOk(await publish(skillId, "keep_draft"));
+          expect(textsOf(await view(skillId, "published"))).toEqual(
+            textsOf(pending),
+          );
+        }
+      },
+    ),
+    { numRuns: 12 },
+  );
+});
+
+test("an original the draft still names outlives its published file", async () => {
+  const skillId = await seed();
+  const originalS3Key = `skills/${skillId}/moved`;
+  await testDb.insert(agentSkillResources).values({
+    content: "Text.",
+    id: toSafeId<"agentSkillResource">(Bun.randomUUIDv7()),
+    organizationId: ids.orgA,
+    originalMediaType: "application/pdf",
+    originalS3Key,
+    originalSha256: "c".repeat(64),
+    originalSizeBytes: 10,
+    path: "references/file.pdf",
+    sizeBytes: 5,
+    skillId,
+  });
+  expectOk(
+    await call(renameSkillResource.handler, {
+      body: {
+        expectedUpdatedAt: await base(skillId),
+        newPath: "references/moved.pdf",
+        oldPath: "references/file.pdf",
+      },
+      params: { skillId },
+    }),
+  );
+  const isQueued = async () =>
+    JSON.stringify(
+      await testDb.select().from(agentSkillOriginalCleanupRequests),
+    ).includes(originalS3Key);
+  await testDb
+    .delete(agentSkillResources)
+    .where(eq(agentSkillResources.skillId, skillId));
+  expect(await isQueued()).toBe(false);
+  expectOk(
+    await call(discardSkillDraft.handler, {
+      body: { expectedUpdatedAt: await base(skillId) },
+      params: { skillId },
+    }),
+  );
+  expect(await isQueued()).toBe(true);
 });
 
 describe("a new skill", () => {

@@ -995,6 +995,7 @@
       "pdfPreviewSoon": "A PDF-előnézet a bináris készségerőforrások támogatásával válik elérhetővé.",
       "publishing": {
         "billingFile": "A számlázási irányelvek használják ezt: {name}.",
+        "billingNeedsPublish": "A számlázási tervezetek csak a közzététel után használják ezt a készséget.",
         "billingSaveNote": "A mentés közzé nem tett módosítást hoz létre. Ezután itt vagy a készségben teheti közzé.",
         "changesBy": "A módosítások szerzői: {names}",
         "chatUsesDraft": "Közzé nem tett módosításokkal fut",

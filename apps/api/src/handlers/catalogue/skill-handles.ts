@@ -1,7 +1,7 @@
 import type { agentSkills } from "@/api/db/schema";
 import {
   canManageSkill,
-  canReadActiveSkillBody,
+  canOpenPublishedSkillChat,
 } from "@/api/lib/agent-skills/access";
 import type { SafeId } from "@/api/lib/branded-types";
 import { hasManagementPermission } from "@/api/lib/permission-authorization";
@@ -19,6 +19,7 @@ type CatalogueSkillHandleRow = Pick<
   | "id"
   | "invocation"
   | "origin"
+  | "publication"
   | "scope"
   | "slug"
   | "userId"
@@ -54,8 +55,6 @@ const UNPROJECTED_SKILL_HANDLE_COLUMNS = [
   // Edit bookkeeping does not affect handle eligibility.
   "updatedAt",
   "updatedBy",
-  // An unpublished skill is switched off, which the handle already reports.
-  "publication",
 ] as const satisfies readonly (keyof typeof agentSkills.$inferSelect)[];
 
 type MissingSkillHandleColumn = UnprojectedColumns<
@@ -99,7 +98,7 @@ export const resolveCatalogueSkillHandleMaps = ({
   });
   const chatSkillRowBySlug = selectCatalogueSkillRows({
     isCandidate: (row) =>
-      canReadActiveSkillBody({
+      canOpenPublishedSkillChat({
         ...row,
         memberRole,
         skillUserId: row.userId,

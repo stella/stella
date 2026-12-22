@@ -384,13 +384,17 @@ const updateSkill = createSafeRootHandler(
           return locked;
         }
         const folder = locked.value;
-        // Turning a skill on or off touches no text, so it does not wait for
-        // the caller to have read the unpublished changes.
+        // A setting touches no text, so it does not wait for the caller to
+        // have read the unpublished changes, unless it would replace one.
+        const replacesDraft =
+          hasMetadataEdit ||
+          (body.invocation !== undefined &&
+            folder.draft?.fields.invocation !== undefined);
         const conflict = enforceWritePrecondition({
           type: "updatedAt",
           field: "expectedUpdatedAt",
           storedUpdatedAt:
-            !hasMetadataEdit &&
+            !replacesDraft &&
             skillConflict(
               folder.published.updatedAt,
               body.expectedUpdatedAt,

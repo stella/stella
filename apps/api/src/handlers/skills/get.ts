@@ -26,7 +26,7 @@ const config = {
     "(`auto` or `manual`: whether the assistant may use it on its own), the " +
     "matter (`boundWorkspaceId`) or client (`boundClientId`) it is bound to, and every " +
     "resource file with its content. `draft` lists the unpublished changes, " +
-    "null when there are none; edit from state=draft. Pass updatedAt as expectedUpdatedAt when editing the skill or its files. A team skill is readable by every " +
+    "null when there are none; edit from state=draft. A skill never published (`publication`) has only state=draft. Pass updatedAt as expectedUpdatedAt when editing the skill or its files. A team skill is readable by every " +
     "member of the organization, a bound one only by members who reach its " +
     "matter or client; a private one only by its author.",
   permissions: { chat: ["create"] },
@@ -45,7 +45,7 @@ const config = {
 const getSkill = createSafeRootHandler(
   config,
   async function* ({ params, query, safeDb, session, user }) {
-    const folder = yield* Result.await(
+    const read = yield* Result.await(
       safeDb(
         async (tx) =>
           await readSkillFolder(tx, {
@@ -55,11 +55,7 @@ const getSkill = createSafeRootHandler(
           }),
       ),
     );
-    if (folder === null) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Skill not found" }),
-      );
-    }
+    const folder = yield* read;
     const { skill } = folder;
 
     // Team skills run on behalf of every member, and members propose and

@@ -626,6 +626,7 @@ const restoreSchemaPolicies = async (
 // than replaying its migration.
 const AGENT_SKILL_REVISION_TRIGGER_STATEMENT_PREFIXES = [
   "CREATE FUNCTION",
+  "CREATE OR REPLACE FUNCTION",
   "REVOKE ALL ON FUNCTION",
   "GRANT EXECUTE ON FUNCTION",
   "CREATE TRIGGER",
@@ -687,7 +688,7 @@ export const installPgliteAgentSkillRevisionTrigger = async (
   const drafts = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261222044243_agent_skill_drafts",
+      "20261222071623_agent_skill_drafts",
       "migration.sql",
     ),
   ).filter((statement) =>

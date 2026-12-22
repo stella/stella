@@ -995,6 +995,7 @@
       "pdfPreviewSoon": "PDF peržiūra bus galima, kai bus palaikomi dvejetainiai įgūdžių ištekliai.",
       "publishing": {
         "billingFile": "Atsiskaitymo gairės naudoja {name}.",
+        "billingNeedsPublish": "Atsiskaitymo juodraščiai nenaudoja šio įgūdžio, kol jis nepaskelbtas.",
         "billingSaveNote": "Išsaugojus sukuriamas nepaskelbtas pakeitimas. Tada galite jį paskelbti čia arba įgūdyje.",
         "changesBy": "Pakeitimų autoriai: {names}",
         "chatUsesDraft": "Veikia su nepaskelbtais pakeitimais",

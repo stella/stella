@@ -995,6 +995,7 @@
       "pdfPreviewSoon": "Náhled PDF bude k dispozici, jakmile budou podporovány binární zdroje dovedností.",
       "publishing": {
         "billingFile": "Soubor {name} používají fakturační pokyny.",
+        "billingNeedsPublish": "Návrhy vyúčtování tuto dovednost nepoužijí, dokud ji nezveřejníte.",
         "billingSaveNote": "Uložením vznikne nezveřejněná změna. Zveřejnit ji pak můžete tady nebo v dovednosti.",
         "changesBy": "Úpravy provedli: {names}",
         "chatUsesDraft": "Běží s nezveřejněnými změnami",

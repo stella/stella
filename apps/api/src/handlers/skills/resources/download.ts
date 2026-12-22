@@ -122,9 +122,11 @@ export const createResourceDownload = (readObject = readStoredSkillOriginal) =>
             skillId,
             state,
           });
-          return folder === null ||
-            (folder.skill.scope === "private" &&
-              folder.skill.userId !== user.id)
+          if (Result.isError(folder)) {
+            return folder;
+          }
+          const { skill } = folder.value;
+          return skill.scope === "private" && skill.userId !== user.id
             ? Result.ok([])
             : await readSkillFolderFiles(tx, {
                 selection: { resourceIds: [resourceId] },

@@ -88,7 +88,7 @@ const publishSkill = createSafeRootHandler(
           }),
       ),
     );
-    const draftBody = read?.draft?.body ?? null;
+    const draftBody = (yield* read).draft?.body ?? null;
     const prepared =
       draftBody === null ? undefined : await prepareSkillCitations(draftBody);
 

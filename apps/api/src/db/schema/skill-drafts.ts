@@ -55,8 +55,9 @@ export const agentSkillDrafts = p.pgTable(
     // Digest of the published instructions the changed ones started from. A
     // different published digest means both sides changed them.
     baseBodySha256: p.varchar("base_body_sha256", { length: 64 }),
-    // The hash the skill would store if the draft were published now.
-    contentHash: p.varchar("content_hash", { length: 64 }).notNull(),
+    // The hash the skill would store if the draft were published now; null
+    // while nothing is unpublished, so a chat stops trusting a discarded one.
+    contentHash: p.varchar("content_hash", { length: 64 }),
     // Who last changed the instructions or the columns; files carry their own.
     textUpdatedBy: p.text("text_updated_by").references(() => user.id, {
       onDelete: "set null",
@@ -111,13 +112,13 @@ export const agentSkillDraftFiles = p.pgTable(
         name: "agent_skill_draft_files_draft_fk",
       })
       .onDelete("cascade"),
-    p
-      .foreignKey({
-        columns: [table.resourceId],
-        foreignColumns: [agentSkillResources.id],
-        name: "agent_skill_draft_files_resource_fk",
-      })
-      .onDelete("cascade"),
+    // No cascade: `detach_agent_skill_draft_file` turns the row of a deleted
+    // published file into an added one, so the draft's text outlives it.
+    p.foreignKey({
+      columns: [table.resourceId],
+      foreignColumns: [agentSkillResources.id],
+      name: "agent_skill_draft_files_resource_fk",
+    }),
     p.check(
       "agent_skill_draft_files_change_check",
       sql`(${table.resourceId} IS NOT NULL OR ${table.content} IS NOT NULL)

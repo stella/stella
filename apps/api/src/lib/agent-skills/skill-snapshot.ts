@@ -70,8 +70,11 @@ export const readSkillSnapshot = async (
       skillId,
       state,
     });
-    const skill = folder?.skill;
-    if (!skill || (skill.scope === "private" && skill.userId !== userId)) {
+    if (Result.isError(folder)) {
+      return folder;
+    }
+    const { skill } = folder.value;
+    if (skill.scope === "private" && skill.userId !== userId) {
       return Result.err(notFound());
     }
     if (expectedUpdatedAt !== undefined) {
@@ -90,11 +93,11 @@ export const readSkillSnapshot = async (
       return resources;
     }
     const end = await readSkillFolder(tx, { organizationId, skillId, state });
-    if (end === null) {
-      return Result.err(notFound());
+    if (Result.isError(end)) {
+      return end;
     }
     const conflict = skillConflict(
-      end.skill.updatedAt,
+      end.value.skill.updatedAt,
       skill.updatedAt.toISOString(),
     );
     if (conflict) {

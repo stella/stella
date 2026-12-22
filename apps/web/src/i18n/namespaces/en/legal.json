@@ -995,6 +995,7 @@
       "pdfPreviewSoon": "PDF preview will be available once binary skill resources are supported.",
       "publishing": {
         "billingFile": "Billing guidelines use {name}.",
+        "billingNeedsPublish": "Billing drafts do not use this skill until it is published.",
         "billingSaveNote": "Saving makes an unpublished change. You can then publish it here or in the skill.",
         "changesBy": "Changes by: {names}",
         "chatUsesDraft": "Runs with unpublished changes",

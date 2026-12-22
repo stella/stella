@@ -14,6 +14,18 @@ import {
   type SkillChanges,
 } from "./skill-publish.logic";
 
+/** What happened to a file, in the one form every list of files uses. */
+export const SkillFileChangeBadge = ({
+  change,
+}: Pick<SkillChanges["files"][number], "change">) => {
+  const t = useTranslations();
+  return (
+    <ReviewStatusBadge size="sm" tone={SKILL_FILE_CHANGE_TONE[change]}>
+      {t(SKILL_FILE_CHANGE_LABEL[change])}
+    </ReviewStatusBadge>
+  );
+};
+
 type SkillChangeRowProps = {
   file: Pick<
     SkillChanges["files"][number],
@@ -22,25 +34,20 @@ type SkillChangeRowProps = {
 };
 
 /** One changed file of a skill's draft and what happened to it. */
-export const SkillChangeRow = ({ file }: SkillChangeRowProps) => {
-  const t = useTranslations();
-  return (
-    <span className="flex min-h-8 min-w-0 items-center gap-2">
-      <ReviewStatusBadge tone={SKILL_FILE_CHANGE_TONE[file.change]}>
-        {t(SKILL_FILE_CHANGE_LABEL[file.change])}
-      </ReviewStatusBadge>
-      <TruncatedText className="min-w-0 text-sm">
-        {file.publishedPath !== null && (
-          <>
-            <BidiText>{file.publishedPath}</BidiText>
-            {" → "}
-          </>
-        )}
-        <BidiText>{file.path}</BidiText>
-      </TruncatedText>
-    </span>
-  );
-};
+export const SkillChangeRow = ({ file }: SkillChangeRowProps) => (
+  <span className="flex min-h-8 min-w-0 items-center gap-2">
+    <TruncatedText className="min-w-0 flex-1 text-sm">
+      {file.publishedPath !== null && (
+        <>
+          <BidiText>{file.publishedPath}</BidiText>
+          {" → "}
+        </>
+      )}
+      <BidiText>{file.path}</BidiText>
+    </TruncatedText>
+    <SkillFileChangeBadge change={file.change} />
+  </span>
+);
 
 type SkillChangesProps = { changes: SkillChanges };
 

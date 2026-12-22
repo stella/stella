@@ -216,3 +216,14 @@ export const canReadActiveSkillBody = ({
     userId,
   });
 };
+
+/**
+ * Whether the catalogue may open a chat on the skill. One never published
+ * runs only in the chat of its own editor, which reads the draft.
+ */
+export const canOpenPublishedSkillChat = ({
+  publication,
+  ...access
+}: Parameters<typeof canReadActiveSkillBody>[0] &
+  Pick<typeof agentSkills.$inferSelect, "publication">): boolean =>
+  publication === "published" && canReadActiveSkillBody(access);

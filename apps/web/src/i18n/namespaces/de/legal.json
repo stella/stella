@@ -995,6 +995,7 @@
       "pdfPreviewSoon": "Die PDF-Vorschau wird verfügbar sein, sobald binäre Skill-Ressourcen unterstützt werden.",
       "publishing": {
         "billingFile": "Abrechnungsrichtlinien verwenden {name}.",
+        "billingNeedsPublish": "Abrechnungsentwürfe verwenden diesen Skill erst, wenn er veröffentlicht ist.",
         "billingSaveNote": "Beim Speichern entsteht eine unveröffentlichte Änderung. Sie können sie danach hier oder im Skill veröffentlichen.",
         "changesBy": "Änderungen von: {names}",
         "chatUsesDraft": "Läuft mit unveröffentlichten Änderungen",

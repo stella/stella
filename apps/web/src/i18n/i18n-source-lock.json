@@ -4943,6 +4943,7 @@
   "knowledge.agentSkills.packageUnavailable": "Proposals for skill file changes are not available yet.",
   "knowledge.agentSkills.pdfPreviewSoon": "PDF preview will be available once binary skill resources are supported.",
   "knowledge.agentSkills.publishing.billingFile": "Billing guidelines use {name}.",
+  "knowledge.agentSkills.publishing.billingNeedsPublish": "Billing drafts do not use this skill until it is published.",
   "knowledge.agentSkills.publishing.billingSaveNote": "Saving makes an unpublished change. You can then publish it here or in the skill.",
   "knowledge.agentSkills.publishing.changesBy": "Changes by: {names}",
   "knowledge.agentSkills.publishing.chatUsesDraft": "Runs with unpublished changes",

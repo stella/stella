@@ -995,6 +995,7 @@
       "pdfPreviewSoon": "La vista previa de PDF estará disponible cuando se admitan recursos binarios en las habilidades.",
       "publishing": {
         "billingFile": "Las directrices de facturación usan {name}.",
+        "billingNeedsPublish": "Los borradores de facturación no usan esta habilidad hasta que se publique.",
         "billingSaveNote": "Al guardar se crea un cambio sin publicar. Después puedes publicarlo aquí o en la habilidad.",
         "changesBy": "Cambios de: {names}",
         "chatUsesDraft": "Funciona con cambios sin publicar",

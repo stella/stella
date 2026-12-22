@@ -995,6 +995,7 @@
       "pdfPreviewSoon": "L'aperçu PDF sera disponible une fois les ressources de compétence binaires prises en charge.",
       "publishing": {
         "billingFile": "Les consignes de facturation utilisent {name}.",
+        "billingNeedsPublish": "Les brouillons de facturation n’utilisent pas cette compétence tant qu’elle n’est pas publiée.",
         "billingSaveNote": "L’enregistrement crée une modification non publiée. Vous pouvez ensuite la publier ici ou dans la compétence.",
         "changesBy": "Modifications de : {names}",
         "chatUsesDraft": "Utilise les modifications non publiées",

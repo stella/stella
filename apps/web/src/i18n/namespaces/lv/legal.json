@@ -995,6 +995,7 @@
       "pdfPreviewSoon": "PDF priekšskatījums būs pieejams, tiklīdz tiks atbalstīti binārie prasmju resursi.",
       "publishing": {
         "billingFile": "Norēķinu vadlīnijas izmanto {name}.",
+        "billingNeedsPublish": "Norēķinu melnraksti neizmanto šo prasmi, kamēr tā nav publicēta.",
         "billingSaveNote": "Saglabājot tiek izveidota nepublicēta izmaiņa. Pēc tam varat to publicēt šeit vai prasmē.",
         "changesBy": "Izmaiņu autori: {names}",
         "chatUsesDraft": "Darbojas ar nepublicētām izmaiņām",

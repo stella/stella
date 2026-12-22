@@ -119,6 +119,7 @@ export const listBillingKnowledgeFiles = createSafeRootHandler(
                   ),
                   eq(agentSkills.organizationId, session.activeOrganizationId),
                   eq(agentSkills.scope, "team"),
+                  eq(agentSkills.publication, "published"),
                   inArray(agentSkills.origin, EDITABLE_AGENT_SKILL_ORIGINS),
                   like(agentSkillResources.path, "references/%"),
                   afterResourceId !== undefined
@@ -182,7 +183,11 @@ export const readBillingKnowledgeFile = createSafeRootHandler(
           skillId,
           state: "draft",
         });
-        if (folder?.skill.scope !== "team") {
+        if (Result.isError(folder)) {
+          return folder;
+        }
+        const { skill } = folder.value;
+        if (skill.scope !== "team") {
           return Result.ok(null);
         }
         const files = await readSkillFolderFiles(tx, {
@@ -196,7 +201,7 @@ export const readBillingKnowledgeFile = createSafeRootHandler(
             ? {
                 content: row.content,
                 path: row.path,
-                updatedAt: folder.skill.updatedAt,
+                updatedAt: skill.updatedAt,
               }
             : null;
         });

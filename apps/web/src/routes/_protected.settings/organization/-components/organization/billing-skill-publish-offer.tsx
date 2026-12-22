@@ -12,16 +12,18 @@ import { SkillPublishDialog } from "@/components/skill-publishing/skill-publish-
 import type { SkillDetail } from "@/components/skill-publishing/skill-publish.logic";
 import { useSkillPublishing } from "@/components/skill-publishing/use-skill-publishing";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import { detached } from "@/lib/detached";
 import { skillDetailOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 type BillingSkillPublishOfferProps = {
-  onClose: () => void;
+  /** Absent while a chosen file waits for the skill to be published. */
+  onClose?: (() => void) | undefined;
   skillId: string;
 };
 
-/** Offers to publish the skill whose guideline file was just saved. */
+/** Offers to publish a skill whose guideline file is not everybody's yet. */
 export const BillingSkillPublishOffer = ({
   onClose,
   skillId,
@@ -51,7 +53,7 @@ export const BillingSkillPublishOffer = ({
 
 type PublishOfferProps = {
   detail: SkillDetail;
-  onClose: () => void;
+  onClose: (() => void) | undefined;
   reload: () => Promise<SkillDetail | null>;
 };
 
@@ -66,8 +68,8 @@ const PublishOffer = ({ detail, onClose, reload }: PublishOfferProps) => {
     reload,
     write,
   });
-  // A skill that was never published takes the saved file as it is.
-  if (detail.publication !== "published" || detail.draft === null) {
+  const isFirst = detail.publication === "unpublished";
+  if (!isFirst && detail.draft === null) {
     return null;
   }
   return (
@@ -77,18 +79,37 @@ const PublishOffer = ({ detail, onClose, reload }: PublishOfferProps) => {
           <ListItemContent>
             <ListItemTitle>{detail.name}</ListItemTitle>
             <p className="text-muted-foreground text-xs" role="status">
-              {t("knowledge.agentSkills.publishing.unpublishedChanges")}
+              {t(
+                isFirst
+                  ? "knowledge.agentSkills.publishing.billingNeedsPublish"
+                  : "knowledge.agentSkills.publishing.unpublishedChanges",
+              )}
             </p>
           </ListItemContent>
-          <Button onClick={onClose} type="button" variant="ghost">
-            {t("common.close")}
-          </Button>
-          <Button onClick={() => setReviewing(true)} type="button">
+          {onClose !== undefined && (
+            <Button onClick={onClose} type="button" variant="ghost">
+              {t("common.close")}
+            </Button>
+          )}
+          <Button
+            loading={publishing.pending}
+            onClick={() => {
+              if (!isFirst) {
+                setReviewing(true);
+                return;
+              }
+              detached(
+                publishing.run({ type: "publish", conflict: "refuse" }),
+                "billing-skill-publish-offer.first",
+              );
+            }}
+            type="button"
+          >
             {t("knowledge.agentSkills.publishing.publish")}
           </Button>
         </ListItem>
       </List>
-      {reviewing && (
+      {reviewing && detail.draft !== null && (
         <SkillPublishDialog
           changes={detail.draft}
           detail={detail}

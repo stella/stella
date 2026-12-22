@@ -2,7 +2,6 @@ import { Result } from "better-result";
 
 import {
   SKILL_EXPORT_TOO_LARGE_CODE,
-  SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
   type SkillState,
 } from "@stll/api-contract";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -25,7 +24,9 @@ import {
   readSkillFolder,
   readSkillFolderFiles,
   type SkillFileSelection,
+  skillNotFound,
 } from "@/api/lib/agent-skills/skill-folder";
+import type { SkillUse } from "@/api/lib/agent-skills/skill-publication";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readTenantS3ArrayBuffer } from "@/api/lib/s3-presign";
@@ -127,6 +128,8 @@ const skillTooLargeToExport = () =>
 type LoadedSkillPackage = SkillPackageSource & {
   /** Files kept with their original bytes, by their path in the skill. */
   originals: readonly { original: SkillResourceOriginal; path: string }[];
+  /** Whether the skill was ever published. */
+  publication: SkillUse["publication"];
   resourceCount: number;
 };
 
@@ -153,21 +156,15 @@ export const loadSkillPackageSource = async (
     userId: SafeId<"user">;
   },
 ): Promise<Result<LoadedSkillPackage, HandlerError>> => {
-  const skill = (await readSkillFolder(tx, { organizationId, skillId, state }))
-    ?.skill;
+  const folder = await readSkillFolder(tx, { organizationId, skillId, state });
+  if (Result.isError(folder)) {
+    return folder;
+  }
+  const { skill } = folder.value;
   // The row policy already hides another member's private skill; the check
   // keeps the answer the same if a policy ever widens.
-  if (
-    skill === undefined ||
-    (skill.scope === "private" && skill.userId !== userId)
-  ) {
-    return Result.err(
-      new HandlerError({
-        code: SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
-        status: 404,
-        message: "Skill not found",
-      }),
-    );
+  if (skill.scope === "private" && skill.userId !== userId) {
+    return Result.err(skillNotFound());
   }
   // Bounded by the per-skill file cap; a package must never drop a file
   // silently, so a skill past it is refused below. Each file's text and its
@@ -237,6 +234,7 @@ export const loadSkillPackageSource = async (
     command: skill.command,
     displayName: skill.name,
     originals: kept,
+    publication: skill.publication,
     resourceCount: rows.length,
     resources,
     skillMd: renderSkillFile({

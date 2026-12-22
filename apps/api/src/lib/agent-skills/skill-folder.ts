@@ -4,6 +4,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
 import {
+  SKILL_NOT_PUBLISHED_CODE,
   SKILL_PACKAGE_REFUSAL_CODE,
   SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
   SKILL_STATES,
@@ -50,7 +51,7 @@ export const workingSkillRow = (
     ...skill,
     ...fields,
     body: draft.body ?? skill.body,
-    contentHash: draft.contentHash,
+    contentHash: draft.contentHash ?? skill.contentHash,
   };
 };
 
@@ -97,11 +98,30 @@ type ReadSkillFolderOptions = {
   state: SkillState;
 };
 
-/** A skill without its files, or null when the caller cannot see one. */
+export const skillNotFound = () =>
+  new HandlerError({
+    status: 404,
+    code: SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
+    message: "Skill not found",
+  });
+
+/** A reader asked for what everybody gets of a skill nobody published yet. */
+export const skillNotPublished = () =>
+  new HandlerError({
+    status: 404,
+    code: SKILL_NOT_PUBLISHED_CODE,
+    message: "This skill has no published version yet.",
+    hint: "Read it with state=draft, or publish it first.",
+  });
+
+/**
+ * One state of a skill without its files. A skill the caller cannot see is
+ * not found, and one never published has no published state to answer with.
+ */
 export const readSkillFolder = async (
   tx: Transaction,
   { organizationId, skillId, state }: ReadSkillFolderOptions,
-): Promise<SkillFolder | null> => {
+): Promise<Result<SkillFolder, HandlerError<404>>> => {
   const rows = await tx
     .select({
       changedFiles: sql<boolean>`EXISTS (SELECT 1 FROM ${agentSkillDraftFiles} WHERE ${agentSkillDraftFiles.skillId} = ${agentSkills.id})`,
@@ -119,11 +139,14 @@ export const readSkillFolder = async (
     .limit(1);
   const row = rows.at(0);
   if (row === undefined) {
-    return null;
+    return Result.err(skillNotFound());
   }
   const { changedFiles, draft, skill } = row;
+  if (state === "published" && skill.publication === "unpublished") {
+    return Result.err(skillNotPublished());
+  }
   const pending = changedFiles || draftChangesText(draft);
-  return {
+  return Result.ok({
     draft: pending ? draft : null,
     published: skill,
     // A published read with changes pending keeps the skill's own version:
@@ -140,15 +163,8 @@ export const readSkillFolder = async (
               ? skill.updatedAt
               : workingSkillVersion(skill, draft?.updatedAt ?? null),
           },
-  };
-};
-
-export const skillNotFound = () =>
-  new HandlerError({
-    status: 404,
-    code: SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
-    message: "Skill not found",
   });
+};
 
 /** Some files of a skill: one path, a folder with everything in it, or ids. */
 export type SkillFileSelection =
@@ -170,6 +186,19 @@ const selectionCondition = (
     ? sql`${path} = ${selection.path}`
     : sql`starts_with(${path}, ${`${selection.folder}/`})`;
 };
+
+/**
+ * A published file the draft leaves alone, unless a draft file took its path
+ * since: then the editors see the draft's, as in `workingSkillFiles`.
+ */
+const isPathFree = () =>
+  sql`NOT EXISTS (
+    SELECT 1 FROM agent_skill_draft_files occupant
+    WHERE occupant.skill_id = ${agentSkillResources.skillId}
+      AND occupant.path = ${agentSkillResources.path}
+      AND occupant.resource_id IS DISTINCT FROM ${agentSkillResources.id}
+      AND ${agentSkillDraftFiles.id} IS NULL
+  )`;
 
 type ReadSkillFolderFilesOptions = {
   selection?: SkillFileSelection | undefined;
@@ -253,6 +282,7 @@ export const readSkillFolderFiles = async (
         and(
           eq(agentSkillResources.skillId, skillId),
           sql`${workingPath} IS NOT NULL`,
+          isPathFree(),
           selectionCondition(selection, {
             id: agentSkillResources.id,
             path: workingPath,
@@ -335,6 +365,7 @@ export const readSkillFolderPaths = async (
       and(
         eq(agentSkillResources.skillId, skillId),
         isNull(agentSkillDraftFiles.id),
+        isPathFree(),
       ),
     )
     .limit(limit);

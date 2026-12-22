@@ -97,11 +97,13 @@ import {
   toEditorMarkdown,
   toStoredMarkdown,
 } from "@/components/skill-body-markdown";
-import { SkillChangeRow } from "@/components/skill-publishing/skill-change-row";
+import {
+  SkillChangeRow,
+  SkillFileChangeBadge,
+} from "@/components/skill-publishing/skill-change-row";
 import {
   canSwitchSkillOn,
   shownFileChanges,
-  SKILL_FILE_CHANGE_LABEL,
   type SkillChanges,
 } from "@/components/skill-publishing/skill-publish.logic";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
@@ -1630,12 +1632,9 @@ type SkillFileChangeNoteProps = {
 };
 
 const SkillFileChangeNote = ({ file, files }: SkillFileChangeNoteProps) => {
-  const t = useTranslations();
   const changed = files.find(({ path }) => path === file?.path);
   return changed === undefined ? null : (
-    <span className="text-muted-foreground shrink-0 text-xs">
-      {t(SKILL_FILE_CHANGE_LABEL[changed.change])}
-    </span>
+    <SkillFileChangeBadge change={changed.change} />
   );
 };
 
