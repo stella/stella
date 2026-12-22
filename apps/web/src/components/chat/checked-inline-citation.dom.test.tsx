@@ -34,6 +34,7 @@ const { organizationSettingsOptions } =
 const { MessageResponseImpl } =
   await import("@/components/ai-elements/message-response");
 const { ChatAnswerDecisionProvider } = await import("./chat-decision-citation");
+const { rehypeAnonSpans } = await import("./rehype-anon-spans");
 const { StreamdownMentionLink } = await import("./streamdown-mention-link");
 const { citationCheckCatalog } =
   await import("@/features/case-law/citation-check/citation-check-catalog");
@@ -147,9 +148,12 @@ const LINK_COMPONENTS = {
 
 const renderAnswer = async ({
   feature,
-  markdown = `Debtor Nova acknowledged the debt, so the period runs anew ([${cited.caseNumber}](${CHAT_RESOURCE_HREF_PREFIX.case_law_decision}${cited.id})). It lasts ten years.`,
+  markdown = `Debtor Nova\u00a0Trade acknowledged the debt, so the period runs anew ([${cited.caseNumber}](${CHAT_RESOURCE_HREF_PREFIX.case_law_decision}${cited.id})). It lasts ten years.`,
   turnStatus = "finished",
+  marking = "marked",
 }: {
+  /** Whether the answer marks its restored values, as chat does. */
+  marking?: "marked" | "unmarked";
   feature: "enabled" | "hidden";
   markdown?: string;
   turnStatus?: "running" | "finished";
@@ -168,13 +172,14 @@ const renderAnswer = async ({
     }).queryKey,
     settings(feature),
   );
+  const pairs = [{ placeholder: "[ORG_1]", original: "Nova\u00a0Trade" }];
   const message = {
     id: "answer",
     role: "assistant",
     parts: [{ type: "text", content: markdown }],
     metadata: {
       anonRestorations: {
-        pairs: [{ placeholder: "[ORG_1]", original: "Nova" }],
+        pairs,
       },
     },
   } satisfies ChatUIMessage;
@@ -204,6 +209,9 @@ const renderAnswer = async ({
                   >
                     <MessageResponseImpl
                       components={LINK_COMPONENTS}
+                      rehypePlugins={
+                        marking === "marked" ? [[rehypeAnonSpans, pairs]] : []
+                      }
                       sourceOffsets
                     >
                       {markdown}
@@ -293,7 +301,7 @@ test("a check runs only when asked for, once, without the values the chat withhe
   await pressCheck();
   expect(await screen.findByText("Supports")).toBeDefined();
   expect(
-    screen.getByText("The court’s text states what the sentence says."),
+    screen.getByText("The decision’s text states what the sentence says."),
   ).toBeDefined();
   expect(screen.getByText(PASSAGE)).toBeDefined();
   const request = {
@@ -307,6 +315,30 @@ test("a check runs only when asked for, once, without the values the chat withhe
   await openCard();
   expect(await screen.findByText("Supports")).toBeDefined();
   expect(checks).toEqual([request]);
+});
+
+test("an answer whose restored values are not marked offers no check", async () => {
+  answerChecksWith(SUPPORTED);
+  await renderAnswer({ feature: "enabled", marking: "unmarked" });
+  await openCard();
+
+  expect(checkButton()).toBeNull();
+});
+
+test("a finding on an Advocate General's opinion never calls it the court's", async () => {
+  answerChecksWith({
+    ...SUPPORTED,
+    decision: { ...CHECKED_DECISION, decisionTypeKind: "opinion" },
+  });
+  await renderAnswer({ feature: "enabled" });
+  await openCard();
+  await pressCheck();
+
+  expect(
+    await screen.findByText(
+      "The opinion’s text states what the sentence says.",
+    ),
+  ).toBeDefined();
 });
 
 test("a decision the database does not hold is reported as such, not as unsupported", async () => {

@@ -1,5 +1,7 @@
 import type { Element, ElementContent, Root, RootContent, Text } from "hast";
 
+import { normalizeUnicode } from "@stll/text-normalize";
+
 import type { ChatAnonRestoration } from "@/components/chat/chat-ui-tools-types";
 
 /**
@@ -49,20 +51,52 @@ const restoredValues = (pairs: readonly ChatAnonRestoration[]) => {
   };
 };
 
+const restoredLinkTexts = new WeakMap<Text, readonly ElementContent[]>();
+const treeRestorations = new WeakMap<Root, readonly ChatAnonRestoration[]>();
+
 /**
- * An answer's text as the model saw it: each value restored for the reader
- * goes back to its placeholder, so the text can be sent to a model again
- * without the values the chat withheld.
+ * Link text with its restored values marked, or undefined where it holds
+ * none. A link holds no pill, so the marking is kept beside the text node
+ * instead of replacing it.
  */
-export const withPlaceholders = (
+export const restoredLinkText = (
+  text: Text,
+): readonly ElementContent[] | undefined => restoredLinkTexts.get(text);
+
+/** The values `rehypeAnonSpans` was given to mark in `tree`. */
+export const restorationsIn = (tree: Root): readonly ChatAnonRestoration[] =>
+  treeRestorations.get(tree) ?? [];
+
+const lettersAndDigits = (value: string): string =>
+  normalizeUnicode(value, "NFKC").replaceAll(/[^\p{L}\p{N}]+/gu, "");
+const withoutSpace = (value: string): string => value.replaceAll(/\s+/gu, "");
+
+/**
+ * Whether `text` still carries a value the chat withheld from its model.
+ *
+ * Text meant for a model is built from placeholders, so this finds what the
+ * marking missed: a value broken over markup or spaced differently. It reads
+ * letters and digits only and errs towards finding one.
+ */
+export const carriesRestoredValue = (
   text: string,
   pairs: readonly ChatAnonRestoration[],
-): string => {
+): boolean => {
   if (pairs.length === 0) {
-    return text;
+    return false;
   }
-  const { lookup, pattern } = restoredValues(pairs);
-  return text.replace(pattern, (original) => lookup.get(original) ?? original);
+  const prose = text.split(
+    new RegExp(
+      pairs.map(({ placeholder }) => escapeRegex(placeholder)).join("|"),
+      "u",
+    ),
+  );
+  return pairs.some(({ original }) => {
+    const read =
+      lettersAndDigits(original) === "" ? withoutSpace : lettersAndDigits;
+    const value = read(original);
+    return value !== "" && prose.some((part) => read(part).includes(value));
+  });
 };
 
 /**
@@ -118,23 +152,38 @@ export function rehypeAnonSpans(
     return result;
   };
 
+  const markLinkText = (parent: Element) => {
+    for (const child of parent.children) {
+      if (isText(child)) {
+        const restored = splitTextNode(child);
+        if (restored.some(isElement)) {
+          restoredLinkTexts.set(child, restored);
+        }
+      } else if (isElement(child)) {
+        markLinkText(child);
+      }
+    }
+  };
+
+  const walkChild = (child: Element) => {
+    if (child.tagName === "a") {
+      markLinkText(child);
+    } else if (!SKIP_PARENT_TAGS.has(child.tagName)) {
+      walkElement(child);
+    }
+  };
+
   const walkElement = (parent: Element) => {
     const next: ElementContent[] = [];
     for (const child of parent.children) {
       if (isText(child)) {
-        if (SKIP_PARENT_TAGS.has(parent.tagName)) {
-          next.push(child);
-          continue;
-        }
         for (const replacement of splitTextNode(child)) {
           next.push(replacement);
         }
         continue;
       }
       if (isElement(child)) {
-        if (!SKIP_PARENT_TAGS.has(child.tagName)) {
-          walkElement(child);
-        }
+        walkChild(child);
         next.push(child);
         continue;
       }
@@ -153,8 +202,8 @@ export function rehypeAnonSpans(
         }
         continue;
       }
-      if (isElement(child) && !SKIP_PARENT_TAGS.has(child.tagName)) {
-        walkElement(child);
+      if (isElement(child)) {
+        walkChild(child);
       }
       next.push(child);
     }
@@ -163,6 +212,7 @@ export function rehypeAnonSpans(
 
   return (tree: Root) => {
     walkRoot(tree);
+    treeRestorations.set(tree, pairs);
     return tree;
   };
 }

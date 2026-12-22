@@ -3,12 +3,22 @@ import { describe, expect, test } from "bun:test";
 import { CITATION_RELATION_READINGS } from "@stll/api-contract/citation-check";
 
 import {
+  checkedDocumentOf,
   CITATION_RELATION_DISPLAY,
   citationCheckKey,
   decideAutomaticCitationCheck,
-  findDecisionReference,
 } from "@/features/case-law/citation-check/citation-check.logic";
-import { sentenceContaining } from "@/features/case-law/citation-check/citing-sentence.logic";
+import { citingSentenceOf } from "@/features/case-law/citation-check/citing-sentence.logic";
+import { decisionReferencesIn } from "@/features/case-law/citation-check/decision-reference.logic";
+
+const findDecisionReference = (text: string) =>
+  decisionReferencesIn(text).at(0)?.text ?? null;
+
+const sentenceContaining = (text: string, reference: string) => {
+  const start = text.indexOf(reference);
+  expect(start).not.toBe(-1);
+  return citingSentenceOf({ text }, { start, end: start + reference.length });
+};
 
 describe("finding a decision reference in a selected sentence", () => {
   test("finds the reference a Czech sentence prints, prefix and all", () => {
@@ -123,10 +133,54 @@ describe("the sentence a reference stands in", () => {
     expect(sentenceContaining(paragraph, "21 Cdo 1234/2020")).toBe(paragraph);
   });
 
-  test("sends the whole paragraph when the reference is not in it", () => {
-    expect(sentenceContaining("  Text bez odkazu.  ", "21 Cdo 1234/2020")).toBe(
-      "Text bez odkazu.",
+  test.each([
+    "The limitation period starts anew. (See 21 Cdo 1/2020.)",
+    "The limitation period starts anew. (21 Cdo 1/2020)",
+    "The limitation period starts anew. See 21 Cdo 1/2020.",
+    "Lhůta běží od uznání znovu. (Srov. rozsudek Nejvyššího soudu sp. zn. 21 Cdo 1/2020.)",
+    "The limitation period starts anew. (See I. ÚS 1234/20.) (See 21 Cdo 1/2020.)",
+  ])("a citation of its own belongs to the sentence before it: %s", (cited) => {
+    expect(
+      sentenceContaining(`Payment was late. ${cited}`, "21 Cdo 1/2020"),
+    ).toBe(cited);
+    expect(
+      sentenceContaining(`${cited} Interest is due as well.`, "21 Cdo 1/2020"),
+    ).toBe(cited);
+  });
+
+  test("a bracketed citation says nothing about the sentence after it", () => {
+    const paragraph =
+      "The period starts anew. (21 Cdo 1/2020) Interest runs under I. ÚS 1234/20 too.";
+    expect(sentenceContaining(paragraph, "I. ÚS 1234/20")).toBe(
+      "Interest runs under I. ÚS 1234/20 too.",
     );
+  });
+
+  test("a bracketed number inside a sentence does not end it", () => {
+    const paragraph = "Podle odst. (2) platí závěr 21 Cdo 1/2020 obdobně.";
+    expect(sentenceContaining(paragraph, "21 Cdo 1/2020")).toBe(paragraph);
+  });
+
+  test("a paragraph of citations alone has no sentence", () => {
+    for (const text of [
+      "Viz 21 Cdo 1/2020.",
+      "21 Cdo 1/2020, 22 Cdo 2/2020, 23 Cdo 3/2020, 25 Cdo 4/2020",
+    ]) {
+      expect(sentenceContaining(text, "21 Cdo 1/2020")).toBeNull();
+    }
+  });
+
+  test("every reference is found where it is written", () => {
+    const text = "Srov. (21\u00a0Cdo 1/2020), dále I. ÚS 1234/20.";
+    expect(
+      decisionReferencesIn(text).map(({ end, start, text: written }) => [
+        written,
+        text.slice(start, end),
+      ]),
+    ).toEqual([
+      ["21 Cdo 1/2020", "21\u00a0Cdo 1/2020"],
+      ["I. ÚS 1234/20", "I. ÚS 1234/20"],
+    ]);
   });
 });
 
@@ -192,6 +246,35 @@ describe("what a settled paragraph asks", () => {
         paragraphText: "Strany se dohodly na rozhodčím řízení.",
       }),
     ).toEqual({ type: "skip", reason: "no_reference" });
+  });
+
+  test("a bracketed citation is asked about again when the sentence it supports changes", () => {
+    const ask = (paragraphText: string, checked = new Set<string>()) =>
+      decideAutomaticCitationCheck({ checked, paragraphText });
+    const first = ask("The period starts anew. (See 21 Cdo 1/2020.)");
+    expect(first).toMatchObject({
+      type: "run",
+      claim: "The period starts anew. (See 21 Cdo 1/2020.)",
+    });
+    const checked = new Set(first.type === "run" ? [first.key] : []);
+    expect(
+      ask("The period never starts anew. (See 21 Cdo 1/2020.)", checked),
+    ).toMatchObject({ type: "run" });
+    expect(
+      ask(
+        "Payment was made late. The period starts anew. (See 21 Cdo 1/2020.)",
+        checked,
+      ),
+    ).toEqual({ type: "skip", reason: "already_checked" });
+  });
+
+  test("asks nothing where a citation supports no sentence", () => {
+    expect(
+      decideAutomaticCitationCheck({
+        checked: new Set(),
+        paragraphText: "Viz 21 Cdo 1/2020.",
+      }),
+    ).toEqual({ type: "skip", reason: "no_sentence" });
   });
 
   test("asks nothing twice about the same sentence", () => {
@@ -260,4 +343,11 @@ describe("how an answer reads", () => {
     expect(CITATION_RELATION_DISPLAY.supports.tone).toBe("success");
     expect(CITATION_RELATION_DISPLAY.contradicts.tone).toBe("destructive");
   });
+});
+
+test("a finding names an opinion as an opinion and an open kind as a document", () => {
+  expect(checkedDocumentOf("judgment")).toBe("decision");
+  expect(checkedDocumentOf("opinion")).toBe("opinion");
+  expect(checkedDocumentOf("other")).toBe("document");
+  expect(checkedDocumentOf(null)).toBe("document");
 });

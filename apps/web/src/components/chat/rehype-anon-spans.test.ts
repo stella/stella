@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { Root } from "hast";
+import type { Element, Root, Text } from "hast";
 
 import {
+  carriesRestoredValue,
   rehypeAnonSpans,
-  withPlaceholders,
+  restoredLinkText,
 } from "@/components/chat/rehype-anon-spans";
 
 const pairs = [{ placeholder: "[PERSON_1]", original: "Jan Novak" }];
@@ -54,13 +55,27 @@ describe("rehype anonymization spans", () => {
   });
 });
 
-test("a restored value goes back to the placeholder the model saw", () => {
-  const withheld = [
-    { original: "Nova", placeholder: "[ORG_1]" },
-    { original: "Nova Holding", placeholder: "[ORG_2]" },
-  ];
-  expect(withPlaceholders("Nova Holding owes Nova (a.s.).", withheld)).toBe(
-    "[ORG_2] owes [ORG_1] (a.s.).",
-  );
-  expect(withPlaceholders("Nothing withheld.", [])).toBe("Nothing withheld.");
+test("a restored value the marking missed is found, however it is spaced", () => {
+  const withheld = [{ original: "Nova\u00a0Holding", placeholder: "[ORG_1]" }];
+  for (const text of ["Nova Holding owes.", "Nova\nHolding", "Nova  Holding"]) {
+    expect(carriesRestoredValue(text, withheld)).toBe(true);
+  }
+  expect(carriesRestoredValue("[ORG_1] owes.", withheld)).toBe(false);
+  expect(carriesRestoredValue("Nova Holding owes.", [])).toBe(false);
+});
+
+test("a value inside a link is marked without changing the link's text", () => {
+  const linkText: Text = { type: "text", value: "Jan Novak lost" };
+  const link: Element = {
+    type: "element",
+    tagName: "a",
+    properties: { href: "https://example.test" },
+    children: [linkText],
+  };
+  rehypeAnonSpans(pairs)({ type: "root", children: [link] });
+  expect(link.children).toEqual([{ type: "text", value: "Jan Novak lost" }]);
+  expect(restoredLinkText(linkText)).toMatchObject([
+    { tagName: "stll-anon", properties: { ph: "[PERSON_1]" } },
+    { type: "text", value: " lost" },
+  ]);
 });

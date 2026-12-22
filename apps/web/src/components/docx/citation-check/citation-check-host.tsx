@@ -23,7 +23,7 @@ import type {
 } from "@/components/docx/citation-check/use-docx-citation-check";
 import { CitationCheckCard } from "@/features/case-law/citation-check/citation-check-card";
 import { citationCheckCatalog } from "@/features/case-law/citation-check/citation-check-catalog";
-import { findDecisionReference } from "@/features/case-law/citation-check/citation-check.logic";
+import { decisionReferencesIn } from "@/features/case-law/citation-check/decision-reference.logic";
 import { useCitationCheck } from "@/features/case-law/citation-check/use-citation-check";
 import { detached } from "@/lib/detached";
 
@@ -83,7 +83,7 @@ const CitationCheckHostContents = ({
     // Only the reference itself reaches state, so the host re-renders when
     // the "Check citation" entry appears or disappears and not on every
     // selection-bearing transaction.
-    const reference = findDecisionReference(selection.text);
+    const reference = decisionReferencesIn(selection.text).at(0)?.text ?? null;
     setCitedReference((current) =>
       current === reference ? current : reference,
     );

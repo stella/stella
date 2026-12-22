@@ -13,7 +13,10 @@ import { cn } from "@stll/ui/utils";
 
 import { CitedDecisionLink } from "@/components/legal-reader/cited-decision-link";
 import { citationCheckCatalog } from "@/features/case-law/citation-check/citation-check-catalog";
-import { CITATION_RELATION_DISPLAY } from "@/features/case-law/citation-check/citation-check.logic";
+import {
+  checkedDocumentOf,
+  CITATION_RELATION_DISPLAY,
+} from "@/features/case-law/citation-check/citation-check.logic";
 import type {
   CitationCheckController,
   CitationCheckResult,
@@ -264,7 +267,11 @@ const CheckedReading = ({
           </span>
         )}
       </div>
-      <p className="text-muted-foreground text-xs">{t(display.hint)}</p>
+      <p className="text-muted-foreground text-xs">
+        {t(display.hint, {
+          document: checkedDocumentOf(result.decision.decisionTypeKind),
+        })}
+      </p>
       {place === "standalone" && (
         <CitedDecisionLink decision={result.decision}>
           <BidiText as="span">{result.decision.caseNumber}</BidiText>
@@ -281,7 +288,7 @@ const CheckedReading = ({
   );
 };
 
-/** The court's own words the reading rests on. */
+/** The document's own words the reading rests on. */
 const CheckedPassage = ({
   place,
   text,

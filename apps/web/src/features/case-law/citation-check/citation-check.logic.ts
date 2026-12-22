@@ -1,100 +1,14 @@
 /**
- * Finding a court-decision reference in text the writer selected or is
- * writing, what makes a check a new one, and how the answer reads.
- *
- * The editor offers "Check citation" only where there is something to check,
- * so the selection has to be scanned before the menu opens. Scanning does not
- * mean a second grammar: the candidates are windows of whitespace-separated
- * words, and `parseDecisionQuery` — the same reader the case-law search box
- * and the citator use — is what decides whether a window is an identifier.
- * A pattern shaped like the grammars would agree with them exactly until one
- * of them changed.
+ * What makes a check a new one, and how the answer reads.
  */
 
+import type { DecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
 import type { CitationRelationReading } from "@stll/api-contract/citation-check";
-import {
-  isWholeEntryIdentifier,
-  parseDecisionQuery,
-} from "@stll/api-contract/decision-query-intent";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 
 import type { CitationCheckTranslationKey } from "@/features/case-law/citation-check/citation-check-catalog";
-import { sentenceContaining } from "@/features/case-law/citation-check/citing-sentence.logic";
-
-/**
- * Words a docket can span: `I. ÚS 1234/20` and `8 Afs 75/2005-130` are three,
- * and no declared grammar writes one in more.
- */
-const IDENTIFIER_MAX_WORDS = 4;
-
-/** Punctuation the surrounding sentence leaves on a reference. */
-const OPENING_PUNCTUATION = "([{\"'«‚‘„";
-const CLOSING_PUNCTUATION = ".,;:!?)]}\"'»„“”";
-
-/**
- * The candidate without the punctuation around it, trimmed by index rather
- * than by an anchored pattern so a long run of marks costs one pass.
- */
-const stripSurroundingPunctuation = (candidate: string): string => {
-  const characters = Array.from(candidate);
-  let start = 0;
-  let end = characters.length;
-  while (
-    start < end &&
-    OPENING_PUNCTUATION.includes(characters[start] ?? " ")
-  ) {
-    start += 1;
-  }
-  while (
-    end > start &&
-    CLOSING_PUNCTUATION.includes(characters[end - 1] ?? " ")
-  ) {
-    end -= 1;
-  }
-  return characters.slice(start, end).join("");
-};
-
-/**
- * A reference carries a court's register mark, which is never one letter.
- *
- * Without this the scan offers the action on `č. 89/2012`, a statute number,
- * which every Czech brief is full of: it is a well-formed docket to the
- * grammar and resolves to nothing. The action is an offer, so the cost of
- * declining a real one-letter register is a menu entry that does not appear,
- * while the cost of accepting statute numbers is the entry appearing on half
- * the paragraphs in a pleading.
- */
-const REGISTER_MARK = /\p{L}{2}/u;
-
-/**
- * The first court-decision reference the text names, as it is written.
- *
- * Leftmost first, longest at that position: `21 Cdo 1234/2020` beats the
- * `Cdo 1234/2020` inside it, which the grammar also accepts.
- */
-export const findDecisionReference = (text: string): string | null => {
-  const words = text.split(/\s+/u).filter((word) => word.length > 0);
-  for (let start = 0; start < words.length; start += 1) {
-    for (
-      let span = Math.min(IDENTIFIER_MAX_WORDS, words.length - start);
-      span > 0;
-      span -= 1
-    ) {
-      const candidate = stripSurroundingPunctuation(
-        words.slice(start, start + span).join(" "),
-      );
-      if (!REGISTER_MARK.test(candidate)) {
-        continue;
-      }
-      // Whole candidates only: a reference the reader finds among other
-      // words is found again at its own position.
-      if (isWholeEntryIdentifier(parseDecisionQuery(candidate))) {
-        return candidate;
-      }
-    }
-  }
-  return null;
-};
+import { citingSentenceOf } from "@/features/case-law/citation-check/citing-sentence.logic";
+import { decisionReferencesIn } from "@/features/case-law/citation-check/decision-reference.logic";
 
 /**
  * What makes two checks the same check: the reference and the sentence it
@@ -110,7 +24,8 @@ export const citationCheckKey = ({
 }): string => `${citation}\u0000${claim.replace(/\s+/gu, " ").trim()}`;
 
 /** Why an automatic check did not run, when it did not. */
-type AutomaticCitationCheckSkip = "no_reference" | "already_checked";
+type AutomaticCitationCheckSkip =
+  "no_reference" | "no_sentence" | "already_checked";
 
 export type AutomaticCitationCheckDecision =
   | { type: "run"; citation: string; claim: string; key: string }
@@ -122,8 +37,8 @@ export type AutomaticCitationCheckDecision =
  * Asked once the writing there has settled, never per keystroke. `checked`
  * holds the keys this editor session has already asked about, so a caret
  * returning to a paragraph, or an edit to one of its other sentences, asks
- * nothing again: only a changed reference, or a change to the sentence around
- * it, is a new question.
+ * nothing again: only a changed reference, or a change to the sentence it is
+ * cited for, is a new question.
  */
 export const decideAutomaticCitationCheck = ({
   checked,
@@ -132,11 +47,15 @@ export const decideAutomaticCitationCheck = ({
   checked: ReadonlySet<string>;
   paragraphText: string;
 }): AutomaticCitationCheckDecision => {
-  const citation = findDecisionReference(paragraphText);
-  if (citation === null) {
+  const reference = decisionReferencesIn(paragraphText).at(0);
+  if (reference === undefined) {
     return { type: "skip", reason: "no_reference" };
   }
-  const claim = sentenceContaining(paragraphText, citation);
+  const claim = citingSentenceOf({ text: paragraphText }, reference);
+  if (claim === null) {
+    return { type: "skip", reason: "no_sentence" };
+  }
+  const citation = reference.text;
   const key = citationCheckKey({ citation, claim });
   if (checked.has(key)) {
     return { type: "skip", reason: "already_checked" };
@@ -144,9 +63,50 @@ export const decideAutomaticCitationCheck = ({
   return { type: "run", citation, claim, key };
 };
 
+/** What a finding calls the text it read. */
+type CheckedDocument = "decision" | "opinion" | "document";
+
+const CHECKED_DOCUMENT_OF_KIND = {
+  judgment: "decision",
+  order: "decision",
+  finding: "decision",
+  resolution: "decision",
+  opinion: "opinion",
+  decision: "decision",
+  administrative_decision: "decision",
+  ministry_of_justice_decision: "decision",
+  penal_order: "decision",
+  payment_order: "decision",
+  uniformity_decision: "decision",
+  principle_decision: "decision",
+  merits_decision: "decision",
+  leave_refused: "decision",
+  court_direction: "document",
+  statement_of_reasons: "document",
+  minutes_extract: "document",
+  signalling_decision: "decision",
+  individual_tax_ruling: "document",
+  general_tax_ruling: "document",
+  tax_explanations: "document",
+  binding_rate_information: "document",
+  binding_excise_information: "document",
+  protective_opinion: "opinion",
+  top_up_tax_opinion: "opinion",
+  other: "document",
+} as const satisfies Record<DecisionTypeKind, CheckedDocument>;
+
+/**
+ * The noun a finding uses for the text it read. An Advocate General's opinion
+ * is not the court speaking, and a kind nobody mapped is only a document.
+ */
+export const checkedDocumentOf = (
+  kind: DecisionTypeKind | null,
+): CheckedDocument =>
+  kind === null ? "document" : CHECKED_DOCUMENT_OF_KIND[kind];
+
 /**
  * How each answer reads: one tone, one label and one line saying what the
- * court's text does, total over the vocabulary the endpoint answers with, so a
+ * document's text does, total over the vocabulary the endpoint answers with, so a
  * relation added to the contract has no rendering until someone decides on
  * one.
  */

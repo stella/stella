@@ -35,6 +35,8 @@ const DB_TEST_TIMEOUT_MS = 120_000;
 const sourceId = createSafeId<"caseLawSource">();
 const judgmentId = createSafeId<"caseLawDecision">();
 const opinionId = createSafeId<"caseLawDecision">();
+const restrictedSourceId = createSafeId<"caseLawSource">();
+const restrictedId = createSafeId<"caseLawDecision">();
 
 let client: PGlite;
 let caseLawDb: CaseLawPublicReadDb;
@@ -50,9 +52,19 @@ beforeAll(async () => {
         async (roleTx) => await fn(asTestRaw(roleTx)),
       ),
   );
-  await db
-    .insert(caseLawSources)
-    .values(caseLawSourceRow({ adapterKey: "open", id: sourceId }));
+  await db.insert(caseLawSources).values([
+    caseLawSourceRow({ adapterKey: "open", id: sourceId }),
+    caseLawSourceRow({
+      adapterKey: "restricted",
+      id: restrictedSourceId,
+      descriptor: {
+        license: "restricted",
+        attribution: null,
+        allowsRedistribution: false,
+        allowsDerivedAi: false,
+      },
+    }),
+  ]);
   const stored = {
     sourceId,
     caseNumber: SHARED_NUMBER,
@@ -76,6 +88,15 @@ beforeAll(async () => {
       decisionType: "opinion",
       languageGroupKey: "linked-opinion",
       fulltext: "I propose that the operator is not a controller.",
+    },
+    // Alike in everything but its source, which is what withholds it.
+    {
+      ...stored,
+      id: restrictedId,
+      sourceId: restrictedSourceId,
+      decisionType: "judgment",
+      languageGroupKey: "linked-restricted",
+      fulltext: "The operator determines the purposes of the processing.",
     },
   ]);
 }, DB_TEST_TIMEOUT_MS);
@@ -172,11 +193,13 @@ test(
 );
 
 // timeout: embedded Postgres role-gated reads share the bounded database-test budget.
-test(
-  "a link to a decision that is not public is not found, and no model is asked",
-  async () => {
-    const { asked, response } =
-      await checkLink(createSafeId<"caseLawDecision">());
+test.each([
+  ["a stored decision that is not public", restrictedId],
+  ["an id no decision has", createSafeId<"caseLawDecision">()],
+])(
+  "a link to %s is not found, and no model is asked",
+  async (_case, decisionId) => {
+    const { asked, response } = await checkLink(decisionId);
     expect(response).toMatchObject({
       status: "not_found",
       basis: { completeness: "complete" },

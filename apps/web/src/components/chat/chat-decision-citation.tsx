@@ -35,7 +35,7 @@ import type {
   ChatUIMessage,
 } from "@/components/chat/chat-ui-tools-types";
 import { useExternalSourceStore } from "@/components/chat/external-source-store";
-import { withPlaceholders } from "@/components/chat/rehype-anon-spans";
+import { carriesRestoredValue } from "@/components/chat/rehype-anon-spans";
 import { collectAnswerExternalSources } from "@/components/chat/source-chips.logic";
 import { CitationChip } from "@/components/references/citation-chip";
 import { InlineDecisionCitation } from "@/components/references/inline-decision-citation";
@@ -66,7 +66,7 @@ type AnswerCitationCheck =
   | { type: "off" }
   | {
       type: "on";
-      /** Values the chat withheld from its model; a check withholds them too. */
+      /** Values the chat withheld from its model: no check may carry one. */
       restorations: readonly ChatAnonRestoration[];
     };
 
@@ -166,20 +166,20 @@ const CitationView = ({
       onOpenInSidePanel: onOpen,
       paragraphNumber: paragraph?.courtParagraphNumber ?? null,
     };
-    if (citationCheck?.type !== "on" || citingSentence === undefined) {
+    if (
+      citationCheck?.type !== "on" ||
+      citingSentence === undefined ||
+      carriesRestoredValue(citingSentence, citationCheck.restorations)
+    ) {
       return <InlineDecisionCitation {...inline} />;
     }
-    const sentence = withPlaceholders(
-      citingSentence,
-      citationCheck.restorations,
-    );
     return (
       <Suspense fallback={<InlineDecisionCitation {...inline} />}>
         {/* A finding is about this sentence and decision, never another. */}
         <CheckedInlineCitation
-          key={`${metadata.decisionId} ${sentence}`}
+          key={`${metadata.decisionId} ${citingSentence}`}
           {...inline}
-          sentence={sentence}
+          sentence={citingSentence}
         />
       </Suspense>
     );
