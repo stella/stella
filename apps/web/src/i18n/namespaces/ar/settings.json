@@ -150,6 +150,7 @@
       "anthropicKeyDisabled": "أنشئ مفتاح API نشطًا في وحدة تحكم Anthropic واستبدل هذا المفتاح به.",
       "anthropicNoCredits": "أضف رصيدًا لاستخدام API في قسم الفوترة بوحدة تحكم Anthropic، ثم حاول مرة أخرى.",
       "anthropicOrganizationRestricted": "اطلب من مسؤول مؤسستك في Anthropic منحك صلاحية الوصول، أو استخدم مفتاحًا من مؤسسة مسموح بها.",
+      "anthropicRetentionRequired": "يتطلب هذا النموذج أن تحتفظ Anthropic بالبيانات لمدة 30 يومًا. فعِّل الاحتفاظ بالبيانات لمساحة عملك في وحدة تحكم Anthropic، أو اختر نموذجًا آخر.",
       "anthropicSubscriptionToken": "استخدم مفتاح API أُنشئ في وحدة تحكم Anthropic بدلًا من رمز اشتراك Claude.",
       "anthropicWorkspaceId": "معرّف مساحة العمل",
       "anthropicWorkspaceRequired": "يحتاج مفتاح Anthropic هذا إلى مساحة عمل. أدخل معرّفها من وحدة تحكم Anthropic، ثم احفظ مرة أخرى.",

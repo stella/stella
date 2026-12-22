@@ -150,6 +150,7 @@
       "anthropicKeyDisabled": "Sukurkite aktyvų API raktą Anthropic konsolėje ir pakeiskite šį raktą.",
       "anthropicNoCredits": "Papildykite API kreditų likutį Anthropic konsolės atsiskaitymo skiltyje ir bandykite dar kartą.",
       "anthropicOrganizationRestricted": "Paprašykite Anthropic organizacijos administratoriaus suteikti prieigą arba naudokite leidžiamos organizacijos raktą.",
+      "anthropicRetentionRequired": "Šiam modeliui reikia, kad „Anthropic“ saugotų duomenis 30 dienų. Įjunkite saugojimą savo darbo sričiai Anthropic konsolėje arba pasirinkite kitą modelį.",
       "anthropicSubscriptionToken": "Naudokite Anthropic konsolėje sukurtą API raktą, o ne Claude prenumeratos prieigos raktą.",
       "anthropicWorkspaceId": "Darbo srities ID",
       "anthropicWorkspaceRequired": "Šiam Anthropic raktui reikia darbo srities. Įveskite jos ID iš Anthropic konsolės ir išsaugokite dar kartą.",

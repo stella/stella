@@ -150,6 +150,7 @@
       "anthropicKeyDisabled": "Looge Anthropic Console’is aktiivne API-võti ja asendage see võti.",
       "anthropicNoCredits": "Lisage Anthropic Console’i arveldusjaotises API-krediiti ja proovige uuesti.",
       "anthropicOrganizationRestricted": "Paluge oma Anthropic organisatsiooni administraatorilt juurdepääsu või kasutage lubatud organisatsiooni võtit.",
+      "anthropicRetentionRequired": "See mudel nõuab, et Anthropic säilitaks andmeid 30 päeva. Lülitage säilitamine oma tööruumi jaoks Anthropic Console’is sisse või valige mõni teine mudel.",
       "anthropicSubscriptionToken": "Kasutage Anthropic Console’is loodud API-võtit, mitte Claude’i tellimuse tokenit.",
       "anthropicWorkspaceId": "Tööruumi ID",
       "anthropicWorkspaceRequired": "See Anthropic API-võti vajab tööruumi. Sisestage tööruumi ID Anthropic Console’ist ja salvestage uuesti.",
