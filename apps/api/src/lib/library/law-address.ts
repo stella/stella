@@ -18,11 +18,8 @@ import {
   EU_CITATION_ANCHORS,
   statuteAnchorKindPrefix,
 } from "@stll/legal-ast/statute-anchor-scheme";
-import {
-  euProvisionAnchor,
-  parseEuProvisionAnchor,
-  parseEuWorkIdentifier,
-} from "@stll/legal-atlas/eu-provision-citations";
+import { parseEuWorkIdentifier } from "@stll/legal-atlas/eu-provision-citations";
+import { parseEuPathAnchor } from "@stll/legal-atlas/eu-provision-path";
 import type { AdmittedProvisionJurisdiction } from "@stll/legal-atlas/provision-citation-profile";
 
 import { nationalActFromEli } from "./act-address";
@@ -173,10 +170,8 @@ const nationalAddress = (path: string, hash: string): LawAddress => {
 
 const EU_ACT_PATH =
   /^\/eli\/(?<kind>reg|dir|dec|treaty)(?<delegation>_del|_impl)?\/(?<work>(?:\d{4}\/[1-9]\d*(?:\(\d+\))?|(?:teu|tfeu|char)_\d{4}))(?:\/(?<rest>.*))?$/u;
-/** A subdivision ELI (`art_6/par_1/pnt_f`) and the anchor's own steps. */
-const EU_PROVISION_STEP = /^(?:art|par|pt|pnt|num)_/u;
 /** `#art_6.par_1` as an address writes it, and stella's own `art_6-par_1`. */
-const EU_FRAGMENT_STEP_END = /[.-]/u;
+const EU_FRAGMENT_STEP_END = /[.-](?=[a-z]+_)/u;
 const EU_FORMAT_STEP = /^(?:oj|corrigendum|[a-z]{3}|pdf|pdfa1a|html|xhtml)$/u;
 const celexLetterOf = (kind: string): string | undefined => {
   if (kind === "reg") {
@@ -185,18 +180,26 @@ const celexLetterOf = (kind: string): string | undefined => {
   return kind === "dir" ? "L" : undefined;
 };
 
+/**
+ * A step as the publisher spells it, in the spelling of a stored path: a
+ * recital is `rct_47` there, and a point is `pnt_` whatever its label is.
+ */
+const storedEuStep = (step: string): string =>
+  step
+    .replace(/^rct_/u, "rec_")
+    .replace(/^(?:pnt|pt|num)_(?=\d)/u, "num_")
+    .replace(/^pnt_/u, "pt_");
+
 const euProvision = (steps: readonly string[]): AddressedProvision => {
   if (steps.length === 0) {
     return WHOLE_ACT;
   }
-  const reference = parseEuProvisionAnchor(
-    steps
-      .map((step) => step.replace(/^pnt_/u, "pt_"))
-      .join(EU_CITATION_ANCHORS.segmentSeparator),
-  );
-  return reference === null
-    ? UNREADABLE
-    : { type: "anchor", anchor: euProvisionAnchor(reference) };
+  const anchor = steps
+    .map(storedEuStep)
+    .join(EU_CITATION_ANCHORS.segmentSeparator);
+  return Result.isOk(parseEuPathAnchor(anchor))
+    ? { type: "anchor", anchor }
+    : UNREADABLE;
 };
 
 const euFragment = (hash: string): AddressedProvision => {
@@ -219,7 +222,7 @@ const euEliAddress = (path: string, hash: string): LawAddress => {
     const day = calendarDay(segment);
     if (day !== null) {
       date = day;
-    } else if (EU_PROVISION_STEP.test(segment)) {
+    } else if (segment.includes("_")) {
       steps.push(segment);
     } else if (segment !== "" && !EU_FORMAT_STEP.test(segment)) {
       return NOT_UNDERSTOOD;

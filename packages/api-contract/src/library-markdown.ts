@@ -153,8 +153,8 @@ type LawAddressGuide = {
   address: string;
   /** Whether a held text answers for the target, or the link is only kept. */
   check: "looked_up" | "kept";
-  /** What to add for one provision, and for the text of one day. */
-  provision: { fragment: string; named: string } | null;
+  /** What to add for one provision of each kind, and for the text of one day. */
+  provisions: readonly { fragment: string; named: string }[];
   wording: { address: string; day: string } | null;
 };
 
@@ -166,10 +166,9 @@ export const LIBRARY_LAW_ADDRESSES: readonly LawAddressGuide[] = [
     kind: "national_act",
     address: "https://www.e-sbirka.cz/eli/cz/sb/2090/12",
     check: "looked_up",
-    provision: {
-      fragment: "#par_2-odst_1-pism_a",
-      named: "§ 2 odst. 1 písm. a)",
-    },
+    provisions: [
+      { fragment: "#par_2-odst_1-pism_a", named: "§ 2 odst. 1 písm. a)" },
+    ],
     wording: {
       address: "https://www.e-sbirka.cz/eli/cz/sb/2090/12/2090-01-01",
       day: "2090-01-01",
@@ -181,10 +180,12 @@ export const LIBRARY_LAW_ADDRESSES: readonly LawAddressGuide[] = [
     kind: "national_act",
     address: "https://www.slov-lex.sk/eli/sk/zz/2090/34",
     check: "looked_up",
-    provision: {
-      fragment: "#paragraf-2.odsek-1.pismeno-a",
-      named: "§ 2 ods. 1 písm. a)",
-    },
+    provisions: [
+      {
+        fragment: "#paragraf-2.odsek-1.pismeno-a",
+        named: "§ 2 ods. 1 písm. a)",
+      },
+    ],
     wording: {
       address: "https://www.slov-lex.sk/eli/sk/zz/2090/34/20900101",
       day: "2090-01-01",
@@ -196,7 +197,11 @@ export const LIBRARY_LAW_ADDRESSES: readonly LawAddressGuide[] = [
     kind: "eu_act",
     address: "http://data.europa.eu/eli/reg/2090/1/oj",
     check: "kept",
-    provision: { fragment: "#art_6.par_1.pt_f", named: "Article 6(1)(f)" },
+    provisions: [
+      { fragment: "#art_6.par_1.pt_f", named: "Article 6(1)(f)" },
+      { fragment: "#rct_47", named: "recital 47" },
+      { fragment: "#anx_IV", named: "Annex IV" },
+    ],
     wording: {
       address: "http://data.europa.eu/eli/reg/2090/1/2090-01-01",
       day: "2090-01-01",
@@ -208,7 +213,7 @@ export const LIBRARY_LAW_ADDRESSES: readonly LawAddressGuide[] = [
     kind: "decision",
     address: "ecli:ECLI:CZ:NS:2090:1.TDO.1.2090.1",
     check: "looked_up",
-    provision: null,
+    provisions: [],
     wording: null,
   },
 ];

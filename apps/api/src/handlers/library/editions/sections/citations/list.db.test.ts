@@ -416,6 +416,8 @@ test("a stated link opens the wording it names, else the page its author wrote",
     čtečka: `${getAppBaseUrl()}${createStatutePath({ country: "cze", slug: CZECH_SLUG })}#par_1`,
     jinde: "https://laws.example/eli/xx/2090/1",
     unie: `${EU_ACT}/art_6/par_1/pnt_f`,
+    příloha: `${EU_ACT}#anx_IV`,
+    odůvodnění: `${EU_ACT}#rct_47`,
   };
   const entries = Object.entries(addresses);
   const book = await importBook(
@@ -445,11 +447,15 @@ test("a stated link opens the wording it names, else the page its author wrote",
     čtečka: [CZECH_ACT, "2090-01-01"],
     jinde: null,
     unie: null,
+    příloha: null,
+    odůvodnění: null,
   });
   expect(listed["dříve"]?.sourceUrl).toBe(addresses["dříve"]);
   expect(listed.jinde?.sourceUrl).toBe(addresses["jinde"]);
-  // The page built for the act would lead to the article alone.
+  // The page built for the act leads to an article alone, or to the act.
   expect(listed.unie?.sourceUrl).toBe(addresses["unie"]);
+  expect(listed["příloha"]?.sourceUrl).toBe(addresses["příloha"]);
+  expect(listed["odůvodnění"]?.sourceUrl).toBe(addresses["odůvodnění"]);
 });
 
 test("an act its source does not let be published opens nothing", async () => {

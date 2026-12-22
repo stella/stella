@@ -32,12 +32,12 @@ const addressLines = (
   wanted: (typeof LIBRARY_LAW_ADDRESSES)[number]["check"],
 ) =>
   LIBRARY_LAW_ADDRESSES.filter(({ check }) => check === wanted).map(
-    ({ source, named, address, provision, wording }) =>
+    ({ source, named, address, provisions, wording }) =>
       [
         `${source}. "${named}": \`${address}\``,
-        ...(provision === null
-          ? []
-          : [`"${provision.named}": add \`${provision.fragment}\``]),
+        ...provisions.map(
+          (provision) => `"${provision.named}": add \`${provision.fragment}\``,
+        ),
         ...(wording === null
           ? []
           : [`the text of one day: \`${wording.address}\``]),
@@ -143,13 +143,15 @@ ${bullets(addressLines("kept"))}
    ${STELLA_CLI_LOGIN_COMMAND} --server ${server}
    \`\`\`
 
+   If the command answers that this server needs an API key, the person creates one in stella in the organization that gets the book, sets it as \`STELLA_API_KEY\` in this terminal and does not send it in the chat. Then go on with step 4.
+
 4. Show the person which account and organization the commands will use, in the same terminal:
 
    \`\`\`sh
    ${STELLA_CLI_IDENTITY_COMMAND} --server ${server}
    \`\`\`
 
-   "Credential: machine API key" means that \`STELLA_API_KEY\` is set and used instead of the sign-in. It may belong to another organization, and the server gives only the ID of that one. Unless the person knows the ID, remove the key from this terminal (\`unset STELLA_API_KEY\`) and repeat steps 3 and 4.
+   "Credential: machine API key" means that \`STELLA_API_KEY\` is set and used instead of the sign-in. It may belong to another organization, and the server gives only the ID of that one. Unless the person knows the ID or has just created the key in the right organization, remove the key from this terminal (\`unset STELLA_API_KEY\`) and repeat steps 3 and 4.
 
    The next step uploads the book there. Go on only after the person says that the organization is the right one, and repeat this step if anything about the sign-in or the terminal changes.
 

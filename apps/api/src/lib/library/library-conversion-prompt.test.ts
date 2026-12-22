@@ -36,7 +36,6 @@ import {
   STELLA_CLI_LIBRARY_MARKDOWN_VERSION,
   STELLA_CLI_UPDATE_COMMAND,
 } from "@stll/api-contract/stella-cli";
-import { EU_CITATION_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 
 import { importCommitManifestSchema } from "@/api/handlers/library/imports/create";
 import commitUploads from "@/api/handlers/library/imports/uploads/commits/create";
@@ -82,24 +81,28 @@ test("the example of the prompt is a book without a remark", () => {
   );
 });
 
+/** The stored anchors of the EU places the guide shows. */
+const EU_ANCHORS: ReadonlyMap<string, string> = new Map([
+  ["#art_6.par_1.pt_f", "art_6-par_1-pt_f"],
+  ["#rct_47", "rec_47"],
+  ["#anx_IV", "anx_IV"],
+]);
+
 test("every address the prompt shows is read as it says", () => {
-  for (const { kind, address, provision, wording } of LIBRARY_LAW_ADDRESSES) {
+  for (const { kind, address, provisions, wording } of LIBRARY_LAW_ADDRESSES) {
     expect(prompt).toContain(address);
     expect(parseLawAddress(address, new Set()).type).toBe(kind);
-    if (provision !== null) {
-      expect(prompt).toContain(provision.fragment);
-      const steps = provision.fragment.slice(1);
-      expect(
-        parseLawAddress(`${address}${provision.fragment}`, new Set()),
-      ).toMatchObject({
-        provision: {
-          type: "anchor",
-          anchor:
-            kind === "eu_act"
-              ? steps.split(".").join(EU_CITATION_ANCHORS.segmentSeparator)
-              : steps,
+    for (const { fragment } of provisions) {
+      expect(prompt).toContain(fragment);
+      expect(parseLawAddress(`${address}${fragment}`, new Set())).toMatchObject(
+        {
+          provision: {
+            type: "anchor",
+            anchor:
+              kind === "eu_act" ? EU_ANCHORS.get(fragment) : fragment.slice(1),
+          },
         },
-      });
+      );
     }
     if (wording !== null) {
       expect(prompt).toContain(wording.address);
@@ -361,9 +364,9 @@ test("the public guide states the same facts", async () => {
       entry.source,
       entry.named,
       code(entry.address),
-      entry.provision === null
-        ? ""
-        : `${entry.provision.named}: ${code(entry.provision.fragment)}`,
+      entry.provisions
+        .map(({ named, fragment }) => `${named}: ${code(fragment)}`)
+        .join("; "),
       code(entry.wording?.address),
       entry.check === "kept" ? "Kept, not checked" : "Looked up",
     ]),

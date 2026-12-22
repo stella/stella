@@ -98,12 +98,12 @@ source in `references`. Nothing is guessed in place of a reported field:
 The addresses that are understood. Where the target is only kept, no text is held
 to check it against:
 
-| Source                        | Named as                       | Address                                     | One provision                                        | The text of one day                                    | Target            |
-| ----------------------------- | ------------------------------ | ------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------ | ----------------- |
-| Czech act                     | zákon č. 12/2090 Sb.           | `https://www.e-sbirka.cz/eli/cz/sb/2090/12` | § 2 odst. 1 písm. a): `#par_2-odst_1-pism_a`         | `https://www.e-sbirka.cz/eli/cz/sb/2090/12/2090-01-01` | Looked up         |
-| Slovak act                    | zákon č. 34/2090 Z. z.         | `https://www.slov-lex.sk/eli/sk/zz/2090/34` | § 2 ods. 1 písm. a): `#paragraf-2.odsek-1.pismeno-a` | `https://www.slov-lex.sk/eli/sk/zz/2090/34/20900101`   | Looked up         |
-| EU act; `reg`, `dir` or `dec` | Regulation (EU) 2090/1         | `http://data.europa.eu/eli/reg/2090/1/oj`   | Article 6(1)(f): `#art_6.par_1.pt_f`                 | `http://data.europa.eu/eli/reg/2090/1/2090-01-01`      | Kept, not checked |
-| Decision with an ECLI         | ECLI:CZ:NS:2090:1.TDO.1.2090.1 | `ecli:ECLI:CZ:NS:2090:1.TDO.1.2090.1`       |                                                      |                                                        | Looked up         |
+| Source                        | Named as                       | Address                                     | One provision                                                                    | The text of one day                                    | Target            |
+| ----------------------------- | ------------------------------ | ------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------- |
+| Czech act                     | zákon č. 12/2090 Sb.           | `https://www.e-sbirka.cz/eli/cz/sb/2090/12` | § 2 odst. 1 písm. a): `#par_2-odst_1-pism_a`                                     | `https://www.e-sbirka.cz/eli/cz/sb/2090/12/2090-01-01` | Looked up         |
+| Slovak act                    | zákon č. 34/2090 Z. z.         | `https://www.slov-lex.sk/eli/sk/zz/2090/34` | § 2 ods. 1 písm. a): `#paragraf-2.odsek-1.pismeno-a`                             | `https://www.slov-lex.sk/eli/sk/zz/2090/34/20900101`   | Looked up         |
+| EU act; `reg`, `dir` or `dec` | Regulation (EU) 2090/1         | `http://data.europa.eu/eli/reg/2090/1/oj`   | Article 6(1)(f): `#art_6.par_1.pt_f`; recital 47: `#rct_47`; Annex IV: `#anx_IV` | `http://data.europa.eu/eli/reg/2090/1/2090-01-01`      | Kept, not checked |
+| Decision with an ECLI         | ECLI:CZ:NS:2090:1.TDO.1.2090.1 | `ecli:ECLI:CZ:NS:2090:1.TDO.1.2090.1`       |                                                                                  |                                                        | Looked up         |
 
 The address of an act in another official ELI portal is kept too.
 

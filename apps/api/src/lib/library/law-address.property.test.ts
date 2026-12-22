@@ -5,6 +5,13 @@ import fc from "fast-check";
 import { createStatutePath } from "@stll/api-contract/statute-route";
 import { EU_CITATION_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 import { parseEuWorkIdentifier } from "@stll/legal-atlas/eu-provision-citations";
+import {
+  euPathAnchor,
+  type EuPathLevel,
+  type EuPathRoot,
+  type EuSelectionData,
+  PROVISION_PATH_STRUCTURES,
+} from "@stll/legal-atlas/eu-provision-path";
 import { assertProperty } from "@stll/property-testing";
 
 import { nationalActFromEli } from "./act-address";
@@ -31,6 +38,59 @@ const act = fc.record({
 });
 const section = fc.integer({ min: 1, max: 3000 });
 const paragraph = fc.integer({ min: 1, max: 20 });
+
+const EU_LABELS: Record<EuPathRoot | EuPathLevel, readonly string[]> = {
+  article: ["1", "5a", "369za"],
+  recital: ["1", "47"],
+  annex: ["I", "IV", "IA", "4"],
+  appendix: ["1", "A"],
+  part: ["I", "A"],
+  title: ["II"],
+  chapter: ["1"],
+  section: ["2"],
+  table: ["1"],
+  paragraph: ["1", "2a"],
+  subparagraph: ["2"],
+  indent: ["3"],
+  point: ["1", "a", "iv", "1.1"],
+};
+const EU_STRUCTURE = PROVISION_PATH_STRUCTURES.EU;
+
+/** Any path the owner's table allows, from every root, to three levels. */
+const euPath: fc.Arbitrary<EuSelectionData> = fc
+  .record({
+    root: fc.constantFrom(...EU_STRUCTURE.roots),
+    picks: fc.array(fc.tuple(fc.nat(), fc.nat()), { maxLength: 3 }),
+    rootLabel: fc.nat(),
+  })
+  .map(({ root, picks, rootLabel }) => {
+    const labelOf = (level: EuPathRoot | EuPathLevel, pick: number) => {
+      const labels = EU_LABELS[level];
+      return labels[pick % labels.length] ?? panic("Every level has a label");
+    };
+    const children: EuSelectionData["children"] = [];
+    let parent: EuPathRoot | EuPathLevel = root;
+    for (const [levelPick, labelPick] of picks) {
+      const levels: readonly EuPathLevel[] = EU_STRUCTURE.children[parent];
+      const level = levels[levelPick % levels.length];
+      if (level === undefined) {
+        break;
+      }
+      children.push({ level, label: labelOf(level, labelPick) });
+      parent = level;
+    }
+    return {
+      root,
+      label: labelOf(root, rootLabel),
+      children,
+      sentence: null,
+      openEnded: false,
+    };
+  });
+
+/** A stored step in the publisher's spelling. */
+const publisherStep = (step: string) =>
+  step.replace(/^rec_/u, "rct_").replace(/^(?:pt|num)_/u, "pnt_");
 
 const corpusEliOf = (eli: string) =>
   (nationalActFromEli(eli) ?? panic("The act must be readable")).corpusEli;
@@ -101,48 +161,62 @@ describe("an act keeps its meaning in every form its publisher prints", () => {
         act,
         fc.constantFrom(["reg", "R"] as const, ["dir", "L"] as const),
         day,
-        section,
-        paragraph,
-        ({ year, number }, [kind, letter], on, article, par) => {
+        euPath,
+        ({ year, number }, [kind, letter], on, path) => {
           const celex = `${String(year)}${letter}${String(number).padStart(4, "0")}`;
           const work = `https://eur-lex.europa.eu/legal-content/CS/TXT/`;
-          const path = `/eli/${kind}/${String(year)}/${String(number)}`;
-          const steps = [`art_${String(article)}`, `par_${String(par)}`];
+          const eli = `/eli/${kind}/${String(year)}/${String(number)}`;
+          const anchor = euPathAnchor(path).unwrap();
+          const stored = anchor.split(EU_CITATION_ANCHORS.segmentSeparator);
           const expected: LawAddress = {
             type: "eu_act",
             eli: euEliOf(`3${celex}`),
             celex: `3${celex}`,
             date: null,
-            provision: {
-              type: "anchor",
-              anchor: steps.join(EU_CITATION_ANCHORS.segmentSeparator),
-            },
+            provision: { type: "anchor", anchor },
           };
-          for (const separator of [".", EU_CITATION_ANCHORS.segmentSeparator]) {
+          for (const steps of [stored, stored.map(publisherStep)]) {
+            for (const separator of [
+              ".",
+              EU_CITATION_ANCHORS.segmentSeparator,
+            ]) {
+              expect(
+                read(`http://data.europa.eu${eli}/oj#${steps.join(separator)}`),
+              ).toEqual(expected);
+            }
+            const fragment = steps.join(".");
+            expect(read(`${work}?uri=CELEX:3${celex}#${fragment}`)).toEqual(
+              expected,
+            );
             expect(
-              read(`http://data.europa.eu${path}/oj#${steps.join(separator)}`),
+              read(`http://data.europa.eu${eli}/${steps.join("/")}/oj`),
             ).toEqual(expected);
+            expect(
+              read(`https://eur-lex.europa.eu${eli}/oj/ces#${fragment}`),
+            ).toEqual(expected);
+            expect(
+              read(
+                `${work}HTML/?uri=CELEX%3A0${celex}-${on.replaceAll("-", "")}#${fragment}`,
+              ),
+            ).toEqual({ ...expected, date: on });
           }
-          const anchor = steps.join(".");
-          expect(read(`${work}?uri=CELEX:3${celex}#${anchor}`)).toEqual(
-            expected,
-          );
-          expect(
-            read(
-              `http://data.europa.eu${path}/art_${String(article)}/par_${String(par)}/oj`,
-            ),
-          ).toEqual(expected);
-          expect(
-            read(`https://eur-lex.europa.eu${path}/oj/ces#${anchor}`),
-          ).toEqual(expected);
-          expect(
-            read(
-              `${work}HTML/?uri=CELEX%3A0${celex}-${on.replaceAll("-", "")}#${anchor}`,
-            ),
-          ).toEqual({ ...expected, date: on });
         },
       ),
     );
+  });
+
+  test("an EU place no path knows leaves the act and says so", () => {
+    for (const address of [
+      "http://data.europa.eu/eli/reg/2090/1/oj#cit_3",
+      "http://data.europa.eu/eli/reg/2090/1/cit_3/oj",
+      "http://data.europa.eu/eli/reg/2090/1/oj#art_6.anx_IV",
+    ]) {
+      expect(read(address)).toMatchObject({
+        type: "eu_act",
+        eli: "http://data.europa.eu/eli/reg/2090/1/oj",
+        provision: { type: "unreadable" },
+      });
+    }
   });
 });
 
