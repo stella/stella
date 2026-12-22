@@ -726,9 +726,18 @@ describe("what an approval allows beyond its one action", () => {
       type: "known",
       paths: ["a.md"],
       command: null,
-      fields: [],
+      fields: [
+        {
+          type: "change",
+          kind: "add",
+          path: "a.md",
+          movedTo: null,
+          content: "+x",
+          hiddenLines: 0,
+        },
+      ],
       grants: [{ type: "folder", by: "approve", name: OUTSIDE }],
-      lasting: null,
+      lasting: { option: null },
     });
   });
 });

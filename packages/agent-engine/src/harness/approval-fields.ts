@@ -119,9 +119,10 @@ export const unshownFields = ({
   );
   const drawn = drawnTexts(name, input);
   const givenTexts = textsIn(relative);
-  const step =
-    drawn ??
-    textsIn(parseChatLocalRunToolCall(name, spelledOutValue(input))?.input);
+  const step = [
+    ...(drawn ?? []),
+    ...textsIn(parseChatLocalRunToolCall(name, spelledOutValue(input))?.input),
+  ];
   // A name or title the harness gave beside the input, where a step cuts it.
   const cut = textsIn(input)
     .filter(
