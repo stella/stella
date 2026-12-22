@@ -43,6 +43,7 @@ import {
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
+import { pointsNeedingCause } from "@/api/lib/skill-blind-tests/comparison";
 import type {
   BlindStepEnd,
   FrozenSkill,
@@ -215,26 +216,37 @@ type StepArgs = {
   random: () => number;
 };
 
+/** Moves a test that may still use the matter to where it now stands. */
+const moveOn = async (
+  actor: RunActor,
+  change: (tx: Transaction) => Promise<boolean>,
+): Promise<Result<void, BlindStepEnd>> =>
+  await actor.writeDb(async (tx) => {
+    const allowed = await checkRunning(tx, actor);
+    if (Result.isError(allowed)) {
+      return allowed;
+    }
+    return (await change(tx)) ? allowed : Result.err("stopped");
+  });
+
 /** Lists the outcome's points and leaves the rest to the author. */
 const proposePoints = async ({
   actor,
   deps,
+  held,
+  state,
 }: StepArgs): Promise<Result<void, BlindStepEnd>> =>
   await Result.gen(async function* () {
-    const outcome = yield* Result.await(readStep(actor, "outcome"));
-    const points = yield* Result.await(listOutcomePoints(outcome.text, deps));
-    yield* Result.await(
-      actor.writeDb(async (tx): Promise<Result<void, BlindStepEnd>> => {
-        const allowed = await checkRunning(tx, actor);
-        if (Result.isError(allowed)) {
-          return allowed;
-        }
-        return (await offerBlindTestPoints(tx, keyOf(actor), points))
-          ? allowed
-          : Result.err("stopped");
-      }),
+    if (!state.hasPoints) {
+      const outcome = yield* Result.await(readStep(actor, "outcome"));
+      const value = yield* Result.await(listOutcomePoints(outcome.text, deps));
+      yield* Result.await(savePaid(actor, held, { step: "points", value }));
+    }
+    const { length } = yield* Result.await(readStep(actor, "points"));
+    return await moveOn(
+      actor,
+      async (tx) => await offerBlindTestPoints(tx, keyOf(actor), length),
     );
-    return Result.ok();
   });
 
 /** The answers the test still lacks, both from one model. */
@@ -293,29 +305,18 @@ const answerAndCompare = async (
       );
       yield* Result.await(savePaid(actor, held, { step: "comparison", value }));
     }
-    const comparison = yield* Result.await(
-      explainMisses(
-        {
-          comparison: yield* Result.await(readStep(actor, "comparison")),
-          documents,
-          skill,
-          skillAnswer,
-        },
-        deps,
-      ),
+    const comparison = yield* Result.await(readStep(actor, "comparison"));
+    if (pointsNeedingCause(comparison).length > 0) {
+      const value = yield* Result.await(
+        explainMisses({ comparison, documents, skill, skillAnswer }, deps),
+      );
+      yield* Result.await(savePaid(actor, held, { step: "comparison", value }));
+    }
+    return await moveOn(
+      actor,
+      async (tx) =>
+        await completeBlindTest(tx, keyOf(actor), comparison.results.length),
     );
-    yield* Result.await(
-      actor.writeDb(async (tx): Promise<Result<void, BlindStepEnd>> => {
-        const allowed = await checkRunning(tx, actor);
-        if (Result.isError(allowed)) {
-          return allowed;
-        }
-        return (await completeBlindTest(tx, keyOf(actor), comparison))
-          ? allowed
-          : Result.err("stopped");
-      }),
-    );
-    return Result.ok();
   });
 
 type ClaimedRun = { runToken: string; state: BlindTestState };

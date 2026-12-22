@@ -773,6 +773,63 @@ describe("the order of a blind test", () => {
     expect(requests.filter(({ kind }) => kind === "answer")).toHaveLength(1);
   });
 
+  const stop = async (id: string) => {
+    succeeded(await stopTest.handler(contextFor({ params: { testId: id } })));
+  };
+  const again = async (id: string) => {
+    succeeded(await runAgain.handler(contextFor({ params: { testId: id } })));
+  };
+
+  test("points that arrive after a stop are offered by the next run, not listed again", async () => {
+    const id = await startedId();
+    const first = await work(
+      id,
+      capturingModel({ onPoints: async () => await stop(id) }),
+    );
+    expect(first).toHaveLength(1);
+    const stopped = await rowOf(id);
+    expect(stopped.status).toBe("stopped");
+    expect(stopped.pointsCiphertext).not.toBeNull();
+    expect(stopped.pointsConfirmedAt).toBeNull();
+
+    await again(id);
+    expect(await work(id)).toHaveLength(0);
+    expect((await rowOf(id)).status).toBe("awaiting_points");
+    expect(await pointsOf(id)).toEqual([
+      expect.objectContaining({ id: "p1", quote: OUTCOME_QUOTE }),
+    ]);
+  });
+
+  test("causes that arrive after a stop finish the next run without a call", async () => {
+    const id = await confirmedId();
+    const first = await work(
+      id,
+      capturingModel({
+        turns: [
+          { type: "text", text: "The penalty is due.", finishReason: "stop" },
+          { type: "text", text: PLAIN_ANSWER, finishReason: "stop" },
+        ],
+        onCauses: async () => {
+          await stop(id);
+          return {
+            points: [
+              { id: "p1", skill: null, fact: { needed: false, quote: null } },
+            ],
+          };
+        },
+      }),
+    );
+    expect(first.filter(({ kind }) => kind === "structured")).toHaveLength(2);
+    expect((await rowOf(id)).status).toBe("stopped");
+
+    await again(id);
+    expect(await work(id)).toHaveLength(0);
+    expect((await rowOf(id)).status).toBe("completed");
+    expect(succeeded(await open(id)).access).toMatchObject({
+      results: { results: [{ cause: { type: "not_in_skill" } }] },
+    });
+  });
+
   test("a call counts against the ceiling before it is made, and at what it used after it", async () => {
     const id = await confirmedId();
     const whileCalling: number[] = [];

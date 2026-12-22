@@ -223,11 +223,13 @@ export const settleMatching = ({
   };
 };
 
-/** Only a miss and a different answer have a cause to look for. */
+/** Only a miss and a different answer have a cause to look for, and only until
+ *  the search has said something about them. */
 export const pointsNeedingCause = (comparison: SkillBlindTestComparison) =>
   comparison.results.filter(
-    ({ withSkill }) =>
-      withSkill.verdict === "missed" || withSkill.verdict === "different",
+    ({ cause, withSkill }) =>
+      cause === null &&
+      (withSkill.verdict === "missed" || withSkill.verdict === "different"),
   );
 
 export const causesSchema = v.strictObject({

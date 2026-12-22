@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, desc, eq, isNotNull, lte, not, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, lte, not, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -292,6 +292,7 @@ export const listSkillBlindTests = async (
 };
 
 const HAS_STEP = {
+  points: sql<boolean>`${skillBlindTests.pointsCiphertext} IS NOT NULL`,
   skillAnswer: sql<boolean>`${skillBlindTests.skillAnswerCiphertext} IS NOT NULL`,
   plainAnswer: sql<boolean>`${skillBlindTests.plainAnswerCiphertext} IS NOT NULL`,
   comparison: sql<boolean>`${skillBlindTests.comparisonCiphertext} IS NOT NULL`,
@@ -314,6 +315,7 @@ export const readBlindTestState = async (tx: Transaction, key: BlindTestKey) =>
         modelRef: skillBlindTests.modelRef,
         pointsConfirmedAt: skillBlindTests.pointsConfirmedAt,
         isHeldByRun: IS_HELD_BY_RUN,
+        hasPoints: HAS_STEP.points,
         hasSkillAnswer: HAS_STEP.skillAnswer,
         hasPlainAnswer: HAS_STEP.plainAnswer,
         hasComparison: HAS_STEP.comparison,
@@ -398,6 +400,7 @@ export const releaseBlindTest = async (
 
 /** What a paid model call returned, and the step it finishes. */
 export type PaidStep =
+  | { step: "points"; value: SkillBlindTestPoint[] }
   | { step: "skillAnswer"; value: StoredAnswer; modelRef: string }
   | { step: "plainAnswer"; value: StoredAnswer }
   | { step: "comparison"; value: SkillBlindTestComparison };
@@ -416,6 +419,10 @@ export const savePaidStep = async (
   const saved = await tx
     .update(skillBlindTests)
     .set({
+      ...(paid.step === "points" && {
+        pointsCiphertext: ciphertext,
+        pointsIv: iv,
+      }),
       ...(paid.step === "skillAnswer" && {
         skillAnswerCiphertext: ciphertext,
         skillAnswerIv: iv,
@@ -432,7 +439,14 @@ export const savePaidStep = async (
       updatedAt: new Date(),
     })
     .where(
-      and(heldBlindTest(key), isNotNull(skillBlindTests.pointsConfirmedAt)),
+      and(
+        heldBlindTest(key),
+        // The author's confirmed points are never written over, and nothing
+        // is answered before them.
+        paid.step === "points"
+          ? isNull(skillBlindTests.pointsConfirmedAt)
+          : isNotNull(skillBlindTests.pointsConfirmedAt),
+      ),
     )
     .returning({ id: skillBlindTests.id });
   return saved.length > 0;
@@ -479,13 +493,12 @@ export const settleBlindTestTokens = async (
     .where(heldBlindTest(key));
 };
 
-/** The listed points, handed to the author to confirm. */
+/** Hands the stored points to the author to confirm. */
 export const offerBlindTestPoints = async (
   tx: Transaction,
   key: WorkerKey,
-  points: SkillBlindTestPoint[],
+  pointCount: number,
 ): Promise<boolean> => {
-  const { ciphertext, iv } = await seal(key.organizationId, points);
   const changed = await transition({
     tx,
     spec: SKILL_BLIND_TEST_TRANSITIONS,
@@ -493,27 +506,22 @@ export const offerBlindTestPoints = async (
     options: {
       from: ["running"],
       to: "awaiting_points",
-      set: {
-        pointsCiphertext: ciphertext,
-        pointsIv: iv,
-        runToken: null,
-        updatedAt: new Date(),
-      },
+      set: { runToken: null, updatedAt: new Date() },
     },
     recordTransitionAuditEvent: workerAudit(key, {
       status: "awaiting_points",
-      pointCount: points.length,
+      pointCount,
     }),
   });
   return changed.type === "transitioned";
 };
 
+/** The stored comparison is the test's result. */
 export const completeBlindTest = async (
   tx: Transaction,
   key: WorkerKey,
-  comparison: SkillBlindTestComparison,
+  pointCount: number,
 ): Promise<boolean> => {
-  const { ciphertext, iv } = await seal(key.organizationId, comparison);
   const changed = await transition({
     tx,
     spec: SKILL_BLIND_TEST_TRANSITIONS,
@@ -522,8 +530,6 @@ export const completeBlindTest = async (
       from: ["running"],
       to: "completed",
       set: {
-        comparisonCiphertext: ciphertext,
-        comparisonIv: iv,
         runToken: null,
         finishedAt: new Date(),
         updatedAt: new Date(),
@@ -531,7 +537,7 @@ export const completeBlindTest = async (
     },
     recordTransitionAuditEvent: workerAudit(key, {
       status: "completed",
-      pointCount: comparison.results.length,
+      pointCount,
     }),
   });
   return changed.type === "transitioned";
