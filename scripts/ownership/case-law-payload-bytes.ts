@@ -3,6 +3,7 @@ import type { OwnershipEntry } from "../ownership-types.ts";
 const id = "case-law-payload-bytes";
 
 const transportFixtures = [
+  "apps/api/src/handlers/case-law/ingestion/pipeline-document-canary.db.test.ts",
   "apps/api/src/handlers/case-law/ingestion/pipeline-unread-items.db.test.ts",
   "apps/api/src/handlers/case-law/ingestion/replay-preview.db.test.ts",
   "apps/api/src/lib/legal-search/corpus-ast-recovery.test.ts",

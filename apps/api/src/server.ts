@@ -81,6 +81,10 @@ import { ensureDefaultSchedulerJobs } from "@/api/lib/scheduler/jobs";
 import { createSchedulerTaskRegistry } from "@/api/lib/scheduler/registry";
 import { startSchedulerLoop } from "@/api/lib/scheduler/runner";
 import { createCaseLawCoverageRefreshTask } from "@/api/lib/scheduler/tasks/case-law-coverage-refresh";
+import {
+  createReconcileClaimedErasuresTask,
+  createReconcilePublisherRemovalsTask,
+} from "@/api/lib/scheduler/tasks/case-law-publisher-removals";
 import { createReapOwnerlessChatTurnsTask } from "@/api/lib/scheduler/tasks/chat-turn-reaper";
 import { createSoftLawSyncTask } from "@/api/lib/scheduler/tasks/soft-law-sync";
 import { startSse, stopSse } from "@/api/lib/sse";
@@ -431,13 +435,15 @@ const startServer = async (): Promise<void> => {
     ensureDefaultJobs: ensureDefaultSchedulerJobs,
     startLoop: () =>
       startSchedulerLoop({
-        registry: createSchedulerTaskRegistry(
-          createReapOwnerlessChatTurnsTask(reapOwnerlessChatTurnOnTx),
-          createCaseLawCoverageRefreshTask({
+        registry: createSchedulerTaskRegistry({
+          reapOwnerlessChatTurns: createReapOwnerlessChatTurnsTask(
+            reapOwnerlessChatTurnOnTx,
+          ),
+          refreshCaseLawCoverage: createCaseLawCoverageRefreshTask({
             storedAnswerReadable: storedCoverageAnswerReadable,
             compute: computeCaseLawCoverageAnswer,
           }),
-          createSoftLawSyncTask({
+          syncSoftLaw: createSoftLawSyncTask({
             authorities: servedRegisteredSoftLawAuthorities,
             sync: async ({ authority, signal }) =>
               await syncSoftLaw({
@@ -448,7 +454,13 @@ const startServer = async (): Promise<void> => {
                 signal,
               }),
           }),
-        ),
+          reconcilePublisherRemovals: createReconcilePublisherRemovalsTask({
+            publisherGate,
+          }),
+          reconcileClaimedErasures: createReconcileClaimedErasuresTask({
+            publisherGate,
+          }),
+        }),
       }),
     logger,
   });

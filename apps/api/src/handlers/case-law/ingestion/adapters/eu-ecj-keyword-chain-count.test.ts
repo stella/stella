@@ -16,6 +16,7 @@ import {
   STORED_RAW_REPARSE_REJECTION,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { ORDERED_DOCUMENT_HOLD_KEY } from "@stll/case-law-ingestion-core/ordered-document-hold";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
 import { caseLawSources } from "@/api/db/schema";
 import { createIngestionDb, markRlsDatabase } from "@/api/db/scoped";
@@ -194,6 +195,7 @@ const binding = {
 
 const refresh = async (sourceDocumentId: string) =>
   await refreshEcjStoredFormex({
+    publisherGate: getPublisherRequestGate(),
     stored: {
       raw: new TextEncoder().encode(
         encodeSourceRawEnvelope(
@@ -306,6 +308,7 @@ const keptBy = async (
       .decisions;
   }
   return await readDecisionsByCelex({
+    publisherGate: getPublisherRequestGate(),
     celexNumbers: [CELEX],
     signal: new AbortController().signal,
   });

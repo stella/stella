@@ -26,6 +26,10 @@ import type {
   PortraitSource,
 } from "@stll/case-law-ingestion-core/judges-consts";
 import { PORTRAIT_SOURCE } from "@stll/case-law-ingestion-core/judges-consts";
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
 import { publisherCellText } from "@stll/case-law-parsers/publisher-cell-text";
 import { sanitizeErrorForOutput } from "@stll/errors";
@@ -428,6 +432,8 @@ export type CzUsRosterImportResult = {
 };
 
 export type CzUsRosterImportOptions = {
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
   store: CzUsRosterStore;
   fetch: RosterFetch;
   s3: RosterPortraitStore;
@@ -736,6 +742,7 @@ const storePortrait = async ({
  * the stored rendition is an older one.
  */
 export const importCzUsRoster = async ({
+  publisherGate,
   store,
   fetch: fetchImpl,
   s3,
@@ -744,6 +751,7 @@ export const importCzUsRoster = async ({
 }: CzUsRosterImportOptions): Promise<
   Result<CzUsRosterImportResult, CzUsRosterFetchError | CzUsRosterListingError>
 > => {
+  assertRegisteredPublisherGate(publisherGate);
   const startedAt = now();
   const paced: RosterFetch = async (url, init) => {
     if (intervalMs > 0) {

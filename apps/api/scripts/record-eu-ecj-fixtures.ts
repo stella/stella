@@ -37,10 +37,10 @@ import { panic } from "better-result";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { reservePublisherGateSlot } from "@stll/case-law-adapters/publisher-policy";
 import { readPublisherText } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { parseFormex } from "@stll/case-law-parsers/eu-ecj-formex";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
@@ -68,6 +68,7 @@ import {
   formatProvenance,
   provenancePathOf,
 } from "../src/tests/fixture-provenance";
+import { fetchAtPublisherPace } from "./fetch-at-publisher-pace";
 import { seedId } from "./seed-utils";
 
 /**
@@ -224,10 +225,11 @@ SELECT DISTINCT ?manifestation WHERE {
     return undefined;
   }
 
-  const read = await readEcjFormexCapture(
+  const read = await readEcjFormexCapture({
+    publisherGate: getPublisherRequestGate(),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     uri,
-    AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  );
+  });
   if (read.isErr()) {
     throw read.error;
   }
@@ -335,12 +337,11 @@ const fetchPortalPage = async (
     return { outcome: "no-url" };
   }
 
-  // The portal has the same publisher as the repository, so its pages spend the
-  // same budget. A plain request: the status of a refusal is reported.
-  await reservePublisherGateSlot("cellar-eu");
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  // Not the publisher client: the status of a refusal is reported.
+  const response = await fetchAtPublisherPace({
+    url: new URL(url),
     headers: { "User-Agent": INGESTION_USER_AGENT },
+    timeoutMs: FETCH_TIMEOUT_MS,
   });
   // The portal answers an automated request with a challenge page under
   // a success status, so the container, not the status, is what says a
@@ -388,6 +389,7 @@ const recordParserFixtures = async (
       continue;
     }
     const decisions = await readDecisionsByCelex({
+      publisherGate: getPublisherRequestGate(),
       celexNumbers: [celex],
       languages,
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS * languages.length),
@@ -515,11 +517,12 @@ const recordNotice = async ({
   cellarLanguage,
   stem,
 }: NoticeCapture): Promise<void> => {
-  const captured = await readEcjNoticeCapture(
+  const captured = await readEcjNoticeCapture({
     celex,
     cellarLanguage,
-    AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  );
+    publisherGate: getPublisherRequestGate(),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
   if (captured.isErr()) {
     throw captured.error;
   }
@@ -598,6 +601,7 @@ const recordSeedFixture = async (): Promise<void> => {
 
   for (const { celex, languages } of SEED_CORPUS) {
     const decisions = await readDecisionsByCelex({
+      publisherGate: getPublisherRequestGate(),
       celexNumbers: [celex],
       languages,
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS * languages.length),

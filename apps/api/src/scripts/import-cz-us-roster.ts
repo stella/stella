@@ -40,7 +40,7 @@ const plan = backfillEntrypoints["cz-us-judge-relink"]({
   args: process.argv.slice(2),
 });
 
-registerSharedPublisherGate();
+const publisherGate = registerSharedPublisherGate();
 
 await runScriptWithErrorOutput(async () => {
   // The maintenance lane is the door an operator pass takes to the case-law
@@ -87,6 +87,7 @@ await runScriptWithErrorOutput(async () => {
   const imported = await (async () => {
     try {
       return await importCzUsRoster({
+        publisherGate,
         store: { ...czUsRosterStore(ingestionDb), relinkUnmatched },
         fetch: courtSiteFetch,
         s3: corpusPortraitStore,

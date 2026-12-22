@@ -34,7 +34,7 @@ import {
 import { isoCalendarDay } from "@/api/lib/dates";
 import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 
-registerSharedPublisherGate();
+const publisherGate = registerSharedPublisherGate();
 
 /**
  * Read and set the total each case-law publisher reports holding.
@@ -244,6 +244,7 @@ if (census) {
     process.exit(1);
   }
   const ran = await runListingCensus({
+    publisherGate,
     ...request,
     activation,
     maxSlices,
@@ -372,6 +373,7 @@ const pollOne = async (adapterKey: string): Promise<PollResult> => {
     timeoutMs: POLL_TIMEOUT_MS,
     probeHeldTotal: async (minimumHoldMs, probe) =>
       await runStandalonePublisherProbe({
+        publisherGate,
         adapterKey,
         minimumHoldMs,
         probe,

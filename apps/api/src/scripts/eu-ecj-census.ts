@@ -108,7 +108,7 @@ const sparqlChunk = Math.min(
 
 // This tool only reads; the read-only session makes that a property of every
 // transaction rather than a promise, and takes no maintenance lane.
-registerSharedPublisherGate();
+const publisherGate = registerSharedPublisherGate();
 
 await runScriptWithErrorOutput(async () => {
   const { ingestionDb } = await openCaseLawReadOnlySession();
@@ -192,6 +192,7 @@ await runScriptWithErrorOutput(async () => {
   ).entries()) {
     const index = batchIndex * sparqlChunk;
     const variants = await listCelexVariants({
+      publisherGate,
       celexNumbers: chunk,
       signal: AbortSignal.timeout(ECJ_LISTING_TIMEOUT_MS),
     });

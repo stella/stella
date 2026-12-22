@@ -5,6 +5,7 @@ import * as v from "valibot";
 
 import { withPublisherRequestRateLimit } from "@stll/case-law-adapters/publisher-policy";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import type { RegisteredPublisherGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 import { Temporal } from "@stll/time";
 
@@ -378,6 +379,7 @@ type RunCommand =
     };
 
 type RunOptions = {
+  publisherGate: RegisteredPublisherGate;
   command: RunCommand;
   signal: AbortSignal;
   deadlineMs: number;
@@ -469,7 +471,8 @@ const runWithHandles = async (
   options: RunOptions,
   { rootDb, ingestionDb }: CaseLawScriptHandles,
 ) => {
-  const { command, signal, maxVariants, budget, journal } = options;
+  const { command, publisherGate, signal, maxVariants, budget, journal } =
+    options;
   const health = createScriptBackfillHealthReader({
     db: rootDb,
     tableName: "case_law_decisions",
@@ -507,7 +510,8 @@ const runWithHandles = async (
     signal,
     list: async (window: TipPlan["window"]) => {
       const listed = await Result.tryPromise(
-        async () => await listEcjWindowVariants({ ...window, signal }),
+        async () =>
+          await listEcjWindowVariants({ ...window, publisherGate, signal }),
       );
       if (listed.isErr()) {
         budget.assertOpen();
@@ -550,6 +554,7 @@ const runWithHandles = async (
           sourceId,
           async () =>
             await readDecisionsByCelex({
+              publisherGate,
               celexNumbers: [variant.celex],
               languages: [variant.language],
               signal,
@@ -879,7 +884,10 @@ const journalScope = (command: RunCommand, overrideCooldown: boolean) => {
   };
 };
 
-export const runEuEcjMaintenance = async (args: readonly string[]) => {
+export const runEuEcjMaintenance = async (
+  args: readonly string[],
+  publisherGate: RegisteredPublisherGate,
+) => {
   if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
     console.log(USAGE);
     return 0;
@@ -933,6 +941,7 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
       const result = await Result.tryPromise({
         try: async () =>
           await runMaintenance({
+            publisherGate,
             command,
             signal,
             deadlineMs: options.deadlineMs,
@@ -970,8 +979,10 @@ export const runEuEcjMaintenance = async (args: readonly string[]) => {
 };
 
 if (import.meta.main) {
-  registerSharedPublisherGate();
+  const publisherGate = registerSharedPublisherGate();
   await runScriptWithErrorOutput(async () =>
-    process.exit(await runEuEcjMaintenance(process.argv.slice(2))),
+    process.exit(
+      await runEuEcjMaintenance(process.argv.slice(2), publisherGate),
+    ),
   );
 }

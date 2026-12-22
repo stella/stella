@@ -22,6 +22,10 @@ import {
   CASE_LAW_SOURCE_ROWS_BOUND,
   CASE_LAW_SOURCE_ROWS_INVARIANT,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  getPublisherRequestGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { printError } from "@stll/errors";
 
 import { caseLawSources } from "@/api/db/schema";
@@ -245,6 +249,7 @@ const parseFieldCoverage = (
 const buildReport = async (
   windowHours: number,
   scope: ReportScope,
+  publisherGate: RegisteredPublisherGate,
 ): Promise<HealthReport> => {
   const now = new Date();
   const sinceDate = new Date(now.getTime() - windowHours * 3_600_000);
@@ -269,11 +274,10 @@ const buildReport = async (
       sourceId: source.id,
       sinceDate,
     });
-    const remoteTotalOutcome = await getSourceTotal(
-      source.adapterKey,
-      undefined,
-      source.reportedTotal,
-    );
+    const remoteTotalOutcome = await getSourceTotal(source.adapterKey, {
+      publisherGate,
+      recordedTotal: source.reportedTotal,
+    });
     const remoteTotal =
       remoteTotalOutcome.status === "ok" ? remoteTotalOutcome.total : null;
     const total = metrics.total;
@@ -523,7 +527,11 @@ if (import.meta.main) {
   const windowHours = parseWindowArg(args);
 
   try {
-    const report = await buildReport(windowHours, parseReportScope(args));
+    const report = await buildReport(
+      windowHours,
+      parseReportScope(args),
+      getPublisherRequestGate(),
+    );
 
     if (jsonMode) {
       console.log(JSON.stringify(report, null, 2));

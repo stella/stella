@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+
 import { softLawSources } from "@/api/db/schema";
 import { runSoftLawIngestion } from "@/api/handlers/soft-law/ingestion";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -127,14 +129,17 @@ export const measureSoftLawSyncHistory = async (
     await db.execute(sql`ANALYZE soft_law_documents`);
     const adapter = fixtureAdapter(key);
     const registered =
-      createSchedulerTaskRegistry(
-        noopTask,
-        noopTask,
-        async (context) =>
+      createSchedulerTaskRegistry({
+        reapOwnerlessChatTurns: noopTask,
+        refreshCaseLawCoverage: noopTask,
+        reconcilePublisherRemovals: noopTask,
+        reconcileClaimedErasures: noopTask,
+        syncSoftLaw: async (context) =>
           await createSoftLawSyncTask({
             authorities: () => [FIXTURE_AUTHORITY],
             sync: async ({ signal }) =>
               await runSoftLawIngestion({
+                publisherGate: getPublisherRequestGate(),
                 sourceId,
                 adapter,
                 // The replay's context runs each unit of work in a savepoint
@@ -145,7 +150,7 @@ export const measureSoftLawSyncHistory = async (
                   await Promise.resolve(rawSourcePayloadKey(options)),
               }),
           })(context),
-      ).get(SYNC_SOFT_LAW_TASK) ?? panic("Soft-law sync is unregistered");
+      }).get(SYNC_SOFT_LAW_TASK) ?? panic("Soft-law sync is unregistered");
     // db-await-in-loop: one measured run per independently seeded history size.
     const measured = await measureScheduledTaskReplay({
       openClient,

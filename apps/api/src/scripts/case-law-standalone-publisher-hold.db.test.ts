@@ -9,6 +9,7 @@ import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-e
 import { readAdapterActivation } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { publisherSourceRefusalError } from "@stll/case-law-ingestion-core/publisher-refusal.test-helper";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import { caseLawSources, SOURCE_TOTAL_ORIGIN } from "@/api/db/schema";
@@ -72,7 +73,10 @@ test("direct health refuses inactive HUDOC before opening an ingestion handle", 
   openDatabase.mockClear();
   try {
     expect(
-      await checkAdapterHealth(coeEchrAdapter, undefined, inactive),
+      await checkAdapterHealth(coeEchrAdapter, {
+        publisherGate: getPublisherRequestGate(),
+        activation: inactive,
+      }),
     ).toMatchObject({
       status: "down",
       error: { message: expect.stringContaining("inactive") },
@@ -89,6 +93,7 @@ test("direct census refuses inactive HUDOC before reading its plan", async () =>
     throw new DOMException("Census accessed database", "InvalidStateError");
   });
   const outcome = await runListingCensus({
+    publisherGate: getPublisherRequestGate(),
     activation: inactive,
     scopedDb,
     adapter: coeEchrAdapter,
@@ -117,7 +122,9 @@ test("standalone fleet health honors a persisted publisher hold", async () => {
       ),
   );
   try {
-    const report = await checkAllAdapters(1000, {
+    const report = await checkAllAdapters({
+      publisherGate: getPublisherRequestGate(),
+      timeoutMs: 1000,
       activation,
       loadAdapter: async (adapterKey) =>
         adapterKey === key ? coeEchrAdapter : undefined,
@@ -143,7 +150,12 @@ test("database-backed health leaves the remote count absent during a persisted p
     basis: "publisher-stated",
   }));
   try {
-    expect(await getSourceTotal(key, activation)).toEqual({
+    expect(
+      await getSourceTotal(key, {
+        publisherGate: getPublisherRequestGate(),
+        activation,
+      }),
+    ).toEqual({
       status: "ok",
       total: null,
     });
@@ -204,12 +216,16 @@ test("the read-only health report uses HUDOC's recorded total without opening a 
     );
     expect(readOnlySession).toHaveBeenCalledTimes(1);
     const scope = { type: "adapter", adapterKey: key } as const;
-    expect(await buildReport(24, scope)).toMatchObject({
+    expect(
+      await buildReport(24, scope, getPublisherRequestGate()),
+    ).toMatchObject({
       adapters: [{ adapterKey: key, remoteTotal: recorded.reportedTotal }],
     });
     expect(reportTransactions).toBe(2);
     configuredActivation.mockReturnValue(inactive);
-    expect(await buildReport(24, scope)).toMatchObject({
+    expect(
+      await buildReport(24, scope, getPublisherRequestGate()),
+    ).toMatchObject({
       adapters: [{ adapterKey: key, remoteTotal: recorded.reportedTotal }],
     });
     expect(reportTransactions).toBe(4);
@@ -263,6 +279,7 @@ test("listing census honors a persisted publisher hold before its first page", a
   }));
   try {
     const outcome = await runListingCensus({
+      publisherGate: getPublisherRequestGate(),
       activation,
       scopedDb: ingestionDatabase.getCaseLawIngestionDb(),
       adapter: coeEchrAdapter,
@@ -300,6 +317,7 @@ test("listing census rechecks the hold before the next page and records no parti
   });
   try {
     const outcome = await runListingCensus({
+      publisherGate: getPublisherRequestGate(),
       activation,
       scopedDb: ingestionDatabase.getCaseLawIngestionDb(),
       adapter: coeEchrAdapter,
@@ -348,7 +366,10 @@ test("a refusal returned by fleet health prevents the next fixture refresh from 
   );
   try {
     expect(
-      await checkAdapterHealth(coeEchrAdapter, undefined, activation),
+      await checkAdapterHealth(coeEchrAdapter, {
+        publisherGate: getPublisherRequestGate(),
+        activation,
+      }),
     ).toMatchObject({
       error: refusal,
     });

@@ -13,6 +13,10 @@ import {
   type SourceRawParts,
   type StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { createSha256 } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -199,6 +203,8 @@ const matchesWrittenMarker = (
   row.sourceObservationOrder === receipt.writtenObservationOrder;
 
 type CompletionRunnerOptions = {
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
   rootDb: CaseLawRootHandle;
   ingestionDb: ScopedDb;
   store: ReturnType<typeof createEuCompletionStore>;
@@ -344,7 +350,7 @@ const readStoredRaw = async ({ row, signal, ensure }: CandidateContext) =>
 
 type FullCandidateOptions = Pick<
   CandidateContext,
-  "row" | "signal" | "ensure" | "state"
+  "publisherGate" | "row" | "signal" | "ensure" | "state"
 >;
 const completionPartHeld = () =>
   new EuCompletionStop({
@@ -353,7 +359,7 @@ const completionPartHeld = () =>
   });
 
 const fetchFullCompletionCandidate = async (
-  { row, signal, ensure, state }: FullCandidateOptions,
+  { publisherGate, row, signal, ensure, state }: FullCandidateOptions,
   raw: Uint8Array | null,
 ) =>
   await Result.gen(async function* () {
@@ -394,6 +400,7 @@ const fetchFullCompletionCandidate = async (
       legacyOperation(
         async () =>
           await readDecisionsByCelex({
+            publisherGate,
             celexNumbers: [celex],
             languages: [language],
             signal,
@@ -483,7 +490,7 @@ const fetchFullCompletionCandidate = async (
   });
 
 const fetchCompletionCandidate = async (
-  { row, signal, ensure, state }: CandidateContext,
+  { publisherGate, row, signal, ensure, state }: CandidateContext,
   raw: Uint8Array | null,
 ): Promise<Result<CompletionCandidate, unknown>> =>
   await Result.gen(async function* () {
@@ -494,7 +501,10 @@ const fetchCompletionCandidate = async (
     const hasNotice = parts?.["notice"] !== undefined;
     if (raw === null || !hasNotice) {
       const candidate = yield* Result.await(
-        fetchFullCompletionCandidate({ row, signal, ensure, state }, raw),
+        fetchFullCompletionCandidate(
+          { publisherGate, row, signal, ensure, state },
+          raw,
+        ),
       );
       return Result.ok({
         type: "candidate",
@@ -506,6 +516,7 @@ const fetchCompletionCandidate = async (
       legacyOperation(
         async () =>
           await refreshEcjStoredFormex({
+            publisherGate,
             stored: { ...storedInput(row), raw },
             signal,
           }),
@@ -1545,6 +1556,7 @@ const resetCompletionPublisherRow = (state: CompletionPublisherState) => {
 
 /** Network results are durable raw envelopes; retries reparse stored bytes canonically. */
 export const createEuCompletionRunner = (options: CompletionRunnerOptions) => {
+  assertRegisteredPublisherGate(options.publisherGate);
   const state: CompletionPublisherState = {
     requests: 0,
     publisherSuccess: false,

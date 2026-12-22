@@ -32,6 +32,10 @@ import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { StoredRawReparseOutcome } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
@@ -142,6 +146,8 @@ export class CzUsJudgesBackfillError extends TaggedError(
 }> {}
 
 export type CzUsJudgesBackfillOptions = {
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
   /**
@@ -344,6 +350,7 @@ const reparsedWithCard = async (
  * that writes the row, so a run that dies between the two leaves neither.
  */
 export const runCzUsJudgesBackfill = async ({
+  publisherGate,
   scopedDb,
   sourceId,
   sourceLease,
@@ -356,6 +363,7 @@ export const runCzUsJudgesBackfill = async ({
 }: CzUsJudgesBackfillOptions): Promise<
   Result<CzUsJudgesBackfillReport, CzUsJudgesBackfillError>
 > => {
+  assertRegisteredPublisherGate(publisherGate);
   const report: CzUsJudgesBackfillReport = {
     stoppedBecause: BACKFILL_STOP_REASON.SOURCE_EXHAUSTED,
     applied: 0,

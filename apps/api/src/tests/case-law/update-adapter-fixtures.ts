@@ -5,6 +5,7 @@ import {
   isOptInAdapterInactive,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { SyncPage } from "@stll/case-law-ingestion-core/ingestion-types";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { printError } from "@stll/errors";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 // parser-output-unchanged: fixture provenance hashes the same captured bytes through the Bun owner.
@@ -121,6 +122,7 @@ const updateAdapter = async (
         ? await adapter.fetchPage(null, {}, AbortSignal.timeout(fetchTimeoutMs))
         : Result.flatten(
             await runStandalonePublisherProbe({
+              publisherGate: getPublisherRequestGate(),
               adapterKey,
               minimumHoldMs,
               probe: async () =>

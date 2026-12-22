@@ -24,6 +24,10 @@ import type {
   IngestionResult,
   SourceAdapter,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { sanitizeErrorForOutput } from "@stll/errors";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
@@ -155,6 +159,13 @@ const checkField = (
   return { field, present, missing, examples };
 };
 
+type AdapterHealthOptions = {
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
+  timeoutMs?: number | undefined;
+  activation?: ReturnType<typeof readIngestionAdapterActivation>;
+};
+
 /**
  * Run a health check on a single adapter.
  *
@@ -163,9 +174,13 @@ const checkField = (
  */
 export const checkAdapterHealth = async (
   adapter: SourceAdapter,
-  timeoutMs = 60_000,
-  activation = readIngestionAdapterActivation(),
+  {
+    publisherGate,
+    timeoutMs = 60_000,
+    activation = readIngestionAdapterActivation(),
+  }: AdapterHealthOptions,
 ): Promise<HealthResult> => {
+  assertRegisteredPublisherGate(publisherGate);
   const start = performance.now();
   if (isOptInAdapterInactive(adapter.key, activation)) {
     return {
@@ -206,6 +221,7 @@ export const checkAdapterHealth = async (
         ? await adapter.fetchPage(null, {}, AbortSignal.timeout(timeoutMs))
         : Result.flatten(
             await runStandalonePublisherProbe({
+              publisherGate,
               adapterKey: adapter.key,
               minimumHoldMs,
               probe: async () =>
@@ -274,13 +290,12 @@ export const checkAdapterHealth = async (
 };
 
 /** Run health checks on registered adapters, subject to opt-in for publishers that require it. */
-export const checkAllAdapters = async (
+export const checkAllAdapters = async ({
+  publisherGate,
   timeoutMs = 60_000,
-  {
-    activation = readIngestionAdapterActivation(),
-    loadAdapter = loadAdapterByKey,
-  }: FleetHealthOptions = {},
-): Promise<HealthResult[]> => {
+  activation = readIngestionAdapterActivation(),
+  loadAdapter = loadAdapterByKey,
+}: AdapterHealthOptions & FleetHealthOptions): Promise<HealthResult[]> => {
   const loaded = await loadAllAdapters({ activation, loadAdapter });
   const results: HealthResult[] = [];
 
@@ -300,11 +315,11 @@ export const checkAllAdapters = async (
     }
 
     // db-await-in-loop: probe one publisher at a time and release its source lease before probing the next
-    const result = await checkAdapterHealth(
-      entry.adapter,
+    const result = await checkAdapterHealth(entry.adapter, {
+      publisherGate,
       timeoutMs,
       activation,
-    );
+    });
     results.push(result);
   }
 
@@ -358,11 +373,11 @@ export const formatHealthReport = (
 
 // Run as standalone script
 if (import.meta.main) {
-  registerSharedPublisherGate();
+  const publisherGate = registerSharedPublisherGate();
   await runScriptWithErrorOutput(async () => {
     writeStdoutLine("Running adapter health checks...");
     writeStdoutLine();
-    const results = await checkAllAdapters();
+    const results = await checkAllAdapters({ publisherGate });
     writeStdoutLine(formatHealthReport(results));
     const failed = results.filter(
       (r) => r.status === "down" || r.status === "degraded",

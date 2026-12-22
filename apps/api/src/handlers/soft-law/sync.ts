@@ -83,6 +83,7 @@ export const syncSoftLaw = async ({
     };
   }
   return await runSoftLawIngestion({
+    publisherGate,
     sourceId: registration.value.id,
     adapter: configured.value,
     scopedDb,

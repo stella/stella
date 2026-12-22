@@ -1486,6 +1486,7 @@ export const runSelectedCaseLawSources = async (
                 BACKFILL_HARD_DEADLINE_MS,
                 async () =>
                   await processDocument({
+                    publisherGate,
                     onDocumentObservation,
                     decisionId: decision.id,
                     scopedDb: backfillDb,
@@ -1593,6 +1594,7 @@ export const runSelectedCaseLawSources = async (
               : turnAtMs - previousTurnAtMs;
           previousTurnAtMs = turnAtMs;
           const outcome = await runReconciliationWorkUnit({
+            publisherGate,
             adapterKey,
             sourceId: source.id,
             reconciliation,

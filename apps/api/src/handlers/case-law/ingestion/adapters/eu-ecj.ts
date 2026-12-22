@@ -128,6 +128,10 @@ import {
 import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { readPublisherHold } from "@stll/case-law-ingestion-core/publisher-page";
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { sourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import type {
   EcjLoadedDocument,
@@ -1583,10 +1587,17 @@ const fetchDecisionsByCelex = async ({
   return decisions;
 };
 
+type GatedRead = {
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
+};
+
 /** Named reads use the same mandatory part sender as the publication walk. */
-export const readDecisionsByCelex = async (
-  options: FetchDecisionsByCelexOptions,
-): Promise<IngestionResult[]> => {
+export const readDecisionsByCelex = async ({
+  publisherGate,
+  ...options
+}: FetchDecisionsByCelexOptions & GatedRead): Promise<IngestionResult[]> => {
+  assertRegisteredPublisherGate(publisherGate);
   const partRead = options.partRead ?? {};
   const decisions = await fetchDecisionsByCelex({ ...options, partRead });
   const failure = partRead.pending?.failure;
@@ -1601,7 +1612,7 @@ export const readDecisionsByCelex = async (
   return decisions.map((decision) => countKeywordChain(decision));
 };
 
-type ListCelexVariantsOptions = {
+type ListCelexVariantsOptions = GatedRead & {
   celexNumbers: readonly string[];
   signal: AbortSignal;
 };
@@ -1617,8 +1628,10 @@ type ListCelexVariantsOptions = {
  */
 export const listCelexVariants = async ({
   celexNumbers,
+  publisherGate,
   signal,
 }: ListCelexVariantsOptions): Promise<EcjCelexVariant[]> => {
+  assertRegisteredPublisherGate(publisherGate);
   if (celexNumbers.length === 0) {
     return [];
   }
@@ -2582,7 +2595,7 @@ type EcjFormexRefreshOutcome =
       bytes: number;
     };
 
-type RefreshEcjStoredFormexOptions = {
+type RefreshEcjStoredFormexOptions = GatedRead & {
   stored: StoredRawReparseInput;
   signal: AbortSignal;
   fetchFormex?: EcjCustomFetch;
@@ -2591,10 +2604,12 @@ type RefreshEcjStoredFormexOptions = {
 // parser-output-unchanged: refreshes stored source bytes; parsing the resulting decision is unchanged.
 /** Refresh only the stored Formex part, preserving every other envelope part. */
 export const refreshEcjStoredFormex = async ({
+  publisherGate,
   stored,
   signal,
   fetchFormex: fetchRequest,
 }: RefreshEcjStoredFormexOptions): Promise<EcjFormexRefreshOutcome> => {
+  assertRegisteredPublisherGate(publisherGate);
   const parts = ecjStoredRawParts(stored.raw, stored.contentType);
   if (parts === null) {
     return { type: "write-rejected", rejection: "invalid-envelope" };
@@ -2893,18 +2908,26 @@ export const readNotice = async (
   );
 };
 
-export const readEcjNoticeCapture = async (
-  celex: string,
-  cellarLanguage: string,
-  signal: AbortSignal,
-) =>
-  (
-    await readNotice({
-      celex,
-      languageUri: `${CELLAR_LANGUAGE_PREFIX}${cellarLanguage.toUpperCase()}`,
-      signal,
-    })
-  ).map((read) => ({ read, sourceUrl: cellarNoticeUrl(celex) }));
+type ReadEcjNoticeCaptureOptions = GatedRead & {
+  celex: string;
+  cellarLanguage: string;
+  signal: AbortSignal;
+};
+
+export const readEcjNoticeCapture = async ({
+  celex,
+  cellarLanguage,
+  publisherGate,
+  signal,
+}: ReadEcjNoticeCaptureOptions) => {
+  assertRegisteredPublisherGate(publisherGate);
+  const notice = await readNotice({
+    celex,
+    languageUri: `${CELLAR_LANGUAGE_PREFIX}${cellarLanguage.toUpperCase()}`,
+    signal,
+  });
+  return notice.map((read) => ({ read, sourceUrl: cellarNoticeUrl(celex) }));
+};
 
 type EcjFormexRead =
   | {
@@ -3195,16 +3218,23 @@ const readFormex = async (
   );
 
 /** The fixture recorder uses the same checked and fenced Formex reader. */
-export const readEcjFormexCapture = async (uri: string, signal: AbortSignal) =>
-  (
-    await readFormex([{ type: FORMEX_MANIFESTATION_TYPE, uri }], signal, {
-      retainXmlBytes: true,
-    })
-  ).map((read) =>
+export const readEcjFormexCapture = async ({
+  publisherGate,
+  signal,
+  uri,
+}: GatedRead & { signal: AbortSignal; uri: string }) => {
+  assertRegisteredPublisherGate(publisherGate);
+  const formex = await readFormex(
+    [{ type: FORMEX_MANIFESTATION_TYPE, uri }],
+    signal,
+    { retainXmlBytes: true },
+  );
+  return formex.map((read) =>
     read.type === "fetched"
       ? { ...read, sourceUrl: formexContentUrl(uri) }
       : undefined,
   );
+};
 
 const noticePartRead = (
   notice: EcjNoticeRead | undefined,
@@ -4166,10 +4196,15 @@ const listEcjWindowBindings = async ({
     signal: signal ?? AbortSignal.timeout(ECJ_LISTING_TIMEOUT_MS),
   });
 
-export const listEcjWindowVariants = async (
-  options: EcjSliceRange & { signal?: AbortSignal },
-): Promise<EcjCelexVariant[]> =>
-  distinctVariants(await listEcjWindowBindings(options));
+export const listEcjWindowVariants = async ({
+  publisherGate,
+  ...options
+}: EcjSliceRange & GatedRead & { signal?: AbortSignal }): Promise<
+  EcjCelexVariant[]
+> => {
+  assertRegisteredPublisherGate(publisherGate);
+  return distinctVariants(await listEcjWindowBindings(options));
+};
 
 const ecjVariantListing = (bindings: readonly SparqlResult[]) => {
   const binding = bindings.at(0);
@@ -4248,7 +4283,7 @@ const ecjIdentityOfStoredListing = (
   return identity.type === "document" ? identity.sourceDocumentId : undefined;
 };
 
-type ListEcjMonthVariantsOptions = {
+type ListEcjMonthVariantsOptions = GatedRead & {
   year: number;
   /** 1-based calendar month. */
   month: number;
@@ -4261,10 +4296,12 @@ type ListEcjMonthVariantsOptions = {
  * the questions that walk asks and keys the answers the same way.
  */
 export const listEcjMonthVariants = async ({
+  publisherGate,
   year,
   month,
   signal,
 }: ListEcjMonthVariantsOptions): Promise<EcjCelexVariant[]> => {
+  assertRegisteredPublisherGate(publisherGate);
   const page = await listEcjSlicePage({
     slice: ecjSlice(year),
     page: month - 1,

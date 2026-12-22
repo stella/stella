@@ -16,6 +16,7 @@ import {
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/case-law-consts";
 import { PUBLISHER_REFUSAL_BASE_HOLD_MS } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 import { Temporal } from "@stll/time";
@@ -952,6 +953,7 @@ if (!databaseUrl || !runPostgresTests) {
         answer: () => Promise<Response>,
       ) =>
         await fetchDecisionDocument({
+          publisherGate: getPublisherRequestGate(),
           rawStorage: memorySkDocumentRawStorage().storage,
           decisionId: id,
           fetchDocument: async () => readOfResponse(await answer()),
@@ -1020,6 +1022,7 @@ if (!databaseUrl || !runPostgresTests) {
           const urls: string[] = [];
           const checked: Parameters<SkDocumentRetentionCheck>[0][] = [];
           const outcome = await fetchDecisionDocument({
+            publisherGate: getPublisherRequestGate(),
             rawStorage: memorySkDocumentRawStorage().storage,
             decisionId: buffered.id,
             checkRetention: (input) => {
@@ -1276,6 +1279,7 @@ if (!databaseUrl || !runPostgresTests) {
                   { redis: () => redis, sleep: async () => undefined },
                   async () =>
                     await DEFERRED_DOCUMENT_PROCESSORS[ADAPTER_KEYS.SK_COURTS]({
+                      publisherGate: getPublisherRequestGate(),
                       rawStorage,
                       decisionId,
                       scopedDb,

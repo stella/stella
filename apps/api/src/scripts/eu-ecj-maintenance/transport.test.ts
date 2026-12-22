@@ -7,6 +7,7 @@ import {
 } from "@stll/case-law-adapters/publisher-policy";
 import { fetchPublisher } from "@stll/case-law-adapters/retry";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
 import { listEcjWindowVariants } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { registerSharedPublisherGate } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
@@ -102,7 +103,12 @@ describe("EU maintenance recorded publisher transport", () => {
       ),
     );
     await run(async () => {
-      const window = { dateFrom: "2024-01-18", dateTo: "2024-01-18", signal };
+      const window = {
+        dateFrom: "2024-01-18",
+        dateTo: "2024-01-18",
+        publisherGate: getPublisherRequestGate(),
+        signal,
+      };
       const first = await listEcjWindowVariants(window);
       expect(first).toHaveLength(2);
       expect(await listEcjWindowVariants(window)).toEqual(first);

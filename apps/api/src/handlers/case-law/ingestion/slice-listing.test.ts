@@ -6,6 +6,7 @@ import type {
   ReconciliationSlicePageOptions,
   SourceReconciliation,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 
 import {
   listReconciliationSlice,
@@ -49,6 +50,7 @@ test.each([1, 2])("a declaration bounds listing pass %i", async (pass) => {
     };
   });
   const result = await listReconciliationSlice({
+    publisherGate: getPublisherRequestGate(),
     adapterKey: "fake",
     proof: SLICE_LISTING_PROOF.IDENTITIES,
     listSlicePage,
@@ -69,6 +71,7 @@ test("keys each identity once and counts what it could not key", async () => {
   const sleeps: number[] = [];
   const listing = unwrapListing(
     await listReconciliationSlice({
+      publisherGate: getPublisherRequestGate(),
       adapterKey: "fake",
       proof: SLICE_LISTING_PROOF.IDENTITIES,
       listSlicePage: pagedListing([
@@ -110,6 +113,7 @@ test("completed page delays remove their aborted-signal listeners", async () => 
 
   unwrapListing(
     await listReconciliationSlice({
+      publisherGate: getPublisherRequestGate(),
       adapterKey: "fake",
       proof: SLICE_LISTING_PROOF.IDENTITIES,
       listSlicePage: pagedListing([[], [], [], []]),
@@ -133,6 +137,7 @@ test("an empty slice lists nothing after one request", async () => {
   let requests = 0;
   const listing = unwrapListing(
     await listReconciliationSlice({
+      publisherGate: getPublisherRequestGate(),
       adapterKey: "fake",
       proof: SLICE_LISTING_PROOF.IDENTITIES,
       listSlicePage: async () => {
@@ -154,6 +159,7 @@ test("an empty slice lists nothing after one request", async () => {
 test("a listing past the page ceiling is refused, not truncated", async () => {
   let requests = 0;
   const listed = await listReconciliationSlice({
+    publisherGate: getPublisherRequestGate(),
     adapterKey: "fake",
     proof: SLICE_LISTING_PROOF.IDENTITIES,
     listSlicePage: async ({ page }) => {
@@ -202,6 +208,7 @@ const changingListing = (
 
 const listWith = async (listSlicePage: ReconciliationListSlicePage) =>
   await listReconciliationSlice({
+    publisherGate: getPublisherRequestGate(),
     adapterKey: "fake",
     proof: SLICE_LISTING_PROOF.IDENTITIES,
     listSlicePage,
@@ -271,6 +278,7 @@ test("a count needs no second walk, even of a changed slice", async () => {
   );
   const listing = unwrapListing(
     await listReconciliationSlice({
+      publisherGate: getPublisherRequestGate(),
       adapterKey: "fake",
       proof: SLICE_LISTING_PROOF.COUNT,
       listSlicePage,
