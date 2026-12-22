@@ -509,7 +509,7 @@ test.each(DECISION_LIST_SORTS)(
         async () => courtWeightMapFromSeed(),
       );
       if (!("items" in page)) {
-        return panic("Expected the undated judgments");
+        panic("Expected the undated judgments");
       }
       expect(page.items.map(({ id }) => id)).toEqual(ids);
     }
