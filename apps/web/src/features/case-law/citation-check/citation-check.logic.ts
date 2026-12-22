@@ -2,7 +2,6 @@
  * What makes a check a new one, and how the answer reads.
  */
 
-import type { DecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
 import type { CitationRelationReading } from "@stll/api-contract/citation-check";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 
@@ -62,47 +61,6 @@ export const decideAutomaticCitationCheck = ({
   }
   return { type: "run", citation, claim, key };
 };
-
-/** What a finding calls the text it read. */
-type CheckedDocument = "decision" | "opinion" | "document";
-
-const CHECKED_DOCUMENT_OF_KIND = {
-  judgment: "decision",
-  order: "decision",
-  finding: "decision",
-  resolution: "decision",
-  opinion: "opinion",
-  decision: "decision",
-  administrative_decision: "decision",
-  ministry_of_justice_decision: "decision",
-  penal_order: "decision",
-  payment_order: "decision",
-  uniformity_decision: "decision",
-  principle_decision: "decision",
-  merits_decision: "decision",
-  leave_refused: "decision",
-  court_direction: "document",
-  statement_of_reasons: "document",
-  minutes_extract: "document",
-  signalling_decision: "decision",
-  individual_tax_ruling: "document",
-  general_tax_ruling: "document",
-  tax_explanations: "document",
-  binding_rate_information: "document",
-  binding_excise_information: "document",
-  protective_opinion: "opinion",
-  top_up_tax_opinion: "opinion",
-  other: "document",
-} as const satisfies Record<DecisionTypeKind, CheckedDocument>;
-
-/**
- * The noun a finding uses for the text it read. An Advocate General's opinion
- * is not the court speaking, and a kind nobody mapped is only a document.
- */
-export const checkedDocumentOf = (
-  kind: DecisionTypeKind | null,
-): CheckedDocument =>
-  kind === null ? "document" : CHECKED_DOCUMENT_OF_KIND[kind];
 
 /**
  * How each answer reads: one tone, one label and one line saying what the

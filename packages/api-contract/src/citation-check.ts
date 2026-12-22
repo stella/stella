@@ -7,6 +7,8 @@
  * hand-kept lists would agree until a relation was added to one of them.
  */
 
+import type { DecisionTypeKind } from "./case-law-decision-types";
+
 /** The findings a judgment can return. `uncertain` is not one of them: it is
  *  what the endpoint answers when the reading did not clear its floor. */
 export const CITATION_RELATIONS = [
@@ -38,3 +40,47 @@ export const CITED_AS = {
 
 /** The longest sentence a check judges. */
 export const CITATION_CHECK_CLAIM_MAX_CHARS = 2000;
+
+/**
+ * Whose voice a cited text speaks in: what the model is asked to judge, and
+ * what a finding calls the text it read.
+ */
+export type CheckedDocument = "decision" | "opinion" | "document";
+
+const CHECKED_DOCUMENT_OF_KIND = {
+  judgment: "decision",
+  order: "decision",
+  finding: "decision",
+  resolution: "decision",
+  opinion: "opinion",
+  decision: "decision",
+  administrative_decision: "decision",
+  ministry_of_justice_decision: "decision",
+  penal_order: "decision",
+  payment_order: "decision",
+  uniformity_decision: "decision",
+  principle_decision: "decision",
+  merits_decision: "decision",
+  leave_refused: "decision",
+  court_direction: "document",
+  statement_of_reasons: "document",
+  minutes_extract: "document",
+  signalling_decision: "decision",
+  individual_tax_ruling: "document",
+  general_tax_ruling: "document",
+  tax_explanations: "document",
+  binding_rate_information: "document",
+  binding_excise_information: "document",
+  protective_opinion: "opinion",
+  top_up_tax_opinion: "opinion",
+  other: "document",
+} as const satisfies Record<DecisionTypeKind, CheckedDocument>;
+
+/**
+ * An Advocate General's opinion is not the court speaking, and a kind nobody
+ * mapped is only a document.
+ */
+export const checkedDocumentOf = (
+  kind: DecisionTypeKind | null,
+): CheckedDocument =>
+  kind === null ? "document" : CHECKED_DOCUMENT_OF_KIND[kind];

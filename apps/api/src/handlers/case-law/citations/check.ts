@@ -503,6 +503,7 @@ export const createCheckCitation = ({
           country: row.country,
           court: row.court,
           decisionDate: decision.decisionDate,
+          decisionTypeKind: decision.decisionTypeKind,
           language: row.language,
         },
         sources,

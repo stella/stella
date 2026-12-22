@@ -151,7 +151,9 @@ const renderAnswer = async ({
   markdown = `Debtor Nova\u00a0Trade acknowledged the debt, so the period runs anew ([${cited.caseNumber}](${CHAT_RESOURCE_HREF_PREFIX.case_law_decision}${cited.id})). It lasts ten years.`,
   turnStatus = "finished",
   marking = "marked",
+  original = "Nova\u00a0Trade",
 }: {
+  original?: string;
   /** Whether the answer marks its restored values, as chat does. */
   marking?: "marked" | "unmarked";
   feature: "enabled" | "hidden";
@@ -172,7 +174,7 @@ const renderAnswer = async ({
     }).queryKey,
     settings(feature),
   );
-  const pairs = [{ placeholder: "[ORG_1]", original: "Nova\u00a0Trade" }];
+  const pairs = [{ placeholder: "[ORG_1]", original }];
   const message = {
     id: "answer",
     role: "assistant",
@@ -320,6 +322,18 @@ test("a check runs only when asked for, once, without the values the chat withhe
 test("an answer whose restored values are not marked offers no check", async () => {
   answerChecksWith(SUPPORTED);
   await renderAnswer({ feature: "enabled", marking: "unmarked" });
+  await openCard();
+
+  expect(checkButton()).toBeNull();
+});
+
+test("a value broken over two paragraphs offers no check beside either part", async () => {
+  answerChecksWith(SUPPORTED);
+  await renderAnswer({
+    feature: "enabled",
+    original: "Nova\n\nTrade",
+    markdown: `Nova\n\nTrade acknowledged the debt, so the period runs anew ([${cited.caseNumber}](${CHAT_RESOURCE_HREF_PREFIX.case_law_decision}${cited.id})).`,
+  });
   await openCard();
 
   expect(checkButton()).toBeNull();

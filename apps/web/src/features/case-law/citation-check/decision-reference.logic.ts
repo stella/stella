@@ -8,6 +8,7 @@
  * exactly until one of them changed.
  */
 
+import { foldDecisionIdentifierInput } from "@stll/api-contract/decision-docket-grammar";
 import {
   isWholeEntryIdentifier,
   parseDecisionQuery,
@@ -22,6 +23,11 @@ const IDENTIFIER_MAX_WORDS = 4;
 /** Punctuation the surrounding sentence leaves on a reference. */
 const OPENING_PUNCTUATION = "([{\"'«‚‘„";
 const CLOSING_PUNCTUATION = ".,;:!?)]}\"'»„“”";
+
+const BRACKET_PAIRS = [
+  ["[", "]"],
+  ["(", ")"],
+] as const;
 
 type StrippedCandidate = {
   text: string;
@@ -50,6 +56,22 @@ const stripSurroundingPunctuation = (candidate: string): StrippedCandidate => {
   ) {
     end -= 1;
   }
+  // `[2015] UKSC 11` and `EWHC 2290 (Admin)` own the bracket at their edge.
+  const isUnmatched = (mark: string, partner: string) => {
+    const kept = characters.slice(start, end);
+    return (
+      kept.filter((character) => character === mark).length >
+      kept.filter((character) => character === partner).length
+    );
+  };
+  for (const [opening, closing] of BRACKET_PAIRS) {
+    if (characters[start - 1] === opening && isUnmatched(closing, opening)) {
+      start -= 1;
+    }
+    if (characters[end] === closing && isUnmatched(opening, closing)) {
+      end += 1;
+    }
+  }
   return {
     text: characters.slice(start, end).join(""),
     before: characters.slice(0, start).join("").length,
@@ -58,7 +80,8 @@ const stripSurroundingPunctuation = (candidate: string): StrippedCandidate => {
 };
 
 /**
- * A reference carries a court's register mark, which is never one letter.
+ * A reference carries a court's register mark, which outside the Union courts
+ * is never one letter.
  *
  * Without this the scan offers the action on `č. 89/2012`, a statute number,
  * which every Czech brief is full of: it is a well-formed docket to the
@@ -69,8 +92,35 @@ const stripSurroundingPunctuation = (candidate: string): StrippedCandidate => {
  */
 const REGISTER_MARK = /\p{L}{2}/u;
 
-/** Every identifier carries a number, so a window without one is not parsed. */
-const DIGIT = /\d/u;
+/**
+ * A case number with its punctuation behind it: whatever follows is the
+ * sentence going on, though the grammar would read the `V` of
+ * `21 Cdo 1/2020. V řízení` as part of the number.
+ */
+const ENDS_CASE_NUMBER = /\/.*[.,;:!?)\]]$/u;
+
+/**
+ * Every identifier carries a number, so a window without one is not parsed.
+ * Read as the grammar reads it, which folds full-width digits.
+ */
+const carriesDigit = (written: string): boolean =>
+  /\p{Nd}/u.test(foldDecisionIdentifierInput(written));
+
+/**
+ * Whether a whole entry the grammar reads is a court decision's in prose. The
+ * Union courts' one-letter registers (`C-131/12`) have a grammar of their
+ * own, so its reading settles them.
+ */
+const namesDecision = (candidate: string): boolean => {
+  const intent = parseDecisionQuery(candidate);
+  return (
+    isWholeEntryIdentifier(intent) &&
+    (REGISTER_MARK.test(candidate) ||
+      (intent.type === "identifier" &&
+        intent.kind === "docket" &&
+        intent.jurisdiction === "EU"))
+  );
+};
 
 export type DecisionReference = {
   /** The reference as written, its words one space apart. */
@@ -98,17 +148,21 @@ export const decisionReferencesIn = (text: string): DecisionReference[] => {
       span -= 1
     ) {
       const window = words.slice(first, first + span);
+      if (
+        window
+          .slice(0, -1)
+          .some(({ text: word }) => ENDS_CASE_NUMBER.test(word))
+      ) {
+        continue;
+      }
       const written = window.map((word) => word.text).join(" ");
-      if (!DIGIT.test(written)) {
+      if (!carriesDigit(written)) {
         return null;
       }
       const candidate = stripSurroundingPunctuation(written);
       // Whole candidates only: a reference the reader finds among other
       // words is found again at its own position.
-      if (
-        REGISTER_MARK.test(candidate.text) &&
-        isWholeEntryIdentifier(parseDecisionQuery(candidate.text))
-      ) {
+      if (namesDecision(candidate.text)) {
         return {
           span,
           reference: {

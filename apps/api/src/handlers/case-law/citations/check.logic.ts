@@ -23,6 +23,7 @@ import {
 import type { PublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import { CITATION_RELATION_UNCERTAIN } from "@stll/api-contract/citation-check";
 import type {
+  CheckedDocument,
   CitationRelation,
   CitationRelationReading,
 } from "@stll/api-contract/citation-check";
@@ -52,24 +53,62 @@ import type { AnswerSource } from "@/api/lib/workflow/decisions/answer-questions
 import type { Decision } from "@/api/lib/workflow/decisions/decide";
 import type { ChoiceAnswer } from "@/api/lib/workflow/decisions/system-one";
 
+type RelationRubric = {
+  /** Whose position is judged, and what in the text is not that position. */
+  judge: string;
+  criteria: Record<CitationRelation, string>;
+  /** What the `where` question offers when no listed passage carries the reading. */
+  noPassage: string;
+};
+
 /**
  * The rubric each relation is judged by, written for the lawyer whose
  * sentence is being checked rather than for the model's convenience. Total
  * over the shared vocabulary, so a relation added to the contract has no
- * criterion until someone writes one.
+ * criterion until someone writes one, and over whose voice the text speaks
+ * in: an Advocate General's opinion is not the court's position.
  */
-export const CITATION_RELATION_CRITERIA = {
-  supports:
-    "The decision's own reasoning or holding states what `claim` says. The court says it itself; a party's submission or a lower court's reasoning that the decision merely reports is not the court saying it.",
-  contradicts:
-    "The decision states the opposite of `claim`, or rejects the proposition `claim` makes. A narrower rule than `claim` asserts, or an exception the claim ignores, contradicts it.",
-  does_not_address:
-    "The decision does not deal with the point `claim` makes. It may concern a neighbouring question, or mention the subject without ruling on it.",
-} as const satisfies Record<CitationRelation, string>;
-
-/** What the `where` question offers when no listed passage carries the reading. */
-export const NO_PASSAGE_CRITERION =
-  "No listed passage carries the court's treatment of `claim`.";
+export const CITATION_RELATION_RUBRICS = {
+  decision: {
+    judge:
+      "Judge the court's own holding and reasoning in `passages`. What a party submitted, or what a lower court held and this decision merely recounts, is not this court's position.",
+    criteria: {
+      supports:
+        "The decision's own reasoning or holding states what `claim` says. The court says it itself; a party's submission or a lower court's reasoning that the decision merely reports is not the court saying it.",
+      contradicts:
+        "The decision states the opposite of `claim`, or rejects the proposition `claim` makes. A narrower rule than `claim` asserts, or an exception the claim ignores, contradicts it.",
+      does_not_address:
+        "The decision does not deal with the point `claim` makes. It may concern a neighbouring question, or mention the subject without ruling on it.",
+    },
+    noPassage: "No listed passage carries the court's treatment of `claim`.",
+  },
+  opinion: {
+    judge:
+      "`decision` is an opinion, not a judgment. Judge the opinion's own position in `passages`: what its author argues or proposes. It is never the court's position, and what a party submitted or a court held and the opinion merely recounts is not the opinion's position.",
+    criteria: {
+      supports:
+        "The opinion's own reasoning or proposal states what `claim` says. Its author says it; a party's submission or a court's ruling that the opinion merely reports is not the opinion saying it.",
+      contradicts:
+        "The opinion states the opposite of `claim`, or rejects the proposition `claim` makes. A narrower rule than `claim` asserts, or an exception the claim ignores, contradicts it.",
+      does_not_address:
+        "The opinion does not deal with the point `claim` makes. It may concern a neighbouring question, or mention the subject without taking a position on it.",
+    },
+    noPassage: "No listed passage carries the opinion's treatment of `claim`.",
+  },
+  document: {
+    judge:
+      "Judge what the document itself states in `passages`. What a party submitted, or what another body held and this document merely recounts, is not the document's own position.",
+    criteria: {
+      supports:
+        "The document's own text states what `claim` says. A submission or another body's reasoning that the document merely reports is not the document saying it.",
+      contradicts:
+        "The document states the opposite of `claim`, or rejects the proposition `claim` makes. A narrower rule than `claim` asserts, or an exception the claim ignores, contradicts it.",
+      does_not_address:
+        "The document does not deal with the point `claim` makes. It may concern a neighbouring question, or mention the subject without taking a position on it.",
+    },
+    noPassage: "No listed passage carries the document's treatment of `claim`.",
+  },
+} as const satisfies Record<CheckedDocument, RelationRubric>;
 
 /**
  * One corpus a cited identifier is looked up in. A bare docket can be

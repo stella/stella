@@ -64,6 +64,25 @@ test("a restored value the marking missed is found, however it is spaced", () =>
   expect(carriesRestoredValue("Nova Holding owes.", [])).toBe(false);
 });
 
+test("a value Markdown may break over blocks is found by any piece", () => {
+  const withheld = [{ original: "Nova\n\n1. Trade", placeholder: "[ORG_1]" }];
+  expect(carriesRestoredValue("Owed by Nova", withheld)).toBe(true);
+  expect(carriesRestoredValue("Trade pays.", withheld)).toBe(true);
+  expect(carriesRestoredValue("[ORG_1] pays.", withheld)).toBe(false);
+  // A leading number becomes the list's, not the item's text.
+  expect(
+    carriesRestoredValue("Trade pays.", [
+      { original: "1. Trade", placeholder: "[ORG_1]" },
+    ]),
+  ).toBe(true);
+  // One line stays in one block, so only the whole value counts.
+  expect(
+    carriesRestoredValue("Trade pays.", [
+      { original: "Nova Trade", placeholder: "[ORG_1]" },
+    ]),
+  ).toBe(false);
+});
+
 test("a value inside a link is marked without changing the link's text", () => {
   const linkText: Text = { type: "text", value: "Jan Novak lost" };
   const link: Element = {

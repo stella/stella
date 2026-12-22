@@ -125,7 +125,7 @@ const checkLink = async (decisionId: SafeId<"caseLawDecision">) => {
         questions: Record<string, { criteria: Record<string, unknown> }>;
         state: unknown;
       }) => {
-        asked.push(state);
+        asked.push({ questions, state });
         return await Promise.resolve(
           Result.ok({
             model: "jev-test",
@@ -179,14 +179,15 @@ const checkLink = async (decisionId: SafeId<"caseLawDecision">) => {
 test(
   "a linked decision is the one checked, whatever else its number names",
   async () => {
-    for (const [id, text] of [
-      [judgmentId, "determines the purposes"],
-      [opinionId, "not a controller"],
+    for (const [id, text, position] of [
+      [judgmentId, "determines the purposes", "the court's own holding"],
+      [opinionId, "not a controller", "the opinion's own position"],
     ] as const) {
       const { asked, response } = await checkLink(id);
       expect(response).toMatchObject({ status: "checked", decision: { id } });
       expect(asked).toHaveLength(1);
       expect(JSON.stringify(asked)).toContain(text);
+      expect(JSON.stringify(asked)).toContain(position);
     }
   },
   DB_TEST_TIMEOUT_MS,

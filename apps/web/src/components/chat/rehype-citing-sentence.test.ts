@@ -166,6 +166,9 @@ const WHITESPACE = Array.from({ length: 0x1_00_00 }, (_, code) =>
   String.fromCodePoint(code),
 ).filter((character) => /\s/u.test(character));
 
+/** Where Markdown ends a block or a cell inside a value, marker included. */
+const BLOCK_BREAK = /\n+(?:- |1\. |> )?| \| /u;
+
 describe("a value the chat withheld from its model", () => {
   test("stands in the sentence as its placeholder, whatever its spacing", () => {
     expect(WHITESPACE.length).toBeGreaterThan(20);
@@ -224,6 +227,7 @@ describe("a value the chat withheld from its model", () => {
     });
     const joint = fc.oneof(
       fc.constantFrom(...WHITESPACE, "  ", "\r\n"),
+      fc.constantFrom("\n\n", "\n- ", "\n1. ", "\n\n> ", " | "),
       fc.constantFrom("-", ".", ", ", "'", "’", "&", "/", "(", ")", "[", "$&"),
     );
     // Few parts, so names repeat, contain and overlap one another.
@@ -253,7 +257,13 @@ describe("a value the chat withheld from its model", () => {
           fc.record({
             name: fc.nat(3),
             next: fc.constantFrom(" owes this. ", " ", "", " and the seller "),
-            markup: fc.constantFrom("plain", "strong", "link", "broken"),
+            markup: fc.constantFrom(
+              "plain",
+              "strong",
+              "link",
+              "broken",
+              "blocks",
+            ),
             respaced: fc.option(fc.constantFrom(...WHITESPACE), {
               nil: undefined,
             }),
@@ -265,14 +275,32 @@ describe("a value the chat withheld from its model", () => {
             original,
             placeholder: `[PERSON_${index + 1}]`,
           }));
-          const children: ElementContent[] = [text("The buyer here owes ")];
+          const cite = (): ElementContent[] => [
+            text(" under "),
+            link("21 Cdo 1/2020"),
+            text("."),
+          ];
+          const blocks: Element[] = [];
+          let children: ElementContent[] = [text("The buyer here owes ")];
           for (const { markup, name, next, respaced } of uses) {
             const original = originals[name % originals.length] ?? "";
             const written =
               respaced === undefined
                 ? original
                 : original.replaceAll(/\s+/gu, () => respaced);
-            if (markup === "broken") {
+            const pieces = written.split(BLOCK_BREAK);
+            if (markup === "blocks" && pieces.length > 1) {
+              // Every piece ends up beside a citation of its own.
+              for (const [index, piece] of pieces.entries()) {
+                if (index > 0) {
+                  children.push(...cite());
+                  blocks.push(element("p", children));
+                  children = [];
+                }
+                children.push(text(piece));
+              }
+              children.push(text(` is what this seller claims${next}`));
+            } else if (markup === "broken") {
               const half = Math.ceil(written.length / 2);
               children.push(
                 element("em", [text(written.slice(0, half))]),
@@ -289,11 +317,10 @@ describe("a value the chat withheld from its model", () => {
               );
             }
           }
-          children.push(text(" under "), link("21 Cdo 1/2020"), text("."));
+          children.push(...cite());
+          blocks.push(element("p", children));
           const spaced = (value: string) => value.replaceAll(/\s+/gu, " ");
-          for (const [, sentence] of sentencesWith(pairs, [
-            element("p", children),
-          ])) {
+          for (const [, sentence] of sentencesWith(pairs, blocks)) {
             if (typeof sentence !== "string") {
               continue;
             }
@@ -304,6 +331,12 @@ describe("a value the chat withheld from its model", () => {
               for (const segment of prose) {
                 expect(segment).not.toContain(original);
                 expect(segment).not.toContain(spaced(original));
+                const pieces = original.split(BLOCK_BREAK);
+                for (const piece of pieces.length > 1 ? pieces : []) {
+                  if (/[\p{L}\p{N}]/u.test(piece)) {
+                    expect(segment).not.toContain(spaced(piece).trim());
+                  }
+                }
               }
             }
           }

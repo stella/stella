@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { CITATION_RELATION_READINGS } from "@stll/api-contract/citation-check";
-
 import {
   checkedDocumentOf,
+  CITATION_RELATION_READINGS,
+} from "@stll/api-contract/citation-check";
+
+import {
   CITATION_RELATION_DISPLAY,
   citationCheckKey,
   decideAutomaticCitationCheck,
@@ -61,6 +63,48 @@ describe("finding a decision reference in a selected sentence", () => {
     expect(findDecisionReference("podle 21 Cdo 1234/2020 platí, že ...")).toBe(
       "21 Cdo 1234/2020",
     );
+  });
+
+  test("finds a Union court's case number", () => {
+    for (const [sentence, expected] of [
+      [
+        "The operator is a controller (Case C-131/12, para. 33).",
+        "Case C-131/12",
+      ],
+      ["See T\u2011201/04 on interoperability.", "T\u2011201/04"],
+    ] as const) {
+      expect(findDecisionReference(sentence)).toBe(expected);
+    }
+  });
+
+  test("keeps the brackets a neutral citation is written with", () => {
+    for (const [sentence, expected] of [
+      ["As held in [2015] UKSC 11, consent matters.", "[2015] UKSC 11"],
+      ["Consent matters ([2015] UKSC 11).", "[2015] UKSC 11"],
+      ["See [2008] EWHC 2290 (Admin).", "[2008] EWHC 2290 (Admin)"],
+    ] as const) {
+      expect(findDecisionReference(sentence)).toBe(expected);
+    }
+  });
+
+  test("ends a reference where its sentence ends", () => {
+    const first = "Lhůta běží znovu (21 Cdo 1/2020).";
+    const text = `${first} V řízení šlo o jinou otázku.`;
+    expect(findDecisionReference(text)).toBe("21 Cdo 1/2020");
+    expect(sentenceContaining(text, "21 Cdo 1/2020")).toBe(first);
+  });
+
+  test("ends a sentence at a bracket closed on an abbreviation", () => {
+    const first = "Lhůta běží znovu (srov. 21 Cdo 1/2020, bod 28 a násl.).";
+    expect(
+      sentenceContaining(`${first} Podmínkou je uznání.`, "21 Cdo 1/2020"),
+    ).toBe(first);
+  });
+
+  test("reads the full-width digits the grammar folds", () => {
+    expect(
+      findDecisionReference("podle ２１ Cdo １２３４/２０２０ platí"),
+    ).toBe("２１ Cdo １２３４/２０２０");
   });
 
   test("does not offer the action on a statute number", () => {
@@ -139,6 +183,7 @@ describe("the sentence a reference stands in", () => {
     "The limitation period starts anew. See 21 Cdo 1/2020.",
     "Lhůta běží od uznání znovu. (Srov. rozsudek Nejvyššího soudu sp. zn. 21 Cdo 1/2020.)",
     "The limitation period starts anew. (See I. ÚS 1234/20.) (See 21 Cdo 1/2020.)",
+    "Lhůta běží od uznání znovu. (Srov. Nejvyšší soud, rozsudek sp. zn. 21 Cdo 1/2020.)",
   ])("a citation of its own belongs to the sentence before it: %s", (cited) => {
     expect(
       sentenceContaining(`Payment was late. ${cited}`, "21 Cdo 1/2020"),

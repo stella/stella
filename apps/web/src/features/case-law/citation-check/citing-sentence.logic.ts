@@ -9,12 +9,11 @@ import { decisionReferencesIn } from "@/features/case-law/citation-check/decisio
 export type TextRange = { start: number; end: number };
 
 /**
- * A sentence ends at `.`, `!` or `?` closing a word of at least four letters
- * or a number of at least two digits, when what follows starts a new one: a
- * space and a capital, a bracketed citation, or the end of the paragraph.
- * Brackets and quotation
- * marks may stand on either side of the stop: `(21 Cdo 1/2020). The` ends a
- * sentence. A closing mark in one language opens in another (`“`), so both
+ * A sentence ends at `.`, `!` or `?` closing a word of at least four letters,
+ * a number of at least two digits or a bracket, when what follows starts a
+ * new one: a space and a capital, a bracketed citation, or the end of the
+ * paragraph. Brackets and quotation marks may stand on either side of the
+ * stop: `(21 Cdo 1/2020). The` ends a sentence. A closing mark in one language opens in another (`“`), so both
  * kinds count.
  *
  * Deliberately not any one language's punctuation rules. What is being kept
@@ -27,7 +26,7 @@ export type TextRange = { start: number; end: number };
  * claim is wider than it had to be.
  */
 const SENTENCE_BOUNDARY =
-  /(?<=(?:\p{L}{4}|\d{2})[)\]"'\p{Pi}\p{Pf}]*)[.!?]+[)\]"'\p{Pi}\p{Pf}]*(?=\s+(?:["'\p{Pi}\p{Ps}]*\p{Lu}|[([])|\s*$)/gu;
+  /(?<=(?:\p{L}{4}|\d{2}|[)\]])[)\]"'\p{Pi}\p{Pf}]*)[.!?]+[)\]"'\p{Pi}\p{Pf}]*(?=\s+(?:["'\p{Pi}\p{Ps}]*\p{Lu}|[([])|\s*$)/gu;
 const OPENS_SENTENCE = /^\s+["'\p{Pi}\p{Ps}]*\p{Lu}/u;
 
 const BRACKET_PAIRS: ReadonlyMap<string, string> = new Map([
@@ -35,36 +34,38 @@ const BRACKET_PAIRS: ReadonlyMap<string, string> = new Map([
   ["[", "]"],
 ]);
 
-/**
- * Where the bracket a sentence opens with closes, or null when it opens with
- * none.
- */
-const leadingBracketEnd = (
-  text: string,
-  { start, end }: TextRange,
-): number | null => {
-  let at = start;
-  while (at < end && /\s/u.test(text.charAt(at))) {
-    at += 1;
-  }
-  const open = text.charAt(at);
-  const close = BRACKET_PAIRS.get(open);
-  if (close === undefined) {
-    return null;
-  }
-  let depth = 0;
-  for (; at < end; at += 1) {
-    const character = text.charAt(at);
-    if (character === open) {
-      depth += 1;
-    } else if (character === close) {
-      depth -= 1;
-      if (depth === 0) {
-        return at + 1;
-      }
+/** The brackets of `text` that close, innermost first. */
+const bracketsIn = (text: string): TextRange[] => {
+  const brackets: TextRange[] = [];
+  const open: { closing: string; start: number }[] = [];
+  for (const { 0: mark, index } of text.matchAll(/[()[\]]/gu)) {
+    const closing = BRACKET_PAIRS.get(mark);
+    if (closing !== undefined) {
+      open.push({ closing, start: index });
+      continue;
+    }
+    // `a)` closes nothing.
+    const opened = open.findLastIndex((bracket) => bracket.closing === mark);
+    const bracket = open[opened];
+    if (bracket !== undefined) {
+      open.length = opened;
+      brackets.push({ start: bracket.start, end: index + 1 });
     }
   }
-  return null;
+  return brackets;
+};
+
+/** Where the bracket a sentence opens with closes, or null without one. */
+const leadingBracketEnd = (
+  text: string,
+  { end, start }: TextRange,
+  brackets: readonly TextRange[],
+): number | null => {
+  const first = start + text.slice(start, end).search(/\S/u);
+  return (
+    brackets.find((bracket) => bracket.start === first && bracket.end <= end)
+      ?.end ?? null
+  );
 };
 
 const overlaps = (range: TextRange, others: readonly TextRange[]): boolean =>
@@ -72,8 +73,9 @@ const overlaps = (range: TextRange, others: readonly TextRange[]): boolean =>
 
 type SentencesOptions = {
   text: string;
-  /** Ranges no sentence ends inside: a link, a reference. */
+  /** Ranges no sentence ends inside: a link, a reference, a bracket. */
   whole: readonly TextRange[];
+  brackets: readonly TextRange[];
   citations: readonly TextRange[];
 };
 
@@ -83,6 +85,7 @@ type SentencesOptions = {
  * there would send half an identifier as the claim.
  */
 const sentencesOf = ({
+  brackets,
   citations,
   text,
   whole,
@@ -92,7 +95,9 @@ const sentencesOf = ({
     // `… anew. (21 Cdo 1/2020) The next …`: the bracket closes the sentence
     // before it and says nothing about the one after.
     const bracketEnd =
-      sentences.length === 0 ? null : leadingBracketEnd(text, sentence);
+      sentences.length === 0
+        ? null
+        : leadingBracketEnd(text, sentence, brackets);
     if (
       bracketEnd !== null &&
       /^\s+\p{Lu}/u.test(text.slice(bracketEnd, sentence.end)) &&
@@ -119,7 +124,7 @@ const sentencesOf = ({
     }
     // `odst. (2)` goes on; `… anew. (21 Cdo 1/2020)` has ended.
     const rest = { start: end, end: text.length };
-    const bracketEnd = leadingBracketEnd(text, rest);
+    const bracketEnd = leadingBracketEnd(text, rest, brackets);
     if (
       bracketEnd !== null &&
       !OPENS_SENTENCE.test(text.slice(end)) &&
@@ -186,10 +191,12 @@ export const citingSentenceOf = (
     ...references,
     ...links.filter((link) => overlaps(link, references)),
   ];
+  const brackets = bracketsIn(read);
   const sentences = sentencesOf({
+    brackets,
     citations,
     text: read,
-    whole: [...links, ...references],
+    whole: [...links, ...references, ...brackets],
   });
   const own = sentences.findIndex(({ end }) => target.start < end);
   const last = sentences[own];
@@ -200,7 +207,7 @@ export const citingSentenceOf = (
   const saysSomething = ({ end, start }: TextRange) =>
     (prose.slice(start, end).match(WORD)?.length ?? 0) >= MIN_OWN_WORDS;
   const isBracketedCitation = (sentence: TextRange) => {
-    const bracketEnd = leadingBracketEnd(read, sentence);
+    const bracketEnd = leadingBracketEnd(read, sentence, brackets);
     return (
       bracketEnd !== null &&
       !/[\p{L}\p{N}]/u.test(read.slice(bracketEnd, sentence.end)) &&

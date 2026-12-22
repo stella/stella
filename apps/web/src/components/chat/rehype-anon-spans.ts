@@ -72,11 +72,37 @@ const lettersAndDigits = (value: string): string =>
 const withoutSpace = (value: string): string => value.replaceAll(/\s+/gu, "");
 
 /**
- * Whether `text` still carries a value the chat withheld from its model.
+ * What Markdown may take out of a value or break it at: a line (a paragraph,
+ * a list item and its number), a table cell, a tag, a link, an escape, an
+ * entity. Such a value can stand in the answer in pieces, each in a block of
+ * its own.
+ */
+const BREAKS_IN_MARKDOWN =
+  /[\r\n\v\f\u0085\u2028\u2029|<\]\\$]|&#?\w+;|^\s*\p{Nd}+[.)]\s/u;
+const INTRAWORD_MARKUP = /[*_~`]+/gu;
+
+/** The letters and digits that give a withheld value away in `text`. */
+const tellingPartsOf = (value: string): readonly string[] => {
+  const whole = lettersAndDigits(value);
+  if (!BREAKS_IN_MARKDOWN.test(value)) {
+    return [whole];
+  }
+  // No piece says it is one, so every word of the value counts.
+  return [value, value.replaceAll(INTRAWORD_MARKUP, "")].flatMap((written) =>
+    normalizeUnicode(written, "NFKC")
+      .split(/[^\p{L}\p{M}\p{N}]+/u)
+      .map(lettersAndDigits)
+      .filter((part) => part !== ""),
+  );
+};
+
+/**
+ * Whether `text` still carries a value the chat withheld from its model, or
+ * may carry a piece of one.
  *
  * Text meant for a model is built from placeholders, so this finds what the
- * marking missed: a value broken over markup or spaced differently. It reads
- * letters and digits only and errs towards finding one.
+ * marking missed: a value broken over markup or over blocks, or spaced
+ * differently. It reads letters and digits only and errs towards finding one.
  */
 export const carriesRestoredValue = (
   text: string,
@@ -91,11 +117,17 @@ export const carriesRestoredValue = (
       "u",
     ),
   );
+  const read = prose.map(lettersAndDigits);
   return pairs.some(({ original }) => {
-    const read =
-      lettersAndDigits(original) === "" ? withoutSpace : lettersAndDigits;
-    const value = read(original);
-    return value !== "" && prose.some((part) => read(part).includes(value));
+    if (lettersAndDigits(original) === "") {
+      const mark = withoutSpace(original);
+      return (
+        mark !== "" && prose.some((part) => withoutSpace(part).includes(mark))
+      );
+    }
+    return tellingPartsOf(original).some((part) =>
+      read.some((stretch) => stretch.includes(part)),
+    );
   });
 };
 

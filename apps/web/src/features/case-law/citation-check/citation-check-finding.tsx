@@ -4,6 +4,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { namedDecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
+import { checkedDocumentOf } from "@stll/api-contract/citation-check";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Loader } from "@stll/ui/loader";
@@ -13,10 +14,7 @@ import { cn } from "@stll/ui/utils";
 
 import { CitedDecisionLink } from "@/components/legal-reader/cited-decision-link";
 import { citationCheckCatalog } from "@/features/case-law/citation-check/citation-check-catalog";
-import {
-  checkedDocumentOf,
-  CITATION_RELATION_DISPLAY,
-} from "@/features/case-law/citation-check/citation-check.logic";
+import { CITATION_RELATION_DISPLAY } from "@/features/case-law/citation-check/citation-check.logic";
 import type {
   CitationCheckController,
   CitationCheckResult,
