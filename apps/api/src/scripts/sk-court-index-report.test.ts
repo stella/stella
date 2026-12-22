@@ -6,6 +6,8 @@ import path from "node:path";
 
 import { API_TEST_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
+import { API_TEST_PRELOADS } from "../../scripts/test-preloads";
+
 const API_ROOT = path.join(import.meta.dir, "../..");
 
 const CHILD_TIMEOUT_MS = API_TEST_TIMEOUT_MS - 1000;
@@ -24,13 +26,12 @@ const configuredSettings = () =>
 
 /** Runs the script itself; its requests are recorded and never sent. */
 const runReport = async (directory: string, extra: readonly string[]) => {
-  const log = path.join(directory, "requests.log");
   const child = Bun.spawn({
     cmd: [
       process.execPath,
       "--env-file=.env.example",
       "--preload",
-      "./src/tests/fixtures/record-outbound-fetch.ts",
+      API_TEST_PRELOADS.recordOutboundFetch,
       "src/scripts/sk-court-index-report.ts",
       "--state",
       path.join(directory, "run.json"),
@@ -45,7 +46,6 @@ const runReport = async (directory: string, extra: readonly string[]) => {
       // Without STELLA_LOCAL_DEV the process is strict and reserves in Redis.
       NODE_ENV: "development",
       ...configuredSettings(),
-      OUTBOUND_FETCH_LOG: log,
       // Nothing listens here, so no reservation can be granted.
       REDIS_URL: "redis://127.0.0.1:1",
     },
@@ -59,11 +59,12 @@ const runReport = async (directory: string, extra: readonly string[]) => {
     new Response(child.stderr).text(),
     child.exited,
   ]);
-  const file = Bun.file(log);
   return {
     output: `${stdout}\n${stderr}`,
     exitCode,
-    requests: (await file.exists()) ? await file.text() : "",
+    requests: stderr
+      .split("\n")
+      .filter((line) => line.startsWith("outbound request: ")),
   };
 };
 
@@ -81,7 +82,7 @@ test("--walk sends nothing without a slot from the shared publisher budget", asy
     const { output, exitCode, requests } = await runReport(directory, [
       "--walk",
     ]);
-    expect(requests, output).toBe("");
+    expect(requests, output).toEqual([]);
     expect(exitCode, output).not.toBe(0);
     // The walk got as far as asking for its first page.
     expect(output).toContain("Robots request failed");
@@ -105,7 +106,7 @@ test("an inconsistent saved run is refused before anything is requested", async 
       "--walk",
     ]);
     expect(exitCode, output).not.toBe(0);
-    expect(requests, output).toBe("");
+    expect(requests, output).toEqual([]);
     expect(output).toContain("not a consistent saved run");
   });
 });

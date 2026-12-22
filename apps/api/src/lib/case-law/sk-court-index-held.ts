@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 
@@ -19,7 +19,7 @@ const COURT_NAMES = [
   "Najvyšší správny súd Slovenskej republiky",
 ] as const;
 
-const selectHeld = (tx: Transaction, condition: SQL | undefined) =>
+const selectDecisions = (tx: Transaction) =>
   tx
     .select({
       id: caseLawDecisions.id,
@@ -32,28 +32,31 @@ const selectHeld = (tx: Transaction, condition: SQL | undefined) =>
       decisionDate: caseLawDecisions.decisionDate,
     })
     .from(caseLawDecisions)
-    .innerJoin(caseLawSources, eq(caseLawSources.id, caseLawDecisions.sourceId))
-    .where(
-      and(
-        eq(caseLawDecisions.country, "SVK"),
-        // A retired copy answers through its canonical decision.
-        isNull(caseLawDecisions.retiredAt),
-        condition,
-      ),
+    .innerJoin(
+      caseLawSources,
+      eq(caseLawSources.id, caseLawDecisions.sourceId),
     );
+
+const isHeld = () =>
+  and(
+    eq(caseLawDecisions.country, "SVK"),
+    // A retired copy answers through its canonical decision.
+    isNull(caseLawDecisions.retiredAt),
+  );
 
 const readPortalPage = async (
   tx: Transaction,
   after: SafeId<"caseLawDecision"> | null,
 ) =>
-  await selectHeld(
-    tx,
-    and(
-      eq(caseLawSources.adapterKey, ADAPTER_KEYS.SK_COURTS),
-      inArray(caseLawDecisions.court, [...COURT_NAMES]),
-      after === null ? undefined : gt(caseLawDecisions.id, after),
-    ),
-  )
+  await selectDecisions(tx)
+    .where(
+      and(
+        isHeld(),
+        eq(caseLawSources.adapterKey, ADAPTER_KEYS.SK_COURTS),
+        inArray(caseLawDecisions.court, [...COURT_NAMES]),
+        after === null ? undefined : gt(caseLawDecisions.id, after),
+      ),
+    )
     .orderBy(asc(caseLawDecisions.id))
     .limit(PAGE_SIZE);
 
@@ -82,7 +85,9 @@ export const readSkCourtIndexHeldDecisions = async (
   const held = new Map<string, SkCourtIndexHeldDecision>();
   for (let start = 0; start < eclis.length; start += ECLI_BATCH_SIZE) {
     const batch = eclis.slice(start, start + ECLI_BATCH_SIZE);
-    const rows = await selectHeld(tx, inArray(caseLawDecisions.ecli, batch));
+    const rows = await selectDecisions(tx).where(
+      and(isHeld(), inArray(caseLawDecisions.ecli, batch)),
+    );
     for (const row of rows) {
       held.set(row.id, row);
     }

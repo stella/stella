@@ -587,6 +587,7 @@ export const FAILURE_TAGS = [
   "SignedDossierParseError",
   "SitemapShardFileEncodingError",
   "SkCollectionIssueError",
+  "SkCourtIndexReportError",
   "SkDocumentRawMissingError",
   "SkDocumentRawStorageError",
   "SkillFileError",

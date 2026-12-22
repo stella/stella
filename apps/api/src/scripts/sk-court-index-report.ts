@@ -96,7 +96,11 @@ await runScriptWithErrorOutput(async () => {
     });
   }
   const saved = await loadRun(state);
-  const run = values.walk ? (await walk(saved, state)).unwrap() : saved;
+  const walked = values.walk ? await walk(saved, state) : Result.ok(saved);
+  if (walked.isErr()) {
+    throw walked.error;
+  }
+  const run = walked.value;
   if (run.status !== "complete") {
     throw new SkCourtIndexReportError({
       message:

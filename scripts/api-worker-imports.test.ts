@@ -865,6 +865,11 @@ review(
   `${api}scripts/image-smoke-model-ingress.ts`,
 );
 review(
+  "Index report harness supplies its settings and a preload that sends no request",
+  database,
+  `${api}scripts/sk-court-index-report.ts`,
+);
+review(
   "Restoration harness passes a scrubbed environment and an I/O guard preload",
   database,
   `${api}scripts/plan-decision-body-restoration.ts`,

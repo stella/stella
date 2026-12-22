@@ -1,20 +1,17 @@
-import { panic } from "better-result";
-import { appendFileSync } from "node:fs";
+import { writeSync } from "node:fs";
 
 import { installTestFetch } from "@/api/tests/helpers/test-fetch";
 
-/** Preload for a script under test: records each request and sends none. */
-const logPath =
-  process.env["OUTBOUND_FETCH_LOG"] ?? panic("OUTBOUND_FETCH_LOG is required");
+const STDERR = 2;
 
-const recordFetch = async (
-  input: Parameters<typeof fetch>[0],
-): Promise<Response> => {
+/**
+ * Preload for a script under test: reports each request on stderr and sends
+ * none. The write is synchronous, so an exit right after keeps it.
+ */
+const recordFetch = async (input: Parameters<typeof fetch>[0]): Promise<Response> => {
   const url = input instanceof Request ? input.url : String(input);
-  appendFileSync(logPath, `${url}\n`);
+  writeSync(STDERR, `outbound request: ${url}\n`);
   return await Promise.resolve(new Response(null, { status: 404 }));
 };
 
-installTestFetch(
-  Object.assign(recordFetch, { preconnect: globalThis.fetch.preconnect }),
-);
+installTestFetch(Object.assign(recordFetch, { preconnect: globalThis.fetch.preconnect }));
