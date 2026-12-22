@@ -20,6 +20,15 @@
    leave it out and keep the reference and date.
 5. Check whether a later decision departed from it or annulled it.
 
+## Books
+
+1. Every statement taken from a book rests on a provision or a decision you
+   opened yourself, or names whose view it is.
+2. A quote from a book matches its page word for word, and is allowed by the
+   user's answer on the use of books.
+3. A provision changed after the date the book states the law as of is given in
+   its current wording.
+
 ## Marks
 
 A citation you checked needs no mark. Next to one you could not check, write

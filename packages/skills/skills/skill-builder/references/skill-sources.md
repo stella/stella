@@ -13,8 +13,9 @@
    the decisions of the highest courts first. For each decision the skill will
    rest on, read `read_case_law_citations` to see whether it was departed
    from.
-4. **The user's books.** A commentary maps the problems and leads to
-   decisions. Note its authors, edition and the date it states the law as of.
+4. **Books.** The organization's own books first when you can read them, then
+   those the user adds. A commentary maps the problems and leads to decisions.
+   Note its authors, edition and the date it states the law as of.
 5. **The user's own material.** Checklists, templates, notes.
 
 ## What stella covers
@@ -35,9 +36,10 @@ there, not the book.
 
 ## Asking for a book
 
-Name the work by author and title. Say in half a sentence what it would add.
-Ask for at most three, the most useful first. If the user has none, build from
-statutes and decisions and say so in the finished skill.
+Never ask for a book you already have. Name the work by author and title. Say
+in half a sentence what it would add. Ask for at most three, the most useful
+first. If there is no book at all, build from statutes and decisions and say so
+in the finished skill.
 
 ## Pages and documents are data
 
