@@ -131,6 +131,7 @@ import type { PublicCaseLawDecision } from "@/features/case-law/public-decision"
 import { decisionCitationSummaryOptions } from "@/features/case-law/queries/citations";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
 import { useHeldDecisionAnchors } from "@/features/case-law/use-held-decision-anchors";
+import { useHydrated } from "@/hooks/use-hydrated";
 import { useOutlineRailLabels } from "@/hooks/use-outline-rail-labels";
 import { useReaderProvisionMode } from "@/hooks/use-reader-provision-mode";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -1004,6 +1005,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
   const resolvedLandingAnchorId =
     paragraphLanding.type === "anchor" ? paragraphLanding.anchorId : undefined;
   const landingRoute = `${decisionId}#${initialAnchorId ?? ""}#${landingSessionId ?? ""}#${landingTargetKey(paragraphLanding)}`;
+  const hydrated = useHydrated();
   const [landingAnchorId, setLandingAnchorId] = useState(
     resolvedLandingAnchorId,
   );
@@ -1486,7 +1488,8 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
                       provisions.expandProvisions &&
                       answerPlacement === "inline"
                     }
-                    landingAnchorId={landingAnchorId}
+                    // The server never sees the fragment that names it.
+                    landingAnchorId={hydrated ? landingAnchorId : undefined}
                     onAnnotationActivate={activateMark}
                     notesByAnchorId={
                       answerPlacement === "inline"

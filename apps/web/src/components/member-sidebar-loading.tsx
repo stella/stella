@@ -109,7 +109,11 @@ export const MemberSidebarLoading = () => {
               return (
                 <SidebarMenuItem key={item.id}>
                   <SidebarMenuButton asChild tooltip={label}>
-                    <Link activeProps={{ "data-active": true }} to={item.to}>
+                    <Link
+                      activeProps={{ "data-active": true }}
+                      aria-label={label}
+                      to={item.to}
+                    >
                       <Icon />
                       <span>{label}</span>
                     </Link>

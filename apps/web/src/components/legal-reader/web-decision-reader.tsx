@@ -148,8 +148,6 @@ const WebDecisionReaderContent = ({
     <DecisionText
       {...props}
       annotationAnchors={annotationAnchors}
-      // The server never sees the fragment that names the landing.
-      landingAnchorId={hydrated ? landingAnchorId : undefined}
       articleRef={articleRef}
       isHydrated={hydrated}
       placements={placements}

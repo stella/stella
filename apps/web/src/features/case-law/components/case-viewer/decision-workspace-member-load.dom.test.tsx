@@ -33,7 +33,7 @@ globalThis.fetch = Object.assign(
       // Still being read until a test answers it through the cache.
       return await new Promise<Response>((_resolve, reject) => {
         request.signal.addEventListener("abort", () => {
-          reject(request.signal.reason);
+          reject(new DOMException("Aborted", "AbortError"));
         });
       });
     }
@@ -95,6 +95,12 @@ const { resolveActionCapabilities } =
 const { PublicDecisionViewer } = await import("@/routes/law/-case-detail.page");
 const { dockedChatLegalPayloads } =
   await import("../../../../../e2e/helpers/docked-chat-legal-payloads");
+const { PresentationPrefsProvider } =
+  await import("@/lib/account/presentation-prefs/provider");
+const { defaultPresentationPrefs } =
+  await import("@/lib/account/presentation-prefs/preferences");
+const { createPresentationPrefsSync } =
+  await import("@/lib/account/presentation-prefs/sync");
 const { DECISION_AI_MODE } = await import("./decision-ai-mode");
 
 // The member chunk and the chat overlay it enables are lazy; their first load
@@ -141,14 +147,26 @@ const answerMemberSession = (client: InstanceType<typeof QueryClient>) => {
   );
 };
 
-/** A member's session, already read: the page renders as a member at once. */
-const memberClient = () => {
-  const client = createClient();
-  answerMemberSession(client);
-  return client;
+/** The preferences a browser holds after its last visit as `audienceHint`. */
+const prefsAfterVisitAs = (
+  audienceHint: typeof defaultPresentationPrefs.audienceHint,
+) => {
+  const initialPrefs = { ...defaultPresentationPrefs, audienceHint };
+  return {
+    initialPrefs,
+    sync: createPresentationPrefsSync({
+      initialPrefs,
+      read: async () => await Promise.resolve(initialPrefs),
+      write: async (patch) =>
+        await Promise.resolve({ ...initialPrefs, ...patch }),
+    }),
+  };
 };
 
-const renderDecisionPage = async (client: InstanceType<typeof QueryClient>) => {
+const renderDecisionPage = async (
+  client: InstanceType<typeof QueryClient>,
+  lastVisit: typeof defaultPresentationPrefs.audienceHint,
+) => {
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: [DECISION_PATH] }),
     routeTree: createRootRoute({
@@ -178,7 +196,9 @@ const renderDecisionPage = async (client: InstanceType<typeof QueryClient>) => {
               })}
             >
               <WebReaderPresentationProvider>
-                <RouterProvider router={router} />
+                <PresentationPrefsProvider {...prefsAfterVisitAs(lastVisit)}>
+                  <RouterProvider router={router} />
+                </PresentationPrefsProvider>
               </WebReaderPresentationProvider>
             </ActionCapabilitiesProvider>
           </TooltipProvider>
@@ -197,12 +217,13 @@ const readerIn = (container: HTMLElement) => {
   return reader ?? panic("Expected the decision reader");
 };
 
-// A member's page shows the text before the member chunk (the AI key gate, the
-// chat opener) has arrived. The chunk's arrival must reach the reader already
+// A member's page shows the text before the session and the member chunk (the
+// AI key gate, the chat opener) have arrived. Both must reach the reader already
 // on screen rather than replace it: a replaced reader drops the member back to
 // the top of the decision and takes the focus out of the page.
-test("a member's reader keeps its node, scroll position and focus when the member chunk arrives", async () => {
-  const view = await renderDecisionPage(memberClient());
+test("a member's reader keeps its node, scroll position and focus when the session and the member chunk arrive", async () => {
+  const client = createClient();
+  const view = await renderDecisionPage(client, "member");
 
   const waiting = readerIn(view.container);
   expect(waiting.dataset["aiMode"]).toBe(DECISION_AI_MODE.pending);
@@ -221,6 +242,10 @@ test("a member's reader keeps its node, scroll position and focus when the membe
   expect(scroller.scrollTop).toBe(READER_SCROLL_TOP);
   expect(zoomIn.ownerDocument.activeElement).toBe(zoomIn);
 
+  await act(async () => {
+    answerMemberSession(client);
+    await Promise.resolve();
+  });
   await waitFor(() => {
     expect(readerIn(view.container).dataset["aiMode"]).toBe(
       DECISION_AI_MODE.enabled,
@@ -235,13 +260,13 @@ test("a member's reader keeps its node, scroll position and focus when the membe
   expect(zoomIn.ownerDocument.activeElement).toBe(zoomIn);
 });
 
-// Every hard load starts here: the server renders the text without a session,
-// and the browser reads the session while the text is already on screen.
-test("a reader keeps its node and scroll position when the session answers", async () => {
+// A browser with no member visit behind it draws the visitor's page first.
+test("a visitor's reader keeps its node and scroll position when the session answers", async () => {
   const client = createClient();
-  const view = await renderDecisionPage(client);
+  const view = await renderDecisionPage(client, "visitor");
 
   const checking = readerIn(view.container);
+  expect(checking.dataset["aiMode"]).toBe(DECISION_AI_MODE.gated);
   const scroller =
     checking.querySelector<HTMLElement>(".reader-scroll") ??
     panic("Expected the reader's scroll container");
