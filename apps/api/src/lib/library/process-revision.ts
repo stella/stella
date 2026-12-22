@@ -39,6 +39,7 @@ import {
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
+import { readPublicActProvisions } from "./act-provisions";
 import { bindBookSections } from "./bind-book-sections";
 import {
   extractLibraryRevisionCitations,
@@ -182,6 +183,7 @@ export const extractAndPersistCitations = async ({
     language: meta.language,
     editorialCutoffDate: meta.editorialCutoffDate,
     resolveDecisionIds: resolvePublishedDecisionIdsByKeys,
+    readActProvisions: readPublicActProvisions,
     ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
   });
 
