@@ -442,11 +442,19 @@ export const deleteVariantHandler = async function* ({
     );
     if (!parent) {
       return Result.err(
-        new HandlerError({ status: 404, message: "Clause not found" }),
+        new HandlerError({
+          status: 404,
+          code: "clause_not_found",
+          message: "Clause not found",
+        }),
       );
     }
     return Result.err(
-      new HandlerError({ status: 404, message: "Variant not found" }),
+      new HandlerError({
+        status: 404,
+        code: "clause_variant_not_found",
+        message: "Variant not found",
+      }),
     );
   }
   return Result.ok({});

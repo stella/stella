@@ -166,7 +166,7 @@
     "apps/web/src/routes/knowledge/-components/template-studio-chat.tsx": 2,
     "apps/web/src/routes/knowledge/-components/template-studio-conditions.tsx": 2,
     "apps/web/src/routes/knowledge/-components/template-studio-fields.tsx": 5,
-    "apps/web/src/routes/knowledge/-components/template-studio-inspector.tsx": 14,
+    "apps/web/src/routes/knowledge/-components/template-studio-inspector.tsx": 13,
     "apps/web/src/routes/knowledge/-components/template-studio-selection-gesture.tsx": 15,
     "apps/web/src/routes/knowledge/-components/template-upload.tsx": 1,
     "apps/web/src/routes/knowledge/-components/use-template-dialog.tsx": 1,

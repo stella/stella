@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { templateRecipeRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -21,6 +22,7 @@ const config = {
     "it keep the fields that were inserted, and there is no in-use check.",
   permissions: { template: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: templateRecipeRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "template_authoring_ui",

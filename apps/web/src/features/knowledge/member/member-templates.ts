@@ -6,12 +6,11 @@ import {
 
 import type { KnowledgeSource } from "@/features/knowledge/views/knowledge-seam";
 import { api } from "@/lib/api";
-import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { deletedOrGone, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import {
-  knowledgeKeys,
   templateCategoriesOptions,
   templateDetailOptions,
   templatesOptions,
@@ -20,8 +19,7 @@ import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
-
-type TemplatePatch = Parameters<ReturnType<typeof api.templates>["post"]>[0];
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 /**
  * The organization's template library, read through the tenant queries. The
@@ -85,57 +83,109 @@ export const memberTemplatesSource = {
   useTemplateDetail,
 };
 
-/**
- * The organization's template writes, unchanged from the calls the pages made
- * before: each returns the API response so the caller keeps its own toasts.
- */
-const useTemplateActions = (organizationId: string) => {
+type TemplateUpload = { file: File; name: string };
+type TemplateFromStyleSet = { name: string; styleSetId: string };
+type CatalogueInstall = { packId: string; templateSlug: string };
+
+/** The organization's template writes. A refused write rejects. */
+const useTemplateActions = () => {
   const submit = useIdempotentSubmit();
   const queryClient = useQueryClient();
 
-  const invalidateTemplates = () => {
-    detached(
-      queryClient.invalidateQueries({
-        queryKey: knowledgeKeys.templates.all(organizationId),
-      }),
-      "knowledge-templates.invalidate-templates",
-    );
-  };
+  const upload = resourceMutation({
+    mutation: "createTemplate",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (body: TemplateUpload) =>
+      unwrapApiResponse(
+        await submit.run({
+          operation: "template-upload",
+          body,
+          send: async (payload) =>
+            await invokeCapability("templates.create", async (request) =>
+              api.templates.put(payload, request),
+            ),
+        }),
+      ),
+  });
+  const createBlank = resourceMutation({
+    mutation: "createBlankTemplate",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (name: string) =>
+      unwrapApiResponse(
+        await submit.run({
+          operation: "template-blank",
+          body: { name },
+          send: async (payload) =>
+            await invokeCapability("templates.blank.create", async (request) =>
+              api.templates.blank.put(payload, request),
+            ),
+        }),
+      ),
+  });
+  const createFromStyleSet = resourceMutation({
+    mutation: "createTemplateFromStyleSet",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async ({ name, styleSetId }: TemplateFromStyleSet) =>
+      unwrapApiResponse(
+        await submit.run({
+          operation: "template-style-set",
+          body: { name, styleSetId: toSafeId<"styleSet">(styleSetId) },
+          send: async (payload) =>
+            await invokeCapability(
+              "templates.from-style-set.create",
+              async (request) =>
+                api.templates["style-set"].put(payload, request),
+            ),
+        }),
+      ),
+  });
+  const remove = resourceMutation({
+    mutation: "deleteTemplate",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (templateId: string) =>
+      await deletedOrGone("template_not_found", async () =>
+        unwrapApiResponse(
+          await invokeCapability("templates.delete", async (request) =>
+            api.templates({ templateId }).delete(undefined, request),
+          ),
+        ),
+      ),
+  });
+  /** Copies a catalogue template into the library, or reports the copy
+   *  already there; the server binds the organization and checks the role. */
+  const installFromCatalogue = resourceMutation({
+    mutation: "installCatalogueTemplate",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async ({ packId, templateSlug }: CatalogueInstall) =>
+      unwrapApiResponse(
+        await submit.run({
+          operation: `template-install:${packId}`,
+          body: { templateSlugs: [templateSlug] },
+          send: async (payload) =>
+            await invokeCapability(
+              "template-packs.installs.create",
+              async (request) =>
+                api["template-packs"]({ packId }).install.post(
+                  payload,
+                  request,
+                ),
+            ),
+        }),
+      ),
+  });
 
   return {
-    invalidateTemplates,
     discover: async (file: File) => api.templates.discover.post({ file }),
-    upload: async (file: File, name: string) =>
-      submit.run({
-        operation: "template-upload",
-        body: { file, name },
-        send: async (body) => api.templates.put(body),
-      }),
-    createBlank: async (name: string) =>
-      submit.run({
-        operation: "template-blank",
-        body: { name },
-        send: async (body) => api.templates.blank.put(body),
-      }),
-    createFromStyleSet: async (name: string, styleSetId: string) =>
-      submit.run({
-        operation: "template-style-set",
-        body: { name, styleSetId: toSafeId<"styleSet">(styleSetId) },
-        send: async (body) => api.templates["style-set"].put(body),
-      }),
-    update: async (templateId: string, patch: TemplatePatch) =>
-      api.templates({ templateId }).post(patch),
-    remove: async (templateId: string) =>
-      api.templates({ templateId }).delete(),
-    /** Copies a catalogue template into the library, or reports the copy
-     *  already there; the server binds the organization and checks the role. */
-    installFromCatalogue: async (packId: string, templateSlug: string) =>
-      submit.run({
-        operation: `template-install:${packId}`,
-        body: { templateSlugs: [templateSlug] },
-        send: async (body) =>
-          api["template-packs"]({ packId }).install.post(body),
-      }),
+    upload,
+    createBlank,
+    createFromStyleSet,
+    remove,
+    installFromCatalogue,
   };
 };
 

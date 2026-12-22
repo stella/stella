@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { CLAUSE_DIRECTIVES_INVALID_CODE } from "@stll/api-contract";
@@ -66,7 +67,7 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import { APIError, deletedOrGone, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
@@ -84,9 +85,12 @@ import { ClauseEditor } from "@/routes/knowledge/-components/clause-editor";
 import { ClauseLanguageField } from "@/routes/knowledge/-components/clause-language-field";
 import type { ClauseBodyWrite } from "@/routes/knowledge/-components/use-clause-body-save";
 import { useClauseBodySave } from "@/routes/knowledge/-components/use-clause-body-save";
-import { useClauseFieldSave } from "@/routes/knowledge/-components/use-clause-field-save";
-import { useUpdateClause } from "@/routes/knowledge/-components/use-clause-mutations";
+import {
+  clauseFieldsScopeId,
+  useUpdateClause,
+} from "@/routes/knowledge/-components/use-clause-mutations";
 import { useSubmittedValue } from "@/routes/knowledge/-components/use-submitted-value";
+import { useTextFieldSave } from "@/routes/knowledge/-components/use-text-field-save";
 import { useClauseNavStore } from "@/stores/knowledge/clause-nav-store";
 
 // ── Types ────────────────────────────────────────────
@@ -392,7 +396,10 @@ export const DetailContent = ({
     }),
   });
   const updateClause = useUpdateClause(clauseId);
-  const shownLanguage = useSubmittedValue(detail.language);
+  const shownLanguage = useSubmittedValue(detail.language, {
+    scopeId: clauseFieldsScopeId(clauseId),
+    field: "language",
+  });
   const reportBodyError = (error: unknown) => {
     if (APIError.is(error) && error.code === CLAUSE_DIRECTIVES_INVALID_CODE) {
       setDirectiveRefusal(true);
@@ -463,8 +470,7 @@ export const DetailContent = ({
 
   // The clause language autosaves on pick; clearing it saves `null`.
   const saveLanguage = async (language: string | null) => {
-    const saved = await shownLanguage.submit(
-      language,
+    const saved = await Result.tryPromise(
       async () => await updateClause.mutateAsync({ language }),
     );
     if (saved.isErr()) {
@@ -537,7 +543,7 @@ export const DetailContent = ({
           onSave={(language) => {
             detached(saveLanguage(language), "clause-detail.save");
           }}
-          value={shownLanguage.value}
+          value={shownLanguage}
         />
       </div>
 
@@ -738,8 +744,14 @@ const ClauseHeader = ({
   const queryClient = useQueryClient();
   const updateClause = useUpdateClause(clauseId);
   const [editingTitle, setEditingTitle] = useState(false);
-  const title = useSubmittedValue(detail.title);
-  const category = useSubmittedValue(detail.categoryId ?? "");
+  const scopeId = clauseFieldsScopeId(clauseId);
+  const title =
+    useSubmittedValue(detail.title, { scopeId, field: "title" }) ??
+    detail.title;
+  const category = useSubmittedValue(detail.categoryId, {
+    scopeId,
+    field: "categoryId",
+  });
   const [titleDraft, setTitleDraft] = useState(detail.title);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [leaveDialog, setLeaveDialog] = useState<ClauseLeaveState>("closed");
@@ -804,12 +816,11 @@ const ClauseHeader = ({
   const saveTitle = async () => {
     const trimmed = titleDraft.trim();
     setEditingTitle(false);
-    if (trimmed === "" || trimmed === title.value) {
+    if (trimmed === "" || trimmed === title) {
       return;
     }
 
-    const saved = await title.submit(
-      trimmed,
+    const saved = await Result.tryPromise(
       async () => await updateClause.mutateAsync({ title: trimmed }),
     );
     if (saved.isErr()) {
@@ -827,8 +838,7 @@ const ClauseHeader = ({
   };
 
   const saveCategory = async (value: string) => {
-    const saved = await category.submit(
-      value,
+    const saved = await Result.tryPromise(
       async () =>
         await updateClause.mutateAsync({
           categoryId: value === "" ? null : toSafeId<"clauseCategory">(value),
@@ -850,9 +860,11 @@ const ClauseHeader = ({
       queryClient,
       scope: { type: "organization" },
       mutationFn: async () =>
-        unwrapApiResponse(
-          await invokeCapability("clauses.delete", async (request) =>
-            api.clauses({ clauseId }).delete(undefined, request),
+        await deletedOrGone("clause_not_found", async () =>
+          unwrapApiResponse(
+            await invokeCapability("clauses.delete", async (request) =>
+              api.clauses({ clauseId }).delete(undefined, request),
+            ),
           ),
         ),
     }),
@@ -898,10 +910,10 @@ const ClauseHeader = ({
         <ClauseTitleText
           canEdit={canEdit}
           onEdit={() => {
-            setTitleDraft(title.value);
+            setTitleDraft(title);
             setEditingTitle(true);
           }}
-          title={title.value}
+          title={title}
         />
       )}
 
@@ -911,7 +923,7 @@ const ClauseHeader = ({
           onValueChange={(val) => {
             detached(saveCategory(val ?? ""), "clause-detail.save-category");
           }}
-          value={category.value}
+          value={category ?? ""}
         >
           <SelectTrigger className="h-8 w-40 text-sm">
             <SelectValue placeholder={t("common.uncategorized")} />
@@ -1051,10 +1063,14 @@ const ClauseInlineTextField = ({
   clauseId: string;
   canEdit: boolean;
 }) => {
+  const t = useTranslations();
   const updateClause = useUpdateClause(clauseId);
-  const draft = useClauseFieldSave({
+  const draft = useTextFieldSave({
     value,
+    field,
+    scopeId: clauseFieldsScopeId(clauseId),
     persist: async (next) => await updateClause.mutateAsync({ [field]: next }),
+    failureTitle: t("clauses.saveFailed"),
   });
 
   if (!canEdit) {
@@ -1100,10 +1116,13 @@ const ClauseUsageNotesField = ({
 }) => {
   const t = useTranslations();
   const updateClause = useUpdateClause(clauseId);
-  const draft = useClauseFieldSave({
+  const draft = useTextFieldSave({
     value,
+    field: "usageNotes",
+    scopeId: clauseFieldsScopeId(clauseId),
     persist: async (usageNotes) =>
       await updateClause.mutateAsync({ usageNotes }),
+    failureTitle: t("clauses.saveFailed"),
   });
 
   const debouncedSave = useDebouncedCallback((text: string) => {
@@ -1235,12 +1254,14 @@ const VariantRow = ({
       queryClient,
       scope: { type: "organization" },
       mutationFn: async () =>
-        unwrapApiResponse(
-          await invokeCapability("clauses.variants.delete", async (request) =>
-            api
-              .clauses({ clauseId })
-              .variants({ variantId: variant.id })
-              .delete(undefined, request),
+        await deletedOrGone("clause_variant_not_found", async () =>
+          unwrapApiResponse(
+            await invokeCapability("clauses.variants.delete", async (request) =>
+              api
+                .clauses({ clauseId })
+                .variants({ variantId: variant.id })
+                .delete(undefined, request),
+            ),
           ),
         ),
     }),

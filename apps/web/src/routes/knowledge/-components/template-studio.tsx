@@ -2,11 +2,12 @@ import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { EditorState } from "@tiptap/pm/state";
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type {
@@ -43,20 +44,13 @@ import {
 
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { api } from "@/lib/api";
 import type { TemplateRecipeDefinition } from "@/lib/api-contract";
 import { optionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
-import { userErrorMessage } from "@/lib/errors/user-safe";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
-import {
-  isTemplateFillDiscoverKey,
-  knowledgeKeys,
-  templateDocxBufferOptions,
-} from "@/lib/knowledge/queries";
-import { toSafeId } from "@/lib/safe-id";
+import { templateDocxBufferOptions } from "@/lib/knowledge/queries";
 import { useTemplateFieldSuggestions } from "@/routes/knowledge/-components/use-template-field-suggestions";
 import "@/routes/knowledge/-components/template-studio-inspector";
 import { forceReflow } from "@/lib/utils";
@@ -106,6 +100,7 @@ import {
   useTemplateStudioStore,
 } from "@/routes/knowledge/-components/template-studio-store";
 import { filledByForFieldMeta } from "@/routes/knowledge/-components/template-studio-suggestions";
+import { useSaveTemplateDocument } from "@/routes/knowledge/-components/use-save-template-document";
 
 const DocxEditor = lazy(async () => {
   const m = await import("@/components/docx/app-docx-editor");
@@ -290,14 +285,15 @@ type MarkerProjectionResult =
  */
 export const TemplateStudioPage = ({
   templateId,
-  presignedUrl,
+  source,
   fileName,
   manifest,
   name,
   metaLabel,
 }: {
   templateId: string;
-  presignedUrl: string;
+  /** The stored document: where its bytes are, and their hash. */
+  source: { downloadUrl: string; sha256: string };
   fileName: string;
   manifest: unknown;
   /** Template name, used as the inspector tab label (rename lives there too). */
@@ -307,7 +303,6 @@ export const TemplateStudioPage = ({
 }) => {
   const t = useTranslations();
   const suggestFields = useTemplateFieldSuggestions();
-  const queryClient = useQueryClient();
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const editorRef = useRef<DocxEditorRef>(null);
   const editorViewRef = useRef<EditorView | null>(null);
@@ -382,18 +377,20 @@ export const TemplateStudioPage = ({
     patchUi({ hasSelection });
   }, [patchUi, hasSelection]);
 
+  const [docBuffer, setDocBuffer] = useState<ArrayBuffer | null>(null);
+  // The editor keeps the document it opened, so a saved one is not read back.
   const {
     data: loadedBuffer,
     isLoading,
     isError,
-  } = useQuery(
-    templateDocxBufferOptions(activeOrganizationId, templateId, presignedUrl),
-  );
+  } = useQuery({
+    ...templateDocxBufferOptions(activeOrganizationId, templateId, source),
+    enabled: docBuffer === null,
+  });
   const nextLoadedBuffer = loadedBuffer ?? null;
   const [prevLoadedBuffer, setPrevLoadedBuffer] = useState<ArrayBuffer | null>(
     null,
   );
-  const [docBuffer, setDocBuffer] = useState<ArrayBuffer | null>(null);
   // Freeze the first buffer so a later query refetch cannot re-initialize the
   // editor mid-edit. Guarded render-time adjustment makes that async arrival a
   // single transition without an intermediate empty commit.
@@ -1056,6 +1053,8 @@ export const TemplateStudioPage = ({
     };
   };
 
+  const saveDocument = useSaveTemplateDocument(templateId);
+
   const handleSave = async (): Promise<boolean> => {
     const editor = editorRef.current;
     if (!editor) {
@@ -1108,12 +1107,12 @@ export const TemplateStudioPage = ({
       // The bytes are the whole record: the markers they carry were just
       // rewritten with the session's configuration, so the server derives the
       // field list from the document it stores.
-      const stored = await api
-        .templates({ templateId: toSafeId<"template">(templateId) })
-        .document.post({ file });
-      if (stored.error) {
-        notifyUserError(toAPIError(stored.error), t("templates.saveFailed"), {
-          description: userErrorMessage(
+      const stored = await Result.tryPromise(
+        async () => await saveDocument({ file, slotRenames: pendingAtSave }),
+      );
+      if (stored.isErr()) {
+        notifyUserError(stored.error.cause, t("templates.saveFailed"), {
+          description: userErrorFromThrown(
             stored.error,
             t("common.unexpectedError"),
           ),
@@ -1135,100 +1134,18 @@ export const TemplateStudioPage = ({
         });
       }
 
-      // Flush deferred link-row slot renames now that the document (with its
-      // already-rewritten clause markers) is persisted, so the row
-      // rename can never outlive an unsaved document edit. Only the
-      // pre-save snapshot flushes; the live log may have grown mid-save.
-      const { dropPendingSlotRenames } = useTemplateStudioStore.getState();
-      const pendingSlotRenames = pendingAtSave;
-      let slotRenameErrorMessage: string | null = null;
-      let slotRenameError: unknown;
-      if (pendingSlotRenames.length > 0) {
-        // Flush SEQUENTIALLY by replaying the ordered step log in recorded (edit)
-        // order. A chained or cyclic reuse of a freed slot name — e.g. a swap
-        // (link1 A→C, link2 B→A, link1 C→B) — is only resolvable one step at a
-        // time: the collapsed final state can be an unresolvable single-pass
-        // order under the per-template unique-slot constraint, so we never
-        // collapse. Each step was already validated against the live document
-        // when recorded, so the log order is always replayable.
-        //
-        // On a hard failure STOP (do not skip ahead): a later step may depend on
-        // this one freeing its old slot name, so running it out of order would
-        // collide. The unresolved suffix stays pending for the next save's
-        // retry. A 404 is NOT a failure — the link (or template) is gone
-        // mid-session, so the rename target no longer exists and the step is
-        // obsolete: drop it and keep replaying.
-        const resolvedSteps: typeof pendingSlotRenames = [];
-        for (const step of pendingSlotRenames) {
-          // A network rejection must preserve the same retryable suffix as a refused PATCH.
-          try {
-            // oxlint-disable-next-line no-network-await-in-loop/no-network-await-in-loop -- ordered replay: a later rename reuses the slot name an earlier one frees, and the first hard failure must stop the run
-            const patched = await api
-              .templates({ templateId: toSafeId<"template">(templateId) })
-              .clauses({ linkId: toSafeId<"templateClause">(step.linkId) })
-              .patch({ slotName: step.slotName });
-            if (patched.error && patched.error.status !== 404) {
-              // Capture the first hard failure for a single toast, then stop:
-              // this step and everything after it stay pending for the next
-              // save.
-              slotRenameError = toAPIError(patched.error);
-              slotRenameErrorMessage = userErrorMessage(
-                patched.error,
-                t("common.unexpectedError"),
-              );
-            }
-          } catch (error) {
-            slotRenameError = error;
-            slotRenameErrorMessage = t("common.unexpectedError");
-          }
-          if (slotRenameErrorMessage !== null) {
-            break;
-          }
-          // Success, or an obsolete (404) step: either way this leading step is
-          // resolved and drops out of the log below.
-          resolvedSteps.push(step);
-        }
-        dropPendingSlotRenames(resolvedSteps);
-        if (slotRenameErrorMessage !== null) {
-          notifyUserError(slotRenameError, t("errors.actionFailed"), {
-            description: slotRenameErrorMessage,
-          });
-        }
-      }
-      // Invalidate the templates subtree (which nests the clauses, check, and
-      // preview keys) only AFTER the flush: refetching between the document
-      // POST and the link-row PATCHes would observe the intermediate state
-      // where the stored DOCX already carries the renamed clause
-      // markers but template_clauses.slotName does not, showing a false
-      // check-badge mismatch.
-      //
-      // `fillDiscover` is nested under `detail` but deliberately keyed on the
-      // stable template id only, not the rotating presigned URL (see the key
-      // comment in -queries.ts): its refetch must run against the *new*
-      // detail's URL. Invalidating it in the same pass as `detail` refetches
-      // both concurrently, so a still-mounted Fill facet can re-run discovery
-      // with the pre-save URL still in its context, discovering the old
-      // document's fields. Exclude it here and invalidate it separately once
-      // `detail` (and everything else) has settled.
-      detached(
-        queryClient
-          .invalidateQueries({
-            queryKey: knowledgeKeys.templates.all(activeOrganizationId),
-            predicate: (query) => !isTemplateFillDiscoverKey(query.queryKey),
-          })
-          .then(
-            async () =>
-              await queryClient.invalidateQueries({
-                queryKey: knowledgeKeys.templates.fillDiscoverRoot(
-                  activeOrganizationId,
-                  templateId,
-                ),
-              }),
+      const { resolved, refusal } = stored.value;
+      useTemplateStudioStore.getState().dropPendingSlotRenames(resolved);
+      if (refusal !== null) {
+        notifyUserError(refusal.cause, t("errors.actionFailed"), {
+          description: userErrorFromThrown(
+            refusal.cause,
+            t("common.unexpectedError"),
           ),
-        "template-studio.invalidate",
-      );
+        });
+      }
       const view = editorViewRef.current;
-      if (!view || slotRenameErrorMessage !== null) {
+      if (!view || refusal !== null) {
         return false;
       }
       // Save and leave can only exit for the exact revision acknowledged by storage.
