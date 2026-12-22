@@ -364,7 +364,7 @@ const UNIT_SEPARATOR_SOURCE = String.raw`(?:${SEPARATOR_SOURCE}| w (?:zw\.|zwiaz
 const UNIT_MARKER_SOURCE = String.raw`(?:§{1,2}|art\.?|ust\.?|pkt\.?|zd\.?)`;
 const PROVISION_MARKER_SOURCE = String.raw`(?<![\p{L}\p{N}])(?:art\.?|§{1,2}) ?`;
 /** Which sentence of a provision, folded or not; any other word names none. */
-const SENTENCE_SOURCE = String.raw`(?:pierwsze|drugie|trzecie|czwarte|pi[aą]te|sz[oó]ste|si[oó]dme|[oó]sme|dziewi[aą]te|dziesi[aą]te|ostatnie|wst[eę]pne)(?!\p{L})`;
+const SENTENCE_SOURCE = String.raw`(?:pierwsze|drugie|trzecie|czwarte|pi[aą]te|sz[oó]ste|si[oó]dme|[oó]sme|dziewi[aą]te|dziesi[aą]te|jedenaste|dwunaste|ostatnie|wst[eę]pne)(?!\p{L})`;
 /** What follows a provision's first number: `§ 1 pkt 2 lit. a`, `i 416`. */
 const PROVISION_REST_SOURCE = String.raw`(?:${UNIT_SEPARATOR_SOURCE}(?:${UNIT_MARKER_SOURCE} ?)?${UNIT_NUMBER_SOURCE}| ?${UNIT_MARKER_SOURCE} ?${UNIT_NUMBER_SOURCE}| lit\.? ?\p{L}{1,2}(?!\p{L})\)?| zdanie ${SENTENCE_SOURCE}| i nast\.?){0,8}`;
 const PROVISION_SOURCE = `${PROVISION_MARKER_SOURCE}${UNIT_NUMBER_SOURCE}${PROVISION_REST_SOURCE}`;

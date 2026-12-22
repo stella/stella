@@ -589,13 +589,17 @@ describe("an act is selected only when all of the text is accounted for", () => 
 
   test.each([
     "art. 5 k.c. i art. 3 pzp",
-    "art. 5 zdanie projekt k.c.",
     "k.c., art. 3 pzp",
     "art. 5 k.c. i p.z.p.",
     "Dz.U. 1964 poz. 93 i Kodeks karny skarbowy",
     "Dz.U. 1964 poz. 93, 2024 r.",
   ])("%s leaves an act unread", (text) => {
     expect(readPolishActs(text).type).toBe("unread");
+  });
+
+  test("a word that numbers no sentence is no part of a provision", () => {
+    expect(readPolishActs("art. 5 zdanie projekt k.c.").type).toBe("none");
+    expect(readPolishActs("art. 5 zdanie jedenaste k.c.").type).toBe("one");
   });
 });
 
