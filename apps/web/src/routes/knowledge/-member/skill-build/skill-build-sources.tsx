@@ -28,6 +28,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { parseDeterministicDate } from "@/lib/deterministic-date";
 import {
   countSources,
+  missingSourceReason,
   SKILL_SOURCE_GROUPS,
   type SkillSourceGroup,
   sourcesInGroup,
@@ -108,17 +109,22 @@ const SourceRow = ({
   source: SkillBuildSource;
 }) => {
   const tNew = useTranslations("knowledge.agentSkills.create");
+  const missing = useMissingLine(source);
   const line = useSourceLine(source);
-  const atHand = isAtHand(source);
   return (
     <ListItem>
-      <ListItemStatus tone={atHand ? "success" : "warning"}>
-        <span className="sr-only">
-          {tNew(atHand ? "sourceReady" : "sourceMissing")}
-        </span>
-      </ListItemStatus>
+      {missing === null ? (
+        <ListItemStatus tone="success">
+          <span className="sr-only">{tNew("sourceReady")}</span>
+        </ListItemStatus>
+      ) : (
+        <ListItemStatus tone="warning" />
+      )}
       <ListItemContent>
         <ListItemTitle>{source.title}</ListItemTitle>
+        {missing !== null && (
+          <ListItemDescription>{missing}</ListItemDescription>
+        )}
         {line !== null && <ListItemDescription>{line}</ListItemDescription>}
       </ListItemContent>
       <ListItemActions>{action}</ListItemActions>
@@ -169,10 +175,16 @@ const SourceAction = ({
   }
 };
 
-const isAtHand = ({ reference }: SkillBuildSource) =>
-  reference.type !== "wanted" && reference.type !== "external";
+/** Says why a source is not at hand yet, so its dot never does so alone. */
+const useMissingLine = (source: SkillBuildSource): string | null => {
+  const tNew = useTranslations("knowledge.agentSkills.create");
+  if (source.reference.type === "external") {
+    return tNew("sourceOutside", { source: source.reference.reference });
+  }
+  return missingSourceReason(source) === null ? null : tNew("bookMissing");
+};
 
-/** The one line under a source: how far it is at hand, or what it is for. */
+/** What a source is for, or else what stella holds of it. */
 const useSourceLine = (source: SkillBuildSource): string | null => {
   const tNew = useTranslations("knowledge.agentSkills.create");
   const format = useFormatter();
@@ -195,7 +207,6 @@ const useSourceLine = (source: SkillBuildSource): string | null => {
     case "decision":
       return tNew("decisionInStella");
     case "external":
-      return tNew("sourceOutside", { source: reference.reference });
     case "library_edition":
     case "file":
     case "wanted":

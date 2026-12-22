@@ -11,6 +11,7 @@ import {
   changesOfEdit,
   countFiles,
   countSources,
+  missingSourceReason,
   skillCountryOptions,
   skillFileNodes,
   sourcesInGroup,
@@ -106,6 +107,20 @@ describe("sources", () => {
     expect(sourcesInGroup(sources, "books")).toEqual([WANTED]);
   });
 
+  test("one that is not at hand says why, whatever its note", () => {
+    const outside: SkillBuildSource = {
+      kind: "case_law",
+      title: "Decision",
+      lawAsOf: null,
+      note: "Late payment",
+      reference: { type: "external", reference: "court website" },
+    };
+    expect(missingSourceReason(outside)).toBe("outside_stella");
+    expect(missingSourceReason(WANTED)).toBe("not_in_library");
+    expect(missingSourceReason(STATUTE)).toBeNull();
+    expect(missingSourceReason(CHECKLIST)).toBeNull();
+  });
+
   test("removing one keeps what was added meanwhile", () => {
     const edit = {
       type: "remove_source",
@@ -148,7 +163,10 @@ describe("checks", () => {
       { folder: "filings", checked: 1, corrected: 1, unverified: 0 },
       { folder: "SKILL.md", checked: 1, corrected: 0, unverified: 0 },
     ]);
-    expect(summary).toMatchObject({ checked: 3, total: 4, unverified: 1 });
+    expect(summary).toMatchObject({ checked: 3, total: 4 });
+    expect(summary.unverified).toMatchObject([
+      { path: "references/defence/case-law.md", citation: "Section 2079" },
+    ]);
     expect(summary.corrected).toHaveLength(1);
   });
 });

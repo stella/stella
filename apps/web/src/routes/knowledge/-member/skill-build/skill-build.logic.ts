@@ -184,6 +184,26 @@ export const sourcesInGroup = (
 export const countSources = (sources: readonly SkillBuildSource[]): number =>
   sources.filter(({ reference }) => reference.type !== "wanted").length;
 
+/** Why a source is not at hand yet; null when it is. */
+export const missingSourceReason = ({
+  reference,
+}: SkillBuildSource): "outside_stella" | "not_in_library" | null => {
+  switch (reference.type) {
+    case "external":
+      return "outside_stella";
+    case "wanted":
+      return "not_in_library";
+    case "eli":
+    case "decision":
+    case "library_edition":
+    case "file":
+      return null;
+    default:
+      reference satisfies never;
+      return panic("Unknown skill source reference");
+  }
+};
+
 /** Folder a skill keeps its files in; naming it on every row says nothing. */
 const REFERENCES_PREFIX = "references/";
 
@@ -205,18 +225,21 @@ export type SkillCheckFolder = {
   unverified: number;
 };
 
-/** A corrected citation; `id` tells apart two alike in one file. */
-export type SkillCorrection = Extract<
+/** One citation in a list; `id` tells apart two alike in one file. */
+type Listed<State extends SkillBuildCheck["state"]> = Extract<
   SkillBuildCheck,
-  { state: "corrected" }
+  { state: State }
 > & { id: string };
+
+export type SkillCorrection = Listed<"corrected">;
+export type SkillOpenCheck = Listed<"unverified">;
 
 export type SkillChecksSummary = {
   checked: number;
   corrected: SkillCorrection[];
   folders: SkillCheckFolder[];
   total: number;
-  unverified: number;
+  unverified: SkillOpenCheck[];
 };
 
 export const summarizeChecks = (
@@ -225,7 +248,7 @@ export const summarizeChecks = (
 ): SkillChecksSummary => {
   const folders = new Map<string, SkillCheckFolder>();
   const corrected: SkillChecksSummary["corrected"] = [];
-  let unverified = 0;
+  const unverified: SkillChecksSummary["unverified"] = [];
   for (const check of checks) {
     const name = checkFolder(check.path);
     const folder = folders.get(name) ?? {
@@ -249,7 +272,10 @@ export const summarizeChecks = (
         break;
       case "unverified":
         folder.unverified += 1;
-        unverified += 1;
+        unverified.push({
+          ...check,
+          id: `${check.path}#${String(unverified.length)}`,
+        });
         break;
       default:
         check satisfies never;
@@ -258,7 +284,7 @@ export const summarizeChecks = (
   }
   const compareFolder = compareByLocale(locale);
   return {
-    checked: checks.length - unverified,
+    checked: checks.length - unverified.length,
     corrected,
     folders: [...folders.values()].toSorted((a, b) =>
       compareFolder(a.folder, b.folder),

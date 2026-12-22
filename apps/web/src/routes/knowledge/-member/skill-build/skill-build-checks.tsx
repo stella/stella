@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -33,11 +33,12 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { useMessageLocale } from "@/i18n/message-locale";
 import {
   type SkillCorrection,
+  type SkillOpenCheck,
   summarizeChecks,
 } from "@/routes/knowledge/-member/skill-build/skill-build.logic";
 
-/** Corrections shown before the reader asks for the rest. */
-const CORRECTIONS_SHOWN = 2;
+/** Citations a group shows before the reader asks for the rest. */
+const CITATIONS_SHOWN = 2;
 
 /** How the skill's citations compare with their sources. */
 export const SkillBuildChecks = ({
@@ -89,38 +90,51 @@ export const SkillBuildChecks = ({
           </TableBody>
         </Table>
       </div>
-      {summary.corrected.length > 0 && (
-        <CorrectedCitations corrected={summary.corrected} />
-      )}
+      <CitationGroup
+        checks={summary.unverified}
+        renderCheck={(check) => <OpenRow check={check} key={check.id} />}
+        title={t("common.unverified")}
+      />
+      <CitationGroup
+        checks={summary.corrected}
+        renderCheck={(check) => <CorrectedRow check={check} key={check.id} />}
+        title={tNew("correctedForYou")}
+      />
     </>
   );
 };
 
-const CorrectedCitations = ({
-  corrected,
-}: {
-  corrected: readonly SkillCorrection[];
-}) => {
+type CitationGroupProps<Check> = {
+  checks: readonly Check[];
+  renderCheck: (check: Check) => ReactNode;
+  title: string;
+};
+
+const CitationGroup = <Check,>({
+  checks,
+  renderCheck,
+  title,
+}: CitationGroupProps<Check>) => {
   const t = useTranslations();
-  const tNew = useTranslations("knowledge.agentSkills.create");
   const format = useFormatter();
   const [showsAll, setShowsAll] = useState(false);
-  const shown = showsAll ? corrected : corrected.slice(0, CORRECTIONS_SHOWN);
-  const hidden = corrected.length - shown.length;
+  if (checks.length === 0) {
+    return null;
+  }
+  const shown = showsAll ? checks : checks.slice(0, CITATIONS_SHOWN);
+  const hidden = checks.length - shown.length;
   return (
     <ListGroup className="w-full">
       <ListGroupHeader>
         <ListGroupHeading>
-          <ListGroupTitle>{tNew("correctedForYou")}</ListGroupTitle>
+          <ListGroupTitle>{title}</ListGroupTitle>
         </ListGroupHeading>
         <ListGroupDescription>
-          {format.number(corrected.length)}
+          {format.number(checks.length)}
         </ListGroupDescription>
       </ListGroupHeader>
       <List>
-        {shown.map((check) => (
-          <CorrectedRow check={check} key={check.id} />
-        ))}
+        {shown.map(renderCheck)}
         {hidden > 0 && (
           <ListItem
             render={
@@ -136,6 +150,16 @@ const CorrectedCitations = ({
     </ListGroup>
   );
 };
+
+const OpenRow = ({ check }: { check: SkillOpenCheck }) => (
+  <ListItem>
+    <ListItemStatus tone="warning" />
+    <ListItemContent>
+      <ListItemTitle>{check.citation}</ListItemTitle>
+      <ListItemDescription dir="ltr">{check.path}</ListItemDescription>
+    </ListItemContent>
+  </ListItem>
+);
 
 const CorrectedRow = ({ check }: { check: SkillCorrection }) => {
   const t = useTranslations();
