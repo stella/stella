@@ -16,10 +16,10 @@ import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import { cn } from "@stll/ui/utils";
 
 import { CitedDecisionLink } from "@/components/legal-reader/cited-decision-link";
-import { UsageLimitNotice } from "@/components/usage/usage-limit-notice";
 import { citationCheckCatalog } from "@/features/case-law/citation-check/citation-check-catalog";
 import type { CitationCheckRefusal } from "@/features/case-law/citation-check/citation-check-refusal";
 import { CITATION_RELATION_DISPLAY } from "@/features/case-law/citation-check/citation-check.logic";
+import { UsageLimitNotice } from "@/features/case-law/citation-check/usage-limit-notice";
 import type {
   CitationCheckController,
   CitationCheckResult,

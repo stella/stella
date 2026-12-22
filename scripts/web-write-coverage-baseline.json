@@ -97,7 +97,6 @@
   "apps/web/src/components/templates/template-form.tsx#TemplateForm/fillResponse POST /v1/templates/fill": 1,
   "apps/web/src/components/templates/template-form.tsx#TemplateForm/performFillToMatter POST /v1/templates/:/fill-to/:": 1,
   "apps/web/src/components/templates/template-prefill-panel.tsx#TemplatePrefillPanel/runPrefill POST /v1/templates/:/prefill": 1,
-  "apps/web/src/components/usage/usage-limit-modal.tsx#createHostedUsageManagementSession POST /v1/usage/hosted/management": 1,
   "apps/web/src/components/workspaces/cell-metadata-flags.tsx#writeCell PATCH /v1/fields/:/metadata": 1,
   "apps/web/src/components/workspaces/editable-field.tsx#InlineEditor POST /v1/fields/:": 1,
   "apps/web/src/components/workspaces/generation-candidates-review.tsx#useGenerationCandidateDecisions/send POST /v1/lists/:/generation-candidates/accept": 1,

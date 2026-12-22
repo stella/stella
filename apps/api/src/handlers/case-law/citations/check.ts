@@ -31,6 +31,7 @@ import {
 } from "@stll/api-contract/citation-check";
 import type { CitationCheckRefusalCode } from "@stll/api-contract/citation-check";
 import type { LegalAnswerBasis } from "@stll/api-contract/legal-resolve";
+import { classifyFailure } from "@stll/errors";
 
 import { checkCitationDecision } from "@/api/handlers/case-law/citations/check-decision";
 import {
@@ -561,12 +562,15 @@ export const createCheckCitation = ({
           return Result.err(
             checked.result.reason === "no_model"
               ? decisionModelMissing()
-              : new HandlerError({
-                  // The decision layer already reported the provider failure.
-                  code: "upstream_unavailable" satisfies CitationCheckRefusalCode,
-                  status: 502,
-                  message: "The citation check did not complete",
-                }),
+              : classifyFailure(
+                  new HandlerError({
+                    // The decision layer already reported the provider failure.
+                    code: "upstream_unavailable" satisfies CitationCheckRefusalCode,
+                    status: 502,
+                    message: "The citation check did not complete",
+                  }),
+                  "upstream_unavailable",
+                ),
           );
         default:
           checked.result satisfies never;

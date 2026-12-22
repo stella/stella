@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -39,7 +40,7 @@ export const ManageHostedUsageButton = (
   );
 };
 
-export const createHostedUsageManagementSession = async () => {
-  const response = await api.usage.hosted.management.post();
-  return unwrapApiResponse(response);
-};
+export const createHostedUsageManagementSession = async () =>
+  await invokeAppOnlyWrite("usage.hosted.management.create", async () =>
+    unwrapApiResponse(await api.usage.hosted.management.post()),
+  );

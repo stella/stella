@@ -75,7 +75,6 @@ import { MoveToSideButton } from "@/components/inspector/move-to-side-button";
 import { RenderStormRegion } from "@/components/render-storm-canary";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { UsageFallbackNotice } from "@/components/usage/usage-fallback-notice";
-import { UsageLimitModal } from "@/components/usage/usage-limit-modal";
 import { useHasHostedEntitlement } from "@/components/usage/use-has-hosted-entitlement";
 import { useUsageLimit } from "@/components/usage/use-usage-limit";
 import { env } from "@/env";
@@ -161,6 +160,7 @@ import {
 import { ChatTurnAnnouncer } from "@/routes/_protected.chat/-components/chat-turn-announcer";
 import { ChatTurnNavigator } from "@/routes/_protected.chat/-components/chat-turn-navigator";
 import { OrganizationSetupNudge } from "@/routes/_protected.chat/-components/organization-setup-nudge";
+import { UsageLimitModal } from "@/routes/_protected.chat/-components/usage-limit-modal";
 
 // The composer block publishes its live height on this element, the
 // transcript's nearest shared ancestor (see `observeComposerBlock`).
