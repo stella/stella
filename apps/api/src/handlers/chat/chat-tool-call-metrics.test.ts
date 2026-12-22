@@ -6,6 +6,7 @@ import type {
 } from "@tanstack/ai";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 
+import type { SandboxMcp } from "@stll/agent-engine";
 import { CHAT_STEP_LEDGER_KEY } from "@stll/api-contract/chat-step-ledger";
 import { createTestClock } from "@stll/test-kit";
 
@@ -116,15 +117,17 @@ const runTurn = async ({
   calls,
   history = [],
   principal = CUSTOMER,
+  sandboxRun,
 }: {
   calls: readonly ScriptedCall[];
   history?: ModelMessage[];
   principal?: typeof CUSTOMER;
+  sandboxRun?: { mcp: SandboxMcp };
 }) => {
   for await (const _chunk of chat({
     adapter: callingAdapter(calls),
     messages: [{ role: "user", content: PRIVATE_MARKER }, ...history],
-    middleware: [createChatToolCallMetrics(principal)],
+    middleware: [createChatToolCallMetrics({ ...principal, sandboxRun })],
     threadId: "thread-1",
     tools: TOOLS,
   })) {
@@ -156,6 +159,44 @@ test("a turn counts the tools its model, scripts and page run, by stella's names
     { tool: "search_case_law", caller: "script" },
   ]);
   expect(JSON.stringify(events)).not.toContain(PRIVATE_MARKER);
+});
+
+test("a sandbox run's calls to stella's own server count by stella's names", async () => {
+  const calls = [
+    { id: "call-1", name: "mcp__stella__search_case_law" },
+    { id: "call-2", name: `mcp__stella__skill__${PRIVATE_MARKER}` },
+    { id: "call-3", name: `mcp__stella__${PRIVATE_MARKER}` },
+    { id: "call-4", name: "mcp__stella_other__search_case_law" },
+  ];
+
+  const events = await runTurn({
+    calls,
+    sandboxRun: {
+      mcp: {
+        serverName: "stella",
+        url: "https://mcp.example.test/mcp",
+        token: PRIVATE_MARKER,
+      },
+    },
+  });
+
+  expect(events.map(({ properties }) => properties)).toEqual([
+    { tool: "search_case_law", caller: "model" },
+    { tool: "skill", caller: "model" },
+    { tool: "unknown", caller: "model" },
+    { tool: "external_mcp", caller: "model" },
+  ]);
+  expect(JSON.stringify(events)).not.toContain(PRIVATE_MARKER);
+});
+
+test("a connector that shares the server's name stays external outside a sandbox", async () => {
+  const events = await runTurn({
+    calls: [{ id: "call-1", name: "mcp__stella__search_case_law" }],
+  });
+
+  expect(events.map(({ properties }) => properties)).toEqual([
+    { tool: "external_mcp", caller: "model" },
+  ]);
 });
 
 test("a call the history already holds is not counted again", async () => {

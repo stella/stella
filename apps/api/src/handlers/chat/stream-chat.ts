@@ -2888,7 +2888,7 @@ const runChatAttempt = async function* (
     userId,
     workspaceId,
   });
-  const toolCallMetrics = createChatToolCallMetrics({ organizationId, userId });
+  const toolCallMetrics = createChatToolCallMetrics(props);
   // Each run of the turn, the harness's or a provider send, gets its own.
   const runtimeMiddleware = () =>
     createChatRuntimeMiddleware({

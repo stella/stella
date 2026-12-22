@@ -2,6 +2,7 @@ import { EventType } from "@tanstack/ai";
 import type { ChatMiddleware } from "@tanstack/ai";
 import { Result } from "better-result";
 
+import { SANDBOX_NO_MCP, type SandboxMcp } from "@stll/agent-engine";
 import { readChatStepLedger } from "@stll/api-contract/chat-step-ledger";
 import { isKnownChatToolName } from "@stll/api-contract/chat-tool-activity";
 
@@ -12,7 +13,10 @@ import {
 } from "@/api/lib/analytics/server-analytics";
 import { productUsagePrincipal } from "@/api/lib/auth/principal-audience";
 import { getReviewAccountConfig } from "@/api/lib/auth/review-account";
-import { dynamicToolNamespaceOf } from "@/api/lib/mcp-upstream/namespace";
+import {
+  dynamicToolNamespaceOf,
+  toolNameOnMcpServer,
+} from "@/api/lib/mcp-upstream/namespace";
 import { reportEmitFailure } from "@/api/lib/observability/failure-shadow";
 import { getChatRegistryToolDefinition } from "@/api/mcp/static-tool-definitions";
 
@@ -26,6 +30,8 @@ const classifyChatMetricToolName = (toolName: string): string =>
 type ChatToolCallMetricsOptions = {
   organizationId: string;
   userId: string;
+  /** The run's sandbox, which reaches stella's own tools over MCP. */
+  sandboxRun?: { mcp: SandboxMcp } | undefined;
 };
 
 /**
@@ -34,10 +40,17 @@ type ChatToolCallMetricsOptions = {
  * reads count from its step ledger, which names the first
  * `CHAT_STEP_LEDGER_LIMITS.calls` of them.
  */
-export const createChatToolCallMetrics = (
-  principal: ChatToolCallMetricsOptions,
-): ChatMiddleware => {
+export const createChatToolCallMetrics = ({
+  organizationId,
+  userId,
+  sandboxRun,
+}: ChatToolCallMetricsOptions): ChatMiddleware => {
   const seenCallIds = new Set<string>();
+  const stellaMcp = sandboxRun?.mcp;
+  const calledToolName = (toolName: string): string =>
+    stellaMcp === undefined || stellaMcp === SANDBOX_NO_MCP
+      ? toolName
+      : toolNameOnMcpServer(toolName, stellaMcp);
 
   const record = (
     toolName: string,
@@ -47,7 +60,7 @@ export const createChatToolCallMetrics = (
     const sent = Result.try({
       try: () => {
         const customer = productUsagePrincipal(
-          principal,
+          { organizationId, userId },
           getReviewAccountConfig(),
         );
         if (customer === null) {
@@ -88,7 +101,7 @@ export const createChatToolCallMetrics = (
         return;
       }
       seenCallIds.add(chunk.toolCallId);
-      record(chunk.toolCallName, "model");
+      record(calledToolName(chunk.toolCallName), "model");
     },
     onAfterToolCall: (_ctx, { result }) => {
       const ledger = readChatStepLedger(result);
