@@ -149,6 +149,23 @@ const installedSkill = async (
   return installed.value.skillId;
 };
 
+const publishDraft = async (skillId: SafeId<"agentSkill">) => {
+  const published = await publishSkill.handler(
+    skillHandlerContext<Parameters<typeof publishSkill.handler>[0]>({
+      organizationId: ids.orgA,
+      testDb,
+      userId: ids.userA1,
+      role: "member",
+      params: { skillId },
+      body: {
+        conflict: "refuse",
+        expectedCopyVersion: await skillBase(testDb, skillId),
+      },
+    }),
+  );
+  expect(handlerFailure(published)).toBeNull();
+};
+
 const originalsOf = async (skillId: SafeId<"agentSkill">) =>
   await testDb.transaction(
     async (tx) =>
@@ -239,20 +256,7 @@ describe("skill file originals", () => {
       new Map(drafted).set("images/logo.png", ""),
     );
     expect(await textOf()).toEqual(all);
-    const published = await publishSkill.handler(
-      skillHandlerContext<Parameters<typeof publishSkill.handler>[0]>({
-        organizationId: ids.orgA,
-        testDb,
-        userId: ids.userA1,
-        role: "member",
-        params: { skillId },
-        body: {
-          conflict: "refuse",
-          expectedCopyVersion: await skillBase(testDb, skillId),
-        },
-      }),
-    );
-    expect(handlerFailure(published)).toBeNull();
+    await publishDraft(skillId);
     expect((await originalsOf(skillId)).get("images/logo.png")).toMatchObject({
       s3Key: original.s3Key,
       sha256: original.sha256,
@@ -302,6 +306,8 @@ describe("skill file originals", () => {
     );
 
     expect("code" in result).toBe(false);
+    expect((await originalsOf(skillId)).has("assets/seal.png")).toBe(false);
+    await publishDraft(skillId);
     const original =
       (await originalsOf(skillId)).get("assets/seal.png") ??
       panic("expected the upload's original");
