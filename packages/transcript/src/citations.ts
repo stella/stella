@@ -845,6 +845,11 @@ const DIGIT = /[0-9\u{660}-\u{669}]/u;
 const AMOUNT = /[0-9\u{660}-\u{669}]+(?:[.,][0-9\u{660}-\u{669}]+)+/uy;
 /** How many digits stand between two marks of thousands. */
 const THOUSANDS_GROUP = 3;
+/**
+ * The most decimals of an amount whose thousands stand ungrouped: more digits
+ * after the mark number a regulation ("1910.1200").
+ */
+const MAX_UNGROUPED_DECIMALS = 2;
 const DIGIT_RUN = /[0-9\u{660}-\u{669}]+/uy;
 /** What a section's number carries after its digits: "2a", "15AA", "5/A", "103-A", "1-3". */
 const NUMBER_TAIL =
@@ -1692,8 +1697,8 @@ const endOf = (
 
 /**
  * Where a decimal or a number in groups of thousands that starts at `at`
- * ends: "2.5", "1,500". Other digits with a mark are a date or a number of a
- * law ("1910.1200").
+ * ends: "2.5", "1,500", "1000.0". Other digits with a mark are a date or a
+ * number of a law ("2024.05.12", "1910.1200").
  */
 const amountEnd = (text: string, at: number): number | undefined => {
   if (wordAt(text, at) === undefined || goesOnFromDigits(text, at)) {
@@ -1705,14 +1710,17 @@ const amountEnd = (text: string, at: number): number | undefined => {
     return undefined;
   }
   const end = at + amount.length;
-  const groups = amount.split(/[.,]/u);
+  const [whole = "", ...groups] = amount.split(/[.,]/u);
   const inThousands =
-    (groups.at(0)?.length ?? 0) <= THOUSANDS_GROUP &&
-    groups.slice(1, -1).every(({ length }) => length === THOUSANDS_GROUP);
+    whole.length <= THOUSANDS_GROUP &&
+    groups.slice(0, -1).every(({ length }) => length === THOUSANDS_GROUP);
+  const ungroupedDecimal =
+    groups.length === 1 &&
+    groups.every(({ length }) => length <= MAX_UNGROUPED_DECIMALS);
   const next = characterAt(text, end);
   const runsOn =
     WORD_CHARACTER.test(next) || (next !== "" && NUMBER_MARKS.includes(next));
-  return inThousands && !runsOn ? end : undefined;
+  return (inThousands || ungroupedDecimal) && !runsOn ? end : undefined;
 };
 
 /** Ends with the sign of a number: "nº", "n.º", "n°", "№". */
