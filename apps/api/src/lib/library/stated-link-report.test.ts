@@ -9,6 +9,7 @@ import {
 import { Temporal } from "@stll/time";
 
 import type { ActProvisionsReader } from "./cited-acts";
+import { IngestMarkdownError } from "./ingest-markdown";
 import { readMarkdownBook } from "./markdown-book";
 import { reportStatedLinks } from "./stated-link-report";
 
@@ -39,7 +40,9 @@ const reportOf = async (
   }: ReportOfOptions = {},
 ) =>
   await reportStatedLinks({
-    book: readMarkdownBook(new TextEncoder().encode(text), new Set()),
+    book: readMarkdownBook(new TextEncoder().encode(text), new Set()).mapError(
+      ({ message }) => new IngestMarkdownError({ message }),
+    ),
     editorialCutoffDate,
     now: Temporal.Instant.from("2092-01-01T12:00:00Z"),
     readActProvisions: reader,

@@ -721,6 +721,8 @@ const extractPdfInfoMetadata = (pdfInfo?: {
   return result;
 };
 
+/** Code in a heading, which stays in the title; a citation in it is an example. */
+const INLINE_CODE = /(?<!`)(?<marks>`+)(?!`).+?(?<!`)\k<marks>(?!`)/gu;
 const MARKDOWN_TITLE = /^#[ \t](?<title>.+)$/mu;
 
 /** A heading's words, without the marks that may close it (`# Title #`). */
@@ -906,11 +908,13 @@ export const deriveLibraryFileMetadata = ({
     confidence: "low",
   };
 
-  const { act, ...actOrigin } = commentedActOf(
-    formatMeta.commentsOn,
+  const actText =
     formatMeta.title && formatMeta.title.value !== fnSignals.readable
       ? `${formatMeta.title.value}\n${sampleText}`
-      : sampleText,
+      : sampleText;
+  const { act, ...actOrigin } = commentedActOf(
+    formatMeta.commentsOn,
+    format === "markdown" ? actText.replace(INLINE_CODE, " ") : actText,
   );
   const primaryActEli: DerivedField<string> | null = act
     ? { value: act.eli, ...actOrigin }

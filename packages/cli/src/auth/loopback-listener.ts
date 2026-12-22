@@ -26,7 +26,13 @@ import {
 } from "./outcome-page.gen.js";
 
 export type LoopbackCallback =
-  | { readonly kind: "success"; readonly code: string; readonly state: string }
+  | {
+      readonly kind: "success";
+      readonly code: string;
+      readonly state: string;
+      /** The organization chosen in the browser, where the server names it. */
+      readonly organizationName: string | null;
+    }
   | {
       readonly kind: "error";
       readonly error: string;
@@ -322,7 +328,10 @@ const readSuccessCallback = (
   return {
     code,
     kind: "verified",
-    organizationName: url.searchParams.get("organization_name"),
+    organizationName:
+      // It is printed to the terminal, so nothing in it may steer one.
+      url.searchParams.get("organization_name")?.replace(/\p{Cc}/gu, "") ||
+      null,
     state,
   };
 };
@@ -514,6 +523,7 @@ export const startLoopbackListener = async ({
         deliver?.({
           code: callback.code,
           kind: "success",
+          organizationName: callback.organizationName,
           state: callback.state,
         });
         return;

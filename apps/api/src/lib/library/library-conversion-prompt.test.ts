@@ -248,7 +248,12 @@ describe("the commands of the prompt", () => {
       : panic(`The client has no command ${words.join(" ")}`);
   };
   const flagsOf = (text: string) =>
-    [...text.matchAll(/--([a-z][a-z-]*)/gu)].map((match) => match[1] ?? "");
+    [...text.matchAll(/--([a-z][a-z-]*)/gu)].map((match) =>
+      // The client declares its flags in camel case and takes them in kebab.
+      (match[1] ?? "").replace(/-([a-z])/gu, (_, letter: string) =>
+        letter.toUpperCase(),
+      ),
+    );
 
   test("exist in the client, with every flag", () => {
     const commands = [...prompt.matchAll(/^ *stella .+$/gmu)].map((match) =>
@@ -259,11 +264,11 @@ describe("the commands of the prompt", () => {
       const [words = ""] = command.split(" --");
       const target = commandAt(words.split(" ").slice(1));
       for (const flag of flagsOf(command)) {
-        expect([
+        expect([command, flag, target.usesFlag(flag, "original")]).toEqual([
           command,
           flag,
-          target.usesFlag(flag, "allow-kebab-for-camel"),
-        ]).toEqual([command, flag, true]);
+          true,
+        ]);
       }
       expect(command).toContain(`--server ${SERVER}`);
     }
@@ -276,10 +281,10 @@ describe("the commands of the prompt", () => {
     );
     expect(explained.length).toBeGreaterThan(0);
     for (const flag of explained) {
-      expect([
+      expect([flag, importCommand.usesFlag(flag, "original")]).toEqual([
         flag,
-        importCommand.usesFlag(flag, "allow-kebab-for-camel"),
-      ]).toEqual([flag, true]);
+        true,
+      ]);
     }
   });
 

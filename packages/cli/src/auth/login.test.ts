@@ -168,7 +168,9 @@ let browserPages: Promise<BrowserPage | undefined>[] = [];
  * redirect open until `login` has used the code.
  */
 const driveCallback =
-  (options: { code?: string; state?: string } = {}) =>
+  (
+    options: { code?: string; organizationName?: string; state?: string } = {},
+  ) =>
   (authorizeUrl: string): void => {
     const parsed = new URL(authorizeUrl);
     const redirectUri = parsed.searchParams.get("redirect_uri");
@@ -181,6 +183,9 @@ const driveCallback =
       "state",
       options.state ?? parsed.searchParams.get("state") ?? "",
     );
+    if (options.organizationName !== undefined) {
+      callback.searchParams.set("organization_name", options.organizationName);
+    }
     browserPages.push(
       fetch(callback)
         .then(async (response) => ({
@@ -293,6 +298,30 @@ describe("login orchestration", () => {
       expect(credential?.name).toBe("A Person");
       // The server's default org is set so `--org`-less commands resolve.
       expect(persisted.defaultOrgByServer[provider.url]).toBe("org-42");
+    } finally {
+      provider.close();
+    }
+  });
+
+  test("keeps the name of the organization chosen in the browser, unless the person labelled it", async () => {
+    const provider = startProvider();
+    onBrowserOpen = driveCallback({ organizationName: "Example Organization" });
+    try {
+      for (const { orgHint, orgLabel } of [
+        { orgHint: undefined, orgLabel: "Example Organization" },
+        { orgHint: "example", orgLabel: "example" },
+      ]) {
+        const result = await login(
+          makeProcess(),
+          { ...baseOptions(configDir, provider.url), orgHint },
+          boundaries,
+        );
+        expect(result.isOk()).toBe(true);
+        const { credentials } = await readCredentialFile(configDir);
+        expect(credentials.map((credential) => credential.orgLabel)).toEqual([
+          orgLabel,
+        ]);
+      }
     } finally {
       provider.close();
     }
@@ -464,6 +493,7 @@ describe("login orchestration", () => {
           return {
             kind: "success",
             code: "unexpected-loopback",
+            organizationName: null,
             state: "unused",
           } as const;
         },

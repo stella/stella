@@ -39,10 +39,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
+import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
+import {
+  authorLinesOf,
+  authorsToImport,
+  authorTextOf,
+} from "@/features/library/book-authors";
 import { ConvertSourceRow } from "@/features/library/components/convert-source-row";
 import { StatedLinksReport } from "@/features/library/components/stated-links-report";
 import {
@@ -304,7 +310,7 @@ const StagingMetadataFields = ({
   mode,
   titleSource,
   title,
-  authorsInput,
+  authorLines,
   primaryActEli,
   statuteChip,
   editionLabel,
@@ -324,7 +330,7 @@ const StagingMetadataFields = ({
   mode: ImportMode;
   titleSource: string;
   title: string;
-  authorsInput: string;
+  authorLines: readonly string[];
   primaryActEli: string;
   statuteChip: string | null;
   editionLabel: string;
@@ -333,7 +339,7 @@ const StagingMetadataFields = ({
   publisher: string;
   isbn: string;
   onTitleChange: (val: string) => void;
-  onAuthorsChange: (val: string) => void;
+  onAuthorsChange: (lines: readonly string[]) => void;
   onPrimaryActEliChange: (val: string) => void;
   onEditionLabelChange: (val: string) => void;
   onPublicationYearChange: (val: string) => void;
@@ -377,11 +383,12 @@ const StagingMetadataFields = ({
             <Label htmlFor={authorsInputId}>
               {t("internalLibrary.authorsLabel")}
             </Label>
-            <Input
+            <Textarea
               id={authorsInputId}
-              onChange={(e) => onAuthorsChange(e.target.value)}
+              onChange={(e) => onAuthorsChange(authorLinesOf(e.target.value))}
               placeholder={t("internalLibrary.authorsPlaceholder")}
-              value={authorsInput}
+              rows={2}
+              value={authorTextOf(authorLines)}
             />
           </div>
           <div className="flex flex-col gap-1">
@@ -638,7 +645,7 @@ type BuildManifestArgs = {
   targetWorkId: string;
   targetEditionId: string;
   title: string;
-  authorsInput: string;
+  authorLines: readonly string[];
   editionLabel: string;
   publicationYear: string;
   lawAsOf: string | null;
@@ -654,7 +661,7 @@ const buildImportCommitManifest = ({
   targetWorkId,
   targetEditionId,
   title,
-  authorsInput,
+  authorLines,
   editionLabel,
   publicationYear,
   lawAsOf,
@@ -665,10 +672,6 @@ const buildImportCommitManifest = ({
   parts,
 }: BuildManifestArgs) => {
   const year = readPublicationYear(publicationYear);
-  const authors = authorsInput
-    .split(",")
-    .map((a) => a.trim())
-    .filter((a) => a.length > 0);
   const trimmedTitle = title.trim();
   const trimmedEdition = editionLabel.trim();
   const trimmedPublisher = publisher.trim();
@@ -684,7 +687,7 @@ const buildImportCommitManifest = ({
       ? { editionId: toSafeId<"libraryEdition">(targetEditionId) }
       : {}),
     ...(trimmedTitle.length > 0 ? { title: trimmedTitle } : {}),
-    authors,
+    authors: authorsToImport(authorLines),
     workKind: "commentary" as const,
     ...(trimmedEdition.length > 0 ? { editionLabel: trimmedEdition } : {}),
     publicationYear: year.type === "year" ? year.year : null,
@@ -706,7 +709,7 @@ const buildImportCommitManifest = ({
 type InitialStagingState = {
   initialGroup: StagedImportPreview["plan"]["groups"][number] | null;
   title: string;
-  authorsInput: string;
+  authorLines: readonly string[];
   editionLabel: string;
   publicationYear: string;
   lawAsOf: string | null;
@@ -729,7 +732,7 @@ const buildInitialStagingState = (
     return {
       initialGroup: null,
       title: "",
-      authorsInput: "",
+      authorLines: [],
       editionLabel: "",
       publicationYear: "",
       lawAsOf: null,
@@ -755,7 +758,7 @@ const buildInitialStagingState = (
   return {
     initialGroup,
     title: initialGroup.suggestedTitle,
-    authorsInput: initialGroup.authors.join(", "),
+    authorLines: initialGroup.authors,
     editionLabel: initialGroup.editionLabel ?? "",
     publicationYear:
       initialGroup.publicationYear === null
@@ -855,7 +858,7 @@ export const LibraryImportStagingDialog = ({
   const { initialGroup } = initial;
 
   const [title, setTitle] = useState(initial.title);
-  const [authorsInput, setAuthorsInput] = useState(initial.authorsInput);
+  const [authorLines, setAuthorLines] = useState(initial.authorLines);
   const [editionLabel, setEditionLabel] = useState(initial.editionLabel);
   const [publicationYear, setPublicationYear] = useState(
     initial.publicationYear,
@@ -895,7 +898,7 @@ export const LibraryImportStagingDialog = ({
         targetWorkId,
         targetEditionId,
         title,
-        authorsInput,
+        authorLines,
         editionLabel,
         publicationYear,
         lawAsOf,
@@ -1074,12 +1077,12 @@ export const LibraryImportStagingDialog = ({
 
             {mode !== "append_parts" ? (
               <StagingMetadataFields
-                authorsInput={authorsInput}
+                authorLines={authorLines}
                 editionLabel={editionLabel}
                 isbn={isbn}
                 lawAsOf={lawAsOf}
                 mode={mode}
-                onAuthorsChange={setAuthorsInput}
+                onAuthorsChange={setAuthorLines}
                 onEditionLabelChange={setEditionLabel}
                 onIsbnChange={setIsbn}
                 onLawAsOfChange={setLawAsOf}

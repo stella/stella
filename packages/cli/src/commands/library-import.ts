@@ -218,7 +218,7 @@ export const libraryImportCommand: Command<Context> = buildCommand<
         }
         if (outcome.value.imported.statedLinks.type === "not_stored") {
           writers.stderr(
-            `Import persisted (workId=${workId}, editionId=${editionId}, revisionId=${revisionId}), but its links to the law were not stored. Delete the edition and import the files again.\n`,
+            `Import persisted (workId=${workId}, editionId=${editionId}, revisionId=${revisionId}), and its text is saved, but its links to the law were not saved.\n`,
           );
           setExit(this, EXIT_CODES.server);
         }

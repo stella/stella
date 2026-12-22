@@ -143,11 +143,13 @@ ${bullets(addressLines("kept"))}
    ${STELLA_CLI_LOGIN_COMMAND} --server ${server}
    \`\`\`
 
-4. Show the person which account and organization the commands will use, in the same terminal. An API key in the environment is used instead of the sign-in, and may belong to another organization:
+4. Show the person which account and organization the commands will use, in the same terminal:
 
    \`\`\`sh
    ${STELLA_CLI_IDENTITY_COMMAND} --server ${server}
    \`\`\`
+
+   "Credential: machine API key" means that \`STELLA_API_KEY\` is set and used instead of the sign-in. It may belong to another organization, and the server gives only the ID of that one. Unless the person knows the ID, remove the key from this terminal (\`unset STELLA_API_KEY\`) and repeat steps 3 and 4.
 
    The next step uploads the book there. Go on only after the person says that the organization is the right one, and repeat this step if anything about the sign-in or the terminal changes.
 

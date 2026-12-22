@@ -146,6 +146,10 @@ test("an example set as code does not decide the act of a book", async () => {
       `# Kniha\n\nPište \`${example}\`.\n\n~~~\n${example}\n~~~\n`,
     ),
   ).toMatchObject({ primaryActEli: null });
+  expect(await describe(`# Kniha \`${example}\`\n\nText.\n`)).toMatchObject({
+    title: { value: `Kniha \`${example}\`` },
+    primaryActEli: null,
+  });
 });
 
 test("an empty comments-on leaves the act open, whatever the text cites", async () => {

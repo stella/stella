@@ -14,6 +14,7 @@ import {
   LIBRARY_PUBLISHER_MAX_LENGTH,
   LIBRARY_SOURCE_EMPTY_CODE,
   LIBRARY_WORK_AUTHOR_MAX_LENGTH,
+  LIBRARY_WORK_AUTHORS_MAX_COUNT,
   LIBRARY_WORK_KINDS,
   LIBRARY_WORK_NOT_FOUND_CODE,
   LIBRARY_WORK_TITLE_MAX_LENGTH,
@@ -88,7 +89,12 @@ export const importCommitManifestSchema = v.strictObject({
   workId: v.optional(resourceIdSchema("libraryWork")),
   editionId: v.optional(resourceIdSchema("libraryEdition")),
   title: v.optional(trimmedString(LIBRARY_WORK_TITLE_MAX_LENGTH)),
-  authors: v.optional(v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH))),
+  authors: v.optional(
+    v.pipe(
+      v.array(trimmedString(LIBRARY_WORK_AUTHOR_MAX_LENGTH)),
+      v.maxLength(LIBRARY_WORK_AUTHORS_MAX_COUNT),
+    ),
+  ),
   workKind: v.optional(v.picklist(LIBRARY_WORK_KINDS)),
   editionLabel: v.optional(trimmedString(LIBRARY_EDITION_LABEL_MAX_LENGTH)),
   publicationYear: v.optional(
