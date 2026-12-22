@@ -32,7 +32,7 @@ const scopeOf = (
 });
 
 describe("the paths an approval names", () => {
-  test("are shown whole, or counted", () => {
+  test("an approval's paths are shown whole or counted", () => {
     assertProperty(
       "an approval's paths are shown whole or counted",
       fc.property(fc.array(fc.string({ minLength: 1 })), (paths) => {

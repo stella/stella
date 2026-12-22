@@ -7,7 +7,7 @@ import { localRunApprovalAnswers } from "./chat-local-run-approval-answers";
 import { DESKTOP_RUNNER_APPROVAL_DECISIONS } from "./desktop-runner-answers";
 
 describe("the answers an approval's card offers", () => {
-  test("are those the run takes, and always a denial", () => {
+  test("a run's approval offers only what the run takes, and a denial", () => {
     assertProperty(
       "a run's approval offers only what the run takes, and a denial",
       fc.property(

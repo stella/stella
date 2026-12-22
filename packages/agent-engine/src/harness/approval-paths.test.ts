@@ -505,7 +505,7 @@ const COUNT = CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.count;
 describe.each(ADAPTERS)("an approval of $name", ({ name, drive, worksIn }) => {
   test("names every file it lets the call touch, and no other", async () => {
     await assertProperty(
-      `an approval names every file it lets the call touch: ${name}`,
+      "names every file it lets the call touch, and no other",
       fc.asyncProperty(
         fc.array(file, { minLength: 1, maxLength: 3 }),
         fc.oneof(
@@ -783,7 +783,7 @@ describe("what a call was given", () => {
     ]);
   });
 
-  test("is on the approval whole, whatever tool asks", async () => {
+  test("an approval holds all a native call was given", async () => {
     await assertProperty(
       "an approval holds all a native call was given",
       fc.asyncProperty(
@@ -952,7 +952,7 @@ const diskOf = ({ root, pathApi }: (typeof DISKS)[number]): Disk => ({
 });
 
 describe("a path", () => {
-  test("leads where its system walks it, from any root", () => {
+  test("an approval path leads where its system walks it", () => {
     assertProperty(
       "an approval path leads where its system walks it",
       fc.property(
