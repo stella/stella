@@ -16,11 +16,13 @@ import {
 
 import { toAPIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
+import type { SellerProfile } from "@/lib/organization/seller-profiles";
 
 import {
   SELLER_LOGO_ACCEPT,
   sellerLogoUploadType,
   sellerProfileFormSchema,
+  sellerProfilePatch,
 } from "./seller-profile-form.logic";
 
 const schema = sellerProfileFormSchema({
@@ -262,5 +264,67 @@ describe("seller logo file check", () => {
     expect(SELLER_LOGO_ACCEPT.split(",")).toEqual([
       ...SELLER_LOGO_UPLOAD_MIME_TYPES,
     ]);
+  });
+});
+
+describe("seller profile edits", () => {
+  const original = {
+    legalName: "Legal Practice",
+    registrationId: "001234",
+    taxId: null,
+    vatId: null,
+    registerEntry: null,
+    barRegistration: null,
+    vatPayer: false,
+    addressLine1: null,
+    addressLine2: null,
+    city: "Prague",
+    postalCode: null,
+    country: null,
+    email: null,
+    iban: null,
+    bic: null,
+    accountNumber: null,
+    defaultCurrency: "EUR",
+    footerNotes: null,
+    invoiceLayout: DEFAULT_INVOICE_LAYOUT,
+  } satisfies Partial<SellerProfile>;
+  const edit = (
+    change: Partial<v.InferInput<typeof schema>>,
+  ): Record<string, unknown> =>
+    sellerProfilePatch({
+      original,
+      next: v.parse(schema, {
+        ...empty,
+        registrationId: "001234",
+        city: "Prague",
+        ...change,
+      }),
+    });
+
+  test("an edit sends only the fields it changed", () => {
+    expect(edit({})).toEqual({});
+    expect(edit({ city: "Brno" })).toEqual({ city: "Brno" });
+    expect(edit({ vatPayer: true, vatId: "CZ001234" })).toEqual({
+      vatPayer: true,
+      vatId: "CZ001234",
+    });
+  });
+
+  test("an emptied field is sent as null", () => {
+    expect(edit({ registrationId: " " })).toEqual({ registrationId: null });
+  });
+
+  test("every text field reaches the request when it changes", () => {
+    const formatted = new Map<string, string>([
+      ["defaultCurrency", "USD"],
+      ["email", "office@example.test"],
+      ["iban", "CZ3301000000000002970297"],
+      ["bic", "KOMBCZPP"],
+    ]);
+    for (const name of SELLER_PROFILE_TEXT_FIELDS) {
+      const value = formatted.get(name) ?? "Changed";
+      expect(edit({ [name]: value })).toEqual({ [name]: value });
+    }
   });
 });

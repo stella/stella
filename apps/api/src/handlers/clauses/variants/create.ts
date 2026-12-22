@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { clauseVariantRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -19,6 +20,7 @@ const config = {
     "organization or already holds its maximum number of variants.",
   permissions: { clause: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  realtime: clauseVariantRealtimeUpdates,
   mcp: {
     type: "capability",
     reason: "knowledge_library_admin",

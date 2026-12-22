@@ -3,13 +3,9 @@ import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { dropTargetForExternal } from "@atlaskit/pragmatic-drag-and-drop/adapter/drop-target-for-external";
 import { containsFiles } from "@atlaskit/pragmatic-drag-and-drop/utils/contains-files";
 import { getFiles } from "@atlaskit/pragmatic-drag-and-drop/utils/get-files";
-import {
-  useQuery,
-  useQueryClient,
-  useSuspenseQuery,
-} from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, Navigate, useRouter } from "@tanstack/react-router";
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -80,10 +76,7 @@ import { APIError } from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { fileOptions } from "@/lib/files/queries";
-import {
-  ENTITY_VERSION_UPLOAD_RESULT,
-  uploadEntityVersion,
-} from "@/lib/files/upload-entity-version";
+import { useEntityVersionUpload } from "@/lib/files/use-entity-version-upload";
 import {
   PDFProvider,
   usePDFStore,
@@ -92,7 +85,6 @@ import {
 import { getPDFPageIdByNumber } from "@/lib/pdf/utils";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
 import {
-  entityVersionsKeys,
   entityVersionsOptions,
   fieldFileOptions,
 } from "@/lib/workspaces/queries/entity-versions";
@@ -1192,11 +1184,17 @@ const VersionDropZone = ({
 }: VersionDropZoneProps) => {
   const t = useTranslations();
   const dropRef = useRef<HTMLDivElement>(null);
-  const queryClient = useQueryClient();
   const [isDropTarget, setIsDropTarget] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
+  const { isUploading, upload } = useEntityVersionUpload({
+    workspaceId,
+    entityId,
+  });
 
-  const canStartUpload = useLatestCallback(() => !isUploading);
+  const uploadDropped = useLatestCallback((file: File) => {
+    if (!isUploading) {
+      detached(upload(file), "document.upload-version");
+    }
+  });
 
   useExternalSyncEffect(() => {
     const el = dropRef.current;
@@ -1210,9 +1208,6 @@ const VersionDropZone = ({
       onDragLeave: () => setIsDropTarget(false),
       onDrop: ({ source }) => {
         setIsDropTarget(false);
-        if (!canStartUpload()) {
-          return;
-        }
         const files = getFiles({ source });
         const file = files.find((f) =>
           Object.hasOwn(ACCEPTED_MIME_TYPES, f.type),
@@ -1220,39 +1215,10 @@ const VersionDropZone = ({
         if (!file) {
           return;
         }
-        detached(
-          (async () => {
-            setIsUploading(true);
-            try {
-              const result = await uploadEntityVersion({
-                workspaceId,
-                entityId,
-                file,
-              });
-              switch (result.type) {
-                case ENTITY_VERSION_UPLOAD_RESULT.cancelled:
-                  return;
-                case ENTITY_VERSION_UPLOAD_RESULT.uploaded:
-                  await queryClient.invalidateQueries({
-                    queryKey: entityVersionsKeys.all({
-                      workspaceId,
-                      entityId,
-                    }),
-                  });
-                  return;
-                default:
-                  result satisfies never;
-                  panic(`Unhandled entity version upload: ${String(result)}`);
-              }
-            } finally {
-              setIsUploading(false);
-            }
-          })(),
-          "document.set-is-uploading",
-        );
+        uploadDropped(file);
       },
     });
-  }, [disabled, entityId, queryClient, workspaceId, canStartUpload]);
+  }, [disabled, uploadDropped]);
 
   return (
     <div className={DOCUMENT_DROP_ZONE_CLASS} ref={dropRef}>

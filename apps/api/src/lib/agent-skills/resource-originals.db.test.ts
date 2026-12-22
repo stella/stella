@@ -17,8 +17,10 @@ import {
   agentSkills,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
+import renameSkillResource from "@/api/handlers/skills/resources/rename";
 import { createUploadSkillResource } from "@/api/handlers/skills/resources/upload";
 import { readSkillResourceOriginals } from "@/api/lib/agent-skills/resource-originals";
+import { readSkillSnapshot } from "@/api/lib/agent-skills/skill-snapshot";
 import type { SafeId } from "@/api/lib/branded-types";
 import { SKILL_PACKAGE_SIZE_CONSTRAINT } from "@/api/lib/db/constraint-refusals";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -29,7 +31,11 @@ import { createCleanAgentSkillOriginalObjects } from "@/api/lib/scheduler/tasks/
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { installSkill } from "@/api/lib/skills/install";
 import { parseUploadedSkillPackage } from "@/api/lib/skills/skill-package";
-import { skillBase } from "@/api/tests/helpers/agent-skill-db";
+import {
+  handlerFailure,
+  skillBase,
+  skillHandlerContext,
+} from "@/api/tests/helpers/agent-skill-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import {
   createTestHandlerContext,
@@ -176,6 +182,54 @@ describe("skill file originals", () => {
     ).toBe(true);
     expect(storage.objects.get(original.s3Key)).toEqual(PNG_BYTES);
     expect(row?.content).toContain("is a binary file (image/png");
+  });
+
+  test("moving a linked binary preserves its original and rewrites its package reference", async () => {
+    const storage = fakeStorage();
+    const skillId = await installedSkill(storage.writeObject);
+    const original =
+      (await originalsOf(skillId)).get("assets/logo.png") ??
+      panic("missing binary");
+    const textOf = async (originalTextOf?: readonly string[]) => {
+      const snapshot = await readSkillSnapshot(memberSafeDb(), {
+        skillId,
+        organizationId: ids.orgA,
+        userId: ids.userA1,
+        originalTextOf,
+      });
+      return new Map(
+        snapshot.unwrap().files.map(({ path, content }) => [path, content]),
+      );
+    };
+    const all = await textOf();
+    const text = all.get("assets/logo.png");
+    expect(text).toContain("logo.png");
+    expect(await textOf(["assets/logo.png"])).toEqual(all);
+    expect(await textOf([])).toEqual(new Map(all).set("assets/logo.png", ""));
+    const result = await renameSkillResource.handler(
+      skillHandlerContext<Parameters<typeof renameSkillResource.handler>[0]>({
+        organizationId: ids.orgA,
+        testDb,
+        userId: ids.userA1,
+        role: "member",
+        params: { skillId },
+        body: {
+          expectedUpdatedAt: await skillBase(testDb, skillId),
+          moves: [{ oldPath: "assets/logo.png", newPath: "images/logo.png" }],
+        },
+      }),
+    );
+    expect(handlerFailure(result)).toBeNull();
+    expect(result).toMatchObject({
+      content: text,
+      rewrites: { body: "Use `images/logo.png`." },
+    });
+    expect((await originalsOf(skillId)).get("images/logo.png")).toMatchObject({
+      s3Key: original.s3Key,
+      sha256: original.sha256,
+      sizeBytes: PNG_BYTES.byteLength,
+    });
+    expect(await queuedKeys([original.s3Key])).toEqual([]);
   });
 
   test("a binary file changed after export refuses the package and stores nothing", async () => {

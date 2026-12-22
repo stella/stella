@@ -102,18 +102,8 @@ const useTemplateActions = (organizationId: string) => {
     );
   };
 
-  const invalidateCategories = () => {
-    detached(
-      queryClient.invalidateQueries({
-        queryKey: knowledgeKeys.templateCategories.all(organizationId),
-      }),
-      "knowledge-templates.invalidate-categories",
-    );
-  };
-
   return {
     invalidateTemplates,
-    invalidateCategories,
     discover: async (file: File) => api.templates.discover.post({ file }),
     upload: async (file: File, name: string) =>
       submit.run({

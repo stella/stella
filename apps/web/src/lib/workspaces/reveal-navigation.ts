@@ -67,7 +67,7 @@ type NavigateToWorkspaceRevealOptions = RevealTargetInput & {
   navigate: Navigate;
   queryClient: QueryClient;
   /** Where the view on screen is read once the matter's views load. */
-  router: Pick<RegisteredRouter, "state">;
+  router: Pick<RegisteredRouter, "state" | "history" | "buildLocation">;
 };
 
 export const navigateToWorkspaceReveal = async ({
@@ -75,7 +75,8 @@ export const navigateToWorkspaceReveal = async ({
   queryClient,
   router,
   ...target
-}: NavigateToWorkspaceRevealOptions) => {
+}: NavigateToWorkspaceRevealOptions): Promise<"opened" | "superseded"> => {
+  const origin = router.history.location;
   // A failed views lookup must not swallow the click: record it and fall
   // back to the folder-scoped target, which needs no view list.
   const views = await ensureRouteQueryData(
@@ -91,13 +92,19 @@ export const navigateToWorkspaceReveal = async ({
     });
     return [];
   });
-  await navigate(
-    getWorkspaceRevealTarget({
-      ...target,
-      currentView: getCurrentWorkspaceView(router.state.matches),
-      views,
-    }),
-  );
+  // History changes before route loaders finish. A later click owns both
+  // the destination and any inspector opened over it.
+  if (router.history.location !== origin) {
+    return "superseded";
+  }
+  const destination = getWorkspaceRevealTarget({
+    ...target,
+    currentView: getCurrentWorkspaceView(router.state.matches),
+    views,
+  });
+  const expected = router.buildLocation(destination).href;
+  await navigate(destination);
+  return router.state.location.href === expected ? "opened" : "superseded";
 };
 
 /** A folder link reveals the folder; without a tree it scopes into it. */

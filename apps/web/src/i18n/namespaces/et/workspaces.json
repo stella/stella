@@ -985,6 +985,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# tühi kaust kustutamiseks} other {# tühja kausta kustutamiseks}}",
       "expandFolder": "Laienda kaust",
       "failed": "Korraldamine nurjus",
+      "foldersKept": "Kaustad, mis pole enam tühjad, jäeti alles: {folders}",
       "generateAi": "Loo AI soovitused",
       "generating": "AI soovituste loomine…",
       "instructionsEmpty": "Kohandatud juhiseid pole",

@@ -335,6 +335,7 @@
         "notDelivered": "Non remise à {addresses}",
         "notOpened": "Pas encore ouverte",
         "opened": "Ouverte le {date}",
+        "outcomeUnknown": "On ne sait pas si cette facture a été envoyée par e-mail. Vérifiez auprès des destinataires ou dans l'historique des envois avant de la renvoyer.",
         "recipients": "Destinataires",
         "recipientsHint": "Une adresse par ligne ou séparées par des virgules, {max, number} au maximum.",
         "recipientsInvalid": "Vérifiez les adresses e-mail.",

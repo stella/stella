@@ -43,11 +43,13 @@ const seedAnonymization = async ({
     id: createSafeId<"anonymizationBlacklistEntry">(),
     canonical: "Schedule",
     label: "ORG",
+    variants: [],
   };
   const otherTerm = {
     id: createSafeId<"anonymizationBlacklistEntry">(),
     canonical: "Appendix",
     label: "ORG",
+    variants: [],
     workspaceId,
   };
   const firmTerm = {
@@ -87,6 +89,7 @@ const seedAnonymization = async ({
             id: anonymizationBlacklistEntries.id,
             canonical: anonymizationBlacklistEntries.canonical,
             label: anonymizationBlacklistEntries.label,
+            variants: anonymizationBlacklistEntries.variants,
             workspaceId: anonymizationBlacklistEntries.workspaceId,
           })
           .from(anonymizationBlacklistEntries)
@@ -100,6 +103,7 @@ const seedAnonymization = async ({
           userId: auditLogs.userId,
           resourceId: auditLogs.resourceId,
           changes: auditLogs.changes,
+          metadata: auditLogs.metadata,
         })
         .from(auditLogs)
         .where(
@@ -115,11 +119,23 @@ const seedAnonymization = async ({
     terms: new Set(terms),
     events: [],
   };
-  const event = {
+  // The whole stored entry: a listed name in any part of it fails the read.
+  const countsEvent = (counts: {
+    field: "anonymizationAllowlist" | "anonymizationTerms";
+    addedCount: number;
+    deletedCount: number;
+  }) => ({
     userId,
     action: AUDIT_ACTION.UPDATE,
     resourceId: workspaceId,
-  };
+    changes: null,
+    metadata: {
+      ...counts,
+      forwardedFor: null,
+      ipAddress: null,
+      userAgent: null,
+    },
+  });
   return {
     read,
     before,
@@ -131,7 +147,10 @@ const seedAnonymization = async ({
     term,
     otherTerm,
     firmTerm,
-    event,
+    countsEvent,
+    organizationId,
+    scopedDb,
+    target,
     refusal: {
       code: 404,
       response: { code: "not_found", message: "Anonymization entry not found" },

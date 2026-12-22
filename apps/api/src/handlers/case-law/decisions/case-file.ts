@@ -223,7 +223,7 @@ export const listCaseFileDocuments = async ({
       ({ versionRank: _rank, documentKey: _key, ...row }) => ({
         ...row,
         languageAlternates: alternates
-          .alternatesFor(row.languageGroupKey)
+          .alternatesFor({ id: row.id, languageGroupKey: row.languageGroupKey })
           .map(({ language }) => ({ language })),
       }),
     ),

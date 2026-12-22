@@ -5,7 +5,12 @@ import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import {
+  ENTITY_DELETE_MODE,
+  FOLDER_NOT_EMPTY_REFUSAL_CODE,
+} from "@stll/api-contract/entity-delete";
 import { compareByLocale } from "@stll/collation";
+import { mapWithConcurrency } from "@stll/concurrency";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import {
@@ -135,6 +140,46 @@ type FolderDeletionSuggestion = {
   selected: boolean;
 };
 
+/** Deletions of a run in flight at once; each takes the matter's lock. */
+const FOLDER_DELETIONS_IN_FLIGHT = 4;
+
+type DeleteEmptyFoldersOptions = {
+  workspaceId: string;
+  folders: readonly FolderDeletionSuggestion[];
+};
+
+/**
+ * Deletes the folders that are still empty and returns those that are not:
+ * something may have been filed in one since it was suggested. One request per
+ * folder, so a folder that stays does not keep the others.
+ */
+const deleteEmptyFolders = async ({
+  workspaceId,
+  folders,
+}: DeleteEmptyFoldersOptions): Promise<FolderDeletionSuggestion[]> => {
+  const kept = await mapWithConcurrency({
+    items: folders,
+    limit: FOLDER_DELETIONS_IN_FLIGHT,
+    operation: async (folder) => {
+      const response = await api
+        .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
+        .delete({
+          entityIds: [toSafeId<"entity">(folder.entityId)],
+          mode: ENTITY_DELETE_MODE.onlyIfEmpty,
+        });
+      if (!response.error) {
+        return [];
+      }
+      const error = toAPIError(response.error);
+      if (error.code === FOLDER_NOT_EMPTY_REFUSAL_CODE) {
+        return [folder];
+      }
+      throw error;
+    },
+  });
+  return kept.flat();
+};
+
 type RowChangeSummary = {
   movedCount: number;
   renamedCount: number;
@@ -253,6 +298,7 @@ const ExistingFileOrganizerBody = ({
   const t = useTranslations();
   // organize-suggestions caps locale at 16 chars; send the base language.
   const locale = useI18nStore(selectLoadedLang);
+  const format = useFormatter();
   const queryClient = useQueryClient();
   const analytics = useAnalytics();
   const { value: userInstructions, setValue: setUserInstructions } =
@@ -584,30 +630,21 @@ const ExistingFileOrganizerBody = ({
           }),
         ),
       ];
-      const deletableFolderIds: string[] = [];
+      const unusedFolders: FolderDeletionSuggestion[] = [];
       for (const folder of deleteSnapshot) {
         const folderPath = normalizeFolderPath(folder.folderPath);
         const isStillUsed = usedFolderPaths.some(
           (path) => path === folderPath || path.startsWith(`${folderPath}/`),
         );
         if (!isStillUsed) {
-          deletableFolderIds.push(folder.entityId);
+          unusedFolders.push(folder);
         }
       }
 
-      if (deletableFolderIds.length > 0) {
-        const deleteResponse = await api
-          .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
-          .delete({
-            entityIds: deletableFolderIds.map((entityId) =>
-              toSafeId<"entity">(entityId),
-            ),
-          });
-
-        if (deleteResponse.error) {
-          throw toAPIError(deleteResponse.error);
-        }
-      }
+      const keptFolders = await deleteEmptyFolders({
+        workspaceId,
+        folders: unusedFolders,
+      });
 
       await Promise.all([
         invalidateChangedEntities({
@@ -615,20 +652,28 @@ const ExistingFileOrganizerBody = ({
           workspaceId,
           entityIds: [
             ...rowsSnapshot.map((row) => row.entityId),
-            ...deletableFolderIds,
+            ...unusedFolders.map((folder) => folder.entityId),
           ],
         }),
         queryClient.invalidateQueries({
           queryKey: workspacesKeys.overview(workspaceId),
         }),
       ]);
+      return keptFolders;
     };
 
     await run()
-      .then(() => {
+      .then((keptFolders) => {
         stellaToast.update(toastId, {
           type: "success",
           title: t("workspaces.importOrganizer.organized"),
+          ...(keptFolders.length > 0 && {
+            description: t("workspaces.importOrganizer.foldersKept", {
+              folders: format.list(
+                keptFolders.map((folder) => folder.folderPath),
+              ),
+            }),
+          }),
         });
         return;
       })
