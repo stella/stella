@@ -4821,6 +4821,16 @@ fn selection_clipboard_contents(
   Ok(contents)
 }
 
+/// Changes with every write to the system clipboard, by any application.
+pub(crate) fn system_clipboard_version() -> i64 {
+  #[cfg(target_os = "macos")]
+  return objc2_app_kit::NSPasteboard::generalPasteboard().changeCount() as i64;
+  #[cfg(target_os = "windows")]
+  return clipboard_win::raw::seq_num().map_or(0, |version| i64::from(version.get()));
+  #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+  return 0;
+}
+
 /// Writes a selection copied inside a Clips window. It carries the internal
 /// marker: text copied out of a clip or the editor is never a new clip, and
 /// recording it would feed the history its own contents.
