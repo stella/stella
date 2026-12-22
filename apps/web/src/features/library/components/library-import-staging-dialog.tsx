@@ -42,6 +42,10 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import {
+  libraryEditionNames,
+  type NamedEditionSummary,
+} from "@/features/library/library-edition-name";
+import {
   formatMetadataSourceLabel,
   formatStatuteEliChip,
 } from "@/features/library/library-presentation";
@@ -108,7 +112,7 @@ export type StagedImportPreview = {
 type ExistingWorkSummary = {
   id: string;
   title: string;
-  editions: { id: string; editionLabel: string | null }[];
+  editions: NamedEditionSummary[];
 };
 
 type LibraryImportStagingDialogProps = {
@@ -574,9 +578,14 @@ const StagingDestinationSection = ({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectPopup>
-                  {selectedWorkForAppend.editions.map((ed) => (
-                    <SelectItem key={ed.id} value={ed.id}>
-                      {ed.editionLabel ?? t("internalLibrary.editionNotStated")}
+                  {libraryEditionNames({
+                    editions: selectedWorkForAppend.editions,
+                    notStated: t("internalLibrary.editionNotStated"),
+                    formatDate: (date, options) =>
+                      format.dateTime(date, options),
+                  }).map(({ id, name }) => (
+                    <SelectItem key={id} value={id}>
+                      {name}
                     </SelectItem>
                   ))}
                 </SelectPopup>
