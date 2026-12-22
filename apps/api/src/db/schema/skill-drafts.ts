@@ -5,6 +5,7 @@ import {
   agentSkillDraftPolicies,
 } from "@/api/db/rls";
 
+import { reviewResetOwnerPolicies } from "../review-reset-policies";
 import {
   jsonb,
   organization,
@@ -74,6 +75,7 @@ export const agentSkillDrafts = p.pgTable(
     ),
     p.index("agent_skill_drafts_org_idx").on(table.organizationId),
     ...agentSkillDraftPolicies(),
+    ...reviewResetOwnerPolicies("agent_skill_drafts"),
   ],
 );
 

@@ -815,6 +815,17 @@ END
   )
 ));--> statement-breakpoint
 
+-- Resetting an organization deletes as the table's owner, whoever's skill the
+-- draft belongs to.
+CREATE POLICY "review_reset_owner_select" ON "agent_skill_drafts" FOR SELECT TO PUBLIC USING (
+  current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_drafts'::regclass)
+  AND organization_id = nullif(current_setting('app.correspondence_review_reset_organization_id', true), '')
+);--> statement-breakpoint
+CREATE POLICY "review_reset_owner_delete" ON "agent_skill_drafts" FOR DELETE TO PUBLIC USING (
+  current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.agent_skill_drafts'::regclass)
+  AND organization_id = nullif(current_setting('app.correspondence_review_reset_organization_id', true), '')
+);--> statement-breakpoint
+
 -- The trigger functions below run as the table's owner, which forced row
 -- security holds to the policies like any other role.
 CREATE POLICY "agent_skill_draft_files_owner_access" ON "agent_skill_draft_files" AS PERMISSIVE FOR ALL TO public
