@@ -36,7 +36,22 @@ const imageContext = (byteSize: number) =>
     sourceAppVisual: null,
   }) satisfies ClipboardEditorContext;
 
-const openImageClip = async (page: Page, { holdSave = false } = {}) => {
+type OpenImageClipOptions = {
+  holdSave?: boolean;
+  /** What the native side answers when asked to copy the text. */
+  imageText?: {
+    language: "available" | "packMissing";
+    text: "copied" | "notFound";
+  };
+};
+
+const openImageClip = async (
+  page: Page,
+  {
+    holdSave = false,
+    imageText = { language: "available", text: "copied" },
+  }: OpenImageClipOptions = {},
+) => {
   await page.setViewportSize(IMAGE);
   await page.setContent(INVOICE_HTML);
   const png = await page.screenshot({ scale: "css" });
@@ -47,15 +62,37 @@ const openImageClip = async (page: Page, { holdSave = false } = {}) => {
     arg: {
       context: imageContext(png.byteLength),
       holdSave,
+      imageText,
       png: png.toString("base64"),
     },
-    handlers: ({ context, holdSave: held, png: base64 }) => ({
+    handlers: ({
+      context,
+      holdSave: held,
+      imageText: answer,
+      png: base64,
+    }) => ({
       clipboard_get_editor_context: () => structuredClone(context),
       clipboard_get_image: () =>
         Uint8Array.from(
           atob(base64),
           (character) => character.codePointAt(0) ?? 0,
         ).buffer,
+      clipboard_copy_image_text: async (args) => {
+        const body: unknown = args;
+        if (!(body instanceof ArrayBuffer)) {
+          throw new TypeError("The picture must be sent as bytes");
+        }
+        const read = await createImageBitmap(
+          new Blob([body], { type: "image/png" }),
+        );
+        const canvas = document.createElement("canvas");
+        canvas.width = read.width;
+        canvas.height = read.height;
+        const context2d = canvas.getContext("2d");
+        context2d?.drawImage(read, 0, 0);
+        Reflect.set(window, "savedClip", context2d);
+        return answer;
+      },
       clipboard_get_image_preview: () => `data:image/png;base64,${base64}`,
       clipboard_save_marked_up_image: async (args) => {
         // The body arrives in place of named arguments.
@@ -252,4 +289,42 @@ test("a new group leaves the image where it was until it is saved", async ({
     .toHaveLength(1);
   const [call] = await callsTo(page, "clipboard_create_group");
   expect(call?.args).toMatchObject({ itemId: null, name: "Invoices" });
+});
+
+test("copied text is read from the picture as redacted", async ({
+  page,
+}, testInfo) => {
+  const { drag, pick } = await openImageClip(page);
+  await testInfo.attach("text-open", { body: await page.screenshot() });
+  await pick("Redact");
+  await drag([85, 133], [310, 156]);
+  await pick("Copy text");
+  await expect(page.getByRole("status")).toHaveText("Text copied.");
+  await testInfo.attach("text-copied", { body: await page.screenshot() });
+  const { pixels } = await savedClip(page, [[200, 140]]);
+  expect(pixels).toEqual([[17, 17, 17, 255]]);
+
+  // Another mark makes it another picture, so the message goes.
+  await drag([85, 200], [310, 230]);
+  await expect(page.getByRole("status")).toHaveCount(0);
+});
+
+test("a missing Windows language pack is named and leads to its settings", async ({
+  page,
+}, testInfo) => {
+  const { pick } = await openImageClip(page, {
+    imageText: { language: "packMissing", text: "copied" },
+  });
+  await pick("Copy text");
+  await expect(page.getByRole("status")).toContainText(
+    "Windows is missing text recognition for this language: English.",
+  );
+  await testInfo.attach("text-pack", { body: await page.screenshot() });
+  await pick("Open Windows settings");
+  await expect
+    .poll(
+      async () =>
+        await callsTo(page, "clipboard_open_text_recognition_settings"),
+    )
+    .toHaveLength(1);
 });

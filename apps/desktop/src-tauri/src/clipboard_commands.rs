@@ -419,6 +419,80 @@ pub async fn clipboard_save_marked_up_image(
   Ok(())
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageTextCopy {
+  language: ImageTextLanguage,
+  text: ImageTextResult,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum ImageTextLanguage {
+  Available,
+  PackMissing,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum ImageTextResult {
+  Copied,
+  NotFound,
+}
+
+/// Copies the text in the PNG in the request body, read on this computer. The
+/// editor sends the picture as marked up, so redacted text is never copied.
+#[tauri::command]
+pub async fn clipboard_copy_image_text(
+  _caller: ClipboardCaller,
+  request: tauri::ipc::Request<'_>,
+) -> Result<ImageTextCopy, String> {
+  const FAILED: &str = "the text in the image could not be copied";
+  let tauri::ipc::InvokeBody::Raw(png) = request.body() else {
+    return Err("the image must be sent as bytes".to_string());
+  };
+  let png = png.clone();
+  let language = crate::i18n::get_desktop_language();
+  tauri::async_runtime::spawn_blocking(move || {
+    let read = stella_desktop_image_text::read_image_text(&png, &language)
+      .map_err(crate::logging::with_cause_logged(FAILED))?;
+    let text = if read.text.trim().is_empty() {
+      ImageTextResult::NotFound
+    } else {
+      crate::clipboard::write_clips_selection(read.text, None)?;
+      ImageTextResult::Copied
+    };
+    Ok(ImageTextCopy {
+      language: match read.language {
+        stella_desktop_image_text::LanguageSupport::Available => {
+          ImageTextLanguage::Available
+        }
+        stella_desktop_image_text::LanguageSupport::PackMissing => {
+          ImageTextLanguage::PackMissing
+        }
+      },
+      text,
+    })
+  })
+  .await
+  .map_err(crate::logging::with_cause_logged(FAILED))?
+}
+
+/// Opens the Windows page that adds a language and its text recognition.
+#[tauri::command]
+pub fn clipboard_open_text_recognition_settings(
+  _caller: ClipboardCaller,
+  app: AppHandle,
+) -> Result<(), String> {
+  use tauri_plugin_opener::OpenerExt as _;
+  app
+    .opener()
+    .open_url("ms-settings:regionlanguage", None::<&str>)
+    .map_err(crate::logging::with_cause_logged(
+      "Windows settings could not be opened",
+    ))
+}
+
 #[tauri::command]
 pub fn clipboard_close_editor(
   _caller: ClipboardCaller,
