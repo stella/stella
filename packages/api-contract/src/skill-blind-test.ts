@@ -45,7 +45,7 @@ export const SKILL_BLIND_TEST_ACTIVE_STATUSES = [
 export const SKILL_BLIND_TEST_REFUSALS = [
   "not_matter_member",
   "legal_hold",
-  "matter_closed",
+  "matter_deleting",
   "skill_unavailable",
   "skill_bound_elsewhere",
 ] as const;

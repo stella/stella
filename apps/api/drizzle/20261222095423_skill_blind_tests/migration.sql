@@ -40,7 +40,7 @@ CREATE TABLE "skill_blind_tests" (
   CONSTRAINT "skill_blind_tests_skill_id_agent_skills_id_fk" FOREIGN KEY ("skill_id") REFERENCES "agent_skills"("id") ON DELETE set null,
   CONSTRAINT "skill_blind_tests_workspace_organization_fk" FOREIGN KEY ("workspace_id", "organization_id") REFERENCES "workspaces"("id", "organization_id") ON DELETE cascade,
   CONSTRAINT "skill_blind_tests_status_check" CHECK ("status" IN ('queued', 'running', 'awaiting_points', 'completed', 'failed', 'stopped')),
-  CONSTRAINT "skill_blind_tests_error_code_check" CHECK ("error_code" IN ('not_matter_member', 'legal_hold', 'matter_closed', 'skill_unavailable', 'skill_bound_elsewhere', 'skill_changed', 'ai_unavailable', 'token_limit', 'no_points', 'answer_failed', 'enqueue_failed', 'internal')),
+  CONSTRAINT "skill_blind_tests_error_code_check" CHECK ("error_code" IN ('not_matter_member', 'legal_hold', 'matter_deleting', 'skill_unavailable', 'skill_bound_elsewhere', 'skill_changed', 'ai_unavailable', 'token_limit', 'no_points', 'answer_failed', 'enqueue_failed', 'internal')),
   CONSTRAINT "skill_blind_tests_steps_check" CHECK (num_nulls("points_ciphertext", "points_iv") <> 1 AND num_nulls("skill_answer_ciphertext", "skill_answer_iv") <> 1 AND num_nulls("plain_answer_ciphertext", "plain_answer_iv") <> 1 AND num_nulls("comparison_ciphertext", "comparison_iv") <> 1),
   CONSTRAINT "skill_blind_tests_points_first_check" CHECK ("points_confirmed_at" IS NOT NULL OR num_nonnulls("skill_answer_ciphertext", "plain_answer_ciphertext", "comparison_ciphertext") = 0)
 );--> statement-breakpoint

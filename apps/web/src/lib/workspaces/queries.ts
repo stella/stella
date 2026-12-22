@@ -1,6 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
+import { WORKSPACES_PER_ORGANIZATION_MAX } from "@stll/api-contract/limits";
 import { RESOURCE_TYPE } from "@stll/api-contract/resource-ref";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 
@@ -218,6 +219,29 @@ export const workspacesNavigationOptions = (
     {
       // The page also names the features the member turned on.
       resources: [RESOURCE_TYPE.WORKSPACE, RESOURCE_TYPE.USER],
+      scope: { type: "organization", organizationId: caller.organizationId },
+    },
+  );
+
+/** Every matter the reader may open, the archived ones among them. */
+export const workspacesWithArchivedOptions = (
+  caller: WorkspaceNavigationCaller,
+) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: workspacesKeys.navigationWithArchived(caller),
+      queryFn: async ({ signal }) => {
+        const { workspaces } = await fetchWorkspaceNavigationPage({
+          limit: WORKSPACES_PER_ORGANIZATION_MAX,
+          signal,
+          statusScope: WORKSPACE_NAVIGATION_STATUS_SCOPE.ACTIVE_AND_ARCHIVED,
+        });
+        return { workspaces };
+      },
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+    }),
+    {
+      resources: [RESOURCE_TYPE.WORKSPACE],
       scope: { type: "organization", organizationId: caller.organizationId },
     },
   );

@@ -164,6 +164,7 @@ export const BlindTestStartForm = ({
           <MatterCombobox
             activeOrganizationId={organizationId}
             id={matterFieldId}
+            matters="active-and-archived"
             onChange={(next) => {
               setMatter(next);
               setOutcomeId(null);

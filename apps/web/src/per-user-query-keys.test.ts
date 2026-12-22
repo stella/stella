@@ -71,6 +71,7 @@ import {
   DEFAULT_MATTER_ACTIVITY_FILTERS,
   overviewActivityOptions,
   workspacesNavigationOptions,
+  workspacesWithArchivedOptions,
 } from "@/lib/workspaces/queries";
 import { workspacesKeys } from "@/lib/workspaces/queries.logic";
 import { recoveryDraftsOptions } from "@/lib/workspaces/queries/entity-versions";
@@ -280,10 +281,13 @@ const PER_USER_READS: Record<string, PerUserRead> = {
     keys: () => [
       workspacesNavigationOptions({ organizationId: ORG, userId: USER })
         .queryKey,
+      workspacesWithArchivedOptions({ organizationId: ORG, userId: USER })
+        .queryKey,
       memoryMattersOptions({ organizationId: ORG, userId: USER }).queryKey,
     ],
     opaqueKeys: {
       "workspacesKeys.navigation(caller)": KEY_TYPE_HAS_USER,
+      "workspacesKeys.navigationWithArchived(caller)": KEY_TYPE_HAS_USER,
       "memoryMatterKeys.all(caller)": KEY_TYPE_HAS_USER,
     },
   },

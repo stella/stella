@@ -1,13 +1,16 @@
 import { Result, TaggedError } from "better-result";
 import { and, eq } from "drizzle-orm";
 
-import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import type { PermissionInput } from "@stll/permissions";
 
 import { member } from "@/api/db/auth-schema";
 import { workspaces } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
+import { admitsWorkspaceStatus } from "@/api/lib/auth/accessible-workspace";
+import type {
+  AccessibleWorkspace,
+  WorkspaceStatusAccess,
+} from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import { accountAllowsAccess } from "@/api/lib/db/account-access-predicate";
 import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
@@ -78,15 +81,11 @@ type CurrentWorkspaceMemberPermissionOptions = WorkspaceMemberLookup & {
   permissions: PermissionInput;
 };
 
-/**
- * Recheck the authority a deferred member action needs now. Archived and
- * deleting matters cannot receive new model work or output publications.
- */
-export const hasCurrentActiveWorkspaceMemberPermission = async ({
-  db,
-  permissions,
-  ...lookup
-}: CurrentWorkspaceMemberPermissionOptions): Promise<boolean> => {
+/** Hold the member's access and recheck the authority an action needs now. */
+const hasCurrentWorkspaceMemberPermission = async (
+  { db, permissions, ...lookup }: CurrentWorkspaceMemberPermissionOptions,
+  admitted: WorkspaceStatusAccess,
+): Promise<boolean> => {
   const held = await holdMemberAccessOnTx(db, {
     organizationId: lookup.organizationId,
     userId: lookup.userId,
@@ -113,11 +112,26 @@ export const hasCurrentActiveWorkspaceMemberPermission = async ({
   const authority = await resolveWorkspaceMemberAuthority(lookup, db);
   return (
     authority !== null &&
-    workspaceAcceptsWrites(workspace?.status) &&
+    admitsWorkspaceStatus(workspace?.status, admitted) &&
     isMemberRole(authority.role) &&
     hasCurrentMemberPermission(authority.role, permissions)
   );
 };
+
+/**
+ * Recheck the authority a deferred member action needs now. Archived and
+ * deleting matters cannot receive new model work or output publications.
+ */
+export const hasCurrentActiveWorkspaceMemberPermission = async (
+  options: CurrentWorkspaceMemberPermissionOptions,
+): Promise<boolean> =>
+  await hasCurrentWorkspaceMemberPermission(options, "active");
+
+/** The same recheck for work that only reads the matter, archived or not. */
+export const hasCurrentReadableWorkspaceMemberPermission = async (
+  options: CurrentWorkspaceMemberPermissionOptions,
+): Promise<boolean> =>
+  await hasCurrentWorkspaceMemberPermission(options, "active-or-archived");
 
 class CurrentWorkspaceMemberPermissionError extends TaggedError(
   "CurrentWorkspaceMemberPermissionError",

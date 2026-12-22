@@ -1,8 +1,8 @@
 import { Result } from "better-result";
 import { and, eq, or, sql } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 
 import type { SkillBlindTestRefusal } from "@stll/api-contract/skill-blind-test";
-import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import type { PermissionInput } from "@stll/permissions";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
@@ -19,8 +19,9 @@ import {
 } from "@/api/lib/agent-skills/binding";
 import { isSkillText } from "@/api/lib/agent-skills/file-changes";
 import { readSkillSnapshot } from "@/api/lib/agent-skills/skill-snapshot";
+import { admitsWorkspaceStatus } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
-import { hasCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
+import { hasCurrentReadableWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { FrozenSkill } from "@/api/lib/skill-blind-tests/contract";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
@@ -46,10 +47,13 @@ export type BlindTestMatter = {
  * Named on the matter, not only allowed in by a role: an administrator who can
  * open every matter does not work on every matter.
  */
-const isNamedMatterMember = ({
+export const isNamedMatterMember = ({
   userId,
   workspaceId,
-}: Pick<BlindTestMatter, "userId" | "workspaceId">) =>
+}: {
+  userId: SafeId<"user">;
+  workspaceId: SafeId<"workspace"> | PgColumn;
+}) =>
   sql<boolean>`EXISTS (SELECT 1 FROM ${workspaceMembers} WHERE ${workspaceMembers.workspaceId} = ${workspaceId} AND ${workspaceMembers.userId} = ${userId})`;
 
 export const matterRefusal = async (
@@ -74,10 +78,11 @@ export const matterRefusal = async (
   if (row === undefined || !row.named) {
     return "not_matter_member";
   }
-  if (!workspaceAcceptsWrites(row.status)) {
-    return "matter_closed";
+  // A test is run on how a matter ended, so an archived one is as good.
+  if (!admitsWorkspaceStatus(row.status, "active-or-archived")) {
+    return "matter_deleting";
   }
-  const permitted = await hasCurrentActiveWorkspaceMemberPermission({
+  const permitted = await hasCurrentReadableWorkspaceMemberPermission({
     db: tx,
     ...matter,
     permissions: BLIND_TEST_PERMISSIONS,
