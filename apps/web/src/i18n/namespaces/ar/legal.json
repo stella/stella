@@ -1082,6 +1082,13 @@
       },
       "submitFiles": "إرسال كمقترح",
       "tabMonitor": "المراقبة",
+      "textConflict": {
+        "changedBy": "أجرى التغييرات: <bdi>{name}</bdi>",
+        "copyText": "نسخ نصّي",
+        "loadLatest": "تحميل أحدث نسخة",
+        "loadLatestConfirm": "سيُحذف النص الذي كتبته وتُعرض أحدث نسخة: <bdi>{name}</bdi>",
+        "notSaved": "تغيّرت المهارة أثناء تعديلك لها. نص غير محفوظ: <bdi>{name}</bdi>"
+      },
       "uploadHelp": "استخدم ملف SKILL.md أو مجلد .zip/.skill يتضمن SKILL.md وموارد اختيارية للقراءة فقط.",
       "uploadPack": "رفع ملف .zip/.skill أو SKILL.md",
       "uploadResourceVersion": "رفع إصدار جديد من {name}",

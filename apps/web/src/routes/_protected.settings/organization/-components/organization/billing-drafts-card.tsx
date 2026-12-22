@@ -23,8 +23,11 @@ import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
 import type { SearchQuery } from "@/components/collection-empty.logic";
 import { ContactPicker } from "@/components/contact-picker";
+import { useReadSkillAgain } from "@/components/inspector/skill-history/use-read-skill-again";
+import { useSkillText } from "@/components/inspector/skill-history/use-skill-text";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { hasOpenSkillTabs } from "@/components/skill-publishing/sync-skill-tabs";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { api } from "@/lib/api";
@@ -563,16 +566,37 @@ const BillingKnowledgeEditor = ({
   const flight = useSingleFlight();
   const [editorRevision, setEditorRevision] = useState(0);
   const queryClient = useQueryClient();
+  const { owner } = useSkillText(file.skillId);
+  const readAgain = useReadSkillAgain(file.skillId);
   const saveFile = resourceMutation({
     mutation: "updateSkillResource",
     queryClient,
     scope: { type: "organization" },
-    mutationFn: async ({ skillId, ...body }: KnowledgeSave) =>
-      await invokeCapability("skills.resources.update", async (request) =>
-        unwrapApiResponse(
-          await api.skills({ skillId }).resources.patch(body, request),
-        ),
-      ),
+    mutationFn: async ({
+      expectedCopyVersion: base,
+      skillId,
+      ...update
+    }: KnowledgeSave) => {
+      // Text of the skill typed elsewhere in this window goes first. This
+      // editor has not shown it, so its own save starts from what it opened
+      // and is refused when anything was written since.
+      await owner.settle();
+      const saved = await owner.write(
+        async (expectedCopyVersion) =>
+          await invokeCapability("skills.resources.update", async (request) =>
+            unwrapApiResponse(
+              await api
+                .skills({ skillId })
+                .resources.patch({ ...update, expectedCopyVersion }, request),
+            ),
+          ),
+        { base, exact: true, replaced: [update.path] },
+      );
+      if (hasOpenSkillTabs(skillId)) {
+        await readAgain();
+      }
+      return saved;
+    },
   });
   const save = useSettingsMutation({
     exceptionScope: {

@@ -1,12 +1,14 @@
 import { useState, useSyncExternalStore } from "react";
 
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 
 import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 
 import type { SkillResourceTab } from "@/components/inspector/inspector-tabs-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { holdUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getTranslator } from "@/i18n/translator";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -61,7 +63,7 @@ export const skillTabPath = ({
 /** Open files of the skill learn the copy they are part of now. */
 const advanceTabs = (
   skillId: string,
-  { copyVersion, expectedCopyVersion, replaced }: SkillCopyWrite,
+  { copyVersion, expectedCopyVersion, renamed, replaced }: SkillCopyWrite,
 ) => {
   const { tabs, updateSkillResourceTabContent } =
     useInspectorTabsStore.getState();
@@ -71,9 +73,30 @@ const advanceTabs = (
       tab.skillId === skillId &&
       tab.copyVersion === expectedCopyVersion &&
       replaced !== "all" &&
-      !replaced.includes(skillTabPath(tab))
+      !replaced.includes(skillTabPath(tab)) &&
+      // Its path means this file only in the copy from before the rename.
+      skillTabPath(tab) !== renamed?.from
     ) {
       updateSkillResourceTabContent(tab.id, tab.content, copyVersion);
+    }
+  }
+};
+
+/** A file whose stored text is known here, found in a fresh read. */
+const syncFoundFile = (
+  skillId: string,
+  { content, path }: SkillFileText,
+  copyVersion: string,
+) => {
+  const { tabs, updateSkillResourceTabContent } =
+    useInspectorTabsStore.getState();
+  for (const tab of tabs) {
+    if (
+      tab.type === "skill-resource" &&
+      tab.skillId === skillId &&
+      skillTabPath(tab) === path
+    ) {
+      updateSkillResourceTabContent(tab.id, content, copyVersion);
     }
   }
 };
@@ -111,7 +134,20 @@ const createOwner = (
   queryClient: QueryClient,
   { organizationId, skillId, userId }: SkillOfUser,
 ): SkillTextOwner => {
-  const { queryKey } = skillDetailOptions(organizationId, userId, skillId);
+  const options = skillDetailOptions(organizationId, userId, skillId);
+  const { queryKey } = options;
+  const refreshLists = () => {
+    for (const changed of [
+      knowledgeKeys.skills.all(organizationId),
+      catalogueKeys.all(organizationId),
+    ]) {
+      detached(
+        queryClient.invalidateQueries({ queryKey: changed }),
+        "skill-text.refresh",
+      );
+    }
+  };
+  let releaseGuard: (() => void) | null = null;
   const owner: SkillTextOwner = createSkillTextOwner({
     isConflict: isVersionConflict,
     onFailed: (path, error) => {
@@ -126,6 +162,10 @@ const createOwner = (
           name: path.split("/").at(-1) ?? path,
         }),
       );
+    },
+    onFound: (file, copyVersion) => {
+      syncFoundFile(skillId, file, copyVersion);
+      refreshLists();
     },
     onSaved: ({ content, path }, { copyVersion, expectedCopyVersion }) => {
       storeInTabs({ copyVersion, file: { content, path }, owner, skillId });
@@ -156,17 +196,29 @@ const createOwner = (
               ),
             };
       });
-      for (const changed of [
-        knowledgeKeys.skills.all(organizationId),
-        catalogueKeys.all(organizationId),
-      ]) {
-        detached(
-          queryClient.invalidateQueries({ queryKey: changed }),
-          "skill-text.refresh",
-        );
-      }
+      refreshLists();
+    },
+    onUnsaved: (anyUnsaved) => {
+      releaseGuard?.();
+      releaseGuard = anyUnsaved ? holdUnsavedWork("skill-editor") : null;
     },
     onWritten: (write) => advanceTabs(skillId, write),
+    readStored: async (path) => {
+      // A read sent before the refusal may be older than what refused it.
+      await queryClient.cancelQueries({ exact: true, queryKey });
+      const read = await Result.tryPromise(
+        async () => await queryClient.query({ ...options, staleTime: 0 }),
+      );
+      if (read.isErr()) {
+        return null;
+      }
+      const { body, copyVersion, resources } = read.value;
+      const content =
+        path === SKILL_FILE_NAME
+          ? body
+          : resources.find((file) => file.path === path)?.content;
+      return content === undefined ? null : { content, copyVersion };
+    },
     schedule: (task, delayMs) => {
       const timer = setTimeout(task, delayMs);
       return () => clearTimeout(timer);
@@ -245,7 +297,11 @@ export const useSkillFileText = ({ path, stored, text }: EditedFile) => {
   }
   const base = stored?.copyVersion ?? UNREAD_COPY;
   const put = (next: string, typedBy: symbol | null) =>
-    text.owner.edit(path, next, { base, writer: typedBy });
+    text.owner.edit(path, next, {
+      base,
+      read: stored?.content ?? null,
+      writer: typedBy,
+    });
   return {
     content,
     /** Changes when the editor has to start from the text anew. */

@@ -1082,6 +1082,13 @@
       },
       "submitFiles": "Wyślij jako propozycję",
       "tabMonitor": "Monitorowanie",
+      "textConflict": {
+        "changedBy": "Zmiany wprowadził(a): <bdi>{name}</bdi>",
+        "copyText": "Kopiuj mój tekst",
+        "loadLatest": "Wczytaj najnowszą wersję",
+        "loadLatestConfirm": "Wpisany tekst zostanie odrzucony i pojawi się najnowsza wersja: <bdi>{name}</bdi>",
+        "notSaved": "Umiejętność zmieniła się podczas edycji. Niezapisany tekst: <bdi>{name}</bdi>"
+      },
       "uploadHelp": "Użyj pliku SKILL.md lub folderu .zip/.skill zawierającego SKILL.md i opcjonalne zasoby tylko do odczytu.",
       "uploadPack": "Prześlij .zip/.skill lub SKILL.md",
       "uploadResourceVersion": "Prześlij nową wersję pliku {name}",

@@ -9,7 +9,8 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 
 // The single owner of "local work a reload or navigation would lose".
 // Editors report dirtiness through `useUnsavedWork`; route blocking and the
-// `beforeunload` prompt both go through TanStack's history blocker here, and
+// `beforeunload` prompt both go through TanStack's history blocker here (or
+// `holdUnsavedWork`, where no component lives as long as the work), and
 // the stale-client refresh reads `hasUnsavedWork()` before reloading. The
 // `no-direct-unsaved-work-guard` lint rule keeps other modules from
 // installing their own blocker or unload listener.
@@ -60,6 +61,26 @@ const registerUnsavedWork = (surface: UnsavedWorkSurface): (() => void) => {
 
 export const hasUnsavedWork = (): boolean =>
   Object.values(useUnsavedWorkStore.getState()).some((count) => count > 0);
+
+const askBeforeUnload = (event: BeforeUnloadEvent) => {
+  event.preventDefault();
+};
+
+/**
+ * For work a module holds beyond any mounted editor: closing the tab asks, and
+ * the stale-client refresh waits, until the returned function is called.
+ */
+export const holdUnsavedWork = (surface: UnsavedWorkSurface): (() => void) => {
+  const unregister = registerUnsavedWork(surface);
+  const listening = new AbortController();
+  window.addEventListener("beforeunload", askBeforeUnload, {
+    signal: listening.signal,
+  });
+  return () => {
+    listening.abort();
+    unregister();
+  };
+};
 
 /** Saves or ends the work; resolves true when the navigation must not go on. */
 type SettleWork = () => Promise<boolean>;

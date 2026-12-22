@@ -258,12 +258,12 @@ test("a billing knowledge edit retains its source and original write target thro
   const initial = {
     path: file.path,
     content: "Initial",
-    updatedAt: "2026-10-01T10:00:00.000Z",
+    copyVersion: "copy-1",
   };
   const remote = {
     path: "references/new.md",
     content: "Remote",
-    updatedAt: "2026-10-01T11:00:00.000Z",
+    copyVersion: "copy-2",
   };
   const filesPath = `${BILLING_PATH}/knowledge-files`;
   const writes: unknown[] = [];
@@ -294,7 +294,7 @@ test("a billing knowledge edit retains its source and original write target thro
         writes.push(await request.json());
         return writes.length === 1
           ? await save.promise
-          : Response.json({ success: true });
+          : Response.json({ id: file.id, copyVersion: "copy-2" });
       default:
         return undefined;
     }
@@ -347,7 +347,7 @@ test("a billing knowledge edit retains its source and original write target thro
   const expected = {
     path: file.path,
     content: "Local revision",
-    expectedUpdatedAt: initial.updatedAt,
+    expectedCopyVersion: initial.copyVersion,
   };
   await waitFor(() => expect(writes).toEqual([expected]));
   for (const action of [

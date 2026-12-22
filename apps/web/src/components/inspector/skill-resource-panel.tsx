@@ -17,7 +17,6 @@ import {
   toStoredMarkdown,
 } from "@/components/skill-body-markdown";
 import Tooltip from "@/components/tooltip";
-import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { useSkillLabel } from "@/lib/knowledge/built-in-skills";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { AVAILABLE_EVERYWHERE } from "@/lib/platform/requirements.logic";
@@ -35,7 +34,6 @@ import { SkillTextConflict } from "./skill-history/skill-text-conflict";
 import { useSkillBodyReview } from "./skill-history/use-skill-body-review";
 import { useSkillReviewActions } from "./skill-history/use-skill-review-actions";
 import {
-  hasTextConflict,
   skillTabPath,
   useSkillFileText,
   useSkillText,
@@ -144,16 +142,18 @@ const InstalledSkillResourcePanel = ({
     stored: { content: tab.content, copyVersion },
     text,
   });
-  useUnsavedWork({
-    guard: "unload",
-    isDirty: text.unsaved.size > 0,
-    surface: "skill-editor",
-  });
   const isText =
     renderMode !== "pdf" &&
     !storedFile?.originalMediaType &&
     !isKnownBinaryResourcePath(tab.resourcePath);
-  const conflict = hasTextConflict(text) && <SkillTextConflict />;
+  const conflict = (
+    <SkillTextConflict
+      path={path}
+      skill={data}
+      skillId={tab.skillId}
+      text={text}
+    />
+  );
 
   // The instructions gate themselves: non-managers still get them,
   // read-only, to comment and propose. The other files have no proposal flow,

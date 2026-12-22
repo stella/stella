@@ -49,12 +49,19 @@ export const skillMetadataDraft = (
   name: snapshot.name,
 });
 
-export type SkillTextWrite = { raw: string } & (
+/** What a field showed when typing in it began, and in which copy. */
+export type SkillTextBase = { copyVersion: string; text: string | null };
+
+export type SkillTextWrite = {
+  /** Undefined when nothing was typed. */
+  base?: SkillTextBase | undefined;
+  raw: string;
+} & (
   | { field: "name" | "description"; value: string }
   | { field: "command"; value: string | null }
 );
 
-type TextField = SkillTextWrite["field"];
+export type SkillTextField = SkillTextWrite["field"];
 type TextWriteStatus =
   | { type: "pending" }
   | { type: "failed"; outcome: "refused" | "uncertain" }
@@ -63,7 +70,7 @@ type TextWriteStatus =
 
 export type SkillTextWrites = Partial<
   Record<
-    TextField,
+    SkillTextField,
     {
       write: SkillTextWrite;
       status: TextWriteStatus;
@@ -129,7 +136,7 @@ export const rebaseSkillMetadataDraft = ({
   }
   const shown = skillMetadataDraft(previous);
   const incoming = skillMetadataDraft(next);
-  const text = (field: TextField) => {
+  const text = (field: SkillTextField) => {
     const entry = writes?.[field];
     if (!entry) {
       return draft[field] === shown[field] ? incoming[field] : draft[field];
@@ -156,3 +163,73 @@ export const rebaseSkillMetadataDraft = ({
     name: text("name"),
   };
 };
+
+export type SkillTextBases = Partial<Record<SkillTextField, SkillTextBase>>;
+
+/**
+ * The bases still needed once `next` is shown. A field that shows what the
+ * skill holds has nothing typed in it; the next typing starts from there.
+ */
+const keepSkillTextBases = (
+  bases: SkillTextBases,
+  { draft, next }: { draft: SkillMetadataDraft; next: SkillMetadataSnapshot },
+): SkillTextBases => {
+  const stored = skillMetadataDraft(next);
+  const typed = (field: SkillTextField) => draft[field] !== stored[field];
+  return {
+    ...(bases.command && typed("command") ? { command: bases.command } : {}),
+    ...(bases.description && typed("description")
+      ? { description: bases.description }
+      : {}),
+    ...(bases.name && typed("name") ? { name: bases.name } : {}),
+  };
+};
+
+export type SkillMetadataBaseline<T extends SkillMetadataSnapshot> = {
+  bases: SkillTextBases;
+  /** The skill as last shown. */
+  snapshot: T | undefined;
+  writes: SkillTextWrites;
+};
+
+/** The baseline and the draft once `next` is read; the same when nothing is new. */
+export const followSkillMetadata = <T extends SkillMetadataSnapshot>(
+  baseline: SkillMetadataBaseline<T>,
+  { draft, next }: { draft: SkillMetadataDraft; next: T | undefined },
+): { baseline: SkillMetadataBaseline<T>; draft: SkillMetadataDraft } => {
+  const { bases, snapshot: previous, writes } = baseline;
+  const snapshot = next ?? previous;
+  if (snapshot === undefined) {
+    return { baseline, draft };
+  }
+  const outstanding =
+    snapshot.id === previous?.id
+      ? outstandingSkillTextWrites(writes, snapshot)
+      : {};
+  // A read can overtake its PATCH response. Reconcile the submitted raw
+  // input against that snapshot when the acknowledgement releases it.
+  if (snapshot === previous && outstanding === writes) {
+    return { baseline, draft };
+  }
+  const rebased =
+    previous === undefined
+      ? skillMetadataDraft(snapshot)
+      : rebaseSkillMetadataDraft({ draft, next: snapshot, previous, writes });
+  return {
+    baseline: {
+      bases: keepSkillTextBases(bases, { draft: rebased, next: snapshot }),
+      snapshot,
+      writes: outstanding,
+    },
+    draft: rebased,
+  };
+};
+
+/** The fields' entries with one of them taken out. */
+export const withoutSkillTextField = <T>(
+  entries: Partial<Record<SkillTextField, T>>,
+  field: SkillTextField,
+): Partial<Record<SkillTextField, T>> =>
+  Object.fromEntries(
+    Object.entries(entries).filter(([name]) => name !== field),
+  );

@@ -1082,6 +1082,13 @@
       },
       "submitFiles": "Siųsti kaip pasiūlymą",
       "tabMonitor": "Stebėjimas",
+      "textConflict": {
+        "changedBy": "Pakeitimų autorius: <bdi>{name}</bdi>",
+        "copyText": "Kopijuoti mano tekstą",
+        "loadLatest": "Įkelti naujausią versiją",
+        "loadLatestConfirm": "Jūsų įvestas tekstas bus atmestas ir bus parodyta naujausia versija: <bdi>{name}</bdi>",
+        "notSaved": "Įgūdis pasikeitė jums jį redaguojant. Neįrašytas tekstas: <bdi>{name}</bdi>"
+      },
       "uploadHelp": "Naudokite SKILL.md failą arba .zip/.skill aplanką su SKILL.md ir pasirinktiniais tik skaitymui skirtais ištekliais.",
       "uploadPack": "Įkelti .zip/.skill arba SKILL.md",
       "uploadResourceVersion": "Įkelti naują failo {name} versiją",

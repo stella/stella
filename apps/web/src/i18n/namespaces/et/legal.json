@@ -1082,6 +1082,13 @@
       },
       "submitFiles": "Saada ettepanekuna",
       "tabMonitor": "Jälgimine",
+      "textConflict": {
+        "changedBy": "Muutja: <bdi>{name}</bdi>",
+        "copyText": "Kopeeri minu tekst",
+        "loadLatest": "Laadi uusim versioon",
+        "loadLatestConfirm": "Teie kirjutatud tekst jäetakse kõrvale ja kuvatakse uusim versioon: <bdi>{name}</bdi>",
+        "notSaved": "Oskus muutus muutmise ajal. Salvestamata tekst: <bdi>{name}</bdi>"
+      },
       "uploadHelp": "Kasuta SKILL.md-faili või .zip/.skill-kausta, mis sisaldab faili SKILL.md ja valikulisi kirjutuskaitstud ressursse.",
       "uploadPack": "Laadi üles .zip/.skill või SKILL.md",
       "uploadResourceVersion": "Laadi üles faili {name} uus versioon",

@@ -87,14 +87,14 @@ import type {
   SkillEditAccess,
   SkillProposalNavigation,
 } from "@/components/inspector/skill-history/skill-history.logic";
-import { SkillTextConflict } from "@/components/inspector/skill-history/skill-text-conflict";
+import type { UnsavedSkillTexts } from "@/components/inspector/skill-history/skill-text-owner";
+import { useReadSkillAgain } from "@/components/inspector/skill-history/use-read-skill-again";
 import {
   type SkillBodyReview,
   useSkillBodyReview,
 } from "@/components/inspector/skill-history/use-skill-body-review";
 import { useSkillEditAccess } from "@/components/inspector/skill-history/use-skill-edit-access";
 import {
-  hasTextConflict,
   type SkillText,
   useSkillFileText,
   useSkillText,
@@ -140,18 +140,22 @@ import { SkillDetailPending } from "./skill-detail.pending";
 import { exportSkillPackage, SkillExportMenu } from "./skill-export-menu";
 import { SkillFileWorkspace } from "./skill-file-workspace";
 import {
-  outstandingSkillTextWrites,
-  rebaseSkillMetadataDraft,
+  followSkillMetadata,
   settleSkillTextWrite,
   skillMetadataDraft,
+  withoutSkillTextField,
 } from "./skill-metadata-draft.logic";
 import type {
   SkillInvocation,
+  SkillMetadataBaseline,
   SkillMetadataSnapshot,
+  SkillTextBase,
+  SkillTextField,
   SkillTextWrite,
   SkillTextWrites,
 } from "./skill-metadata-draft.logic";
 import { SkillMonitorPanel } from "./skill-monitor-panel";
+import { SkillPageConflict } from "./skill-page-conflict";
 import { SkillPageHeader } from "./skill-page-header";
 import {
   SKILL_DESCRIPTION_CLASS,
@@ -262,7 +266,9 @@ const metadataPatch = (request: MetadataWrite) => {
   }
 };
 
-const useSkillMetadataDraft = (snapshot: SkillMetadataSnapshot | undefined) => {
+type SkillMetadataCopy = SkillMetadataSnapshot & { copyVersion: string };
+
+const useSkillMetadataDraft = (snapshot: SkillMetadataCopy | undefined) => {
   const [name, setName] = useState(snapshot?.name ?? "");
   const [description, setDescription] = useState(snapshot?.description ?? "");
   const [enabled, setEnabled] = useState(snapshot?.enabled ?? false);
@@ -273,11 +279,10 @@ const useSkillMetadataDraft = (snapshot: SkillMetadataSnapshot | undefined) => {
     snapshot ? skillMetadataDraft(snapshot).command : "",
   );
   const [commandError, setCommandError] = useState<string | null>(null);
-  const [baseline, setBaseline] = useState<{
-    snapshot: SkillMetadataSnapshot | undefined;
-    writes: SkillTextWrites;
-  }>({ snapshot, writes: {} });
-  const { snapshot: lastDetailData, writes: textWrites } = baseline;
+  const [baseline, setBaseline] = useState<
+    SkillMetadataBaseline<SkillMetadataCopy>
+  >({ bases: {}, snapshot, writes: {} });
+  const { bases, writes: textWrites } = baseline;
   const setTextWrites = (
     update: (writes: SkillTextWrites) => SkillTextWrites,
   ) =>
@@ -289,48 +294,74 @@ const useSkillMetadataDraft = (snapshot: SkillMetadataSnapshot | undefined) => {
   // render: fields the user has not edited follow it, unsaved edits in the
   // others survive. The command defaults to the slugified name, so it reads as
   // /skill-name until the user edits or clears it; it persists on blur.
-  const nextDetailData = snapshot ?? lastDetailData;
-  if (nextDetailData !== undefined) {
-    const outstanding =
-      nextDetailData.id === lastDetailData?.id
-        ? outstandingSkillTextWrites(textWrites, nextDetailData)
-        : {};
-    // A read can overtake its PATCH response. Reconcile the submitted raw
-    // input against that snapshot when the acknowledgement releases it.
-    const nextBaseline =
-      nextDetailData === lastDetailData && outstanding === textWrites
-        ? baseline
-        : { snapshot: nextDetailData, writes: outstanding };
-    if (nextBaseline !== baseline) {
-      setBaseline(nextBaseline);
-      const rebased =
-        lastDetailData === undefined
-          ? skillMetadataDraft(nextDetailData)
-          : rebaseSkillMetadataDraft({
-              draft: { command, description, enabled, invocation, name },
-              next: nextDetailData,
-              previous: lastDetailData,
-              writes: textWrites,
-            });
-      setName(rebased.name);
-      setDescription(rebased.description);
-      setEnabled(rebased.enabled);
-      setInvocation(rebased.invocation);
-      setCommand(rebased.command);
-    }
+  const { baseline: nextBaseline, draft: rebased } = followSkillMetadata(
+    baseline,
+    {
+      draft: { command, description, enabled, invocation, name },
+      next: snapshot,
+    },
+  );
+  if (nextBaseline !== baseline) {
+    setBaseline(nextBaseline);
+    setName(rebased.name);
+    setDescription(rebased.description);
+    setEnabled(rebased.enabled);
+    setInvocation(rebased.invocation);
+    setCommand(rebased.command);
   }
+
+  const setters = {
+    command: setCommand,
+    description: setDescription,
+    name: setName,
+  } satisfies Record<SkillTextField, (value: string) => void>;
+  /** Typing keeps the copy it started from, whatever is read meanwhile. */
+  const typeInto = (field: SkillTextField, value: string) => {
+    setters[field](value);
+    setBaseline((current) =>
+      current.snapshot === undefined || current.bases[field] !== undefined
+        ? current
+        : {
+            ...current,
+            bases: {
+              ...current.bases,
+              [field]: {
+                copyVersion: current.snapshot.copyVersion,
+                text: current.snapshot[field],
+              },
+            },
+          },
+    );
+  };
+  /** The skill holds this text now; what is typed on starts from it. */
+  const setTextBase = (field: SkillTextField, base: SkillTextBase) =>
+    setBaseline((current) =>
+      current.bases[field] === undefined
+        ? current
+        : { ...current, bases: { ...current.bases, [field]: base } },
+    );
+  /** Give up what was typed into a field for what the skill holds. */
+  const dropText = (field: SkillTextField, stored: SkillMetadataCopy) => {
+    setters[field](skillMetadataDraft(stored)[field]);
+    setBaseline((current) => ({
+      ...current,
+      bases: withoutSkillTextField(current.bases, field),
+      writes: withoutSkillTextField(current.writes, field),
+    }));
+  };
 
   const isCurrentCommand = useLatestCallback(
     (request: SkillTextWrite) =>
       textWrites.command?.write === request && command === request.raw,
   );
   return {
+    bases,
+    dropText,
     name,
-    setName,
     description,
-    setDescription,
     command,
-    setCommand,
+    setTextBase,
+    typeInto,
     enabled,
     setEnabled,
     invocation,
@@ -403,6 +434,8 @@ const shownFile = (search: object) =>
 const SkillTextGuard = ({ text: { owner, unsaved } }: SkillTextGuardProps) => {
   const [leaving, setLeaving] = useState<{
     decide: (stays: boolean) => void;
+    /** What was unsaved when the person was asked. */
+    lost: UnsavedSkillTexts;
   } | null>(null);
   const isDirty = unsaved.size > 0;
   useUnsavedWork({
@@ -411,7 +444,14 @@ const SkillTextGuard = ({ text: { owner, unsaved } }: SkillTextGuardProps) => {
     leavesWork: ({ current, next }) =>
       current.pathname === next.pathname &&
       shownFile(current.search) !== shownFile(next.search),
-    shouldBlockNavigation: async () => !(await owner.settle()),
+    // Text somebody else's change holds back waits with the skill, and the
+    // page says so; it must not keep the other files closed.
+    shouldBlockNavigation: async () => {
+      await owner.settle();
+      return [...owner.getSnapshot().values()].some(
+        ({ failure }) => failure !== "conflict",
+      );
+    },
     surface: "skill-editor",
   });
   useUnsavedWork({
@@ -423,7 +463,7 @@ const SkillTextGuard = ({ text: { owner, unsaved } }: SkillTextGuardProps) => {
         return false;
       }
       const decision = Promise.withResolvers<boolean>();
-      setLeaving({ decide: decision.resolve });
+      setLeaving({ decide: decision.resolve, lost: owner.getSnapshot() });
       return await decision.promise;
     },
     surface: "skill-editor",
@@ -440,7 +480,7 @@ const SkillTextGuard = ({ text: { owner, unsaved } }: SkillTextGuardProps) => {
           : {
               status: "blocked",
               proceed: () => {
-                owner.discard();
+                owner.discardOnly(leaving.lost);
                 decide(false);
               },
               reset: () => decide(true),
@@ -485,20 +525,44 @@ type SkillPageDetail = {
   refetch: () => Promise<unknown>;
 };
 
+/** Another file stands at the path now, or none. */
+const replacing = (path: string) => ({ replaced: [path] });
+
+/** What a refused write was about: a field typed into, or anything else. */
+type RefusedPart = SkillTextField | "skill";
+
+const refusedField = (
+  refused: RefusedPart | null,
+  {
+    load,
+    typed,
+  }: {
+    load: (field: SkillTextField) => Promise<boolean>;
+    typed: Record<SkillTextField, string>;
+  },
+) =>
+  refused === null || refused === "skill"
+    ? refused
+    : {
+        name: refused,
+        onLoad: async () => await load(refused),
+        typed: typed[refused],
+      };
+
 /** What the page shows of the skill's text, and how it writes to the skill. */
 const useSkillPageText = (detail: SkillPageDetail, text: SkillText) => {
   const t = useTranslations();
-  const [outdated, setOutdated] = useState(false);
+  const [refused, setRefused] = useState<RefusedPart | null>(null);
   const { data } = detail;
-  const markOutdated = () => {
-    setOutdated(true);
-    // The next try starts from what the other person left.
+  const markOutdated = (part: RefusedPart) => {
+    setRefused(part);
+    // The next try of a button starts from what the other person left; typed
+    // text keeps the copy it started from.
     detached(detail.refetch(), "skill-editor.refetch");
   };
   const currentCopy = () =>
     data?.copyVersion ?? panic("Skill write before initial read");
   return {
-    conflict: outdated || hasTextConflict(text),
     currentCopy,
     instructions: useSkillFileText({
       path: SKILL_FILE_NAME,
@@ -506,9 +570,13 @@ const useSkillPageText = (detail: SkillPageDetail, text: SkillText) => {
       text,
     }),
     markOutdated,
-    reportFailure: (error: unknown) => {
+    refused,
+    /** The part of the page the refusal was about is up to date again. */
+    settleRefused: (part: RefusedPart) =>
+      setRefused((current) => (current === part ? null : current)),
+    reportFailure: (error: unknown, part: RefusedPart = "skill") => {
       if (isVersionConflict(error)) {
-        markOutdated();
+        markOutdated(part);
         return;
       }
       toastError(error, t("common.unexpectedError"));
@@ -516,9 +584,13 @@ const useSkillPageText = (detail: SkillPageDetail, text: SkillText) => {
     // Every write follows the ones made before it from this window.
     write: async <T extends { copyVersion: string }>(
       send: (expectedCopyVersion: string) => Promise<T>,
+      options: { base?: string; replaced?: readonly string[] } = {},
     ) => {
-      const saved = await text.owner.write(send, { base: currentCopy() });
-      setOutdated(false);
+      const saved = await text.owner.write(send, {
+        base: options.base ?? currentCopy(),
+        replaced: options.replaced,
+      });
+      setRefused((current) => (current === "skill" ? null : current));
       return saved;
     },
   };
@@ -620,12 +692,13 @@ export function SkillEditor({
     { label: tSkills("howItRuns"), value: "settings" },
   ];
   const {
+    bases,
+    dropText,
     name,
-    setName,
     description,
-    setDescription,
     command,
-    setCommand,
+    setTextBase,
+    typeInto,
     enabled,
     setEnabled,
     invocation,
@@ -754,11 +827,12 @@ export function SkillEditor({
   // The slug identifies the skill in tab ids; the name is only its title.
   const skillName = detail.data?.slug ?? "";
   const {
-    conflict,
     currentCopy,
     instructions,
     markOutdated,
+    refused,
     reportFailure,
+    settleRefused,
     write,
   } = useSkillPageText(detail, text);
   // The instructions keep the frontmatter their metadata fields own.
@@ -805,9 +879,16 @@ export function SkillEditor({
   // editable — blank and blueprint drafts arrive here straight from the
   // gallery with nothing else to click first.
   // Mutations
-  const patchMetadata = useMutation({
-    mutationFn: async (request: MetadataWrite) =>
-      write(async (expectedCopyVersion) => {
+  // Typed text goes over the copy it was typed over, everything else over the
+  // one on screen.
+  const baseOf = (request: MetadataWrite) =>
+    "field" in request ? request.base : undefined;
+  const sendMetadata = async (
+    request: MetadataWrite,
+    base: string | undefined,
+  ) =>
+    await write(
+      async (expectedCopyVersion) => {
         const previous = detail.data;
         const sent = await queryResultWithExpectedRefusal({
           run: async () =>
@@ -825,7 +906,7 @@ export function SkillEditor({
         if (!("field" in request)) {
           return readQueryResult(sent);
         }
-        const refused =
+        const wasRefused =
           APIError.is(error) &&
           error.transportKind === undefined &&
           error.status >= 400 &&
@@ -837,7 +918,7 @@ export function SkillEditor({
         setTextWrites((current) =>
           settleSkillTextWrite(current, request, {
             type: "failed",
-            outcome: refused ? "refused" : "uncertain",
+            outcome: wasRefused ? "refused" : "uncertain",
           }),
         );
 
@@ -863,7 +944,7 @@ export function SkillEditor({
           // Only adopt the exact submitted change to the original base.
           // A matching field alone could hide another author's new body.
           if (
-            !refused &&
+            !wasRefused &&
             previous?.copyVersion === expectedCopyVersion &&
             fresh.copyVersion !== expectedCopyVersion
           ) {
@@ -892,9 +973,41 @@ export function SkillEditor({
           );
         }
         return readQueryResult(sent);
-      }),
+      },
+      base === undefined ? {} : { base },
+    );
+  const patchMetadata = useMutation({
+    mutationFn: async (request: MetadataWrite) => {
+      const saved = await Result.tryPromise(
+        async () => await sendMetadata(request, baseOf(request)?.copyVersion),
+      );
+      if (saved.isOk()) {
+        return saved.value;
+      }
+      const { cause } = saved.error;
+      const stored = queryClient.getQueryData(detailOptions.queryKey);
+      const base = baseOf(request);
+      // Somebody changed another part of the skill: nothing typed here goes
+      // over words this person has not seen.
+      if (
+        "field" in request &&
+        isVersionConflict(cause) &&
+        base !== undefined &&
+        stored !== undefined &&
+        stored.copyVersion !== base.copyVersion &&
+        stored[request.field] === base.text
+      ) {
+        return await sendMetadata(request, stored.copyVersion);
+      }
+      throw cause;
+    },
     onSuccess: (saved, request) => {
       if ("field" in request) {
+        setTextBase(request.field, {
+          copyVersion: saved.copyVersion,
+          text: request.value,
+        });
+        settleRefused(request.field);
         setTextWrites((current) =>
           settleSkillTextWrite(current, request, {
             type: "saved",
@@ -909,7 +1022,7 @@ export function SkillEditor({
       if (isCommandConflict(request, error)) {
         return;
       }
-      reportFailure(error);
+      reportFailure(error, "field" in request ? request.field : "skill");
       if ("field" in request) {
         return;
       }
@@ -932,10 +1045,8 @@ export function SkillEditor({
         const response = await api
           .skills({ skillId: safeSkillId })
           .resources.post({ ...payload, expectedCopyVersion });
-        const created = unwrapApiResponse(response);
-        owner.created(created.path);
-        return created;
-      }),
+        return unwrapApiResponse(response);
+      }, replacing(payload.path)),
     onSuccess: (data) => {
       onChanged();
       detached(detail.refetch(), "skill-editor.refetch");
@@ -957,10 +1068,8 @@ export function SkillEditor({
             ...payload,
             expectedCopyVersion,
           });
-        const created = unwrapApiResponse(response);
-        owner.created(created.path);
-        return created;
-      }),
+        return unwrapApiResponse(response);
+      }, replacing(payload.path)),
     onSuccess: (data) => {
       onChanged();
       detached(detail.refetch(), "skill-editor.refetch");
@@ -984,7 +1093,11 @@ export function SkillEditor({
       if (!(await owner.settle(path))) {
         return false;
       }
-      owner.edit(path, content, { base: currentCopy(), writer: null });
+      owner.edit(path, content, {
+        base: currentCopy(),
+        read: resources.find((file) => file.path === path)?.content ?? null,
+        writer: null,
+      });
       if (await owner.settle(path)) {
         return true;
       }
@@ -992,7 +1105,7 @@ export function SkillEditor({
       if (left?.writer === null) {
         // The file is still on the person's disk; what was typed here is not.
         if (left.failure === "conflict") {
-          markOutdated();
+          markOutdated("skill");
         }
         owner.discard(path);
       }
@@ -1016,7 +1129,7 @@ export function SkillEditor({
           resourceId: payload.resourceId,
           path: payload.path,
         };
-      }),
+      }, replacing(payload.path)),
     onSuccess: (result) => {
       // If the deleted file was selected, jump back to SKILL.md.
       if (
@@ -1147,14 +1260,29 @@ export function SkillEditor({
   const commitName = () => {
     const value = name.trim();
     if (value) {
-      commitText({ field: "name", raw: name, value });
+      commitText({ base: bases.name, field: "name", raw: name, value });
     }
   };
   const commitDescription = () => {
     const value = description.trim();
     if (value) {
-      commitText({ field: "description", raw: description, value });
+      commitText({
+        base: bases.description,
+        field: "description",
+        raw: description,
+        value,
+      });
     }
+  };
+  const readAgain = useReadSkillAgain(skillId);
+  const loadField = async (field: SkillTextField) => {
+    const stored = await readAgain();
+    if (stored === null) {
+      return false;
+    }
+    dropText(field, stored);
+    settleRefused(field);
+    return true;
   };
   const toggleEnabled = () => {
     const next = !enabled;
@@ -1182,7 +1310,12 @@ export function SkillEditor({
       return;
     }
     setCommandError(null);
-    commitText({ field: "command", raw: command, value: next });
+    commitText({
+      base: bases.command,
+      field: "command",
+      raw: command,
+      value: next,
+    });
   };
 
   const handleUpload = async (
@@ -1410,7 +1543,16 @@ export function SkillEditor({
       className="flex min-h-0 w-full flex-1 flex-col"
       {...fullScreenPage(filled)}
     >
-      {conflict && <SkillTextConflict />}
+      <SkillPageConflict
+        field={refusedField(refused, {
+          load: loadField,
+          typed: { command, description, name },
+        })}
+        path={openPath ?? SKILL_FILE_NAME}
+        skill={detail.data}
+        skillId={skillId}
+        text={text}
+      />
       {fileNavigation !== undefined && <SkillTextGuard text={text} />}
       {header}
 
@@ -1430,14 +1572,14 @@ export function SkillEditor({
               autoFocus={naming}
               dir={contentDir(name)}
               onBlur={commitName}
-              onChange={(event) => setName(event.currentTarget.value)}
+              onChange={(event) => typeInto("name", event.currentTarget.value)}
               readOnly={!canEditContent}
               value={name}
             />
           }
           onChangeCommand={(next) => {
             setCommandError(null);
-            setCommand(next);
+            typeInto("command", next);
           }}
           onChangeInvocation={changeInvocation}
           onCommitCommand={commitCommand}
@@ -1475,7 +1617,7 @@ export function SkillEditor({
                     dir={contentDir(description)}
                     onBlur={commitDescription}
                     onChange={(event) =>
-                      setDescription(event.currentTarget.value)
+                      typeInto("description", event.currentTarget.value)
                     }
                     placeholder={t("common.description")}
                     readOnly={!canEditContent}

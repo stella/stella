@@ -63,6 +63,8 @@ const { ChromeHeaderActionsSlot } = await import("@/lib/chrome-header-actions");
 const { SkillBreadcrumb } =
   await import("@/components/breadcrumbs/skill-breadcrumb");
 const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
+const { useSkillText } =
+  await import("@/components/inspector/skill-history/use-skill-text");
 const { SkillEditor } = await import("./skill-editor");
 const { MemberSkillEditorPage } =
   await import("@/routes/knowledge/-member/member-skill-editor-page");
@@ -120,6 +122,7 @@ const skillDetail = (
     command: null,
     copyVersion: "copy-1",
     updatedAt: "2026-01-01T00:00:00.000Z",
+    updatedBy: null,
     createdAt: "2026-01-01T00:00:00.000Z",
     resources: [],
   }) satisfies SkillDetail;
@@ -158,6 +161,10 @@ afterEach(async () => {
   // Spies created in a test stay attached if it fails before restoring them.
   mock.restore();
   await act(async () => {
+    for (const owner of textOwners) {
+      owner.discard();
+    }
+    textOwners.clear();
     await waitFor(() => {
       expect(
         clients.every(
@@ -238,6 +245,17 @@ type MountOptions = {
   publishedFiles?: SkillDetail["resources"];
   /** Opens the page at its address instead of the editor alone. */
   history?: ReturnType<typeof router.createMemoryHistory>;
+};
+
+const textOwners = new Set<ReturnType<typeof useSkillText>["owner"]>();
+
+/** Unsaved text outlives the page, so each test gives up what it leaves. */
+const TextOwner = () => {
+  const { owner } = useSkillText(SKILL_ID);
+  useMountEffect(() => {
+    textOwners.add(owner);
+  });
+  return null;
 };
 
 /** The panel stands in the app, whose router guards its unsaved text. */
@@ -426,6 +444,9 @@ const mount = ({
             },
           );
         }
+        if (pathname.endsWith("/citation-check")) {
+          return Response.json({ state: "checked" });
+        }
         if (pathname === `/v1/skills/${SKILL_ID}/export`) {
           downloads.push(new URL(request.url).searchParams.get("format") ?? "");
           return Response.json({
@@ -600,6 +621,7 @@ const mount = ({
           <QueryClientProvider client={client}>
             <AIAvailabilityProvider>
               <ChromeHeaderActionsSlot />
+              <TextOwner />
               {resourcePanel ? (
                 <InRouter>
                   <SkillResourcePanel
@@ -1333,7 +1355,7 @@ test.each([false, true])(
         updatedAt: "2026-01-01T00:00:02.000Z",
       });
       await client.refetchQueries({ queryKey });
-      await screen.findByDisplayValue("Remote title");
+      expect(client.getQueryData(queryKey)?.name).toBe("Remote title");
       expect(screen.getByDisplayValue(editedAgain ? local : "Submitted")).toBe(
         input,
       );
@@ -1505,6 +1527,23 @@ test.each([true, false])(
   },
 );
 
+const { textConflict } = messages.knowledge.agentSkills;
+
+/** The notice about text a colleague's change keeps from being saved. */
+const expectNotSaved = async (name: string) =>
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toContain(
+      textConflict.notSaved.replace("<bdi>{name}</bdi>", () => name),
+    ),
+  );
+
+const loadLatest = async () => {
+  fireEvent.click(
+    await screen.findByRole("button", { name: textConflict.loadLatest }),
+  );
+  return within(await screen.findByRole("alertdialog"));
+};
+
 test("a stale save leaves the typed description available for reconciliation", async () => {
   const { patches } = mount({ patchStatus: 409 });
   const input = screen.getByRole("textbox", {
@@ -1513,16 +1552,60 @@ test("a stale save leaves the typed description available for reconciliation", a
   const text = "Apply the negotiated notice period.";
   fireEvent.change(input, { target: { value: text } });
   fireEvent.blur(input);
-  await waitFor(() =>
-    expect(screen.getByRole("alert").textContent).toContain(
-      messages.errors.apiCodes.versionConflict,
-    ),
-  );
+  await expectNotSaved(messages.common.description);
   expect(patches.at(0)?.body).toEqual({
     description: text,
     expectedCopyVersion: "copy-1",
   });
   expect(screen.getByDisplayValue(text)).toBe(input);
+});
+
+test("a colleague's description is read before it is written over", async () => {
+  const writes: string[] = [];
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (copied: string) => {
+        writes.push(copied);
+        await Promise.resolve();
+      },
+    },
+  });
+  const { client, editRemotely, patches } = mount({ patchStatus: 409 });
+  const input = screen.getByRole("textbox", {
+    name: messages.common.description,
+  });
+  const typed = "Apply the negotiated notice period.";
+  const theirs = "Apply the statutory notice period.";
+  fireEvent.change(input, { target: { value: typed } });
+  editRemotely({
+    copyVersion: "copy-9",
+    description: theirs,
+    updatedAt: "2026-01-01T00:00:02.000Z",
+    updatedBy: { id: "colleague", image: null, name: "Jo Colleague" },
+  });
+  await act(async () => {
+    await client.refetchQueries({
+      queryKey: skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID)
+        .queryKey,
+    });
+  });
+  fireEvent.blur(input);
+  await expectNotSaved(messages.common.description);
+  expect(screen.getByRole("alert").textContent).toContain("Jo Colleague");
+  // The read brought a newer version; the text still names its own.
+  expect(patches.map(({ body }) => body)).toEqual([
+    { description: typed, expectedCopyVersion: "copy-1" },
+  ]);
+
+  fireEvent.click(screen.getByRole("button", { name: textConflict.copyText }));
+  await waitFor(() => expect(writes).toEqual([typed]));
+
+  const asked = await loadLatest();
+  expect(screen.getByDisplayValue(typed)).toBe(input);
+  fireEvent.click(asked.getByRole("button", { name: textConflict.loadLatest }));
+  expect(await screen.findByDisplayValue(theirs)).toBe(input);
+  await waitFor(() => expect(Boolean(screen.queryByRole("alert"))).toBe(false));
 });
 
 test("an autosave conflict keeps the local instructions through a remount", async () => {
@@ -1543,11 +1626,7 @@ test("an autosave conflict keeps the local instructions through a remount", asyn
       screen.getByRole("textbox", { name: messages.markdownEditor.rawLabel }),
       { target: { value: text } },
     );
-    await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toContain(
-        messages.errors.apiCodes.versionConflict,
-      ),
-    );
+    await expectNotSaved("SKILL.md");
     expect(patches.at(0)?.body).toEqual({
       body: text,
       expectedCopyVersion: "copy-1",
@@ -1754,6 +1833,7 @@ const instructionsChanged = {
   files: [],
   instructionsChanged: true,
   scheduledChange: false,
+  textEditorId: null,
   updatedAt: SAVED_AT,
 } as const satisfies SkillDetail["draft"];
 const publishing = messages.knowledge.agentSkills.publishing;
@@ -1814,6 +1894,7 @@ test("discarding names everyone whose changes it loses", async () => {
       files: [
         {
           change: "deleted",
+          editorId: null,
           path: "references/old.md",
           publishedPath: null,
           textChanged: false,
@@ -2049,14 +2130,14 @@ const ELSEWHERE = "/knowledge/tools_/other";
 
 test("leaving the page saves the text on the way", async () => {
   const history = router.createMemoryHistory({
-    initialEntries: [ELSEWHERE, skillAddress],
+    initialEntries: [skillAddress],
   });
   const { patches } = mountWithEditor({ history });
   fireEvent.change(await screen.findByDisplayValue("Instructions"), {
     target: { value: "New instructions" },
   });
   await act(async () => {
-    history.back();
+    history.push(ELSEWHERE);
   });
   await waitFor(() => expect(history.location.pathname).toBe(ELSEWHERE));
   expect(patches.map(({ body }) => body)).toMatchObject([
@@ -2067,13 +2148,13 @@ test("leaving the page saves the text on the way", async () => {
 test("the page is not left with text that cannot be saved, unless told to", async () => {
   spies.push(spyOn(stellaToast, "add").mockReturnValue("failure"));
   const history = router.createMemoryHistory({
-    initialEntries: [ELSEWHERE, skillAddress],
+    initialEntries: [skillAddress],
   });
   mountWithEditor({ history, patchStatus: 500 });
   const editor = await screen.findByDisplayValue("Instructions");
   fireEvent.change(editor, { target: { value: "New instructions" } });
   await act(async () => {
-    history.back();
+    history.push(ELSEWHERE);
   });
   fireEvent.click(
     await screen.findByRole("button", {
@@ -2089,7 +2170,7 @@ test("the page is not left with text that cannot be saved, unless told to", asyn
   expect(screen.getByDisplayValue("New instructions")).toBe(editor);
 
   await act(async () => {
-    history.back();
+    history.push(ELSEWHERE);
   });
   fireEvent.click(
     await screen.findByRole("button", { name: messages.common.confirm }),
@@ -2128,19 +2209,61 @@ test.each([
   expect(hasUnsavedWork()).toBe(true);
 });
 
-test("a file stays on screen when someone else changed the skill", async () => {
+test("text held back by a colleague's change keeps no other file closed", async () => {
   const history = router.createMemoryHistory({
     initialEntries: [fileAddress(resource.path)],
   });
   mountWithEditor({ history, resourceConflict: true, withFile: true });
-  const editor = await screen.findByDisplayValue(resource.content);
-  fireEvent.change(editor, { target: { value: "New notes" } });
+  fireEvent.change(await screen.findByDisplayValue(resource.content), {
+    target: { value: "New notes" },
+  });
   await act(async () => {
     history.push(skillAddress);
   });
-  await screen.findByRole("alert");
-  expect(history.location.search).toContain("file=");
-  expect(screen.getByDisplayValue("New notes")).toBe(editor);
+  await screen.findByDisplayValue("Instructions");
+  await expectNotSaved("příloha.md");
+
+  await act(async () => {
+    history.back();
+  });
+  expect(await screen.findByDisplayValue("New notes")).toBeTruthy();
+});
+
+test("the latest version of a file comes in once the person says so", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [fileAddress(resource.path)],
+  });
+  const { editRemotely } = mountWithEditor({
+    history,
+    resourceConflict: true,
+    withFile: true,
+  });
+  const editor = await screen.findByDisplayValue(resource.content);
+  editRemotely({
+    copyVersion: "copy-9",
+    resources: [{ ...resource, content: "Their notes" }],
+    updatedAt: "2026-01-01T00:00:02.000Z",
+  });
+  fireEvent.change(editor, { target: { value: "New notes" } });
+  await expectNotSaved("příloha.md");
+
+  const asked = await loadLatest();
+  fireEvent.click(
+    asked.getByRole("button", { name: messages.common.goBackToEditing }),
+  );
+  await waitFor(() =>
+    expect(Boolean(screen.queryByRole("alertdialog"))).toBe(false),
+  );
+  expect(screen.getByDisplayValue("New notes")).toBeTruthy();
+  expect(hasUnsavedWork()).toBe(true);
+
+  const askedAgain = await loadLatest();
+  fireEvent.click(
+    askedAgain.getByRole("button", { name: textConflict.loadLatest }),
+  );
+  expect(await screen.findByDisplayValue("Their notes")).toBeTruthy();
+  await waitFor(() => expect(Boolean(screen.queryByRole("alert"))).toBe(false));
+  expect(hasUnsavedWork()).toBe(false);
 });
 
 test("a file that left the skill says so", async () => {
@@ -2286,10 +2409,15 @@ test("a skill is published with the text typed just before", async () => {
   });
   // Publishing waits for the save it can see; the text goes first.
   await waitFor(() => expect(patches).toHaveLength(1));
-  await waitFor(() => {
-    fireEvent.click(screen.getByRole("button", { name: publishing.publish }));
+  const publish = () =>
+    screen.getByRole("button", { name: publishing.publish });
+  await waitFor(() =>
+    expect(publish().matches(":disabled, [aria-disabled='true']")).toBe(false),
+  );
+  fireEvent.click(publish());
+  await waitFor(() =>
     expect(requests.map(({ body }) => body)).toEqual([
       { conflict: "refuse", expectedCopyVersion: "copy-2" },
-    ]);
-  });
+    ]),
+  );
 });

@@ -10,29 +10,46 @@ type ReplacedFiles = "all" | readonly string[];
 
 const NO_FILES: readonly string[] = [];
 
+/** How many texts without an answer are remembered per file. */
+const UNANSWERED_TEXTS_MAX = 20;
+
 export type SkillFileText = { content: string; path: string };
 
 /** A write of this window: the copy it was based on, and the one it made. */
 export type SkillCopyWrite = {
   copyVersion: string;
   expectedCopyVersion: string;
+  /** The file this write gave another path. */
+  renamed?: { from: string; to: string } | undefined;
   replaced: ReplacedFiles;
 };
 
+/** A path means a file only together with the copy it was read from. */
+type FileOfCopy = { copyVersion: string; path: string };
+
 type UnsavedSkillText = {
-  /** Names the copy whose text the typing started from. */
-  base: string;
   content: string;
   /** Counts the edits: this text is safe once its own number is saved. */
   edit: number;
   /** Why the last try to save exactly this text did not go through. */
   failure: "conflict" | "other" | null;
+  /** Stays with the file when its path changes. */
+  file: symbol;
+  /** The file, in the copy whose text the typing started from. */
+  origin: FileOfCopy;
+  /** The text the typing started from; null when it was never read. */
+  read: string | null;
+  /**
+   * Texts sent since then whose answer never came, newest last. The server
+   * may hold one of them.
+   */
+  unanswered: readonly string[];
   /** The editor it was typed in; null for text put there some other way. */
   writer: symbol | null;
 };
 
-/** What the server does not hold yet, by path. */
-type UnsavedSkillTexts = ReadonlyMap<string, UnsavedSkillText>;
+/** What the server does not hold yet, by the path the file has now. */
+export type UnsavedSkillTexts = ReadonlyMap<string, UnsavedSkillText>;
 
 const NOTHING_UNSAVED: UnsavedSkillTexts = new Map();
 
@@ -40,9 +57,17 @@ type SkillTextOwnerOptions = {
   /** Tells which refusals mean that somebody else changed the skill. */
   isConflict: (error: unknown) => boolean;
   onFailed: (path: string, error: unknown) => void;
+  /** After a refusal, the server turned out to hold text known here. */
+  onFound: (file: SkillFileText, copyVersion: string) => void;
   /** The server holds this text now. Runs before it stops being unsaved. */
   onSaved: (file: SkillFileText, write: SkillCopyWrite) => void;
+  /** Told when the first text becomes unsaved, and when none is any more. */
+  onUnsaved: (anyUnsaved: boolean) => void;
   onWritten: (write: SkillCopyWrite) => void;
+  /** The file as the server has it now; null when that is not known. */
+  readStored: (
+    path: string,
+  ) => Promise<{ content: string; copyVersion: string } | null>;
   /** Runs `task` after a pause; answers how to call it off. */
   schedule: (task: () => void, delayMs: number) => () => void;
   send: (
@@ -54,6 +79,8 @@ type SkillTextOwnerOptions = {
 type EditOptions = {
   /** The version of the copy whose text the editor shows. */
   base: string;
+  /** That text; null when it is not known to be the skill's. */
+  read: string | null;
   writer: symbol | null;
 };
 
@@ -62,6 +89,7 @@ type WriteOptions = {
   base: string;
   /** Send `base` as it is, whatever this window has written since. */
   exact?: boolean | undefined;
+  renamed?: SkillCopyWrite["renamed"];
   replaced?: ReplacedFiles | undefined;
 };
 
@@ -75,19 +103,31 @@ const createWriteLine = (onWritten: (write: SkillCopyWrite) => void) => {
   const successors = new Map<string, SkillCopyWrite>();
 
   /**
-   * The newest copy that differs from `version` only by writes of this
-   * window. For one file it stops before a write that put other text into it.
+   * The newest copy that differs from `copyVersion` only by writes of this
+   * window, and the path the file has there. It stops before a write that put
+   * other text into the file. A path read from a copy made after a rename is
+   * the path of whatever file stands there, never of the renamed one.
    */
-  const latest = (version: string, path?: string): string => {
-    let current = version;
+  const follow = <T extends string | undefined>({
+    copyVersion,
+    path,
+  }: {
+    copyVersion: string;
+    path: T;
+  }): { copyVersion: string; path: string | T } => {
+    let version = copyVersion;
+    let at: string | T = path;
     for (
-      let next = successors.get(current);
-      next !== undefined && keepsText(next, path);
-      next = successors.get(current)
+      let next = successors.get(version);
+      next !== undefined && keepsText(next, at);
+      next = successors.get(version)
     ) {
-      current = next.copyVersion;
+      version = next.copyVersion;
+      if (next.renamed !== undefined && next.renamed.from === at) {
+        at = next.renamed.to;
+      }
     }
-    return current;
+    return { copyVersion: version, path: at };
   };
 
   const inTurn = async <T>(run: () => Promise<T>): Promise<T> => {
@@ -113,47 +153,132 @@ const createWriteLine = (onWritten: (write: SkillCopyWrite) => void) => {
   /** Write to the skill behind the writes already on their way. */
   const write = async <T extends { copyVersion: string }>(
     run: (expectedCopyVersion: string) => Promise<T>,
-    { base, exact = false, replaced = NO_FILES }: WriteOptions,
+    { base, exact = false, renamed, replaced = NO_FILES }: WriteOptions,
   ): Promise<T> =>
     await inTurn(async () => {
-      const expectedCopyVersion = exact ? base : latest(base);
+      const expectedCopyVersion = exact
+        ? base
+        : follow({ copyVersion: base, path: undefined }).copyVersion;
       const result = await run(expectedCopyVersion);
       written({
         copyVersion: result.copyVersion,
         expectedCopyVersion,
+        renamed,
         replaced,
       });
       return result;
     });
 
-  return { inTurn, latest, write, written };
+  return { follow, inTurn, write, written };
 };
 
-/** Where the text typed under a file's old path belongs. */
-const createFilePaths = () => {
-  const successors = new Map<string, string>();
+/** The unsaved texts by path, and everyone who follows them. */
+const createUnsavedTexts = (onUnsaved: (anyUnsaved: boolean) => void) => {
+  let unsaved = NOTHING_UNSAVED;
+  const listeners = new Set<() => void>();
+
+  const change = (edit: (next: Map<string, UnsavedSkillText>) => void) => {
+    const next = new Map(unsaved);
+    edit(next);
+    const hadUnsaved = unsaved.size > 0;
+    const hasUnsaved = next.size > 0;
+    unsaved = next;
+    if (hadUnsaved !== hasUnsaved) {
+      onUnsaved(hasUnsaved);
+    }
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
+  /** The text still unsaved in a file, under the path it has now. */
+  const textOf = (file: symbol) =>
+    [...unsaved].find(([, text]) => text.file === file);
+
   return {
-    currentPath: (path: string): string => {
-      let current = path;
-      for (
-        let next = successors.get(current);
-        next !== undefined;
-        next = successors.get(current)
-      ) {
-        current = next;
+    all: () => unsaved,
+    change,
+    isWatched: () => listeners.size > 0,
+    textOf,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    update: (
+      file: symbol,
+      fields: (text: UnsavedSkillText) => Partial<UnsavedSkillText>,
+    ) => {
+      const found = textOf(file);
+      if (found !== undefined) {
+        const [path, text] = found;
+        change((next) => next.set(path, { ...text, ...fields(text) }));
       }
-      return current;
     },
-    renamed: (from: string, to: string) => {
-      successors.delete(to);
-      if (from !== to) {
-        successors.set(from, to);
-      }
+  };
+};
+
+type UnsavedTexts = ReturnType<typeof createUnsavedTexts>;
+
+/** One pause in the typing per file. */
+const createPauses = (schedule: SkillTextOwnerOptions["schedule"]) => {
+  const pauses = new Map<symbol, () => void>();
+  const callOff = (file: symbol) => {
+    pauses.get(file)?.();
+    pauses.delete(file);
+  };
+  return {
+    callOff,
+    runLater: (file: symbol, run: () => void) => {
+      callOff(file);
+      pauses.set(
+        file,
+        schedule(() => {
+          pauses.delete(file);
+          run();
+        }, SKILL_TEXT_SAVE_DELAY_MS),
+      );
     },
-    /** Another file stands at this path now. */
-    reused: (path: string) => {
-      successors.delete(path);
-    },
+  };
+};
+
+const createSettle = (
+  texts: UnsavedTexts,
+  save: (file: symbol) => Promise<void>,
+) => {
+  const settleOnce = async (
+    only: symbol | undefined,
+    tried: Set<number>,
+  ): Promise<void> => {
+    const due = [...texts.all().values()].filter(
+      ({ edit, file }) =>
+        (only === undefined || file === only) && !tried.has(edit),
+    );
+    if (due.length === 0) {
+      return;
+    }
+    await Promise.all(
+      due.map(async ({ edit, file }) => {
+        tried.add(edit);
+        await save(file);
+      }),
+    );
+    // Text typed while the rest was being saved is saved too.
+    await settleOnce(only, tried);
+  };
+
+  /**
+   * Save everything typed so far, or one file of it, behind the writes
+   * already on their way. False when some of it could not be saved.
+   */
+  return async (path?: string): Promise<boolean> => {
+    const file = path === undefined ? undefined : texts.all().get(path)?.file;
+    if (path !== undefined && file === undefined) {
+      return true;
+    }
+    await settleOnce(file, new Set());
+    return file === undefined ? texts.all().size === 0 : !texts.textOf(file);
   };
 };
 
@@ -163,58 +288,95 @@ const createFilePaths = () => {
  * into the one owner, so there is one newest text per file and one line of
  * writes.
  *
- * A text is unsaved until the write of its own edit number is confirmed. An
- * equal text saved earlier proves nothing: another one may still be on its
- * way behind it.
+ * A text is unsaved until the write of its own edit number is confirmed, or
+ * until a read after a refusal shows it stored. An equal text saved earlier
+ * proves nothing: another one may still be on its way behind it.
  */
 export const createSkillTextOwner = ({
   isConflict,
   onFailed,
+  onFound,
   onSaved,
+  onUnsaved,
   onWritten,
+  readStored,
   schedule,
   send,
 }: SkillTextOwnerOptions) => {
-  let unsaved = NOTHING_UNSAVED;
   let edits = 0;
-  const { inTurn, latest, write, written } = createWriteLine(onWritten);
-  const { currentPath, renamed, reused } = createFilePaths();
-  const listeners = new Set<() => void>();
-  const pauses = new Map<string, () => void>();
-  const queued = new Map<string, Promise<void>>();
-  const sending = new Map<string, { done: Promise<void>; edit: number }>();
+  const texts = createUnsavedTexts(onUnsaved);
+  const { follow, inTurn, write, written } = createWriteLine(onWritten);
+  const { callOff, runLater } = createPauses(schedule);
+  const queued = new Map<symbol, Promise<void>>();
+  const sending = new Map<symbol, { done: Promise<void>; edit: number }>();
 
-  const change = (update: (texts: Map<string, UnsavedSkillText>) => void) => {
-    const next = new Map(unsaved);
-    update(next);
-    unsaved = next;
-    for (const listener of listeners) {
-      listener();
+  /**
+   * After a refusal: whether the server holds text this person has seen. It is
+   * their own when only the answer was lost, or the text they started from
+   * when somebody changed another part of the skill. Nobody's words are lost
+   * then, and what is still unsaved follows on the copy that holds it.
+   */
+  const findKnown = async (
+    file: symbol,
+    { content, path }: SkillFileText,
+    refused: string,
+  ) => {
+    const stored = await readStored(path);
+    const newest = texts.textOf(file)?.[1];
+    if (
+      stored === null ||
+      stored.copyVersion === refused ||
+      newest === undefined ||
+      ![newest.read, ...newest.unanswered, content].includes(stored.content)
+    ) {
+      return false;
     }
+    onFound({ content: stored.content, path }, stored.copyVersion);
+    if (newest.content === stored.content) {
+      texts.change((next) => next.delete(path));
+      return true;
+    }
+    texts.update(file, () => ({
+      failure: null,
+      origin: { copyVersion: stored.copyVersion, path },
+      read: stored.content,
+      unanswered: [],
+    }));
+    return true;
   };
 
-  const callOff = (path: string) => {
-    pauses.get(path)?.();
-    pauses.delete(path);
-  };
-
-  const sendNewest = async (path: string) => {
-    const text = unsaved.get(path);
-    if (text === undefined) {
+  const sendNewest = async (file: symbol): Promise<void> => {
+    const newest = texts.textOf(file);
+    if (newest === undefined) {
       return;
     }
-    const file = { content: text.content, path };
-    const expectedCopyVersion = latest(text.base, path);
+    const [path, { content, edit, origin }] = newest;
+    const expectedCopyVersion = follow(origin).copyVersion;
     const sent = await Result.tryPromise(
-      async () => await send(file, expectedCopyVersion),
+      async () => await send({ content, path }, expectedCopyVersion),
     );
-    const isNewest = () => unsaved.get(path)?.edit === text.edit;
+    const isNewest = () => texts.textOf(file)?.[1].edit === edit;
     if (sent.isErr()) {
       const error = sent.error.cause;
+      const conflict = isConflict(error);
+      if (
+        conflict &&
+        (await findKnown(file, { content, path }, expectedCopyVersion))
+      ) {
+        // Only another change to the skill refuses this again.
+        await sendNewest(file);
+        return;
+      }
+      if (!conflict) {
+        texts.update(file, ({ unanswered }) => ({
+          unanswered: [...unanswered, content].slice(-UNANSWERED_TEXTS_MAX),
+        }));
+      }
       // Text typed since then is on its way and speaks for itself.
       if (isNewest()) {
-        const failure = isConflict(error) ? "conflict" : "other";
-        change((texts) => texts.set(path, { ...text, failure }));
+        texts.update(file, () => ({
+          failure: conflict ? "conflict" : "other",
+        }));
         onFailed(path, error);
       }
       return;
@@ -225,161 +387,131 @@ export const createSkillTextOwner = ({
       replaced: NO_FILES,
     };
     written(saved);
-    onSaved(file, saved);
+    onSaved({ content, path }, saved);
     if (isNewest()) {
-      change((texts) => texts.delete(path));
+      texts.change((next) => next.delete(path));
+      return;
     }
+    // Text typed meanwhile was typed over the text just saved.
+    texts.update(file, () => ({
+      failure: null,
+      origin: { copyVersion: saved.copyVersion, path },
+      read: content,
+      unanswered: [],
+    }));
   };
 
   /** Save what the file holds when its turn comes. */
-  const save = async (path: string): Promise<void> => {
-    callOff(path);
-    const current = sending.get(path);
-    if (current !== undefined && current.edit === unsaved.get(path)?.edit) {
+  const save = async (file: symbol): Promise<void> => {
+    callOff(file);
+    const current = sending.get(file);
+    if (
+      current !== undefined &&
+      current.edit === texts.textOf(file)?.[1].edit
+    ) {
       return await current.done;
     }
-    const waiting = queued.get(path);
+    const waiting = queued.get(file);
     if (waiting !== undefined) {
       return await waiting;
     }
     const turn = inTurn(async () => {
-      queued.delete(path);
-      const at = currentPath(path);
-      const text = unsaved.get(at);
+      queued.delete(file);
+      const text = texts.textOf(file)?.[1];
       if (text === undefined) {
         return;
       }
-      const done = sendNewest(at);
-      sending.set(at, { done, edit: text.edit });
+      const done = sendNewest(file);
+      sending.set(file, { done, edit: text.edit });
       await done;
-      sending.delete(at);
+      sending.delete(file);
     });
-    queued.set(path, turn);
+    queued.set(file, turn);
     return await turn;
   };
 
-  const saveSoon = (path: string) => {
-    callOff(path);
-    pauses.set(
-      path,
-      schedule(() => {
-        pauses.delete(path);
-        detached(save(path), "skill-text.save");
-      }, SKILL_TEXT_SAVE_DELAY_MS),
-    );
-  };
+  const settle = createSettle(texts, save);
 
-  const settleOnce = async (
-    path: string | undefined,
-    tried: Set<number>,
-  ): Promise<void> => {
-    const due = [...unsaved].filter(
-      ([at, { edit }]) =>
-        (path === undefined || at === currentPath(path)) && !tried.has(edit),
-    );
-    if (due.length === 0) {
-      return;
-    }
-    await Promise.all(
-      due.map(async ([at, { edit }]) => {
-        tried.add(edit);
-        await save(at);
-      }),
-    );
-    // Text typed while the rest was being saved is saved too.
-    await settleOnce(path, tried);
-  };
-
-  /**
-   * Save everything typed so far, or one file of it, behind the writes
-   * already on their way. False when some of it could not be saved.
-   */
-  const settle = async (path?: string): Promise<boolean> => {
-    await settleOnce(path, new Set());
-    return path === undefined
-      ? unsaved.size === 0
-      : !unsaved.has(currentPath(path));
-  };
-
-  const move = (from: string, to: string) => {
-    const old = currentPath(from);
-    renamed(old, to);
-    if (old === to) {
-      return;
-    }
-    const text = unsaved.get(old);
-    if (text === undefined) {
-      return;
-    }
-    change((texts) => {
-      texts.delete(old);
-      texts.set(to, text);
-    });
-    if (pauses.has(old)) {
-      callOff(old);
-      saveSoon(to);
-    }
+  const drop = (path: string, { file }: UnsavedSkillText) => {
+    callOff(file);
+    texts.change((next) => next.delete(path));
   };
 
   return {
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    getSnapshot: () => unsaved,
-    isWatched: () => listeners.size > 0,
+    subscribe: texts.subscribe,
+    getSnapshot: texts.all,
+    isWatched: texts.isWatched,
     /** Takes text typed into a file; it saves once the typing pauses. */
-    edit: (path: string, content: string, { base, writer }: EditOptions) => {
-      const at = currentPath(path);
-      const before = unsaved.get(at);
+    edit: (
+      path: string,
+      content: string,
+      { base, read, writer }: EditOptions,
+    ) => {
+      const origin = { copyVersion: base, path };
+      // The file may have another path since the editor read it.
+      const at = follow(origin).path;
+      const before = texts.all().get(at);
       edits += 1;
       const text = {
-        base: before?.base ?? base,
         content,
         edit: edits,
         // Typing on does not undo what somebody else changed underneath.
         failure: before?.failure === "conflict" ? before.failure : null,
+        file: before?.file ?? Symbol(at),
+        origin: before?.origin ?? origin,
+        read: before === undefined ? read : before.read,
+        unanswered: before?.unanswered ?? [],
         writer,
       };
-      change((texts) => texts.set(at, text));
-      saveSoon(at);
+      texts.change((next) => next.set(at, text));
+      runLater(text.file, () => detached(save(text.file), "skill-text.save"));
     },
     settle,
-    latest,
+    /** The newest copy that holds the text the file has in `version`. */
+    latest: (version: string, path: string) =>
+      follow({ copyVersion: version, path }).copyVersion,
     write,
     /**
      * Rename a file once its text is saved, and take along what is typed into
-     * it meanwhile. Null when the text could not be saved: the file keeps its
-     * name then.
+     * it meanwhile. Null when the text could not be saved, or when text typed
+     * for another file still waits at the new path: the file keeps its name
+     * then.
      */
     rename: async <T extends { copyVersion: string }>(
       { base, from, to }: { base: string; from: string; to: string },
       run: (expectedCopyVersion: string) => Promise<T>,
     ): Promise<T | null> => {
-      if (!(await settle(from))) {
+      if (!(await settle(from)) || texts.all().has(to)) {
         return null;
       }
       return await write(
         async (expectedCopyVersion) => {
           const result = await run(expectedCopyVersion);
-          move(from, to);
+          const text = texts.all().get(from);
+          if (text !== undefined) {
+            texts.change((next) => {
+              next.delete(from);
+              next.set(to, text);
+            });
+          }
           return result;
         },
-        { base },
+        { base, renamed: { from, to } },
       );
     },
-    /** Another file stands at this path now. */
-    created: reused,
     /** Gives up what is unsaved in one file, or in all of them. */
     discard: (path?: string) => {
-      for (const at of path === undefined
-        ? [...unsaved.keys()]
-        : [currentPath(path)]) {
-        callOff(at);
-        if (unsaved.has(at)) {
-          change((texts) => texts.delete(at));
+      for (const [at, text] of texts.all()) {
+        if (path === undefined || at === path) {
+          drop(at, text);
+        }
+      }
+    },
+    /** Gives up exactly these texts; what was typed since stays. */
+    discardOnly: (given: UnsavedSkillTexts) => {
+      for (const [at, text] of texts.all()) {
+        if ([...given.values()].some(({ edit }) => edit === text.edit)) {
+          drop(at, text);
         }
       }
     },

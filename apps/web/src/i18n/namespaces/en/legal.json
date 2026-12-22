@@ -1082,6 +1082,13 @@
       },
       "submitFiles": "Send as proposal",
       "tabMonitor": "Monitor",
+      "textConflict": {
+        "changedBy": "Changed by: <bdi>{name}</bdi>",
+        "copyText": "Copy my text",
+        "loadLatest": "Load the latest version",
+        "loadLatestConfirm": "This drops the text you typed and shows the latest version: <bdi>{name}</bdi>",
+        "notSaved": "The skill changed while you were editing. Text not saved: <bdi>{name}</bdi>"
+      },
       "uploadHelp": "Use a SKILL.md file or a .zip/.skill folder containing SKILL.md and optional read-only resources.",
       "uploadPack": "Upload .zip/.skill or SKILL.md",
       "uploadResourceVersion": "Upload a new version of {name}",

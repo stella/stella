@@ -1082,6 +1082,13 @@
       },
       "submitFiles": "Nosūtīt kā priekšlikumu",
       "tabMonitor": "Uzraudzība",
+      "textConflict": {
+        "changedBy": "Izmaiņu autors: <bdi>{name}</bdi>",
+        "copyText": "Kopēt manu tekstu",
+        "loadLatest": "Ielādēt jaunāko versiju",
+        "loadLatestConfirm": "Jūsu ierakstītais teksts tiks atmests, un tiks parādīta jaunākā versija: <bdi>{name}</bdi>",
+        "notSaved": "Prasme mainījās rediģēšanas laikā. Nesaglabāts teksts: <bdi>{name}</bdi>"
+      },
       "uploadHelp": "Izmantojiet SKILL.md failu vai .zip/.skill mapi ar SKILL.md un izvēles tikai lasāmiem resursiem.",
       "uploadPack": "Augšupielādēt .zip/.skill vai SKILL.md",
       "uploadResourceVersion": "Augšupielādēt faila {name} jaunu versiju",

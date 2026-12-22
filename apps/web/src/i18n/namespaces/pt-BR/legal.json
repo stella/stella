@@ -1082,6 +1082,13 @@
       },
       "submitFiles": "Enviar como proposta",
       "tabMonitor": "Monitoramento",
+      "textConflict": {
+        "changedBy": "Alterado por: <bdi>{name}</bdi>",
+        "copyText": "Copiar meu texto",
+        "loadLatest": "Carregar a versão mais recente",
+        "loadLatestConfirm": "O texto que você digitou será descartado e a versão mais recente aparecerá: <bdi>{name}</bdi>",
+        "notSaved": "A habilidade mudou durante a sua edição. Texto não salvo: <bdi>{name}</bdi>"
+      },
       "uploadHelp": "Use um arquivo SKILL.md ou uma pasta .zip/.skill contendo SKILL.md e recursos opcionais somente leitura.",
       "uploadPack": "Enviar .zip/.skill ou SKILL.md",
       "uploadResourceVersion": "Enviar nova versão de {name}",

@@ -1082,6 +1082,13 @@
       },
       "submitFiles": "Küldés javaslatként",
       "tabMonitor": "Megfigyelés",
+      "textConflict": {
+        "changedBy": "Módosította: <bdi>{name}</bdi>",
+        "copyText": "Saját szöveg másolása",
+        "loadLatest": "Legújabb verzió betöltése",
+        "loadLatestConfirm": "A beírt szövege elvész, és a legújabb verzió jelenik meg: <bdi>{name}</bdi>",
+        "notSaved": "A készség szerkesztés közben megváltozott. Nem mentett szöveg: <bdi>{name}</bdi>"
+      },
       "uploadHelp": "Használjon SKILL.md fájlt vagy olyan .zip/.skill mappát, amely SKILL.md fájlt és opcionális csak olvasható erőforrásokat tartalmaz.",
       "uploadPack": ".zip/.skill vagy SKILL.md feltöltése",
       "uploadResourceVersion": "A(z) {name} új verziójának feltöltése",

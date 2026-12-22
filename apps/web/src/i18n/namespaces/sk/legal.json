@@ -1082,6 +1082,13 @@
       },
       "submitFiles": "Odoslať ako návrh",
       "tabMonitor": "Sledovanie",
+      "textConflict": {
+        "changedBy": "Úpravy vykonal(a): <bdi>{name}</bdi>",
+        "copyText": "Kopírovať môj text",
+        "loadLatest": "Načítať najnovšiu verziu",
+        "loadLatestConfirm": "Text, ktorý ste napísali, sa zahodí a zobrazí sa najnovšia verzia: <bdi>{name}</bdi>",
+        "notSaved": "Zručnosť sa počas vašich úprav zmenila. Neuložený text: <bdi>{name}</bdi>"
+      },
       "uploadHelp": "Použite súbor SKILL.md alebo priečinok .zip/.skill obsahujúci SKILL.md a voliteľné zdroje iba na čítanie.",
       "uploadPack": "Nahrať .zip/.skill alebo SKILL.md",
       "uploadResourceVersion": "Nahrať novú verziu súboru {name}",

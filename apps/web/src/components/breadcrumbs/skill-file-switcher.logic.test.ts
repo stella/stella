@@ -15,6 +15,7 @@ const change = (
   Parameters<typeof skillSwitcherFiles>[0]["changes"]
 >["files"][number] => ({
   change: kind,
+  editorId: null,
   path,
   publishedPath: null,
   textChanged: true,
