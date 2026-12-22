@@ -352,11 +352,12 @@ export function PublicDecisionViewer({
   return (
     <DecisionReaderFrame panelRef={panelRef}>
       {/* A member's stored tabs replace the store once the member is known,
-          so the page's own tab is seeded after them, once per viewer. */}
+          so the page's own tab is seeded after them, once per member and
+          organization. */}
       {audience.type !== "member-loading" && (
         <DecisionDetailsTab
           decision={decision}
-          key={`${decision.id}:${audience.type === "member" ? audience.user.id : audience.type}`}
+          key={`${decision.id}:${audience.type === "member" ? `${audience.user.activeOrganizationId}:${audience.user.id}` : audience.type}`}
           routeId={routeId}
         />
       )}

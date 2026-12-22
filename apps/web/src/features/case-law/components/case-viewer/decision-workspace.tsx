@@ -213,8 +213,8 @@ type DecisionWorkspaceBaseProps = {
 };
 
 /**
- * A reader without an account. The layer is named and offered where it would be drawn
- * instead of being hidden, and the account is asked for on the run.
+ * A reader without an account. The layer is named and offered where it would
+ * be drawn instead of being hidden, and the account is asked for on the run.
  *
  * Nothing is read here: the public decision payload deliberately carries no
  * persisted analysis (`case-law-public-route-invariants.test.ts`, "public
