@@ -49,6 +49,7 @@ describe("the answers an approval's card offers", () => {
     toolName: "mcp__files__change",
     toolNamedBy: "harness" as const,
   };
+  const lastingOnly: (typeof ask)["decisions"] = ["approve_for_session"];
 
   test("stores an approval of a tool the harness names", () => {
     const offers = localRunApprovalOffers(ask, CHAT_TOOL_GRANT_SCOPES);
@@ -80,7 +81,7 @@ describe("the answers an approval's card offers", () => {
     { ...ask, toolName: null },
     { ...ask, toolName: "use_connector_secret" },
     { ...ask, toolName: "suggest_changes" },
-    { ...ask, decisions: ["approve_for_session" as const] },
+    { ...ask, decisions: lastingOnly },
   ])(
     "lets no stored approval stand for $toolName named by $toolNamedBy",
     (asked) => {

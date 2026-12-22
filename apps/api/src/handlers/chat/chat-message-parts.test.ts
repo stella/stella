@@ -1155,7 +1155,7 @@ test("a request a run still waits on closes with its turn, and stays open while 
       }),
       turnOutcome,
     });
-    expect(settled.metadata?.localRunRequests).toEqual([stored]);
+    expect(settled.metadata.localRunRequests).toEqual([stored]);
   }
 });
 

@@ -200,7 +200,7 @@ describe("all an approval allows", () => {
       ask: { kind: "approval", approvalKind: "command" },
       status: "resolved",
       decision: "approve",
-    };
+    } as const;
     const end = { status: "resolved", decision: "approve" } as const;
     expect(closedLocalRunRequest(pending, end)).toEqual(closed);
     // A stored one that kept more reads the same.
