@@ -72,7 +72,7 @@ export const SkillDetailPending = () => (
               </SkillInstructionsTitle>
             </SkillFileCardHeader>
             <p className={SKILL_DESCRIPTION_CLASS}>
-              <FaceLabelPending className="w-64" />
+              <FaceLabelPending className="-ms-1.5 w-64" />
             </p>
             <SkillBodyPending />
           </div>

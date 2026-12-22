@@ -2635,7 +2635,5 @@ function RootAddMenu({
 }
 
 const toastError = (error: unknown, fallback: string) => {
-  notifyUserError(error, fallback, {
-    description: userErrorFromThrown(error, fallback),
-  });
+  notifyUserError(error, fallback);
 };
