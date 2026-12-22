@@ -161,3 +161,13 @@ test("says so when the stored summary fails", async () => {
 
   expect(await screen.findByRole("alert")).toBeTruthy();
 });
+
+test("states no citation count where the citing decisions are not tracked", () => {
+  const untracked = { ...cited, citationCount: null };
+  mount(
+    untracked,
+    <CitedDecisionCard decision={untracked} treatment="supportive" />,
+  );
+  expect(screen.getByText("Sb. NS 10/2019")).toBeTruthy();
+  expect(screen.queryByText(/^Cited/u)).toBeNull();
+});

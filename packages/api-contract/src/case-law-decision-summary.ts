@@ -12,6 +12,7 @@ export type CaseLawDecisionSummary = {
   decisionDate: string | null;
   decisionType: string | null;
   headnote: DecisionHeadnotePreview;
-  citationCount: number;
+  /** Null where the decisions that could cite it are not read. */
+  citationCount: number | null;
   publication: string | null;
 };

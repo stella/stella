@@ -188,10 +188,18 @@ export const CodexItemSchema = v.variant("type", [
     changes: v.array(
       v.object({
         path: v.string(),
-        kind: v.object({ type: v.picklist(["add", "delete", "update"]) }),
+        kind: v.variant("type", [
+          v.object({ type: v.picklist(["add", "delete"]) }),
+          v.object({
+            type: v.literal("update"),
+            /** Where the file is now, when the update also moved it. */
+            move_path: v.nullish(v.string()),
+          }),
+        ]),
         /**
          * The file's text for an add or a delete, a unified diff for an
-         * update. It is the step's content (`HarnessStepOutput`).
+         * update, which a move ends with a note of where the file went. It
+         * is the step's content (`HarnessStepOutput`).
          */
         diff: v.nullish(v.string()),
       }),

@@ -23,6 +23,8 @@ const page = ({
   citations?: CitationPage["citations"];
 } = {}) =>
   ({
+    tracking: "partly_tracked",
+    linkedOnlyByEcli: [],
     doctrineAvailability: "unavailable",
     appealReviews: noDecisionReviewFound(),
     decisionId,
@@ -162,6 +164,7 @@ describe("citation graph controller", () => {
       ...page({ nextCursor: "synthetic-cursor" }),
       doctrine: "limits",
       polarity: "negative",
+      passageQuery: "synthetic words",
     });
 
     const reading = controller.read("synthetic-subject");
@@ -170,6 +173,7 @@ describe("citation graph controller", () => {
       direction: "cites",
       doctrine: "limits",
       polarity: "negative",
+      passage_query: "synthetic words",
       cursor: "synthetic-cursor",
     });
     bridge.resolveNext(toolResult(page()));

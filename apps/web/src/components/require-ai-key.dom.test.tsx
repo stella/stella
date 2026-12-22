@@ -838,6 +838,32 @@ test("settings admission reports failed refreshes instead of retaining cached ma
   queryClient.clear();
 });
 
+test("settings admission keeps unsaved edits through a failed refresh", async () => {
+  const { queryClient } = renderSurface(
+    AIProviderSettingsBoundary,
+    <input aria-label={messages.common.name} defaultValue="" dir="ltr" />,
+  );
+  const field = await screen.findByRole("textbox", {
+    name: messages.common.name,
+  });
+  fireEvent.change(field, { target: { value: "unsaved edit" } });
+  availabilityStatus = 500;
+  await act(async () => {
+    await queryClient.invalidateQueries();
+  });
+  expect(await screen.findByRole("alert")).toBeDefined();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  availabilityStatus = 200;
+  fireEvent.click(screen.getByRole("button", { name: messages.common.retry }));
+  await waitFor(() => {
+    expect(screen.queryByRole("alert") === null).toBe(true);
+  });
+  const restored = screen.getByRole("textbox", { name: messages.common.name });
+  expect(restored).toBe(field);
+  expect(screen.getByDisplayValue("unsaved edit")).toBe(field);
+  queryClient.clear();
+});
+
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
 const { toChatThreadId } = await import("@/lib/chat-thread-ref");
 const { ChatEditorProvider, useChatEditor, CHAT_SEND_SENT, CHAT_SEND_KEPT } =

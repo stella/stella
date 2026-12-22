@@ -86,10 +86,11 @@ const decision = {
   slug: "fixture",
   source: {
     adapterKey: "fixture",
-    allowsDerivedAi: true,
     id: toSafeId<"caseLawSource">("00000000-0000-4000-8000-000000000012"),
     name: "Fixture source",
+    allowsDerivedAi: true,
   },
+  aiUse: { text: true, publisherFields: true },
   sourceAttributionUrl: null,
   bodySource: { textSource: "host" },
   sourceLanguages: null,
@@ -377,6 +378,8 @@ export const publicFixtureResponse = (
         incoming: emptyTreatments,
         outgoing: emptyTreatments,
         precision: { status: "exact" },
+        incomingTracking: "partly_tracked",
+        outgoingTracking: "partly_tracked",
         incomingByYear: [],
       } satisfies NonNullable<
         Awaited<
@@ -388,12 +391,14 @@ export const publicFixtureResponse = (
         items: [],
         limit: 25,
         nextCursor: null,
+        tracking: "partly_tracked",
+        linkedOnlyByEcli: [],
         doctrineAvailability: "available",
       } satisfies NonNullable<
         Awaited<ReturnType<DecisionEndpoint["citations"]["get"]>>["data"]
       >);
     case `/v1/case/decisions/${decision.id}/citations/leading`:
-      return Response.json({ items: [] } satisfies NonNullable<
+      return Response.json({ items: [], tracking: "partly_tracked" } satisfies NonNullable<
         Awaited<
           ReturnType<DecisionEndpoint["citations"]["leading"]["get"]>
         >["data"]

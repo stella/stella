@@ -2,8 +2,10 @@ import { Suspense, use, useState, useTransition } from "react";
 
 import { randomUUID } from "expo-crypto";
 import { View } from "react-native";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
+import { directedLine, isolatedText } from "@stll/api-contract/display-name";
+import { getUiLocaleDirection } from "@stll/locales";
 import type {
   LearnedFix,
   LearnedFixChange,
@@ -114,6 +116,7 @@ const LearnedFixes = ({
   stored: Promise<Stored>;
 }) => {
   const t = useTranslations("settings");
+  const direction = getUiLocaleDirection(useLocale());
   const tChat = useTranslations("chat");
   const kept = use(stored);
   const learned = kept.status === "read" ? kept.fixes : [];
@@ -144,10 +147,13 @@ const LearnedFixes = ({
       {listed.length === 0 ? null : (
         <View className="border-border bg-card rounded-xl border px-4">
           {listed.map((fix, index) => {
-            const label = t("dictationLearnedFix", {
-              from: fix.from,
-              to: fix.to,
-            });
+            const label = directedLine(
+              t("dictationLearnedFix", {
+                from: isolatedText(fix.from),
+                to: isolatedText(fix.to),
+              }),
+              direction,
+            );
             return (
               <View
                 className={`flex-row items-center gap-3 py-3 ${

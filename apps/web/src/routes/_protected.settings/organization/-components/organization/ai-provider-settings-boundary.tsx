@@ -1,5 +1,7 @@
 import type { PropsWithChildren, ReactNode } from "react";
 
+import { cn } from "@stll/ui/utils";
+
 import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -25,11 +27,21 @@ export const AIProviderSettingsBoundary = ({
   if (view.type === "pending") {
     return pending;
   }
-  if (view.type !== "items" || view.refetchError !== undefined) {
+  if (view.type !== "items") {
     return <SettledQueryViewFeedback view={view} />;
   }
+  const isUnconfirmed = view.refetchError !== undefined;
   if (view.items.providerConfiguration !== "allowed") {
-    return null;
+    return isUnconfirmed ? <SettledQueryViewFeedback view={view} /> : null;
   }
-  return children;
+  // A failed refresh hides the controls but keeps them mounted: the form
+  // holds unsaved edits, which must survive until a retry confirms admission.
+  return (
+    <>
+      {isUnconfirmed && <SettledQueryViewFeedback view={view} />}
+      <div className={cn(!isUnconfirmed && "contents")} hidden={isUnconfirmed}>
+        {children}
+      </div>
+    </>
+  );
 };

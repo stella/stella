@@ -369,11 +369,13 @@ export const CitedDecisionCard = ({
         </div>
       )}
       <div className="text-muted-foreground flex flex-wrap gap-x-3 text-xs">
-        <span>
-          {t("caseLaw.citation.citedSummary", {
-            count: decision.citationCount,
-          })}
-        </span>
+        {decision.citationCount !== null && (
+          <span>
+            {t("caseLaw.citation.citedSummary", {
+              count: decision.citationCount,
+            })}
+          </span>
+        )}
         {decision.publication !== null && (
           <BidiText as="span">{decision.publication}</BidiText>
         )}

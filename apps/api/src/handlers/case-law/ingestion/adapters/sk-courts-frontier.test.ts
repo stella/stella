@@ -120,10 +120,9 @@ describe("the sk-courts steady-state frontier", () => {
   test("a poison listing label is quarantined and its healthy sibling advances the page", async () => {
     stubPublisher({ [YESTERDAY]: 2 }, 0);
     const page = await fetchAt(`frontier:${TWO_DAYS_BACK}:0`);
-    expect(page.itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 1,
-    });
+    expect(page.itemBuildFailures).toEqual([
+      { kind: "refused_typed", reference: listItem(0).guid },
+    ]);
     expect(page.decisions).toHaveLength(2);
     const rejected = page.decisions.find(
       (decision) => decision.metadata["detailStatus"] === "item_build_failed",

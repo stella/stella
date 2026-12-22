@@ -40,6 +40,7 @@ import {
   readCourtRegistry,
 } from "@/api/lib/case-law/court-presentation";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
+import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import {
   DECISION_DATE_DIRECTIONS,
   type DecisionDateBand,
@@ -812,7 +813,10 @@ export const listDecisionsHandler = async (
           headnote: decision.headnote,
           keywords: decision.keywords,
         }),
-        citationCount: decision.citationCount,
+        citationCount: servedCitationCount({
+          country: decision.country,
+          count: decision.citationCount,
+        }),
         createdAt: decision.createdAt,
       };
     }),

@@ -415,6 +415,7 @@
       "paragraphReference": "Akapit {number}",
       "popularName": "Nazwa potoczna",
       "portraitCredit": "Źródło portretów: {source}",
+      "precedentialStatus": "Status precedensowy",
       "provisionMentions": "{count, number}×",
       "provisionMentionsLabel": "{count, plural, one {# wzmianka} few {# wzmianki} many {# wzmianek} other {# wzmianki}}",
       "provisionsCited": "Powołane przepisy",

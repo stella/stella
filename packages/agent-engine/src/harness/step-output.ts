@@ -32,7 +32,12 @@ type HarnessConversation = {
   droppedBytes: number;
 };
 
-export type HarnessFileDiff = { path: string; diff: string };
+export type HarnessFileDiff = {
+  path: string;
+  /** Where the file is now, when the change moved it. */
+  movedTo?: string;
+  diff: string;
+};
 
 const LINE_BREAK = /\r\n|\n/u;
 
@@ -190,7 +195,8 @@ type HarnessTextOutput = Exclude<HarnessStepOutput, { type: "image" }>;
 /**
  * The text a step's output is kept as: a command's output as it came, a
  * change as one diff, each file under a `---`/`+++` header naming it
- * relative to the run's folder, and a subagent's conversation as a line of
+ * relative to the run's folder (where it was, then where it is, for one the
+ * change moved), and a subagent's conversation as a line of
  * JSON per entry (`chatLocalRunConversationText`).
  */
 export const stepOutputText = (
@@ -204,10 +210,11 @@ export const stepOutputText = (
     return chatLocalRunConversationText(output.entries);
   }
   return output.files
-    .map(({ path: file, diff }) => {
-      const shown = runRelativePath(file, workspaceDir);
+    .map(({ path: file, movedTo = file, diff }) => {
+      const before = runRelativePath(file, workspaceDir);
+      const after = runRelativePath(movedTo, workspaceDir);
       const body = diff.endsWith("\n") || diff === "" ? diff : `${diff}\n`;
-      return `--- ${shown}\n+++ ${shown}\n${body}`;
+      return `--- ${before}\n+++ ${after}\n${body}`;
     })
     .join("");
 };

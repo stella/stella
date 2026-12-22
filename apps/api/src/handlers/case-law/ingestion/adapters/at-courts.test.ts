@@ -258,10 +258,9 @@ describe("Austrian RIS adapter", () => {
       sleep: async () => {},
     });
     const page = (await adapter.fetchPage(null, {})).unwrap();
-    expect(page.itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 1,
-    });
+    expect(page.itemBuildFailures).toEqual([
+      { kind: "refused_typed", reference: SECOND_SOURCE_ID },
+    ]);
     expect(page.decisions).toHaveLength(2);
     const quarantine = page.decisions.find(
       ({ sourceDocumentId }) => sourceDocumentId === SECOND_SOURCE_ID,

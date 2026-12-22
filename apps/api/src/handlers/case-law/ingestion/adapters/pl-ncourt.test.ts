@@ -546,10 +546,9 @@ describe("building a judgment", () => {
         anchor: "",
       }),
     );
-    expect(page.itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 1,
-    });
+    expect(page.itemBuildFailures).toEqual([
+      { kind: "refused_typed", reference: REASONS },
+    ]);
     expect(page.supplements ?? []).toHaveLength(0);
     expect(page.decisions).toHaveLength(1);
     const quarantine = page.decisions.at(0) ?? panic("missing quarantine");

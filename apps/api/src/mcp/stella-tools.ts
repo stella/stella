@@ -13,7 +13,6 @@ import {
   RESOURCE_TYPE,
   resourceRef,
 } from "@stll/api-contract";
-import { decisionBodyAllowsDerivedAi } from "@stll/api-contract/case-law-body-source";
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 import { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
@@ -159,6 +158,7 @@ import {
   locateDecisionBlocks,
 } from "@/api/mcp/case-law-decision-outline";
 import {
+  citationBasisOutput,
   citationSummaryOutput,
   compactDecisionMetadata,
   DECISION_QUERY_SECTIONS,
@@ -752,14 +752,16 @@ export const STELLA_TOOL_DEFINITIONS = [
     },
     description:
       "Read `decision_ids[]` in order. `page`: `max_chars` window. " +
-      "page/pageCount, textSource 'ast'/'fulltext'. textVersion as " +
+      "page/pageCount, textSource ast/fulltext. textVersion as " +
       "text_version; versionChanged flags changes. " +
-      `\`full: true\` up to ${READ_DECISION_FULL_MAX_TEXT_CHARS} chars. ` +
+      `\`full: true\`: ${READ_DECISION_FULL_MAX_TEXT_CHARS} chars max. ` +
       "`query`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: " +
-      "reader/publisher URLs, metadata, textFields, citation summaries (top " +
-      `citers limited to ${CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT} edges). ` +
-      "appealReviews: not_read means check court records. More: read_case_law_citations. One id adds outline. " +
-      "`include` selects fields; []: text/identity only.",
+      "reader/publisher URLs, metadata, textFields, top " +
+      `citers of ${CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT} edges. ` +
+      "Counts are recorded citations. citationBasis says how far they were read, " +
+      "never proof of absence. appealReviews not_read: check court records. " +
+      "More: read_case_law_citations. One id adds outline. " +
+      "`include`: fields; []: text/identity.",
     inputSchema: readCaseLawDecisionArgsSchema,
     inputNormalization: {
       max_chars: {
@@ -799,15 +801,15 @@ export const STELLA_TOOL_DEFINITIONS = [
     // polarity vocabulary and the two readings a model would otherwise guess
     // at, the passage's bounds, and the next call spelled out.
     description:
-      "Read `cited_by`: citers, `cites`: citations. appealReviews: not_read means check court records. " +
-      "`doctrine` AND `polarity` filters. `polarity`: " +
+      "Recorded citations. appealReviews not_read: check court records. " +
+      "Filter by `doctrine` AND `polarity`. " +
       "'unclassified': unread; 'mixed': mentions disagreed. " +
       "`doctrine`: reviewed 'distinguishes'/'limits'; rejected when unavailable. " +
-      "'not_stated' does not mean followed; 'unread': none " +
-      "was read; null when `doctrineAvailability` is 'unavailable'. " +
-      "`passage.evidenceQuote`: verbatim evidence when text is " +
+      "'not_stated' does not mean followed. 'unread': no review. " +
+      "Null if doctrineAvailability is unavailable. " +
+      "`passage.evidenceQuote`: verbatim when " +
       `available. \`passage.text\` max ${LIMITS.caseLawCitationPassageChars} ` +
-      "chars, cut when `passage.truncated`; `passage.mention`: " +
+      "chars. `passage.truncated` flags cuts. `passage.mention`: " +
       "'sole', 'classified_section' (polarity source mention) or " +
       "'latest_of_several' (may not be). `detail`, `passage_query` narrow " +
       "replies. nextCursor as cursor. " +
@@ -2480,7 +2482,7 @@ const decisionStaticFields = ({
     read.source.name.trim().toLowerCase() === read.court.trim().toLowerCase()
       ? null
       : read.source.name;
-  const citationFields: Pick<FoundDecision, "citations"> = {};
+  const citationFields: Pick<FoundDecision, "citations" | "citationBasis"> = {};
   if (includedFields.has("citations")) {
     if (publicCountryUnavailable(read.country, SEARCH_ADMISSION) !== null) {
       citationFields.citations = {
@@ -2489,6 +2491,7 @@ const decisionStaticFields = ({
         country: read.country,
       };
     } else if (digest !== undefined && digest !== null) {
+      citationFields.citationBasis = citationBasisOutput(digest);
       citationFields.citations = citationSummaryOutput(digest, (cited) =>
         caseLawDecisionAppUrlOf(cited),
       );
@@ -2517,22 +2520,22 @@ const decisionStaticFields = ({
           ...(read.ecli === null ? {} : { ecli: read.ecli }),
         }
       : {}),
-    ...(read.source.allowsDerivedAi &&
+    ...(read.aiUse.publisherFields &&
     includedFields.has("metadata") &&
     Object.keys(metadata).length > 0
       ? { metadata }
       : {}),
-    ...(read.source.allowsDerivedAi &&
+    ...(read.aiUse.publisherFields &&
     includedFields.has("metadata") &&
     read.provisionQuotations !== undefined
       ? { provisionQuotations: read.provisionQuotations }
       : {}),
-    ...(read.source.allowsDerivedAi &&
+    ...(read.aiUse.publisherFields &&
     includedFields.has("metadata") &&
     read.publisherMetadataConflicts !== undefined
       ? { publisherMetadataConflicts: read.publisherMetadataConflicts }
       : {}),
-    ...(read.source.allowsDerivedAi &&
+    ...(read.aiUse.publisherFields &&
     includedFields.has("textFields") &&
     Object.keys(textFields).length > 0
       ? { textFields }
@@ -2662,7 +2665,7 @@ const decisionTextAbsence = (
     decisionDocumentState(read, readsSharedCorpus) !==
       DECISION_DOCUMENT_STATE.unavailable
   ) {
-    return decisionBodyAllowsDerivedAi(read)
+    return read.aiUse.text
       ? {}
       : {
           textWithheldReason:
@@ -2709,7 +2712,7 @@ const decisionItemResult = ({
   // allowsRedistribution gates whether the decision is publicly
   // readable; allowsDerivedAi additionally gates feeding full text to a
   // model, which is exactly this tool's context.
-  const aiTextAllowed = decisionBodyAllowsDerivedAi(read);
+  const aiTextAllowed = read.aiUse.text;
   // A text the licence withholds never arrives here, so such a decision is
   // not one to read again later.
   const pending =
@@ -2852,7 +2855,7 @@ const readableDecisionBody = (
     read === null ||
     !isReadCaseLawDecisionSuccess(read) ||
     isDecisionDocumentPending(read, readsSharedCorpus) ||
-    !decisionBodyAllowsDerivedAi(read)
+    !read.aiUse.text
   ) {
     return { blocks: null, text: null, editions: null };
   }
@@ -3376,6 +3379,8 @@ const handleReadCaseLawCitationsTool: TypedMcpToolHandler<
         }),
         read.decisionId,
       ),
+      tracking: read.page.tracking,
+      linkedOnlyByEcli: [...read.page.linkedOnlyByEcli],
       doctrineAvailability: read.page.doctrineAvailability,
       ...(doctrine === undefined ? {} : { doctrine }),
       ...(polarity === undefined ? {} : { polarity }),

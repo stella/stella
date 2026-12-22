@@ -71,6 +71,10 @@
       "types": "./src/ingestion-user-agent-hook.ts",
       "import": "./src/ingestion-user-agent-hook.ts"
     },
+    "./item-build-failure": {
+      "types": "./src/item-build-failure.ts",
+      "import": "./src/item-build-failure.ts"
+    },
     "./judges-consts": {
       "types": "./src/judges-consts.ts",
       "import": "./src/judges-consts.ts"
@@ -210,7 +214,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
-    "test": "bun test src",
+    "test": "bun test",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
     "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/case-law-ingestion-core",

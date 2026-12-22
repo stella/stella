@@ -104,7 +104,10 @@ import {
 } from "./analysis-output";
 import { persistGeneratedAnalysis } from "./analysis-persistence";
 import { allowsDerivedAiAnalysis } from "./analysis-update";
-import { refreshSignificance } from "./significance-run";
+import {
+  readAnalysisSignificance,
+  refreshSignificance,
+} from "./significance-run";
 
 /**
  * How long one analysis run may take before it fails as timed out. An
@@ -847,17 +850,18 @@ export const generateAnalysis = async ({
     now: new Date(),
   });
   switch (stored.kind) {
-    case "done":
-      // The document layers are settled; the graph one may not be. Fenced
-      // on the citation graph and written in the background, so a reader
-      // never waits for it and a decision whose neighbourhood has not
-      // moved costs one indexed query.
+    case "done": {
+      const current = await readAnalysisSignificance(
+        stored.analysis,
+        decisionId,
+      );
       if (derivedAi && promptCachingEnabled !== null) {
         detached(
           async () =>
             refreshSignificance({
               admitModelAction,
               analysis: stored.analysis,
+              readGraphFacts: current.readGraphFacts,
               contentHash: decision.contentHash,
               derivedAi,
               decisionId,
@@ -871,9 +875,10 @@ export const generateAnalysis = async ({
       }
       return Result.ok({
         status: "done",
-        analysis: stored.analysis,
+        analysis: current.analysis,
         aiDisclosure: aiDisclosure("caseLaw"),
       });
+    }
     case "generating":
       return Result.ok(generatingResponse(stored.partialTree));
     case "none":

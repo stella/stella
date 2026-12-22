@@ -1,7 +1,11 @@
 import * as v from "valibot";
 
-import { decisionBodySourceSchema } from "@stll/api-contract/case-law-body-source";
+import {
+  decisionAiUseSchema,
+  decisionBodySourceSchema,
+} from "@stll/api-contract/case-law-body-source";
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
+import { DECISION_FACT_METADATA_KEYS } from "@stll/api-contract/case-law-decision-facts";
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
 import { extractionWarningsSchema } from "@stll/api-contract/case-law-extraction-warnings";
 import { DECISION_JUDGE_ROLES } from "@stll/api-contract/case-law-judges";
@@ -259,7 +263,7 @@ const readableDecisionResponseSchema = v.object({
   ),
   decisionDate: nullableBoundedString(DECISION_READER_TEXT_BYTES.decisionDate),
   decisionType: nullableBoundedString(DECISION_READER_TEXT_BYTES.decisionType),
-  citationCount: v.number(),
+  citationCount: v.nullable(v.number()),
   appealReviews: decisionReviewsSchema,
   extractionWarnings: extractionWarningsSchema,
   documentAst: v.unknown(),
@@ -313,8 +317,11 @@ const readableDecisionResponseSchema = v.object({
     id: resourceIdSchema("caseLawSource"),
     name: boundedString(256 * 4),
     adapterKey: boundedString(64 * 4),
+    // `aiUse.publisherFields` under the name released readers ask for. It says
+    // nothing about the text, which another source may have supplied.
     allowsDerivedAi: v.boolean(),
   }),
+  aiUse: decisionAiUseSchema,
   judges: v.pipe(
     v.array(
       v.object({
@@ -401,6 +408,11 @@ const METADATA_OMISSION = failureSink({
 // Valibot records discard these keys on the wire.
 const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const INDEXING_KEY = "publisherBlocked";
+/** Read first, in this order, so the node budget cuts other metadata. */
+const PRIORITY_KEYS: readonly string[] = [
+  INDEXING_KEY,
+  ...DECISION_FACT_METADATA_KEYS,
+];
 
 /**
  * Count a skipped subtree at its root, without walking discarded descendants.
@@ -449,13 +461,16 @@ const projectMetadata = ({
   };
 
   function record(input: Readonly<Record<string, unknown>>, depth: number) {
-    const keys = Object.keys(input);
-    // Keep the indexing control ahead of any publisher subtree.
-    const priority = depth === METADATA_DEPTH ? keys.indexOf(INDEXING_KEY) : -1;
-    if (priority > 0) {
-      keys.splice(priority, 1);
-      keys.unshift(INDEXING_KEY);
-    }
+    const stored = Object.keys(input);
+    // Keep the indexing control, then the facts the reader prints, ahead of
+    // any other publisher subtree.
+    const keys =
+      depth === METADATA_DEPTH
+        ? [
+            ...PRIORITY_KEYS.filter((key) => Object.hasOwn(input, key)),
+            ...stored.filter((key) => !PRIORITY_KEYS.includes(key)),
+          ]
+        : stored;
     const shown = new Map<string, unknown>();
     let visited = 0;
     for (const key of keys) {
@@ -641,7 +656,9 @@ export const projectDecisionReader = (
       ...decision.source,
       name: truncateTextBytes(decision.source.name, 256 * 4),
       adapterKey: truncateTextBytes(decision.source.adapterKey, 64 * 4),
+      allowsDerivedAi: decision.aiUse.publisherFields,
     },
+    aiUse: decision.aiUse,
     judges: decision.judges.slice(0, JUDGES_MAX).map((judge) => ({
       role: judge.role,
       judgeId: judge.judgeId,

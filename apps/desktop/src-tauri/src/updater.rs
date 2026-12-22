@@ -531,6 +531,8 @@ fn build_updater(handle: &AppHandle) -> Result<tauri_plugin_updater::Updater, St
   let exit_handle = handle.clone();
   crate::http_client::updater_builder(handle)
     .on_before_exit(move || {
+      // This exit skips the app's own exit event.
+      crate::dictation_worker::quit();
       crate::desktop_crash::clean_exit(&exit_handle);
       exit_handle.cleanup_before_exit();
     })

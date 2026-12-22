@@ -36,6 +36,7 @@ import {
   publishedHolderSql,
   resolvableHolderSql,
 } from "@/api/lib/case-law/citation-resolution";
+import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { identifierTypeReadSql } from "@/api/lib/case-law/identifier-retypes";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
@@ -87,7 +88,7 @@ export const readReferenceHolders = async (
       LEFT JOIN ${caseLawSources} source ON source.id = d.source_id
      WHERE ${resolvableHolderSql(sql.raw("d"))}
        AND d.id IN (
-             SELECT identifier.decision_id
+             SELECT ${canonicalDecisionIdSql(sql.raw("holder.id"))}
                FROM ${caseLawDecisionIdentifiers} identifier
                JOIN ${caseLawDecisions} holder
                  ON holder.id = identifier.decision_id
@@ -99,7 +100,7 @@ export const readReferenceHolders = async (
                 AND identifier.normalized_value
                       = coalesce(${normalizedValue}::varchar, ${key})
              UNION
-             SELECT bridged.id
+             SELECT ${canonicalDecisionIdSql(sql.raw("bridged.id"))}
                FROM ${caseLawDecisions} bridged
               WHERE (${type} IS NULL OR ${type} = 'case-number')
                 AND bridged.citation_key = ${key}

@@ -389,7 +389,7 @@ describe("version 4 layers", () => {
     ).toBe(false);
   });
 
-  test("stores none for an uncited decision and shows readers nothing for it", () => {
+  test("accepts a legacy none marker without serving it as current", () => {
     const none = {
       kind: "none",
       graphFingerprint: significance.graphFingerprint,
@@ -407,15 +407,14 @@ describe("version 4 layers", () => {
     expect(significanceStatementOf(none)).toBeNull();
     expect(significanceStatementOf(significance)).toEqual(significance);
     expect(significanceStatementOf(null)).toBeNull();
-    // Read from the graph, not written by a prompt: a reworded prompt
-    // leaves it standing, a moved graph does not.
+    expect(analysisLayersOf(withNone).significance).toBeNull();
     const current = (graphFingerprint: string) =>
       isSignificanceCurrent({
         analysis: withNone,
         graphFingerprint,
         promptVersion: significance.promptVersion + 1,
       });
-    expect(current(significance.graphFingerprint)).toBe(true);
+    expect(current(significance.graphFingerprint)).toBe(false);
     expect(current("h".repeat(64))).toBe(false);
   });
 
