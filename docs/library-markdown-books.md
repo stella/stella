@@ -105,6 +105,8 @@ to check it against:
 | EU act; `reg`, `dir` or `dec` | Regulation (EU) 2090/1         | `http://data.europa.eu/eli/reg/2090/1/oj`   | Article 6(1)(f): `#art_6.par_1.pt_f`; recital 47: `#rct_47`; Annex IV: `#anx_IV` | `http://data.europa.eu/eli/reg/2090/1/2090-01-01`      | Kept, not checked |
 | Decision with an ECLI         | ECLI:CZ:NS:2090:1.TDO.1.2090.1 | `ecli:ECLI:CZ:NS:2090:1.TDO.1.2090.1`       |                                                                                  |                                                        | Looked up         |
 
+The address of an EU act has the full year first. In numbers from before 2015, directives put the year first ("93/13/EHS": `http://data.europa.eu/eli/dir/1993/13/oj`) and regulations put it second ("Regulation (EEC) No 1408/71": `http://data.europa.eu/eli/reg/1971/1408/oj`).
+
 The address of an act in another official ELI portal is kept too.
 
 A link without a date means the text on the day of the law of the edition. A new

@@ -13,6 +13,8 @@ import {
 } from "@stll/api-contract/library";
 import { libraryConversionPrompt } from "@stll/api-contract/library-conversion-prompt";
 import {
+  LIBRARY_EU_OLD_NUMBERS,
+  LIBRARY_EU_OLD_NUMBERS_RULE,
   LIBRARY_FRONT_MATTER_FIELDS,
   LIBRARY_FRONT_MATTER_GUIDE,
   LIBRARY_IMPORT_MAX_FILES,
@@ -110,6 +112,14 @@ test("every address the prompt shows is read as it says", () => {
         date: wording.day,
       });
     }
+  }
+});
+
+test("an old EU number leads to an address that is understood", () => {
+  expect(prompt).toContain(LIBRARY_EU_OLD_NUMBERS_RULE);
+  for (const { named, address } of LIBRARY_EU_OLD_NUMBERS) {
+    expect(LIBRARY_EU_OLD_NUMBERS_RULE).toContain(`"${named}": \`${address}\``);
+    expect(parseLawAddress(address, new Set()).type).toBe("eu_act");
   }
 });
 
@@ -335,6 +345,7 @@ test("the public guide states the same facts", async () => {
     `stella ${STELLA_CLI_LIBRARY_MARKDOWN_VERSION} or newer`,
   );
   expect(guide).toContain(`\`\`\`markdown\n${LIBRARY_MARKDOWN_EXAMPLE}\n`);
+  expect(guide).toContain(LIBRARY_EU_OLD_NUMBERS_RULE);
   const rows = guide
     .split("\n")
     .filter((line) => line.startsWith("| ") && !line.startsWith("| -"))

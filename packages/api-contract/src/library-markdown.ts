@@ -218,6 +218,25 @@ export const LIBRARY_LAW_ADDRESSES: readonly LawAddressGuide[] = [
   },
 ];
 
+/**
+ * EU acts whose number does not give the year first or in full; the address
+ * always does. Since 2015 every number is written as the address has it.
+ */
+export const LIBRARY_EU_OLD_NUMBERS = [
+  {
+    order: "directives put the year first",
+    named: "93/13/EHS",
+    address: "http://data.europa.eu/eli/dir/1993/13/oj",
+  },
+  {
+    order: "regulations put it second",
+    named: "Regulation (EEC) No 1408/71",
+    address: "http://data.europa.eu/eli/reg/1971/1408/oj",
+  },
+] as const;
+
+export const LIBRARY_EU_OLD_NUMBERS_RULE = `The address of an EU act has the full year first. In numbers from before 2015, ${LIBRARY_EU_OLD_NUMBERS.map(({ order, named, address }) => `${order} ("${named}": \`${address}\`)`).join(" and ")}.`;
+
 /** What the author does about a link that was not confirmed. */
 export const LIBRARY_LINK_REASON_GUIDE: Record<
   LibraryCitationResolutionReason,
