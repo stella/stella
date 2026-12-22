@@ -5,7 +5,10 @@ import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
 
-import { filterVisibleDocuments } from "@/components/workspaces/matter-document-picker.logic";
+import {
+  documentsAddedAfter,
+  filterVisibleDocuments,
+} from "@/components/workspaces/matter-document-picker.logic";
 
 const SEARCH_TEXT_MAX_CHARACTERS = 24;
 const GENERATED_DOCUMENTS_MAX_COUNT = 40;
@@ -146,4 +149,37 @@ it("document picker filtering keeps the supported documents whose name matches",
       },
     ),
   );
+});
+
+describe("documents added after one of the matter's", () => {
+  const PROPERTY_ID = "matter-document-picker.added-after";
+  it(PROPERTY_ID, () => {
+    assertProperty(
+      PROPERTY_ID,
+      fc.property(
+        fc.array(fc.integer({ min: 0, max: 50 }), {
+          minLength: 1,
+          maxLength: GENERATED_DOCUMENTS_MAX_COUNT,
+        }),
+        fc.nat(),
+        (days, pick) => {
+          const files = days.map((day, index) => ({
+            day,
+            entityId: `document-${index}`,
+            uploadedAt: new Date(Date.UTC(2026, 0, 1 + day)).toISOString(),
+          }));
+          const reference = files[pick % files.length];
+          if (reference === undefined) {
+            return;
+          }
+          expect([...documentsAddedAfter(files, reference.entityId)]).toEqual(
+            files
+              .filter(({ day }) => day > reference.day)
+              .map(({ entityId }) => entityId),
+          );
+          expect(documentsAddedAfter(files, null).size).toBe(0);
+        },
+      ),
+    );
+  });
 });

@@ -25,12 +25,14 @@ import { toSearchQuery } from "@/components/collection-empty.logic";
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import {
+  documentsAddedAfter,
   filterVisibleDocuments,
   pickableDocuments,
 } from "@/components/workspaces/matter-document-picker.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { workspaceFilesOptions } from "@/lib/workspaces/queries/entities";
+import type { WorkspaceFile } from "@/lib/workspaces/queries/entities";
 
 type MatterDocumentPickerProps = {
   workspaceId: string;
@@ -40,6 +42,8 @@ type MatterDocumentPickerProps = {
   label?: string;
   /** A document of the matter that already has another part in the form. */
   excludedEntityId?: string | null;
+  /** Sets the documents added after one of the matter's apart, under `note`. */
+  later?: { thanEntityId: string | null; note: string } | undefined;
   onChange: (entityIds: string[]) => void;
 };
 
@@ -55,8 +59,10 @@ export const MatterDocumentPicker = ({
   disabled = false,
   label,
   excludedEntityId = null,
+  later,
 }: MatterDocumentPickerProps) => {
   const t = useTranslations();
+  const laterNoteId = useId();
   const [search, setSearch] = useState("");
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const [initialPickedEntityIds] = useState(() => [...pickedEntityIds]);
@@ -75,7 +81,8 @@ export const MatterDocumentPicker = ({
       return panic("Unhandled matter document query state");
   }
   // Read: an empty matter has no files, not a missing answer.
-  const files = (filesView.type === "items" ? filesView.items : []).filter(
+  const allFiles = filesView.type === "items" ? filesView.items : [];
+  const files = allFiles.filter(
     ({ entityId }) => entityId !== excludedEntityId,
   );
 
@@ -109,7 +116,15 @@ export const MatterDocumentPicker = ({
   }
 
   const query = toSearchQuery(search);
-  const documents = filterVisibleDocuments(files, query);
+  const laterIds = documentsAddedAfter(allFiles, later?.thanEntityId ?? null);
+  const documents = filterVisibleDocuments(
+    files.filter(({ entityId }) => !laterIds.has(entityId)),
+    query,
+  );
+  const laterDocuments = filterVisibleDocuments(
+    files.filter(({ entityId }) => laterIds.has(entityId)),
+    query,
+  );
   const toggle = (entityId: string) => {
     if (pickedEntityIds.includes(entityId)) {
       onChange(pickedEntityIds.filter((id) => id !== entityId));
@@ -120,6 +135,7 @@ export const MatterDocumentPicker = ({
     }
     onChange([...pickedEntityIds, entityId]);
   };
+  const choices = { disabled, maxPicked, onToggle: toggle, pickedEntityIds };
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -139,26 +155,8 @@ export const MatterDocumentPicker = ({
       <div className="rounded-lg border">
         <ScrollArea className="max-h-36">
           <div className="flex flex-col gap-1 p-2">
-            {documents.map((doc) => {
-              const checked = pickedEntityIds.includes(doc.entityId);
-              return (
-                <Label key={doc.entityId} variant="choice">
-                  <Checkbox
-                    aria-label={doc.name ?? doc.fileName}
-                    checked={checked}
-                    disabled={
-                      disabled ||
-                      (!checked && pickedEntityIds.length >= maxPicked)
-                    }
-                    onCheckedChange={() => toggle(doc.entityId)}
-                  />
-                  <TruncatedText render={<BidiText as="span" />}>
-                    {doc.name ?? doc.fileName}
-                  </TruncatedText>
-                </Label>
-              );
-            })}
-            {documents.length === 0 && (
+            <DocumentChoices {...choices} documents={documents} />
+            {documents.length + laterDocuments.length === 0 && (
               <CollectionEmpty
                 filters={null}
                 elsewhere={null}
@@ -174,9 +172,60 @@ export const MatterDocumentPicker = ({
           </div>
         </ScrollArea>
       </div>
+      {later !== undefined && laterDocuments.length > 0 && (
+        <div aria-labelledby={laterNoteId} role="group">
+          <p
+            className="text-muted-foreground py-1.5 text-xs text-pretty"
+            id={laterNoteId}
+          >
+            {later.note}
+          </p>
+          <div className="rounded-lg border">
+            <ScrollArea className="max-h-36">
+              <div className="flex flex-col gap-1 p-2">
+                <DocumentChoices {...choices} documents={laterDocuments} />
+              </div>
+            </ScrollArea>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
+
+type DocumentChoicesProps = {
+  disabled: boolean;
+  documents: readonly WorkspaceFile[];
+  maxPicked: number;
+  onToggle: (entityId: string) => void;
+  pickedEntityIds: readonly string[];
+};
+
+const DocumentChoices = ({
+  disabled,
+  documents,
+  maxPicked,
+  onToggle,
+  pickedEntityIds,
+}: DocumentChoicesProps) =>
+  documents.map((doc) => {
+    const checked = pickedEntityIds.includes(doc.entityId);
+    return (
+      <Label key={doc.entityId} variant="choice">
+        <Checkbox
+          aria-label={doc.name ?? doc.fileName}
+          checked={checked}
+          disabled={
+            disabled || (!checked && pickedEntityIds.length >= maxPicked)
+          }
+          onCheckedChange={() => onToggle(doc.entityId)}
+        />
+        <TruncatedText render={<BidiText as="span" />}>
+          {doc.name ?? doc.fileName}
+        </TruncatedText>
+      </Label>
+    );
+  });
 
 type DocumentOption = { entityId: string; label: string };
 
