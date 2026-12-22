@@ -28,7 +28,7 @@ import { regExpEscape } from "@stll/text-normalize";
 /** An act's identity across the spellings of its collection. */
 export type ScopeWork = Pick<WorkIdentifier, "number" | "year">;
 
-export type ProvisionActContext =
+type ProvisionActContext =
   /** Nothing beside the reference names an act. */
   | { type: "unnamed" }
   /** The act the caller asked about is named beside the reference. */
