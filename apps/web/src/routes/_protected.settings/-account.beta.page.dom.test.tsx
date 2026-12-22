@@ -67,6 +67,14 @@ const serve = (initial: {
           user: { id: "member", email: "member@example.test", name: "Member" },
         });
       }
+      if (url.pathname.startsWith("/v1/workspaces")) {
+        return Response.json({
+          items: [],
+          workspaces: [],
+          nextCursor: null,
+          features: { timeBilling: enrolled.timeBilling },
+        });
+      }
       if (url.pathname === FEATURE_ENROLMENTS_PATH) {
         reads.push(url.pathname);
         return Response.json({

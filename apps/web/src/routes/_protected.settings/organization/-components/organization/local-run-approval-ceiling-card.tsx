@@ -18,7 +18,6 @@ import {
 import { SettingsRow, SettingsSection } from "@stll/ui/settings";
 
 import { LOCAL_RUN_PERMISSION_KEYS } from "@/components/chat/chat-run-target-menu.logic";
-import { chatKeys } from "@/features/chat/chat-query-contract";
 import { localRunnersOptions } from "@/features/chat/queries";
 import { usePermissions } from "@/hooks/use-permissions";
 import { api } from "@/lib/api";
@@ -82,15 +81,6 @@ export const LocalRunApprovalCeilingCard = () => {
     // An agent must not raise its own limit, so this write has no capability.
     mutationFn: saveCeiling,
     saveOrder: SETTINGS_SAVE_ORDER.organizationSettings,
-    onSuccess: () => {
-      // The Run on menu reads the ceiling with the member's computers.
-      detached(
-        queryClient.invalidateQueries({
-          queryKey: chatKeys.localRunners(user.activeOrganizationId),
-        }),
-        "local-run-approval-ceiling.invalidate-runners",
-      );
-    },
     onError: (error) => {
       // A save another administrator beat is refused; the stored ceiling is
       // read again so the selector shows it before the next choice.

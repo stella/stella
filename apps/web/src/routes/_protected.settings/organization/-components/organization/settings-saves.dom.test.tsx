@@ -41,6 +41,7 @@ const denyListSchema = v.object({
   entries: v.array(v.looseObject({ canonical: v.string() })),
 });
 let denyList: v.InferOutput<typeof denyListSchema>["entries"] = [];
+let denyListReply: "sent" | "lost" = "sent";
 const reorderSchema = v.object({ orderedIds: v.array(v.string()) });
 const DOCUMENT_TYPES = ["Lease", "Pleading", "Will"].map((label, index) => ({
   id: `type-${label}`,
@@ -49,6 +50,8 @@ const DOCUMENT_TYPES = ["Lease", "Pleading", "Will"].map((label, index) => ({
   sortOrder: index,
 }));
 let documentTypes = DOCUMENT_TYPES;
+// Holds each document type write until the test releases it.
+let heldWrite: ReturnType<typeof Promise.withResolvers<undefined>> | undefined;
 // Holds every read after a list's first one until the test releases it.
 let heldRereads:
   ReturnType<typeof Promise.withResolvers<undefined>> | undefined;
@@ -81,6 +84,9 @@ globalThis.fetch = Object.assign(
         const body = await request.text();
         writes.push(body);
         ({ entries: denyList } = v.parse(denyListSchema, JSON.parse(body)));
+        if (denyListReply === "lost") {
+          throw new TypeError("Failed to fetch");
+        }
       }
       return Response.json({ entries: denyList });
     }
@@ -123,6 +129,7 @@ globalThis.fetch = Object.assign(
       }
       const body = await request.text();
       writes.push(body);
+      await heldWrite?.promise;
       if (status !== 200) {
         return Response.json({ code: "refused", message: "No" }, { status });
       }
@@ -184,6 +191,9 @@ afterEach(() => {
   writes.length = 0;
   status = 500;
   denyList = [];
+  denyListReply = "sent";
+  heldWrite?.resolve(undefined);
+  heldWrite = undefined;
   documentTypes = DOCUMENT_TYPES;
   heldRereads?.resolve(undefined);
   heldRereads = undefined;
@@ -392,5 +402,80 @@ test("a refused order stays as stored, and a saved one shows everywhere after it
     "Lease",
     "Pleading",
     "Will",
+  ]);
+});
+
+test("after a lost reply the deny list takes no change until it was read again", async () => {
+  denyList = [
+    { canonical: "Falcon", label: "person", variants: [], enabled: true },
+  ];
+  denyListReply = "lost";
+  heldRereads = Promise.withResolvers();
+  const { client, view } = await mount(<AnonymizationDenyListCard />);
+  await view.findByText("Falcon");
+  const input = () =>
+    view.getByPlaceholderText(
+      messages.settings.organization.anonymization.addPlaceholder,
+    );
+  const remove = () =>
+    view
+      .getAllByRole("button", {
+        name: messages.settings.organization.anonymization.deleteAction,
+      })
+      .map((button) => button.getAttribute("aria-disabled"));
+  fireEvent.change(input(), { target: { value: "Heron" } });
+  fireEvent.click(view.getByRole("button", { name: messages.common.add }));
+  await waitFor(() => {
+    expect(writes).toHaveLength(1);
+    expect(client.isMutating()).toBe(0);
+  });
+  // The term is stored, but this page cannot know that yet.
+  expect(input().hasAttribute("disabled")).toBe(true);
+  expect(remove()).toEqual(["true"]);
+  heldRereads.resolve(undefined);
+  await view.findByText("Heron");
+  expect(input().hasAttribute("disabled")).toBe(false);
+  expect(remove()).not.toContain("true");
+  expect(writes).toHaveLength(1);
+});
+
+test("a second move made while the first is saving starts from the first", async () => {
+  status = 200;
+  heldWrite = Promise.withResolvers();
+  const { client, view } = await mount(<DocumentTypesCard />);
+  const shown = () =>
+    view
+      .getAllByRole("textbox", {
+        name: messages.settings.organization.documentTypes.labelAria,
+      })
+      .map((field) => (field instanceof HTMLInputElement ? field.value : null));
+  const moveDown = async (index: number) => {
+    const actions = view.getAllByRole("button", {
+      name: messages.common.actions,
+    });
+    fireEvent.click(actions.at(index) ?? panic("Missing row actions"));
+    fireEvent.click(
+      await view.findByRole("menuitem", { name: messages.common.moveDown }),
+    );
+  };
+  await view.findAllByRole("button", { name: messages.common.actions });
+  await moveDown(0);
+  // The new order shows before the server answers.
+  await waitFor(() => expect(shown()).toEqual(["Pleading", "Lease", "Will"]));
+  await moveDown(1);
+  await waitFor(() => expect(shown()).toEqual(["Pleading", "Will", "Lease"]));
+  // Saves go out one at a time.
+  expect(writes).toHaveLength(1);
+  heldWrite.resolve(undefined);
+  await waitFor(() => {
+    expect(writes).toHaveLength(2);
+    expect(client.isMutating()).toBe(0);
+    expect(client.isFetching()).toBe(0);
+  });
+  expect(shown()).toEqual(["Pleading", "Will", "Lease"]);
+  expect(documentTypes.map(({ label }) => label)).toEqual([
+    "Pleading",
+    "Will",
+    "Lease",
   ]);
 });

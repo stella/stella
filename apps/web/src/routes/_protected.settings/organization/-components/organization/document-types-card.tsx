@@ -103,7 +103,7 @@ export const DocumentTypesCard = () => {
     isEmpty: (data) => data.items.length === 0,
   });
   const data = settingsView.type === "items" ? settingsView.items : undefined;
-  const items = data ? data.items : [];
+  const storedItems = data ? data.items : [];
 
   const [newLabel, setNewLabel] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<DocumentType | null>(null);
@@ -145,8 +145,7 @@ export const DocumentTypesCard = () => {
     mutationFn: reorderDocumentTypes,
     saveOrder: SETTINGS_SAVE_ORDER.documentTypes,
     errorToast: { title: t("errors.actionFailed") },
-    // The next move starts from this order even before the refreshed list
-    // arrives. A refused order never left the server's, so nothing is undone.
+    // Shown until the refreshed list arrives.
     onSuccess: (_data, orderedIds) => {
       queryClient.setQueryData(options.queryKey, (current) =>
         current === undefined
@@ -158,6 +157,12 @@ export const DocumentTypesCard = () => {
       );
     },
   });
+
+  // The order last submitted shows at once and is what the next move changes.
+  // A refusal leaves the stored order, which shows again.
+  const items = reorderMutation.isPending
+    ? inDocumentTypeOrder(storedItems, reorderMutation.variables)
+    : storedItems;
 
   const deleteDocumentType = resourceMutation({
     mutation: "deleteDocumentType",
@@ -239,7 +244,6 @@ export const DocumentTypesCard = () => {
             <DocumentTypeRow
               canMoveDown={index < items.length - 1}
               canMoveUp={index > 0}
-              isReordering={reorderMutation.isPending}
               key={item.id}
               onMoveDown={() => handleMove(index, 1)}
               onMoveUp={() => handleMove(index, -1)}
@@ -338,7 +342,6 @@ type DocumentTypeRowProps = {
   type: DocumentType;
   canMoveUp: boolean;
   canMoveDown: boolean;
-  isReordering: boolean;
   onMoveUp: () => void;
   onMoveDown: () => void;
   onReorder: (
@@ -352,7 +355,6 @@ export const DocumentTypeRow = ({
   type,
   canMoveUp,
   canMoveDown,
-  isReordering,
   onMoveUp,
   onMoveDown,
   onReorder,
@@ -464,13 +466,13 @@ export const DocumentTypeRow = ({
     {
       label: t("common.moveUp"),
       icon: <ArrowUpIcon className="size-3.5" />,
-      disabled: !canMoveUp || isReordering,
+      disabled: !canMoveUp,
       onClick: onMoveUp,
     },
     {
       label: t("common.moveDown"),
       icon: <ArrowDownIcon className="size-3.5" />,
-      disabled: !canMoveDown || isReordering,
+      disabled: !canMoveDown,
       onClick: onMoveDown,
     },
     {

@@ -82,6 +82,7 @@ const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { roleOptions } = await import("@/lib/auth-queries");
+const { sessionOptions } = await import("@/lib/auth-query-options");
 const { organizationSettingsOptions } =
   await import("@/lib/organization/settings-queries");
 const { OrganizationJurisdictionsCard } = await import("./jurisdictions-card");
@@ -113,6 +114,7 @@ const mountCard = async (role: "owner" | "member" = "owner") => {
       mutations: { retry: false },
     },
   });
+  await client.query(sessionOptions);
   client.setQueryData(roleOptions.queryKey, role);
   const view = testing.render(
     <QueryClientProvider client={client}>

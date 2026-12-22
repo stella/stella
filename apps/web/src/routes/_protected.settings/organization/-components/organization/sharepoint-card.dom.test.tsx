@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import type { Microsoft365Capability } from "@stll/api-contract/microsoft365";
 import {
@@ -26,10 +26,12 @@ const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { sessionOptions } = await import("@/lib/auth-query-options");
+const { stellaToast } = await import("@stll/ui/toast");
 const { SharepointCard } = await import("./sharepoint-card");
 
 afterEach(async () => {
   await act(async () => cleanup());
+  mock.restore();
   globalThis.fetch = originalFetch;
 });
 afterAll(async () => {
@@ -69,6 +71,8 @@ const mount = async ({
   let offered = true;
   let availability = sync;
   let reads = 0;
+  // Reads and writes in the order the server saw them.
+  const requests: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(
@@ -89,6 +93,7 @@ const mount = async ({
       }
       if (pathname.endsWith("/sharepoint/connection")) {
         reads += 1;
+        requests.push("read");
         if (!offered) {
           return Response.json({ message: "Not found" }, { status: 404 });
         }
@@ -126,6 +131,7 @@ const mount = async ({
       ) {
         const body: unknown = await request.json();
         writes.push({ path: pathname, body });
+        requests.push(refuseFileWrite ? "refused write" : "write");
         if (refuseFileWrite) {
           return Response.json({ message: "Refused" }, { status: 400 });
         }
@@ -163,6 +169,7 @@ const mount = async ({
   return {
     writes,
     reads: () => reads,
+    requests,
     enableCalendar: () => {
       capabilities = [...capabilities, "calendar.read"];
     },
@@ -368,6 +375,8 @@ test("SharePoint shows as on when saving files with it is refused", async () => 
     refuseFileWrite: true,
   });
 
+  const toast = spyOn(stellaToast, "add").mockReturnValue("toast");
+
   fireEvent.click(await sharepointSwitch());
 
   await waitFor(() => expect(server.writes).toHaveLength(2));
@@ -377,4 +386,11 @@ test("SharePoint shows as on when saving files with it is refused", async () => 
     ),
   );
   expect((await fileWriteSwitch()).getAttribute("aria-checked")).toBe("false");
+  // What shows was read after the refused write, not only before it.
+  await waitFor(() => expect(server.requests.at(-1)).toBe("read"));
+  expect(server.requests).toContain("refused write");
+  await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+  expect(toast.mock.calls.at(0)?.at(0)).toMatchObject({
+    title: messages.errors.actionFailed,
+  });
 });

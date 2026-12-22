@@ -42,7 +42,7 @@ import { api } from "@/lib/api";
 import { normalizeOptionalArray } from "@/lib/arrays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -296,9 +296,8 @@ const dedupeByCanonical = (
   return [...seen.values()];
 };
 
-export const AnonymizationDenyListCard = () => {
-  const t = useTranslations();
-  const canEdit = usePermissions({ organizationSettings: ["update"] });
+/** The stored deny list and the one save that replaces it. */
+const useDenyList = () => {
   const { activeOrganizationId } = useAuthenticatedUser();
   const queryClient = useQueryClient();
   const blacklistOptions = organizationAnonymizationBlacklistOptions({
@@ -326,6 +325,9 @@ export const AnonymizationDenyListCard = () => {
         }),
       ),
   });
+  // The read a save with an unknown result was made from. Every change submits
+  // the whole list, so none starts until a newer read shows what was stored.
+  const [unconfirmedRead, setUnconfirmedRead] = useState<number | null>(null);
   const updateMutation = useSettingsMutation({
     exceptionScope: {
       type: "handler",
@@ -333,12 +335,34 @@ export const AnonymizationDenyListCard = () => {
     },
     mutationFn: saveBlacklist,
     saveOrder: SETTINGS_SAVE_ORDER.anonymizationDenyList(activeOrganizationId),
-    // Every change submits the whole list, so the next one starts from the
-    // list just saved even before the refreshed one arrives.
+    // The next change starts from the list just saved even before the
+    // refreshed one arrives.
     onSuccess: (saved) => {
       queryClient.setQueryData(blacklistOptions.queryKey, saved);
     },
+    onError: (error) => {
+      if (isUnconfirmedWriteError(error)) {
+        setUnconfirmedRead(
+          queryClient.getQueryState(blacklistOptions.queryKey)?.dataUpdatedAt ??
+            null,
+        );
+      }
+    },
   });
+  return {
+    blacklistView,
+    updateMutation,
+    awaitingRead:
+      unconfirmedRead !== null &&
+      blacklistQuery.dataUpdatedAt === unconfirmedRead,
+  };
+};
+
+export const AnonymizationDenyListCard = () => {
+  const t = useTranslations();
+  const canEdit = usePermissions({ organizationSettings: ["update"] });
+  const { blacklistView, updateMutation, awaitingRead } = useDenyList();
+  const changesHeld = updateMutation.isPending || awaitingRead;
 
   const [pendingCanonical, setPendingCanonical] = useState("");
   const [pendingLabel, setPendingLabel] = useState<LabelOption>(DEFAULT_LABEL);
@@ -349,7 +373,7 @@ export const AnonymizationDenyListCard = () => {
   const renderedEntries = normalizeOptionalArray(entries);
 
   const submitTerm = async () => {
-    if (!canEdit) {
+    if (!canEdit || changesHeld) {
       return;
     }
     const canonical = pendingCanonical.trim();
@@ -391,7 +415,7 @@ export const AnonymizationDenyListCard = () => {
   };
 
   const removeEntry = (canonical: string) => {
-    if (!canEdit || entries === undefined) {
+    if (!canEdit || changesHeld || entries === undefined) {
       return;
     }
 
@@ -480,7 +504,7 @@ export const AnonymizationDenyListCard = () => {
     if (updateMutation.isPending) {
       return t("common.saving");
     }
-    if (entries === undefined) {
+    if (entries === undefined || changesHeld) {
       return t("common.loading");
     }
     return t("common.enterTerm");
@@ -503,7 +527,7 @@ export const AnonymizationDenyListCard = () => {
         <Form action={submitTerm} density="compact">
           <Input
             autoComplete="off"
-            disabled={!canEdit || updateMutation.isPending}
+            disabled={!canEdit || updateMutation.isPending || awaitingRead}
             onChange={(event) => setPendingCanonical(event.target.value)}
             placeholder={t(
               "settings.organization.anonymization.addPlaceholder",
@@ -513,7 +537,7 @@ export const AnonymizationDenyListCard = () => {
           <div className={ANONYMIZATION_FORM_ROW_CLASS}>
             <Combobox<LabelOption>
               autoHighlight
-              disabled={!canEdit || updateMutation.isPending}
+              disabled={!canEdit || updateMutation.isPending || awaitingRead}
               filter={matchesComboboxItem}
               items={[...LABEL_OPTIONS]}
               itemToStringLabel={(option) => t(LABEL_TRANSLATION_KEY[option])}
@@ -552,7 +576,7 @@ export const AnonymizationDenyListCard = () => {
                 !canEdit ||
                 pendingCanonical.trim().length === 0 ||
                 entries === undefined ||
-                updateMutation.isPending
+                changesHeld
               }
               disabledReason={resolveAddDenyListTermDisabledReason()}
               label={t("common.add")}
@@ -560,9 +584,7 @@ export const AnonymizationDenyListCard = () => {
           </div>
           <div className={ANONYMIZATION_FORM_ROW_CLASS}>
             <Button
-              disabled={
-                !canEdit || entries === undefined || updateMutation.isPending
-              }
+              disabled={!canEdit || entries === undefined || changesHeld}
               disabledReason={resolveImportDisabledReason()}
               onClick={() => {
                 openFilePicker({
@@ -596,7 +618,7 @@ export const AnonymizationDenyListCard = () => {
           <DenyListEntries
             canEdit={canEdit}
             entries={renderedEntries}
-            pending={updateMutation.isPending}
+            pending={changesHeld}
             pendingDelete={pendingDelete}
             onCancelDelete={() => setPendingDelete(null)}
             onConfirmDelete={() => {
