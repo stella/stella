@@ -17,6 +17,7 @@ import {
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import {
   BLIND_TEST_MODEL_TASK,
   BLIND_TEST_USAGE_ACTION,
@@ -47,6 +48,9 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "write",
   mcp: { type: "internal", reason: "chat_thread_ui" },
+  realtime: noResourceSetUpdates(
+    "A blind test is private to its author, whose page reads its tests again after each write.",
+  ),
   contentDelivery: {
     type: "none",
     reason:

@@ -2,6 +2,7 @@ import { Result } from "better-result";
 
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import {
   deleteBlindTest,
   readBlindTestState,
@@ -19,6 +20,9 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "write",
   mcp: { type: "internal", reason: "chat_thread_ui" },
+  realtime: noResourceSetUpdates(
+    "A blind test is private to its author, whose page reads its tests again after each write.",
+  ),
   params: skillBlindTestParamsSchema,
   aggregateMutation: {
     type: "independent",
