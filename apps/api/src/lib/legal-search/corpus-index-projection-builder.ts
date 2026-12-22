@@ -36,6 +36,7 @@ import {
   ChunkBudgetError,
   chunkDocument,
   chunkLegislationDocument,
+  LEGISLATION_PASSAGE_TEXT_MAX_BYTES,
 } from "@/api/lib/corpus-index/chunking";
 import type { CorpusDocumentPayload } from "@/api/lib/corpus-index/core";
 import { CASE_LAW_RANKING_SIGNAL_FIELDS } from "@/api/lib/legal-search/case-law-ranking-signals";
@@ -44,8 +45,9 @@ import {
   type DECISION_TERMS_FIELD,
   type DECISION_TERMS_PARTIAL_FIELD,
   PASSAGE_COUNT_FIELD,
-  type PASSAGE_KIND_FIELD,
+  PASSAGE_KIND_FIELD,
   type PASSAGE_KINDS,
+  PASSAGE_TITLE_FIELD,
   PROJECTION_GENERATION_FIELD,
   PROVISION_KEYS_FIELD,
   UNDATED_DECISION_TIMESTAMP,
@@ -781,8 +783,9 @@ type LegislationV4Manifest = Extract<
 
 /**
  * Every field of the mapping, so a field added to it has to be written here.
- * `undefined` is a field the version has no value for, and serializes to
- * nothing.
+ * `undefined` is a field the document has no value for, and serializes to
+ * nothing: the opening document writes no passage text and no passage title,
+ * a body passage no title.
  */
 type LegislationV4ProjectionDocument = {
   document_id: string;
@@ -791,15 +794,16 @@ type LegislationV4ProjectionDocument = {
   [PROJECTION_GENERATION_FIELD]: LegislationV4Manifest["generation"];
   [COPY_EPOCH_FIELD]: number;
   [PASSAGE_COUNT_FIELD]: number;
+  [PASSAGE_KIND_FIELD]: (typeof PASSAGE_KINDS)[keyof typeof PASSAGE_KINDS];
   jurisdiction: string;
   document_type: string | undefined;
   source: string;
   language: string;
   status: LegislationDocumentStatus;
   title: string | undefined;
-  text: string;
+  text: string | undefined;
   text_stem: string | undefined;
-  is_opening: boolean;
+  [PASSAGE_TITLE_FIELD]: string | undefined;
   effective_date: string | undefined;
   [VALID_FROM_FIELD]: string;
   [VALID_UNTIL_FIELD]: string;
@@ -814,31 +818,92 @@ true satisfies [LegislationV4Field] extends [
     : never
   : never;
 
-type LegislationV4WriterOptions = {
+type LegislationWriterOptions = Pick<
+  BuildLegislationOptions,
+  "manifest" | "input" | "revision" | "projectionEpoch"
+>;
+
+/**
+ * What puts a version of a generation of whole-version documents over the
+ * engine's cap on one document: its own text, as no such generation writes
+ * stems. A generation written as passages is never cut.
+ */
+export type LegislationCut = "text";
+
+type LegislationV4Options = LegislationWriterOptions & {
   manifest: LegislationV4Manifest;
-  input: LegislationV2ProjectionInput;
-  revision: ProjectionRevision;
-  projectionEpoch: bigint;
+  payload: CorpusDocumentPayload;
   /** The stemmer of the version's own language; null where it has none. */
   stemLanguage: MorphologyLanguage | null;
 };
 
-const legislationV4Writer = ({
+type LegislationProjection<TDocument> = {
+  documents: TDocument[];
+  cut: LegislationCut | null;
+};
+
+/**
+ * A statute version as legislation_v4 writes it: one opening document with
+ * the title, then the body passages of the case-law chunker, each with its
+ * stored text, its stems and its version's title. Every document carries the
+ * version's identity, copy and window. A document or a revision over its
+ * ceiling is a refusal.
+ */
+const buildLegislationV4Projection = ({
   manifest,
   input,
   revision,
   projectionEpoch,
+  payload,
   stemLanguage,
-}: LegislationV4WriterOptions): WriteLegislationPassage<LegislationV4ProjectionDocument> => {
+}: LegislationV4Options): Result<
+  LegislationProjection<LegislationV4ProjectionDocument>,
+  ChunkBudgetError
+> => {
   const { status } = input;
   if (!isLegislationDocumentStatus(status)) {
     return panic(`Legislation status outside the vocabulary: ${status}`);
   }
+  if (
+    Buffer.byteLength(payload.text, "utf-8") >
+    LIMITS.corpusPayloadMaxDecompressedBytes
+  ) {
+    return Result.err(
+      new ChunkBudgetError({
+        message: "Legislation text exceeds the projection ceiling",
+      }),
+    );
+  }
+  // A block is never split into passages, so one oversized block (a long
+  // table, a source without paragraph breaks) is cut again by bytes.
+  const chunks = Result.try({
+    try: () =>
+      chunkDocument({
+        ast: hasUsableAst(payload.ast) ? payload.ast : null,
+        fallbackText: payload.text,
+      }).flatMap(({ text }) =>
+        Buffer.byteLength(text, "utf-8") <= LEGISLATION_PASSAGE_TEXT_MAX_BYTES
+          ? [text]
+          : chunkLegislationDocument({ ast: null, fallbackText: text }).map(
+              (piece) => piece.text,
+            ),
+      ),
+    catch: (cause: unknown) => cause,
+  });
+  if (chunks.isErr()) {
+    if (chunks.error instanceof ChunkBudgetError) {
+      return Result.err(chunks.error);
+    }
+    return panic("Legislation chunker failed unexpectedly");
+  }
+  const { passageKind } = manifest.projection;
+  const passageCount = chunks.value.length + 1;
   const version = {
     document_id: input.documentId,
     projection_revision: revision,
     [PROJECTION_GENERATION_FIELD]: manifest.generation,
     [COPY_EPOCH_FIELD]: copyEpochValue(projectionEpoch),
+    [PASSAGE_COUNT_FIELD]: passageCount,
     jurisdiction: input.jurisdiction.toUpperCase(),
     document_type: input.documentType ?? undefined,
     source: input.sourceId,
@@ -850,74 +915,68 @@ const legislationV4Writer = ({
     ),
     ...legislationIndexWindow(manifest.projection.window, input),
   };
-  return ({ seq, text, passageCount }) => {
-    const title = seq === 0 ? input.title : undefined;
-    return {
-      ...version,
-      chunk_id: `${input.documentId}:${String(seq)}`,
-      [PASSAGE_COUNT_FIELD]: passageCount,
-      title,
-      text,
-      // With the title's, which a query reaches like the text's words.
-      text_stem:
-        stemLanguage === null
-          ? undefined
-          : stemCorpusText(
-              title === undefined ? text : `${title}\n${text}`,
-              stemLanguage,
-            ),
-      is_opening: seq === 0,
-    };
+  // The same on every passage of the version, so stemmed once. Written into
+  // each passage's text stems, so an inflected name of the act reaches the
+  // passage as the text's inflected words do.
+  const titleStems =
+    stemLanguage === null ? null : stemCorpusText(input.title, stemLanguage);
+  const opening: LegislationV4ProjectionDocument = {
+    ...version,
+    chunk_id: `${input.documentId}:0`,
+    [PASSAGE_KIND_FIELD]: passageKind.values.opening,
+    title: input.title,
+    text: undefined,
+    text_stem: undefined,
+    [PASSAGE_TITLE_FIELD]: undefined,
   };
-};
-
-const legislationWriter = (
-  { manifest, input, revision, projectionEpoch }: LegislationWriterOptions,
-  stemLanguage: MorphologyLanguage | null,
-): WriteLegislationPassage<
-  LegislationV2ProjectionDocument | LegislationV4ProjectionDocument
-> => {
-  switch (manifest.generation) {
-    case "legislation_v2":
-    case "legislation_v3":
-      return legislationV2Writer(input, revision);
-    case "legislation_v4":
-      return legislationV4Writer({
-        manifest,
-        input,
-        revision,
-        projectionEpoch,
-        stemLanguage,
-      });
-    default:
-      manifest satisfies never;
-      return panic(`Unhandled manifest: ${String(manifest)}`);
+  const bodies: LegislationV4ProjectionDocument[] = chunks.value.map(
+    (text, index) => ({
+      ...version,
+      chunk_id: `${input.documentId}:${String(index + 1)}`,
+      [PASSAGE_KIND_FIELD]: passageKind.values.body,
+      title: undefined,
+      text,
+      text_stem:
+        stemLanguage === null || titleStems === null
+          ? undefined
+          : [stemCorpusText(text, stemLanguage), titleStems]
+              .filter((stems) => stems !== "")
+              .join(" "),
+      [PASSAGE_TITLE_FIELD]: input.title,
+    }),
+  );
+  const documents = [opening, ...bodies];
+  let revisionBytes = 0;
+  for (const document of documents) {
+    const lineBytes = Buffer.byteLength(JSON.stringify(document), "utf-8");
+    if (lineBytes > LEGISLATION_SINGLE_DOCUMENT_MAX_BYTES) {
+      return Result.err(
+        new ChunkBudgetError({
+          message: "Legislation passage exceeds the single-document ceiling",
+        }),
+      );
+    }
+    revisionBytes += lineBytes + 1;
+    if (revisionBytes > CORPUS_PROJECTION_APPEND_MAX_REVISION_BYTES) {
+      return Result.err(
+        new ChunkBudgetError({
+          message: "Legislation revision exceeds the append safety ceiling",
+        }),
+      );
+    }
   }
+  return Result.ok({ documents, cut: null });
 };
 
-type LegislationWriterOptions = Pick<
-  BuildLegislationOptions,
-  "manifest" | "input" | "revision" | "projectionEpoch"
->;
+/** The version's stemmer, or why no document of it may be written. */
+const legislationStemLanguage = (
+  options: LegislationWriterOptions,
+): Result<MorphologyLanguage | null, CorpusDocumentLanguageUndeclaredError> =>
+  corpusIndexTextStemField(options.manifest) === null
+    ? Result.ok(null)
+    : corpusDocumentStemLanguage(options.input);
 
-/** The version's documents' writer, or why none may be written. */
-const requireLegislationWriter = (options: LegislationWriterOptions) => {
-  if (corpusIndexTextStemField(options.manifest) === null) {
-    return Result.ok(legislationWriter(options, null));
-  }
-  const stemLanguage = corpusDocumentStemLanguage(options.input);
-  return stemLanguage.isErr()
-    ? Result.err(stemLanguage.error)
-    : Result.ok(legislationWriter(options, stemLanguage.value));
-};
-
-/**
- * What puts a version over the engine's cap on one document: its own text, or
- * only the stems written beside it.
- */
-export type LegislationCut = "text" | "stems";
-
-type LegislationDocument = { text: string; text_stem?: string | undefined };
+type LegislationDocument = { text: string };
 
 type LegislationWhole<TDocument> =
   { type: "whole"; document: TDocument } | { type: "cut"; by: LegislationCut };
@@ -934,40 +993,42 @@ const legislationWholeDocument = <TDocument extends LegislationDocument>(
     return { type: "cut", by: "text" };
   }
   const document = write({ seq: 0, text, passageCount: 1 });
-  if (!overSingleDocument(JSON.stringify(document))) {
-    return { type: "whole", document };
-  }
-  return {
-    type: "cut",
-    by: overSingleDocument(
-      JSON.stringify({ ...document, text_stem: undefined }),
-    )
-      ? "text"
-      : "stems",
-  };
+  return overSingleDocument(JSON.stringify(document))
+    ? { type: "cut", by: "text" }
+    : { type: "whole", document };
 };
 
 /**
- * Why the version is written in more than one document, which cuts at the
- * headings of its stored AST and so asks for it, or null where it is whole.
+ * Whether a version's build reads its stored AST: always for a generation
+ * written as passages, whose passages open at the AST's provisions; for one of
+ * whole-version documents only where the version is cut, which cuts at the
+ * AST's headings.
  */
-export const legislationCutOf = ({
+export const legislationNeedsStoredAst = ({
   text,
   ...options
-}: LegislationWriterOptions & { text: string }): LegislationCut | null => {
-  const writer = requireLegislationWriter(options);
-  // A version no writer exists for is refused by the build, AST or none.
-  if (writer.isErr()) {
-    return null;
+}: LegislationWriterOptions & { text: string }): boolean => {
+  switch (options.manifest.generation) {
+    case "legislation_v2":
+    case "legislation_v3":
+      return (
+        legislationWholeDocument(
+          legislationV2Writer(options.input, options.revision),
+          text,
+        ).type === "cut"
+      );
+    case "legislation_v4":
+      return true;
+    default:
+      options.manifest satisfies never;
+      return panic(`Unhandled manifest: ${String(options.manifest)}`);
   }
-  const whole = legislationWholeDocument(writer.value, text);
-  return whole.type === "cut" ? whole.by : null;
 };
 
 const buildLegislationDocuments = <TDocument extends LegislationDocument>(
   write: WriteLegislationPassage<TDocument>,
   payload: CorpusDocumentPayload,
-): Result<TDocument[], ChunkBudgetError> => {
+): Result<LegislationProjection<TDocument>, ChunkBudgetError> => {
   if (
     Buffer.byteLength(payload.text, "utf-8") >
     LIMITS.corpusPayloadMaxDecompressedBytes
@@ -980,7 +1041,7 @@ const buildLegislationDocuments = <TDocument extends LegislationDocument>(
   }
   const whole = legislationWholeDocument(write, payload.text);
   if (whole.type === "whole") {
-    return Result.ok([whole.document]);
+    return Result.ok({ documents: [whole.document], cut: null });
   }
   const chunks = Result.try({
     try: () =>
@@ -1018,7 +1079,7 @@ const buildLegislationDocuments = <TDocument extends LegislationDocument>(
     }
     passages.push(passage);
   }
-  return Result.ok(passages);
+  return Result.ok({ documents: passages, cut: whole.by });
 };
 
 type BuildLegislationV2Options = ProjectionBuildBase & {
@@ -1032,14 +1093,58 @@ export const buildLegislationV2ProjectionDocuments = ({
 }: BuildLegislationV2Options): Result<
   LegislationV2ProjectionDocument[],
   ChunkBudgetError
-> => buildLegislationDocuments(legislationV2Writer(input, revision), payload);
+> =>
+  buildLegislationDocuments(legislationV2Writer(input, revision), payload).map(
+    ({ documents }) => documents,
+  );
 
 type CorpusProjection = {
   documents: Record<string, unknown>[];
+  /** Why a statute version is over a ceiling on one document; null otherwise. */
+  legislationCut: LegislationCut | null;
 } & Pick<GroupContractProjection, "usProvisionKeys">;
 
 type CorpusProjectionBuildError =
   ChunkBudgetError | CorpusDocumentLanguageUndeclaredError;
+
+/** A statute version's documents and its cut, by its generation's layout. */
+const buildLegislationProjection = (
+  options: Extract<
+    BuildCorpusProjectionDocumentsOptions,
+    { family: "legislation" }
+  >,
+): Result<CorpusProjection, CorpusProjectionBuildError> => {
+  const stemLanguage = legislationStemLanguage(options);
+  if (stemLanguage.isErr()) {
+    return Result.err(stemLanguage.error);
+  }
+  const { manifest } = options;
+  const projection = ({
+    documents,
+    cut,
+  }: LegislationProjection<Record<string, unknown>>): CorpusProjection => ({
+    documents,
+    legislationCut: cut,
+    usProvisionKeys: null,
+  });
+  switch (manifest.generation) {
+    case "legislation_v2":
+    case "legislation_v3":
+      return buildLegislationDocuments(
+        legislationV2Writer(options.input, options.revision),
+        options.payload,
+      ).map(projection);
+    case "legislation_v4":
+      return buildLegislationV4Projection({
+        ...options,
+        manifest,
+        stemLanguage: stemLanguage.value,
+      }).map(projection);
+    default:
+      manifest satisfies never;
+      return panic(`Unhandled manifest: ${String(manifest)}`);
+  }
+};
 
 export const buildCorpusProjection = (
   options: BuildCorpusProjectionDocumentsOptions,
@@ -1051,14 +1156,16 @@ export const buildCorpusProjection = (
         return Result.err(language.error);
       }
       return Result.try({
-        try: () =>
-          buildCaseLawProjection({
+        try: () => ({
+          ...buildCaseLawProjection({
             manifest: options.manifest,
             input: options.input,
             payload: options.payload,
             revision: options.revision,
             projectionEpoch: options.projectionEpoch,
           }),
+          legislationCut: null,
+        }),
         catch: (cause: unknown) => {
           if (cause instanceof ChunkBudgetError) {
             return cause;
@@ -1067,14 +1174,8 @@ export const buildCorpusProjection = (
         },
       });
     }
-    case "legislation": {
-      const writer = requireLegislationWriter(options);
-      return writer.isErr()
-        ? Result.err(writer.error)
-        : buildLegislationDocuments(writer.value, options.payload).map(
-            (documents) => ({ documents, usProvisionKeys: null }),
-          );
-    }
+    case "legislation":
+      return buildLegislationProjection(options);
     default:
       options satisfies never;
       return panic(`Unhandled options: ${String(options)}`);

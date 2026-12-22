@@ -23,9 +23,8 @@ import {
 } from "@/api/lib/legal-search/corpus-index-group-contract";
 import {
   corpusIndexFastFields,
-  type CorpusIndexManifest,
   corpusIndexManifestCoversJurisdiction,
-  corpusIndexPassageKind,
+  corpusIndexOpeningQuery,
   corpusIndexPositionalFields,
   type CorpusIndexPublisherFields,
   corpusIndexPublisherFields,
@@ -249,19 +248,6 @@ export type CorpusIndexReadContract =
   CaseLawIndexReadContract | LegislationIndexReadContract;
 
 /**
- * The clause selecting one document per decision. The passage kind where the
- * generation maps it: a tag, so the engine skips the splits of body passages
- * before opening them. The flag otherwise, and for any read spanning both
- * kinds of generation, because every index maps it.
- */
-const openingPassageQuery = (manifest: CorpusIndexManifest): string => {
-  const passageKind = corpusIndexPassageKind(manifest);
-  return passageKind === null
-    ? `${manifest.projection.openingField}:true`
-    : `${passageKind.field}:${passageKind.values.opening}`;
-};
-
-/**
  * Query capabilities owned by a generation's physical schema. Every field name
  * is derived from the generation's immutable manifest, so readers cannot drift
  * from writers when a generation changes shape.
@@ -287,7 +273,7 @@ export function corpusIndexReadContract(
     case "case_law":
       return {
         family: manifest.family,
-        openingPassageQuery: openingPassageQuery(manifest),
+        openingPassageQuery: corpusIndexOpeningQuery(manifest),
         yearFacetField: manifest.projection.yearFacetField,
         stemFields: corpusIndexStemFields(manifest),
         positionalFields: corpusIndexPositionalFields(manifest),
@@ -296,7 +282,7 @@ export function corpusIndexReadContract(
     case "legislation":
       return {
         family: manifest.family,
-        openingPassageQuery: openingPassageQuery(manifest),
+        openingPassageQuery: corpusIndexOpeningQuery(manifest),
         textStemField: corpusIndexTextStemField(manifest),
         positionalFields: corpusIndexPositionalFields(manifest),
         window: legislationIndexWindowContract(manifest),

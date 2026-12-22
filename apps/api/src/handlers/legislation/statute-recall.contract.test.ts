@@ -684,5 +684,28 @@ describe
       },
       ENGINE_TIMEOUT_MS,
     );
+
+    // timeout: one real-engine search on the public route.
+    test(
+      "a strict query naming the act and asking about its text finds that act first",
+      async () => {
+        // The act's name is in its title and the words asked about are in its
+        // text; two acts amending it carry both too.
+        const [row] = await searchOutcomes([
+          {
+            id: "labour-notice-period",
+            query: "zákoník práce výpovědní doba",
+            expectedActs: ["262/2006"],
+          },
+        ]);
+        console.info(
+          `Labour notice canary on ${generation}: ${JSON.stringify(row)}`,
+        );
+        if (manifest.generation === "legislation_v4") {
+          expect(row).toMatchObject({ rank: 1, match: "strict" });
+        }
+      },
+      ENGINE_TIMEOUT_MS,
+    );
   },
 );

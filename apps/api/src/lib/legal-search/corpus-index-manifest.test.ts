@@ -75,7 +75,7 @@ const EXPECTED_DIGESTS = {
   legislation_v3:
     "a3a9c8005b8475abc0565d4c9ff7aa41b2e9882a86e7202217789ea02c6aa8d0",
   legislation_v4:
-    "45acaec123307d75b5ee5dfbb4bffc7beb3e5884ecb689f46ec4ed6c84c5b16a",
+    "e0114426485f1f32b39a00050ac01987c9109c7e626ce0949c27336d2b64e40c",
 } as const satisfies Record<keyof typeof CORPUS_INDEX_MANIFESTS, string>;
 
 /** The case-law generations that hold every jurisdiction. */
@@ -841,9 +841,14 @@ test("final manifests make every storage and index cost explicit", () => {
     expect(manifest.engine.indexConfig.retention).toBeNull();
     // Exact, over every generation: a hit is a passage and its stored `text`
     // is the excerpt that stands for the match, so a field written to one
-    // passage of a document may never be reachable by a bare term.
+    // passage of a document may never be reachable by a bare term. A statute
+    // version's title is written to every body passage of it, so a query
+    // naming the act and asking about its text matches one passage.
     expect(manifest.engine.indexConfig.search_settings).toEqual({
-      default_search_fields: ["title", "text"],
+      default_search_fields:
+        manifest.generation === "legislation_v4"
+          ? ["title", "text", "passage_title"]
+          : ["title", "text"],
     });
   }
 });
@@ -1101,13 +1106,14 @@ test("legislation v4 holds the countries it records and no other; earlier genera
   }
 });
 
-test("legislation v4 prunes by the last day a text applies and keeps ended texts in splits of their own", () => {
+test("legislation v4 prunes by the last day a text applies and keeps openings and ended texts in splits of their own", () => {
   const v4 = CORPUS_INDEX_MANIFESTS.legislation_v4;
   const { doc_mapping: mapping } = v4.engine.indexConfig;
   expect(mapping.timestamp_field).toBe("valid_until");
-  expect(mapping.partition_key).toBe("window_era");
+  expect(mapping.partition_key).toBe("passage_kind,window_era");
   expect<readonly string[]>(mapping.tag_fields).toEqual([
     "jurisdiction",
+    "passage_kind",
     "window_era",
   ]);
   for (const manifest of Object.values(CORPUS_INDEX_MANIFESTS)) {
@@ -1128,8 +1134,8 @@ test("legislation v4 prunes by the last day a text applies and keeps ended texts
 test("no tokenizer of legislation v4 stems, so one language's rules never reach another's text", () => {
   const { field_mappings: fields, tokenizers } =
     CORPUS_INDEX_MANIFESTS.legislation_v4.engine.indexConfig.doc_mapping;
-  for (const { name, type, tokenizer } of fields) {
-    if (type === "text" && name !== "passage_count") {
+  for (const { name, type, indexed, tokenizer } of fields) {
+    if (type === "text" && indexed) {
       expect([name, tokenizer]).toEqual([
         name,
         expect.stringMatching(/^(?:raw|folded)$/u),
@@ -1786,12 +1792,17 @@ test("every mapped passage kind is the raw text the engine can tag and partition
         }),
       ]);
     }
-    // Reads spanning generations select opening passages by the flag, so every
-    // index keeps it.
-    expect(fields.get(manifest.projection.openingField)).toMatchObject({
-      type: "bool",
-      indexed: true,
-    });
+    // Case-law reads spanning generations select opening passages by the
+    // flag, so every case-law index keeps it. A statute read asks one
+    // generation, by its own opening clause.
+    if (manifest.generation === "legislation_v4") {
+      expect(fields.has("is_opening")).toBe(false);
+    } else {
+      expect(fields.get(manifest.projection.openingField)).toMatchObject({
+        type: "bool",
+        indexed: true,
+      });
+    }
   }
 });
 
