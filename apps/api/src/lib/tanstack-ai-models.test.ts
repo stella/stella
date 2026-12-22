@@ -1262,7 +1262,7 @@ describe("tanStackModelOptionsForTask", () => {
   test("a default effort applies only where the task leaves it to the provider", () => {
     const optionsFor = (
       provider: "anthropic" | "google" | "openai" | "openrouter",
-      reasoningEffortDefault?: "low",
+      reasoningEffortDefault?: "low" | "high",
       modelId: string = MODEL_DEFAULTS_LEDGER["short-text"][provider].candidate
         .modelId,
     ) => {
@@ -1301,7 +1301,7 @@ describe("tanStackModelOptionsForTask", () => {
     });
     // These tasks set their own effort, which stands.
     for (const provider of ["anthropic", "google", "openrouter"] as const) {
-      expect(optionsFor(provider, "low")).toEqual(optionsFor(provider));
+      expect(optionsFor(provider, "high")).toEqual(optionsFor(provider));
     }
   });
 

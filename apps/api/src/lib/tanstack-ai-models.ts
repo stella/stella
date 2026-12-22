@@ -3731,7 +3731,8 @@ const buildResolvedAzureFoundryTextModel = ({
     organizationId,
     reasoningEffort: chosenReasoningEffort({
       ...effort,
-      modelId,
+      // A deployment's name is the customer's own; the model behind it counts.
+      modelId: model.catalogModelId ?? modelId,
       provider: model.family,
       task,
     }),
