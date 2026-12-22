@@ -1,4 +1,5 @@
 import { SKILL_FILE_NAME } from "@stll/skills/format";
+import { Temporal } from "@stll/time";
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import {
@@ -59,6 +60,49 @@ export const readMoveDrafts = async ({
   return saved === null || drafts.length > 0
     ? { type: "drafts", paths: drafts }
     : { type: "saved", body: saved };
+};
+
+type CachedSkill = {
+  body: string;
+  updatedAt: string;
+  resources: readonly { path: string; content: string }[];
+};
+
+type SavedSkillText = {
+  /** The version the save was made on, and the one it made. */
+  base: string;
+  updatedAt: string;
+  body?: string | undefined;
+  moves?: readonly SkillPathMove[] | undefined;
+  resources?: readonly { path: string; content: string }[] | undefined;
+};
+
+/**
+ * The cached skill with a save of ours in it, for editors that open before the
+ * next read. Text and version change together. A cache already behind the save
+ * keeps its version: its other files may be stale, and naming the new version
+ * would let their next save replace newer text.
+ */
+export const withSavedSkillText = <TSkill extends CachedSkill>(
+  skill: TSkill,
+  { base, updatedAt, body, moves, resources }: SavedSkillText,
+) => {
+  if (Temporal.Instant.compare(skill.updatedAt, updatedAt) >= 0) {
+    return skill;
+  }
+  const moved = new Map(
+    moves?.map(({ oldPath, newPath }) => [oldPath, newPath]),
+  );
+  const saved = new Map(resources?.map(({ path, content }) => [path, content]));
+  return {
+    ...skill,
+    body: body ?? skill.body,
+    updatedAt: skill.updatedAt === base ? updatedAt : skill.updatedAt,
+    resources: skill.resources.map((file) => {
+      const path = moved.get(file.path) ?? file.path;
+      return { ...file, path, content: saved.get(path) ?? file.content };
+    }),
+  };
 };
 
 type OpenFile = {

@@ -129,7 +129,11 @@ import type {
   SkillTextWrites,
 } from "./skill-metadata-draft.logic";
 import { SkillMonitorPanel } from "./skill-monitor-panel";
-import { applySkillMove, readMoveDrafts } from "./skill-open-files";
+import {
+  applySkillMove,
+  readMoveDrafts,
+  withSavedSkillText,
+} from "./skill-open-files";
 import { reserveReferencesPath } from "./skill-resource-path.logic";
 import {
   containsSkillFile,
@@ -302,7 +306,13 @@ const useSkillDraft = (
   const write = useSkillWrites(id, detail?.updatedAt);
   const t = useTranslations();
   const [conflict, setConflict] = useState(false);
-  const [unsaved, setUnsaved] = useState<string>();
+  const [unsaved, setUnsavedState] = useState<string>();
+  // A move answers between renders, so it reads the text from here.
+  const latestUnsaved = useRef<string>(undefined);
+  const setUnsaved = (text: string | undefined) => {
+    latestUnsaved.current = text;
+    setUnsavedState(text);
+  };
   const bodyContent = unsaved ?? detail?.body ?? "";
   const reportFailure = (error: unknown) => {
     if (isVersionConflict(error)) {
@@ -312,7 +322,15 @@ const useSkillDraft = (
     toastError(error, t("common.unexpectedError"));
   };
 
-  return { write, conflict, unsaved, setUnsaved, bodyContent, reportFailure };
+  return {
+    write,
+    conflict,
+    unsaved,
+    latestUnsaved,
+    setUnsaved,
+    bodyContent,
+    reportFailure,
+  };
 };
 
 export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
@@ -464,8 +482,25 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   const safeSkillId = toSafeId<"agentSkill">(skillId);
   // The slug identifies the skill in tab ids; the name is only its title.
   const skillName = detail.data?.slug ?? "";
-  const { write, conflict, unsaved, setUnsaved, bodyContent, reportFailure } =
-    useSkillDraft(skillId, detail.data);
+  const {
+    write,
+    conflict,
+    unsaved,
+    latestUnsaved,
+    setUnsaved,
+    bodyContent,
+    reportFailure,
+  } = useSkillDraft(skillId, detail.data);
+  // A read sent before a save would put the old text back.
+  const dropOlderReads = async () =>
+    queryClient.cancelQueries({
+      queryKey: detailOptions.queryKey,
+      exact: true,
+    });
+  const cacheSavedText = (saved: Parameters<typeof withSavedSkillText>[1]) =>
+    queryClient.setQueryData(detailOptions.queryKey, (current) =>
+      current ? withSavedSkillText(current, saved) : current,
+    );
   // Inline Instructions (SKILL.md) autosave: preserves the frontmatter block
   // owned by the metadata fields above and refreshes the detail cache.
   const writeBodyMarkdown = useLatestCallback(
@@ -478,15 +513,20 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
     ) => {
       const stored = toStoredMarkdown(markdown, storedBase);
       const saved = await Result.tryPromise(async () =>
-        write(async (expectedUpdatedAt) =>
-          invokeCapability("skills.update", async (request) =>
-            unwrapApiResponse(
-              await api
-                .skills({ skillId: safeSkillId })
-                .patch({ body: stored, expectedUpdatedAt }, request),
-            ),
-          ),
-        ),
+        write(async (expectedUpdatedAt) => {
+          const { updatedAt } = await invokeCapability(
+            "skills.update",
+            async (request) =>
+              unwrapApiResponse(
+                await api
+                  .skills({ skillId: safeSkillId })
+                  .patch({ body: stored, expectedUpdatedAt }, request),
+              ),
+          );
+          await dropOlderReads();
+          cacheSavedText({ base: expectedUpdatedAt, updatedAt, body: stored });
+          return { updatedAt };
+        }),
       );
       if (saved.isErr()) {
         if (!hasPending()) {
@@ -827,7 +867,6 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
     onCancelFolderRename();
   };
 
-  const currentUnsavedBody = useLatestCallback(() => unsaved);
   const renameResource = useMutation({
     mutationFn: async ({
       moves,
@@ -861,22 +900,25 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
             .skills({ skillId: safeSkillId })
             .resources.rename.post(payload),
         );
+        await dropOlderReads();
         const applied = applySkillMove({
           skillId,
           savedBody: before.body,
-          unsavedBody: currentUnsavedBody(),
+          unsavedBody: latestUnsaved.current,
           base: expectedUpdatedAt,
           updatedAt: data.updatedAt,
           moves,
           rewrites: data.rewrites,
           open: openResourceInInspector,
         });
-        const body = data.rewrites?.body;
-        if (applied.body === "current" && body !== undefined) {
-          // Instructions closed since the move began open on this text.
-          queryClient.setQueryData(detailOptions.queryKey, (current) =>
-            current ? { ...current, body } : current,
-          );
+        if (applied.body === "current") {
+          cacheSavedText({
+            base: expectedUpdatedAt,
+            updatedAt: data.updatedAt,
+            body: data.rewrites?.body,
+            resources: data.rewrites?.resources,
+            moves,
+          });
         }
         // Staying on the old version makes the draft's save a conflict.
         return {

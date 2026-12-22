@@ -59,6 +59,7 @@ const { useInspectorTabsStore } =
 const { SkillResourcePanel } =
   await import("@/components/inspector/skill-resource-panel");
 const { SkillEditor } = await import("./skill-editor");
+const { withSavedSkillText } = await import("./skill-open-files");
 
 const SKILL_ID = "019a0000-0000-7000-8000-000000000101";
 const user = {
@@ -206,6 +207,19 @@ type MountOptions = {
   binding?: Binding;
   aiAvailability?: OrganizationAIAvailability;
 };
+
+/** The skill after a PATCH that names a new SKILL.md, on its next version. */
+const withPatchedBody = (skill: SkillDetail, patch: unknown): SkillDetail =>
+  typeof patch === "object" &&
+  patch !== null &&
+  "body" in patch &&
+  typeof patch.body === "string"
+    ? {
+        ...skill,
+        body: patch.body,
+        updatedAt: new Date(Date.parse(skill.updatedAt) + 1000).toISOString(),
+      }
+    : skill;
 
 const mount = ({
   resourcePanel = false,
@@ -439,6 +453,7 @@ const mount = ({
                 { status: patchStatus },
               );
             }
+            current = withPatchedBody(current, body);
             if (
               typeof body === "object" &&
               body !== null &&
@@ -1318,6 +1333,105 @@ test("the instructions reopen with the links a move rewrote while they were clos
   await openConfigure();
   expect(await screen.findByDisplayValue(relinkedBody)).toBeTruthy();
   read.resolve(undefined);
+});
+
+test("the instructions reopen with text saved while they were closed", async () => {
+  mockEditor();
+  const read = Promise.withResolvers<undefined>();
+  const { client, patches } = mount({ holdDetailRead: read.promise });
+  fireEvent.change(screen.getByDisplayValue("Instructions"), {
+    target: { value: "Instructions. Check dates." },
+  });
+  await openSettings();
+  await waitFor(() => expect(patches).toHaveLength(1));
+  // The answered save asks for a fresh read, which stays on its way.
+  const { queryKey } = skillDetailOptions(
+    user.activeOrganizationId,
+    user.id,
+    SKILL_ID,
+  );
+  await waitFor(() => expect(client.isFetching({ queryKey })).toBe(1));
+  await openConfigure();
+  const input = screen.getByRole("textbox", {
+    name: messages.markdownEditor.rawLabel,
+  });
+  const next = `${input instanceof HTMLTextAreaElement ? input.value : ""} Sign.`;
+  fireEvent.change(input, { target: { value: next } });
+  await waitFor(() =>
+    expect(patches).toMatchObject([
+      {
+        body: {
+          body: "Instructions. Check dates.",
+          expectedUpdatedAt: reviewBase,
+        },
+      },
+      {
+        body: {
+          body: "Instructions. Check dates. Sign.",
+          expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+        },
+      },
+    ]),
+  );
+  read.resolve(undefined);
+});
+
+test("a file opened right after a move starts from the version the move made", async () => {
+  mockEditor();
+  const read = Promise.withResolvers<undefined>();
+  const { client } = mount({
+    withFile: true,
+    body: linkedBody,
+    movedBody: relinkedBody,
+    holdDetailRead: read.promise,
+  });
+  drag(screen.getByRole("button", { name: "references" }))();
+  await screen.findByDisplayValue(relinkedBody);
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  fireEvent.click(fileButton());
+  expect(useInspectorTabsStore.getState().tabs).toContainEqual(
+    expect.objectContaining({
+      type: "skill-resource",
+      resourcePath: "references/příloha.md",
+      updatedAt: "2026-01-01T00:00:01.000Z",
+    }),
+  );
+  read.resolve(undefined);
+});
+
+test("a save names a version only for the text it was made on", () => {
+  const skill = {
+    body: "Old",
+    updatedAt: "2026-01-01T00:00:01.000Z",
+    resources: [
+      { path: "a.md", content: "[b](b.md)" },
+      { path: "b.md", content: "B" },
+    ],
+  };
+  const saved = {
+    base: skill.updatedAt,
+    updatedAt: "2026-01-01T00:00:02.000Z",
+    body: "New",
+    moves: [{ oldPath: "b.md", newPath: "c.md" }],
+    resources: [{ path: "a.md", content: "[b](c.md)" }],
+  };
+  const next = {
+    body: "New",
+    updatedAt: saved.updatedAt,
+    resources: [
+      { path: "a.md", content: "[b](c.md)" },
+      { path: "c.md", content: "B" },
+    ],
+  };
+  expect(withSavedSkillText(skill, saved)).toEqual(next);
+  // Another file changed before this save and is not in the cache yet.
+  const behind = { ...skill, updatedAt: "2026-01-01T00:00:00.000Z" };
+  expect(withSavedSkillText(behind, saved)).toEqual({
+    ...next,
+    updatedAt: behind.updatedAt,
+  });
+  const newer = { ...skill, updatedAt: "2026-01-01T00:00:03.000Z" };
+  expect(withSavedSkillText(newer, saved)).toBe(newer);
 });
 
 test("Collapse all leaves no hidden file in the selection", async () => {
