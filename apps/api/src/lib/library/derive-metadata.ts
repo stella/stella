@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { inflateRawSync } from "node:zlib";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -10,12 +10,16 @@ import { slugify } from "@stll/text-normalize";
 
 import type { LibraryDerivedMetadataSnapshot } from "@/api/db/schema";
 import { normalizeLibraryEli } from "@/api/lib/library/act-address";
+import { parseLawAddress } from "@/api/lib/library/law-address";
+import { openMarkdownBook } from "@/api/lib/library/markdown-book";
 import type { LibrarySourceFormat } from "@/api/lib/library/source-upload";
+import { getAppOrigins } from "@/api/lib/mcp-connectors/app-urls";
 
 type MetadataSource =
   | "docx_properties"
   | "epub_opf"
   | "pdf_info"
+  | "front_matter"
   | "title_page"
   | "citation_scan"
   | "filename";
@@ -42,6 +46,8 @@ export type DerivedLibraryFileMetadata = {
   language: DerivedField<string> | null;
   jurisdiction: DerivedField<string> | null;
   primaryActEli: DerivedField<string> | null;
+  /** The day of the law the file says it describes. */
+  lawAsOf: string | null;
   partLabel: DerivedField<string> | null;
   volumeLabel: DerivedField<string> | null;
   sequenceNumber: number | null;
@@ -112,6 +118,8 @@ type LibraryImportGroupProposal = {
   language: string | null;
   jurisdiction: string | null;
   primaryActEli: string | null;
+  /** The day of the law the book says it describes. */
+  editorialCutoffDate: string | null;
   suggestedTarget: LibraryImportSuggestedTarget;
   parts: LibraryImportPlannedPart[];
   warnings: LibraryImportPartWarning[];
@@ -181,7 +189,7 @@ const normalizeWhitespace = (value: string): string =>
   value.replaceAll(/\s+/gu, " ").trim();
 
 const stripExtension = (filename: string): string =>
-  filename.replace(/\.(?:docx|pdf|epub)$/iu, "");
+  filename.replace(/\.(?:docx|pdf|epub|md|markdown)$/iu, "");
 
 const XML_ENTITIES: ReadonlyMap<string, string> = new Map([
   ["amp", "&"],
@@ -575,6 +583,9 @@ type FormatSpecificMetadata = {
   isbn: DerivedField<string> | null;
   language: DerivedField<string> | null;
   publicationYear: DerivedField<number> | null;
+  editionLabel: DerivedField<string> | null;
+  act: { eli: string; jurisdiction: string } | null;
+  lawAsOf: string | null;
 };
 
 const emptyFormatMetadata = (): FormatSpecificMetadata => ({
@@ -584,6 +595,9 @@ const emptyFormatMetadata = (): FormatSpecificMetadata => ({
   isbn: null,
   language: null,
   publicationYear: null,
+  editionLabel: null,
+  act: null,
+  lawAsOf: null,
 });
 
 const extractDocxCoreMetadata = (bytes: Uint8Array): FormatSpecificMetadata => {
@@ -736,6 +750,72 @@ const extractPdfInfoMetadata = (pdfInfo?: {
   return result;
 };
 
+/** The act an address in front matter names, as the library stores it. */
+const actAtAddress = (address: string): FormatSpecificMetadata["act"] => {
+  const act = parseLawAddress(address, getAppOrigins());
+  switch (act.type) {
+    case "national_act":
+      return {
+        eli: normalizeLibraryEli(act.corpusEli),
+        jurisdiction: act.jurisdiction,
+      };
+    case "eu_act":
+      return { eli: normalizeLibraryEli(act.eli), jurisdiction: "EU" };
+    // Which act a page of the reader shows is not in its address.
+    case "reader_act":
+    case "other_act":
+    case "decision":
+    case "reader_decision":
+    case "not_understood":
+    case "web":
+      return null;
+    default:
+      act satisfies never;
+      return panic("Unhandled law address");
+  }
+};
+
+const MARKDOWN_TITLE = /^#[ \t]+(?<title>\S.*?)[ \t]*#*$/mu;
+
+/** What the author states in front matter, else the first heading as title. */
+const extractMarkdownMetadata = (bytes: Uint8Array): FormatSpecificMetadata => {
+  const opened = openMarkdownBook(bytes);
+  if (Result.isError(opened)) {
+    return emptyFormatMetadata();
+  }
+  const { frontMatter, body } = opened.value;
+  const stated = <T>(value: T | null): DerivedField<T> | null =>
+    value === null
+      ? null
+      : { value, source: "front_matter", confidence: "high" };
+  const heading = MARKDOWN_TITLE.exec(body.slice(0, OPENING_TEXT_MAX_CHARS))
+    ?.groups?.["title"];
+  return {
+    title:
+      stated(frontMatter.title) ??
+      (heading === undefined
+        ? null
+        : { value: heading, source: "title_page", confidence: "medium" }),
+    authors: stated(
+      frontMatter.authors.length > 0 ? frontMatter.authors : null,
+    ),
+    publisher: stated(frontMatter.publisher),
+    isbn: stated(
+      frontMatter.isbn === null
+        ? null
+        : extractFirstValidIsbn(frontMatter.isbn),
+    ),
+    language: stated(frontMatter.language?.slice(0, 12) ?? null),
+    publicationYear: stated(frontMatter.publicationYear),
+    editionLabel: stated(frontMatter.editionLabel),
+    act:
+      frontMatter.commentsOn === null
+        ? null
+        : actAtAddress(frontMatter.commentsOn),
+    lawAsOf: frontMatter.lawAsOf,
+  };
+};
+
 /** How much of a file's opening text its metadata is read from. */
 export const OPENING_TEXT_MAX_CHARS = 6000;
 
@@ -753,6 +833,26 @@ export type DeriveLibraryFileMetadataOptions = {
   };
 };
 
+const readFormatMetadata = (
+  format: LibrarySourceFormat,
+  bytes: Uint8Array,
+  pdfInfo: DeriveLibraryFileMetadataOptions["pdfInfo"],
+): FormatSpecificMetadata => {
+  switch (format) {
+    case "docx":
+      return extractDocxCoreMetadata(bytes);
+    case "epub":
+      return extractEpubOpfMetadata(bytes);
+    case "markdown":
+      return extractMarkdownMetadata(bytes);
+    case "pdf":
+      return extractPdfInfoMetadata(pdfInfo);
+    default:
+      format satisfies never;
+      return panic("Unhandled library source format");
+  }
+};
+
 export const deriveLibraryFileMetadata = ({
   filename,
   format,
@@ -766,14 +866,7 @@ export const deriveLibraryFileMetadata = ({
   const openingText = printedOpening.slice(0, OPENING_TEXT_MAX_CHARS);
   const sampleText = `${fnSignals.readable}\n${openingText}`;
 
-  let formatMeta: FormatSpecificMetadata;
-  if (format === "docx") {
-    formatMeta = extractDocxCoreMetadata(bytes);
-  } else if (format === "epub") {
-    formatMeta = extractEpubOpfMetadata(bytes);
-  } else {
-    formatMeta = extractPdfInfoMetadata(pdfInfo);
-  }
+  const formatMeta = readFormatMetadata(format, bytes, pdfInfo);
 
   const textIsbn = extractFirstValidIsbn(sampleText);
   const isbn =
@@ -799,13 +892,14 @@ export const deriveLibraryFileMetadata = ({
 
   const detected = detectEdition(openingText, fnSignals.readable);
   const editionLabel: DerivedField<string> | null =
-    detected === null
+    formatMeta.editionLabel ??
+    (detected === null
       ? null
       : {
           value: detected.edition.label,
           source: detected.source,
           confidence: detected.source === "filename" ? "low" : "medium",
-        };
+        });
 
   const stated = extractStatedYear(openingText, detected?.edition ?? null);
   let publicationYear = formatMeta.publicationYear;
@@ -838,15 +932,16 @@ export const deriveLibraryFileMetadata = ({
       ? `${formatMeta.title.value}\n${sampleText}`
       : sampleText,
   );
-  const primaryActEli: DerivedField<string> | null = actMatch
-    ? { value: actMatch.eli, source: "citation_scan", confidence: "medium" }
+  const act = formatMeta.act ?? actMatch;
+  const actOrigin =
+    formatMeta.act === null
+      ? ({ source: "citation_scan", confidence: "medium" } as const)
+      : ({ source: "front_matter", confidence: "high" } as const);
+  const primaryActEli: DerivedField<string> | null = act
+    ? { value: act.eli, ...actOrigin }
     : null;
-  const jurisdiction: DerivedField<string> | null = actMatch
-    ? {
-        value: actMatch.jurisdiction,
-        source: "citation_scan",
-        confidence: "medium",
-      }
+  const jurisdiction: DerivedField<string> | null = act
+    ? { value: act.jurisdiction, ...actOrigin }
     : null;
 
   return {
@@ -863,6 +958,7 @@ export const deriveLibraryFileMetadata = ({
     language: formatMeta.language,
     jurisdiction,
     primaryActEli,
+    lawAsOf: formatMeta.lawAsOf,
     partLabel: {
       value: fnSignals.partLabel,
       source: "filename",
@@ -1094,6 +1190,7 @@ const extractGroupBibliography = (sorted: readonly IndexedDerivedFile[]) => {
     language,
     jurisdiction,
     primaryActEli,
+    editorialCutoffDate: firstPresent(sorted, (m) => m.lawAsOf),
   };
 };
 

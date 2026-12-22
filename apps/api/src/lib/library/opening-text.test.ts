@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import {
   DOCX_MIME_TYPE,
   EPUB_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -26,6 +27,7 @@ const TITLE_PAGE = [
 const MIME_TYPES = {
   docx: DOCX_MIME_TYPE,
   epub: EPUB_MIME_TYPE,
+  markdown: MARKDOWN_MIME_TYPE,
   pdf: PDF_MIME_TYPE,
 } as const satisfies Record<LibrarySourceFormat, string>;
 

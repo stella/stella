@@ -1,7 +1,11 @@
 import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 
-import { EPUB_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  EPUB_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
+  PDF_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 import { Temporal } from "@stll/time";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
@@ -61,6 +65,11 @@ import {
   LIBRARY_EPUB_PROCESSOR_VERSION,
 } from "./ingest-epub";
 import {
+  ingestMarkdownBook,
+  type IngestMarkdownError,
+  LIBRARY_MARKDOWN_PROCESSOR_VERSION,
+} from "./ingest-markdown";
+import {
   ingestPdfBook,
   type IngestPdfError,
   LIBRARY_PDF_PROCESSOR_VERSION,
@@ -85,7 +94,7 @@ const LIBRARY_PARSE_FAILED_STATUS_SINK = failureSink({
 });
 
 export type IngestBookError =
-  IngestDocxError | IngestPdfError | IngestEpubError;
+  IngestDocxError | IngestPdfError | IngestEpubError | IngestMarkdownError;
 
 export const libraryProcessingMode = async (
   tx: Transaction,
@@ -123,6 +132,13 @@ export const ingestLibrarySourceFile = async (
       result: await ingestEpubBook(file),
       processorVersion: LIBRARY_EPUB_PROCESSOR_VERSION,
       errorCode: "epub_parse_failed",
+    };
+  }
+  if (file.mimeType === MARKDOWN_MIME_TYPE) {
+    return {
+      result: await ingestMarkdownBook(file),
+      processorVersion: LIBRARY_MARKDOWN_PROCESSOR_VERSION,
+      errorCode: "markdown_parse_failed",
     };
   }
   return {

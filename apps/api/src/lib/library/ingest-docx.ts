@@ -37,6 +37,7 @@ import type {
 import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 
+import type { StatedLink } from "./markdown-book";
 import { claimSectionSlug } from "./section-slug";
 
 export const DEFAULT_MAX_BLOCKS_PER_SHARD = 1000;
@@ -67,6 +68,8 @@ export type IngestedLibrarySection = {
   pageStart?: number | null;
   pageEnd?: number | null;
   pageProvenance?: LibraryPageProvenanceEntry[];
+  /** The links to the law the author stated in the section and its notes. */
+  statedLinks?: StatedLink[];
 };
 
 export type IngestedLibraryBook = {

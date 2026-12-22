@@ -22,6 +22,7 @@ import {
   OPENING_TEXT_MAX_CHARS,
 } from "./derive-metadata";
 import { type EpubChapterInput, ingestEpubChapters } from "./ingest-epub";
+import { openMarkdownBook } from "./markdown-book";
 import type {
   LibrarySourceFormat,
   ScannedLibrarySource,
@@ -137,6 +138,10 @@ const readOpeningText = async (
       return await openingDocxText(bytes);
     case "epub":
       return await openingEpubText(bytes);
+    case "markdown":
+      return openMarkdownBook(bytes).map(({ body }) =>
+        body.slice(0, OPENING_TEXT_MAX_CHARS),
+      );
     case "pdf":
       return (
         await readPdfOpeningPages(OPENING_PDF_PAGES)(

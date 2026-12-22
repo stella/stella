@@ -52,7 +52,7 @@ export type LibraryTocNode = {
 };
 
 export type LibraryCompletenessManifest = {
-  sourceFormat: "docx" | "pdf" | "epub";
+  sourceFormat: "docx" | "pdf" | "epub" | "markdown";
   expectedUnits: number;
   extractedUnits: number;
   sectionCount: number;

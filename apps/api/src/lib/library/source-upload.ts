@@ -7,6 +7,8 @@ import {
 import {
   DOCX_MIME_TYPE,
   EPUB_MIME_TYPE,
+  MARKDOWN_EXTENSIONS,
+  MARKDOWN_MIME_TYPE,
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
 import { classifyFailure } from "@stll/errors";
@@ -30,6 +32,7 @@ import { writeScannedObject } from "@/api/lib/file-scan/stored-object";
 import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
+import { openMarkdownBook } from "@/api/lib/library/markdown-book";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -42,12 +45,13 @@ import {
 } from "@/api/lib/s3-presign";
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 
-export type LibrarySourceFormat = "docx" | "pdf" | "epub";
+export type LibrarySourceFormat = "docx" | "pdf" | "epub" | "markdown";
 
 export const LIBRARY_SOURCE_UPLOAD_MIME_TYPES = [
   DOCX_MIME_TYPE,
   PDF_MIME_TYPE,
   EPUB_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
 ] as const;
 
 export type LibrarySourceUploadMimeType =
@@ -73,6 +77,8 @@ export const librarySourceFormatForMimeType = (
       return "pdf";
     case EPUB_MIME_TYPE:
       return "epub";
+    case MARKDOWN_MIME_TYPE:
+      return "markdown";
     default:
       mimeType satisfies never;
       return panic("Unsupported library source MIME type");
@@ -87,6 +93,7 @@ const MIME_BY_FORMAT = {
   docx: DOCX_MIME_TYPE,
   pdf: PDF_MIME_TYPE,
   epub: EPUB_MIME_TYPE,
+  markdown: MARKDOWN_MIME_TYPE,
 } as const satisfies Record<LibrarySourceFormat, string>;
 
 const LIBRARY_CLEANUP_FAILURE = failureSink({
@@ -110,7 +117,7 @@ const buildLibraryEditionObjectKey = ({
   });
 
 /**
- * Validate source format admission (DOCX, text-native PDF, and EPUB).
+ * Validate source format admission (DOCX, text-native PDF, EPUB and Markdown).
  */
 export const validateLibrarySourceFormat = (
   file: File,
@@ -125,13 +132,19 @@ export const validateLibrarySourceFormat = (
   if (file.type === EPUB_MIME_TYPE || lowerName.endsWith(EPUB_EXTENSION)) {
     return Result.ok("epub");
   }
+  if (
+    file.type === MARKDOWN_MIME_TYPE ||
+    MARKDOWN_EXTENSIONS.some((extension) => lowerName.endsWith(extension))
+  ) {
+    return Result.ok("markdown");
+  }
 
   return Result.err(
     new HandlerError({
       status: 400,
       code: LIBRARY_UNSUPPORTED_FORMAT_CODE,
       message:
-        "Unsupported library file format. Upload a DOCX, text-native PDF, or EPUB file.",
+        "Unsupported library file format. Upload a DOCX, text-native PDF, EPUB, or Markdown file.",
     }),
   );
 };
@@ -172,6 +185,21 @@ const scanLibrarySourceBytes = async ({
         message: "Uploaded library source file must not be empty.",
       }),
     );
+  }
+
+  // Nothing in the bytes marks Markdown, so its name alone says what it is.
+  if (format === "markdown") {
+    const opened = openMarkdownBook(new Uint8Array(scanned.value.bytes));
+    if (Result.isError(opened)) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: LIBRARY_UNSUPPORTED_FORMAT_CODE,
+          message: opened.error.message,
+          cause: opened.error,
+        }),
+      );
+    }
   }
 
   const sha256Hex = createSha256()

@@ -1,0 +1,850 @@
+import { panic, Result, TaggedError } from "better-result";
+import type {
+  Definition,
+  FootnoteDefinition,
+  PhrasingContent,
+  RootContent,
+  TableCell as MarkdownTableCell,
+} from "mdast";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { gfm } from "micromark-extension-gfm";
+import * as v from "valibot";
+
+import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
+import { visibleHtmlText } from "@stll/case-law-parsers/visible-html-text";
+import { pushEach } from "@stll/collections";
+import {
+  type Block,
+  blockSchema,
+  type Inline,
+  plainTextOf,
+  type TableCell,
+  tableCellPieceId,
+} from "@stll/legal-ast/document-ast";
+import { normalizeInlineLine } from "@stll/legal-ast/inline-line";
+
+import {
+  type BookFrontMatter,
+  type BookReference,
+  frontMatterOf,
+  splitFrontMatter,
+} from "./book-front-matter";
+import { loadEpubHtml } from "./epub-navigation";
+import { parseLawAddress } from "./law-address";
+
+/**
+ * A book in Markdown: its text as blocks, its notes, and every link to the law
+ * its author stated, with the place in the text the link covers. Runs in the
+ * extraction worker, whose timeout and memory bound hostile input.
+ */
+
+export class MarkdownBookError extends TaggedError("MarkdownBookError")<{
+  message: string;
+  cause?: unknown;
+}> {}
+
+/** What the author wrote as the target of a link to the law. */
+const statedTargetSchema = v.variant("type", [
+  v.strictObject({ type: v.literal("address"), address: v.string() }),
+  v.strictObject({
+    type: v.literal("reference"),
+    key: v.string(),
+    /** The listed source's address, or null for a key that is not listed. */
+    address: v.nullable(v.string()),
+    locator: v.nullable(v.string()),
+  }),
+]);
+
+const statedLinkSchema = v.strictObject({
+  /** The block the link stands in; a table's cells are its pieces. */
+  blockId: v.string(),
+  blockAnchorId: v.string(),
+  startOffset: v.number(),
+  endOffset: v.number(),
+  /** The line of the source file. */
+  line: v.number(),
+  text: v.string(),
+  target: statedTargetSchema,
+});
+export type StatedLink = v.InferOutput<typeof statedLinkSchema>;
+
+export const markdownBookSchema = v.strictObject({
+  blocks: v.array(blockSchema),
+  notes: v.array(
+    v.strictObject({
+      noteId: v.string(),
+      label: v.string(),
+      blocks: v.array(blockSchema),
+      /** The notes this note's own text refers to. */
+      noteIds: v.array(v.string()),
+    }),
+  ),
+  /** For each block that refers to notes, which ones. */
+  noteIdsByBlock: v.array(v.tuple([v.string(), v.array(v.string())])),
+  links: v.array(statedLinkSchema),
+  /** Notes that nothing in the text refers to. */
+  unusedNotes: v.number(),
+});
+export type MarkdownBook = v.InferOutput<typeof markdownBookSchema>;
+
+/** Nesting past which a file is not a book but an attack on its reader. */
+const MAX_DEPTH = 48;
+/**
+ * The parser's time grows faster than the text it is given at once, so a book
+ * is read in pieces of about this size.
+ */
+const PIECE_LENGTH = 16 * 1024;
+
+type Piece = {
+  text: string;
+  /** Lines of the file before the piece. */
+  linesBefore: number;
+};
+
+const FENCE = /^ {0,3}(?<mark>`{3,}|~{3,})(?<info>.*)$/u;
+/** HTML that may run over blank lines, with what ends it. */
+const RUNNING_HTML = [
+  [/^ {0,3}<!--/u, /-->/u],
+  [/^ {0,3}<\?/u, /\?>/u],
+  [/^ {0,3}<!\[CDATA\[/u, /\]\]>/u],
+  [
+    /^ {0,3}<(?:script|pre|style|textarea)(?:[\s>]|$)/iu,
+    /<\/(?:script|pre|style|textarea)>/iu,
+  ],
+] as const;
+
+/** Follows the constructs in which a blank line does not end a block. */
+const createRunningConstruct = () => {
+  let fence: string | null = null;
+  let htmlEnd: RegExp | null = null;
+  return {
+    /** Reads one line; true while the line is inside such a construct. */
+    read: (line: string): boolean => {
+      if (htmlEnd !== null) {
+        if (htmlEnd.test(line)) {
+          htmlEnd = null;
+        }
+        return true;
+      }
+      const { mark, info } = FENCE.exec(line)?.groups ?? {};
+      if (fence !== null) {
+        if (mark?.startsWith(fence) === true && info?.trim() === "") {
+          fence = null;
+        }
+        return true;
+      }
+      if (
+        mark !== undefined &&
+        !(mark.startsWith("`") && info?.includes("`"))
+      ) {
+        fence = mark;
+        return true;
+      }
+      const html = RUNNING_HTML.find(([start]) => start.test(line));
+      if (html !== undefined && !html[1].test(line)) {
+        htmlEnd = html[1];
+        return true;
+      }
+      return false;
+    },
+  };
+};
+
+/**
+ * Cuts text only where a new block begins: at a line that starts at the margin
+ * after a blank one, outside code and running HTML.
+ */
+const piecesOf = (body: string, linesBefore: number): Piece[] => {
+  const pieces: Piece[] = [];
+  const running = createRunningConstruct();
+  let start = 0;
+  let startLine = linesBefore;
+  let offset = 0;
+  let line = linesBefore;
+  let afterBlank = false;
+  for (const text of body.split("\n")) {
+    const isInside = running.read(text);
+    const isBlank = text.trim() === "";
+    if (
+      afterBlank &&
+      offset - start >= PIECE_LENGTH &&
+      !isBlank &&
+      !/^\s/u.test(text)
+    ) {
+      pieces.push({ text: body.slice(start, offset), linesBefore: startLine });
+      start = offset;
+      startLine = line;
+    }
+    afterBlank = isBlank && !isInside;
+    offset += text.length + 1;
+    line += 1;
+  }
+  pieces.push({ text: body.slice(start), linesBefore: startLine });
+  return pieces;
+};
+
+const DEFINITION_LABEL = /^ {0,3}\[(?<label>\^?[^[\]\\]+)\]:/u;
+const BRACKETED = /\[(?<label>\^?[^[\]\\]+)\]/gu;
+
+/** How Markdown compares the labels of references and definitions. */
+const labelKey = (label: string): string =>
+  label.replace(/\s+/gu, " ").trim().toLowerCase().toUpperCase();
+
+/**
+ * A reference is one only beside its definition, which may stand in another
+ * piece. Each piece is given stand-ins for those it needs; what they lead to
+ * is read from the definitions themselves.
+ */
+const withDefinitions = (pieces: readonly Piece[]): string[] => {
+  const labels = new Map<string, string>();
+  for (const { text } of pieces) {
+    for (const line of text.split("\n")) {
+      const label = DEFINITION_LABEL.exec(line)?.groups?.["label"];
+      if (label !== undefined) {
+        labels.set(labelKey(label), label);
+      }
+    }
+  }
+  return pieces.map(({ text }) => {
+    const needed = new Set<string>();
+    for (const { groups } of text.matchAll(BRACKETED)) {
+      const label = labels.get(labelKey(groups?.["label"] ?? ""));
+      if (label !== undefined) {
+        needed.add(label);
+      }
+    }
+    return needed.size === 0
+      ? text
+      : `${text}\n\n${[...needed].map((label) => `[${label}]: x`).join("\n\n")}\n`;
+  });
+};
+
+type Node = { node: RootContent; linesBefore: number };
+
+type Definitions = {
+  /** Addresses by label; the first definition of a label counts. */
+  links: ReadonlyMap<string, Definition>;
+  notes: ReadonlyMap<string, FootnoteDefinition & { linesBefore: number }>;
+};
+
+const parseBody = (
+  pieces: readonly Piece[],
+): { nodes: Node[]; definitions: Definitions } => {
+  const nodes: Node[] = [];
+  const links = new Map<string, Definition>();
+  const notes = new Map<string, FootnoteDefinition & { linesBefore: number }>();
+  const texts = withDefinitions(pieces);
+  for (const [index, { text, linesBefore }] of pieces.entries()) {
+    const { children } = fromMarkdown(
+      texts[index] ?? panic("A piece of the book has no text"),
+      { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] },
+    );
+    for (const node of children) {
+      const start = node.position?.start.offset;
+      if (start === undefined || start >= text.length) {
+        continue;
+      }
+      if (node.type === "footnoteDefinition") {
+        const key = labelKey(node.identifier);
+        if (!notes.has(key)) {
+          notes.set(key, { ...node, linesBefore });
+        }
+      } else if (node.type === "definition") {
+        const key = labelKey(node.identifier);
+        if (!links.has(key)) {
+          links.set(key, node);
+        }
+      } else {
+        nodes.push({ node, linesBefore });
+      }
+    }
+  }
+  return { nodes, definitions: { links, notes } };
+};
+
+const lineOf = (node: RootContent, linesBefore: number): number =>
+  linesBefore + (node.position?.start.line ?? 1);
+
+/** `[@key, § 13; see @other]`: the citation form Zotero and Pandoc write. */
+const KEY_CITATION = /\[(?<items>[^[\]]*@[^[\]]+)\]/gu;
+const CITED_KEY =
+  /^(?<before>(?:[^@]*\s)?)-?@(?:\{(?<braced>[^{}]+)\}|(?<key>[\p{L}\p{N}_](?:[\p{L}\p{N}_]|[:.#$%&\-+?<>~/](?=[\p{L}\p{N}_]))*))(?:\s*,\s*|\s+|$)(?<locator>.*)$/u;
+
+type CitedItem = {
+  before: string;
+  key: string;
+  locator: string | null;
+  source: string;
+};
+
+const citedItemsOf = (items: string): CitedItem[] | null => {
+  const cited: CitedItem[] = [];
+  for (const source of items.split(";").map((item) => item.trim())) {
+    const { before, braced, key, locator } =
+      CITED_KEY.exec(source)?.groups ?? {};
+    const name = braced ?? key;
+    if (name === undefined) {
+      return null;
+    }
+    cited.push({
+      before: before ?? "",
+      key: name,
+      locator: locator?.trim() || null,
+      source,
+    });
+  }
+  return cited;
+};
+
+type LineLink = {
+  start: number;
+  end: number;
+  line: number;
+  target: StatedLink["target"];
+};
+
+type LineReader = {
+  definitions: Definitions;
+  references: ReadonlyMap<string, BookReference>;
+  readerOrigins: ReadonlySet<string>;
+  /** The printed number of a note, given to it where it is first cited. */
+  noteLabel: (key: string) => string;
+};
+
+type ReadLine = {
+  inlines: Inline[];
+  plainText: string;
+  links: LineLink[];
+  noteIds: string[];
+};
+
+export const markdownNoteId = (key: string): string => `fn:${key}`;
+
+const isLawAddress = (
+  address: string,
+  readerOrigins: ReadonlySet<string>,
+): boolean => {
+  const scheme = /^(?<scheme>[a-z][a-z0-9+.-]*):/iu
+    .exec(address.trim())
+    ?.groups?.["scheme"]?.toLowerCase();
+  return (
+    scheme === "ecli" ||
+    ((scheme === "http" || scheme === "https") &&
+      parseLawAddress(address, readerOrigins).type !== "web")
+  );
+};
+
+/** One text where a link or a citation left several side by side. */
+const joinTexts = (inlines: readonly Inline[]): Inline[] => {
+  const joined: Inline[] = [];
+  for (const inline of inlines) {
+    const last = joined.at(-1);
+    if (inline.type === "text" && last?.type === "text") {
+      joined[joined.length - 1] = {
+        type: "text",
+        text: last.text + inline.text,
+      };
+    } else {
+      joined.push(inline);
+    }
+  }
+  return joined;
+};
+
+/** Reads one line of text: a paragraph, a heading or a table cell. */
+const readLine = (
+  content: readonly PhrasingContent[],
+  linesBefore: number,
+  { definitions, references, readerOrigins, noteLabel }: LineReader,
+): Result<ReadLine, MarkdownBookError> => {
+  const links: LineLink[] = [];
+  const noteIds: string[] = [];
+  let length = 0;
+  let isTooDeep = false;
+
+  const text = (value: string): Inline[] => {
+    length += value.length;
+    return value === "" ? [] : [{ type: "text", text: value }];
+  };
+
+  const citedText = (value: string, line: number): Inline[] => {
+    const inlines: Inline[] = [];
+    let rest = 0;
+    for (const match of value.matchAll(KEY_CITATION)) {
+      const items = citedItemsOf(match.groups?.["items"] ?? "");
+      if (items === null) {
+        continue;
+      }
+      pushEach(inlines, text(value.slice(rest, match.index)));
+      rest = match.index + match[0].length;
+      const isListed = items.every(({ key }) => references.has(key));
+      pushEach(inlines, text(isListed ? "(" : "["));
+      for (const [index, { before, key, locator, source }] of items.entries()) {
+        const reference = references.get(key);
+        if (index > 0) {
+          pushEach(inlines, text("; "));
+        }
+        if (reference !== undefined) {
+          pushEach(inlines, text(before));
+        }
+        const start = length;
+        pushEach(
+          inlines,
+          text(
+            reference === undefined
+              ? source
+              : [reference.title, locator].filter(Boolean).join(", "),
+          ),
+        );
+        links.push({
+          start,
+          end: length,
+          line,
+          target: {
+            type: "reference",
+            key,
+            address: reference?.address ?? null,
+            locator,
+          },
+        });
+      }
+      pushEach(inlines, text(isListed ? ")" : "]"));
+    }
+    return [...inlines, ...text(value.slice(rest))];
+  };
+
+  const linked = (
+    address: string,
+    node: Extract<PhrasingContent, { type: "link" | "linkReference" }>,
+    depth: number,
+  ): Inline[] => {
+    const start = length;
+    const children = walk(node.children, depth + 1);
+    // A link without a text of its own shows where it leads.
+    const shown =
+      plainTextOf(children).trim() === ""
+        ? [...children, ...text(address)]
+        : children;
+    if (isLawAddress(address, readerOrigins)) {
+      links.push({
+        start,
+        end: length,
+        line: lineOf(node, linesBefore),
+        target: { type: "address", address },
+      });
+      return shown;
+    }
+    const href = sanitizeUrl(address);
+    return href === undefined
+      ? shown
+      : [{ type: "link", href, children: shown }];
+  };
+
+  const walk = (nodes: readonly PhrasingContent[], depth: number): Inline[] => {
+    if (depth > MAX_DEPTH) {
+      isTooDeep = true;
+      return [];
+    }
+    const inlines = nodes.flatMap((node): Inline[] => {
+      switch (node.type) {
+        case "text":
+          return citedText(
+            node.value.replaceAll("\n", " "),
+            lineOf(node, linesBefore),
+          );
+        case "inlineCode":
+          return text(node.value);
+        case "break":
+          length += 1;
+          return [{ type: "line-break" }];
+        case "strong":
+          return [{ type: "bold", children: walk(node.children, depth + 1) }];
+        case "emphasis":
+          return [{ type: "italic", children: walk(node.children, depth + 1) }];
+        case "delete":
+          return walk(node.children, depth + 1);
+        case "image":
+        case "imageReference":
+          return text(node.alt ?? "");
+        case "html":
+          if (/^<br\b/iu.test(node.value)) {
+            length += 1;
+            return [{ type: "line-break" }];
+          }
+          return [];
+        case "link":
+          return linked(node.url, node, depth);
+        case "linkReference": {
+          const definition = definitions.links.get(labelKey(node.identifier));
+          if (definition !== undefined) {
+            return linked(definition.url, node, depth);
+          }
+          return [
+            ...text("["),
+            ...walk(node.children, depth + 1),
+            ...text("]"),
+          ];
+        }
+        case "footnoteReference": {
+          const key = labelKey(node.identifier);
+          if (!definitions.notes.has(key)) {
+            return text(`[^${node.label ?? node.identifier}]`);
+          }
+          noteIds.push(markdownNoteId(key));
+          return [
+            { type: "superscript", children: text(`[${noteLabel(key)}]`) },
+          ];
+        }
+        default:
+          node satisfies never;
+          return panic("Unhandled Markdown text");
+      }
+    });
+    return joinTexts(inlines);
+  };
+
+  const inlines = walk(content, 0);
+  if (isTooDeep) {
+    return Result.err(tooDeep());
+  }
+  const line = normalizeInlineLine(inlines);
+  const trimmed = plainTextOf(inlines).indexOf(line.plainText);
+  return Result.ok({
+    inlines: line.inlines,
+    plainText: line.plainText,
+    noteIds,
+    links: links.map((link) => ({
+      ...link,
+      start: Math.max(0, link.start - trimmed),
+      end: Math.min(line.plainText.length, link.end - trimmed),
+    })),
+  });
+};
+
+const tooDeep = () =>
+  new MarkdownBookError({
+    message: "The file nests lists, quotes or formatting too deeply",
+  });
+
+const HTML_COMMENT = /<!--[\s\S]*?(?:-->|$)/gu;
+
+/** The words of raw HTML; its markup is never kept. */
+const htmlText = (html: string): string => {
+  const loaded = loadEpubHtml(html.replaceAll(HTML_COMMENT, ""));
+  return loaded.isErr() ? "" : visibleHtmlText(loaded.value.root()).trim();
+};
+
+/** The deepest list a paragraph can say it stands in. */
+const LIST_DEPTHS = [1, 2, 3, 4] as const;
+const listDepthOf = (depth: number) =>
+  LIST_DEPTHS[Math.min(depth, LIST_DEPTHS.length) - 1];
+
+const placedLinks = (
+  { links, plainText }: ReadLine,
+  at: Pick<StatedLink, "blockId" | "blockAnchorId">,
+): StatedLink[] =>
+  links.map(({ start, end, line, target }) => ({
+    ...at,
+    startOffset: start,
+    endOffset: end,
+    line,
+    text: plainText.slice(start, end),
+    target,
+  }));
+
+const codeLines = (code: string): PhrasingContent[] =>
+  code
+    .split("\n")
+    .flatMap((value, index): PhrasingContent[] => [
+      ...(index === 0 ? [] : [{ type: "break" } as const]),
+      { type: "inlineCode", value },
+    ]);
+
+const createBookReader = (
+  definitions: Definitions,
+  references: ReadonlyMap<string, BookReference>,
+  readerOrigins: ReadonlySet<string>,
+) => {
+  const links: StatedLink[] = [];
+  const noteLabels = new Map<string, string>();
+  const reader: LineReader = {
+    definitions,
+    references,
+    readerOrigins,
+    noteLabel: (key) => {
+      const label = noteLabels.get(key) ?? String(noteLabels.size + 1);
+      noteLabels.set(key, label);
+      return label;
+    },
+  };
+  let blockCount = 0;
+
+  type Context = {
+    linesBefore: number;
+    blocks: Block[];
+    onNotes: (blockId: string, noteIds: readonly string[]) => void;
+    depth: number;
+    listDepth: number;
+    /** What the next paragraph opens with: its list item's mark. */
+    mark: string;
+  };
+
+  const nextId = () => {
+    blockCount += 1;
+    return `b-${String(blockCount)}`;
+  };
+
+  const addLine = (
+    content: readonly PhrasingContent[],
+    context: Context,
+    level: 1 | 2 | 3 | 4 | 5 | 6 | null,
+  ): Result<void, MarkdownBookError> =>
+    Result.gen(function* () {
+      const mark: PhrasingContent[] =
+        context.mark === "" ? [] : [{ type: "text", value: context.mark }];
+      context.mark = "";
+      const line = yield* readLine(
+        [...mark, ...content],
+        context.linesBefore,
+        reader,
+      );
+      if (line.plainText === "") {
+        return Result.ok();
+      }
+      const id = nextId();
+      const { inlines, plainText } = line;
+      const listDepth =
+        context.listDepth === 0 ? undefined : listDepthOf(context.listDepth);
+      context.blocks.push(
+        level === null
+          ? {
+              id,
+              anchorId: id,
+              type: "paragraph",
+              inlines,
+              plainText,
+              ...(listDepth === undefined ? {} : { listDepth }),
+            }
+          : { id, anchorId: id, type: "heading", level, inlines, plainText },
+      );
+      context.onNotes(id, line.noteIds);
+      pushEach(links, placedLinks(line, { blockId: id, blockAnchorId: id }));
+      return Result.ok();
+    });
+
+  const addTable = (
+    rows: readonly { children: MarkdownTableCell[] }[],
+    context: Context,
+  ): Result<void, MarkdownBookError> =>
+    Result.gen(function* () {
+      const id = nextId();
+      const cells: TableCell[][] = [];
+      for (const [rowIndex, row] of rows.entries()) {
+        const read: TableCell[] = [];
+        for (const [columnIndex, cell] of row.children.entries()) {
+          const line = yield* readLine(
+            cell.children,
+            context.linesBefore,
+            reader,
+          );
+          read.push({
+            inlines: line.inlines,
+            plainText: line.plainText,
+            ...(rowIndex === 0 ? { header: true as const } : {}),
+          });
+          context.onNotes(id, line.noteIds);
+          const blockAnchorId = tableCellPieceId({
+            blockId: id,
+            columnIndex,
+            rowIndex,
+          });
+          pushEach(links, placedLinks(line, { blockId: id, blockAnchorId }));
+        }
+        cells.push(read);
+      }
+      context.blocks.push({
+        id,
+        anchorId: id,
+        type: "table",
+        rows: cells,
+        plainText: cells
+          .map((row) => row.map(({ plainText }) => plainText).join("\t"))
+          .join("\n"),
+      });
+      return Result.ok();
+    });
+
+  const addNode = (
+    node: RootContent,
+    context: Context,
+  ): Result<void, MarkdownBookError> =>
+    Result.gen(function* () {
+      if (context.depth > MAX_DEPTH) {
+        return Result.err(tooDeep());
+      }
+      const addAll = (nodes: readonly RootContent[], inner: Context) =>
+        Result.gen(function* () {
+          for (const child of nodes) {
+            yield* addNode(child, inner);
+          }
+          return Result.ok();
+        });
+      switch (node.type) {
+        case "heading":
+          return addLine(node.children, context, node.depth);
+        case "paragraph":
+          return addLine(node.children, context, null);
+        case "blockquote":
+          return addAll(node.children, {
+            ...context,
+            depth: context.depth + 1,
+          });
+        case "list": {
+          for (const [index, item] of node.children.entries()) {
+            const number =
+              node.ordered === true
+                ? `${String((node.start ?? 1) + index)}. `
+                : "• ";
+            yield* addAll(item.children, {
+              ...context,
+              depth: context.depth + 1,
+              listDepth: context.listDepth + 1,
+              mark: number,
+            });
+          }
+          return Result.ok();
+        }
+        case "table":
+          return addTable(node.children, context);
+        case "code":
+          return addLine(codeLines(node.value), context, null);
+        case "html":
+          return addLine(
+            [{ type: "inlineCode", value: htmlText(node.value) }],
+            context,
+            null,
+          );
+        // A definition inside a quote or a list: its own piece reads it.
+        case "definition":
+        case "footnoteDefinition":
+        case "thematicBreak":
+        case "yaml":
+          return Result.ok();
+        case "listItem":
+        case "tableRow":
+        case "tableCell":
+        case "text":
+        case "inlineCode":
+        case "break":
+        case "strong":
+        case "emphasis":
+        case "delete":
+        case "image":
+        case "imageReference":
+        case "link":
+        case "linkReference":
+        case "footnoteReference":
+          return panic("Markdown text stands outside a block");
+        default:
+          node satisfies never;
+          return panic("Unhandled Markdown block");
+      }
+    });
+
+  return { addNode, links, noteLabels };
+};
+
+/** A Markdown file as its reader needs it: decoded, with `\n` line ends. */
+const decodeMarkdown = (bytes: Uint8Array): Result<string, MarkdownBookError> =>
+  Result.try({
+    try: () =>
+      new TextDecoder("utf-8", { fatal: true })
+        .decode(bytes)
+        .replace(/\r\n?/gu, "\n"),
+    catch: (cause) =>
+      new MarkdownBookError({
+        message: "The file is not saved as UTF-8 text",
+        cause,
+      }),
+  });
+
+type OpenedMarkdownBook = {
+  frontMatter: BookFrontMatter;
+  body: string;
+  linesBefore: number;
+};
+
+export const openMarkdownBook = (
+  bytes: Uint8Array,
+): Result<OpenedMarkdownBook, MarkdownBookError> =>
+  decodeMarkdown(bytes).map((source) => {
+    const { yaml, body, linesBefore } = splitFrontMatter(source);
+    return { frontMatter: frontMatterOf(yaml), body, linesBefore };
+  });
+
+/** Reads the whole text of a book. */
+export const readMarkdownBook = (
+  bytes: Uint8Array,
+  /** The origins stella's own reader is served from. */
+  readerOrigins: ReadonlySet<string>,
+): Result<MarkdownBook, MarkdownBookError> =>
+  Result.gen(function* () {
+    const { frontMatter, body, linesBefore } = yield* openMarkdownBook(bytes);
+    const { nodes, definitions } = parseBody(piecesOf(body, linesBefore));
+    const { addNode, links, noteLabels } = createBookReader(
+      definitions,
+      frontMatter.references,
+      readerOrigins,
+    );
+    const blocks: Block[] = [];
+    const noteIdsByBlock = new Map<string, string[]>();
+    for (const { node, linesBefore: before } of nodes) {
+      yield* addNode(node, {
+        linesBefore: before,
+        blocks,
+        depth: 0,
+        listDepth: 0,
+        mark: "",
+        onNotes: (blockId, noteIds) => {
+          if (noteIds.length > 0) {
+            noteIdsByBlock.set(blockId, [
+              ...(noteIdsByBlock.get(blockId) ?? []),
+              ...noteIds,
+            ]);
+          }
+        },
+      });
+    }
+    const notes: MarkdownBook["notes"] = [];
+    // A note's own text may cite further notes, which join the end of the map.
+    for (const [key, label] of noteLabels) {
+      const definition =
+        definitions.notes.get(key) ?? panic("A cited note has no text");
+      const noteBlocks: Block[] = [];
+      const noteIds: string[] = [];
+      for (const child of definition.children) {
+        yield* addNode(child, {
+          linesBefore: definition.linesBefore,
+          blocks: noteBlocks,
+          depth: 0,
+          listDepth: 0,
+          mark: "",
+          onNotes: (_, cited) => pushEach(noteIds, cited),
+        });
+      }
+      notes.push({
+        noteId: markdownNoteId(key),
+        label,
+        blocks: noteBlocks,
+        noteIds,
+      });
+    }
+    return Result.ok({
+      blocks,
+      notes,
+      noteIdsByBlock: [...noteIdsByBlock],
+      links,
+      unusedNotes: definitions.notes.size - noteLabels.size,
+    });
+  });
