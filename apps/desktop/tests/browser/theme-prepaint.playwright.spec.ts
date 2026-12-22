@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { DESKTOP_APPEARANCE_STORAGE_KEY } from "../../src/shared/desktop-appearance";
 import type { DesktopAppearance } from "../../src/shared/desktop-appearance";
+import { installTauriIpc } from "./tauri-ipc";
 
 const DOCUMENTS = [{ html: "/", module: /\/main\.tsx(?:\?.*)?$/u }] as const;
 const LIGHT = {
@@ -76,3 +77,35 @@ for (const documentCase of DOCUMENTS) {
     });
   }
 }
+
+test("the clips window shows its own material while its screen loads", async ({
+  page,
+}) => {
+  await installTauriIpc(page, {
+    windowLabel: "clipboard",
+    unhandled: "resolveUndefined",
+    arg: null,
+    handlers: () => ({}),
+  });
+  const requested = Promise.withResolvers<null>();
+  const released = Promise.withResolvers<null>();
+  await page.route(/\/ClipboardApp\.tsx(?:\?.*)?$/u, async (route) => {
+    requested.resolve(null);
+    await released.promise;
+    await route.fulfill({
+      body: "export default () => null;",
+      contentType: "text/javascript",
+    });
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  await requested.promise;
+
+  const frame = page.locator("#root > main.clipboard-window");
+  await expect(frame).toHaveCount(1);
+  const transparent = "rgba(0, 0, 0, 0)";
+  await expect(page.locator("html")).toHaveCSS("background-color", transparent);
+  await expect(page.locator("body")).toHaveCSS("background-color", transparent);
+
+  released.resolve(null);
+  await expect(frame).toHaveCount(0);
+});
