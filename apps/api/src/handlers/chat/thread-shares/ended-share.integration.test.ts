@@ -3,6 +3,7 @@ import { eq, inArray } from "drizzle-orm";
 
 import { CHAT_THREAD_PARTICIPANT_ROLE } from "@stll/api-contract/chat-thread-shares";
 
+import type { SafeDb } from "@/api/db/safe-db";
 import { chatMessages, chatThreads, chatThreadShares } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
@@ -12,7 +13,12 @@ import getOlderMessages from "@/api/handlers/chat/older-messages/list";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
+import {
+  createOrganizationScopedTestDb,
+  createTestHandlerContext,
+  NO_AUDIT,
+} from "@/api/tests/helpers/handler-context";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -78,7 +84,7 @@ const formerlySharedThread = async (
       role: "user" as const,
       content: toPersistedChatMessageContentV3({
         data: [{ type: "text", content: "Clause 4" }],
-        metadata: { localRunNotices: [{ kind: "approval_not_shown" }] },
+        metadata: { localRunNotices: [{ kind: "agent_notice" }] },
       }),
     })),
   );
@@ -105,10 +111,18 @@ const wholeOf = (
     whole: metadata?.localRunNotices !== undefined,
   }));
 
+const ownerSafeDb = () =>
+  asTestRaw<SafeDb>(createSafeDb(database, [], ids.orgA, ids.userA1));
+
 const ownerContext = () => ({
+  audit: NO_AUDIT,
+  scopedDb: createOrganizationScopedTestDb(database, {
+    organizationId: ids.orgA,
+    userId: ids.userA1,
+  }),
   getWorkspaceAccess: async () => await Promise.resolve(null),
   memberRole: sessionMemberRole("member"),
-  safeDb: createSafeDb(database, [], ids.orgA, ids.userA1),
+  safeDb: ownerSafeDb(),
   session: { activeOrganizationId: ids.orgA },
   user: { id: ids.userA1 },
 });
@@ -168,12 +182,7 @@ test("an older page names its authors when the newest is the owner's alone", asy
 
 test("so does the page of a file's thread", async () => {
   const { newest, threadId } = await formerlySharedThread(["newest"]);
-  const page = await createSafeDb(
-    database,
-    [],
-    ids.orgA,
-    ids.userA1,
-  )(
+  const page = await ownerSafeDb()(
     async (tx) =>
       await loadResolvedThreadMessagePage({
         tx,

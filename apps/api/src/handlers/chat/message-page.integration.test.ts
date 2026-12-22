@@ -357,7 +357,6 @@ describe("loadClientMessages", () => {
       messageIds: [withAttachment, ...messages.map(({ id }) => id)],
       safeDb,
       threadId,
-      userId: ids.userA1,
     });
 
     expect(served).toEqual(Result.ok(page.messages));

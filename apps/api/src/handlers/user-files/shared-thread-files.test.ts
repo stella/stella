@@ -5,6 +5,7 @@ import { CHAT_THREAD_PARTICIPANT_ROLE } from "@stll/api-contract/chat-thread-sha
 import { UNSCANNED_CONTENT_WARNING } from "@stll/api-contract/file-scan-warnings";
 import { LINK_DELIVERY } from "@stll/api-contract/storage-link";
 
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   chatMessages,
   chatThreads,
@@ -30,6 +31,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestIds,
   setupRlsTestData,
@@ -242,7 +244,7 @@ describe("a file a co-worker sent to a shared thread", () => {
     threadId: SafeId<"chatThread">,
   ) => {
     const page = await loadChatMessagePage({
-      safeDb: createSafeDb(database, [], ids.orgA, reader),
+      safeDb: asTestRaw<SafeDb>(createSafeDb(database, [], ids.orgA, reader)),
       threadId,
       userId: OWNER,
     });
