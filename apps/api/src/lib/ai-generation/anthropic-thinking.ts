@@ -11,7 +11,7 @@ import {
   resolveReasoningEffort,
 } from "@stll/ai-catalog";
 
-import { ceilingWithin } from "@/api/lib/reasoning-ceiling";
+import { ceilingWithin } from "@/api/lib/ai-generation/reasoning-ceiling";
 
 /**
  * Every decision about a Claude model's thinking on the Messages API: what a

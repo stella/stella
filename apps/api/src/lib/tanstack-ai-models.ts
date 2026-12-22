@@ -117,7 +117,7 @@ import {
   anthropicEffortOptions,
   anthropicThinkingOn,
   type AnthropicThinkingOptions,
-} from "@/api/lib/anthropic-thinking";
+} from "@/api/lib/ai-generation/anthropic-thinking";
 import {
   AZURE_FOUNDRY_API_VERSION,
   azureFoundryConfigState,

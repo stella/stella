@@ -12,7 +12,7 @@ import {
   anthropicContinuationThinking,
   anthropicOutputCeiling,
   anthropicThinkingOn,
-} from "@/api/lib/anthropic-thinking";
+} from "@/api/lib/ai-generation/anthropic-thinking";
 import { tanStackModelOptionsForTask } from "@/api/lib/tanstack-ai-models";
 
 const SHORT_REPLY = 120;
