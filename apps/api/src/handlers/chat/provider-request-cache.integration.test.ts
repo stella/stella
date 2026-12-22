@@ -33,6 +33,7 @@ import {
 import type { ProviderPromptCaching } from "@/api/lib/tanstack-ai-caching";
 import { AZURE_FOUNDRY_FAMILY_RUNTIME } from "@/api/lib/tanstack-ai-models";
 import { isRecord } from "@/api/lib/type-guards";
+import { getChatRegistryToolDefinition } from "@/api/mcp/static-tool-definitions";
 import {
   createApprovalHarness,
   pendingApprovalCallOf,
@@ -49,6 +50,7 @@ import {
   estimatedWireTokens,
   findStablePrefixDrift,
   findToolsOverLimit,
+  findUnneededToolLimits,
   readChatPromptBaseline,
   systemBlocksOf,
   systemTextOf,
@@ -746,7 +748,17 @@ describe("chat requests: the cached prefix", () => {
           ]),
         );
         expect(sizes.size).toBeGreaterThan(0);
-        expect(findToolsOverLimit(readChatPromptBaseline(), sizes)).toEqual([]);
+        const baseline = readChatPromptBaseline();
+        expect(findToolsOverLimit(baseline, sizes)).toEqual([]);
+        // The canary toolsets size every other tool; they enrol in no feature.
+        const gatedSizes = new Map(
+          [...sizes].filter(
+            ([name]) =>
+              getChatRegistryToolDefinition(name)?.featureId !== undefined,
+          ),
+        );
+        expect(gatedSizes.size).toBeGreaterThan(0);
+        expect(findUnneededToolLimits(baseline, gatedSizes)).toEqual([]);
       } finally {
         await testDb
           .delete(featureEnrolments)

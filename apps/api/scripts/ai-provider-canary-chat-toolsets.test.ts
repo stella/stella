@@ -398,9 +398,9 @@ describe("AI provider production chat tool matrix", () => {
   });
 
   // The request check in `provider-request-cache.integration.test.ts` opens no
-  // document and pairs no browser. These toolsets hold every chat tool, so
-  // each one is sized here whatever its registration needs.
-  test("every chat tool fits its size limit, with a document open and a browser connected", () => {
+  // document and pairs no browser. These toolsets hold every chat tool
+  // that no feature gates; that check sizes the gated ones.
+  test("every ungated chat tool fits its size limit, with a document open and a browser connected", () => {
     const sizes = new Map<string, number>();
     for (const provider of CANARY_PROVIDERS) {
       for (const toolset of buildCanaryChatToolsets(canaryConfig(provider))) {
