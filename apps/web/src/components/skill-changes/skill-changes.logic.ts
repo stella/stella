@@ -58,19 +58,36 @@ export type ReviewItem = { file: ReviewedFile; key: string } & (
   | { type: "moved" }
   | { type: "other"; after: FileSide | null; before: FileSide | null }
   | { type: "pending" }
+  /** Above lines that could not be compared one by one. */
+  | { type: "replaced" }
 );
 
 const lineItems = (
   file: ReviewedFile,
   lines: readonly ComparedLine[],
 ): ReviewItem[] =>
-  lines.map((line, index) => ({
-    file,
-    key: `${file.key}:line:${String(line.id)}`,
-    line,
-    startsChange: line.changed && lines[index - 1]?.changed !== true,
-    type: "line",
-  }));
+  lines.flatMap((line, index): ReviewItem[] => {
+    const former = lines[index - 1]?.change ?? "none";
+    const id = String(line.id);
+    return [
+      ...(line.change === "replaced" && former !== "replaced"
+        ? [
+            {
+              file,
+              key: `${file.key}:replaced:${id}`,
+              type: "replaced" as const,
+            },
+          ]
+        : []),
+      {
+        file,
+        key: `${file.key}:line:${id}`,
+        line,
+        startsChange: line.change !== "none" && former === "none",
+        type: "line",
+      },
+    ];
+  });
 
 type FileItemsOptions = {
   file: ReviewedFile;
@@ -214,16 +231,11 @@ export const totalChangedLines = (files: readonly ReviewedFile[]) => {
   return total;
 };
 
-type ColumnLine = Pick<ComparedLine, "formerText" | "segments">;
-
 /** A line as one version has it: without what only the other one holds. */
 export const columnSegments = (
-  { formerText, segments }: ColumnLine,
+  { segments }: Pick<ComparedLine, "segments">,
   side: "after" | "before",
 ) => {
-  if (side === "before" && formerText !== undefined) {
-    return [{ text: formerText, type: "equal" as const }];
-  }
   const other = side === "before" ? "insert" : "delete";
   return segments.filter(({ type }) => type !== other);
 };

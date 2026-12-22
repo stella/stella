@@ -6,9 +6,8 @@ import { diffWords } from "@stll/ui/review-word-diff";
 
 /** One line of a comparison, with its place in either version. */
 export type ComparedLine = {
-  changed: boolean;
-  /** The line as it was, where only its item number moved. */
-  formerText?: string;
+  /** `replaced`: in a passage too different to be compared line by line. */
+  change: "none" | "rewritten" | "replaced";
   id: number;
   newNumber: number | null;
   oldNumber: number | null;
@@ -89,6 +88,15 @@ const pairLines = (
   ];
 };
 
+/** All the lines that went, then all that came. */
+const unpairedLines = (
+  removed: readonly string[],
+  added: readonly string[],
+): LinePair[] => [
+  ...removed.map((before) => ({ before, after: null })),
+  ...added.map((after) => ({ before: null, after })),
+];
+
 const changedSegments = ({ after, before }: LinePair): ReviewDiffSegment[] => {
   if (before !== null && after !== null) {
     return rewrittenSegments(before, after);
@@ -107,12 +115,16 @@ export const compareLines = (before: string, after: string): ComparedLine[] => {
   let oldLines = 0;
   let newLines = 0;
   for (const run of compareLineRuns(before, after)) {
-    if (run.type === "changed") {
-      for (const pair of pairLines(run.removed, run.added)) {
+    if (run.type !== "unchanged") {
+      const pairs =
+        run.type === "changed"
+          ? pairLines(run.removed, run.added)
+          : unpairedLines(run.removed, run.added);
+      for (const pair of pairs) {
         oldLines += pair.before === null ? 0 : 1;
         newLines += pair.after === null ? 0 : 1;
         lines.push({
-          changed: true,
+          change: run.type === "changed" ? "rewritten" : "replaced",
           id: lines.length,
           newNumber: pair.after === null ? null : newLines,
           oldNumber: pair.before === null ? null : oldLines,
@@ -121,15 +133,11 @@ export const compareLines = (before: string, after: string): ComparedLine[] => {
       }
       continue;
     }
-    for (const [index, text] of run.after.entries()) {
-      const former = run.before[index];
+    for (const text of run.lines) {
       oldLines += 1;
       newLines += 1;
       lines.push({
-        changed: false,
-        ...(former === undefined || former === text
-          ? {}
-          : { formerText: former }),
+        change: "none",
         id: lines.length,
         newNumber: newLines,
         oldNumber: oldLines,
@@ -145,8 +153,8 @@ export const foldUnchangedLines = (
   lines: readonly ComparedLine[],
 ): ComparedRun[] => {
   const near = new Set<number>();
-  for (const { changed, id } of lines) {
-    if (!changed) {
+  for (const { change, id } of lines) {
+    if (change === "none") {
       continue;
     }
     for (let at = id - CONTEXT_LINES; at <= id + CONTEXT_LINES; at += 1) {

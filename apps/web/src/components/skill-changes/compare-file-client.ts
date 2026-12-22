@@ -6,7 +6,7 @@ import type {
 } from "./compare-file-protocol";
 import { type ComparedRun, compareFile } from "./compare-file.logic";
 
-class FileComparisonError extends TaggedError("FileComparisonError")<{
+export class FileComparisonError extends TaggedError("FileComparisonError")<{
   message: string;
   cause?: unknown;
 }> {}

@@ -104,6 +104,8 @@ export const ReviewRow = ({
       );
     case "moved":
       return <Note>{t("knowledge.agentSkills.review.onlyMoved")}</Note>;
+    case "replaced":
+      return <Note>{t("knowledge.agentSkills.review.tooDifferent")}</Note>;
     case "other":
       return <OtherFile item={item} onOpenSide={actions.onOpenSide} />;
     case "end":
@@ -199,7 +201,7 @@ const OneColumnLine = ({ current, line }: LineProps) => (
   <div
     className={cn(
       "flex border-s-2 py-px text-sm",
-      line.changed ? "border-foreground/30" : "border-transparent",
+      line.change !== "none" ? "border-foreground/30" : "border-transparent",
       current && "bg-accent",
     )}
   >
@@ -217,7 +219,7 @@ const TwoColumnLine = ({ current, line }: LineProps) => (
   <div
     className={cn(
       "grid grid-cols-2 divide-x border-s-2 text-sm",
-      line.changed ? "border-foreground/30" : "border-transparent",
+      line.change !== "none" ? "border-foreground/30" : "border-transparent",
       current && "bg-accent",
     )}
   >

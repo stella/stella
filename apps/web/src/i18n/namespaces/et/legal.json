@@ -1042,6 +1042,7 @@
         "reviewNew": "Olen muudatusi näinud",
         "showChanges": "Näita muudatusi",
         "title": "Muudatuste ülevaatus",
+        "tooDifferent": "See lõik on liiga erinev, et seda ridade kaupa võrrelda. Kõigepealt on vana tekst, seejärel uus.",
         "unchangedLines": "{count, plural, one {# muutmata rida} other {# muutmata rida}}",
         "viewed": "Vaadatud",
         "viewedCount": "Vaadatud {viewed, number}/{total, number}"

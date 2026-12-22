@@ -5,7 +5,10 @@ import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 
 import type { SkillEditAccess } from "@/components/inspector/skill-history/skill-history.logic";
 import type { TranslationKey } from "@/i18n/types";
-import type { skillDetailOptions } from "@/lib/knowledge/queries";
+import type {
+  skillDetailOptions,
+  skillReviewOptions,
+} from "@/lib/knowledge/queries";
 
 export type SkillDetail = Awaited<
   ReturnType<NonNullable<ReturnType<typeof skillDetailOptions>["queryFn"]>>
@@ -42,54 +45,53 @@ export const SKILL_FIELD_LABEL = {
 
 type SkillField = SkillChanges["fields"][number];
 
-/** A detail short enough to review by its old and new wording. */
-type ComparedField = Extract<SkillField, "command" | "description" | "name">;
+type SkillReview = Awaited<
+  ReturnType<NonNullable<ReturnType<typeof skillReviewOptions>["queryFn"]>>
+>;
 
-type SkillFieldChange = {
-  baseline: string;
-  field: ComparedField;
-  text: string;
-};
+/** The details of one copy of a skill under review. */
+type SkillFields = NonNullable<SkillReview["changes"]>["details"]["after"];
+
+type InvocationLabels = Record<SkillFields["invocation"], string>;
+
+/** How each detail reads; a new one does not compile without its wording. */
+const FIELD_TEXT = {
+  command: ({ command }) => command ?? "",
+  compatibility: ({ compatibility }) => compatibility ?? "",
+  description: ({ description }) => description,
+  invocation: ({ invocation }, labels) => labels[invocation],
+  license: ({ license }) => license ?? "",
+  metadata: ({ metadata }) =>
+    Object.entries(metadata)
+      .map(([key, value]) => `${key}: ${value}`)
+      .toSorted()
+      .join("\n"),
+  name: ({ name }) => name,
+  version: ({ version }) => version ?? "",
+} as const satisfies Record<
+  SkillField,
+  (skill: SkillFields, labels: InvocationLabels) => string
+>;
 
 type SkillFieldChangesOptions = {
-  changes: Pick<SkillChanges, "fields">;
-  draft: Pick<SkillDetail, ComparedField>;
-  published: Pick<SkillDetail, ComparedField>;
+  draft: SkillFields;
+  fields: readonly SkillField[];
+  invocationLabels: InvocationLabels;
+  published: SkillFields;
 };
 
-/** Changed details with their wording, and the rest by name only. */
+/** Every changed detail with its old and new wording. */
 export const skillFieldChanges = ({
-  changes,
   draft,
+  fields,
+  invocationLabels,
   published,
-}: SkillFieldChangesOptions) => {
-  const compared: SkillFieldChange[] = [];
-  const named: SkillField[] = [];
-  for (const field of changes.fields) {
-    switch (field) {
-      case "command":
-      case "description":
-      case "name":
-        compared.push({
-          baseline: published[field] ?? "",
-          field,
-          text: draft[field] ?? "",
-        });
-        break;
-      case "compatibility":
-      case "invocation":
-      case "license":
-      case "metadata":
-      case "version":
-        named.push(field);
-        break;
-      default:
-        field satisfies never;
-        panic("Unhandled skill field");
-    }
-  }
-  return { compared, named };
-};
+}: SkillFieldChangesOptions) =>
+  fields.map((field) => ({
+    baseline: FIELD_TEXT[field](published, invocationLabels),
+    field,
+    text: FIELD_TEXT[field](draft, invocationLabels),
+  }));
 
 /** Files with changes in the copy on screen. */
 export const shownFileChanges = (

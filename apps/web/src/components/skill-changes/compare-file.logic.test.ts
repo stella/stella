@@ -11,7 +11,7 @@ const summary = (before: string, after: string) =>
   );
 
 describe("comparing two versions of a skill file", () => {
-  test("an inserted list item leaves the items around it unchanged", () => {
+  test("the items an inserted one moves on show their new number", () => {
     expect(
       summary(
         "1. Read the lease.\n2. Write a summary.",
@@ -20,7 +20,7 @@ describe("comparing two versions of a skill file", () => {
     ).toEqual([
       "equal:1. Read the lease.",
       "insert:2. Check the notice period.",
-      "equal:3. Write a summary.",
+      "delete:2|insert:3|equal:. Write a summary.",
     ]);
   });
 
@@ -30,30 +30,37 @@ describe("comparing two versions of a skill file", () => {
     ]);
   });
 
-  test("renumbering alone is still shown", () => {
-    expect(
-      compareLines("1. Read", "2. Read").some(({ changed }) => changed),
-    ).toBe(true);
+  test("a changed date far from other changes is not folded away", () => {
+    const text = (date: string, last: string) =>
+      [date, ...Array.from({ length: 20 }, () => "Same."), last].join("\n");
+    const shown = foldUnchangedLines(
+      compareLines(text("1. ledna 2026", "a"), text("2. ledna 2026", "b")),
+    ).flatMap(({ lines, type }) => (type === "shown" ? lines : []));
+    expect(shown.filter(({ change }) => change !== "none")).toHaveLength(3);
+    expect(shown.at(0)?.change).toBe("rewritten");
   });
 
   test("both versions can be read back from the comparison, whole", () => {
     const line = fc.constantFrom(
       "",
+      "1. ledna 2026",
+      "2. ledna 2026",
       "1. Read the lease.",
       "2. Read the lease.",
       "2. Read the signed lease.",
       "Write a short summary.",
       "Write a long summary now.",
     );
-    const text = fc.array(line, { maxLength: 12 }).map((all) => all.join("\n"));
-    const withoutNumbers = (value: string) =>
-      value.replaceAll(/^\d+(?=\.)/gmu, "");
+    const text = fc.array(line, { maxLength: 24 }).map((all) => all.join("\n"));
     assertProperty(
       "both versions can be read back from the comparison, whole",
       fc.property(text, text, (before, after) => {
-        const lines = foldUnchangedLines(compareLines(before, after)).flatMap(
-          (run) => run.lines,
-        );
+        const runs = foldUnchangedLines(compareLines(before, after));
+        const lines = runs.flatMap((run) => run.lines);
+        // Whatever is folded away stands letter for letter in both.
+        for (const run of runs.filter(({ type }) => type === "folded")) {
+          expect(run.lines.every(({ change }) => change === "none")).toBe(true);
+        }
         const side = (own: "delete" | "insert") => {
           const other = own === "delete" ? "insert" : "delete";
           return lines
@@ -69,8 +76,7 @@ describe("comparing two versions of a skill file", () => {
             .join("\n");
         };
         expect(side("insert")).toBe(after);
-        // An unchanged item shows the number it has now.
-        expect(withoutNumbers(side("delete"))).toBe(withoutNumbers(before));
+        expect(side("delete")).toBe(before);
       }),
     );
   });

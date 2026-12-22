@@ -1042,6 +1042,7 @@
         "reviewNew": "Neue Änderungen gesehen",
         "showChanges": "Änderungen anzeigen",
         "title": "Änderungen prüfen",
+        "tooDifferent": "Dieser Abschnitt weicht zu stark ab, um ihn zeilenweise zu vergleichen. Zuerst steht der alte Text, dann der neue.",
         "unchangedLines": "{count, plural, one {# unveränderte Zeile} other {# unveränderte Zeilen}}",
         "viewed": "Angesehen",
         "viewedCount": "{viewed, number} von {total, number} angesehen"

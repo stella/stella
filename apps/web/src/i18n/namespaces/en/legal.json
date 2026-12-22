@@ -1042,6 +1042,7 @@
         "reviewNew": "I have seen what changed",
         "showChanges": "Show the changes",
         "title": "Review changes",
+        "tooDifferent": "This passage is too different to compare line by line. The old text comes first, then the new one.",
         "unchangedLines": "{count, plural, one {# unchanged line} other {# unchanged lines}}",
         "viewed": "Viewed",
         "viewedCount": "{viewed, number} of {total, number} viewed"

@@ -2,18 +2,38 @@ import { expect, test } from "bun:test";
 
 import { skillFieldChanges } from "./skill-publish.logic";
 
-test("a changed detail is compared by its wording, the others are named", () => {
+test("every changed detail is shown with its old and new wording", () => {
+  const published = {
+    command: "review",
+    compatibility: null,
+    description: "Old",
+    invocation: "auto" as const,
+    license: "MIT",
+    metadata: { author: "Harbrook" },
+    name: "Same",
+    version: "1",
+  };
   expect(
     skillFieldChanges({
-      changes: { fields: ["license", "command", "description"] },
-      draft: { command: null, description: "New wording", name: "Same" },
-      published: { command: "review", description: "Old", name: "Same" },
+      draft: {
+        ...published,
+        command: null,
+        invocation: "manual",
+        license: null,
+        metadata: { language: "cs", author: "Harbrook" },
+      },
+      fields: ["license", "command", "invocation", "metadata"],
+      invocationLabels: { auto: "When it fits", manual: "Only when asked" },
+      published,
     }),
-  ).toEqual({
-    compared: [
-      { baseline: "review", field: "command", text: "" },
-      { baseline: "Old", field: "description", text: "New wording" },
-    ],
-    named: ["license"],
-  });
+  ).toEqual([
+    { baseline: "MIT", field: "license", text: "" },
+    { baseline: "review", field: "command", text: "" },
+    { baseline: "When it fits", field: "invocation", text: "Only when asked" },
+    {
+      baseline: "author: Harbrook",
+      field: "metadata",
+      text: "author: Harbrook\nlanguage: cs",
+    },
+  ]);
 });

@@ -46,7 +46,8 @@ export const ChangedFilesTree = ({
   const field = useRef<HTMLInputElement>(null);
   const searching = filter.trim() !== "";
   const shown = filterBySearchQuery({
-    fields: ({ path }) => [path],
+    fields: ({ path, previousPath }) =>
+      previousPath === null ? [path] : [path, previousPath],
     items: files,
     query: filter,
   });

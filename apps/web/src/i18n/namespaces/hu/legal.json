@@ -1042,6 +1042,7 @@
         "reviewNew": "Láttam, mi változott",
         "showChanges": "Módosítások megjelenítése",
         "title": "Módosítások áttekintése",
+        "tooDifferent": "Ez a rész túlságosan eltér ahhoz, hogy soronként össze lehessen hasonlítani. Elöl a régi szöveg áll, utána az új.",
         "unchangedLines": "{count, plural, one {# változatlan sor} other {# változatlan sor}}",
         "viewed": "Megtekintve",
         "viewedCount": "{viewed, number}/{total, number} megtekintve"

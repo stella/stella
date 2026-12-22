@@ -81,6 +81,27 @@ describe("the rows of a review", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
+  test("a passage that could not be compared says so once, above it", () => {
+    const text = (word: string) =>
+      Array.from({ length: 1200 }, (_, line) => `${word} ${String(line)}`).join(
+        "\n",
+      );
+    const items = reviewItems({
+      compared: new Map([
+        ["a.md", foldUnchangedLines(compareLines(text("old"), text("new")))],
+      ]),
+      files: [file("a.md")],
+      isOpen: () => true,
+      revealed: new Map(),
+    });
+    expect(items.slice(0, 3).map(({ type }) => type)).toEqual([
+      "header",
+      "replaced",
+      "line",
+    ]);
+    expect(items.filter(({ type }) => type === "replaced")).toHaveLength(1);
+  });
+
   test("next and previous stop at changes, and at files without lines", () => {
     const items = itemsOf([
       file("a.md"),

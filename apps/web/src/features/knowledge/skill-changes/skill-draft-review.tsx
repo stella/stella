@@ -15,7 +15,6 @@ import { skillEditAccess } from "@/components/inspector/skill-history/skill-hist
 import { useSkillWrites } from "@/components/inspector/skill-history/use-skill-writes";
 import { SkillChangesReview } from "@/components/skill-changes/skill-changes-review";
 import { TextDiff } from "@/components/skill-changes/text-diff";
-import { SkillChangedDetails } from "@/components/skill-publishing/skill-change-row";
 import {
   SKILL_FIELD_LABEL,
   skillFieldChanges,
@@ -174,23 +173,20 @@ export const SkillDraftReview = ({
           }
         }}
         source={{
-          load: async ({ key, version }, signal) => {
+          load: async ({ key }, signal) => {
             if (key === SKILL_FILE_NAME && changes.instructions !== null) {
               return changes.instructions;
             }
-            const texts = unwrapApiResponse(
+            return unwrapApiResponse(
               await skill.draft
                 .files({ fileId: toSafeId<"agentSkillResource">(key) })
                 .get({ fetch: { signal } }),
             );
-            if (texts.version !== version) {
-              // The list is older than the file: read what changed.
-              await queryClient.invalidateQueries({
-                queryKey: reviewOptions.queryKey,
-              });
-            }
-            return texts;
           },
+          onOutdated: async () =>
+            await queryClient.invalidateQueries({
+              queryKey: reviewOptions.queryKey,
+            }),
           comparisonKey: (file) =>
             knowledgeKeys.skills.reviewedFile(
               organizationId,
@@ -364,9 +360,13 @@ const SkillReviewDetails = ({
   if (fields.length === 0) {
     return null;
   }
-  const { compared, named } = skillFieldChanges({
-    changes: { fields },
+  const compared = skillFieldChanges({
     draft: after,
+    fields,
+    invocationLabels: {
+      auto: t("knowledge.agentSkills.invocationAuto"),
+      manual: t("knowledge.agentSkills.invocationManual"),
+    },
     published: before,
   });
   return (
@@ -380,7 +380,6 @@ const SkillReviewDetails = ({
           <TextDiff baseline={baseline} text={text} />
         </div>
       ))}
-      <SkillChangedDetails fields={named} />
     </section>
   );
 };

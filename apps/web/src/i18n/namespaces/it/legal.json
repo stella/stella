@@ -1042,6 +1042,7 @@
         "reviewNew": "Ho visto che cosa è cambiato",
         "showChanges": "Mostra le modifiche",
         "title": "Rivedi le modifiche",
+        "tooDifferent": "Questo passaggio è troppo diverso per essere confrontato riga per riga. Prima c’è il testo precedente, poi quello nuovo.",
         "unchangedLines": "{count, plural, one {# riga invariata} many {# righe invariate} other {# righe invariate}}",
         "viewed": "Visto",
         "viewedCount": "{viewed, number} di {total, number} visti"

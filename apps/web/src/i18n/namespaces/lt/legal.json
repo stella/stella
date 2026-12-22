@@ -1042,6 +1042,7 @@
         "reviewNew": "Mačiau, kas pasikeitė",
         "showChanges": "Rodyti pakeitimus",
         "title": "Pakeitimų peržiūra",
+        "tooDifferent": "Ši ištrauka per daug skiriasi, kad ją būtų galima palyginti eilutė po eilutės. Pirmiau pateikiamas senas tekstas, paskui naujas.",
         "unchangedLines": "{count, plural, one {# nepakeista eilutė} few {# nepakeistos eilutės} many {# nepakeistos eilutės} other {# nepakeistų eilučių}}",
         "viewed": "Peržiūrėta",
         "viewedCount": "Peržiūrėta {viewed, number} iš {total, number}"

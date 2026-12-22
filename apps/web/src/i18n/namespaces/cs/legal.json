@@ -1042,6 +1042,7 @@
         "reviewNew": "Nové změny beru na vědomí",
         "showChanges": "Zobrazit změny",
         "title": "Kontrola změn",
+        "tooDifferent": "Tato pasáž se liší natolik, že ji nelze porovnat po řádcích. Nejdřív je starý text, pak nový.",
         "unchangedLines": "{count, plural, one {# nezměněný řádek} few {# nezměněné řádky} many {# nezměněného řádku} other {# nezměněných řádků}}",
         "viewed": "Prohlédnuto",
         "viewedCount": "Prohlédnuto {viewed, number} z {total, number}"

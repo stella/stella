@@ -1,6 +1,9 @@
 import { type QueryKey, queryOptions } from "@tanstack/react-query";
 
-import { compareFileInBackground } from "./compare-file-client";
+import {
+  compareFileInBackground,
+  FileComparisonError,
+} from "./compare-file-client";
 import type { ReviewedFile } from "./skill-changes.logic";
 
 /** Where a review reads the two texts of a changed file. */
@@ -8,20 +11,31 @@ export type FileTextSource = {
   load: (
     file: ReviewedFile,
     signal: AbortSignal,
-  ) => Promise<{ after: string; before: string }>;
+  ) => Promise<{ after: string; before: string; version: string }>;
+  /** Reads the list again: it names a version that is gone. */
+  onOutdated?: (() => Promise<void>) | undefined;
   /** Names the review and the file with its version. */
   comparisonKey: (file: ReviewedFile) => QueryKey;
 };
 
 /** The comparison of one file, read when the reviewer first gets to it. */
 export const fileComparisonOptions = (
-  { comparisonKey, load }: FileTextSource,
+  { comparisonKey, load, onOutdated }: FileTextSource,
   file: ReviewedFile,
 ) =>
   queryOptions({
     queryKey: comparisonKey(file),
-    queryFn: async ({ signal }) =>
-      await compareFileInBackground(await load(file, signal)),
+    queryFn: async ({ signal }) => {
+      const { after, before, version } = await load(file, signal);
+      if (version !== file.version) {
+        // Other texts than the key names: they belong to another comparison.
+        await onOutdated?.();
+        throw new FileComparisonError({
+          message: "The file changed after it was listed for review",
+        });
+      }
+      return await compareFileInBackground({ after, before });
+    },
     // The key names both contents, so an answer never goes out of date.
     staleTime: Infinity,
     // Comparing thousands of lines to the same lines gains nothing.

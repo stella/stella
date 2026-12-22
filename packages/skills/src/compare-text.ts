@@ -9,41 +9,30 @@ const MAX_LINE_EDITS = 1000;
 
 /** Consecutive lines that both versions have, or that one replaced. */
 export type LineRun =
-  | { type: "unchanged"; before: string[]; after: string[] }
-  | { type: "changed"; removed: string[]; added: string[] };
+  | { type: "unchanged"; lines: string[] }
+  | { type: "changed"; removed: string[]; added: string[] }
+  /** Too different for its lines to be compared: all of the old, then the new. */
+  | { type: "replaced"; removed: string[]; added: string[] };
 
 const toLines = (text: string): string[] =>
   text === "" ? [] : text.replaceAll("\r\n", "\n").split("\n");
 
-/** A list item without its number, which moves with the items above it. */
-const withoutItemNumber = (line: string): string =>
-  line.replace(/^(\s*)\d+(?=[.)]\s)/u, "$1");
-
-const compareRuns = (
-  before: readonly string[],
-  after: readonly string[],
-  identity: (line: string) => string,
-): LineRun[] => {
-  const parts = diffArrays(before.map(identity), after.map(identity), {
-    maxEditLength: MAX_LINE_EDITS,
-  });
+const compareMiddle = (removed: string[], added: string[]): LineRun[] => {
+  if (removed.length === 0 && added.length === 0) {
+    return [];
+  }
+  const parts = diffArrays(removed, added, { maxEditLength: MAX_LINE_EDITS });
   if (parts === undefined) {
-    return [{ type: "changed", removed: [...before], added: [...after] }];
+    return [{ type: "replaced", removed, added }];
   }
   const runs: LineRun[] = [];
-  let oldLine = 0;
-  let newLine = 0;
-  for (const { added, removed, value } of parts) {
-    const oldLines = added ? [] : before.slice(oldLine, oldLine + value.length);
-    const newLines = removed
-      ? []
-      : after.slice(newLine, newLine + value.length);
-    oldLine += oldLines.length;
-    newLine += newLines.length;
-    if (!added && !removed) {
-      runs.push({ type: "unchanged", before: oldLines, after: newLines });
+  for (const part of parts) {
+    if (!part.added && !part.removed) {
+      runs.push({ type: "unchanged", lines: part.value });
       continue;
     }
+    const oldLines = part.removed ? part.value : [];
+    const newLines = part.added ? part.value : [];
     // A replaced passage arrives as its removed and its added lines.
     const last = runs.at(-1);
     if (last?.type === "changed") {
@@ -56,24 +45,44 @@ const compareRuns = (
   return runs;
 };
 
+const unchangedRun = (lines: string[]): LineRun[] =>
+  lines.length === 0 ? [] : [{ type: "unchanged", lines }];
+
 /**
- * Two versions of a text, line by line. A list item that only moved to another
- * number is unchanged, unless renumbering is all that happened.
+ * Two versions of a text, line by line: a line is unchanged only when both
+ * versions have it letter for letter. What they share at either end is set
+ * aside first, so a passage too different to compare takes no more with it.
  */
 export const compareLineRuns = (before: string, after: string): LineRun[] => {
   const oldLines = toLines(before);
   const newLines = toLines(after);
-  const runs = compareRuns(oldLines, newLines, withoutItemNumber);
-  return before === after || runs.some(({ type }) => type === "changed")
-    ? runs
-    : compareRuns(oldLines, newLines, (line) => line);
+  const shorter = Math.min(oldLines.length, newLines.length);
+  let start = 0;
+  while (start < shorter && oldLines[start] === newLines[start]) {
+    start += 1;
+  }
+  let end = 0;
+  while (
+    end < shorter - start &&
+    oldLines[oldLines.length - 1 - end] === newLines[newLines.length - 1 - end]
+  ) {
+    end += 1;
+  }
+  return [
+    ...unchangedRun(newLines.slice(0, start)),
+    ...compareMiddle(
+      oldLines.slice(start, oldLines.length - end),
+      newLines.slice(start, newLines.length - end),
+    ),
+    ...unchangedRun(newLines.slice(newLines.length - end)),
+  ];
 };
 
 /** How many lines a change adds and removes. */
 export const countChangedLines = (before: string, after: string) => {
   const count = { additions: 0, deletions: 0 };
   for (const run of compareLineRuns(before, after)) {
-    if (run.type === "changed") {
+    if (run.type !== "unchanged") {
       count.additions += run.added.length;
       count.deletions += run.removed.length;
     }

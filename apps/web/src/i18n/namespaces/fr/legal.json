@@ -1042,6 +1042,7 @@
         "reviewNew": "J’ai vu ce qui a changé",
         "showChanges": "Afficher les modifications",
         "title": "Vérifier les modifications",
+        "tooDifferent": "Ce passage est trop différent pour être comparé ligne par ligne. L’ancien texte vient d’abord, puis le nouveau.",
         "unchangedLines": "{count, plural, one {# ligne inchangée} many {# lignes inchangées} other {# lignes inchangées}}",
         "viewed": "Vu",
         "viewedCount": "{viewed, number} sur {total, number} vus"

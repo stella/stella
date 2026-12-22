@@ -1042,6 +1042,7 @@
         "reviewNew": "Nowe zmiany przejrzane",
         "showChanges": "Pokaż zmiany",
         "title": "Przegląd zmian",
+        "tooDifferent": "Ten fragment różni się zbyt mocno, aby porównać go wiersz po wierszu. Najpierw jest stary tekst, potem nowy.",
         "unchangedLines": "{count, plural, one {# niezmieniony wiersz} few {# niezmienione wiersze} many {# niezmienionych wierszy} other {# niezmienionego wiersza}}",
         "viewed": "Obejrzane",
         "viewedCount": "Obejrzano {viewed, number} z {total, number}"

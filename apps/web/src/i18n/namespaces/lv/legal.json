@@ -1042,6 +1042,7 @@
         "reviewNew": "Jaunās izmaiņas apskatītas",
         "showChanges": "Rādīt izmaiņas",
         "title": "Izmaiņu pārskatīšana",
+        "tooDifferent": "Šis fragments ir pārāk atšķirīgs, lai to salīdzinātu pa rindām. Vispirms ir vecais teksts, tad jaunais.",
         "unchangedLines": "{count, plural, zero {# nemainītu rindu} one {# nemainīta rinda} other {# nemainītas rindas}}",
         "viewed": "Skatīts",
         "viewedCount": "Skatīti {viewed, number} no {total, number}"

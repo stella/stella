@@ -25,10 +25,29 @@ describe("comparing two versions line by line", () => {
     expect(compareLineRuns("", "")).toEqual([]);
   });
 
-  test("items below an inserted one are unchanged", () => {
+  test("a date that starts a line counts like any other change", () => {
     expect(
-      countChangedLines("1. Read\n2. Write", "1. Read\n2. Check\n3. Write"),
-    ).toEqual({ additions: 1, deletions: 0 });
+      countChangedLines(
+        "Deadlines\n1. ledna 2026\nNotes",
+        "Deadlines\n2. ledna 2026\nMore notes",
+      ),
+    ).toEqual({ additions: 2, deletions: 2 });
+  });
+
+  test("a passage too different to compare leaves the text around it compared", () => {
+    const text = (word: string) =>
+      `Title\n${numbered(1500, (index) => `${word} ${String(index)}`)}\nEnd`;
+    expect(
+      compareLineRuns(text("old"), text("new")).map((run) =>
+        run.type === "unchanged"
+          ? run
+          : [run.type, run.removed.length, run.added.length],
+      ),
+    ).toEqual([
+      { type: "unchanged", lines: ["Title"] },
+      ["replaced", 1500, 1500],
+      { type: "unchanged", lines: ["End"] },
+    ]);
   });
 
   test("texts with nothing in common are replaced whole", () => {
