@@ -75,6 +75,7 @@ import {
 import { statuteLanding } from "@/features/statutes/statute-landing";
 import { prepareStatuteReader } from "@/features/statutes/statute-reader-blocks";
 import { useOutlineRailLabels } from "@/hooks/use-outline-rail-labels";
+import { usePublicAudience } from "@/hooks/use-public-audience";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
 import { statuteVersionRouteParams } from "@/routes/law/-statute-detail.logic";
@@ -153,18 +154,20 @@ const StatuteReaderChat = ({
 }: {
   activeLegal: ActiveLegalDocument | null;
   children: ReactElement;
-}) =>
-  activeLegal === null ? (
+}) => {
+  const audience = usePublicAudience();
+  return activeLegal === null ? (
     children
   ) : (
     <LegalReaderAIChat
       activeLegal={activeLegal}
-      aiMode="enabled"
+      aiMode={audience.type === "member-loading" ? "pending" : "enabled"}
       className="h-full"
     >
       {children}
     </LegalReaderAIChat>
   );
+};
 
 /** Records the same act identity and subject used by the list and reader. */
 const useRecordStatuteOpen = (

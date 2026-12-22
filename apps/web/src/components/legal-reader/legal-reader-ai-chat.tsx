@@ -23,7 +23,6 @@ import {
   lookupLegalDocumentChatThread,
   useLegalDocumentChatThreads,
 } from "@/features/chat/legal-document-chat-threads";
-import { usePublicAudience } from "@/hooks/use-public-audience";
 import { useMaybeAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { createChatThreadId } from "@/lib/chat-thread-ref";
 import type { ChatThreadId } from "@/lib/chat-thread-ref";
@@ -68,24 +67,18 @@ export const LegalReaderAIChat = ({
   presets,
 }: LegalReaderAIChatProps) => {
   const user = useMaybeAuthenticatedUser();
-  const audience = usePublicAudience();
   const { key: documentKey } = activeLegalDocumentRef(activeLegal);
   const binding = useReaderChatBinding({
     bound: aiMode === "enabled" && user !== null,
     documentKey,
   });
-  const loading =
-    aiMode === "pending" ||
-    (aiMode === "enabled" &&
-      user === null &&
-      audience.type === "member-loading");
 
   return (
     <FileViewerWithAI
       activeLegal={activeLegal}
       className={className}
       presets={presets}
-      {...(loading
+      {...(aiMode === "pending"
         ? { overlayActivation: FILE_CHAT_OVERLAY_ACTIVATION.pending }
         : binding)}
     >
