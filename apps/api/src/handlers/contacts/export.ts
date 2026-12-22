@@ -6,6 +6,7 @@ import {
   CONTACT_IMPORT_SCHEMA_VERSION,
 } from "@stll/api-contract";
 import {
+  CONTACT_EXPORT_HEADER,
   CONTACT_EXPORT_MEDIA_TYPES,
   contactExport,
   type ContactExportFormat,
@@ -77,7 +78,7 @@ const serializeContactExport = (
     };
   }
 
-  const csvRows = [CONTACT_IMPORT_FIELDS.join(",")];
+  const csvRows = [CONTACT_EXPORT_HEADER];
   for (const contact of portable) {
     csvRows.push(
       CONTACT_IMPORT_FIELDS.map((field) => escapeCSV(contact[field])).join(","),

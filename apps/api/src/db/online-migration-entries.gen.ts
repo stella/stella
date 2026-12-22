@@ -1,5 +1,6 @@
 export { default as constraints_account_audit_constraint } from "./online-migration-entries/constraints-account-audit-constraint";
 export { default as constraints_agent_skill_binding_constraints } from "./online-migration-entries/constraints-agent-skill-binding-constraints";
+export { default as constraints_agent_skill_grants } from "./online-migration-entries/constraints-agent-skill-grants";
 export { default as constraints_billing_activity_hour_cap_constraints } from "./online-migration-entries/constraints-billing-activity-hour-cap-constraints";
 export { default as constraints_billing_drafts_constraints } from "./online-migration-entries/constraints-billing-drafts-constraints";
 export { default as constraints_case_law_bulk_load_constraints } from "./online-migration-entries/constraints-case-law-bulk-load-constraints";
@@ -252,6 +253,7 @@ export { default as indexes_workspaces_org_all_members_idx } from "./online-migr
 export { default as maintenance_space_reclaim } from "./online-migration-entries/maintenance-space-reclaim";
 export { default as repairs_account_audit_constraint_validation } from "./online-migration-entries/repairs-account-audit-constraint-validation";
 export { default as repairs_agent_skill_binding_constraint_validations } from "./online-migration-entries/repairs-agent-skill-binding-constraint-validations";
+export { default as repairs_agent_skill_grants } from "./online-migration-entries/repairs-agent-skill-grants";
 export { default as repairs_better_auth_oauth_resource_repair } from "./online-migration-entries/repairs-better-auth-oauth-resource-repair";
 export { default as repairs_billing_activity_hour_cap_constraint_validations } from "./online-migration-entries/repairs-billing-activity-hour-cap-constraint-validations";
 export { default as repairs_billing_drafts_constraint_validations } from "./online-migration-entries/repairs-billing-drafts-constraint-validations";

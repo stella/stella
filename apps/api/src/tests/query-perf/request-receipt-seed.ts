@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import { vacuumUntilAllVisible } from "@/api/tests/query-plans/visibility";
 
 export type RequestReceiptScenario = {
   type: "request-receipts";
@@ -19,6 +20,7 @@ const USER_ID = toSafeId<"user">("query-perf-receipt-owner");
 export const seedRequestReceiptScenario = async (
   database: GatedTestDb,
   { rows, cohort }: RequestReceiptScenario,
+  visibility: { readonly timeoutMs?: number } = {},
 ) => {
   await database.execute(sql`INSERT INTO organization (id, name, slug, created_at)
     VALUES (${ORGANIZATION_ID}, 'Receipt measurement', 'receipt-measurement', now())
@@ -48,5 +50,11 @@ export const seedRequestReceiptScenario = async (
         ELSE '2026-01-10T11:00:00Z'::timestamptz END
     FROM generate_series(1, ${rows}::integer) AS i`);
   });
-  await database.execute(sql`VACUUM (ANALYZE) request_idempotency_receipts`);
+  // Locking a row on an all-visible page also reads the visibility map, so a
+  // partly visible table reads fewer pages and skews the size comparison.
+  await vacuumUntilAllVisible({
+    db: database,
+    table: "request_idempotency_receipts",
+    ...visibility,
+  });
 };

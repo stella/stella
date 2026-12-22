@@ -239,6 +239,7 @@ export type ApiClientOptions = {
         readonly type: "allowed";
         readonly mediaTypes: readonly string[];
         readonly accepts: (value: unknown, declaredMedia: string) => boolean;
+        readonly validate: (value: unknown, declaredMedia: string) => boolean;
       }
     | { readonly type: "undeclared" }
     | undefined;
@@ -446,7 +447,8 @@ const encodeBody = (body: unknown): EncodedBody => {
 
 const MALFORMED_JSON = Symbol("malformed-json");
 
-type ProtocolReason = "status" | "media" | "empty" | "malformed-json" | "body";
+type ProtocolReason =
+  "status" | "media" | "empty" | "malformed-json" | "body" | "schema";
 
 export class ApiProtocolFailure extends TaggedError("ApiProtocolFailure")<{
   message: string;
@@ -583,6 +585,12 @@ const decodeResponse = async (
   const value = decoded.value;
   if (declaredMedia !== undefined && !expected?.accepts(value, declaredMedia)) {
     return await rejectProtocol(value === undefined ? "empty" : "body");
+  }
+  if (
+    declaredMedia !== undefined &&
+    !expected?.validate(value, declaredMedia)
+  ) {
+    return await rejectProtocol("schema");
   }
   const transport = {
     status: response.status,

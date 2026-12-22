@@ -45,10 +45,14 @@ import { env } from "@/api/env";
 import type { readGatedDecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { readGatedDecisionCitations } from "@/api/handlers/case-law/decisions/citation-passages";
 import type { readGatedDecisionWithDocument } from "@/api/handlers/case-law/decisions/get-deferred-document";
-import type { CaseLawSearchHandlerAnswer } from "@/api/handlers/case-law/decisions/search";
+import type {
+  CaseLawSearchHandlerAnswer,
+  searchDecisionsHandler,
+} from "@/api/handlers/case-law/decisions/search";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { CHAT_READ_SCRIPT_POLICY } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
 import type { readLegislationProvisionVersions } from "@/api/handlers/legislation/provision-versions";
+import type { searchLegislationHandler } from "@/api/handlers/legislation/search";
 import type { readWorkspaceHandler } from "@/api/handlers/workspaces/get";
 import type { readOverviewHandler } from "@/api/handlers/workspaces/read-overview";
 import type { readWorkspaceContactsHandler } from "@/api/handlers/workspaces/workspace-contacts-read";
@@ -71,6 +75,7 @@ import { scanFile } from "@/api/lib/file-scan/scan";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
 import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import type { readVersionBlocks } from "@/api/lib/legal-search/legislation-version-blocks";
+import type { LegalSearchDefaultProjection } from "@/api/lib/legal-search/search-projection";
 import {
   SOFT_LAW_DOCUMENT_CLASS,
   SOFT_LAW_NATURE_NOTICE,
@@ -100,6 +105,7 @@ import {
   reformatTemplateFixture,
 } from "@/api/tests/helpers/reformat-docx-fixtures";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
+import type { SearchHandlerFixture } from "@/api/tests/helpers/search-handler-fixture";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { savepointDouble } from "@/api/tests/helpers/test-transaction";
@@ -152,13 +158,23 @@ const readWorkspaceContactsHandlerMock = mock();
 const readWorkspaceMembersHandlerMock = mock();
 const describeStoredTemplateMock = mock();
 const searchProviderSearchMock = mock();
-const searchDecisionsHandlerMock = mock();
+const searchDecisionsHandlerMock =
+  mock<
+    SearchHandlerFixture<
+      typeof searchDecisionsHandler<LegalSearchDefaultProjection>
+    >
+  >();
 const readCaseLawCoverageHandlerMock = mock();
 const readGatedDecisionWithDocumentMock = mock();
 const readGatedDecisionCitationsMock = mock();
 const readGatedDecisionCitationDigestMock = mock();
 const withRedistributableSubjectMock = mock();
-const searchLegislationHandlerMock = mock();
+const searchLegislationHandlerMock =
+  mock<
+    SearchHandlerFixture<
+      typeof searchLegislationHandler<LegalSearchDefaultProjection>
+    >
+  >();
 const searchServedSoftLawMock = mock();
 const readServedSoftLawMock = mock();
 const resolveStatuteExpressionMock = mock();
@@ -313,14 +329,18 @@ const buildContext = (tx: ScriptedReads): AuthorizedMcpRequestContext => {
         readWorkspaceMembersHandler: readWorkspaceMembersHandlerMock,
         describeStoredTemplate: describeStoredTemplateMock,
         getSearchReader: () => asTestRaw({ search: searchProviderSearchMock }),
-        searchDecisionsHandler: searchDecisionsHandlerMock,
+        searchDecisionsHandler: asTestRaw<typeof searchDecisionsHandler>(
+          searchDecisionsHandlerMock,
+        ),
         readCaseLawCoverageHandler: readCaseLawCoverageHandlerMock,
         readGatedDecisionWithDocument: readGatedDecisionWithDocumentMock,
         readGatedDecisionCitations: readGatedDecisionCitationsMock,
         readDecisionReviews: async ({ decisionIds }) =>
           new Map(decisionIds.map((id) => [id, noDecisionReviewFound()])),
         readGatedDecisionCitationDigest: readGatedDecisionCitationDigestMock,
-        searchLegislationHandler: searchLegislationHandlerMock,
+        searchLegislationHandler: asTestRaw<typeof searchLegislationHandler>(
+          searchLegislationHandlerMock,
+        ),
         searchServedSoftLaw: searchServedSoftLawMock,
         readServedSoftLaw: readServedSoftLawMock,
         resolveStatuteExpression: resolveStatuteExpressionMock,
@@ -2517,9 +2537,11 @@ const CONTRACT_CORPUS = {
     setup: () => {
       searchLegislationHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         items: [
           {
             documentId: uid(70),
+            slug: null,
             eli: "/eli/cz/sb/2012/89",
             title: "89/2012 Sb., občanský zákoník",
             country: "CZE",

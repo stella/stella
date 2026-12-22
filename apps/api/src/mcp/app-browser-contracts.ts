@@ -29,7 +29,7 @@ const identityFields = [
 export const APP_SEARCH_SCHEMA = v.union([
   unavailable,
   v.object({
-    ...v.pick(search, ["nextCursor", "headnotes"]).entries,
+    ...v.pick(search, ["nextCursor", "paginationOutcome", "headnotes"]).entries,
     results: v.array(
       v.union([
         v.object(

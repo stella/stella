@@ -26,7 +26,8 @@ import {
   DESKTOP_ACCOUNT_PROTOCOL_HEADER,
 } from "@stll/api-contract/desktop-registry";
 import { REQUEST_ID_HEADER } from "@stll/api-contract/request-id-header";
-import { SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET } from "@stll/api-contract/search";
+import { stoppedOnTimeBudget } from "@stll/api-contract/search";
+import { TOOL_SEARCH_PAGINATION_OUTCOME_SCHEMA } from "@stll/api-contract/search-schemas";
 import { cliClientMetadataUrl } from "@stll/cli/client-metadata-document";
 /** Deployed MCP journeys. Diagnostics contain assertions, never response bodies.
  * Full mode registers a client; frequent mode uses existing client metadata.
@@ -888,9 +889,7 @@ const filteredSearchPayloadSchema = v.object({
     v.array(
       v.object({
         query: v.string(),
-        paginationOutcome: v.optional(
-          v.object({ type: v.string(), reason: v.optional(v.string()) }),
-        ),
+        paginationOutcome: v.optional(TOOL_SEARCH_PAGINATION_OUTCOME_SCHEMA),
       }),
     ),
   ),
@@ -932,10 +931,8 @@ export const evaluateFilteredSearch = (
       `court ${court}: expected ${String(queries.length)} phrasings, got ${String(searches?.length ?? 0)}`,
     );
   }
-  const stopped = searches.filter(
-    ({ paginationOutcome }) =>
-      paginationOutcome?.reason ===
-      SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.reason,
+  const stopped = searches.filter(({ paginationOutcome }) =>
+    stoppedOnTimeBudget(paginationOutcome),
   );
   return stopped.length === 0
     ? passed(name, `court ${court}: every phrasing answered`)

@@ -1,7 +1,11 @@
 import { expectTypeOf } from "bun:test";
+import type * as v from "valibot";
 
+import type { contactDetailsWireSchema } from "./contact-details";
+import type { ApiValidationIssue } from "./error";
+import type { InvalidRequestBody } from "./handler-refusal";
 import type { JsonValue } from "./json-value";
-import type { WireAnswer } from "./operations";
+import type { BrowserOperations, WireAnswer } from "./operations";
 
 type Id = string & { readonly brand: unique symbol };
 
@@ -29,3 +33,12 @@ expectTypeOf<WireAnswer<{ 200: Payload; 204: undefined }>>().toEqualTypeOf<{
 expectTypeOf<
   WireAnswer<{ 200: { nested: { value?: string | undefined } } }>
 >().toEqualTypeOf<{ 200: { nested: { value?: string } } }>();
+
+type ContactAnswer =
+  BrowserOperations<never>["v1"]["contacts"][":contactId"]["get"]["response"][200];
+expectTypeOf<
+  v.InferOutput<typeof contactDetailsWireSchema>
+>().toEqualTypeOf<ContactAnswer>();
+expectTypeOf<
+  InvalidRequestBody["issues"][number]
+>().toEqualTypeOf<ApiValidationIssue>();

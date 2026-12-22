@@ -809,6 +809,7 @@
     "noResultsHint": "Próbáljon kevesebb vagy más szót: azokat a kifejezéseket, amelyeket egy határozat használna, nem a kérdés mondatát.",
     "openSource": "Eredeti forrás megnyitása",
     "retry": "Próbálja újra",
+    "searchStopped": "A keresés leállt, mielőtt befejeződött volna, ezért lehetnek olyan találatok, amelyekhez nem jutott el. Próbálkozzon szűkebb kereséssel.",
     "share": "Megosztás",
     "textLeftCorpus": "Ez a határozat itt már nem érhető el",
     "textPending": "A határozat szövege még betöltés alatt áll",

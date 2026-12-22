@@ -7,6 +7,7 @@
 import { Result } from "better-result";
 
 import type { Context } from "./context.js";
+import { SEARCH_PAGE_END } from "./generated/mcp-contract.js";
 import {
   listResources,
   type McpClientError,
@@ -78,6 +79,8 @@ const runList = async ({
       items,
       payload: { resources: items },
       nextCursor: null,
+      // The resource list is read whole in one answer.
+      end: SEARCH_PAGE_END.COMPLETE,
       columns: REFERENCE_COLUMNS,
     },
     format,

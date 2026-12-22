@@ -809,6 +809,7 @@
     "noResultsHint": "Skúste menej slov alebo iné: výrazy, ktoré by použilo rozhodnutie, nie vetu, ktorou sa otázka kladie.",
     "openSource": "Otvoriť originál",
     "retry": "Skúsiť znova",
+    "searchStopped": "Vyhľadávanie sa zastavilo skôr, než sa dokončilo, takže môžu existovať výsledky, ku ktorým sa nedostalo. Skúste užšie vyhľadávanie.",
     "share": "Zdieľať",
     "textLeftCorpus": "Toto rozhodnutie tu už nie je k dispozícii",
     "textPending": "Text rozhodnutia sa stále načítava",
