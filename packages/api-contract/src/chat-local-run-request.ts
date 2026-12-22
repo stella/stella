@@ -374,7 +374,7 @@ export const pendingLocalRunQuestionOf = (
 
 /**
  * The open request a message typed now concerns: one that asks for a secret
- * before any other, since the words may be that secret, else the oldest.
+ * before any other, since the words may be that secret, else the one shown.
  */
 export const openLocalRunRequestForMessage = (
   requests: readonly ChatLocalRunRequest[],
@@ -383,9 +383,7 @@ export const openLocalRunRequestForMessage = (
   return (
     open.find(
       ({ ask }) => ask.kind === "question" && asksForSecret(ask.questions),
-    ) ??
-    open.at(0) ??
-    null
+    ) ?? firstLocalRunRequest(requests)
   );
 };
 

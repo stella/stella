@@ -672,6 +672,15 @@ describe("a message sent while the turn waits", () => {
         "enter_in_card",
       );
     }
+    // A call that asked again: the request its card shows.
+    const askedAgain = {
+      ...asking([{ ...openQuestion(), id: "again" }]),
+      requestId: "0198f3a4-6b1c-7d2e-8f3a-4b5c6d7e8f92",
+    };
+    expect(
+      liveQuestionOf([asking([openQuestion()]), askedAgain], steerable)?.pause
+        .interruptId,
+    ).toBe(askedAgain.requestId);
     // Several at once: only a turn that then takes the words.
     const several = asking([openQuestion(), { ...openQuestion(), id: "term" }]);
     expect(liveQuestionOf([several], steerable)?.intent).toBe(
