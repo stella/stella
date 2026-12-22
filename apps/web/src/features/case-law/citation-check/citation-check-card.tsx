@@ -5,6 +5,7 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { XIcon } from "@stll/ui/icons";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
+import { SwitchField } from "@stll/ui/switch";
 
 import { CitedDecisionLink } from "@/components/legal-reader/cited-decision-link";
 import { citationCheckCatalog } from "@/features/case-law/citation-check/citation-check-catalog";
@@ -14,6 +15,7 @@ import {
   CitationNotFound,
 } from "@/features/case-law/citation-check/citation-check-finding";
 import { CITATION_RELATION_DISPLAY } from "@/features/case-law/citation-check/citation-check.logic";
+import type { CheckCitationsWhileWriting } from "@/features/case-law/citation-check/use-check-citations-while-writing";
 import type {
   CitationCheckController,
   CitationCheckResult,
@@ -31,6 +33,8 @@ type CitationCheckCardProps = {
   onRetry: (result: Parameters<CitationCheckController["runAgain"]>[0]) => void;
   /** Scroll the editor back to the paragraph the answer is about. */
   onRevealParagraph: (blockId: string) => void;
+  /** The writer's own switch, offered beside an answer nobody asked for. */
+  whileWriting: CheckCitationsWhileWriting;
 };
 
 /**
@@ -50,6 +54,7 @@ export const CitationCheckCard = ({
   onRetry,
   onRevealParagraph,
   state,
+  whileWriting,
 }: CitationCheckCardProps) => {
   const tApp = useTranslations();
   const t = citationCheckCatalog.useTranslations();
@@ -100,6 +105,18 @@ export const CitationCheckCard = ({
           place="standalone"
           result={latest}
         />
+      )}
+      {latest?.origin === "automatic" && (
+        <div className="border-border border-t">
+          <SwitchField
+            checked={whileWriting.checked}
+            disabled={whileWriting.isSaving}
+            disabledReason={tApp("common.saving")}
+            label={tApp("settings.account.checkCitationsWhileWriting")}
+            onCheckedChange={whileWriting.save}
+            size="sm"
+          />
+        </div>
       )}
       {earlier.length > 0 && (
         <div className="border-border flex flex-col gap-1.5 border-t pt-2">
