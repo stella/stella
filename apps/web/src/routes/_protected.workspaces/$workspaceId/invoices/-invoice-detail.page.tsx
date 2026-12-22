@@ -1089,8 +1089,10 @@ const EditInvoiceForm = ({
       onSubmit: async ({ formApi, value }) => {
         // Only what was edited here: the invoice may have changed since the
         // form opened, and a field left alone must keep its newer value.
+        // The schema trims, so a typed difference can still submit the same value.
         const isEdited = (name: keyof typeof value) =>
-          formApi.getFieldMeta(name)?.isDefaultValue === false;
+          formApi.getFieldMeta(name)?.isDefaultValue === false &&
+          value[name] !== openingValues[name];
         const changes = {
           ...(isEdited("invoiceNumber")
             ? { invoiceNumber: value.invoiceNumber || null }
