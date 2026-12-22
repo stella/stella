@@ -637,6 +637,7 @@
     "registryAddCompanyFormat": "Lisa ettevõtte andmete mall",
     "registryAddRegistryFormat": "Lisa registritulemuse mall",
     "registryClearDefaultFormat": "Eemalda minu vaikevorming",
+    "registryConfirmSearch": "Vajutage sisestusklahvi, et otsida „{query}” registrist {registry}.",
     "registryConnect": "Ühendage konto",
     "registryDefaultFormat": "Vaikimisi",
     "registryDisconnect": "Katkestage konto ühendus",

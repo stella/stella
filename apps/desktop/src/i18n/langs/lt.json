@@ -637,6 +637,7 @@
     "registryAddCompanyFormat": "Pridėti įmonės rekvizitų šabloną",
     "registryAddRegistryFormat": "Pridėti registro rezultato šabloną",
     "registryClearDefaultFormat": "Išvalyti mano numatytąjį formatą",
+    "registryConfirmSearch": "Paspauskite „Enter“, kad ieškotumėte „{query}“ registre {registry}.",
     "registryConnect": "Susieti paskyrą",
     "registryDefaultFormat": "Numatytasis",
     "registryDisconnect": "Atsieti paskyrą",

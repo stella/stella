@@ -637,6 +637,7 @@
     "registryAddCompanyFormat": "Vorlage für Unternehmensangaben hinzufügen",
     "registryAddRegistryFormat": "Vorlage für Registerergebnis hinzufügen",
     "registryClearDefaultFormat": "Mein Standardformat zurücksetzen",
+    "registryConfirmSearch": "Drücken Sie die Eingabetaste, um im Register {registry} nach „{query}“ zu suchen.",
     "registryConnect": "Konto verbinden",
     "registryDefaultFormat": "Standard",
     "registryDisconnect": "Konto trennen",

@@ -637,6 +637,7 @@
     "registryAddCompanyFormat": "Add a company specification template",
     "registryAddRegistryFormat": "Add a registry result template",
     "registryClearDefaultFormat": "Clear my default format",
+    "registryConfirmSearch": "Press Enter to search {registry} for “{query}”.",
     "registryConnect": "Connect account",
     "registryDefaultFormat": "Default",
     "registryDisconnect": "Disconnect account",

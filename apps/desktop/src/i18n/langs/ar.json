@@ -637,6 +637,7 @@
     "registryAddCompanyFormat": "إضافة قالب لمواصفات الشركة",
     "registryAddRegistryFormat": "إضافة قالب لنتيجة السجل",
     "registryClearDefaultFormat": "إلغاء تنسيقي الافتراضي",
+    "registryConfirmSearch": "اضغط Enter للبحث عن «{query}» في {registry}.",
     "registryConnect": "ربط الحساب",
     "registryDefaultFormat": "الافتراضي",
     "registryDisconnect": "فصل الحساب",

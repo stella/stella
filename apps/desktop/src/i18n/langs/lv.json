@@ -637,6 +637,7 @@
     "registryAddCompanyFormat": "Pievienot uzņēmuma rekvizītu veidni",
     "registryAddRegistryFormat": "Pievienot reģistra rezultāta veidni",
     "registryClearDefaultFormat": "Notīrīt manu noklusējuma formātu",
+    "registryConfirmSearch": "Nospiediet taustiņu Enter, lai meklētu “{query}” reģistrā {registry}.",
     "registryConnect": "Savienot kontu",
     "registryDefaultFormat": "Noklusējuma",
     "registryDisconnect": "Atvienot kontu",

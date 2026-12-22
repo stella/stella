@@ -596,6 +596,7 @@
   "clipboard.registryAddCompanyFormat": "Add a company specification template",
   "clipboard.registryAddRegistryFormat": "Add a registry result template",
   "clipboard.registryClearDefaultFormat": "Clear my default format",
+  "clipboard.registryConfirmSearch": "Press Enter to search {registry} for “{query}”.",
   "clipboard.registryConnect": "Connect account",
   "clipboard.registryDefaultFormat": "Default",
   "clipboard.registryDisconnect": "Disconnect account",

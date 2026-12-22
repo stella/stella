@@ -637,6 +637,7 @@
     "registryAddCompanyFormat": "Ajouter un modèle de fiche d’entreprise",
     "registryAddRegistryFormat": "Ajouter un modèle de résultat du registre",
     "registryClearDefaultFormat": "Effacer mon format par défaut",
+    "registryConfirmSearch": "Appuyez sur Entrée pour rechercher « {query} » dans le registre {registry}.",
     "registryConnect": "Connecter le compte",
     "registryDefaultFormat": "Par défaut",
     "registryDisconnect": "Déconnecter le compte",

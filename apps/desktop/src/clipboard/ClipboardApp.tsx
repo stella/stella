@@ -286,11 +286,26 @@ const CLIPBOARD_NO_GROUP_DROP_ID = "__no_group__";
 // The search field shows which scope it searches; the up/down glyph beside
 // the icon is the affordance for the arrow keys that switch it.
 const CLIPBOARD_SCOPE_PRESENTATION = {
-  clips: { icon: ClipboardIcon, label: "clips" },
-  registry: { icon: BusinessRegistryIcon, label: "externalRegistry" },
+  clips: {
+    icon: ClipboardIcon,
+    label: "clips",
+    placeholder: "searchPlaceholder",
+    searchLabel: "search",
+  },
+  registry: {
+    icon: BusinessRegistryIcon,
+    label: "externalRegistry",
+    placeholder: "registrySearchPlaceholder",
+    searchLabel: "registrySearch",
+  },
 } as const satisfies Record<
   ClipboardSearchScope,
-  { icon: LucideIcon; label: "clips" | "externalRegistry" }
+  {
+    icon: LucideIcon;
+    label: "clips" | "externalRegistry";
+    placeholder: "searchPlaceholder" | "registrySearchPlaceholder";
+    searchLabel: "search" | "registrySearch";
+  }
 >;
 const SEARCH_OPTION_LABELS = {
   exactPhrase: "searchOptionExactPhrase",
@@ -1836,6 +1851,7 @@ const ClipboardApp = () => {
     activeClipboardSearchOptionCount(searchOptions);
   const [searchSource, setSearchSource] =
     useState<ClipboardSearchScope>("clips");
+  const [registryQueryHeld, setRegistryQueryHeld] = useState(false);
   const [searchComposing, setSearchComposing] = useState(false);
   const [cursor, setCursor] = useState<ClipboardCursor>({ id: null, index: 0 });
   const setSelectedIndex = (index: number) => setCursor({ id: null, index });
@@ -2893,15 +2909,18 @@ const ClipboardApp = () => {
       current: searchSource,
     });
     if (next !== null) {
-      applyScope({ next, focusSearch: false });
+      applyScope({ next, focusSearch: false, typedQuery: "held" });
     }
   };
   type ApplyScopeOptions = {
     next: ClipboardSearchScope;
     /** A click hands focus to the field; the keyboard keeps the switcher. */
     focusSearch: boolean;
+    /** Text typed to find a clip can name a client: switching scope holds it
+     *  until the user asks a registry for it. */
+    typedQuery: "held" | "requested";
   };
-  const applyScope = ({ next, focusSearch }: ApplyScopeOptions) => {
+  const applyScope = ({ next, focusSearch, typedQuery }: ApplyScopeOptions) => {
     setContextMenu({ type: "closed" });
     switch (next) {
       case "clips":
@@ -2909,6 +2928,7 @@ const ClipboardApp = () => {
         break;
       case "registry":
         setSearchSource("registry");
+        setRegistryQueryHeld(typedQuery === "held");
         break;
       default:
         next satisfies never;
@@ -2927,7 +2947,7 @@ const ClipboardApp = () => {
     if (next === undefined) {
       return;
     }
-    applyScope({ next, focusSearch: true });
+    applyScope({ next, focusSearch: true, typedQuery: "held" });
   };
   const handleSwitcherKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     const action = clipboardScopeKeyAction(event.key);
@@ -3039,6 +3059,7 @@ const ClipboardApp = () => {
     if (typed !== null) {
       event.preventDefault();
       setQuery((currentQuery) => currentQuery + typed);
+      setRegistryQueryHeld(false);
       setSelectedIndex(0);
       searchInputRef.current?.focus();
       return;
@@ -3255,6 +3276,8 @@ const ClipboardApp = () => {
         query={query}
         composing={searchComposing}
         source={searchSource}
+        queryHeld={registryQueryHeld}
+        onQueryReleased={() => setRegistryQueryHeld(false)}
         onConnectAccount={async () => await invoke("open_stella_account")}
         onConnectionFlowChange={(flow) => {
           connectionFlowRef.current = flow;
@@ -3287,7 +3310,11 @@ const ClipboardApp = () => {
                     filterQuery={filterQuery}
                     loading={historyLoading}
                     onSearchRegistries={() =>
-                      applyScope({ next: "registry", focusSearch: true })
+                      applyScope({
+                        next: "registry",
+                        focusSearch: true,
+                        typedQuery: "requested",
+                      })
                     }
                     title={
                       filterQuery || activeGroupId ? emptyStateTitle : null
@@ -3528,7 +3555,9 @@ const ClipboardApp = () => {
                   </Button>
                 </InputGroupAddon>
                 <InputGroupInput
-                  aria-label={t("search")}
+                  aria-label={t(
+                    CLIPBOARD_SCOPE_PRESENTATION[searchSource].searchLabel,
+                  )}
                   aria-describedby={
                     searchSource === "registry" ? "registry-error" : undefined
                   }
@@ -3537,6 +3566,7 @@ const ClipboardApp = () => {
                   className="clipboard-search-input h-full px-0 text-sm"
                   onChange={(event) => {
                     setQuery(event.target.value);
+                    setRegistryQueryHeld(false);
                     if (!event.target.value.trim()) {
                       setSearchSource("clips");
                     }
@@ -3544,7 +3574,9 @@ const ClipboardApp = () => {
                   }}
                   onCompositionStart={() => setSearchComposing(true)}
                   onCompositionEnd={() => setSearchComposing(false)}
-                  placeholder={t("searchPlaceholder")}
+                  placeholder={t(
+                    CLIPBOARD_SCOPE_PRESENTATION[searchSource].placeholder,
+                  )}
                   ref={searchInputRef}
                   role="searchbox"
                   spellCheck={false}

@@ -637,6 +637,7 @@
     "registryAddCompanyFormat": "Aggiungi un modello di dati identificativi dell’impresa",
     "registryAddRegistryFormat": "Aggiungi un modello di risultato del registro",
     "registryClearDefaultFormat": "Cancella il mio formato predefinito",
+    "registryConfirmSearch": "Premi Invio per cercare «{query}» nel registro {registry}.",
     "registryConnect": "Connetti l’account",
     "registryDefaultFormat": "Predefinito",
     "registryDisconnect": "Disconnetti l’account",

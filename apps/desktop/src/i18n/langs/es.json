@@ -637,6 +637,7 @@
     "registryAddCompanyFormat": "Añadir una plantilla de datos de empresa",
     "registryAddRegistryFormat": "Añadir una plantilla de resultado del registro",
     "registryClearDefaultFormat": "Borrar mi formato predeterminado",
+    "registryConfirmSearch": "Pulsa Intro para buscar «{query}» en el registro {registry}.",
     "registryConnect": "Conectar cuenta",
     "registryDefaultFormat": "Predeterminado",
     "registryDisconnect": "Desconectar cuenta",

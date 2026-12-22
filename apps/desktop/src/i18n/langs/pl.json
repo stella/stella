@@ -637,6 +637,7 @@
     "registryAddCompanyFormat": "Dodaj szablon danych spółki",
     "registryAddRegistryFormat": "Dodaj szablon wyniku z rejestru",
     "registryClearDefaultFormat": "Wyczyść mój domyślny format",
+    "registryConfirmSearch": "Naciśnij Enter, aby wyszukać „{query}” w rejestrze {registry}.",
     "registryConnect": "Połącz konto",
     "registryDefaultFormat": "Domyślny",
     "registryDisconnect": "Odłącz konto",

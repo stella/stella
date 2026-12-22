@@ -637,6 +637,7 @@
     "registryAddCompanyFormat": "Přidat vzor specifikace společnosti",
     "registryAddRegistryFormat": "Přidat vzor výsledku z rejstříku",
     "registryClearDefaultFormat": "Zrušit můj výchozí formát",
+    "registryConfirmSearch": "Stisknutím klávesy Enter vyhledáte „{query}“ v rejstříku {registry}.",
     "registryConnect": "Připojit účet",
     "registryDefaultFormat": "Výchozí",
     "registryDisconnect": "Odpojit účet",
