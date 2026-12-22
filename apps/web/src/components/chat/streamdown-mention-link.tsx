@@ -44,6 +44,7 @@ import type {
   CITATION_ABSORBED_COURT_ATTRIBUTE,
   CITATION_LEAD_IN_ATTRIBUTE,
 } from "@/components/chat/rehype-citation-lead-in";
+import type { CITING_SENTENCE_ATTRIBUTE } from "@/components/chat/rehype-citing-sentence";
 import { activateSourceCitation } from "@/components/chat/source-citation-navigation";
 import { InlinePill } from "@/components/inline-pill";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
@@ -143,6 +144,8 @@ type StreamdownMentionLinkProps =
     [CITATION_LEAD_IN_ATTRIBUTE]?: string | undefined;
     /** Trailing bare court abbreviation absorbed by `rehypeCitationLeadIn`. */
     [CITATION_ABSORBED_COURT_ATTRIBUTE]?: string | undefined;
+    /** The sentence the link is cited for (`rehypeCitingSentence`). */
+    [CITING_SENTENCE_ATTRIBUTE]?: string | undefined;
   };
 
 const ReferenceCitationLink = ({
@@ -151,14 +154,18 @@ const ReferenceCitationLink = ({
   interactive,
   leadIn,
   absorbedCourt,
+  citingSentence,
   workspaceId,
 }: Omit<
   StreamdownMentionLinkProps,
-  typeof CITATION_LEAD_IN_ATTRIBUTE | typeof CITATION_ABSORBED_COURT_ATTRIBUTE
+  | typeof CITATION_LEAD_IN_ATTRIBUTE
+  | typeof CITATION_ABSORBED_COURT_ATTRIBUTE
+  | typeof CITING_SENTENCE_ATTRIBUTE
 > & {
   href: string;
   leadIn: string | undefined;
   absorbedCourt: string | undefined;
+  citingSentence: string | undefined;
 }) => {
   const parsed = referenceFromHref(href, getPlainText(children) ?? "", {
     renderWorkspaceId: workspaceId,
@@ -187,6 +194,7 @@ const ReferenceCitationLink = ({
     return (
       <ChatDecisionCitation
         absorbedCourt={absorbedCourt}
+        citingSentence={citingSentence}
         decisionId={decision.locator.ref}
         leadIn={leadIn}
         passage={children}
@@ -199,6 +207,7 @@ const ReferenceCitationLink = ({
     return (
       <ChatRouteDecisionCitation
         absorbedCourt={absorbedCourt}
+        citingSentence={citingSentence}
         leadIn={leadIn}
         params={decision.locator.params}
         passage={children}
@@ -219,6 +228,7 @@ const ReferenceCitationLink = ({
   return (
     <LegalCitationLink
       absorbedCourt={absorbedCourt}
+      citingSentence={citingSentence}
       appearance="inline"
       anchorId={decision?.paragraph?.anchorId}
       fallback={fallback}
@@ -243,6 +253,7 @@ export const StreamdownMentionLink = ({
   // destructuring pattern. The props type keys them by the shared constants.
   "data-lead-in": leadIn,
   "data-absorbed-court": absorbedCourt,
+  "data-citing-sentence": citingSentence,
   ...props
 }: StreamdownMentionLinkProps) => {
   const emailCitation = useVerifiedEmailCitationTarget(href ?? "", workspaceId);
@@ -324,6 +335,7 @@ export const StreamdownMentionLink = ({
     return (
       <ReferenceCitationLink
         absorbedCourt={absorbedCourt}
+        citingSentence={citingSentence}
         href={href}
         interactive={interactive}
         leadIn={leadIn}
@@ -354,6 +366,7 @@ export const StreamdownMentionLink = ({
     return (
       <ExternalCitationLink
         absorbedCourt={absorbedCourt}
+        citingSentence={citingSentence}
         href={href}
         interactive={interactive}
         leadIn={leadIn}
@@ -825,6 +838,7 @@ const isFootnoteLabel = (label: string, hostname: string): boolean =>
 
 const ExternalCitationLink = ({
   absorbedCourt,
+  citingSentence,
   children,
   href,
   url,
@@ -833,6 +847,7 @@ const ExternalCitationLink = ({
   leadIn,
 }: {
   absorbedCourt: string | undefined;
+  citingSentence: string | undefined;
   children: React.ReactNode;
   href: string;
   url: URL;
@@ -852,6 +867,7 @@ const ExternalCitationLink = ({
   return (
     <LegalCitationLink
       absorbedCourt={absorbedCourt}
+      citingSentence={citingSentence}
       appearance="inline"
       interactive={interactive}
       leadIn={leadIn}

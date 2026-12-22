@@ -7,8 +7,8 @@ import {
   citationCheckKey,
   decideAutomaticCitationCheck,
   findDecisionReference,
-  sentenceContaining,
-} from "@/components/docx/citation-check/citation-check.logic";
+} from "@/features/case-law/citation-check/citation-check.logic";
+import { sentenceContaining } from "@/features/case-law/citation-check/citing-sentence.logic";
 
 describe("finding a decision reference in a selected sentence", () => {
   test("finds the reference a Czech sentence prints, prefix and all", () => {
@@ -79,6 +79,17 @@ describe("the sentence a reference stands in", () => {
       "Nejvyšší soud v rozsudku sp. zn. 21 Cdo 1234/2020 dovodil opak.",
     );
   });
+
+  test.each([
+    ["The period runs anew (21 Cdo 1/2020).", " It lasts ten years."],
+    ["Soud řekl: „Lhůta běží podle 21 Cdo 1/2020 znovu.“", " Platí to dál."],
+    ["The period runs anew, see 21 Cdo 1/2020 fully.", " (The rest differs.)"],
+  ])(
+    "ends the sentence at a stop beside a bracket or quote: %s",
+    (own, next) => {
+      expect(sentenceContaining(own + next, "21 Cdo 1/2020")).toBe(own);
+    },
+  );
 
   test("does not split a citation prefix off the reference it introduces", () => {
     // `sp. zn.` is a full stop a capital follows, exactly like a sentence

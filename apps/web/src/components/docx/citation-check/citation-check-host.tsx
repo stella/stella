@@ -13,18 +13,18 @@ import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { FileSearchIcon } from "@stll/ui/icons";
 
 import type { DocxEditorRef } from "@/components/docx/app-docx-editor";
-import { CitationCheckCard } from "@/components/docx/citation-check/citation-check-card";
-import { citationCheckCatalog } from "@/components/docx/citation-check/citation-check-catalog";
-import { findDecisionReference } from "@/components/docx/citation-check/citation-check.logic";
 import {
   blockContaining,
   useAutomaticCitationCheck,
 } from "@/components/docx/citation-check/use-automatic-citation-check";
-import { useCitationCheck } from "@/components/docx/citation-check/use-citation-check";
 import type {
   CitationCheckMenu,
   TextSelection,
 } from "@/components/docx/citation-check/use-docx-citation-check";
+import { CitationCheckCard } from "@/features/case-law/citation-check/citation-check-card";
+import { citationCheckCatalog } from "@/features/case-law/citation-check/citation-check-catalog";
+import { findDecisionReference } from "@/features/case-law/citation-check/citation-check.logic";
+import { useCitationCheck } from "@/features/case-law/citation-check/use-citation-check";
 import { detached } from "@/lib/detached";
 
 const CHECK_CITATION_CONTEXT_ID = "stella.check-citation";
@@ -106,7 +106,7 @@ const CitationCheckHostContents = ({
             customContextMenuItems: [
               {
                 id: CHECK_CITATION_CONTEXT_ID,
-                label: t("docxCitationCheck.action"),
+                label: t("citationCheck.action"),
                 requiresSelection: true,
                 icon: <FileSearchIcon size={14} />,
               },

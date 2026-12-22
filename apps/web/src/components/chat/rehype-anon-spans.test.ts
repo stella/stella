@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { Root } from "hast";
 
-import { rehypeAnonSpans } from "@/components/chat/rehype-anon-spans";
+import {
+  rehypeAnonSpans,
+  withPlaceholders,
+} from "@/components/chat/rehype-anon-spans";
 
 const pairs = [{ placeholder: "[PERSON_1]", original: "Jan Novak" }];
 
@@ -49,4 +52,15 @@ describe("rehype anonymization spans", () => {
       },
     ]);
   });
+});
+
+test("a restored value goes back to the placeholder the model saw", () => {
+  const withheld = [
+    { original: "Nova", placeholder: "[ORG_1]" },
+    { original: "Nova Holding", placeholder: "[ORG_2]" },
+  ];
+  expect(withPlaceholders("Nova Holding owes Nova (a.s.).", withheld)).toBe(
+    "[ORG_2] owes [ORG_1] (a.s.).",
+  );
+  expect(withPlaceholders("Nothing withheld.", [])).toBe("Nothing withheld.");
 });

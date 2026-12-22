@@ -1,12 +1,15 @@
 {
-  "docxCitationCheck": {
+  "citationCheck": {
     "action": "التحقق من الاستشهاد",
     "ambiguous": "قد يشير {citation} إلى أكثر من حكم واحد. اختر الحكم الذي تقصده:",
     "ambiguousTruncated": "توجد أحكام مطابقة أكثر مما هو مدرج هنا.",
     "checkThisOne": "التحقق من هذا",
+    "checkedSentence": "الجملة في الإجابة",
     "checking": "جارٍ التحقق من {citation} …",
     "contradicts": "يناقض",
+    "contradictsHint": "ينص نص المحكمة على العكس، أو على قاعدة أضيق مما تقوله الجملة.",
     "doesNotAddress": "لا يتناول",
+    "doesNotAddressHint": "المقاطع التي جرى التحقق منها لا تبت في هذه المسألة.",
     "earlier": "عمليات التحقق السابقة",
     "failed": "لم يكتمل التحقق من الاستشهاد. حاول مرة أخرى.",
     "goToParagraph": "الانتقال إلى الفقرة",
@@ -17,9 +20,11 @@
     "probability": "احتمال {probability, number, percent}",
     "showPassage": "عرض المقطع",
     "supports": "يؤيد",
+    "supportsHint": "ينص نص المحكمة على ما تقوله الجملة.",
     "title": "التحقق من الاستشهاد",
     "unavailableDerivedAi": "لا يسمح ناشر هذا الحكم بتحليل نصه بالذكاء الاصطناعي.",
     "unavailableNoText": "عُثر على الحكم، لكن نصه غير متاح للتحقق منه.",
-    "uncertain": "غير مؤكد"
+    "uncertain": "غير مؤكد",
+    "uncertainHint": "تعذّر على التحقق تحديد علاقة نص المحكمة بهذه الجملة."
   }
 }

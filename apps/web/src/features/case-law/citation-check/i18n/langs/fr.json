@@ -1,12 +1,15 @@
 {
-  "docxCitationCheck": {
+  "citationCheck": {
     "action": "Vérifier la citation",
     "ambiguous": "{citation} peut désigner plusieurs décisions. Choisissez celle que vous visez :",
     "ambiguousTruncated": "D’autres décisions correspondent, au-delà de cette liste.",
     "checkThisOne": "Vérifier celle-ci",
+    "checkedSentence": "Phrase de la réponse",
     "checking": "Vérification de {citation} …",
     "contradicts": "Contredit",
+    "contradictsHint": "Le texte de la juridiction énonce le contraire, ou une règle plus étroite que la phrase.",
     "doesNotAddress": "Ne traite pas",
+    "doesNotAddressHint": "Les passages vérifiés ne tranchent pas ce point.",
     "earlier": "Vérifications précédentes",
     "failed": "La vérification de la citation n’a pas abouti. Réessayez.",
     "goToParagraph": "Aller au paragraphe",
@@ -17,9 +20,11 @@
     "probability": "probabilité de {probability, number, percent}",
     "showPassage": "Afficher le passage",
     "supports": "Confirme",
+    "supportsHint": "Le texte de la juridiction énonce ce que dit la phrase.",
     "title": "Vérification de la citation",
     "unavailableDerivedAi": "L’éditeur de cette décision n’autorise pas l’analyse de son texte par l’IA.",
     "unavailableNoText": "La décision a été trouvée, mais son texte n’est pas disponible pour la vérification.",
-    "uncertain": "Incertain"
+    "uncertain": "Incertain",
+    "uncertainHint": "La vérification n’a pas permis de déterminer le rapport entre le texte de la juridiction et la phrase."
   }
 }

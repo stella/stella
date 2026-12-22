@@ -1,12 +1,15 @@
 {
-  "docxCitationCheck": {
+  "citationCheck": {
     "action": "Pārbaudīt atsauci",
     "ambiguous": "{citation} var apzīmēt vairāk nekā vienu nolēmumu. Izvēlieties to, kuru domājat:",
     "ambiguousTruncated": "Atbilstošu nolēmumu ir vairāk, nekā šeit uzskaitīts.",
     "checkThisOne": "Pārbaudīt šo",
+    "checkedSentence": "Teikums atbildē",
     "checking": "Pārbaudu {citation} …",
     "contradicts": "Ir pretrunā",
+    "contradictsHint": "Tiesas tekstā ir pausts pretējais vai šaurāks noteikums nekā teikumā.",
     "doesNotAddress": "Neskar",
+    "doesNotAddressHint": "Pārbaudītajos fragmentos šis jautājums nav izlemts.",
     "earlier": "Iepriekšējās pārbaudes",
     "failed": "Atsauces pārbaude netika pabeigta. Mēģiniet vēlreiz.",
     "goToParagraph": "Pāriet uz rindkopu",
@@ -17,9 +20,11 @@
     "probability": "{probability, number, percent} varbūtība",
     "showPassage": "Rādīt fragmentu",
     "supports": "Apstiprina",
+    "supportsHint": "Tiesas tekstā ir pausts tas, kas teikts teikumā.",
     "title": "Atsauces pārbaude",
     "unavailableDerivedAi": "Šā nolēmuma izdevējs neatļauj tā teksta analīzi ar mākslīgo intelektu.",
     "unavailableNoText": "Nolēmums ir atrasts, taču tā teksts pārbaudei nav pieejams.",
-    "uncertain": "Nenoteikts"
+    "uncertain": "Nenoteikts",
+    "uncertainHint": "Pārbaudē neizdevās noteikt, kā tiesas teksts attiecas uz šo teikumu."
   }
 }

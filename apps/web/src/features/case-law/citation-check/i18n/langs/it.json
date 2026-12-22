@@ -1,12 +1,15 @@
 {
-  "docxCitationCheck": {
+  "citationCheck": {
     "action": "Verifica citazione",
     "ambiguous": "{citation} può riferirsi a più di una decisione. Scegli quella che intendi:",
     "ambiguousTruncated": "Le decisioni corrispondenti sono più di quelle elencate qui.",
     "checkThisOne": "Verifica questa",
+    "checkedSentence": "Frase nella risposta",
     "checking": "Verifica di {citation} in corso …",
     "contradicts": "Contraddice",
+    "contradictsHint": "Il testo del giudice afferma il contrario o una regola più ristretta rispetto alla frase.",
     "doesNotAddress": "Non affronta il punto",
+    "doesNotAddressHint": "I passaggi verificati non si pronunciano su questo punto.",
     "earlier": "Verifiche precedenti",
     "failed": "La verifica della citazione non è stata completata. Riprova.",
     "goToParagraph": "Vai al paragrafo",
@@ -17,9 +20,11 @@
     "probability": "{probability, number, percent} di probabilità",
     "showPassage": "Mostra il passaggio",
     "supports": "Conferma",
+    "supportsHint": "Il testo del giudice afferma ciò che dice la frase.",
     "title": "Verifica della citazione",
     "unavailableDerivedAi": "L’editore di questa decisione non consente l’analisi AI del suo testo.",
     "unavailableNoText": "La decisione è stata trovata, ma il suo testo non è disponibile per la verifica.",
-    "uncertain": "Incerto"
+    "uncertain": "Incerto",
+    "uncertainHint": "La verifica non ha potuto stabilire il rapporto tra il testo del giudice e la frase."
   }
 }

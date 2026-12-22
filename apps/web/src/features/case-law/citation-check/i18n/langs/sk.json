@@ -1,12 +1,15 @@
 {
-  "docxCitationCheck": {
+  "citationCheck": {
     "action": "Overiť citáciu",
     "ambiguous": "{citation} môže označovať viac rozhodnutí. Vyberte to, ktoré máte na mysli:",
     "ambiguousTruncated": "Zodpovedá viac rozhodnutí, než je tu uvedených.",
     "checkThisOne": "Overiť toto",
+    "checkedSentence": "Veta v odpovedi",
     "checking": "Overuje sa {citation} …",
     "contradicts": "Odporuje",
+    "contradictsHint": "Text súdu uvádza opak alebo užšie pravidlo než veta.",
     "doesNotAddress": "Nerieši",
+    "doesNotAddressHint": "Overené pasáže túto otázku neriešia.",
     "earlier": "Skoršie kontroly",
     "failed": "Overenie citácie sa nepodarilo. Skúste to znova.",
     "goToParagraph": "Prejsť na odsek",
@@ -17,9 +20,11 @@
     "probability": "pravdepodobnosť {probability, number, percent}",
     "showPassage": "Zobraziť pasáž",
     "supports": "Podporuje",
+    "supportsHint": "Text súdu uvádza to, čo hovorí veta.",
     "title": "Overenie citácie",
     "unavailableDerivedAi": "Vydavateľ tohto rozhodnutia nepovoľuje analýzu jeho textu umelou inteligenciou.",
     "unavailableNoText": "Rozhodnutie sa našlo, ale jeho text nie je k dispozícii na overenie.",
-    "uncertain": "Neisté"
+    "uncertain": "Neisté",
+    "uncertainHint": "Overením sa nepodarilo určiť, aký vzťah má text súdu k tejto vete."
   }
 }

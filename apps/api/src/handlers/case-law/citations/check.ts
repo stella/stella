@@ -1,11 +1,12 @@
 /**
  * Checking one sentence against the decision it cites.
  *
- * The reference is resolved against the public corpus the way the search box
- * and the citator resolve one, so a citation that names no decision here is
- * answered as such rather than judged. When it does resolve, the decision's
- * passages go to the decision model, which says how the court stands to the
- * sentence and which passage the reading rests on.
+ * A citation arrives as written or as a link. A written reference is resolved
+ * against the public corpus the way the search box and the citator resolve
+ * one; a link already names its decision and is read by id. A citation that
+ * names no decision here is answered as such rather than judged. When it does
+ * resolve, the decision's passages go to the decision model, which says how
+ * the court stands to the sentence and which passage the reading rests on.
  *
  * No generative model runs on this path. The finding is a choice among three
  * relations and one of the passages the request offered, so what comes back
@@ -24,6 +25,10 @@ import * as v from "valibot";
 import { AI_FAILURE_CODES } from "@stll/api-contract";
 import { namedDecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
 import { caseLawReadingLanguages } from "@stll/api-contract/case-law-reading-languages";
+import {
+  CITATION_CHECK_CLAIM_MAX_CHARS,
+  CITED_AS,
+} from "@stll/api-contract/citation-check";
 import type { LegalAnswerBasis } from "@stll/api-contract/legal-resolve";
 
 import { checkCitationDecision } from "@/api/handlers/case-law/citations/check-decision";
@@ -39,6 +44,7 @@ import type {
   CitedDecisionAnswer,
   CitedDecisionRead,
 } from "@/api/handlers/case-law/citations/check.logic";
+import { readLinkedDecision } from "@/api/handlers/case-law/citations/linked-decision";
 import {
   decisionIdentityLocatorOf,
   lookupDecisionsByIdentities,
@@ -59,6 +65,7 @@ import {
   readResearchDecision,
   resolveDecisionText,
 } from "@/api/lib/case-law/research-answer-runner";
+import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { CITATION_CHECK_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
@@ -119,42 +126,39 @@ type CitationCheckResponse =
       decision: CitationCheckDecision;
     } & CitationReading);
 
-const notFound = (
-  basis: LegalAnswerBasis,
-): Result<CitationCheckResponse, never> =>
-  Result.ok({ status: "not_found", basis });
+const notFound = (basis: LegalAnswerBasis): CitationCheckResponse => ({
+  status: "not_found",
+  basis,
+});
 
 const heldAsOtherKind = (
   rows: readonly DecisionIdentityRow[],
   basis: LegalAnswerBasis,
-): Result<CitationCheckResponse, never> =>
-  Result.ok({
-    status: "not_found",
-    basis,
-    heldDecisions: rows
-      .slice(0, LIMITS.caseLawLookupCandidatesMax)
-      .map(citationCheckDecision),
-  });
+): CitationCheckResponse => ({
+  status: "not_found",
+  basis,
+  heldDecisions: rows
+    .slice(0, LIMITS.caseLawLookupCandidatesMax)
+    .map(citationCheckDecision),
+});
 
 const ambiguous = (
   rows: readonly DecisionIdentityRow[],
   { truncated }: { truncated: boolean },
-): Result<CitationCheckResponse, never> =>
-  Result.ok({
-    status: "ambiguous",
-    candidates: rows
-      .slice(0, LIMITS.caseLawLookupCandidatesMax)
-      .map(citationCheckDecision),
-    ...(truncated || rows.length > LIMITS.caseLawLookupCandidatesMax
-      ? { candidateSet: "truncated" as const }
-      : {}),
-  });
+): CitationCheckResponse => ({
+  status: "ambiguous",
+  candidates: rows
+    .slice(0, LIMITS.caseLawLookupCandidatesMax)
+    .map(citationCheckDecision),
+  ...(truncated || rows.length > LIMITS.caseLawLookupCandidatesMax
+    ? { candidateSet: "truncated" as const }
+    : {}),
+});
 
 const unavailable = (
   decision: CitationCheckDecision,
   reason: CitationCheckUnavailableReason,
-): Result<CitationCheckResponse, never> =>
-  Result.ok({ status: "unavailable", decision, reason });
+): CitationCheckResponse => ({ status: "unavailable", decision, reason });
 
 // Answered like every other AI feature without a configured model: the
 // organization (or the deployment) has to configure one, so it is the
@@ -219,12 +223,159 @@ const answerCitedDecision = async (
   return answerCitedReads(reads, rows, options);
 };
 
+const checkCitationBody = v.object({
+  cited: v.variant("as", [
+    v.object({
+      as: v.literal(CITED_AS.REFERENCE),
+      /** A decision reference as prose writes it, prefix and sheet included. */
+      citation: v.pipe(
+        v.string(),
+        v.minLength(1),
+        v.maxLength(LIMITS.caseLawIdentifierMaxLength),
+      ),
+      /**
+       * The decision the reader chose among those an earlier answer listed
+       * for this citation. Only a decision the citation's own read finds is
+       * checked; any other answers not_found.
+       */
+      chosenDecisionId: v.optional(resourceIdSchema("caseLawDecision")),
+    }),
+    v.object({
+      as: v.literal(CITED_AS.LINK),
+      /** The decision the citation links to. */
+      decisionId: resourceIdSchema("caseLawDecision"),
+    }),
+  ]),
+  /** The sentence the decision is cited for, in any language. */
+  claim: v.pipe(
+    v.string(),
+    v.minLength(1),
+    v.maxLength(CITATION_CHECK_CLAIM_MAX_CHARS),
+  ),
+});
+
+/** The decision to check, or the answer that leaves nothing to check. */
+type CitedResolution =
+  | { type: "resolved"; decision: CitationCheckDecision }
+  | { type: "answered"; response: CitationCheckResponse };
+
+const answered = (response: CitationCheckResponse): CitedResolution => ({
+  type: "answered",
+  response,
+});
+
+type CheckRequest = v.InferOutput<typeof checkCitationBody>;
+
+type ResolveCitedOptions<TCited extends CheckRequest["cited"]> = {
+  caseLawDb: CaseLawPublicReadDb;
+  cited: TCited;
+  claim: string;
+};
+
+// Each stage of a check leaves one line, so an operator can follow it from
+// the citation to the reading that came back. The claim itself never appears
+// in any of them.
+const resolveReference = async ({
+  caseLawDb,
+  cited: { citation, chosenDecisionId },
+  claim,
+}: ResolveCitedOptions<
+  Extract<CheckRequest["cited"], { as: typeof CITED_AS.REFERENCE }>
+>): Promise<CitedResolution> => {
+  const reads = readCitedDecision(citation);
+  logger.info("case_law.citation_check.reference", {
+    recognized: reads.length > 0,
+    countries: reads.map((read) => read.country).join(","),
+  });
+  const [firstRead, ...otherReads] = reads;
+  if (firstRead === undefined) {
+    return answered(notFound(requestBasis("citation")));
+  }
+  const lookupBasis = (truncated: boolean) =>
+    decisionBasis(
+      reads.map(({ country }) => country).join(", "),
+      truncated ? "partial" : "complete",
+    );
+  const statedKind = (country: CitedDecisionRead["country"]) =>
+    statedKindOfCitation(claim, citation, country);
+  const answer = await answerCitedDecision(
+    caseLawDb,
+    [firstRead, ...otherReads],
+    { statedKind, chosenId: chosenDecisionId ?? null },
+  );
+  const linkedRead =
+    answer.type === "decision"
+      ? reads.find(({ country }) => country === answer.decision.country)
+      : undefined;
+  const linkedStated =
+    linkedRead === undefined ? null : statedKind(linkedRead.country);
+  logger.info("case_law.citation_check.lookup", {
+    answer: answer.type,
+    chosen: chosenDecisionId !== undefined,
+    candidateCount: answer.type === "candidates" ? answer.candidates.length : 0,
+    decisionId: answer.type === "decision" ? answer.decision.id : "",
+    // A stated kind the number does not hold still links to the court's
+    // own decision (the author's word for it, or another decision of the
+    // case); this line keeps how often.
+    statedKindUnheld:
+      answer.type === "decision" &&
+      linkedStated !== null &&
+      namedDecisionTypeKind(answer.decision.decisionTypeKind) !== null &&
+      answer.decision.decisionTypeKind !== linkedStated,
+  });
+  switch (answer.type) {
+    case "none":
+      return answered(notFound(lookupBasis(answer.truncated)));
+    case "other_kind":
+      return answered(
+        heldAsOtherKind(answer.held, lookupBasis(answer.truncated)),
+      );
+    case "candidates":
+      return answered(
+        ambiguous(answer.candidates, { truncated: answer.truncated }),
+      );
+    case "decision":
+      return {
+        type: "resolved",
+        decision: citationCheckDecision(answer.decision),
+      };
+    default:
+      answer satisfies never;
+      return panic("Unhandled cited decision answer");
+  }
+};
+
+const resolveCited = async ({
+  caseLawDb,
+  cited,
+  claim,
+}: ResolveCitedOptions<CheckRequest["cited"]>): Promise<CitedResolution> => {
+  switch (cited.as) {
+    case CITED_AS.REFERENCE:
+      return await resolveReference({ caseLawDb, cited, claim });
+    case CITED_AS.LINK: {
+      const decision = await readLinkedDecision(caseLawDb, cited.decisionId);
+      logger.info("case_law.citation_check.link", {
+        found: decision !== null,
+        decisionId: cited.decisionId,
+      });
+      return decision === null
+        ? answered(notFound(decisionBasis(cited.decisionId, "complete")))
+        : { type: "resolved", decision };
+    }
+    default:
+      cited satisfies never;
+      return panic("Unhandled citation form");
+  }
+};
+
 const config = {
   effect: "write",
   contract: "patch",
   description:
     "Check one sentence against the court decision it cites. Resolves the " +
-    "reference against the public case-law corpus and asks the decision " +
+    "reference against the public case-law corpus, or reads the decision a " +
+    "link names, and asks the decision " +
     "model whether the decision supports, contradicts or does not address " +
     "the sentence, with the passage the reading rests on. A bare number " +
     "cites the court's own decision; an Advocate General's opinion only " +
@@ -243,30 +394,11 @@ const config = {
     reason: "Returns a passage from a published court decision.",
   },
   featureAccess: { featureId: CITATION_CHECK_FEATURE_ID, type: "required" },
-  // A document-editor affordance. An agent reaches the same corpus through
-  // the case-law tools and forms its own view.
+  // An affordance beside a sentence in the app. An agent reaches the same
+  // corpus through the case-law tools and forms its own view.
   mcp: { type: "internal", reason: "search_ui" },
   access: "read",
-  body: v.object({
-    /** A decision reference as prose writes it, prefix and sheet included. */
-    citation: v.pipe(
-      v.string(),
-      v.minLength(1),
-      v.maxLength(LIMITS.caseLawIdentifierMaxLength),
-    ),
-    /** The sentence the decision is cited for, in any language. */
-    claim: v.pipe(
-      v.string(),
-      v.minLength(1),
-      v.maxLength(LIMITS.caseLawCitationCheckClaimChars),
-    ),
-    /**
-     * The decision the reader chose among those an earlier answer listed for
-     * this citation. Only a decision the citation's own read finds is
-     * checked; any other answers not_found.
-     */
-    decisionId: v.optional(v.pipe(v.string(), v.uuid())),
-  }),
+  body: checkCitationBody,
   requiresUsage: { actionType: "case_law", serviceTier: "standard" },
   aggregateMutation: {
     type: "independent",
@@ -291,7 +423,7 @@ export const createCheckCitation = ({
   createSafeRootHandler(
     config,
     async function* ({
-      body: { citation, claim, decisionId },
+      body: { cited, claim },
       safeDb,
       session,
       user,
@@ -304,89 +436,35 @@ export const createCheckCitation = ({
         hasDecisionModel,
       });
 
-      // Each stage leaves one line, so an operator can follow a check from
-      // the reference read out of the prose to the reading that came back.
-      // The claim itself never appears in any of them.
       const startedAt = performance.now();
-      const reads = readCitedDecision(citation);
-      logger.info("case_law.citation_check.reference", {
-        recognized: reads.length > 0,
-        countries: reads.map((read) => read.country).join(","),
-      });
-      const [firstRead, ...otherReads] = reads;
-      if (firstRead === undefined) {
-        return notFound(requestBasis("citation"));
-      }
-      const lookupBasis = (truncated: boolean) =>
-        decisionBasis(
-          reads.map(({ country }) => country).join(", "),
-          truncated ? "partial" : "complete",
-        );
-      const statedKind = (country: CitedDecisionRead["country"]) =>
-        statedKindOfCitation(claim, citation, country);
-      const cited = yield* Result.await(
+      const resolved = yield* Result.await(
         Result.tryPromise(
-          async () =>
-            await answerCitedDecision(caseLawDb, [firstRead, ...otherReads], {
-              statedKind,
-              chosenId: decisionId ?? null,
-            }),
+          async () => await resolveCited({ caseLawDb, cited, claim }),
         ),
       );
-      const linkedRead =
-        cited.type === "decision"
-          ? reads.find(({ country }) => country === cited.decision.country)
-          : undefined;
-      const linkedStated =
-        linkedRead === undefined ? null : statedKind(linkedRead.country);
-      logger.info("case_law.citation_check.lookup", {
-        answer: cited.type,
-        chosen: decisionId !== undefined,
-        candidateCount:
-          cited.type === "candidates" ? cited.candidates.length : 0,
-        decisionId: cited.type === "decision" ? cited.decision.id : "",
-        // A stated kind the number does not hold still links to the court's
-        // own decision (the author's word for it, or another decision of the
-        // case); this line keeps how often.
-        statedKindUnheld:
-          cited.type === "decision" &&
-          linkedStated !== null &&
-          namedDecisionTypeKind(cited.decision.decisionTypeKind) !== null &&
-          cited.decision.decisionTypeKind !== linkedStated,
-      });
-      switch (cited.type) {
-        case "none":
-          return notFound(lookupBasis(cited.truncated));
-        case "other_kind":
-          return heldAsOtherKind(cited.held, lookupBasis(cited.truncated));
-        case "candidates":
-          return ambiguous(cited.candidates, { truncated: cited.truncated });
-        case "decision":
-          break;
-        default:
-          cited satisfies never;
-          return panic("Unhandled cited decision answer");
+      if (resolved.type === "answered") {
+        return Result.ok(resolved.response);
       }
-      const decision = citationCheckDecision(cited.decision);
+      const { decision } = resolved;
 
       const row = yield* Result.await(
         Result.tryPromise(
           async () =>
             await caseLawDb(
-              async (tx) => await readResearchDecision(tx, cited.decision.id),
+              async (tx) => await readResearchDecision(tx, decision.id),
             ),
         ),
       );
-      // The identity lookup already applied the public and redistribution
-      // gates, so a row it returned that this read cannot find is a decision
+      // Resolving the citation already applied the public and redistribution
+      // gates, so a decision it returned that this read cannot find is a decision
       // withdrawn between the two statements.
       if (row === null) {
-        return notFound(documentMiss(decision.id).basis);
+        return Result.ok(notFound(documentMiss(decision.id).basis));
       }
       // Sources carry different reuse terms. One whose terms withhold derived
       // AI use is resolved and named, but its text never reaches a model.
       if (row.source === null || !allowsDerivedAi(row.source.descriptor)) {
-        return unavailable(decision, "derived_ai_withheld");
+        return Result.ok(unavailable(decision, "derived_ai_withheld"));
       }
 
       // Whole and in reading order when it fits the budget, which a judgment
@@ -411,14 +489,14 @@ export const createCheckCitation = ({
               text: passage.excerpt,
             }));
       if (sources.length === 0) {
-        return unavailable(decision, "no_text");
+        return Result.ok(unavailable(decision, "no_text"));
       }
 
       const checked = await checkCitationDecision({
         orgAIConfig,
         claim,
-        // The editor knows the reader's locale, not the language of the
-        // document, so the claim is read in the decision's language.
+        // The app knows the reader's locale, not the language the sentence is
+        // written in, so the claim is read in the decision's language.
         claimLanguage: row.language,
         decision: {
           caseNumber: row.caseNumber,

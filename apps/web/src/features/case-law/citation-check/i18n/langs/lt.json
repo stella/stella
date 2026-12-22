@@ -1,12 +1,15 @@
 {
-  "docxCitationCheck": {
+  "citationCheck": {
     "action": "Patikrinti citatą",
     "ambiguous": "{citation} gali reikšti daugiau nei vieną sprendimą. Pasirinkite tą, kurį turite omenyje:",
     "ambiguousTruncated": "Atitinkančių sprendimų yra daugiau, nei čia išvardyta.",
     "checkThisOne": "Tikrinti šį",
+    "checkedSentence": "Sakinys atsakyme",
     "checking": "Tikrinama {citation} …",
     "contradicts": "Prieštarauja",
+    "contradictsHint": "Teismo tekste teigiama priešingai arba nustatoma siauresnė taisyklė nei sakinyje.",
     "doesNotAddress": "Nenagrinėja",
+    "doesNotAddressHint": "Patikrintose ištraukose šis klausimas nesprendžiamas.",
     "earlier": "Ankstesni patikrinimai",
     "failed": "Citatos patikra nebaigta. Bandykite dar kartą.",
     "goToParagraph": "Eiti į pastraipą",
@@ -17,9 +20,11 @@
     "probability": "{probability, number, percent} tikimybė",
     "showPassage": "Rodyti ištrauką",
     "supports": "Patvirtina",
+    "supportsHint": "Teismo tekste teigiama tai, kas pasakyta sakinyje.",
     "title": "Citatos patikra",
     "unavailableDerivedAi": "Šio sprendimo leidėjas neleidžia jo teksto analizuoti dirbtiniu intelektu.",
     "unavailableNoText": "Sprendimas rastas, tačiau jo tekstas patikrai neprieinamas.",
-    "uncertain": "Neaišku"
+    "uncertain": "Neaišku",
+    "uncertainHint": "Patikra negalėjo nustatyti, kaip teismo tekstas susijęs su šiuo sakiniu."
   }
 }

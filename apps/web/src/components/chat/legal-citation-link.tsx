@@ -47,6 +47,8 @@ type LegalCitationLinkProps = {
   leadIn?: string | undefined;
   /** Trailing bare court abbreviation absorbed by `rehypeCitationLeadIn`. */
   absorbedCourt?: string | undefined;
+  /** The answer's sentence the link is cited for (`rehypeCitingSentence`). */
+  citingSentence?: string | undefined;
 };
 
 // One link per citation and no glyph: the citation's own text names the
@@ -272,6 +274,7 @@ export const LegalCitationLink = (props: LegalCitationLinkProps) => {
     return (
       <ChatDecisionCitation
         absorbedCourt={props.absorbedCourt}
+        citingSentence={props.citingSentence}
         decisionId={props.source.caseLawDecision.decisionId}
         leadIn={props.leadIn}
         passage={passage}
@@ -312,6 +315,7 @@ export const LegalCitationLink = (props: LegalCitationLinkProps) => {
     const anchorId = props.anchorId ?? readUrlAnchor(citation.url);
     const decisionProps = {
       absorbedCourt: props.absorbedCourt,
+      citingSentence: props.citingSentence,
       leadIn: props.leadIn,
       passage,
       ...(anchorId === undefined

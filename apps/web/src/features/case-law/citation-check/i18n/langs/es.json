@@ -1,12 +1,15 @@
 {
-  "docxCitationCheck": {
+  "citationCheck": {
     "action": "Comprobar la cita",
     "ambiguous": "{citation} puede referirse a más de una resolución. Elige la que corresponda:",
     "ambiguousTruncated": "Hay más resoluciones que coinciden de las que se muestran aquí.",
     "checkThisOne": "Comprobar esta",
+    "checkedSentence": "Frase de la respuesta",
     "checking": "Comprobando {citation} …",
     "contradicts": "Contradice",
+    "contradictsHint": "El texto del tribunal afirma lo contrario o una regla más restringida que la frase.",
     "doesNotAddress": "No aborda",
+    "doesNotAddressHint": "Los pasajes comprobados no se pronuncian sobre este punto.",
     "earlier": "Comprobaciones anteriores",
     "failed": "La comprobación de la cita no se completó. Inténtalo de nuevo.",
     "goToParagraph": "Ir al párrafo",
@@ -17,9 +20,11 @@
     "probability": "{probability, number, percent} de probabilidad",
     "showPassage": "Mostrar el pasaje",
     "supports": "Respalda",
+    "supportsHint": "El texto del tribunal afirma lo que dice la frase.",
     "title": "Comprobación de la cita",
     "unavailableDerivedAi": "El editor de esta resolución no permite el análisis de su texto mediante IA.",
     "unavailableNoText": "Se encontró la resolución, pero su texto no está disponible para comprobarla.",
-    "uncertain": "Incierto"
+    "uncertain": "Incierto",
+    "uncertainHint": "La comprobación no pudo determinar qué relación guarda el texto del tribunal con la frase."
   }
 }

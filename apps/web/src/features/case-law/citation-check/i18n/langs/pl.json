@@ -1,12 +1,15 @@
 {
-  "docxCitationCheck": {
+  "citationCheck": {
     "action": "Sprawdź powołanie",
     "ambiguous": "{citation} może oznaczać więcej niż jedno orzeczenie. Wybierz to, o które chodzi:",
     "ambiguousTruncated": "Pasuje więcej orzeczeń, niż wymieniono tutaj.",
     "checkThisOne": "Sprawdź to",
+    "checkedSentence": "Zdanie w odpowiedzi",
     "checking": "Sprawdzam {citation} …",
     "contradicts": "Przeczy",
+    "contradictsHint": "Tekst sądu stwierdza coś przeciwnego albo formułuje węższą regułę niż zdanie.",
     "doesNotAddress": "Nie odnosi się",
+    "doesNotAddressHint": "Sprawdzone fragmenty nie rozstrzygają tej kwestii.",
     "earlier": "Wcześniejsze sprawdzenia",
     "failed": "Sprawdzenie powołania nie powiodło się. Spróbuj ponownie.",
     "goToParagraph": "Przejdź do akapitu",
@@ -17,9 +20,11 @@
     "probability": "prawdopodobieństwo {probability, number, percent}",
     "showPassage": "Pokaż fragment",
     "supports": "Potwierdza",
+    "supportsHint": "Tekst sądu stwierdza to, co mówi zdanie.",
     "title": "Sprawdzenie powołania",
     "unavailableDerivedAi": "Wydawca tego orzeczenia nie zezwala na analizę jego tekstu przez sztuczną inteligencję.",
     "unavailableNoText": "Orzeczenie zostało odnalezione, ale jego tekst nie jest dostępny do sprawdzenia.",
-    "uncertain": "Niepewne"
+    "uncertain": "Niepewne",
+    "uncertainHint": "Sprawdzenie nie pozwoliło ustalić, jak tekst sądu ma się do tego zdania."
   }
 }

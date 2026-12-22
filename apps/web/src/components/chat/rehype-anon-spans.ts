@@ -35,6 +35,36 @@ const isElement = (node: ElementContent | RootContent): node is Element =>
 const isText = (node: ElementContent | RootContent): node is Text =>
   node.type === "text";
 
+/** Every original in `pairs`, longest first so a prefix never shadows. */
+const restoredValues = (pairs: readonly ChatAnonRestoration[]) => {
+  const sorted = pairs.toSorted(
+    (a, b) => b.original.length - a.original.length,
+  );
+  return {
+    lookup: new Map(sorted.map((pair) => [pair.original, pair.placeholder])),
+    pattern: new RegExp(
+      sorted.map((pair) => escapeRegex(pair.original)).join("|"),
+      "gu",
+    ),
+  };
+};
+
+/**
+ * An answer's text as the model saw it: each value restored for the reader
+ * goes back to its placeholder, so the text can be sent to a model again
+ * without the values the chat withheld.
+ */
+export const withPlaceholders = (
+  text: string,
+  pairs: readonly ChatAnonRestoration[],
+): string => {
+  if (pairs.length === 0) {
+    return text;
+  }
+  const { lookup, pattern } = restoredValues(pairs);
+  return text.replace(pattern, (original) => lookup.get(original) ?? original);
+};
+
 /**
  * Pass `pairs` as the unified options (i.e. use the
  * `[rehypeAnonSpans, pairs]` form) so Streamdown's processor cache
@@ -53,18 +83,7 @@ export function rehypeAnonSpans(
     return (tree: Root) => tree;
   }
 
-  // Sort by descending length so a placeholder that's a prefix of
-  // another (rare but cheap insurance) doesn't get shadowed.
-  const sorted = pairs.toSorted(
-    (a, b) => b.original.length - a.original.length,
-  );
-  const lookup = new Map(
-    sorted.map((pair) => [pair.original, pair.placeholder]),
-  );
-  const pattern = new RegExp(
-    sorted.map((pair) => escapeRegex(pair.original)).join("|"),
-    "gu",
-  );
+  const { lookup, pattern } = restoredValues(pairs);
 
   const splitTextNode = (text: Text): ElementContent[] => {
     const value = text.value;

@@ -1,12 +1,15 @@
 {
-  "docxCitationCheck": {
+  "citationCheck": {
     "action": "Hivatkozás ellenőrzése",
     "ambiguous": "{citation} több határozatra is utalhat. Válassza ki azt, amelyikre gondol:",
     "ambiguousTruncated": "Több határozat felel meg, mint amennyi itt szerepel.",
     "checkThisOne": "Ennek ellenőrzése",
+    "checkedSentence": "A válasz mondata",
     "checking": "{citation} ellenőrzése …",
     "contradicts": "Ellentmond",
+    "contradictsHint": "A bíróság szövege az ellenkezőjét mondja ki, vagy a mondatnál szűkebb szabályt állapít meg.",
     "doesNotAddress": "Nem foglalkozik vele",
+    "doesNotAddressHint": "Az ellenőrzött szövegrészek nem döntenek erről a kérdésről.",
     "earlier": "Korábbi ellenőrzések",
     "failed": "A hivatkozás ellenőrzése nem fejeződött be. Próbálja újra.",
     "goToParagraph": "Ugrás a bekezdésre",
@@ -17,9 +20,11 @@
     "probability": "{probability, number, percent} valószínűség",
     "showPassage": "Szövegrész megjelenítése",
     "supports": "Alátámasztja",
+    "supportsHint": "A bíróság szövege azt mondja ki, amit a mondat állít.",
     "title": "Hivatkozás ellenőrzése",
     "unavailableDerivedAi": "A határozat kiadója nem engedélyezi a szöveg mesterséges intelligenciával végzett elemzését.",
     "unavailableNoText": "A határozat megvan, de a szövege nem érhető el az ellenőrzéshez.",
-    "uncertain": "Bizonytalan"
+    "uncertain": "Bizonytalan",
+    "uncertainHint": "Az ellenőrzés nem tudta megállapítani, hogyan viszonyul a bíróság szövege a mondathoz."
   }
 }

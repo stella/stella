@@ -1,33 +1,35 @@
 /**
- * Running citation checks from the editor and holding what they answered.
+ * Running citation checks and holding what they answered.
  *
  * An answer belongs to the sentence it was asked about, not to the document,
  * so it lives in component state rather than in a query cache: keyed by
  * anything else it would show up beside a sentence that has since changed.
- * The writer asks for one by selecting a citation; the editor asks for the
- * rest on its own as paragraphs settle, which is why the results accumulate
- * rather than replace each other.
+ * A person asks for one by selecting a citation or from a citation's card;
+ * the document editor asks for the rest on its own as paragraphs settle,
+ * which is why the results accumulate rather than replace each other.
  */
 
 import { useRef, useState } from "react";
 
 import { panic, Result } from "better-result";
 
+import { CITED_AS } from "@stll/api-contract/citation-check";
 import { servedCompleteness } from "@stll/api-contract/legal-resolve";
 import type { LegalAnswerBasis } from "@stll/api-contract/legal-resolve";
 
 import {
   citationCheckKey,
   decideAutomaticCitationCheck,
-} from "@/components/docx/citation-check/citation-check.logic";
+} from "@/features/case-law/citation-check/citation-check.logic";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
+import type { SafeId } from "@/lib/safe-id";
 
 type CitationCheckRequest = Parameters<typeof api.case.citations.check.post>[0];
 
-// A read posted as a body: an editor affordance with no automation
+// A read posted as a body: an in-app affordance with no automation
 // capability behind it.
 const requestCitationCheck = async (body: CitationCheckRequest) =>
   await invokeAppOnlyWrite("case-law.citations.check", async () =>
@@ -94,13 +96,20 @@ export type CitationCheckController = {
     /** The paragraph the selection sits in, so the answer stays keyed to it. */
     blockId: string | null;
   }) => Promise<void>;
+  /** Check a sentence against the decision its citation links to. */
+  runLinked: (request: {
+    decisionId: SafeId<"caseLawDecision">;
+    /** The case number the citation is shown under. */
+    citation: string;
+    claim: string;
+  }) => Promise<void>;
   /**
    * Check a listed answer's sentence against the decision the writer chose
    * from it. The answer is replaced by what that decision reads.
    */
   runChosen: (request: {
     result: Extract<CitationCheckResult, { claim: string }>;
-    decisionId: string;
+    decisionId: SafeId<"caseLawDecision">;
   }) => Promise<void>;
   /** Check the paragraph the caret settled in, if it asks a new question. */
   runSettledParagraph: (request: {
@@ -137,16 +146,17 @@ export const useCitationCheck = (): CitationCheckController => {
   const run = async ({
     blockId,
     citation,
+    cited,
     claim,
-    decisionId,
     key,
     origin,
   }: {
     blockId: string | null;
+    /** The citation as the answer names it. */
     citation: string;
+    /** What the endpoint resolves. */
+    cited: CitationCheckRequest["cited"];
     claim: string;
-    /** The decision the writer chose among those an answer listed. */
-    decisionId?: string;
     key: string;
     origin: CitationCheckOrigin;
   }) => {
@@ -182,21 +192,16 @@ export const useCitationCheck = (): CitationCheckController => {
       }));
     };
 
-    // `language` is left out: the editor knows the reader's locale, not the
-    // language of the document they are writing, and the two differ often
-    // enough that guessing would be worse than the decision's own language,
-    // which is what the endpoint falls back to.
+    // `language` is left out: the app knows the reader's locale, not the
+    // language of the sentence, and the two differ often enough that guessing
+    // would be worse than the decision's own language, which is what the
+    // endpoint falls back to.
     const checked = await Result.tryPromise(
-      async () =>
-        await requestCitationCheck({
-          citation,
-          claim,
-          ...(decisionId === undefined ? {} : { decisionId }),
-        }),
+      async () => await requestCitationCheck({ cited, claim }),
     );
     if (Result.isError(checked)) {
       getAnalytics().captureError(checked.error, {
-        fingerprintKey: "docx.citationCheck.request:failure",
+        fingerprintKey: "citationCheck.request:failure",
         scope: {
           type: "request",
           method: "POST",
@@ -274,8 +279,19 @@ export const useCitationCheck = (): CitationCheckController => {
       await run({
         blockId,
         citation,
+        cited: { as: CITED_AS.REFERENCE, citation },
         claim,
         key: citationCheckKey({ citation, claim }),
+        origin: "manual",
+      });
+    },
+    runLinked: async ({ citation, claim, decisionId }) => {
+      await run({
+        blockId: null,
+        citation,
+        cited: { as: CITED_AS.LINK, decisionId },
+        claim,
+        key: citationCheckKey({ citation: decisionId, claim }),
         origin: "manual",
       });
     },
@@ -284,8 +300,12 @@ export const useCitationCheck = (): CitationCheckController => {
       await run({
         blockId: result.blockId,
         citation: result.citation,
+        cited: {
+          as: CITED_AS.REFERENCE,
+          citation: result.citation,
+          chosenDecisionId: decisionId,
+        },
         claim: result.claim,
-        decisionId,
         key: result.key,
         origin: "manual",
       });
@@ -301,6 +321,7 @@ export const useCitationCheck = (): CitationCheckController => {
       await run({
         blockId,
         citation: decision.citation,
+        cited: { as: CITED_AS.REFERENCE, citation: decision.citation },
         claim: decision.claim,
         key: decision.key,
         origin: "automatic",

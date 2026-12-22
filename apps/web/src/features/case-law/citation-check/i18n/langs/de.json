@@ -1,12 +1,15 @@
 {
-  "docxCitationCheck": {
+  "citationCheck": {
     "action": "Zitat prüfen",
     "ambiguous": "{citation} kann mehr als eine Entscheidung bezeichnen. Wählen Sie die gemeinte aus:",
     "ambiguousTruncated": "Es passen mehr Entscheidungen, als hier aufgeführt sind.",
     "checkThisOne": "Diese prüfen",
+    "checkedSentence": "Satz in der Antwort",
     "checking": "{citation} wird geprüft …",
     "contradicts": "Widerspricht",
+    "contradictsHint": "Der Text des Gerichts sagt das Gegenteil oder stellt eine engere Regel auf als der Satz.",
     "doesNotAddress": "Behandelt nicht",
+    "doesNotAddressHint": "Die geprüften Textstellen entscheiden diesen Punkt nicht.",
     "earlier": "Frühere Prüfungen",
     "failed": "Die Zitatprüfung wurde nicht abgeschlossen. Bitte erneut versuchen.",
     "goToParagraph": "Zum Absatz springen",
@@ -17,9 +20,11 @@
     "probability": "{probability, number, percent} wahrscheinlich",
     "showPassage": "Textstelle anzeigen",
     "supports": "Stützt",
+    "supportsHint": "Der Text des Gerichts sagt das, was der Satz aussagt.",
     "title": "Zitatprüfung",
     "unavailableDerivedAi": "Der Herausgeber dieser Entscheidung erlaubt keine KI-Auswertung ihres Textes.",
     "unavailableNoText": "Die Entscheidung wurde gefunden, ihr Text steht zur Prüfung aber nicht zur Verfügung.",
-    "uncertain": "Unsicher"
+    "uncertain": "Unsicher",
+    "uncertainHint": "Die Prüfung konnte nicht feststellen, wie sich der Text des Gerichts zu diesem Satz verhält."
   }
 }

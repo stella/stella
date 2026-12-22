@@ -1,12 +1,15 @@
 {
-  "docxCitationCheck": {
+  "citationCheck": {
     "action": "Kontrolli viidet",
     "ambiguous": "{citation} võib viidata rohkem kui ühele lahendile. Valige see, mida mõtlete:",
     "ambiguousTruncated": "Vastavaid lahendeid on rohkem, kui siin on loetletud.",
     "checkThisOne": "Kontrolli seda",
+    "checkedSentence": "Lause vastuses",
     "checking": "Kontrollin viidet {citation} …",
     "contradicts": "Räägib vastu",
+    "contradictsHint": "Kohtu tekst ütleb vastupidist või sõnastab lausest kitsama reegli.",
     "doesNotAddress": "Ei käsitle",
+    "doesNotAddressHint": "Kontrollitud lõigud seda küsimust ei lahenda.",
     "earlier": "Varasemad kontrollid",
     "failed": "Viite kontroll ei lõppenud. Proovige uuesti.",
     "goToParagraph": "Mine lõigu juurde",
@@ -17,9 +20,11 @@
     "probability": "{probability, number, percent} tõenäosus",
     "showPassage": "Näita lõiku",
     "supports": "Toetab",
+    "supportsHint": "Kohtu tekst ütleb sama, mida lause.",
     "title": "Viite kontroll",
     "unavailableDerivedAi": "Selle lahendi väljaandja ei luba teksti tehisintellektiga analüüsida.",
     "unavailableNoText": "Lahend leiti, kuid selle tekst ei ole kontrollimiseks kättesaadav.",
-    "uncertain": "Ebakindel"
+    "uncertain": "Ebakindel",
+    "uncertainHint": "Kontroll ei suutnud kindlaks teha, kuidas kohtu tekst lausega suhestub."
   }
 }

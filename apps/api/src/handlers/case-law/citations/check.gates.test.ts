@@ -95,7 +95,10 @@ test("the handler refuses an unconfigured deployment without reading the corpus"
   });
   const outcome = await handler.handler(
     asTestRaw<Parameters<typeof handler.handler>[0]>({
-      body: { citation: "sp. zn. 21 Cdo 1234/2020", claim: "A sentence." },
+      body: {
+        cited: { as: "reference", citation: "sp. zn. 21 Cdo 1234/2020" },
+        claim: "A sentence.",
+      },
       getOrgAISettings: createTestOrgAISettingsGetter(),
       session: { activeOrganizationId: principal.organizationId },
       user: { id: principal.userId },

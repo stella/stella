@@ -682,6 +682,7 @@ const ChatMessageNodeImpl = ({
                       <ChatAnswerDecisionProvider
                         message={message}
                         isAwaitingUser={isAwaitingUser}
+                        turnStatus={turnRunning ? "running" : "finished"}
                       >
                         <AssistantMessageParts
                           turnConsult={turnConsult}

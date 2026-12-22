@@ -1,6 +1,6 @@
 /**
  * Finding a court-decision reference in text the writer selected or is
- * writing, the sentence it stands in, and how the answer reads.
+ * writing, what makes a check a new one, and how the answer reads.
  *
  * The editor offers "Check citation" only where there is something to check,
  * so the selection has to be scanned before the menu opens. Scanning does not
@@ -18,7 +18,8 @@ import {
 } from "@stll/api-contract/decision-query-intent";
 import type { ReviewStatusTone } from "@stll/ui/review-status-badge";
 
-import type { CitationCheckTranslationKey } from "@/components/docx/citation-check/citation-check-catalog";
+import type { CitationCheckTranslationKey } from "@/features/case-law/citation-check/citation-check-catalog";
+import { sentenceContaining } from "@/features/case-law/citation-check/citing-sentence.logic";
 
 /**
  * Words a docket can span: `I. ÚS 1234/20` and `8 Afs 75/2005-130` are three,
@@ -96,52 +97,6 @@ export const findDecisionReference = (text: string): string | null => {
 };
 
 /**
- * A sentence ends at `.`, `!` or `?` closing a word of at least four letters
- * or a number of at least two digits, when what follows starts a new one: a
- * space and a capital, or the end of the paragraph.
- *
- * Deliberately not any one language's punctuation rules. What is being kept
- * out is the abbreviation: `sp. zn. Pl. ÚS 27/09` is four full stops a
- * capital follows, and a splitter that reads them as sentence ends sends half
- * an identifier as the claim. An abbreviation is a short token in every
- * language that writes one, while a year or a docket ending a sentence is
- * not, which is what the two lengths separate. The rule fails by not
- * splitting, so a sentence closing on `art. 5.` joins the next one and the
- * claim is wider than it had to be.
- */
-const SENTENCE_BOUNDARY = /(?<=\p{L}{4}|\d{2})[.!?]+(?=\s+\p{Lu}|\s*$)/gu;
-
-/**
- * The sentence of `text` that names `reference`, as the writer typed it.
- *
- * A boundary inside the reference is not a boundary: `Pl. ÚS 27/09` carries a
- * full stop that a capital follows, and splitting there would send half an
- * identifier as the claim. The whole paragraph is the answer when it holds no
- * boundary outside the reference.
- */
-export const sentenceContaining = (text: string, reference: string): string => {
-  const referenceStart = text.indexOf(reference);
-  if (referenceStart === -1) {
-    return text.trim();
-  }
-  const referenceEnd = referenceStart + reference.length;
-  let start = 0;
-  let end = text.length;
-  for (const match of text.matchAll(SENTENCE_BOUNDARY)) {
-    const boundaryEnd = match.index + match[0].length;
-    if (boundaryEnd <= referenceStart) {
-      start = boundaryEnd;
-      continue;
-    }
-    if (match.index >= referenceEnd) {
-      end = boundaryEnd;
-      break;
-    }
-  }
-  return text.slice(start, end).trim();
-};
-
-/**
  * What makes two checks the same check: the reference and the sentence it
  * stands in, with runs of whitespace flattened so re-wrapping a line is not a
  * new claim. NUL joins them because no document text carries one.
@@ -190,22 +145,40 @@ export const decideAutomaticCitationCheck = ({
 };
 
 /**
- * How each answer reads: one tone and one label per relation, total over the
- * vocabulary the endpoint answers with, so a relation added to the contract
- * has no rendering until someone decides on one.
+ * How each answer reads: one tone, one label and one line saying what the
+ * court's text does, total over the vocabulary the endpoint answers with, so a
+ * relation added to the contract has no rendering until someone decides on
+ * one.
  */
 export const CITATION_RELATION_DISPLAY = {
-  supports: { tone: "success", label: "docxCitationCheck.supports" },
-  contradicts: { tone: "destructive", label: "docxCitationCheck.contradicts" },
+  supports: {
+    tone: "success",
+    label: "citationCheck.supports",
+    hint: "citationCheck.supportsHint",
+  },
+  contradicts: {
+    tone: "destructive",
+    label: "citationCheck.contradicts",
+    hint: "citationCheck.contradictsHint",
+  },
   does_not_address: {
     tone: "warning",
-    label: "docxCitationCheck.doesNotAddress",
+    label: "citationCheck.doesNotAddress",
+    hint: "citationCheck.doesNotAddressHint",
   },
   // Amber, like "does not address": both are answers the writer has to go
   // and read the decision for, which is a different state from a green or a
   // red the writer can act on.
-  uncertain: { tone: "warning", label: "docxCitationCheck.uncertain" },
+  uncertain: {
+    tone: "warning",
+    label: "citationCheck.uncertain",
+    hint: "citationCheck.uncertainHint",
+  },
 } as const satisfies Record<
   CitationRelationReading,
-  { tone: ReviewStatusTone; label: CitationCheckTranslationKey }
+  {
+    tone: ReviewStatusTone;
+    label: CitationCheckTranslationKey;
+    hint: CitationCheckTranslationKey;
+  }
 >;

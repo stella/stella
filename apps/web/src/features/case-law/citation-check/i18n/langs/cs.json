@@ -1,12 +1,15 @@
 {
-  "docxCitationCheck": {
+  "citationCheck": {
     "action": "Ověřit citaci",
     "ambiguous": "{citation} může označovat více rozhodnutí. Vyberte to, které máte na mysli:",
     "ambiguousTruncated": "Odpovídá více rozhodnutí, než je zde uvedeno.",
     "checkThisOne": "Ověřit toto",
+    "checkedSentence": "Věta v odpovědi",
     "checking": "Ověřuje se {citation} …",
     "contradicts": "Odporuje",
+    "contradictsHint": "Text soudu uvádí opak nebo užší pravidlo než věta.",
     "doesNotAddress": "Neřeší",
+    "doesNotAddressHint": "Ověřené pasáže tuto otázku neřeší.",
     "earlier": "Dřívější kontroly",
     "failed": "Ověření citace se nezdařilo. Zkuste to znovu.",
     "goToParagraph": "Přejít na odstavec",
@@ -17,9 +20,11 @@
     "probability": "pravděpodobnost {probability, number, percent}",
     "showPassage": "Zobrazit pasáž",
     "supports": "Podporuje",
+    "supportsHint": "Text soudu uvádí to, co říká věta.",
     "title": "Ověření citace",
     "unavailableDerivedAi": "Vydavatel tohoto rozhodnutí nepovoluje analýzu jeho textu umělou inteligencí.",
     "unavailableNoText": "Rozhodnutí bylo nalezeno, ale jeho text není k dispozici k ověření.",
-    "uncertain": "Nejisté"
+    "uncertain": "Nejisté",
+    "uncertainHint": "Ověřením se nepodařilo určit, jaký vztah má text soudu k této větě."
   }
 }

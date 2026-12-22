@@ -14,13 +14,14 @@ const { QueryClient, QueryClientProvider } =
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { CitationCheckCard } = await import("./citation-check-card");
-const { citationCheckCatalog } = await import("./citation-check-catalog");
+const { citationCheckCatalog } =
+  await import("@/features/case-law/citation-check/citation-check-catalog");
 
 beforeAll(async () => {
   // The card's strings load with its chunk; start the load and wait for the
   // same module, so a render only has to settle the resolved catalog.
   citationCheckCatalog.preload("en");
-  await import("./i18n/langs/en.json");
+  await import("@/features/case-law/citation-check/i18n/langs/en.json");
 });
 
 afterEach(() => {
@@ -126,7 +127,7 @@ test("an ambiguous reference lists its candidates and reads none of them", async
     await Promise.resolve();
   });
   expect(chosen.map(({ decisionId }) => decisionId)).toEqual([
-    "00000000-0000-7000-8000-000000000002",
+    toSafeId<"caseLawDecision">("00000000-0000-7000-8000-000000000002"),
   ]);
 });
 
