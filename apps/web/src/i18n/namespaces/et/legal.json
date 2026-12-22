@@ -415,6 +415,7 @@
       "paragraphReference": "Lõik {number}",
       "popularName": "Rahvanimi",
       "portraitCredit": "Portreede allikas: {source}",
+      "precedentialStatus": "Pretsedendistaatus",
       "provisionMentions": "{count, number}×",
       "provisionMentionsLabel": "{count, plural, one {# mainimine} other {# mainimist}}",
       "provisionsCited": "Viidatud sätted",
