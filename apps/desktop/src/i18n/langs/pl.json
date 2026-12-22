@@ -578,6 +578,7 @@
     "imageTextOpenSettings": "Otwórz ustawienia systemu Windows",
     "imageTextPackMissing": "W systemie Windows brakuje rozpoznawania tekstu dla tego języka: {language}.",
     "imageTextReading": "Odczytywanie obrazu…",
+    "imageTextReadingSlow": "Odczytywanie nadal trwa. Za pierwszym razem może to potrwać do minuty.",
     "italic": "Kursywa",
     "itemCount": "{count, plural, one {1 element} few {{count} elementy} many {{count} elementów} other {{count} elementów}}",
     "keyboardNavigate": "← → nawigacja",

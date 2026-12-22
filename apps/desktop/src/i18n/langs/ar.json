@@ -578,6 +578,7 @@
     "imageTextOpenSettings": "فتح إعدادات Windows",
     "imageTextPackMissing": "لا يتوفر في Windows التعرّف على النص لهذه اللغة: {language}.",
     "imageTextReading": "جارٍ قراءة الصورة…",
+    "imageTextReadingSlow": "لا تزال القراءة جارية. قد تستغرق المرة الأولى دقيقة كاملة.",
     "italic": "مائل",
     "itemCount": "{count, plural, zero {لا عناصر} one {عنصر واحد} two {عنصران} few {{count} عناصر} many {{count} عنصراً} other {{count} عنصر}}",
     "keyboardNavigate": "← → للتنقل",

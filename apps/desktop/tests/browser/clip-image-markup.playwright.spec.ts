@@ -37,6 +37,7 @@ const imageContext = (byteSize: number) =>
   }) satisfies ClipboardEditorContext;
 
 type OpenImageClipOptions = {
+  holdImageText?: boolean;
   holdSave?: boolean;
   /** What the native side answers when asked to copy the text. */
   imageText?: {
@@ -48,6 +49,7 @@ type OpenImageClipOptions = {
 const openImageClip = async (
   page: Page,
   {
+    holdImageText = false,
     holdSave = false,
     imageText = { language: "available", text: "copied" },
   }: OpenImageClipOptions = {},
@@ -61,12 +63,14 @@ const openImageClip = async (
     unhandled: "resolveUndefined",
     arg: {
       context: imageContext(png.byteLength),
+      holdImageText,
       holdSave,
       imageText,
       png: png.toString("base64"),
     },
     handlers: ({
       context,
+      holdImageText: textHeld,
       holdSave: held,
       imageText: answer,
       png: base64,
@@ -91,6 +95,11 @@ const openImageClip = async (
         const context2d = canvas.getContext("2d");
         context2d?.drawImage(read, 0, 0);
         Reflect.set(window, "savedClip", context2d);
+        if (textHeld) {
+          await new Promise((resolve) => {
+            Reflect.set(window, "finishImageText", resolve);
+          });
+        }
         return answer;
       },
       clipboard_get_image_preview: () => `data:image/png;base64,${base64}`,
@@ -327,4 +336,21 @@ test("a missing Windows language pack is named and leads to its settings", async
         await callsTo(page, "clipboard_open_text_recognition_settings"),
     )
     .toHaveLength(1);
+});
+
+test("a slow first read says how long it can take", async ({
+  page,
+}, testInfo) => {
+  const { pick } = await openImageClip(page, { holdImageText: true });
+  await pick("Copy text");
+  const status = page.getByRole("status");
+  await expect(status).toHaveText("Reading the picture…");
+  await expect(status).toHaveText(
+    "Still reading. The first time can take up to a minute.",
+  );
+  await testInfo.attach("text-slow", { body: await page.screenshot() });
+  await page.evaluate(() => {
+    Reflect.get(window, "finishImageText")();
+  });
+  await expect(status).toHaveText("Text copied.");
 });

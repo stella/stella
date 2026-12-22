@@ -578,6 +578,7 @@
     "imageTextOpenSettings": "Atvērt Windows iestatījumus",
     "imageTextPackMissing": "Sistēmā Windows trūkst teksta atpazīšanas šai valodai: {language}.",
     "imageTextReading": "Notiek attēla lasīšana…",
+    "imageTextReadingSlow": "Lasīšana vēl notiek. Pirmajā reizē tas var ilgt līdz minūtei.",
     "italic": "Slīpraksts",
     "itemCount": "{count, plural, zero {{count} vienumu} one {{count} vienums} other {{count} vienumi}}",
     "keyboardNavigate": "← → pārvietoties",

@@ -578,6 +578,7 @@
     "imageTextOpenSettings": "Ava Windowsi sätted",
     "imageTextPackMissing": "Windowsis puudub selle keele tekstituvastus: {language}.",
     "imageTextReading": "Pildi lugemine…",
+    "imageTextReadingSlow": "Lugemine jätkub. Esimesel korral võib see võtta kuni minuti.",
     "italic": "Kaldkiri",
     "itemCount": "{count, plural, one {1 kirje} other {{count} kirjet}}",
     "keyboardNavigate": "← → liigu",

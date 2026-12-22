@@ -578,6 +578,7 @@
     "imageTextOpenSettings": "Atidaryti „Windows“ nustatymus",
     "imageTextPackMissing": "„Windows“ trūksta teksto atpažinimo šiai kalbai: {language}.",
     "imageTextReading": "Skaitomas paveikslėlis…",
+    "imageTextReadingSlow": "Vis dar skaitoma. Pirmą kartą tai gali užtrukti iki minutės.",
     "italic": "Kursyvas",
     "itemCount": "{count, plural, one {{count} elementas} few {{count} elementai} other {{count} elementų}}",
     "keyboardNavigate": "← → naršyti",

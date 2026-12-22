@@ -578,6 +578,7 @@
     "imageTextOpenSettings": "Windows-Einstellungen öffnen",
     "imageTextPackMissing": "In Windows fehlt die Texterkennung für diese Sprache: {language}.",
     "imageTextReading": "Bild wird gelesen…",
+    "imageTextReadingSlow": "Wird noch gelesen. Beim ersten Mal kann es bis zu einer Minute dauern.",
     "italic": "Kursiv",
     "itemCount": "{count, plural, one {1 Eintrag} other {{count} Einträge}}",
     "keyboardNavigate": "← → navigieren",

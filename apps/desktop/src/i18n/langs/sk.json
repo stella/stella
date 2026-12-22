@@ -578,6 +578,7 @@
     "imageTextOpenSettings": "Otvoriť nastavenia Windowsu",
     "imageTextPackMissing": "Vo Windowse chýba rozpoznávanie textu pre tento jazyk: {language}.",
     "imageTextReading": "Číta sa obrázok…",
+    "imageTextReadingSlow": "Stále sa číta. Prvýkrát to môže trvať až minútu.",
     "italic": "Kurzíva",
     "itemCount": "{count, plural, one {1 položka} few {{count} položky} other {{count} položiek}}",
     "keyboardNavigate": "← → prechádzať",

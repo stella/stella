@@ -26,8 +26,16 @@ type ImageTextCopy = {
 type ImageTextState =
   | { type: "idle" }
   | { type: "reading" }
+  | { type: "readingSlowly" }
   | { type: "failed" }
   | { copy: ImageTextCopy; type: "done" };
+
+/** The first read after an install can take a minute while the system loads
+ * its recognizer; a later one ends well before this. */
+const SLOW_READ_MS = 3000;
+
+const isReading = ({ type }: ImageTextState) =>
+  type === "reading" || type === "readingSlowly";
 
 const reportInvokeFailure = (error: unknown) => {
   reportDesktopError({
@@ -46,17 +54,23 @@ export const useImageTextCopy = (history: MarkupHistory) => {
   }>({ history, state: { type: "idle" } });
   // A message speaks of the picture it was read from, not of a later one.
   const state: ImageTextState =
-    result.history === history || result.state.type === "reading"
+    result.history === history || isReading(result.state)
       ? result.state
       : { type: "idle" };
 
   const copy = (image: ImageBitmap) => {
     setResult({ history, state: { type: "reading" } });
+    const slow = setTimeout(() => {
+      setResult({ history, state: { type: "readingSlowly" } });
+    }, SLOW_READ_MS);
     exportMarkup({ image, size: image, steps: history.steps })
       .then(
         async (png) =>
           await invoke<ImageTextCopy>("clipboard_copy_image_text", png),
       )
+      .finally(() => {
+        clearTimeout(slow);
+      })
       .then((answer) => {
         setResult({ history, state: { copy: answer, type: "done" } });
         return undefined;
@@ -83,7 +97,7 @@ export const ImageTextButton = ({
   state,
 }: ImageTextButtonProps) => {
   const t = useTranslations("clipboard");
-  const reading = state.type === "reading";
+  const reading = isReading(state);
   return (
     <Button
       disabled={disabled || reading}
@@ -112,10 +126,12 @@ export const ImageTextMessage = ({ state }: { state: ImageTextState }) => {
       </p>
     );
   }
-  if (state.type === "reading") {
+  if (state.type === "reading" || state.type === "readingSlowly") {
     return (
       <p className="text-muted-foreground text-xs" role="status">
-        {t("imageTextReading")}
+        {state.type === "reading"
+          ? t("imageTextReading")
+          : t("imageTextReadingSlow")}
       </p>
     );
   }

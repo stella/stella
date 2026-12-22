@@ -578,6 +578,7 @@
     "imageTextOpenSettings": "Windows-beállítások megnyitása",
     "imageTextPackMissing": "A Windowsból hiányzik a szövegfelismerés ehhez a nyelvhez: {language}.",
     "imageTextReading": "Kép olvasása…",
+    "imageTextReadingSlow": "Az olvasás még tart. Első alkalommal akár egy percig is eltarthat.",
     "italic": "Dőlt",
     "itemCount": "{count, plural, one {1 elem} other {{count} elem}}",
     "keyboardNavigate": "← → navigálás",
