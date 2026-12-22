@@ -10,6 +10,8 @@ import {
   type EuPathLevel,
   type EuPathRoot,
   type EuSelectionData,
+  MAX_EU_LABEL_LENGTH,
+  POINT_LABEL,
   PROVISION_PATH_STRUCTURES,
 } from "@stll/legal-atlas/eu-provision-path";
 import { assertProperty } from "@stll/property-testing";
@@ -39,7 +41,10 @@ const act = fc.record({
 const section = fc.integer({ min: 1, max: 3000 });
 const paragraph = fc.integer({ min: 1, max: 20 });
 
-const EU_LABELS: Record<EuPathRoot | EuPathLevel, readonly string[]> = {
+const EU_LABELS: Record<
+  EuPathRoot | Exclude<EuPathLevel, "point">,
+  readonly string[]
+> = {
   article: ["1", "5a", "369za"],
   recital: ["1", "47"],
   annex: ["I", "IV", "IA", "4"],
@@ -52,31 +57,37 @@ const EU_LABELS: Record<EuPathRoot | EuPathLevel, readonly string[]> = {
   paragraph: ["1", "2a"],
   subparagraph: ["2"],
   indent: ["3"],
-  point: ["1", "a", "iv", "1.1"],
 };
+/** Every label a point may print: a number, with a suffix, letters, `1.1`. */
+const pointLabel = fc
+  .stringMatching(POINT_LABEL)
+  .filter((label) => label.length <= MAX_EU_LABEL_LENGTH);
 const EU_STRUCTURE = PROVISION_PATH_STRUCTURES.EU;
 
 /** Any path the owner's table allows, from every root, to three levels. */
 const euPath: fc.Arbitrary<EuSelectionData> = fc
   .record({
     root: fc.constantFrom(...EU_STRUCTURE.roots),
-    picks: fc.array(fc.tuple(fc.nat(), fc.nat()), { maxLength: 3 }),
+    picks: fc.array(fc.tuple(fc.nat(), fc.nat(), pointLabel), { maxLength: 3 }),
     rootLabel: fc.nat(),
   })
   .map(({ root, picks, rootLabel }) => {
-    const labelOf = (level: EuPathRoot | EuPathLevel, pick: number) => {
+    const labelOf = (level: keyof typeof EU_LABELS, pick: number) => {
       const labels = EU_LABELS[level];
       return labels[pick % labels.length] ?? panic("Every level has a label");
     };
     const children: EuSelectionData["children"] = [];
     let parent: EuPathRoot | EuPathLevel = root;
-    for (const [levelPick, labelPick] of picks) {
+    for (const [levelPick, labelPick, point] of picks) {
       const levels: readonly EuPathLevel[] = EU_STRUCTURE.children[parent];
       const level = levels[levelPick % levels.length];
       if (level === undefined) {
         break;
       }
-      children.push({ level, label: labelOf(level, labelPick) });
+      children.push({
+        level,
+        label: level === "point" ? point : labelOf(level, labelPick),
+      });
       parent = level;
     }
     return {

@@ -19,7 +19,10 @@ import {
   statuteAnchorKindPrefix,
 } from "@stll/legal-ast/statute-anchor-scheme";
 import { parseEuWorkIdentifier } from "@stll/legal-atlas/eu-provision-citations";
-import { parseEuPathAnchor } from "@stll/legal-atlas/eu-provision-path";
+import {
+  euPathSegment,
+  parseEuPathAnchor,
+} from "@stll/legal-atlas/eu-provision-path";
 import type { AdmittedProvisionJurisdiction } from "@stll/legal-atlas/provision-citation-profile";
 
 import { nationalActFromEli } from "./act-address";
@@ -181,14 +184,22 @@ const celexLetterOf = (kind: string): string | undefined => {
 };
 
 /**
- * A step as the publisher spells it, in the spelling of a stored path: a
- * recital is `rct_47` there, and a point is `pnt_` whatever its label is.
+ * The steps an address may spell unlike a stored path, by what they are: the
+ * publisher writes `rct_47` for a recital and `pnt_` for every point. How the
+ * stored step is spelled is the path owner's to say, from the label.
  */
-const storedEuStep = (step: string): string =>
-  step
-    .replace(/^rct_/u, "rec_")
-    .replace(/^(?:pnt|pt|num)_(?=\d)/u, "num_")
-    .replace(/^pnt_/u, "pt_");
+const EU_ADDRESS_STEPS: ReadonlyMap<string, "point" | "recital"> = new Map([
+  ["rct", "recital"],
+  ["pnt", "point"],
+  ["pt", "point"],
+  ["num", "point"],
+]);
+
+const storedEuStep = (step: string): string => {
+  const at = step.indexOf("_");
+  const level = EU_ADDRESS_STEPS.get(step.slice(0, at));
+  return level === undefined ? step : euPathSegment(level, step.slice(at + 1));
+};
 
 const euProvision = (steps: readonly string[]): AddressedProvision => {
   if (steps.length === 0) {

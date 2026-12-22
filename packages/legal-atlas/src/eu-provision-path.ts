@@ -124,7 +124,7 @@ const PARAGRAPH_LABEL = new RegExp(
  * (a Roman numeral among them), or numbers joined by single periods as
  * annexes print them (`1.1`, `2.3.4`), each without a leading zero.
  */
-const POINT_LABEL = new RegExp(
+export const POINT_LABEL = new RegExp(
   `^(?:${digits(EU_SUBDIVISION_DIGITS)}[a-z]{0,${MAX_SUBDIVISION_SUFFIX}}|[a-z]{1,${MAX_POINT_LETTERS}}|[1-9]\\d*(?:\\.[1-9]\\d*)+)$`,
   "u",
 );
@@ -298,7 +298,11 @@ const SEPARATOR = "-";
 /** A number, or numbers joined by periods: a point prints `num_` for it. */
 const NUMBER = /^\d+(?:\.\d+)*$/u;
 
-const segmentOf = (level: EuPathRoot | EuPathLevel, label: string): string =>
+/** The segment one root or level prints in an anchor, by its label. */
+export const euPathSegment = (
+  level: EuPathRoot | EuPathLevel,
+  label: string,
+): string =>
   level === "point"
     ? `${NUMBER.test(label) ? "num" : "pt"}_${label}`
     : `${SEGMENTS[level]}_${label}`;
@@ -311,8 +315,10 @@ const segmentOf = (level: EuPathRoot | EuPathLevel, label: string): string =>
 export const euPathAnchor = (input: unknown): Result<string, EuPathProblem> =>
   checkEuSelection(input).map((selection) =>
     [
-      segmentOf(selection.root, selection.label),
-      ...selection.children.map(({ level, label }) => segmentOf(level, label)),
+      euPathSegment(selection.root, selection.label),
+      ...selection.children.map(({ level, label }) =>
+        euPathSegment(level, label),
+      ),
       ...(selection.sentence === null ? [] : [`sen_${selection.sentence}`]),
     ].join(SEPARATOR),
   );
