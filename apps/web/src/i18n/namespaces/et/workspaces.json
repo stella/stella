@@ -9,6 +9,11 @@
       "unknown": "Määramata"
     },
     "backToList": "Tagasi kirjavahetuse juurde",
+    "courtPortal": {
+      "details": "Kleepige ühe kättetoimetamise andmed. Need salvestatakse tekstifailina koos valitud EPOK-kinnituse ja manustega.",
+      "invalid": "Lisage eraldi ridadele üks Identyfikator ja üks Sygnatura, kokku kuni {limit, number} märki.",
+      "upload": "Vali failid ja laadi üles"
+    },
     "createAddress": "Loo aadress",
     "dataBox": {
       "acceptedAt": "Kätte toimetatud",
@@ -55,6 +60,7 @@
     "forwardedBy": "Edasi saatis <address>{sender}</address>",
     "forwardedByAuthenticated": "Edasi saatis <address>{sender}</address> · autenditud",
     "inboundNotConfigured": "Saabuv e-post pole seadistatud. Paluge administraatoril seadistada saabuva posti domeen.",
+    "invalidDeliveryArchive": "Valige loetav e-Doręczenia ZIP-arhiiv ühe PPSA-E sõnumiga PDF-vormingus, kuni {size, number} MB ja {entries, number} kirjet.",
     "markHandled": "Märgi käsitletuks",
     "markNew": "Märgi uueks",
     "noAddress": "Aktiivset e-posti aadressi pole.",

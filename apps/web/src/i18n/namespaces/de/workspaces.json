@@ -9,6 +9,11 @@
       "unknown": "Nicht ermittelt"
     },
     "backToList": "Zurück zur Korrespondenz",
+    "courtPortal": {
+      "details": "Fügen Sie die Angaben zu einer Zustellung ein. Sie werden als Textdatei mit dem ausgewählten EPOK-Beleg und den Anlagen gespeichert.",
+      "invalid": "Geben Sie Identyfikator und Sygnatura jeweils einmal in separaten Zeilen ein, insgesamt höchstens {limit, number} Zeichen.",
+      "upload": "Dateien auswählen und hochladen"
+    },
     "createAddress": "Adresse erstellen",
     "dataBox": {
       "acceptedAt": "Zugegangen",
@@ -55,6 +60,7 @@
     "forwardedBy": "Weitergeleitet von <address>{sender}</address>",
     "forwardedByAuthenticated": "Weitergeleitet von <address>{sender}</address> · authentifiziert",
     "inboundNotConfigured": "Der E-Mail-Empfang ist nicht eingerichtet. Bitten Sie Ihre Administration, die Domain für eingehende E-Mails einzurichten.",
+    "invalidDeliveryArchive": "Wählen Sie ein lesbares ZIP-Archiv aus e-Doręczenia mit einem Nachrichten-PDF (PPSA-E), maximal {size, number} MB und {entries, number} Einträgen.",
     "markHandled": "Als erledigt markieren",
     "markNew": "Als neu markieren",
     "noAddress": "Es ist keine E-Mail-Adresse aktiv.",

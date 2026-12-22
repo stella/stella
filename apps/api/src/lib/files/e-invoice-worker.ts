@@ -144,7 +144,8 @@ export const extractEInvoicePreview = async ({
   ) {
     return read.isErr() ? Result.err(read.error) : Result.err(notAnInvoice());
   }
-  return readXmlDocumentText(fileBytes, maxChars).map(
-    ({ text, truncated }) => ({ type: "xml", text, truncated }),
-  );
+  return readXmlDocumentText(fileBytes, maxChars).map((preview) => ({
+    type: "xml",
+    ...preview,
+  }));
 };

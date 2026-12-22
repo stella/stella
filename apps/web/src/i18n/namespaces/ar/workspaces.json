@@ -9,6 +9,11 @@
       "unknown": "غير محدد"
     },
     "backToList": "العودة إلى المراسلات",
+    "courtPortal": {
+      "details": "ألصق تفاصيل تبليغ واحد. ستُحفظ في ملف نصي مع إيصال EPOK والمرفقات التي تختارها.",
+      "invalid": "أدرج حقل Identyfikator وحقل Sygnatura مرة واحدة لكل منهما في سطرين منفصلين، بحد أقصى {limit, number} حرفًا إجمالًا.",
+      "upload": "اختيار الملفات ورفعها"
+    },
     "createAddress": "إنشاء عنوان",
     "dataBox": {
       "acceptedAt": "تم التبليغ",
@@ -55,6 +60,7 @@
     "forwardedBy": "تمت إعادة التوجيه بواسطة <address>{sender}</address>",
     "forwardedByAuthenticated": "تمت إعادة التوجيه بواسطة <address>{sender}</address> · تمت المصادقة",
     "inboundNotConfigured": "لم يتم إعداد البريد الوارد. اطلب من المسؤول إعداد نطاق البريد الوارد.",
+    "invalidDeliveryArchive": "اختر أرشيف ZIP قابلًا للقراءة من e-Doręczenia يحتوي على رسالة PPSA-E واحدة بصيغة PDF بحد أقصى {size, number} ميغابايت و{entries, number} عنصرًا.",
     "markHandled": "تحديد كمُعالج",
     "markNew": "تحديد كجديد",
     "noAddress": "لا يوجد عنوان بريد إلكتروني نشط.",

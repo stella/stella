@@ -9,6 +9,11 @@
       "unknown": "Nem megállapított"
     },
     "backToList": "Vissza a levelezéshez",
+    "courtPortal": {
+      "details": "Illessze be egy kézbesítés adatait. Ezeket szövegfájlként mentjük a kiválasztott EPOK-igazolással és mellékletekkel együtt.",
+      "invalid": "Az Identyfikator és a Sygnatura egyszer szerepeljen, külön sorban, összesen legfeljebb {limit, number} karakterben.",
+      "upload": "Fájlok kiválasztása és feltöltése"
+    },
     "createAddress": "Cím létrehozása",
     "dataBox": {
       "acceptedAt": "Átvéve",
@@ -55,6 +60,7 @@
     "forwardedBy": "Továbbította: <address>{sender}</address>",
     "forwardedByAuthenticated": "Továbbította: <address>{sender}</address> · hitelesítve",
     "inboundNotConfigured": "A bejövő levelezés nincs beállítva. Kérje meg a rendszergazdát a bejövő levelek domainjének beállítására.",
+    "invalidDeliveryArchive": "Válasszon olvasható e-Doręczenia ZIP-fájlt egyetlen PPSA-E üzenettel PDF-ben, legfeljebb {size, number} MB méretben és {entries, number} bejegyzéssel.",
     "markHandled": "Megjelölés elintézettként",
     "markNew": "Megjelölés újként",
     "noAddress": "Nincs aktív e-mail-cím.",

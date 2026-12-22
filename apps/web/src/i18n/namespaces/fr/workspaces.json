@@ -9,6 +9,11 @@
       "unknown": "Indéterminé"
     },
     "backToList": "Retour à la correspondance",
+    "courtPortal": {
+      "details": "Collez les détails d’une notification. Ils seront enregistrés dans un fichier texte avec le reçu EPOK et les pièces jointes sélectionnées.",
+      "invalid": "Indiquez une seule fois Identyfikator et Sygnatura sur deux lignes distinctes, dans la limite de {limit, number} caractères au total.",
+      "upload": "Sélectionner les fichiers et les importer"
+    },
     "createAddress": "Créer une adresse",
     "dataBox": {
       "acceptedAt": "Notifié",
@@ -55,6 +60,7 @@
     "forwardedBy": "Transféré par <address>{sender}</address>",
     "forwardedByAuthenticated": "Transféré par <address>{sender}</address> · authentifié",
     "inboundNotConfigured": "La réception des e-mails n’est pas configurée. Demandez à votre administrateur de configurer le domaine de réception.",
+    "invalidDeliveryArchive": "Choisissez une archive ZIP lisible d’e-Doręczenia avec un seul message PDF PPSA-E, limitée à {size, number} Mo et {entries, number} éléments.",
     "markHandled": "Marquer comme traité",
     "markNew": "Marquer comme nouveau",
     "noAddress": "Aucune adresse e-mail active.",

@@ -9,6 +9,11 @@
       "unknown": "Nieustalone"
     },
     "backToList": "Wróć do korespondencji",
+    "courtPortal": {
+      "details": "Wklej szczegóły jednego doręczenia. Zapiszemy je w pliku tekstowym razem z wybranym potwierdzeniem EPOK i załącznikami.",
+      "invalid": "Podaj jeden identyfikator i jedną sygnaturę w osobnych wierszach, łącznie do {limit, number} znaków.",
+      "upload": "Wybierz pliki i prześlij"
+    },
     "createAddress": "Utwórz adres",
     "dataBox": {
       "acceptedAt": "Doręczono",
@@ -55,6 +60,7 @@
     "forwardedBy": "Przekazane przez <address>{sender}</address>",
     "forwardedByAuthenticated": "Przekazane przez <address>{sender}</address> · uwierzytelniono",
     "inboundNotConfigured": "Poczta przychodząca nie jest skonfigurowana. Poproś administratora o skonfigurowanie domeny poczty przychodzącej.",
+    "invalidDeliveryArchive": "Wybierz poprawne archiwum ZIP z e-Doręczeń z jednym plikiem PDF wiadomości PPSA-E, do {size, number} MB i {entries, number} pozycji.",
     "markHandled": "Oznacz jako obsłużone",
     "markNew": "Oznacz jako nowe",
     "noAddress": "Brak aktywnego adresu e-mail.",
