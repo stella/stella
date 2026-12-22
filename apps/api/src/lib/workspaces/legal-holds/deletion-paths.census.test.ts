@@ -1077,6 +1077,7 @@ describe("legal hold deletion path census", () => {
       chatSubagentRunHeld: "chatSubagentRuns",
       chatThreadHeld: "chatThreads",
       pdfSigningSessionHeld: "pdfSigningSessions",
+      skillBlindTestHeld: "skillBlindTests",
     });
   });
 

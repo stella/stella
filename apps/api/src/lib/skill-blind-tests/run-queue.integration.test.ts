@@ -259,6 +259,7 @@ const matterStatus = async () =>
       .where(eq(workspaces.id, ids.wsA1))
   ).at(0)?.status ?? panic("Missing matter");
 
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the type parameter IS the API: callers pin the handler's own context type per call
 const contextFor = <TContext>(
   request: Fields,
   caller: Caller = "author",

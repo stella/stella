@@ -112,6 +112,7 @@ apps/api/src/lib/skill-blind-tests/eligibility.ts
 apps/api/src/lib/skill-blind-tests/model.ts
 apps/api/src/lib/skill-blind-tests/prompts.ts
 apps/api/src/lib/skill-blind-tests/run-queue.ts
+apps/api/src/lib/skill-blind-tests/skill-answer-tools.ts
 apps/api/src/lib/skill-blind-tests/store.ts
 apps/api/src/lib/skill-blind-tests/transitions.ts
 apps/api/src/lib/skill-builds/store.ts
