@@ -42,7 +42,7 @@ export const caseLawIngestionRunSentence = (
 const sourceSyncSentence = (health: CaseLawSourceHealth): string => {
   switch (health.state) {
     case CASE_LAW_COVERAGE_HEALTH.CURRENT:
-      return "Up to date";
+      return "Checked recently";
     case CASE_LAW_COVERAGE_HEALTH.DELAYED:
       return "Delayed";
     case CASE_LAW_COVERAGE_HEALTH.STALLED:
@@ -71,11 +71,7 @@ export const caseLawSourceHealthSentence = (
   if (health.storedCount !== "stale") {
     return sourceSyncSentence(health);
   }
-  const sync =
-    health.state === CASE_LAW_COVERAGE_HEALTH.CURRENT
-      ? "Updates are current"
-      : sourceSyncSentence(health);
-  return `${sync}. The stored count is out of date.`;
+  return `${sourceSyncSentence(health)}. The stored count is out of date.`;
 };
 
 export const caseLawCompletenessReasonSentence = (
@@ -102,6 +98,8 @@ export const caseLawCompletenessReasonSentence = (
       return "No successful read of the publisher's total has been recorded";
     case CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_UNREADABLE:
       return `The publisher's total has not been readable since ${dayOf(reason.since)}`;
+    case CASE_LAW_COMPLETENESS_REASON.NOT_RECONCILED:
+      return "Decisions not compared one by one with the publisher's listing";
     case CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT:
       return "The source is not up to date";
     default:

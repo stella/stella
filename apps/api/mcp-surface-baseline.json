@@ -230,10 +230,10 @@
       "advanced": {"title": 15, "description": 364, "inputSchema": 913, "outputSchema": 66, "annotations": 92, "payloadUtf8Bytes": 1595}
     },
     "read_case_law_citations": {
-      "advanced": {"title": 23, "description": 657, "inputSchema": 1471, "outputSchema": 2951, "annotations": 101, "payloadUtf8Bytes": 5435},
-      "anonymized": {"title": 23, "description": 657, "inputSchema": 1471, "outputSchema": 2951, "annotations": 101, "payloadUtf8Bytes": 5435},
-      "default": {"title": 23, "description": 657, "inputSchema": 1471, "outputSchema": 2951, "annotations": 101, "payloadUtf8Bytes": 5435},
-      "law": {"title": 23, "description": 657, "inputSchema": 1471, "outputSchema": 2951, "annotations": 101, "payloadUtf8Bytes": 5435}
+      "advanced": {"title": 23, "description": 657, "inputSchema": 1471, "outputSchema": 2962, "annotations": 101, "payloadUtf8Bytes": 5446},
+      "anonymized": {"title": 23, "description": 657, "inputSchema": 1471, "outputSchema": 2962, "annotations": 101, "payloadUtf8Bytes": 5446},
+      "default": {"title": 23, "description": 657, "inputSchema": 1471, "outputSchema": 2962, "annotations": 101, "payloadUtf8Bytes": 5446},
+      "law": {"title": 23, "description": 657, "inputSchema": 1471, "outputSchema": 2962, "annotations": 101, "payloadUtf8Bytes": 5446}
     },
     "read_case_law_decision": {
       "advanced": {"title": 22, "description": 570, "inputSchema": 3199, "outputSchema": 354, "annotations": 100, "payloadUtf8Bytes": 4399},

@@ -54,24 +54,24 @@ const REVISED_CONTENT_HASH = "f".repeat(64);
 
 const WITHHELD_EXPECTATIONS = {
   "publication changed": {
-    absenceReason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
-    textIncompleteReason: "not_published",
+    absenceReason: TEXT_ABSENCE_REASON.MISSING_TEXT,
+    textIncompleteReason: "not_served",
     textWithheldReason: null,
     allowsDerivedAi: false,
     bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
   },
   deleted: {
-    absenceReason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
-    textIncompleteReason: "not_published",
+    absenceReason: TEXT_ABSENCE_REASON.MISSING_TEXT,
+    textIncompleteReason: "not_served",
     textWithheldReason: null,
     allowsDerivedAi: false,
     bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
   },
   // The completion read admits only the surface's countries, so for this
-  // surface the decision is no longer published.
+  // surface the decision is no longer served.
   "country changed": {
-    absenceReason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
-    textIncompleteReason: "not_published",
+    absenceReason: TEXT_ABSENCE_REASON.MISSING_TEXT,
+    textIncompleteReason: "not_served",
     textWithheldReason: null,
     allowsDerivedAi: false,
     bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,

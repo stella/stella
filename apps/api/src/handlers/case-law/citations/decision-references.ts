@@ -90,6 +90,7 @@ type DecisionReferences = {
 };
 
 type DeriveDecisionReferencesOptions = {
+  language?: string | undefined;
   citingDecisionId: SafeId<"caseLawDecision">;
   citingJurisdiction?: string | undefined;
   citations: readonly ExtractedCitation[];
@@ -149,6 +150,7 @@ export const citationReferenceIdentity = ({
  * identity is carried, never looked up.
  */
 export const deriveDecisionReferences = ({
+  language,
   citingDecisionId,
   citingJurisdiction,
   citations,
@@ -167,6 +169,8 @@ export const deriveDecisionReferences = ({
       citation.sectionIndex,
     );
     const kind = classifyCitation({
+      language,
+      identifierType: citation.identifierType,
       citationText: citation.citationText,
       citationKey,
       proceduralKeys,

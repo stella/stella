@@ -1755,7 +1755,7 @@
                       "absent_ast",
                       "gate_failed",
                       "text_changed",
-                      "not_published",
+                      "not_served",
                       "redistribution_withheld"
                     ],
                     "type": "string"
@@ -1825,7 +1825,8 @@
                       "majority",
                       "dissent",
                       "concurrence",
-                      "not-stated"
+                      "not-stated",
+                      "not-checked"
                     ],
                     "type": "string"
                   },

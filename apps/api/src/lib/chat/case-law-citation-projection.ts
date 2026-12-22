@@ -15,7 +15,7 @@ import {
   CITATION_POLARITY_SOURCES,
   CITATION_READ_DIRECTIONS,
   CITATION_TREATMENTS,
-  CITED_PARTS,
+  SERVED_CITED_PARTS,
 } from "../case-law/citation-vocabulary";
 import { caseNumberTypeProjection } from "./case-law-result-projections";
 import { DECISION_REVIEWS_PROJECTION } from "./decision-review-projection";
@@ -77,7 +77,7 @@ export const READ_CASE_LAW_CITATIONS_PROJECTION = v.strictObject({
           excerpt: v.nullable(contentText()),
         }),
       ),
-      citedPart: v.nullable(v.picklist(CITED_PARTS)),
+      citedPart: v.nullable(v.picklist(SERVED_CITED_PARTS)),
       // Null for a citation the corpus holds no decision for.
       decision: v.nullable(
         v.strictObject({
