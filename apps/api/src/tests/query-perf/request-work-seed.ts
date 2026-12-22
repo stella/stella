@@ -320,31 +320,37 @@ export const seedRequestWorkCorpus = async (
     }),
   ]);
   const { language } = REQUEST_WORK_VALUES;
-  await database.insert(caseLawDecisions).values(
-    REQUEST_WORK_HITS.map(({ id, court: filedUnder }, index) => ({
-      id: toSafeId<"caseLawDecision">(id),
-      sourceId: SOURCES.open,
-      ...decisionDocketColumns({
-        caseNumber: requestWorkDocketOf(index),
-        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+  const decisions = await database
+    .insert(caseLawDecisions)
+    .values(
+      REQUEST_WORK_HITS.map(({ id, court: filedUnder }, index) => ({
+        id: toSafeId<"caseLawDecision">(id),
+        sourceId: SOURCES.open,
+        ...decisionDocketColumns({
+          caseNumber: requestWorkDocketOf(index),
+          caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          country: REQUEST_WORK_HOME,
+        }),
+        court: filedUnder,
         country: REQUEST_WORK_HOME,
-      }),
-      court: filedUnder,
-      country: REQUEST_WORK_HOME,
-      language: language.hit,
-      ...(languageAlternates
-        ? { languageGroupKey: languageGroupOf(index) }
-        : {}),
-      decisionType: requestWorkDecisionTypeOf(index),
-      decisionDate:
-        index === 0
-          ? REQUEST_WORK_RARE_DATE
-          : `2020-${String(1 + (index % 12)).padStart(2, "0")}-${String(1 + (index % 28)).padStart(2, "0")}`,
-      fulltext:
-        "Dovolací soud posoudil nárok na náhradu škody podle občanského zákoníku.",
-      metadata: {},
-    })),
-  );
+        language: language.hit,
+        ...(languageAlternates
+          ? { languageGroupKey: languageGroupOf(index) }
+          : {}),
+        decisionType: requestWorkDecisionTypeOf(index),
+        decisionDate:
+          index === 0
+            ? REQUEST_WORK_RARE_DATE
+            : `2020-${String(1 + (index % 12)).padStart(2, "0")}-${String(1 + (index % 28)).padStart(2, "0")}`,
+        fulltext:
+          "Dovolací soud posoudil nárok na náhradu škody podle občanského zákoníku.",
+        metadata: {},
+      })),
+    )
+    .returning({
+      id: caseLawDecisions.id,
+      languageGroupKey: caseLawDecisions.languageGroupKey,
+    });
   if (languageAlternates) {
     // Not in the index: a version is reached only through its group.
     await database.insert(caseLawDecisions).values(
@@ -432,6 +438,9 @@ export const seedRequestWorkCorpus = async (
     await foldPopulation(database);
     await settleRequestWorkCorpus(database);
   }
+  return new Map(
+    decisions.map(({ id, languageGroupKey }) => [String(id), languageGroupKey]),
+  );
 };
 
 /**
