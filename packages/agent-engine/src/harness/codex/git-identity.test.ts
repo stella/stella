@@ -120,6 +120,12 @@ describe("the member's identity for git in a run", () => {
     },
   );
 
+  test("is found when the environment spells the variable Path, as on Windows", async () => {
+    const home = makeHome("[user]\n\tname = Home\n");
+    const read = await readGitIdentity({ HOME: home, Path: PATH }, ";");
+    expect(read.unwrap()).toEqual({ "user.name": "Home" });
+  });
+
   test("is absent without a global config, an identity in it, or git", async () => {
     expect(await identityIn(makeHome(null))).toBeNull();
     expect(await identityIn(makeHome("[alias]\n\tst = status\n"))).toBeNull();
@@ -155,7 +161,10 @@ describe("the member's identity for git in a run", () => {
       writeFileSync(path.join(bin, "git"), "#!/bin/sh\n/bin/sleep 6\n");
       chmodSync(path.join(bin, "git"), 0o755);
       const read = await readGitIdentity({ HOME: home, PATH: bin });
-      expect(Result.isError(read)).toBe(true);
+      // The deadline itself, whatever code the stopped command exits with.
+      expect(read).toMatchObject({
+        error: { cause: { cause: { name: "TimeoutError" } } },
+      });
     },
   );
 });

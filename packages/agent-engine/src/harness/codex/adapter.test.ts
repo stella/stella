@@ -641,7 +641,7 @@ describe("Codex adapter over a stdio app-server", () => {
     );
   });
 
-  /** The git config each thread was started with, and whether it is there. */
+  /** The git config each thread was started with. */
   const gitConfigs = (received: readonly { params?: unknown }[]) =>
     received.flatMap(({ params }) => {
       const parsed = v.safeParse(
@@ -668,7 +668,7 @@ describe("Codex adapter over a stdio app-server", () => {
   };
 
   test.each(["text", "crash"] as const)(
-    "a protected run's git config lasts as long as its server (%s)",
+    "a protected run's git config goes once its server has (%s)",
     async (scenario) => {
       const harness = harnessFor(scenario);
       writeFileSync(path.join(harness.home, ".gitconfig"), HOME_IDENTITY);
@@ -688,6 +688,39 @@ describe("Codex adapter over a stdio app-server", () => {
       await removed(file);
     },
   );
+
+  test("a protected run's git config stays while its server runs, the chat's next turn included", async () => {
+    const { adapter, codexHome, home, received, workspaceDir } = harnessFor(
+      "background_terminal_next_waits",
+    );
+    writeFileSync(path.join(home, ".gitconfig"), HOME_IDENTITY);
+    const protectedRun = { unreadablePaths: [codexHome] };
+    const first = await adapter.startTurn(
+      turnInput(workspaceDir, protectedRun),
+    );
+    const turn = first.unwrap();
+    await collect(turn).done;
+    const live = (await turn.release()) ?? panic("no live session");
+    const started = await adapter.startTurn(
+      turnInput(workspaceDir, {
+        ...protectedRun,
+        continuation: { type: "live", session: live },
+      }),
+    );
+    const next = started.unwrap();
+    const [file = panic("no git config"), ...others] = gitConfigs(received());
+    expect(others).toEqual([]);
+    // The next turn waits for its interrupt, so the server still runs.
+    expect(readFileSync(file, "utf-8")).toBe(
+      '[user]\n\tname = "Home"\n\temail = "home@example.test"\n',
+    );
+    const collected = collect(next);
+    await next.interrupt();
+    await collected.done;
+    expect(terminal(collected.events)?.type).toBe("turn.interrupted");
+    await next.dispose();
+    await removed(file);
+  });
 
   test("a protected run that does not start leaves no git config behind", async () => {
     const harness = harnessFor("text", FAST_CAPACITY_RETRY, {

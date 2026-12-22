@@ -3,6 +3,8 @@ import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { pathVariable } from "../tool-path";
+
 /**
  * The member's name and e-mail for git in a run whose commands may not read
  * the member's home. Aliases, signing and credential helpers stay behind:
@@ -29,6 +31,7 @@ const APPLE_GIT_LAUNCHER = "/usr/bin/git";
 
 type Environment = Readonly<Record<string, string>>;
 
+/** A command's answer. One stopped at the deadline gave none, so it throws. */
 const answerOf = async (
   command: string[],
   env: Environment,
@@ -45,6 +48,7 @@ const answerOf = async (
     killSignal: "SIGKILL",
   });
   const exitCode = await child.exited;
+  signal.throwIfAborted();
   // Read only once it answered: what a stopped command started may hold the
   // pipe open. The answers are a few lines, so the pipe never fills.
   return {
@@ -54,8 +58,14 @@ const answerOf = async (
 };
 
 /** The git to ask, or null without one. Never starts Apple's launcher. */
-const findGit = async (env: Environment, signal: AbortSignal) => {
-  const git = Bun.which("git", { PATH: env["PATH"] ?? "" });
+const findGit = async (
+  env: Environment,
+  delimiter: string,
+  signal: AbortSignal,
+) => {
+  const git = Bun.which("git", {
+    PATH: env[pathVariable(env, delimiter)] ?? "",
+  });
   if (process.platform !== "darwin" || git !== APPLE_GIT_LAUNCHER) {
     return git;
   }
@@ -75,10 +85,11 @@ const isIdentityKey = (key: string): key is IdentityKey =>
 /** The global identity as git resolves it; null when there is none to use. */
 export const readGitIdentity = async (
   env: Environment,
+  delimiter: string = path.delimiter,
 ): Promise<Result<GitIdentity | null, GitIdentityError>> => {
   const answered = await Result.tryPromise(async () => {
     const signal = AbortSignal.timeout(GIT_ANSWER_TIMEOUT_MS);
-    const git = await findGit(env, signal);
+    const git = await findGit(env, delimiter, signal);
     return git === null
       ? null
       : await answerOf(
