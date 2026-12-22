@@ -9,7 +9,7 @@ import { chatTurnResumeProbeSchema } from "@stll/chat/resume-contract";
 
 import { CSV_PARSE_STATUS, parseCSVWithMetadata } from "@/api/lib/csv";
 
-const bindings = {
+export const browserBindings = {
   probe: chatTurnResumeProbeSchema,
   validateCsv(value: unknown) {
     if (typeof value !== "string") {
@@ -31,7 +31,8 @@ const bindings = {
   },
 };
 
-export const browserResponseContract = createBrowserResponseContract(bindings);
+export const browserResponseContract =
+  createBrowserResponseContract(browserBindings);
 export type PilotRoutes = BrowserOperations<
-  v.InferOutput<typeof bindings.probe>
+  v.InferOutput<typeof browserBindings.probe>
 >;
