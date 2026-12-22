@@ -119,12 +119,7 @@ await runScriptWithErrorOutput(async () => {
   const held = await ingestionDb(
     async (tx) => await readSkCourtIndexHeldDecisions(tx, run.entries),
   );
-  const report = reportSkCourtIndex(run, held);
-  await writeJson(out, report);
-  await Bun.write(
-    Bun.stdout,
-    `${JSON.stringify({ total: report.total, counts: report.counts })}\n`,
-  );
+  await writeJson(out, reportSkCourtIndex(run, held));
   // The read-only handle leaves pooled connections open.
   process.exit(0);
 });

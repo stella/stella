@@ -430,7 +430,7 @@ const disagreementsOf = (
 };
 
 const grouped = <T>(items: readonly T[], key: (item: T) => string | null) => {
-  const groups = new Map<string, T[]>();
+  const groups = new Map<string, [T, ...T[]]>();
   for (const item of items) {
     const name = key(item);
     if (name === null) {
@@ -491,13 +491,13 @@ export const joinSkCourtIndex = (
     }
     const { record } = entry;
     const { ecli, docket, fileNumber, decisionDate: date, form } = record;
-    const [first, ...others] = byEcli.get(ecli) ?? [];
-    if (first === undefined) {
+    const named = byEcli.get(ecli);
+    if (named === undefined) {
       // A sibling the index lists under its own ECLI is another decision.
-      const siblings = (
-        byTuple.get(tupleKey(docket, fileNumber, date)) ?? []
-      ).filter((held) => held.ecli === null || !indexed.has(held.ecli));
-      if (siblings.length > 0) {
+      const siblings = byTuple
+        .get(tupleKey(docket, fileNumber, date))
+        ?.filter((held) => held.ecli === null || !indexed.has(held.ecli));
+      if (siblings !== undefined && siblings.length > 0) {
         return {
           status: "ecli-differs",
           ecli,
@@ -519,11 +519,12 @@ export const joinSkCourtIndex = (
           }
         : { status: "held-by-other-source", ecli, held };
     }
+    const [first, ...others] = named;
     if (others.length > 0) {
       return {
         status: "ambiguous",
         ecli,
-        decisionIds: [first, ...others].map(({ id }) => id),
+        decisionIds: named.map(({ id }) => id),
       };
     }
     const disagreements = disagreementsOf(record, first);
