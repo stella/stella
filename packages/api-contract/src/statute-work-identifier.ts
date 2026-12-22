@@ -6,6 +6,7 @@ import {
   PUBLIC_COUNTRIES,
   type PublicCountry,
 } from "./public-country-capability";
+import { isPolishActWorkEli } from "./statute-identity";
 
 /**
  * How a country's statute publisher names a Work, which is the identifier
@@ -17,6 +18,9 @@ import {
  *   act designation folded under a URN prefix
  *   (`urn:hu:magyar-kozlony:2013-evi-v-torveny`), read by
  *   `magyar-kozlony-designation`.
+ * - `polish_gazette`: `<origin>/eli/<gazette>/<year>/<position>`, an ELI
+ *   with the gazette (`DU`, `MP`) where others name a jurisdiction and a
+ *   collection, read by `statute-identity`.
  * - `codified`: each section of a code is a Work under its publisher's own
  *   address, one prefix per code (`/us/usc/t42/s1983`). It carries no act
  *   number or year.
@@ -28,6 +32,7 @@ import {
 export type StatuteWorkIdentifierForm =
   | { type: "eli"; jurisdiction: string; origin: string }
   | { type: "magyar_kozlony"; prefix: string }
+  | { type: "polish_gazette" }
   | { type: "codified"; prefixes: readonly string[] }
   | { type: "undeclared"; reason: string };
 
@@ -46,7 +51,7 @@ export const STATUTE_WORK_IDENTIFIERS = {
   GBR: UNDECLARED,
   HUN: { type: "magyar_kozlony", prefix: MAGYAR_KOZLONY_WORK_URN_PREFIX },
   ITA: UNDECLARED,
-  POL: UNDECLARED,
+  POL: { type: "polish_gazette" },
   SVK: { type: "eli", jurisdiction: "sk", origin: "https://www.slov-lex.sk" },
   USA: {
     type: "codified",
@@ -93,6 +98,8 @@ const formNames = (
       return identifier.startsWith(`${form.origin}/eli/${form.jurisdiction}/`);
     case "magyar_kozlony":
       return identifier.startsWith(form.prefix);
+    case "polish_gazette":
+      return isPolishActWorkEli(identifier);
     case "codified":
       return form.prefixes.some((prefix) => identifier.startsWith(prefix));
     case "undeclared":

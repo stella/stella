@@ -57,6 +57,7 @@ const registrationProps = (memberRole: MemberRole) =>
   ({
     memberRole: sessionMemberRole(memberRole),
     memoryEnabled: true,
+    libraryReadable: true,
     orgAIConfig: null,
     managedAIResidency: "eu",
     organizationId,

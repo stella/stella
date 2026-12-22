@@ -83,6 +83,7 @@ const FULL_TOOL_AVAILABILITY = {
   templateAuthoring: true,
   webResearch: true,
   folioAgentDocTools: true,
+  library: false,
   subagents: false,
 } as const satisfies ChatToolAvailability;
 const SKILL_METADATA = [
@@ -174,6 +175,7 @@ describe("browser extension line in the chat prompt", () => {
           templateAuthoring: false,
           webResearch: false,
           folioAgentDocTools: false,
+          library: false,
           subagents: false,
         },
         userContext: undefined,
@@ -1039,6 +1041,7 @@ describe("chat prompt builders", () => {
       templateAuthoring: false,
       webResearch: false,
       folioAgentDocTools: false,
+      library: false,
       subagents: false,
     } as const;
     const cloud = buildGlobalPromptParts({
@@ -1068,6 +1071,7 @@ describe("chat prompt builders", () => {
       templateAuthoring: false,
       webResearch: false,
       folioAgentDocTools: false,
+      library: false,
       subagents: true,
     } as const;
     const cloud = buildGlobalPromptParts({
@@ -1705,6 +1709,7 @@ describe("chat prompt builders", () => {
       toolAvailability: {
         ...FULL_TOOL_AVAILABILITY,
         folioAgentDocTools: false,
+        library: false,
       },
       workspaceId: WORKSPACE_ID,
     });
@@ -1882,6 +1887,7 @@ describe("chat prompt builders", () => {
         templateAuthoring: false,
         webResearch: true,
         folioAgentDocTools: true,
+        library: false,
         subagents: false,
       },
     );
@@ -2004,6 +2010,7 @@ describe("system prompt tool-reference guard", () => {
       templateAuthoring: true,
       webResearch: true,
       folioAgentDocTools: true,
+      library: false,
       subagents: false,
     },
     {
@@ -2011,6 +2018,7 @@ describe("system prompt tool-reference guard", () => {
       templateAuthoring: true,
       webResearch: false,
       folioAgentDocTools: true,
+      library: false,
       subagents: false,
     },
     {
@@ -2018,6 +2026,7 @@ describe("system prompt tool-reference guard", () => {
       templateAuthoring: false,
       webResearch: true,
       folioAgentDocTools: true,
+      library: false,
       subagents: false,
     },
     {
@@ -2025,6 +2034,7 @@ describe("system prompt tool-reference guard", () => {
       templateAuthoring: false,
       webResearch: false,
       folioAgentDocTools: true,
+      library: false,
       subagents: false,
     },
   ];
@@ -2144,6 +2154,7 @@ describe("system prompt tool-reference guard", () => {
       templateAuthoring: true,
       webResearch: false,
       folioAgentDocTools: true,
+      library: false,
       subagents: false,
     })) {
       expect(prompt).not.toContain(WEB_SEARCH_TOOL_NAME);
@@ -2167,6 +2178,7 @@ describe("system prompt tool-reference guard", () => {
       templateAuthoring: false,
       webResearch: true,
       folioAgentDocTools: true,
+      library: false,
       subagents: false,
     })) {
       expect(prompt).not.toContain(TEMPLATE_AUTHORING_TOOL_NAME);

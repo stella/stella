@@ -14,8 +14,10 @@ import {
   MAGYAR_KOZLONY_ANCHORS,
   optionalStatuteAnchorKindPrefix,
   PL_SEJM_ANCHORS,
+  provisionNumberingOf,
   readStatuteSectionDesignator,
   requestedAnnexDesignator,
+  requestedAnnexDesignatorIn,
   SLOV_LEX_ANCHORS,
   statuteSectionDesignator,
   US_CODE_ANCHORS,
@@ -315,6 +317,24 @@ describe("Sejm ELI anchors", () => {
     expect(relations(PL_SEJM_ANCHORS, rows)).toEqual(rows);
   });
 
+  test("unnumbered wording belongs to the unit it is filed under", () => {
+    expect(
+      [
+        "arti_55_1-text_1",
+        "arti_720_1-para_2-text_1",
+        "zal_1-arti_2-pint_22a-text_1",
+        "arti_5-table_1-table-text_1",
+        "arti_385_1-para_1",
+      ].map((anchor) => wordingOwnerAnchor(PL_SEJM_ANCHORS, anchor)),
+    ).toEqual([
+      "arti_55_1",
+      "arti_720_1-para_2",
+      "zal_1-arti_2-pint_22a",
+      "arti_5",
+      null,
+    ]);
+  });
+
   test("a point opens one level and a letter in it a second", () => {
     expect(
       depths(PL_SEJM_ANCHORS, [
@@ -332,6 +352,7 @@ describe("section designators", () => {
   test.each([
     [PL_SEJM_ANCHORS, { section: 385, superscript: "1" }, "385_1"],
     [PL_SEJM_ANCHORS, { section: 1031, superscript: "2" }, "1031_2"],
+    [PL_SEJM_ANCHORS, { section: 479, superscript: "100" }, "479_100"],
     [PL_SEJM_ANCHORS, { section: 103, suffix: "a" }, "103a"],
     [MAGYAR_KOZLONY_ANCHORS, { section: 25, suffix: "G" }, "25/G"],
     [MAGYAR_KOZLONY_ANCHORS, { book: "6", section: 519 }, "6:519"],
@@ -425,6 +446,45 @@ describe("annex anchors", () => {
       ),
     ).toEqual(["1", "2a", "", null, null]);
     expect(annexDesignator(US_CODE_ANCHORS, "pril_3")).toBeNull();
+  });
+
+  test("the Polish annex names are read in a Polish act and nowhere else", () => {
+    const spellings = [
+      ["Załącznik nr 2", "2"],
+      ["ZAŁĄCZNIK NR 2A", "2a"],
+      ["zał. 2", "2"],
+      ["zał. nr 2", "2"],
+      ["zal_2", "2"],
+      ["załącznik", ""],
+    ] as const;
+    for (const [spelling, designator] of spellings) {
+      expect({
+        spelling,
+        pl: requestedAnnexDesignatorIn(PL_SEJM_ANCHORS, spelling),
+        cz: requestedAnnexDesignatorIn(E_SBIRKA_ANCHORS, spelling),
+        sk: requestedAnnexDesignatorIn(SLOV_LEX_ANCHORS, spelling),
+        hu: requestedAnnexDesignatorIn(MAGYAR_KOZLONY_ANCHORS, spelling),
+        shared: requestedAnnexDesignator(spelling),
+      }).toEqual({
+        spelling,
+        pl: designator,
+        cz: null,
+        sk: null,
+        hu: null,
+        shared: null,
+      });
+    }
+  });
+
+  test("only a Polish act numbers provisions with a raised index", () => {
+    expect(
+      [
+        PL_SEJM_ANCHORS,
+        E_SBIRKA_ANCHORS,
+        SLOV_LEX_ANCHORS,
+        MAGYAR_KOZLONY_ANCHORS,
+      ].map(provisionNumberingOf),
+    ).toEqual(["raised", "plain", "plain", "plain"]);
   });
 
   test("a caller's spelling of an annex is read whatever grammar it uses", () => {
