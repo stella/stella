@@ -1026,8 +1026,8 @@ describe("tanStackModelOptionsForTask", () => {
         threshold: "BLOCK_ONLY_HIGH",
       },
     ];
-    // These are the pre-ledger wire options; Haiku's provider defaults omit
-    // temperature, the sole sampling change accompanying its model cutover.
+    // These are the pre-ledger wire options, except the Claude fast routes:
+    // Sonnet always reasons, so they run it at low effort.
     const baseline = {
       google: {
         routine: {
@@ -1046,7 +1046,10 @@ describe("tanStackModelOptionsForTask", () => {
       anthropic: {
         routine: {},
         reasoning: { thinking: { type: "adaptive" } },
-        fast: {},
+        fast: {
+          thinking: { type: "adaptive" },
+          output_config: { effort: "low" },
+        },
       },
       bedrock: {
         routine: { temperature: 0 },
@@ -1070,7 +1073,7 @@ describe("tanStackModelOptionsForTask", () => {
       openrouter: {
         routine: {},
         reasoning: { reasoning: { effort: "high" } },
-        fast: { reasoning: { effort: "none" } },
+        fast: { reasoning: { effort: "low" } },
       },
     } satisfies Record<
       (typeof TANSTACK_AI_PROVIDERS)[number],
@@ -1478,6 +1481,17 @@ describe("tanStackModelOptionsForTask", () => {
         type: "adaptive",
       },
     });
+  });
+
+  test("the fast default's effort stays with that model", () => {
+    expect(
+      tanStackModelOptionsForTask({
+        task: "short-text",
+        provider: "anthropic",
+        modelId: "claude-haiku-5-5",
+        organizationId: orgId,
+      }),
+    ).toEqual({});
   });
 
   test("constructs Haiku 5.5 reasoning requests with adaptive thinking and no sampling", () => {

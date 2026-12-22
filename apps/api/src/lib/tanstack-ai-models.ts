@@ -3220,24 +3220,25 @@ const tanStackAnthropicModelOptionsForTask = ({
   modelId,
   reasoningEffort,
 }: TanStackModelOptionsForTaskInput<"anthropic">): StellaAnthropicTextProviderOptions => {
-  if (reasoningEffort !== undefined) {
-    const options = anthropicEffortOptions({
-      modelId,
-      requested: reasoningEffort,
-    });
+  const seed = MODEL_DEFAULTS_LEDGER[task].anthropic.candidate;
+  // The default's effort is reviewed for that model alone; another model an
+  // admin picked runs at its own default.
+  const requested =
+    reasoningEffort ??
+    (seed.mode.type === "reasoning-effort" && modelId === seed.modelId
+      ? seed.mode.effort
+      : undefined);
+  if (requested !== undefined) {
+    const options = anthropicEffortOptions({ modelId, requested });
     if (options !== null) {
       return options;
     }
   }
-  const seed = MODEL_DEFAULTS_LEDGER[task].anthropic.candidate;
   if (seed.mode.type === "anthropic-thinking") {
     return { thinking: anthropicThinkingOn(modelId) };
   }
 
-  return deterministicSamplingForModel(
-    modelId,
-    MODEL_DEFAULTS_LEDGER[task].anthropic.candidate,
-  );
+  return deterministicSamplingForModel(modelId, seed);
 };
 
 const tanStackOpenAIModelOptionsForTask = ({
