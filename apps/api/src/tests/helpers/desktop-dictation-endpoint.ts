@@ -74,7 +74,9 @@ type RecordedModelCall = {
   /** The model asked for; undefined: the organization's for the task. */
   modelId: string | undefined;
   deadlineMs: number | undefined;
-  outputTokenBudget: number | undefined;
+  outputTokenBudget: Parameters<
+    typeof generateTanStackObjectForTask
+  >[0]["outputTokenBudget"];
   reasoningEffortDefault: Parameters<
     typeof generateTanStackObjectForTask
   >[0]["reasoningEffortDefault"];

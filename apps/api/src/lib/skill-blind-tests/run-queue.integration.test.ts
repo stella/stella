@@ -72,6 +72,7 @@ import {
   ANSWER_OUTPUT_TOKENS,
   BLIND_TEST_TOKEN_CEILING,
   COMPARISON_OUTPUT_TOKENS,
+  UNLISTED_MODEL_OUTPUT_TOKENS,
 } from "@/api/lib/skill-blind-tests/contract";
 import { CAUSES_PROMPT } from "@/api/lib/skill-blind-tests/prompts";
 import { skillBlindTestQueue } from "@/api/lib/skill-blind-tests/run-queue";
@@ -439,6 +440,8 @@ const CAUSES_OPENING = CAUSES_PROMPT.slice(0, 60);
 type CapturingModelOptions = {
   onAnswer?: (requests: readonly Captured[]) => Promise<void>;
   onCauses?: () => Promise<unknown>;
+  onPoints?: () => Promise<void>;
+  modelOptions?: Record<string, unknown>;
   turns?: readonly ScriptedTurn[];
   /** The model the settings lead to now. */
   current?: string;
@@ -450,7 +453,9 @@ type CapturingModelOptions = {
 const capturingModel = ({
   current = DEFAULT_MODEL,
   onAnswer,
+  modelOptions = {},
   onCauses = async () => await Promise.resolve({ points: [] }),
+  onPoints,
   reachable = [current],
   turns = ANSWER_TURNS,
 }: CapturingModelOptions = {}) => {
@@ -460,7 +465,7 @@ const capturingModel = ({
     asTestRaw<ResolvedTanStackTextModel>({
       keySource: "instance",
       modelId,
-      modelOptions: {},
+      modelOptions,
       provider: "openai",
       adapter: {
         ...scripted,
@@ -485,6 +490,9 @@ const capturingModel = ({
           if (text.includes(CAUSES_OPENING)) {
             const causes = await onCauses();
             return { data: causes, rawText: JSON.stringify(causes) };
+          }
+          if (!text.includes("<answer-A>")) {
+            await onPoints?.();
           }
           const data = text.includes("<answer-A>")
             ? STRUCTURED.matching(
@@ -819,18 +827,72 @@ describe("the order of a blind test", () => {
     });
   });
 
-  test("both answers ask for no more output than the test counts for them", async () => {
-    const id = await confirmedId();
-    const requests = await work(
-      id,
-      capturingModel({ current: "gpt-5.4-mini" }),
+  const outputLimitIn = (text: string) =>
+    Number(
+      /"max_output_tokens":(\d+)/u.exec(text)?.[1] ??
+        panic("The request states no output limit"),
     );
-    const answers = requests.filter(({ kind }) => kind === "answer");
-    expect(answers).toHaveLength(ANSWER_TURNS.length);
-    for (const { text } of answers) {
-      expect(text).toContain(`"max_output_tokens":${ANSWER_OUTPUT_TOKENS}`);
-    }
-  });
+
+  test.each([
+    {
+      model: "a listed model",
+      current: "gpt-5.4-mini",
+      modelOptions: {},
+      limit: ANSWER_OUTPUT_TOKENS,
+    },
+    {
+      model: "a listed model that reasons",
+      current: "gpt-5.4-mini",
+      modelOptions: { reasoning: { effort: "medium" } },
+      limit: ANSWER_OUTPUT_TOKENS + 8192,
+    },
+    {
+      model: "a model without a known limit",
+      current: DEFAULT_MODEL,
+      modelOptions: {},
+      limit: UNLISTED_MODEL_OUTPUT_TOKENS,
+    },
+  ])(
+    "every call of $model is counted at the limit its request carries",
+    async ({ current, limit, modelOptions }) => {
+      const id = await confirmedId();
+      const counted: number[] = [];
+      const usage = {
+        completionTokens: 40,
+        promptTokens: 60,
+        totalTokens: 100,
+      };
+      const before = (await rowOf(id)).reservedTokens;
+      const requests = await work(
+        id,
+        capturingModel({
+          current,
+          modelOptions,
+          turns: ANSWER_TURNS.map((turn) => ({ ...turn, usage })),
+          onAnswer: async () => {
+            // The earlier calls stand at what they used.
+            const { reservedTokens } = await rowOf(id);
+            const settled = before + counted.length * usage.totalTokens;
+            counted.push(reservedTokens - settled);
+          },
+        }),
+      );
+      const answers = requests.filter(({ kind }) => kind === "answer");
+      expect(answers).toHaveLength(ANSWER_TURNS.length);
+      expect(counted).toHaveLength(answers.length);
+      for (const [index, { text }] of answers.entries()) {
+        expect(outputLimitIn(text)).toBe(limit);
+        expect(counted[index]).toBeGreaterThan(limit);
+      }
+      for (const { kind, text } of requests) {
+        if (kind === "structured") {
+          expect(outputLimitIn(text)).toBeGreaterThanOrEqual(
+            COMPARISON_OUTPUT_TOKENS,
+          );
+        }
+      }
+    },
+  );
 
   test("a failed search for causes leaves the comparison standing, and says so", async () => {
     const id = await confirmedId();

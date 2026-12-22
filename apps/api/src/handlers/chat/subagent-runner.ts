@@ -41,7 +41,12 @@ import {
   outputTokensWithinModelLimit,
   resolveRunModel,
   resolveTanStackTextModel,
+  sentOutputCeiling,
   streamTanStackChatRun,
+} from "@/api/lib/tanstack-ai-generate";
+import type {
+  DispatchedRequest,
+  OutputTokenBudget,
 } from "@/api/lib/tanstack-ai-generate";
 import {
   addTokenUsage,
@@ -104,10 +109,10 @@ export type RunSubagentOptions = {
    * Output tokens one model step may take, bounded by the resolved model's own
    * limit. Absent, each step may take what the model allows.
    */
-  outputTokenBudget?: number | undefined;
+  outputTokenBudget?: OutputTokenBudget | undefined;
   /** The caller's own hooks around each model call, for a run it accounts for
-   *  itself. */
-  middleware?: ChatMiddleware[] | undefined;
+   *  itself, given what each call is sent with. */
+  middleware?: ((request: DispatchedRequest) => ChatMiddleware[]) | undefined;
   delegationDepth: number;
   metering: RunSubagentMetering;
   thirdPartyBoundary: ChatThirdPartyBoundary;
@@ -480,6 +485,20 @@ export const runSubagent = async (
 
   const stepBudget = maxIterations(options.maxSteps);
   let stepRefusal: SubagentStepRefusal | null = null;
+  const { middleware, outputTokenBudget } = options;
+  const requestOptions = chatRequestOptions({
+    caching,
+    maxOutputTokens:
+      outputTokenBudget === undefined
+        ? undefined
+        : outputTokensWithinModelLimit(model, outputTokenBudget),
+    model,
+    modelTools,
+    serviceTier: options.metering.serviceTier,
+    system: guardedSystem,
+    temperature: getTemperatureForTask(options.task),
+  });
+  const outputCeiling = sentOutputCeiling(model, requestOptions.modelOptions);
   const stream = streamTanStackChatRun({
     threadId: Bun.randomUUIDv7(),
     userId: options.admission.userId,
@@ -511,22 +530,9 @@ export const runSubagent = async (
       return false;
     },
     abortController,
-    ...chatRequestOptions({
-      caching,
-      maxOutputTokens:
-        options.outputTokenBudget === undefined
-          ? undefined
-          : outputTokensWithinModelLimit(model, options.outputTokenBudget),
-      model,
-      modelTools,
-      serviceTier: options.metering.serviceTier,
-      system: guardedSystem,
-      temperature: getTemperatureForTask(options.task),
-    }),
+    ...requestOptions,
     analytics,
-    ...(options.middleware === undefined
-      ? {}
-      : { middleware: options.middleware }),
+    ...(middleware && { middleware: middleware({ outputCeiling }) }),
     context: { delegationDepth: options.delegationDepth },
   });
 

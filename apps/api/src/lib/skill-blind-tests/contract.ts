@@ -19,6 +19,9 @@ export const BLIND_TEST_USAGE_ACTION = "subagent";
 export const SKILL_ANSWER_MAX_STEPS = 12;
 export const ANSWER_OUTPUT_TOKENS = 8000;
 export const COMPARISON_OUTPUT_TOKENS = 16_000;
+/** What one call may answer with on a model whose own limit is not known:
+ *  sent as the request's limit, so no call takes more than is counted. */
+export const UNLISTED_MODEL_OUTPUT_TOKENS = 16_000;
 
 /**
  * Tokens one test may set aside over all its calls and repeats. It holds for

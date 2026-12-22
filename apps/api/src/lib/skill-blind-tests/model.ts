@@ -1,5 +1,5 @@
 import type { ChatMiddleware } from "@tanstack/ai";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import type * as v from "valibot";
 
 import type {
@@ -39,6 +39,7 @@ import {
   SKILL_ANSWER_MAX_STEPS,
   SKILL_READING_CHARS,
   tokensForChars,
+  UNLISTED_MODEL_OUTPUT_TOKENS,
 } from "@/api/lib/skill-blind-tests/contract";
 import type {
   BlindInput,
@@ -59,7 +60,10 @@ import {
 import { frozenSkillTools } from "@/api/lib/skill-blind-tests/skill-answer-tools";
 import type { SkillReads } from "@/api/lib/skill-blind-tests/skill-answer-tools";
 import { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-generate";
-import type { resolveTanStackTextModel } from "@/api/lib/tanstack-ai-generate";
+import type {
+  DispatchedRequest,
+  resolveTanStackTextModel,
+} from "@/api/lib/tanstack-ai-generate";
 import { formatModelRef } from "@/api/lib/tanstack-ai-models";
 
 const SERVICE_TIER = "standard" as const;
@@ -93,17 +97,20 @@ export type BlindTestModelDeps = {
   resolveTextModel: typeof resolveTanStackTextModel;
 };
 
+/**
+ * The most a call may answer with: the limit its own request carries. Every
+ * request of a test states an output budget, so each one has a limit.
+ */
+const outputLimitOf = ({ outputCeiling }: DispatchedRequest): number =>
+  outputCeiling ?? panic("A blind test request carries no output limit");
+
 /** Counts the calls of one step against the test's ceiling, one by one. */
-const callBudget = (
-  deps: BlindTestModelDeps,
-  tokensOfNextCall: () => number,
-) => {
+const callBudget = (deps: BlindTestModelDeps) => {
   let reserved: number | null = null;
   return {
     /** Whether a call was set aside for and has reported no use yet. */
     isReserved: () => reserved !== null,
-    reserve: async (): Promise<Result<void, BlindStepEnd>> => {
-      const tokens = tokensOfNextCall();
+    reserve: async (tokens: number): Promise<Result<void, BlindStepEnd>> => {
       const result = await deps.reserveTokens(tokens);
       if (Result.isOk(result)) {
         reserved = tokens;
@@ -203,46 +210,33 @@ export const answerBlind = async (
   const baseChars = system.length + packet.length;
   const maxSteps = skill === null ? 1 : SKILL_ANSWER_MAX_STEPS;
   const reads: SkillReads = { opened: new Set(), servedChars: 0, end: null };
-  const budget = callBudget(
-    deps,
-    () => tokensForChars(baseChars + reads.servedChars) + ANSWER_OUTPUT_TOKENS,
-  );
-  const first = await budget.reserve();
-  if (Result.isError(first)) {
-    return first;
-  }
-  const accounting: ChatMiddleware = {
+  const budget = callBudget(deps);
+  /** The step the last reservation was made for. */
+  let countedStep: number | null = null;
+  const accounting = (request: DispatchedRequest): ChatMiddleware => ({
     name: "skill-blind-test-tokens",
     onUsage: async (_ctx, { totalTokens }) => {
       await budget.settle(totalTokens);
     },
-    onShouldContinue: async (
-      _ctx,
-      { iterationCount, lastTurnToolCallCount },
-    ) => {
+    // Runs before every call. One sent again counts once more only when the
+    // provider billed the first.
+    onConfig: async ({ abort, iteration, phase }) => {
       if (
-        reads.end !== null ||
-        lastTurnToolCallCount === 0 ||
-        iterationCount >= maxSteps
+        phase !== "beforeModel" ||
+        (iteration === countedStep && budget.isReserved())
       ) {
-        return undefined;
-      }
-      const next = await budget.reserve();
-      reads.end = Result.isError(next) ? next.error : null;
-      return Result.isOk(next);
-    },
-    // A call sent again after the provider billed the first is a call more.
-    onConfig: async ({ abort, phase }) => {
-      if (phase !== "beforeModel" || budget.isReserved()) {
         return;
       }
-      const again = await budget.reserve();
-      if (Result.isError(again)) {
-        reads.end = again.error;
+      countedStep = iteration;
+      const next = await budget.reserve(
+        tokensForChars(baseChars + reads.servedChars) + outputLimitOf(request),
+      );
+      if (Result.isError(next)) {
+        reads.end = next.error;
         abort("The blind test may not make another model call");
       }
     },
-  };
+  });
   const run = await Result.tryPromise({
     try: async () =>
       await runSubagent(
@@ -275,8 +269,11 @@ export const answerBlind = async (
                 }),
           maxSteps,
           modelId,
-          outputTokenBudget: ANSWER_OUTPUT_TOKENS,
-          middleware: [accounting],
+          outputTokenBudget: {
+            tokens: ANSWER_OUTPUT_TOKENS,
+            ifUnlistedModel: UNLISTED_MODEL_OUTPUT_TOKENS,
+          },
+          middleware: (request) => [accounting(request)],
           stopRequested: () => reads.end !== null,
           delegationDepth: 1,
           metering: {
@@ -319,16 +316,12 @@ const generateStep = async <TSchema extends v.GenericSchema>(
   { content, outputSchema, system }: StructuredStep<TSchema>,
   deps: BlindTestModelDeps,
 ): Promise<Result<v.InferOutput<TSchema>, BlindStepEnd>> => {
-  let calls = 0;
+  /** The most the calls before this one may have written: a repair is given
+   *  the refused output beside the first request. */
+  let writtenTokens = 0;
   /** Why a call was not made; set while the request runs. */
   const ended: { refusal: BlindStepEnd | null } = { refusal: null };
-  // A repair is given the refused output beside the first request.
-  const budget = callBudget(
-    deps,
-    () =>
-      tokensForChars(system.length + content.length) +
-      (calls + 1) * COMPARISON_OUTPUT_TOKENS,
-  );
+  const budget = callBudget(deps);
   const { actor, admission } = deps;
   const analytics = createTanStackAIAnalyticsCallbacks({
     dataClass: "customer",
@@ -372,15 +365,23 @@ const generateStep = async <TSchema extends v.GenericSchema>(
         messages: [{ role: "user", content }],
         abortSignal: deps.abortSignal,
         deadlineMs: CALL_TIMEOUT_MS,
-        outputTokenBudget: COMPARISON_OUTPUT_TOKENS,
+        outputTokenBudget: {
+          tokens: COMPARISON_OUTPUT_TOKENS,
+          ifUnlistedModel: UNLISTED_MODEL_OUTPUT_TOKENS,
+        },
         outputSchema,
         resolveTextModel: deps.resolveTextModel,
-        beforeEachDispatch: async () => {
-          const reserved = await budget.reserve();
+        beforeEachDispatch: async (request) => {
+          const outputLimit = outputLimitOf(request);
+          const reserved = await budget.reserve(
+            tokensForChars(system.length + content.length) +
+              writtenTokens +
+              outputLimit,
+          );
           if (Result.isError(reserved)) {
             ended.refusal = reserved.error;
           }
-          calls += 1;
+          writtenTokens += outputLimit;
           return reserved;
         },
         middleware: [
