@@ -1283,6 +1283,7 @@
     "commentFromEarlierRevision": "Kirjutatud varasema versiooni kohta",
     "comments": "Kommentaarid",
     "commentsEmpty": "Kommenteerimiseks vali tekst.",
+    "exitFullScreen": "Välju täisekraanist",
     "namesFound": "Leitud nimed: {names}",
     "noNames": "Kontroll lõpetatud. Nimesid ei leitud.",
     "noRevisions": "Versioone veel pole",

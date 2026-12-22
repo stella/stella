@@ -76,6 +76,10 @@ import {
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
 import {
+  FULL_SCREEN_ROOT,
+  type SkillFullScreen,
+} from "@/components/inspector/skill-history/full-screen-toggle";
+import {
   createSerializedSaver,
   type SerializedSaveContext,
 } from "@/components/inspector/skill-history/serialized-save";
@@ -187,7 +191,14 @@ const resolveSkillEditorTab = (
 ): SkillEditorTab =>
   activeTab === "monitor" && !canViewMonitor ? "configure" : activeTab;
 
+/** Only the instructions fill the page; the other views keep its frame. */
+const isFilled = (
+  tab: SkillEditorTab,
+  fullScreen: SkillFullScreen | undefined,
+) => tab === "configure" && fullScreen?.active === true;
+
 type SkillEditorProps = {
+  fullScreen?: SkillFullScreen | undefined;
   proposalNavigation?: SkillProposalNavigation | undefined;
   skillId: string;
 };
@@ -323,7 +334,11 @@ const useSkillDraft = (
   return { write, conflict, unsaved, setUnsaved, bodyContent, reportFailure };
 };
 
-export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
+export function SkillEditor({
+  fullScreen,
+  skillId,
+  proposalNavigation,
+}: SkillEditorProps) {
   const t = useTranslations();
   const tSkills = useTranslations("knowledge.agentSkills");
   const locale = useFormattingLocale();
@@ -370,6 +385,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   const [activeTab, setActiveTab] = useState<SkillEditorTab>("configure");
   const canViewMonitor = access !== "none";
   const resolvedTab = resolveSkillEditorTab(activeTab, canViewMonitor);
+  const filled = isFilled(resolvedTab, fullScreen);
   const tabLabels: Record<SkillEditorTab, string> = {
     configure: t("organization.aiConfig.configure"),
     monitor: tSkills("tabMonitor"),
@@ -1126,7 +1142,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
   };
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col">
+    <div className="flex min-h-0 w-full flex-1 flex-col" {...FULL_SCREEN_ROOT}>
       {conflict && (
         <p role="alert" className="text-destructive px-6 py-2 text-sm">
           {t("errors.apiCodes.versionConflict")}{" "}
@@ -1134,10 +1150,18 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
         </p>
       )}
       {/* Ultra-clean header: title on the left, just view switcher + Preview on the right. */}
-      <div className="border-b px-6 py-4" data-slot="skill-editor-identity">
+      <div
+        className={cn("border-b px-6", filled ? "py-2 sm:py-4" : "py-4")}
+        data-slot="skill-editor-identity"
+      >
         <div className="@container mx-auto w-full max-w-4xl">
           <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-            <div className="flex min-w-64 flex-1 flex-col gap-1">
+            <div
+              className={cn(
+                "flex min-w-64 flex-1 flex-col gap-1",
+                filled && "max-sm:hidden",
+              )}
+            >
               <div className="text-foreground flex text-xl font-semibold tracking-tight">
                 <Input
                   aria-label={t("common.name")}
@@ -1165,7 +1189,10 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
                 >
                   <SelectTrigger
                     aria-label={t("organization.aiConfig.configure")}
-                    className="h-8 w-fit min-w-28 sm:h-7"
+                    className={cn(
+                      "h-8 w-fit min-w-28 sm:h-7",
+                      filled && "max-sm:hidden",
+                    )}
                   >
                     <SelectValue>{tabLabels[resolvedTab]}</SelectValue>
                   </SelectTrigger>
@@ -1186,6 +1213,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
               )}
               {detail.data && (
                 <Button
+                  className={cn(filled && "max-sm:hidden")}
                   onClick={() =>
                     openChat({
                       activeSkill: skillEditorChatSkill({
@@ -1268,8 +1296,14 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
       )}
       {resolvedTab === "configure" && (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-5">
+          <div
+            className={cn(
+              "mx-auto flex w-full max-w-4xl flex-col",
+              !filled && "gap-5 px-6 py-5",
+            )}
+          >
             <SkillInstructionsCard
+              fullScreen={fullScreen}
               bodyContent={bodyContent}
               description={
                 <div className="text-muted-foreground flex border-b px-6 py-3 text-sm leading-relaxed">
@@ -1302,7 +1336,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
             />
 
             {/* Context — supporting files in a clean card; + Add lives in the header. */}
-            <div className="overflow-hidden rounded-xl border">
+            <div className="overflow-hidden rounded-xl border" hidden={filled}>
               <FileDropZone
                 exceptionScope={{
                   type: "handler",
@@ -1440,6 +1474,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
 }
 
 type SkillInstructionsCardProps = {
+  fullScreen: SkillFullScreen | undefined;
   proposalNavigation: SkillProposalNavigation | undefined;
   bodyContent: string;
   description: ReactNode;
@@ -1456,6 +1491,7 @@ type SkillInstructionsCardProps = {
 };
 
 function SkillInstructionsCard({
+  fullScreen,
   proposalNavigation,
   bodyContent,
   description,
@@ -1470,6 +1506,7 @@ function SkillInstructionsCard({
   state,
 }: SkillInstructionsCardProps) {
   const t = useTranslations();
+  const filled = fullScreen?.active === true;
   return (
     <div data-slot="skill-editor-instructions">
       {isLoading && <SkillFilesPending />}
@@ -1479,8 +1516,12 @@ function SkillInstructionsCard({
         </p>
       )}
       {hasData && (
-        <div className="overflow-hidden rounded-xl border">
+        <div
+          // Clipping the corners would also keep the toolbar from sticking.
+          className={cn(!filled && "overflow-hidden rounded-xl border")}
+        >
           <SkillBodyWorkspace
+            fullScreen={fullScreen}
             description={description}
             frontmatterLength={splitFrontmatter(bodyContent).frontmatter.length}
             key={`${skillId}:${state}:${String(generation)}`}

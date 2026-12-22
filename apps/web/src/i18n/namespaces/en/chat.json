@@ -1283,6 +1283,7 @@
     "commentFromEarlierRevision": "Written against an earlier revision",
     "comments": "Comments",
     "commentsEmpty": "Select text in the body to comment on it.",
+    "exitFullScreen": "Exit full screen",
     "namesFound": "Names found: {names}",
     "noNames": "Names checked: none found",
     "noRevisions": "No revisions yet",

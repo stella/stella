@@ -31,6 +31,7 @@ import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 import { CommentList } from "./comment-list";
+import type { SkillFullScreen } from "./full-screen-toggle";
 import { ProposalReview } from "./proposal-review";
 import { SettledSkillBody } from "./settled-skill-body";
 import { SkillBodyToolbar } from "./skill-body-toolbar";
@@ -70,6 +71,7 @@ const LIVE_MODE: BodyMode = {
 const NO_ROWS: readonly never[] = [];
 
 type SkillBodyWorkspaceProps = {
+  fullScreen?: SkillFullScreen | undefined;
   proposalNavigation?: SkillProposalNavigation | undefined;
   title?: string | undefined;
   /**
@@ -106,6 +108,7 @@ type SkillBodyWorkspaceProps = {
  * it, which keeps the client's affordances in step with what the API allows.
  */
 export const SkillBodyWorkspace = ({
+  fullScreen,
   proposalNavigation,
   title,
   description,
@@ -337,6 +340,7 @@ export const SkillBodyWorkspace = ({
         authorName={authorName}
         canManage={canManage}
         commenting={commenting}
+        fullScreen={fullScreen}
         comparedRevisionId={compareRevisionId}
         isProposable={isProposable}
         onCompare={(revisionId) => {

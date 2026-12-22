@@ -3,7 +3,9 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { AiActionIcon, MessageSquareIcon, PlusIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
+import { cn } from "@stll/ui/utils";
 
+import { FullScreenToggle, type SkillFullScreen } from "./full-screen-toggle";
 import { ProposalMenu } from "./proposal-panel";
 import { RevisionMenu } from "./revision-menu";
 import type {
@@ -13,6 +15,8 @@ import type {
 } from "./skill-history.logic";
 
 type SkillBodyToolbarProps = {
+  /** Absent where the instructions stand in a panel, not on a page. */
+  fullScreen?: SkillFullScreen | undefined;
   title?: string | undefined;
   revisions: readonly SkillRevisionSummary[];
   comparedRevisionId: string | null;
@@ -34,6 +38,7 @@ type SkillBodyToolbarProps = {
 
 /** The review affordances above the body: history, comments, proposals. */
 export const SkillBodyToolbar = ({
+  fullScreen,
   title,
   revisions,
   comparedRevisionId,
@@ -54,7 +59,12 @@ export const SkillBodyToolbar = ({
   const t = useTranslations();
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 border-b px-3 py-2">
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-1.5 border-b px-3 py-2",
+        fullScreen?.active && "bg-background sticky top-0 z-10",
+      )}
+    >
       {title ? (
         <span className="text-foreground me-auto text-sm font-medium">
           {title}
@@ -106,6 +116,7 @@ export const SkillBodyToolbar = ({
           {t("skillHistory.proposeChange")}
         </Button>
       ) : null}
+      {fullScreen !== undefined && <FullScreenToggle fullScreen={fullScreen} />}
     </div>
   );
 };

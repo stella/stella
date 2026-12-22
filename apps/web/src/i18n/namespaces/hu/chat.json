@@ -1283,6 +1283,7 @@
     "commentFromEarlierRevision": "Korábbi változathoz írva",
     "comments": "Megjegyzések",
     "commentsEmpty": "Jelöljön ki szöveget a megjegyzéshez.",
+    "exitFullScreen": "Kilépés a teljes képernyőből",
     "namesFound": "Talált nevek: {names}",
     "noNames": "Az ellenőrzés nem talált neveket",
     "noRevisions": "Még nincs változat",

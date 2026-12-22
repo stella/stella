@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
@@ -60,6 +62,10 @@ const { useInspectorTabsStore } =
 const { SkillResourcePanel } =
   await import("@/components/inspector/skill-resource-panel");
 const { SkillEditor } = await import("./skill-editor");
+const { MemberSkillEditorPage } =
+  await import("@/routes/knowledge/-member/member-skill-editor-page");
+const { Route: skillRoute } =
+  await import("@/routes/knowledge/tools_.skills.$skillId");
 
 const SKILL_ID = "019a0000-0000-7000-8000-000000000101";
 const user = {
@@ -208,6 +214,31 @@ type MountOptions = {
   /** Unpublished changes, and the instructions they hold. */
   changes?: SkillDetail["draft"];
   draftBody?: string;
+  /** Opens the page at its address instead of the editor alone. */
+  history?: ReturnType<typeof router.createMemoryHistory>;
+};
+
+/** The skill's page behind its own address, search included. */
+const SkillAt = ({ history }: Pick<Required<MountOptions>, "history">) => {
+  const [app] = useState(() => {
+    const root = router.createRootRoute();
+    const page = router.createRoute({
+      component: () => (
+        <MemberSkillEditorPage
+          organizationId={user.activeOrganizationId}
+          skillId={SKILL_ID}
+        />
+      ),
+      getParentRoute: () => root,
+      path: "/knowledge/tools_/skills/$skillId",
+      validateSearch: skillRoute.options.validateSearch,
+    });
+    return router.createRouter({
+      history,
+      routeTree: root.addChildren([page]),
+    });
+  });
+  return <router.RouterProvider router={app} />;
 };
 
 const mount = ({
@@ -227,6 +258,7 @@ const mount = ({
   publication = "published",
   changes = null,
   draftBody,
+  history,
 }: MountOptions = {}) => {
   const client = new QueryClient({
     defaultOptions: {
@@ -515,6 +547,12 @@ const mount = ({
     ),
   );
   spies.push(boundary);
+  const view =
+    history === undefined ? (
+      <SkillEditor skillId={SKILL_ID} />
+    ) : (
+      <SkillAt history={history} />
+    );
   render(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
@@ -539,7 +577,7 @@ const mount = ({
                   }}
                 />
               ) : (
-                <SkillEditor skillId={SKILL_ID} />
+                view
               )}
             </AIAvailabilityProvider>
           </QueryClientProvider>
@@ -1860,4 +1898,72 @@ test("a reader sees the published skill and may look at the draft", async () => 
   );
   await screen.findByDisplayValue("Instructions");
   expect(patches).toEqual([]);
+});
+
+const fullScreenButton = {
+  enter: { name: messages.chat.answerTable.fullscreen },
+  leave: { name: messages.skillHistory.exitFullScreen },
+};
+const skillAddress = `/knowledge/tools_/skills/${SKILL_ID}`;
+
+const press = async (target: Element, key: string) =>
+  await act(async () => {
+    fireEvent.keyDown(target, { key });
+  });
+
+test("full screen keeps the editor, and Escape or Back leaves it", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
+  mountWithEditor({ history });
+  const editor = await screen.findByDisplayValue("Instructions");
+  if (!(editor instanceof HTMLTextAreaElement)) {
+    throw new TypeError("The instructions are not a text field");
+  }
+  editor.value = "Unsaved instructions";
+  const context = screen.getByText(messages.chat.composerMenu.context);
+
+  fireEvent.click(screen.getByRole("button", fullScreenButton.enter));
+  await screen.findByRole("button", fullScreenButton.leave);
+  expect(history.location.search).toContain("fullScreen=true");
+  expect(context.closest("[hidden]")).not.toBeNull();
+  // The same field holds the text, the cursor and what can be undone.
+  expect(screen.getByDisplayValue("Unsaved instructions")).toBe(editor);
+
+  await press(editor, "Escape");
+  const enter = await screen.findByRole("button", fullScreenButton.enter);
+  expect(history.location.search).toBe("");
+  expect(context.closest("[hidden]")).toBeNull();
+  expect(document.activeElement).toBe(enter);
+  expect(screen.getByDisplayValue("Unsaved instructions")).toBe(editor);
+
+  fireEvent.click(enter);
+  await screen.findByRole("button", fullScreenButton.leave);
+  await act(async () => {
+    history.back();
+  });
+  await screen.findByRole("button", fullScreenButton.enter);
+  expect(screen.getByDisplayValue("Unsaved instructions")).toBe(editor);
+});
+
+test("a reload stays in full screen, and Escape first closes an open menu", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?fullScreen=true`],
+  });
+  mountWithEditor({ changes: instructionsChanged, history });
+  await screen.findByRole("button", fullScreenButton.leave);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
+  );
+  const menu = await screen.findByRole("menu");
+
+  await press(menu, "Escape");
+  await waitFor(() => {
+    expect(screen.queryByRole("menu") === null).toBe(true);
+  });
+  screen.getByRole("button", fullScreenButton.leave);
+
+  await press(document.body, "Escape");
+  await screen.findByRole("button", fullScreenButton.enter);
+  expect(history.location.search).toBe("");
 });

@@ -7014,6 +7014,7 @@
   "skillHistory.commentFromEarlierRevision": "Written against an earlier revision",
   "skillHistory.comments": "Comments",
   "skillHistory.commentsEmpty": "Select text in the body to comment on it.",
+  "skillHistory.exitFullScreen": "Exit full screen",
   "skillHistory.namesFound": "Names found: {names}",
   "skillHistory.noNames": "Names checked: none found",
   "skillHistory.noRevisions": "No revisions yet",

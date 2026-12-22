@@ -1283,6 +1283,7 @@
     "commentFromEarlierRevision": "Escrito sobre una revisión anterior",
     "comments": "Comentarios",
     "commentsEmpty": "Selecciona texto para comentarlo.",
+    "exitFullScreen": "Salir de pantalla completa",
     "namesFound": "Nombres encontrados: {names}",
     "noNames": "Comprobación de nombres completada sin coincidencias",
     "noRevisions": "Aún no hay revisiones",
