@@ -10,6 +10,61 @@ type TestStateOptions<Config extends object> = {
   config: Config;
 };
 
+/** Reads a property now and returns the undo that puts it back. */
+const propertyRestore = (target: object, key: PropertyKey) => {
+  const descriptor = Object.getOwnPropertyDescriptor(target, key);
+  const restoreAccessor = (() => {
+    if (descriptor?.get !== undefined && descriptor.set !== undefined) {
+      const value: unknown = descriptor.get.call(target);
+      return () => descriptor.set?.call(target, value);
+    }
+    return undefined;
+  })();
+  return () => {
+    const restored =
+      descriptor === undefined
+        ? Reflect.deleteProperty(target, key)
+        : Reflect.defineProperty(target, key, descriptor);
+    if (!restored) {
+      panic(`Could not restore test configuration key ${String(key)}`);
+    }
+    restoreAccessor?.();
+  };
+};
+
+type ScopedTestConfig<Config extends object> = {
+  setConfig: <Key extends keyof Config>(key: Key, value: Config[Key]) => void;
+};
+
+/**
+ * Configuration writes undone when `run` settles. For helpers shared by test
+ * files: a fixture made at a helper's import time belongs to the first file
+ * that imports it and is closed for the next one in the same process.
+ */
+export const withTestConfig = async <Config extends object, Value>(
+  config: Config,
+  run: (state: ScopedTestConfig<Config>) => Promise<Value>,
+): Promise<Value> => {
+  const restores = new Map<PropertyKey, () => void>();
+  try {
+    return await run({
+      setConfig: (key, value) => {
+        if (config === process.env) {
+          checkEnvWrite(String(key));
+        }
+        if (!restores.has(key)) {
+          restores.set(key, propertyRestore(config, key));
+        }
+        config[key] = value;
+      },
+    });
+  } finally {
+    for (const undo of Array.from(restores.values()).toReversed()) {
+      undo();
+    }
+  }
+};
+
 // Call in the test file's registration scope: hooks registered at module
 // import time belong to the importing file only once, not to every consumer.
 export const createTestState = <Config extends object>({
@@ -88,24 +143,7 @@ export const createTestState = <Config extends object>({
       identity = Symbol(String(key));
       keys.set(property, identity);
     }
-    const descriptor = Object.getOwnPropertyDescriptor(target, key);
-    const restoreAccessor = (() => {
-      if (descriptor?.get !== undefined && descriptor.set !== undefined) {
-        const value: unknown = descriptor.get.call(target);
-        return () => descriptor.set?.call(target, value);
-      }
-      return undefined;
-    })();
-    capture(identity, () => {
-      const restored =
-        descriptor === undefined
-          ? Reflect.deleteProperty(target, key)
-          : Reflect.defineProperty(target, key, descriptor);
-      if (!restored) {
-        panic(`Could not restore test configuration key ${String(key)}`);
-      }
-      restoreAccessor?.();
-    });
+    capture(identity, propertyRestore(target, key));
   };
   const setEnv = (key: string, value: string) => {
     checkEnvWrite(key);
