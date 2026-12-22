@@ -7,6 +7,7 @@ import {
   readBlindTestState,
 } from "@/api/lib/skill-blind-tests/store";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
+import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 
 import { blindTestNotFoundError } from "./job";
 import { skillBlindTestParamsSchema } from "./schema";
@@ -50,7 +51,7 @@ const deleteTest = createSafeRootHandler(
           target: { type: "matter", workspaceId: state.workspaceId },
         });
         if (Result.isError(hold)) {
-          return Result.err(hold.error);
+          return Result.err(legalHoldRefusal(hold.error));
         }
         return (await deleteBlindTest(tx, key, recordAuditEvent))
           ? Result.ok({ id: testId })
