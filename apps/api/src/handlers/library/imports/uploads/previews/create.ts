@@ -39,6 +39,8 @@ const config = {
   contract: "patch",
   description:
     "Inspect 1 to 100 presigned library import uploads to derive bibliographic metadata, check the links to the law a Markdown book states, detect duplicates, group multi-file parts, and suggest existing works or editions.",
+  // Reads, scans and checks up to 100 files in one request.
+  requestTimeoutMs: 120_000,
   permissions: { libraryWork: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {

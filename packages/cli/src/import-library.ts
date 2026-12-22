@@ -200,7 +200,8 @@ export type ImportLibraryDependencies = {
   ) => Promise<Result<LocalFile, string>>;
 };
 
-const LIBRARY_IMPORT_CAPABILITY_TIMEOUT_MS = {
+/** The deadline each endpoint declares for itself. */
+export const LIBRARY_IMPORT_CAPABILITY_TIMEOUT_MS = {
   [LIBRARY_IMPORT_CAPABILITIES.reserve]: undefined,
   [LIBRARY_IMPORT_CAPABILITIES.inspect]: 120_000,
   [LIBRARY_IMPORT_CAPABILITIES.commit]: 300_000,

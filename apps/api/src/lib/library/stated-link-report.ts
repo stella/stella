@@ -52,7 +52,7 @@ export type StatedLinkReport =
     } & StatedLinkCounts)
   /** The file cannot be imported as it is; the message says why. */
   | { type: "unreadable"; message: string }
-  /** The corpus did not answer. The import itself is not affected. */
+  /** The corpus did not answer. The import checks again before it saves. */
   | { type: "unavailable" };
 
 type ReportStatedLinksOptions = {

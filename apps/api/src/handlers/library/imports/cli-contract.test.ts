@@ -7,6 +7,7 @@ import { admitApiAccessTokenRoute } from "@/api/lib/auth/api-access-token";
 import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
 
 import { parseCapabilityCatalog } from "../../../../../../packages/cli/src/capability-catalog-load";
+import { LIBRARY_IMPORT_CAPABILITY_TIMEOUT_MS } from "../../../../../../packages/cli/src/import-library";
 
 const capabilityCatalog = parseCapabilityCatalog(repositoryCapabilityCatalog);
 if (capabilityCatalog === null) {
@@ -47,6 +48,20 @@ describe("library import CLI and OAuth boundary contract", () => {
       expect(entry).toBeDefined();
       expect(entry?.access).toBe("write");
       expect(entry?.scope).toBe("stella:knowledge_write");
+    }
+  });
+
+  test("the CLI waits exactly as long as each endpoint declares", () => {
+    for (const [id, timeoutMs] of Object.entries(
+      LIBRARY_IMPORT_CAPABILITY_TIMEOUT_MS,
+    )) {
+      const entry = capabilityCatalog.find(
+        (capability) => capability.id === id,
+      );
+      expect({ id, timeoutMs: entry?.requestTimeoutMs }).toEqual({
+        id,
+        timeoutMs,
+      });
     }
   });
 

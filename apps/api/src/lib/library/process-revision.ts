@@ -82,6 +82,7 @@ import {
   type HeldLawReader,
   type StatedLinkCounts,
 } from "./stated-citations";
+import type { LawReaders } from "./stated-law-before-saving";
 
 const LIBRARY_CITATION_EXTRACTION_FAILED_SINK = failureSink({
   event: "library.citation_extraction_failed",
@@ -512,6 +513,7 @@ export const processLibraryParseRevision = async ({
   editionId,
   revisionId,
   file,
+  lawReaders,
   caseLawExtractor,
   recordAuditEvent,
 }: {
@@ -520,6 +522,8 @@ export const processLibraryParseRevision = async ({
   editionId: SafeId<"libraryEdition">;
   revisionId: SafeId<"libraryRevision">;
   file: ScannedFile;
+  /** What was read of the law before the revision was stored. */
+  lawReaders: LawReaders;
   caseLawExtractor?: LibraryCaseLawCitationExtractor;
   recordAuditEvent: AuditRecorder;
 }): Promise<
@@ -661,6 +665,7 @@ export const processLibraryParseRevision = async ({
       notes: section.notes,
       stated: section.stated,
     })),
+    ...lawReaders,
     ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
     recordAuditEvent,
   });

@@ -67,7 +67,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";
@@ -970,7 +970,12 @@ export const LibraryImportStagingDialog = ({
       onClose();
     },
     onError: (error) => {
-      notifyUserError(error, t("common.unexpectedError"));
+      notifyUserError(
+        error,
+        APIError.is(error) && error.code === "upstream_unavailable"
+          ? t("internalLibrary.importNothingSaved")
+          : t("common.unexpectedError"),
+      );
     },
   });
 

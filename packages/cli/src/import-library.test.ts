@@ -10,6 +10,7 @@ import {
   LIBRARY_IMPORT_CAPABILITIES,
   MARKDOWN_MAX_BYTES,
 } from "./import-library.js";
+import type { CapabilityInvocation } from "./upload-document.js";
 
 const SAMPLE_PREVIEW = {
   plan: {
@@ -382,8 +383,10 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
     report,
     stored = NO_STATED_LINKS,
     input = {},
+    refusal,
   }: {
     readonly report: Record<string, unknown>;
+    readonly refusal?: Extract<CapabilityInvocation, { status: "tool-error" }>;
     readonly stored?: Record<string, unknown>;
     readonly input?: Partial<ImportLibraryInput>;
   }) => {
@@ -423,6 +426,9 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
               },
             };
           case LIBRARY_IMPORT_CAPABILITIES.commit:
+            if (refusal !== undefined) {
+              return refusal;
+            }
             return {
               status: "ok",
               payload: {
@@ -505,6 +511,25 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
     expect(await targetOf({ workId: "work-1" })).toMatchObject({
       target: { type: "new_edition" },
     });
+  });
+
+  test("a refused import is a failure with the server's words, not a book", async () => {
+    const refusal = {
+      status: "tool-error",
+      result: {
+        isError: true,
+        content: [{ type: "text", text: "Nothing was saved. Try again." }],
+      },
+    } satisfies CapabilityInvocation;
+    const { result } = await importMarkdownBook({
+      report: { type: "unavailable" },
+      refusal,
+      input: { collectionIds: ["collection-1"] },
+    });
+    if (Result.isOk(result)) {
+      return panic("A refused import was told as imported");
+    }
+    expect(result.error).toEqual({ type: "tool", result: refusal.result });
   });
 
   test("an unreadable book is not committed", async () => {

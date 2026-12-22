@@ -20,6 +20,7 @@ import {
   LIBRARY_WORK_TITLE_MAX_LENGTH,
 } from "@stll/api-contract/library";
 import { LIBRARY_IMPORT_MAX_FILES } from "@stll/api-contract/library-markdown";
+import { Temporal } from "@stll/time";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
@@ -70,6 +71,11 @@ import {
   storeLibraryEditionSource,
   validateLibrarySourceFormat,
 } from "@/api/lib/library/source-upload";
+import {
+  type LawReaders,
+  readMarkdownBooks,
+  readStatedLawBeforeSaving,
+} from "@/api/lib/library/stated-law-before-saving";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
@@ -302,6 +308,7 @@ const resolveImportTarget = async ({
       targetEditionId: createSafeId<"libraryEdition">(),
       nextRevisionNumber: 1,
       existingParts: [],
+      existingCutoffDate: null,
     });
   }
 
@@ -350,6 +357,7 @@ const resolveImportTarget = async ({
       targetEditionId: createSafeId<"libraryEdition">(),
       nextRevisionNumber: 1,
       existingParts: [],
+      existingCutoffDate: null,
     });
   }
 
@@ -369,6 +377,7 @@ const resolveImportTarget = async ({
         id: libraryEditions.id,
         workId: libraryEditions.workId,
         activeRevisionId: libraryEditions.activeRevisionId,
+        editorialCutoffDate: libraryEditions.editorialCutoffDate,
       })
       .from(libraryEditions)
       .where(
@@ -469,6 +478,7 @@ const resolveImportTarget = async ({
     targetEditionId: existingEdition.value.edition.id,
     nextRevisionNumber: existingEdition.value.nextRevisionNumber,
     existingParts: existingEdition.value.existingParts,
+    existingCutoffDate: existingEdition.value.edition.editorialCutoffDate,
   });
 };
 
@@ -502,26 +512,28 @@ const validateManifestFileIndices = (
   return Result.ok(undefined);
 };
 
+type PreparedImport = {
+  parts: PreparedImportPart[];
+  lawReaders: LawReaders;
+};
+
 const prepareImportParts = async ({
   safeDb,
   organizationId,
   editionId,
   manifest,
   inputs,
+  existingInputs,
+  existingCutoffDate,
 }: {
   safeDb: SafeDb;
   organizationId: SafeId<"organization">;
   editionId: SafeId<"libraryEdition">;
-  manifest: {
-    parts: readonly {
-      fileIndex: number;
-      logicalPartId: string;
-      partLabel: string;
-      volumeLabel?: string | null | undefined;
-    }[];
-  };
+  manifest: ImportCommitManifest;
   inputs: readonly ScannedLibraryImportInput[];
-}): Promise<Result<PreparedImportPart[], HandlerError | SafeDbError>> => {
+  existingInputs: readonly MultiPartRevisionInput[];
+  existingCutoffDate: string | null;
+}): Promise<Result<PreparedImport, HandlerError | SafeDbError>> => {
   const metadata = await readScannedMetadata(inputs);
   // A book that cannot be read is refused before anything is stored.
   for (const { fileIndex, partLabel } of manifest.parts) {
@@ -542,6 +554,26 @@ const prepareImportParts = async ({
     const derived = metadata[partDef.fileIndex]?.derived;
     return input && derived ? [{ partDef, ordinal, input, derived }] : [];
   });
+  const lawReaders = await readStatedLawBeforeSaving({
+    books: [
+      ...(await readMarkdownBooks(existingInputs.map(({ file }) => file))),
+      ...manifest.parts.flatMap(({ fileIndex }) => {
+        const markdown = metadata[fileIndex]?.markdown;
+        return markdown && Result.isOk(markdown) ? [markdown.value] : [];
+      }),
+    ],
+    editorialCutoffDate:
+      manifest.mode === "append_parts"
+        ? existingCutoffDate
+        : cutoffOfNewEdition(
+            manifest.editorialCutoffDate,
+            partEntries.map(({ derived }) => derived),
+          ),
+    now: Temporal.Now.instant(),
+  });
+  if (Result.isError(lawReaders)) {
+    return lawReaders;
+  }
   // db-await-in-loop: each staged part uploads and records its own pending-upload intent
   const preparedResults = await Promise.all(
     partEntries.map(
@@ -582,7 +614,7 @@ const prepareImportParts = async ({
     }
     preparedParts.push(partResult.value);
   }
-  return Result.ok(preparedParts);
+  return Result.ok({ parts: preparedParts, lawReaders: lawReaders.value });
 };
 
 type CommitHandlerArgs = Parameters<
@@ -623,6 +655,7 @@ export const executeCommitLibraryImport = async ({
     targetEditionId,
     nextRevisionNumber,
     existingParts,
+    existingCutoffDate,
   } = targetResult.value;
 
   const existingAssemblyResult = await loadExistingRevisionPartInputs({
@@ -640,11 +673,13 @@ export const executeCommitLibraryImport = async ({
     editionId: targetEditionId,
     manifest,
     inputs,
+    existingInputs: existingAssemblyInputs,
+    existingCutoffDate,
   });
   if (Result.isError(preparedResult)) {
     return Result.err(preparedResult.error);
   }
-  const preparedParts = preparedResult.value;
+  const { parts: preparedParts, lawReaders } = preparedResult.value;
 
   const firstPart = preparedParts[0];
   if (!firstPart) {
@@ -708,6 +743,7 @@ export const executeCommitLibraryImport = async ({
     revisionId,
     parts: assemblyInputs,
     processingMode: persisted.value,
+    lawReaders,
     caseLawExtractor: {
       extractCitations,
       normalizeDecisionIdentifierValueIn,

@@ -7,6 +7,7 @@ import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { libraryEditions } from "@/api/db/schema";
 import create from "@/api/handlers/library/imports/create";
+import { runWithinRequestLatencyBudget } from "@/api/lib/load/request-latency-budget";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { withLibraryActors } from "@/api/tests/helpers/library-actors";
@@ -96,6 +97,21 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           const before = await editionCount();
           await commit("---\ntitle: Kniha\n---\n");
           expect(await editionCount()).toBe(before);
+          // No time left to read the law the book links to.
+          const objects = store.objects.size;
+          const refused = await runWithinRequestLatencyBudget(
+            { label: "test", budgetMs: 1000 },
+            async () =>
+              await commit(
+                "# Úvod\n\n[Zákon](https://www.e-sbirka.cz/eli/cz/sb/2090/12)\n",
+              ),
+          );
+          expect(refused).toMatchObject({
+            code: 503,
+            response: { code: "upstream_unavailable" },
+          });
+          expect(await editionCount()).toBe(before);
+          expect(store.objects.size).toBe(objects);
         } finally {
           store.stop();
         }

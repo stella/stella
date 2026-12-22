@@ -32,6 +32,8 @@ const config = {
   contract: "patch",
   description:
     "Commit 1 to 100 presigned library import uploads into a new work, a new edition, or additional parts assembled into an existing edition.",
+  // Scans, stores and parses up to 100 files in one request.
+  requestTimeoutMs: 300_000,
   permissions: { libraryWork: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {
