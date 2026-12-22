@@ -66,27 +66,20 @@ test("a picture is found by its words and keeps the selection when another turns
     windowLabel: "clipboard",
     unhandled: "resolveUndefined",
     arg: { png, snapshot: SNAPSHOT },
-    handlers: ({ png: base64, snapshot }) => {
-      let reads = 0;
-      return {
-        // The second read finds the words of the newer picture too.
-        clipboard_get_snapshot: () => {
-          reads += 1;
-          return {
-            ...snapshot,
-            items: snapshot.items.map((item) =>
-              item.id === "unread" && reads > 1
-                ? { ...item, imageText: "Dílo předáno" }
-                : item,
-            ),
-          };
-        },
-        clipboard_get_image_preview: () => `data:image/png;base64,${base64}`,
-        get_desktop_appearance: () => "system",
-        get_desktop_language: () => "en",
-        registry_get_state: () => ({ status: "disconnected" }),
-      };
-    },
+    handlers: ({ png: base64, snapshot }) => ({
+      clipboard_get_snapshot: () => ({
+        ...snapshot,
+        items: snapshot.items.map((item) =>
+          item.id === "unread" && Reflect.has(window, "newerPictureRead")
+            ? { ...item, imageText: "Dílo předáno" }
+            : item,
+        ),
+      }),
+      clipboard_get_image_preview: () => `data:image/png;base64,${base64}`,
+      get_desktop_appearance: () => "system",
+      get_desktop_language: () => "en",
+      registry_get_state: () => ({ status: "disconnected" }),
+    }),
   });
   await page.goto("/");
   const cards = page.locator("[data-clipboard-id]");
@@ -99,6 +92,9 @@ test("a picture is found by its words and keeps the selection when another turns
   await expect(cards.getByRole("img").first()).toBeVisible();
   await testInfo.attach("found", { body: await page.screenshot() });
 
+  await page.evaluate(() => {
+    Reflect.set(window, "newerPictureRead", true);
+  });
   await emitTauriEvent(page, CLIPBOARD_HISTORY_CHANGED_EVENT);
   await expect(cards).toHaveCount(2);
   await page.keyboard.press("Enter");
