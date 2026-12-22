@@ -388,7 +388,10 @@ export const prepareInvoiceSend = async (
   });
 };
 
-/** The answer to a repeated request, or null when this is a new send. */
+/**
+ * The answer to a repeated request, or null when this is a new send. The
+ * caller holds the capacity lock.
+ */
 const findRepeatedSend = async (
   tx: Transaction,
   { requestId, ...options }: PrepareSendOptions,
@@ -396,7 +399,6 @@ const findRepeatedSend = async (
   if (requestId === undefined) {
     return Result.ok(null);
   }
-  await lockSendCapacity(tx, options.organizationId);
   return await readRepeatedSend(tx, { requestId, ...options });
 };
 
@@ -739,6 +741,7 @@ export const createSendInvoice = ({
       // preparation rechecks them so a concurrent edit or send cannot slip through.
       const repeated = yield* Result.await(
         resultTx(safeDb, async (tx) => {
+          await lockSendCapacity(tx, session.activeOrganizationId);
           const found = await findRepeatedSend(tx, prepareOptions);
           if (found.isErr() || found.value !== null) {
             return found;
@@ -764,6 +767,7 @@ export const createSendInvoice = ({
         const reserved = yield* Result.await(
           resultTx(safeDb, async (tx) => {
             // The first request can record its send while this one waits.
+            await lockSendCapacity(tx, session.activeOrganizationId);
             const found = await findRepeatedSend(tx, prepareOptions);
             if (found.isErr()) {
               return Result.err(found.error);

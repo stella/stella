@@ -55,7 +55,7 @@ export const initialRecipientsText = (
  * only the same request id can tell a retry from a second email.
  */
 export const failedSendOutcome = (error: unknown) => {
-  if (!APIError.is(error)) {
+  if (!APIError.is(error) || error.code === undefined) {
     return "open";
   }
   switch (error.code) {
