@@ -142,7 +142,6 @@ apps/api/src/lib/workspaces/legal-holds/lifecycle.ts
 apps/api/src/lib/workspaces/legal-holds/matter-derived-records.ts
 apps/api/src/lib/workspaces/legal-holds/projection.ts
 apps/api/src/lib/workspaces/legal-holds/refusal.ts
-apps/api/src/lib/workspaces/legal-holds/retained-matters.ts
 apps/api/src/lib/workspaces/list-query.ts
 apps/api/src/lib/workspaces/matter-name.ts
 apps/api/src/lib/workspaces/status-transition.ts
