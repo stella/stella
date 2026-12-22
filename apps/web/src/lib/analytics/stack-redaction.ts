@@ -265,7 +265,11 @@ const redactStackFrames = ({
     }
     return frames;
   }
-  for (const line of linesBelowHeader(stack, header) ?? []) {
+  const lines = linesBelowHeader(stack, header);
+  if (lines === undefined) {
+    return frames;
+  }
+  for (const line of lines) {
     if (V8_FRAME_WITHOUT_SOURCE.test(line) || hasFrameLocation(line)) {
       keep(line);
       continue;
