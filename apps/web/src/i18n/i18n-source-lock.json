@@ -1687,6 +1687,7 @@
   "chat.askUser.placeholder": "Your answer",
   "chat.askUser.rerun": "Re-run from here",
   "chat.askUser.submit": "Submit answers",
+  "chat.askUser.waitsForOthers": "Waiting for your other answers",
   "chat.attachFile": "Attach file",
   "chat.attachedImage": "Attached image",
   "chat.attachment": "Attachment",

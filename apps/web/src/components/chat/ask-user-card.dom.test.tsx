@@ -278,6 +278,56 @@ describe("ask-user card multiple choice", () => {
   });
 });
 
+describe("an answer that waits for the turn's other card", () => {
+  const answered = answeredPart([
+    { question: documents.question, selected: ["Lease B"] },
+    { question: side.question, answer: "The guarantor" },
+  ]);
+  const heldCard = async () => {
+    const delivery = Promise.withResolvers<Delivery>();
+    const card = mountCard(
+      pendingPart(input.questions),
+      async () => await delivery.promise,
+    );
+    fireEvent.click(button("Lease B"));
+    const [, own] = screen.getAllByRole("button", {
+      name: messages.chat.askUser.custom,
+    });
+    fireEvent.click(own ?? panic("the card offers no own words"));
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "The guarantor" },
+    });
+    fireEvent.click(submitButton());
+    // The page shows it answered at once; its turn waits on another card.
+    await card.show(answered);
+    return { ...card, delivery };
+  };
+  const edit = () =>
+    screen.queryByRole("button", { name: messages.chat.askUser.edit });
+  const waits = () => screen.queryByText(messages.chat.askUser.waitsForOthers);
+  const check = (view: { container: HTMLElement }) =>
+    view.container.querySelector(".text-success");
+
+  test("shows as waiting, not as sent, until a request carried it", async () => {
+    const { delivery, view } = await heldCard();
+    expect(waits()).not.toBeNull();
+    expect(check(view)).toBeNull();
+    // Nothing the server holds can be edited yet.
+    expect(edit()).toBeNull();
+    await act(async () => delivery.resolve("sent"));
+    expect(waits()).toBeNull();
+    expect(check(view)).not.toBeNull();
+    expect(edit()).not.toBeNull();
+  });
+
+  test("gives its words back when the thread is left before it went", async () => {
+    const { delivery, kept, view } = await heldCard();
+    view.unmount();
+    await act(async () => delivery.resolve("closed"));
+    expect(kept).toEqual([`${side.question}\nThe guarantor`]);
+  });
+});
+
 describe("words left in an ask-user card that closed", () => {
   const deadline = {
     question: "When is the deadline?",

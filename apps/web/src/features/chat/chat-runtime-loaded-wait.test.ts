@@ -427,6 +427,30 @@ test.each(TWO_CARDS_PAGES)(
 );
 
 test.each(TWO_CARDS_PAGES)(
+  "a request that never reached the server gives both cards their answers back (restored: $restored)",
+  async ({ restored }) => {
+    const { answer, cardStates, unsubscribe } = await openTwoCards(
+      restored,
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+    );
+    try {
+      const first = answer(FIRST_CALL_ID, "Buyer words");
+      const second = answer(NEXT_CALL_ID, "Seller words");
+      expect(await Promise.all([first.delivery, second.delivery])).toEqual([
+        "not_sent",
+        "not_sent",
+      ]);
+      await settle();
+      expect(cardStates()).toEqual(["input-complete", "input-complete"]);
+    } finally {
+      unsubscribe();
+    }
+  },
+);
+
+test.each(TWO_CARDS_PAGES)(
   "a page that closes with one card open says the other's words are unsent (restored: $restored)",
   async ({ restored }) => {
     const { answer, posted, unsubscribe } = await openTwoCards(

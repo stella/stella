@@ -210,7 +210,8 @@
       "noOptionsSelected": "Nėra pasirinktų parinkčių, kurias būtų galima atžymėti.",
       "placeholder": "Jūsų atsakymas",
       "rerun": "Vykdyti iš naujo nuo čia",
-      "submit": "Pateikti atsakymus"
+      "submit": "Pateikti atsakymus",
+      "waitsForOthers": "Laukiama kitų jūsų atsakymų"
     },
     "attachFile": "Prisegti failą",
     "attachedImage": "Pridėtas vaizdas",

@@ -358,10 +358,11 @@ const AskUserAnswerView = ({
 
 /**
  * What the card is doing: taking answers (or showing the stored ones),
- * reopened by "Edit answers", or sent. Sent answers that did not go out put
- * the card back where it was sent from.
+ * reopened by "Edit answers", submitted (nothing says yet that the server has
+ * the answers, which wait for the turn's other cards), or sent. Submitted
+ * answers that did not go out put the card back where it was submitted from.
  */
-type AskUserCardMode = "answering" | "editing" | "sent";
+type AskUserCardMode = "answering" | "editing" | "submitted" | "sent";
 
 type UseAskUserEntryOptions = {
   toolCallId: string;
@@ -410,7 +411,8 @@ const useAskUserEntry = ({
   // the read-only view. The card never mutates the persisted tool
   // output itself; that's `useChatSession`'s job once submit fires.
   const isEditing = mode === "editing";
-  const isAnswered = answeredOutput !== null || mode === "sent";
+  const isSubmitted = mode === "submitted";
+  const isAnswered = answeredOutput !== null || isSubmitted || mode === "sent";
   const isWithdrawn = !isAnswered && !isAwaitingUser;
 
   const openedDrafts =
@@ -440,18 +442,24 @@ const useAskUserEntry = ({
 
   /** Sends the answers, once every question has one. */
   const send = (deliver: AskUserCardProps["onSubmit"]) => {
-    if (answers === null || mode === "sent") {
+    if (answers === null || isSubmitted || mode === "sent") {
       return;
     }
     const sentFrom = mode;
     const notTaken = markSent();
-    setMode("sent");
+    setMode("submitted");
     detached(
       (async () => {
-        if ((await deliver(toolCallId, { answers })) !== "sent") {
+        const isTaken = (await deliver(toolCallId, { answers })) === "sent";
+        if (!isTaken) {
           notTaken();
-          setMode((current) => (current === "sent" ? sentFrom : current));
         }
+        setMode((current) => {
+          if (current !== "submitted") {
+            return current;
+          }
+          return isTaken ? "sent" : sentFrom;
+        });
       })(),
       "ask-user-card.send",
     );
@@ -485,6 +493,7 @@ const useAskUserEntry = ({
     drafts,
     isAnswered,
     isEditing,
+    isSubmitted,
     isWithdrawn,
     send,
     startEdit,
@@ -538,6 +547,7 @@ export const AskUserCard = ({
     drafts,
     isAnswered,
     isEditing,
+    isSubmitted,
     isWithdrawn,
     send,
     startEdit,
@@ -601,10 +611,17 @@ export const AskUserCard = ({
       <div className="flex items-center gap-2 px-3 py-2">
         <HelpCircleIcon className="text-muted-foreground size-4 shrink-0" />
         <span className="font-medium">{t("chat.tool.ask-user")}</span>
-        {isDone && (
+        {isDone && !isSubmitted && (
           <CheckIcon className="text-success ms-auto size-3.5 shrink-0" />
         )}
-        {isDone && canRerun && answeredOutput !== null && (
+        {/* Awaited still: another card of the turn is open, and the answers
+            go out together. Nothing the server holds can be edited yet. */}
+        {isSubmitted && isAwaitingUser && (
+          <span className="text-muted-foreground ms-auto text-xs">
+            {t("chat.askUser.waitsForOthers")}
+          </span>
+        )}
+        {isDone && !isSubmitted && canRerun && answeredOutput !== null && (
           <Button
             aria-label={t("chat.askUser.edit")}
             onClick={startEdit}

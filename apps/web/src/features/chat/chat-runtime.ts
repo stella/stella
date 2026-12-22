@@ -2150,6 +2150,11 @@ export const createChatRuntime = ({
       if (activeToolResultOperation === operation) {
         activeToolResultOperation = undefined;
       }
+      // Told unsent below, so shown unsent, whatever kept the request from
+      // the server. A stopped turn's cards come with its reload.
+      if (operation.refused.length > 0 && !isStoppedTurn()) {
+        showMessages(messagesBeforeResult);
+      }
       settleHeldAnswers(operation.refused, "not_sent");
       // Held on only while its turn still waits, for another card's answer.
       if (
