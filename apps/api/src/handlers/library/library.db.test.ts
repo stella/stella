@@ -294,6 +294,12 @@ describe("internal library schema, RLS, and hierarchical provision lookup", () =
           editionId,
           revisionId,
           file,
+          lawReaders: {
+            readActProvisions: async () =>
+              await Promise.resolve(Result.ok({ type: "not_held" })),
+            readHeldLaws: async () =>
+              await Promise.resolve(Result.ok(new Map())),
+          },
           recordAuditEvent: async () => undefined,
         });
         expect(result.unwrap().parseStatus).toBe("ready");

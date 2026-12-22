@@ -190,6 +190,7 @@
       "droppedOn": "{count, plural, one {Dropped {itemName} on {destinationName}.} other {Dropped {itemName} on {destinationName}.}}",
       "movedNear": "{count, plural, one {Moved {itemName} near {destinationName}.} other {Moved {itemName} near {destinationName}.}}",
       "movedTo": "{count, plural, one {Moved {itemName} to {destinationName}.} other {Moved {itemName} to {destinationName}.}}",
+      "movedToPosition": "{itemName}: position {position} of {total}",
       "movingNear": "{count, plural, one {Moving {itemName} near {destinationName}.} other {Moving {itemName} near {destinationName}.}}",
       "movingTo": "{count, plural, one {Moving {itemName} to {destinationName}.} other {Moving {itemName} to {destinationName}.}}",
       "pickedUp": "{count, plural, one {Picked up {itemName}.} other {Picked up {itemName}.}}",

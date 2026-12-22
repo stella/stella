@@ -189,6 +189,12 @@ export const statedWindowCovers = (
   versionValidFrom <= day &&
   (versionValidTo === null || versionValidTo > day);
 
+/** `openedBy` over values already read: an unstated opening counts as open. */
+export const storedWindowOpenedBy = (
+  { versionValidFrom }: Pick<StoredWindow, "versionValidFrom">,
+  day: string,
+): boolean => versionValidFrom === null || versionValidFrom <= day;
+
 /** Whether the version's window opens after `asOf`. */
 export const opensAfter = (ref: LegislationVersionRef, asOf: SQLWrapper): SQL =>
   sql`(${ref.validFrom} > ${asOf})`;

@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { createStatutePath } from "@stll/api-contract/statute-route";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import {
@@ -16,13 +17,18 @@ import {
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import { createListLibrarySectionCitations } from "@/api/handlers/library/editions/sections/citations/list";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type {
   LegislationReadDb,
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
 import { actProvisionsReaderFor } from "@/api/lib/library/act-provisions";
+import { heldLawReaderFor } from "@/api/lib/library/held-laws";
+import type { StatedLink } from "@/api/lib/library/markdown-book";
 import { extractAndPersistCitations } from "@/api/lib/library/process-revision";
 import { findLibraryBacklinksForProvision } from "@/api/lib/library/reverse-lookup";
+import { nothingStated } from "@/api/lib/library/section-statements";
+import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -44,6 +50,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 const CZECH_ACT = "https://www.e-sbirka.cz/eli/cz/sb/2090/12";
 const SLOVAK_ACT = "https://www.slov-lex.sk/eli/sk/zz/2090/34";
 const CLOSED_ACT = "https://www.e-sbirka.cz/eli/cz/sb/2090/56";
+const CZECH_SLUG = "vymysleny-zakon-seznam-citaci";
 const EU_ACT = "http://data.europa.eu/eli/reg/2016/679/oj";
 
 let testDb: TestDatabase;
@@ -117,6 +124,7 @@ beforeAll(async () => {
     eli,
     title: "Invented act",
     fulltext: "Invented provision.",
+    slug: eli === CZECH_ACT ? CZECH_SLUG : null,
     country,
     language: "cs",
     documentType: "act",
@@ -171,6 +179,7 @@ const importBook = async (
   texts: readonly string[],
   editorialCutoffDate: string | null,
   readActProvisions = actProvisionsReaderFor(legislationDb),
+  statedLinks: readonly StatedLink[] = [],
 ) => {
   const workId = createSafeId<"libraryWork">();
   const editionId = createSafeId<"libraryEdition">();
@@ -248,10 +257,14 @@ const importBook = async (
         title: "Section",
         blocks,
         notes: [],
-        scopeActEli: null,
+        stated: { ...nothingStated(), links: [...statedLinks] },
       },
     ],
     readActProvisions,
+    readHeldLaws: heldLawReaderFor(
+      legislationDb,
+      asTestRaw<CaseLawPublicReadDb>(() => panic("No decision is linked")),
+    ),
     recordAuditEvent: async () => undefined,
   });
   return { editionId, sectionId };
@@ -392,6 +405,58 @@ test("a day no wording covers opens the newest one", async () => {
   expect(
     Object.values(await listCitations(book)).map(({ opens }) => opens),
   ).toEqual([[CZECH_ACT, "2092-01-01"]]);
+});
+
+test("a stated link opens the wording it names, else the page its author wrote", async () => {
+  const addresses = {
+    den: `${CZECH_ACT}/2092-06-01#par_1`,
+    kniha: `${CZECH_ACT}#par_1`,
+    chybí: `${CZECH_ACT}#par_7`,
+    dříve: `${CZECH_ACT}/2080-01-01#par_1`,
+    čtečka: `${getAppBaseUrl()}${createStatutePath({ country: "cze", slug: CZECH_SLUG })}#par_1`,
+    jinde: "https://laws.example/eli/xx/2090/1",
+    unie: `${EU_ACT}/art_6/par_1/pnt_f`,
+    příloha: `${EU_ACT}#anx_IV`,
+    odůvodnění: `${EU_ACT}#rct_47`,
+  };
+  const entries = Object.entries(addresses);
+  const book = await importBook(
+    entries.map(([text]) => text),
+    "2091-06-01",
+    actProvisionsReaderFor(legislationDb),
+    entries.map(([text, address], index) => ({
+      blockId: `b-${String(index)}`,
+      blockAnchorId: `b-${String(index)}`,
+      startOffset: 0,
+      endOffset: text.length,
+      line: index + 1,
+      text,
+      target: { type: "address", address },
+    })),
+  );
+  const listed = await listCitations(book);
+  expect(
+    Object.fromEntries(
+      Object.entries(listed).map(([text, { opens }]) => [text, opens]),
+    ),
+  ).toEqual({
+    den: [CZECH_ACT, "2092-01-01"],
+    kniha: [CZECH_ACT, "2090-01-01"],
+    chybí: null,
+    dříve: null,
+    čtečka: [CZECH_ACT, "2090-01-01"],
+    jinde: null,
+    unie: null,
+    příloha: null,
+    odůvodnění: null,
+  });
+  const { dříve, jinde, unie, příloha, odůvodnění } = addresses;
+  expect(
+    Object.fromEntries(
+      Object.entries(listed).map(([text, { sourceUrl }]) => [text, sourceUrl]),
+    ),
+    // The page built for an EU act leads to an article alone, or to the act.
+  ).toMatchObject({ dříve, jinde, unie, příloha, odůvodnění });
 });
 
 test("an act its source does not let be published opens nothing", async () => {

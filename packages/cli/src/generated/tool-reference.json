@@ -1994,14 +1994,14 @@
   {
     "access": "write",
     "command": ["capability", "library", "imports-uploads-create"],
-    "description": "Open a presigned upload slot for a DOCX, PDF, or EPUB file to inspect or commit into the organization library.",
+    "description": "Open a presigned upload slot for a DOCX, PDF, EPUB, or Markdown file to inspect or commit into the organization library.",
     "name": "capability:library.imports.uploads.create",
     "title": "library.imports.uploads.create"
   },
   {
     "access": "write",
     "command": ["capability", "library", "imports-uploads-previews-create"],
-    "description": "Inspect 1 to 100 presigned library import uploads to derive bibliographic metadata, detect duplicates, group multi-file parts, and suggest existing works or editions.",
+    "description": "Inspect 1 to 100 presigned library import uploads to derive bibliographic metadata, check the links to the law a Markdown book states, detect duplicates, group multi-file parts, and suggest existing works or editions.",
     "name": "capability:library.imports.uploads.previews.create",
     "title": "library.imports.uploads.previews.create"
   },
