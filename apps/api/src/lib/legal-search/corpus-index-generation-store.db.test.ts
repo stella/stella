@@ -68,11 +68,13 @@ beforeAll(async () => {
   db = drizzle({ client });
 });
 
-beforeEach(async () => {
+const clearGenerations = async () => {
   await db
     .delete(corpusIndexGenerations)
     .where(inArray(corpusIndexGenerations.family, [...CORPUS_FAMILIES]));
-});
+};
+
+beforeEach(clearGenerations);
 
 afterAll(async () => {
   await client.close();
@@ -255,25 +257,10 @@ test("serving generation reads and flips are family-independent", async () => {
 
 // timeout: materialize both sides of the anti-join and analyze their indexes.
 test("activation waits for removed legislation copies and permits ongoing case-law erasure", async () => {
-  const isolated = await createTestPglite();
   try {
-    const store = drizzle({ client: isolated });
-    const activate = async (target: CorpusIndexGenerationTarget) =>
-      await store.transaction(
-        async (tx) =>
-          await setServingCorpusIndexGenerationTx(testTransaction(tx), target),
-      );
-    await store.transaction(async (tx) => {
-      await registerCorpusIndexGenerationTx(
-        testTransaction(tx),
-        LEGISLATION_TARGET,
-      );
-      await registerCorpusIndexGenerationTx(
-        testTransaction(tx),
-        CASE_LAW_TARGET,
-      );
-    });
-    await store.execute(sql`
+    await register(LEGISLATION_TARGET);
+    await register(CASE_LAW_TARGET);
+    await db.execute(sql`
       WITH source AS (
         INSERT INTO legislation_sources(id,adapter_key,name)
         VALUES (gen_random_uuid(),'fixture','Fixture') RETURNING id
@@ -282,20 +269,20 @@ test("activation waits for removed legislation copies and permits ongoing case-l
       SELECT md5(i::text)::uuid,source.id,'fixture/'||i,'Fixture','USA','en'
       FROM source CROSS JOIN generate_series(1,4096) i
     `);
-    await store.execute(sql`
+    await db.execute(sql`
       INSERT INTO corpus_index_projection_states
         (family,generation,entity_id,desired_action,desired_epoch,applied_action,applied_epoch,applied_at)
       SELECT 'legislation',${LEGISLATION_TARGET.generation},md5(i::text)::uuid,'erase',2,
         'erase',CASE WHEN i<=1 THEN 1 ELSE 2 END,now()
       FROM generate_series(-53,4096) i
     `);
-    await store.execute(sql`
+    await db.execute(sql`
       INSERT INTO corpus_index_projection_states(family,generation,entity_id,desired_action,desired_epoch)
       VALUES ('case_law',${CASE_LAW_TARGET.generation},gen_random_uuid(),'erase',1)
     `);
-    await store.execute(sql`VACUUM ANALYZE legislation_documents`);
-    await store.execute(sql`VACUUM ANALYZE corpus_index_projection_states`);
-    const plan = await store.transaction(async (tx) =>
+    await db.execute(sql`VACUUM ANALYZE legislation_documents`);
+    await db.execute(sql`VACUUM ANALYZE corpus_index_projection_states`);
+    const plan = await db.transaction(async (tx) =>
       planLines(
         await tx.execute(
           sql`EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) ${pendingLegislationOrphanErases(testTransaction(tx), LEGISLATION_TARGET.generation).getSQL()}`,
@@ -305,27 +292,39 @@ test("activation waits for removed legislation copies and permits ongoing case-l
     expect(plan).toContain("legislation_documents_pkey");
     expect(plan).toContain("corpus_index_projection_states_erase_pending_idx");
     expect(plan).not.toContain("Seq Scan");
-    expect(await rejectionOf(activate(LEGISLATION_TARGET))).toMatchObject({
+    expect(await rejectionOf(setServing(LEGISLATION_TARGET))).toMatchObject({
       pending: 54,
       message: expect.stringContaining("retry the switch"),
     });
-    expect(await activate(CASE_LAW_TARGET)).toMatchObject(CASE_LAW_TARGET);
-    await store.execute(sql`
+    expect(await setServing(CASE_LAW_TARGET)).toMatchObject(CASE_LAW_TARGET);
+    await db.execute(sql`
       UPDATE corpus_index_projection_states SET applied_epoch=desired_epoch
       WHERE family='legislation' AND applied_epoch<>desired_epoch
         AND entity_id<>md5('1')::uuid
     `);
-    expect(await activate(LEGISLATION_TARGET)).toMatchObject(
+    expect(await setServing(LEGISLATION_TARGET)).toMatchObject(
       LEGISLATION_TARGET,
     );
-    await store.execute(sql`
+    await db.execute(sql`
       INSERT INTO corpus_index_projection_states(family,generation,entity_id,desired_action,desired_epoch)
       VALUES ('legislation',${LEGISLATION_TARGET.generation},gen_random_uuid(),'erase',1)
     `);
-    expect(await activate(LEGISLATION_TARGET)).toMatchObject(
+    expect(await setServing(LEGISLATION_TARGET)).toMatchObject(
       LEGISLATION_TARGET,
     );
   } finally {
-    await isolated.close();
+    // Projection states restrict generation deletion. The source owns its
+    // documents by cascade, so only these two generations need explicit cleanup.
+    await db.execute(sql`
+      DELETE FROM corpus_index_projection_states
+      WHERE (family, generation) IN (
+        (${LEGISLATION_TARGET.family}, ${LEGISLATION_TARGET.generation}),
+        (${CASE_LAW_TARGET.family}, ${CASE_LAW_TARGET.generation})
+      )
+    `);
+    await db.execute(
+      sql`DELETE FROM legislation_sources WHERE adapter_key='fixture'`,
+    );
+    await clearGenerations();
   }
 }, 60_000);
