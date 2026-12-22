@@ -182,16 +182,13 @@ export const splitByDocuments = (
   results: readonly SkillBlindTestResult[],
   decisions: SkillBlindTestDecisions,
 ) => {
-  const groups = Map.groupBy(results, (result) =>
+  const isOutsideDocuments = (result: SkillBlindTestResult) =>
     result.cause?.type === "fact_not_in_documents" &&
     blindTestStandings(result, blindTestDecisionOn(result, decisions))
-      .withSkill === "not_counted"
-      ? "notInDocuments"
-      : "inDocuments",
-  );
+      .withSkill === "not_counted";
   return {
-    inDocuments: groups.get("inDocuments") ?? [],
-    notInDocuments: groups.get("notInDocuments") ?? [],
+    inDocuments: results.filter((result) => !isOutsideDocuments(result)),
+    notInDocuments: results.filter(isOutsideDocuments),
   };
 };
 

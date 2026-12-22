@@ -24,7 +24,7 @@ export const BlindTestPlaceNote = ({
     // Holds the sentence's place, so the buttons below stay where they are.
     return (
       <div aria-hidden="true" className="invisible">
-        <Prose size="sm">{tTests("runsInCloud", { source: "stella" })}</Prose>
+        <Prose size="sm">{tTests("runsInCloudStella")}</Prose>
       </div>
     );
   }
@@ -33,9 +33,9 @@ export const BlindTestPlaceNote = ({
   }
   return (
     <Prose size="sm" tone="muted">
-      {tTests("runsInCloud", {
-        source: view.items.orgConfigured ? "organization" : "stella",
-      })}
+      {view.items.orgConfigured
+        ? tTests("runsInCloudOrganizationKey")
+        : tTests("runsInCloudStella")}
     </Prose>
   );
 };
