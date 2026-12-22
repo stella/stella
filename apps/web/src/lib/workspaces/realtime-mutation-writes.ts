@@ -762,13 +762,7 @@ export const RESOURCE_MUTATION_WRITES = {
       method: "POST",
       route: "/organization/delete",
     } satisfies AuthPluginEndpointWrite<"deleteOrganization">,
-    {
-      type: "auth-plugin-endpoint",
-      plugin: "organization",
-      endpoint: "leaveOrganization",
-      method: "POST",
-      route: "/organization/leave",
-    } satisfies AuthPluginEndpointWrite<"leaveOrganization">,
+    { type: "handler-route", method: "POST", route: "/organizations/leave" },
   ],
   addDictationVocabulary: [
     {

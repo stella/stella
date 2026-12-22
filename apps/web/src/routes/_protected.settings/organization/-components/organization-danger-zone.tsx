@@ -2,8 +2,14 @@ import { useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import {
+  MEMBER_REMOVAL_BUSY_CODE,
+  ORGANIZATION_LEAVE_REFUSAL_CODE,
+} from "@stll/api-contract/error";
+import { MATTER_STEWARD_HANDOVER_REQUIRED_CODE } from "@stll/api-contract/matter-visibility";
 import { Button } from "@stll/ui/button";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
@@ -13,12 +19,14 @@ import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
+import { fetchSession } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { organizationAuditExportLatestOptions } from "@/lib/organization/audit-export-queries";
+import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -38,8 +46,6 @@ type OrganizationDangerZoneProps = {
 };
 
 const SUBSCRIPTION_RENEWS_CODE = "organization_subscription_renews";
-const ONLY_OWNER_LEAVE_CODE =
-  "YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER";
 
 const resolveRefusalMessageKey = (code: string | undefined) => {
   if (code === undefined) {
@@ -48,12 +54,68 @@ const resolveRefusalMessageKey = (code: string | undefined) => {
   switch (code) {
     case SUBSCRIPTION_RENEWS_CODE:
       return "admin.deleteRefusedSubscription";
-    case ONLY_OWNER_LEAVE_CODE:
+    case ORGANIZATION_LEAVE_REFUSAL_CODE.onlyOwner:
       return "admin.leaveRefusedOnlyOwner";
+    case ORGANIZATION_LEAVE_REFUSAL_CODE.organizationChanged:
+      return "admin.leaveRefusedOrganizationChanged";
+    case MATTER_STEWARD_HANDOVER_REQUIRED_CODE:
+      return "admin.leaveRefusedLastAssigned";
+    case MEMBER_REMOVAL_BUSY_CODE:
+      return "errors.actionAdmission.concurrencyBusy";
     default:
       return "errors.actionFailed";
   }
 };
+
+type DangerZoneRefusal = { code: string | undefined; cause: Error };
+
+const deleteOrganization = async (
+  organizationId: string,
+): Promise<Result<void, DangerZoneRefusal>> => {
+  const { error } = await authClient.organization.delete({ organizationId });
+  return error
+    ? Result.err({ code: error.code, cause: toAuthClientError(error) })
+    : Result.ok();
+};
+
+type LeaveOrganizationOptions = {
+  organizationId: string;
+  /** Reads the membership from the server, past every cache. */
+  readMembership: () => Promise<"member" | "left">;
+};
+
+/** Leaving is the signed-in person's own decision, with no automation capability. */
+const leaveOrganization = async ({
+  organizationId,
+  readMembership,
+}: LeaveOrganizationOptions) =>
+  await invokeAppOnlyWrite(
+    "organizations.leave",
+    async (): Promise<Result<void, DangerZoneRefusal>> => {
+      const response = await api.organizations.leave.post({
+        expectedOrganizationId: organizationId,
+      });
+      if (!response.error) {
+        return Result.ok();
+      }
+      const cause = toAPIError(response.error);
+      const refusal = Result.err({ code: cause.code, cause });
+      if (resolveRefusalMessageKey(cause.code) !== "errors.actionFailed") {
+        return refusal;
+      }
+      // The departure can commit and its answer be lost, here or on an earlier
+      // attempt. When this read fails too, the first failure is the one shown.
+      const membership = await Result.tryPromise(readMembership);
+      if (Result.isOk(membership) && membership.value === "left") {
+        return Result.ok();
+      }
+      if (cause.transportKind !== undefined) {
+        // Without an answer the outcome is unknown: thrown, not a refusal.
+        unwrapApiResponse(response);
+      }
+      return refusal;
+    },
+  );
 
 export const OrganizationDangerZone = ({
   organizationId,
@@ -115,6 +177,17 @@ export const OrganizationDangerZone = ({
       notifyUserError(error, t("errors.actionFailed"));
     },
   });
+  const readMembership = async () => {
+    // Also replaces the cached session cookie the lost answer would have set.
+    await fetchSession({ bypassCookieCache: true });
+    const organizations = await queryClient.query({
+      ...organizationListOptions(userId),
+      staleTime: 0,
+    });
+    return organizations.some(({ id }) => id === organizationId)
+      ? "member"
+      : "left";
+  };
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [outcome, setOutcome] = useState<
@@ -131,11 +204,11 @@ export const OrganizationDangerZone = ({
         setOutcome({ status: "active" });
         const result =
           action === "delete"
-            ? await authClient.organization.delete({ organizationId })
-            : await authClient.organization.leave({ organizationId });
-        if (result.error) {
+            ? await deleteOrganization(organizationId)
+            : await leaveOrganization({ organizationId, readMembership });
+        if (Result.isError(result)) {
           // A refusal is an outcome the section shows, not a thrown failure.
-          analytics.captureError(toAuthClientError(result.error), {
+          analytics.captureError(result.error.cause, {
             fingerprintKey: "OrganizationDangerZone.refused:failure",
             scope: {
               type: "handler",

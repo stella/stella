@@ -280,7 +280,6 @@
   "apps/web/src/routes/_protected.settings/-components/account/two-factor-card.tsx#EnableTwoFactorDialog POST /v1/me/two-factor/send-otp": 1,
   "apps/web/src/routes/_protected.settings/-components/account/two-factor-card.tsx#RegenerateBackupCodesDialog POST /two-factor/generate-backup-codes": 1,
   "apps/web/src/routes/_protected.settings/-components/account/two-factor-card.tsx#RegenerateBackupCodesDialog POST /v1/me/two-factor/send-otp": 1,
-  "apps/web/src/routes/_protected.settings/organization/-components/organization-danger-zone.tsx#OrganizationDangerZone POST /organization/leave": 1,
   "apps/web/src/routes/_protected.settings/organization/-components/organization/anonymization-deny-list-card.tsx#AnonymizationDenyListCard PUT /v1/organization-settings/anonymization-blacklist": 1,
   "apps/web/src/routes/_protected.settings/organization/-components/organization/billing-drafts-card.tsx#BillingKnowledgeEditor PATCH /v1/skills/:/resources": 1,
   "apps/web/src/routes/_protected.settings/organization/-components/organization/data-boxes-card.tsx#OrganizationDataBoxesCard DELETE /v1/organization-settings/correspondence/data-boxes/:": 1,

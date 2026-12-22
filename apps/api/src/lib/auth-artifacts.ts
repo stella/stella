@@ -405,6 +405,32 @@ export const revokeOrganizationMemberAuthArtifacts = async (
   }
 };
 
+type DeselectSessionOrganizationOptions = MemberCredentialScope & {
+  sessionId: string;
+};
+
+/**
+ * Leaves one session signed in with no active organization. A session that
+ * another tab switched meanwhile keeps its new organization: the update
+ * matches only the organization being left.
+ */
+export const deselectSessionOrganization = async (
+  tx: AuthArtifactTransaction,
+  { organizationId, sessionId, userId }: DeselectSessionOrganizationOptions,
+): Promise<void> => {
+  // audit: skip - removeOrganizationMemberInTransaction records the departure in this transaction.
+  await tx
+    .update(sessionTable)
+    .set({ activeOrganizationId: null })
+    .where(
+      and(
+        eq(sessionTable.id, sessionId),
+        eq(sessionTable.userId, userId),
+        eq(sessionTable.activeOrganizationId, organizationId),
+      ),
+    );
+};
+
 type RemoveOrganizationMemberScope = MemberCredentialScope & {
   memberId: string;
 };

@@ -901,6 +901,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/number-series/:numberSeriesId/archive": "crud",
   "POST /v1/number-series/:numberSeriesId/default": "crud",
   "POST /v1/organizations/audit-export": "crud",
+  "POST /v1/organizations/leave": "crud",
   "POST /v1/organizations/slug": "crud",
   "POST /v1/organization-settings": "crud",
   "POST /v1/organization-settings/ai-config": "crud",
