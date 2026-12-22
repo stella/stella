@@ -1,10 +1,10 @@
 // parser-output-unchanged: The decision-index reader is separate from decision and issue parsing.
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import * as v from "valibot";
 
+import { API_CALENDAR_DATE_CHECK } from "@stll/api-contract/api-date";
 import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { Temporal } from "@stll/time";
 
 import {
   SK_COURT_INDEX_VERSION,
@@ -55,7 +55,7 @@ const decisionDate = v.pipe(
   v.endsWith(MIDNIGHT),
   v.transform((value) => value.slice(0, -MIDNIGHT.length)),
   v.isoDate(),
-  v.check((value) => Result.try(() => Temporal.PlainDate.from(value)).isOk()),
+  API_CALENDAR_DATE_CHECK,
 );
 
 const publisherRecordSchema = v.object({
