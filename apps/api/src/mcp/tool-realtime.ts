@@ -77,7 +77,7 @@ export const WRITE_TOOL_REALTIME = {
   update_organization_settings: NO_ROUTE_REALTIME,
   set_practice_jurisdictions: NO_ROUTE_REALTIME,
   fill_template: NO_ROUTE_REALTIME,
-  save_filled_template: NO_ROUTE_REALTIME,
+  save_filled_template: [entityFileRealtimeUpdates],
   create_template: [templateRealtimeUpdates],
   reformat_into_template: NO_ROUTE_REALTIME,
   configure_template_fields: NO_ROUTE_REALTIME,
