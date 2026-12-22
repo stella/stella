@@ -104,3 +104,19 @@ export const followedBuildThread = ({
     open.find(({ id }) => id === activeId)
   )?.id;
 };
+
+/**
+ * The chat the address has to name instead of `thread`, so that a reload
+ * returns to the chat that is open; undefined when it names it already, or
+ * when no build chat is open and the page keeps showing its last one.
+ */
+export const threadToAddress = ({
+  thread,
+  ...followed
+}: FollowedBuildThreadArgs & {
+  /** The chat the address names. */
+  thread: string | undefined;
+}): string | undefined => {
+  const open = followedBuildThread(followed);
+  return open === thread ? undefined : open;
+};

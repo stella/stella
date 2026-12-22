@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { SKILL_BUILD_CHATS } from "@stll/api-contract/skill-build";
 
 import type { InspectorTab } from "@/components/inspector/inspector-store-types";
+import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import {
   PLAYBOOK_BUILDER_SKILL_NAME,
   SKILL_BUILDER_SKILL_NAME,
@@ -12,6 +13,7 @@ import {
   followedBuildThread,
   linkedThreadState,
   resolveBuildThread,
+  threadToAddress,
 } from "@/routes/knowledge/-member/member-new-skill.logic";
 
 const FRESH = toChatThreadId("fresh");
@@ -120,5 +122,45 @@ describe("the chat the page follows", () => {
     expect(follow("a", [chat("a", PLAYBOOK_BUILDER_SKILL_NAME)])).toBe(
       undefined,
     );
+  });
+});
+
+describe("the chat the address names", () => {
+  const OWN = toChatThreadId("own");
+  const NEXT = toChatThreadId("next");
+  const store = () => useInspectorTabsStore.getState();
+  const openBuild = () => {
+    store().closeAll();
+    store().openChat({
+      id: OWN,
+      activeSkill: { skillName: SKILL_BUILDER_SKILL_NAME },
+    });
+  };
+  const toAddress = (thread: string | undefined) => {
+    const { activeId, tabs } = store();
+    return threadToAddress({ activeId, tabs, thread, threadId: OWN });
+  };
+
+  test("is the open one from the first visit on", () => {
+    openBuild();
+    expect(toAddress(undefined)).toBe(OWN);
+    expect(toAddress(OWN)).toBeUndefined();
+  });
+
+  test("moves with a new chat started in the build chat, and a reload opens it", () => {
+    openBuild();
+    store().resetChatTabId(OWN, NEXT);
+    expect(toAddress(OWN)).toBe(NEXT);
+    expect(toAddress(NEXT)).toBeUndefined();
+    expect(resolve(NEXT, store().tabs)).toEqual({
+      type: "ready",
+      threadId: NEXT,
+    });
+  });
+
+  test("stays while no build chat is open", () => {
+    openBuild();
+    store().closeAll();
+    expect(toAddress(OWN)).toBeUndefined();
   });
 });

@@ -7,7 +7,7 @@ import { useTranslations } from "use-intl";
 
 import type { SkillBuildMode } from "@stll/api-contract/skill-build";
 import { Button } from "@stll/ui/button";
-import { useMountEffect } from "@stll/ui/effects";
+import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { SkillIcon } from "@stll/ui/icons";
 
 import { useChatEditorManager } from "@/components/chat-editor-provider";
@@ -39,6 +39,7 @@ import {
   followedBuildThread,
   linkedThreadState,
   resolveBuildThread,
+  threadToAddress,
 } from "@/routes/knowledge/-member/member-new-skill.logic";
 import { SkillBuildPending } from "@/routes/knowledge/-member/new-skill.pending";
 import { OwnFilesSkill } from "@/routes/knowledge/-member/skill-build/own-files-skill";
@@ -248,13 +249,24 @@ const NewSkill = ({
 
   useMountEffect(() => {
     openBuildChat(threadId);
-    if (thread !== threadId) {
+  });
+
+  // The author's own files are not in the address: naming another chat starts
+  // the page over, so it waits until they are done with them.
+  useExternalSyncEffect(() => {
+    if (mode === "own_files") {
+      return;
+    }
+    // Read now: on the first run the chat was opened after this render.
+    const { activeId, tabs } = useInspectorTabsStore.getState();
+    const next = threadToAddress({ activeId, tabs, thread, threadId });
+    if (next !== undefined) {
       detached(
-        navigate({ replace: true, search: { thread: threadId } }),
+        navigate({ replace: true, search: { thread: next } }),
         "new-skill.name-thread",
       );
     }
-  });
+  }, [buildThread, mode, navigate, thread, threadId]);
 
   const openSkill = (id: string) => {
     toolsActions.invalidateSkillsAndCatalogue();
@@ -299,7 +311,7 @@ const NewSkill = ({
         onFormChange={setOwnFiles}
         onLetStellaBuild={() => {
           setMode("stella");
-          openBuildChat(threadId);
+          openBuildChat(toChatThreadId(shownThread));
         }}
         organizationId={organizationId}
         prefill={ownFilesPrefill(recorded)}
