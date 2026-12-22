@@ -390,7 +390,7 @@ const verifyAgainstOracle = async ({
     await db.insert(caseLawCitationHostReopens).values(
       [...queuedHosts].map((hostDecisionId) => ({
         hostDecisionId,
-        reason: "decision_reprocessed" as const,
+        reason: "identity-moved" as const,
         cursorCitationId: toSafeId<"caseLawCitation">(
           "00000000-0000-0000-0000-000000000000",
         ),

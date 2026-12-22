@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+
 import {
   caseLawCitations,
   caseLawDecisions,
@@ -120,7 +122,7 @@ type SeededCitationWindow = {
   subjectId: SafeId<"caseLawDecision">;
   subjectDecision: {
     caseNumber: string;
-    caseNumberType: "case_number";
+    caseNumberType: typeof DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
     country: string;
     court: string;
     courtId: null;
@@ -155,7 +157,7 @@ const seedCitationWindowFixture = async (
       id,
       sourceId: SOURCE_ID,
       caseNumber: "C-999/24",
-      caseNumberType: "case_number",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       country: "CZE",
       court: "Court of Justice",
       decisionDate: "2024-06-15",
@@ -184,7 +186,7 @@ const seedCitationWindowFixture = async (
         id,
         sourceId: SOURCE_ID,
         caseNumber: `C-${String(workIndex + 1)}/20`,
-        caseNumberType: "case_number",
+        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         country: "CZE",
         court: "Court of Justice",
         decisionDate: "2020-05-01",
@@ -215,7 +217,7 @@ const seedCitationWindowFixture = async (
         id,
         sourceId: SOURCE_ID,
         caseNumber: `C-${String(workIndex + 1)}/25`,
-        caseNumberType: "case_number",
+        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         country: "CZE",
         court: "Court of Justice",
         decisionDate: "2025-03-01",
@@ -369,7 +371,7 @@ const seedCitationWindowFixture = async (
     subjectId,
     subjectDecision: {
       caseNumber: "C-999/24",
-      caseNumberType: "case_number",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       country: "CZE",
       court: "Court of Justice",
       courtId: null,
