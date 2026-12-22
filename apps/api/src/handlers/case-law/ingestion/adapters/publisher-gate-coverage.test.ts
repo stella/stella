@@ -115,7 +115,10 @@ const EXCLUSIVE_HOSTS = Object.values(PUBLISHER_GATES).flatMap((gate) =>
   "exclusiveAccess" in gate ? [...gate.hosts] : [],
 );
 
-/** The trees a publisher request is written in. */
+/**
+ * The trees a publisher request is written in. The test sees no other package:
+ * a module elsewhere that names an exclusive host is not checked here.
+ */
 const PUBLISHER_REQUEST_SOURCES =
   "{apps/api,packages/case-law-adapters,packages/case-law-ingestion-core}/src/**/*.ts";
 
