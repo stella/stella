@@ -789,6 +789,30 @@ struct OpenEditor {
   requested: Instant,
   open_kind: ClipboardOpenKind,
   read: bool,
+  draft: EditorDraft,
+  /// When the page was asked to close, until it answers.
+  asked_to_close: Option<Instant>,
+}
+
+/// How long the page has to answer a close request. A page that crashed or
+/// hangs never answers, so a request after this closes the window.
+const EDITOR_CLOSE_ANSWER: Duration = Duration::from_secs(2);
+
+/// What a native close, or opening another clip, does with the open editor.
+#[derive(Debug, PartialEq, Eq)]
+enum EditorClose {
+  /// The page holds unsaved changes and asks about them.
+  Ask,
+  Now,
+}
+
+/// Whether closing the editor would drop something typed, drawn or chosen in
+/// it, as its page says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EditorDraft {
+  Clean,
+  Unsaved,
 }
 
 /// The open editor's clip, with the open latency on the first read of each
@@ -807,6 +831,8 @@ enum EditorSessionEvent {
 }
 
 pub const EDITOR_SESSION_EVENT: &str = "clipboard-editor-session";
+/// Asks the editor page to close, so it can ask about unsaved changes.
+const EDITOR_CLOSE_EVENT: &str = "clipboard-editor-close-requested";
 const EDITOR_SESSIONS_UNAVAILABLE: &str = "clipboard editor state is unavailable";
 
 impl ClipboardEditorSessions {
@@ -827,9 +853,52 @@ impl ClipboardEditorSessions {
       requested: Instant::now(),
       open_kind,
       read: false,
+      draft: EditorDraft::Clean,
+      asked_to_close: None,
     });
     drop(sessions);
     Ok(session)
+  }
+
+  /// Records the open editor's draft state; nothing while none is open.
+  pub fn set_draft(&self, draft: EditorDraft) -> Result<(), String> {
+    let mut sessions = self.0.lock().map_err(crate::logging::with_cause_logged(
+      EDITOR_SESSIONS_UNAVAILABLE,
+    ))?;
+    if let Some(open) = sessions.open.as_mut() {
+      open.draft = draft;
+      open.asked_to_close = None;
+    }
+    drop(sessions);
+    Ok(())
+  }
+
+  /// Decides a close requested at `now`, and records that the page is asked.
+  fn request_close(&self, now: Instant) -> EditorClose {
+    let mut sessions = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let asked = sessions
+      .open
+      .as_mut()
+      .filter(|open| open.draft == EditorDraft::Unsaved)
+      .map(|open| *open.asked_to_close.get_or_insert(now));
+    drop(sessions);
+    match asked {
+      Some(asked) if now.duration_since(asked) < EDITOR_CLOSE_ANSWER => {
+        EditorClose::Ask
+      }
+      _ => EditorClose::Now,
+    }
+  }
+
+  /// Whether `item_id` is open with changes not saved yet.
+  fn holds_draft_of(&self, item_id: &str) -> bool {
+    self
+      .0
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .open
+      .as_ref()
+      .is_some_and(|open| open.draft == EditorDraft::Unsaved && open.item_id == item_id)
   }
 
   fn end(&self) -> Result<(), String> {
@@ -898,10 +967,23 @@ pub fn open_editor(
     sessions.begin(item_id, ClipboardOpenKind::FirstOpen)?;
     return build_editor(app, content);
   };
+  // Another clip never replaces unsaved changes: the editor asks first, and
+  // the clip already open just comes to the front.
+  if sessions.holds_draft_of(&item_id) {
+    return present_open_editor(app, &window);
+  }
+  if sessions.request_close(Instant::now()) == EditorClose::Ask {
+    request_editor_close(app, Some(&item_id));
+    return present_open_editor(app, &window);
+  }
   let session = sessions.begin(item_id, ClipboardOpenKind::Reopen)?;
   announce_session(app, &EditorSessionEvent::Open { session });
   place_editor(app, &window, content);
-  present_editor(&window).map_err(|error| {
+  present_open_editor(app, &window)
+}
+
+fn present_open_editor(app: &AppHandle, window: &WebviewWindow) -> Result<(), String> {
+  present_editor(window).map_err(|error| {
     capture_window_error(
       app,
       DesktopTelemetryOperation::ClipboardWindowOpen,
@@ -924,6 +1006,17 @@ pub fn close_editor(window: &WebviewWindow) -> Result<(), String> {
     tracing::warn!(error = %error, "clipboard editor could not be hidden");
     format!("clipboard editor could not be closed: {error}")
   })
+}
+
+/// Asks the page to close, or to open the clip `next` in its place, once its
+/// unsaved changes may go.
+fn request_editor_close(app: &AppHandle, next: Option<&str>) {
+  if app
+    .emit_to(CLIPBOARD_EDITOR_WINDOW_LABEL, EDITOR_CLOSE_EVENT, next)
+    .is_err()
+  {
+    tracing::warn!("clipboard editor could not be asked to close");
+  }
 }
 
 fn announce_session(app: &AppHandle, event: &EditorSessionEvent) {
@@ -1012,6 +1105,11 @@ fn build_editor(app: &AppHandle, content: EditorContent) -> Result<(), String> {
       return;
     };
     api.prevent_close();
+    let sessions = window_to_close.state::<ClipboardEditorSessions>();
+    if sessions.request_close(Instant::now()) == EditorClose::Ask {
+      request_editor_close(window_to_close.app_handle(), None);
+      return;
+    }
     if close_editor(&window_to_close).is_err() {
       capture_window_error(
         window_to_close.app_handle(),
@@ -1077,6 +1175,7 @@ mod tests {
       serde_json::from_str(include_str!("../../fixtures/clipboard-contract.json"))
         .unwrap();
     assert_eq!(contract["editorSessionEvent"], EDITOR_SESSION_EVENT);
+    assert_eq!(contract["editorCloseEvent"], EDITOR_CLOSE_EVENT);
     assert_eq!(contract["windowSessionEvent"], WINDOW_SESSION_EVENT);
     assert_eq!(
       contract["historyChangedEvent"],
@@ -1135,6 +1234,57 @@ mod tests {
     sessions.end().unwrap();
     assert!(!sessions.is_open());
     assert!(sessions.read().unwrap().is_none());
+  }
+
+  fn opened_at(sessions: &ClipboardEditorSessions) -> Instant {
+    sessions.0.lock().unwrap().open.as_ref().unwrap().requested
+  }
+
+  #[test]
+  fn an_unsaved_draft_belongs_to_the_open_session_only() {
+    let sessions = ClipboardEditorSessions::default();
+    sessions
+      .begin("closed".to_string(), ClipboardOpenKind::FirstOpen)
+      .unwrap();
+    let now = opened_at(&sessions);
+    sessions.end().unwrap();
+    sessions.set_draft(EditorDraft::Unsaved).unwrap();
+    assert_eq!(sessions.request_close(now), EditorClose::Now);
+
+    sessions
+      .begin("first".to_string(), ClipboardOpenKind::FirstOpen)
+      .unwrap();
+    assert_eq!(sessions.request_close(now), EditorClose::Now);
+    sessions.set_draft(EditorDraft::Unsaved).unwrap();
+    assert!(sessions.holds_draft_of("first"));
+    assert!(!sessions.holds_draft_of("second"));
+    assert_eq!(sessions.request_close(now), EditorClose::Ask);
+    sessions.set_draft(EditorDraft::Clean).unwrap();
+    assert_eq!(sessions.request_close(now), EditorClose::Now);
+
+    sessions.set_draft(EditorDraft::Unsaved).unwrap();
+    sessions.end().unwrap();
+    assert_eq!(sessions.request_close(now), EditorClose::Now);
+  }
+
+  #[test]
+  fn an_editor_page_that_never_answers_can_still_be_closed() {
+    let sessions = ClipboardEditorSessions::default();
+    sessions
+      .begin("first".to_string(), ClipboardOpenKind::FirstOpen)
+      .unwrap();
+    let now = opened_at(&sessions);
+    sessions.set_draft(EditorDraft::Unsaved).unwrap();
+    assert_eq!(sessions.request_close(now), EditorClose::Ask);
+    let later = now + EDITOR_CLOSE_ANSWER;
+
+    // An answer keeps the question open however long it stands.
+    sessions.set_draft(EditorDraft::Unsaved).unwrap();
+    assert_eq!(sessions.request_close(later), EditorClose::Ask);
+    assert_eq!(
+      sessions.request_close(later + EDITOR_CLOSE_ANSWER),
+      EditorClose::Now
+    );
   }
 
   #[test]

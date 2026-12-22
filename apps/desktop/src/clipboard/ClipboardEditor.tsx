@@ -9,9 +9,18 @@ import {
 } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useFormatter, useTranslations } from "use-intl";
 
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import {
   useExternalSyncEffect,
@@ -64,6 +73,7 @@ import {
 } from "./clipboard-logic";
 import type { ClipboardEditorNameDraft } from "./clipboard-logic";
 import {
+  CLIPBOARD_EDITOR_CLOSE_EVENT,
   CLIPBOARD_EDITOR_SESSION_EVENT,
   CLIPBOARD_HISTORY_CHANGED_EVENT,
   isClipboardEditorContext,
@@ -112,6 +122,9 @@ type EditorState =
       save: SaveState;
       type: "ready";
     };
+
+/** `asking` about unsaved changes; `next` is the clip opened if they go. */
+type ClosingState = { type: "idle" } | { next: string | null; type: "asking" };
 
 const closeEditor = async () => {
   await invoke("clipboard_close_editor");
@@ -638,6 +651,7 @@ type ClipboardEditorProps = {
 
 const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   const t = useTranslations("clipboard");
+  const tTranscribe = useTranslations("transcribe");
   const copyFailed = useClipsCopyFailed();
   const nameFieldId = useId();
   const groupFieldId = useId();
@@ -660,6 +674,12 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   // byte-for-byte, so an untouched editor submits the stored content instead:
   // a group-only save must not read as a content edit.
   const editedRef = useRef(false);
+  const [textEdited, setTextEdited] = useState(false);
+  const markTextEdited = () => {
+    editedRef.current = true;
+    setTextEdited(true);
+  };
+  const [closing, setClosing] = useState<ClosingState>({ type: "idle" });
   const [state, setState] = useState<EditorState>({ type: "loading" });
   const [markup, setMarkup] = useState<MarkupHistory>(EMPTY_MARKUP);
   // A save can come before a mark is drawn, so it reads the marks from here.
@@ -678,7 +698,29 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
     };
   });
   const loadError = t("errorReadHistory");
-  const requestClose = () => {
+  const unsaved =
+    textEdited ||
+    markup.steps.length > 0 ||
+    (state.type === "ready" &&
+      (state.name.value !== (state.context.item.name ?? "") ||
+        state.groupId !== state.context.item.groupId));
+  // Native closes (the window's own button, another clip opened) ask this
+  // window first while it holds a draft.
+  const reportDraft = useLatestCallback((draft: "unsaved" | "clean") => {
+    invoke("clipboard_set_editor_draft", { draft }).catch((error: unknown) => {
+      reportDesktopError({
+        code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
+        detail: describeError(error),
+        operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardEditorClose,
+        window: DESKTOP_TELEMETRY_WINDOWS.clipboardEditor,
+      });
+    });
+  });
+  useExternalSyncEffect(() => {
+    reportDraft(unsaved ? "unsaved" : "clean");
+  }, [reportDraft, unsaved]);
+
+  const closeNow = () => {
     closeEditor().catch((error: unknown) => {
       reportDesktopError({
         code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
@@ -701,6 +743,58 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
       });
     });
   };
+
+  /** Drops this draft for the clip `next`, or closes the window without one. */
+  const leaveFor = async (next: string | null) => {
+    if (next !== null) {
+      // Native code opens no clip over a draft it knows about.
+      const opened = await Result.tryPromise(async () => {
+        await invoke("clipboard_set_editor_draft", { draft: "clean" });
+        await invoke("clipboard_open_editor", { id: next });
+      });
+      if (Result.isOk(opened)) {
+        return;
+      }
+      reportDesktopError({
+        code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
+        detail: describeError(opened.error),
+        operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardEditorClose,
+        window: DESKTOP_TELEMETRY_WINDOWS.clipboardEditor,
+      });
+    }
+    closeNow();
+  };
+  const requestClose = useLatestCallback((next: string | null) => {
+    // Also while a save or a new group is on its way: either can fail, and
+    // neither has stored what was typed yet. A save that succeeds closes the
+    // window with its question.
+    if (unsaved && state.type === "ready") {
+      setClosing({ next, type: "asking" });
+      return;
+    }
+    void leaveFor(next);
+  });
+  const answerCloseRequest = useLatestCallback(
+    ({ payload }: { payload: string | null }) => {
+      // Native code closes a page that never answers.
+      reportDraft(unsaved ? "unsaved" : "clean");
+      requestClose(payload);
+    },
+  );
+  useMountEffect(() =>
+    subscribeDesktopEvent({
+      event: CLIPBOARD_EDITOR_CLOSE_EVENT,
+      handler: answerCloseRequest,
+      onError: (rejection) => {
+        reportDesktopError({
+          code: DESKTOP_TELEMETRY_ERROR_CODES.eventSubscriptionFailed,
+          operation: DESKTOP_TELEMETRY_OPERATIONS.clipboardEditorClose,
+          ...rejectionReason(rejection),
+          window: DESKTOP_TELEMETRY_WINDOWS.clipboardEditor,
+        });
+      },
+    }),
+  );
 
   useExternalSyncEffect(() => {
     let disposed = false;
@@ -798,7 +892,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   const format = (command: FormatCommand) => {
     const editor = editorRef.current;
     if (editor && applyFormat(editor, command)) {
-      editedRef.current = true;
+      markTextEdited();
     }
   };
 
@@ -976,7 +1070,15 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
             return current;
           }
           return {
-            context: { ...current.context, groups },
+            context: {
+              ...current.context,
+              groups,
+              // The clip itself already moved there; a picture has not.
+              item:
+                current.context.item.type === "image"
+                  ? current.context.item
+                  : { ...current.context.item, groupId: created.id },
+            },
             groupDraft: { type: "closed" },
             groupId: created.id,
             name: current.name,
@@ -999,7 +1101,12 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
   };
 
   const handleKeyDown = useLatestCallback((event: KeyboardEvent) => {
-    if (event.isComposing) {
+    // An open question takes every key; the one that answered it is spent.
+    if (
+      event.isComposing ||
+      event.defaultPrevented ||
+      closing.type === "asking"
+    ) {
       return;
     }
     const groupDraftOpen =
@@ -1010,7 +1117,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
         setGroupDraft({ type: "closed" });
         return;
       }
-      requestClose();
+      requestClose(null);
       return;
     }
     const primaryModifier = hasClipboardPrimaryModifier({
@@ -1224,9 +1331,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
               item={item}
               key={item.id}
               label={t("clipText")}
-              onInput={() => {
-                editedRef.current = true;
-              }}
+              onInput={markTextEdited}
               readOnly={longClipSize !== null}
               ref={attachEditor}
             />
@@ -1313,7 +1418,7 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
           <Button
             disabled={groupCreationPending}
             disabledReason={t("creatingGroup")}
-            onClick={requestClose}
+            onClick={() => requestClose(null)}
             type="button"
             variant="ghost"
           >
@@ -1380,6 +1485,36 @@ const ClipboardEditor = ({ onIdle }: ClipboardEditorProps) => {
           </p>
         ) : null}
       </div>
+      <AlertDialog
+        onOpenChange={(open) => {
+          if (!open) {
+            setClosing({ type: "idle" });
+          }
+        }}
+        open={closing.type === "asking"}
+      >
+        <AlertDialogPopup finalFocus={() => !restoreCaret()}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("unsavedTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("unsavedDescription")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <Button
+              onClick={() => {
+                void leaveFor(closing.type === "asking" ? closing.next : null);
+              }}
+              variant="destructive-ghost"
+            >
+              {tTranscribe("history.discardChanges")}
+            </Button>
+            <AlertDialogClose render={<Button />}>
+              {t("keepEditing")}
+            </AlertDialogClose>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
     </main>
   );
 };

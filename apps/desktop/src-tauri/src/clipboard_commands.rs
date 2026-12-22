@@ -564,6 +564,16 @@ pub fn clipboard_close_editor(
   clipboard_window::close_editor(&window)
 }
 
+/// Says whether the open editor holds changes a close would drop.
+#[tauri::command]
+pub fn clipboard_set_editor_draft(
+  _caller: ClipboardCaller,
+  draft: clipboard_window::EditorDraft,
+  sessions: State<'_, ClipboardEditorSessions>,
+) -> Result<(), String> {
+  sessions.set_draft(draft)
+}
+
 /// Copying a clip is two steps the user perceives separately: the write to
 /// the system clipboard, then moving the clip to the front of history. The
 /// tag tells the window which one failed.

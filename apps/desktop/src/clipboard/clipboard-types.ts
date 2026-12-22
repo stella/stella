@@ -329,6 +329,8 @@ export const isClipboardCaptureUpdate = (
 // Rust constants.
 export const CLIPBOARD_HISTORY_CHANGED_EVENT = "clipboard-history-changed";
 export const CLIPBOARD_EDITOR_SESSION_EVENT = "clipboard-editor-session";
+/** Asks the editor to close, so it can ask about unsaved changes first. */
+export const CLIPBOARD_EDITOR_CLOSE_EVENT = "clipboard-editor-close-requested";
 export const CLIPBOARD_WINDOW_SESSION_EVENT = "clipboard-window-session";
 
 const CLIPBOARD_HIDE_REASONS = ["requested", "deactivated"] as const;
