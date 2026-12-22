@@ -58,20 +58,22 @@ const FileReport = ({ filename, report }: FileReportProps) => {
               <ul className="flex flex-col gap-1">
                 {report.unconfirmed.map((link, index) => (
                   <li
-                    className="flex items-baseline gap-2"
+                    className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 sm:grid-cols-[auto_minmax(0,1fr)_auto]"
                     key={`${filename}:${String(link.line)}:${String(index)}`}
                   >
-                    <span className="text-muted-foreground shrink-0">
+                    <span className="text-muted-foreground tabular-nums">
                       {t("internalLibrary.statedLinkLine", {
                         line: format.number(link.line),
                       })}
                     </span>
                     {/* The book's words keep their own direction and still start
                         at the line number. */}
-                    <span className="flex min-w-0 flex-1">
+                    <span className="flex min-w-0">
                       <TruncatedText>{link.text}</TruncatedText>
                     </span>
-                    <span className="text-muted-foreground">
+                    {/* On a phone the reason goes under the text, which is what
+                        the person looks for in the book. */}
+                    <span className="text-muted-foreground max-sm:col-start-2">
                       {t(REASON_LABELS[link.reason])}
                     </span>
                   </li>

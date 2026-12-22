@@ -1,4 +1,7 @@
+import { splitFileName } from "@stll/api-contract/file-name-edit";
 import { LIBRARY_SOURCE_MIME_BY_EXTENSION } from "@stll/api-contract/library-source-files";
+import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { normalizeUnicode } from "@stll/text-normalize";
 
 /** What the file picker offers; `isBookFile` decides what a drop takes. */
 export const ACCEPTED_BOOK_TYPES = [
@@ -18,3 +21,27 @@ export const splitBookFiles = (files: readonly File[]) => ({
     .filter((file) => !isBookFile(file))
     .map(({ name }) => name),
 });
+
+export const isMarkdownBook = (filename: string): boolean =>
+  Object.entries(LIBRARY_SOURCE_MIME_BY_EXTENSION).some(
+    ([extension, mimeType]) =>
+      mimeType === MARKDOWN_MIME_TYPE &&
+      filename.toLowerCase().endsWith(extension),
+  );
+
+const comparableName = (name: string): string =>
+  normalizeUnicode(name, "NFC")
+    .replace(/[-_\s]+/gu, " ")
+    .trim()
+    .toLowerCase();
+
+/** Whether a file name tells more than the name its part already shows. */
+export const filenameAddsToLabel = ({
+  filename,
+  partLabel,
+}: {
+  filename: string;
+  partLabel: string;
+}): boolean =>
+  comparableName(splitFileName(filename).baseName) !==
+  comparableName(partLabel);

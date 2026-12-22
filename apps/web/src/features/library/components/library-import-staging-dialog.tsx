@@ -44,6 +44,10 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { authorsOfLines } from "@/features/library/book-authors";
+import {
+  filenameAddsToLabel,
+  isMarkdownBook,
+} from "@/features/library/book-files";
 import { BookAuthorsField } from "@/features/library/components/book-authors-field";
 import { ConvertSourceRow } from "@/features/library/components/convert-source-row";
 import { StatedLinksReport } from "@/features/library/components/stated-links-report";
@@ -175,6 +179,100 @@ const StagingSkippedFiles = ({ names }: { names: readonly string[] }) => {
   );
 };
 
+const PartWarnings = ({
+  warnings,
+}: {
+  warnings: StagedPartItem["warnings"];
+}) =>
+  warnings.length > 0 ? (
+    <div className="flex flex-wrap gap-1">
+      {warnings.map(({ kind, message }) => (
+        <Badge key={`${kind}:${message}`}>{message}</Badge>
+      ))}
+    </div>
+  ) : null;
+
+type StagedPartRowProps = {
+  part: StagedPartItem;
+  index: number;
+  isLast: boolean;
+  onMovePart: (index: number, delta: -1 | 1) => void;
+  onRenamePart: (index: number, nextLabel: string) => void;
+  onRemovePart: (index: number) => void;
+};
+
+/**
+ * The icon, the name and the actions share the line of the field; the file
+ * name and the warnings stand under the field. The columns of the actions are
+ * fixed, so a row without one of the arrows keeps its place.
+ */
+const StagedPartRow = ({
+  part,
+  index,
+  isLast,
+  onMovePart,
+  onRenamePart,
+  onRemovePart,
+}: StagedPartRowProps) => {
+  const t = useTranslations();
+  const showsFilename = filenameAddsToLabel(part);
+  return (
+    <li className="grid grid-cols-[auto_minmax(0,1fr)_repeat(3,auto)] items-center gap-x-0.5 px-3 py-2 text-xs">
+      <FileTextIcon className="text-muted-foreground me-1.5 size-3.5" />
+      <Input
+        aria-label={t("internalLibrary.partTitlePlaceholder")}
+        className="me-1.5"
+        onChange={(event) => onRenamePart(index, event.target.value)}
+        placeholder={t("internalLibrary.partTitlePlaceholder")}
+        size="sm"
+        value={part.partLabel}
+      />
+      <span className="size-8 sm:size-7">
+        {index > 0 ? (
+          <Button
+            aria-label={t("common.moveUp")}
+            onClick={() => onMovePart(index, -1)}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <ArrowUpIcon />
+          </Button>
+        ) : null}
+      </span>
+      <span className="size-8 sm:size-7">
+        {isLast ? null : (
+          <Button
+            aria-label={t("common.moveDown")}
+            onClick={() => onMovePart(index, 1)}
+            size="icon-sm"
+            variant="ghost"
+          >
+            <ArrowDownIcon />
+          </Button>
+        )}
+      </span>
+      <Button
+        aria-label={t("common.delete")}
+        onClick={() => onRemovePart(index)}
+        size="icon-sm"
+        variant="ghost"
+      >
+        <XIcon />
+      </Button>
+      {showsFilename || part.warnings.length > 0 ? (
+        <div className="col-[2/-1] mt-1 flex min-w-0 flex-col items-start gap-1 px-2.5">
+          {showsFilename ? (
+            <TruncatedText className="text-muted-foreground text-2xs">
+              {part.filename}
+            </TruncatedText>
+          ) : null}
+          <PartWarnings warnings={part.warnings} />
+        </div>
+      ) : null}
+    </li>
+  );
+};
+
 const StagingPartsSection = ({
   parts,
   warnings,
@@ -190,6 +288,7 @@ const StagingPartsSection = ({
 }) => {
   const t = useTranslations();
   const format = useFormatter();
+  const onlyPart = parts.length === 1 ? parts.at(0) : undefined;
 
   return (
     <>
@@ -207,97 +306,44 @@ const StagingPartsSection = ({
         </div>
       ) : null}
 
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-medium">
-            {t("internalLibrary.partsHeading")} ({format.number(parts.length)})
-          </span>
-          <span className="text-muted-foreground text-2xs">
-            {t("internalLibrary.partsOrderHint")}
-          </span>
+      {onlyPart ? (
+        <div className="flex min-w-0 flex-col gap-1.5 text-xs">
+          <div className="text-muted-foreground flex min-w-0 items-center gap-2">
+            <FileTextIcon className="size-3.5 shrink-0" />
+            <TruncatedText>{onlyPart.filename}</TruncatedText>
+          </div>
+          <PartWarnings warnings={onlyPart.warnings} />
         </div>
-        <div className="rounded-md border">
-          <ScrollArea className="max-h-56">
-            <ul className="divide-y">
-              {parts.map((part, index) => (
-                <li
-                  key={`${part.logicalPartId}:${part.filename}`}
-                  className="flex items-center gap-2 px-3 py-2 text-xs"
-                >
-                  <FileTextIcon className="text-muted-foreground size-3.5 shrink-0" />
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <Input
-                      aria-label={t("internalLibrary.partTitlePlaceholder")}
-                      onChange={(event) =>
-                        onRenamePart(index, event.target.value)
-                      }
-                      placeholder={t("internalLibrary.partTitlePlaceholder")}
-                      size="sm"
-                      value={part.partLabel}
-                    />
-                    <TruncatedText className="text-muted-foreground text-2xs">
-                      {part.filename}
-                    </TruncatedText>
-                    {part.warnings.length > 0 ? (
-                      <div className="mt-0.5 flex flex-wrap gap-1">
-                        {part.warnings.map((w) => (
-                          <Badge key={`${w.kind}:${w.message}`}>
-                            {w.message}
-                          </Badge>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-0.5">
-                    <Button
-                      aria-label={t("internalLibrary.partsOrderHint")}
-                      disabled={index === 0}
-                      disabledReason={
-                        index === 0
-                          ? t("internalLibrary.partsOrderHint")
-                          : undefined
-                      }
-                      onClick={() => onMovePart(index, -1)}
-                      size="icon-xs"
-                      variant="ghost"
-                    >
-                      <ArrowUpIcon className="size-3" />
-                    </Button>
-                    <Button
-                      aria-label={t("internalLibrary.partsOrderHint")}
-                      disabled={index === parts.length - 1}
-                      disabledReason={
-                        index === parts.length - 1
-                          ? t("internalLibrary.partsOrderHint")
-                          : undefined
-                      }
-                      onClick={() => onMovePart(index, 1)}
-                      size="icon-xs"
-                      variant="ghost"
-                    >
-                      <ArrowDownIcon className="size-3" />
-                    </Button>
-                    <Button
-                      aria-label={t("common.delete")}
-                      disabled={parts.length <= 1}
-                      disabledReason={
-                        parts.length <= 1
-                          ? t("internalLibrary.partsOrderHint")
-                          : undefined
-                      }
-                      onClick={() => onRemovePart(index)}
-                      size="icon-xs"
-                      variant="ghost"
-                    >
-                      <XIcon className="size-3" />
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </ScrollArea>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium">
+              {t("internalLibrary.partsHeading")} ({format.number(parts.length)}
+              )
+            </span>
+            <span className="text-muted-foreground text-2xs">
+              {t("internalLibrary.partsOrderHint")}
+            </span>
+          </div>
+          <div className="rounded-md border">
+            <ScrollArea className="max-h-56">
+              <ul className="divide-y">
+                {parts.map((part, index) => (
+                  <StagedPartRow
+                    index={index}
+                    isLast={index === parts.length - 1}
+                    key={`${part.logicalPartId}:${part.filename}`}
+                    onMovePart={onMovePart}
+                    onRemovePart={onRemovePart}
+                    onRenamePart={onRenamePart}
+                    part={part}
+                  />
+                ))}
+              </ul>
+            </ScrollArea>
+          </div>
         </div>
-      </div>
+      )}
     </>
   );
 };
@@ -1049,6 +1095,22 @@ export const LibraryImportStagingDialog = ({
         <DialogPanel>
           <div className="flex flex-col gap-5">
             <StagingSkippedFiles names={preview.skippedNames} />
+            <StagingPartsSection
+              onMovePart={movePart}
+              onRemovePart={removePart}
+              onRenamePart={(idx, nextLabel) => {
+                setParts((current) =>
+                  current.map((item, i) =>
+                    i === idx ? { ...item, partLabel: nextLabel } : item,
+                  ),
+                );
+              }}
+              parts={parts}
+              warnings={initialGroup.warnings}
+            />
+            {parts.some(({ filename }) => isMarkdownBook(filename)) ? null : (
+              <ConvertSourceRow />
+            )}
             <StatedLinksReport
               files={importLinks.files}
               status={importLinks.status}
@@ -1092,21 +1154,6 @@ export const LibraryImportStagingDialog = ({
                 titleSource={initialGroup.titleSource}
               />
             ) : null}
-
-            <StagingPartsSection
-              onMovePart={movePart}
-              onRemovePart={removePart}
-              onRenamePart={(idx, nextLabel) => {
-                setParts((current) =>
-                  current.map((item, i) =>
-                    i === idx ? { ...item, partLabel: nextLabel } : item,
-                  ),
-                );
-              }}
-              parts={parts}
-              warnings={initialGroup.warnings}
-            />
-            <ConvertSourceRow />
           </div>
         </DialogPanel>
 
