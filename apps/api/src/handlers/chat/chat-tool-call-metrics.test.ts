@@ -191,7 +191,10 @@ test("the service's own turns are not product usage", async () => {
   expect(
     await runTurn({
       calls: [{ id: "call-1", name: "suggest_changes" }],
-      principal: SYNTHETIC_PRINCIPAL,
+      principal: {
+        organizationId: SYNTHETIC_PRINCIPAL.org.id,
+        userId: SYNTHETIC_PRINCIPAL.user.id,
+      },
     }),
   ).toEqual([]);
 });
