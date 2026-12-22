@@ -64,6 +64,7 @@ import {
 } from "@/lib/organization/ai-config-queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { PROVIDER_SCOPE } from "@/routes/-app-frame-scope";
 
 type AIAvailabilityStatus = "pending" | "available" | "unavailable";
@@ -556,7 +557,10 @@ export const AIKeyRequiredDialog = ({
     }));
   };
 
-  const saveMutation = useMutation({
+  const saveAIConfig = resourceMutation({
+    mutation: "updateOrganizationAIConfig",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async () => {
       const serialized = serializeRoleOverrides({
         providers,
@@ -576,20 +580,11 @@ export const AIKeyRequiredDialog = ({
 
       return unwrapApiResponse(response);
     },
+  });
+  const saveMutation = useMutation({
+    mutationFn: saveAIConfig,
     onSuccess: async (data) => {
       const savedProviders = providerDraftsFromStoredProviders(data.providers);
-      queryClient.setQueryData(
-        aiDefaultsPreviewOptions({
-          organizationId: activeOrganizationId,
-          providers: getProviderValues(savedProviders),
-        }).queryKey,
-        {
-          defaultModels: projectDefaultRoleModels(data.defaultModels),
-          providerDefaultModels: projectProviderDefaultRoleModels(
-            data.providerDefaultModels,
-          ),
-        },
-      );
       setProviders(savedProviders);
       queryClient.setQueryData(
         aiAvailabilityOptions({ organizationId: activeOrganizationId })

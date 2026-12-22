@@ -169,6 +169,7 @@
     "./law-year": "./src/law-year.ts",
     "./case-law-court-tiers": "./src/case-law-court-tiers.ts",
     "./case-law-court-tier-locales": "./src/case-law-court-tier-locales.ts",
+    "./case-law-decision-facts": "./src/case-law-decision-facts.ts",
     "./case-law-reviews": "./src/case-law-reviews.ts",
     "./case-law-doctrine": "./src/case-law-doctrine.ts",
     "./case-law-decision-types": "./src/case-law-decision-types.ts",
@@ -382,7 +383,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
-    "test": "bun test src",
+    "test": "bun test",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
     "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/api-contract",
