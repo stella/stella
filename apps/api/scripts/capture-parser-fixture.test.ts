@@ -17,6 +17,7 @@ import {
   CAPTURED_FIXTURE_ROOTS,
   provenancePathOf,
 } from "../src/tests/fixture-provenance";
+import { HAPPY_PATH_TIMEOUT_MS } from "../src/tests/test-timeouts";
 import { captureParserFixture } from "./capture-parser-fixture";
 import { fetchAtPublisherPace } from "./fetch-at-publisher-pace";
 import { hashRecordedFixtureBytes } from "./record-eu-ecj-fixtures";
@@ -148,7 +149,7 @@ test.each([OTHER, "https://nothf.co/x"])(
     const response = fetchAtPublisherPace({
       url: new URL(REPOSITORY),
       headers: {},
-      timeoutMs: 1000,
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       fetchPage: async ({ href }) => {
         sent.push(href);
         return await Promise.resolve(
@@ -173,7 +174,7 @@ test.each([
     const response = fetchAtPublisherPace({
       url: new URL(from),
       headers: {},
-      timeoutMs: 1000,
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       fetchPage: async ({ href }) => {
         requested.push(href);
         return await Promise.resolve(
@@ -203,7 +204,7 @@ test.each([
       url: new URL(OTHER),
       headers: {},
       body: "{}",
-      timeoutMs: 1000,
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
       fetchPage: async (_url, init) => {
         sent.push(init);
         return await Promise.resolve(
