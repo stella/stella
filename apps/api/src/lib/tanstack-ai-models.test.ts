@@ -1026,8 +1026,8 @@ describe("tanStackModelOptionsForTask", () => {
         threshold: "BLOCK_ONLY_HIGH",
       },
     ];
-    // These are the pre-ledger wire options; Haiku's provider defaults omit
-    // temperature, the sole sampling change accompanying its model cutover.
+    // These are the pre-ledger wire options, except the Claude fast routes:
+    // Sonnet always reasons, so they run it at low effort.
     const baseline = {
       google: {
         routine: {
@@ -1046,7 +1046,10 @@ describe("tanStackModelOptionsForTask", () => {
       anthropic: {
         routine: {},
         reasoning: { thinking: { type: "adaptive" } },
-        fast: {},
+        fast: {
+          thinking: { type: "adaptive" },
+          output_config: { effort: "low" },
+        },
       },
       bedrock: {
         routine: { temperature: 0 },
@@ -1070,7 +1073,7 @@ describe("tanStackModelOptionsForTask", () => {
       openrouter: {
         routine: {},
         reasoning: { reasoning: { effort: "high" } },
-        fast: { reasoning: { effort: "none" } },
+        fast: { reasoning: { effort: "low" } },
       },
     } satisfies Record<
       (typeof TANSTACK_AI_PROVIDERS)[number],
@@ -1259,11 +1262,11 @@ describe("tanStackModelOptionsForTask", () => {
   test("a default effort applies only where the task leaves it to the provider", () => {
     const optionsFor = (
       provider: "anthropic" | "google" | "openai" | "openrouter",
-      reasoningEffortDefault?: "low",
+      reasoningEffortDefault?: "low" | "high",
+      modelId: string = MODEL_DEFAULTS_LEDGER["short-text"][provider].candidate
+        .modelId,
     ) => {
       const config = orgConfigForProvider(provider);
-      const { modelId } =
-        MODEL_DEFAULTS_LEDGER["short-text"][provider].candidate;
       return getTanStackTextModelForTask(
         "short-text",
         {
@@ -1283,18 +1286,22 @@ describe("tanStackModelOptionsForTask", () => {
       ).modelOptions;
     };
 
-    expect(optionsFor("anthropic")).not.toHaveProperty("thinking");
-    expect(optionsFor("anthropic", "low")).toMatchObject({
-      thinking: { type: "adaptive" },
-      output_config: { effort: "low" },
-    });
     expect(optionsFor("openai")).not.toHaveProperty("reasoning");
     expect(optionsFor("openai", "low")).toMatchObject({
       reasoning: { effort: "low" },
     });
+    // A picked Claude model has no effort of its own, so the default applies.
+    const pickedClaude = "claude-haiku-5-5";
+    expect(optionsFor("anthropic", undefined, pickedClaude)).not.toHaveProperty(
+      "thinking",
+    );
+    expect(optionsFor("anthropic", "low", pickedClaude)).toMatchObject({
+      thinking: { type: "adaptive" },
+      output_config: { effort: "low" },
+    });
     // These tasks set their own effort, which stands.
-    for (const provider of ["google", "openrouter"] as const) {
-      expect(optionsFor(provider, "low")).toEqual(optionsFor(provider));
+    for (const provider of ["anthropic", "google", "openrouter"] as const) {
+      expect(optionsFor(provider, "high")).toEqual(optionsFor(provider));
     }
   });
 
@@ -1478,6 +1485,26 @@ describe("tanStackModelOptionsForTask", () => {
         type: "adaptive",
       },
     });
+  });
+
+  test("the fast default's effort stays with that model", () => {
+    expect(
+      tanStackModelOptionsForTask({
+        task: "short-text",
+        provider: "anthropic",
+        modelId: "claude-haiku-5-5",
+        organizationId: orgId,
+      }),
+    ).toEqual({});
+    // A picked model that can skip reasoning still does on OpenRouter.
+    expect(
+      tanStackModelOptionsForTask({
+        task: "short-text",
+        provider: "openrouter",
+        modelId: "anthropic/claude-haiku-5.5",
+        organizationId: orgId,
+      }),
+    ).toMatchObject({ reasoning: { effort: "none" } });
   });
 
   test("constructs Haiku 5.5 reasoning requests with adaptive thinking and no sampling", () => {

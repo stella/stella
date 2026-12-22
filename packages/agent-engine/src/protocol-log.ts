@@ -878,6 +878,11 @@ const CODEX_PARAMS: Readonly<Record<CodexMethod, Fields>> = {
   "turn/completed": { threadId: IDENTIFIER, turn: CODEX_TURN },
   "item/started": { ...CODEX_IN_TURN, item: CODEX_ITEM },
   "item/completed": { ...CODEX_IN_TURN, item: CODEX_ITEM },
+  "item/fileChange/patchUpdated": {
+    ...CODEX_IN_TURN,
+    itemId: IDENTIFIER,
+    changes: SIZE,
+  },
   "item/agentMessage/delta": CODEX_DELTA,
   error: { ...CODEX_IN_TURN, willRetry: BOOLEAN, error: CODEX_ERROR },
   "thread/tokenUsage/updated": {

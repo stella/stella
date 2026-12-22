@@ -29,6 +29,8 @@ import {
 import {
   type ChatLocalRunRequestAnswer,
   type ChatLocalRunRequestAnswerOutcome,
+  chatLocalRunRequestsOf,
+  isChatLocalRunRequestAnswerable,
   pendingLocalRunApprovalOf,
   pendingLocalRunQuestionOf,
 } from "@stll/api-contract/chat-local-run-request";
@@ -89,6 +91,7 @@ import {
   awaitsCardAnswer,
   getAwaitedAssistantMessageId,
   hasRunningToolCallInLatestAssistantMessage,
+  isApprovalPart,
   isChatClientRequestActive,
   openMemberWaitKeys,
 } from "@/components/chat/chat-ui-tools";
@@ -354,10 +357,16 @@ export type ChatBrowserGate = {
 export type ChatRuntime = ChatActivitySession & {
   readonly [CHAT_RUNTIME_BRAND]: true;
   browserGate: ChatBrowserGate;
+  /**
+   * Answer an approval. Where the answer is reads from `questionAnswers`,
+   * under the approval's id: one that did not go out leaves it open.
+   */
   resolveToolApproval: (
     response: ToolApprovalResponse,
     options?: ChatSendMessageOptions,
   ) => Promise<void>;
+  /** Hold the approval `id` while `work` its answer rests on runs. */
+  holdToolApproval: (id: string, work: () => Promise<void>) => Promise<void>;
   addToolResult: (
     result: ChatToolResultInput,
     options?: ChatSendMessageOptions,
@@ -641,7 +650,8 @@ const holdsToolResult = (
   );
 
 /** Whether the thread shows the question an answer is kept by: a call of its
- *  messages, or what a local run asks beside its turn. */
+ *  messages, the approval one asks for, or what a local run asks beside its
+ *  turn. */
 const asksQuestion = (
   {
     localRunQuestion,
@@ -650,10 +660,18 @@ const asksQuestion = (
   questionId: string,
 ): boolean =>
   localRunQuestion?.interruptId === questionId ||
-  messages.some((message) =>
-    withSubagentRunParts(message.parts).some(
-      (part) => part.type === "tool-call" && part.id === questionId,
-    ),
+  messages.some(
+    (message) =>
+      withSubagentRunParts(message.parts).some(
+        (part) =>
+          (part.type === "tool-call" && part.id === questionId) ||
+          (isApprovalPart(part) && part.approval.id === questionId),
+      ) ||
+      chatLocalRunRequestsOf(message.metadata).some(
+        (request) =>
+          isChatLocalRunRequestAnswerable(request) &&
+          request.requestId === questionId,
+      ),
   );
 /** What became of an answer to a local run's request: what the server said,
  *  or, when it said nothing, whether it may have it. */
@@ -2556,15 +2574,9 @@ export const createChatRuntime = ({
     // running turn: its answer goes to the run at once, never after the
     // request ends.
     const localRequest = snapshot.messages
-      .flatMap((message) =>
-        message.parts.flatMap((part) =>
-          part.type === "tool-call"
-            ? [pendingLocalRunApprovalOf(message.metadata, part.id)]
-            : [],
-        ),
-      )
-      .find((request) => request?.requestId === response.id);
-    if (localRequest !== undefined && localRequest !== null) {
+      .map(({ metadata }) => pendingLocalRunApprovalOf(metadata, response.id))
+      .find((request) => request !== null);
+    if (localRequest !== undefined) {
       const outcome = await answerLocalRunRequest(localRequest.requestId, {
         type: "approval",
         decision: localRunDecisionOf(response),
@@ -2767,28 +2779,40 @@ export const createChatRuntime = ({
         await pending;
         return;
       }
-      const answer = Result.tryPromise({
-        try: async () => await answerToolApproval(response, options),
-        catch: toError,
-      }).then((outcome) => outcome.andThen((result) => result));
-      approvalAnswers.set(
-        response.id,
-        answer.then(() => undefined),
-      );
-      const outcome = await answer;
-      if (Result.isError(outcome)) {
+      const deliver = async (): Promise<ChatAnswerDelivery> => {
+        const outcome = (
+          await Result.tryPromise({
+            try: async () => await answerToolApproval(response, options),
+            catch: toError,
+          })
+        ).andThen((result) => result);
+        if (Result.isOk(outcome)) {
+          return "sent";
+        }
         approvalAnswers.delete(response.id);
         // The turn ended first, stopped or settled by the server: the page
         // reloads how it ended, and the answer failed nothing.
         if (isStoppedTurn() || isSettledTurnRefusal(outcome.error)) {
-          return;
+          return "closed";
         }
         // The failed continuation is the turn's error, shown like any other.
-        // Its card stays answered; the thread reloads from the server, and
-        // the next message settles the turn.
+        // An approval still asked for takes another answer.
         captureRuntimeError(outcome.error);
-      }
+        return "not_sent";
+      };
+      const answer = questionAnswers.send({
+        content: JSON.stringify(response),
+        deliver,
+        given: { type: "approval" },
+        questionId: response.id,
+      });
+      approvalAnswers.set(
+        response.id,
+        answer.then(() => undefined),
+      );
+      await answer;
     },
+    holdToolApproval: questionAnswers.hold,
     answerLocalRunQuestion,
     steerLocalTurn,
     addToolResult: async (result, options) => {

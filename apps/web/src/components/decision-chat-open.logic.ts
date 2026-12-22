@@ -29,7 +29,7 @@ export const openDecisionConversation = ({
     store.openChat({
       activeLegalKey,
       pane: INSPECTOR_PANE_INTENT.keep,
-      focus: INSPECTOR_FOCUS_INTENT.claim,
+      focus: INSPECTOR_FOCUS_INTENT.reveal,
     });
     return;
   }
@@ -50,6 +50,6 @@ export const openDecisionConversation = ({
     id: threadId,
     pane: INSPECTOR_PANE_INTENT.keep,
     started: true,
-    focus: INSPECTOR_FOCUS_INTENT.claim,
+    focus: INSPECTOR_FOCUS_INTENT.reveal,
   });
 };

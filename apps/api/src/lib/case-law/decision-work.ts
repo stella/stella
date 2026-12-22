@@ -1,4 +1,4 @@
-// parser-output-unchanged: [case-law-citations] Only the reads of stored versions and edges change. Extraction still uses languageGroupWorkKey.
+// parser-output-unchanged: [case-law-citations] The shelf predicate and source column alias only read published versions. Citation extraction still uses languageGroupWorkKey.
 /**
  * The work a decision row belongs to: one judgment, however many language
  * versions of it the corpus holds.
@@ -242,16 +242,41 @@ export const groupWorkVersionsSql = (
                AS is_version
         FROM (
           SELECT group_row.id${fields("group_row")},
-                 group_row.source_id,
+                 group_row.source_id as membership_source_id,
                  ${normalizedDecisionLanguageSql(sql`group_row.language`)} AS normalized_language
             ${publishedGroupRowsSql("group_row", languageGroupKey)}
            LIMIT ${DECISION_WORK_MANIFESTATIONS_MAX + 1}
         ) bounded_group
         JOIN ${caseLawSources} group_row_source
-          ON group_row_source.id = bounded_group.source_id
+          ON group_row_source.id = bounded_group.membership_source_id
     ) counted_group
    WHERE counted_group.is_public`;
 };
+
+/**
+ * A preferred sibling must itself be a version. Collect eligible ids first:
+ * the first match can be a namesake, and a group larger than the bound
+ * cannot fold. The fenced aggregate admits at most one row to the public
+ * group read, and none when the walk has no better candidate.
+ */
+export const hasPreferredWorkVersionSql = (
+  row: Pick<WorkVersionRow, "id" | "languageGroupKey">,
+  betterSiblings: SQL,
+): SQL<boolean> => sql<boolean>`EXISTS (
+  SELECT 1
+    FROM (
+      SELECT array_agg(preferred.id) AS ids
+        FROM (${betterSiblings} LIMIT ${DECISION_WORK_MANIFESTATIONS_MAX}) preferred
+      HAVING count(*) > 0
+      OFFSET 0
+    ) eligible
+   WHERE (
+     SELECT bool_or(v.id = ${row.id}) AND bool_or(v.id = ANY(eligible.ids))
+       FROM (${groupWorkVersionsSql(row.languageGroupKey)}) v
+      WHERE v.is_version
+   )
+   OFFSET 0
+)`;
 
 /**
  * The key that folds a public row with the other versions of its work: its

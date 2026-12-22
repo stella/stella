@@ -898,7 +898,7 @@ describe("TanStack AI structured output generation", () => {
       temperature: 0,
     });
 
-    expect(options).toEqual({ max_tokens: 1000 });
+    expect(options).toEqual({ max_tokens: 1000 + 16_384 });
   });
 
   test("keeps call-site temperature out of Anthropic thinking requests", () => {
@@ -920,7 +920,7 @@ describe("TanStack AI structured output generation", () => {
     });
 
     expect(options).toEqual({
-      max_tokens: 1000,
+      max_tokens: 1000 + 16_384,
       thinking: { type: "adaptive" },
     });
   });

@@ -201,6 +201,7 @@ const namedIds = async (caseNumber: string) => {
       await listCaseFileDocuments({
         tx,
         decision: {
+          id: createSafeId<"caseLawDecision">(),
           caseNumber,
           caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
           country: "CZE",

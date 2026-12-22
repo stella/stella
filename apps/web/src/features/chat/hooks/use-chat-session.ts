@@ -1788,23 +1788,29 @@ export const useChatSession = ({
         !requiresPerCallChatApproval(toolName) &&
         !isNonPersistentGrantChatToolName(toolName)
       ) {
-        const stored = await Result.tryPromise({
-          try: async () =>
-            await storeChatToolGrant({
-              scope,
-              threadId: conversationId,
-              toolName,
-            }),
-          catch: (cause) =>
-            cause instanceof Error
-              ? cause
-              : new Error("Could not store the approval"),
-        });
-        if (Result.isError(stored)) {
-          notifyError(stored.error);
-        }
-        await queryClient.invalidateQueries({
-          queryKey: chatKeys.toolGrants(organizationId, userId, conversationId),
+        await liveChat().holdToolApproval(id, async () => {
+          const stored = await Result.tryPromise({
+            try: async () =>
+              await storeChatToolGrant({
+                scope,
+                threadId: conversationId,
+                toolName,
+              }),
+            catch: (cause) =>
+              cause instanceof Error
+                ? cause
+                : new Error("Could not store the approval"),
+          });
+          if (Result.isError(stored)) {
+            notifyError(stored.error);
+          }
+          await queryClient.invalidateQueries({
+            queryKey: chatKeys.toolGrants(
+              organizationId,
+              userId,
+              conversationId,
+            ),
+          });
         });
       }
       // The runtime the page shows once the grant is stored: a thread read

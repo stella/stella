@@ -6,6 +6,7 @@ import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequest,
   type ChatLocalRunRequestAnswerOutcome,
+  closedLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
 import {
   CHAT_LOCAL_RUN_COMPUTER_EVENT,
@@ -456,8 +457,17 @@ const approvalRequest = {
   ask: {
     kind: "approval",
     message: "Run the formatter over the draft",
+    scope: {
+      type: "known",
+      paths: [],
+      command: null,
+      fields: [],
+      grants: [],
+      lasting: null,
+    },
     reason: null,
     toolName: "command_execution",
+    toolNamedBy: "harness",
     input: { command: "format draft.txt" },
     approvalKind: null,
     decisions: ["approve", "approve_for_session", "deny"],
@@ -524,16 +534,21 @@ const answerPath = (requestId: string) =>
 
 type Snapshot = ReturnType<ReturnType<typeof openLoadedTurn>["getSnapshot"]>;
 
-/** Whether the page holds the call `request` is about, with the request as
- *  the stream last restated it on the call's answer. */
-const holdsRequest = (snapshot: Snapshot, request: ChatLocalRunRequest) =>
+/** Whether the page holds the calls `requests` are about, with the requests as
+ *  the stream last restated them on the calls' answer. */
+const holdsRequests = (
+  snapshot: Snapshot,
+  requests: readonly ChatLocalRunRequest[],
+) =>
   snapshot.messages.some(
     ({ metadata, parts }) =>
-      parts.some(
-        (part) => part.type === "tool-call" && part.id === request.toolCallId,
+      requests.every(({ toolCallId }) =>
+        parts.some(
+          (part) => part.type === "tool-call" && part.id === toolCallId,
+        ),
       ) &&
       JSON.stringify(metadata?.[CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY]) ===
-        JSON.stringify([request]),
+        JSON.stringify(requests),
   );
 
 /** A page rejoined on the running turn, which has asked `request`. */
@@ -546,7 +561,9 @@ const openAsking = async (
   const runtime = openLoadedTurn(undefined, [QUESTION_MESSAGE], onError);
   const unsubscribe = runtime.subscribe(() => undefined);
   server.send(...openedCall(request.toolCallId, toolName), restated(request));
-  await awaitSnapshot(runtime, (snapshot) => holdsRequest(snapshot, request));
+  await awaitSnapshot(runtime, (snapshot) =>
+    holdsRequests(snapshot, [request]),
+  );
   return {
     server,
     runtime,
@@ -567,6 +584,34 @@ const openAsking = async (
 };
 
 describe("a step the run asks the member to approve", () => {
+  test("is answered by the request its card shows, the later one of two", async () => {
+    const { close, runtime, server } = await openAsking(
+      approvalRequest,
+      "command_execution",
+    );
+    const later = {
+      ...approvalRequest,
+      requestId: "00000000-0000-7000-8000-0000000000d2",
+    };
+    try {
+      server.send(restated(approvalRequest, later));
+      await awaitSnapshot(runtime, (snapshot) =>
+        holdsRequests(snapshot, [approvalRequest, later]),
+      );
+      const answered = runtime.resolveToolApproval({
+        approved: true,
+        id: later.requestId,
+      });
+      await server.answerPosted();
+      server.replyToAnswer(outcome({ type: "answered" }));
+      await answered;
+      expect(server.answers).toHaveLength(1);
+      expect(server.answers[0]?.path).toEndWith(answerPath(later.requestId));
+    } finally {
+      await close();
+    }
+  });
+
   test("is answered once, at the run's request, while its turn still runs", async () => {
     const { close, runtime, server } = await openAsking(
       approvalRequest,
@@ -596,11 +641,16 @@ describe("a step the run asks the member to approve", () => {
         error: undefined,
       });
 
-      server.send(restated({ ...approvalRequest, status: "resolved" }), {
-        type: "RUN_FINISHED",
-        runId: RUN_ID,
-        threadId: THREAD_ID,
-      });
+      server.send(
+        restated(
+          closedLocalRunRequest(approvalRequest, { status: "resolved" }),
+        ),
+        {
+          type: "RUN_FINISHED",
+          runId: RUN_ID,
+          threadId: THREAD_ID,
+        },
+      );
       server.end();
       await awaitSnapshot(runtime, (snapshot) => !snapshot.isLoading);
     } finally {
@@ -644,7 +694,10 @@ describe("a step the run asks the member to approve", () => {
     );
     try {
       const response = { approved: true, id: APPROVAL_REQUEST_ID } as const;
+      const statusShown = () =>
+        runtime.getSnapshot().questionAnswers.get(APPROVAL_REQUEST_ID)?.status;
       const failed = runtime.resolveToolApproval(response);
+      expect(statusShown()).toBe("sending");
       await server.answerPosted();
       server.replyToAnswer(
         Response.json({ message: "Unavailable" }, { status: 503 }),
@@ -652,12 +705,21 @@ describe("a step the run asks the member to approve", () => {
       await failed;
       expect(errors).not.toEqual([]);
       expect(runtime.getSnapshot().error).toBeDefined();
+      expect(statusShown()).toBeUndefined();
+
+      const refused = runtime.resolveToolApproval(response);
+      await server.answerPosted();
+      server.replyToAnswer(outcome({ type: "refused", reason: "run_full" }));
+      await refused;
+      expect(statusShown()).toBeUndefined();
 
       const retried = runtime.resolveToolApproval(response);
       await server.answerPosted();
       server.replyToAnswer(outcome({ type: "answered" }));
       await retried;
+      expect(statusShown()).toBe("sent");
       expect(server.answers.map(({ body }) => body)).toEqual([
+        { answer: { type: "approval", decision: "approve" } },
         { answer: { type: "approval", decision: "approve" } },
         { answer: { type: "approval", decision: "approve" } },
       ]);
@@ -673,7 +735,12 @@ describe("a step the run asks the member to approve", () => {
     );
     try {
       server.send(
-        restated({ ...approvalRequest, status: "resolved", decision: "deny" }),
+        restated(
+          closedLocalRunRequest(approvalRequest, {
+            status: "resolved",
+            decision: "deny",
+          }),
+        ),
         {
           type: "TOOL_CALL_RESULT",
           toolCallId: CALL_ID,
@@ -738,11 +805,12 @@ describe("a step the run asks the member to approve", () => {
       rejoined.send(
         ...openedCall(CALL_ID, "command_execution"),
         restated(approvalRequest),
-        restated({
-          ...approvalRequest,
-          status: "expired",
-          expiry: "withdrawn",
-        }),
+        restated(
+          closedLocalRunRequest(approvalRequest, {
+            status: "expired",
+            expiry: "withdrawn",
+          }),
+        ),
         {
           type: "TEXT_MESSAGE_CONTENT",
           messageId: ANSWER_ID,

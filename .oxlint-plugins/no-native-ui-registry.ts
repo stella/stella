@@ -236,6 +236,7 @@ export const NO_NATIVE_UI_REGISTRY = {
   "document-identity-badge": noNative("a domain badge for a document"),
   "document-mark": noNative("file format artwork drawn as SVG"),
   "document-identity-badge.logic": notComponent("badge formatting helpers"),
+  "editable-target": notComponent("tells a field a person writes in"),
   effects: notComponent("the sanctioned React effect hooks"),
   "effects-dom": notComponent("hooks that keep state observed from the DOM"),
   "effects-refs": notComponent("a stable composition of refs"),

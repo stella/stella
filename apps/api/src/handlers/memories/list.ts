@@ -8,10 +8,11 @@ import { MEMORY_SEARCH_MAX_CHARS } from "@stll/api-contract/memory-search";
 import { workspaceIsVisible } from "@stll/api-contract/workspace-status";
 
 import { allOf } from "@/api/db/predicates";
-import { aiMemories } from "@/api/db/schema";
+import { aiMemories, workspaces } from "@/api/db/schema";
 import { toMemoryResponse } from "@/api/handlers/memories/response";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import type { SafeId } from "@/api/lib/branded-types";
 import {
   paginationCursorSchema,
   resourceIdSchema,
@@ -79,7 +80,10 @@ const config = {
   }),
 } satisfies HandlerConfig;
 
-type MemoryListItem = ReturnType<typeof toMemoryResponse>;
+type MemoryListItem = ReturnType<typeof toMemoryResponse> & {
+  /** The matters a memory is confined to, by name; empty applies everywhere. */
+  sourceMatters: { id: SafeId<"workspace">; name: string }[];
+};
 
 const memoryCursor = createTimestampIdCursorCodec({
   column: aiMemories.createdAt,
@@ -172,9 +176,9 @@ const listMemories = createSafeRootHandler(
       }
     }
 
-    const rows = yield* Result.await(
-      safeDb((tx) =>
-        tx
+    const { rows, sourceMatters } = yield* Result.await(
+      safeDb(async (tx) => {
+        const memoryRows = await tx
           .select({
             id: aiMemories.id,
             scope: aiMemories.scope,
@@ -193,8 +197,21 @@ const listMemories = createSafeRootHandler(
           .from(aiMemories)
           .where(allOf(conditions))
           .orderBy(desc(aiMemories.createdAt), desc(aiMemories.id))
-          .limit(limit + 1),
-      ),
+          .limit(limit + 1);
+        const sourceMatterIds = [
+          ...new Set(memoryRows.flatMap((row) => row.sourceDataWorkspaceIds)),
+        ];
+        // RLS returns a memory only to a reader of every matter it draws on, so
+        // these are names the reader can already open.
+        const matters =
+          sourceMatterIds.length === 0
+            ? []
+            : await tx
+                .select({ id: workspaces.id, name: workspaces.name })
+                .from(workspaces)
+                .where(inArray(workspaces.id, sourceMatterIds));
+        return { rows: memoryRows, sourceMatters: matters };
+      }),
     );
 
     const hasMore = rows.length > limit;
@@ -205,7 +222,17 @@ const listMemories = createSafeRootHandler(
         ? memoryCursor.encode(lastItem.createdAtCursor, lastItem.id)
         : null;
 
-    const items = pageRows.map(toMemoryResponse);
+    const matterById = new Map(
+      sourceMatters.map((matter) => [matter.id, matter]),
+    );
+
+    const items = pageRows.map((row) => ({
+      ...toMemoryResponse(row),
+      sourceMatters: row.sourceDataWorkspaceIds.flatMap((id) => {
+        const matter = matterById.get(id);
+        return matter ? [matter] : [];
+      }),
+    }));
 
     return Result.ok({
       items,

@@ -25,6 +25,7 @@ const otherSourceId = createSafeId<"caseLawSource">();
 const restrictedSourceId = createSafeId<"caseLawSource">();
 const ungroupedId = createSafeId<"caseLawDecision">();
 const subject = {
+  id: createSafeId<"caseLawDecision">(),
   caseNumber: "8 As 123/2020",
   caseNumberType: "case-number",
   country: "CZE",
@@ -38,6 +39,7 @@ const subject = {
 /** An EU decision of `caseNumber` at the Court of Justice, in its own group. */
 const euDecision = (caseNumber: string, languageGroupKey: string) =>
   ({
+    id: createSafeId<"caseLawDecision">(),
     caseNumber,
     caseNumberType: "case-number",
     country: "EU",
@@ -49,6 +51,14 @@ const euDecision = (caseNumber: string, languageGroupKey: string) =>
   }) as const;
 const oldCase = euDecision("905/86", "eu-old-bare");
 const laterCase = euDecision("812/95", "eu-later-bare");
+
+const namesake = {
+  ...subject,
+  id: createSafeId<"caseLawDecision">(),
+  caseNumber: "9 As 77/2024",
+  languageGroupKey: "file-namesakes",
+};
+const secondId = createSafeId<"caseLawDecision">();
 
 // timeout: boots the PGlite engine with the full schema and seeds a full case-file page before assertions.
 beforeAll(async () => {
@@ -73,12 +83,34 @@ beforeAll(async () => {
       },
     }),
   ]);
+  await db.insert(caseLawDecisions).values(
+    [
+      namesake,
+      { ...namesake, id: secondId },
+      {
+        ...namesake,
+        id: createSafeId<"caseLawDecision">(),
+        court: "General Court",
+      },
+      {
+        ...namesake,
+        id: createSafeId<"caseLawDecision">(),
+        language: "fr",
+        languageGroupKey: "file-bilingual",
+      },
+      {
+        ...namesake,
+        id: createSafeId<"caseLawDecision">(),
+        language: "de",
+        languageGroupKey: "file-bilingual",
+      },
+    ].map((row) => ({ ...row, citationKey: citationKeyOf(row.caseNumber) })),
+  );
   const base = { ...subject, citationKey: citationKeyOf(subject.caseNumber) };
   await db.insert(caseLawDecisions).values(
     [
       {
         ...base,
-        id: createSafeId<"caseLawDecision">(),
         decisionType: "judgment",
         decisionDate: "2020-10-01",
       },
@@ -167,7 +199,6 @@ beforeAll(async () => {
       euDecision("T-812/95", "eu-later-other-court"),
     ].map((row) => ({
       ...row,
-      id: createSafeId<"caseLawDecision">(),
       citationKey: citationKeyOf(row.caseNumber),
       docketFamilyKey: docketFamilyKeyOf(row.caseNumber, "EU"),
       decisionType: "judgment",
@@ -244,6 +275,24 @@ test("case file collapses languages and pages every document without crossing co
   ]);
 });
 
+test("a case file retains same-language namesakes and folds only translations", async () => {
+  const page = await withPublicLawReaderRole(
+    drizzle({ client }),
+    async (tx) => await listCaseFileDocuments({ tx, decision: namesake }),
+  );
+  if (page === false) {
+    throw new TypeError("Valid first page was rejected");
+  }
+  expect(page.items.map((row) => row.id)).toEqual(
+    expect.arrayContaining([namesake.id, secondId]),
+  );
+  expect(page.items.every((row) => row.court === namesake.court)).toBe(true);
+  expect(
+    page.items.filter((row) => row.languageGroupKey === "file-bilingual"),
+  ).toHaveLength(1);
+  expect(page.items).toHaveLength(3);
+});
+
 test("an ungrouped file uses the exact court without a source-wide court lookup", async () => {
   const reads: unknown[][] = [];
   const db = drizzle({
@@ -254,7 +303,7 @@ test("an ungrouped file uses the exact court without a source-wide court lookup"
       },
     },
   });
-  const decision = { ...subject, languageGroupKey: null };
+  const decision = { ...subject, id: ungroupedId, languageGroupKey: null };
   const page = await withPublicLawReaderRole(
     db,
     async (tx) => await listCaseFileDocuments({ tx, decision, cursor: null }),

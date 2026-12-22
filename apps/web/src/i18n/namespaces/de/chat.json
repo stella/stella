@@ -196,6 +196,7 @@
       "deny": "Ablehnen",
       "externalMcpDescription": "Es werden nur die für diesen Tool-Aufruf erforderlichen Informationen gesendet.",
       "externalMcpQuestion": "Darf stella diese Anfrage an {provider} senden?",
+      "externalMcpToolQuestion": "Darf stella das Tool „{tool}“ in {provider} ausführen?",
       "searchAllPastChatsDescription": "Es werden auch Ihre Chats zu anderen Akten durchsucht.",
       "searchAllPastChatsQuestion": "Alle Ihre Chats durchsuchen?",
       "uploadedDocumentPlaceholder": "(hochgeladenes Dokument)"
@@ -509,6 +510,23 @@
       "sendKeepFiles": "Senden, Dateien behalten"
     },
     "localRun": {
+      "approvalAgentRemembers": "Was der Agent auf Ihrem Computer sich von dieser Antwort merkt, entscheidet er selbst.",
+      "approvalAlsoAllows": "Mit der Freigabe erlauben Sie außerdem:",
+      "approvalAlsoAllowsInConversation": "Mit der Freigabe für diese Unterhaltung erlauben Sie außerdem ohne weitere Rückfrage:",
+      "approvalChangeAdd": "Datei erstellen",
+      "approvalChangeMove": "Datei verschieben",
+      "approvalChangeUpdate": "Datei bearbeiten",
+      "approvalCommand": "Vollständiger Befehl",
+      "approvalCommandShortened": "Nur der Anfang des Befehls wird angezeigt.",
+      "approvalCommandShow": "Vollständigen Befehl anzeigen",
+      "approvalContentShow": "Inhalt anzeigen",
+      "approvalGrantFolder": "Alles im Ordner",
+      "approvalGrantRule": "Jede Aktion, die der Regel entspricht",
+      "approvalGrantTool": "Jede Verwendung des Tools",
+      "approvalLinesNotShown": "{count, plural, one {# Zeile wird nicht angezeigt.} other {# Zeilen werden nicht angezeigt.}}",
+      "approvalMorePaths": "{count, plural, one {und # weitere Datei} other {und # weitere Dateien}}",
+      "approvalPaths": "Dateien und Ordner",
+      "approvalScopeUnknown": "Es ist nicht bekannt, welche Dateien betroffen sind und was sonst noch erlaubt wird.",
       "backgroundTasks": "{count, plural, one {# Hintergrundaufgabe läuft} other {# Hintergrundaufgaben laufen}}",
       "desktopSettingsSteps": "Öffnen Sie in stella desktop auf Ihrem Computer Einstellungen › Allgemein › KI-Abonnements.",
       "errorActionsUnchecked": "Der Coding-Agent auf Ihrem Computer konnte einige seiner Aktionen nicht prüfen, daher wurden sie nicht ausgeführt. Wählen Sie unter „Berechtigungen“ eine andere Option, damit er Sie dazu fragt, und senden Sie dies erneut.",
@@ -541,6 +559,8 @@
       "limitResumeScheduled": "Wird ab {time} automatisch fortgesetzt.",
       "notices": {
         "agentNotice": "Der Coding-Agent auf Ihrem Computer hat ein Problem gemeldet und weitergearbeitet. Wenn Ihnen die Antwort seltsam vorkommt, prüfen Sie den Agenten auf diesem Computer oder senden Sie Ihre Nachricht erneut.",
+        "approvalChanged": "Der Coding-Agent auf Ihrem Computer hat eine Aktion nach der Rückfrage geändert. Ihre Freigabe wurde daher nicht verwendet und die Aktion abgelehnt. Fordern Sie sie erneut an, wenn Sie sie weiterhin wünschen.",
+        "approvalNotShown": "Der Coding-Agent auf Ihrem Computer wollte eine Aktion ausführen, die nicht vollständig angezeigt werden konnte. Sie wurde daher abgelehnt. Geben Sie die Arbeit in kleineren Schritten auf.",
         "browserUnavailable": "Der Browser konnte für diese Nachricht nicht gestartet werden. Der Agent hat daher ohne ihn gearbeitet.",
         "configWarning": "Der Coding-Agent auf Ihrem Computer hat vor seinen eigenen Einstellungen gewarnt und weitergearbeitet. Wenn Ihnen etwas seltsam vorkommt, prüfen Sie seine Einstellungen auf diesem Computer.",
         "recovered": "Das Modell hat wieder geantwortet, nachdem der Coding-Agent auf Ihrem Computer es erneut versucht hat.",
@@ -1252,6 +1272,14 @@
     "deletedToast": "Erinnerung gelöscht",
     "empty": "Noch nichts im Gedächtnis.",
     "enterMemory": "Geben Sie den Text ein, den Sie im Gedächtnis speichern möchten.",
+    "everywhere": {
+      "action": "In allen meinen Akten nutzen",
+      "alreadySaved": "Dieselbe Notiz ist bereits für alle Ihre Akten gespeichert. Löschen Sie diese Kopie oder stellen Sie die andere wieder her, falls sie archiviert ist.",
+      "changed": "Diese Notiz wurde inzwischen geändert. Prüfen Sie sie und versuchen Sie es erneut.",
+      "description": "Der Assistent kann diese Notiz dann in jeder Akte nutzen, an der Sie arbeiten. Nur Sie können sie sehen. Prüfen Sie, dass sie nichts Vertrauliches aus einer einzelnen Akte enthält.",
+      "doneToast": "Die Notiz gilt jetzt in allen Ihren Akten",
+      "title": "Diese Notiz in allen Ihren Akten nutzen?"
+    },
     "kinds": {
       "decision": "Entscheidung",
       "instruction": "Anweisung",
@@ -1263,6 +1291,7 @@
     },
     "pageTitle": "Gedächtnis",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Nur in: {matters}",
     "restoredToast": "Erinnerung wiederhergestellt",
     "searchEmpty": "Nichts im Gedächtnis passt zu „{query}“.",
     "searchPlaceholder": "Gedächtnis durchsuchen…",

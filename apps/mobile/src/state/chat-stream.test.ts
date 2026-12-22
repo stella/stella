@@ -19,6 +19,7 @@ import {
 import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequest,
+  closedLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
 import { CHAT_LOCAL_RUN_PARENT_CALL_METADATA_KEY } from "@stll/api-contract/chat-local-run-tool";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
@@ -285,18 +286,26 @@ describe("what the run on the person's computer asks", () => {
     ask: {
       kind: "approval",
       message: "Run the formatter over the draft",
+      scope: {
+        type: "known",
+        paths: [],
+        command: null,
+        fields: [],
+        grants: [],
+        lasting: null,
+      },
       reason: null,
       toolName: "command_execution",
+      toolNamedBy: "harness",
       input: { command: "format draft.txt" },
       approvalKind: null,
       decisions: ["approve", "deny"],
     },
   } as const satisfies ChatLocalRunRequest;
-  const expired = {
-    ...approval,
+  const expired = closedLocalRunRequest(approval, {
     status: "expired",
     expiry: "run_finished",
-  } as const satisfies ChatLocalRunRequest;
+  });
   /** The stream restating every request of the answer, as the API does. */
   const restated = (...requests: ChatLocalRunRequest[]) => ({
     type: "TEXT_MESSAGE_START",

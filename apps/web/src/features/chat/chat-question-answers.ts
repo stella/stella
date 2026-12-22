@@ -21,8 +21,10 @@ export type ChatAnswerDelivery =
  * - `answers`: a local run's, by question id. A secret is held only as
  *   answered, never its value (`shownLocalRunAnswers`).
  * - `output`: the tool output of an ask-user card.
+ * - `approval`: a decision on a step, which its own card shows.
  */
 export type ChatGivenAnswer =
+  | { readonly type: "approval" }
   | { readonly type: "dismissal" }
   | {
       readonly type: "answers";
@@ -42,7 +44,10 @@ export type ChatQuestionAnswer = {
   readonly given: ChatGivenAnswer;
 };
 
-/** The answers of a thread's questions, by the id of the wait each answers. */
+/**
+ * The answers of a thread's questions, by the id of the wait each answers: a
+ * question's call, or the approval a step waits for.
+ */
 export type ChatQuestionAnswers = ReadonlyMap<string, ChatQuestionAnswer>;
 
 export const NO_QUESTION_ANSWERS: ReadonlyMap<string, ChatQuestionAnswer> =
@@ -137,6 +142,28 @@ export const createQuestionAnswers = ({
       }
     },
     untaken,
+    /**
+     * Holds the question while `work` its answer rests on runs, such as
+     * storing a grant: its card takes no other answer meanwhile. An answer
+     * still has to be sent after.
+     */
+    hold: async (
+      questionId: string,
+      work: () => Promise<void>,
+    ): Promise<void> => {
+      if (onTheirWay.has(questionId)) {
+        await work();
+        return;
+      }
+      put(questionId, { given: { type: "approval" }, status: "sending" });
+      try {
+        await work();
+      } finally {
+        if (!onTheirWay.has(questionId)) {
+          reopen(questionId);
+        }
+      }
+    },
     /** Whether an attempt for the question has not settled yet. */
     isOnItsWay: (questionId: string) => onTheirWay.has(questionId),
     /**

@@ -374,8 +374,9 @@ const shownAnswerOf = (
       return Object.hasOwn(given.answers, question.id)
         ? (given.answers[question.id] ?? null)
         : null;
+    case "approval":
     case "output":
-      return panic("An ask-user output answers a local run's question");
+      return panic("Only answers or a dismissal answer a local run's question");
     default:
       given satisfies never;
       return panic("Unhandled given answer");

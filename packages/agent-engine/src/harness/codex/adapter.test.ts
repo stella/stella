@@ -3663,6 +3663,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
       ].join("\n"),
     );
     const session = new CodexTurnSession({
+      workspaceDir: "/tmp/chat",
       gracePeriodMs: 5000,
       detached: () => undefined,
       stellaServer: "stella",

@@ -196,6 +196,7 @@
       "deny": "Keela",
       "externalMcpDescription": "Saadetakse ainult selle tööriistakutse jaoks vajalik teave.",
       "externalMcpQuestion": "Kas stella tohib selle päringu saata teenusepakkujale {provider}?",
+      "externalMcpToolQuestion": "Kas stella tohib käivitada tööriista „{tool}“ teenuses {provider}?",
       "searchAllPastChatsDescription": "Otsitakse ka teie vestlustest, mis puudutavad teisi toimikuid.",
       "searchAllPastChatsQuestion": "Kas otsida kõigist teie vestlustest?",
       "uploadedDocumentPlaceholder": "(üles laaditud dokument)"
@@ -509,6 +510,23 @@
       "sendKeepFiles": "Saada, jäta failid alles"
     },
     "localRun": {
+      "approvalAgentRemembers": "Teie arvutis töötav agent otsustab ise, mida ta sellest vastusest meelde jätab.",
+      "approvalAlsoAllows": "Lubades lubate ka:",
+      "approvalAlsoAllowsInConversation": "Selles vestluses lubades lubate ilma uuesti küsimata ka:",
+      "approvalChangeAdd": "Loo fail",
+      "approvalChangeMove": "Teisalda fail",
+      "approvalChangeUpdate": "Muuda faili",
+      "approvalCommand": "Täielik käsk",
+      "approvalCommandShortened": "Näidatud on ainult käsu algus.",
+      "approvalCommandShow": "Näita täielikku käsku",
+      "approvalContentShow": "Kuva sisu",
+      "approvalGrantFolder": "Kõik kaustas",
+      "approvalGrantRule": "Iga reeglile vastav toiming",
+      "approvalGrantTool": "Tööriista iga kasutus",
+      "approvalLinesNotShown": "{count, plural, one {# rida pole näidatud.} other {# rida pole näidatud.}}",
+      "approvalMorePaths": "{count, plural, one {ja veel # fail} other {ja veel # faili}}",
+      "approvalPaths": "Failid ja kaustad",
+      "approvalScopeUnknown": "Pole teada, milliseid faile see puudutab ja mida veel lubab.",
       "backgroundTasks": "{count, plural, one {Taustal käib # ülesanne} other {Taustal käib # ülesannet}}",
       "desktopSettingsSteps": "Ava oma arvutis stella desktopis Seaded › Üldine › AI-tellimused.",
       "errorActionsUnchecked": "Teie arvutis töötav programmeerimisagent ei saanud mõnda oma toimingut kontrollida, seega neid ei käivitatud. Valige menüüs Õigused mõni muu valik, et agent küsiks nende kohta teie luba, ning saatke see uuesti.",
@@ -541,6 +559,8 @@
       "limitResumeScheduled": "Jätkub automaatselt alates {time}.",
       "notices": {
         "agentNotice": "Teie arvutis töötav programmeerimisagent teatas probleemist ja jätkas tööd. Kui vastus tundub vale, kontrollige agenti selles arvutis või saatke sõnum uuesti.",
+        "approvalChanged": "Teie arvutis töötav programmeerimisagent muutis toimingut pärast loa küsimist, seega teie nõusolekut ei kasutatud ja toiming lükati tagasi. Kui soovite seda endiselt, küsige uuesti.",
+        "approvalNotShown": "Teie arvutis töötav programmeerimisagent küsis luba toiminguks, mida ei saanud teile täielikult näidata, seega lükati see tagasi. Andke töö väiksemate sammudena.",
         "browserUnavailable": "Selle sõnumi jaoks ei õnnestunud brauserit käivitada, seega töötas agent ilma selleta.",
         "configWarning": "Teie arvutis töötav programmeerimisagent hoiatas oma seadete pärast ja jätkas tööd. Kui miski tundub vale, kontrollige tema seadeid selles arvutis.",
         "recovered": "Mudel vastas jälle pärast seda, kui teie arvutis töötav programmeerimisagent uuesti proovis.",
@@ -1252,6 +1272,14 @@
     "deletedToast": "Mälu kustutatud",
     "empty": "Mälus pole veel midagi.",
     "enterMemory": "Sisestage tekst, mille soovite mällu salvestada.",
+    "everywhere": {
+      "action": "Kasuta kõigis minu toimikutes",
+      "alreadySaved": "Sama märkus on juba salvestatud kõigi teie toimikute jaoks. Kustutage see koopia või taastage teine, kui see on arhiivitud.",
+      "changed": "See märkus on vahepeal muutunud. Kontrollige seda ja proovige uuesti.",
+      "description": "Assistent saab seda märkust kasutada igas toimikus, millega töötate. Seda näete ainult teie. Kontrollige, et see ei sisaldaks ühe toimiku konfidentsiaalset teavet.",
+      "doneToast": "Märkus kehtib nüüd kõigis teie toimikutes",
+      "title": "Kas kasutada seda märkust kõigis teie toimikutes?"
+    },
     "kinds": {
       "decision": "Otsus",
       "instruction": "Juhis",
@@ -1263,6 +1291,7 @@
     },
     "pageTitle": "Mälu",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Kehtib ainult siin: {matters}",
     "restoredToast": "Mälu taastatud",
     "searchEmpty": "Mälus pole midagi, mis vastaks päringule „{query}“.",
     "searchPlaceholder": "Otsi mälust…",

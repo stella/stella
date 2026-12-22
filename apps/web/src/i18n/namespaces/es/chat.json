@@ -196,6 +196,7 @@
       "deny": "Denegar",
       "externalMcpDescription": "Solo se enviará la información necesaria para esta llamada a la herramienta.",
       "externalMcpQuestion": "¿Puede stella enviar esta solicitud a {provider}?",
+      "externalMcpToolQuestion": "¿Puede stella ejecutar «{tool}» en {provider}?",
       "searchAllPastChatsDescription": "También se buscará en tus chats sobre otros asuntos.",
       "searchAllPastChatsQuestion": "¿Buscar en todos tus chats?",
       "uploadedDocumentPlaceholder": "(documento subido)"
@@ -509,6 +510,23 @@
       "sendKeepFiles": "Enviar y conservar archivos"
     },
     "localRun": {
+      "approvalAgentRemembers": "El agente de su ordenador decide qué recuerda de esta respuesta.",
+      "approvalAlsoAllows": "Al permitirlo también permites:",
+      "approvalAlsoAllowsInConversation": "Al permitirlo en la conversación también permites, sin volver a preguntar:",
+      "approvalChangeAdd": "Crear archivo",
+      "approvalChangeMove": "Mover archivo",
+      "approvalChangeUpdate": "Editar archivo",
+      "approvalCommand": "Comando completo",
+      "approvalCommandShortened": "Solo se muestra el principio del comando.",
+      "approvalCommandShow": "Mostrar el comando completo",
+      "approvalContentShow": "Mostrar contenido",
+      "approvalGrantFolder": "Todo lo que hay en la carpeta",
+      "approvalGrantRule": "Toda acción que cumpla la regla",
+      "approvalGrantTool": "Todo uso de la herramienta",
+      "approvalLinesNotShown": "{count, plural, one {No se muestra # línea.} many {No se muestran # líneas.} other {No se muestran # líneas.}}",
+      "approvalMorePaths": "{count, plural, one {y # archivo más} many {y # archivos más} other {y # archivos más}}",
+      "approvalPaths": "Archivos y carpetas",
+      "approvalScopeUnknown": "No se sabe a qué archivos afecta ni qué más permite.",
       "backgroundTasks": "{count, plural, one {# tarea en segundo plano en curso} other {# tareas en segundo plano en curso} many {# tareas en segundo plano en curso}}",
       "desktopSettingsSteps": "En stella desktop, en tu ordenador, abre Configuración › General › Suscripciones de IA.",
       "errorActionsUnchecked": "El agente de programación de tu ordenador no pudo comprobar algunas de sus acciones, así que no se ejecutaron. Elige otra opción en Permisos para que te pregunte por ellas y vuelve a enviarlo.",
@@ -541,6 +559,8 @@
       "limitResumeScheduled": "Continuará automáticamente a partir del {time}.",
       "notices": {
         "agentNotice": "El agente de programación de tu ordenador avisó de un problema y siguió trabajando. Si la respuesta no te cuadra, revisa el agente en ese ordenador o vuelve a enviar tu mensaje.",
+        "approvalChanged": "El agente de programación de tu ordenador cambió una acción después de pedirte permiso, así que tu aprobación no se usó y la acción se rechazó. Vuelve a pedirla si todavía la quieres.",
+        "approvalNotShown": "El agente de programación de tu ordenador pidió hacer algo que no se podía mostrar por completo, así que se rechazó. Pide el trabajo en pasos más pequeños.",
         "browserUnavailable": "No se pudo iniciar el navegador para este mensaje, así que el agente trabajó sin él.",
         "configWarning": "El agente de programación de tu ordenador avisó de un problema en su propia configuración y siguió trabajando. Si algo no te cuadra, revisa su configuración en ese ordenador.",
         "recovered": "El modelo volvió a responder después de que el agente de programación de tu ordenador lo intentara de nuevo.",
@@ -1252,6 +1272,14 @@
     "deletedToast": "Recuerdo eliminado",
     "empty": "Aún no hay nada en la memoria.",
     "enterMemory": "Introduzca el texto que desea guardar en la memoria.",
+    "everywhere": {
+      "action": "Usar en todos mis asuntos",
+      "alreadySaved": "Ya tienes guardada la misma nota para todos tus asuntos. Elimina esta copia o restaura la otra si está archivada.",
+      "changed": "Esta nota ha cambiado entretanto. Revísala e inténtalo de nuevo.",
+      "description": "El asistente podrá usar esta nota en todos los asuntos en los que trabajes. Solo tú puedes verla. Comprueba que no contenga nada confidencial de un asunto concreto.",
+      "doneToast": "La nota ya se aplica en todos tus asuntos",
+      "title": "¿Usar esta nota en todos tus asuntos?"
+    },
     "kinds": {
       "decision": "Decisión",
       "instruction": "Instrucción",
@@ -1263,6 +1291,7 @@
     },
     "pageTitle": "Memoria",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Solo en: {matters}",
     "restoredToast": "Recuerdo restaurado",
     "searchEmpty": "Nada en la memoria coincide con «{query}».",
     "searchPlaceholder": "Buscar en la memoria…",
@@ -1282,7 +1311,7 @@
       "mine": "Mis notas"
     },
     "useInAnswers": "Usar la memoria en las respuestas",
-    "useInAnswersDescription": "El asistente se apoya en la memoria guardada y puede guardar o sugerir recuerdos nuevos. Desactivado, no hace ninguna de las dos cosas, pero sigue cumpliendo las instrucciones de su despacho.",
+    "useInAnswersDescription": "El asistente se apoya en la memoria guardada y puede guardar o sugerir recuerdos nuevos. Desactivado, no hace ninguna de las dos cosas, pero sigue cumpliendo las instrucciones de tu despacho.",
     "views": {
       "archived": "Archivados"
     }

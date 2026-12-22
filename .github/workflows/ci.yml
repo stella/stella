@@ -2333,12 +2333,8 @@ jobs:
 
       - name: Prepare environment
         if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
-        # `cp`, not `mv`: renaming the tracked .env.example dirties the
-        # working tree in apps/api and apps/web, and `turbo --affected`
-        # counts working-tree changes — so every PR (even web-only ones)
-        # ran the api AND web test suites concurrently and could OOM the
-        # runner (exit 137). The copy leaves the tree clean; .env is
-        # gitignored and invisible to affected-detection.
+        # `cp`, not `mv`: moving a tracked file marks both apps affected in
+        # `turbo --affected`, and their concurrent suites can OOM the runner.
         run: |
           cd ./apps/api
           cp .env.example .env
@@ -2371,7 +2367,13 @@ jobs:
             packages/cli/skills \
             packages/api-contract/src/mcp-chat-tool-policy.gen.ts \
             packages/api-contract/src/mcp-tool-names.gen.ts
-          bun scripts/check-connect-weight-files.ts
+          # Dispatched release proofs can check out the single-file layout before #11672.
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && ! -e scripts/check-connect-weight-files.ts ]]; then
+            git cat-file -e HEAD:apps/api/mcp-connect-tool-weights.json
+            git diff --exit-code HEAD -- apps/api/mcp-connect-tool-weights.json
+          else
+            bun scripts/check-connect-weight-files.ts
+          fi
           bun scripts/check-cli-runtime-generation.ts
 
       - name: MCP app derived outputs guard
@@ -2702,12 +2704,8 @@ jobs:
           CI_CHECK_KIND: CONTEXTUAL
           CI_CHECK_CONTEXT: "Operational checkout, installation, preparation, reporting or cancellation; depends on runner state or workflow execution."
         if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
-        # `cp`, not `mv`: renaming the tracked .env.example dirties the
-        # working tree in apps/api and apps/web, and `turbo --affected`
-        # counts working-tree changes — so every PR (even web-only ones)
-        # ran the api AND web test suites concurrently and could OOM the
-        # runner (exit 137). The copy leaves the tree clean; .env is
-        # gitignored and invisible to affected-detection.
+        # `cp`, not `mv`: moving a tracked file marks both apps affected in
+        # `turbo --affected`, and their concurrent suites can OOM the runner.
         run: |
           cd ./apps/api
           cp .env.example .env
@@ -3232,12 +3230,8 @@ jobs:
 
       - name: Prepare environment
         if: needs.ci-plan.outputs.package_checks_required == 'true'
-        # `cp`, not `mv`: renaming the tracked .env.example dirties the
-        # working tree in apps/api and apps/web, and `turbo --affected`
-        # counts working-tree changes — so every PR (even web-only ones)
-        # ran the api AND web test suites concurrently and could OOM the
-        # runner (exit 137). The copy leaves the tree clean; .env is
-        # gitignored and invisible to affected-detection.
+        # `cp`, not `mv`: moving a tracked file marks both apps affected in
+        # `turbo --affected`, and their concurrent suites can OOM the runner.
         run: |
           cd ./apps/api
           cp .env.example .env

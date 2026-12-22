@@ -18,13 +18,15 @@ GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 const { act, cleanup, render, waitFor, within } =
   await import("@testing-library/react");
 const { createRef } = await import("react");
-const { QueryClient, QueryClientProvider } =
+const { notifyManager, QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { createEmptyDocument } = await import("@stll/folio-react");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { loadLocaleMessages } = await import("@/i18n/i18n-store");
-const { roleOptions } = await import("@/lib/auth-queries");
+const { memberSessionFor } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { organizationSettingsOptions } =
@@ -102,19 +104,57 @@ const AMBIGUOUS = {
   ],
 };
 
+/** The member's session with "Check citations while I write" as saved. */
+const sessionWith = (checkCitationsWhileWriting: boolean) => {
+  const session = memberSessionFor({ userId: user.id, locale: "en" });
+  return {
+    session: {
+      ...session.session,
+      activeOrganizationId: user.activeOrganizationId,
+    },
+    user: { ...session.user, checkCitationsWhileWriting },
+  };
+};
+
+/** Once what the query cache queued for its readers has reached them. */
+const readersTold = async () => {
+  const { promise, resolve } = Promise.withResolvers<null>();
+  notifyManager.schedule(() => resolve(null));
+  await promise;
+};
+
 type HeldCheck = {
   claim: string;
+  /** Whether the page gave the request up. */
+  ended: () => boolean;
   answer: (body?: unknown, status?: number) => void;
 };
 
-/** Holds every check until the test answers it. */
-const holdChecks = () => {
+/**
+ * Holds every check until the test answers it. The account's session is served
+ * as `session` says and keeps what the account saves.
+ */
+const holdChecks = (session: "read" | "waiting" | "failed" = "read") => {
+  const saved: boolean[] = [];
   const checks: HeldCheck[] = [];
   /** The checks of the document that only tells the time. */
   const ticks: HeldCheck[] = [];
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
+      if (request.url.endsWith("/update-user")) {
+        const { checkCitationsWhileWriting } = v.parse(
+          v.strictObject({ checkCitationsWhileWriting: v.boolean() }),
+          await request.json(),
+        );
+        saved.push(checkCitationsWhileWriting);
+        return Response.json({ status: true });
+      }
+      if (request.url.endsWith("/get-session") && session !== "failed") {
+        return session === "waiting"
+          ? await Promise.withResolvers<Response>().promise
+          : Response.json(sessionWith(saved.at(-1) ?? true));
+      }
       if (!request.url.endsWith("/case/citations/check")) {
         return Response.json({ message: "Not served" }, { status: 503 });
       }
@@ -125,6 +165,7 @@ const holdChecks = () => {
       const { promise, resolve } = Promise.withResolvers<Response>();
       (claim.includes(CLOCK) ? ticks : checks).push({
         claim,
+        ended: () => request.signal.aborted,
         answer: (body = NOT_FOUND, status = 200) =>
           resolve(Response.json(body, { status })),
       });
@@ -132,12 +173,13 @@ const holdChecks = () => {
     },
     { preconnect: originalFetch.preconnect },
   );
-  return { checks, ticks };
+  return { checks, saved, ticks };
 };
 
 const openDocument = async (
   [first, ...rest]: readonly [string, ...string[]],
   mode: "reading" | "editing" = "reading",
+  whileWriting: "on" | "off" | "unread" = "on",
 ) => {
   const document = createEmptyDocument({ initialText: first });
   for (const initialText of rest) {
@@ -157,6 +199,12 @@ const openDocument = async (
     citationCheckSettings("enabled"),
   );
   client.setQueryData(roleOptions.queryKey, "member");
+  if (whileWriting !== "unread") {
+    client.setQueryData(
+      sessionOptions.queryKey,
+      sessionWith(whileWriting === "on"),
+    );
+  }
   const editorRef = createRef<DocxEditorRef>();
   const menu: { current: CitationCheckMenu["onCustomContextAction"] | null } = {
     current: null,
@@ -185,7 +233,7 @@ const openDocument = async (
       </>
     );
   };
-  const { container } = render(
+  const { container, unmount } = render(
     <QueryClientProvider client={client}>
       <AuthenticatedUserProvider user={user}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -272,7 +320,62 @@ const openDocument = async (
     const shown = card() ?? panic("The card shows no answer");
     await act(async () => within(shown).getByRole("button", { name }).click());
   };
-  return { askAbout, card, typeBefore, placeCaretIn, press, shownInFull };
+  /** The choice changes elsewhere, as on the settings page. */
+  const chooseWhileWriting = async (on: boolean) => {
+    await act(async () => {
+      client.setQueryData(sessionOptions.queryKey, sessionWith(on));
+      await readersTold();
+    });
+  };
+  const close = async () => {
+    await act(async () => unmount());
+  };
+  /** The organization loses the citation check while the document is open. */
+  const hideFeature = async () => {
+    await act(async () => {
+      client.setQueryData(
+        organizationSettingsOptions({
+          organizationId: user.activeOrganizationId,
+          userId: user.id,
+        }).queryKey,
+        citationCheckSettings("hidden"),
+      );
+      await readersTold();
+    });
+  };
+  /** The session is read again and the read fails. */
+  const failSessionRead = async () => {
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: sessionOptions.queryKey });
+      await readersTold();
+    });
+    expect(client.getQueryState(sessionOptions.queryKey)?.status).toBe("error");
+  };
+  const whileWritingSwitch = () =>
+    within(container).queryByRole("switch", {
+      name: "Check citations while I write",
+    });
+  const pressSwitch = async () => {
+    const shown = card() ?? panic("The card shows no answer");
+    // The whole row is the switch's label, so its name flips it.
+    await act(async () =>
+      within(shown).getByText("Check citations while I write").click(),
+    );
+  };
+  return {
+    askAbout,
+    card,
+    chooseWhileWriting,
+    close,
+    failSessionRead,
+    hideFeature,
+    placeCaretIn,
+    press,
+    pressSwitch,
+    shownInFull,
+    typeBefore,
+    whileWritingSwitch,
+  };
 };
 
 /**
@@ -466,4 +569,147 @@ test("an answer to a dismissed check does not bring the card back", async () => 
     expect(shownInFull()).toContain(`No decision matching ${SECOND}`),
   );
   expect(card()?.textContent).not.toContain(FIRST);
+});
+
+test("switched off, a settled paragraph is left alone and the menu entry still checks", async () => {
+  const { checks, ticks } = holdChecks();
+  const settleAt = await openClock(ticks);
+  const { askAbout, placeCaretIn, shownInFull } = await openDocument(
+    STATEMENT,
+    "reading",
+    "off",
+  );
+  await placeCaretIn(SECOND_PARAGRAPH);
+  await settleAt(CLOCK_PARAGRAPHS[0]);
+  expect(checks).toEqual([]);
+
+  await askAbout(FIRST_PART);
+  expect(checks.map(({ claim }) => claim)).toEqual([FIRST_PART]);
+  await act(async () => checks.at(0)?.answer());
+  await waitFor(() =>
+    expect(shownInFull()).toContain(`No decision matching ${FIRST}`),
+  );
+});
+
+test("switching off while a paragraph settles sends nothing, switching on checks again", async () => {
+  const { checks, ticks } = holdChecks();
+  const settleAt = await openClock(ticks);
+  const { chooseWhileWriting, placeCaretIn } = await openDocument(STATEMENT);
+  await placeCaretIn(SECOND_PARAGRAPH);
+  await chooseWhileWriting(false);
+  await settleAt(CLOCK_PARAGRAPHS[0]);
+  expect(checks).toEqual([]);
+
+  await chooseWhileWriting(true);
+  await placeCaretIn(SECOND_PARAGRAPH);
+  await waitFor(() =>
+    expect(checks.map(({ claim }) => claim)).toEqual([SECOND_PARAGRAPH]),
+  );
+});
+
+test("switching off ends the automatic check under way and keeps the one asked for", async () => {
+  const { checks } = holdChecks();
+  const { askAbout, card, chooseWhileWriting, placeCaretIn, shownInFull } =
+    await openDocument(STATEMENT);
+  await placeCaretIn(SECOND_PARAGRAPH);
+  await waitFor(() => expect(checks).toHaveLength(1));
+  await askAbout(FIRST_PART);
+  await waitFor(() => expect(checks).toHaveLength(2));
+
+  await chooseWhileWriting(false);
+  await act(async () => checks.at(0)?.answer());
+  await act(async () => checks.at(1)?.answer());
+  await waitFor(() =>
+    expect(shownInFull()).toContain(`No decision matching ${FIRST}`),
+  );
+  expect(card()?.textContent).not.toContain(SECOND);
+
+  // The sentence was never answered, so it is asked about once switched on.
+  await chooseWhileWriting(true);
+  await placeCaretIn(SECOND_PARAGRAPH);
+  await waitFor(() =>
+    expect(checks.map(({ claim }) => claim)).toEqual([
+      SECOND_PARAGRAPH,
+      FIRST_PART,
+      SECOND_PARAGRAPH,
+    ]),
+  );
+});
+
+test.each([{ leaves: "close" }, { leaves: "hideFeature" }] as const)(
+  "a check nobody asked for ends with its host, one asked for does not: $leaves",
+  async ({ leaves }) => {
+    const { checks } = holdChecks();
+    const opened = await openDocument(STATEMENT);
+    await opened.placeCaretIn(SECOND_PARAGRAPH);
+    await waitFor(() => expect(checks).toHaveLength(1));
+    await opened.askAbout(FIRST_PART);
+    await waitFor(() => expect(checks).toHaveLength(2));
+    expect(checks.map(({ ended }) => ended())).toEqual([false, false]);
+
+    await opened[leaves]();
+    expect(checks.map(({ ended }) => ended())).toEqual([true, false]);
+  },
+);
+
+test.each([{ session: "waiting" }, { session: "failed" }] as const)(
+  "with the session read $session nothing is checked unasked",
+  async ({ session }) => {
+    // The clock's own session is in its cache, so only this one is read.
+    const { checks, ticks } = holdChecks(session);
+    const settleAt = await openClock(ticks);
+    const { placeCaretIn } = await openDocument(STATEMENT, "reading", "unread");
+    await placeCaretIn(SECOND_PARAGRAPH);
+    await settleAt(CLOCK_PARAGRAPHS[0]);
+
+    expect(checks).toEqual([]);
+  },
+);
+
+test("a choice that could not be read again checks nothing unasked", async () => {
+  const { checks, ticks } = holdChecks("failed");
+  const settleAt = await openClock(ticks);
+  const { failSessionRead, placeCaretIn } = await openDocument(STATEMENT);
+  await failSessionRead();
+  await placeCaretIn(SECOND_PARAGRAPH);
+  await settleAt(CLOCK_PARAGRAPHS[0]);
+
+  expect(checks).toEqual([]);
+});
+
+test("an automatic answer carries the switch, and switching off there keeps the answer", async () => {
+  const { checks, saved, ticks } = holdChecks();
+  const settleAt = await openClock(ticks);
+  const { placeCaretIn, pressSwitch, shownInFull, whileWritingSwitch } =
+    await openDocument(STATEMENT);
+  await placeCaretIn(SECOND_PARAGRAPH);
+  await waitFor(() => expect(checks).toHaveLength(1));
+  await act(async () => checks.at(0)?.answer());
+  await waitFor(() =>
+    expect(whileWritingSwitch()?.getAttribute("aria-checked")).toBe("true"),
+  );
+
+  await pressSwitch();
+  await waitFor(() => expect(saved).not.toEqual([]));
+  expect(saved).toEqual([false]);
+  await waitFor(() =>
+    expect(whileWritingSwitch()?.getAttribute("aria-checked")).toBe("false"),
+  );
+  expect(shownInFull()).toContain(`No decision matching ${SECOND}`);
+  await placeCaretIn("The debtor paid");
+  await settleAt(CLOCK_PARAGRAPHS[1]);
+  expect(checks).toHaveLength(1);
+});
+
+test("an answer the writer asked for carries no switch", async () => {
+  const { checks } = holdChecks();
+  const { askAbout, shownInFull, whileWritingSwitch } =
+    await openDocument(STATEMENT);
+  await askAbout(FIRST_PART);
+  await act(async () => checks.at(0)?.answer());
+  await waitFor(() =>
+    expect(shownInFull()).toContain(`No decision matching ${FIRST}`),
+  );
+
+  expect(whileWritingSwitch()).toBeNull();
 });

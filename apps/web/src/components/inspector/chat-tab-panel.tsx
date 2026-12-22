@@ -94,6 +94,7 @@ import type { ChatTab } from "@/components/inspector/inspector-tabs-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { buildMaximizeTabAction } from "@/components/inspector/maximize-tab";
 import { dockNewChatArgs } from "@/components/inspector/new-chat-scope";
+import { useDockedComposerFocus } from "@/components/inspector/use-docked-composer-focus";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
 import {
   AIUnavailableDialogTrigger,
@@ -447,7 +448,11 @@ export const ChatTabPanel = ({
     placeholder,
     threadRef,
   });
-  const focusComposer = editorController.focus;
+  useDockedComposerFocus({
+    controller: editorController,
+    conversation: messages.length > 0 || isGenerating ? "started" : "empty",
+    tabId: tab.id,
+  });
   const handleContinuePausedTurn = useLatestCallback(async () => {
     await continuePausedTurnWhenReady({
       ensureAIAvailable,
@@ -458,20 +463,6 @@ export const ChatTabPanel = ({
   const sendWithoutAnonymization = useLatestCallback(async () => {
     await resendLatestMessage({ sendMode: CHAT_SEND_MODE.rawOverride });
   });
-
-  useExternalSyncEffect(() => {
-    if (messages.length > 0 || isGenerating) {
-      return undefined;
-    }
-
-    const timer = window.setTimeout(() => {
-      focusComposer();
-    }, 0);
-
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [focusComposer, isGenerating, messages.length, tab.id]);
 
   const suggestedSkills = offeredSuggestedSkills(useSuggestedSkills());
   // A chat about a decision opens on the questions a judgment answers. The
@@ -684,7 +675,11 @@ export const ChatTabPanel = ({
             return;
           }
           leave();
-          resetChatTabId(tab.id, createChatThreadId());
+          const freshThreadId = createChatThreadId();
+          resetChatTabId(tab.id, freshThreadId);
+          useInspectorCommandStore
+            .getState()
+            .requestComposerFocus(freshThreadId);
           editorController.setContent(composerText(""));
         },
         "rename-chat": (args) => {

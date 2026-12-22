@@ -126,6 +126,19 @@ export const updateMemory = async ({ body, memoryId }: UpdateMemoryOptions) => {
   return unwrapApiResponse(response);
 };
 
+type WidenMemoryOptions = {
+  /** The text the person confirmed; the server refuses any other. */
+  content: string;
+  memoryId: string;
+};
+
+export const widenMemory = async ({ content, memoryId }: WidenMemoryOptions) =>
+  await invokeAppOnlyWrite("memories.use-everywhere", async () => {
+    const memory = api.memories({ memoryId: toSafeId<"aiMemory">(memoryId) });
+    const response = await memory["use-everywhere"].post({ content });
+    return unwrapApiResponse(response);
+  });
+
 export const fetchMemoryById = async (
   memoryId: string,
   options?: { signal?: AbortSignal | undefined },

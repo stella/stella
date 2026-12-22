@@ -52,6 +52,8 @@ const UNPROJECTED_USER_PROFILE_COLUMNS = [
   "readerAnswerLanguage",
   // Using memory in answers is a private assistant preference.
   "memoryInAnswers",
+  // When a citation is checked is a private editor preference.
+  "checkCitationsWhileWriting",
   // Keyboard rebindings belong to the user's settings.
   "userShortcuts",
   // Onboarding progress belongs to the signed-in user's session.
