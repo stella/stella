@@ -6,7 +6,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
-import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { RESOURCE_TYPE, resourceRef, toResourceName } from "@stll/api-contract";
 import { BILLING_CODE_MAX_LENGTH } from "@stll/api-contract/billing";
 import type { BillingCodeScope } from "@stll/api-contract/billing";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
@@ -31,6 +31,8 @@ import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
+import type { CapabilityRequest } from "@/lib/capabilities/capability-request";
+import { useScreenAction } from "@/lib/capabilities/screen-actions";
 import { useCapabilityMutation } from "@/lib/capabilities/use-capability-mutation";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -67,6 +69,9 @@ type UpdateCodeVars = { id: string } & NonEmptyPatch<{
   active: boolean;
   sortOrder: number;
 }>;
+
+/** A matter's own write names the matter whose readers it refreshes. */
+type InMatter<TValues> = TValues & { workspaceId: string };
 
 /** The owner's own writes; the panel renders the same list for both owners. */
 type CodeWrites = {
@@ -128,6 +133,7 @@ const MatterBillingCodesDialog = ({
 }) => {
   const t = useTranslations();
   const analytics = useAnalytics();
+  const queryClient = useQueryClient();
   const matter = resourceRef({
     type: RESOURCE_TYPE.WORKSPACE,
     id: toSafeId<"workspace">(workspaceId),
@@ -136,11 +142,31 @@ const MatterBillingCodesDialog = ({
     workspaceId: toSafeId<"workspace">(workspaceId),
   });
 
-  const createCode = useCapabilityMutation({
+  const saveNewCode = resourceMutation({
+    mutation: "createBillingCode",
+    queryClient,
+    mutationFn: async (
+      { workspaceId: _workspaceId, ...body }: InMatter<CreateCodeVars>,
+      replay: IdempotentRequest,
+    ) =>
+      await invokeCapability("billing-codes.create", async (request) =>
+        unwrapApiResponse(
+          await endpoint.put(body, {
+            ...request,
+            headers: {
+              "Idempotency-Key": replay.headers["Idempotency-Key"],
+              ...request.headers,
+            },
+          }),
+        ),
+      ),
+  });
+  useScreenAction({
     capability: "billing-codes.create",
-    target: matter,
-    mutationFn: async (body: CreateCodeVars, request) =>
-      unwrapApiResponse(await endpoint.put(body, request)),
+    resource: toResourceName(matter),
+  });
+  const createCode = useIdempotentMutation({
+    mutationFn: saveNewCode,
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "BillingCodesDialog:failure",
@@ -148,13 +174,24 @@ const MatterBillingCodesDialog = ({
       });
     },
   });
-  const deleteCode = useCapabilityMutation({
-    capability: "billing-codes.delete",
-    target: matter,
-    mutationFn: async (id: string, request) =>
+  // Quick changes to one code are sent in the order they were made.
+  const editScope = { id: `billing-codes:${workspaceId}` };
+  const removeCode = resourceMutation({
+    mutation: "deleteBillingCode",
+    queryClient,
+    mutationFn: async (
+      { id }: InMatter<{ id: string }>,
+      request: CapabilityRequest,
+    ) =>
       unwrapApiResponse(
         await endpoint.delete({ id: toSafeId<"billingCode">(id) }, request),
       ),
+  });
+  const deleteCode = useCapabilityMutation({
+    capability: "billing-codes.delete",
+    target: matter,
+    scope: editScope,
+    mutationFn: removeCode,
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "BillingCodesDialog:failure-2",
@@ -162,16 +199,25 @@ const MatterBillingCodesDialog = ({
       });
     },
   });
-  const updateCode = useCapabilityMutation({
-    capability: "billing-codes.update",
-    target: matter,
-    mutationFn: async (body: UpdateCodeVars, request) =>
+  const saveCode = resourceMutation({
+    mutation: "updateBillingCode",
+    queryClient,
+    mutationFn: async (
+      { values }: InMatter<{ values: UpdateCodeVars }>,
+      request: CapabilityRequest,
+    ) =>
       unwrapApiResponse(
         await endpoint.patch(
-          { ...body, id: toSafeId<"billingCode">(body.id) },
+          { ...values, id: toSafeId<"billingCode">(values.id) },
           request,
         ),
       ),
+  });
+  const updateCode = useCapabilityMutation({
+    capability: "billing-codes.update",
+    target: matter,
+    scope: editScope,
+    mutationFn: saveCode,
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "BillingCodesDialog:failure-3",
@@ -189,9 +235,11 @@ const MatterBillingCodesDialog = ({
       open={open}
       owner={{ scope: RATE_OWNER_SCOPE.MATTER, workspaceId }}
       writes={{
-        create: async (values) => await createCode.mutateAsync(values),
-        update: (values) => updateCode.mutate(values, { onError }),
-        remove: (id) => deleteCode.mutate(id, { onError }),
+        create: async (values) =>
+          await createCode.mutateAsync({ ...values, workspaceId }),
+        update: (values) =>
+          updateCode.mutate({ values, workspaceId }, { onError }),
+        remove: (id) => deleteCode.mutate({ id, workspaceId }, { onError }),
       }}
     />
   );

@@ -2,7 +2,6 @@ import { useId, useState } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
 import {
-  useMutation,
   useQuery,
   useQueryClient,
   useSuspenseQuery,
@@ -183,6 +182,9 @@ type RateEntryBody = {
 
 type RateEntryVars = { rateTableId: string } & RateEntryBody;
 
+/** A matter's own write names the matter whose readers it refreshes. */
+type InMatter<TValues> = TValues & { workspaceId: string };
+
 /** The owner's own writes; both editors render the same tables and lines. */
 type RateWrites = {
   /** Settles once the table exists; rejects with the server's refusal. */
@@ -215,6 +217,7 @@ const MatterRateManagementDialog = ({
 }: EditorDialogProps & { workspaceId: string }) => {
   const t = useTranslations();
   const analytics = useAnalytics();
+  const queryClient = useQueryClient();
   const capture = (handlerId: `${string}:${string}`) => (error: Error) => {
     analytics.captureError(error, {
       fingerprintKey: handlerId,
@@ -226,22 +229,33 @@ const MatterRateManagementDialog = ({
   });
 
   const createTable = useIdempotentMutation({
-    mutationFn: async (body: RateTableBody, replay: IdempotentRequest) =>
-      await invokeCapability("rates.create", async (request) =>
-        unwrapApiResponse(
-          await matterRates.put(body, {
-            ...request,
-            headers: {
-              "Idempotency-Key": replay.headers["Idempotency-Key"],
-              ...request.headers,
-            },
-          }),
+    mutationFn: resourceMutation({
+      mutation: "createRateTable",
+      queryClient,
+      mutationFn: async (
+        { workspaceId: _workspaceId, ...body }: InMatter<RateTableBody>,
+        replay: IdempotentRequest,
+      ) =>
+        await invokeCapability("rates.create", async (request) =>
+          unwrapApiResponse(
+            await matterRates.put(body, {
+              ...request,
+              headers: {
+                "Idempotency-Key": replay.headers["Idempotency-Key"],
+                ...request.headers,
+              },
+            }),
+          ),
         ),
-      ),
+    }),
     onError: capture("RateTablesView:failure"),
   });
-  const deleteTable = useMutation({
-    mutationFn: async (id: string) =>
+  // One table is the default, so the last one chosen has to arrive last.
+  const tableEditScope = { id: `rate-tables:${workspaceId}` };
+  const deleteTable = useResourceMutation({
+    resource: { mutation: "deleteRateTable" },
+    scope: tableEditScope,
+    mutationFn: async ({ id }: InMatter<{ id: string }>) =>
       await invokeCapability("rates.delete", async (request) =>
         unwrapApiResponse(
           await matterRates.delete({ id: toSafeId<"rateTable">(id) }, request),
@@ -249,8 +263,10 @@ const MatterRateManagementDialog = ({
       ),
     onError: capture("RateTablesView:failure-2"),
   });
-  const updateTable = useMutation({
-    mutationFn: async (id: string) =>
+  const updateTable = useResourceMutation({
+    resource: { mutation: "updateRateTable" },
+    scope: tableEditScope,
+    mutationFn: async ({ id }: InMatter<{ id: string }>) =>
       await invokeCapability("rates.update", async (request) =>
         unwrapApiResponse(
           await matterRates.patch(
@@ -262,33 +278,39 @@ const MatterRateManagementDialog = ({
     onError: capture("RateTablesView:failure-3"),
   });
   const createEntry = useIdempotentMutation({
-    mutationFn: async (
-      { rateTableId, ...body }: RateEntryVars,
-      replay: IdempotentRequest,
-    ) =>
-      await invokeCapability("rates.entries.create", async (request) =>
-        unwrapApiResponse(
-          await matterRates({
-            rateTableId: toSafeId<"rateTable">(rateTableId),
-          }).entries.put(rateEntryBody(body), {
-            ...request,
-            headers: {
-              "Idempotency-Key": replay.headers["Idempotency-Key"],
-              ...request.headers,
-            },
-          }),
+    mutationFn: resourceMutation({
+      mutation: "createRateEntry",
+      queryClient,
+      mutationFn: async (
+        {
+          workspaceId: _workspaceId,
+          rateTableId,
+          ...body
+        }: InMatter<RateEntryVars>,
+        replay: IdempotentRequest,
+      ) =>
+        await invokeCapability("rates.entries.create", async (request) =>
+          unwrapApiResponse(
+            await matterRates({
+              rateTableId: toSafeId<"rateTable">(rateTableId),
+            }).entries.put(rateEntryBody(body), {
+              ...request,
+              headers: {
+                "Idempotency-Key": replay.headers["Idempotency-Key"],
+                ...request.headers,
+              },
+            }),
+          ),
         ),
-      ),
+    }),
     onError: capture("RateEntriesView:failure"),
   });
-  const deleteEntry = useMutation({
+  const deleteEntry = useResourceMutation({
+    resource: { mutation: "deleteRateEntry" },
     mutationFn: async ({
       rateTableId,
       id,
-    }: {
-      rateTableId: string;
-      id: string;
-    }) =>
+    }: InMatter<{ rateTableId: string; id: string }>) =>
       await invokeCapability("rates.entries.delete", async (request) =>
         unwrapApiResponse(
           await matterRates({
@@ -307,11 +329,16 @@ const MatterRateManagementDialog = ({
       {...dialog}
       owner={{ scope: RATE_OWNER_SCOPE.MATTER, workspaceId }}
       writes={{
-        createTable: async (values) => await createTable.mutateAsync(values),
-        setDefaultTable: (id) => updateTable.mutate(id, { onError }),
-        deleteTable: (id) => deleteTable.mutate(id, { onError }),
-        createEntry: async (values) => await createEntry.mutateAsync(values),
-        deleteEntry: (values) => deleteEntry.mutate(values, { onError }),
+        createTable: async (values) =>
+          await createTable.mutateAsync({ ...values, workspaceId }),
+        setDefaultTable: (id) =>
+          updateTable.mutate({ id, workspaceId }, { onError }),
+        deleteTable: (id) =>
+          deleteTable.mutate({ id, workspaceId }, { onError }),
+        createEntry: async (values) =>
+          await createEntry.mutateAsync({ ...values, workspaceId }),
+        deleteEntry: (values) =>
+          deleteEntry.mutate({ ...values, workspaceId }, { onError }),
       }}
     />
   );

@@ -33,6 +33,7 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import type { CapabilityRequest } from "@/lib/capabilities/capability-request";
 import { useCapabilityMutation } from "@/lib/capabilities/use-capability-mutation";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
@@ -41,21 +42,29 @@ import { queryView } from "@/lib/query-view.logic";
 import { ratesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
+import { resourceMutation } from "@/lib/workspace-realtime";
+import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import { hourlyArrangementSchema } from "./billing-arrangement-editor.logic";
 
 const arrangementKeys = { all: ratesQueryRoot };
 
 const arrangementOptions = (workspaceId: string) =>
-  queryOptions({
-    queryKey: [...arrangementKeys.all(workspaceId), "arrangement"],
-    queryFn: async ({ signal }) =>
-      unwrapApiResponse(
-        await api
-          .rates({ workspaceId: toSafeId<"workspace">(workspaceId) })
-          .arrangement.get({ fetch: { signal } }),
-      ),
-  });
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [...arrangementKeys.all(workspaceId), "arrangement"],
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api
+            .rates({ workspaceId: toSafeId<"workspace">(workspaceId) })
+            .arrangement.get({ fetch: { signal } }),
+        ),
+    }),
+    {
+      resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+      scope: { type: "workspace", workspaceId },
+    },
+  );
 
 type Arrangement =
   NonNullable<ReturnType<typeof arrangementOptions>["queryFn"]> extends (
@@ -150,15 +159,17 @@ const HourlyArrangementForm = ({
   const locale = useFormattingLocale();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  const save = useCapabilityMutation({
-    capability: "rates.arrangement.update",
-    target: resourceRef({
-      type: RESOURCE_TYPE.WORKSPACE,
-      id: toSafeId<"workspace">(workspaceId),
-    }),
+  const saveArrangement = resourceMutation({
+    mutation: "updateRateArrangement",
+    queryClient,
     mutationFn: async (
-      body: v.InferOutput<ReturnType<typeof hourlyArrangementSchema>>,
-      request,
+      {
+        workspaceId: _workspaceId,
+        ...body
+      }: v.InferOutput<ReturnType<typeof hourlyArrangementSchema>> & {
+        workspaceId: string;
+      },
+      request: CapabilityRequest,
     ) =>
       unwrapApiResponse(
         await api
@@ -172,6 +183,14 @@ const HourlyArrangementForm = ({
             request,
           ),
       ),
+  });
+  const save = useCapabilityMutation({
+    capability: "rates.arrangement.update",
+    target: resourceRef({
+      type: RESOURCE_TYPE.WORKSPACE,
+      id: toSafeId<"workspace">(workspaceId),
+    }),
+    mutationFn: saveArrangement,
     onSuccess: (saved) => {
       queryClient.setQueryData(
         arrangementOptions(workspaceId).queryKey,
@@ -230,7 +249,7 @@ const HourlyArrangementForm = ({
       },
       onSubmit: async ({ value }) => {
         if (!stale && !refusedRevision) {
-          await save.mutateAsync(value);
+          await save.mutateAsync({ ...value, workspaceId });
         }
       },
     }),
