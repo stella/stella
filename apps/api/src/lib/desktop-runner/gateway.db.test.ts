@@ -4742,6 +4742,75 @@ describe("chat turns on a computer", () => {
     expect(await commandsOf(runId, "run.approval")).toHaveLength(1);
   });
 
+  test.each(["before", "after"] as const)(
+    "an approval no card can show is declined, and the run goes on (named %s it is asked)",
+    async (named) => {
+      const chatThreadId = await newThread();
+      const { desktop } = shared();
+      const requestId = Bun.randomUUIDv7();
+      const { turn, runId, run } = await acceptedTurn({
+        desktop,
+        chatThreadId,
+        chatRunId: `chat-run-unshown-${named}`,
+        content: "Run the tests",
+      });
+      const sent = await harnessChunks(runId, [
+        {
+          type: "session.started",
+          sessionId: harnessSessionId("codex-session-unshown"),
+          continuation: { type: "fresh" },
+        },
+        {
+          type: "approval.requested",
+          request: {
+            requestId,
+            kind: "command",
+            toolCall: {
+              id: "item_7",
+              name: "command_execution",
+              input: { command: "bun test" },
+            },
+            paths: [],
+            // More than the reader takes: a computer declines it itself.
+            fields: Array.from({ length: 501 }, (_, index) => ({
+              type: "value" as const,
+              name: String(index),
+              value: "x",
+              shows: "whole" as const,
+            })),
+            grants: [],
+            lasting: null,
+            toolNamedBy: "harness",
+            reason: null,
+            options: [{ id: "accept", decision: "approve" }],
+          },
+        },
+        { type: "interaction.resolved", requestId },
+        { type: "text.completed", messageId: "msg_9", text: "Went on." },
+        { type: "turn.completed", usage: null, boundary: null },
+      ]);
+      const askAt = sent.findIndex(isAsk) + 1;
+      expect(askAt).toBeGreaterThan(0);
+      if (named === "before") {
+        await run.approvalRequest(requestId);
+      }
+      await run.events(sent.slice(0, askAt));
+      if (named === "after") {
+        await run.approvalRequest(requestId);
+      }
+      expect(await desktop.receive("run.approval", ofRun(runId))).toMatchObject(
+        { requestId, decision: "deny" },
+      );
+      await run.events(sent.slice(askAt));
+      await run.finish("completed", "codex-session-unshown");
+      const chunks = await turn.done;
+      expect(requestsOf(chunks)).toEqual([]);
+      expect(JSON.stringify(chunks)).toContain('"approval_not_shown"');
+      expect(chunks.at(-1)).toMatchObject({ type: EventType.RUN_FINISHED });
+      expect(await commandsOf(runId, "run.approval")).toHaveLength(1);
+    },
+  );
+
   test("a native call opened before its approval and ended after it carries its arguments and its end once", async () => {
     const chatThreadId = await newThread();
     const { desktop } = shared();

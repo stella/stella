@@ -164,6 +164,7 @@ import { toUserFileUrl } from "@/api/lib/user-files/types";
 /** What the chunk source reads and commands through. */
 type LocalRunControl = Pick<
   DesktopRunnerControl,
+  | "answerApproval"
   | "interruptRun"
   | "pairAppCall"
   | "pickDesktop"
@@ -1031,6 +1032,8 @@ const requestEventOf = (
  */
 const createRunRequests = (rewrite: RewriteContext) => {
   const requests = new Map<string, ChatLocalRunRequest>();
+  /** The approvals the run asked that the answer cannot show. */
+  const unshown = new Set<string>();
   const restated = (): PublicStreamChunk[] => [
     {
       type: EventType.TEXT_MESSAGE_START,
@@ -1066,7 +1069,6 @@ const createRunRequests = (rewrite: RewriteContext) => {
       ask,
     });
     if (!parsed.success) {
-      // The run waits on an answer nobody can give until it is stopped.
       logger.warn("chat.local_run.request_unreadable", {
         runId: rewrite.runnerRunId,
         requestId: interrupt.id,
@@ -1075,13 +1077,28 @@ const createRunRequests = (rewrite: RewriteContext) => {
     }
     return parsed.output;
   };
+  /** A question is checked when its event is stored: only an approval can fail. */
+  const leaveUnshown = (interrupt: ChatInterrupt) => {
+    if (
+      isRecord(interrupt.metadata) &&
+      interrupt.metadata["kind"] === "approval"
+    ) {
+      unshown.add(interrupt.id);
+    }
+  };
   const tracker = {
+    /** Whether the run asked `requestId` and no card can show it. */
+    isUnshown: (requestId: string): boolean => unshown.has(requestId),
     /** Open what a pause's interrupts ask; chunks only when one is new. */
     open: (interrupts: readonly ChatInterrupt[]): PublicStreamChunk[] => {
       let opened = false;
       for (const interrupt of interrupts) {
         const request = requestOf(interrupt);
-        if (request === null || requests.has(request.requestId)) {
+        if (request === null) {
+          leaveUnshown(interrupt);
+          continue;
+        }
+        if (requests.has(request.requestId)) {
           continue;
         }
         // The list stays within its bound by retiring the oldest closed
@@ -1096,6 +1113,7 @@ const createRunRequests = (rewrite: RewriteContext) => {
             logger.warn("chat.local_run.requests_full", {
               runId: rewrite.runnerRunId,
             });
+            leaveUnshown(interrupt);
             continue;
           }
           requests.delete(retired.requestId);
@@ -1173,6 +1191,9 @@ const createRunNotices = (rewrite: RewriteContext) => {
     ];
   };
   return {
+    /** Say `notice` for the run. */
+    add: (notice: ChatLocalRunNotice): PublicStreamChunk[] =>
+      restated(withChatLocalRunNotice(notices, notice)),
     /**
      * What the run reported, if `chunk` is a notice: the restated list
      * (empty when nothing changed or the notice does not read), else `null`.
@@ -1840,6 +1861,18 @@ const createRunApps = (context: LocalRunContext, runnerRunId: string) => {
   };
 };
 
+/** The notice of an approval declined because no card can show it. */
+const APPROVAL_NOT_SHOWN = {
+  kind: "approval_not_shown",
+} as const satisfies ChatLocalRunNotice;
+
+/** The ids of the asks in `interrupts` that no card can show. */
+const unshownOf = (
+  runRequests: RunRequests,
+  interrupts: readonly ChatInterrupt[],
+): string[] =>
+  interrupts.flatMap(({ id }) => (runRequests.isUnshown(id) ? [id] : []));
+
 /**
  * What a read of a run had built when it stopped at a position: the calls it
  * saw open, whether the harness finished and with which error, the files and
@@ -1944,6 +1977,9 @@ const foldAdoptedRead = async ({
       }
       if (chunk.outcome?.type === "interrupt") {
         read.runRequests.open(chunk.outcome.interrupts);
+        if (unshownOf(read.runRequests, chunk.outcome.interrupts).length > 0) {
+          read.runNotices.add(APPROVAL_NOT_SHOWN);
+        }
         continue;
       }
       read.finished = true;
@@ -2285,6 +2321,53 @@ const lostRunChunks = (
   ...runNotices.end(),
 ];
 
+/**
+ * Declines the approvals no card can show, so the run goes on. A run that
+ * cannot be told so is stopped, since it would wait for nobody.
+ */
+const unshownApprovals = (
+  { control, owner }: LocalRunContext,
+  runnerRunId: string,
+  { runNotices, runRequests }: Pick<AdoptedRead, "runNotices" | "runRequests">,
+  stopRun: () => Promise<unknown>,
+) => {
+  const deny = async (requestId: string) => {
+    const denied = await control.answerApproval({
+      owner,
+      runId: runnerRunId,
+      requestId,
+      decision: "deny",
+    });
+    if (denied.isErr()) {
+      observeFailure(denied.error, { sink: LOCAL_RUN_STORE_SINK });
+      await stopRun();
+      return;
+    }
+    if (denied.value.type === "command_limit") {
+      await stopRun();
+    }
+  };
+  return {
+    async *decline(
+      interrupts: readonly ChatInterrupt[],
+    ): AsyncGenerator<PublicStreamChunk> {
+      for (const requestId of unshownOf(runRequests, interrupts)) {
+        yield* runNotices.add(APPROVAL_NOT_SHOWN);
+        await deny(requestId);
+      }
+    },
+    /**
+     * The run named the request it asked for. An answer is taken only from
+     * then on, and the ask itself may have come before.
+     */
+    named: async (requestId: string) => {
+      if (runRequests.isUnshown(requestId)) {
+        await deny(requestId);
+      }
+    },
+  };
+};
+
 async function* readRunChunks({
   context,
   runnerRunId,
@@ -2331,6 +2414,7 @@ async function* readRunChunks({
     });
   const held = holdRun(context, runnerRunId, abortSignal);
   const stopRun = held.stop;
+  const unshown = unshownApprovals(context, runnerRunId, initial, stopRun);
   const releaseRun = held.release;
   const gate = releaseGate(handOverSignal);
   const release = () =>
@@ -2434,6 +2518,7 @@ async function* readRunChunks({
               // The answer comes beside the turn (`answer-request.ts`).
               gate.asked(chunk.outcome.interrupts);
               yield* runRequests.open(chunk.outcome.interrupts);
+              yield* unshown.decline(chunk.outcome.interrupts);
               continue;
             }
             // The harness finished its turn: nothing is left to interrupt,
@@ -2445,6 +2530,7 @@ async function* readRunChunks({
           }
           case DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest:
             // The chunk stream carries the interrupt the member answers.
+            await unshown.named(message.requestId);
             continue;
           case DESKTOP_RUNNER_DESKTOP_MESSAGE.runFinished:
             releaseRun();

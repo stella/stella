@@ -68,6 +68,65 @@ describe("the paths an approval names", () => {
 });
 
 describe("all an approval allows", () => {
+  test("what fits on the computer is what its reader takes", () => {
+    const text = fc.string({ maxLength: 3 });
+    const change = fc.record({
+      type: fc.constant("change" as const),
+      kind: fc.constantFrom("add" as const, "move" as const),
+      path: text,
+      movedTo: fc.option(text),
+      content: text,
+      hiddenLines: fc.nat(),
+    });
+    const value = fc.record({
+      type: fc.constant("value" as const),
+      name: text,
+      value: text,
+      hiddenLines: fc.nat(),
+    });
+    const grant = fc.record({
+      type: fc.constantFrom("folder" as const, "rule" as const),
+      by: fc.constant("approve" as const),
+      name: text,
+    });
+    // Each list may be repeated past its bound.
+    const times = fc.constantFrom(1, 1, 1, 100, 501);
+    const repeated = <Item>(item: fc.Arbitrary<Item>) =>
+      fc
+        .tuple(fc.array(item, { maxLength: 3 }), times)
+        .map(([items, count]) =>
+          Array.from({ length: count }, () => items).flat(),
+        );
+    assertProperty(
+      "what fits on the computer is what its reader takes",
+      fc.property(
+        repeated(text),
+        repeated(fc.oneof(change, value)),
+        repeated(grant),
+        (paths, fields, grants) => {
+          const scope = scopeOf({ paths, fields, grants });
+          expect(
+            !fitsLocalRunApproval(scope) ||
+              v.is(chatLocalRunApprovalScopeSchema, scope),
+          ).toBe(true);
+        },
+      ),
+    );
+    const short = {
+      type: "change",
+      kind: "update",
+      path: "a.md",
+      movedTo: null,
+      content: "+x",
+      hiddenLines: 0,
+    } as const;
+    const { count } = CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS;
+    const many = (length: number) =>
+      scopeOf({ paths: ["a.md"], fields: Array.from({ length }, () => short) });
+    expect(fitsLocalRunApproval(many(count))).toBe(true);
+    expect(fitsLocalRunApproval(many(count + 1))).toBe(false);
+  });
+
   const folder = { type: "folder", by: "approve", name: "/a" } as const;
 
   test("counts its paths and grants together, and its command", () => {

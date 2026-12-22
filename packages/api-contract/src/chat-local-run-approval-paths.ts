@@ -206,14 +206,14 @@ export type ChatLocalRunApprovalScope = v.InferOutput<
   typeof chatLocalRunApprovalScopeSchema
 >;
 
-/** Whether an approval can carry all of `scope`: else nobody is asked. */
-export const fitsLocalRunApproval = ({
-  paths,
-  command,
-  fields,
-  grants,
-  lasting,
-}: ChatLocalRunKnownApprovalScope): boolean => {
+/**
+ * Whether an approval can carry all of `scope`, and its reader takes it: else
+ * nobody is asked.
+ */
+export const fitsLocalRunApproval = (
+  scope: ChatLocalRunKnownApprovalScope,
+): boolean => {
+  const { paths, command, fields, grants, lasting } = scope;
   const names = [
     ...paths,
     ...grants.map(({ name }) => name),
@@ -224,7 +224,8 @@ export const fitsLocalRunApproval = ({
     paths.length + grants.length + fields.flatMap(valueOf).length <=
       CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.count &&
     charactersOf(names) <= CHAT_LOCAL_RUN_APPROVAL_PATH_LIMITS.characters &&
-    (command?.length ?? 0) <= CHAT_LOCAL_RUN_APPROVAL_COMMAND_MAX_LENGTH
+    (command?.length ?? 0) <= CHAT_LOCAL_RUN_APPROVAL_COMMAND_MAX_LENGTH &&
+    v.is(knownScopeSchema, scope)
   );
 };
 
