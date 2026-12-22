@@ -495,14 +495,25 @@ test.describe("global create actions", () => {
     }
     const { cookies } = await request.storageState();
     await page.context().addCookies(cookies);
-    const navigationRoute = "**/v1/workspaces/navigation**";
-    await page.route(navigationRoute, async (route) => {
+    // Only requests made after the Retry click list the matter: a background
+    // refresh that listed it would remove the button before the click.
+    let watchesClicks = false;
+    await page.route("**/v1/workspaces/navigation**", async (route) => {
+      const listed =
+        watchesClicks &&
+        (await page.evaluate(
+          () => document.documentElement.dataset["retryClicked"] === "true",
+        ));
       const response = await route.fetch();
       const body: ApiOk<"v1/workspaces/navigation", "get"> =
         await response.json();
       await respond(
         route,
-        apiJson("v1/workspaces/navigation", "get", { ...body, workspaces: [] }),
+        apiJson(
+          "v1/workspaces/navigation",
+          "get",
+          listed ? body : { ...body, workspaces: [] },
+        ),
         { response },
       );
     });
@@ -518,7 +529,16 @@ test.describe("global create actions", () => {
     await expect(
       dialog.getByRole("button", { name: "Upload files", exact: true }),
     ).toHaveCount(0);
-    await page.unroute(navigationRoute);
+    await page.evaluate(() => {
+      document.addEventListener(
+        "click",
+        () => {
+          document.documentElement.dataset["retryClicked"] = "true";
+        },
+        { capture: true, once: true },
+      );
+    });
+    watchesClicks = true;
     await retry.click();
     await expect(dialog.getByText(testWorkspace.name)).toBeVisible();
     await expect(

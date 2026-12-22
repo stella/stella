@@ -10,6 +10,7 @@ import type {
   TanStackDeploymentAIProvider,
 } from "@stll/ai-catalog";
 
+import { anthropicContinuationThinking } from "@/api/lib/ai-generation/anthropic-thinking";
 import {
   withoutThinking,
   withResponsesReasoningPairedToCalls,
@@ -84,9 +85,11 @@ type BuildClosedTranscriptOptions = {
   onReasoningDropped?: (drop: ReplayDrop) => void;
 };
 
+const reasoningModelIdOf = (target: TranscriptTarget): string | undefined =>
+  target.wire === undefined ? target.modelId : target.reasoningModelId;
+
 const reasoningCapabilitiesOf = (target: TranscriptTarget) => {
-  const modelId =
-    target.wire === undefined ? target.modelId : target.reasoningModelId;
+  const modelId = reasoningModelIdOf(target);
   return modelId === undefined ? null : getModelReasoningCapabilities(modelId);
 };
 
@@ -207,8 +210,10 @@ export const buildClosedTranscript = ({
   return transcript;
 };
 
-const CONTINUATION_THINKING = ["as-requested", "disabled"] as const;
-export type ContinuationThinking = (typeof CONTINUATION_THINKING)[number];
+/** The thinking to send instead of the requested one, or null to keep it. */
+export type ContinuationThinking = ReturnType<
+  typeof anthropicContinuationThinking
+>;
 
 type ContinuationThinkingOptions = {
   transcript: ClosedTranscript;
@@ -224,7 +229,8 @@ type ContinuationThinkingOptions = {
  * whose reasoning cannot be replayed here (started on another model, or
  * stored before reasoning carried its provenance) is therefore continued
  * with thinking disabled for this one request; the next user turn thinks as
- * requested again. The decision is counted, never silent.
+ * requested again. The decision is counted, never silent. A model that always
+ * thinks continues the turn as requested.
  */
 export const continuationThinkingFor = ({
   transcript,
@@ -232,14 +238,12 @@ export const continuationThinkingFor = ({
   thinkingRequested,
   onReasoningDropped = emitReasoningReplayDroppedMetric,
 }: ContinuationThinkingOptions): ContinuationThinking => {
-  const capabilities = reasoningCapabilitiesOf(target);
-  if (
-    transcriptWire(target) !== "anthropic" ||
-    !thinkingRequested ||
-    capabilities === null ||
-    capabilities.anthropicThinking === "none"
-  ) {
-    return "as-requested";
+  if (transcriptWire(target) !== "anthropic" || !thinkingRequested) {
+    return null;
+  }
+  const thinking = anthropicContinuationThinking(reasoningModelIdOf(target));
+  if (thinking === null) {
+    return null;
   }
   const lastAssistant = transcript.findLastIndex(
     ({ role }) => role === "assistant",
@@ -253,7 +257,7 @@ export const continuationThinkingFor = ({
     transcript.slice(lastAssistant + 1).some(({ role }) => role !== "tool") ||
     (openTurn.thinking !== undefined && openTurn.thinking.length > 0)
   ) {
-    return "as-requested";
+    return null;
   }
   onReasoningDropped({
     fromProvider: "unknown",
@@ -261,7 +265,7 @@ export const continuationThinkingFor = ({
     reason: "continuation-thinking-disabled",
     count: 1,
   });
-  return "disabled";
+  return thinking;
 };
 
 const closeToolCalls = (
