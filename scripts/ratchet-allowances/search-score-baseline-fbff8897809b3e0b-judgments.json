@@ -1,0 +1,6 @@
+{
+  "metric": "search-score-baseline",
+  "file": "term/none/1/first+broad#pgStatements",
+  "delta": 2,
+  "reason": "The first 42 candidates yield only 20 distinct keys for a demand of 21. Resolving the next admission batch adds one transaction setup and one group read."
+}

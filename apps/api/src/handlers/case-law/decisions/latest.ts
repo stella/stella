@@ -253,9 +253,10 @@ export const readLatestDecisionsByCourt = async ({
       court,
       country: requiredString(row, "country"),
       language: requiredString(row, "language"),
-      languageAlternates: alternatesByGroupKey.alternatesFor(
-        toNullableString(row["language_group_key"]),
-      ),
+      languageAlternates: alternatesByGroupKey.alternatesFor({
+        id: requiredString(row, "id"),
+        languageGroupKey: toNullableString(row["language_group_key"]),
+      }),
       decisionDate: rawDecisionDate(row["decision_date"]),
       decisionType: toNullableString(row["decision_type"]),
       headnote: readDecisionHeadnote({

@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
+import { panic } from "better-result";
+import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 
 import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { pickCaseLawLanguageVersion } from "@stll/api-contract/case-law-reading-languages";
@@ -14,8 +15,13 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { normalizePublicDecisionLanguage } from "@/api/lib/case-law/decision-language";
+import {
+  groupWorkVersionsSql,
+  normalizedDecisionLanguageSql,
+} from "@/api/lib/case-law/decision-work";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import { publicRowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
+import { workGroupToken } from "@/api/lib/legal-search/language-group-collapse";
 import { LIMITS } from "@/api/lib/limits";
 import {
   definePublicLawSharedQuery,
@@ -46,121 +52,120 @@ type PublicDecisionLanguageAlternateRow = PublicDecisionLanguageAlternate & {
 /**
  * The versions of a page of decisions, by language group. A decision with one
  * language, or none in the corpus, offers nothing to choose from: that is the
- * domain's empty state, not a missing invariant.
+ * domain's empty state, not a missing invariant. Neither does a decision its
+ * group's versions do not list: it shares its language with another decision
+ * of the group, so it is a judgment of its own (`decision-work.ts`).
  */
 export type PublicDecisionLanguageAlternatesByGroup = {
-  alternatesFor: (
-    languageGroupKey: string | null,
-  ) => readonly PublicDecisionLanguageAlternate[];
+  alternatesFor: (decision: {
+    id: string;
+    languageGroupKey: string | null;
+  }) => readonly PublicDecisionLanguageAlternate[];
 };
 
 const NO_ALTERNATES: readonly PublicDecisionLanguageAlternate[] = [];
 
-/** The same lower-case, hyphenated form the public routes use for a language. */
-const normalizedLanguageSql = sql<string>`replace(lower(${publishedCaseLawDecisions.language}), '_', '-')`;
 const ROUTE_LANGUAGE_PATTERN = "^[a-z]{2,3}(-[a-z0-9]{2,8})*$";
 
 /**
- * Every redistributable language version in the given groups: one row per
- * route-safe normalized language, at most
- * `caseLawLanguageAlternatesPerGroupMax` per group. Both bounds are applied
- * per group in the database, so a malformed or over-merged key can neither
- * make this public read unbounded nor starve the other groups on the page.
+ * Where a row stands in the groups `languageGroupKeys` names: true for a
+ * version of its group's work (`groupWorkVersionsSql`), the one rule the
+ * citation reads follow too. Two rows of one language in one group are two
+ * decisions (one docket key can hold several), and a group past the work
+ * ceiling is malformed, so neither offers versions.
  */
+const workVersionOfGroupsSql = (languageGroupKeys: readonly string[]): SQL =>
+  sql`${publishedCaseLawDecisions.id} IN (
+    SELECT work_version.id
+      FROM unnest(ARRAY[${sql.join(
+        languageGroupKeys.map((key) => sql`${key}`),
+        sql`, `,
+      )}]::text[]) AS work_key(key)
+      CROSS JOIN LATERAL (
+        ${groupWorkVersionsSql(sql`work_key.key`)}
+      ) work_version
+     WHERE work_version.is_version
+  )`;
+
+/** A version a public route can serve: its language is one a route spells. */
+const routeLanguageSql = sql`${normalizedDecisionLanguageSql(
+  publishedCaseLawDecisions.language,
+)} ~ ${ROUTE_LANGUAGE_PATTERN}`;
+
+/** The page and the fold read the same public versions in one pass. */
+const pageVersionFields = {
+  caseNumber: publishedCaseLawDecisions.caseNumber,
+  caseNumberType: publishedCaseLawDecisions.caseNumberType,
+  slug: publishedCaseLawDecisions.slug,
+  country: publishedCaseLawDecisions.country,
+  court: publishedCaseLawDecisions.court,
+  decisionDate: publishedCaseLawDecisions.decisionDate,
+  language: publishedCaseLawDecisions.language,
+};
+
 export const readPublicDecisionLanguageAlternatesQuery =
   definePublicLawSharedQuery(
     PUBLIC_LAW_SHARED_QUERY.caseLawLanguageAlternates,
     async (
       tx: Pick<CaseLawPublicReadTransaction, "select">,
       languageGroupKeys: readonly string[],
-      countries: readonly string[] = PUBLIC_CASE_LAW_PAGE_COUNTRIES,
-    ): Promise<PublicDecisionLanguageAlternateRow[]> => {
-      const versions = tx
+      countries: readonly string[] | null = PUBLIC_CASE_LAW_PAGE_COUNTRIES,
+    ): Promise<PublicDecisionLanguageAlternateRow[]> =>
+      await tx
         .select({
-          id: publishedCaseLawDecisions.id,
-          caseNumber: publishedCaseLawDecisions.caseNumber,
-          caseNumberType: publishedCaseLawDecisions.caseNumberType,
-          slug: publishedCaseLawDecisions.slug,
-          country: publishedCaseLawDecisions.country,
-          court: publishedCaseLawDecisions.court,
-          decisionDate: publishedCaseLawDecisions.decisionDate,
-          language: publishedCaseLawDecisions.language,
-          languageGroupKey: publishedCaseLawDecisions.languageGroupKey,
-          languageRank: sql<number>`row_number() over (
-            partition by ${publishedCaseLawDecisions.languageGroupKey}, ${normalizedLanguageSql}
-            order by ${publishedCaseLawDecisions.id}
-          )`.as("language_rank"),
+          id: sql<string>`version.id`,
+          caseNumber: sql<string>`version.case_number`,
+          caseNumberType: sql<DecisionPrimaryReferenceType>`version.case_number_type`,
+          slug: sql<string | null>`version.slug`,
+          country: sql<string>`version.country`,
+          court: sql<string>`version.court`,
+          decisionDate: sql<string | null>`version.decision_date::text`,
+          language: sql<string>`version.language`,
+          languageGroupKey: sql<string>`work_key.key`,
         })
-        .from(publishedCaseLawDecisions)
-        .innerJoin(
-          caseLawSources,
-          eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
+        .from(
+          sql`unnest(ARRAY[${sql.join(
+            languageGroupKeys.map((key) => sql`${key}`),
+            sql`, `,
+          )}]::text[]) AS work_key(key)
+        CROSS JOIN LATERAL (
+          ${groupWorkVersionsSql(
+            sql`work_key.key`,
+            Object.values(pageVersionFields).map((column) => column.name),
+          )}
+        ) version`,
         )
         .where(
           and(
-            inArray(publishedCaseLawDecisions.languageGroupKey, [
-              ...languageGroupKeys,
-            ]),
-            inArray(publishedCaseLawDecisions.country, [...countries]),
-            redistributableCaseLawSource,
-            sql`${normalizedLanguageSql} ~ ${ROUTE_LANGUAGE_PATTERN}`,
+            sql`version.is_version`,
+            countries === null
+              ? undefined
+              : and(
+                  inArray(sql`version.country`, [...countries]),
+                  sql`${normalizedDecisionLanguageSql(sql`version.language`)} ~ ${ROUTE_LANGUAGE_PATTERN}`,
+                ),
           ),
         )
-        .as("versions");
-      const capped = tx
-        .select({
-          id: versions.id,
-          caseNumber: versions.caseNumber,
-          caseNumberType: versions.caseNumberType,
-          slug: versions.slug,
-          country: versions.country,
-          court: versions.court,
-          decisionDate: versions.decisionDate,
-          language: versions.language,
-          languageGroupKey: versions.languageGroupKey,
-          groupRank: sql<number>`row_number() over (
-            partition by ${versions.languageGroupKey}
-            order by ${versions.language}, ${versions.id}
-          )`.as("group_rank"),
-        })
-        .from(versions)
-        .where(eq(versions.languageRank, 1))
-        .as("capped");
-      return await tx
-        .select({
-          id: capped.id,
-          caseNumber: capped.caseNumber,
-          caseNumberType: capped.caseNumberType,
-          slug: capped.slug,
-          country: capped.country,
-          court: capped.court,
-          decisionDate: capped.decisionDate,
-          language: capped.language,
-          languageGroupKey: capped.languageGroupKey,
-        })
-        .from(capped)
-        .where(
-          lte(capped.groupRank, LIMITS.caseLawLanguageAlternatesPerGroupMax),
-        )
-        .orderBy(
-          asc(capped.languageGroupKey),
-          asc(capped.language),
-          asc(capped.id),
-        )
-        // Exactly the per-group ceilings summed; states the bound the window
-        // filter above already guarantees.
+        .orderBy(sql`work_key.key, version.language, version.id`)
         .limit(
           languageGroupKeys.length *
             LIMITS.caseLawLanguageAlternatesPerGroupMax,
-        );
-    },
+        ),
   );
 
 /**
- * Group the query's rows by language group. The query already yields one
- * version per route-safe language; a group with a single version is not a
- * multilingual decision and offers no alternates.
+ * The versions offered beside one decision: its work's, when it is one of
+ * them and there is more than one to choose from; else none.
  */
+const versionsOfferedTo = <Version extends { id: string }>(
+  versions: readonly Version[],
+  id: string,
+): readonly Version[] =>
+  versions.length < 2 || !versions.some((version) => version.id === id)
+    ? []
+    : versions;
+
+/** Group the query's rows by language group. */
 const groupPublicDecisionLanguageAlternates = (
   rows: readonly PublicDecisionLanguageAlternateRow[],
 ): PublicDecisionLanguageAlternatesByGroup => {
@@ -169,6 +174,7 @@ const groupPublicDecisionLanguageAlternates = (
   for (const { languageGroupKey, ...alternate } of rows) {
     if (
       languageGroupKey === null ||
+      alternate.language.trim() !== alternate.language ||
       normalizePublicDecisionLanguage(alternate.language) === null
     ) {
       continue;
@@ -182,26 +188,29 @@ const groupPublicDecisionLanguageAlternates = (
   }
 
   return {
-    alternatesFor: (languageGroupKey) => {
-      if (languageGroupKey === null) {
-        return NO_ALTERNATES;
-      }
-      const group = groups.get(languageGroupKey);
-      return group === undefined || group.length < 2 ? NO_ALTERNATES : group;
+    alternatesFor: ({ id, languageGroupKey }) => {
+      const group =
+        languageGroupKey === null ? undefined : groups.get(languageGroupKey);
+      return group === undefined ? NO_ALTERNATES : versionsOfferedTo(group, id);
     },
   };
 };
 
+/** One search's fold and its page share the versions already read, including empty groups. */
+export type DecisionWorkGroups = Map<
+  string,
+  readonly PublicDecisionLanguageAlternateRow[]
+>;
+export type ReadDecisionWorkGroupsTogether = TurnBatchedRead<
+  string,
+  PublicDecisionLanguageAlternateRow[]
+>;
+
 type ReadPublicDecisionLanguageAlternatesOptions = {
   caseLawDb: CaseLawPublicReadDb;
   languageGroupKeys: readonly string[];
-  /**
-   * Joins the reads other pages of one call make in the same turn, so they
-   * cost one statement together. Absent: this page reads alone.
-   */
-  readTogether?:
-    | TurnBatchedRead<string, PublicDecisionLanguageAlternatesByGroup>
-    | undefined;
+  readTogether?: ReadDecisionWorkGroupsTogether | undefined;
+  groups?: DecisionWorkGroups | undefined;
 };
 
 /**
@@ -279,7 +288,7 @@ export const readPreferredLanguageVersionIds = async ({
     const version = preferredLanguageVersionId({
       id,
       language,
-      alternates: alternates.alternatesFor(languageGroupKey),
+      alternates: alternates.alternatesFor({ id, languageGroupKey }),
       preferred,
     });
     if (version !== undefined) {
@@ -292,29 +301,120 @@ export const readPreferredLanguageVersionIds = async ({
 /** Every page's groups are read the same way: one scope for the whole call. */
 const ALTERNATES_BATCH_SCOPE = "language-alternates";
 
-/** Alternates for a page of hits, keyed by language group. */
-export const readPublicDecisionLanguageAlternatesByGroup = async ({
+const readDecisionWorkGroups = async ({
   caseLawDb,
   languageGroupKeys,
   readTogether = readUnbatched,
-}: ReadPublicDecisionLanguageAlternatesOptions): Promise<PublicDecisionLanguageAlternatesByGroup> => {
-  if (languageGroupKeys.length === 0) {
-    return groupPublicDecisionLanguageAlternates([]);
-  }
-  // A batch's answer holds other pages' groups too; a page asks only for its own.
-  return await readTogether({
-    scope: ALTERNATES_BATCH_SCOPE,
-    items: new Map(languageGroupKeys.map((key) => [key, key])),
-    read: async (keys) =>
-      groupPublicDecisionLanguageAlternates(
+  groups = new Map<string, readonly PublicDecisionLanguageAlternateRow[]>(),
+}: ReadPublicDecisionLanguageAlternatesOptions) => {
+  const missing = languageGroupKeys.filter((key) => !groups.has(key));
+  if (missing.length > 0) {
+    const rows = await readTogether({
+      scope: ALTERNATES_BATCH_SCOPE,
+      items: new Map(missing.map((key) => [key, key])),
+      read: async (keys) =>
         await caseLawDb(
           async (tx) =>
-            await readPublicDecisionLanguageAlternatesQuery(tx, [
-              ...keys.values(),
-            ]),
+            await readPublicDecisionLanguageAlternatesQuery(
+              tx,
+              [...keys.values()],
+              null,
+            ),
+        ),
+    });
+    // Namesakes and oversized groups can have no versions. Cache that
+    // answer too, and take only our own keys from a shared batch.
+    const requested = new Map<string, PublicDecisionLanguageAlternateRow[]>();
+    for (const key of missing) {
+      requested.set(key, []);
+    }
+    for (const row of rows) {
+      if (row.languageGroupKey !== null) {
+        requested.get(row.languageGroupKey)?.push(row);
+      }
+    }
+    for (const [key, versions] of requested) {
+      groups.set(key, versions);
+    }
+  }
+  return groups;
+};
+
+type RankingWorkGroupsOptions = {
+  caseLawDb: CaseLawPublicReadDb;
+  hydrated: ReadonlyMap<
+    string,
+    { languageGroupKey: string | null; canRecur: boolean } | null
+  >;
+  groups: DecisionWorkGroups;
+  excludedGroups: ReadonlySet<string>;
+  carry: "published" | "indexed" | "none";
+  readGroupsTogether: ReadDecisionWorkGroupsTogether | undefined;
+  timeGroupsRead: <T>(run: () => Promise<T>) => Promise<T>;
+};
+
+/** Resolve collisions and keys a ranking can carry across windows. */
+export const resolveRankingWorkGroups = async ({
+  caseLawDb,
+  hydrated,
+  groups,
+  excludedGroups,
+  carry,
+  readGroupsTogether,
+  timeGroupsRead,
+}: RankingWorkGroupsOptions) => {
+  const seen = new Set<string>();
+  const needed = new Set<string>();
+  for (const [id, row] of hydrated) {
+    const key = row?.languageGroupKey;
+    if (row === null || key === null || key === undefined || groups.has(key)) {
+      continue;
+    }
+    const carried =
+      excludedGroups.size > 0 &&
+      (excludedGroups.has(workGroupToken(id, key)) ||
+        excludedGroups.has(workGroupToken(id, null)));
+    // A later passage must use the same token even if the index still
+    // reports an unshared key. Pins travel even without another passage.
+    if (
+      seen.has(key) ||
+      carried ||
+      carry === "published" ||
+      (carry === "indexed" && row.canRecur)
+    ) {
+      needed.add(key);
+    }
+    seen.add(key);
+  }
+  if (needed.size > 0) {
+    await timeGroupsRead(
+      async () =>
+        await readDecisionWorkGroups({
+          caseLawDb,
+          languageGroupKeys: [...needed],
+          groups,
+          readTogether: readGroupsTogether,
+        }),
+    );
+  }
+};
+
+/** A work can contain versions outside the countries the page may offer. */
+export const readPublicDecisionLanguageAlternatesByGroup = async (
+  options: ReadPublicDecisionLanguageAlternatesOptions,
+): Promise<PublicDecisionLanguageAlternatesByGroup> => {
+  const groups = await readDecisionWorkGroups(options);
+  return groupPublicDecisionLanguageAlternates(
+    [...new Set(options.languageGroupKeys)]
+      .flatMap(
+        (key) => groups.get(key) ?? panic("Missing requested decision group"),
+      )
+      .filter((row) =>
+        PUBLIC_CASE_LAW_PAGE_COUNTRIES.some(
+          (country) => country === row.country,
         ),
       ),
-  });
+  );
 };
 
 /**
@@ -336,13 +436,19 @@ export const readPublicDecisionLanguageAlternatesInTx = async (
   );
 };
 
-/** The language versions of one decision; empty unless there is a choice. */
+/**
+ * The language versions offered beside one decision, read with whether each
+ * holds its document; empty unless there is a choice. The same versions a
+ * page offers for it (`readPublicDecisionLanguageAlternatesQuery`).
+ */
 export const listPublicDecisionLanguageAlternates = async ({
   tx,
+  decisionId,
   languageGroupKey,
   countries,
 }: {
   tx: CaseLawPublicReadTransaction;
+  decisionId: string;
   languageGroupKey: string | null;
   countries: readonly string[];
 }): Promise<
@@ -351,9 +457,7 @@ export const listPublicDecisionLanguageAlternates = async ({
   if (languageGroupKey === null) {
     return [];
   }
-  // Only this single-group detail query inspects payload presence. Rank it
-  // before language deduplication so a textless duplicate cannot hide text.
-  const versions = tx
+  const versions = await tx
     .select({
       id: publishedCaseLawDecisions.id,
       caseNumber: publishedCaseLawDecisions.caseNumber,
@@ -363,13 +467,7 @@ export const listPublicDecisionLanguageAlternates = async ({
       court: publishedCaseLawDecisions.court,
       decisionDate: publishedCaseLawDecisions.decisionDate,
       language: publishedCaseLawDecisions.language,
-      hasDocument: publicRowHoldsDocumentFor(publishedCaseLawDecisions).as(
-        "has_document",
-      ),
-      languageRank: sql<number>`row_number() over (
-        partition by ${normalizedLanguageSql}
-        order by ${publicRowHoldsDocumentFor(publishedCaseLawDecisions)} desc, ${publishedCaseLawDecisions.id}
-      )`.as("language_rank"),
+      hasDocument: publicRowHoldsDocumentFor(publishedCaseLawDecisions),
     })
     .from(publishedCaseLawDecisions)
     .innerJoin(
@@ -378,28 +476,16 @@ export const listPublicDecisionLanguageAlternates = async ({
     )
     .where(
       and(
-        eq(publishedCaseLawDecisions.languageGroupKey, languageGroupKey),
-        inArray(publishedCaseLawDecisions.country, [...countries]),
         redistributableCaseLawSource,
-        sql`${normalizedLanguageSql} ~ ${ROUTE_LANGUAGE_PATTERN}`,
+        workVersionOfGroupsSql([languageGroupKey]),
+        inArray(publishedCaseLawDecisions.country, [...countries]),
+        routeLanguageSql,
       ),
     )
-    .as("detail_versions");
-  const rows = await tx
-    .select({
-      id: versions.id,
-      caseNumber: versions.caseNumber,
-      caseNumberType: versions.caseNumberType,
-      slug: versions.slug,
-      country: versions.country,
-      court: versions.court,
-      decisionDate: versions.decisionDate,
-      language: versions.language,
-      hasDocument: versions.hasDocument,
-    })
-    .from(versions)
-    .where(eq(versions.languageRank, 1))
-    .orderBy(asc(versions.language), asc(versions.id))
+    .orderBy(
+      asc(publishedCaseLawDecisions.language),
+      asc(publishedCaseLawDecisions.id),
+    )
     .limit(LIMITS.caseLawLanguageAlternatesPerGroupMax);
-  return rows.length < 2 ? [] : rows;
+  return versionsOfferedTo(versions, decisionId);
 };

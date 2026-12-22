@@ -1,0 +1,6 @@
+{
+  "metric": "search-score-baseline",
+  "file": "term/none/1/first+broad#pgSharedBlocks",
+  "delta": 140,
+  "reason": "Both admission batches resolve colliding language keys before ranking. Their bounded index and heap reads distinguish translations from same-language judgments, and the page reuses the groups."
+}
