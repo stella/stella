@@ -45,6 +45,7 @@ import {
 } from "@stll/api-contract/decision-stated-kind";
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { pushEach } from "@stll/collections";
+import type { FailureReason } from "@stll/errors";
 import { stripCitationPrefix } from "@stll/legal-ast/citation-prefix";
 
 import type { DecisionIdentityRow } from "@/api/handlers/case-law/decisions/lookup-by-identity";
@@ -506,7 +507,8 @@ export type CitationReading = {
  * Why a reading could not be made at all. A refusal or an answer under the
  * floor is a reading ("uncertain"); these are not.
  */
-export type CitationReadingFailure = "no_model" | "failed";
+type CitationReadingFailure =
+  { reason: "no_model" } | { reason: "failed"; failureReason: FailureReason };
 
 type ReadCitationRelationOptions = {
   relation: Decision<ChoiceAnswer<CitationRelation>>;
@@ -529,7 +531,7 @@ export const readCitationRelation = ({
   where,
 }: ReadCitationRelationOptions):
   | { type: "read"; reading: CitationReading }
-  | { type: "failed"; reason: CitationReadingFailure } => {
+  | ({ type: "failed" } & CitationReadingFailure) => {
   const passage = (() => {
     if (where?.state !== "decided" || where.answer.choice === NO_SOURCE) {
       return null;
@@ -565,7 +567,11 @@ export const readCitationRelation = ({
     case "no-backend":
       return { type: "failed", reason: "no_model" };
     case "failed":
-      return { type: "failed", reason: "failed" };
+      return {
+        type: "failed",
+        reason: "failed",
+        failureReason: relation.failureReason,
+      };
     default:
       relation satisfies never;
       return panic("Unhandled undecided citation reading");

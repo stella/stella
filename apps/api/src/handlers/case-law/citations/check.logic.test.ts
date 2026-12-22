@@ -762,7 +762,11 @@ describe("shaping what the decision model answered", () => {
     });
     expect(
       undecided({ reason: "failed", failureReason: "network_timeout" }),
-    ).toEqual({ type: "failed", reason: "failed" });
+    ).toEqual({
+      type: "failed",
+      reason: "failed",
+      failureReason: "network_timeout",
+    });
   });
 
   test("a reading resting on no listed passage carries none", () => {

@@ -2,9 +2,12 @@ import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
 
 import type { DecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
+import { readFailureBrand } from "@stll/errors";
 
+import { citationCheckIncomplete } from "@/api/handlers/case-law/citations/check";
 import { checkCitationDecision } from "@/api/handlers/case-law/citations/check-decision";
 import type { DecisionModel } from "@/api/lib/workflow/decisions/decision-model";
+import { createSystemOneClient } from "@/api/lib/workflow/decisions/system-one";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 /** The request a check of one decision sends to the model. */
@@ -92,3 +95,48 @@ test("a text of an open kind is not called the court's", async () => {
     expect(questions).not.toMatch(/the court's/iu);
   }
 });
+
+test.each([
+  { status: 401, reason: "provider_credentials_rejected" },
+  { status: 500, reason: "provider_unavailable" },
+] as const)(
+  "a provider answering $status fails the check as $reason",
+  async ({ status, reason }) => {
+    const { result } = await checkCitationDecision({
+      orgAIConfig: null,
+      claim: "The operator controls the data (C-131/12).",
+      claimLanguage: "en",
+      decision: {
+        caseNumber: "C-131/12",
+        court: "Court of Justice",
+        country: "EU",
+        decisionDate: "2014-05-13",
+        decisionTypeKind: "judgment",
+        language: "en",
+      },
+      sources: [{ id: "p-1", text: "The operator is a controller." }],
+      client: {
+        ...createSystemOneClient({
+          apiKey: "key-test",
+          fetcher: async () =>
+            await Promise.resolve(new Response(null, { status })),
+          sleep: async () => {
+            await Promise.resolve();
+          },
+        }),
+        keySource: "byok",
+      },
+    });
+    if (result.type !== "failed" || result.reason !== "failed") {
+      return panic("Expected a failed check");
+    }
+    const refusal = citationCheckIncomplete(result.failureReason);
+    expect(readFailureBrand(refusal)?.reason).toBe(reason);
+    // The caller's answer does not change with the reason.
+    expect(refusal).toMatchObject({
+      status: 502,
+      code: "upstream_unavailable",
+      message: "The citation check did not complete",
+    });
+  },
+);
