@@ -23,6 +23,7 @@ export const SERVER_ANALYTICS_EVENTS = {
   exception: "$exception",
   feedbackReportSubmitted: "feedback_report_submitted",
   mcpSessionInitialized: "mcp_session_initialized",
+  chatToolCalled: "chat_tool_called",
   mcpToolCalled: "mcp_tool_called",
   releaseFailureWindow: RELEASE_FAILURE_EVENT,
 } as const;
@@ -172,6 +173,16 @@ export type McpToolCalledProperties = McpToolCalledBaseProperties &
   );
 
 /**
+ * Metadata-only contract for a tool a chat turn called: `model` for a call the
+ * model made, `script` for a read its script made. A tool stella does not own
+ * is named by its kind alone.
+ */
+export type ChatToolCalledProperties = {
+  tool: string;
+  caller: "model" | "script";
+};
+
+/**
  * What happened to one delivery channel for one report. Not a boolean: a
  * deployment with no GitHub token, a channel that was never tried because the
  * report duplicated an earlier one, and a channel that was tried and refused
@@ -260,6 +271,11 @@ export type ServerAnalyticsCaptureParams = ServerAnalyticsCaptureBase &
         distinctId: CustomerDistinctId;
         event: typeof SERVER_ANALYTICS_EVENTS.mcpSessionInitialized;
         properties: McpSessionInitializedProperties;
+      }
+    | {
+        distinctId: CustomerDistinctId;
+        event: typeof SERVER_ANALYTICS_EVENTS.chatToolCalled;
+        properties: ChatToolCalledProperties;
       }
     | {
         distinctId: CustomerDistinctId;

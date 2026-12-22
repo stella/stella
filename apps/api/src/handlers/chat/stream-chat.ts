@@ -127,6 +127,7 @@ import {
   CHAT_RUN_MODE,
   type ChatRunMode,
 } from "@/api/handlers/chat/chat-schema";
+import { createChatToolCallMetrics } from "@/api/handlers/chat/chat-tool-call-metrics";
 import {
   CHAT_TURN_LOOP_STRATEGY,
   createChatTurnBudget,
@@ -2861,6 +2862,7 @@ const runChatAttempt = async function* (
     userId,
     workspaceId,
   });
+  const toolCallMetrics = createChatToolCallMetrics({ organizationId, userId });
   // Each run of the turn, the harness's or a provider send, gets its own.
   const runtimeMiddleware = () =>
     createChatRuntimeMiddleware({
@@ -2925,6 +2927,7 @@ const runChatAttempt = async function* (
             runtimeMiddleware(),
             sandboxMiddleware,
             turnBudget.middleware,
+            toolCallMetrics,
           ],
         });
       },
@@ -2980,6 +2983,7 @@ const runChatAttempt = async function* (
           analytics.middlewareFor(run.attempt),
           runtimeMiddleware(),
           turnBudget.middleware,
+          toolCallMetrics,
           retryGuard,
         ],
       });
