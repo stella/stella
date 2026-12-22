@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
+import * as v from "valibot";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { parseTimeZoneId } from "@stll/time";
@@ -57,7 +58,7 @@ globalThis.fetch = Object.assign(
       if (request.method === "POST") {
         writes.push(
           letterhead
-            ? String((await request.formData()).get("revision"))
+            ? v.parse(v.string(), (await request.formData()).get("revision"))
             : await request.text(),
         );
         if (status !== 200) {
@@ -138,7 +139,7 @@ afterAll(async () => {
 
 const mount = async (card: React.ReactNode) => {
   const client = createAppQueryClient();
-  await client.fetchQuery(sessionOptions);
+  await client.query(sessionOptions);
   client.setQueryData(roleOptions.queryKey, "owner");
   const router = createRouter({
     routeTree: createRootRoute(),
@@ -200,8 +201,8 @@ test("instructions retain the refused draft and refresh once saved", async () =>
 
 test("time policy reports a refusal once and retries the retained edit", async () => {
   const { view, settled } = await mount(<TimePolicyCard />);
-  const days = (now: number) =>
-    view.findByRole("spinbutton", {
+  const days = async (now: number) =>
+    await view.findByRole("spinbutton", {
       name: messages.settings.organization.timePolicy.editWindow,
       value: { now },
     });
