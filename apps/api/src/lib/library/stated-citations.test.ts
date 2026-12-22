@@ -12,7 +12,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { ActProvisionsReader } from "./cited-acts";
 import { extractLibraryRevisionCitations } from "./extract-citations";
 import { ingestParsedMarkdown } from "./ingest-markdown";
-import { openMarkdownBook, readMarkdownBook } from "./markdown-book";
+import { readMarkdownBook } from "./markdown-book";
 import {
   type CorpusNamedLaw,
   corpusNamedLawKey,
@@ -71,15 +71,11 @@ const extract = async (
     new TextEncoder().encode(source),
     new Set([READER]),
   ).unwrap();
-  const { sections } = ingestParsedMarkdown(book, {
-    title: "Kniha",
-    unreadFields: [],
-  }).unwrap();
+  const { sections } = ingestParsedMarkdown(book).unwrap();
   const occurrences = await extractLibraryRevisionCitations({
     sections: sections.map((section) => ({
       ...section,
       id: createSafeId<"librarySection">(),
-      scopeActEli: null,
     })),
     workKind: "commentary",
     workPrimaryActEli: "eli/cz/sb/2090/12",
@@ -248,6 +244,62 @@ test("a heading comments on the link it states, else on what it prints", async (
   ]);
 });
 
+test("a file links its headings to its own act, and to none it states unreadably", async () => {
+  const actsOf = async (commentsOn: string) =>
+    (
+      await extract(
+        `---\ncomments-on: ${commentsOn}\n---\n\n# § 1 Úvod\n\nPodle § 2.`,
+      )
+    ).occurrences.map(({ rawText, targetEli, resolutionStatus }) => [
+      rawText,
+      targetEli,
+      resolutionStatus,
+    ]);
+  const acts = await actsOf(MISSING);
+  expect(acts.map(([text]) => text)).toEqual(["§ 1", "§ 2"]);
+  for (const [, eli] of acts) {
+    expect(eli).toContain("/2090/13");
+  }
+  // The act of the edition is held and has both sections: linking them to it
+  // would be a guess against what the author wrote.
+  for (const [, eli, status] of await actsOf("sbírka, svazek 7")) {
+    expect(eli).toBeNull();
+    expect(status).not.toBe("resolved");
+  }
+});
+
+test("an unreadable day leaves undated links unchecked until the edition has one", async () => {
+  const outcomes = async (cutoff: string | null) =>
+    (
+      await extract(
+        `---\nlaw-as-of: léto 2090\n---\n\nViz [a](${HELD}#par_1) a [b](${HELD}/2090-07-01#par_1).`,
+        cutoff,
+      )
+    ).occurrences.map(({ resolutionReason, appliedOn }) => [
+      resolutionReason,
+      appliedOn,
+    ]);
+  expect(await outcomes(null)).toEqual([
+    ["not_checked", null],
+    [null, "2090-07-01"],
+  ]);
+  expect(await outcomes("2091-01-01")).toEqual([
+    [null, "2091-01-01"],
+    [null, "2090-07-01"],
+  ]);
+});
+
+test("nothing is a citation inside code", async () => {
+  const { occurrences } = await extract(
+    [
+      "Podle § 1 platí, ale `§ 2` je ukázka.",
+      "```\n§ 1 zákona č. 13/2090 Sb.\n```",
+      "    § 2 zákona č. 13/2090 Sb.",
+    ].join("\n\n"),
+  );
+  expect(occurrences.map(({ rawText }) => rawText)).toEqual(["§ 1"]);
+});
+
 const label = fc.constantFrom(
   "§ 1",
   "§ 2 odst. 1",
@@ -327,12 +379,13 @@ test("every link of the public guide's example is understood", async () => {
   const example =
     /```markdown\n([\s\S]*?)\n```/u.exec(guide)?.at(1) ??
     panic("The guide has no example");
-  const { frontMatter } = openMarkdownBook(
-    new TextEncoder().encode(example),
-  ).unwrap();
-  const { occurrences } = await extract(example, frontMatter.lawAsOf);
+  const { book, occurrences } = await extract(example, "2091-01-01");
   const stated = occurrences.filter(({ origin }) => origin === "stated");
-  expect(frontMatter.unreadFields).toEqual([]);
+  expect(book.description).toMatchObject({
+    lawAsOf: { type: "day", day: "2091-01-01" },
+    commentsOn: { type: "act" },
+    problems: [],
+  });
   expect(stated).toHaveLength(6);
   expect(
     stated.flatMap(({ resolutionReason }) => resolutionReason ?? []),

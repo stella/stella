@@ -290,7 +290,7 @@ export const assembleMultiPartLibraryRevision = async ({
     return committed;
   }
 
-  await extractAndPersistCitations({
+  const citations = await extractAndPersistCitations({
     safeDb,
     organizationId,
     editionId,
@@ -302,8 +302,7 @@ export const assembleMultiPartLibraryRevision = async ({
       title: item.shard.title,
       blocks: item.shard.blocks,
       notes: item.shard.notes,
-      scopeActEli: null,
-      statedLinks: item.shard.statedLinks,
+      stated: item.shard.stated,
     })),
     ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
     recordAuditEvent,
@@ -314,5 +313,6 @@ export const assembleMultiPartLibraryRevision = async ({
     parseStatus,
     sectionCount: completenessManifest.sectionCount,
     blockCount: completenessManifest.blockCount,
+    citations,
   });
 };

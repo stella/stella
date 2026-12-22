@@ -130,14 +130,24 @@ type InspectGroupProposal = {
   readonly warnings: readonly InspectWarning[];
 };
 
+type StatedLinkCounts = {
+  readonly stated: number;
+  readonly found: number;
+  readonly notChecked: number;
+  readonly notFound: number;
+};
+
+/** What was stored of the links to the law the files state. */
+type StoredStatedLinks =
+  | ({ readonly type: "stored" } & StatedLinkCounts)
+  | {
+      readonly type: "not_stored";
+    };
+
 /** What becomes of the links to the law a Markdown book states. */
 type StatedLinkReport =
-  | {
+  | (StatedLinkCounts & {
       readonly type: "checked";
-      readonly stated: number;
-      readonly found: number;
-      readonly notChecked: number;
-      readonly notFound: number;
       readonly unconfirmed: readonly {
         readonly line: number;
         readonly text: string;
@@ -145,13 +155,17 @@ type StatedLinkReport =
         readonly reason: string;
       }[];
       readonly truncated: boolean;
-    }
+    })
   | { readonly type: "unreadable"; readonly message: string }
   | { readonly type: "unavailable" };
 
 type InspectLibraryResponse = {
   readonly files: readonly {
     readonly filename: string;
+    readonly frontMatterProblems: readonly {
+      readonly field: string;
+      readonly line: number;
+    }[];
     readonly statedLinks: StatedLinkReport | null;
   }[];
   readonly plan: {
@@ -172,7 +186,7 @@ type CommitLibraryImportResult = {
   readonly sectionCount: number;
   readonly mode: CliLibraryImportMode;
   readonly title?: string | undefined;
-  readonly statedLinks?: InspectLibraryResponse["files"];
+  readonly statedLinks: StoredStatedLinks;
   readonly collectionIds?: readonly string[];
   readonly collectionError?: string | undefined;
 };
@@ -259,13 +273,22 @@ const inspectGroupProposalSchema = v.object({
   warnings: v.array(inspectWarningSchema),
 });
 
+const statedLinkCountEntries = {
+  stated: v.number(),
+  found: v.number(),
+  notChecked: v.number(),
+  notFound: v.number(),
+};
+
+const storedStatedLinksSchema = v.variant("type", [
+  v.object({ type: v.literal("stored"), ...statedLinkCountEntries }),
+  v.object({ type: v.literal("not_stored") }),
+]);
+
 const statedLinkReportSchema = v.variant("type", [
   v.object({
     type: v.literal("checked"),
-    stated: v.number(),
-    found: v.number(),
-    notChecked: v.number(),
-    notFound: v.number(),
+    ...statedLinkCountEntries,
     unconfirmed: v.array(
       v.object({
         line: v.number(),
@@ -284,6 +307,9 @@ const inspectLibraryResponseSchema = v.object({
   files: v.array(
     v.object({
       filename: v.string(),
+      frontMatterProblems: v.array(
+        v.object({ field: v.string(), line: v.number() }),
+      ),
       statedLinks: v.nullable(statedLinkReportSchema),
     }),
   ),
@@ -306,6 +332,7 @@ const commitLibraryImportResponseSchema = v.object({
   parseStatus: v.picklist(LIBRARY_PARSE_STATUSES),
   parseError: v.nullable(v.string()),
   sectionCount: v.number(),
+  statedLinks: storedStatedLinksSchema,
 });
 
 const mimeTypeForLibraryFile = (filePath: string): string | null => {
@@ -617,7 +644,15 @@ export const importLibraryFiles = async ({
   const inspected = await dependencies.invoke(
     LIBRARY_IMPORT_CAPABILITIES.inspect,
     {
-      body: { uploads },
+      body: {
+        uploads,
+        // The links are checked for the edition this command imports into,
+        // whichever one the plan would suggest.
+        target:
+          mode === "append_parts"
+            ? { type: "existing_edition", editionId: input.editionId }
+            : { type: "new_edition" },
+      },
     },
   );
   if (inspected.status !== "ok") {
@@ -636,6 +671,15 @@ export const importLibraryFiles = async ({
   const preview: InspectLibraryResponse = parsedPreview.output;
   if (input.dryRun === true) {
     return Result.ok({ dryRun: true, preview });
+  }
+
+  for (const { filename, statedLinks } of preview.files) {
+    if (statedLinks?.type === "unreadable") {
+      return Result.err({
+        type: "local",
+        message: `"${filename}" cannot be imported: ${statedLinks.message}`,
+      });
+    }
   }
 
   if (preview.plan.groups.length > 1) {
@@ -684,11 +728,9 @@ export const importLibraryFiles = async ({
   const stripTerminalControls = (value: string): string =>
     value.replace(/\p{Cc}+/gu, " ").trim();
 
-  const statedLinks = preview.files.filter((file) => file.statedLinks !== null);
   const imported: CommitLibraryImportResult = {
     ...parsedCommit.output,
     mode,
-    ...(statedLinks.length > 0 ? { statedLinks } : {}),
     title: stripTerminalControls(input.title ?? primaryGroup.suggestedTitle),
   };
 

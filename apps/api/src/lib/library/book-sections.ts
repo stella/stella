@@ -6,6 +6,7 @@ import {
   type IngestedLibrarySection,
 } from "./ingest-docx";
 import { claimSectionSlug } from "./section-slug";
+import { nothingStated } from "./section-statements";
 
 export type ShardOptions = {
   maxBlocksPerShard?: number;
@@ -79,7 +80,7 @@ export const createBookSections = (
         parentSectionIndex: null,
         blocks,
         notes: [],
-        statedLinks: [],
+        stated: nothingStated(),
         ...metadata,
         plainText: blocks.map((block) => block.plainText).join("\n\n"),
       });

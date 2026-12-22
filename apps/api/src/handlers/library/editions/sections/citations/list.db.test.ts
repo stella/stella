@@ -27,6 +27,7 @@ import { heldLawReaderFor } from "@/api/lib/library/held-laws";
 import type { StatedLink } from "@/api/lib/library/markdown-book";
 import { extractAndPersistCitations } from "@/api/lib/library/process-revision";
 import { findLibraryBacklinksForProvision } from "@/api/lib/library/reverse-lookup";
+import { nothingStated } from "@/api/lib/library/section-statements";
 import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import {
   createTestHandlerContext,
@@ -256,8 +257,7 @@ const importBook = async (
         title: "Section",
         blocks,
         notes: [],
-        scopeActEli: null,
-        statedLinks,
+        stated: { ...nothingStated(), links: [...statedLinks] },
       },
     ],
     readActProvisions,
@@ -415,6 +415,7 @@ test("a stated link opens the wording it names, else the page its author wrote",
     dříve: `${CZECH_ACT}/2080-01-01#par_1`,
     čtečka: `${getAppBaseUrl()}${createStatutePath({ country: "cze", slug: CZECH_SLUG })}#par_1`,
     jinde: "https://laws.example/eli/xx/2090/1",
+    unie: `${EU_ACT}/art_6/par_1/pnt_f`,
   };
   const entries = Object.entries(addresses);
   const book = await importBook(
@@ -443,9 +444,12 @@ test("a stated link opens the wording it names, else the page its author wrote",
     dříve: null,
     čtečka: [CZECH_ACT, "2090-01-01"],
     jinde: null,
+    unie: null,
   });
   expect(listed["dříve"]?.sourceUrl).toBe(addresses["dříve"]);
   expect(listed["jinde"]?.sourceUrl).toBe(addresses["jinde"]);
+  // The page built for the act would lead to the article alone.
+  expect(listed["unie"]?.sourceUrl).toBe(addresses["unie"]);
 });
 
 test("an act its source does not let be published opens nothing", async () => {

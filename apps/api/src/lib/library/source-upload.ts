@@ -32,7 +32,7 @@ import { writeScannedObject } from "@/api/lib/file-scan/stored-object";
 import { deleteOrganizationFileWithSignal } from "@/api/lib/files/delete-organization-file";
 import { writeOrganizationFile } from "@/api/lib/files/organization-file-usage";
 import type { CheckedFileWrite } from "@/api/lib/files/organization-file-usage";
-import { openMarkdownBook } from "@/api/lib/library/markdown-book";
+import { decodeMarkdown } from "@/api/lib/library/markdown-book";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -58,6 +58,25 @@ export type LibrarySourceUploadMimeType =
   (typeof LIBRARY_SOURCE_UPLOAD_MIME_TYPES)[number];
 
 const UPLOAD_READ_TIMEOUT_MS = 60_000;
+
+/** Text is read whole, so a book in Markdown is smaller than a document. */
+export const MAX_MARKDOWN_BYTES = 5 * 1024 * 1024;
+
+/** Whether a file is small enough for its format, before it is uploaded. */
+export const checkLibrarySourceSize = (
+  format: LibrarySourceFormat,
+  byteSize: number,
+): Result<void, HandlerError> =>
+  format === "markdown" && byteSize > MAX_MARKDOWN_BYTES
+    ? Result.err(
+        new HandlerError({
+          status: 400,
+          code: LIBRARY_UNSUPPORTED_FORMAT_CODE,
+          message: "The Markdown file is larger than 5 MB.",
+          hint: "Split the book into several files and import them together.",
+        }),
+      )
+    : Result.ok();
 
 export const libraryImportUploadKey = ({
   organizationId,
@@ -166,6 +185,10 @@ const scanLibrarySourceBytes = async ({
   fileName: string;
   format: LibrarySourceFormat;
 }): Promise<Result<ScannedLibrarySource, HandlerError>> => {
+  const sized = checkLibrarySourceSize(format, bytes.byteLength);
+  if (Result.isError(sized)) {
+    return sized;
+  }
   const fileName = sanitizeFilenamePreservingExtension(rawFileName);
   const scanned = await scanUploadForHandler({
     bytes,
@@ -189,14 +212,14 @@ const scanLibrarySourceBytes = async ({
 
   // Nothing in the bytes marks Markdown, so its name alone says what it is.
   if (format === "markdown") {
-    const opened = openMarkdownBook(new Uint8Array(scanned.value.bytes));
-    if (Result.isError(opened)) {
+    const decoded = decodeMarkdown(new Uint8Array(scanned.value.bytes));
+    if (Result.isError(decoded)) {
       return Result.err(
         new HandlerError({
           status: 400,
           code: LIBRARY_UNSUPPORTED_FORMAT_CODE,
-          message: opened.error.message,
-          cause: opened.error,
+          message: decoded.error.message,
+          cause: decoded.error,
         }),
       );
     }

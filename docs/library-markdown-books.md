@@ -71,6 +71,16 @@ Posádka má kapitána [@lode, § 2 odst. 1]. Soud to potvrdil v
 `law-as-of` and `comments-on` are the two fields that CSL does not have. Other
 tools ignore them.
 
+The block between the two `---` lines counts as front matter only if it reads as
+at least one of these fields. Any other text between two rules stays in the book.
+A field that cannot be used is reported with its line before the import, and
+nothing is guessed in its place:
+
+- With an unreadable `law-as-of`, links without a date of their own are not
+  checked until the edition is given a day of the law.
+- With an unreadable `comments-on`, headings are not linked to any act until the
+  file is corrected.
+
 ## Links to the law
 
 - **An act or its provision:** an ordinary link to its ELI address. The part
@@ -81,12 +91,17 @@ tools ignore them.
   `references`. A key with a dated address means the text of that day.
 - **A decision:** a link to its ECLI, `[label](ecli:ECLI:...)`.
 
-A link without a date means the text on the day in `law-as-of`. Without that
-field it means the text of the day of the import.
+A link without a date means the text on the day of the law of the edition. A new
+edition takes that day from `law-as-of`, and the person importing the book may
+change it; a file added to an existing edition uses the day of that edition.
+Where neither states a day, it is the day of the import.
 
 A heading that names a provision, such as `# § 2 Posádka`, makes its section
-the commentary on that provision of the act in `comments-on`. A link in the
-heading takes precedence.
+the commentary on that provision of the act in `comments-on`. The field of a file
+decides for the sections of that file, also where the edition or the work is
+about another act. A link in the heading takes precedence.
+
+Text set as code, inline or in a block, is never read as a citation.
 
 A stated link is never changed. One that cannot be found stays in the book as
 written.
@@ -97,7 +112,12 @@ written.
 stella library import --file book.md --dry-run --json
 ```
 
-`files[].statedLinks` counts the links stated, found, not found and not checked,
+A Markdown file may have up to 5 MB. Split a longer book into several files and
+import them together.
+
+The links are checked for the edition the command imports into, so pass
+`--edition-id` or `--work-id` to the check as well. `files[].frontMatterProblems`
+names the fields that cannot be used. `files[].statedLinks` counts the links stated, found, not found and not checked,
 and lists the last two with the line, the text and the reason:
 
 | Reason                   | What to do                                                    |
@@ -110,5 +130,6 @@ and lists the last two with the line, the text and the reason:
 | `decision_not_held`      | Check the ECLI; the decision may be missing from the database |
 | `not_checked`            | Nothing; no text is held to check this source against         |
 
-The report never blocks the import. HTML in the file is read as text and images
+Links that were not found do not block the import; a file that cannot be read
+does. After the import, the command prints the counts of what was stored. HTML in the file is read as text and images
 are not loaded.

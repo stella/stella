@@ -144,6 +144,22 @@ describe("a Markdown book", () => {
     );
   });
 
+  test("a wrapped paragraph gives each key its own line", () => {
+    const book = read(
+      ["První řádek", "druhý [@a, § 1]", "třetí [@b, § 2] a [@c, § 3]"].join(
+        "\n",
+      ),
+    );
+    expect(book.links.map(({ line }) => line)).toEqual([2, 3, 3]);
+  });
+
+  test("a link holds what stands in its label", () => {
+    const book = read(`Viz [zákon [@a, § 1]](${ACT}).`);
+    expect(book.links.map(({ target }) => target)).toEqual([
+      { type: "address", address: ACT },
+    ]);
+  });
+
   test("a mail address is no citation and no script is a link", () => {
     const book = read(
       "Napište [autor@example.com] nebo [sem](data:text/html,x).",

@@ -20,6 +20,7 @@ import {
 
 import { actProvisionsReaderFor } from "./act-provisions";
 import { extractLibraryRevisionCitations } from "./extract-citations";
+import { nothingStated } from "./section-statements";
 
 const ELI = "https://www.e-sbirka.cz/eli/cz/sb/2090/12";
 const OTHER_ELI = "https://www.e-sbirka.cz/eli/cz/sb/2090/34";
@@ -143,8 +144,7 @@ const bookOf = (texts: readonly string[]) => ({
         plainText: text,
       })),
       notes: [],
-      scopeActEli: null,
-      statedLinks: [],
+      stated: nothingStated(),
     },
   ],
   workKind: "commentary" as const,

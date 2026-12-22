@@ -38,7 +38,7 @@ import {
   type AdmittedProfile,
 } from "@stll/legal-atlas/provision-citation-profiles";
 import { resolveProvisionCitation } from "@stll/legal-atlas/provision-citation-resolve";
-import { type Temporal, todayFor } from "@stll/time";
+import type { Temporal } from "@stll/time";
 
 import type { LibraryShardNote } from "@/api/db/schema";
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -55,14 +55,18 @@ import {
   type CitedActs,
   readCitedActs,
 } from "./cited-acts";
-import type { StatedLink } from "./markdown-book";
+import type { TextSpan } from "./markdown-book";
 import { actUnitOf, readProvisionActContexts } from "./provision-act-context";
+import type { SectionActScope, SectionStatements } from "./section-statements";
 import {
   actsOfStatedLinks,
+  bookWordingOf,
+  citationDay,
   type HeldLawReader,
   type LocatedStatedLink,
   locateStatedLinks,
   statedTargetFields,
+  type WordedLink,
 } from "./stated-citations";
 
 export const LIBRARY_CITATION_EXTRACTOR_VERSION = 5;
@@ -74,9 +78,7 @@ export type LibraryCitationSectionInput = {
   title: string;
   blocks: readonly Block[];
   notes: readonly LibraryShardNote[];
-  scopeActEli: string | null;
-  /** The links to the law the author stated in the section and its notes. */
-  statedLinks: readonly StatedLink[];
+  stated: SectionStatements;
 };
 
 export type ExtractedLibraryCitationOccurrence = {
@@ -145,16 +147,6 @@ type ExtractLibraryRevisionCitationsOptions = {
   readerOrigins?: ReadonlySet<string>;
   caseLawExtractor?: LibraryCaseLawCitationExtractor;
 };
-
-/**
- * The day a revision's citations are read for: the edition's cutoff, or the
- * day they were extracted where the edition states none.
- */
-export const citationDay = (
-  editorialCutoffDate: string | null,
-  extractedAt: Temporal.Instant,
-): string =>
-  editorialCutoffDate ?? todayFor("Europe/Prague", extractedAt).toString();
 
 const MAX_RAW_TEXT_LENGTH = 512;
 const EXPLICIT_PROVISION_LOOKBACK = 120;
@@ -326,17 +318,33 @@ const statuteTargetFields = (
   }
 };
 
-const actContextBasisFor = (
-  sectionScopeActEli: string | null,
+type ActInScope = Pick<PieceContext, "actContextBasis" | "scopeActEli">;
+
+const NO_ACT = {
+  scopeActEli: null,
+  actContextBasis: "none",
+} as const satisfies ActInScope;
+
+const actInScope = (
+  scope: SectionActScope,
   editionPrimaryActEli: string | null,
-): LibraryActContextBasis => {
-  if (sectionScopeActEli !== null) {
-    return "section_scope";
+): ActInScope => {
+  switch (scope.type) {
+    case "act":
+      return { scopeActEli: scope.eli, actContextBasis: "section_scope" };
+    case "edition":
+      return editionPrimaryActEli === null
+        ? NO_ACT
+        : {
+            scopeActEli: editionPrimaryActEli,
+            actContextBasis: "edition_primary_act",
+          };
+    case "none":
+      return NO_ACT;
+    default:
+      scope satisfies never;
+      return panic("Unhandled act scope");
   }
-  if (editionPrimaryActEli !== null) {
-    return "edition_primary_act";
-  }
-  return "none";
 };
 
 type PieceContext = {
@@ -347,23 +355,39 @@ type PieceContext = {
   text: string;
   scopeActEli: string | null;
   actContextBasis: LibraryActContextBasis;
-  statedLinks: readonly StatedLink[];
+  statedLinks: readonly WordedLink[];
+  codeSpans: readonly TextSpan[];
 };
 
-const collectSectionPieces = (
-  sections: readonly LibraryCitationSectionInput[],
-  editionPrimaryActEli: string | null,
-): PieceContext[] => {
+type CollectPiecesOptions = {
+  sections: readonly LibraryCitationSectionInput[];
+  editionPrimaryActEli: string | null;
+  editorialCutoffDate: string | null;
+  extractedAt: Temporal.Instant;
+};
+
+const collectSectionPieces = ({
+  sections,
+  editionPrimaryActEli,
+  editorialCutoffDate,
+  extractedAt,
+}: CollectPiecesOptions): PieceContext[] => {
   const pieces: PieceContext[] = [];
   for (const section of sections) {
-    const scopeActEli = section.scopeActEli ?? editionPrimaryActEli;
-    const actContextBasis = actContextBasisFor(
-      section.scopeActEli,
-      editionPrimaryActEli,
-    );
+    const { links, codeSpans, lawDay, actScope } = section.stated;
+    const act = actInScope(actScope, editionPrimaryActEli);
+    const bookWording = bookWordingOf({
+      editorialCutoffDate,
+      lawDay,
+      now: extractedAt,
+    });
 
     const linksByAnchor = Map.groupBy(
-      section.statedLinks,
+      links.map((link) => ({ link, bookWording })),
+      ({ link }) => link.blockAnchorId,
+    );
+    const codeByAnchor = Map.groupBy(
+      codeSpans,
       ({ blockAnchorId }) => blockAnchorId,
     );
     let placedLinks = 0;
@@ -387,9 +411,9 @@ const collectSectionPieces = (
           noteId,
           evidence,
           text: piece.text,
-          scopeActEli,
-          actContextBasis,
+          ...act,
           statedLinks,
+          codeSpans: arrayOrEmpty(codeByAnchor.get(piece.anchorId)),
         });
       }
     };
@@ -405,7 +429,7 @@ const collectSectionPieces = (
         collect(block, note.noteId);
       }
     }
-    if (placedLinks !== section.statedLinks.length) {
+    if (placedLinks !== links.length) {
       return panic("A stated link does not stand in its section once");
     }
   }
@@ -770,13 +794,13 @@ const extractCaseLawPendingFromPiece = ({
   return pending;
 };
 
-/** Whether the author stated a link over any part of the text. */
-const isStated = (
-  { statedLinks }: PieceContext,
+/** Whether the author linked any part of the text or set it as code. */
+const isAuthored = (
+  { statedLinks, codeSpans }: PieceContext,
   { startOffset, endOffset }: { startOffset: number; endOffset: number },
 ): boolean =>
-  statedLinks.some((link) =>
-    rangesOverlap(startOffset, endOffset, link.startOffset, link.endOffset),
+  [...statedLinks.map(({ link }) => link), ...codeSpans].some((span) =>
+    rangesOverlap(startOffset, endOffset, span.startOffset, span.endOffset),
   );
 
 type StatedOccurrencesOptions = {
@@ -863,7 +887,12 @@ export const extractLibraryRevisionCitations = async ({
     editorialCutoffDate !== null ? "editorial_cutoff" : "unknown";
   const effectiveLanguage = language ?? "cs";
 
-  const pieces = collectSectionPieces(sections, editionPrimaryActEli);
+  const pieces = collectSectionPieces({
+    sections,
+    editionPrimaryActEli,
+    editorialCutoffDate,
+    extractedAt,
+  });
   const citingJurisdiction = citingJurisdictionOf(
     jurisdiction,
     effectiveLanguage,
@@ -881,7 +910,7 @@ export const extractLibraryRevisionCitations = async ({
     });
     pushEach(
       pendingStatutes,
-      statuteHits.filter(({ occurrence }) => !isStated(piece, occurrence)),
+      statuteHits.filter(({ occurrence }) => !isAuthored(piece, occurrence)),
     );
 
     if (caseLawExtractor !== undefined) {
@@ -893,14 +922,13 @@ export const extractLibraryRevisionCitations = async ({
       });
       pushEach(
         pendingCaseLaw,
-        caseHits.filter((hit) => !isStated(piece, hit)),
+        caseHits.filter((hit) => !isAuthored(piece, hit)),
       );
     }
   }
 
   const located = await locateStatedLinks({
     links: pieces.flatMap(({ statedLinks }) => statedLinks),
-    bookWording: { citedOn, temporalBasis },
     readerOrigins,
     readHeldLaws,
   });

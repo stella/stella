@@ -31,7 +31,8 @@ import {
   type CorpusActLink,
   readCorpusActLinks,
 } from "@/api/lib/library/corpus-act-links";
-import { citationDay } from "@/api/lib/library/extract-citations";
+import { parseLawAddress } from "@/api/lib/library/law-address";
+import { citationDay } from "@/api/lib/library/stated-citations";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
@@ -181,6 +182,14 @@ const isLinked = ({
 const statedPage = (address: string | null): string | null =>
   address !== null && /^https?:\/\//iu.test(address) ? address : null;
 
+const NO_READER_ORIGINS: ReadonlySet<string> = new Set();
+
+/** Whether a publisher's address itself leads to the provision it is for. */
+const namesProvision = (address: string): boolean => {
+  const law = parseLawAddress(address, NO_READER_ORIGINS);
+  return law.type === "eu_act" && law.provision.type === "anchor";
+};
+
 type CitedWording = {
   citedOn: string;
   temporalBasis: LibraryCitationOccurrenceRow["temporalBasis"];
@@ -208,8 +217,12 @@ const publisherPage = ({
   wording: CitedWording;
 }): string | null => {
   const stated = statedPage(statedAddress);
-  // Only the author's own address names the day of the wording.
-  if (stated !== null && temporalBasis === "explicit_version") {
+  // Only the author's own address names the day of the wording, or a place
+  // within an article: the page of the act is built down to the article.
+  if (
+    stated !== null &&
+    (temporalBasis === "explicit_version" || namesProvision(stated))
+  ) {
     return stated;
   }
   const euReference =

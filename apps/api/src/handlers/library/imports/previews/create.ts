@@ -1,8 +1,12 @@
 import { panic, Result } from "better-result";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { LIBRARY_SOURCE_EMPTY_CODE } from "@stll/api-contract/library";
+import { API_CALENDAR_DATE_CHECK } from "@stll/api-contract/api-date";
+import {
+  LIBRARY_EDITION_NOT_FOUND_CODE,
+  LIBRARY_SOURCE_EMPTY_CODE,
+} from "@stll/api-contract/library";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { Temporal } from "@stll/time";
 
@@ -10,11 +14,12 @@ import { libraryEditions, libraryWorks } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { arrayOrEmpty } from "@/api/lib/array";
-import { fileSchema } from "@/api/lib/custom-schema";
+import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   type ExistingWorkCandidate,
+  type LibraryImportPlan,
   planLibraryImport,
 } from "@/api/lib/library/derive-metadata";
 import { readScannedMetadata } from "@/api/lib/library/opening-text";
@@ -31,6 +36,32 @@ import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 const MAX_IMPORT_BATCH_FILES = 100;
 const LINK_REPORT_CONCURRENCY = 2;
 
+export const editorialCutoffDateSchema = v.nullable(
+  v.pipe(
+    v.string(),
+    v.trim(),
+    v.isoDate("Editorial cutoff date must be YYYY-MM-DD"),
+    API_CALENDAR_DATE_CHECK,
+  ),
+);
+
+/**
+ * The edition the files would be imported into, whose day the links to the law
+ * are checked for. Without it, the edition the plan suggests.
+ */
+export const libraryImportTargetSchema = v.variant("type", [
+  v.strictObject({
+    type: v.literal("existing_edition"),
+    editionId: resourceIdSchema("libraryEdition"),
+  }),
+  v.strictObject({
+    type: v.literal("new_edition"),
+    /** Left out, the day the files themselves state. */
+    editorialCutoffDate: v.optional(editorialCutoffDateSchema),
+  }),
+]);
+type LibraryImportTarget = v.InferOutput<typeof libraryImportTargetSchema>;
+
 const singleOrManyFilesSchema = v.union([
   fileSchema({ maxBytes: FILE_SIZE_LIMIT_BYTES.document }),
   v.pipe(
@@ -42,6 +73,15 @@ const singleOrManyFilesSchema = v.union([
 
 const inspectLibraryImportBodySchema = v.strictObject({
   files: singleOrManyFilesSchema,
+  /** A form field holds text, so the target is JSON. */
+  targetJson: v.optional(
+    v.pipe(
+      v.string(),
+      v.maxLength(1000),
+      v.parseJson(),
+      libraryImportTargetSchema,
+    ),
+  ),
 });
 
 const config = {
@@ -88,39 +128,52 @@ export type ScannedLibraryImportInput = {
   readonly scanned: ScannedLibrarySource;
 };
 
+type CutoffOfImportOptions = {
+  target: LibraryImportTarget | undefined;
+  group: LibraryImportPlan["groups"][number];
+  cutoffByEdition: ReadonlyMap<string, string | null>;
+};
+
+/** The day of the edition a group of files would be imported into. */
+const cutoffOfImport = ({
+  target,
+  group: { suggestedTarget, editorialCutoffDate },
+  cutoffByEdition,
+}: CutoffOfImportOptions): string | null => {
+  const ofEdition = (editionId: string) =>
+    cutoffByEdition.get(editionId) ?? null;
+  switch (target?.type) {
+    case "existing_edition":
+      return ofEdition(target.editionId);
+    case "new_edition":
+      return target.editorialCutoffDate === undefined
+        ? editorialCutoffDate
+        : target.editorialCutoffDate;
+    case undefined:
+      return suggestedTarget.kind === "append_parts"
+        ? ofEdition(suggestedTarget.editionId)
+        : editorialCutoffDate;
+    default:
+      target satisfies never;
+      return panic("Unhandled import target");
+  }
+};
+
 export const executeInspectLibraryImport = async ({
   safeDb,
   organizationId,
   inputs,
+  target,
 }: {
   safeDb: Parameters<Parameters<typeof createSafeRootHandler>[1]>[0]["safeDb"];
   organizationId: Parameters<
     Parameters<typeof createSafeRootHandler>[1]
   >[0]["session"]["activeOrganizationId"];
   inputs: readonly ScannedLibraryImportInput[];
+  target: LibraryImportTarget | undefined;
 }) => {
-  const derivedFiles = await readScannedMetadata(inputs);
-  const now = Temporal.Now.instant();
-  const files = await mapWithConcurrency({
-    items: derivedFiles.map((derived, index) => ({
-      derived,
-      input: inputs[index] ?? panic("Derived metadata without its file"),
-    })),
-    limit: LINK_REPORT_CONCURRENCY,
-    operation: async ({ derived, input: { format, scanned } }) => ({
-      ...derived,
-      /** What becomes of the links to the law, where a format can state them. */
-      statedLinks:
-        format === "markdown"
-          ? await reportStatedLinks({
-              file: scanned.file,
-              lawAsOf: derived.lawAsOf,
-              now,
-            })
-          : null,
-    }),
-  });
-
+  const descriptions = await readScannedMetadata(inputs);
+  const derivedFiles = descriptions.map(({ derived }) => derived);
   const existingWorks = await safeDb(async (tx) => {
     const { rows: works } = await readCapped(
       tx
@@ -144,6 +197,7 @@ export const executeInspectLibraryImport = async ({
           editionLabel: libraryEditions.editionLabel,
           isbn: libraryEditions.isbn,
           sourceSha256Hex: libraryEditions.sourceSha256Hex,
+          editorialCutoffDate: libraryEditions.editorialCutoffDate,
         })
         .from(libraryEditions)
         .where(eq(libraryEditions.organizationId, organizationId))
@@ -163,21 +217,85 @@ export const executeInspectLibraryImport = async ({
       editionsByWork.set(edition.workId, bucket);
     }
 
-    return works.map((work): ExistingWorkCandidate => ({
-      workId: work.id,
-      title: work.title,
-      authors: work.authors,
-      primaryActEli: work.primaryActEli,
-      editions: arrayOrEmpty(editionsByWork.get(work.id)),
-    }));
+    // The target may be older than the editions compared above.
+    const [targetEdition] =
+      target?.type === "existing_edition"
+        ? await tx
+            .select({
+              id: libraryEditions.id,
+              editorialCutoffDate: libraryEditions.editorialCutoffDate,
+            })
+            .from(libraryEditions)
+            .where(
+              and(
+                eq(libraryEditions.id, target.editionId),
+                eq(libraryEditions.organizationId, organizationId),
+              ),
+            )
+            .limit(1)
+        : [];
+
+    return {
+      works: works.map((work): ExistingWorkCandidate => ({
+        workId: work.id,
+        title: work.title,
+        authors: work.authors,
+        primaryActEli: work.primaryActEli,
+        editions: arrayOrEmpty(editionsByWork.get(work.id)),
+      })),
+      cutoffByEdition: new Map<string, string | null>(
+        [...editions, ...(targetEdition ? [targetEdition] : [])].map(
+          ({ id, editorialCutoffDate }) => [id, editorialCutoffDate],
+        ),
+      ),
+    };
   });
   if (Result.isError(existingWorks)) {
     return Result.err(existingWorks.error);
   }
+  const { works, cutoffByEdition } = existingWorks.value;
+  if (
+    target?.type === "existing_edition" &&
+    !cutoffByEdition.has(target.editionId)
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 404,
+        code: LIBRARY_EDITION_NOT_FOUND_CODE,
+        message: "Library edition not found",
+      }),
+    );
+  }
 
   const plan = planLibraryImport({
     files: derivedFiles,
-    existingWorks: existingWorks.value,
+    existingWorks: works,
+  });
+  const cutoffByFile = new Map(
+    plan.groups.flatMap((group) => {
+      const cutoff = cutoffOfImport({ target, group, cutoffByEdition });
+      return group.parts.map(({ fileIndex }) => [fileIndex, cutoff] as const);
+    }),
+  );
+  const now = Temporal.Now.instant();
+  const files = await mapWithConcurrency({
+    items: descriptions.map((description, fileIndex) => ({
+      ...description,
+      editorialCutoffDate: cutoffByFile.get(fileIndex) ?? null,
+    })),
+    limit: LINK_REPORT_CONCURRENCY,
+    operation: async ({ derived, markdown, editorialCutoffDate }) => ({
+      ...derived,
+      /** What becomes of the links to the law, where a format can state them. */
+      statedLinks:
+        markdown === null
+          ? null
+          : await reportStatedLinks({
+              book: markdown,
+              editorialCutoffDate,
+              now,
+            }),
+    }),
   });
 
   return Result.ok({
@@ -211,7 +329,12 @@ const inspectLibraryImport = createSafeRootHandler(
 
     return Result.ok(
       yield* Result.await(
-        executeInspectLibraryImport({ safeDb, organizationId, inputs }),
+        executeInspectLibraryImport({
+          safeDb,
+          organizationId,
+          inputs,
+          target: body.targetJson,
+        }),
       ),
     );
   },

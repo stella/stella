@@ -1,10 +1,15 @@
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
-import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  DOCX_MIME_TYPE,
+  MARKDOWN_MIME_TYPE,
+} from "@stll/api-contract/mime-types";
 
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import inspectLibraryImport from "@/api/handlers/library/imports/previews/create";
+import { createSafeId } from "@/api/lib/branded-types";
+import { MAX_MARKDOWN_BYTES } from "@/api/lib/library/source-upload";
 import {
   createTestHandlerContext,
   NO_AUDIT,
@@ -32,6 +37,24 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
+type InspectContext = Parameters<typeof inspectLibraryImport.handler>[0];
+
+const inspect = async (body: InspectContext["body"]) =>
+  await inspectLibraryImport.handler(
+    createTestHandlerContext<InspectContext>({
+      audit: NO_AUDIT,
+      safeDb: executeRowsSafeDb(
+        createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+      ),
+      scopedDb: executeRowsScopedDb(
+        createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
+      ),
+      session: { activeOrganizationId: ids.orgA },
+      user: { id: ids.userA1 },
+      body,
+    }),
+  );
+
 test("a preview proposes the edition the book prints on its title page", async () => {
   const body = [
     "Vzorový komentář",
@@ -45,22 +68,7 @@ test("a preview proposes the edition the book prints on its title page", async (
     "scan.docx",
     { type: DOCX_MIME_TYPE },
   );
-  const inspected = await inspectLibraryImport.handler(
-    createTestHandlerContext<
-      Parameters<typeof inspectLibraryImport.handler>[0]
-    >({
-      audit: NO_AUDIT,
-      safeDb: executeRowsSafeDb(
-        createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
-      ),
-      scopedDb: executeRowsScopedDb(
-        createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
-      ),
-      session: { activeOrganizationId: ids.orgA },
-      user: { id: ids.userA1 },
-      body: { files: file },
-    }),
-  );
+  const inspected = await inspect({ files: file });
   if (!("plan" in inspected)) {
     panic("The import was not inspected");
   }
@@ -70,4 +78,32 @@ test("a preview proposes the edition the book prints on its title page", async (
       publicationYear,
     })),
   ).toEqual([{ editionLabel: "3. vydání", publicationYear: 2031 }]);
+});
+
+test("a preview for an edition of nobody is refused", async () => {
+  const file = new File(["# Kniha\n\nText."], "book.md", {
+    type: MARKDOWN_MIME_TYPE,
+  });
+  expect(
+    await inspect({
+      files: file,
+      targetJson: {
+        type: "existing_edition",
+        editionId: createSafeId<"libraryEdition">(),
+      },
+    }),
+  ).toMatchObject({ code: 404 });
+});
+
+test("a Markdown book over the size limit is refused before it is read", async () => {
+  const bookOf = (bytes: number) =>
+    new File([new Uint8Array(bytes).fill(0x61)], "book.md", {
+      type: MARKDOWN_MIME_TYPE,
+    });
+  expect(
+    await inspect({ files: bookOf(MAX_MARKDOWN_BYTES + 1) }),
+  ).toMatchObject({
+    code: 400,
+    response: { hint: expect.stringContaining("Split the book") },
+  });
 });

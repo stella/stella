@@ -12,15 +12,15 @@ import { runExtractionBinaryWorker } from "@/api/lib/search/extract-content";
 
 import { createBookSections, type ShardOptions } from "./book-sections";
 import { buildTocTree, type IngestedLibraryBook } from "./ingest-docx";
-import { type MarkdownBook, openMarkdownBook } from "./markdown-book";
+import type { MarkdownBook } from "./markdown-book";
 import {
   LIBRARY_MARKDOWN_WORKER_MODE,
   markdownWorkerReplySchema,
 } from "./markdown-worker-protocol";
+import type { SectionActScope } from "./section-statements";
 
 export const LIBRARY_MARKDOWN_PROCESSOR_VERSION = 1;
 
-const MAX_MARKDOWN_BYTES = 5 * 1024 * 1024;
 const MAX_WORKER_REPLY_BYTES = 64 * 1024 * 1024;
 /** How much of a book's first words names a text that has no heading. */
 const OPENING_WORDS_LENGTH = 80;
@@ -89,22 +89,41 @@ const notesOf = (
   });
 };
 
-type MarkdownSectionsOptions = {
-  /** The book's own title, which names the text before the first heading. */
-  title: string | null;
-  unreadFields: readonly string[];
-  shards?: ShardOptions;
+const actScopeOf = ({
+  commentsOn,
+}: MarkdownBook["description"]): SectionActScope => {
+  switch (commentsOn.type) {
+    case "not_stated":
+      return { type: "edition" };
+    case "act":
+      return { type: "act", eli: commentsOn.eli };
+    case "unreadable":
+      return { type: "none" };
+    default:
+      commentsOn satisfies never;
+      return panic("Unhandled commented act");
+  }
 };
 
 export const ingestParsedMarkdown = (
-  { blocks, notes, noteIdsByBlock, links, unusedNotes }: MarkdownBook,
-  { title, unreadFields, shards = {} }: MarkdownSectionsOptions,
+  {
+    description,
+    blocks,
+    notes,
+    noteIdsByBlock,
+    links,
+    codeSpans,
+    unusedNotes,
+  }: MarkdownBook,
+  shards: ShardOptions = {},
 ): Result<IngestedLibraryBook, IngestMarkdownError> => {
   const { sections, appendChapter } = createBookSections("section", shards);
   appendChapter({
     items: blocks,
     fallbackTitle:
-      title ?? blocks.at(0)?.plainText.slice(0, OPENING_WORDS_LENGTH) ?? "",
+      description.title ??
+      blocks.at(0)?.plainText.slice(0, OPENING_WORDS_LENGTH) ??
+      "",
     blockOf: (block) => block,
     headingOf: (block) =>
       block.type === "heading"
@@ -117,12 +136,19 @@ export const ingestParsedMarkdown = (
   const noteById = new Map(notes.map((note) => [note.noteId, note]));
   const noteIds = new Map(noteIdsByBlock);
   const linksByBlock = Map.groupBy(links, ({ blockId }) => blockId);
+  const codeByBlock = Map.groupBy(codeSpans, ({ blockId }) => blockId);
   for (const section of sections) {
     section.notes = notesOf(section.blocks, noteIds, noteById);
-    section.statedLinks = [
+    const blockIds = [
       ...section.blocks,
       ...section.notes.flatMap((note) => note.blocks),
-    ].flatMap(({ id }) => arrayOrEmpty(linksByBlock.get(id)));
+    ].map(({ id }) => id);
+    section.stated = {
+      links: blockIds.flatMap((id) => arrayOrEmpty(linksByBlock.get(id))),
+      codeSpans: blockIds.flatMap((id) => arrayOrEmpty(codeByBlock.get(id))),
+      lawDay: description.lawAsOf.type,
+      actScope: actScopeOf(description),
+    };
     section.plainText = [
       section.plainText,
       ...section.notes.flatMap((note) =>
@@ -134,9 +160,10 @@ export const ingestParsedMarkdown = (
     ...(unusedNotes > 0
       ? [`${String(unusedNotes)} note(s) nothing refers to were left out.`]
       : []),
-    ...(unreadFields.length > 0
-      ? [`Front matter could not be read in: ${unreadFields.join(", ")}.`]
-      : []),
+    ...description.problems.map(
+      ({ field, line }) =>
+        `Front matter could not be used on line ${String(line)}: ${field}.`,
+    ),
   ];
   return Result.ok({
     sections,
@@ -158,21 +185,6 @@ export const ingestParsedMarkdown = (
 export const ingestMarkdownBook = async (
   file: ScannedFile,
 ): Promise<Result<IngestedLibraryBook, IngestMarkdownError>> => {
-  if (file.bytes.byteLength > MAX_MARKDOWN_BYTES) {
-    return Result.err(
-      markdownError("The Markdown file is larger than 5 MB; split the book"),
-    );
-  }
-  const opened = openMarkdownBook(new Uint8Array(file.bytes));
-  if (Result.isError(opened)) {
-    return Result.err(markdownError(opened.error.message, opened.error));
-  }
-  const { title, unreadFields } = opened.value.frontMatter;
   const book = await parseMarkdownBook(file);
-  return book.andThen((parsed) =>
-    ingestParsedMarkdown(parsed, {
-      title,
-      unreadFields,
-    }),
-  );
+  return book.andThen((parsed) => ingestParsedMarkdown(parsed));
 };

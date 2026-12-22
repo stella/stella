@@ -29,13 +29,13 @@ import { decodeDeclared } from "@stll/mojibake/declared-charset";
 import { arrayOrEmpty } from "@/api/lib/array";
 
 import {
-  type BookFrontMatter,
+  bookDescriptionSchema,
   type BookReference,
-  frontMatterOf,
-  splitFrontMatter,
+  openFrontMatter,
 } from "./book-front-matter";
 import { loadEpubHtml } from "./epub-navigation";
 import { parseLawAddress } from "./law-address";
+import { OPENING_TEXT_MAX_CHARS } from "./opening-text-length";
 
 /**
  * A book in Markdown: its text as blocks, its notes, and every link to the law
@@ -61,12 +61,17 @@ const statedTargetSchema = v.variant("type", [
   v.strictObject({ type: v.literal("unlisted_reference"), key: v.string() }),
 ]);
 
-const statedLinkSchema = v.strictObject({
-  /** The block the link stands in; a table's cells are its pieces. */
+const textSpanSchema = v.strictObject({
+  /** The block the text stands in; a table's cells are its pieces. */
   blockId: v.string(),
   blockAnchorId: v.string(),
   startOffset: v.number(),
   endOffset: v.number(),
+});
+export type TextSpan = v.InferOutput<typeof textSpanSchema>;
+
+const statedLinkSchema = v.strictObject({
+  ...textSpanSchema.entries,
   /** The line of the source file. */
   line: v.number(),
   text: v.string(),
@@ -75,6 +80,9 @@ const statedLinkSchema = v.strictObject({
 export type StatedLink = v.InferOutput<typeof statedLinkSchema>;
 
 export const markdownBookSchema = v.strictObject({
+  description: bookDescriptionSchema,
+  /** The first words of the source text, without the front matter. */
+  openingText: v.string(),
   blocks: v.array(blockSchema),
   notes: v.array(
     v.strictObject({
@@ -88,6 +96,8 @@ export const markdownBookSchema = v.strictObject({
   /** For each block that refers to notes, which ones. */
   noteIdsByBlock: v.array(v.tuple([v.string(), v.array(v.string())])),
   links: v.array(statedLinkSchema),
+  /** Text set as code, where a printed citation is an example and no link. */
+  codeSpans: v.array(textSpanSchema),
   /** Notes that nothing in the text refers to. */
   unusedNotes: v.number(),
 });
@@ -270,15 +280,14 @@ const parseBody = (
   return { nodes, definitions: { links, notes } };
 };
 
-const lineOf = (node: RootContent, linesBefore: number): number =>
-  linesBefore + (node.position?.start.line ?? 1);
-
 /** `[@key, § 13; see @other]`: the citation form Zotero and Pandoc write. */
 const CITED_ITEMS = /\[(?<items>[^[\]]+)\]/gu;
 const KEY =
   /^(?:\{(?<braced>[^{}]+)\}|(?<key>[\p{L}\p{N}_](?:[\p{L}\p{N}_]|[:.#$%&\-+?<>~/](?=[\p{L}\p{N}_]))*))/u;
 
 type CitedItem = {
+  /** Where the key's `@` stands among the items. */
+  at: number;
   before: string;
   key: string;
   locator: string | null;
@@ -295,7 +304,7 @@ const locatorAfter = (rest: string): { locator: string | null } | null => {
 };
 
 /** `viz @key, § 13`; a mail address has no space before its `@`. */
-const citedItemOf = (source: string): CitedItem | null => {
+const citedItemOf = (source: string): Omit<CitedItem, "at"> | null => {
   const at = source.indexOf("@");
   if (at === -1) {
     return null;
@@ -315,19 +324,20 @@ const citedItemOf = (source: string): CitedItem | null => {
 
 const citedItemsOf = (items: string): CitedItem[] | null => {
   const cited: CitedItem[] = [];
+  let start = 0;
   for (const source of items.split(";")) {
     const item = citedItemOf(source.trim());
     if (item === null) {
       return null;
     }
-    cited.push(item);
+    cited.push({ ...item, at: start + source.indexOf("@") });
+    start += source.length + 1;
   }
   return cited;
 };
 
-type LineLink = {
-  start: number;
-  end: number;
+type LineSpan = { start: number; end: number };
+type LineLink = LineSpan & {
   line: number;
   target: StatedLink["target"];
 };
@@ -344,8 +354,12 @@ type ReadLine = {
   inlines: Inline[];
   plainText: string;
   links: LineLink[];
+  codeSpans: LineSpan[];
   noteIds: string[];
 };
+
+/** Words of the book's own that are no Markdown, such as those of raw HTML. */
+type LineContent = PhrasingContent | { type: "literal"; value: string };
 
 export const markdownNoteId = (key: string): string => `fn:${key}`;
 
@@ -380,13 +394,26 @@ const joinTexts = (inlines: readonly Inline[]): Inline[] => {
   return joined;
 };
 
+type ReadLineOptions = {
+  content: readonly LineContent[];
+  linesBefore: number;
+  /** The line of its piece the text begins on. */
+  firstLine: number;
+  reader: LineReader;
+};
+
 /** Reads one line of text: a paragraph, a heading or a table cell. */
-const readLine = (
-  content: readonly PhrasingContent[],
-  linesBefore: number,
-  { definitions, references, readerOrigins, noteLabel }: LineReader,
-): Result<ReadLine, MarkdownBookError> => {
+const readLine = ({
+  content,
+  linesBefore,
+  firstLine,
+  reader: { definitions, references, readerOrigins, noteLabel },
+}: ReadLineOptions): Result<ReadLine, MarkdownBookError> => {
   const links: LineLink[] = [];
+  const codeSpans: LineSpan[] = [];
+  // Text the parser itself makes, such as a bare address, has no position:
+  // it follows what stands before it.
+  let sourceLine = firstLine;
   const noteIds: string[] = [];
   let length = 0;
   let isTooDeep = false;
@@ -411,7 +438,9 @@ const readLine = (
       : null;
   };
 
-  const citedText = (value: string, line: number): Inline[] => {
+  const citedText = (source: string): Inline[] => {
+    const value = source.replaceAll("\n", " ");
+    const lineAt = createLineCounter(source, linesBefore + sourceLine);
     const inlines: Inline[] = [];
     let rest = 0;
     for (const match of value.matchAll(CITED_ITEMS)) {
@@ -423,7 +452,8 @@ const readLine = (
       rest = match.index + match[0].length;
       const isListed = items.every(({ key }) => references.has(key));
       pushEach(inlines, text(isListed ? "(" : "["));
-      for (const [index, { before, key, locator, source }] of items.entries()) {
+      for (const [index, item] of items.entries()) {
+        const { at, before, key, locator, source: cited } = item;
         const reference = references.get(key);
         if (index > 0) {
           pushEach(inlines, text("; "));
@@ -436,17 +466,23 @@ const readLine = (
           inlines,
           text(
             reference === undefined
-              ? source
+              ? cited
               : [reference.title, locator].filter(Boolean).join(", "),
           ),
         );
         const target = referenceTarget({ key, locator }, reference);
         if (target !== null) {
-          links.push({ start, end: length, line, target });
+          links.push({
+            start,
+            end: length,
+            line: lineAt(match.index + 1 + at),
+            target,
+          });
         }
       }
       pushEach(inlines, text(isListed ? ")" : "]"));
     }
+    sourceLine = lineAt(source.length) - linesBefore;
     return [...inlines, ...text(value.slice(rest))];
   };
 
@@ -456,6 +492,8 @@ const readLine = (
     depth: number,
   ): Inline[] => {
     const start = length;
+    const line = linesBefore + sourceLine;
+    const inside = links.length;
     const children = walk(node.children, depth + 1);
     // A link without a text of its own shows where it leads.
     const shown =
@@ -463,10 +501,12 @@ const readLine = (
         ? [...children, ...text(address)]
         : children;
     if (isLawAddress(address, readerOrigins)) {
+      // The link covers whatever its own words cite.
+      links.length = inside;
       links.push({
         start,
         end: length,
-        line: lineOf(node, linesBefore),
+        line,
         target: { type: "address", address },
       });
       return shown;
@@ -477,19 +517,21 @@ const readLine = (
       : [{ type: "link", href, children: shown }];
   };
 
-  const walk = (nodes: readonly PhrasingContent[], depth: number): Inline[] => {
+  const walk = (nodes: readonly LineContent[], depth: number): Inline[] => {
     if (depth > MAX_DEPTH) {
       isTooDeep = true;
       return [];
     }
     const inlines = nodes.flatMap((node): Inline[] => {
+      if (node.type === "literal") {
+        return text(node.value);
+      }
+      sourceLine = node.position?.start.line ?? sourceLine;
       switch (node.type) {
         case "text":
-          return citedText(
-            node.value.replaceAll("\n", " "),
-            lineOf(node, linesBefore),
-          );
+          return citedText(node.value);
         case "inlineCode":
+          codeSpans.push({ start: length, end: length + node.value.length });
           return text(node.value);
         case "break":
           length += 1;
@@ -546,16 +588,30 @@ const readLine = (
   }
   const line = normalizeInlineLine(inlines);
   const trimmed = plainTextOf(inlines).indexOf(line.plainText);
+  const shown = <Span extends LineSpan>(span: Span): Span => ({
+    ...span,
+    start: Math.max(0, span.start - trimmed),
+    end: Math.min(line.plainText.length, span.end - trimmed),
+  });
   return Result.ok({
     inlines: line.inlines,
     plainText: line.plainText,
     noteIds,
-    links: links.map((link) => ({
-      ...link,
-      start: Math.max(0, link.start - trimmed),
-      end: Math.min(line.plainText.length, link.end - trimmed),
-    })),
+    links: links.map(shown),
+    codeSpans: codeSpans.map(shown),
   });
+};
+
+/** The line of each place in a text, asked for in the text's order. */
+const createLineCounter = (source: string, firstLine: number) => {
+  let line = firstLine;
+  let counted = 0;
+  return (offset: number): number => {
+    for (; counted < offset; counted += 1) {
+      line += source[counted] === "\n" ? 1 : 0;
+    }
+    return line;
+  };
 };
 
 const tooDeep = () =>
@@ -576,19 +632,6 @@ const LIST_DEPTHS = [1, 2, 3, 4] as const;
 const listDepthOf = (depth: number) =>
   LIST_DEPTHS[Math.min(depth, LIST_DEPTHS.length) - 1];
 
-const placedLinks = (
-  { links, plainText }: ReadLine,
-  at: Pick<StatedLink, "blockId" | "blockAnchorId">,
-): StatedLink[] =>
-  links.map(({ start, end, line, target }) => ({
-    ...at,
-    startOffset: start,
-    endOffset: end,
-    line,
-    text: plainText.slice(start, end),
-    target,
-  }));
-
 const codeLines = (code: string): PhrasingContent[] =>
   code
     .split("\n")
@@ -597,12 +640,36 @@ const codeLines = (code: string): PhrasingContent[] =>
       { type: "inlineCode", value },
     ]);
 
+/** Keeps where the links and the code of each line stand in its block. */
+const createPlacedSpans = () => {
+  const links: StatedLink[] = [];
+  const codeSpans: TextSpan[] = [];
+  const placeSpans = (
+    line: ReadLine,
+    at: Pick<TextSpan, "blockId" | "blockAnchorId">,
+  ) => {
+    for (const { start, end, ...link } of line.links) {
+      links.push({
+        ...at,
+        startOffset: start,
+        endOffset: end,
+        text: line.plainText.slice(start, end),
+        ...link,
+      });
+    }
+    for (const { start, end } of line.codeSpans) {
+      codeSpans.push({ ...at, startOffset: start, endOffset: end });
+    }
+  };
+  return { links, codeSpans, placeSpans };
+};
+
 const createBookReader = (
   definitions: Definitions,
   references: ReadonlyMap<string, BookReference>,
   readerOrigins: ReadonlySet<string>,
 ) => {
-  const links: StatedLink[] = [];
+  const { links, codeSpans, placeSpans } = createPlacedSpans();
   const noteLabels = new Map<string, string>();
   const reader: LineReader = {
     definitions,
@@ -615,6 +682,11 @@ const createBookReader = (
     },
   };
   let blockCount = 0;
+
+  type Line = {
+    children: readonly LineContent[];
+    position?: Node["node"]["position"];
+  };
 
   type Context = {
     linesBefore: number;
@@ -632,19 +704,20 @@ const createBookReader = (
   };
 
   const addLine = (
-    content: readonly PhrasingContent[],
+    { children: content, position }: Line,
     context: Context,
     level: 1 | 2 | 3 | 4 | 5 | 6 | null,
   ): Result<void, MarkdownBookError> =>
     Result.gen(function* () {
-      const mark: PhrasingContent[] =
-        context.mark === "" ? [] : [{ type: "text", value: context.mark }];
+      const mark: LineContent[] =
+        context.mark === "" ? [] : [{ type: "literal", value: context.mark }];
       context.mark = "";
-      const line = yield* readLine(
-        [...mark, ...content],
-        context.linesBefore,
+      const line = yield* readLine({
+        content: [...mark, ...content],
+        linesBefore: context.linesBefore,
+        firstLine: position?.start.line ?? 1,
         reader,
-      );
+      });
       if (line.plainText === "") {
         return Result.ok();
       }
@@ -665,7 +738,7 @@ const createBookReader = (
           : { id, anchorId: id, type: "heading", level, inlines, plainText },
       );
       context.onNotes(id, line.noteIds);
-      pushEach(links, placedLinks(line, { blockId: id, blockAnchorId: id }));
+      placeSpans(line, { blockId: id, blockAnchorId: id });
       return Result.ok();
     });
 
@@ -679,11 +752,12 @@ const createBookReader = (
       for (const [rowIndex, row] of rows.entries()) {
         const read: TableCell[] = [];
         for (const [columnIndex, cell] of row.children.entries()) {
-          const line = yield* readLine(
-            cell.children,
-            context.linesBefore,
+          const line = yield* readLine({
+            content: cell.children,
+            linesBefore: context.linesBefore,
+            firstLine: cell.position?.start.line ?? 1,
             reader,
-          );
+          });
           read.push({
             inlines: line.inlines,
             plainText: line.plainText,
@@ -695,7 +769,7 @@ const createBookReader = (
             columnIndex,
             rowIndex,
           });
-          pushEach(links, placedLinks(line, { blockId: id, blockAnchorId }));
+          placeSpans(line, { blockId: id, blockAnchorId });
         }
         cells.push(read);
       }
@@ -728,9 +802,9 @@ const createBookReader = (
         });
       switch (node.type) {
         case "heading":
-          return addLine(node.children, context, node.depth);
+          return addLine(node, context, node.depth);
         case "paragraph":
-          return addLine(node.children, context, null);
+          return addLine(node, context, null);
         case "blockquote":
           return addAll(node.children, {
             ...context,
@@ -754,10 +828,10 @@ const createBookReader = (
         case "table":
           return addTable(node.children, context);
         case "code":
-          return addLine(codeLines(node.value), context, null);
+          return addLine({ children: codeLines(node.value) }, context, null);
         case "html":
           return addLine(
-            [{ type: "inlineCode", value: htmlText(node.value) }],
+            { children: [{ type: "literal", value: htmlText(node.value) }] },
             context,
             null,
           );
@@ -788,11 +862,11 @@ const createBookReader = (
       }
     });
 
-  return { addNode, links, noteLabels };
+  return { addNode, links, codeSpans, noteLabels };
 };
 
 /** A Markdown file as its reader needs it: decoded, with `\n` line ends. */
-const decodeMarkdown = (
+export const decodeMarkdown = (
   bytes: Uint8Array,
 ): Result<string, MarkdownBookError> => {
   const { text } = decodeDeclared(bytes, {
@@ -803,20 +877,6 @@ const decodeMarkdown = (
     : Result.ok(text.replace(/\r\n?/gu, "\n"));
 };
 
-type OpenedMarkdownBook = {
-  frontMatter: BookFrontMatter;
-  body: string;
-  linesBefore: number;
-};
-
-export const openMarkdownBook = (
-  bytes: Uint8Array,
-): Result<OpenedMarkdownBook, MarkdownBookError> =>
-  decodeMarkdown(bytes).map((source) => {
-    const { yaml, body, linesBefore } = splitFrontMatter(source);
-    return { frontMatter: frontMatterOf(yaml), body, linesBefore };
-  });
-
 /** Reads the whole text of a book. */
 export const readMarkdownBook = (
   bytes: Uint8Array,
@@ -824,11 +884,15 @@ export const readMarkdownBook = (
   readerOrigins: ReadonlySet<string>,
 ): Result<MarkdownBook, MarkdownBookError> =>
   Result.gen(function* () {
-    const { frontMatter, body, linesBefore } = yield* openMarkdownBook(bytes);
+    const source = yield* decodeMarkdown(bytes);
+    const { description, references, body, linesBefore } = openFrontMatter(
+      source,
+      readerOrigins,
+    );
     const { nodes, definitions } = parseBody(piecesOf(body, linesBefore));
-    const { addNode, links, noteLabels } = createBookReader(
+    const { addNode, links, codeSpans, noteLabels } = createBookReader(
       definitions,
-      frontMatter.references,
+      references,
       readerOrigins,
     );
     const blocks: Block[] = [];
@@ -875,10 +939,13 @@ export const readMarkdownBook = (
       });
     }
     return Result.ok({
+      description,
+      openingText: body.slice(0, OPENING_TEXT_MAX_CHARS),
       blocks,
       notes,
       noteIdsByBlock: [...noteIdsByBlock],
       links,
+      codeSpans,
       unusedNotes: definitions.notes.size - noteLabels.size,
     });
   });

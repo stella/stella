@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import {
   executeInspectLibraryImport,
+  libraryImportTargetSchema,
   type ScannedLibraryImportInput,
 } from "@/api/handlers/library/imports/previews/create";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -30,6 +31,7 @@ const bodySchema = v.strictObject({
     v.minLength(1),
     v.maxLength(MAX_IMPORT_BATCH_FILES),
   ),
+  target: v.optional(libraryImportTargetSchema),
 });
 
 const config = {
@@ -81,7 +83,12 @@ export default createSafeRootHandler(
 
     return Result.ok(
       yield* Result.await(
-        executeInspectLibraryImport({ safeDb, organizationId, inputs }),
+        executeInspectLibraryImport({
+          safeDb,
+          organizationId,
+          inputs,
+          target: body.target,
+        }),
       ),
     );
   },

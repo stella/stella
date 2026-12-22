@@ -77,7 +77,11 @@ import {
   LIBRARY_PDF_PROCESSOR_VERSION,
 } from "./ingest-pdf";
 import { readLocalPages } from "./pdf-recovery";
-import type { HeldLawReader } from "./stated-citations";
+import {
+  countStatedLinks,
+  type HeldLawReader,
+  type StatedLinkCounts,
+} from "./stated-citations";
 
 const LIBRARY_CITATION_EXTRACTION_FAILED_SINK = failureSink({
   event: "library.citation_extraction_failed",
@@ -151,6 +155,10 @@ export const ingestLibrarySourceFile = async (
   };
 };
 
+/** What became of a revision's citations, with its author's links counted. */
+export type StoredCitations =
+  ({ type: "stored" } & StatedLinkCounts) | { type: "not_stored" };
+
 export const extractAndPersistCitations = async ({
   safeDb,
   organizationId,
@@ -171,8 +179,8 @@ export const extractAndPersistCitations = async ({
   readActProvisions?: ActProvisionsReader;
   readHeldLaws?: HeldLawReader;
   recordAuditEvent: AuditRecorder;
-}): Promise<void> => {
-  const markCitationFailed = async () => {
+}): Promise<StoredCitations> => {
+  const markCitationFailed = async (): Promise<StoredCitations> => {
     const failedResult = await safeDb(async (tx) => {
       await transitionLifecycle({
         tx,
@@ -191,6 +199,7 @@ export const extractAndPersistCitations = async ({
         sink: LIBRARY_CITATION_FAILED_STATUS_SINK,
       });
     }
+    return { type: "not_stored" };
   };
 
   const editionMeta = await safeDb(async (tx) => {
@@ -219,12 +228,11 @@ export const extractAndPersistCitations = async ({
     observeFailure(editionMeta.error, {
       sink: LIBRARY_CITATION_EXTRACTION_FAILED_SINK,
     });
-    await markCitationFailed();
-    return;
+    return await markCitationFailed();
   }
   // The edition was deleted, and its revision with it.
   if (editionMeta.value === null) {
-    return;
+    return { type: "not_stored" };
   }
 
   const meta = editionMeta.value;
@@ -251,8 +259,7 @@ export const extractAndPersistCitations = async ({
     observeFailure(extracted.error, {
       sink: LIBRARY_CITATION_EXTRACTION_FAILED_SINK,
     });
-    await markCitationFailed();
-    return;
+    return await markCitationFailed();
   }
 
   const occurrences = extracted.value;
@@ -324,8 +331,16 @@ export const extractAndPersistCitations = async ({
     observeFailure(persisted.error, {
       sink: LIBRARY_CITATION_PERSISTENCE_FAILED_SINK,
     });
-    await markCitationFailed();
+    return await markCitationFailed();
   }
+  return {
+    type: "stored",
+    ...countStatedLinks(
+      occurrences.flatMap(({ origin, resolutionReason }) =>
+        origin === "stated" ? [resolutionReason] : [],
+      ),
+    ),
+  };
 };
 
 export type ProcessedLibraryRevision = {
@@ -333,6 +348,7 @@ export type ProcessedLibraryRevision = {
   parseStatus: "ready" | "incomplete";
   sectionCount: number;
   blockCount: number;
+  citations: StoredCitations;
 };
 
 export const markRevisionParseFailed = async ({
@@ -631,7 +647,7 @@ export const processLibraryParseRevision = async ({
     return committed;
   }
 
-  await extractAndPersistCitations({
+  const citations = await extractAndPersistCitations({
     safeDb,
     organizationId,
     editionId,
@@ -643,8 +659,7 @@ export const processLibraryParseRevision = async ({
       title: section.title,
       blocks: section.blocks,
       notes: section.notes,
-      scopeActEli: null,
-      statedLinks: section.statedLinks,
+      stated: section.stated,
     })),
     ...(caseLawExtractor === undefined ? {} : { caseLawExtractor }),
     recordAuditEvent,
@@ -655,5 +670,6 @@ export const processLibraryParseRevision = async ({
     parseStatus,
     sectionCount: completenessManifest.sectionCount,
     blockCount: completenessManifest.blockCount,
+    citations,
   });
 };

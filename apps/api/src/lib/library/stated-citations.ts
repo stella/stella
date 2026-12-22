@@ -15,8 +15,10 @@ import {
 } from "@stll/legal-atlas/eu-provision-citations";
 import { ADMITTED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
 import { resolveProvisionCitation } from "@stll/legal-atlas/provision-citation-resolve";
+import { type Temporal, todayFor } from "@stll/time";
 
 import { nationalActFromEli, normalizeLibraryEli } from "./act-address";
+import type { LawDay } from "./book-front-matter";
 import type { CitedAct, CitedActs } from "./cited-acts";
 import {
   type AddressedProvision,
@@ -69,6 +71,41 @@ export type HeldLawReader = (
 /** The wording a link means: its own day, else the book's. */
 type StatedWording = { citedOn: string; temporalBasis: LibraryTemporalBasis };
 
+/**
+ * The wording a book's undated links mean: the edition's day, else today's, or
+ * null where the author states a day that cannot be read.
+ */
+export type BookWording = StatedWording | null;
+
+type BookWordingOptions = {
+  editorialCutoffDate: string | null;
+  lawDay: LawDay["type"];
+  now: Temporal.Instant;
+};
+
+export const bookWordingOf = ({
+  editorialCutoffDate,
+  lawDay,
+  now,
+}: BookWordingOptions): BookWording => {
+  if (editorialCutoffDate !== null) {
+    return { citedOn: editorialCutoffDate, temporalBasis: "editorial_cutoff" };
+  }
+  return lawDay === "unreadable"
+    ? null
+    : { citedOn: citationDay(null, now), temporalBasis: "unknown" };
+};
+
+/**
+ * The day a revision's citations are read for: the edition's cutoff, or the
+ * day they were extracted where the edition states none.
+ */
+export const citationDay = (
+  editorialCutoffDate: string | null,
+  extractedAt: Temporal.Instant,
+): string =>
+  editorialCutoffDate ?? todayFor("Europe/Prague", extractedAt).toString();
+
 type StatedLaw =
   | ({
       type: "national_act";
@@ -82,6 +119,14 @@ type StatedLaw =
       provision: AddressedProvision;
     } & StatedWording)
   | { type: "other_act"; eli: string }
+  /** A readable address of an act whose wording cannot be told. */
+  | {
+      type: "undated_act";
+      eli: string;
+      jurisdiction: string;
+      celex: string | null;
+      provision: AddressedProvision;
+    }
   | { type: "decision"; decisionId: string; ecli: string | null }
   | { type: "missing_decision"; ecli: string | null }
   | {
@@ -140,11 +185,16 @@ const provisionFromLocator = (
     : { type: "unreadable" };
 };
 
+/** How a locator is read depends on the day, so none is read without one. */
+const UNPLACED = {
+  type: "unreadable",
+} as const satisfies AddressedProvision;
+
 type StatedLawOptions = {
   link: StatedLink;
   address: LawAddress;
   heldLaws: ReadonlyMap<string, HeldLaw>;
-  bookWording: StatedWording;
+  bookWording: BookWording;
 };
 
 const statedLawOf = ({
@@ -156,11 +206,20 @@ const statedLawOf = ({
   switch (address.type) {
     case "national_act":
     case "eu_act": {
-      const wording: StatedWording =
+      const wording: BookWording =
         address.date === null
           ? bookWording
           : { citedOn: address.date, temporalBasis: "explicit_version" };
       const locator = locatorOf(link);
+      if (wording === null) {
+        return {
+          type: "undated_act",
+          eli: address.type === "eu_act" ? address.eli : address.corpusEli,
+          jurisdiction: address.type === "eu_act" ? "EU" : address.jurisdiction,
+          celex: address.type === "eu_act" ? address.celex : null,
+          provision: locator === null ? address.provision : UNPLACED,
+        };
+      }
       const provision =
         locator === null
           ? address.provision
@@ -231,9 +290,10 @@ const statedLawOf = ({
   }
 };
 
+export type WordedLink = { link: StatedLink; bookWording: BookWording };
+
 type LocateStatedLinksOptions = {
-  links: readonly StatedLink[];
-  bookWording: StatedWording;
+  links: readonly WordedLink[];
   readerOrigins: ReadonlySet<string>;
   readHeldLaws: HeldLawReader;
 };
@@ -241,14 +301,14 @@ type LocateStatedLinksOptions = {
 /** The law each stated link names. An error means the corpus did not answer. */
 export const locateStatedLinks = async ({
   links,
-  bookWording,
   readerOrigins,
   readHeldLaws,
 }: LocateStatedLinksOptions): Promise<Result<LocatedStatedLink[], unknown>> => {
-  const addressed = links.map((link) => {
+  const addressed = links.map(({ link, bookWording }) => {
     const address = addressOf(link);
     return {
       link,
+      bookWording,
       address:
         address === null ? null : parseLawAddress(address, readerOrigins),
     };
@@ -265,7 +325,7 @@ export const locateStatedLinks = async ({
   }
   const heldLaws = await readHeldLaws([...named.values()]);
   return heldLaws.map((held) =>
-    addressed.map(({ link, address }) => {
+    addressed.map(({ link, bookWording, address }) => {
       if (address !== null) {
         return {
           link,
@@ -350,6 +410,30 @@ const NO_TARGET = {
 const anchorOf = (provision: AddressedProvision): string | null =>
   provision.type === "anchor" ? provision.anchor : null;
 
+export type StatedLinkCounts = {
+  stated: number;
+  found: number;
+  /** Links to law this deployment holds no text of, such as EU acts. */
+  notChecked: number;
+  notFound: number;
+};
+
+/** How many links became what, from why each is unconfirmed. */
+export const countStatedLinks = (
+  reasons: readonly (LibraryCitationResolutionReason | null)[],
+): StatedLinkCounts => {
+  const found = reasons.filter((reason) => reason === null).length;
+  const notChecked = reasons.filter(
+    (reason) => reason === "not_checked",
+  ).length;
+  return {
+    stated: reasons.length,
+    found,
+    notChecked,
+    notFound: reasons.length - found - notChecked,
+  };
+};
+
 /** What a stated link is stored and reported as. */
 export const statedTargetFields = (
   { link, law }: LocatedStatedLink,
@@ -383,6 +467,17 @@ export const statedTargetFields = (
         targetReferenceLabel: law.celex,
         appliedOn: law.citedOn,
         temporalBasis: law.temporalBasis,
+        statedAddress,
+      };
+    case "undated_act":
+      return {
+        ...NO_TARGET,
+        ...unconfirmed("not_checked"),
+        targetKind: "statute_provision",
+        targetJurisdiction: law.jurisdiction,
+        targetEli: normalizeLibraryEli(law.eli),
+        targetProvisionAnchor: anchorOf(law.provision),
+        targetReferenceLabel: law.celex,
         statedAddress,
       };
     case "other_act":

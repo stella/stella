@@ -1,4 +1,5 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
+import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { isApiDate } from "@stll/api-contract/api-date";
@@ -6,11 +7,73 @@ import { isApiDate } from "@stll/api-contract/api-date";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { isRecord } from "@/api/lib/type-guards";
 
+import { normalizeLibraryEli } from "./act-address";
+import { parseLawAddress } from "./law-address";
+
 /**
  * The YAML block a Markdown book may open with. Its fields carry the names
  * citation tools use (CSL), and every one is optional: a field that cannot be
- * read is named in `unreadFields` and the rest still counts.
+ * read is named in `problems` and the rest still counts.
  */
+
+const FIELDS = [
+  "title",
+  "author",
+  "edition",
+  "issued",
+  "publisher",
+  "ISBN",
+  "language",
+  "law-as-of",
+  "comments-on",
+  "references",
+] as const;
+type FieldName = (typeof FIELDS)[number];
+
+const frontMatterProblemSchema = v.strictObject({
+  /** The field that could not be used; `block` where no field could be read. */
+  field: v.picklist([...FIELDS, "block"]),
+  /** The line of the file. */
+  line: v.number(),
+});
+export type FrontMatterProblem = v.InferOutput<typeof frontMatterProblemSchema>;
+
+/** The day of the law the book describes. */
+const lawDaySchema = v.variant("type", [
+  v.strictObject({ type: v.literal("not_stated") }),
+  v.strictObject({ type: v.literal("day"), day: v.string() }),
+  /** The author states a day that cannot be read, so none may be assumed. */
+  v.strictObject({ type: v.literal("unreadable") }),
+]);
+export type LawDay = v.InferOutput<typeof lawDaySchema>;
+
+/** The act the book comments on. */
+const commentedActSchema = v.variant("type", [
+  v.strictObject({ type: v.literal("not_stated") }),
+  v.strictObject({
+    type: v.literal("act"),
+    eli: v.string(),
+    jurisdiction: v.string(),
+  }),
+  /** The author names an act that cannot be told, so none may be assumed. */
+  v.strictObject({ type: v.literal("unreadable") }),
+]);
+export type CommentedAct = v.InferOutput<typeof commentedActSchema>;
+
+/** What front matter says of the book itself. */
+export const bookDescriptionSchema = v.strictObject({
+  title: v.nullable(v.string()),
+  authors: v.array(v.string()),
+  editionLabel: v.nullable(v.string()),
+  publicationYear: v.nullable(v.number()),
+  publisher: v.nullable(v.string()),
+  isbn: v.nullable(v.string()),
+  language: v.nullable(v.string()),
+  lawAsOf: lawDaySchema,
+  commentsOn: commentedActSchema,
+  problems: v.array(frontMatterProblemSchema),
+});
+export type BookDescription = v.InferOutput<typeof bookDescriptionSchema>;
 
 /** The CSL item types of statutes, treaties and decisions. */
 const LAW_TYPES: ReadonlySet<string> = new Set([
@@ -30,23 +93,14 @@ export type BookReference = {
   kind: "law" | "other";
 };
 
-export type BookFrontMatter = {
-  title: string | null;
-  authors: string[];
-  editionLabel: string | null;
-  publicationYear: number | null;
-  publisher: string | null;
-  isbn: string | null;
-  language: string | null;
-  /** The day of the law the book describes. */
-  lawAsOf: string | null;
-  /** The address of the act the book comments on. */
-  commentsOn: string | null;
-  references: ReadonlyMap<string, BookReference>;
-  unreadFields: string[];
-};
+const MAX_AUTHORS = 64;
+const MAX_REFERENCES = 10_000;
+const MAX_VALUE_LENGTH = 1024;
 
-const EMPTY_FRONT_MATTER = {
+const NOT_STATED = { type: "not_stated" } as const;
+const UNREADABLE = { type: "unreadable" } as const;
+
+const emptyDescription = (): BookDescription => ({
   title: null,
   authors: [],
   editionLabel: null,
@@ -54,58 +108,10 @@ const EMPTY_FRONT_MATTER = {
   publisher: null,
   isbn: null,
   language: null,
-  lawAsOf: null,
-  commentsOn: null,
-  references: new Map(),
-  unreadFields: [],
-} as const satisfies { [Key in keyof BookFrontMatter]: unknown };
-
-const MAX_AUTHORS = 64;
-const MAX_REFERENCES = 10_000;
-const MAX_VALUE_LENGTH = 1024;
-
-/** The whole front matter, as the name its reader reports it by. */
-const WHOLE_FRONT_MATTER = "front matter";
-
-type SplitBook = {
-  /** The YAML between the marks, or null for a file that opens with text. */
-  yaml: string | null;
-  body: string;
-  /** Lines of the file that stand before the body. */
-  linesBefore: number;
-};
-
-const countLineEnds = (text: string): number => {
-  let count = 0;
-  for (const char of text) {
-    count += char === "\n" ? 1 : 0;
-  }
-  return count;
-};
-
-/** Parts a file whose lines end in `\n` into its front matter and its text. */
-export const splitFrontMatter = (source: string): SplitBook => {
-  const opening = /^---[ \t]*\n/u.exec(source);
-  if (opening === null) {
-    return { yaml: null, body: source, linesBefore: 0 };
-  }
-  const closing = /^(?:---|\.\.\.)[ \t]*(?:\n|$)/mu.exec(
-    source.slice(opening[0].length),
-  );
-  if (closing === null) {
-    return { yaml: null, body: source, linesBefore: 0 };
-  }
-  const yaml = source.slice(
-    opening[0].length,
-    opening[0].length + closing.index,
-  );
-  const bodyStart = opening[0].length + closing.index + closing[0].length;
-  return {
-    yaml,
-    body: source.slice(bodyStart),
-    linesBefore: countLineEnds(source.slice(0, bodyStart)),
-  };
-};
+  lawAsOf: NOT_STATED,
+  commentsOn: NOT_STATED,
+  problems: [],
+});
 
 const textOf = (value: unknown): string | null => {
   if (typeof value !== "string" && typeof value !== "number") {
@@ -167,34 +173,90 @@ const referencesOf = (value: unknown): Map<string, BookReference> => {
   return references;
 };
 
-/** Reads front matter. Text that is not a YAML mapping has no fields. */
-export const readFrontMatter = (yaml: string): BookFrontMatter => {
-  const fields = Result.try((): unknown => Bun.YAML.parse(yaml)).unwrapOr(null);
-  if (!isRecord(fields)) {
-    return {
-      ...EMPTY_FRONT_MATTER,
-      authors: [],
-      unreadFields: yaml.trim() === "" ? [] : [WHOLE_FRONT_MATTER],
-    };
+/** The act an address names, as the library stores it. */
+const actAtAddress = (
+  address: string,
+  readerOrigins: ReadonlySet<string>,
+): CommentedAct => {
+  const act = parseLawAddress(address, readerOrigins);
+  switch (act.type) {
+    case "national_act":
+      return {
+        type: "act",
+        eli: normalizeLibraryEli(act.corpusEli),
+        jurisdiction: act.jurisdiction,
+      };
+    case "eu_act":
+      return {
+        type: "act",
+        eli: normalizeLibraryEli(act.eli),
+        jurisdiction: "EU",
+      };
+    // Which act a page of the reader shows is not in its address.
+    case "reader_act":
+    case "other_act":
+    case "decision":
+    case "reader_decision":
+    case "not_understood":
+    case "web":
+      return UNREADABLE;
+    default:
+      act satisfies never;
+      return panic("Unhandled law address");
   }
-  const unreadFields: string[] = [];
+};
+
+/** The line of the file each field starts on; the block opens on line 1. */
+const fieldLines = (yaml: string): ReadonlyMap<FieldName, number> => {
+  const lines = new Map<FieldName, number>();
+  for (const [index, text] of yaml.split("\n").entries()) {
+    const field = FIELDS.find((name) =>
+      [name, `"${name}"`, `'${name}'`].some(
+        (key) =>
+          text.startsWith(key) && /^[ \t]*:/u.test(text.slice(key.length)),
+      ),
+    );
+    if (field !== undefined && !lines.has(field)) {
+      lines.set(field, index + 2);
+    }
+  }
+  return lines;
+};
+
+const describeBook = (
+  fields: Record<string, unknown>,
+  lines: ReadonlyMap<FieldName, number>,
+  readerOrigins: ReadonlySet<string>,
+): BookDescription => {
+  const problems: FrontMatterProblem[] = [];
+  const report = (field: FieldName) => {
+    problems.push({ field, line: lines.get(field) ?? 1 });
+  };
+  const isStated = (field: FieldName) =>
+    fields[field] !== undefined && fields[field] !== null;
   const read = <Value>(
-    name: string,
+    field: FieldName,
     readValue: (value: unknown) => Value | null,
   ): Value | null => {
-    const value = fields[name];
-    if (value === undefined || value === null) {
+    if (!isStated(field)) {
       return null;
     }
-    const readable = readValue(value);
+    const readable = readValue(fields[field]);
     if (readable === null) {
-      unreadFields.push(name);
+      report(field);
     }
     return readable;
   };
   const authors = read("author", (value) => {
     const names = listOf(value).slice(0, MAX_AUTHORS).map(authorOf);
     return names.includes(null) ? null : names.filter((name) => name !== null);
+  });
+  const day = read("law-as-of", dayOf);
+  const act = read("comments-on", (value) => {
+    const address = textOf(value);
+    const named =
+      address === null ? UNREADABLE : actAtAddress(address, readerOrigins);
+    return named.type === "act" ? named : null;
   });
   return {
     title: read("title", textOf),
@@ -204,15 +266,68 @@ export const readFrontMatter = (yaml: string): BookFrontMatter => {
     publisher: read("publisher", textOf),
     isbn: read("ISBN", textOf),
     language: read("language", textOf),
-    lawAsOf: read("law-as-of", dayOf),
-    commentsOn: read("comments-on", textOf),
-    references: referencesOf(fields["references"]),
-    unreadFields,
+    lawAsOf:
+      day === null
+        ? { type: isStated("law-as-of") ? "unreadable" : "not_stated" }
+        : { type: "day", day },
+    commentsOn: act ?? (isStated("comments-on") ? UNREADABLE : NOT_STATED),
+    problems,
   };
 };
 
-/** The front matter of a file, empty for one without any. */
-export const frontMatterOf = (yaml: string | null): BookFrontMatter =>
-  yaml === null
-    ? { ...EMPTY_FRONT_MATTER, authors: [], unreadFields: [] }
-    : readFrontMatter(yaml);
+type OpenedBook = {
+  description: BookDescription;
+  references: ReadonlyMap<string, BookReference>;
+  body: string;
+  /** Lines of the file that stand before the body. */
+  linesBefore: number;
+};
+
+/**
+ * Parts a file whose lines end in `\n` into its front matter and its text. Two
+ * rules may also be drawn around ordinary text, so what stands between them is
+ * front matter only if it reads as fields of a book; any other text is kept.
+ */
+export const openFrontMatter = (
+  source: string,
+  readerOrigins: ReadonlySet<string>,
+): OpenedBook => {
+  const textOnly = (description = emptyDescription()): OpenedBook => ({
+    description,
+    references: new Map(),
+    body: source,
+    linesBefore: 0,
+  });
+  const opening = /^---[ \t]*\n/u.exec(source);
+  if (opening === null) {
+    return textOnly();
+  }
+  const rest = source.slice(opening[0].length);
+  const closing = /^(?:---|\.\.\.)[ \t]*(?:\n|$)/mu.exec(rest);
+  if (closing === null) {
+    return textOnly();
+  }
+  const yaml = rest.slice(0, closing.index);
+  const lines = fieldLines(yaml);
+  const fields = Result.try((): unknown => Bun.YAML.parse(yaml)).unwrapOr(null);
+  if (!isRecord(fields)) {
+    // Text that names our fields was meant as front matter.
+    return lines.size === 0
+      ? textOnly()
+      : textOnly({
+          ...emptyDescription(),
+          lawAsOf: lines.has("law-as-of") ? UNREADABLE : NOT_STATED,
+          commentsOn: lines.has("comments-on") ? UNREADABLE : NOT_STATED,
+          problems: [{ field: "block", line: 1 }],
+        });
+  }
+  if (!FIELDS.some((field) => Object.hasOwn(fields, field))) {
+    return textOnly();
+  }
+  return {
+    description: describeBook(fields, lines, readerOrigins),
+    references: referencesOf(fields["references"]),
+    body: rest.slice(closing.index + closing[0].length),
+    linesBefore: (yaml.match(/\n/gu)?.length ?? 0) + 2,
+  };
+};

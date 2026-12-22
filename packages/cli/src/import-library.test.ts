@@ -6,6 +6,7 @@ import { parseCapabilityCatalog } from "./capability-catalog-load.js";
 import {
   type ImportLibraryDependencies,
   importLibraryFiles,
+  type ImportLibraryInput,
   LIBRARY_IMPORT_CAPABILITIES,
 } from "./import-library.js";
 
@@ -54,6 +55,14 @@ const SAMPLE_PREVIEW = {
     ],
   },
   files: [],
+};
+
+const NO_STATED_LINKS = {
+  type: "stored",
+  stated: 0,
+  found: 0,
+  notChecked: 0,
+  notFound: 0,
 };
 
 const DEFAULT_BYTES = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
@@ -112,6 +121,7 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
               parseStatus: "ready",
               parseError: null,
               sectionCount: 14,
+              statedLinks: NO_STATED_LINKS,
             },
           };
         }
@@ -200,6 +210,7 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
               parseStatus: "ready",
               parseError: null,
               sectionCount: 20,
+              statedLinks: NO_STATED_LINKS,
             },
           };
         }
@@ -262,6 +273,7 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
               parseStatus: "ready",
               parseError: null,
               sectionCount: 5,
+              statedLinks: NO_STATED_LINKS,
             },
           };
         }
@@ -365,27 +377,19 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
     }
   });
 
-  test("a Markdown book keeps its day of the law and reports its links", async () => {
-    const report = {
-      type: "checked",
-      stated: 2,
-      found: 1,
-      notChecked: 0,
-      notFound: 1,
-      unconfirmed: [
-        {
-          line: 12,
-          text: "§ 9",
-          address: "https://www.e-sbirka.cz/eli/cz/sb/2090/12#par_9",
-          reason: "provision_not_found",
-        },
-      ],
-      truncated: false,
-    };
+  const importMarkdownBook = async ({
+    report,
+    stored = NO_STATED_LINKS,
+    input = {},
+  }: {
+    readonly report: Record<string, unknown>;
+    readonly stored?: Record<string, unknown>;
+    readonly input?: Partial<ImportLibraryInput>;
+  }) => {
     const bodies = new Map<string, unknown>();
     const deps = createDeps({
-      invoke: async (capability, input) => {
-        bodies.set(capability, input["body"]);
+      invoke: async (capability, { body }) => {
+        bodies.set(capability, body);
         switch (capability) {
           case LIBRARY_IMPORT_CAPABILITIES.reserve:
             return {
@@ -408,7 +412,13 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
                     parts: group.parts.slice(0, 1),
                   })),
                 },
-                files: [{ filename: "book.md", statedLinks: report }],
+                files: [
+                  {
+                    filename: "book.md",
+                    frontMatterProblems: [],
+                    statedLinks: report,
+                  },
+                ],
               },
             };
           default:
@@ -422,17 +432,41 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
                 parseStatus: "ready",
                 parseError: null,
                 sectionCount: 2,
+                statedLinks: stored,
               },
             };
         }
       },
     });
-
     const result = await importLibraryFiles({
       dependencies: deps,
-      input: { filePaths: ["/tmp/book.md"] },
+      input: { filePaths: ["/tmp/book.md"], ...input },
     });
+    return { bodies, result };
+  };
 
+  const CHECKED_REPORT = {
+    type: "checked",
+    stated: 2,
+    found: 2,
+    notChecked: 0,
+    notFound: 0,
+    unconfirmed: [],
+    truncated: false,
+  };
+
+  test("a Markdown book keeps its day of the law and prints the links stored", async () => {
+    const stored = {
+      type: "stored",
+      stated: 2,
+      found: 1,
+      notChecked: 0,
+      notFound: 1,
+    };
+    const { bodies, result } = await importMarkdownBook({
+      report: CHECKED_REPORT,
+      stored,
+    });
     expect(bodies.get(LIBRARY_IMPORT_CAPABILITIES.reserve)).toMatchObject({
       mimeType: "text/markdown",
     });
@@ -440,9 +474,38 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
       manifest: { editorialCutoffDate: "2090-07-01" },
     });
     expect(result.unwrap()).toMatchObject({
-      imported: {
-        statedLinks: [{ filename: "book.md", statedLinks: report }],
-      },
+      imported: { statedLinks: stored },
     });
+  });
+
+  test("links the server did not store are not reported as found", async () => {
+    const { result } = await importMarkdownBook({
+      report: CHECKED_REPORT,
+      stored: { type: "not_stored" },
+    });
+    expect(result.unwrap()).toMatchObject({
+      imported: { statedLinks: { type: "not_stored" } },
+    });
+  });
+
+  test("the links are checked for the edition the command imports into", async () => {
+    const targetOf = async (input: Partial<ImportLibraryInput>) =>
+      (await importMarkdownBook({ report: CHECKED_REPORT, input })).bodies.get(
+        LIBRARY_IMPORT_CAPABILITIES.inspect,
+      );
+    expect(await targetOf({ editionId: "edition-1" })).toMatchObject({
+      target: { type: "existing_edition", editionId: "edition-1" },
+    });
+    expect(await targetOf({ workId: "work-1" })).toMatchObject({
+      target: { type: "new_edition" },
+    });
+  });
+
+  test("an unreadable book is not committed", async () => {
+    const { bodies, result } = await importMarkdownBook({
+      report: { type: "unreadable", message: "Nested too deep" },
+    });
+    expect(result.isErr()).toBe(true);
+    expect(bodies.has(LIBRARY_IMPORT_CAPABILITIES.commit)).toBe(false);
   });
 });

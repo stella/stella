@@ -208,6 +208,12 @@ export const libraryImportCommand: Command<Context> = buildCommand<
           setExit(this, EXIT_CODES.server);
           return;
         }
+        if (outcome.value.imported.statedLinks.type === "not_stored") {
+          writers.stderr(
+            `Import persisted (workId=${workId}, editionId=${editionId}, revisionId=${revisionId}), but its links to the law were not stored. Delete the edition and import the files again.\n`,
+          );
+          setExit(this, EXIT_CODES.server);
+        }
         if (outcome.value.imported.collectionError !== undefined) {
           writers.stderr(
             `Import persisted (workId=${workId}, editionId=${editionId}, revisionId=${revisionId}), but collection assignment failed: ${outcome.value.imported.collectionError}\n`,

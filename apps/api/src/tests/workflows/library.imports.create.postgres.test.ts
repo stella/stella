@@ -1,4 +1,6 @@
-import { eq, sql } from "drizzle-orm";
+import { panic } from "better-result";
+import { expect, test } from "bun:test";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -205,6 +207,13 @@ testPostgresWriteWorkflow(
               parseStatus: "ready",
               parseError: null,
               sectionCount: 2,
+              statedLinks: {
+                type: "stored",
+                stated: 1,
+                found: 0,
+                notChecked: 1,
+                notFound: 0,
+              },
             }),
           },
           created: (revisionId) => ({
@@ -292,4 +301,70 @@ testPostgresWriteWorkflow(
     });
   },
   "STELLA_RUN_POSTGRES_TESTS",
+);
+
+test.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
+  "a new edition keeps the act its file comments on where the work has another",
+  async () => {
+    const databaseUrl =
+      process.env["DATABASE_URL"] || panic("Missing Postgres test database");
+    await withLibraryActors(databaseUrl, async (actors) => {
+      const { scope, context, organizationId } = actors;
+      const { workId, primaryActEli } = await seedLibraryEditions(actors);
+      const importEdition = async (commentsOn: string) => {
+        const imported = await create.handler(
+          createTestHandlerContext<Parameters<typeof create.handler>[0]>({
+            ...context(
+              "owner",
+              new Request("https://example.test/v1/library/imports/commit", {
+                method: "POST",
+              }),
+            ),
+            body: v.parse(create.config.body, {
+              files: new File(
+                [`---\ncomments-on: ${commentsOn}\n---\n\n# § 1 Úvod\n`],
+                "kniha.md",
+                { type: MARKDOWN_MIME_TYPE },
+              ),
+              manifestJson: JSON.stringify({
+                mode: "new_edition",
+                workId,
+                parts: [
+                  { fileIndex: 0, logicalPartId: "kniha", partLabel: "Kniha" },
+                ],
+              }),
+            }),
+          }),
+        );
+        const { editionId } = v.parse(
+          v.object({ editionId: v.string() }),
+          imported,
+        );
+        const [edition] = await scope(
+          async (tx) =>
+            await tx
+              .select({ override: libraryEditions.primaryActEliOverride })
+              .from(libraryEditions)
+              .where(
+                and(
+                  eq(libraryEditions.organizationId, organizationId),
+                  sql`${libraryEditions.id} = ${editionId}`,
+                ),
+              ),
+        );
+        return edition?.override;
+      };
+      const store = startFakeS3();
+      try {
+        expect(
+          await importEdition("https://www.e-sbirka.cz/eli/cz/sb/2090/12"),
+        ).toBe("eli/cz/sb/2090/12");
+        expect(
+          await importEdition(`https://www.e-sbirka.cz/${primaryActEli}`),
+        ).toBeNull();
+      } finally {
+        store.stop();
+      }
+    });
+  },
 );

@@ -5,7 +5,8 @@ import { MARKDOWN_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 
 import { deriveLibraryFileMetadata } from "./derive-metadata";
-import { ingestMarkdownBook } from "./ingest-markdown";
+import { ingestMarkdownBook, parseMarkdownBook } from "./ingest-markdown";
+import { MAX_MARKDOWN_BYTES } from "./source-upload";
 
 const BOOK = `---
 title: Zákon o fiktivních lodích
@@ -42,10 +43,10 @@ const fileOf = (text: string) =>
 test("a book in Markdown becomes sections with their notes and stated links", async () => {
   const book = (await ingestMarkdownBook(fileOf(BOOK))).unwrap();
   expect(
-    book.sections.map(({ title, notes, statedLinks }) => ({
+    book.sections.map(({ title, notes, stated }) => ({
       title,
       notes: notes.map(({ label }) => label),
-      links: statedLinks.map(({ text, line }) => ({ text, line })),
+      links: stated.links.map(({ text, line }) => ({ text, line })),
     })),
   ).toEqual([
     { title: "Zákon o fiktivních lodích", notes: [], links: [] },
@@ -90,17 +91,22 @@ test("a file saved in a legacy charset keeps its letters", async () => {
   ]);
 });
 
-test("what the author states in front matter describes the book", () => {
-  const bytes = new TextEncoder().encode(BOOK);
-  const derived = deriveLibraryFileMetadata({
+const describe = async (text: string) => {
+  const bytes = new TextEncoder().encode(text);
+  const markdown = (await parseMarkdownBook(fileOf(text))).unwrap();
+  return deriveLibraryFileMetadata({
     filename: "lode.md",
     format: "markdown",
     sha256Hex: "0".repeat(64),
     byteSize: bytes.byteLength,
     bytes,
-    openingText: "Úvodní slovo.",
+    openingText: markdown.openingText,
+    markdown,
   });
-  expect(derived).toMatchObject({
+};
+
+test("what the author states in front matter describes the book", async () => {
+  expect(await describe(BOOK)).toMatchObject({
     title: { value: "Zákon o fiktivních lodích", source: "front_matter" },
     authors: { value: ["Jana Vymyšlená"], source: "front_matter" },
     editionLabel: { value: "2. vydání", source: "front_matter" },
@@ -108,6 +114,53 @@ test("what the author states in front matter describes the book", () => {
     language: { value: "cs" },
     primaryActEli: { source: "front_matter" },
     jurisdiction: { value: "CZE", source: "front_matter" },
-    lawAsOf: "2025-07-01",
+    lawAsOf: { type: "day", day: "2025-07-01" },
+    frontMatterProblems: [],
   });
 });
+
+test("fields that cannot be used are named with their line and replaced by no guess", async () => {
+  const cited = "Podle § 1 zákona č. 998/2012 Sb. a § 2 zákona č. 998/2012 Sb.";
+  const unreadable = await describe(
+    `---\ntitle: Kniha\nlaw-as-of: léto 2025\ncomments-on: sbírka\n---\n\n${cited}\n`,
+  );
+  expect(unreadable).toMatchObject({
+    title: { value: "Kniha" },
+    lawAsOf: { type: "unreadable" },
+    commentsOn: { type: "unreadable" },
+    primaryActEli: null,
+    frontMatterProblems: [
+      { field: "law-as-of", line: 3 },
+      { field: "comments-on", line: 4 },
+    ],
+  });
+  expect(await describe(`${cited}\n`)).toMatchObject({
+    primaryActEli: { source: "citation_scan" },
+  });
+});
+
+test("text between two rules stays in the book unless it is front matter", async () => {
+  const textOf = async (source: string) =>
+    (await ingestMarkdownBook(fileOf(source)))
+      .unwrap()
+      .sections.map(({ plainText }) => plainText)
+      .join("\n");
+  for (const kept of [
+    "Motto celé knihy.",
+    "Motto: celé knihy",
+    "title: [neuzavřeno",
+  ]) {
+    expect(await textOf(`---\n${kept}\n---\n\nText.`)).toContain(kept);
+  }
+  expect(await textOf("---\ntitle: Kniha\n---\n\nText.")).not.toContain(
+    "title",
+  );
+});
+
+// timeout: parses 5 MB of text in the extraction worker.
+test("a book of the largest size is read within the bounded worker", async () => {
+  const line = "Vymyšlená věta o ničem.\n\n";
+  const size = new TextEncoder().encode(line).byteLength;
+  const text = line.repeat(Math.floor(MAX_MARKDOWN_BYTES / size));
+  expect((await ingestMarkdownBook(fileOf(text))).isOk()).toBe(true);
+}, 60_000);

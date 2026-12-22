@@ -37,7 +37,7 @@ const describe = async (format: LibrarySourceFormat, bytes: Uint8Array) => {
     bytes: new Uint8Array(bytes).buffer,
     mimeType: MIME_TYPES[format],
   });
-  const [metadata] = await readScannedMetadata([
+  const [description] = await readScannedMetadata([
     {
       format,
       scanned: {
@@ -49,6 +49,7 @@ const describe = async (format: LibrarySourceFormat, bytes: Uint8Array) => {
       },
     },
   ]);
+  const metadata = description?.derived;
   return {
     edition: metadata?.editionLabel?.value,
     year: metadata?.publicationYear?.value,

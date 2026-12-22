@@ -2,7 +2,6 @@ import { panic, Result } from "better-result";
 import { and, asc, desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { API_CALENDAR_DATE_CHECK } from "@stll/api-contract/api-date";
 import {
   LIBRARY_EDITION_LABEL_MAX_LENGTH,
   LIBRARY_EDITION_NOT_FOUND_CODE,
@@ -31,7 +30,10 @@ import {
   extractCitations,
   normalizeDecisionIdentifierValueIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
-import type { ScannedLibraryImportInput } from "@/api/handlers/library/imports/previews/create";
+import {
+  editorialCutoffDateSchema,
+  type ScannedLibraryImportInput,
+} from "@/api/handlers/library/imports/previews/create";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -42,11 +44,16 @@ import { readCapped } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { type FileKey, storedKeyForOrganization } from "@/api/lib/file-key";
 import { readTenantStoredFile } from "@/api/lib/file-scan/stored-file";
+import { normalizeLibraryEli } from "@/api/lib/library/act-address";
 import {
   assembleMultiPartLibraryRevision,
   type MultiPartRevisionInput,
 } from "@/api/lib/library/assemble-revision";
-import { toDerivedMetadataSnapshot } from "@/api/lib/library/derive-metadata";
+import {
+  type DerivedLibraryFileMetadata,
+  statedActOfFiles,
+  toDerivedMetadataSnapshot,
+} from "@/api/lib/library/derive-metadata";
 import { readScannedMetadata } from "@/api/lib/library/opening-text";
 import { libraryProcessingMode } from "@/api/lib/library/process-revision";
 import {
@@ -99,16 +106,7 @@ export const importCommitManifestSchema = v.strictObject({
     v.nullable(trimmedString(LIBRARY_JURISDICTION_MAX_LENGTH)),
   ),
   primaryActEli: v.optional(v.nullable(trimmedString(LIBRARY_ELI_MAX_LENGTH))),
-  editorialCutoffDate: v.optional(
-    v.nullable(
-      v.pipe(
-        v.string(),
-        v.trim(),
-        v.isoDate("Editorial cutoff date must be YYYY-MM-DD"),
-        API_CALENDAR_DATE_CHECK,
-      ),
-    ),
-  ),
+  editorialCutoffDate: v.optional(editorialCutoffDateSchema),
   parts: v.pipe(
     v.array(importPartManifestSchema),
     v.minLength(1),
@@ -211,6 +209,8 @@ type ExistingRevisionPart = {
 };
 
 type ResolvedImportTarget = {
+  /** The act of the existing work, or null for one that has none. */
+  workPrimaryActEli: string | null;
   targetWorkId: SafeId<"libraryWork">;
   targetEditionId: SafeId<"libraryEdition">;
   nextRevisionNumber: number;
@@ -287,6 +287,7 @@ const resolveImportTarget = async ({
       );
     }
     return Result.ok({
+      workPrimaryActEli: null,
       targetWorkId: createSafeId<"libraryWork">(),
       targetEditionId: createSafeId<"libraryEdition">(),
       nextRevisionNumber: 1,
@@ -307,7 +308,10 @@ const resolveImportTarget = async ({
     }
     const existingWork = await safeDb(async (tx) => {
       const [row] = await tx
-        .select({ id: libraryWorks.id })
+        .select({
+          id: libraryWorks.id,
+          primaryActEli: libraryWorks.primaryActEli,
+        })
         .from(libraryWorks)
         .where(
           and(
@@ -331,6 +335,7 @@ const resolveImportTarget = async ({
       );
     }
     return Result.ok({
+      workPrimaryActEli: existingWork.value.primaryActEli,
       targetWorkId: existingWork.value.id,
       targetEditionId: createSafeId<"libraryEdition">(),
       nextRevisionNumber: 1,
@@ -449,6 +454,7 @@ const resolveImportTarget = async ({
     );
   }
   return Result.ok({
+    workPrimaryActEli: null,
     targetWorkId: existingEdition.value.edition.workId,
     targetEditionId: existingEdition.value.edition.id,
     nextRevisionNumber: existingEdition.value.nextRevisionNumber,
@@ -465,7 +471,7 @@ type PreparedImportPart = {
   safeFilename: string;
   scanned: ScannedLibrarySource;
   stored: PreparedLibrarySourceWrite;
-  derivedSnapshot: ReturnType<typeof toDerivedMetadataSnapshot>;
+  derived: DerivedLibraryFileMetadata;
 };
 
 const validateManifestFileIndices = (
@@ -509,7 +515,7 @@ const prepareImportParts = async ({
   const metadata = await readScannedMetadata(inputs);
   const partEntries = manifest.parts.flatMap((partDef, ordinal) => {
     const input = inputs[partDef.fileIndex];
-    const derived = metadata[partDef.fileIndex];
+    const derived = metadata[partDef.fileIndex]?.derived;
     return input && derived ? [{ partDef, ordinal, input, derived }] : [];
   });
   // db-await-in-loop: each staged part uploads and records its own pending-upload intent
@@ -540,7 +546,7 @@ const prepareImportParts = async ({
           safeFilename,
           scanned,
           stored: storedResult.value,
-          derivedSnapshot: toDerivedMetadataSnapshot(derived),
+          derived,
         });
       },
     ),
@@ -587,8 +593,13 @@ export const executeCommitLibraryImport = async ({
   if (Result.isError(targetResult)) {
     return Result.err(targetResult.error);
   }
-  const { targetWorkId, targetEditionId, nextRevisionNumber, existingParts } =
-    targetResult.value;
+  const {
+    workPrimaryActEli,
+    targetWorkId,
+    targetEditionId,
+    nextRevisionNumber,
+    existingParts,
+  } = targetResult.value;
 
   const existingAssemblyResult = await loadExistingRevisionPartInputs({
     organizationId,
@@ -624,6 +635,7 @@ export const executeCommitLibraryImport = async ({
     organizationId,
     user,
     manifest,
+    workPrimaryActEli,
     targetWorkId,
     targetEditionId,
     nextRevisionNumber,
@@ -689,7 +701,24 @@ export const executeCommitLibraryImport = async ({
       : "failed",
     parseError: Result.isError(assembled) ? assembled.error.message : null,
     sectionCount: Result.isOk(assembled) ? assembled.value.sectionCount : 0,
+    /** What was stored of the links to the law the revision's files state. */
+    statedLinks: Result.isOk(assembled)
+      ? assembled.value.citations
+      : ({ type: "not_stored" } as const),
   });
+};
+
+/** The act an edition's files state, where it is not the act of its work. */
+const actOverrideOf = (
+  parts: readonly PreparedImportPart[],
+  workPrimaryActEli: string | null,
+): string | null => {
+  const stated = statedActOfFiles(parts.map(({ derived }) => derived));
+  return stated === null ||
+    (workPrimaryActEli !== null &&
+      normalizeLibraryEli(workPrimaryActEli) === stated.eli)
+    ? null
+    : stated.eli;
 };
 
 const persistLibraryImportRows = async ({
@@ -697,6 +726,7 @@ const persistLibraryImportRows = async ({
   organizationId,
   user,
   manifest,
+  workPrimaryActEli,
   targetWorkId,
   targetEditionId,
   nextRevisionNumber,
@@ -711,6 +741,7 @@ const persistLibraryImportRows = async ({
   organizationId: SafeId<"organization">;
   user: CommitHandlerArgs["user"];
   manifest: ImportCommitManifest;
+  workPrimaryActEli: string | null;
   targetWorkId: SafeId<"libraryWork">;
   targetEditionId: SafeId<"libraryEdition">;
   nextRevisionNumber: number;
@@ -749,7 +780,10 @@ const persistLibraryImportRows = async ({
         publicationYear: manifest.publicationYear ?? null,
         publisher: manifest.publisher ?? null,
         isbn: manifest.isbn ?? null,
-        primaryActEliOverride: null,
+        primaryActEliOverride:
+          manifest.mode === "new_edition"
+            ? actOverrideOf(preparedParts, workPrimaryActEli)
+            : null,
         editorialCutoffDate: manifest.editorialCutoffDate ?? null,
         sourceObjectKey: firstPart.stored.objectKey,
         scanState: firstPart.stored.scanState,
@@ -772,7 +806,7 @@ const persistLibraryImportRows = async ({
         mime: part.scanned.mimeType,
         filename: part.safeFilename,
         byteSize: part.scanned.byteSize,
-        derivedMetadata: part.derivedSnapshot,
+        derivedMetadata: toDerivedMetadataSnapshot(part.derived),
         createdBy: user.id,
       })),
     );

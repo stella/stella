@@ -10,8 +10,10 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { createSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
+  checkLibrarySourceSize,
   LIBRARY_SOURCE_UPLOAD_MIME_TYPES,
   libraryImportUploadKey,
+  librarySourceFormatForMimeType,
 } from "@/api/lib/library/source-upload";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
@@ -55,6 +57,10 @@ export default createSafeRootHandler(
   config,
   async function* ({ body, session, user }) {
     const organizationId = session.activeOrganizationId;
+    yield* checkLibrarySourceSize(
+      librarySourceFormatForMimeType(body.mimeType),
+      body.size,
+    );
     const uploadId = createSafeId<"libraryImportUpload">();
     const expiresAt = new Date(
       Temporal.Now.instant().epochMilliseconds +
