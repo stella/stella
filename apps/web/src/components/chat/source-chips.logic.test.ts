@@ -10,7 +10,7 @@ import {
   CHAT_STEP_LEDGER_KEY,
   type ChatStepLedger,
 } from "@stll/api-contract/chat-step-ledger";
-import { isPublicLegislationCountry } from "@stll/api-contract/legislation-publication";
+import { isPublicLegislationPageCountry } from "@stll/api-contract/legislation-publication";
 import {
   UNTRUSTED_CONTENT_CLOSE,
   UNTRUSTED_CONTENT_OPEN,
@@ -822,7 +822,7 @@ describe("the sources row's groups", () => {
     });
 
     test("the policy decides where no other is given", () => {
-      expect(grouped()).toEqual(grouped(isPublicLegislationCountry));
+      expect(grouped()).toEqual(grouped(isPublicLegislationPageCountry));
     });
   });
 
