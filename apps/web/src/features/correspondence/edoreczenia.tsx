@@ -23,19 +23,20 @@ type Selection =
   | { status: "idle" | "loading" }
   | Awaited<ReturnType<typeof readDeliveryArchive>>;
 
+// The ZIP reader arrives with the first archive, not with the dialog.
+const loadArchiveReader = async () =>
+  await Result.tryPromise(async () => await import("./edoreczenia.logic"));
+
 export const EDoreczenia = ({
   onUpload,
   disabled,
   disabledReason,
-}: UploadOptionProps) => {
+}: Omit<UploadOptionProps, "draft" | "onDraftChange">) => {
   const t = useTranslations();
   const [selection, setSelection] = useState<Selection>({ status: "idle" });
   const read = async (archive: File) => {
     setSelection({ status: "loading" });
-    // The ZIP reader arrives with the first archive, not with the dialog.
-    const reader = await Result.tryPromise(
-      async () => await import("./edoreczenia.logic"),
-    );
+    const reader = await loadArchiveReader();
     if (Result.isError(reader)) {
       setSelection({ status: "idle" });
       notifyUserError(reader.error, t("errors.actionFailed"));

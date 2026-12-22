@@ -1,7 +1,10 @@
 import { Result } from "better-result";
 
 import { chatFileMimeType } from "@stll/api-contract/chat-file-types";
-import { UPLOAD_FILE_MIN_BYTES } from "@stll/api-contract/limits";
+import {
+  DEFAULT_VARCHAR_MAX_LENGTH,
+  UPLOAD_FILE_MIN_BYTES,
+} from "@stll/api-contract/limits";
 import { OCTET_STREAM_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { loadDocx } from "@stll/docx-utils";
 
@@ -41,6 +44,7 @@ export const readDeliveryArchive = async (archive: File) => {
       const name = entry.path.split("/").at(-1);
       if (
         !name ||
+        name.length > DEFAULT_VARCHAR_MAX_LENGTH ||
         /[\\\p{Cc}\p{Cf}]/u.test(name) ||
         name === "." ||
         name === ".." ||

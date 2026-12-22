@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { buildDroppedFolderUploadPlan } from "@/lib/workspaces/mutations/create-file-tree-upload.logic";
@@ -61,6 +62,10 @@ test("incomplete or ambiguous exports produce no upload, and a new export can st
   for (const input of [
     new File(["invalid"], "bad.zip"),
     await archive({ "invoice.pdf": "invoice" }),
+    await archive({
+      ...original,
+      [`${"a".repeat(DEFAULT_VARCHAR_MAX_LENGTH)}.pdf`]: "long name",
+    }),
     await archive({
       ...original,
       [`${message.replace("1111", "9876")}.pdf`]: "other",

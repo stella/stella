@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -27,18 +27,17 @@ export const CourtPortalDelivery = ({
   onUpload,
   disabled,
   disabledReason,
+  draft,
+  onDraftChange,
 }: UploadOptionProps) => {
   const t = useTranslations();
   const id = useId();
-  const [details, setDetails] = useState("");
-  const delivery = readDelivery(details);
-  const invalid = details.trim() !== "" && !delivery;
+  const delivery = readDelivery(draft);
+  const dirty = draft.trim() !== "";
+  const invalid = dirty && !delivery;
   return (
-    <Collapsible>
-      <DialogFormState
-        dirty={details.trim() !== ""}
-        onDiscard={() => setDetails("")}
-      />
+    <Collapsible defaultOpen={dirty}>
+      <DialogFormState dirty={dirty} onDiscard={() => onDraftChange("")} />
       <CollapsibleTrigger
         render={<Button type="button" variant="ghost" size="sm" />}
       >
@@ -54,8 +53,8 @@ export const CourtPortalDelivery = ({
             spellCheck={false}
             aria-invalid={invalid}
             aria-describedby={invalid ? `${id}-error` : undefined}
-            value={details}
-            onChange={(event) => setDetails(event.target.value)}
+            value={draft}
+            onChange={(event) => onDraftChange(event.target.value)}
           />
           {invalid && (
             <p

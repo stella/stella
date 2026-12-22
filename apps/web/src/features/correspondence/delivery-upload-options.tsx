@@ -3,9 +3,17 @@ import type { UploadOptionProps } from "@/components/workspaces/upload-option";
 import { CourtPortalDelivery } from "./court-portal/delivery";
 import { EDoreczenia } from "./edoreczenia";
 
-export const DeliveryUploadOptions = (props: UploadOptionProps) => (
+export const DeliveryUploadOptions = ({
+  draft,
+  onDraftChange,
+  ...upload
+}: UploadOptionProps) => (
   <>
-    <CourtPortalDelivery {...props} />
-    <EDoreczenia {...props} />
+    <CourtPortalDelivery
+      {...upload}
+      draft={draft}
+      onDraftChange={onDraftChange}
+    />
+    <EDoreczenia {...upload} />
   </>
 );

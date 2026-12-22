@@ -5,4 +5,7 @@ export type UploadOptionProps = {
   onUpload: (tree: DroppedFileTree) => void;
   disabled: boolean;
   disabledReason: string;
+  /** Text entered into an option. The dialog keeps it when the matter changes. */
+  draft: string;
+  onDraftChange: (draft: string) => void;
 };

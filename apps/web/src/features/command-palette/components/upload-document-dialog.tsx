@@ -73,6 +73,7 @@ export const UploadDocumentDialog = ({
   // suggests its name and client; the upload then opens it.
   const [draftMatterId, setDraftMatterId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState<string | null>(null);
+  const [optionDraft, setOptionDraft] = useState("");
   const createWorkspace = useCreateWorkspace();
   const draftOnce = useSingleFlight();
   const deleteWorkspace = useDeleteWorkspace();
@@ -287,6 +288,8 @@ export const UploadDocumentDialog = ({
               <UploadDocumentForMatter
                 key={selectedMatter.id}
                 UploadOptions={UploadOptions}
+                optionDraft={optionDraft}
+                onOptionDraftChange={setOptionDraft}
                 onClose={() => {
                   onClose();
                   if (draftMatterId === selectedMatter.id) {
@@ -316,6 +319,8 @@ export const UploadDocumentDialog = ({
 
 type UploadDocumentForMatterProps = {
   UploadOptions: ComponentType<UploadOptionProps>;
+  optionDraft: string;
+  onOptionDraftChange: (draft: string) => void;
   onClose: () => void;
   workspaceId: string;
 };
@@ -358,6 +363,8 @@ const uploadBlockedReason = ({
 
 const UploadDocumentForMatter = ({
   UploadOptions,
+  optionDraft,
+  onOptionDraftChange,
   onClose,
   workspaceId,
 }: UploadDocumentForMatterProps) => {
@@ -418,6 +425,8 @@ const UploadDocumentForMatter = ({
       <UploadOptions
         disabled={disabled}
         disabledReason={uploadDisabledReason}
+        draft={optionDraft}
+        onDraftChange={onOptionDraftChange}
         onUpload={(tree) => {
           createFileEntities({ tree, parentId: null });
           onClose();
