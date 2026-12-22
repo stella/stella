@@ -153,7 +153,7 @@ export const flowReviewGateFixture = async (
   });
   const enqueued: number[] = [];
   let actionIndex = 0;
-  const act = async (safeDb: SafeDb, action: Action) => {
+  const act = async (safeDb: SafeDb, action: Action, stepIndex = 0) => {
     const note = `${action}:${actionIndex}`;
     actionIndex += 1;
     return action === "cancel"
@@ -170,7 +170,7 @@ export const flowReviewGateFixture = async (
             workspaceId,
             organizationId,
             runId,
-            stepIndex: 0,
+            stepIndex,
             userId,
             recordAuditEvent,
             decision: action,
@@ -178,8 +178,8 @@ export const flowReviewGateFixture = async (
           },
           {
             broadcastUpdate: () => undefined,
-            enqueueStep: async ({ stepIndex }) => {
-              enqueued.push(stepIndex);
+            enqueueStep: async (next) => {
+              enqueued.push(next.stepIndex);
               await Promise.resolve(undefined);
             },
             notifyRunCompleted: async () => await Promise.resolve(undefined),

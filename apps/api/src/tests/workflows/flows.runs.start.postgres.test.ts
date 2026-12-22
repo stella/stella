@@ -3,6 +3,8 @@ import { eq } from "drizzle-orm";
 import { deepStrictEqual } from "node:assert";
 import * as v from "valibot";
 
+import { BYOK_DEFAULT_MODELS } from "@stll/ai-catalog";
+
 import { flowDefinitions, flowRuns, flowRunSteps } from "@/api/db/schema";
 import startFlowRun from "@/api/handlers/flows/runs/start";
 import { unwrapStatus } from "@/api/http/status";
@@ -51,6 +53,10 @@ testPostgresWriteWorkflow(
             trigger: { type: "manual" },
             enabled: true,
           });
+          const model = {
+            provider: "openai",
+            modelId: BYOK_DEFAULT_MODELS.openai.chat.modelId,
+          } as const;
           const request = (
             inputEntityIds: SafeId<"entity">[],
             compete?: () => Promise<unknown>,
@@ -67,6 +73,16 @@ testPostgresWriteWorkflow(
                 ),
               ),
               workspaceId,
+              orgAIConfig: {
+                providers: [{ provider: "openai", apiKey: "test-key" }],
+                overrideModels: {
+                  chat: model,
+                  fast: model,
+                  pdf: model,
+                  reasoning: model,
+                },
+                decision: null,
+              },
               route: "/v1/workspaces/:workspaceId/flows/runs",
               body: v.parse(startFlowRun.config.body, {
                 runId,
