@@ -25,7 +25,6 @@ import {
   SKILL_FILE_NAME,
   SKILL_PACKAGE_LIMITS,
 } from "@stll/skills/format";
-import { Temporal } from "@stll/time";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { useLatestCallback } from "@stll/ui/effects";
@@ -88,13 +87,19 @@ import type {
   SkillEditAccess,
   SkillProposalNavigation,
 } from "@/components/inspector/skill-history/skill-history.logic";
+import { SkillTextConflict } from "@/components/inspector/skill-history/skill-text-conflict";
 import {
   type SkillBodyReview,
   useSkillBodyReview,
 } from "@/components/inspector/skill-history/use-skill-body-review";
 import { useSkillEditAccess } from "@/components/inspector/skill-history/use-skill-edit-access";
+import {
+  hasTextConflict,
+  type SkillText,
+  useSkillFileText,
+  useSkillText,
+} from "@/components/inspector/skill-history/use-skill-text";
 import { useSkillView } from "@/components/inspector/skill-history/use-skill-view";
-import { useSkillWrites } from "@/components/inspector/skill-history/use-skill-writes";
 import {
   splitFrontmatter,
   toEditorMarkdown,
@@ -116,7 +121,6 @@ import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { isMarkdownFile } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
@@ -130,7 +134,6 @@ import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation
 import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
 import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { toSafeId } from "@/lib/safe-id";
-import { useResourceMutation } from "@/lib/workspace-realtime";
 
 import { SkillAvailabilitySummary } from "./skill-availability-field";
 import { SkillDetailPending } from "./skill-detail.pending";
@@ -168,7 +171,6 @@ import {
   type ResourceOperations,
   SkillResourceRow,
 } from "./skill-resource-row";
-import { useSkillFileDrafts } from "./use-skill-file-drafts";
 
 // Default name for a freshly created (still empty) folder. A path segment,
 // not user-facing copy: resource paths only allow lowercase ASCII, so a
@@ -388,9 +390,7 @@ const useSkillEditorTab = (
   };
 };
 
-type SkillTextGuardProps = {
-  files: Pick<ReturnType<typeof useSkillFileDrafts>, "drafts" | "settle">;
-};
+type SkillTextGuardProps = { text: SkillText };
 
 const shownFile = (search: object) =>
   "file" in search ? search.file : undefined;
@@ -400,18 +400,18 @@ const shownFile = (search: object) =>
  * the text is saved. Leaving the page saves it too; when that fails, only the
  * person may decide to lose it.
  */
-const SkillTextGuard = ({ files: { drafts, settle } }: SkillTextGuardProps) => {
+const SkillTextGuard = ({ text: { owner, unsaved } }: SkillTextGuardProps) => {
   const [leaving, setLeaving] = useState<{
     decide: (stays: boolean) => void;
   } | null>(null);
-  const isDirty = drafts.size > 0;
+  const isDirty = unsaved.size > 0;
   useUnsavedWork({
     guard: "decide-navigation",
     isDirty,
     leavesWork: ({ current, next }) =>
       current.pathname === next.pathname &&
       shownFile(current.search) !== shownFile(next.search),
-    shouldBlockNavigation: async () => !(await settle()),
+    shouldBlockNavigation: async () => !(await owner.settle()),
     surface: "skill-editor",
   });
   useUnsavedWork({
@@ -419,7 +419,7 @@ const SkillTextGuard = ({ files: { drafts, settle } }: SkillTextGuardProps) => {
     isDirty,
     leavesWork: ({ current, next }) => current.pathname !== next.pathname,
     shouldBlockNavigation: async () => {
-      if (await settle()) {
+      if (await owner.settle()) {
         return false;
       }
       const decision = Promise.withResolvers<boolean>();
@@ -439,7 +439,10 @@ const SkillTextGuard = ({ files: { drafts, settle } }: SkillTextGuardProps) => {
           ? { status: "idle" }
           : {
               status: "blocked",
-              proceed: () => decide(false),
+              proceed: () => {
+                owner.discard();
+                decide(false);
+              },
               reset: () => decide(true),
             }
       }
@@ -477,63 +480,73 @@ const EnableSkillButton = ({
   );
 };
 
-const instructionsText = (
-  unsaved: string | undefined,
-  saved: { body: string } | undefined,
-) => unsaved ?? saved?.body ?? "";
+type SkillPageDetail = {
+  data: { body: string; copyVersion: string } | undefined;
+  refetch: () => Promise<unknown>;
+};
 
-type OpenSkillFileOptions = {
-  canEdit: boolean;
-  files: ReturnType<typeof useSkillFileDrafts>;
+/** What the page shows of the skill's text, and how it writes to the skill. */
+const useSkillPageText = (detail: SkillPageDetail, text: SkillText) => {
+  const t = useTranslations();
+  const [outdated, setOutdated] = useState(false);
+  const { data } = detail;
+  const markOutdated = () => {
+    setOutdated(true);
+    // The next try starts from what the other person left.
+    detached(detail.refetch(), "skill-editor.refetch");
+  };
+  const currentCopy = () =>
+    data?.copyVersion ?? panic("Skill write before initial read");
+  return {
+    conflict: outdated || hasTextConflict(text),
+    currentCopy,
+    instructions: useSkillFileText({
+      path: SKILL_FILE_NAME,
+      stored: data && { content: data.body, copyVersion: data.copyVersion },
+      text,
+    }),
+    markOutdated,
+    reportFailure: (error: unknown) => {
+      if (isVersionConflict(error)) {
+        markOutdated();
+        return;
+      }
+      toastError(error, t("common.unexpectedError"));
+    },
+    // Every write follows the ones made before it from this window.
+    write: async <T extends { copyVersion: string }>(
+      send: (expectedCopyVersion: string) => Promise<T>,
+    ) => {
+      const saved = await text.owner.write(send, { base: currentCopy() });
+      setOutdated(false);
+      return saved;
+    },
+  };
+};
+
+type OpenSkillFileOptions = Pick<
+  NonNullable<SkillInstructionsCardProps["openFile"]>,
+  "editable" | "text"
+> & {
+  detail: { copyVersion: string } | undefined;
   path: string | undefined;
   resources: readonly SkillResource[];
 };
 
 const openSkillFile = ({
-  canEdit,
-  files,
+  detail,
   path,
   resources,
+  ...options
 }: OpenSkillFileOptions): SkillInstructionsCardProps["openFile"] =>
   path === undefined
     ? undefined
     : {
-        draft: files.drafts.get(path),
-        editable: canEdit,
+        ...options,
+        copyVersion: detail?.copyVersion,
         file: resources.find((resource) => resource.path === path),
-        onEdit: (content) => files.edit(path, content),
         path,
       };
-
-const useSkillDraft = (
-  id: string,
-  detail: { body: string; updatedAt: string } | undefined,
-) => {
-  const write = useSkillWrites(id, detail?.updatedAt);
-  const t = useTranslations();
-  const [conflict, setConflict] = useState(false);
-  const reportFailure = (error: unknown, title?: string) => {
-    if (isVersionConflict(error)) {
-      setConflict(true);
-      return;
-    }
-    toastError(error, title ?? t("common.unexpectedError"));
-  };
-  const reportUnsaved = (error: unknown, path: string) =>
-    reportFailure(
-      error,
-      t("knowledge.agentSkills.fileSwitcher.notSaved", {
-        name: path.split("/").at(-1) ?? path,
-      }),
-    );
-
-  return {
-    write,
-    conflict,
-    reportFailure,
-    reportUnsaved,
-  };
-};
 
 export function SkillEditor({
   draftView,
@@ -552,6 +565,8 @@ export function SkillEditor({
   );
   const openChat = useInspectorTabsStore((s) => s.openChat);
 
+  const text = useSkillText(skillId);
+  const { owner } = text;
   const { changes, detail, state } = useSkillView({
     lookAtDraft: isActive(draftView),
     skillId,
@@ -738,114 +753,21 @@ export function SkillEditor({
   const safeSkillId = toSafeId<"agentSkill">(skillId);
   // The slug identifies the skill in tab ids; the name is only its title.
   const skillName = detail.data?.slug ?? "";
-  const { write, conflict, reportFailure, reportUnsaved } = useSkillDraft(
-    skillId,
-    detail.data,
-  );
-  const sendBody = async (body: string) => {
-    const saved = await Result.tryPromise(async () =>
-      write(async (expectedUpdatedAt) =>
-        invokeCapability("skills.update", async (request) =>
-          unwrapApiResponse(
-            await api
-              .skills({ skillId: safeSkillId })
-              .patch({ body, expectedUpdatedAt }, request),
-          ),
-        ),
-      ),
-    );
-    if (saved.isOk()) {
-      // Another file may come on screen, and this one back, before the read.
-      queryClient.setQueryData(detailOptions.queryKey, (current) =>
-        current ? { ...current, body } : current,
-      );
-      onChanged();
-    }
-    return saved;
-  };
-  const writeFile = async (payload: { path: string; content: string }) => {
-    const saved = await write(async (expectedUpdatedAt) =>
-      unwrapApiResponse(
-        await invokeCapability("skills.resources.update", async (request) =>
-          api
-            .skills({ skillId: safeSkillId })
-            .resources.patch({ ...payload, expectedUpdatedAt }, request),
-        ),
-      ),
-    );
-    queryClient.setQueryData(detailOptions.queryKey, (current) =>
-      current
-        ? {
-            ...current,
-            resources: current.resources.map((entry) =>
-              entry.path === saved.path
-                ? { ...entry, content: saved.content }
-                : entry,
-            ),
-          }
-        : current,
-    );
-    useInspectorTabsStore
-      .getState()
-      .updateSkillResourceTabContent(
-        buildSkillResourceTabId({ skillName, resourcePath: saved.path }),
-        saved.content,
-        saved.updatedAt,
-        { skillId },
-      );
-    onChanged();
-    return saved;
-  };
-  const files = useSkillFileDrafts(async (file, { reportFailure: report }) => {
-    const saved =
-      file.path === SKILL_FILE_NAME
-        ? await sendBody(file.content)
-        : await Result.tryPromise(async () => writeFile(file));
-    if (saved.isErr() && report) {
-      reportUnsaved(saved.error.cause, file.path);
-    }
-    return saved.isOk();
-  });
+  const {
+    conflict,
+    currentCopy,
+    instructions,
+    markOutdated,
+    reportFailure,
+    write,
+  } = useSkillPageText(detail, text);
   // The instructions keep the frontmatter their metadata fields own.
-  const unsaved = files.drafts.get(SKILL_FILE_NAME);
-  const bodyContent = instructionsText(unsaved, detail.data);
-  const persistBody = (editorMarkdown: string) =>
-    files.edit(SKILL_FILE_NAME, toStoredMarkdown(editorMarkdown, bodyContent));
-  const adoptBody = (editorMarkdown: string) => {
-    queryClient.setQueryData(detailOptions.queryKey, (current) =>
-      current
-        ? { ...current, body: toStoredMarkdown(editorMarkdown, current.body) }
-        : current,
-    );
-    onChanged();
-    // Review returns a revision id. Adopt a new base only after reading
-    // the accepted body back, never from an unrelated background refetch.
-    detached(
-      write(async () => {
-        const current = await detail.refetch();
-        if (
-          !current.isSuccess ||
-          unsaved !== undefined ||
-          conflict ||
-          toEditorMarkdown(current.data.body) !== editorMarkdown
-        ) {
-          return null;
-        }
-        return current.data;
-      }),
-      "skill-editor.adopt-body",
-    );
-  };
-  const restoreBody = (editorMarkdown: string) => {
-    persistBody(editorMarkdown);
-  };
-  // The editor reads its text once: one replaced as a whole mounts anew.
-  const [bodyGeneration, setBodyGeneration] = useState(0);
+  const bodyContent = instructions.content;
 
   const openResourceInInspector = (resource: {
     path: string;
     content: string;
-    updatedAt?: string;
+    copyVersion?: string;
   }) => {
     if (!detail.data) {
       return;
@@ -863,7 +785,7 @@ export function SkillEditor({
       mimeType: isMarkdownFile({ fileName: resource.path })
         ? MARKDOWN_MIME_TYPE
         : "text/plain",
-      updatedAt: resource.updatedAt ?? detail.data.updatedAt,
+      copyVersion: resource.copyVersion ?? detail.data.copyVersion,
       content: resource.content,
       focus: INSPECTOR_FOCUS_INTENT.claim,
     });
@@ -885,14 +807,14 @@ export function SkillEditor({
   // Mutations
   const patchMetadata = useMutation({
     mutationFn: async (request: MetadataWrite) =>
-      write(async (expectedUpdatedAt) => {
+      write(async (expectedCopyVersion) => {
         const previous = detail.data;
         const sent = await queryResultWithExpectedRefusal({
           run: async () =>
             unwrapApiResponse(
               await api
                 .skills({ skillId: safeSkillId })
-                .patch({ ...metadataPatch(request), expectedUpdatedAt }),
+                .patch({ ...metadataPatch(request), expectedCopyVersion }),
             ),
           isExpectedRefusal: (error) => error instanceof Error,
         });
@@ -942,19 +864,24 @@ export function SkillEditor({
           // A matching field alone could hide another author's new body.
           if (
             !refused &&
-            previous?.updatedAt === expectedUpdatedAt &&
-            Temporal.Instant.compare(fresh.updatedAt, expectedUpdatedAt) > 0
+            previous?.copyVersion === expectedCopyVersion &&
+            fresh.copyVersion !== expectedCopyVersion
           ) {
             const projected = {
               ...previous,
               ...metadataPatch(request),
+              copyVersion: fresh.copyVersion,
               updatedAt: fresh.updatedAt,
               contentHash: fresh.contentHash,
               draft: fresh.draft,
               slug: request.field === "name" ? fresh.slug : previous.slug,
             };
             if (replaceEqualDeep(fresh, projected) === fresh) {
-              return { id: fresh.id, updatedAt: fresh.updatedAt };
+              return {
+                id: fresh.id,
+                copyVersion: fresh.copyVersion,
+                updatedAt: fresh.updatedAt,
+              };
             }
           }
           setTextWrites((current) =>
@@ -1001,11 +928,13 @@ export function SkillEditor({
   const createResource = useIdempotentMutation({
     idempotencyScope: safeSkillId,
     mutationFn: async (payload: { path: string; content: string }) =>
-      write(async (expectedUpdatedAt) => {
+      write(async (expectedCopyVersion) => {
         const response = await api
           .skills({ skillId: safeSkillId })
-          .resources.post({ ...payload, expectedUpdatedAt });
-        return unwrapApiResponse(response);
+          .resources.post({ ...payload, expectedCopyVersion });
+        const created = unwrapApiResponse(response);
+        owner.created(created.path);
+        return created;
       }),
     onSuccess: (data) => {
       onChanged();
@@ -1021,14 +950,16 @@ export function SkillEditor({
 
   const uploadResource = useMutation({
     mutationFn: async (payload: { path: string; file: File }) =>
-      write(async (expectedUpdatedAt) => {
+      write(async (expectedCopyVersion) => {
         const response = await api
           .skills({ skillId: safeSkillId })
           .resources.upload.post({
             ...payload,
-            expectedUpdatedAt,
+            expectedCopyVersion,
           });
-        return unwrapApiResponse(response);
+        const created = unwrapApiResponse(response);
+        owner.created(created.path);
+        return created;
       }),
     onSuccess: (data) => {
       onChanged();
@@ -1042,24 +973,44 @@ export function SkillEditor({
     onError: (error) => reportFailure(error),
   });
 
-  const replaceResource = useResourceMutation({
-    resource: {
-      mutation: "updateSkillResource",
-      scope: { type: "organization" },
+  const replaceResource = useMutation({
+    mutationFn: async ({
+      content,
+      path,
+    }: {
+      path: string;
+      content: string;
+    }) => {
+      if (!(await owner.settle(path))) {
+        return false;
+      }
+      owner.edit(path, content, { base: currentCopy(), writer: null });
+      if (await owner.settle(path)) {
+        return true;
+      }
+      const left = owner.getSnapshot().get(path);
+      if (left?.writer === null) {
+        // The file is still on the person's disk; what was typed here is not.
+        if (left.failure === "conflict") {
+          markOutdated();
+        }
+        owner.discard(path);
+      }
+      return false;
     },
-    mutationFn: writeFile,
-    onSuccess: () => {
-      stellaToast.add({ type: "success", title: t("common.saved") });
+    onSuccess: (saved) => {
+      if (saved) {
+        stellaToast.add({ type: "success", title: t("common.saved") });
+      }
     },
-    onError: (error) => reportFailure(error),
   });
 
   const deleteResource = useMutation({
     mutationFn: async (payload: { path: string; resourceId: string }) =>
-      write(async (expectedUpdatedAt) => {
+      write(async (expectedCopyVersion) => {
         const response = await api
           .skills({ skillId: safeSkillId })
-          .resources.delete({ path: payload.path, expectedUpdatedAt });
+          .resources.delete({ path: payload.path, expectedCopyVersion });
         return {
           ...unwrapApiResponse(response),
           resourceId: payload.resourceId,
@@ -1074,7 +1025,7 @@ export function SkillEditor({
       ) {
         setSelected(null);
       }
-      files.discard(result.path);
+      owner.discard(result.path);
       if (openPath === result.path) {
         fileNavigation?.select(undefined, { replace: true });
       }
@@ -1096,13 +1047,20 @@ export function SkillEditor({
 
   const renameResource = useMutation({
     mutationFn: async (payload: { oldPath: string; newPath: string }) =>
-      write(async (expectedUpdatedAt) => {
-        const response = await api
-          .skills({ skillId: safeSkillId })
-          .resources.rename.post({ ...payload, expectedUpdatedAt });
-        return unwrapApiResponse(response);
-      }),
+      await owner.rename(
+        { base: currentCopy(), from: payload.oldPath, to: payload.newPath },
+        async (expectedCopyVersion) => {
+          const response = await api
+            .skills({ skillId: safeSkillId })
+            .resources.rename.post({ ...payload, expectedCopyVersion });
+          return unwrapApiResponse(response);
+        },
+      ),
     onSuccess: (data, variables) => {
+      // The file keeps its name until its text is saved.
+      if (data === null) {
+        return;
+      }
       onChanged();
       detached(detail.refetch(), "skill-editor.refetch");
       setRenamingResourceId(null);
@@ -1374,7 +1332,8 @@ export function SkillEditor({
   };
 
   const review = useSkillBodyReview({
-    onRestoreBody: restoreBody,
+    onRestoreBody: (markdown) =>
+      instructions.replace(toStoredMarkdown(markdown, bodyContent)),
     onShow: (shown) => {
       setActiveTab("configure");
       if (shown === "live" && openPath !== undefined) {
@@ -1422,26 +1381,17 @@ export function SkillEditor({
           setActiveTab(next);
         }
       }}
-      onReplaced={() => {
-        files.discard(SKILL_FILE_NAME);
-        setBodyGeneration((generation) => generation + 1);
-      }}
       onShow={(next) => draftView?.show(next === "draft")}
-      reload={async () => {
-        onChanged();
-        const current = await detail.refetch();
-        return current.isSuccess ? current.data : null;
-      }}
       review={review}
       saving={[
-        files.drafts.size > 0,
+        text.unsaved.size > 0,
         patchMetadata.isPending,
         detail.isFetching,
       ].includes(true)}
       shown={state}
+      text={text}
       view={resolvedTab}
       views={views}
-      write={write}
     >
       <EnableSkillButton
         onEnable={canSwitchOn ? toggleEnabled : null}
@@ -1460,13 +1410,8 @@ export function SkillEditor({
       className="flex min-h-0 w-full flex-1 flex-col"
       {...fullScreenPage(filled)}
     >
-      {conflict && (
-        <p role="alert" className="text-destructive px-6 py-2 text-sm">
-          {t("errors.apiCodes.versionConflict")}{" "}
-          {t("folio.editSessionReleasedUnsaved")}
-        </p>
-      )}
-      {fileNavigation !== undefined && <SkillTextGuard files={files} />}
+      {conflict && <SkillTextConflict />}
+      {fileNavigation !== undefined && <SkillTextGuard text={text} />}
       {header}
 
       {resolvedTab === "monitor" && <SkillMonitorPanel skillId={skillId} />}
@@ -1542,17 +1487,19 @@ export function SkillEditor({
               }
               error={detail.error}
               hasData={detail.data !== undefined}
-              generation={bodyGeneration}
+              editorKey={instructions.editorKey}
               openFile={openSkillFile({
-                canEdit: canEditContent,
-                files,
+                detail: detail.data,
+                editable: canEditContent,
                 path: openPath,
                 resources,
+                text,
               })}
               review={review}
               state={state}
-              onAdoptBody={adoptBody}
-              onPersistBody={persistBody}
+              onPersistBody={(markdown) =>
+                instructions.edit(toStoredMarkdown(markdown, bodyContent))
+              }
               skillId={skillId}
             />
 
@@ -1697,21 +1644,20 @@ export function SkillEditor({
 type SkillInstructionsCardProps = {
   bodyContent: string;
   description: ReactNode;
+  /** Changes when the instructions' editor has to start from the text anew. */
+  editorKey: string;
   error: Error | null;
   /** Fills the page with the file in the card. */
   expand: ReactNode;
   /** The card is the page: no frame, no title, the box at the page's end. */
   filled: boolean;
-  /** Counts the times the text was replaced underneath the editor. */
-  generation: number;
   hasData: boolean;
-  onAdoptBody: (editorMarkdown: string) => void;
   onPersistBody: (editorMarkdown: string) => void;
   /** Another of the skill's files, in place of the instructions. */
   openFile:
     | (Pick<
         Parameters<typeof SkillFileWorkspace>[0],
-        "draft" | "editable" | "onEdit"
+        "copyVersion" | "editable" | "text"
       > & {
         file: SkillResource | undefined;
         path: string;
@@ -1725,12 +1671,11 @@ type SkillInstructionsCardProps = {
 function SkillInstructionsCard({
   bodyContent,
   description,
+  editorKey,
   error,
   expand,
   filled,
-  generation,
   hasData,
-  onAdoptBody,
   onPersistBody,
   openFile,
   review,
@@ -1743,10 +1688,10 @@ function SkillInstructionsCard({
       return (
         <SkillBodyWorkspace
           description={description}
+          editorKey={editorKey}
           frontmatterLength={splitFrontmatter(bodyContent).frontmatter.length}
-          key={`${skillId}:${state}:${String(generation)}`}
+          key={`${skillId}:${state}`}
           liveMarkdown={toEditorMarkdown(bodyContent)}
-          onAdoptBody={onAdoptBody}
           onPersistBody={onPersistBody}
           review={review}
           skillId={skillId}
@@ -1763,13 +1708,13 @@ function SkillInstructionsCard({
     }
     return (
       <SkillFileWorkspace
-        draft={openFile.draft}
+        copyVersion={openFile.copyVersion}
         editable={openFile.editable}
         file={openFile.file}
-        key={`${openFile.path}:${state}:${String(generation)}`}
-        onEdit={openFile.onEdit}
+        key={`${openFile.path}:${state}`}
         skillId={skillId}
         state={state}
+        text={openFile.text}
       />
     );
   };

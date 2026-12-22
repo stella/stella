@@ -78,7 +78,7 @@ type KnowledgeSave = {
   skillId: KnowledgeFile["skillId"];
   path: string;
   content: string;
-  expectedUpdatedAt: string;
+  expectedCopyVersion: string;
 };
 
 const useBillingDraftsQueries = ({
@@ -543,7 +543,7 @@ const BillingKnowledgeFileRow = ({
 
 type BillingKnowledgeEditorProps = {
   canEdit: boolean;
-  initial: { path: string; content: string; updatedAt: string };
+  initial: { path: string; content: string; copyVersion: string };
   file: KnowledgeFile;
   onClose: () => void;
   onSaved: () => void;
@@ -603,7 +603,7 @@ const BillingKnowledgeEditor = ({
             skillId: file.skillId,
             path: snapshot.path,
             content: source,
-            expectedUpdatedAt: snapshot.updatedAt,
+            expectedCopyVersion: snapshot.copyVersion,
           },
           { onSettled },
         );

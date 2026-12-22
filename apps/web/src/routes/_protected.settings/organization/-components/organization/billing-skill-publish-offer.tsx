@@ -5,10 +5,9 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { List, ListItem, ListItemContent, ListItemTitle } from "@stll/ui/list";
 
-import { useSkillWrites } from "@/components/inspector/skill-history/use-skill-writes";
+import { useSkillText } from "@/components/inspector/skill-history/use-skill-text";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import type { SkillDetail } from "@/components/skill-publishing/skill-publish.logic";
-import { hasUnsavedSkillText } from "@/components/skill-publishing/sync-skill-tabs";
 import { useSkillPublishing } from "@/components/skill-publishing/use-skill-publishing";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
@@ -37,14 +36,7 @@ export const BillingSkillPublishOffer = ({
     <>
       <QueryViewFeedback view={view} />
       {view.type === "items" && (
-        <PublishOffer
-          detail={view.items}
-          onClose={onClose}
-          reload={async () => {
-            const current = await detail.refetch();
-            return current.isSuccess ? current.data : null;
-          }}
-        />
+        <PublishOffer detail={view.items} onClose={onClose} />
       )}
     </>
   );
@@ -53,21 +45,16 @@ export const BillingSkillPublishOffer = ({
 type PublishOfferProps = {
   detail: SkillDetail;
   onClose: (() => void) | undefined;
-  reload: () => Promise<SkillDetail | null>;
 };
 
-const PublishOffer = ({ detail, onClose, reload }: PublishOfferProps) => {
+const PublishOffer = ({ detail, onClose }: PublishOfferProps) => {
   const t = useTranslations();
   const navigate = useNavigate();
-  const write = useSkillWrites(detail.id, detail.updatedAt);
   const publishing = useSkillPublishing({
-    hasUnsavedText: () => hasUnsavedSkillText(detail.id, detail),
-    // No editor of the skill's instructions is open beside this offer.
-    onReplaced: () => undefined,
-    reload,
+    copyVersion: detail.copyVersion,
+    decidedOn: "current-text",
     skillId: detail.id,
-    updatedAt: detail.updatedAt,
-    write,
+    text: useSkillText(detail.id),
   });
   const isFirst = detail.publication === "unpublished";
   if (!isFirst && detail.draft === null) {

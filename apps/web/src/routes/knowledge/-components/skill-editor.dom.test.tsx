@@ -35,7 +35,7 @@ Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 const { contentDir } = await import("@stll/ui/use-content-dir");
 const { useMountEffect } = await import("@stll/ui/effects");
 const { stellaToast } = await import("@stll/ui/toast");
-const { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -55,8 +55,6 @@ const { toSafeId } = await import("@/lib/safe-id");
 const { workspacesNavigationOptions } =
   await import("@/lib/workspaces/queries");
 const markdown = await import("@stll/markdown-editor");
-const { acknowledgeSkillFile, useSkillWrites } =
-  await import("@/components/inspector/skill-history/use-skill-writes");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { SkillResourcePanel } =
@@ -120,10 +118,18 @@ const skillDetail = (
     ...binding,
     body: "Instructions",
     command: null,
+    copyVersion: "copy-1",
     updatedAt: "2026-01-01T00:00:00.000Z",
     createdAt: "2026-01-01T00:00:00.000Z",
     resources: [],
   }) satisfies SkillDetail;
+
+/** The skill after a write to its text. */
+const written = (skill: SkillDetail): SkillDetail => ({
+  ...skill,
+  copyVersion: `copy-${String(Number(skill.copyVersion.slice("copy-".length)) + 1)}`,
+  updatedAt: new Date(Date.parse(skill.updatedAt) + 1000).toISOString(),
+});
 
 const instructionsIn = (patch: unknown) =>
   typeof patch === "object" &&
@@ -182,31 +188,33 @@ const second = {
   id: toSafeId<"agentSkillResource">("019a0000-0000-7000-8000-000000000103"),
   path: "references/pravidla.md",
 };
-const reviewBase = "2026-01-01T00:00:00.000Z";
+const SAVED_AT = "2026-01-01T00:00:00.000Z";
+const reviewBase = "copy-1";
 const moved = "references/notice.md";
 const reviewed = [
   {
     path: resource.path,
     to: moved,
     content: "Merged notes",
-    expectedUpdatedAt: reviewBase,
+    expectedCopyVersion: reviewBase,
   },
   {
     path: "references/other.md",
     to: null,
     content: null,
-    expectedUpdatedAt: reviewBase,
+    expectedCopyVersion: reviewBase,
   },
   {
     path: "SKILL.md",
     to: "SKILL.md",
     content: "See [notes](references/notice.md)",
-    expectedUpdatedAt: reviewBase,
+    expectedCopyVersion: reviewBase,
   },
 ];
 type MountOptions = {
   resourcePanel?: boolean;
-  tabVersion?: string;
+  /** The text of the tab in the side panel. */
+  tabContent?: string;
   withFile?: boolean;
   withPair?: boolean;
   withOriginal?: boolean;
@@ -277,7 +285,7 @@ const SkillAt = ({ history }: Pick<Required<MountOptions>, "history">) => {
 
 const mount = ({
   resourcePanel = false,
-  tabVersion = reviewBase,
+  tabContent = resource.content,
   withFile = false,
   withPair = false,
   withOriginal = false,
@@ -445,13 +453,13 @@ const mount = ({
           const body: unknown = form
             ? {
                 path: form.get("path"),
-                expectedUpdatedAt: form.get("expectedUpdatedAt"),
+                expectedCopyVersion: form.get("expectedCopyVersion"),
               }
             : await request.json();
           requests.push({ method: request.method, pathname, body });
           if (pathname.endsWith("/rewrite")) {
             return Response.json({
-              updatedAt: reviewBase,
+              copyVersion: reviewBase,
               changes: resourcePanel ? reviewed : reviewed.slice(2),
             });
           }
@@ -488,16 +496,11 @@ const mount = ({
               ],
             };
           }
-          current = {
-            ...current,
-            updatedAt: new Date(
-              Date.parse(current.updatedAt) + 1000,
-            ).toISOString(),
-          };
+          current = written(current);
           return Response.json({
             ...current.resources[0],
             skillId: SKILL_ID,
-            updatedAt: current.updatedAt,
+            copyVersion: current.copyVersion,
           });
         }
         if (
@@ -507,15 +510,14 @@ const mount = ({
           const body: unknown = await request.json();
           requests.push({ method: request.method, pathname, body });
           current = {
-            ...(request.method === "DELETE" ? publishedCopy() : current),
+            ...written(request.method === "DELETE" ? publishedCopy() : current),
             draft: null,
             enabled: true,
             publication: "published",
-            updatedAt: "2026-01-02T00:00:00.000Z",
           };
           return Response.json({
             id: current.id,
-            updatedAt: current.updatedAt,
+            copyVersion: current.copyVersion,
           });
         }
         if (pathname === `/v1/skills/${SKILL_ID}`) {
@@ -539,7 +541,10 @@ const mount = ({
             ) {
               current = { ...current, invocation: body.invocation };
             }
-            current = { ...current, ...instructionsIn(body) };
+            const instructions = instructionsIn(body);
+            if ("body" in instructions) {
+              current = { ...written(current), ...instructions };
+            }
             if (
               typeof body === "object" &&
               body !== null &&
@@ -547,11 +552,8 @@ const mount = ({
               typeof body.description === "string"
             ) {
               current = {
-                ...current,
+                ...written(current),
                 description: body.description,
-                updatedAt: new Date(
-                  Date.parse(current.updatedAt) + 1000,
-                ).toISOString(),
               };
               const saved = current;
               if (holdDescription !== undefined) {
@@ -612,8 +614,8 @@ const mount = ({
                       target: "resource",
                       resourcePath: resource.path,
                       mimeType: "text/markdown",
-                      content: resource.content,
-                      updatedAt: tabVersion,
+                      content: tabContent,
+                      copyVersion: reviewBase,
                     }}
                   />
                 </InRouter>
@@ -679,66 +681,6 @@ const choose = async (optionName: string) => {
   });
 };
 
-test("file acknowledgements can precede the body response they follow", async () => {
-  const { result } = renderHook(() => useSkillWrites(SKILL_ID, "t0"));
-  await result.current(async (base) => {
-    expect(base).toBe("t0");
-    acknowledgeSkillFile({
-      skillId: SKILL_ID,
-      expectedUpdatedAt: "t1",
-      updatedAt: "t2",
-    });
-    return { updatedAt: "t1" };
-  });
-  await result.current(async (base) => {
-    expect(base).toBe("t2");
-    return null;
-  });
-});
-
-test("out-of-order file saves wait for their predecessor across editor saves", async () => {
-  const { result } = renderHook(() => useSkillWrites(SKILL_ID, "t0"));
-  acknowledgeSkillFile({
-    skillId: SKILL_ID,
-    expectedUpdatedAt: "t2",
-    updatedAt: "t3",
-  });
-  await result.current(async (base) => {
-    expect(base).toBe("t0");
-    return { updatedAt: "t1" };
-  });
-  acknowledgeSkillFile({
-    skillId: SKILL_ID,
-    expectedUpdatedAt: "t1",
-    updatedAt: "t2",
-  });
-  await result.current(async (base) => {
-    expect(base).toBe("t3");
-    return null;
-  });
-});
-
-test("only file saves based on this editor advance its write timestamp", async () => {
-  const { patches } = mount();
-  acknowledgeSkillFile({
-    skillId: SKILL_ID,
-    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.001Z",
-  });
-  acknowledgeSkillFile({
-    skillId: SKILL_ID,
-    expectedUpdatedAt: "2026-01-01T00:00:00.002Z",
-    updatedAt: "2026-01-01T00:00:00.003Z",
-  });
-  await openSettings();
-  await choose(messages.knowledge.agentSkills.invocationManual);
-  await waitFor(() => {
-    expect(patches.at(0)?.body).toMatchObject({
-      expectedUpdatedAt: "2026-01-01T00:00:00.001Z",
-    });
-  });
-});
-
 test("the invocation control shows the skill's current setting", async () => {
   mount();
   await openSettings();
@@ -762,7 +704,7 @@ test("choosing only when invoked saves the manual invocation", async () => {
         pathname: `/v1/skills/${SKILL_ID}`,
         body: {
           invocation: "manual",
-          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+          expectedCopyVersion: "copy-1",
         },
       },
     ]);
@@ -1056,7 +998,7 @@ test("the row action replaces text at the same path and shows the new version in
         body: {
           path: resource.path,
           content: "new",
-          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+          expectedCopyVersion: "copy-1",
         },
       },
     ]),
@@ -1066,8 +1008,7 @@ test("the row action replaces text at the same path and shows the new version in
       expect.objectContaining({
         type: "skill-resource",
         resourcePath: resource.path,
-        editorGeneration: 1,
-        updatedAt: "2026-01-01T00:00:01.000Z",
+        copyVersion: "copy-2",
         content: "new",
       }),
     ),
@@ -1171,7 +1112,7 @@ test.each(["references", "metody", "příloha.md"])(
           body: {
             path,
             content: "new",
-            expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+            expectedCopyVersion: "copy-1",
           },
         },
       ]),
@@ -1179,7 +1120,7 @@ test.each(["references", "metody", "příloha.md"])(
   },
 );
 
-test("a mixed drop uses each saved timestamp in disk order", async () => {
+test("a mixed drop follows its own writes in disk order", async () => {
   const { requests } = mount({ withFile: true });
   drag(
     screen.getByRole("button", { name: "metody" }),
@@ -1192,29 +1133,29 @@ test("a mixed drop uses each saved timestamp in disk order", async () => {
       {
         path: "references/metody/note.md",
         content: "first",
-        expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+        expectedCopyVersion: "copy-1",
       },
       {
         path: "references/metody/file.pdf",
-        expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+        expectedCopyVersion: "copy-2",
       },
       {
         path: "references/metody/note-2.md",
         content: "last",
-        expectedUpdatedAt: "2026-01-01T00:00:02.000Z",
+        expectedCopyVersion: "copy-3",
       },
     ]),
   );
 });
 
-test("a move after replacement uses the replacement timestamp", async () => {
+test("a move after a replacement follows it", async () => {
   const { requests } = mount({ withFile: true });
   fireEvent.click(fileButton());
   drag(fileButton(), new File(["new"], "příloha.md"))();
   fireEvent.click(await screen.findByRole("button", { name: uploadLabel }));
   await waitFor(() =>
     expect(useInspectorTabsStore.getState().tabs).toContainEqual(
-      expect.objectContaining({ editorGeneration: 1, content: "new" }),
+      expect.objectContaining({ copyVersion: "copy-2", content: "new" }),
     ),
   );
   drag(screen.getByRole("button", { name: "references" }))();
@@ -1222,7 +1163,7 @@ test("a move after replacement uses the replacement timestamp", async () => {
     expect(requests.at(1)?.body).toEqual({
       oldPath: resource.path,
       newPath: "references/příloha.md",
-      expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+      expectedCopyVersion: "copy-2",
     }),
   );
   await waitFor(() =>
@@ -1230,7 +1171,7 @@ test("a move after replacement uses the replacement timestamp", async () => {
       expect.objectContaining({
         resourcePath: "references/příloha.md",
         content: "new",
-        updatedAt: "2026-01-01T00:00:02.000Z",
+        copyVersion: "copy-3",
       }),
     ),
   );
@@ -1263,7 +1204,7 @@ test.each(["replace", "move", "drop"])(
       expect.objectContaining({
         resourcePath: resource.path,
         content: "old",
-        updatedAt: "2026-01-01T00:00:00.000Z",
+        copyVersion: "copy-1",
       }),
     );
   },
@@ -1283,7 +1224,7 @@ test("same-name drop offers replacement without creating a duplicate", async () 
         body: {
           path: resource.path,
           content: "new",
-          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+          expectedCopyVersion: "copy-1",
         },
       },
     ]),
@@ -1301,7 +1242,7 @@ test("dragging an existing file to a folder moves it with rename", async () => {
         body: {
           oldPath: resource.path,
           newPath: "references/příloha.md",
-          expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+          expectedCopyVersion: "copy-1",
         },
       },
     ]),
@@ -1350,6 +1291,7 @@ test("a refused edit can be reverted without resubmitting or pinning later reads
     (current) =>
       current && {
         ...current,
+        copyVersion: "copy-9",
         description: remote,
         updatedAt: "2026-01-01T00:00:02.000Z",
       },
@@ -1386,6 +1328,7 @@ test.each([false, true])(
       }
       editRemotely({
         name: "Remote title",
+        copyVersion: "copy-9",
         description: remote,
         updatedAt: "2026-01-01T00:00:02.000Z",
       });
@@ -1456,6 +1399,7 @@ test("a read before a lost response cannot release a revert while another field 
     );
     editRemotely({
       body: "Another author's instructions",
+      copyVersion: "copy-9",
       updatedAt: "2026-01-01T00:00:02.000Z",
     });
   } finally {
@@ -1469,7 +1413,7 @@ test("a read before a lost response cannot release a revert while another field 
   await waitFor(() => expect(patches).toHaveLength(2));
   expect(patches.at(1)?.body).toEqual({
     name: "New title",
-    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+    expectedCopyVersion: "copy-1",
   });
   expect(screen.getByDisplayValue(original)).toBeTruthy();
 });
@@ -1505,7 +1449,7 @@ test("a lost response rereads the applied edit without replacing a newer revert"
   await waitFor(() => expect(patches).toHaveLength(2));
   expect(patches.at(1)?.body).toEqual({
     description: original,
-    expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+    expectedCopyVersion: "copy-2",
   });
   await waitFor(() =>
     expect(client.getQueryData(key)?.description).toBe(original),
@@ -1554,7 +1498,7 @@ test.each([true, false])(
     });
     expect(patches.at(1)?.body).toEqual({
       description: original,
-      expectedUpdatedAt: "2026-01-01T00:00:01.000Z",
+      expectedCopyVersion: "copy-2",
     });
     expect(client.getQueryData(key)?.description).toBe(original);
     expect(screen.getByDisplayValue(original)).toBe(input);
@@ -1576,7 +1520,7 @@ test("a stale save leaves the typed description available for reconciliation", a
   );
   expect(patches.at(0)?.body).toEqual({
     description: text,
-    expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+    expectedCopyVersion: "copy-1",
   });
   expect(screen.getByDisplayValue(text)).toBe(input);
 });
@@ -1606,7 +1550,7 @@ test("an autosave conflict keeps the local instructions through a remount", asyn
     );
     expect(patches.at(0)?.body).toEqual({
       body: text,
-      expectedUpdatedAt: "2026-01-01T00:00:00.000Z",
+      expectedCopyVersion: "copy-1",
     });
     expect(screen.getByDisplayValue(text)).toBeTruthy();
     await openSettings();
@@ -1617,6 +1561,23 @@ test("an autosave conflict keeps the local instructions through a remount", asyn
     editor.mockRestore();
   }
 });
+
+/** Like the real editor, it reads its text once, when it mounts. */
+const mountWithEditor = (options: MountOptions = {}) => {
+  const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
+    ({ markdown: value, label, onMarkdownChange }) => (
+      <textarea
+        aria-label={label}
+        defaultValue={value}
+        dir={contentDir(value)}
+        onChange={(event) => onMarkdownChange(event.currentTarget.value)}
+        readOnly
+      />
+    ),
+  );
+  spies.push(editor);
+  return mount(options);
+};
 
 type EditorTextProps = { children: string; onReady: (() => void) | undefined };
 /** Stands at once, as the real editor does when its code is there. */
@@ -1676,7 +1637,7 @@ const instruct = async (options: MountOptions) => {
     {
       path,
       prompt: "Merge notes",
-      preview: { expectedUpdatedAt: reviewBase, state: "draft" },
+      preview: { expectedCopyVersion: reviewBase, state: "draft" },
     },
   ]);
   expect(
@@ -1709,7 +1670,7 @@ test("file instructions on Markdown preview a move and merge and save all review
     {
       method: "POST",
       pathname: `/v1/skills/${SKILL_ID}/resources/changes`,
-      body: { expectedUpdatedAt: reviewBase, changes: reviewed },
+      body: { expectedCopyVersion: reviewBase, changes: reviewed },
     },
   ]);
 });
@@ -1741,36 +1702,12 @@ test("file instructions leave package submission disabled for readers", async ()
   expect(requests).toHaveLength(1);
 });
 
-test("file instructions respect mounted drafts and release them when the editor closes", async () => {
-  const { useSkillFileBuffer, matchesSkillBuffers, adoptReviewedBody } =
-    await import("@/components/inspector/skill-history/skill-file-buffers");
-  const adopted = mock((_text: string, _updatedAt: string) => undefined);
-  const hook = renderHook(() =>
-    useSkillFileBuffer(SKILL_ID, "SKILL.md", "Draft", adopted),
-  );
-  const before = new Map([["SKILL.md", "Stored"]]);
-  const paths = new Set(["SKILL.md"]);
-  expect(matchesSkillBuffers(SKILL_ID, before, paths)).toBe(false);
-  expect(matchesSkillBuffers("other", before, paths)).toBe(true);
-  expect(matchesSkillBuffers(SKILL_ID, before, new Set([resource.path]))).toBe(
-    true,
-  );
-  adoptReviewedBody("other", "Changed", "t1");
-  expect(adopted).not.toHaveBeenCalled();
-  adoptReviewedBody(SKILL_ID, "Changed", "t2");
-  expect(adopted).toHaveBeenCalledWith("Changed", "t2");
-  hook.unmount();
-  adoptReviewedBody(SKILL_ID, "Later", "t3");
-  expect(adopted).toHaveBeenCalledTimes(1);
-  expect(matchesSkillBuffers(SKILL_ID, before, paths)).toBe(true);
-});
-
-test("file instructions reject a newer tab paired with stale sibling detail before sending", async () => {
+test("file instructions are not sent from text the skill no longer has", async () => {
   await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
   const { requests } = mount({
     resourcePanel: true,
     withFile: true,
-    tabVersion: "2026-01-02T00:00:00.000Z",
+    tabContent: "Text of an earlier copy",
   });
   const input = await screen.findByPlaceholderText(
     messages.knowledge.agentSkills.fileInstruction.replace(
@@ -1784,20 +1721,30 @@ test("file instructions reject a newer tab paired with stale sibling detail befo
   expect(requests).toEqual([]);
 });
 
-test("file instructions compare raw drafts including frontmatter", async () => {
-  const { useSkillFileBuffer, matchesSkillBuffers } =
-    await import("@/components/inspector/skill-history/skill-file-buffers");
-  const path = "references/config.txt";
-  const stored = "---\nkey: value\n---\n\nbody";
-  const before = new Map([[path, stored]]);
-  const hook = renderHook(
-    (source: string) => useSkillFileBuffer(SKILL_ID, path, source),
-    { initialProps: stored },
+test("file instructions are sent once the text typed before them is saved", async () => {
+  await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
+  const { requests } = mountWithEditor({ resourcePanel: true, withFile: true });
+  fireEvent.change(await screen.findByDisplayValue(resource.content), {
+    target: { value: "Typed" },
+  });
+  const input = await screen.findByPlaceholderText(
+    messages.knowledge.agentSkills.fileInstruction.replace(
+      "{name}",
+      () => resource.path,
+    ),
   );
-  expect(matchesSkillBuffers(SKILL_ID, before, new Set([path]))).toBe(true);
-  hook.rerender("body");
-  expect(matchesSkillBuffers(SKILL_ID, before, new Set([path]))).toBe(false);
-  hook.unmount();
+  fireEvent.change(input, { target: { value: "Merge notes" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() =>
+    expect(requests.map(({ body }) => body)).toEqual([
+      { content: "Typed", expectedCopyVersion: "copy-1", path: resource.path },
+      {
+        path: resource.path,
+        preview: { expectedCopyVersion: "copy-2", state: "draft" },
+        prompt: "Merge notes",
+      },
+    ]),
+  );
 });
 
 const instructionsChanged = {
@@ -1807,26 +1754,10 @@ const instructionsChanged = {
   files: [],
   instructionsChanged: true,
   scheduledChange: false,
-  updatedAt: reviewBase,
+  updatedAt: SAVED_AT,
 } as const satisfies SkillDetail["draft"];
 const publishing = messages.knowledge.agentSkills.publishing;
 const skillAddress = `/knowledge/tools_/skills/${SKILL_ID}`;
-/** Like the real editor, it reads its text once, when it mounts. */
-const mountWithEditor = (options: MountOptions = {}) => {
-  const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
-    ({ markdown: value, label, onMarkdownChange }) => (
-      <textarea
-        aria-label={label}
-        defaultValue={value}
-        dir={contentDir(value)}
-        onChange={(event) => onMarkdownChange(event.currentTarget.value)}
-        readOnly
-      />
-    ),
-  );
-  spies.push(editor);
-  return mount(options);
-};
 
 test("a published skill without changes offers nothing to publish", async () => {
   mountWithEditor();
@@ -1848,7 +1779,7 @@ test("the first publish of a new skill is the one step that switches it on", asy
       {
         method: "POST",
         pathname: `/v1/skills/${SKILL_ID}/publish`,
-        body: { conflict: "refuse", expectedUpdatedAt: reviewBase },
+        body: { conflict: "refuse", expectedCopyVersion: reviewBase },
       },
     ]);
     expect(screen.queryByText(publishing.notPublished) === null).toBe(true);
@@ -2315,4 +2246,50 @@ test("the views give way to the button back while a file fills the page", async 
   expect(document.activeElement).toBe(leave);
   expect(screen.queryByRole("combobox", view)).toBeNull();
   expect(screen.queryByRole("button", fullScreenButton.enter)).toBeNull();
+});
+
+test("a file is renamed once the text typed into it is saved", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [fileAddress(resource.path)],
+  });
+  const { requests } = mountWithEditor({ history, withFile: true });
+  fireEvent.change(await screen.findByDisplayValue(resource.content), {
+    target: { value: "Typed before the move" },
+  });
+  drag(screen.getByRole("button", { name: "references" }))();
+  await waitFor(() =>
+    expect(requests.map(({ body }) => body)).toEqual([
+      {
+        content: "Typed before the move",
+        expectedCopyVersion: "copy-1",
+        path: resource.path,
+      },
+      {
+        expectedCopyVersion: "copy-2",
+        newPath: "references/příloha.md",
+        oldPath: resource.path,
+      },
+    ]),
+  );
+  await waitFor(() =>
+    expect(new URLSearchParams(history.location.search).get("file")).toBe(
+      "references/příloha.md",
+    ),
+  );
+  await screen.findByDisplayValue("Typed before the move");
+});
+
+test("a skill is published with the text typed just before", async () => {
+  const { patches, requests } = mountWithEditor({ publication: "unpublished" });
+  fireEvent.change(await screen.findByDisplayValue("Instructions"), {
+    target: { value: "Typed last" },
+  });
+  // Publishing waits for the save it can see; the text goes first.
+  await waitFor(() => expect(patches).toHaveLength(1));
+  await waitFor(() => {
+    fireEvent.click(screen.getByRole("button", { name: publishing.publish }));
+    expect(requests.map(({ body }) => body)).toEqual([
+      { conflict: "refuse", expectedCopyVersion: "copy-2" },
+    ]);
+  });
 });

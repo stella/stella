@@ -40,6 +40,7 @@ const details = {
   command: null,
   description: "Checks clauses.",
   name: "Clause review",
+  slug: "clause-review",
 };
 const changes = {
   billingFiles: [],
@@ -55,7 +56,7 @@ const changes = {
   },
   scheduledChange: false,
 } satisfies SkillReviewChanges;
-const reviewOf = (updatedAt: string, shown: SkillReviewChanges) =>
+const reviewOf = (copyVersion: string, shown: SkillReviewChanges) =>
   ({
     changes: shown,
     id: toSafeId<"agentSkill">(SKILL_ID),
@@ -63,7 +64,8 @@ const reviewOf = (updatedAt: string, shown: SkillReviewChanges) =>
     origin: "authored",
     publication: "published",
     scope: "private",
-    updatedAt,
+    copyVersion,
+    updatedAt: "2026-01-01T00:00:00.000Z",
     userId: user.id,
   }) satisfies SkillReview;
 const { agentSkills } = messages.knowledge;
@@ -85,7 +87,7 @@ const mount = async (shown: SkillReviewChanges) => {
         const request = new Request(input, init);
         if (request.url.endsWith("/publish")) {
           published.push(await request.json());
-          return Response.json({ id: SKILL_ID, updatedAt: "t9" });
+          return Response.json({ id: SKILL_ID, copyVersion: "copy-9" });
         }
         return Response.json(null);
       },
@@ -103,7 +105,7 @@ const mount = async (shown: SkillReviewChanges) => {
   let onPublished = 0;
   let replace: (review: ReturnType<typeof reviewOf>) => void = () => undefined;
   const Page = () => {
-    const [review, setReview] = useState(() => reviewOf("t1", shown));
+    const [review, setReview] = useState(() => reviewOf("copy-1", shown));
     useMountEffect(() => {
       replace = setReview;
     });
@@ -170,14 +172,28 @@ test("a conflict is decided on the page, which also names whose changes go out",
   fireEvent.click(publish);
   await waitFor(() => expect(timesPublished()).toBe(1));
   expect(published).toEqual([
-    { conflict: "keep_draft", expectedUpdatedAt: "t1" },
+    { conflict: "keep_draft", expectedCopyVersion: "copy-1" },
   ]);
+});
+
+test("a renamed skill shows the address it gets with its new name", async () => {
+  await mount({
+    ...changes,
+    details: {
+      after: { ...details, name: "Lease review", slug: "lease-review" },
+      before: details,
+      fields: ["name", "slug"],
+      version: "1",
+    },
+  });
+  expect(screen.getByText(messages.common.urlIdentifier)).toBeDefined();
+  expect(document.body.textContent).toContain("lease-review");
 });
 
 test("a draft that changed under the review is looked at before it is published", async () => {
   const { publish, published, replace } = await mount(changes);
   await replace(
-    reviewOf("t2", {
+    reviewOf("copy-2", {
       ...changes,
       instructions: {
         ...changes.instructions,
@@ -199,7 +215,7 @@ test("a draft that changed under the review is looked at before it is published"
   fireEvent.click(publish);
   await waitFor(() =>
     expect(published).toEqual([
-      { conflict: "refuse", expectedUpdatedAt: "t2" },
+      { conflict: "refuse", expectedCopyVersion: "copy-2" },
     ]),
   );
 });

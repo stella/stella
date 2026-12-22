@@ -27,13 +27,12 @@ import { stellaToast } from "@stll/ui/toast";
 import { publishPageComposerHeight } from "@/components/ai-suggestions/composer-geometry";
 import { ChatComposerActionButton } from "@/components/chat/chat-composer-action-button";
 import { DockedComposer } from "@/components/chat/docked-composer";
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-import {
-  adoptReviewedBody,
-  matchesSkillBuffers,
-} from "@/components/inspector/skill-history/skill-file-buffers";
+import { useReadSkillAgain } from "@/components/inspector/skill-history/use-read-skill-again";
 import { useSkillEditAccess } from "@/components/inspector/skill-history/use-skill-edit-access";
-import { acknowledgeSkillFile } from "@/components/inspector/skill-history/use-skill-writes";
+import {
+  hasTextConflict,
+  useSkillText,
+} from "@/components/inspector/skill-history/use-skill-text";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { toEditorMarkdown } from "@/components/skill-body-markdown";
 import { api } from "@/lib/api";
@@ -57,7 +56,6 @@ export type SkillFileContext = {
   skillId: string;
   path: string;
   content: string;
-  expectedUpdatedAt?: string | undefined;
   /** The copy of the skill `content` comes from. */
   state: SkillState;
   /** A change the box offers to propose by itself, while nothing is typed. */
@@ -73,51 +71,10 @@ export type SkillFileContext = {
 type Preview =
   WebApiRoutes["skills"][":skillId"]["resources"]["rewrite"]["post"]["response"][200];
 type Review = {
-  before: Map<string, string>;
   files: ProposedFile[];
   /** Tells this answer's texts from those of any other. */
   id: string;
   preview: Preview;
-};
-
-const refreshTabs = (
-  file: SkillFileContext,
-  preview: Preview,
-  updatedAt: string,
-) => {
-  const store = useInspectorTabsStore.getState();
-  for (const tab of store.tabs) {
-    if (tab.type !== "skill-resource" || tab.skillId !== file.skillId) {
-      continue;
-    }
-    const path = tab.target === "body" ? SKILL_FILE_NAME : tab.resourcePath;
-    const change = preview.changes.find((entry) => entry.path === path);
-    if (!change) {
-      if (tab.updatedAt === preview.updatedAt) {
-        store.updateSkillResourceTabContent(tab.id, tab.content, updatedAt);
-      }
-      continue;
-    }
-    if (change.to !== path || change.content === null) {
-      store.closeTab(tab.id);
-    } else {
-      store.updateSkillResourceTabContent(tab.id, change.content, updatedAt, {
-        skillId: file.skillId,
-      });
-    }
-  }
-  const body = preview.changes.find(
-    (change) => change.path === SKILL_FILE_NAME,
-  );
-  if (body?.content !== undefined && body.content !== null) {
-    adoptReviewedBody(file.skillId, body.content, updatedAt);
-  } else {
-    acknowledgeSkillFile({
-      skillId: file.skillId,
-      expectedUpdatedAt: preview.updatedAt,
-      updatedAt,
-    });
-  }
 };
 
 const runBusy = async (
@@ -168,6 +125,8 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
   const detail = useQuery(detailOptions);
   const data = detail.isSuccess ? detail.data : undefined;
   const client = useQueryClient();
+  const { owner } = useSkillText(skillId);
+  const readAgain = useReadSkillAgain(skillId);
   const editable = useSkillEditAccess(skillId) === "content";
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -192,20 +151,28 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
       if (!(await ensureAIAvailable())) {
         return;
       }
-      const before = new Map(
-        data.resources.map((entry) => [entry.path, entry.content]),
+      // The assistant reads the saved text, so what was typed goes first.
+      if (!(await owner.settle())) {
+        setConflict(hasTextConflict({ unsaved: owner.getSnapshot() }));
+        return;
+      }
+      const read = await Result.tryPromise(
+        async () => await client.query({ ...detailOptions, staleTime: 0 }),
       );
-      before.set(SKILL_FILE_NAME, data.body);
+      if (Result.isError(read)) {
+        report(read.error.cause);
+        return;
+      }
+      const skill = read.value;
+      const before = new Map(
+        skill.resources.map((entry) => [entry.path, entry.content]),
+      );
+      before.set(SKILL_FILE_NAME, skill.body);
       const original =
         path === SKILL_FILE_NAME
-          ? toEditorMarkdown(data.body)
+          ? toEditorMarkdown(skill.body)
           : before.get(path);
-      if (
-        (file.expectedUpdatedAt !== undefined &&
-          file.expectedUpdatedAt !== data.updatedAt) ||
-        original !== file.content ||
-        !matchesSkillBuffers(skillId, before, new Set([path]))
-      ) {
+      if (original !== file.content) {
         setConflict(true);
         return;
       }
@@ -217,7 +184,7 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
                 path,
                 prompt: prompt.trim(),
                 preview: {
-                  expectedUpdatedAt: data.updatedAt,
+                  expectedCopyVersion: skill.copyVersion,
                   state,
                 },
               },
@@ -231,7 +198,6 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
         return;
       }
       setReview({
-        before,
         files: proposedFiles(result.value.changes, before),
         id: createUuid(),
         preview: result.value,
@@ -243,35 +209,38 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
       return;
     }
     const { preview } = review;
-    if (
-      !matchesSkillBuffers(
-        skillId,
-        review.before,
-        new Set(preview.changes.map((change) => change.path)),
-      )
-    ) {
-      setConflict(true);
-      return;
-    }
     await runBusy(setBusy, async () => {
-      const result = await Result.tryPromise(async () =>
-        invokeCapability("skills.resources.changes.create", async (options) =>
-          unwrapApiResponse(
-            await resources.changes.post(
-              {
-                expectedUpdatedAt: preview.updatedAt,
-                changes: preview.changes,
-              },
-              options,
-            ),
+      // The proposal starts from one copy; text typed here since makes another.
+      await owner.settle();
+      const result = await Result.tryPromise(
+        async () =>
+          await owner.write(
+            async (expectedCopyVersion) =>
+              await invokeCapability(
+                "skills.resources.changes.create",
+                async (options) =>
+                  unwrapApiResponse(
+                    await resources.changes.post(
+                      { changes: preview.changes, expectedCopyVersion },
+                      options,
+                    ),
+                  ),
+              ),
+            {
+              base: preview.copyVersion,
+              exact: true,
+              replaced: preview.changes.flatMap(({ path: from, to }) => [
+                from,
+                to,
+              ]),
+            },
           ),
-        ),
       );
       if (Result.isError(result)) {
         report(result.error.cause);
         return;
       }
-      refreshTabs(file, preview, result.value.updatedAt);
+      await readAgain();
       setReview(null);
       setPrompt("");
       await Promise.all(

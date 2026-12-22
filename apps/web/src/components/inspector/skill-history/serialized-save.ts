@@ -1,8 +1,6 @@
 import { detached } from "@/lib/detached";
 
 type SaveQueue<TValue> = {
-  /** Settles once the batch in flight has nothing left to write. */
-  drained: PromiseWithResolvers<undefined>;
   inFlight: boolean;
   pending: { value: TValue } | null;
 };
@@ -51,7 +49,6 @@ export const createSerializedSaver = <TKey extends string, TValue>(
       queue.pending = null;
       if (next === null) {
         queue.inFlight = false;
-        queue.drained.resolve(undefined);
       } else {
         detached(
           drain({ key, queue, value: next.value, initialValue }),
@@ -61,33 +58,18 @@ export const createSerializedSaver = <TKey extends string, TValue>(
     }
   };
 
-  const save = (key: TKey, value: TValue): void => {
+  return (key: TKey, value: TValue): void => {
     const existing = queues.get(key);
     if (existing?.inFlight) {
       existing.pending = { value };
       return;
     }
-    const queue: SaveQueue<TValue> = {
-      drained: Promise.withResolvers<undefined>(),
-      inFlight: true,
-      pending: null,
-    };
+    const queue = existing ?? { inFlight: false, pending: null };
     queues.set(key, queue);
+    queue.inFlight = true;
     detached(
       drain({ key, queue, value, initialValue: value }),
       "skill-history.serialized-save",
     );
-  };
-  return {
-    save,
-    isBusy: (key: TKey): boolean => queues.get(key)?.inFlight === true,
-    /** Resolves once every value handed in so far was written or refused. */
-    drained: async (): Promise<void> => {
-      await Promise.all(
-        [...queues.values()]
-          .filter(({ inFlight }) => inFlight)
-          .map(async ({ drained }) => await drained.promise),
-      );
-    },
   };
 };

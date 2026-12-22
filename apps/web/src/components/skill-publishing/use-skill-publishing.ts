@@ -8,17 +8,25 @@ import {
   SKILL_NAME_TAKEN_CODE,
   SKILL_NOTHING_TO_PUBLISH_CODE,
 } from "@stll/api-contract";
+import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { stellaToast } from "@stll/ui/toast";
 
-import type { useSkillWrites } from "@/components/inspector/skill-history/use-skill-writes";
+import { useReadSkillAgain } from "@/components/inspector/skill-history/use-read-skill-again";
+import {
+  hasTextConflict,
+  type SkillText,
+} from "@/components/inspector/skill-history/use-skill-text";
 import { api } from "@/lib/api";
+import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { knowledgeKeys } from "@/lib/knowledge/queries";
+import { catalogueKeys } from "@/lib/knowledge/queries/catalogue";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
-import { type StoredSkill, syncSkillTabs } from "./sync-skill-tabs";
+import { hasOpenSkillTabs } from "./sync-skill-tabs";
 
 type SkillPublishingAction =
   | { type: "publish"; conflict: "keep_draft" | "refuse" }
@@ -27,86 +35,117 @@ type SkillPublishingAction =
   | { type: "take-published-instructions"; body: string };
 
 export type UseSkillPublishingOptions = {
-  /** Whether an open editor holds text that is not saved yet. */
-  hasUnsavedText: () => boolean | Promise<boolean>;
-  /** The skill was replaced underneath the page's own editor. */
-  onReplaced: () => void;
-  /** Read the skill again; null when it could not be read. */
-  reload: () => Promise<StoredSkill | null>;
+  /** The copy the person decides about. */
+  copyVersion: string;
+  /**
+   * What the decision covers: the skill as it stands, with everything saved
+   * here since it was read, or nothing but the changes that were reviewed.
+   */
+  decidedOn: "current-text" | "reviewed-changes";
   skillId: string;
-  /** The version the person decides about. */
-  updatedAt: string;
-  write: ReturnType<typeof useSkillWrites>;
+  text: SkillText;
 };
 
 /** Publish a skill, or give its unpublished changes up. */
 export const useSkillPublishing = ({
-  hasUnsavedText,
-  onReplaced,
-  reload,
+  copyVersion,
+  decidedOn,
   skillId,
-  updatedAt,
-  write,
+  text: { owner },
 }: UseSkillPublishingOptions) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
+  const { activeOrganizationId } = useAuthenticatedUser();
+  const readAgain = useReadSkillAgain(skillId);
   const skill = api.skills({ skillId: toSafeId<"agentSkill">(skillId) });
+  // Everything on screen about the skill is read again before the outcome is
+  // told, and its open files are brought up to it.
+  const reload = async () => {
+    await Promise.all(
+      [
+        knowledgeKeys.skills.all(activeOrganizationId),
+        catalogueKeys.all(activeOrganizationId),
+      ].map(
+        async (queryKey) => await queryClient.invalidateQueries({ queryKey }),
+      ),
+    );
+    if (hasOpenSkillTabs(skillId)) {
+      await readAgain();
+    }
+  };
+  const writeCopy = async <T extends { copyVersion: string }>(
+    send: (expectedCopyVersion: string) => Promise<T>,
+    replaced?: "all" | readonly string[],
+  ) =>
+    await owner.write(send, {
+      base: copyVersion,
+      exact: decidedOn === "reviewed-changes",
+      replaced,
+    });
   const { isPending, mutateAsync } = useMutation({
     mutationFn: resourceMutation({
       mutation: "settleSkillDraft",
       queryClient,
       scope: { type: "organization" },
-      mutationFn: async (action: SkillPublishingAction) =>
-        // Only the version on screen: the person decided about what they saw.
-        write(async (expectedUpdatedAt) => {
-          switch (action.type) {
-            case "publish":
-              return await invokeCapability("skills.publish", async (request) =>
-                unwrapApiResponse(
-                  await skill.publish.post(
-                    { conflict: action.conflict, expectedUpdatedAt },
-                    request,
+      mutationFn: async (action: SkillPublishingAction) => {
+        switch (action.type) {
+          case "publish":
+            return await writeCopy(
+              async (expectedCopyVersion) =>
+                await invokeCapability("skills.publish", async (request) =>
+                  unwrapApiResponse(
+                    await skill.publish.post(
+                      { conflict: action.conflict, expectedCopyVersion },
+                      request,
+                    ),
                   ),
                 ),
-              );
-            case "discard":
-              return await invokeCapability(
+            );
+          case "discard":
+            return await writeCopy(async (expectedCopyVersion) => {
+              const saved = await invokeCapability(
                 "skills.draft.delete",
                 async (request) =>
                   unwrapApiResponse(
-                    await skill.draft.delete({ expectedUpdatedAt }, request),
+                    await skill.draft.delete({ expectedCopyVersion }, request),
                   ),
               );
-            case "take-published-instructions":
-              return await invokeCapability("skills.update", async (request) =>
-                unwrapApiResponse(
-                  await skill.patch(
-                    { body: action.body, expectedUpdatedAt },
-                    request,
-                  ),
-                ),
-              );
-            default:
-              action satisfies never;
-              return panic("Unhandled publishing action");
-          }
-        }, updatedAt),
+              // What was not saved yet belonged to the changes given up.
+              owner.discard();
+              return saved;
+            }, "all");
+          case "take-published-instructions":
+            return await writeCopy(
+              async (expectedCopyVersion) => {
+                const saved = await invokeCapability(
+                  "skills.update",
+                  async (request) =>
+                    unwrapApiResponse(
+                      await skill.patch(
+                        { body: action.body, expectedCopyVersion },
+                        request,
+                      ),
+                    ),
+                );
+                owner.discard(SKILL_FILE_NAME);
+                return saved;
+              },
+              [SKILL_FILE_NAME],
+            );
+          default:
+            action satisfies never;
+            return panic("Unhandled publishing action");
+        }
+      },
     }),
     onSuccess: async (_saved, action: SkillPublishingAction) => {
-      const current = await reload();
-      if (current !== null) {
-        syncSkillTabs(skillId, current);
+      await reload();
+      if (action.type === "publish") {
+        stellaToast.add({
+          type: "success",
+          title: t("knowledge.agentSkills.publishing.published"),
+        });
       }
-      if (action.type !== "publish") {
-        // The editor starts from the text just read: save against that one.
-        await write(async () => await Promise.resolve(current));
-        onReplaced();
-        return;
-      }
-      stellaToast.add({
-        type: "success",
-        title: t("knowledge.agentSkills.publishing.published"),
-      });
     },
     onError: async (error) => {
       const code = APIError.is(error) ? error.code : undefined;
@@ -134,8 +173,12 @@ export const useSkillPublishing = ({
     pending: isPending,
     /** Whether it was done; a failure is already on screen. */
     run: async (action: SkillPublishingAction): Promise<boolean> => {
-      if (await hasUnsavedText()) {
-        notifyUserProblem("expected", t("common.saving"));
+      // Nothing is decided over text that is still on its way. A failed save
+      // tells of itself, except where only an open editor would show it.
+      if (action.type !== "discard" && !(await owner.settle())) {
+        if (hasTextConflict({ unsaved: owner.getSnapshot() })) {
+          notifyUserProblem("expected", t("errors.apiCodes.versionConflict"));
+        }
         return false;
       }
       return (

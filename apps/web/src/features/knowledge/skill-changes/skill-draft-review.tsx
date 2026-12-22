@@ -12,17 +12,13 @@ import {
 } from "@stll/ui/review-out-of-date-notice";
 
 import { skillEditAccess } from "@/components/inspector/skill-history/skill-history.logic";
-import { useSkillWrites } from "@/components/inspector/skill-history/use-skill-writes";
+import { useSkillText } from "@/components/inspector/skill-history/use-skill-text";
 import { SkillChangesReview } from "@/components/skill-changes/skill-changes-review";
 import { TextDiff } from "@/components/skill-changes/text-diff";
 import {
   SKILL_FIELD_LABEL,
   skillFieldChanges,
 } from "@/components/skill-publishing/skill-publish.logic";
-import {
-  hasOpenSkillTabs,
-  hasUnsavedSkillText,
-} from "@/components/skill-publishing/sync-skill-tabs";
 import { useSkillPublishing } from "@/components/skill-publishing/use-skill-publishing";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
@@ -34,11 +30,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { getExportFileName } from "@/lib/export-download";
 import { fetchAuthenticatedDownload } from "@/lib/files/storage-fetch";
-import {
-  knowledgeKeys,
-  skillDetailOptions,
-  skillReviewOptions,
-} from "@/lib/knowledge/queries";
+import { knowledgeKeys, skillReviewOptions } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -85,27 +77,11 @@ export const SkillDraftReview = ({
   const { columns, onColumns } = useReviewColumns();
 
   const reviewOptions = skillReviewOptions(organizationId, user.id, skillId);
-  // The files open beside the page are the only editors of this skill here.
-  const readOpenSkill = async () =>
-    hasOpenSkillTabs(skillId)
-      ? await queryClient.query({
-          ...skillDetailOptions(organizationId, user.id, skillId),
-          staleTime: 0,
-        })
-      : null;
   const { pending, run } = useSkillPublishing({
-    hasUnsavedText: async () => {
-      const stored = await readOpenSkill();
-      return stored !== null && hasUnsavedSkillText(skillId, stored);
-    },
-    onReplaced: () => undefined,
-    reload: async () => {
-      await queryClient.invalidateQueries({ queryKey: reviewOptions.queryKey });
-      return (await Result.tryPromise(readOpenSkill)).unwrapOr(null);
-    },
+    copyVersion: review.copyVersion,
+    decidedOn: "reviewed-changes",
     skillId,
-    updatedAt: review.updatedAt,
-    write: useSkillWrites(skillId, review.updatedAt),
+    text: useSkillText(skillId),
   });
   const publish = async () => {
     onPublishing(true);

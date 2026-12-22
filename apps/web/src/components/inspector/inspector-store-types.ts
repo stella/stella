@@ -156,7 +156,8 @@ export const parseSkillResourceSource = (
 };
 
 type SkillResourceTabFields = {
-  updatedAt?: string | undefined;
+  /** Names the copy of the skill `content` was read from. */
+  copyVersion?: string | undefined;
   type: "skill-resource";
   id: SkillResourceTabId;
   label: string;
@@ -442,7 +443,7 @@ type InspectorTabsActions = {
   updateSkillResourceTabContent: (
     tabId: SkillResourceTabId,
     content: string,
-    updatedAt?: string,
+    copyVersion?: string,
     replacement?: { skillId: string },
   ) => void;
   openChat: (args: {

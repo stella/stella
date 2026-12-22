@@ -87,7 +87,7 @@ export const useClauseFieldSave = ({
     settle(next);
   });
 
-  const [{ save: enqueue }] = useState(() => createSerializedSaver(write));
+  const [enqueue] = useState(() => createSerializedSaver(write));
   return {
     text: draft.text,
     change: (text: string) => setDraft({ text, status: "edited" }),

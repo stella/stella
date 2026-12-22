@@ -811,10 +811,10 @@ export const createInspectorTabsSlice = (
         const updated = {
           ...fields,
           ...source,
-          updatedAt:
+          copyVersion:
             sourceChanged || refreshContent
-              ? source.updatedAt
-              : existing.updatedAt,
+              ? source.copyVersion
+              : existing.copyVersion,
           editorGeneration: sourceChanged
             ? undefined
             : existing.editorGeneration,
@@ -845,7 +845,7 @@ export const createInspectorTabsSlice = (
       };
     }),
 
-  updateSkillResourceTabContent: (tabId, content, updatedAt, replacement) =>
+  updateSkillResourceTabContent: (tabId, content, copyVersion, replacement) =>
     set((state) => {
       const index = state.tabs.findIndex((candidate) => candidate.id === tabId);
       const tab = index === -1 ? undefined : state.tabs[index];
@@ -861,7 +861,7 @@ export const createInspectorTabsSlice = (
           ? (tab.editorGeneration ?? 0) + 1
           : tab.editorGeneration,
         content,
-        updatedAt,
+        copyVersion,
       };
       return {
         tabs: state.tabs.map((candidate, candidateIndex) =>

@@ -22,13 +22,15 @@ import { ProposalReview } from "./proposal-review";
 import { SettledSkillBody } from "./settled-skill-body";
 import { SkillCommentEditor } from "./skill-comment-editor";
 import { SkillCommentTarget } from "./skill-comment-target";
-import { useSkillFileBuffer } from "./skill-file-buffers";
 import type { SkillCommentRow } from "./skill-history.logic";
 import { showsUnpublished } from "./skill-history.logic";
 import { SkillRevisionComparison } from "./skill-revision-comparison";
+import { useReadSkillAgain } from "./use-read-skill-again";
 import type { SkillBodyReview } from "./use-skill-body-review";
 
 type SkillBodyWorkspaceProps = {
+  /** Changes when the editor has to start from the text anew. */
+  editorKey: string;
   /**
    * The skill's description. It is stored in the frontmatter the editor
    * hides, but readers meet it as the opening of the instructions, so it
@@ -49,8 +51,6 @@ type SkillBodyWorkspaceProps = {
   liveMarkdown: string;
   /** Every change to the live body, as typed. Only reachable for managers. */
   onPersistBody: (editorMarkdown: string) => void;
-  /** Syncs the open tab with a body the server already holds. */
-  onAdoptBody: (editorMarkdown: string, updatedAt?: string) => void;
 };
 
 /** The text holds its place while it is read, so only an outcome is told. */
@@ -70,12 +70,12 @@ const SettledFeedback = <TData, TError>({
  */
 export const SkillBodyWorkspace = ({
   description,
+  editorKey,
   skillId,
   state,
   frontmatterLength,
   liveMarkdown,
   onPersistBody,
-  onAdoptBody,
   review,
 }: SkillBodyWorkspaceProps) => {
   const t = useTranslations();
@@ -93,23 +93,17 @@ export const SkillBodyWorkspace = ({
     views,
   } = review;
 
-  const bodyEditor = useSkillFileBuffer(
-    skillId,
-    SKILL_FILE_NAME,
-    liveMarkdown,
-    (text, updatedAt) => {
-      onAdoptBody(text, updatedAt);
-      review.remountEditor();
-    },
-  );
+  const readAgain = useReadSkillAgain(skillId);
 
   // A reader looking at the draft reads it; proposals start from what is
   // published.
   const canCompose =
     isProposable && (canManage || !showsUnpublished(review.detail, state));
 
-  // The text, whether it can be edited, and the composer arrive as one.
-  const settled = editorStands && !review.isPending;
+  // The text, whether it can be edited, and the composer arrive as one. Only
+  // the text's own editor reports that it stands; the comments stand as soon
+  // as they are on screen.
+  const settled = (editorStands || commenting) && !review.isPending;
 
   const toggleResolved = (comment: SkillCommentRow) => {
     detached(
@@ -123,11 +117,11 @@ export const SkillBodyWorkspace = ({
   };
 
   // An accepted proposal is published at once; instructions changed in the
-  // draft stay beside it until someone decides between the two.
-  const closeProposal = (adoptedBody: string | null) => {
-    if (adoptedBody !== null) {
-      onAdoptBody(draftInstructions ? liveMarkdown : adoptedBody);
-      review.remountEditor();
+  // draft stay beside it until someone decides between the two. Either way
+  // the skill is another copy now, and its text comes back with its version.
+  const closeProposal = async (accepted: boolean) => {
+    if (accepted) {
+      await readAgain();
     }
     review.returnToText();
   };
@@ -161,10 +155,9 @@ export const SkillBodyWorkspace = ({
       </SkillCommentTarget>
     ) : (
       <MarkdownHybridEditor
-        ref={bodyEditor}
         // The host saves after a pause; it learns of the text at once.
         changeEmission="immediate"
-        key={review.editorGeneration}
+        key={editorKey}
         {...editor}
         onReady={() => setEditorStands(true)}
         readOnly={!canManage || !isProposable}
@@ -241,7 +234,12 @@ export const SkillBodyWorkspace = ({
       ) : (
         <ProposalReview
           key={openProposalId}
-          onClose={closeProposal}
+          onClose={(adoptedBody) =>
+            detached(
+              closeProposal(adoptedBody !== null),
+              "skill-history.close-proposal",
+            )
+          }
           organizationId={user.activeOrganizationId}
           proposalId={openProposalId}
           skillId={skillId}

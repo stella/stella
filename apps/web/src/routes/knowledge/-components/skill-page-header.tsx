@@ -55,7 +55,6 @@ import {
   type SkillDetail,
   skillStateLabel,
 } from "@/components/skill-publishing/skill-publish.logic";
-import { hasUnsavedSkillText } from "@/components/skill-publishing/sync-skill-tabs";
 import {
   useSkillPublishing,
   type UseSkillPublishingOptions,
@@ -103,10 +102,7 @@ const observeRoom = (
   return () => resized.disconnect();
 };
 
-type SkillPageHeaderProps = Pick<
-  UseSkillPublishingOptions,
-  "onReplaced" | "reload" | "write"
-> & {
+type SkillPageHeaderProps = Pick<UseSkillPublishingOptions, "text"> & {
   access: SkillEditAccess;
   /** The unpublished changes, whichever copy is shown. */
   changes: SkillChanges | null;
@@ -151,8 +147,8 @@ export const SkillPageHeader = ({
   saving,
   shown,
   view,
+  text,
   views,
-  ...options
 }: SkillPageHeaderProps) => {
   const t = useTranslations();
   const isPhone = useIsMobile();
@@ -163,10 +159,10 @@ export const SkillPageHeader = ({
   const navigate = useNavigate();
   const [discarding, setDiscarding] = useState(false);
   const { pending, run } = useSkillPublishing({
-    ...options,
-    hasUnsavedText: () => hasUnsavedSkillText(detail.id, detail),
+    copyVersion: detail.copyVersion,
+    decidedOn: "current-text",
     skillId: detail.id,
-    updatedAt: detail.updatedAt,
+    text,
   });
   const reviewActions = useSkillReviewActions(review, {
     listsProposals: isPhone ? "always" : "none-open",

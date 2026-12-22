@@ -52,7 +52,7 @@ const rowsOf = <TRow>(
 type UseSkillBodyReviewOptions = {
   /** Brings on screen the text, or the proposal, the review turns to. */
   onShow?: ((shown: BodyMode["type"]) => void) | undefined;
-  /** Writes the given text over the live body and syncs the open tab. */
+  /** Puts the given text in place of the live body. */
   onRestoreBody: (editorMarkdown: string) => void;
   proposalNavigation?: SkillProposalNavigation | undefined;
   skillId: string;
@@ -97,11 +97,6 @@ export const useSkillBodyReview = ({
     onShow?.(next.type);
     setMode(next);
   };
-  // The engine reads its text once per mount, so a body replaced underneath it
-  // (a restore, an accepted proposal) needs a fresh instance.
-  const [editorGeneration, setEditorGeneration] = useState(0);
-  const remountEditor = () => setEditorGeneration((value) => value + 1);
-
   const detail = useQuery(skillDetailOptions(organizationId, user.id, skillId));
   const detailView = queryView(detail);
   useQueryViewError(detailView, "useSkillBodyReview:query");
@@ -173,7 +168,6 @@ export const useSkillBodyReview = ({
     comparedRevisionView,
     /** The skill as last read, with its unpublished changes. */
     detail: detail.data,
-    editorGeneration,
     isPending: detail.isPending || role.isPending,
     isProposable,
     /** The published instructions differ from the ones in the draft. */
@@ -209,7 +203,6 @@ export const useSkillBodyReview = ({
         show({ type: "proposal", proposalId });
       }
     },
-    remountEditor,
     restore: (revisionId: string) => {
       if (
         comparedRevisionView.type !== "items" ||
@@ -219,7 +212,6 @@ export const useSkillBodyReview = ({
       }
       onRestoreBody(toEditorMarkdown(comparedRevisionView.items.body));
       setMode(LIVE_MODE);
-      remountEditor();
     },
     returnToText: () => setMode(LIVE_MODE),
     suggestImprovements: async () => {

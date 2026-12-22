@@ -1,4 +1,3 @@
-import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
@@ -12,7 +11,10 @@ import { DownloadIcon } from "@stll/ui/icons";
 import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import { FILE_CHAT_OVERLAY_ACTIVATION } from "@/components/ai-suggestions/file-viewer-with-ai-config";
-import { useSkillFileBuffer } from "@/components/inspector/skill-history/skill-file-buffers";
+import {
+  type SkillText,
+  useSkillFileText,
+} from "@/components/inspector/skill-history/use-skill-text";
 import {
   detectSkillFileRenderMode,
   SkillResourceBody,
@@ -28,8 +30,8 @@ import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { downloadSkillFile } from "./skill-resource-row";
 
 type SkillFileWorkspaceProps = {
-  /** Text typed here that the server does not hold yet. */
-  draft: string | undefined;
+  /** Names the copy of the skill the file was read from. */
+  copyVersion: string | undefined;
   editable: boolean;
   file: {
     content: string;
@@ -37,31 +39,26 @@ type SkillFileWorkspaceProps = {
     originalMediaType?: string | undefined;
     path: string;
   };
-  onEdit: (content: string) => void;
   skillId: string;
   state: SkillState;
+  text: SkillText;
 };
 
 /** One of a skill's files in the page, in the editor the side panel uses. */
 export const SkillFileWorkspace = ({
-  draft,
+  copyVersion,
   editable,
   file: { content: stored, id, originalMediaType, path },
-  onEdit,
   skillId,
   state,
+  text: skillText,
 }: SkillFileWorkspaceProps) => {
   const t = useTranslations();
-  const content = draft ?? stored;
-  // The Markdown editor reads its text once per mount, so text that did not
-  // come from it needs a fresh instance.
-  const [typed, setTyped] = useState({ from: content, text: content });
-  const seed = typed.text === content ? typed.from : content;
-  const edit = (next: string) => {
-    setTyped({ from: seed, text: next });
-    onEdit(next);
-  };
-  const editor = useSkillFileBuffer(skillId, path, content);
+  const { content, edit, editorKey } = useSkillFileText({
+    path,
+    stored: { content: stored, copyVersion },
+    text: skillText,
+  });
   const mode = detectSkillFileRenderMode("", path);
   const isText =
     mode !== "pdf" &&
@@ -72,11 +69,10 @@ export const SkillFileWorkspace = ({
   const text: ReactNode =
     canEdit && mode === "markdown" ? (
       <MarkdownHybridEditor
-        ref={editor}
         allowsImageSource={isSafeMarkdownPreviewImageSrc}
         // The page saves after a pause; it learns of the text at once.
         changeEmission="immediate"
-        key={seed}
+        key={editorKey}
         label={t("markdownEditor.rawLabel")}
         markdown={toEditorMarkdown(content)}
         onMarkdownChange={(markdown) =>

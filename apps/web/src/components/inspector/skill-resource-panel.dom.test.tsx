@@ -12,7 +12,7 @@ globalThis.fetch = Object.assign(async () => Response.json(null), {
   preconnect: originalFetch.preconnect,
 });
 const { stellaToast } = await import("@stll/ui/toast");
-const { cleanup, render, renderHook, fireEvent, waitFor, act } =
+const { cleanup, render, fireEvent, waitFor, act } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -30,8 +30,7 @@ const { AuthenticatedUserProvider } =
 const { roleOptions } = await import("@/lib/auth-queries");
 const { skillDetailOptions } = await import("@/lib/knowledge/queries");
 const { toSafeId } = await import("@/lib/safe-id");
-const { toAPIError } = await import("@/lib/errors/api");
-const { useSkillWrites } = await import("./skill-history/use-skill-writes");
+const { useSkillText } = await import("./skill-history/use-skill-text");
 const { SkillResourcePanel } = await import("./skill-resource-panel");
 const { useInspectorTabsStore } = await import("./inspector-tabs-store");
 
@@ -65,15 +64,15 @@ const tab = {
   resourcePath: "notes.txt",
   mimeType: "text/plain",
   content: "Original notes",
-  updatedAt: "2026-01-01T00:00:00.000Z",
+  copyVersion: "copy-1",
 } as const satisfies InstalledSkillResourceTab;
 
 const skillDetail = ({
   content,
-  updatedAt,
+  copyVersion,
 }: {
   content: string;
-  updatedAt: string;
+  copyVersion: string;
 }) => ({
   id: toSafeId<"agentSkill">("skill"),
   scope: "team" as const,
@@ -95,7 +94,8 @@ const skillDetail = ({
   boundWorkspaceId: null,
   body: "Instructions",
   command: null,
-  updatedAt,
+  copyVersion,
+  updatedAt: "2026-01-01T00:00:00.000Z",
   createdAt: "2026-01-01T00:00:00.000Z",
   resources: [
     {
@@ -108,6 +108,12 @@ const skillDetail = ({
     },
   ],
 });
+
+/** What the rest of the app knows about the skill's unsaved text. */
+const UnsavedFiles = () => {
+  const { unsaved } = useSkillText(tab.skillId);
+  return <output>{[...unsaved.keys()].join(",")}</output>;
+};
 
 const MountedPanel = () => {
   const [app] = useState(() =>
@@ -153,6 +159,7 @@ const mount = (target: InstalledSkillResourceTab["target"] = "resource") => {
         >
           <FormattingProvider locale="en" timeZone="UTC">
             <MountedPanel />
+            <UnsavedFiles />
           </FormattingProvider>
         </AuthenticatedUserProvider>
       </IntlProvider>
@@ -161,342 +168,210 @@ const mount = (target: InstalledSkillResourceTab["target"] = "resource") => {
   return { ...view, client };
 };
 
+const WAIT = { timeout: 5000 };
+const NOT_SAVED = messages.knowledge.agentSkills.fileSwitcher.notSaved.replace(
+  "{name}",
+  () => tab.resourcePath,
+);
+
+type SentRequest = { body: unknown; method: string; path: string };
+
+/** Answers every save with `onSave`, and every read with `stored`. */
+const serve = (options: {
+  onSave: (count: number) => Promise<Response> | Response;
+  stored?: () => { content: string; copyVersion: string };
+}) => {
+  const saves: SentRequest[] = [];
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (
+        input: Parameters<typeof globalThis.fetch>[0],
+        init?: Parameters<typeof globalThis.fetch>[1],
+      ) => {
+        const request = new Request(input, init);
+        if (request.method !== "PATCH") {
+          return Response.json(skillDetail(options.stored?.() ?? tab));
+        }
+        saves.push({
+          body: await request.json(),
+          method: request.method,
+          path: new URL(request.url).pathname,
+        });
+        return await options.onSave(saves.length);
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  return { restore: () => fetch.mockRestore(), saves };
+};
+
+const editorOf = (view: ReturnType<typeof mount>) =>
+  view.getByRole("textbox", { name: tab.resourcePath });
+
+const unsavedIn = ({ container }: ReturnType<typeof mount>) =>
+  container.querySelector("output")?.textContent;
+
+const type = async (view: ReturnType<typeof mount>, value: string) =>
+  await act(async () =>
+    fireEvent.change(editorOf(view), { target: { value } }),
+  );
+
 test.each([403, 404, 409, 500])(
-  "resource text saves preserve localized refusal descriptions for status %i",
+  "a save refused with %i says so in the reader's words and keeps the text",
   async (status) => {
     const privateMessage = "Private resource storage details";
-    const requests: { path: string; method: string; body: unknown }[] = [];
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(
-      Object.assign(
-        async (
-          input: Parameters<typeof globalThis.fetch>[0],
-          init?: Parameters<typeof globalThis.fetch>[1],
-        ) => {
-          const request = new Request(input, init);
-          requests.push({
-            path: new URL(request.url).pathname,
-            method: request.method,
-            body: await request.json(),
-          });
-          return Response.json({ message: privateMessage }, { status });
-        },
-        { preconnect: globalThis.fetch.preconnect },
-      ),
-    );
+    const { restore, saves } = serve({
+      onSave: () => Response.json({ message: privateMessage }, { status }),
+    });
     const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
     try {
       const view = mount();
-      await act(async () =>
-        fireEvent.click(
-          view.getByRole("button", { name: messages.common.edit }),
-        ),
-      );
-      const editor = view.getByRole("textbox", {
-        name: messages.common.edit,
-      });
-      await act(async () =>
-        fireEvent.change(editor, { target: { value: "Updated notes" } }),
-      );
-      await act(async () =>
-        fireEvent.click(
-          view.getByRole("button", { name: messages.common.save }),
-        ),
-      );
-      await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
-      expect(requests).toEqual([
+      await type(view, "Updated notes");
+      await waitFor(() => expect(toast).toHaveBeenCalledTimes(1), WAIT);
+      expect(saves).toEqual([
         {
           path: "/v1/skills/skill/resources",
           method: "PATCH",
           body: {
-            expectedUpdatedAt: tab.updatedAt,
-            path: "notes.txt",
+            expectedCopyVersion: tab.copyVersion,
+            path: tab.resourcePath,
             content: "Updated notes",
           },
         },
       ]);
       expect(toast.mock.calls.at(0)?.at(0)).toMatchObject({
         type: "error",
-        description: toAPIError({ status, value: { message: privateMessage } })
-          .message,
+        title: NOT_SAVED,
       });
       expect(JSON.stringify(toast.mock.calls)).not.toContain(privateMessage);
-      expect("value" in editor ? editor.value : undefined).toBe(
-        "Updated notes",
-      );
-      expect(
-        view
-          .getByRole("button", { name: messages.common.save })
-          .hasAttribute("disabled"),
-      ).toBe(false);
+      expect(editorOf(view)).toHaveProperty("value", "Updated notes");
+      expect(unsavedIn(view)).toBe(tab.resourcePath);
     } finally {
       toast.mockRestore();
-      fetch.mockRestore();
+      restore();
     }
   },
 );
 
-test("saving the body in the inspector leaves another editor on its own base", async () => {
-  const other = renderHook(() => useSkillWrites(tab.skillId, tab.updatedAt));
-  const next = "2026-01-01T00:00:00.001Z";
-  const fetch = spyOn(globalThis, "fetch").mockImplementation(
-    Object.assign(
-      async () =>
-        Response.json({
-          updatedAt: next,
-          body: "Inspector edit",
-          scope: "team",
-          origin: "authored",
-          userId: "user",
-          resources: [],
-        }),
-      { preconnect: globalThis.fetch.preconnect },
-    ),
-  );
-  const toast = spyOn(stellaToast, "add").mockReturnValue("saved");
+test("text typed beside the page is unsaved from the first keystroke", async () => {
+  const { restore, saves } = serve({
+    onSave: () => Response.json({ copyVersion: "copy-2" }),
+    stored: () => ({ content: "Typed", copyVersion: "copy-2" }),
+  });
   try {
-    const view = mount("body");
-    await act(async () =>
-      fireEvent.click(view.getByRole("button", { name: messages.common.edit })),
-    );
-    await act(async () =>
-      fireEvent.change(
-        view.getByRole("textbox", { name: messages.common.edit }),
-        { target: { value: "Inspector edit" } },
-      ),
-    );
-    await act(async () =>
-      fireEvent.click(view.getByRole("button", { name: messages.common.save })),
-    );
-    await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "success" }),
-      ),
-    );
-    await other.result.current(async (base) => {
-      expect(base).toBe(tab.updatedAt);
-      return null;
+    const view = mount();
+    expect(unsavedIn(view)).toBe("");
+    await type(view, "Typed");
+    expect(saves).toEqual([]);
+    expect(unsavedIn(view)).toBe(tab.resourcePath);
+    await waitFor(() => expect(unsavedIn(view)).toBe(""), WAIT);
+    expect(saves).toHaveLength(1);
+    expect(editorOf(view)).toHaveProperty("value", "Typed");
+    expect(useInspectorTabsStore.getState().tabs.at(0)).toMatchObject({
+      content: "Typed",
+      copyVersion: "copy-2",
     });
   } finally {
-    toast.mockRestore();
-    fetch.mockRestore();
+    restore();
   }
 });
 
-test.each(["tab", "detail", "changed", "stale"])(
-  "the save base follows only a matching newer resource (%s)",
-  async (scenario) => {
-    const updatedAt =
-      scenario === "stale"
-        ? "2025-12-31T23:59:59.999Z"
-        : "2026-01-01T00:00:00.002Z";
-    const content = scenario === "changed" ? "Concurrent notes" : tab.content;
-    const writes: unknown[] = [];
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(
-      Object.assign(
-        async (
-          input: Parameters<typeof globalThis.fetch>[0],
-          init?: Parameters<typeof globalThis.fetch>[1],
-        ) => {
-          const request = new Request(input, init);
-          writes.push(await request.json());
-          return Response.json({ message: "Conflict" }, { status: 409 });
-        },
-        { preconnect: globalThis.fetch.preconnect },
-      ),
-    );
+test.each([
+  { read: tab.content, typedBefore: false, base: "copy-2" },
+  { read: "Concurrent notes", typedBefore: false, base: tab.copyVersion },
+  { read: tab.content, typedBefore: true, base: tab.copyVersion },
+])(
+  "a save names the copy whose text was on screen when typing began (%o)",
+  async ({ base, read, typedBefore }) => {
+    const { restore, saves } = serve({
+      onSave: () => Response.json({ message: "Conflict" }, { status: 409 }),
+    });
     const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
     try {
       const view = mount();
-      fireEvent.click(view.getByRole("button", { name: messages.common.edit }));
-      const field = view.getByRole("textbox", { name: messages.common.edit });
-      fireEvent.change(field, { target: { value: "In progress" } });
+      if (typedBefore) {
+        await type(view, "In progress");
+      }
       await act(async () => {
-        if (scenario === "detail") {
-          view.client.setQueryData(
-            skillDetailOptions("organization", "user", "skill").queryKey,
-            skillDetail({ content, updatedAt }),
-          );
-        } else {
-          useInspectorTabsStore
-            .getState()
-            .updateSkillResourceTabContent(tab.id, content, updatedAt);
-        }
+        view.client.setQueryData(
+          skillDetailOptions("organization", "user", "skill").queryKey,
+          skillDetail({ content: read, copyVersion: "copy-2" }),
+        );
       });
-      fireEvent.change(field, { target: { value: "Local notes" } });
-      fireEvent.click(view.getByRole("button", { name: messages.common.save }));
-      await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
-      expect(writes).toEqual([
-        {
-          path: tab.resourcePath,
-          content: "Local notes",
-          expectedUpdatedAt:
-            scenario === "changed" || scenario === "stale"
-              ? tab.updatedAt
-              : updatedAt,
-        },
-      ]);
-      expect(field).toHaveProperty("value", "Local notes");
+      await type(view, "Local notes");
+      await waitFor(() => expect(toast).toHaveBeenCalled(), WAIT);
+      expect(saves.at(-1)?.body).toEqual({
+        path: tab.resourcePath,
+        content: "Local notes",
+        expectedCopyVersion: base,
+      });
+      expect(editorOf(view)).toHaveProperty("value", "Local notes");
     } finally {
       toast.mockRestore();
-      fetch.mockRestore();
+      restore();
     }
   },
 );
 
 test.each(["Later text", "Original notes", "Submitted"])(
-  "accepting the submitted revision keeps the later draft %s",
+  "text typed while an older one is saved is saved after it: %s",
   async (latest) => {
-    const submitted = "Submitted";
-    const revision = "2026-01-01T00:00:00.001Z";
-    const gate = Promise.withResolvers<Response>();
-    const writes: unknown[] = [];
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(
-      Object.assign(
-        async (
-          input: Parameters<typeof globalThis.fetch>[0],
-          init?: Parameters<typeof globalThis.fetch>[1],
-        ) => {
-          const request = new Request(input, init);
-          if (request.method !== "PATCH") {
-            return Response.json(
-              skillDetail(
-                writes.length === 1
-                  ? { content: submitted, updatedAt: revision }
-                  : { content: latest, updatedAt: "2026-01-01T00:00:00.002Z" },
-              ),
-            );
-          }
-          writes.push(await request.json());
-          if (writes.length === 1) {
-            return await gate.promise;
-          }
-          return Response.json({ updatedAt: "2026-01-01T00:00:00.002Z" });
-        },
-        { preconnect: globalThis.fetch.preconnect },
-      ),
-    );
-    const toast = spyOn(stellaToast, "add").mockReturnValue("saved");
+    const first = Promise.withResolvers<Response>();
+    let stored = { content: "Submitted", copyVersion: "copy-2" };
+    const { restore, saves } = serve({
+      onSave: async (count) => {
+        if (count === 1) {
+          return await first.promise;
+        }
+        stored = { content: latest, copyVersion: "copy-3" };
+        return Response.json({ copyVersion: "copy-3" });
+      },
+      stored: () => stored,
+    });
     try {
       const view = mount();
-      const field = () =>
-        view.getByRole("textbox", { name: messages.common.edit });
-      const save = () =>
-        view.getByRole("button", { name: messages.common.save });
-      const change = (value: string) =>
-        fireEvent.change(field(), { target: { value } });
-      fireEvent.click(view.getByRole("button", { name: messages.common.edit }));
-      change(submitted);
-      fireEvent.click(save());
-      await waitFor(() => expect(writes).toHaveLength(1));
-      await act(async () => change("Intermediate"));
-      await act(async () => change(latest));
-      expect(field()).toHaveProperty("value", latest);
+      await type(view, "Submitted");
+      await waitFor(() => expect(saves).toHaveLength(1), WAIT);
+      await type(view, "Intermediate");
+      await type(view, latest);
       await act(async () => {
-        gate.resolve(Response.json({ updatedAt: revision }));
-        await gate.promise;
+        first.resolve(Response.json({ copyVersion: "copy-2" }));
+        await first.promise;
       });
-      await waitFor(() =>
-        expect(toast).toHaveBeenCalledWith(
-          expect.objectContaining({ type: "success" }),
-        ),
-      );
-      expect(field()).toHaveProperty("value", latest);
-      expect(save().getAttribute("aria-disabled") === "true").toBe(
-        latest === submitted,
-      );
-      if (latest !== submitted) {
-        fireEvent.click(save());
-        await waitFor(() => expect(writes).toHaveLength(2));
-        expect(writes[1]).toEqual({
-          path: tab.resourcePath,
-          content: latest,
-          expectedUpdatedAt: revision,
-        });
-        await waitFor(() =>
-          expect(
-            view.queryByRole("textbox", { name: messages.common.edit }) ===
-              null,
-          ).toBe(true),
-        );
-      }
+      expect(editorOf(view)).toHaveProperty("value", latest);
+      expect(unsavedIn(view)).toBe(tab.resourcePath);
+      await waitFor(() => expect(unsavedIn(view)).toBe(""), WAIT);
+      expect(saves.at(-1)?.body).toEqual({
+        path: tab.resourcePath,
+        content: latest,
+        expectedCopyVersion: "copy-2",
+      });
+      expect(editorOf(view)).toHaveProperty("value", latest);
     } finally {
-      toast.mockRestore();
-      fetch.mockRestore();
+      restore();
     }
   },
 );
 
-test.each(["refresh", "replacement", "newer"])(
-  "a late resource PATCH handles a tab %s without splitting its text and revision",
-  async (scenario) => {
-    const gate = Promise.withResolvers<Response>();
-    const sent = Promise.withResolvers<string>();
-    const revision = "2026-01-01T00:00:00.002Z";
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(
-      Object.assign(
-        async (
-          input: Parameters<typeof globalThis.fetch>[0],
-          init?: Parameters<typeof globalThis.fetch>[1],
-        ) => {
-          const request = new Request(input, init);
-          if (request.method !== "PATCH") {
-            return Response.json(
-              skillDetail({ content: "Submitted", updatedAt: revision }),
-            );
-          }
-          sent.resolve(request.method);
-          return await gate.promise;
-        },
-        { preconnect: globalThis.fetch.preconnect },
-      ),
-    );
-    const toast = spyOn(stellaToast, "add").mockReturnValue("saved");
-    try {
-      const view = mount();
-      const other = renderHook(() =>
-        useSkillWrites(tab.skillId, tab.updatedAt),
-      );
-      fireEvent.click(view.getByRole("button", { name: messages.common.edit }));
-      fireEvent.change(
-        view.getByRole("textbox", { name: messages.common.edit }),
-        { target: { value: "Submitted" } },
-      );
-      fireEvent.click(view.getByRole("button", { name: messages.common.save }));
-      expect(await sent.promise).toBe("PATCH");
-      const current = {
-        ...tab,
-        content: "Refreshed",
-        updatedAt:
-          scenario === "newer"
-            ? "2026-01-01T00:00:00.003Z"
-            : "2026-01-01T00:00:00.001Z",
-        editorGeneration: scenario === "replacement" ? 1 : undefined,
-      };
-      act(() => {
-        useInspectorTabsStore.setState({ tabs: [current] });
-      });
-      const response = Response.json({ updatedAt: revision });
-      await act(async () => {
-        gate.resolve(response);
-        await gate.promise;
-      });
-      if (scenario === "refresh") {
-        await waitFor(() =>
-          expect(useInspectorTabsStore.getState().tabs.at(0)).toMatchObject({
-            content: "Submitted",
-            updatedAt: revision,
-          }),
-        );
-      } else {
-        expect(useInspectorTabsStore.getState().tabs.at(0)).toEqual(current);
-      }
-      await other.result.current(async (base) => {
-        expect(base).toBe(scenario === "refresh" ? revision : tab.updatedAt);
-        return null;
-      });
-    } finally {
-      toast.mockRestore();
-      fetch.mockRestore();
-    }
-  },
-);
+test("a late answer leaves a tab that was given newer text alone", async () => {
+  const reply = Promise.withResolvers<Response>();
+  const { restore, saves } = serve({
+    onSave: async () => await reply.promise,
+    stored: () => ({ content: "Newer", copyVersion: "copy-9" }),
+  });
+  try {
+    const view = mount();
+    await type(view, "Submitted");
+    await waitFor(() => expect(saves).toHaveLength(1), WAIT);
+    const newer = { ...tab, content: "Newer", copyVersion: "copy-9" };
+    act(() => useInspectorTabsStore.setState({ tabs: [newer] }));
+    await act(async () => {
+      reply.resolve(Response.json({ copyVersion: "copy-2" }));
+      await reply.promise;
+    });
+    await waitFor(() => expect(unsavedIn(view)).toBe(""), WAIT);
+    expect(useInspectorTabsStore.getState().tabs.at(0)).toEqual(newer);
+  } finally {
+    restore();
+  }
+});
