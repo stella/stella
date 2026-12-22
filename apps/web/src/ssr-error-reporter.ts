@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { telemetryErrorType } from "@/lib/analytics/error-diagnostics";
+import { redactedStackOrigin } from "@/lib/analytics/stack-redaction";
 import { APIError } from "@/lib/errors/api";
 
 type SsrErrorReporterOptions = {
@@ -8,30 +10,44 @@ type SsrErrorReporterOptions = {
 };
 
 // Renderer messages and request URLs can contain reader data, so a diagnostic
-// names the error's class and never its message.
-const errorClass = (error: unknown): string =>
-  error instanceof Error ? error.name : "UnknownError";
+// names the error's class and stack frames and never its message.
+const ORIGIN_LIMITS = { frames: 5, characters: 800 };
+const UNKNOWN_ROUTE = "unknown";
+
+type SsrRouteId = { readonly routeId: unknown };
+
+/** The leaf match's route template, never the requested path. */
+const routeTemplate = (match: SsrRouteId | undefined): string =>
+  typeof match?.routeId === "string" ? match.routeId : UNKNOWN_ROUTE;
 
 export const createSsrErrorReporter = ({
   captureError,
   writeDiagnostic,
 }: SsrErrorReporterOptions) => {
-  const diagnostic = (message: string, error: unknown) =>
+  const diagnostic = (message: string, error: unknown, route: string) =>
     writeDiagnostic(
       `${JSON.stringify({
         severity: "ERROR",
         message,
-        error: errorClass(error),
+        route,
+        error: telemetryErrorType(error),
+        ...(error instanceof Error &&
+          error.cause !== undefined && {
+            cause: telemetryErrorType(error.cause),
+          }),
+        origin: redactedStackOrigin(error, ORIGIN_LIMITS),
       })}\n`,
     );
-  return (error: unknown) => {
-    diagnostic("ssr.response_failed", error);
+  /** `matches` is empty while the router's matches are not known. */
+  return (error: unknown, matches: readonly SsrRouteId[]) => {
+    const route = routeTemplate(matches.at(-1));
+    diagnostic("ssr.response_failed", error, route);
     const captured = Result.try({
       try: () => captureError(error),
       catch: (cause) => cause,
     });
     if (captured.isErr()) {
-      diagnostic("ssr.telemetry_failed", captured.error);
+      diagnostic("ssr.telemetry_failed", captured.error, route);
     }
   };
 };
@@ -72,11 +88,10 @@ export const describeSsrRouteFailure = ({
   }
   const failed = matches.find((match) => match.status === "error");
   const error = failed?.error;
-  const routeId = failed?.routeId ?? matches.at(-1)?.routeId;
   return {
-    route: typeof routeId === "string" ? routeId : "unknown",
+    route: routeTemplate(failed ?? matches.at(-1)),
     status,
-    error: failed === undefined ? "UnknownError" : errorClass(error),
+    error: failed === undefined ? "UnknownError" : telemetryErrorType(error),
     ...(APIError.is(error) && {
       upstreamStatus: error.status,
       ...(error.transportKind !== undefined && {
