@@ -28,6 +28,7 @@
     "allow-clipboard-set-retention",
     "allow-clipboard-set-screen-capture",
     "allow-clipboard-delete-item",
+    "allow-clipboard-restore-deleted-item",
     "allow-clipboard-duplicate-item",
     "allow-clipboard-clear-history",
     "allow-clipboard-publish-pins",

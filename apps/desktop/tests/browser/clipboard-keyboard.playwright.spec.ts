@@ -64,6 +64,8 @@ type NativeBoundaryOptions = {
   groups?: ClipboardSnapshot["groups"];
   copyLifecycle?: "keepVisible" | "hideUntilReopened";
   dictation?: DictationOffer;
+  /** Whether native code kept the deleted clip for its Undo. */
+  deletionUndo?: "available" | "unavailable";
 };
 
 const installNativeBoundary = async (
@@ -73,6 +75,7 @@ const installNativeBoundary = async (
     groups = SNAPSHOT.groups,
     copyLifecycle = "keepVisible",
     dictation = "unavailable",
+    deletionUndo = "available",
   }: NativeBoundaryOptions,
 ) => {
   expect(isClipboardSnapshot(SNAPSHOT)).toBe(true);
@@ -84,6 +87,7 @@ const installNativeBoundary = async (
       nativeLanguage: language,
       nativeCopyLifecycle: copyLifecycle,
       nativeDictation: dictation,
+      nativeDeletionUndo: deletionUndo,
       windowSessionEvent: CLIPBOARD_WINDOW_SESSION_EVENT,
     },
     handlers: (
@@ -92,6 +96,7 @@ const installNativeBoundary = async (
         nativeLanguage,
         nativeCopyLifecycle,
         nativeDictation,
+        nativeDeletionUndo,
         windowSessionEvent,
       },
       { emit },
@@ -169,10 +174,13 @@ const installNativeBoundary = async (
         clipboard_hide: copy,
         clipboard_delete_item: (args) => ({
           ...clipboardSnapshot,
+          undo: nativeDeletionUndo,
           items: clipboardSnapshot.items.filter(
             (item) => item.id !== args["id"],
           ),
         }),
+        clipboard_restore_deleted_item: () =>
+          structuredClone(clipboardSnapshot),
         clipboard_get_capture_update: async (args) => {
           // A burst can replace the retained delta before a request is served.
           await Promise.resolve();
@@ -2371,4 +2379,61 @@ test("deleting a selected clip removes it from the next ordered paste", async ({
     format: "original",
     ids: ["clip-3"],
   });
+});
+
+for (const undo of ["button", "shortcut"] as const) {
+  test(`a deleted clip comes back with the undo ${undo}`, async ({ page }) => {
+    const cards = await openClipboard(page, { language: "en" });
+    const deleted = page.locator('[data-clipboard-id="clip-1"]');
+    await cards.first().focus();
+    await page.keyboard.press("Delete");
+    await expect(deleted).toHaveCount(0);
+
+    const bar = page.locator("[data-clipboard-deletion-bar]");
+    await expect(bar).toContainText(enMessages.clipboard.clipDeleted);
+    if (undo === "button") {
+      await bar
+        .getByRole("button", { name: enMessages.shortcut.action.undo })
+        .click();
+    } else {
+      await page.keyboard.press("ControlOrMeta+z");
+    }
+    await expect(deleted).toHaveCount(1);
+    await expect(bar).toHaveCount(0);
+    expect(await invocationCount(page, "clipboard_restore_deleted_item")).toBe(
+      1,
+    );
+  });
+}
+
+test("a deletion that cannot be undone offers no undo", async ({ page }) => {
+  const cards = await openClipboard(page, {
+    language: "en",
+    deletionUndo: "unavailable",
+  });
+  await cards.first().focus();
+  await page.keyboard.press("Delete");
+  await expect(page.locator('[data-clipboard-id="clip-1"]')).toHaveCount(0);
+  await expect(page.locator("[data-clipboard-deletion-bar]")).toHaveCount(0);
+});
+
+test("a clip's menu button leaves its first letters free in Arabic", async ({
+  page,
+}) => {
+  await openClipboard(page, { language: "ar" });
+  const card = page.locator('[data-clipboard-id="clip-2"]');
+  await card.hover();
+  const covered = await card.evaluate((element) => {
+    const text = element.querySelector(".clipboard-card-text");
+    const button = element.querySelector("[data-clipboard-more-trigger]");
+    if (!text || !button) {
+      throw new TypeError("The card shows its text and its menu button");
+    }
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const words = range.getBoundingClientRect();
+    const more = button.getBoundingClientRect();
+    return words.left < more.right && words.top < more.bottom;
+  });
+  expect(covered).toBe(false);
 });
