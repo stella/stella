@@ -444,6 +444,19 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/mcp/native-tools/:slug",
     },
   ],
+  settleSkillDraft: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/skills/:skillId/publish",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/skills/:skillId/draft",
+    },
+    { type: "handler-route", method: "PATCH", route: "/skills/:skillId" },
+  ],
   uninstallCatalogueEntry: [
     {
       type: "handler-route",

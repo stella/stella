@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -18,6 +18,7 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 import type { SkillDetail } from "./skill-publish.logic";
 import { syncSkillTabs } from "./sync-skill-tabs";
@@ -52,43 +53,49 @@ export const useSkillPublishing = ({
   write,
 }: UseSkillPublishingOptions) => {
   const t = useTranslations();
+  const queryClient = useQueryClient();
   const skill = api.skills({ skillId: toSafeId<"agentSkill">(detail.id) });
   const { isPending, mutateAsync } = useMutation({
-    mutationFn: async (action: SkillPublishingAction) =>
-      // Only the version on screen: the person decided about what they saw.
-      write(async (expectedUpdatedAt) => {
-        switch (action.type) {
-          case "publish":
-            return await invokeCapability("skills.publish", async (request) =>
-              unwrapApiResponse(
-                await skill.publish.post(
-                  { conflict: action.conflict, expectedUpdatedAt },
-                  request,
-                ),
-              ),
-            );
-          case "discard":
-            return await invokeCapability(
-              "skills.draft.delete",
-              async (request) =>
+    mutationFn: resourceMutation({
+      mutation: "settleSkillDraft",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async (action: SkillPublishingAction) =>
+        // Only the version on screen: the person decided about what they saw.
+        write(async (expectedUpdatedAt) => {
+          switch (action.type) {
+            case "publish":
+              return await invokeCapability("skills.publish", async (request) =>
                 unwrapApiResponse(
-                  await skill.draft.delete({ expectedUpdatedAt }, request),
+                  await skill.publish.post(
+                    { conflict: action.conflict, expectedUpdatedAt },
+                    request,
+                  ),
                 ),
-            );
-          case "take-published-instructions":
-            return await invokeCapability("skills.update", async (request) =>
-              unwrapApiResponse(
-                await skill.patch(
-                  { body: action.body, expectedUpdatedAt },
-                  request,
+              );
+            case "discard":
+              return await invokeCapability(
+                "skills.draft.delete",
+                async (request) =>
+                  unwrapApiResponse(
+                    await skill.draft.delete({ expectedUpdatedAt }, request),
+                  ),
+              );
+            case "take-published-instructions":
+              return await invokeCapability("skills.update", async (request) =>
+                unwrapApiResponse(
+                  await skill.patch(
+                    { body: action.body, expectedUpdatedAt },
+                    request,
+                  ),
                 ),
-              ),
-            );
-          default:
-            action satisfies never;
-            return panic("Unhandled publishing action");
-        }
-      }, detail.updatedAt),
+              );
+            default:
+              action satisfies never;
+              return panic("Unhandled publishing action");
+          }
+        }, detail.updatedAt),
+    }),
     onSuccess: async (_saved, action) => {
       const current = await reload();
       if (current !== null) {
