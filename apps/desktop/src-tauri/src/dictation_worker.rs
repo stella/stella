@@ -578,7 +578,7 @@ pub mod tests {
     }
 
     /// Its exit, to look at after the process went elsewhere.
-    pub fn exit(&self) -> Exit {
+    pub fn ending(&self) -> Exit {
       Exit(Arc::clone(&self.child))
     }
 
@@ -626,9 +626,9 @@ pub mod tests {
     let busy = SilentWorker::start(&workers).unwrap().busy();
     let neighbour = SilentWorker::start(&other).unwrap();
     workers.kill();
-    assert!(busy.exit().was_killed());
+    assert!(busy.ending().was_killed());
     assert!(
-      !neighbour.exit().is_reaped(),
+      !neighbour.ending().is_reaped(),
       "another owner's worker ended"
     );
     assert!(
@@ -649,7 +649,7 @@ pub mod tests {
     let next_owner = Arc::new(LocalWorkers::among(processes, Seat::Dictation));
     for owner in [Arc::clone(&first_owner), next_owner] {
       let first = SilentWorker::start(&first_owner).unwrap().busy();
-      let exit = first.exit();
+      let exit = first.ending();
       let (started, starts) = mpsc::channel();
       let waiting = thread::spawn(move || {
         let worker = SilentWorker::start(&owner);
@@ -684,8 +684,8 @@ pub mod tests {
     processes.quit();
     assert_eq!(ends.recv_timeout(HANG), Ok(true), "a wait went on");
     waiting.join().unwrap();
-    assert!(earlier.exit().was_killed());
-    assert!(recording.exit().was_killed());
+    assert!(earlier.ending().was_killed());
+    assert!(recording.ending().was_killed());
   }
 
   #[test]

@@ -3102,7 +3102,7 @@ mod tests {
     let workers =
       Arc::new(LocalWorkers::among(Arc::clone(&processes), Seat::Dictation));
     let silent = SilentWorker::start(&workers).unwrap();
-    let exit = silent.exit();
+    let exit = silent.ending();
     let SilentWorker {
       process, mut asked, ..
     } = silent;
