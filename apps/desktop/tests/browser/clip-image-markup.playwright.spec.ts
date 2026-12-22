@@ -177,6 +177,16 @@ const savedClip = async (page: Page, points: [number, number][]) => {
   }, points);
 };
 
+/** Lets a held read end; the next one is held anew. */
+const finishImageText = async (page: Page) => {
+  await page.waitForFunction(() => Reflect.has(window, "finishImageText"));
+  await page.evaluate(() => {
+    const finish: () => void = Reflect.get(window, "finishImageText");
+    Reflect.deleteProperty(window, "finishImageText");
+    finish();
+  });
+};
+
 test("a marked-up image saves as a new clip with every mark in place", async ({
   page,
 }, testInfo) => {
@@ -362,9 +372,7 @@ test("a slow first read says how long it can take", async ({
     "Still reading. The first time can take up to a minute.",
   );
   await testInfo.attach("text-slow", { body: await page.screenshot() });
-  await page.evaluate(() => {
-    Reflect.get(window, "finishImageText")();
-  });
+  await finishImageText(page);
   await expect(status).toHaveText("Text copied.");
 });
 
@@ -377,18 +385,13 @@ test("text redacted while the picture is read is not copied", async ({
   await pick("Redact");
   await drag([85, 133], [310, 156]);
   await expect(page.getByRole("status")).toHaveCount(0);
-  await page.evaluate(() => {
-    Reflect.get(window, "finishImageText")();
-    Reflect.deleteProperty(window, "finishImageText");
-  });
+  await finishImageText(page);
 
   // Asked again, it copies the text of the redacted picture, and only that.
   await pick("Copy text");
   await page.waitForFunction(() => Reflect.has(window, "finishImageText"));
   expect(await callsTo(page, "clipboard_copy_image_text")).toHaveLength(0);
-  await page.evaluate(() => {
-    Reflect.get(window, "finishImageText")();
-  });
+  await finishImageText(page);
   await expect(page.getByRole("status")).toHaveText("Text copied.");
   expect(await callsTo(page, "clipboard_copy_image_text")).toHaveLength(1);
   const { pixels } = await savedClip(page, [[200, 140]]);
