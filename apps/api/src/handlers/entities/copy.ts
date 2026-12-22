@@ -812,7 +812,7 @@ const copyToWorkspaceHandler = async function* ({
     },
     {
       safeDb,
-      isStored: isEntityCopyStored,
+      isStored: async (tx, copy) => await isEntityCopyStored(tx, copy),
       deleteCopiedFiles: async () => {
         await rollbackS3Copies(copiedS3Keys, dependencies.deleteCopiedObjects);
       },
