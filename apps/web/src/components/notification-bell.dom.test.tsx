@@ -18,7 +18,7 @@ import type { Notification } from "@/lib/notifications/notification-queries";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 
-const { cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -196,6 +196,30 @@ describe("following a mention", () => {
     );
     expect(router.state.location.search).toEqual({ reveal: DOCUMENT_ID });
     expect(onRead.mock.calls).toEqual([[mention]]);
+  });
+
+  test("a newer route wins while a document mention is resolving", async () => {
+    const { router, onRead, mention } = await showMention({
+      entityId: DOCUMENT_ID,
+      entityType: NOTIFICATION_ENTITY_TYPE.DOCUMENT,
+      workspaceId: TEST_MATTER_ID,
+    });
+    const button = await screen.findByRole("button", {
+      name: /Radek Hovorka/u,
+    });
+    await act(async () => {
+      fireEvent.click(button);
+      await router.navigate({
+        to: "/workspaces/$workspaceId/$viewId",
+        params: { workspaceId: TEST_MATTER_ID, viewId: TEST_FILES_VIEW_ID },
+      });
+    });
+    expect(onRead.mock.calls).toEqual([[mention]]);
+    expect(router.state.location.pathname).toBe(
+      `/workspaces/${TEST_MATTER_ID}/${TEST_FILES_VIEW_ID}`,
+    );
+    expect(router.state.location.search).toEqual({});
+    expect(useInspectorTabsStore.getState().tabs).toEqual([]);
   });
 
   test("on a document keeps reserved characters inside the revealed id", async () => {

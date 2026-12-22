@@ -463,7 +463,7 @@ const NotificationLink = ({
   // The tree reveals the document first, so the inspector opens over its
   // matter, as a document found in search does.
   const openDocument = async () => {
-    await navigateToWorkspaceReveal({
+    const outcome = await navigateToWorkspaceReveal({
       entityId,
       fallbackFolderId: null,
       navigate,
@@ -471,6 +471,9 @@ const NotificationLink = ({
       router,
       targetWorkspaceId: workspaceId,
     });
+    if (outcome === "superseded") {
+      return;
+    }
     await openEntityInInspector({
       documentOnScreen: getCurrentWorkspaceDocument(router.state.matches),
       entityId,
