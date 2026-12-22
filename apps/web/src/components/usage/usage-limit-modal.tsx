@@ -1,4 +1,3 @@
-import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -12,16 +11,14 @@ import {
   DialogTitle,
 } from "@stll/ui/dialog";
 
-import type { TranslationKey } from "@/i18n/types";
-import { api } from "@/lib/api";
-import { unwrapApiResponse } from "@/lib/errors/api";
-import { userErrorFromThrown } from "@/lib/errors/user-safe";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { ManageHostedUsageButton } from "@/components/usage/manage-hosted-usage-button";
+import {
+  USAGE_LIMIT_DESCRIPTION_KEYS,
+  USAGE_LIMIT_TITLE_KEYS,
+} from "@/components/usage/usage-limit-text";
+import type { UsageLimitExceededReason } from "@/components/usage/usage-limit-text";
 
 /** Modal shown when the current organisation cannot run more AI work. */
-
-export type UsageLimitExceededReason =
-  "no_entitlement" | "usage_limit_exceeded" | "entitlement_inactive";
 
 export type UsageLimitModalProps = {
   open: boolean;
@@ -45,24 +42,15 @@ export const UsageLimitModal = ({
   hasHostedEntitlement,
 }: UsageLimitModalProps) => {
   const t = useTranslations();
-  const managementMutation = useMutation({
-    mutationFn: createHostedUsageManagementSession,
-    onSuccess: ({ url }) => {
-      window.location.href = url;
-    },
-    onError: (error: unknown) => {
-      notifyUserError(error, t("settings.organization.usageManageError"), {
-        description: userErrorFromThrown(error, t("errors.actionFailed")),
-      });
-    },
-  });
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{t(TITLE_KEYS[reason])}</DialogTitle>
-          <DialogDescription>{t(DESCRIPTION_KEYS[reason])}</DialogDescription>
+          <DialogTitle>{t(USAGE_LIMIT_TITLE_KEYS[reason])}</DialogTitle>
+          <DialogDescription>
+            {t(USAGE_LIMIT_DESCRIPTION_KEYS[reason])}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="bg-muted/40 rounded-md p-3 text-sm">
@@ -88,38 +76,9 @@ export const UsageLimitModal = ({
           <DialogClose render={<Button variant="ghost" />}>
             {t("common.notNow")}
           </DialogClose>
-          {hasHostedEntitlement ? (
-            <Button
-              disabled={managementMutation.isPending}
-              disabledReason={t("common.loading")}
-              onClick={() => managementMutation.mutate()}
-            >
-              {t("settings.organization.usageManage")}
-            </Button>
-          ) : null}
+          {hasHostedEntitlement ? <ManageHostedUsageButton /> : null}
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
-};
-
-const TITLE_KEYS = {
-  entitlement_inactive:
-    "settings.organization.usageLimitTitleEntitlementInactive",
-  no_entitlement: "settings.organization.usageLimitTitleNoEntitlement",
-  usage_limit_exceeded:
-    "settings.organization.usageLimitTitleUsageLimitExceeded",
-} as const satisfies Record<UsageLimitExceededReason, TranslationKey>;
-
-const DESCRIPTION_KEYS = {
-  entitlement_inactive:
-    "settings.organization.usageLimitDescriptionEntitlementInactive",
-  no_entitlement: "settings.organization.usageLimitDescriptionNoEntitlement",
-  usage_limit_exceeded:
-    "settings.organization.usageLimitDescriptionUsageLimitExceeded",
-} as const satisfies Record<UsageLimitExceededReason, TranslationKey>;
-
-export const createHostedUsageManagementSession = async () => {
-  const response = await api.usage.hosted.management.post();
-  return unwrapApiResponse(response);
 };

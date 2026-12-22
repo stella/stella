@@ -76,6 +76,7 @@ import { RenderStormRegion } from "@/components/render-storm-canary";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { UsageFallbackNotice } from "@/components/usage/usage-fallback-notice";
 import { UsageLimitModal } from "@/components/usage/usage-limit-modal";
+import { useHasHostedEntitlement } from "@/components/usage/use-has-hosted-entitlement";
 import { useUsageLimit } from "@/components/usage/use-usage-limit";
 import { env } from "@/env";
 import { useChatThreadAnonymization } from "@/features/chat/chat-runtime-registry";
@@ -146,7 +147,6 @@ import {
 import { queryView } from "@/lib/query-view.logic";
 import { runReservedChatCommand } from "@/lib/reserved-chat-commands";
 import { toSafeId } from "@/lib/safe-id";
-import { usageEntitlementOptions } from "@/lib/usage-queries";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { ChatBackgroundTasks } from "@/routes/_protected.chat/-components/chat-background-tasks";
 import { ChatThreadFilesButton } from "@/routes/_protected.chat/-components/chat-file-stack";
@@ -325,20 +325,11 @@ export const ChatThreadPage = ({
   // chat handler as a usage-state modal instead of an inline
   // stack trace. `useQuery` (not Suspense) keeps the chat shell
   // rendering while the entitlement state loads.
-  const usageEntitlementDataQuery = useQuery({
-    ...usageEntitlementOptions({ organizationId: activeOrganizationId }),
-    enabled: env.VITE_FEATURE_USAGE && canManageOrganization,
-  });
-  const usageEntitlementDataView = queryView(usageEntitlementDataQuery);
-  useQueryViewError(usageEntitlementDataView, "ChatThreadPage:query-2");
-  const usageEntitlementData =
-    usageEntitlementDataView.type === "items"
-      ? usageEntitlementDataView.items
-      : undefined;
   const usageLimit = useUsageLimit({
-    hasHostedEntitlement:
-      canManageOrganization &&
-      usageEntitlementData?.entitlement?.source === "hosted",
+    hasHostedEntitlement: useHasHostedEntitlement({
+      canManageOrganization,
+      organizationId: activeOrganizationId,
+    }),
   });
 
   const {

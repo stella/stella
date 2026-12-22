@@ -7,7 +7,14 @@
  * hand-kept lists would agree until a relation was added to one of them.
  */
 
+import type { ActionAdmissionCode } from "./action-admission";
+import type { AI_FAILURE_CODES } from "./ai-errors";
 import type { DecisionTypeKind } from "./case-law-decision-types";
+import type {
+  API_VALIDATION_ERROR_CODE,
+  CHAT_THREAD_NOT_FOUND_ERROR_CODE,
+} from "./error";
+import type { HandlerErrorCode } from "./handler-refusal";
 
 /** The findings a judgment can return. `uncertain` is not one of them: it is
  *  what the endpoint answers when the reading did not clear its floor. */
@@ -41,6 +48,30 @@ export const CITED_AS = {
 /** Refuses a check of an answer from a chat that ever used anonymized mode. */
 export const CITATION_CHECK_CHAT_ANONYMIZED_CODE =
   "citation_check_chat_anonymized";
+
+/**
+ * Every code a check ends with instead of an answer: its own refusals, and
+ * those of the usage, access and admission checks it runs behind. A client
+ * decides for each one whether asking again can help.
+ */
+export type CitationCheckRefusalCode =
+  | ActionAdmissionCode
+  | (typeof AI_FAILURE_CODES)["own_key_required" | "role_not_configured"]
+  | typeof API_VALIDATION_ERROR_CODE
+  | typeof CHAT_THREAD_NOT_FOUND_ERROR_CODE
+  | typeof CITATION_CHECK_CHAT_ANONYMIZED_CODE
+  | Extract<
+      HandlerErrorCode,
+      | "access_denied"
+      | "account_access_unavailable"
+      | "ai_config_stored_unreadable"
+      | "ai_member_assignment_required"
+      | "forbidden"
+      | "internal_server_error"
+      | "permission_denied"
+      | "upstream_unavailable"
+      | "usage_limit_exceeded"
+    >;
 
 /** The longest sentence a check judges. */
 export const CITATION_CHECK_CLAIM_MAX_CHARS = 2000;

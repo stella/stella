@@ -29,6 +29,7 @@ import {
   CITATION_CHECK_CLAIM_MAX_CHARS,
   CITED_AS,
 } from "@stll/api-contract/citation-check";
+import type { CitationCheckRefusalCode } from "@stll/api-contract/citation-check";
 import type { LegalAnswerBasis } from "@stll/api-contract/legal-resolve";
 
 import { checkCitationDecision } from "@/api/handlers/case-law/citations/check-decision";
@@ -166,7 +167,7 @@ const unavailable = (
 // caller's to fix, not a server failure.
 const decisionModelMissing = () =>
   new HandlerError({
-    code: AI_FAILURE_CODES.role_not_configured,
+    code: AI_FAILURE_CODES.role_not_configured satisfies CitationCheckRefusalCode,
     status: 403,
     message:
       "Citation checks need a decision model, and none is configured " +
@@ -562,7 +563,7 @@ export const createCheckCitation = ({
               ? decisionModelMissing()
               : new HandlerError({
                   // The decision layer already reported the provider failure.
-                  code: "upstream_unavailable",
+                  code: "upstream_unavailable" satisfies CitationCheckRefusalCode,
                   status: 502,
                   message: "The citation check did not complete",
                 }),

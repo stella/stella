@@ -13,14 +13,12 @@ import { useRef, useState } from "react";
 
 import { panic, Result } from "better-result";
 
-import {
-  CITATION_CHECK_CHAT_ANONYMIZED_CODE,
-  CITED_AS,
-} from "@stll/api-contract/citation-check";
-import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract/error";
+import { CITED_AS } from "@stll/api-contract/citation-check";
 import { servedCompleteness } from "@stll/api-contract/legal-resolve";
 import type { LegalAnswerBasis } from "@stll/api-contract/legal-resolve";
 
+import { citationCheckFailureOf } from "@/features/case-law/citation-check/citation-check-refusal";
+import type { CitationCheckRefusal } from "@/features/case-law/citation-check/citation-check-refusal";
 import {
   citationCheckKey,
   decideAutomaticCitationCheck,
@@ -28,7 +26,7 @@ import {
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
-import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import { unwrapApiResponse } from "@/lib/errors/api";
 import type { SafeId } from "@/lib/safe-id";
 
 type CitationCheckRequest = Parameters<typeof api.case.citations.check.post>[0];
@@ -47,41 +45,13 @@ type AmbiguousAnswer = Extract<CitationCheckAnswer, { status: "ambiguous" }>;
 type NotFoundAnswer = Extract<CitationCheckAnswer, { status: "not_found" }>;
 
 /**
- * Why the server will not run a check, however often it is asked: the chat
- * the sentence came from used anonymized mode, the reader can no longer open
- * that chat, or the check is not theirs to use.
- */
-type CitationCheckRefusalReason =
-  "chat_anonymized" | "chat_not_found" | "not_available";
-
-/** Why `error` refuses the check for good, or null when asking again may
- *  succeed. */
-const citationCheckRefusalOf = (
-  error: unknown,
-): CitationCheckRefusalReason | null => {
-  if (!APIError.is(error) || (error.status !== 403 && error.status !== 404)) {
-    return null;
-  }
-  if (error.code === CITATION_CHECK_CHAT_ANONYMIZED_CODE) {
-    return "chat_anonymized";
-  }
-  return error.code === CHAT_THREAD_NOT_FOUND_ERROR_CODE
-    ? "chat_not_found"
-    : "not_available";
-};
-
-/**
  * What the card shows for one finished check. `key` is also its list key.
  * An answer that lists decisions to choose from keeps the sentence it was
  * asked about, so choosing one checks that sentence against it.
  */
 export type CitationCheckResult = { key: string; blockId: string | null } & (
   | { status: "failed"; citation: string }
-  | {
-      status: "refused";
-      citation: string;
-      reason: CitationCheckRefusalReason;
-    }
+  | { status: "refused"; citation: string; refusal: CitationCheckRefusal }
   | ({
       status: "not_found";
       citation: string;
@@ -235,24 +205,18 @@ export const useCitationCheck = (): CitationCheckController => {
       async () => await requestCitationCheck({ cited, claim }),
     );
     if (Result.isError(checked)) {
-      const reason = citationCheckRefusalOf(checked.error.cause);
-      if (reason !== null) {
-        // The server's answer to the request, not a request that went wrong.
-        if (origin === "automatic") {
-          clearPending();
-          return;
-        }
-        settle({ key, blockId, status: "refused", citation, reason });
-        return;
+      const failure = citationCheckFailureOf(checked.error.cause);
+      // A refusal is the server's answer, not a request that went wrong.
+      if (failure.type !== "refused") {
+        getAnalytics().captureError(checked.error, {
+          fingerprintKey: "citationCheck.request:failure",
+          scope: {
+            type: "request",
+            method: "POST",
+            routeTemplate: "/v1/case/citations/check",
+          },
+        });
       }
-      getAnalytics().captureError(checked.error, {
-        fingerprintKey: "citationCheck.request:failure",
-        scope: {
-          type: "request",
-          method: "POST",
-          routeTemplate: "/v1/case/citations/check",
-        },
-      });
       // An automatic check is quiet about its own failure: the writer did not
       // ask for it, so a red card over their draft would be noise. The next
       // edit to the sentence asks again under a new key.
@@ -260,8 +224,24 @@ export const useCitationCheck = (): CitationCheckController => {
         clearPending();
         return;
       }
-      settle({ key, blockId, status: "failed", citation });
-      return;
+      switch (failure.type) {
+        case "failed":
+          settle({ key, blockId, status: "failed", citation });
+          return;
+        case "refused":
+        case "unclassified":
+          settle({
+            key,
+            blockId,
+            status: "refused",
+            citation,
+            refusal: failure.refusal,
+          });
+          return;
+        default:
+          failure satisfies never;
+          panic("Unhandled citation-check failure");
+      }
     }
     const answer = checked.value;
     switch (answer.status) {

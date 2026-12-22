@@ -13,7 +13,9 @@ import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import { cn } from "@stll/ui/utils";
 
 import { CitedDecisionLink } from "@/components/legal-reader/cited-decision-link";
+import { UsageLimitNotice } from "@/components/usage/usage-limit-notice";
 import { citationCheckCatalog } from "@/features/case-law/citation-check/citation-check-catalog";
+import type { CitationCheckRefusal } from "@/features/case-law/citation-check/citation-check-refusal";
 import { CITATION_RELATION_DISPLAY } from "@/features/case-law/citation-check/citation-check.logic";
 import type {
   CitationCheckController,
@@ -44,7 +46,7 @@ const REFUSAL_LABEL = {
   chat_not_found: "citationCheck.refusedChatNotFound",
   not_available: "citationCheck.refusedNotAvailable",
 } as const satisfies Record<
-  Extract<CitationCheckResult, { status: "refused" }>["reason"],
+  Exclude<CitationCheckRefusal["reason"], "usage_limit">,
   string
 >;
 
@@ -61,9 +63,11 @@ export const CitationCheckFinding = ({
         <p className="text-destructive text-sm">{t("citationCheck.failed")}</p>
       );
     case "refused":
-      return (
+      return result.refusal.reason === "usage_limit" ? (
+        <UsageLimitNotice reason={result.refusal.limit} />
+      ) : (
         <p className="text-muted-foreground text-sm">
-          {t(REFUSAL_LABEL[result.reason])}
+          {t(REFUSAL_LABEL[result.refusal.reason])}
         </p>
       );
     case "not_found": {

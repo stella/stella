@@ -28,12 +28,14 @@ import type { ChatThreadAnonymization } from "@/features/chat/chat-runtime-regis
 import { dockedChatLegalPayloads } from "../../../e2e/helpers/docked-chat-legal-payloads";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
+Object.assign(import.meta.env, { VITE_FEATURE_USAGE: "true" });
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { roleOptions } = await import("@/lib/auth-queries");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { WebReaderPresentationProvider } =
@@ -88,6 +90,25 @@ const SUPPORTED = {
   passage: { anchor: "p-1", text: PASSAGE },
 };
 
+const HOSTED_ENTITLEMENT = {
+  entitlement: {
+    id: "019a0000-0000-7000-8000-000000000401",
+    status: "active",
+    seats: 1,
+    source: "hosted",
+    currentPeriodStart: "2026-01-01T00:00:00.000Z",
+    currentPeriodEnd: "2026-02-01T00:00:00.000Z",
+    cancelAtPeriodEnd: false,
+  },
+  policy: {
+    id: "019a0000-0000-7000-8000-000000000402",
+    key: "example",
+    displayName: "Example",
+    monthlyUsageUnitsPerSeat: 1,
+  },
+  remainingUsageUnits: 0,
+};
+
 const originalFetch = globalThis.fetch;
 const clients: InstanceType<typeof QueryClient>[] = [];
 /** Every check requested, as the endpoint would receive it. */
@@ -98,6 +119,9 @@ const answerChecksWith = (answer: unknown, status = 200) => {
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
+      if (request.url.endsWith("/usage/entitlement")) {
+        return Response.json(HOSTED_ENTITLEMENT);
+      }
       if (!request.url.endsWith("/case/citations/check")) {
         return panic(`Unexpected request: ${request.url}`);
       }
@@ -132,6 +156,7 @@ const LINK_COMPONENTS = {
 
 const renderAnswer = async ({
   feature,
+  role = "member",
   markdown = `The debtor acknowledged the debt, so the period runs anew ([${cited.caseNumber}](${CHAT_RESOURCE_HREF_PREFIX.case_law_decision}${cited.id})). It lasts ten years.`,
   turnStatus = "finished",
   threadAnonymization = {
@@ -141,6 +166,7 @@ const renderAnswer = async ({
 }: {
   feature: "enabled" | "hidden";
   markdown?: string;
+  role?: "member" | "owner";
   threadAnonymization?: ChatThreadAnonymization;
   turnStatus?: "running" | "finished";
 }) => {
@@ -151,6 +177,7 @@ const renderAnswer = async ({
   });
   clients.push(client);
   client.setQueryData(decisionOptions(cited.id).queryKey, cited);
+  client.setQueryData(roleOptions.queryKey, role);
   client.setQueryData(
     organizationSettingsOptions({
       organizationId: ORGANIZATION_ID,
@@ -388,6 +415,90 @@ test.each([
     expect(capture).not.toHaveBeenCalled();
   },
 );
+
+test.each([
+  {
+    reason: "no_entitlement",
+    title: "Usage entitlement required",
+    text: "AI features need an active usage entitlement for this organization.",
+  },
+  {
+    reason: "entitlement_inactive",
+    title: "Usage entitlement is not active",
+    text: messages.settings.organization
+      .usageLimitDescriptionEntitlementInactive,
+  },
+  {
+    reason: "usage_limit_exceeded",
+    title: "AI usage limit reached",
+    text: "This action cannot run with the organization's current usage state.",
+  },
+])(
+  "a check refused for usage ($reason) says what the usage limit says elsewhere",
+  async ({ reason, text, title }) => {
+    const capture = spyOn(getAnalytics(), "captureError");
+    answerChecksWith(
+      {
+        code: "usage_limit_exceeded",
+        message: "Refused",
+        reason,
+        required: 1,
+        available: 0,
+      },
+      402,
+    );
+    await renderAnswer({ feature: "enabled", role: "owner" });
+    await openCard();
+    await pressCheck();
+
+    expect(await screen.findByText(title)).toBeDefined();
+    expect(screen.getByText(text)).toBeDefined();
+    expect(
+      await screen.findByRole("button", { name: "Manage hosted usage" }),
+    ).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(checkButton()).toBeNull();
+    expect(checks).toHaveLength(1);
+    expect(capture).not.toHaveBeenCalled();
+  },
+);
+
+test("a member who cannot manage usage is told of the limit without the action", async () => {
+  answerChecksWith(
+    {
+      code: "usage_limit_exceeded",
+      message: "Refused",
+      reason: "usage_limit_exceeded",
+      required: 1,
+      available: 0,
+    },
+    402,
+  );
+  await renderAnswer({ feature: "enabled" });
+  await openCard();
+  await pressCheck();
+
+  expect(await screen.findByText("AI usage limit reached")).toBeDefined();
+  expect(
+    screen.queryByRole("button", { name: "Manage hosted usage" }),
+  ).toBeNull();
+});
+
+test("a refusal no one classified is final and reported", async () => {
+  const capture = spyOn(getAnalytics(), "captureError");
+  answerChecksWith({ code: "added_later", message: "Refused" }, 403);
+  await renderAnswer({ feature: "enabled" });
+  await openCard();
+  await pressCheck();
+
+  expect(
+    await screen.findByText(
+      "Citation checks are not available to you in this organization.",
+    ),
+  ).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(capture).toHaveBeenCalledTimes(1);
+});
 
 test.each([429, 503])(
   "a check that answered %d can be asked again and is reported",
