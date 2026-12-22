@@ -557,31 +557,32 @@ export const AIKeyRequiredDialog = ({
     }));
   };
 
+  const saveAIConfig = resourceMutation({
+    mutation: "updateOrganizationAIConfig",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async () => {
+      const serialized = serializeRoleOverrides({
+        providers,
+        overrides: roleModels,
+      });
+      if (serialized.kind === "invalid") {
+        // The Configure button is disabled when `canSave` is false, which
+        // checks the same serialization invariant.
+        // The inline message at the field below renders the translated text.
+        panic("ai-config save fired with no valid override models");
+      }
+
+      const response = await api["organization-settings"]["ai-config"].post({
+        providers: serializeProviderDrafts(providers),
+        overrideModels: serialized.overrides,
+      });
+
+      return unwrapApiResponse(response);
+    },
+  });
   const saveMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "updateOrganizationAIConfig",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async () => {
-        const serialized = serializeRoleOverrides({
-          providers,
-          overrides: roleModels,
-        });
-        if (serialized.kind === "invalid") {
-          // The Configure button is disabled when `canSave` is false, which
-          // checks the same serialization invariant.
-          // The inline message at the field below renders the translated text.
-          panic("ai-config save fired with no valid override models");
-        }
-
-        const response = await api["organization-settings"]["ai-config"].post({
-          providers: serializeProviderDrafts(providers),
-          overrideModels: serialized.overrides,
-        });
-
-        return unwrapApiResponse(response);
-      },
-    }),
+    mutationFn: saveAIConfig,
     onSuccess: async (data) => {
       const savedProviders = providerDraftsFromStoredProviders(data.providers);
       setProviders(savedProviders);
