@@ -229,10 +229,9 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
             {
               base: preview.copyVersion,
               exact: true,
-              replaced: preview.changes.flatMap(({ path: from, to }) => [
-                from,
-                to,
-              ]),
+              replaced: preview.changes.flatMap(({ path: from, to }) =>
+                to === null ? [from] : [from, to],
+              ),
             },
           ),
       );
