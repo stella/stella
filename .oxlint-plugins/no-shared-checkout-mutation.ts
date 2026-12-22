@@ -1,4 +1,4 @@
-import { eslintCompatPlugin, type Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -395,7 +395,7 @@ const createPathResolver = (context: ScopeContext) => {
   return { isCheckoutPath };
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-shared-checkout-mutation" },
   rules: {
     "no-shared-checkout-mutation": {
@@ -458,4 +458,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

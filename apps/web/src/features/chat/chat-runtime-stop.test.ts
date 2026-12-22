@@ -66,6 +66,8 @@ type Answer = "client-call" | "streaming";
 const CLIENT_CALL_ID = "call-draft";
 const DRAFT_INPUT = { name: "NDA", source: "@title NDA" };
 
+const STREAMED_TEXT = "Drafting";
+
 const answerEvents = (answer: Answer, turnId: string) => {
   const runId = `run-${turnId}`;
   const messageId = `answer-${turnId}`;
@@ -77,7 +79,7 @@ const answerEvents = (answer: Answer, turnId: string) => {
     case "streaming":
       return [
         ...start,
-        { delta: "Drafting", messageId, type: "TEXT_MESSAGE_CONTENT" },
+        { delta: STREAMED_TEXT, messageId, type: "TEXT_MESSAGE_CONTENT" },
       ];
     case "client-call":
       return [
@@ -605,7 +607,17 @@ describe("the composer's Stop", () => {
     const server = installServer([TURN_A]);
     const page = openPage();
     const sent = send(page, "018f0000-0000-7000-8000-000000000007");
-    await tick();
+    // Let the client consume the queued chunks before detaching the open stream.
+    await waitFor(
+      () =>
+        page.runtime
+          .getSnapshot()
+          .messages.flatMap(({ parts }) => parts)
+          .find(
+            (part) => part.type === "text" && part.content === STREAMED_TEXT,
+          ),
+      { description: "the page to receive the streamed text" },
+    );
 
     page.runtime.leave();
     await tick();

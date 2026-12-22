@@ -17,6 +17,9 @@ import { ProtectedScreens } from "@/components/protected-screens";
 import { SessionProvider } from "@/connection/session-provider";
 import { MobileIntlProvider } from "@/i18n";
 
+// Keep a way back to the tabs when a keyboard, widget or link launches the app.
+export const unstable_settings = { anchor: "(tabs)" };
+
 /** The keychain is read once at launch; the spinner covers that read. */
 const RootLayout = () => (
   <SafeAreaProvider>

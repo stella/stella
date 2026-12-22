@@ -4,7 +4,7 @@ import fc from "fast-check";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { createContext, runInContext } from "node:vm";
+import { createContext, runInContext, Script } from "node:vm";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
@@ -12,7 +12,6 @@ import { assertProperty } from "@stll/property-testing";
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
 import { testProcessBudgets } from "../apps/api/scripts/test-process-supervisor";
-import { MCP_CONNECT_WEIGHT_DIRECTORY } from "../packages/scripts/src/generated-files";
 import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
 import { CANCEL_JOBS, CANONICAL_CANCEL_STEP } from "./ci-cancellation-contract";
 import {
@@ -1359,9 +1358,21 @@ const stepFieldsSchema = v.looseObject({
 });
 const stepFields = (step: Step | undefined) =>
   v.parse(stepFieldsSchema, step ?? {});
+const bunLibraryCheck = "Bun library declarations and entry points";
+const bunLibraryScript = "scripts/check-bun-library-outputs.sh";
 // Brings each recorded baseline step up to the current workflow shape.
 const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
   const fields = stepFields(step);
+  if (
+    step.name === bunLibraryCheck &&
+    fields.if ===
+      `\${{ !cancelled() && steps.install.outcome == 'success' && steps.generated_sources.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true' && needs.ci-plan.outputs.published_exports_required == 'true') }}`
+  ) {
+    return {
+      ...step,
+      if: `${fields.if.slice(0, -3)} && (github.event_name != 'workflow_dispatch' || hashFiles('${bunLibraryScript}') != '') }}`,
+    };
+  }
   if (
     step.name === "Test remaining repository scripts" &&
     isDeepStrictEqual(fields.env, {
@@ -1457,30 +1468,19 @@ const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
     if (run !== listed) {
       Object.assign(step, { run });
     }
-    const anchor = `  packages/cli/src/generated/registry-snapshot.json${continuation}`;
-    const weights = `  ${MCP_CONNECT_WEIGHT_DIRECTORY}${continuation}`;
-    let migrated = run;
-    if (!run.includes(weights)) {
-      expect(migrated).toContain(anchor);
-      migrated = migrated.replace(anchor, () => `${anchor}\n${weights}`);
-    }
-    // The connect weight directory is also checked for untracked files, which
-    // git diff does not see.
+    // One script checks the connect weight directory, which replaced the file
+    // the diff listed, for changed and untracked files.
+    const weightCheck = "bun scripts/check-connect-weight-files.ts\n";
     const runtimeCheck = "bun scripts/check-cli-runtime-generation.ts\n";
-    const untracked = [
-      "# A new tool's weight file is untracked, which git diff does not see.",
-      `weights="$(git status --porcelain --untracked-files=all -- ${MCP_CONNECT_WEIGHT_DIRECTORY})"`,
-      'if [ -n "$weights" ]; then',
-      `  printf 'Connect weight files differ from the commit; run bun run codegen in packages/cli and commit them:\\n%s\\n' "$weights" >&2`,
-      "  exit 1",
-      "fi",
+    let migrated = run.replace(
+      `  apps/api/mcp-connect-tool-weights.json${continuation}\n`,
       "",
-    ].join("\n");
-    if (!migrated.includes(untracked)) {
+    );
+    if (!migrated.includes(weightCheck)) {
       expect(migrated).toContain(runtimeCheck);
       migrated = migrated.replace(
         runtimeCheck,
-        () => `${untracked}${runtimeCheck}`,
+        () => `${weightCheck}${runtimeCheck}`,
       );
     }
     if (migrated !== run) {
@@ -1596,9 +1596,9 @@ const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
     },
     "Test write contract inventories": {
       before:
-        "bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts .oxlint-plugins/__tests__/require-write-contract.test.ts",
-      after:
         "bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts && bun scripts/run-custom-lint-tests.ts .oxlint-plugins/__tests__/require-write-contract.test.ts",
+      after:
+        "bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts && bun scripts/run-custom-lint-tests.ts .oxlint-plugins/__tests__/require-write-contract.test.ts scripts/check-web-write-coverage.test.ts",
     },
     "Knip production dependency checks": {
       before: [
@@ -2978,6 +2978,7 @@ test("dependent CI guards require the producing step's successful outcome", () =
 });
 
 type ConditionContextOptions = {
+  files?: ReadonlySet<string>;
   outcomes: Record<
     string,
     { outcome: string; outputs?: Record<string, string> }
@@ -2986,13 +2987,18 @@ type ConditionContextOptions = {
   event: string;
   cancelled: boolean;
 };
+// Conditions repeat across generated plans. Share compiled code only.
+// Each evaluation must still see that plan's live step outcomes.
+const compiledConditions = new Map<string, Script>();
 const conditionEvaluator = ({
+  files = trackedFiles,
   outcomes,
   scopes,
   event,
   cancelled,
 }: ConditionContextOptions) => {
   const context = createContext({
+    hashFiles: (path: string) => (files.has(path) ? "digest" : ""),
     cancelled: () => cancelled,
     github: { event_name: event },
     // A pull request or merge group run carries no workflow inputs.
@@ -3003,18 +3009,52 @@ const conditionEvaluator = ({
     needs: { "ci-plan": { outputs: { ...scopes, root_checks: "" } } },
   });
   return (condition: string) => {
-    const expression = condition.startsWith(`\${{`)
-      ? condition.slice(4, -3)
-      : condition;
-    return v.parse(
-      v.boolean(),
-      runInContext(
+    let script = compiledConditions.get(condition);
+    if (!script) {
+      const expression = condition.startsWith("${{")
+        ? condition.slice(4, -3)
+        : condition;
+      script = new Script(
         expression.replaceAll("needs.ci-plan", 'needs["ci-plan"]'),
-        context,
-      ),
-    );
+      );
+      compiledConditions.set(condition, script);
+    }
+    return v.parse(v.boolean(), script.runInContext(context));
   };
 };
+
+test("only dispatched checkouts predating the Bun library script skip its check", () => {
+  const condition = v.parse(
+    v.string(),
+    stepFields(actualSteps.find(({ name }) => name === bunLibraryCheck)).if,
+  );
+  expect(trackedFiles.has(bunLibraryScript)).toBe(true);
+  for (const event of [
+    "pull_request",
+    "merge_group",
+    "push",
+    "workflow_dispatch",
+  ]) {
+    for (const present of [false, true]) {
+      const evaluate = conditionEvaluator({
+        event,
+        cancelled: false,
+        files: new Set(present ? [bunLibraryScript] : []),
+        outcomes: {
+          install: { outcome: "success" },
+          generated_sources: { outcome: "success" },
+        },
+        scopes: {
+          package_checks_required: "true",
+          published_exports_required: "true",
+        },
+      });
+      expect(evaluate(condition)).toBe(
+        present || event !== "workflow_dispatch",
+      );
+    }
+  }
+});
 
 type SimulateLegOptions = {
   failures: readonly string[];

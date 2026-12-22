@@ -12,6 +12,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import {
   type CitationGraphFacts,
   graphFingerprintOf,
+  recordedDecisionsOf,
   SIGNIFICANCE_PROMPT_VERSION,
   significanceOutputSchema,
   significanceSystemPrompt,
@@ -21,7 +22,7 @@ import {
 const id = (last: string) =>
   toSafeId<"caseLawDecision">(`00000000-0000-0000-0000-0000000000${last}`);
 
-const facts: CitationGraphFacts = {
+const facts: Omit<CitationGraphFacts, "recordedDecisions"> = {
   decisionId: id("01"),
   citedByCount: 3,
   treatmentCounts: {
@@ -107,7 +108,7 @@ describe("graphFingerprintOf", () => {
   // added to one and not the other is the drift this guards.
   test("covers every fact the model is shown", () => {
     const message = significanceUserMessage(facts);
-    const moved = (next: CitationGraphFacts) =>
+    const moved = (next: typeof facts) =>
       significanceUserMessage(next) !== message &&
       graphFingerprintOf(next) !== graphFingerprintOf(facts);
 
@@ -130,6 +131,28 @@ describe("graphFingerprintOf", () => {
 });
 
 describe("significance prompt", () => {
+  test("repeated references count one judgment and no missing treatment is asserted", () => {
+    const row = {
+      id: id("02"),
+      later: true,
+      tier: 2,
+      treatment: "negative",
+    } as const;
+    const message = significanceUserMessage(
+      recordedDecisionsOf([row, row, { ...row, treatment: "neutral" }], false),
+    );
+    expect(message).toContain("lower bounds");
+    expect(message).toContain("Cited by: 1");
+    expect(message).toContain("negative 1");
+    expect(message).toContain("neutral 1");
+    expect(message).toContain("tier 2: 1");
+    expect(message).toContain("negatively: 1");
+    expect(message).not.toContain(" 0");
+    const empty = significanceUserMessage(recordedDecisionsOf([], false));
+    expect(empty).not.toMatch(/\b(0|uncited|none)\b/iu);
+    expect(significanceSystemPrompt("en")).not.toContain("uncited");
+  });
+
   test("shows the model the facts and nothing that is not in them", () => {
     const message = significanceUserMessage(facts);
     expect(message).toContain("Cited by: 3 decisions");

@@ -12,10 +12,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
+  commitFiles,
+  createOrigin,
+  unreachableBloblessClone,
+} from "./blobless-clone.test-support";
+import {
   bunfigRuntimePreloadViolations,
   catalogGeneratorNetworkViolations,
   enumerateOfflineChecks,
   offlineCheckExceptionGrowth,
+  offlineCheckExceptionGrowthSince,
   OfflineCheckPolicyError,
   offlineCheckStartupViolations,
   offlineCheckViolations,
@@ -857,4 +863,27 @@ test("guard rollout discovery preserves an enumerable offline import closure", (
       repositoryRoot: root,
     }),
   ).toEqual([]);
+});
+
+test("a baseline that cannot be read does not pass as one without exceptions", () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "offline-baseline-"));
+  try {
+    const file = "scripts/offline-check-exceptions.json";
+    const origin = createOrigin(directory);
+    const before = commitFiles(origin, { "README.md": "before\n" });
+    const base = commitFiles(origin, { [file]: "[]\n" });
+    const current = [{ command: '["bun","new"]', reason: "Fixture reason." }];
+    commitFiles(origin, { [file]: `${JSON.stringify(current)}\n` });
+    const { clone } = unreachableBloblessClone(directory, origin);
+    const growthSince = (repoRoot: string, commit: string) =>
+      offlineCheckExceptionGrowthSince({ repoRoot, commit, current });
+
+    expect(growthSince(origin, base)).toHaveLength(1);
+    expect(growthSince(clone, before)).toEqual([]);
+    expect(() => growthSince(clone, base)).toThrow(
+      `Cannot read ${file} at ${base}`,
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

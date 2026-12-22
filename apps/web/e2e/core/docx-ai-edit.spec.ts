@@ -38,7 +38,7 @@ const docxSend = v.object({
         blocks: v.array(
           v.object({
             text: v.string(),
-            blockTextHash: v.optional(v.string()),
+            blockContentHash: v.optional(v.string()),
           }),
         ),
       }),
@@ -198,7 +198,7 @@ test(
         expect(activeFile.fileFieldId).toBe(field.id);
         const hash = activeFile.docxEditSnapshot.blocks.find(
           ({ text }) => text === source,
-        )?.blockTextHash;
+        )?.blockContentHash;
         expect(hash).toBeTruthy();
 
         const approve = chat.getByRole("button", { name: "Allow once" });
@@ -267,10 +267,15 @@ type SuggestionList = ApiOk<
 
 for (const { status, tag, button } of [
   { status: "accepted", tag: CORE_WORKFLOW.aiAccept, button: /^Accept$/u },
+  {
+    status: "accepted",
+    tag: CORE_WORKFLOW.aiAcceptReplay,
+    button: /^Accept$/u,
+  },
   { status: "rejected", tag: CORE_WORKFLOW.aiReview, button: /^Reject$/u },
 ] as const) {
   test(
-    `manual DOCX suggestion stays in Preview and remains ${status} after close and reload`,
+    `manual DOCX suggestion stays in Preview and remains ${status} after close and reload${tag === CORE_WORKFLOW.aiAcceptReplay ? " despite a lost reply" : ""}`,
     { tag },
     async ({ page, request }, testInfo) => {
       const workspace = await createTestWorkspace(request, `ai-docx-${status}`);
@@ -326,7 +331,7 @@ for (const { status, tag, button } of [
         const row = pending.at(0) ?? panic("Missing pending DOCX suggestion");
         const hash = sent.activeFile.docxEditSnapshot.blocks.find(
           ({ text }) => text === "Stella E2E test document.",
-        )?.blockTextHash;
+        )?.blockContentHash;
         expect(hash).toBeTruthy();
         expect(row).toMatchObject({
           origin: "chat",
@@ -335,7 +340,7 @@ for (const { status, tag, button } of [
             type: "replaceInBlock",
             find: "test document",
             replace: "revised agreement",
-            precondition: { blockTextHash: hash },
+            precondition: { blockContentHash: hash },
           },
         });
         // Facet switches keep the editor mounted but hide the document.
@@ -352,18 +357,45 @@ for (const { status, tag, button } of [
             .getByRole("option", { name: "Direct", exact: true })
             .click(ready);
         }
+        const pathToResolve = `/v1${suggestionsPath}/suggestion/${row.id}/resolve`;
+        const matchesDecision = (url: URL) =>
+          url.pathname.replace(/\/$/u, "") === pathToResolve;
+        let committedKey: string | null = null;
+        if (tag === CORE_WORKFLOW.aiAcceptReplay) {
+          // Commit through the real endpoint, then drop only its reply. The
+          // browser's next request must reach the server without interception.
+          await page.route(
+            matchesDecision,
+            async (route) => {
+              const committed = await route.fetch(ready);
+              expect(committed.ok()).toBe(true);
+              expect(await committed.json()).toMatchObject({ updated: true });
+              committedKey = await route
+                .request()
+                .headerValue("Idempotency-Key");
+              await route.abort("connectionreset");
+            },
+            { times: 1 },
+          );
+        }
         const [resolved] = await Promise.all([
           page.waitForResponse(
             (response) =>
               response.request().method() === "PATCH" &&
-              new URL(response.url()).pathname.replace(/\/$/u, "") ===
-                `/v1${suggestionsPath}/suggestion/${row.id}/resolve`,
+              matchesDecision(new URL(response.url())),
             ready,
           ),
           // Narrow toolbars hide the label visually, leaving the icon clickable.
           bar.getByRole("button").filter({ hasText: button }).click(ready),
         ]);
         expect(resolved.ok()).toBe(true);
+        if (tag === CORE_WORKFLOW.aiAcceptReplay) {
+          expect(committedKey).toBeTruthy();
+          expect(await resolved.request().headerValue("Idempotency-Key")).toBe(
+            committedKey,
+          );
+          expect(await resolved.json()).toMatchObject({ updated: true });
+        }
         await pane
           .locator('[data-slot="inspector-panel-header"]')
           .getByRole("button", { name: "Close", exact: true })

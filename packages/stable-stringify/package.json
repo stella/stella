@@ -1,6 +1,6 @@
 {
   "name": "@stll/stable-stringify",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "deterministic string form of JSON-shaped values, for fingerprints and cache keys that must agree across environments",
   "keywords": [
     "canonical",
@@ -29,6 +29,14 @@
   "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "compilerOptions": {
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "lib": [
+      "esnext"
+    ]
+  },
   "exports": {
     ".": "./src/index.ts"
   },
@@ -37,11 +45,11 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "rm -rf dist && bun ../../packages/scripts/src/tsc-native.ts -p tsconfig.build.json",
+    "build": "rm -rf dist && bun build src/index.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked",
     "pack:dry-run": "bun pm pack --dry-run",
-    "test": "bun test src",
+    "test": "bun test",
     "test:property": "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/stable-stringify",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/stable-stringify",
     "prepack": "bun run build"

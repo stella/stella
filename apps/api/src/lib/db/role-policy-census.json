@@ -291,6 +291,26 @@
   },
   {
     "schema": "public",
+    "table": "agent_skill_grants",
+    "policy": "skill_grant_owner",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('agent_skill_grants'::regclass)::oid)))",
+    "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('agent_skill_grants'::regclass)::oid)))"
+  },
+  {
+    "schema": "public",
+    "table": "agent_skill_grants",
+    "policy": "skill_grant_select",
+    "command": "SELECT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "(((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (EXISTS ( SELECT 1\n   FROM member m\n  WHERE ((m.organization_id = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (m.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting))))))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
     "table": "agent_skill_law_jobs",
     "policy": "agent_skill_law_jobs_owner",
     "command": "ALL",
@@ -1958,6 +1978,16 @@
     "permissive": "PERMISSIVE",
     "using": "true",
     "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "case_law_decision_massime",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
   },
   {
     "schema": "public",
@@ -4598,6 +4628,56 @@
     "permissive": "PERMISSIVE",
     "using": "((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting))",
     "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "clipboard_pin_envelopes",
+    "policy": "clipboard_pin_envelopes_owner",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('clipboard_pin_envelopes'::regclass)::oid)))",
+    "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('clipboard_pin_envelopes'::regclass)::oid)))"
+  },
+  {
+    "schema": "public",
+    "table": "clipboard_pin_envelopes",
+    "policy": "user_delete",
+    "command": "DELETE",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "((user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)) AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "clipboard_pin_envelopes",
+    "policy": "user_insert",
+    "command": "INSERT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": null,
+    "withCheck": "((user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)) AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)))"
+  },
+  {
+    "schema": "public",
+    "table": "clipboard_pin_envelopes",
+    "policy": "user_select",
+    "command": "SELECT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "((user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)) AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "clipboard_pin_envelopes",
+    "policy": "user_update",
+    "command": "UPDATE",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "((user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)) AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)))",
+    "withCheck": "((user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting)) AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)))"
   },
   {
     "schema": "public",
@@ -12717,6 +12797,46 @@
     "roles": ["stella"],
     "permissive": "PERMISSIVE",
     "using": "(((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (EXISTS ( SELECT 1\n   FROM member m\n  WHERE ((m.organization_id = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)) AND (m.user_id = ( SELECT current_setting('app.user_id'::text, true) AS current_setting))))))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "organization_letterheads",
+    "policy": "organization_delete",
+    "command": "DELETE",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "organization_letterheads",
+    "policy": "organization_insert",
+    "command": "INSERT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": null,
+    "withCheck": "((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting))"
+  },
+  {
+    "schema": "public",
+    "table": "organization_letterheads",
+    "policy": "organization_select",
+    "command": "SELECT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "organization_letterheads",
+    "policy": "organization_update",
+    "command": "UPDATE",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting))",
     "withCheck": null
   },
   {

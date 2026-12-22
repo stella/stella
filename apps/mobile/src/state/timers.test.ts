@@ -11,7 +11,13 @@ import {
 import type { StoredSession } from "@/connection/session";
 
 import type { Timer } from "./timers";
-import { discardTimer, matterTimerAction, saveTimer } from "./timers";
+import {
+  discardTimer,
+  keyboardTimerFailure,
+  matterTimerAction,
+  quickTimer,
+  saveTimer,
+} from "./timers";
 
 const SESSION: StoredSession = {
   signInId: "sign-in-1",
@@ -59,6 +65,91 @@ const recordingServer = () => {
   });
   return { fetch, requests, source };
 };
+
+describe("the keyboard's quick timer", () => {
+  const timerId = "d19702f2-4ce0-4b9e-b9f3-56fce96371db";
+  test("one authorized POST carries the exact action and acknowledges the same timer", async () => {
+    for (const [action, change] of [
+      [{ action: "quick" }, { id: timerId, state: "running", action: "start" }],
+      [
+        { action: "quickPause", timerId },
+        { id: timerId, state: "paused", action: "pause" },
+      ],
+      [
+        { action: "quickResume", timerId },
+        { id: timerId, state: "running", action: "resume" },
+      ],
+    ] as const) {
+      const seen: unknown[] = [];
+      const result = await quickTimer({
+        action,
+        source: recordingServer().source,
+        fetch: async (url, init) => {
+          seen.push([
+            url,
+            init?.method,
+            new Headers(init?.headers).get("Authorization"),
+            init?.body,
+          ]);
+          return Response.json(change);
+        },
+      });
+      expect(seen).toEqual([
+        [
+          `${SESSION.serverUrl}/v1/time-timers/quick`,
+          "POST",
+          "Bearer access-0",
+          JSON.stringify(action),
+        ],
+      ]);
+      expect(result.isOk() && result.value).toEqual(change);
+    }
+  });
+
+  test("a mismatched success cannot drive the next play or pause", async () => {
+    for (const reply of [
+      { id: timerId, state: "running", action: "pause" },
+      { id: timerId, state: "running", action: "resume" },
+      {
+        id: "c044133c-c07f-40f3-940e-190752eb4bd2",
+        state: "paused",
+        action: "pause",
+      },
+      { id: "", state: "paused", action: "pause" },
+    ]) {
+      const result = await quickTimer({
+        action: { action: "quickPause", timerId },
+        source: recordingServer().source,
+        fetch: async () => Response.json(reply),
+      });
+      expect(result.isErr() && keyboardTimerFailure(result.error)).toBe(
+        "timerUnknown",
+      );
+    }
+  });
+
+  test("ambiguous, denied and uncertain actions do not issue a second write", async () => {
+    for (const [status, notice] of [
+      [409, "timerChoose"],
+      [403, "timerDenied"],
+      [408, "timerUnknown"],
+      [500, "timerUnknown"],
+      [400, "timerFailed"],
+    ] as const) {
+      let writes = 0;
+      const result = await quickTimer({
+        action: { action: "quick" },
+        source: recordingServer().source,
+        fetch: async () => {
+          writes++;
+          return Response.json({}, { status });
+        },
+      });
+      expect(result.isErr() && keyboardTimerFailure(result.error)).toBe(notice);
+      expect(writes).toBe(1);
+    }
+  });
+});
 
 describe("finishing a timer", () => {
   test("a timer without a matter saves as internal work, dated in the person's zone", async () => {

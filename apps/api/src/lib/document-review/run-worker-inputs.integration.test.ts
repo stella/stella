@@ -131,16 +131,13 @@ const actor = createRootRunActor(
 
 let preparationSpy: Mock<typeof preparation.fetchAndPrepareReviewFiles>;
 let modelSpy: Mock<typeof modelTransport.generateTanStackTextForTask>;
-const fetchPreconnect = globalThis.fetch.preconnect;
-let fetchSpy: Mock<typeof globalThis.fetch>;
+const fetchSpy = mock(async () => panic("Unexpected review transport call"));
 const analytics = installRecordingAnalytics();
 
 beforeEach(async () => {
   preparationSpy = spyOn(preparation, "fetchAndPrepareReviewFiles");
   modelSpy = spyOn(modelTransport, "generateTanStackTextForTask");
-  fetchSpy = Object.assign(mock(globalThis.fetch), {
-    preconnect: globalThis.fetch.preconnect,
-  });
+  fetchSpy.mockClear();
   testFetchState.set(asFetchMock(fetchSpy));
 
   preparationSpy.mockClear();
@@ -148,12 +145,6 @@ beforeEach(async () => {
     panic("Unexpected review file preparation"),
   );
   modelSpy.mockClear();
-  fetchSpy.mockClear();
-  fetchSpy.mockImplementation(
-    Object.assign(async () => panic("Unexpected review transport call"), {
-      preconnect: fetchPreconnect,
-    }),
-  );
   analytics.events.length = 0;
   await testDb
     .update(fields)

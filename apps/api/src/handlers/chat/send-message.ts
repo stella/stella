@@ -299,6 +299,10 @@ import type {
   LoadedExternalMcpTools,
 } from "@/api/handlers/chat/tools/external-mcp-tools";
 import {
+  libraryToolsOffered,
+  readableOpenLibraryEdition,
+} from "@/api/handlers/chat/tools/library-tools";
+import {
   PAST_CHAT_SCOPE_TYPE,
   resolvePastChatScope,
 } from "@/api/handlers/chat/tools/past-chat-tools";
@@ -323,6 +327,7 @@ import {
   scopeAllowsTool,
 } from "@/api/handlers/chat/tools/tool-scope";
 import { resolveChatTurnModel } from "@/api/handlers/chat/turn-model";
+import { loadTurnOrganization } from "@/api/handlers/chat/turn-organization";
 import { loadTurnPromptSources } from "@/api/handlers/chat/turn-prompt-sources";
 import {
   type AssistantTurnFailure,
@@ -341,6 +346,7 @@ import type { UploadedChatFile } from "@/api/handlers/chat/upload-files";
 import { refreshLinkedDocumentBeforeAgentEdit } from "@/api/handlers/sharepoint/sync/agent-write";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
 import { createVisualStore } from "@/api/handlers/visual-sandbox/store";
+import { SSE_MEDIA_TYPE } from "@/api/http/cache";
 import type { ResponseHeaders } from "@/api/http/context";
 import { HTTP_FAILURE } from "@/api/http/errors";
 import { resolveSkillBindingScope } from "@/api/lib/agent-skills/binding";
@@ -538,6 +544,7 @@ const config = {
   },
   permissions: CHAT_TURN_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  responseMediaType: SSE_MEDIA_TYPE,
   mcp: { type: "internal", reason: "realtime_stream" },
   body: agUiSendMessageBodySchema,
   requiresUsage: { actionType: "chat", laneRouting: true },
@@ -1766,11 +1773,14 @@ const acceptIncomingTurn = async ({
     let deleteMessageIdsBeforeLatest: SafeId<"chatMessage">[] = [];
     let incomingMessageExists = false;
     if (replayTargetMessageId !== undefined) {
-      if (parsedMessage.message.id !== replayTargetMessageId) {
+      if (
+        parsedMessage.message.role !== "user" ||
+        parsedMessage.message.id !== replayTargetMessageId
+      ) {
         return Result.err(
           new HandlerError({
             status: 400,
-            message: "Truncation target must match the incoming message",
+            message: "Truncation target must match the incoming user message",
           }),
         );
       }
@@ -1933,14 +1943,6 @@ const acceptIncomingTurn = async ({
         recomputedDataWorkspaceIds === null
           ? { newWorkspaceIds: incomingMessageWorkspaceIds }
           : undefined,
-      deleteMessageIds: deleteMessageIdsBeforeLatest,
-      dataScopeReplacement:
-        recomputedDataWorkspaceIds === null
-          ? undefined
-          : {
-              observedDataWorkspaceIds: thread.data.dataWorkspaceIds,
-              newDataWorkspaceIds: recomputedDataWorkspaceIds,
-            },
       indexThread,
     } as const;
 
@@ -2022,6 +2024,14 @@ const acceptIncomingTurn = async ({
     } else {
       const persistenceResult = await persistAcceptedMessageWithClaim({
         ...persistenceProps,
+        deleteMessageIds: deleteMessageIdsBeforeLatest,
+        dataScopeReplacement:
+          recomputedDataWorkspaceIds === null
+            ? undefined
+            : {
+                observedDataWorkspaceIds: thread.data.dataWorkspaceIds,
+                newDataWorkspaceIds: recomputedDataWorkspaceIds,
+              },
         placement:
           replayTargetMessageId === undefined
             ? { type: CHAT_MEMBER_MESSAGE_PLACEMENT.append }
@@ -3137,24 +3147,15 @@ export const createSendMessage = (
             cause,
           }),
       });
-      const orgSettingsForChat = yield* Result.await(
-        safeDb((tx) =>
-          tx.query.organizationSettings.findFirst({
-            where: {
-              organizationId: { eq: session.activeOrganizationId },
-            },
-            columns: {
-              practiceJurisdictions: true,
-              nativeToolOverrides: true,
-            },
-          }),
-        ),
+      const turnOrganization = yield* Result.await(
+        loadTurnOrganization({
+          organizationId: session.activeOrganizationId,
+          safeDb,
+        }),
       );
       const disabledNativeToolSlugs = getDisabledNativeToolSlugs({
-        practiceJurisdictions: normalizeOptionalArray(
-          orgSettingsForChat?.practiceJurisdictions,
-        ),
-        nativeToolOverrides: orgSettingsForChat?.nativeToolOverrides ?? {},
+        practiceJurisdictions: turnOrganization.practiceJurisdictions,
+        nativeToolOverrides: turnOrganization.nativeToolOverrides,
       });
       const registryDispatch = yield* Result.await(registryDispatchResult);
 
@@ -3809,8 +3810,10 @@ export const createSendMessage = (
             createAbortSignal: createMeteredAIAbortSignal,
           }),
         );
+        const { libraryReadable } = turnOrganization;
         const chatToolContext = {
           calendarTools,
+          libraryReadable,
           contextMode: thread.data.writeAccess.contextMode,
           memoryInAnswers,
           visualTools,
@@ -3923,7 +3926,10 @@ export const createSendMessage = (
           activeDraft: body.activeDraft,
           activeExternal: body.activeExternal,
           activeFile: boundActiveFile,
-          activeLibraryEdition: body.activeLibraryEdition,
+          activeLibraryEdition: readableOpenLibraryEdition({
+            activeLibraryEdition: body.activeLibraryEdition,
+            memberRole,
+          }),
           activeSkillContext: validationActiveSkillContext,
           activeStatute: body.activeStatute,
           activeTemplate: body.activeTemplate,
@@ -3956,6 +3962,11 @@ export const createSendMessage = (
             folioAgentDocTools: hasActiveDocxFileClient,
             subagents: areSubagentToolsAvailableForTurn({
               activeSkillContext: validationActiveSkillContext,
+              toolScope: body.toolScope,
+            }),
+            library: libraryToolsOffered({
+              libraryReadable,
+              memberRole,
               toolScope: body.toolScope,
             }),
           },

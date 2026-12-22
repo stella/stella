@@ -1,5 +1,7 @@
 import { createElement } from "react";
 
+import { CancelledError } from "@tanstack/react-query";
+
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { createDetached, type DetachedOperand } from "@stll/errors";
 import { stellaToast } from "@stll/ui/toast";
@@ -21,6 +23,7 @@ import {
   APIError,
   apiFieldIssueMessage,
   isCancellation,
+  isUnconfirmedWriteError,
 } from "@/lib/errors/api";
 import { toAuthClientError } from "@/lib/errors/auth";
 import { providerDiagnosticFromThrown } from "@/lib/errors/provider-diagnostic";
@@ -31,6 +34,16 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifySsoSignInRequired } from "./sso-sign-in-required";
 import { notifyTwoFactorSetupRequired } from "./two-factor-setup-required";
 
+/**
+ * Metadata of a mutation that reports each of its failures itself, with its
+ * own handler scope. The mutation cache leaves those failures to it.
+ */
+export const REPORTS_OWN_FAILURE = { failureReport: "mutation" } as const;
+
+export const reportsOwnFailure = (
+  meta: Readonly<Record<string, unknown>> | undefined,
+): boolean => meta?.["failureReport"] === REPORTS_OWN_FAILURE.failureReport;
+
 type UserErrorToastOptions = Omit<
   Parameters<typeof stellaToast.add>[0],
   "title" | "type"
@@ -39,6 +52,16 @@ type UserErrorToastOptions = Omit<
   occurrence?: string | number | undefined;
   routeTemplate?: string | undefined;
   toastId?: string | undefined;
+};
+
+type WriteFailureOptions = UserErrorToastOptions & {
+  /** A missing reply can mean a committed write. Avoid generic retry advice. */
+  unconfirmedWriteMessage?: string;
+  /**
+   * Who sends the failure to telemetry. `"caller"` has already captured it
+   * under its own scope, so the toast only shows it.
+   */
+  reportedBy?: "toast" | "caller";
 };
 
 type ProblemToastOptions = Omit<
@@ -170,16 +193,21 @@ export const notifyUserError = <Cause>(
   {
     feature,
     occurrence,
+    reportedBy = "toast",
     routeTemplate,
     toastId,
+    unconfirmedWriteMessage,
     ...options
-  }: UserErrorToastOptions = {},
+  }: WriteFailureOptions = {},
 ): boolean => {
   if (error === undefined || error === null) {
     notifyUserProblem("missing-cause", fallback, { ...options, toastId });
     return true;
   }
-  if (isCancellation(error)) {
+  if (
+    isCancellation(error) ||
+    (error instanceof CancelledError && error.silent)
+  ) {
     return false;
   }
   // A sign-in notice replaces the caller's progress toast, so none is left
@@ -198,11 +226,16 @@ export const notifyUserError = <Cause>(
   // The stable refusal id coalesces the API client's observer and local error
   // handlers; raw fetch and SDK errors also need to emit the same notice here.
   const refusal = actionAdmissionOutcome(error);
-  const title = userErrorFromThrown(error, fallback);
-  reportUserVisibleError(error, feature, routeTemplate, {
-    notice: refusal?.messageKey ?? title,
-    occurrence,
-  });
+  const title =
+    unconfirmedWriteMessage !== undefined && isUnconfirmedWriteError(error)
+      ? unconfirmedWriteMessage
+      : userErrorFromThrown(error, fallback);
+  if (reportedBy === "toast") {
+    reportUserVisibleError(error, feature, routeTemplate, {
+      notice: refusal?.messageKey ?? title,
+      occurrence,
+    });
+  }
   if (refusal) {
     const t = getCoreTranslator();
     stellaToast.add({

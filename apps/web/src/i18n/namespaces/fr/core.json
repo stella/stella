@@ -140,6 +140,7 @@
     "currency": "Devise",
     "currentPage": "Page actuelle",
     "custom": "Personnalisé",
+    "customize": "Personnaliser",
     "date": "Date",
     "datePicker": {
       "label": "Sélecteur de date",
@@ -304,6 +305,14 @@
     "lastUpdated": "Dernière mise à jour",
     "layoutResetAfterProblem": "La disposition a été réinitialisée à la suite d’un problème.",
     "legalDatabase": "Base de données juridique",
+    "letterhead": {
+      "description": "Choisissez un fichier DOCX avec des en-têtes ou des pieds de page, y compris ceux de la première page. Les documents existants restent inchangés.",
+      "remove": "Retirer le papier à en-tête pour les futurs documents et modèles ?",
+      "replace": "Remplacer le DOCX",
+      "template": "Ajouter le papier à en-tête si le modèle n’a ni en-tête ni pied de page",
+      "title": "Papier à en-tête de l’organisation",
+      "use": "Utiliser le papier à en-tête de l’organisation"
+    },
     "loadFailed": "Échec du chargement.",
     "loadMore": "Charger plus",
     "loading": "Chargement",
@@ -601,6 +610,7 @@
       "legalHoldActive": "La suppression est bloquée, car ces documents doivent être conservés.",
       "legalSourceEntityLimitReached": "Ce dossier a atteint la limite d’éléments, le document n’a donc pas pu être créé.",
       "legalSourceFilePropertyMissing": "Il manque une propriété de fichier dans ce dossier, le document n’a donc pas pu être créé.",
+      "letterheadNotApplied": "Impossible d’ajouter le papier à en-tête. Vérifiez les en-têtes et les pieds de page ou désactivez le papier à en-tête, puis réessayez.",
       "localRunAnonymizedRefusal": "L’agent de code de votre ordinateur lit vos documents tels quels : un message qui lui est destiné ne peut donc pas être anonymisé. Envoyez-le sans anonymisation.",
       "matterContactCapacityExceeded": "Ce dossier contient plus de contacts qu’il n’est possible d’afficher. Retirez des liens visibles vers des contacts pour afficher les contacts restants.",
       "matterContactCapacityReached": "Ce dossier a atteint la limite de contacts. Retirez un lien vers un contact avant d’en ajouter un autre.",

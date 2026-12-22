@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 // Disallow ad-hoc locale-sensitive formatting that ignores the user's
 // formatting preferences.
@@ -73,7 +73,7 @@ const isBareLocaleArg = (arg) => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-locale-format" },
   rules: {
     "no-raw-locale-format": {
@@ -116,4 +116,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

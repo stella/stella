@@ -1,6 +1,14 @@
 import type { Result } from "better-result";
+import type { Platform } from "react-native";
+import type { Temporal } from "temporal-polyfill/full";
 
 import type { ApiError } from "@/state/api-request";
+import {
+  chosenDueDate,
+  DUE_CHOICES,
+  dueChoiceOf,
+  taskDueCalendar,
+} from "@/state/tasks";
 import type { TaskChange } from "@/state/tasks";
 
 /** The fields a change can move, as last saved or shown. */
@@ -41,6 +49,73 @@ export const taskNameChange = ({
 }): TaskChange | null => {
   const value = text.trim();
   return value === saved ? null : { type: "name", value };
+};
+
+type TaskDueControlOptions = {
+  disabled: boolean;
+  dueDate: string | null;
+  onChange: (day: string | null) => void;
+  picking: boolean;
+  platform: typeof Platform.OS;
+  setPicking: (open: boolean) => void;
+  today: Temporal.PlainDate;
+};
+
+/** The iOS Due row is itself the calendar disclosure. Android offers
+ * the calendar alongside the presets, and web offers only presets. */
+export const taskDueControl = ({
+  disabled,
+  dueDate,
+  onChange,
+  picking,
+  platform,
+  setPicking,
+  today,
+}: TaskDueControlOptions) => {
+  const shown = dueChoiceOf(dueDate, today);
+  const expanded = picking && !disabled;
+  const choose = (day: string | null) => {
+    if (disabled) {
+      return;
+    }
+    setPicking(false);
+    if (day !== dueDate) {
+      onChange(day);
+    }
+  };
+  const presets = DUE_CHOICES.map(({ key, days }) => ({
+    key,
+    selected: shown === key,
+    choose: () => choose(chosenDueDate({ days, picked: null }, today)),
+  }));
+  if (platform !== "ios" && !expanded) {
+    const calendar = {
+      key: "pick",
+      selected: shown === "pick",
+      choose: () => setPicking(true),
+    } as const;
+    return {
+      type: "menu",
+      shown,
+      choices: platform === "web" ? presets : [...presets, calendar],
+    } as const;
+  }
+  return {
+    type: "inline",
+    shown,
+    onPress: () => {
+      if (!disabled) {
+        setPicking(!expanded);
+      }
+    },
+    calendar: expanded
+      ? { ...taskDueCalendar(dueDate, today), onChange: choose }
+      : null,
+    // UIDatePicker emits no change for a tap on its highlighted day.
+    // Today still needs an explicit action when the task has no date.
+    shortcuts:
+      platform === "ios" ? presets.filter((choice) => !choice.selected) : [],
+  } as const;
 };
 
 type TaskEditResult = {

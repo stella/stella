@@ -49,8 +49,9 @@ const runOxlint = async ({
   const spawned = Bun.spawn(
     [
       process.execPath,
-      "--bun",
-      "oxlint",
+      "lint",
+      "--no-script",
+      "--flavor=oxlint",
       "-c",
       configPath,
       "--fix",

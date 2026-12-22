@@ -11,7 +11,7 @@ import {
   type ChatStepRef,
 } from "@stll/api-contract/chat-step-ledger";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
-import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
+import { SEARCH_PAGE_END, toolPageEnd } from "@stll/api-contract/search";
 
 import {
   type ChatProjectableToolName,
@@ -314,10 +314,7 @@ const pageReading = (
   items: readonly FoundItem[],
 ): StepReading => {
   const firstPage = isAbsent(args["cursor"]);
-  const readToTheEnd =
-    page.paginationOutcome === undefined ||
-    page.paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type;
-  return firstPage && page.nextCursor === null && readToTheEnd
+  return firstPage && toolPageEnd(page) === SEARCH_PAGE_END.COMPLETE
     ? { type: "complete", items }
     : { type: "part", items };
 };
@@ -565,6 +562,7 @@ export const STEP_RECORD_READERS = {
   check_counterparty: null,
   lookup_court_proceeding: null,
   list_clauses: null,
+  read_document_review: null,
   list_playbooks: null,
   list_reader_annotations: null,
   read_site_notes: null,
@@ -581,6 +579,7 @@ export const STEP_RECORD_READERS = {
   list_capabilities: null,
   describe_capability: null,
   [MCP_CAPABILITY_EXECUTORS.read]: null,
+  preview_case_law_results: null,
   open_case_law_decision: null,
   read_case_law_decision_blocks: null,
   preview_cited_provision: null,

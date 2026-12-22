@@ -3,6 +3,7 @@ import type { APIRequestContext, Request } from "@playwright/test";
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { WEB_ROOT_SIGNED_OUT_PATH } from "@stll/api-contract/web-root";
 import { loadCatalogue } from "@stll/catalogue";
 
 import { getStagingReporterEnvironment } from "../staging/env";
@@ -22,10 +23,6 @@ import {
 import { parseStagingState, STAGING_CHECKS } from "./staging-state";
 
 const PUBLIC_API = "/api/v1/public/knowledge/template-packs";
-// A deployed server answers `/` with a redirect before rendering
-// (`@/root-redirect`), so the probe reads the sign-in page: a visitor without
-// a session gets it rendered, with the same document head as every page.
-const WEB_PROBE_PATH = "/auth";
 const templateSchema = v.object({ id: v.string(), title: v.string() });
 type CatalogueTemplate = v.InferOutput<typeof templateSchema>;
 type VisitorCatalogue =
@@ -40,7 +37,7 @@ type DeclarePublicKnowledgeSmokeOptions = {
 const probePublicKnowledge = async (request: APIRequestContext) => {
   const [apiProbe, webProbe] = await Promise.all([
     request.get(PUBLIC_API, { maxRedirects: 0 }),
-    request.get(WEB_PROBE_PATH, { maxRedirects: 0 }),
+    request.get(WEB_ROOT_SIGNED_OUT_PATH, { maxRedirects: 0 }),
   ]);
   expect([200, 404], "API probe status").toContain(apiProbe.status());
   expect(webProbe.status(), "web probe status").toBe(200);

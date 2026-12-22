@@ -23,6 +23,7 @@
 
 import { panic } from "better-result";
 
+import { loadOnce } from "@stll/concurrency/load-once";
 import {
   getShaper,
   parseSfnt,
@@ -133,13 +134,7 @@ const readFonts = async (): Promise<StampFonts> => {
   return { bold: [boldFace, ...faces], faces, shaper };
 };
 
-let loaded: StampFonts | undefined;
-
-/** Only a successful read is kept, so a failed one is retried next use. */
-export const loadStampFonts = async (): Promise<StampFonts> => {
-  loaded ??= await readFonts();
-  return loaded;
-};
+export const loadStampFonts = loadOnce(readFonts);
 
 /** The fonts' licences, shipped with them wherever they are embedded. */
 export const loadStampFontLicenses = async (): Promise<string[]> =>

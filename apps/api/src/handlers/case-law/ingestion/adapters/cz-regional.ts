@@ -1,4 +1,5 @@
 // parser-output-unchanged: [cz-regional] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: [cz-regional] A row naming no court is decided by its document's court code; no stored row names none, so stored rows parse unchanged.
 // parser-output-unchanged: Symbols only this file uses are no longer exported; parsed output is unchanged.
 // parser-output-unchanged: Annual count validation and sequencing do not change document parsing.
 // parser-output-unchanged: Transport status provenance changes failed count reads and preserves parsed decisions.
@@ -19,6 +20,7 @@
 // parser-output-unchanged: fetch-stage telemetry and document-stage metadata only; parser decision fields are unchanged.
 // parser-output-unchanged: Reconciliation revision projections classify listing inputs without changing parsed decision output.
 // parser-output-unchanged: [cz-regional] rawHash comes from the sourceFingerprint owner, equal to the previous envelope hash for a source that stores no objects.
+// parser-output-unchanged: [cz-regional] ministry listings are excluded with a reason and a failed document read is held as a typed unread row; documents parse as before.
 import { panic, Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -58,6 +60,10 @@ import {
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/case-law-consts";
 import { splitCaseReference } from "@stll/case-law-ingestion-core/case-number";
+import {
+  czCourtFromEcli,
+  czCourtOfCode,
+} from "@stll/case-law-ingestion-core/cz-ecli-courts";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
   decodeSourceRawEnvelope,
@@ -66,6 +72,8 @@ import {
   encodeSourceRawEnvelope,
   excludedSourceSurface,
   isPersistableSourceDocumentId,
+  LISTING_EXCLUSION_EVIDENCE,
+  LISTING_EXCLUSION_REASON,
   listingIdentityKey,
   PUBLISHER_REQUEST,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
@@ -79,7 +87,9 @@ import {
 import type {
   DecisionJudgeInput,
   EmptyAst,
+  ExcludedListedItem,
   IngestionResult,
+  ListingExclusion,
   ListingIdentity,
   ReconciliationBuildOutcome,
   ReconciliationListingItem,
@@ -93,7 +103,17 @@ import type {
   StoredRawRecaptureOutcome,
   StoredRawReparseInput,
   StoredRawReparseOutcome,
+  UnkeyableEvidence,
+  UnreadListedItem,
+  UnreadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+  itemBuildFailureOf,
+  ListingItemError,
+  type ReconciliationSliceBounds,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
@@ -103,6 +123,7 @@ import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { classifyFailure } from "@stll/errors";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
 
@@ -122,6 +143,7 @@ import {
   type ReadOutcome,
   readPresent,
   readUnavailable,
+  type ReadUnavailableCause,
   type StoredReadOutcome,
   storedReadUnavailable,
 } from "@/api/lib/errors/read-outcome";
@@ -154,17 +176,15 @@ import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
 const MAX_FINALDOC_RESPONSE_BYTES = 20 * 1024 * 1024;
 
+/** Graded by the error's own class: a row the adapter refuses is no outage. */
 const observeItemBuildFailure = (error: object, documentId?: string): void => {
-  getIngestionDiagnosticsSink().observeFailure(
-    classifyFailure(error, "upstream_unavailable"),
-    {
-      event: "case_law.ingestion.item_build_failed",
-      ctx: {
-        adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
-        ...(documentId === undefined ? {} : { documentId }),
-      },
+  getIngestionDiagnosticsSink().observeFailure(error, {
+    event: "case_law.ingestion.item_build_failed",
+    ctx: {
+      adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
+      ...(documentId === undefined ? {} : { documentId }),
     },
-  );
+  });
 };
 
 const BASE_URL = "https://rozhodnuti.justice.cz/api";
@@ -651,32 +671,47 @@ const readCzRegionalListingItem = (raw: unknown): CzRegionalListingRead => {
 
 type CzRegionalListingItem = { item: CzRegionalApiItem; raw: unknown };
 
-const readCzRegionalListingItems = (rows: unknown[]) => {
+/**
+ * One listing page's members: the rows to build, and the members that cannot
+ * be read at all. A member whose shape drifted but whose identity reads is
+ * built listing-only, so it is held and only reported.
+ */
+const readCzRegionalListingItems = (rows: unknown[], slice: string) => {
   const items: CzRegionalListingItem[] = [];
-  let failures = 0;
+  const failures: ItemBuildFailure[] = [];
   for (const row of rows) {
     const read = readCzRegionalListingItem(row);
     switch (read.type) {
       case "present":
         items.push({ item: read.item, raw: row });
-        continue;
+        break;
       case "unavailable":
+        observeItemBuildFailure(
+          new ListingItemError({
+            adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
+            kind: ITEM_BUILD_FAILURE_KIND.LISTING_INVALID,
+            message: "Listing member does not match the published shape",
+          }),
+          read.item.jednaciCislo ?? undefined,
+        );
         items.push({ item: read.item, raw: read.raw });
         break;
-      case "unidentifiable":
+      case "unidentifiable": {
+        const error = new ListingItemError({
+          adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
+          kind: ITEM_BUILD_FAILURE_KIND.LISTING_INVALID,
+          message: "Invalid listing member",
+        });
+        observeItemBuildFailure(error);
+        failures.push(
+          itemBuildFailureOf(error, null, { fromSlice: slice, toSlice: slice }),
+        );
         break;
+      }
       default:
         read satisfies never;
         panic("Unhandled regional listing read");
     }
-    failures += 1;
-    observeItemBuildFailure(
-      new AdapterFetchError({
-        adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
-        cursor: null,
-        message: "Invalid listing member",
-      }),
-    );
   }
   return { items, failures };
 };
@@ -865,10 +900,9 @@ const fetchFinaldoc = async (
     return readUnavailable({ kind: "thrown", error: bytes.error });
   }
   if (bytes.value === null) {
-    throw new AdapterFetchError({
-      message: `CZ Regional document exceeds ${MAX_FINALDOC_RESPONSE_BYTES} bytes`,
-      adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
-      cursor: null,
+    return readUnavailable({
+      kind: "too-large",
+      maxBytes: MAX_FINALDOC_RESPONSE_BYTES,
     });
   }
   const raw = new TextDecoder().decode(bytes.value);
@@ -1032,17 +1066,31 @@ const listingJudges = (
 };
 
 /**
+ * A row that may be a record no court decided: no court stated, and no ECLI,
+ * which only a court's decision carries. Its document decides
+ * ({@link czRegionalRowCourt}). A row stating an ECLI without its court is a
+ * court decision missing a field; it stays an unkeyable row, visible as a
+ * failure.
+ */
+const isMinistryListing = (item: CzRegionalApiItem): boolean =>
+  courtNotStated(item) && !(item.ecli?.trim().startsWith("ECLI:") ?? false);
+
+const courtNotStated = (item: CzRegionalApiItem): boolean =>
+  item.soud?.trim() === COURT_NOT_STATED;
+
+/**
  * Whether the publisher states a court decided this record.
  *
  * The feed carries the ministry's own administrative decisions beside the
  * courts', marked by a court field reading "not entered" and, in the document
  * payload, a court code of `NONE`. Their identifier is a ministry reference
  * rather than an ECLI, so storing one makes a case-law row whose court is a
- * placeholder and whose ECLI is not one. Refusing them here keeps them out of
- * the corpus and out of what reconciliation counts as missing.
+ * placeholder and whose ECLI is not one. They are kept out of the corpus once
+ * their document confirms it, keyed on their publisher document id, so each
+ * is retired with its reason and evidence and the slice accounts for it.
  */
 const isCourtListing = (item: CzRegionalApiItem): boolean =>
-  Boolean(item.soud) && item.soud?.trim() !== COURT_NOT_STATED;
+  Boolean(item.soud) && !courtNotStated(item);
 
 const isCourtDocument = (doc: CzRegionalFinaldoc | null): boolean => {
   const courtCode = doc?.metadata?.courtCode;
@@ -1116,6 +1164,126 @@ const documentIdFromLink = (link: string | undefined): string | undefined => {
   return id !== undefined && isPersistableSourceDocumentId(id) ? id : undefined;
 };
 
+type CzRegionalExclusion = {
+  type: "excluded";
+  identityKey: string;
+} & ListingExclusion;
+
+/**
+ * The court a row is stored under, or why it has none.
+ *
+ * A row the listing names a court for is that court's, unless its document
+ * states the no-court code. A row the listing leaves "(nezadán)" without an
+ * ECLI is decided by its document alone: a court code names the court, and a
+ * document stating no code, or `NONE`, is a record no court decided, excluded
+ * with what it stated as the evidence. Without its document in hand such a
+ * row has no court yet, and none is guessed.
+ */
+type CzRegionalRowCourt =
+  | { type: "court"; court: string }
+  | CzRegionalExclusion
+  | { type: "court-unread"; httpStatus: null }
+  | { type: "unkeyable"; evidence?: UnkeyableEvidence };
+
+const COURT_CODE_TOKEN = /^[\p{L}\p{N}]{1,16}$/u;
+
+const hasRecordMetadata = ({ metadata }: CzRegionalFinaldoc): boolean =>
+  [
+    metadata?.type,
+    metadata?.decisionAt,
+    metadata?.publishedAt,
+    metadata?.caseSubject,
+    metadata?.ecli,
+    metadata?.caseNumber?.registry,
+  ].some((value) => typeof value === "string" && value.trim().length > 0) ||
+  Number.isInteger(metadata?.caseNumber?.index);
+
+const czRegionalRowCourt = (
+  item: CzRegionalApiItem,
+  document: CzRegionalDocumentPayload | null,
+): CzRegionalRowCourt => {
+  if (item.soud && isCourtListing(item)) {
+    return isCourtDocument(document?.parsed ?? null)
+      ? { type: "court", court: item.soud }
+      : { type: "unkeyable" };
+  }
+  if (!isMinistryListing(item)) {
+    return { type: "unkeyable" };
+  }
+  if (!document?.parsed) {
+    return { type: "court-unread", httpStatus: null };
+  }
+  const { metadata } = document.parsed;
+  const code = metadata?.courtCode;
+  if (code !== undefined && code !== null && typeof code !== "string") {
+    return refuseMetadata("courtCode");
+  }
+  const ecli = typeof metadata?.ecli === "string" ? metadata.ecli.trim() : "";
+  if (ecli.startsWith("ECLI:")) {
+    const fromEcli = czCourtFromEcli(ecli);
+    return fromEcli.type === "unstated"
+      ? { type: "unkeyable" }
+      : czRegionalCourtOfCode(item, fromEcli.code);
+  }
+  const stated = code?.trim() ?? "";
+  if (stated === "" || stated === COURT_CODE_NONE) {
+    // An empty response or a different record cannot retire this listing.
+    const sourceDocumentId = documentIdFromLink(item.odkaz ?? undefined);
+    if (
+      sourceDocumentId === undefined ||
+      document.parsed.uuid !== sourceDocumentId ||
+      (stated === "" &&
+        (!hasFinaldocText(document.parsed) ||
+          !hasRecordMetadata(document.parsed)))
+    ) {
+      return { type: "court-unread", httpStatus: null };
+    }
+    const identityKey = listingIdentityKey({
+      type: "document",
+      sourceDocumentId,
+    });
+    if (identityKey === null) {
+      return { type: "unkeyable" };
+    }
+    return {
+      type: "excluded",
+      identityKey,
+      reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+      evidence:
+        stated === ""
+          ? LISTING_EXCLUSION_EVIDENCE.COURT_CODE_ABSENT
+          : LISTING_EXCLUSION_EVIDENCE.COURT_CODE_NONE,
+    };
+  }
+  // A code is a short publisher token; any other value is no court code.
+  if (!COURT_CODE_TOKEN.test(stated)) {
+    return refuseMetadata("courtCode");
+  }
+  return czRegionalCourtOfCode(item, stated);
+};
+
+/**
+ * The court a row naming none is decided by, from the code its document
+ * states. Nothing else names this row's court, so a code the court list does
+ * not know names none: the row is quarantined with the code it stated.
+ */
+const czRegionalCourtOfCode = (
+  item: CzRegionalApiItem,
+  code: string,
+): CzRegionalRowCourt => {
+  const court = czCourtOfCode({
+    adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
+    code,
+    sourceDocumentId: documentIdFromLink(item.odkaz ?? undefined),
+  });
+  return court.type === "named"
+    ? { type: "court", court: court.court }
+    : {
+        type: "unkeyable",
+        evidence: { kind: "court_code_unknown", courtCode: court.code },
+      };
+};
+
 /**
  * The identity the ingest would store for this listing item.
  *
@@ -1124,12 +1292,24 @@ const documentIdFromLink = (link: string | undefined): string | undefined => {
  * and the operator repair all key rows the same way, and a second copy of the
  * rule would let them disagree about which rows exist.
  */
-export const czRegionalListingIdentity = (raw: unknown): ListingIdentity => {
-  const item = czRegionalIdentityItem(raw);
-  if (!item?.jednaciCislo || !isCourtListing(item)) {
+export const czRegionalListingIdentity = (
+  raw: unknown,
+): Exclude<ListingIdentity, { type: "excluded" }> => {
+  const item = isCzRegionalApiItem(raw) ? raw : czRegionalIdentityItem(raw);
+  if (item === null) {
     return { type: "unidentifiable" };
   }
   const sourceDocumentId = documentIdFromLink(item.odkaz ?? undefined);
+  // Only its document says whether a court decided a row the listing names
+  // no court for, so the row is keyed on that document and its build decides.
+  if (isMinistryListing(item)) {
+    return sourceDocumentId === undefined
+      ? { type: "unidentifiable" }
+      : { type: "document", sourceDocumentId };
+  }
+  if (!item.jednaciCislo || !isCourtListing(item)) {
+    return { type: "unidentifiable" };
+  }
   if (sourceDocumentId !== undefined) {
     return { type: "document", sourceDocumentId };
   }
@@ -1226,8 +1406,15 @@ const parseDocumentPayload = ({
 
 export type CzRegionalBuildResult =
   | { type: "built"; decision: IngestionResult }
-  /** No docket and court to key on, or a record no court decided. */
-  | { type: "unkeyable" }
+  /** No docket and court to key on, with what the document stated if it did. */
+  | { type: "unkeyable"; evidence?: UnkeyableEvidence }
+  /** A record its document states no court decided. */
+  | CzRegionalExclusion
+  /**
+   * A row only its document names a court for, and none is in hand. The
+   * status is the publisher's answer to a read that failed, or null.
+   */
+  | { type: "court-unread"; httpStatus: number | null }
   /**
    * The item links a document and nothing came back for it. The row is built
    * anyway and marked `isListingOnly`, because the listing observation is
@@ -1235,7 +1422,30 @@ export type CzRegionalBuildResult =
    * reconciliation loop parks it instead, since a detail-less row there would
    * read as held and take the document out of every later pass.
    */
-  | { type: "detail-unavailable"; decision: IngestionResult };
+  | { type: "detail-unavailable"; decision: IngestionResult }
+  | CzRegionalDetailUnread;
+
+/**
+ * Built as `detail-unavailable` because the linked document's read failed or
+ * was refused, with that read's outcome. A crawl hands the row to the
+ * pipeline unread, which holds the page for a failed read a bounded number of
+ * cycles before storing it, as for a read that threw; a refusal is stored at
+ * once.
+ */
+type CzRegionalDetailUnread = {
+  type: "detail-unread";
+  decision: IngestionResult;
+  read: UnreadOutcome;
+};
+
+/**
+ * What assembling a row from what is already in hand yields: never a read's
+ * outcome, which only the document read itself states.
+ */
+type CzRegionalAssembled = Exclude<
+  CzRegionalBuildResult,
+  CzRegionalDetailUnread
+>;
 
 type AssembleCzRegionalOptions = {
   /** The listing row, which is the only surface stating several fields. */
@@ -1307,14 +1517,20 @@ export const assembleCzRegionalDecision = ({
   rawListing = item,
   document,
   chain,
-}: AssembleCzRegionalOptions): CzRegionalBuildResult => {
-  if (!item.jednaciCislo || !isCourtListing(item)) {
+}: AssembleCzRegionalOptions): CzRegionalAssembled => {
+  // A record no court decided needs no docket to be excluded.
+  if (!item.jednaciCislo && !isMinistryListing(item)) {
+    return { type: "unkeyable" };
+  }
+  const rowCourt = czRegionalRowCourt(item, document);
+  if (rowCourt.type !== "court") {
+    return rowCourt;
+  }
+  const { court } = rowCourt;
+  if (!item.jednaciCislo) {
     return { type: "unkeyable" };
   }
   const parsedDocument = document?.parsed ?? null;
-  if (!isCourtDocument(parsedDocument)) {
-    return { type: "unkeyable" };
-  }
 
   // This source publishes the docket with the sheet number appended.
   const { caseNumber, sheetNumber } = czRegionalCaseNumberOf({
@@ -1366,7 +1582,7 @@ export const assembleCzRegionalDecision = ({
           doc: parsedDocument,
           caseNumber,
           ecli,
-          court: item.soud ?? "",
+          court,
           decisionDate,
           decisionType,
           sourceUrl: documentUrl?.toString(),
@@ -1385,7 +1601,7 @@ export const assembleCzRegionalDecision = ({
       caseNumber,
       sheetNumber,
       ecli,
-      court: item.soud ?? "",
+      court,
       country: ADAPTER_MANIFESTS[ADAPTER_KEYS.CZ_REGIONAL].country,
       language: CZ_REGIONAL_LANGUAGE,
       decisionDate,
@@ -1415,7 +1631,7 @@ export const assembleCzRegionalDecision = ({
         publishedCaseNumber: item.jednaciCislo,
         ...publisherConflictMetadata(item, parsedDocument),
         ecli,
-        court: item.soud,
+        court,
         decisionDate,
         decisionType,
         author: toOptionalValue(item.autor),
@@ -1459,13 +1675,13 @@ export const assembleCzRegionalDecision = ({
 const buildCzRegionalListingFallback = (
   item: CzRegionalApiItem,
   raw: unknown,
-): CzRegionalBuildResult => {
+): CzRegionalAssembled => {
   const built = assembleCzRegionalDecision({
     item,
     document: null,
     chain: null,
   });
-  if (built.type === "unkeyable") {
+  if (built.type !== "built") {
     return built;
   }
   const sourceRaw = encodeSourceRawEnvelope({
@@ -1489,16 +1705,56 @@ const buildCzRegionalListingFallback = (
  */
 type CzRegionalFinaldocOutcome =
   | { type: "document"; document: CzRegionalDocumentPayload | null }
-  | { type: "unread"; readOutcome: StoredReadOutcome };
+  | {
+      type: "unread";
+      readOutcome: StoredReadOutcome;
+      /** The read as it answered, for a crawl to hand to the pipeline. */
+      read: UnreadOutcome;
+      /** The publisher's answer, or null when none arrived. */
+      httpStatus: number | null;
+    };
+
+/**
+ * The error a document read that stayed unavailable is reported as, graded
+ * by its cause. An error status is graded from the publisher's own answer,
+ * which the error carries: a 5xx is an outage, a 4xx about this one document
+ * is not. A body over the ceiling is the publisher's size, not an outage. A
+ * request that threw is reported as its own error.
+ */
+const unavailableReported = (
+  read: Extract<CzRegionalFinaldocRead, { type: "unavailable" }>,
+  error: AdapterFetchError,
+): object => {
+  const { cause } = read;
+  switch (cause.kind) {
+    case "status":
+      return error;
+    case "too-large":
+      return classifyFailure(error, "publisher_resource_limit");
+    case "no-content":
+    case "empty-body":
+      return classifyFailure(error, "upstream_unavailable");
+    case "thrown":
+      return classifyFailure(
+        typeof cause.error === "object" && cause.error !== null
+          ? cause.error
+          : error,
+        "upstream_unavailable",
+      );
+    default:
+      cause satisfies never;
+      return panic(`Unhandled document read cause: ${String(cause)}`);
+  }
+};
 
 /**
  * The document a finaldoc read yields.
  *
- * A publisher error status fails the page, as it always has, so the cursor
- * holds. A request that did not answer, an empty 204 or a refusal of the one
- * document is reported, and the row is held listing-only with the typed
- * outcome for a later read; it is never assembled as though the publisher
- * had no document, and a refusal does not stop the crawl.
+ * A read that did not produce the document (an error status, a request that
+ * did not answer, an empty 204, a body over the ceiling, or a refusal of the
+ * one document) is reported with its cause, and the row is held listing-only
+ * with the typed outcome for a later read. It is never assembled as though
+ * the publisher had no document, and one document cannot stop the crawl.
  */
 const finaldocOf = ({
   read,
@@ -1513,23 +1769,27 @@ const finaldocOf = ({
     case "absent":
     case "link-rejected":
       return { type: "document", document: null };
-    case "refused":
+    case "refused": {
+      const error = unreadPublisherError({
+        outcome: read,
+        message: "CZ Regional document refused",
+        adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
+        cursor: null,
+      });
       getIngestionDiagnosticsSink().observeFailure(
-        classifyFailure(
-          unreadPublisherError({
-            outcome: read,
-            message: "CZ Regional document refused",
-            adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
-            cursor: null,
-          }),
-          "upstream_unavailable",
-        ),
+        classifyFailure(error, "publisher_refused"),
         {
           event: "case_law.ingestion.detail_fetch_failed",
           ctx: { adapterKey: ADAPTER_KEYS.CZ_REGIONAL, documentId: caseNumber },
         },
       );
-      return { type: "unread", readOutcome: read };
+      return {
+        type: "unread",
+        readOutcome: read,
+        read,
+        httpStatus: error.httpStatus ?? null,
+      };
+    }
     case "unavailable": {
       const error = unreadPublisherError({
         outcome: read,
@@ -1537,19 +1797,8 @@ const finaldocOf = ({
         adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
         cursor: null,
       });
-      if (read.cause.kind === "status") {
-        throw error;
-      }
-      // A request that threw is reported as its own error, graded as the
-      // upstream being unavailable.
-      const reported =
-        read.cause.kind === "thrown" &&
-        typeof read.cause.error === "object" &&
-        read.cause.error !== null
-          ? read.cause.error
-          : error;
       getIngestionDiagnosticsSink().observeFailure(
-        classifyFailure(reported, "upstream_unavailable"),
+        unavailableReported(read, error),
         {
           event: "case_law.ingestion.detail_fetch_failed",
           ctx: { adapterKey: ADAPTER_KEYS.CZ_REGIONAL, documentId: caseNumber },
@@ -1564,6 +1813,8 @@ const finaldocOf = ({
           scope: "document",
           consecutiveCycles: 1,
         }),
+        read,
+        httpStatus: error.httpStatus ?? null,
       };
     }
     default:
@@ -1590,10 +1841,21 @@ export const buildCzRegionalDecision = async (
         break;
       }
       const built = buildCzRegionalListingFallback(read.item, raw);
-      if (built.type === "unkeyable") {
-        return built;
+      switch (built.type) {
+        case "built":
+        case "detail-unavailable":
+          return { type: "detail-unavailable", decision: built.decision };
+        // No document can be read through this link, so nothing will name
+        // the row's court.
+        case "court-unread":
+          return { type: "unkeyable" };
+        case "unkeyable":
+        case "excluded":
+          return built;
+        default:
+          built satisfies never;
+          return panic("Unhandled regional listing fallback");
       }
-      return { type: "detail-unavailable", decision: built.decision };
     }
     case "present":
       break;
@@ -1602,22 +1864,26 @@ export const buildCzRegionalDecision = async (
       return panic("Unhandled regional listing read");
   }
   const item = read.item;
-  if (!item.jednaciCislo || !isCourtListing(item)) {
+  const notStated = isMinistryListing(item);
+  if (!notStated && (!item.jednaciCislo || !isCourtListing(item))) {
     return { type: "unkeyable" };
   }
   const publishedDocumentUrl = toOptionalValue(item.odkaz);
   // The publisher linked no document; the listing metadata is all there is,
   // and there is nothing left to ask for, so the row is complete as built.
+  // A row only its document names a court for has none to name it.
   if (publishedDocumentUrl === undefined) {
-    return assembleCzRegionalDecision({ item, document: null, chain: null });
+    return notStated
+      ? { type: "unkeyable" }
+      : assembleCzRegionalDecision({ item, document: null, chain: null });
   }
-  const caseNumber = czRegionalCaseNumberOf({
-    ...item,
-    jednaciCislo: item.jednaciCislo,
-  }).caseNumber;
+  const reference = item.jednaciCislo
+    ? czRegionalCaseNumberOf({ ...item, jednaciCislo: item.jednaciCislo })
+        .caseNumber
+    : publishedDocumentUrl;
   const finaldoc = finaldocOf({
-    read: await fetchFinaldoc(publishedDocumentUrl, caseNumber, signal),
-    caseNumber,
+    read: await fetchFinaldoc(publishedDocumentUrl, reference, signal),
+    caseNumber: reference,
   });
   const document = finaldoc.type === "document" ? finaldoc.document : null;
   const built = assembleCzRegionalDecision({
@@ -1626,6 +1892,13 @@ export const buildCzRegionalDecision = async (
     document,
     chain: null,
   });
+  if (built.type === "court-unread") {
+    if (finaldoc.type === "unread") {
+      return { type: "court-unread", httpStatus: finaldoc.httpStatus };
+    }
+    // A reply without enough evidence is retryable. An absent document is not.
+    return document === null ? { type: "unkeyable" } : built;
+  }
   if (document !== null || built.type !== "built") {
     return built;
   }
@@ -1634,7 +1907,7 @@ export const buildCzRegionalDecision = async (
       return { type: "detail-unavailable", decision: built.decision };
     case "unread":
       return {
-        type: "detail-unavailable",
+        type: "detail-unread",
         decision: plainTextIngestionResult({
           ...built.decision,
           metadata: {
@@ -1642,6 +1915,7 @@ export const buildCzRegionalDecision = async (
             [READ_OUTCOME_METADATA_KEY]: finaldoc.readOutcome,
           },
         }),
+        read: finaldoc.read,
       };
     default:
       finaldoc satisfies never;
@@ -1924,6 +2198,9 @@ const listCzRegionalSlicePage = async ({
     page,
     ...(signal === undefined ? {} : { signal }),
   });
+  // The listing reads no document: a row only its document decides is keyed
+  // on that document, and its build reads it once and retires it if no court
+  // decided it.
   return {
     items: items.map((item) => {
       const identity = czRegionalListingIdentity(item);
@@ -1951,8 +2228,29 @@ const listCzRegionalSlicePage = async ({
 const buildCzRegionalFromPayload = async (
   payload: unknown,
   signal?: AbortSignal,
-): Promise<ReconciliationBuildOutcome> =>
-  await buildCzRegionalDecision(payload, signal);
+): Promise<ReconciliationBuildOutcome> => {
+  const built = await buildCzRegionalDecision(payload, signal);
+  switch (built.type) {
+    // Parked: the retry schedule reads the document that names its court,
+    // or the document whose read failed, and counts the failures itself.
+    case "court-unread":
+    case "detail-unread":
+      return { type: "detail-unavailable" };
+    case "excluded":
+      return {
+        type: "excluded",
+        reason: built.reason,
+        evidence: built.evidence,
+      };
+    case "built":
+    case "detail-unavailable":
+    case "unkeyable":
+      return built;
+    default:
+      built satisfies never;
+      return panic("Unhandled regional build outcome");
+  }
+};
 
 // ── Source-field inventory ───────────────────────────────
 
@@ -2570,7 +2868,7 @@ const recaptureCzRegionalStoredRaw = ({
     document,
     chain: null,
   });
-  if (built.type === "unkeyable") {
+  if (built.type !== "built") {
     return {
       type: "not-recapturable",
       detail: "the listed item and the held document name no court decision",
@@ -2680,23 +2978,58 @@ const nextCzRegionalListingCursor = ({
 };
 
 type BuildCzRegionalPageItemsOptions = {
+  /** The day the page lists, which is the reconciliation slice of its rows. */
+  slice: string;
   items: readonly CzRegionalListingItem[];
-  cursor: string | null;
-  initialFailures: number;
+  initialFailures: readonly ItemBuildFailure[];
   readBudgetSpent: () => boolean;
   effectiveSignal: AbortSignal;
   signal?: AbortSignal | undefined;
 };
 
+const regionalFailureReference = (item: CzRegionalApiItem) =>
+  documentIdFromLink(item.odkaz ?? undefined) ?? item.jednaciCislo ?? null;
+
+type CourtUnreadFailureOptions = {
+  item: CzRegionalApiItem;
+  rewalk: ReconciliationSliceBounds;
+  /** The publisher's answer to the document read, or null when none arrived. */
+  httpStatus: number | null;
+  refusal?: UnpersistableDecisionFieldError | undefined;
+};
+
+/**
+ * A row only its document names a court for is not stored without that
+ * document: the page holds for it, then marks its day owed, and the walk
+ * reads the document again. It is never excluded unread. A document read
+ * and refused is that refusal, not a failed read.
+ */
+const courtUnreadFailure = ({
+  item,
+  rewalk,
+  httpStatus,
+  refusal,
+}: CourtUnreadFailureOptions): ItemBuildFailure =>
+  refusal === undefined
+    ? {
+        kind: ITEM_BUILD_FAILURE_KIND.READ_FAILED,
+        reference: regionalFailureReference(item),
+        httpStatus,
+        rewalk,
+      }
+    : itemBuildFailureOf(refusal, regionalFailureReference(item), rewalk);
+
 const buildCzRegionalPageItems = async ({
+  slice,
   items,
-  cursor,
   initialFailures,
   readBudgetSpent,
   effectiveSignal,
   signal,
 }: BuildCzRegionalPageItemsOptions) => {
-  let refused = initialFailures;
+  const failures = [...initialFailures];
+  const unreadItems: UnreadListedItem[] = [];
+  const rewalk = { fromSlice: slice, toSlice: slice };
   // One document fetch per listed row, in batches of
   // FINALDOC_CONCURRENCY, then the row and its document are assembled
   // together: the envelope has to hold both, so the listing row cannot
@@ -2707,35 +3040,26 @@ const buildCzRegionalPageItems = async ({
   // stored listing-only with no request, the reconciliation asks for
   // their documents, and the cursor moves on.
   const decisions: IngestionResult[] = [];
+  const excluded: ExcludedListedItem[] = [];
   let deferred = 0;
   const recordUnkeyableRow = (item: CzRegionalApiItem): void => {
-    refused += 1;
-    observeItemBuildFailure(
-      new AdapterFetchError({
-        adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
-        cursor,
-        message: "Listing row has no decision identity",
-      }),
-      item.jednaciCislo ?? undefined,
+    const error = new ListingItemError({
+      adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
+      kind: ITEM_BUILD_FAILURE_KIND.UNKEYABLE,
+      message: "Listing row has no decision identity",
+    });
+    observeItemBuildFailure(error, item.jednaciCislo ?? undefined);
+    failures.push(
+      itemBuildFailureOf(error, regionalFailureReference(item), rewalk),
     );
   };
-  const pushListingRow = async ({
-    item,
-    raw,
-  }: CzRegionalListingItem): Promise<void> => {
+  const pushListingRow = async (
+    { item, raw }: CzRegionalListingItem,
+    unreadCause?: Extract<ReadUnavailableCause, { kind: "thrown" }>,
+    refusal?: UnpersistableDecisionFieldError,
+  ): Promise<void> => {
     const attempted = await buildPlainTextItem({
-      decisionOf: (value) => {
-        switch (value.type) {
-          case "built":
-          case "detail-unavailable":
-            return value.decision;
-          case "unkeyable":
-            return undefined;
-          default:
-            value satisfies never;
-            return panic("Unhandled source build outcome");
-        }
-      },
+      decisionOf: czRegionalBuiltDecision,
       adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
 
       rawListing: JSON.stringify(raw),
@@ -2747,13 +3071,51 @@ const buildCzRegionalPageItems = async ({
         ),
     });
     if (attempted.type === "item_build_failed") {
-      refused++;
+      failures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        reference: item.jednaciCislo ?? null,
+      });
       decisions.push(attempted.decision);
       return;
     }
     const listed = attempted.value;
-    if (listed.type === "unkeyable") {
-      recordUnkeyableRow(item);
+    // Built without its document, the row cannot be shown excluded.
+    if (listed.type === "excluded") {
+      panic("A regional row is excluded only on its document");
+    }
+    switch (listed.type) {
+      case "built":
+      case "detail-unavailable":
+        break;
+      case "unkeyable":
+        recordUnkeyableRow(item);
+        return;
+      case "court-unread":
+        failures.push(
+          courtUnreadFailure({
+            item,
+            rewalk,
+            httpStatus:
+              unreadCause?.error instanceof AdapterFetchError
+                ? (unreadCause.error.httpStatus ?? null)
+                : null,
+            refusal,
+          }),
+        );
+        return;
+      default:
+        listed satisfies never;
+        panic("Unhandled regional listing row");
+    }
+    // A document read that failed leaves the row unread under its document
+    // id: the pipeline holds the page for it, then stores it listing-only
+    // with the typed outcome, and the reconciliation reads it again.
+    const { sourceDocumentId } = listed.decision;
+    if (unreadCause !== undefined && sourceDocumentId !== undefined) {
+      unreadItems.push({
+        listing: { ...listed.decision, sourceDocumentId, isListingOnly: true },
+        outcome: { type: "unavailable", cause: unreadCause },
+      });
       return;
     }
     decisions.push(listed.decision);
@@ -2773,18 +3135,7 @@ const buildCzRegionalPageItems = async ({
         attempt: await Result.tryPromise({
           try: async () => {
             const attempted = await buildPlainTextItem({
-              decisionOf: (value) => {
-                switch (value.type) {
-                  case "built":
-                  case "detail-unavailable":
-                    return value.decision;
-                  case "unkeyable":
-                    return undefined;
-                  default:
-                    value satisfies never;
-                    return panic("Unhandled source build outcome");
-                }
-              },
+              decisionOf: czRegionalBuiltDecision,
               adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
 
               rawListing: JSON.stringify(raw),
@@ -2816,47 +3167,140 @@ const buildCzRegionalPageItems = async ({
     );
     signal?.throwIfAborted();
     for (const { item, raw, attempt } of built) {
-      if (Result.isError(attempt) && attempt.error instanceof DOMException) {
-        deferred += 1;
-        await pushListingRow({ item, raw });
-        continue;
-      }
       if (Result.isError(attempt)) {
-        if (
-          attempt.error instanceof AdapterFetchError &&
-          !(attempt.error instanceof PublisherPageError)
-        ) {
-          throw attempt.error;
+        const { error } = attempt;
+        if (error instanceof DOMException) {
+          deferred += 1;
+          await pushListingRow({ item, raw });
+          continue;
         }
-        // One row the adapter refuses must not fail the page and pin the
-        // cursor on it. The listing is stored as a listing-only row, so
-        // the identity is held and the reconciliation asks for the
-        // document again (and parks the refusal) instead of losing it.
-        const failureCountBeforeFallback = refused;
-        observeItemBuildFailure(attempt.error, item.jednaciCislo ?? undefined);
-        await pushListingRow({ item, raw });
-        if (refused === failureCountBeforeFallback) {
-          refused++;
+        // A request the publisher refused for the whole source is no one
+        // item's failure; the page stops as a refused listing does. A
+        // refusing page served for one document only holds that row.
+        if (
+          error instanceof AdapterFetchError &&
+          !(error instanceof PublisherPageError) &&
+          error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL
+        ) {
+          throw error;
+        }
+        // One row the adapter refuses, or whose document read failed, must
+        // not fail the page and pin the cursor on it. A failed read is an
+        // unread row; a refused row is stored listing-only, so the identity
+        // is held and the reconciliation asks for the document again, and
+        // its failure is recorded for the pipeline to bound.
+        observeItemBuildFailure(error, item.jednaciCislo ?? undefined);
+        if (error instanceof AdapterFetchError) {
+          await pushListingRow({ item, raw }, { kind: "thrown", error });
+          continue;
+        }
+        const failuresBeforeFallback = failures.length;
+        await pushListingRow({ item, raw }, undefined, error);
+        if (failures.length === failuresBeforeFallback) {
+          failures.push(
+            itemBuildFailureOf(error, regionalFailureReference(item), rewalk),
+          );
         }
         continue;
       }
       const outcome = attempt.value;
       if (outcome.type === "item_build_failed") {
-        refused++;
+        failures.push({
+          kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+          reference: item.jednaciCislo ?? null,
+        });
         decisions.push(outcome.decision);
         continue;
       }
       // A crawl keeps a listed row whose document did not answer: the
       // observation is durable and `isListingOnly` keeps the document
       // in what a later reconciliation asks for again.
-      if (outcome.type === "unkeyable") {
-        recordUnkeyableRow(item);
-        continue;
+      switch (outcome.type) {
+        case "built":
+        case "detail-unavailable":
+          decisions.push(outcome.decision);
+          break;
+        case "detail-unread":
+          keepUnreadCzRegionalRow(outcome, { decisions, unreadItems });
+          break;
+        case "unkeyable":
+          recordUnkeyableRow(item);
+          break;
+        case "excluded":
+          excluded.push(excludedCzRegionalRow({ raw, slice, ...outcome }));
+          break;
+        case "court-unread":
+          failures.push(
+            courtUnreadFailure({
+              item,
+              rewalk,
+              httpStatus: outcome.httpStatus,
+            }),
+          );
+          break;
+        default:
+          outcome satisfies never;
+          panic("Unhandled regional row outcome");
       }
-      decisions.push(outcome.decision);
     }
   }
-  return { decisions, refused, deferred };
+  return { decisions, failures, unreadItems, excluded, deferred };
+};
+
+/**
+ * Keep a row whose document read failed or was refused unread under its
+ * document id: the pipeline holds the page for a failed read as for a thrown
+ * one, counting the cycles, then stores the row listing-only. A row keyed on
+ * no document id cannot be held unread and is stored listing-only at once.
+ */
+const keepUnreadCzRegionalRow = (
+  { decision, read }: CzRegionalDetailUnread,
+  page: { decisions: IngestionResult[]; unreadItems: UnreadListedItem[] },
+): void => {
+  const { sourceDocumentId } = decision;
+  if (sourceDocumentId === undefined) {
+    page.decisions.push(decision);
+    return;
+  }
+  page.unreadItems.push({
+    listing: { ...decision, sourceDocumentId, isListingOnly: true },
+    outcome: read,
+  });
+};
+
+const excludedCzRegionalRow = ({
+  raw,
+  slice,
+  identityKey,
+  reason,
+  evidence,
+}: {
+  raw: unknown;
+  slice: string;
+} & CzRegionalExclusion): ExcludedListedItem => ({
+  identityKey,
+  slice,
+  payload: raw,
+  reason,
+  evidence,
+});
+
+const czRegionalBuiltDecision = (
+  value: CzRegionalBuildResult,
+): IngestionResult | undefined => {
+  switch (value.type) {
+    case "built":
+    case "detail-unavailable":
+    case "detail-unread":
+      return value.decision;
+    case "unkeyable":
+    case "excluded":
+    case "court-unread":
+      return undefined;
+    default:
+      value satisfies never;
+      return panic("Unhandled source build outcome");
+  }
 };
 
 export const czRegionalAdapter = defineSourceAdapter({
@@ -3139,18 +3583,17 @@ export const czRegionalAdapter = defineSourceAdapter({
             return panic("Unhandled regional page read");
         }
         const json = read.page;
-        const { items, failures } = readCzRegionalListingItems(json.items);
+        const listed = readCzRegionalListingItems(json.items, state.date);
 
-        const { decisions, refused, deferred } = await buildCzRegionalPageItems(
-          {
-            items,
-            cursor,
-            initialFailures: failures,
+        const { decisions, failures, unreadItems, excluded, deferred } =
+          await buildCzRegionalPageItems({
+            slice: state.date,
+            items: listed.items,
+            initialFailures: listed.failures,
             readBudgetSpent,
             effectiveSignal,
             signal,
-          },
-        );
+          });
         if (deferred > 0) {
           getIngestionDiagnosticsSink().warn(
             "case_law.ingestion.document_budget_exhausted",
@@ -3159,7 +3602,7 @@ export const czRegionalAdapter = defineSourceAdapter({
               page: state.page,
               date: state.date,
               deferred,
-              items: items.length,
+              items: listed.items.length,
             },
           );
         }
@@ -3172,14 +3615,17 @@ export const czRegionalAdapter = defineSourceAdapter({
             page: state.page,
             date: state.date,
             decisions: decisions.length,
-            items: items.length,
+            items: listed.items.length,
+            excluded: excluded.length,
             totalMs: fetchMs,
           },
         );
 
         return {
           decisions,
-          itemBuildFailures: { type: "item_build_failed", count: refused },
+          itemBuildFailures: failures,
+          ...(unreadItems.length === 0 ? {} : { unreadItems }),
+          ...(excluded.length === 0 ? {} : { excludedItems: excluded }),
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           nextCursor: nextCzRegionalListingCursor({
             state,

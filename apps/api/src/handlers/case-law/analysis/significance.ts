@@ -48,7 +48,7 @@ import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law
 
 /**
  * Which revision of the significance prompt wrote a stored text. Bump it
- * when the prompt changes what the text says: unlike the document layers,
+ * only for changes that should refresh stored statements. Unlike document layers,
  * whose fingerprint digests their system prompt, the graph fingerprint
  * digests only the graph, so nothing else would notice a prompt edit.
  */
@@ -67,8 +67,7 @@ type CitingDecisionFact = {
   later: boolean;
 };
 
-export type CitationGraphFacts = {
-  decisionId: SafeId<"caseLawDecision">;
+type CitationCounts = {
   citedByCount: number;
   /** Cited-by count per treatment; the vocabulary is the corpus's own. */
   treatmentCounts: Record<CitationTreatment, number>;
@@ -84,6 +83,12 @@ export type CitationGraphFacts = {
    * exactly that and no more.
    */
   reportedInCollection: boolean;
+};
+
+/** The stored revision counts edges. The prompt counts distinct decisions. */
+export type CitationGraphFacts = CitationCounts & {
+  recordedDecisions: CitationCounts;
+  decisionId: SafeId<"caseLawDecision">;
   /** Citing decision ids, sorted; the fingerprint's backbone. */
   citingDecisionIds: SafeId<"caseLawDecision">[];
 };
@@ -96,6 +101,42 @@ const emptyTreatmentCounts = (): Record<CitationTreatment, number> => ({
   mixed: 0,
   unclassified: 0,
 });
+
+/** One judgment may record several treatments. Count it once per treatment
+ * and once overall, regardless of how many references it contains. */
+export const recordedDecisionsOf = (
+  facts: readonly CitingDecisionFact[],
+  reportedInCollection: boolean,
+): CitationCounts => {
+  const seen = new Map<CitingDecisionFact["id"], Set<CitationTreatment>>();
+  const treatmentCounts = emptyTreatmentCounts();
+  const tiers = new Map<number, number>();
+  let laterNegativeCount = 0;
+  for (const { id, tier, treatment, later } of facts) {
+    let treatments = seen.get(id);
+    if (!treatments) {
+      treatments = new Set();
+      seen.set(id, treatments);
+      tiers.set(tier, (tiers.get(tier) ?? 0) + 1);
+    }
+    if (!treatments.has(treatment)) {
+      treatments.add(treatment);
+      treatmentCounts[treatment] += 1;
+      if (later && treatment === POLARITY.NEGATIVE) {
+        laterNegativeCount += 1;
+      }
+    }
+  }
+  return {
+    citedByCount: seen.size,
+    treatmentCounts,
+    countsByCourtTier: [...tiers]
+      .map(([tier, count]) => ({ tier, count }))
+      .toSorted((a, b) => a.tier - b.tier),
+    laterNegativeCount,
+    reportedInCollection,
+  };
+};
 
 /**
  * The subject's cited-by neighbourhood in one pass, plus the two lookups
@@ -191,6 +232,7 @@ export const readCitationGraphFacts = async ({
 
   return {
     decisionId,
+    recordedDecisions: recordedDecisionsOf(facts, reporter.length > 0),
     citedByCount: facts.length,
     treatmentCounts,
     countsByCourtTier: [...tierCounts.entries()]
@@ -205,16 +247,8 @@ export const readCitationGraphFacts = async ({
 };
 
 /**
- * A digest of the neighbourhood: every fact the model is shown, and nothing
- * else. Stable under row order, and it moves whenever the model's input
- * would.
- *
- * Every field of the user message takes part, which is the point. A
- * citation reclassified from neutral to negative moves it though the id set
- * did not; so does a court whose tier changed in the weight registry, and a
- * corrected decision date that turns a citation into a later one. Leaving
- * either of the last two out would freeze an obsolete statement as current
- * for as long as the id set held still.
+ * Keep the stored edge-based revision stable. Refining the prompt for future
+ * runs must not start a model call for every existing analysis.
  */
 export const graphFingerprintOf = (
   facts: Pick<
@@ -267,27 +301,38 @@ Rules
 
 1. Say only what the facts support. You may not name a citing court, a case
    number or a proposition: you were not shown any.
-2. Report the shape of the reception: how often it is cited, whether later
-   courts follow it or read it against, and whether the citing courts sit
-   high or low (tier 1 is the highest court in that jurisdiction).
-3. A decision read negatively by later and higher courts is one to rely on
-   with care. Say so plainly; do not soften it and do not call it overruled,
-   which these facts cannot establish.
-4. An uncited decision is not a weak decision, it is an uncited one. A
-   recent decision has had less time to be cited. Do not speculate about why.
-5. No headings, no lists, no citations. Two to four sentences of prose.`;
+2. Counts are lower bounds on distinct decisions with recorded citations.
+   A judgment may have multiple treatments. Describe only the recorded
+   treatments and court tiers (tier 1 is highest). Do not infer frequency,
+   absence or consensus from omitted facts.
+3. Discuss a negative reading with care. Do not call a decision overruled.
+4. No headings, lists or citations. Two to four sentences of prose.`;
 
-export const significanceUserMessage = (facts: CitationGraphFacts): string =>
-  `Cited by: ${String(facts.citedByCount)} decisions
-Treatment: ${Object.entries(facts.treatmentCounts)
-    .map(([treatment, count]) => `${treatment} ${String(count)}`)
-    .join(", ")}
-Citing courts by tier (1 is highest): ${
-    facts.countsByCourtTier.length === 0
-      ? "none"
-      : facts.countsByCourtTier
-          .map(({ count, tier }) => `tier ${String(tier)}: ${String(count)}`)
-          .join(", ")
-  }
-Later decisions reading it negatively: ${String(facts.laterNegativeCount)}
-Stated in an official reporter: ${facts.reportedInCollection ? "yes" : "no"}`;
+export const significanceUserMessage = (facts: CitationCounts): string => {
+  const treatments = Object.entries(facts.treatmentCounts)
+    .filter(([, count]) => count > 0)
+    .map(([treatment, count]) => `${treatment} ${String(count)}`);
+  const tiers = facts.countsByCourtTier
+    .filter(({ count }) => count > 0)
+    .map(({ count, tier }) => `tier ${String(tier)}: ${String(count)}`);
+  return [
+    "Recorded citing decisions. All counts are lower bounds.",
+    ...(facts.citedByCount > 0
+      ? [
+          `Cited by: ${String(facts.citedByCount)} ${facts.citedByCount === 1 ? "decision" : "decisions"}`,
+        ]
+      : []),
+    ...(treatments.length ? [`Treatment: ${treatments.join(", ")}`] : []),
+    ...(tiers.length
+      ? [`Citing courts by tier (1 is highest): ${tiers.join(", ")}`]
+      : []),
+    ...(facts.laterNegativeCount > 0
+      ? [
+          `Later decisions reading it negatively: ${String(facts.laterNegativeCount)}`,
+        ]
+      : []),
+    ...(facts.reportedInCollection
+      ? ["Stated in an official reporter: yes"]
+      : []),
+  ].join("\n");
+};

@@ -1601,6 +1601,42 @@ describe("install-free invocation classification", () => {
       importProblems({ entries: ["scripts/check.test.ts"], root }),
     ).toEqual([]);
   });
+  test("Bun can format a bare checkout without installing a package", () => {
+    const source =
+      'Bun.spawnSync([process.execPath, "fmt", "--check", "sample.json"]);';
+    const root = fixture({
+      "check.ts": source,
+      "sample.json": "{}\n",
+      "bunfig.toml": '[install]\nauto = "disable"\n',
+    });
+    const check = Bun.spawnSync(
+      [process.execPath, "fmt", "--check", "sample.json"],
+      { cwd: root },
+    );
+    expect(check.exitCode, check.stderr.toString()).toBe(0);
+    expect(importProblems({ root, entries: ["check.ts"] })).toEqual([]);
+  });
+
+  test("explicit bun run treats built-ins, test and install commands as package scripts", () => {
+    const root = fixture({ "check.ts": "" });
+    const check = (launcher: string, args: string[]) => {
+      const flags = args.map((arg) => JSON.stringify(arg)).join(", ");
+      writeFileSync(
+        path.join(root, "check.ts"),
+        `Bun.spawnSync([${launcher}, ${flags}]);`,
+      );
+      return importProblems({ root, entries: ["check.ts"] });
+    };
+    for (const launcher of ["process.execPath", '"bun"']) {
+      for (const name of ["fmt", "test", "ci", "install", "add", "i"]) {
+        expect(check(launcher, [name])).toEqual([]);
+        expect(check(launcher, ["run", name])).toEqual([
+          `check.ts launches installed Bun CLI ${name}`,
+        ]);
+      }
+    }
+  });
+
   test("installed Bun CLIs in subprocesses require the dependency install", () => {
     for (const launcher of ["process.execPath", '"bun"', "`bun`"]) {
       for (const method of ["spawn", "spawnSync"]) {
@@ -1639,9 +1675,7 @@ describe("install-free invocation classification", () => {
         root: REPO_ROOT,
         entries: ["scripts/autofix-type-aware.test.ts"],
       }),
-    ).toContain(
-      "scripts/autofix-type-aware.test.ts launches installed Bun CLI oxlint",
-    );
+    ).toContain("packages/scripts/src/syntax-tree.ts imports oxc-parser");
   });
 
   test("an install through a retry helper copy outside scripts/ is an install", () => {

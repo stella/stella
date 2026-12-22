@@ -485,8 +485,10 @@ export const useFolioCollaborationRoom = ({
 
         seedReceipt = data.shouldSeed ? "pending" : "acknowledged";
         const roomId = data.roomId;
-        let token = data.token;
-        let tokenExpiresAtMs = new Date(data.tokenExpiresAt).getTime();
+        let credentials = {
+          token: data.token,
+          expiresAt: new Date(data.tokenExpiresAt).getTime(),
+        };
         const seedDocumentBuffer = await fetchSeedDocumentBuffer(
           data.seedDownloadUrl,
         );
@@ -503,24 +505,34 @@ export const useFolioCollaborationRoom = ({
         }
 
         const refreshTokenIfNeeded = async () => {
+          const current = credentials;
           if (
-            Number.isFinite(tokenExpiresAtMs) &&
+            Number.isFinite(current.expiresAt) &&
             Temporal.Now.instant().epochMilliseconds <
-              tokenExpiresAtMs - FOLIO_COLLAB_TOKEN_REFRESH_LEEWAY_MS
+              current.expiresAt - FOLIO_COLLAB_TOKEN_REFRESH_LEEWAY_MS
           ) {
-            return token;
+            return current.token;
           }
           const refreshed = v.parse(
             refreshResponseSchema,
-            await refreshFolioCollaborationToken({ roomId, token }),
+            await refreshFolioCollaborationToken({
+              roomId,
+              token: current.token,
+            }),
           );
-          token = refreshed.token;
-          tokenExpiresAtMs = new Date(refreshed.tokenExpiresAt).getTime();
+          // A rejoin or another refresh may already have replaced this grant.
+          if (isDisposed() || credentials !== current) {
+            return credentials.token;
+          }
+          credentials = {
+            token: refreshed.token,
+            expiresAt: new Date(refreshed.tokenExpiresAt).getTime(),
+          };
           if (!refreshed.canEdit) {
             synchronizedStatus = "readOnly";
             setConnectedState("readOnly");
           }
-          return token;
+          return credentials.token;
         };
 
         const startGenerationRejoin = () => {
@@ -645,8 +657,10 @@ export const useFolioCollaborationRoom = ({
                 if (!rejoined.shouldSeed) {
                   seedReceipt = "acknowledged";
                 }
-                token = rejoined.token;
-                tokenExpiresAtMs = new Date(rejoined.tokenExpiresAt).getTime();
+                credentials = {
+                  token: rejoined.token,
+                  expiresAt: new Date(rejoined.tokenExpiresAt).getTime(),
+                };
                 activeRoom = {
                   awareness: currentRoom.awareness,
                   collaboration: currentRoom.collaboration,
@@ -846,7 +860,7 @@ export const useFolioCollaborationRoom = ({
                 }
                 await acknowledgeFolioCollaborationSeed({
                   roomId,
-                  token,
+                  token: credentials.token,
                   snapshotSha256Hex,
                 });
               },

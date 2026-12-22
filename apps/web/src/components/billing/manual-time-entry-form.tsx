@@ -24,6 +24,10 @@ import {
 } from "@/components/billing/time-entry-date.logic";
 import { TimeEntryNarrativeField } from "@/components/billing/time-entry-narrative-field";
 import { isTimeEntryRateRequired } from "@/components/billing/time-entry-rate-error.logic";
+import {
+  BlockingFields,
+  useBlockingSubmission,
+} from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -174,7 +178,7 @@ export const ManualTimeEntryForm = ({
   dateLocked = false,
   autofocusDuration = false,
   narrativeRequired = true,
-  pending,
+  pending: busy,
   workspaceId,
   userId,
   activityCode,
@@ -219,6 +223,29 @@ export const ManualTimeEntryForm = ({
     durationMinutes > 0 &&
     (!narrativeRequired || narrative.trim().length > 0);
 
+  const submit = (action: ManualTimeEntryFormProps["onSubmit"]) => async () => {
+    const result = await action({
+      dateWorked,
+      durationMinutes,
+      narrative: narrative.trim(),
+      narrativeLanguage,
+      billable,
+    });
+    if (result === undefined || Result.isOk(result)) {
+      return;
+    }
+    if (isTimeEntryRateRequired(result.error)) {
+      recordRefusal();
+      return;
+    }
+    notifyUserError(result.error, tErrors("actionFailed"));
+  };
+  const submission = useBlockingSubmission({
+    busy,
+    validate: () => valid,
+    onSubmit: submit(onSubmit),
+  });
+  const { pending } = submission;
   const saveDisabledReason = timeEntrySaveDisabledReason({
     pending,
     rateReady,
@@ -230,32 +257,6 @@ export const ManualTimeEntryForm = ({
     tCommon,
     tBilling,
   });
-
-  const submit = (action: ManualTimeEntryFormProps["onSubmit"]) => {
-    if (!valid || pending) {
-      return;
-    }
-    detached(
-      (async () => {
-        const result = await action({
-          dateWorked,
-          durationMinutes,
-          narrative: narrative.trim(),
-          narrativeLanguage,
-          billable,
-        });
-        if (result === undefined || Result.isOk(result)) {
-          return;
-        }
-        if (isTimeEntryRateRequired(result.error)) {
-          recordRefusal();
-          return;
-        }
-        notifyUserError(result.error, tErrors("actionFailed"));
-      })(),
-      "manual-time-entry-form.submit",
-    );
-  };
 
   const dirty =
     dateWorked !== defaultValues.dateWorked ||
@@ -275,166 +276,172 @@ export const ManualTimeEntryForm = ({
         setNarrativeLanguage(defaultValues.narrativeLanguage);
         setBillable(defaultValues.billable);
       }}
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit(onSubmit);
-      }}
+      aria-busy={pending}
+      onSubmit={submission.submit}
     >
-      <fieldset className="flex min-w-0 flex-col gap-4" disabled={pending}>
-        {leading}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5">
-            <Label id={`${fieldId}-date-label`} htmlFor={`${fieldId}-date`}>
-              {tCommon("date")}
-            </Label>
-            {dateLocked ? (
-              <output
-                aria-labelledby={`${fieldId}-date-label`}
-                className="bg-muted flex min-h-11 items-center rounded-md border px-3 text-sm"
-                id={`${fieldId}-date`}
-              >
-                {format.dateTime(
-                  Temporal.PlainDate.from(dateWorked).toZonedDateTime({
-                    plainTime: Temporal.PlainTime.from("00:00"),
-                    timeZone: "UTC",
-                  }).epochMilliseconds,
-                  { ...MEDIUM_DATE_FORMAT, timeZone: "UTC" },
-                )}
-              </output>
-            ) : (
-              <DatePickerPopover
-                id={`${fieldId}-date`}
-                labelledBy={`${fieldId}-date-label`}
-                maxDate={dateBounds.today}
-                minDate={dateBounds.earliestDate}
-                onChange={(value) => setDateWorked(value ?? "")}
-                value={dateWorked}
-              />
-            )}
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label id={`${fieldId}-duration-label`}>
-              {tBilling("duration")}
-            </Label>
-            <DurationInput
-              autoFocus={autofocusDuration}
-              id={`${fieldId}-duration`}
-              labelledBy={`${fieldId}-duration-label`}
-              onChange={setDurationMinutes}
-              value={durationMinutes}
-            />
-          </div>
-        </div>
-
-        <TimeEntryNarrativeField
-          required={narrativeRequired}
-          id={`${fieldId}-narrative`}
-          onChange={setNarrative}
-          onLanguageChange={setNarrativeLanguage}
-          narrativeLanguage={narrativeLanguage}
-          value={narrative}
-          workspaceId={workspaceId}
-        />
-
-        <div className="flex min-h-11 items-center gap-2">
-          <Checkbox
-            aria-describedby={missingRate ? `${fieldId}-rate-error` : undefined}
-            aria-invalid={missingRate}
-            checked={billable}
-            id={`${fieldId}-billable`}
-            onCheckedChange={setBillable}
-          />
-          <Label htmlFor={`${fieldId}-billable`}>{tBilling("billable")}</Label>
-        </div>
-        {billable && <QueryViewFeedback view={queryView(rateQuery)} />}
-        {missingRate && (
-          <div
-            className="flex flex-col gap-2"
-            role="alert"
-            id={`${fieldId}-rate-error`}
-          >
-            <p className="text-destructive text-sm">
-              {tBilling("rates.effectiveRateRequired")}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setBillable(false)}
-              >
-                {tBilling("rates.logNonBillable")}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() =>
-                  detached(
-                    rateQuery.refetch(),
-                    "manual-time-entry-form.retry-rate",
-                  )
-                }
-              >
-                {tCommon("retry")}
-              </Button>
-              {canManageRates && (
-                <Button
-                  variant="outline"
-                  render={
-                    <Link
-                      to="/workspaces/$workspaceId/timesheets"
-                      params={{ workspaceId }}
-                      search={{ rates: "manage" }}
-                    />
-                  }
+      <BlockingFields pending={pending}>
+        <div className="flex min-w-0 flex-col gap-4">
+          {leading}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <Label id={`${fieldId}-date-label`} htmlFor={`${fieldId}-date`}>
+                {tCommon("date")}
+              </Label>
+              {dateLocked ? (
+                <output
+                  aria-labelledby={`${fieldId}-date-label`}
+                  className="bg-muted flex min-h-11 items-center rounded-md border px-3 text-sm"
+                  id={`${fieldId}-date`}
                 >
-                  {tBilling("rates.addRate")}
-                </Button>
+                  {format.dateTime(
+                    Temporal.PlainDate.from(dateWorked).toZonedDateTime({
+                      plainTime: Temporal.PlainTime.from("00:00"),
+                      timeZone: "UTC",
+                    }).epochMilliseconds,
+                    { ...MEDIUM_DATE_FORMAT, timeZone: "UTC" },
+                  )}
+                </output>
+              ) : (
+                <DatePickerPopover
+                  {...submission.picker("dateWorked")}
+                  id={`${fieldId}-date`}
+                  labelledBy={`${fieldId}-date-label`}
+                  maxDate={dateBounds.today}
+                  minDate={dateBounds.earliestDate}
+                  onChange={(value) => setDateWorked(value ?? "")}
+                  value={dateWorked}
+                />
               )}
             </div>
+            <div className="flex flex-col gap-1.5">
+              <Label id={`${fieldId}-duration-label`}>
+                {tBilling("duration")}
+              </Label>
+              <DurationInput
+                autoFocus={autofocusDuration}
+                id={`${fieldId}-duration`}
+                labelledBy={`${fieldId}-duration-label`}
+                onChange={setDurationMinutes}
+                value={durationMinutes}
+              />
+            </div>
           </div>
-        )}
-      </fieldset>
 
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button
-          disabled={pending}
-          disabledReason={tCommon("saving")}
-          onClick={onCancel}
-          type="button"
-          variant="ghost"
-        >
-          {tCommon("cancel")}
-        </Button>
-        {onSaveAndNew && (
+          <TimeEntryNarrativeField
+            languagePicker={submission.picker("language")}
+            required={narrativeRequired}
+            id={`${fieldId}-narrative`}
+            onChange={setNarrative}
+            onLanguageChange={setNarrativeLanguage}
+            narrativeLanguage={narrativeLanguage}
+            value={narrative}
+            workspaceId={workspaceId}
+          />
+
+          <div className="flex min-h-11 items-center gap-2">
+            <Checkbox
+              aria-describedby={
+                missingRate ? `${fieldId}-rate-error` : undefined
+              }
+              aria-invalid={missingRate}
+              checked={billable}
+              id={`${fieldId}-billable`}
+              onCheckedChange={setBillable}
+            />
+            <Label htmlFor={`${fieldId}-billable`}>
+              {tBilling("billable")}
+            </Label>
+          </div>
+          {billable && <QueryViewFeedback view={queryView(rateQuery)} />}
+          {missingRate && (
+            <div
+              className="flex flex-col gap-2"
+              role="alert"
+              id={`${fieldId}-rate-error`}
+            >
+              <p className="text-destructive text-sm">
+                {tBilling("rates.effectiveRateRequired")}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setBillable(false)}
+                >
+                  {tBilling("rates.logNonBillable")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() =>
+                    detached(
+                      rateQuery.refetch(),
+                      "manual-time-entry-form.retry-rate",
+                    )
+                  }
+                >
+                  {tCommon("retry")}
+                </Button>
+                {canManageRates && (
+                  <Button
+                    variant="outline"
+                    render={
+                      <Link
+                        to="/workspaces/$workspaceId/timesheets"
+                        params={{ workspaceId }}
+                        search={{ rates: "manage" }}
+                      />
+                    }
+                  >
+                    {tBilling("rates.addRate")}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            disabled={pending}
+            disabledReason={tCommon("saving")}
+            onClick={onCancel}
+            type="button"
+            variant="ghost"
+          >
+            {tCommon("cancel")}
+          </Button>
+          {onSaveAndNew && (
+            <Button
+              disabled={!valid || pending}
+              disabledReason={saveDisabledReason}
+              onClick={submission.action(submit(onSaveAndNew))}
+              type="button"
+              variant="outline"
+            >
+              {tBilling("quickEntry.saveAndNew")}
+            </Button>
+          )}
+          {onSaveAndAddExpense && (
+            <Button
+              disabled={!valid || pending}
+              disabledReason={saveDisabledReason}
+              onClick={submission.action(submit(onSaveAndAddExpense))}
+              type="button"
+              variant="outline"
+            >
+              {tBilling("quickEntry.saveAndAddExpense")}
+            </Button>
+          )}
           <Button
             disabled={!valid || pending}
             disabledReason={saveDisabledReason}
-            onClick={() => submit(onSaveAndNew)}
-            type="button"
-            variant="outline"
+            type="submit"
           >
-            {tBilling("quickEntry.saveAndNew")}
+            {tCommon("save")}
           </Button>
-        )}
-        {onSaveAndAddExpense && (
-          <Button
-            disabled={!valid || pending}
-            disabledReason={saveDisabledReason}
-            onClick={() => submit(onSaveAndAddExpense)}
-            type="button"
-            variant="outline"
-          >
-            {tBilling("quickEntry.saveAndAddExpense")}
-          </Button>
-        )}
-        <Button
-          disabled={!valid || pending}
-          disabledReason={saveDisabledReason}
-          type="submit"
-        >
-          {tCommon("save")}
-        </Button>
-      </div>
+        </div>
+      </BlockingFields>
     </Form>
   );
 };

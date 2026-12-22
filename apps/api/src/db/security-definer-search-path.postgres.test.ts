@@ -119,10 +119,6 @@ describe.skipIf(!enabled)("security-definer search paths (postgres)", () => {
           CREATE TRIGGER address_compaction BEFORE INSERT ON ${schema}.compactions
           FOR EACH ROW EXECUTE FUNCTION public.stella_address_and_queue_memory_compaction();
 
-          CREATE TABLE ${schema}.workspaces (id uuid, organization_id text);
-          CREATE TRIGGER delete_memories BEFORE DELETE ON ${schema}.workspaces
-          FOR EACH ROW EXECUTE FUNCTION public.stella_delete_source_matter_memories();
-
           CREATE TABLE ${schema}.memories (user_id text, created_by text);
           CREATE TRIGGER guard_users BEFORE INSERT ON ${schema}.memories
           FOR EACH ROW EXECUTE FUNCTION public.stella_guard_ai_memory_active_users();
@@ -131,12 +127,6 @@ describe.skipIf(!enabled)("security-definer search paths (postgres)", () => {
         await db.execute(sql`INSERT INTO ${schema}.compactions
           (thread_id, status, created_at)
           VALUES (${fixtureId}, 'inactive', pg_catalog.now())`);
-        await db.execute(
-          sql`INSERT INTO ${schema}.workspaces VALUES (${fixtureId}, 'fixture')`,
-        );
-        await db.execute(
-          sql`DELETE FROM ${schema}.workspaces WHERE id = ${fixtureId}`,
-        );
         await db.execute(
           sql`INSERT INTO ${schema}.memories VALUES (NULL, NULL)`,
         );

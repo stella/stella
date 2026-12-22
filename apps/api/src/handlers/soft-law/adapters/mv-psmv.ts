@@ -8,6 +8,7 @@ import type {
   SourceFieldDisposition,
   SourceSurfaceDisposition,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { pushEach } from "@stll/collections";
 import { load } from "@stll/html";
 import type { Cheerio, CheerioAPI } from "@stll/html";
 import type { AnyNode } from "@stll/html/nodes";
@@ -176,7 +177,7 @@ export const parseMvPsmvListing = (html: string) =>
         continue;
       }
       for (const item of node.children("li").toArray()) {
-        conclusions.push(...(yield* parseMvPsmvItem($, $(item), year)));
+        pushEach(conclusions, yield* parseMvPsmvItem($, $(item), year));
       }
     }
     const references = new Set(conclusions.map((entry) => entry.reference));

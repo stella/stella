@@ -11,10 +11,8 @@
  * may affect every document throws instead, and a verdict reached on a
  * source version the decision no longer holds is dropped.
  */
-
-import { PDF } from "@libpdf/core";
 import { Panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
@@ -29,6 +27,8 @@ import {
   type DocumentStageObservation,
   type DocumentStageObserver,
 } from "@stll/legal-atlas/document-fetch-diagnostics";
+import { PdfDocument } from "@stll/pdf-engine";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
@@ -270,12 +270,7 @@ test("parking takes a decision out of the walk at once and keeps it pending", as
 const PUBLISHER_URL =
   "https://obcan.justice.sk/content/public/item/3c4f2a8e-5b1d-4e7a-9c62-8f0d1e2b3a45";
 
-/** A PDF libpdf reads far enough to fail with a plain Error of its own. */
-const UNATTRIBUTED_PARSE_FAILURE_PDF = new TextEncoder().encode(
-  "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
-);
-
-/** A PDF libpdf gives up on as unrecoverable. */
+/** A PDF Darkline gives up on as unrecoverable. */
 const UNREADABLE_PDF = new TextEncoder().encode("%PDF-1.7 not a pdf");
 
 /**
@@ -340,11 +335,11 @@ const insertFetchable = async (
 };
 
 test("every complete document body remains readable from its raw envelope after parsing", async () => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   pdf
     .addPage({ size: "letter" })
     .drawText("Rozsudok retained document text", { x: 72, y: 720, size: 12 });
-  const parsedBytes = Uint8Array.from(await pdf.save());
+  const parsedBytes = Uint8Array.from(pdf.bytes());
   for (const { label, bytes, status } of [
     { label: "raw-parsed", bytes: parsedBytes, status: "filled" },
     { label: "raw-unreadable", bytes: UNREADABLE_PDF, status: "parked" },
@@ -514,22 +509,33 @@ describe("a failure that may affect every document", () => {
     expect(await countParkedDocuments(scopedDb, sourceId)).toBe(parkedBefore);
   });
 
-  test("a parse failure libpdf does not attribute to the bytes propagates and parks nothing", async () => {
+  test("a parse failure Darkline does not attribute to the bytes propagates and parks nothing", async () => {
     await insertFetchable("unattributed-parse");
 
-    const thrown = await rejectionOf(
-      fetchSeeded({
-        label: "unattributed-parse",
-        answer: async () =>
-          await Promise.resolve(new Response(UNATTRIBUTED_PARSE_FAILURE_PDF)),
-      }),
-    );
-
-    // The fixture must reach the parser and fail there, unrecognised;
-    // otherwise this proves nothing about the catch it guards.
-    expect(thrown).toBeInstanceOf(Error);
-    expect(thrown).not.toBeInstanceOf(AdapterFetchError);
-    expect(isUnreadablePdfError(thrown)).toBe(false);
+    const pdf = new PdfFixture();
+    pdf.addPage({ size: "letter" });
+    const bytes = Uint8Array.from(pdf.bytes());
+    const failure = new Error("Court text reader unavailable");
+    const reader = spyOn(
+      PdfDocument.prototype,
+      "styledPage",
+    ).mockImplementation(() => {
+      throw failure;
+    });
+    try {
+      const thrown = await rejectionOf(
+        fetchSeeded({
+          label: "unattributed-parse",
+          answer: async () => await Promise.resolve(new Response(bytes)),
+        }),
+      );
+      expect(reader).toHaveBeenCalled();
+      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown).not.toBeInstanceOf(AdapterFetchError);
+      expect(isUnreadablePdfError(thrown)).toBe(false);
+    } finally {
+      reader.mockRestore();
+    }
     expect(await fetchState("unattributed-parse")).toEqual({
       fulltext: null,
       documentFetchAttempts: 1,

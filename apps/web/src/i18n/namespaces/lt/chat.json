@@ -1103,6 +1103,7 @@
       "resolve_comment": "Išsprendžiamas komentaras",
       "review_folder_consistency": "Tikrinamas aplanko nuoseklumas",
       "run-stella-query": "Skaitomi bylos duomenys",
+      "run_document_review": "Pradėti dokumento peržiūrą",
       "run_playbook": "Vykdyti peržiūros vadovą",
       "save_clause": "Išsaugoti sąlygą",
       "save_contact": "Išsaugoti kontaktą",
@@ -1154,6 +1155,7 @@
       "exactCall": "Tikslus iškvietimas",
       "failed": "Šis žingsnis nepavyko.",
       "field": "Laukas",
+      "fileMoved": "{from} → {to}",
       "input": "Įvestis",
       "interrupted": "Nutraukta nebaigus",
       "localOutput": {

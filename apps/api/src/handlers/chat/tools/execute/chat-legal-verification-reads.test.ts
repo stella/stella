@@ -110,8 +110,8 @@ const storedDecision = () =>
       id: createSafeId<"caseLawSource">(),
       name: "Test source",
       adapterKey: "cz-ns",
-      allowsDerivedAi: true,
     },
+    aiUse: { text: true, publisherFields: true },
     judges: [],
     citationsFrom: [],
     citationsTo: [],
@@ -166,7 +166,10 @@ const RESOLVED_PROVISION = {
     title: "Občanský zákoník",
     section: "2910",
     readerUrl: "https://example.test/legislation/89-2012#par_2910",
+    versionValidFrom: "2014-01-01",
+    versionValidTo: null,
     inForce: { from: "2014-01-01", to: null },
+    documentStatus: "current",
     wordingCheck: "dated_wording",
     versionStatus: "current",
     blocks: [
@@ -235,7 +238,7 @@ const FIXTURES: readonly Fixture[] = [
   quoteFixture("an absent quote", "Odvolání bylo zamítnuto", "not_found"),
   quoteFixture("withheld text", "Soud návrh zamítl", "cannot_verify", {
     ...storedDecision(),
-    source: { ...storedDecision().source, allowsDerivedAi: false },
+    aiUse: { text: false, publisherFields: false },
   }),
   resolveFixture("a docket", "resolve_case_law_decision", RESOLVED_DECISION),
   resolveFixture("an ambiguous docket", "resolve_case_law_decision", {
@@ -300,6 +303,26 @@ const FIXTURES: readonly Fixture[] = [
     "resolve_law_citation",
     RESOLVED_PROVISION,
   ),
+  resolveFixture("a number printed on two sections", "resolve_law_citation", {
+    status: "ambiguous",
+    candidates: [],
+    provisionCandidates: [
+      {
+        consolidationId: "00000000-0000-4000-8000-0000000d0043",
+        eli: "/us/usc/t28/s1932",
+        title: "Judicial Panel on Multidistrict Litigation",
+        section: "§ 1932",
+        readerUrl: "https://example.test/legislation/s1932",
+      },
+      {
+        consolidationId: "00000000-0000-4000-8000-0000000d0044",
+        eli: "/us/usc/t28/s1932/other",
+        title: "Revocation of earned release credit",
+        section: "§ 1932",
+        readerUrl: "https://example.test/legislation/s1932-other",
+      },
+    ],
+  }),
   resolveFixture("an unknown section", "resolve_law_citation", {
     status: "not_found",
     basis: {

@@ -265,17 +265,7 @@ const PROBES = {
     read: (reader) => reader(),
     expected: [[SOFT_LAW_PERMISSION_GATED_AUTHORITIES.at(0)], []],
   },
-  STELLA_OCR_PDF_FONT_PATH: {
-    writes: RUNTIME_PATHS,
-    read: (reader) => reader(),
-    expected: RUNTIME_PATHS,
-  },
   STELLA_WORKER_DIR: {
-    writes: RUNTIME_PATHS,
-    read: (reader) => reader(),
-    expected: RUNTIME_PATHS,
-  },
-  STELLA_YARA_RULES_DIR: {
     writes: RUNTIME_PATHS,
     read: (reader) => reader(),
     expected: RUNTIME_PATHS,

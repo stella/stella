@@ -3,6 +3,8 @@ import { request as apiRequestFactory } from "@playwright/test";
 import { panic } from "better-result";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 import { apiDelete } from "./helpers/api";
 import {
   clearDeferredE2eCleanup,
@@ -83,21 +85,23 @@ const globalTeardown = async (config: FullConfig): Promise<void> => {
     storageState: STORAGE_STATE,
   });
   // Matters first: a contact that is still a matter's client is kept.
-  failures.push(
-    ...(await cleanupTargets(
+  pushEach(
+    failures,
+    await cleanupTargets(
       apiRequest,
       targets.filter(
         (target) => target.type === E2E_CLEANUP_TARGET_TYPE.WORKSPACE,
       ),
-    )),
+    ),
   );
-  failures.push(
-    ...(await cleanupTargets(
+  pushEach(
+    failures,
+    await cleanupTargets(
       apiRequest,
       targets.filter(
         (target) => target.type === E2E_CLEANUP_TARGET_TYPE.CONTACT,
       ),
-    )),
+    ),
   );
   try {
     await apiRequest.dispose();

@@ -39,7 +39,10 @@ import {
   CASE_LAW_SURFACE_COUNTRIES,
   withRedistributableSubject,
 } from "@/api/lib/case-law/public-subject";
-import { sourceArrivalsRefreshQuery } from "@/api/lib/case-law/source-arrivals-refresh";
+import {
+  sourceArrivalsSpanCountQuery,
+  sourceArrivalsSpans,
+} from "@/api/lib/case-law/source-arrivals-refresh";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { DEFAULT_SEARCH_SORT } from "@/api/lib/legal-search/corpus-search-order";
 import { isRecord } from "@/api/lib/type-guards";
@@ -307,17 +310,19 @@ if (!databaseUrl || !runPostgresTests) {
         expect(updatedAt).not.toBeNull();
         expect(new Date(updatedAt ?? "").toISOString()).toBe(NOW.toISOString());
 
-        const arrivals = executedRows(
-          await tx.execute(sourceArrivalsRefreshQuery(NOW)),
-        )
-          .map((arrival) => {
-            if (!isRecord(arrival)) {
-              return panic("Expected a source arrivals row");
+        let addedLastWeek = 0;
+        for (const span of sourceArrivalsSpans(NOW)) {
+          for (const arrival of executedRows(
+            await tx.execute(sourceArrivalsSpanCountQuery(span)),
+          )) {
+            if (!isRecord(arrival) || typeof arrival["added"] !== "number") {
+              panic("Expected a source arrivals row");
+            } else if (arrival["source_id"] === sourceId) {
+              addedLastWeek += arrival["added"];
             }
-            return arrival;
-          })
-          .at(0);
-        expect(arrivals?.["added_last_week"]).toBe(2);
+          }
+        }
+        expect(addedLastWeek).toBe(2);
         const coverageArrivals = await caseLawDb(
           async (readerTx) =>
             await readCaseLawArrivalsQuery(readerTx, {

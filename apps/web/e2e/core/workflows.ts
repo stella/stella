@@ -1,7 +1,9 @@
+import { pushEach } from "@stll/collections";
+
 import {
   EVIDENCE_ANNOTATION,
   MOCK_ANNOTATION,
-  type WorkflowEvidence,
+  type WorkflowSequence,
 } from "./evidence";
 
 /** One stable id per user-visible outcome, independent of Playwright titles. */
@@ -9,6 +11,7 @@ export const CORE_WORKFLOW = {
   close: "@core-docx-close",
   aiEdit: "@core-docx-ai-edit",
   aiAccept: "@core-docx-ai-accept",
+  aiAcceptReplay: "@core-docx-ai-accept-replay",
   aiReview: "@core-docx-ai-review",
   allMarkup: "@core-docx-all-markup",
   simpleMarkup: "@core-docx-simple-markup",
@@ -27,6 +30,7 @@ export const CORE_WORKFLOW = {
   visibility: "@core-matter-visibility",
   template: "@core-template-authoring",
   templateAiEdit: "@core-template-ai-edit",
+  teamSkill: "@core-team-skill",
   chat: "@core-chat-rename",
   newThread: "@core-chat-new-thread",
   taskName: "@core-task-name-on-close",
@@ -41,7 +45,26 @@ export const CORE_WORKFLOW = {
 type WorkflowTag = (typeof CORE_WORKFLOW)[keyof typeof CORE_WORKFLOW];
 
 const published = ["finalize", "versions", "download", "navigation"] as const;
+const savedTemplate = [
+  "save-template",
+  "template",
+  "download",
+  "navigation",
+] as const;
 const display = [...published, "versions"] as const;
+const acceptedDecision = [
+  "send",
+  "propose",
+  "pending-suggestions",
+  "resolve-proposal",
+  "finalize",
+  "versions",
+  "navigation",
+  "pending-suggestions",
+  "versions",
+  "entity",
+  "download",
+] as const;
 const approved = ["send", "entity", "download", "versions"] as const;
 const task = ["update-task", "task", "navigation"] as const;
 
@@ -51,7 +74,7 @@ export const REQUIRED_EVIDENCE = {
   [CORE_WORKFLOW.close]: published,
   [CORE_WORKFLOW.fullscreen]: published,
   [CORE_WORKFLOW.handoff]: published,
-  [CORE_WORKFLOW.switchFile]: published,
+  [CORE_WORKFLOW.switchFile]: [...published, "download"],
   // Chromium can finish a keepalive after the page stops observing responses.
   [CORE_WORKFLOW.pageExit]: [
     "checkpoint",
@@ -77,20 +100,9 @@ export const REQUIRED_EVIDENCE = {
     ...published,
     "versions",
   ],
-  [CORE_WORKFLOW.unchanged]: ["finalize", "versions", "entity"],
-  [CORE_WORKFLOW.aiAccept]: [
-    "send",
-    "propose",
-    "pending-suggestions",
-    "resolve-proposal",
-    "finalize",
-    "versions",
-    "navigation",
-    "pending-suggestions",
-    "versions",
-    "entity",
-    "download",
-  ],
+  [CORE_WORKFLOW.unchanged]: ["finalize", "versions", "entity", "download"],
+  [CORE_WORKFLOW.aiAccept]: acceptedDecision,
+  [CORE_WORKFLOW.aiAcceptReplay]: acceptedDecision,
   [CORE_WORKFLOW.aiReview]: [
     "send",
     "propose",
@@ -122,28 +134,40 @@ export const REQUIRED_EVIDENCE = {
     "download",
     "download",
   ],
-  [CORE_WORKFLOW.upload]: ["upload", "tree", "navigation"],
+  [CORE_WORKFLOW.upload]: [
+    "upload",
+    "tree",
+    "entity",
+    "download",
+    "navigation",
+  ],
   [CORE_WORKFLOW.rename]: ["rename-file", "navigation", "entity"],
   [CORE_WORKFLOW.visibility]: [
     "update-matter",
     "matter",
     "update-matter",
     "matter",
+    "update-matter",
+    "matter",
     "navigation",
   ],
-  [CORE_WORKFLOW.template]: ["save-template", "template", "navigation"],
-  [CORE_WORKFLOW.templateAiEdit]: [
-    "send",
-    "save-template",
-    "template",
-    "download",
+  [CORE_WORKFLOW.template]: savedTemplate,
+  [CORE_WORKFLOW.templateAiEdit]: ["send", ...savedTemplate],
+  [CORE_WORKFLOW.teamSkill]: [
+    "update-skill",
+    "update-skill",
+    "update-skill",
+    "skill",
     "navigation",
+    "send",
+    "skill-access",
+    "skill",
   ],
   [CORE_WORKFLOW.chat]: ["rename-chat", "title"],
   [CORE_WORKFLOW.newThread]: [
     "send",
-    "send",
-    "messages",
+    "send-second-thread",
+    "second-thread-messages",
     "messages",
     "navigation",
   ],
@@ -167,10 +191,7 @@ export const REQUIRED_EVIDENCE = {
   ],
   [CORE_WORKFLOW.organizationLogin]: ["activate", "navigation", "session"],
   [CORE_WORKFLOW.professionalUse]: ["accept", "acceptance", "matter-list"],
-} as const satisfies Record<
-  WorkflowTag,
-  readonly [WorkflowEvidence, ...WorkflowEvidence[]]
->;
+} as const satisfies Record<WorkflowTag, WorkflowSequence>;
 
 type WorkflowAnnotation = { type: string; description?: string | undefined };
 
@@ -222,7 +243,7 @@ export const workflowFailures = (runs: readonly WorkflowRun[]) => {
     ) {
       failures.push(`${tag} must pass on its first and only attempt`);
     } else {
-      failures.push(...evidenceFailures(tag, result.annotations));
+      pushEach(failures, evidenceFailures(tag, result.annotations));
     }
   }
   for (const run of runs) {

@@ -5,6 +5,7 @@ import readStyleSetEditor from "@/api/handlers/style-sets/editor/get";
 import createStyleSetFromEditor from "@/api/handlers/style-sets/from-editor/create";
 import updateStyleSetFromEditor from "@/api/handlers/style-sets/from-editor/update";
 import listStyleSets from "@/api/handlers/style-sets/list";
+import previewDesign from "@/api/handlers/style-sets/preview-design";
 import previewStyleSetFromEditor from "@/api/handlers/style-sets/preview-from-editor";
 import replaceStyleSet from "@/api/handlers/style-sets/replace";
 import readStellaStyleEditor from "@/api/handlers/style-sets/stella-editor/get";
@@ -27,6 +28,7 @@ export const styleSetsRoute = mount(
     routes({
       "/": { GET: listStyleSets },
       "/editor/stella": { GET: readStellaStyleEditor },
+      "/preview-design": { POST: previewDesign },
       "/editor/preview": { POST: previewStyleSetFromEditor },
       "/:styleSetId/download": { GET: downloadStyleSet },
       "/:styleSetId": { POST: updateStyleSet, DELETE: deleteStyleSet },

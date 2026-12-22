@@ -1,19 +1,3 @@
-// parser-output-unchanged: [pl-kis] a failed source total keeps the refusal behind it; no decision it builds changes.
-// parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
-// parser-output-unchanged: [pl-kis] a comment names the publisher gate instead of its former interval; code and parsed output are unchanged.
-// parser-output-unchanged: [pl-kis] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
-// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
-// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
-// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
-// parser-output-unchanged: source-fields-pl: Additional publisher categories and inventory targets leave existing parsed decisions unchanged.
-// parser-output-unchanged: source-exclusion-contract: Publisher schemas, raw retention and coverage checks do not change parsed decision projections.
-// parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
-// parser-output-unchanged: Reconciliation exposes the existing totalHits count for the census; decision parsing and listed identities are unchanged.
-// parser-output-unchanged: imports ingestion bindings directly from their existing owner.
-// parser-output-unchanged: This change only redacts query parameters from error output and does not change parser output.
-// parser-output-unchanged: Fetched PDF bodies are retained independently of parsing; document parsing and eligibility are unchanged.
 import { panic, Result } from "better-result";
 
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
@@ -60,6 +44,10 @@ import type {
   StoredRawReparseValue,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import type { ReadOutcome } from "@stll/case-law-ingestion-core/read-outcome";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
@@ -141,6 +129,24 @@ import {
 } from "./internal-helpers";
 import { buildPlainTextItem } from "./item-build";
 import { PL_KIS_METADATA_URL_SCHEMA } from "./pl-kis.metadata-urls";
+// parser-output-unchanged: [pl-kis] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
+// parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
+// parser-output-unchanged: [pl-kis] a comment names the publisher gate instead of its former interval; code and parsed output are unchanged.
+// parser-output-unchanged: [pl-kis] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
+// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
+// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: source-fields-pl: Additional publisher categories and inventory targets leave existing parsed decisions unchanged.
+// parser-output-unchanged: source-exclusion-contract: Publisher schemas, raw retention and coverage checks do not change parsed decision projections.
+// parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
+// parser-output-unchanged: Reconciliation exposes the existing totalHits count for the census; decision parsing and listed identities are unchanged.
+// parser-output-unchanged: imports ingestion bindings directly from their existing owner.
+// parser-output-unchanged: This change only redacts query parameters from error output and does not change parser output.
+// parser-output-unchanged: Fetched PDF bodies are retained independently of parsing; document parsing and eligibility are unchanged.
+import { publisherCredit } from "./publisher-credits";
 import {
   inspectPublisherJson,
   readPublisherBytesPage,
@@ -1713,8 +1719,10 @@ export const assemblePlKisDecision = async ({
           ...(listingOnly
             ? { detailStatus: detailProblem ?? "document-empty" }
             : {}),
-          sourceAttribution:
-            "System Informacji Skarbowej EUREKA, Ministerstwo Finansów",
+          sourceAttribution: publisherCredit(
+            "kis",
+            listingOnly ? { type: "unmodified" } : { type: "adapted" },
+          ),
         },
         PL_KIS_METADATA_URL_SCHEMA,
       ),
@@ -2367,7 +2375,7 @@ const readBoundary = async (
 
 type Collected = {
   decisions: IngestionResult[];
-  itemBuildFailures: number;
+  itemBuildFailures: ItemBuildFailure[];
   aborted: boolean;
 };
 
@@ -2377,7 +2385,7 @@ const collectDecisions = async (
   signal?: AbortSignal,
 ): Promise<Result<Collected, AdapterFetchError>> => {
   const decisions: IngestionResult[] = [];
-  let itemBuildFailures = 0;
+  const itemBuildFailures: ItemBuildFailure[] = [];
   for (const row of rows) {
     if (signal?.aborted) {
       return Result.ok({ decisions, itemBuildFailures, aborted: true });
@@ -2391,7 +2399,10 @@ const collectDecisions = async (
       build: async () => await buildPlKisDecision(row, cursor, signal),
     });
     if (captured.type === "item_build_failed") {
-      itemBuildFailures += 1;
+      itemBuildFailures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        reference: captured.decision.sourceDocumentId ?? null,
+      });
       decisions.push(captured.decision);
       continue;
     }
@@ -2464,14 +2475,7 @@ const sweepPage = async (
       if (aborted) {
         return Result.ok({
           decisions,
-          ...(itemBuildFailures === 0
-            ? {}
-            : {
-                itemBuildFailures: {
-                  type: "item_build_failed" as const,
-                  count: itemBuildFailures,
-                },
-              }),
+          ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
           sourceUrl: url,
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           nextCursor: cursor,
@@ -2480,14 +2484,7 @@ const sweepPage = async (
       if ((page + 1) * CRAWL_PAGE_SIZE < totalHits) {
         return Result.ok({
           decisions,
-          ...(itemBuildFailures === 0
-            ? {}
-            : {
-                itemBuildFailures: {
-                  type: "item_build_failed" as const,
-                  count: itemBuildFailures,
-                },
-              }),
+          ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
           sourceUrl: url,
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           nextCursor: encodePlKisCursor({ ...start, month, page: page + 1 }),
@@ -2496,14 +2493,7 @@ const sweepPage = async (
       const after = nextMonth();
       return Result.ok({
         decisions,
-        ...(itemBuildFailures === 0
-          ? {}
-          : {
-              itemBuildFailures: {
-                type: "item_build_failed" as const,
-                count: itemBuildFailures,
-              },
-            }),
+        ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
         sourceUrl: url,
         publisherRequest: PUBLISHER_REQUEST.ANSWERED,
         nextCursor:
@@ -2593,14 +2583,7 @@ const tipPage = async (
   if (aborted) {
     return Result.ok({
       decisions,
-      ...(itemBuildFailures === 0
-        ? {}
-        : {
-            itemBuildFailures: {
-              type: "item_build_failed" as const,
-              count: itemBuildFailures,
-            },
-          }),
+      ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
       sourceUrl: url,
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       nextCursor: cursor,
@@ -2609,14 +2592,7 @@ const tipPage = async (
   if (reachedFrontier) {
     return Result.ok({
       decisions,
-      ...(itemBuildFailures === 0
-        ? {}
-        : {
-            itemBuildFailures: {
-              type: "item_build_failed" as const,
-              count: itemBuildFailures,
-            },
-          }),
+      ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
       sourceUrl: url,
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       nextCursor: caughtUp(),
@@ -2636,14 +2612,7 @@ const tipPage = async (
     );
     return Result.ok({
       decisions,
-      ...(itemBuildFailures === 0
-        ? {}
-        : {
-            itemBuildFailures: {
-              type: "item_build_failed" as const,
-              count: itemBuildFailures,
-            },
-          }),
+      ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
       sourceUrl: url,
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       nextCursor: caughtUp(),
@@ -2653,14 +2622,7 @@ const tipPage = async (
   // a row but cannot step over one.
   return Result.ok({
     decisions,
-    ...(itemBuildFailures === 0
-      ? {}
-      : {
-          itemBuildFailures: {
-            type: "item_build_failed" as const,
-            count: itemBuildFailures,
-          },
-        }),
+    ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
     sourceUrl: url,
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     nextCursor: encodePlKisCursor({
@@ -2711,14 +2673,7 @@ const undatedPage = async (
   if (aborted) {
     return Result.ok({
       decisions,
-      ...(itemBuildFailures === 0
-        ? {}
-        : {
-            itemBuildFailures: {
-              type: "item_build_failed" as const,
-              count: itemBuildFailures,
-            },
-          }),
+      ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
       sourceUrl: url,
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       nextCursor: cursor,
@@ -2726,14 +2681,7 @@ const undatedPage = async (
   }
   return Result.ok({
     decisions,
-    ...(itemBuildFailures === 0
-      ? {}
-      : {
-          itemBuildFailures: {
-            type: "item_build_failed" as const,
-            count: itemBuildFailures,
-          },
-        }),
+    ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
     sourceUrl: url,
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     nextCursor: encodePlKisCursor(

@@ -1,3 +1,4 @@
+// parser-output-unchanged: read the same ordered lines by index without allocating iterator pairs.
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
 import type { DecisionDocumentAst } from "@stll/legal-ast/document-ast";
@@ -458,7 +459,11 @@ const candidatesOf = (
   lines: readonly Line[],
 ): readonly HuDecisionDateCandidate[] => {
   const candidates: HuDecisionDateCandidate[] = [];
-  for (const [index, line] of lines.entries()) {
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line === undefined) {
+      continue;
+    }
     const date = calendarDateOf(line.text);
     if (date === undefined) {
       continue;

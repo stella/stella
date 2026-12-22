@@ -1,4 +1,5 @@
 // parser-output-unchanged: [cz-nss] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Standard padded Base64 encodes the same original bytes without an intermediate buffer.
 // parser-output-unchanged: [cz-nss] extracted cz-nss helpers and metadata-url modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: Rich document checks and held-row checkpoints leave parsed document fields unchanged.
@@ -105,6 +106,10 @@ import type {
   StoredRawReparseOutcome,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import {
   isHeldRefusalDueForCanary,
   orderedDocumentFailure,
@@ -3775,12 +3780,16 @@ type CollectNssRowsOptions = {
   session: SessionState;
   effectiveSignal: AbortSignal;
   readBudgetSpent: () => boolean;
-  initialFailures: number;
+  initialFailures: readonly ItemBuildFailure[];
 };
 
 type CollectedNssRows =
   | { type: "held"; page: SyncPage }
-  | { type: "collected"; decisions: IngestionResult[]; failed: number };
+  | {
+      type: "collected";
+      decisions: IngestionResult[];
+      failed: ItemBuildFailure[];
+    };
 
 const collectNssRows = async ({
   rows,
@@ -3794,7 +3803,7 @@ const collectNssRows = async ({
   initialFailures,
 }: CollectNssRowsOptions): Promise<CollectedNssRows> => {
   const decisions: IngestionResult[] = [];
-  let failed = initialFailures;
+  const failed: ItemBuildFailure[] = [...initialFailures];
 
   // Every listed row is stored, and the cursor moves past the page. A
   // The reconciliation rechecks listing-only rows left when the page's read
@@ -3804,7 +3813,7 @@ const collectNssRows = async ({
       continue;
     }
     const listing = unreadRowDecision(row, null);
-    const failedAtRow = failed;
+    const failedAtRow = [...failed];
     const heldPage = (hold: OrderedDocumentHold): CollectedNssRows => {
       const checkpoint = { date, page, heldDocumentId: hold.state.documentId };
       const holdCursor = JSON.stringify(checkpoint);
@@ -3812,10 +3821,7 @@ const collectNssRows = async ({
         type: "held",
         page: {
           decisions,
-          itemBuildFailures: {
-            type: "item_build_failed",
-            count: failedAtRow,
-          },
+          itemBuildFailures: failedAtRow,
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           unreadItemsHoldCursor: holdCursor,
           nextCursor: holdCursor,
@@ -3880,7 +3886,10 @@ const collectNssRows = async ({
       return heldPage({ listing, state: heldState });
     }
     if (attempted.type === "item_build_failed") {
-      failed++;
+      failed.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        reference: row.caseNumber === "" ? null : row.caseNumber,
+      });
       decisions.push(attempted.decision);
       continue;
     }
@@ -4193,7 +4202,11 @@ export const czNssAdapter = defineSourceAdapter({
           session,
           effectiveSignal,
           readBudgetSpent,
-          initialFailures: gap,
+          // The listing stated rows it did not yield; none is in scope to name.
+          initialFailures: Array.from({ length: gap }, () => ({
+            kind: ITEM_BUILD_FAILURE_KIND.LISTING_INVALID,
+            reference: null,
+          })),
         });
         if (built.type === "held") {
           return built.page;
@@ -4206,7 +4219,7 @@ export const czNssAdapter = defineSourceAdapter({
           // More pages for this date
           return {
             decisions,
-            itemBuildFailures: { type: "item_build_failed", count: failed },
+            itemBuildFailures: failed,
             publisherRequest: PUBLISHER_REQUEST.ANSWERED,
             nextCursor: cursorFor(date, page + 1),
           };
@@ -4216,7 +4229,7 @@ export const czNssAdapter = defineSourceAdapter({
         const next = nextDay(date);
         return {
           decisions,
-          itemBuildFailures: { type: "item_build_failed", count: failed },
+          itemBuildFailures: failed,
           publisherRequest: PUBLISHER_REQUEST.ANSWERED,
           nextCursor: cursorFor(next <= today ? next : today, 0),
         };

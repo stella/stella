@@ -1,6 +1,6 @@
 {
   "name": "@stll/country-codes",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "ISO 3166-1 alpha-2 country codes — single canonical list and derived TypeScript literal-union type",
   "keywords": [
     "country",
@@ -27,6 +27,14 @@
   "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "compilerOptions": {
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "lib": [
+      "esnext"
+    ]
+  },
   "exports": {
     ".": "./src/index.ts"
   },
@@ -35,10 +43,10 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "rm -rf dist && bun ../../packages/scripts/src/tsc-native.ts -p tsconfig.build.json",
+    "build": "rm -rf dist && bun build src/index.ts --root=src --outdir=dist --target=node --packages=external --dts --sourcemap=linked",
     "pack:dry-run": "bun pm pack --dry-run",
-    "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "test": "bun test",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/country-codes",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/country-codes",
     "prepack": "bun run build"

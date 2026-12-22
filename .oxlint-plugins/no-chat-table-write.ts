@@ -12,11 +12,11 @@
 //
 // The scope (chat tools, tests excluded) lives in `oxlint.config.ts`.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isDatabaseWriteCall } from "./utils.ts";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-chat-table-write" },
   rules: {
     "no-chat-table-write": {
@@ -42,4 +42,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

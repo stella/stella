@@ -245,6 +245,8 @@ type ReplayRequestOptions<T> = ClaimRequestReceiptOptions & {
   authorize?: () => Promise<Result<void, HandlerError>>;
   /** Checked against the stored body before it is replayed. */
   authorizeReplay?: (body: unknown) => Promise<Result<void, HandlerError>>;
+  /** Await idempotent convergence after commit and again on authorized retries. */
+  reconcileReceipt?: (body: unknown) => Promise<void>;
   checkResponse?: (body: unknown) => Result<void, HandlerError>;
   run: (scopedDb: ScopedDb) => Promise<T>;
   responseStatus: () => number;
@@ -259,6 +261,7 @@ export function runWithRequestReceipt<T>(
 export async function runWithRequestReceipt<T>({
   authorize,
   authorizeReplay,
+  reconcileReceipt,
   checkResponse,
   run,
   responseStatus,
@@ -283,6 +286,7 @@ export async function runWithRequestReceipt<T>({
           return replayAuthorization;
         }
       }
+      await reconcileReceipt?.(claim.body);
       return Result.ok(
         new Response(
           claim.status === 204 || claim.status === 205
@@ -394,7 +398,7 @@ export async function runWithRequestReceipt<T>({
                     status,
                     body,
                   });
-                  return Result.ok(result);
+                  return Result.ok({ result, body });
                 }),
               (committed) => committed.isOk(),
             ),
@@ -408,10 +412,12 @@ export async function runWithRequestReceipt<T>({
           }
           return abortTransaction(outcome.error.cause);
         }
-        if (outcome.value.isOk()) {
-          receiptState = "completed";
+        if (outcome.value.isErr()) {
+          return Result.err(outcome.value.error);
         }
-        return outcome.value;
+        receiptState = "completed";
+        await reconcileReceipt?.(outcome.value.value.body);
+        return Result.ok(outcome.value.value.result);
       } finally {
         if (receiptState === "pending") {
           await options.scopedDb(async (tx) => {

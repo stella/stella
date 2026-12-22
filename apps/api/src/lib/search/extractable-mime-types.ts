@@ -59,7 +59,7 @@ export const DIRECT_TEXT_MIME_TYPES = mimeTypeSet([
  *
  * Deliberately excludes DOCX: Folio owns that format and also
  * recovers comments and tracked-change notes, which a plain
- * Markdown conversion drops. PDF stays on `@libpdf/core`, and CSV
+ * Markdown conversion drops. Darkline reads PDFs, and CSV
  * stays on the direct-text path, where the bytes are already text.
  *
  * Limited to the extensions anydoc documents. Anything outside the

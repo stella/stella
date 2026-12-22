@@ -606,7 +606,7 @@ test("a surveyed slice whose later walk is unfinished stays surveyed and keeps i
     // Twice: the second unfinished walk finds the first one's stamp.
     for (const _walk of ["first", "second"]) {
       // db-await-in-loop: one unfinished walk after another
-      await recordSliceUnfinished(scopedDb, { sourceId, slice });
+      await recordSliceUnfinished(scopedDb, { sourceId, slices: [slice] });
       // db-await-in-loop: the status after each of them
       expect(await reconciliation()).toMatchObject({
         slices: 1,
@@ -1160,6 +1160,7 @@ const notCompletedTail = (events: readonly SeededEvent[]) => {
 };
 
 const FRESH_COUNTS = {
+  reconciliation: { type: "whole", missing: 0 },
   publisherTotal: {
     type: "count",
     basis: "publisher-stated",

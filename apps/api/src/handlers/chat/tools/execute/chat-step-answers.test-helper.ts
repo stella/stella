@@ -8,6 +8,7 @@ import type {
   READ_TOOL_REF_FIELD_MAP,
 } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import type { SafeId } from "@/api/lib/branded-types";
+import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
 import {
   brandPersistedEntityId,
   brandPersistedWorkspaceId,
@@ -161,6 +162,7 @@ const statuteVersionLabel = {
 const foundProvision = {
   wordingCheck: "dated_wording" as const,
   status: "found" as const,
+  documentStatus: "current" as const,
   eli: ELI,
   anchor: "par_243f",
   citation: "§ 243f o. s. ř.",
@@ -194,7 +196,7 @@ const statute = {
   versionValidFrom: "2026-01-01",
   versionValidTo: null,
   ...statuteVersionLabel,
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
 };
 
 const documentHit = (

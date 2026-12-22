@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 
-import { hasIncomingCitations } from "./citation-treatment";
+import {
+  hasIncomingCitations,
+  knownTotalCitations,
+} from "./citation-treatment";
 import type { DecisionCitationSummary } from "./citation-treatment";
 
 const counts = {
@@ -19,9 +22,25 @@ const summary = (
   ({
     precision,
     incoming: { ...counts, neutral: incoming },
+    incomingTracking: "partly_tracked",
+    outgoingTracking: "partly_tracked",
     incomingByYear: [],
     outgoing: { ...counts, positive: 3 },
   }) satisfies DecisionCitationSummary;
+
+test("both directions withhold an empty total", () => {
+  const read = summary(0, { status: "exact" });
+  expect(knownTotalCitations(read, "incoming")).toBeNull();
+  expect(knownTotalCitations(read, "outgoing")).toBe(3);
+
+  const untracked = {
+    ...read,
+    incomingTracking: "partly_tracked",
+    outgoingTracking: "not_tracked",
+  } satisfies DecisionCitationSummary;
+  expect(knownTotalCitations(untracked, "incoming")).toBeNull();
+  expect(knownTotalCitations(untracked, "outgoing")).toBe(3);
+});
 
 test("a decision is cited later once any later decision cites it", () => {
   expect(hasIncomingCitations(summary(0, { status: "exact" }))).toBe(false);
@@ -35,7 +54,7 @@ test("a decision is cited later once any later decision cites it", () => {
       }),
     ),
   ).toBe(false);
-  // A capped count is a lower bound that already passed zero.
+  // A capped scan may have no eligible references.
   expect(
     hasIncomingCitations(
       summary(0, {
@@ -43,5 +62,5 @@ test("a decision is cited later once any later decision cites it", () => {
         capped: { incoming: true, outgoing: false },
       }),
     ),
-  ).toBe(true);
+  ).toBe(false);
 });

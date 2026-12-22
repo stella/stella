@@ -1,8 +1,4 @@
-import {
-  eslintCompatPlugin,
-  type ESTree,
-  type Variable,
-} from "@oxlint/plugins";
+import type { ESTree, Plugin, Variable } from "@oxlint/plugins";
 
 import {
   isAstNode,
@@ -80,7 +76,7 @@ const isZero = (node: unknown) => {
   return expression?.type === "Literal" && expression.value === 0;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-first-observer-entry" },
   rules: {
     "no-first-observer-entry": {
@@ -176,4 +172,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

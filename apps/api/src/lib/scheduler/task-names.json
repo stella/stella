@@ -61,6 +61,7 @@
     "flows.reconcileOrphanRuns",
     "inboundMail.receive",
     "infosoud.syncTrackedCases",
+    "legalHolds.finishMatterDeletions",
     "legislation.backfillExpressionIds",
     "legislation.refreshFacetCounts",
     "legislation.refreshSitemapShards",

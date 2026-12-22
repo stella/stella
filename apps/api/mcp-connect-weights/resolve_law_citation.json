@@ -1,9 +1,9 @@
 {
   "name": "resolve_law_citation",
   "nameChars": 20,
-  "descriptionChars": 719,
+  "descriptionChars": 673,
   "inputSchemaChars": 1797,
-  "totalChars": 2536,
-  "estimatedTokens": 996,
-  "modelVisibleTokens": 996
+  "totalChars": 2490,
+  "estimatedTokens": 980,
+  "modelVisibleTokens": 980
 }

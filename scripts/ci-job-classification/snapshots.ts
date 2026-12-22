@@ -7,6 +7,7 @@ import { pruneStaleJobClassificationDecisions } from "../check-ci-job-classifica
 import { readDecisions, removeDecision, writeDecision } from "./decisions";
 import { readClassificationInputs } from "./generate";
 import { createGitProvider } from "./git-provider";
+import { CLASSIFICATION_SOURCES_PATH } from "./inputs";
 import {
   parseRemoteReference,
   recordMetadataMount,
@@ -42,27 +43,71 @@ const actionPath = (read: (file: string) => string, directory: string) => {
   });
 };
 
+type GitOutputOptions = {
+  root: string;
+  args: readonly string[];
+  /** Arguments of prefetch-comparison-objects.sh that make the read local. */
+  prefetch: string;
+};
+
+/**
+ * Reads local objects only. In a partial clone a missing blob fails the read
+ * at once, with the bounded command that fetches it, instead of fetching each
+ * one on demand.
+ */
+const gitOutput = ({ root, args, prefetch }: GitOutputOptions) => {
+  const result = Bun.spawnSync(["git", "-C", root, ...args], {
+    env: { ...process.env, GIT_NO_LAZY_FETCH: "1" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (result.exitCode !== 0) {
+    throw new AdmissionError({
+      message: `git ${args.join(" ")} failed: ${result.stderr.toString().trim()}\nFetch what it reads with \`bash scripts/retry.sh bash scripts/prefetch-comparison-objects.sh ${prefetch}\`, then run this again.`,
+    });
+  }
+  return new TextDecoder().decode(result.stdout);
+};
+
+/**
+ * Every supplier key the sources file has ever held, so a retired key is never
+ * reused: the decisions of old revisions still name it. An empty list means
+ * the history holds none; a history this checkout cannot read in full throws.
+ */
+const historicalSupplierKeys = (root: string): readonly string[] => {
+  const prefetch = `--history -- ${CLASSIFICATION_SOURCES_PATH}`;
+  const shallow = gitOutput({
+    root,
+    args: ["rev-parse", "--is-shallow-repository"],
+    prefetch,
+  }).trim();
+  if (shallow !== "false") {
+    throw new AdmissionError({
+      message: `The history of ${CLASSIFICATION_SOURCES_PATH} at HEAD is cut off by a shallow clone, so a retired supplier key could be reused. Run \`git fetch --unshallow\`, then run this again.`,
+    });
+  }
+  return (
+    gitOutput({
+      root,
+      args: [
+        "log",
+        "-p",
+        "--format=",
+        "HEAD",
+        "--",
+        CLASSIFICATION_SOURCES_PATH,
+      ],
+      prefetch,
+    }).match(/supplier[0-9]+/gu) ?? []
+  );
+};
+
 const nextSupplierKey = (root: string, snapshots: Snapshots) => {
   let greatest = 0;
-  const history = Bun.spawnSync(
-    [
-      "git",
-      "-C",
-      root,
-      "log",
-      "-p",
-      "--format=",
-      "--",
-      ".github/ci-job-classification-sources.json",
-    ],
-    { stdout: "pipe", stderr: "ignore" },
-  );
-  const historicalKeys =
-    history.exitCode === 0
-      ? (new TextDecoder().decode(history.stdout).match(/supplier[0-9]+/gu) ??
-        [])
-      : [];
-  for (const key of [...Object.keys(snapshots), ...historicalKeys]) {
+  for (const key of [
+    ...Object.keys(snapshots),
+    ...historicalSupplierKeys(root),
+  ]) {
     const match = /^supplier([0-9]+)$/u.exec(key);
     greatest = Math.max(greatest, match ? Number(match[1]) : 0);
   }
@@ -269,10 +314,7 @@ export const writeSnapshots = ({
   sources,
   base,
 }: WriteSnapshotsOptions) => {
-  const snapshotFile = path.resolve(
-    root,
-    ".github/ci-job-classification-sources.json",
-  );
+  const snapshotFile = path.resolve(root, CLASSIFICATION_SOURCES_PATH);
   const previous: Snapshots = readClassificationInputs(root).snapshots;
   const configured = Object.fromEntries(
     Object.entries(sources).map(([identity, source]) => [
@@ -454,17 +496,6 @@ export const writeSnapshots = ({
   }
 };
 
-const gitOutput = (root: string, args: readonly string[]) => {
-  const result = Bun.spawnSync(["git", "-C", root, ...args], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (result.exitCode !== 0) {
-    throw new AdmissionError({ message: `git ${args.join(" ")} failed` });
-  }
-  return new TextDecoder().decode(result.stdout);
-};
-
 const isMetadataFile = (file: string) =>
   file.startsWith(".github/") &&
   (file.endsWith(".yml") || file.endsWith(".yaml"));
@@ -510,11 +541,19 @@ const pinSites = (files: ReadonlyMap<string, string>) => {
 
 /** Old `owner/repo@sha` pins mapped to the revisions their sites now pin. */
 const pinMoves = (root: string, base: string) => {
+  const prefetch = `${base} -- .github`;
   const baseFiles = new Map(
-    gitOutput(root, ["ls-tree", "-r", "--name-only", base, "--", ".github"])
+    gitOutput({
+      root,
+      args: ["ls-tree", "-r", "--name-only", base, "--", ".github"],
+      prefetch,
+    })
       .split("\n")
       .filter(isMetadataFile)
-      .map((file) => [file, gitOutput(root, ["show", `${base}:${file}`])]),
+      .map((file) => [
+        file,
+        gitOutput({ root, args: ["show", `${base}:${file}`], prefetch }),
+      ]),
   );
   const headFiles = new Map(
     [

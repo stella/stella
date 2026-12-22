@@ -62,12 +62,21 @@ const config = {
   }),
 } satisfies PublicHandlerConfig;
 
-type ReadProvisionPreviewOptions = {
+type ReadDocumentPreviewOptions = {
   documentId: SafeId<"legislationDocument">;
-  anchor: string;
-  citedAnchor: string | undefined;
   legislationDb: LegislationReadDb;
 };
+
+type ReadProvisionPreviewOptions = ReadDocumentPreviewOptions & {
+  anchor: string;
+  citedAnchor: string | undefined;
+};
+
+/** Where in a consolidation's blocks a preview is read. */
+type PreviewAt =
+  | { type: "provision"; anchor: string; citedAnchor: string | undefined }
+  /** A Work cited whole: from its first block, the one that titles it. */
+  | { type: "document_root" };
 
 /**
  * The blocks a citation preview shows, read from one consolidation.
@@ -77,12 +86,10 @@ type ReadProvisionPreviewOptions = {
  * by date belongs to the reads that own that decision (`by-eli`, the version
  * list, and the decision's own provision list), not here.
  */
-export const readProvisionPreviewHandler = async ({
-  documentId,
-  anchor,
-  citedAnchor,
-  legislationDb,
-}: ReadProvisionPreviewOptions) => {
+const readPreviewAt = async (
+  { documentId, legislationDb }: ReadDocumentPreviewOptions,
+  at: PreviewAt,
+) => {
   const [version] = await legislationDb(
     async (tx) =>
       await tx
@@ -115,6 +122,12 @@ export const readProvisionPreviewHandler = async ({
   if (structure.type !== "blocks") {
     return status(404, structureMiss(documentId, structure.type));
   }
+  const anchor =
+    at.type === "provision" ? at.anchor : structure.blocks.at(0)?.anchorId;
+  if (anchor === undefined) {
+    return status(404, documentMiss(documentId));
+  }
+  const citedAnchor = at.type === "provision" ? at.citedAnchor : undefined;
   const preview = buildProvisionPreview({
     version,
     blocks: structure.blocks,
@@ -141,6 +154,25 @@ export const readProvisionPreviewHandler = async ({
     }),
   });
 };
+
+export const readProvisionPreviewHandler = async ({
+  documentId,
+  anchor,
+  citedAnchor,
+  legislationDb,
+}: ReadProvisionPreviewOptions) =>
+  await readPreviewAt(
+    { documentId, legislationDb },
+    { type: "provision", anchor, citedAnchor },
+  );
+
+/**
+ * The preview of a Work cited whole (a CFR appendix), from the block that
+ * titles it: its anchor is the publisher's own id, which no citation spells.
+ */
+export const readDocumentRootPreviewHandler = async (
+  options: ReadDocumentPreviewOptions,
+) => await readPreviewAt(options, { type: "document_root" });
 
 const readProvisionPreview = createSafeBoundedPublicHandler(
   config,

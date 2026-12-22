@@ -42,7 +42,6 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { localISODate } from "@/lib/local-iso-date";
 import { organizationSettingsOptions } from "@/lib/organization/settings-queries";
-import { expensesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { useCreateExpense } from "@/lib/workspaces/mutations/expenses";
 import { useCreateTimeEntry } from "@/lib/workspaces/mutations/time-entries";
 import { myTimeEntriesKeys } from "@/lib/workspaces/queries/my-time-entries";
@@ -176,10 +175,6 @@ const QuickEntryDialog = () => {
       setError(result.error);
       return;
     }
-    detached(
-      client.invalidateQueries({ queryKey: expensesQueryRoot(step.matter.id) }),
-      "quick-entry.invalidate-expenses",
-    );
     stellaToast.add({
       type: "success",
       title: t("billing.quickEntry.expenseSaved"),
@@ -295,14 +290,12 @@ const QuickEntryDialog = () => {
             </>
           ) : (
             <Suspense fallback={<p>{t("common.loading")}</p>}>
-              <fieldset disabled={pending}>
-                <ExpenseForm
-                  workspaceId={step.matter.id}
-                  defaultValues={{ dateIncurred: step.date }}
-                  onSubmit={saveExpense}
-                  onCancel={closeDialog}
-                />
-              </fieldset>
+              <ExpenseForm
+                workspaceId={step.matter.id}
+                defaultValues={{ dateIncurred: step.date }}
+                onSubmit={saveExpense}
+                onCancel={closeDialog}
+              />
             </Suspense>
           )}
         </DialogPanel>

@@ -130,9 +130,9 @@ const packageJsonTemplate = ({
       exports: { ".": "./src/index.ts" },
       scripts: {
         clean: "git clean -xdf .cache .turbo node_modules",
-        test: "bun test src",
+        test: "bun test",
         ...(withPropertyTests ? { "test:property": PROPERTY_TEST_SCRIPT } : {}),
-        typecheck: "bun check --no-pretty --all --project=tsconfig.json",
+        typecheck: "bun check -i --no-pretty --all --project=tsconfig.json",
         lint: `cd ../.. && bun scripts/lint.ts packages/${name}`,
         "lint:fix": `cd ../.. && bun scripts/lint.ts --fix packages/${name}`,
       },
@@ -223,8 +223,7 @@ const insertKnipWorkspace = (source: string, name: string): KnipInsertion => {
   const block = [
     `    "${key}": {`,
     '      "entry": ["src/**/*.test.ts"]',
-    "    },",
-  ];
+  ] as const;
   const lines = source.split("\n");
 
   const packageStarts = lines.flatMap((line, index) => {
@@ -246,7 +245,7 @@ const insertKnipWorkspace = (source: string, name: string): KnipInsertion => {
   // need a comma, since it can be the final workspace).
   const successor = packageStarts.find((entry) => entry.key > key);
   if (successor !== undefined) {
-    lines.splice(successor.index, 0, ...block);
+    lines.splice(successor.index, 0, ...block, "    },");
     return { status: "ok", text: lines.join("\n") };
   }
 
@@ -267,7 +266,7 @@ const insertKnipWorkspace = (source: string, name: string): KnipInsertion => {
   lines.splice(
     endIndex + 1,
     0,
-    ...block.slice(0, -1),
+    ...block,
     endLine.trimEnd().endsWith(",") ? "    }," : "    }",
   );
   return { status: "ok", text: lines.join("\n") };

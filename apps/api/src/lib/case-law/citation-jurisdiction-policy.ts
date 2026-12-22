@@ -1,3 +1,5 @@
+// parser-output-unchanged: [case-law-citations] The new reach applies only to citations originating in Spain.
+// parser-output-unchanged: [case-law-citations] The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: [case-law-citations] adds the reach of a key change several decisions share, read by the reopen drain only; extracted citations are unchanged.
 /**
  * Which decisions a citation written in one jurisdiction is allowed to reach.
@@ -103,7 +105,7 @@ export const CITATION_COURT_COUNTRY_HOLDINGS = {
 
 /**
  * EU membership is the member state's declaration, not the CJEU's. Austria,
- * Czechia, Hungary, Poland and Slovakia are all member states, so a citation
+ * Czechia, Hungary, Italy, Poland and Slovakia are all member states, so a citation
  * in any of their decisions can name a Court of Justice judgment; a CJEU
  * judgment citing a bare national docket is not a pattern this corpus can
  * honour, so by number `EU` reaches nothing but itself.
@@ -128,6 +130,11 @@ export const CITATION_RESOLUTION_JURISDICTION_POLICY = {
     alsoResolvesToByEcli: [],
     alsoResolvesToWhenNamed: [],
   },
+  ESP: {
+    alsoResolvesTo: ["EU"],
+    alsoResolvesToByEcli: ["COE"],
+    alsoResolvesToWhenNamed: [],
+  },
   COE: {
     alsoResolvesTo: [],
     alsoResolvesToByEcli: [],
@@ -149,6 +156,11 @@ export const CITATION_RESOLUTION_JURISDICTION_POLICY = {
     alsoResolvesToWhenNamed: [],
   },
   HUN: {
+    alsoResolvesTo: ["EU"],
+    alsoResolvesToByEcli: ["COE"],
+    alsoResolvesToWhenNamed: [],
+  },
+  ITA: {
     alsoResolvesTo: ["EU"],
     alsoResolvesToByEcli: ["COE"],
     alsoResolvesToWhenNamed: [],
@@ -184,6 +196,25 @@ export const resolvableJurisdictionsFrom = (
   jurisdiction,
   ...CITATION_RESOLUTION_JURISDICTION_POLICY[jurisdiction].alsoResolvesTo,
 ];
+
+// parser-output-unchanged: [case-law-citations] reads the policy above to name the courts a citation by number cannot link; no extraction or resolution reads it.
+/**
+ * Jurisdictions `citing` cites that only an ECLI links: a citation of one by
+ * number stays text, so it naming no held decision does not show that none is
+ * held.
+ */
+export const jurisdictionsCitedUnresolved = (
+  citing: CaseLawJurisdiction,
+): readonly CaseLawJurisdiction[] =>
+  CITATION_RESOLUTION_JURISDICTION_POLICY[citing].alsoResolvesToByEcli;
+
+/** Jurisdictions whose citations of `cited` by number stay text. */
+export const jurisdictionsCitingUnresolved = (
+  cited: CaseLawJurisdiction,
+): readonly CaseLawJurisdiction[] =>
+  CASE_LAW_JURISDICTIONS.filter((citing) =>
+    jurisdictionsCitedUnresolved(citing).includes(cited),
+  );
 
 /** The jurisdictions a citation of `identifierType` may resolve into. */
 const jurisdictionsReachedBy = (

@@ -401,9 +401,10 @@ const engineDelivery =
         await waitForLockWaiters(true);
         // The deadline arrives while the publish waits: the run is killed
         // there.
+        const currentTime = await now();
         offsetMs += Math.max(
           0,
-          shard.killDeadline.getTime() - (await now()).getTime(),
+          shard.killDeadline.getTime() - currentTime.getTime(),
         );
         await engineExecOk({
           args: ["sh", "-c", 'kill -KILL "$(cat "$1")"', "kill", pidFile],

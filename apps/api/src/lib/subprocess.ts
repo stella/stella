@@ -413,15 +413,21 @@ const watchWorkerTermination = ({
 
 // The image installs the launcher with the bundled workers. A missing
 // launcher is a start failure in that layout.
-export const documentWorkerCommand = (workerPath: string, args: string[]) => [
-  workerPath.startsWith("/app/runtime/workers/")
-    ? "/usr/local/bin/document-worker"
-    : "bun",
-  "run",
-  "--no-env-file",
-  workerPath,
-  ...args,
-];
+export const DARKLINE_EXECUTABLE = "/usr/local/bin/darkline";
+const DOCUMENT_WORKER = "/usr/local/bin/document-worker";
+
+export const documentWorkerCommand = (workerPath: string, args: string[]) => {
+  if (workerPath === DARKLINE_EXECUTABLE) {
+    return [DOCUMENT_WORKER, DARKLINE_EXECUTABLE, ...args];
+  }
+  return [
+    workerPath.startsWith("/app/runtime/workers/") ? DOCUMENT_WORKER : "bun",
+    "run",
+    "--no-env-file",
+    workerPath,
+    ...args,
+  ];
+};
 
 /**
  * Starts a worker. A launch can throw (out of descriptors or processes, an

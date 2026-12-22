@@ -1,0 +1,10 @@
+{
+  "extends": "../typescript-config/base.json",
+  "compilerOptions": {
+    "checkJs": false,
+    "lib": ["ESNext", "DOM"],
+    "module": "ESNext",
+    "types": []
+  },
+  "include": ["lines.ts", "test-fixture.ts", "generated", "editor/generated"]
+}

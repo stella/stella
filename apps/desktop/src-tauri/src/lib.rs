@@ -42,6 +42,7 @@ mod clipboard;
 mod clipboard_commands;
 #[cfg(target_os = "macos")]
 mod clipboard_image_export;
+mod clipboard_pin_commands;
 mod clipboard_screen_capture;
 mod clipboard_settings;
 mod clipboard_shortcut;
@@ -107,6 +108,8 @@ mod dictation_voice_commands;
 mod dictation_words;
 mod dictation_words_file;
 mod dictation_worker;
+#[cfg(any(dictation, test))]
+mod dictation_worker_slot;
 mod document_sessions;
 #[cfg(test)]
 mod e2e;
@@ -141,6 +144,7 @@ mod onboarding;
 mod outcome_page;
 mod pdf_signing;
 mod permissions;
+mod pin_transport;
 mod pkcs11_module_setting;
 mod pkcs11_signing;
 mod presence;
@@ -708,6 +712,7 @@ pub fn run() {
         keep_awake::global().release_for_exit();
         // Sound a dictation lowered or paused comes back.
         dictation_media::restore();
+        dictation_worker::quit();
         activity::flush_on_exit(app);
         desktop_crash::clean_exit(app);
         #[cfg(target_os = "macos")]

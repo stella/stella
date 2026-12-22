@@ -60,9 +60,9 @@ import {
 } from "@/api/lib/files/pdf-signing/stamp-font";
 import { readPngPixels } from "@/api/lib/files/png-pixels";
 import {
-  addShortenedNotePage,
   csvToPdf,
   plainTextToPdf,
+  shortenedNotePdf,
   type TextPages,
   type TextPreviewSource,
 } from "@/api/lib/files/text-preview-pdf";
@@ -130,9 +130,7 @@ const renderTiff = async (
     try: async () =>
       await imagePagesToPdf(collectedBetween(pages), {
         maxBytes: LIMITS.fileDerivativePdfMaxBytes,
-        ...(fonts === null
-          ? {}
-          : { finish: (pdf) => addShortenedNotePage(pdf, fonts) }),
+        ...(fonts === null ? {} : { notice: await shortenedNotePdf(fonts) }),
       }),
     catch: (cause) =>
       new PdfRenderInputError({
@@ -273,15 +271,12 @@ const renderImage = async (
   }
   // The pipeline has applied any EXIF orientation to the pixels.
   const pixels = readPngPixels(png.value);
-  const page: ImagePage =
-    pixels === null
-      ? {
-          kind: "encoded",
-          mimeType: "image/png",
-          bytes: png.value,
-          orientation: 1,
-        }
-      : { kind: "rgba", ...pixels, orientation: 1 };
+  if (pixels === null) {
+    return Result.err(
+      new PdfRenderInputError({ message: "Invalid image raster", cause: null }),
+    );
+  }
+  const page: ImagePage = { kind: "rgba", ...pixels, orientation: 1 };
   return Result.ok(
     await imagePagesToPdf(collectedBetween([page]), {
       maxBytes: LIMITS.fileDerivativePdfMaxBytes,

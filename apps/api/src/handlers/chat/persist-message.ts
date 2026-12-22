@@ -32,11 +32,6 @@ export type MessagePersistencePlan =
       message: PersistableChatMessage;
       messageId: SafeId<"chatMessage">;
       type: "update";
-    }
-  | {
-      deleteMessageId: SafeId<"chatMessage">;
-      insertMessage: PersistableChatMessage;
-      type: "replace-last-assistant";
     };
 
 type PlanMessagePersistenceResult = {
@@ -106,23 +101,6 @@ export const planMessagePersistence = ({
         type: "update",
         messageId: message.id,
         message,
-      },
-    };
-  }
-
-  const lastMessage = messages.at(-1);
-  if (lastMessage?.role === "assistant") {
-    messages[messages.length - 1] = message;
-    existingIds.delete(lastMessage.id);
-    existingIds.add(message.id);
-
-    return {
-      messages,
-      existingIds,
-      persistencePlan: {
-        type: "replace-last-assistant",
-        deleteMessageId: lastMessage.id,
-        insertMessage: message,
       },
     };
   }

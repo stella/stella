@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
@@ -8,6 +7,7 @@ import { segmentDecision } from "@stll/case-law-parsers/segment-decision";
 import { parseSkDecisionPdf as uncheckedParseSkDecisionPdf } from "@stll/case-law-parsers/sk-courts";
 import { parseSkUsDocumentXhtml as uncheckedParseSkUsDocumentXhtml } from "@stll/case-law-parsers/sk-us";
 import { plainTextOf } from "@stll/legal-ast/document-ast";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import {
   absentDecisionTextFields,
@@ -30,11 +30,11 @@ const sourceText = `Osoba: ${SOURCE_MARKERS.join(", ")}.`;
 
 const parsers = {
   "sk-courts": async () => {
-    const pdf = PDF.create();
+    const pdf = new PdfFixture();
     const page = pdf.addPage({ size: "letter" });
     page.drawText(sourceText, { x: 70, y: 700, size: 10 });
     return await parseSkDecisionPdf({
-      pdfBytes: await pdf.save(),
+      pdfBytes: pdf.bytes(),
       caseNumber: "10C/55/2022",
       court: "Okresný súd Galanta",
       ecli: undefined,

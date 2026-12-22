@@ -80,7 +80,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
+        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -129,7 +129,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: 1.100.1
           targets: aarch64-apple-darwin

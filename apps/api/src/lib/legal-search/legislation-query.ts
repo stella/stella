@@ -3,6 +3,7 @@ import {
   isLegislationWindowStatus,
   type LegislationDocumentStatus,
 } from "@stll/api-contract/legislation-status";
+import { pushEach } from "@stll/collections";
 import {
   corpusDocumentStemLanguages,
   corpusMorphologyLanguage,
@@ -225,6 +226,6 @@ export const legislationCorpusQuery = ({
       }),
     );
   }
-  clauses.push(...legislationDateClauses(contract, request, now));
+  pushEach(clauses, legislationDateClauses(contract, request, now));
   return clauses.join(" AND ");
 };

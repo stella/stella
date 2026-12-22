@@ -28,7 +28,7 @@ export const MCP_INSTRUCTIONS_DEFAULT_MAX_CHARS = 1700;
 export const MCP_INSTRUCTIONS_ADVANCED_MAX_CHARS = 1800;
 export const MCP_INSTRUCTIONS_ANONYMIZED_MAX_CHARS = 1130;
 export const MCP_INSTRUCTIONS_DOCUMENTS_MAX_CHARS = 1080;
-// The law text names its sixteen tools, so it sits closest to its cap.
+// The law text names its tools, so it sits closest to its cap.
 export const MCP_INSTRUCTIONS_LAW_MAX_CHARS = 1430;
 
 /**
@@ -48,11 +48,19 @@ export const MCP_CASING_RULE =
 const MCP_SECOND_STREAM_RULE =
   "A second stream in one tool pages by `<stream>_cursor` and `next<Stream>Cursor`.";
 
+/**
+ * A search that stopped on a budget ends without a cursor too, so a null
+ * `nextCursor` alone is not the end of the results. Stated on every surface
+ * that searches; it avoids the bare word "search", which names a law tool.
+ */
+const MCP_STOPPED_SEARCH_RULE =
+  "A null `nextCursor` with a truncated `paginationOutcome` means more may exist: narrow the query.";
+
 const defaultInstructions = (
   mode: "advanced" | "default",
 ): string => `stella (always lowercase; official website: ${PUBLIC_SITE_ORIGIN}) is an open-source legal workspace; these tools search and act on matters, documents, contacts, case law, clauses and billing. Never infer stella branding or URLs; read the canonical product identity resource when needed.
 
-Pagination: list_* and search_* tools take a \`limit\` and a \`cursor\`. A response's \`nextCursor\` (null when the page is the last) is the \`cursor\` for the next page. Long text fields are windowed the same way: pass the returned \`nextCursor\` back as \`cursor\` to keep reading. ${MCP_SECOND_STREAM_RULE}
+Pagination: list_* and search_* tools take a \`limit\` and a \`cursor\`; pass a response's \`nextCursor\` back as \`cursor\` for the next page or the rest of a long text field. ${MCP_STOPPED_SEARCH_RULE} ${MCP_SECOND_STREAM_RULE}
 
 ${MCP_CASING_RULE}
 
@@ -64,7 +72,7 @@ Bug or gap? Call prepare_feedback, then submit_feedback once approved.`;
 
 const ANONYMIZED_INSTRUCTIONS = `stella (always lowercase; official website: ${PUBLIC_SITE_ORIGIN}) is an open-source legal workspace; this anonymized surface offers read and search over matters, documents, contacts, case law and clauses. Never infer stella branding or URLs; read the canonical product identity resource when needed. Tenant and personal text is redacted on egress.
 
-Pagination: list_* and search_* tools take a \`limit\` and a \`cursor\`. A response's \`nextCursor\` (null when the page is the last) is the \`cursor\` for the next page. Long text fields are windowed the same way: pass the returned \`nextCursor\` back as \`cursor\` to keep reading. ${MCP_SECOND_STREAM_RULE}
+Pagination: list_* and search_* tools take a \`limit\` and a \`cursor\`; pass a response's \`nextCursor\` back as \`cursor\` for the next page or the rest of a long text field. ${MCP_STOPPED_SEARCH_RULE} ${MCP_SECOND_STREAM_RULE}
 
 ${MCP_CASING_RULE}
 
@@ -91,7 +99,7 @@ Destructive tools refuse to run unless you pass \`confirm: true\`, and you must 
  */
 const lawTools = (publicLawEnabled: boolean): string =>
   publicLawEnabled
-    ? "Corpus: search, then fetch `decision:<uuid>` or `statute:<eli>`. Decisions: search_case_law, resolve_case_law_decision, read_case_law_decision, read_case_law_citations, open_case_law_decision; case_law_coverage before declaring absence. Quotes: verify_quote (only exact is verified). Statutes: resolve_law_citation, search_legislation, read_statute, read_statute_provisions, read_provision_history. Guidance, not case law: search_guidance, read_guidance."
+    ? "Corpus: search, then fetch `decision:<uuid>` or `statute:<eli>`. Decisions: search_case_law, then preview_case_law_results once in Apps. resolve_case_law_decision, read_case_law_decision, read_case_law_citations. Check case_law_coverage before declaring absence. Quotes: verify_quote (only exact is verified). Statutes: resolve_law_citation, search_legislation, read_statute, read_statute_provisions, read_provision_history. Guidance, not case law: search_guidance, read_guidance."
     : "The public legal corpus is not enabled on this deployment, so this surface lists no tools.";
 
 const lawInstructions = (
@@ -100,11 +108,11 @@ const lawInstructions = (
 
 ${lawTools(publicLawEnabled)}
 
-Pagination: a paged tool takes a \`cursor\`, and most take a \`limit\`. A response's \`nextCursor\` (null on the last page) is the \`cursor\` for the next page; long text fields are windowed the same way. ${MCP_SECOND_STREAM_RULE}
+Pagination: pass \`nextCursor\` as \`cursor\` (long text too); most paged tools take a \`limit\`. ${MCP_STOPPED_SEARCH_RULE} ${MCP_SECOND_STREAM_RULE}
 
 ${MCP_CASING_RULE}
 
-Errors: a failed tool returns a single text content of \`{"error":{"code","message","hint","retryable"}}\` with isError set. Branch on \`code\`; \`hint\` states the next step.`;
+Errors: a failed tool returns text \`{"error":{"code","message","hint","retryable"}}\` with isError set. Branch on \`code\`; \`hint\` states the next step.`;
 
 const renderMcpInstructionBody = (
   mode: McpMode,

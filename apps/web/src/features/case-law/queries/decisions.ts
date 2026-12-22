@@ -1,7 +1,14 @@
-import { queryOptions, skipToken, useQuery } from "@tanstack/react-query";
+import {
+  environmentManager,
+  queryOptions,
+  skipToken,
+  useQuery,
+} from "@tanstack/react-query";
 import type { Query, QueryKey } from "@tanstack/react-query";
 import { Result } from "better-result";
 
+import { servedDecisionAiUse } from "@stll/api-contract/case-law-body-source";
+import type { DecisionAiUse } from "@stll/api-contract/case-law-body-source";
 import type { CaseLawScopedFilters } from "@stll/api-contract/case-law-filter-scope";
 import type { PublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import {
@@ -369,7 +376,9 @@ export const decisionFilterValidationOptions = (
         );
       },
       staleTime: ROUTE_QUERY_STALE_TIME_MS,
-      retry: shouldRetryAPIRequest,
+      // This read only corrects the URL. During SSR, let resultsOrOutage
+      // keep the requested filters instead of holding a render slot in backoff.
+      retry: environmentManager.isServer() ? false : shouldRetryAPIRequest,
     }),
     { type: "independent" },
   );
@@ -733,6 +742,12 @@ export const caseLawQueryExpansionOptions = ({
     retry: false,
   });
 
+/** A served decision, its AI permission read through the contract. */
+const servedDecision = <T extends { aiUse: DecisionAiUse }>(decision: T) => ({
+  ...decision,
+  aiUse: servedDecisionAiUse(decision.aiUse),
+});
+
 /** One decision by id, whole or its head (see `decisionPageOptions`). */
 const readDecisionById = async (
   {
@@ -742,17 +757,19 @@ const readDecisionById = async (
   window: DocumentWindowKind,
   signal: AbortSignal,
 ) =>
-  unwrapPublicLawResponse(
-    await api.case
-      .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
-      .get({
-        query: {
-          window,
-          ...(caseFileCursor === undefined ? {} : { caseFileCursor }),
-        },
-        fetch: { signal },
-      }),
-    "readPublicCaseLawDecision",
+  servedDecision(
+    unwrapPublicLawResponse(
+      await api.case
+        .decisions({ decisionId: toSafeId<"caseLawDecision">(decisionId) })
+        .get({
+          query: {
+            window,
+            ...(caseFileCursor === undefined ? {} : { caseFileCursor }),
+          },
+          fetch: { signal },
+        }),
+      "readPublicCaseLawDecision",
+    ),
   );
 
 /** One decision by its slug, whole or its head. */
@@ -761,17 +778,19 @@ const readDecisionBySlug = async (
   window: DocumentWindowKind,
   signal: AbortSignal,
 ) =>
-  unwrapPublicLawResponse(
-    await api.case.decisions["by-slug"]({ slug }).get({
-      query: {
-        country,
-        window,
-        ...(caseFileCursor === undefined ? {} : { caseFileCursor }),
-        ...(language === undefined ? {} : { language }),
-      },
-      fetch: { signal },
-    }),
-    "readPublicCaseLawDecisionBySlug",
+  servedDecision(
+    unwrapPublicLawResponse(
+      await api.case.decisions["by-slug"]({ slug }).get({
+        query: {
+          country,
+          window,
+          ...(caseFileCursor === undefined ? {} : { caseFileCursor }),
+          ...(language === undefined ? {} : { language }),
+        },
+        fetch: { signal },
+      }),
+      "readPublicCaseLawDecisionBySlug",
+    ),
   );
 
 export const decisionOptions = (decisionId: string, caseFileCursor?: string) =>

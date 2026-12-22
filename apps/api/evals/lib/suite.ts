@@ -1,12 +1,14 @@
+import { panic, Result } from "better-result";
+import { parseArgs } from "node:util";
+import * as v from "valibot";
+
 /**
  * The suite run: every harness eval against a list of models on one commit,
  * adding rows to the results table as each eval ends. Git, the eval
  * processes, the clock and the results file are passed in, so the flow runs
  * in a test without a model.
  */
-import { panic, Result } from "better-result";
-import { parseArgs } from "node:util";
-import * as v from "valibot";
+import { pushEach } from "@stll/collections";
 
 import type { EvalVersionError } from "./eval-version";
 import {
@@ -427,7 +429,7 @@ export const runSuite = async (
         `${evalId}: added ${String(added.length)} row(s) to results.csv`,
       );
     }
-    planned.push(...rows);
+    pushEach(planned, rows);
   }
   await deps.writeReport(renderSuiteReport(planned));
   const failed = planned.some(

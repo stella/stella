@@ -1,8 +1,7 @@
 // Keep repository-relative identifiers behind the portable-path owner. Node's
 // path.relative() returns platform separators, so its output is not stable.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Variable } from "@oxlint/plugins";
+import type { Plugin, Variable } from "@oxlint/plugins";
 
 import type { ScopeContext } from "./utils.ts";
 import {
@@ -195,7 +194,7 @@ const isNativeEscapePrefix = (
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-raw-path-relative" },
   rules: {
     "no-raw-path-relative": {
@@ -372,4 +371,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

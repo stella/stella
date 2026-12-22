@@ -96,7 +96,7 @@
 // that returns the wrapper itself, and a result or options binding written
 // more than once or reached through a parameter.
 
-import { type Context, eslintCompatPlugin, type Scope } from "@oxlint/plugins";
+import type { Context, Plugin, Scope } from "@oxlint/plugins";
 
 import type { AstNode, ImportedFromOptions, ScopeContext } from "./utils.ts";
 import {
@@ -369,7 +369,7 @@ const isGlobalObjectIs = (context: Context, callee: AstNode): boolean =>
   isIdentifier(unwrapExpression(callee.object), "Object") &&
   isUnshadowedGlobalIdentifier(context, unwrapExpression(callee.object));
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "result-boundary" },
   rules: {
     "no-throw-outside-boundary": {
@@ -499,4 +499,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

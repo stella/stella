@@ -61,10 +61,15 @@ export type DecisionTextWithheldReason =
   (typeof DECISION_TEXT_WITHHELD_REASON)[keyof typeof DECISION_TEXT_WITHHELD_REASON];
 
 // parser-output-unchanged: Decision completion reasons describe read-time availability; parsers do not emit them.
+/**
+ * Why a read held a decision's text back. `not_served`: this surface no longer
+ * serves the decision (it left the corpus or the surface's countries), which
+ * says nothing about whether its publisher still publishes it.
+ */
 export const DECISION_TEXT_INCOMPLETE_REASONS = [
   "gate_failed",
   "text_changed",
-  "not_published",
+  "not_served",
   "redistribution_withheld",
 ] as const;
 export type DecisionTextIncompleteReason =

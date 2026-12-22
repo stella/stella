@@ -1,4 +1,3 @@
-import type { DigestAlgorithm, TimestampAuthority } from "@libpdf/core";
 /**
  * An in-process RFC 3161 timestamp authority for signing tests.
  *
@@ -13,6 +12,10 @@ import * as pkijs from "pkijs";
 import { sha256Bytes as hashSha256Bytes } from "@stll/sha256/browser";
 
 import type { PkiFetcher } from "@/api/lib/files/pdf-signing/pki-fetch";
+import type {
+  DigestAlgorithm,
+  TimestampAuthority,
+} from "@/api/lib/files/pdf-signing/timestamp-authority";
 import { createTestCertificate } from "@/api/tests/helpers/test-pki";
 import type {
   TestCertificate,

@@ -1,20 +1,18 @@
 import { useSyncExternalStore } from "react";
 
-import { StyleSheet, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslations } from "use-intl";
 
 import { Text } from "@stll/ui/text";
 
-import { WindowOverlay } from "@/components/window-overlay";
 import { CircleAlertIcon } from "@/icons.gen";
 import { isOffline, subscribeConnectivity } from "@/state/connectivity";
 import { useUiColors } from "@/theme";
 
 /**
- * Quiet floating status pill shown when an API call could not reach the server
- * (e.g. courthouse basement, train, airplane mode). Clears automatically on the
- * next successful response.
+ * Reserve space below the navigator. A window overlay would cover the native
+ * bar of a presented sheet, including the keyboard's recording controls.
  */
 export const OfflinePill = () => {
   const offline = useSyncExternalStore(
@@ -31,24 +29,16 @@ export const OfflinePill = () => {
   }
 
   return (
-    <WindowOverlay>
-      <View pointerEvents="none" style={[styles.host, { top: insets.top + 8 }]}>
-        <View className="border-border/80 bg-card flex-row items-center gap-2 rounded-full border px-3.5 py-1.5 shadow-sm">
-          <CircleAlertIcon color={ui.mutedForeground} size={14} />
-          <Text numberOfLines={1} variant="caption">
-            {t("offline")}
-          </Text>
-        </View>
-      </View>
-    </WindowOverlay>
+    <View
+      accessibilityLiveRegion="polite"
+      className="bg-card border-border flex-row items-center justify-center gap-2 border-t px-4 pt-2"
+      pointerEvents="none"
+      style={{ paddingBottom: insets.bottom + 8 }}
+    >
+      <CircleAlertIcon color={ui.mutedForeground} size={14} />
+      <Text className="shrink text-center" variant="caption">
+        {t("offline")}
+      </Text>
+    </View>
   );
 };
-
-const styles = StyleSheet.create({
-  host: {
-    alignItems: "center",
-    left: 16,
-    position: "absolute",
-    right: 16,
-  },
-});

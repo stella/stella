@@ -148,11 +148,7 @@ export function MemberTemplatesPage({
           primary={{
             label: t("common.saveAndLeave"),
             onClick: () => {
-              // Await the save before exiting: exitDetail() unmounts the Studio
-              // page, whose cleanup resets the shared store. Leaving only after
-              // a successful save (and the reset itself is gated on !isSaving)
-              // keeps the unmount from clobbering an in-flight save. On failure
-              // the save toast surfaces and we stay in the detail view.
+              // A newer edit can arrive while the previous revision is uploading.
               detached(
                 (async () => {
                   const saved = await useTemplateStudioStore
@@ -213,6 +209,7 @@ export function MemberTemplatesPage({
       />
       <StyleSetPickerDialog
         initialName={t("templates.untitledTemplate")}
+        kind="template"
         onCreate={openBlankTemplate}
         onOpenChange={setStylePickerOpen}
         open={stylePickerOpen}

@@ -106,6 +106,13 @@
   },
   "adapterVocabularyNote": "Values an adapter's closed vocabulary can state that the index held none of on 2026-10-05, kept so a mapped spelling is accounted for before it is first stored.",
   "adapterVocabulary": {
+    "ESP": [
+      "auto",
+      "corrección de errores",
+      "declaración",
+      "otro",
+      "sentencia"
+    ],
     "COE": ["arrêt", "decision", "décision", "judgment"],
     "AUT": [
       "bescheid",
@@ -145,6 +152,7 @@
     ],
     "EU": ["unknown"],
     "GBR": ["judgment"],
+    "ITA": ["ordinanza", "sentenza"],
     "HUN": [
       "jogegységi határozat",
       "kollégiumi vélemény",

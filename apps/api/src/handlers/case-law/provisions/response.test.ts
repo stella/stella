@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
+import { statuteCitedBySchema } from "@stll/api-contract/statute-citation-tracking";
 import { assertProperty } from "@stll/property-testing";
 
 import type { listCitingDecisionsHandler } from "@/api/handlers/case-law/provisions/citing-decisions";
@@ -159,6 +160,7 @@ test("public provision citing decisions bound serialized Unicode and retain with
       const input = {
         items: [citingItem(text), { ...citingItem(text), sentenceText: null }],
         snapshot: null,
+        tracking: "partly_tracked",
         nextCursor: null,
         limit: 2,
       };
@@ -182,6 +184,7 @@ test("public provision citation counts bound serialized Unicode anchors", () => 
     fc.property(unicode, (part) => {
       const input = {
         status: "ready",
+        tracking: "partly_tracked",
         provisions: [{ anchor: part.repeat(1025), decisionCount: 1 }],
       };
       const output = projectResponseText(
@@ -213,6 +216,7 @@ test("provision reads require an explicit version basis", () => {
   const citingPage = {
     items: [citingItem("text")],
     snapshot: null,
+    tracking: "partly_tracked",
     limit: 1,
     nextCursor: null,
   };
@@ -237,5 +241,21 @@ test("provision reads require an explicit version basis", () => {
         items: [{ ...citingItem("text"), versionBasis }],
       }),
     ).toBe(false);
+  }
+});
+
+test("statute citation responses reject a definitive tracking claim", () => {
+  const page = { items: [], nextCursor: null, limit: 1, snapshot: null };
+  const counts = { status: "ready", provisions: [] };
+  const count = { status: "counted", count: 0 };
+  for (const tracking of ["partly_tracked", "tracked"]) {
+    const accepted = tracking === "partly_tracked";
+    expect(
+      v.is(citingDecisionsSuccessResponseSchema, { ...page, tracking }),
+    ).toBe(accepted);
+    expect(
+      v.is(citationCountsSuccessResponseSchema, { ...counts, tracking }),
+    ).toBe(accepted);
+    expect(v.is(statuteCitedBySchema, { ...count, tracking })).toBe(accepted);
   }
 });

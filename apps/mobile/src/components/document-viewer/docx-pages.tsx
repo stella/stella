@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 
+import { Result } from "better-result";
 import { IntlProvider } from "use-intl";
 import type { AbstractIntlMessages } from "use-intl";
 
@@ -26,6 +27,9 @@ import {
   useLatestCallback,
   useMountEffect,
 } from "@stll/ui/effects";
+
+import type { DocumentMode, EditSource } from "./edit-transfer";
+import type { FindRequest, ReportFind } from "./find";
 
 import "@stll/folio-react/editor.css";
 
@@ -92,46 +96,46 @@ const SAVE_PAUSE_MS = 1500;
 
 /**
  * A Word document laid out in pages by folio, as the web shows it, `zoom`
- * times the width folio fits the page to. As on the web there is no edit
- * button: a tap into the text asks for editing (`onEditRequest`). While
- * `editable`, folio edits in place and the edits are saved after each pause
- * in typing, and at once when `saveRequest` changes, which is final.
+ * times the width folio fits the page to. The native mode picker controls
+ * when folio may take over selection from WebKit.
  */
 export const DocxPages = ({
   bytes,
+  clearance,
   fileName,
   locale,
   zoom,
-  editable,
+  mode,
+  find,
+  onFound,
   saveRequest,
-  onEditRequest,
+  onEditDirty,
   onSaved,
   onReady,
   onFailed,
 }: {
   bytes: Uint8Array;
+  clearance: number;
   /** The document's name, which folio gives its editor as accessible name. */
   fileName: string;
   locale: string;
   /** The page's width as a factor of folio's fit (see ./zoom.ts). */
   zoom: number;
-  /**
-   * folio takes edits: a Word document the app may open for editing. The
-   * saves wait for the app to hold its edit lock.
-   */
-  editable: boolean;
+  mode: DocumentMode;
+  find: FindRequest;
+  onFound: ReportFind;
   /** Changes to ask for the edits now; such a save ends the editing. */
   saveRequest: number;
-  onEditRequest: () => void;
-  /**
-   * One save: the whole document, or null when nothing changed since the
-   * last save. The next save waits for this one. Whether it was stored comes
-   * back; edits that were not stay for the next save.
-   */
-  onSaved: (bytes: Uint8Array | null, final: boolean) => Promise<boolean>;
+  onEditDirty: (generation: number) => void;
+  onSaved: (
+    edit: EditSource,
+    final: boolean,
+    generation: number,
+  ) => Promise<boolean>;
   onReady: () => void;
   onFailed: (message: string) => void;
 }) => {
+  const editable = mode !== "viewing";
   const [uiLocale] = useState(() => resolveUiLocale(locale) ?? "en");
   // folio's own catalogue, not the app's: this provider serves folio alone.
   const messages: AbstractIntlMessages = FOLIO_CATALOGS[uiLocale];
@@ -139,22 +143,22 @@ export const DocxPages = ({
   const editor = useRef<DocxEditorRef>(null);
   // Edits not yet handed to `onSaved`, and the save in flight.
   const dirty = useRef(false);
+  const generation = useRef(0);
   const saving = useRef<Promise<void>>(Promise.resolve());
   const pause = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const saveOnce = async (final: boolean) => {
-    if (!dirty.current) {
-      await onSaved(null, final);
-      return;
-    }
+    const edit = dirty.current
+      ? ({
+          type: "changed",
+          serialize: async () => await editor.current?.save(),
+        } as const)
+      : ({ type: "unchanged" } as const);
     dirty.current = false;
-    const buffer = await editor.current?.save();
-    if (buffer === null || buffer === undefined) {
-      dirty.current = true;
-      await onSaved(null, final);
-      return;
-    }
-    if (!(await onSaved(new Uint8Array(buffer), final))) {
+    if (
+      !(await onSaved(edit, final, generation.current)) &&
+      edit.type === "changed"
+    ) {
       dirty.current = true;
     }
   };
@@ -177,7 +181,13 @@ export const DocxPages = ({
   });
 
   const changed = () => {
-    dirty.current = true;
+    // One bridge message per batch, including edits made while an older
+    // snapshot is being serialized or uploaded.
+    if (!dirty.current) {
+      dirty.current = true;
+      generation.current++;
+      onEditDirty(generation.current);
+    }
     if (pause.current !== null) {
       clearTimeout(pause.current);
     }
@@ -219,7 +229,35 @@ export const DocxPages = ({
     }
   };
 
+  const [loaded, setLoaded] = useState(false);
+  const previous = useRef<FindRequest>({ query: "", step: 0 });
+  const reportFailure = useLatestCallback(() => onFound(find, null));
+  const { query, step } = find;
+  useExternalSyncEffect(() => {
+    const current = editor.current;
+    if (!loaded || current === null) {
+      return;
+    }
+    const before = previous.current;
+    previous.current = { query, step };
+    const outcome = Result.try(() => {
+      if (query === "") {
+        current.clearFind();
+      } else if (before.query !== query) {
+        current.find(query);
+      } else if (step > before.step) {
+        current.findNext();
+      } else if (step < before.step) {
+        current.findPrevious();
+      }
+    });
+    if (outcome.isErr()) {
+      reportFailure();
+    }
+  }, [loaded, query, step, reportFailure]);
+
   const painted = useLatestCallback(() => {
+    setLoaded(true);
     readFit();
     onReady();
   });
@@ -255,17 +293,21 @@ export const DocxPages = ({
 
   useMountEffect(() => {
     declareFolioFonts();
-    // folio paints the first page once it has laid the document out.
-    const observer = new MutationObserver(() => {
-      if (document.querySelector(".layout-page") !== null) {
+    // Folio can finish layout before this effect runs. The page itself
+    // signals readiness, even when WebKit has paused animation frames.
+    let waiting = true;
+    const check = () => {
+      if (waiting && document.querySelector(".layout-page") !== null) {
+        waiting = false;
         observer.disconnect();
-        requestAnimationFrame(() => {
-          painted();
-        });
+        painted();
       }
-    });
+    };
+    const observer = new MutationObserver(check);
     observer.observe(document.body, { childList: true, subtree: true });
+    queueMicrotask(check);
     return () => {
+      waiting = false;
       observer.disconnect();
     };
   });
@@ -273,21 +315,53 @@ export const DocxPages = ({
   return (
     <IntlProvider locale={uiLocale} messages={messages}>
       <div
-        className="h-full"
-        // A tap into the text asks for editing, as a click does on the web;
-        // a scroll does not end in a click. The text is editable already,
-        // so the same tap brings up the keyboard: iOS shows it only for a
-        // field focused within the tap.
-        onClickCapture={onEditRequest}
+        // A DOM bundle does not inherit React Native's utility styles. A
+        // definite height lets folio's inner scroll pane shrink to the screen.
+        style={{ height: "100%" }}
+        data-mobile-docx=""
+        data-reading={!editable || undefined}
+        onMouseDownCapture={
+          editable
+            ? undefined
+            : (event) => {
+                // Folio cancels mousedown to paint its own selection. WebKit needs
+                // the default gesture to display handles and the system copy menu.
+                event.stopPropagation();
+              }
+        }
+        onContextMenuCapture={
+          editable ? undefined : (event) => event.stopPropagation()
+        }
       >
+        <style>{`
+          /* Scroll beneath the floating controls. Only the end of the document
+             needs space for them, including when a search scrolls into view. */
+          [data-mobile-docx] [data-folio-scroll] {
+            padding-block-end: ${String(clearance)}px;
+            scroll-padding-block-end: ${String(clearance)}px;
+          }
+          [data-reading] .layout-page, [data-reading] .layout-page * {
+            -webkit-touch-callout: default;
+            -webkit-user-select: text !important;
+            user-select: text !important;
+          }
+        `}</style>
         <DocxEditor
           accessibleName={fileName}
           autoOpenReviewSidebar={false}
-          className="h-full"
           documentBuffer={bytes}
           enableWheelZoom={false}
           initialZoom="fit-width"
-          mode={editable ? "editing" : "viewing"}
+          mode={mode}
+          onFindResultChange={(result) => {
+            if (find.query !== "" && result !== null) {
+              onFound(find, {
+                index: result.currentIndex,
+                total: result.totalCount,
+                truncated: false,
+              });
+            }
+          }}
           onError={(error: Error) => {
             if (isNonFatalFolioError(error)) {
               return;
@@ -295,7 +369,6 @@ export const DocxPages = ({
             onFailed(error.message);
           }}
           {...(editable ? { onChange: changed } : {})}
-          onReadonlyEditAttempt={onEditRequest}
           readOnly={!editable}
           ref={editor}
           showHeaderFooterEditing={false}

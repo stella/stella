@@ -17,6 +17,10 @@ import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { defineLifecycle, transitionLifecycle } from "@/api/lib/db/transitions";
 import { AI_MEMORY_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { holdCurrentMemoryWriteAuthority } from "@/api/lib/memory/persist-explicit-memory";
+import {
+  lockLegalHoldOrganization,
+  requireNoHold,
+} from "@/api/lib/workspaces/legal-holds/holds";
 
 export const BULK_MEMORY_MAX_IDS = 100;
 
@@ -52,7 +56,7 @@ const AI_MEMORY_BULK_LIFECYCLE = defineLifecycle({
 });
 
 type BulkMemoryItemOutcome =
-  "updated" | "deleted" | "skipped" | "forbidden" | "not_found";
+  "updated" | "deleted" | "skipped" | "forbidden" | "not_found" | "held";
 
 type BulkMemoryItemResult = {
   id: SafeId<"aiMemory">;
@@ -115,6 +119,15 @@ const bulkMutateMemories = createSafeRootHandler(
           ).at(0);
           if (!target) {
             return "not_found";
+          }
+          if (action === "delete") {
+            // The hold fence comes before the memory row, in the order a
+            // matter deletion takes them.
+            await lockLegalHoldOrganization({
+              tx,
+              organizationId: target.organizationId,
+              mode: "share",
+            });
           }
           if (
             !(await holdCurrentMemoryWriteAuthority({
@@ -199,6 +212,14 @@ const bulkMutateMemories = createSafeRootHandler(
               : "not_found";
           }
 
+          const hold = await requireNoHold({
+            tx,
+            organizationId: row.organizationId,
+            target: { type: "memory", memoryId },
+          });
+          if (hold.isErr()) {
+            return "held";
+          }
           const [deleted] = await tx
             .delete(aiMemories)
             .where(

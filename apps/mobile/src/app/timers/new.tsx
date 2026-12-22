@@ -1,7 +1,7 @@
 import { Suspense, useState, useTransition } from "react";
 
 import { Result } from "better-result";
-import { Stack, useRouter } from "expo-router";
+import { Stack } from "expo-router";
 import { ScrollView, View } from "react-native";
 import { useTranslations } from "use-intl";
 
@@ -12,6 +12,10 @@ import { Text } from "@stll/ui/text";
 import { useChanged } from "@/components/changes";
 import { DictateButton } from "@/components/dictate-button";
 import { screenStyles } from "@/components/empty-state-screen";
+import {
+  linkedFormAction,
+  useLinkedScreen,
+} from "@/components/linked-screen-header";
 import { MatterPicker } from "@/components/matter-picker";
 import { useDictationField } from "@/components/use-dictation-field";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
@@ -35,9 +39,7 @@ const NewTimerScreen = () => {
 
 const NewTimerForm = ({ source }: { source: AccessTokenSource }) => {
   const t = useTranslations("timers");
-  const tabs = useTranslations("tabs");
   const words = useTranslations("timerActivity");
-  const router = useRouter();
   const { end } = useSession();
   const changed = useChanged();
   const [description, setDescription] = useState("");
@@ -45,6 +47,11 @@ const NewTimerForm = ({ source }: { source: AccessTokenSource }) => {
   const [matterId, setMatterId] = useState<string | null>(null);
   const [failure, setFailure] = useState<WriteFailure | null>(null);
   const [starting, startStarting] = useTransition();
+  const screen = useLinkedScreen({
+    busy: starting,
+    fallback: "/timers",
+    presentation: "modal",
+  });
   // Starting waits for a dictation to land in the description: closing the
   // form drops it.
   const [dictating, setDictating] = useState(false);
@@ -72,7 +79,7 @@ const NewTimerForm = ({ source }: { source: AccessTokenSource }) => {
       if (Result.isOk(started)) {
         learned();
         changed("timers");
-        router.back();
+        screen.completed();
         return;
       }
       if (started.error._tag === "SignedOutError") {
@@ -88,24 +95,12 @@ const NewTimerForm = ({ source }: { source: AccessTokenSource }) => {
       <Stack.Screen
         options={{
           title: t("newTimer"),
-          unstable_headerLeftItems: () => [
-            {
-              label: tabs("close"),
-              onPress: () => {
-                router.back();
-              },
-              type: "button",
-            },
-          ],
-          unstable_headerRightItems: () => [
-            {
-              disabled: starting || dictating,
-              label: t("start"),
-              onPress: start,
-              type: "button",
-              variant: "done",
-            },
-          ],
+          ...screen.options,
+          ...linkedFormAction({
+            disabled: starting || dictating,
+            label: t("start"),
+            onPress: start,
+          }),
         }}
       />
       <ScrollView

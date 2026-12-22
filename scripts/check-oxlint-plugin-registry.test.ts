@@ -2,12 +2,36 @@ import { describe, expect, test } from "bun:test";
 
 import {
   fixtureHasExpectedError,
+  inspectPluginSource,
   newGuardRolloutErrors,
   NON_PLUGIN_MODULES,
   productionEnabledRuleIds,
   redeclaredSharedHelpers,
-  ruleNamesFromSource,
 } from "./check-oxlint-plugin-registry.ts";
+
+test("Bun plugins keep createOnce and reset file state without runtime SDK imports", () => {
+  const source = `
+    import type { Plugin } from "@oxlint/plugins";
+    export default { rules: { example: {
+      createOnce(context) {
+        return { before() { return context.filename.endsWith(".ts"); } };
+      },
+    } } } satisfies Plugin;
+  `;
+  expect(inspectPluginSource(source).problems).toEqual([]);
+  const factory = source
+    .replace("export default {", "export const build = () => ({")
+    .replace("} satisfies Plugin", "}) satisfies Plugin");
+  expect(inspectPluginSource(factory).problems).toEqual([]);
+  for (const invalid of [
+    source.replace("import type", "import"),
+    source.replace("satisfies Plugin", ""),
+    source.replace("createOnce(context)", "create(ctx)"),
+    source.replace("createOnce(context)", "create() {}, createOnce(context)"),
+  ]) {
+    expect(inspectPluginSource(invalid).problems.length).toBeGreaterThan(0);
+  }
+});
 
 test("a new rule must ship a registered repair or dated changed-lines scope", () => {
   const rule = "no-raw-path-relative/no-raw-path-relative";
@@ -130,7 +154,7 @@ describe("plugin rule census", () => {
         `export const RULE_NAME = "computed-rule"; export default { ${rules} };`,
         `const RULE_NAME = "computed-rule"; const createPlugin = () => ({ ${rules} }); export default createPlugin();`,
       ]) {
-        expect(ruleNamesFromSource(source)).toEqual([
+        expect(inspectPluginSource(source).ruleNames).toEqual([
           "literal-rule",
           "computed-rule",
         ]);
@@ -140,12 +164,12 @@ describe("plugin rule census", () => {
 
   test("does not derive rules from comments, strings, other objects or unresolved keys", () => {
     expect(
-      ruleNamesFromSource(`
+      inspectPluginSource(`
       // rules: { "comment-rule": {} }
       const text = 'rules: { "string-rule": {} }';
       const messages = { "message-rule": {} };
       export default { rules: { [UNKNOWN]: {} } };
-    `),
+    `).ruleNames,
     ).toEqual([]);
   });
 });

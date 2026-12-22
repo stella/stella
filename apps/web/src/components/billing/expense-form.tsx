@@ -33,9 +33,12 @@ import { Textarea } from "@stll/ui/textarea";
 
 import { DEFAULT_CURRENCY } from "@/components/billing/format-currency";
 import { MatterCombobox } from "@/components/billing/matter-combobox";
+import {
+  BlockingFields,
+  useBlockingSubmission,
+} from "@/components/blocking-form";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { useFormattingLocale } from "@/i18n/formatting-context";
-import { detached } from "@/lib/detached";
 import { localISODate } from "@/lib/local-iso-date";
 import { schemaFormOptions, toFormErrors } from "@/lib/schema";
 
@@ -53,7 +56,7 @@ export type ExpenseFormValues = {
 type ExpenseFormProps = {
   workspaceId: string;
   defaultValues?: Partial<ExpenseFormValues>;
-  onSubmit: (values: ExpenseFormValues) => void | Promise<void>;
+  onSubmit: (values: ExpenseFormValues) => Promise<void>;
   onCancel?: () => void;
   submitLabel?: string;
   contextState?: "available" | "unavailable";
@@ -172,6 +175,9 @@ export const ExpenseForm = ({
     }),
   );
 
+  const submission = useBlockingSubmission({
+    onSubmit: async () => await form.handleSubmit(),
+  });
   const currentCurrency = useSelector(form.store, (s) => s.values.currency);
   const { formErrors, dirty } = useSelector(form.store, (state) => ({
     formErrors: toFormErrors(state.fieldMeta),
@@ -183,186 +189,190 @@ export const ExpenseForm = ({
       dirty={dirty}
       onDiscard={() => form.reset()}
       errors={formErrors}
-      onSubmit={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        detached(form.handleSubmit(), "expense-form.submit");
-      }}
+      aria-busy={submission.pending}
+      onSubmit={submission.submit}
     >
-      <form.Field name="matterId">
-        {(field) => (
-          <Field name={field.name}>
-            <FieldLabel>{t("common.matter")}</FieldLabel>
-            {contextState === "unavailable" ? (
-              <span>{t("common.unavailable")}</span>
-            ) : (
-              <MatterCombobox
-                onChange={field.handleChange}
-                value={field.state.value}
-                workspaceId={workspaceId}
-              />
-            )}
-            <FieldError />
-          </Field>
-        )}
-      </form.Field>
-
-      <div className="flex gap-3">
-        <div className="flex flex-1 flex-col gap-1.5">
-          <Label>{t("billing.expenses.dateIncurred")}</Label>
-          <form.Field name="dateIncurred">
-            {(field) => (
-              <DatePickerPopover
-                onChange={(value) => field.handleChange(value ?? "")}
-                value={field.state.value}
-              />
-            )}
-          </form.Field>
-        </div>
-
-        <div className="flex flex-1 flex-col gap-1.5">
-          <Label>{t("common.category")}</Label>
-          <form.Field name="category">
-            {(field) => (
-              <Select
-                onValueChange={(value) => {
-                  if (value) {
-                    field.handleChange(value);
-                  }
-                }}
-                value={field.state.value}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectPopup>
-                  {EXPENSE_CATEGORIES.map((cat) => (
-                    <SelectItem key={cat} value={cat}>
-                      {t(`billing.expenses.categories.${cat}`)}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            )}
-          </form.Field>
-        </div>
-      </div>
-
-      <div className="flex gap-3">
-        <form.Field name="amountInputValue">
+      <BlockingFields pending={submission.pending}>
+        <form.Field name="matterId">
           {(field) => (
-            <Field className="flex-1" name={field.name}>
-              <FieldLabel>{t("billing.amount")}</FieldLabel>
-              <Input
-                dir="ltr"
-                inputMode="decimal"
-                onBlur={() => {
-                  field.handleBlur();
-                  const amount = parseLocaleMinorUnits({
-                    amount: field.state.value,
-                    currency: currentCurrency,
-                    locale,
-                  });
-                  if (amount.isErr() || amount.value <= 0) {
-                    return;
-                  }
-                  const normalized = formatLocaleMinorUnitsInput({
-                    amountCents: amount.value,
-                    currency: currentCurrency,
-                    locale,
-                  });
-                  field.handleChange(normalized);
-                }}
-                onChange={(e) => {
-                  const nextValue = localeInputText(e.currentTarget);
-                  field.handleChange(nextValue);
-                }}
-                placeholder={new Intl.NumberFormat(locale, {
-                  minimumFractionDigits:
-                    currencyMinorUnitDigits(currentCurrency),
-                  maximumFractionDigits:
-                    currencyMinorUnitDigits(currentCurrency),
-                  useGrouping: false,
-                }).format(350)}
-                value={field.state.value}
-              />
+            <Field name={field.name}>
+              <FieldLabel>{t("common.matter")}</FieldLabel>
+              {contextState === "unavailable" ? (
+                <span>{t("common.unavailable")}</span>
+              ) : (
+                <MatterCombobox
+                  popup={submission.picker(field.name)}
+                  onChange={field.handleChange}
+                  value={field.state.value}
+                  workspaceId={workspaceId}
+                />
+              )}
               <FieldError />
             </Field>
           )}
         </form.Field>
-        <form.Field name="currency">
-          {(field) => (
-            <Field className="w-20" name={field.name}>
-              <FieldLabel>{t("common.currency")}</FieldLabel>
-              <Input
-                dir="ltr"
-                maxLength={CURRENCY_CODE_LENGTH}
-                onChange={(e) =>
-                  field.handleChange(e.currentTarget.value.toUpperCase())
-                }
-                value={field.state.value}
-              />
-              <FieldError />
-            </Field>
-          )}
-        </form.Field>
-      </div>
 
-      <div className="flex flex-col gap-1.5">
-        <Label>{t("common.description")}</Label>
-        <form.Field name="description">
-          {(field) => (
-            <Textarea
-              onChange={(e) => field.handleChange(e.currentTarget.value)}
-              placeholder={t("billing.expenses.descriptionPlaceholder")}
-              rows={3}
-              value={field.state.value}
-            />
-          )}
-        </form.Field>
-      </div>
+        <div className="flex gap-3">
+          <div className="flex flex-1 flex-col gap-1.5">
+            <Label>{t("billing.expenses.dateIncurred")}</Label>
+            <form.Field name="dateIncurred">
+              {(field) => (
+                <DatePickerPopover
+                  {...submission.picker(field.name)}
+                  onChange={(value) => field.handleChange(value ?? "")}
+                  value={field.state.value}
+                />
+              )}
+            </form.Field>
+          </div>
 
-      <div className="flex gap-3">
-        <form.Field name="billable">
-          {(field) => (
-            <div className="flex items-center gap-2">
-              <Checkbox
-                checked={field.state.value}
-                onCheckedChange={(checked) => field.handleChange(checked)}
-              />
-              <Label>{t("billing.billable")}</Label>
-            </div>
-          )}
-        </form.Field>
+          <div className="flex flex-1 flex-col gap-1.5">
+            <Label>{t("common.category")}</Label>
+            <form.Field name="category">
+              {(field) => (
+                <Select
+                  {...submission.picker(field.name)}
+                  onValueChange={(value) => {
+                    if (value) {
+                      field.handleChange(value);
+                    }
+                  }}
+                  value={field.state.value}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {EXPENSE_CATEGORIES.map((cat) => (
+                      <SelectItem key={cat} value={cat}>
+                        {t(`billing.expenses.categories.${cat}`)}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              )}
+            </form.Field>
+          </div>
+        </div>
 
-        <div className="flex items-center gap-2">
-          <Label>{t("billing.expenses.markup")}</Label>
-          <form.Field name="markup">
+        <div className="flex gap-3">
+          <form.Field name="amountInputValue">
             {(field) => (
-              <NumberInput
-                className="w-16"
-                // A whole percentage, as the old integer parse kept it.
-                format={{ maximumFractionDigits: 0 }}
-                max={EXPENSE_MARKUP_PERCENT_MAX}
-                min={0}
-                onValueChange={(value) => {
-                  field.handleChange(value === null ? 0 : Math.trunc(value));
-                }}
+              <Field className="flex-1" name={field.name}>
+                <FieldLabel>{t("billing.amount")}</FieldLabel>
+                <Input
+                  dir="ltr"
+                  inputMode="decimal"
+                  onBlur={() => {
+                    field.handleBlur();
+                    const amount = parseLocaleMinorUnits({
+                      amount: field.state.value,
+                      currency: currentCurrency,
+                      locale,
+                    });
+                    if (amount.isErr() || amount.value <= 0) {
+                      return;
+                    }
+                    const normalized = formatLocaleMinorUnitsInput({
+                      amountCents: amount.value,
+                      currency: currentCurrency,
+                      locale,
+                    });
+                    field.handleChange(normalized);
+                  }}
+                  onChange={(e) => {
+                    const nextValue = localeInputText(e.currentTarget);
+                    field.handleChange(nextValue);
+                  }}
+                  placeholder={new Intl.NumberFormat(locale, {
+                    minimumFractionDigits:
+                      currencyMinorUnitDigits(currentCurrency),
+                    maximumFractionDigits:
+                      currencyMinorUnitDigits(currentCurrency),
+                    useGrouping: false,
+                  }).format(350)}
+                  value={field.state.value}
+                />
+                <FieldError />
+              </Field>
+            )}
+          </form.Field>
+          <form.Field name="currency">
+            {(field) => (
+              <Field className="w-20" name={field.name}>
+                <FieldLabel>{t("common.currency")}</FieldLabel>
+                <Input
+                  dir="ltr"
+                  maxLength={CURRENCY_CODE_LENGTH}
+                  onChange={(e) =>
+                    field.handleChange(e.currentTarget.value.toUpperCase())
+                  }
+                  value={field.state.value}
+                />
+                <FieldError />
+              </Field>
+            )}
+          </form.Field>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label>{t("common.description")}</Label>
+          <form.Field name="description">
+            {(field) => (
+              <Textarea
+                onChange={(e) => field.handleChange(e.currentTarget.value)}
+                placeholder={t("billing.expenses.descriptionPlaceholder")}
+                rows={3}
                 value={field.state.value}
               />
             )}
           </form.Field>
         </div>
-      </div>
 
-      <div className="flex justify-end gap-2">
-        {onCancel && (
-          <Button onClick={onCancel} type="button" variant="outline">
-            {t("common.cancel")}
+        <div className="flex gap-3">
+          <form.Field name="billable">
+            {(field) => (
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  checked={field.state.value}
+                  onCheckedChange={(checked) => field.handleChange(checked)}
+                />
+                <Label>{t("billing.billable")}</Label>
+              </div>
+            )}
+          </form.Field>
+
+          <div className="flex items-center gap-2">
+            <Label>{t("billing.expenses.markup")}</Label>
+            <form.Field name="markup">
+              {(field) => (
+                <NumberInput
+                  className="w-16"
+                  // A whole percentage, as the old integer parse kept it.
+                  format={{ maximumFractionDigits: 0 }}
+                  max={EXPENSE_MARKUP_PERCENT_MAX}
+                  min={0}
+                  onValueChange={(value) => {
+                    field.handleChange(value === null ? 0 : Math.trunc(value));
+                  }}
+                  value={field.state.value}
+                />
+              )}
+            </form.Field>
+          </div>
+        </div>
+
+        <div className="flex justify-end gap-2">
+          {onCancel && (
+            <Button onClick={onCancel} type="button" variant="outline">
+              {t("common.cancel")}
+            </Button>
+          )}
+          <Button loading={submission.pending} type="submit">
+            {submitLabel ?? t("common.save")}
           </Button>
-        )}
-        <Button type="submit">{submitLabel ?? t("common.save")}</Button>
-      </div>
+        </div>
+      </BlockingFields>
     </Form>
   );
 };

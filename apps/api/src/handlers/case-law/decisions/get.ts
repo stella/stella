@@ -1,7 +1,8 @@
 import { panic, Result } from "better-result";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { decisionAiUse } from "@stll/api-contract/case-law-body-source";
 import type { DecisionBodySource } from "@stll/api-contract/case-law-body-source";
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
 import {
@@ -34,6 +35,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 import {
   caseLawDecisionIdentifiers,
   caseLawDecisionJudges,
+  caseLawDecisionMassime,
   caseLawJudges,
   caseLawSources,
   publishedCaseLawDecisions,
@@ -54,6 +56,10 @@ import {
   listIncomingDecisionCitations,
   listOutgoingDecisionCitations,
 } from "@/api/handlers/case-law/decisions/citations";
+import {
+  type SelectedBodyText,
+  withProvisionQuotations,
+} from "@/api/handlers/case-law/decisions/provision-quotations";
 import { DECISION_NOT_FOUND } from "@/api/handlers/case-law/decisions/public-subject";
 import { readServedDecisionAst } from "@/api/handlers/case-law/decisions/served-ast";
 import { readServedDecisionText } from "@/api/handlers/case-law/decisions/served-text";
@@ -69,8 +75,10 @@ import {
 } from "@/api/lib/case-law/court-presentation";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
+import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import { publicDateObservationMetadata } from "@/api/lib/case-law/decision-date-observation-metadata";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
+import { decisionReadTiming } from "@/api/lib/case-law/decision-read-timing";
 import {
   readDecisionReviewsWithin,
   requireDecisionReviews,
@@ -84,7 +92,7 @@ import {
 } from "@/api/lib/case-law/decision-text-availability";
 import type { DecisionTextAvailabilityColumns } from "@/api/lib/case-law/decision-text-availability";
 import { decisionPayloadKey } from "@/api/lib/case-law/decision-versioned-payload";
-import { decisionWorkOf } from "@/api/lib/case-law/decision-work";
+import { decisionWorkOf, ownTextScope } from "@/api/lib/case-law/decision-work";
 import { listPublicDecisionLanguageAlternates } from "@/api/lib/case-law/language-alternates";
 import {
   caseLawPayloadOwnerFromRow,
@@ -93,7 +101,10 @@ import {
 import { loadPublicCourtWeightsWithin } from "@/api/lib/case-law/public-case-law-config";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import { publisherHeadnoteOf } from "@/api/lib/case-law/publisher-summary";
-import { decisionSourceAttributionUrl } from "@/api/lib/case-law/source-attribution";
+import {
+  decisionSourceAttribution,
+  decisionSourceAttributionUrl,
+} from "@/api/lib/case-law/source-attribution";
 import {
   corpusCarriesDocument,
   publicRowHoldsDocumentFor,
@@ -174,7 +185,9 @@ export const readDecisionQuerySchema = v.object({
   ),
 });
 
+export type ProvisionDemand = "reader" | "mcp-metadata";
 type ReadDecisionOptions = {
+  provisionDemand?: ProvisionDemand | undefined;
   astProjection?: "wire" | "internal";
   caseFileCursor?: string | null | undefined;
   citationsCursor?: string | null | undefined;
@@ -404,6 +417,7 @@ export const decisionRecordQuery = (
       extractionWarnings: publishedCaseLawDecisions.extractionWarnings,
       citationCount: publishedCaseLawDecisions.citationCount,
       pgAstPresent: sql<boolean>`${publishedCaseLawDecisions.documentAst} IS NOT NULL`,
+      pgSectionsPresent: sql<boolean>`${publishedCaseLawDecisions.sections} IS NOT NULL`,
       sourceUrl: publishedCaseLawDecisions.sourceUrl,
       documentUrl: publishedCaseLawDecisions.documentUrl,
       metadata: publishedCaseLawDecisions.metadata,
@@ -451,10 +465,29 @@ type DecisionPayloadIdentity = Pick<
   "id" | "versionTimestamp" | "contentHash" | "astS3Key"
 >;
 
+// The presence bit and payload come from the same gated snapshot.
+const readRowSections = async (
+  tx: CaseLawPublicReadTransaction,
+  decision: Pick<
+    ResolveDecisionBodyOptions["decision"],
+    "id" | "pgSectionsPresent"
+  >,
+) => {
+  if (!decision.pgSectionsPresent) {
+    return null;
+  }
+  const [row] = await tx
+    .select({ sections: publishedCaseLawDecisions.sections })
+    .from(publishedCaseLawDecisions)
+    .where(eq(publishedCaseLawDecisions.id, decision.id))
+    .limit(1);
+  return row?.sections ?? null;
+};
+
 /** Lazy payload readers share the live row version and its admitted transaction. */
 const decisionPayloadReaders = (
   tx: CaseLawPublicReadTransaction,
-  decision: DecisionPayloadIdentity,
+  decision: ResolveDecisionBodyOptions["decision"],
 ) => ({
   readAst: async () =>
     await readCachedDecisionRowAst({
@@ -473,14 +506,7 @@ const decisionPayloadReaders = (
     await readDecisionSectionIndex({
       key: decisionPayloadKey(decision),
       ast,
-      readSections: async () => {
-        const [row] = await tx
-          .select({ sections: publishedCaseLawDecisions.sections })
-          .from(publishedCaseLawDecisions)
-          .where(eq(publishedCaseLawDecisions.id, decision.id))
-          .limit(1);
-        return row?.sections ?? null;
-      },
+      readSections: async () => await readRowSections(tx, decision),
     }),
 });
 
@@ -515,16 +541,8 @@ const readHostSections = async ({
   decision,
   decisionId,
   readTombstones,
-}: ReadHostSectionsOptions) => {
-  const readRowSections = async () => {
-    const [row] = await tx
-      .select({ sections: publishedCaseLawDecisions.sections })
-      .from(publishedCaseLawDecisions)
-      .where(eq(publishedCaseLawDecisions.id, decisionId))
-      .limit(1);
-    return row?.sections ?? null;
-  };
-  return await containPayloadUnavailable(async () => {
+}: ReadHostSectionsOptions) =>
+  await containPayloadUnavailable(async () => {
     const { normalizedS3Key } = decision;
     if (
       corpusReadEnabled() &&
@@ -547,16 +565,15 @@ const readHostSections = async ({
               await readCorpusSections(normalizedS3Key, { readTombstones }),
           ),
         fallback: async () => {
-          const rowSections = await readRowSections();
+          const rowSections = await readRowSections(tx, decision);
           return rowSections !== null && rowSections.length > 0
             ? rowSections
             : null;
         },
       });
     }
-    return await readRowSections();
+    return await readRowSections(tx, decision);
   }, decisionId);
-};
 
 /** The canonical publisher's stored AST, text and normalized sections resolve once. */
 const readHostDecisionBody = async ({
@@ -578,7 +595,7 @@ const readHostDecisionBody = async ({
   const hostAstIsUsable = hasUsableAst(storedAst);
   const readerAst = hostAstIsUsable ? storedAst : null;
   const sections =
-    hostAstIsUsable && astProjection === "wire"
+    hostAstIsUsable && astProjection === "wire" && decision.pgSectionsPresent
       ? await payloadReaders.readSections(storedAst)
       : null;
   // Preserve the established selection path: a usable AST suppresses text
@@ -617,6 +634,7 @@ const readHostDecisionBody = async ({
     hostSectionsPresent = (hostSections.payload?.length ?? 0) > 0;
   }
   return {
+    hostTextAttempted: !hostAstIsUsable,
     documentAst: storedAst,
     sections,
     fulltext,
@@ -765,6 +783,7 @@ const resolveDecisionBodyBaseline = async ({
     textFields,
   });
   return {
+    hostTextAttempted: host.hostTextAttempted,
     supplement: { collectionSelection, collectionAttempted, selectedFromHost },
     bodyPayload,
     documentAst:
@@ -849,23 +868,25 @@ const supplementCollectionBody = async (
 };
 
 const supplementEmptyDecisionBody = async (
-  baseline: Omit<BaselineDecisionBody, "supplement">,
+  selected: Omit<BaselineDecisionBody, "supplement">,
   options: ResolveDecisionBodyOptions,
   supplement: BaselineDecisionBody["supplement"],
 ) => {
   const { decision, decisionId, tx, readTombstones } = options;
+  const hostTextRead = await resolveFulltext({
+    availability: decision,
+    generation: decision.versionTimestamp,
+    textS3Key: decision.textS3Key,
+    contentHash: decision.contentHash,
+    decisionId,
+    tx,
+    readTombstones,
+    timeoutMs: requestBoundedTimeoutMs(2000),
+  });
+  const baseline = { ...selected, hostTextAttempted: true };
   const bodyPayload = withDecisionBodyFulltext(
     baseline.bodyPayload,
-    await resolveFulltext({
-      availability: decision,
-      generation: decision.versionTimestamp,
-      textS3Key: decision.textS3Key,
-      contentHash: decision.contentHash,
-      decisionId,
-      tx,
-      readTombstones,
-      timeoutMs: requestBoundedTimeoutMs(2000),
-    }),
+    hostTextRead,
   );
   // Withheld additions retain every baseline field, including availability.
   if (bodyPayload.projection.supplementDiagnostic !== null) {
@@ -934,6 +955,7 @@ const resolveDecisionBody = async (
   );
   return {
     ...baseline,
+    hostTextAttempted: true,
     bodyPayload: { ...baseline.bodyPayload, unavailable: true },
   };
 };
@@ -1007,10 +1029,185 @@ const deriveBodyDocumentState = async ({
   return { documentState, normalizesEmptyAst };
 };
 
+// Lift structured publisher fields out of the reader's bounded metadata.
+const readPublisherFields = (
+  shownMetadata: Parameters<typeof readDecisionTextMetadata>[0],
+  adapterKey: string,
+) => {
+  const { metadata: storedMetadata, textFields } =
+    readDecisionTextMetadata(shownMetadata);
+  const {
+    [PUBLISHER_METADATA_CONFLICTS_KEY]: storedConflicts,
+    sourceAttribution: storedCredit,
+    ...metadata
+  } = publicDateObservationMetadata(storedMetadata);
+  const attribution = decisionSourceAttribution({
+    adapterKey,
+    stored: storedCredit,
+    listingOnly:
+      metadata["listedOnly"] === true ||
+      typeof metadata["detailStatus"] === "string",
+  });
+  const conflicts = v.safeParse(
+    publisherMetadataConflictsSchema,
+    storedConflicts,
+  );
+  return {
+    metadata,
+    textFields,
+    ...(attribution.type === "structured" || attribution.type === "legacy"
+      ? { sourceAttribution: attribution.credit }
+      : {}),
+    ...(conflicts.success
+      ? { publisherMetadataConflicts: conflicts.output }
+      : {}),
+  };
+};
+
+const selectedBodyText = ({
+  body,
+  decision,
+}: ReaderDocumentStateOptions): SelectedBodyText => {
+  if (!decisionTextShown(decision)) {
+    return { type: "unavailable", reason: "withheld" };
+  }
+  // A failed AST does not invalidate the plaintext selected in its place.
+  if (body.fulltext !== null) {
+    return { type: "text", text: body.fulltext };
+  }
+  if (body.hasReadableDocument && body.documentAst && !body.hostTextAttempted) {
+    return { type: "unavailable", reason: "ast-only" };
+  }
+  return { type: "unavailable", reason: "absent" };
+};
+
+const readLinkedMassime = async ({
+  tx,
+  decisionId,
+  citationCount,
+}: Pick<ReaderDocumentStateOptions, "tx" | "decisionId"> & {
+  citationCount: number;
+}) => {
+  const { payload, massimaId } = caseLawDecisionMassime;
+  const attempt = await withExecutorSavepoint(tx, async () => ({
+    type: "commit",
+    value: await tx
+      .select({
+        massimaId,
+        testo: sql<unknown>`${payload}->'testo'`,
+        provisionCitations: sql<unknown>`${payload}->'provisionCitations'`,
+      })
+      .from(caseLawDecisionMassime)
+      .where(
+        and(
+          eq(caseLawDecisionMassime.decisionId, decisionId),
+          sql`jsonb_array_length(${payload}->'provisionCitations')>0`,
+        ),
+      )
+      .orderBy(sql`(${payload}->>'position')::integer`)
+      .limit(citationCount),
+  }));
+  if (attempt.isErr()) {
+    reportDecisionPayloadReadFailure(attempt.error, decisionId, "supplement");
+  }
+  return attempt;
+};
+
+// A usable AST normally suppresses fulltext I/O, but its blocks are not
+// the coordinate space for publisher offsets. Resolve before either the
+// reader or MCP paginates this result, under the same gated transaction.
+const readProvisionMetadata = async ({
+  tx,
+  decision,
+  decisionId,
+  body,
+  selectedText,
+  metadata,
+  provisionDemand,
+}: ReaderDocumentStateOptions & {
+  selectedText: SelectedBodyText;
+  metadata: Record<string, unknown>;
+  provisionDemand: ProvisionDemand | undefined;
+}) => {
+  if (
+    !provisionDemand ||
+    (provisionDemand === "mcp-metadata" &&
+      (!decision.source || !allowsDerivedAi(decision.source.descriptor)))
+  ) {
+    return { metadata };
+  }
+  return await withProvisionQuotations({
+    metadata,
+    readMassime: async (citationCount) => {
+      if (
+        body.bodySource.textSource !== "host" ||
+        (selectedText.type === "unavailable" &&
+          selectedText.reason !== "ast-only")
+      ) {
+        return [];
+      }
+      const linked = await readLinkedMassime({ tx, decisionId, citationCount });
+      return linked.isOk() ? linked.value : [];
+    },
+    readFulltext: async (): Promise<SelectedBodyText> => {
+      if (body.bodySource.textSource !== "host") {
+        return { type: "unavailable", reason: "other-body" };
+      }
+      if (selectedText.type === "text" || selectedText.reason !== "ast-only") {
+        return selectedText;
+      }
+      const attempt = await withExecutorSavepoint(tx, async () => ({
+        type: "commit",
+        value: await resolveFulltext({
+          availability: decision,
+          generation: decision.versionTimestamp,
+          textS3Key: decision.textS3Key,
+          contentHash: decision.contentHash,
+          decisionId,
+          tx,
+          readTombstones: corpusTombstoneReaderForTx(tx),
+          timeoutMs: requestBoundedTimeoutMs(2000),
+        }),
+      }));
+      if (attempt.isErr()) {
+        reportDecisionPayloadReadFailure(
+          attempt.error,
+          decisionId,
+          "supplement",
+        );
+        return { type: "unavailable", reason: "read-failed" };
+      }
+      const { payload } = attempt.value;
+      return payload === null
+        ? { type: "unavailable", reason: "absent" }
+        : { type: "text", text: payload };
+    },
+  });
+};
+
+const decisionIdentifierFields = (
+  decision: ResolveDecisionBodyOptions["decision"],
+) => {
+  const shown = shownDecisionIdentifiers(
+    decisionIdentifierProjection(decision.identifiers, decision),
+    decision,
+  );
+  return {
+    identifiers: shown.identifiers,
+    ...(shown.identifiersOmitted === 0
+      ? {}
+      : {
+          identifiersOmitted: shown.identifiersOmitted,
+          identifiersOmittedByType: shown.identifiersOmittedByType,
+        }),
+  };
+};
+
 export const readDecisionHandler = definePublicLawSharedQuery(
   PUBLIC_LAW_SHARED_QUERY.caseLawDecisionRead,
   async ({
     astProjection = "wire",
+    provisionDemand,
     citationsCursor,
     caseFileCursor,
     readCourtWeights,
@@ -1026,7 +1223,13 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       return status(400, { message: "Invalid cursor" });
     }
 
+    const timing = decisionReadTiming();
+    const recordStart = performance.now();
     const decision = await readDecisionRecord(subject);
+    const relatedStart = performance.now();
+    if (timing) {
+      timing.recordMs = Math.round(relatedStart - recordStart);
+    }
 
     if (!decision) {
       // The subject existed moments ago; a redaction can race the read.
@@ -1036,16 +1239,19 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     const source =
       decision.source ?? panic("Case-law decision has no source relation");
     const shownMetadata = shownDecisionMetadata(decision);
-    const { metadata: storedMetadata, textFields } =
-      readDecisionTextMetadata(shownMetadata);
-    const { [PUBLISHER_METADATA_CONFLICTS_KEY]: storedConflicts, ...metadata } =
-      publicDateObservationMetadata(storedMetadata);
-    const conflicts = v.safeParse(
-      publisherMetadataConflictsSchema,
-      storedConflicts,
+    const { metadata, ...publisherFields } = readPublisherFields(
+      shownMetadata,
+      source.adapterKey,
     );
-    // Both citation streams list the citations of every language version.
-    const work = await decisionWorkOf(subject);
+    // The resolved row and work membership share the gated snapshot. SQL
+    // equality cannot match another version when the group key is null.
+    const work =
+      decision.languageGroupKey === null
+        ? ownTextScope(subject.id)
+        : await decisionWorkOf(
+            subject,
+            citationsCursor === undefined ? "citation-pages" : "membership",
+          );
 
     const [
       courtWeights,
@@ -1099,32 +1305,34 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       to: citationStreamCursorFromNext(citationsToPage.nextCursor),
     });
 
+    // Wall time includes work membership and the parallel related reads once.
+    const bodyStart = performance.now();
+    if (timing) {
+      timing.relatedMs = Math.round(bodyStart - relatedStart);
+    }
     const resolvedBody = await resolveDecisionBody({
       tx,
       decision,
       decisionId,
       astProjection,
-      textFields,
+      textFields: publisherFields.textFields,
     });
     const {
       documentAst,
       sections,
-      bodySource,
-      fulltext,
       bodyPayload,
       hasLegacyReadableDocument,
       projectionDigest,
       documentAstSource,
     } = resolvedBody;
 
-    const { documentState, normalizesEmptyAst } = await deriveBodyDocumentState(
-      {
-        tx,
-        decision,
-        decisionId,
-        body: resolvedBody,
-      },
-    );
+    const readBody = { tx, decision, decisionId, body: resolvedBody };
+    const selectedText = selectedBodyText(readBody);
+    const { documentState, normalizesEmptyAst } =
+      await deriveBodyDocumentState(readBody);
+    if (timing) {
+      timing.documentMs = Math.round(performance.now() - bodyStart);
+    }
 
     const presentation = courtPresentation(courtWeights, {
       country: decision.country,
@@ -1132,11 +1340,6 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       courtId: decision.courtId,
       ecli: decision.ecli,
     });
-
-    const shown = shownDecisionIdentifiers(
-      decisionIdentifierProjection(decision.identifiers, decision),
-      decision,
-    );
 
     return withResolvedDecisionBody(
       {
@@ -1151,13 +1354,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         caseNumberType: decision.caseNumberType,
         slug: decision.slug,
         ecli: decision.ecli,
-        identifiers: shown.identifiers,
-        ...(shown.identifiersOmitted === 0
-          ? {}
-          : {
-              identifiersOmitted: shown.identifiersOmitted,
-              identifiersOmittedByType: shown.identifiersOmittedByType,
-            }),
+        ...decisionIdentifierFields(decision),
         court: decision.court,
         courtId: decision.courtId,
         courtAbbreviation: presentation.courtAbbreviation,
@@ -1167,11 +1364,14 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         languageGroupKey: decision.languageGroupKey,
         decisionDate: decision.decisionDate,
         decisionType: decision.decisionType,
-        citationCount: decision.citationCount,
+        citationCount: servedCitationCount({
+          country: decision.country,
+          count: decision.citationCount,
+        }),
         appealReviews: reviews,
         // EmptyAst is an accepted storage placeholder, not a document envelope.
         documentAst: normalizesEmptyAst ? null : documentAst,
-        bodySource,
+        bodySource: resolvedBody.bodySource,
         extractionWarnings: decision.extractionWarnings,
         sections,
         projectionDigest: decisionTextShown(decision) ? projectionDigest : null,
@@ -1187,10 +1387,13 @@ export const readDecisionHandler = definePublicLawSharedQuery(
           sourceUrl: decision.sourceUrl,
         }),
         documentUrl: decision.documentUrl,
-        metadata,
-        ...(conflicts.success
-          ? { publisherMetadataConflicts: conflicts.output }
-          : {}),
+        ...publisherFields,
+        ...(await readProvisionMetadata({
+          ...readBody,
+          selectedText,
+          metadata,
+          provisionDemand,
+        })),
         // The publisher's list of the work's languages, served as its own field:
         // the metadata projection is node-budgeted, and a multilingual record's
         // manifest is exactly what that budget would cut.
@@ -1207,24 +1410,24 @@ export const readDecisionHandler = definePublicLawSharedQuery(
             metadata: shownMetadata,
           }),
         ),
-        textFields,
         createdAt: decision.createdAt,
         updatedAt: decision.updatedAt,
         source: {
           id: source.id,
           name: source.name,
           adapterKey: source.adapterKey,
-          // Derived licence bit (never the raw descriptor): AI consumers
-          // must not feed the full text to a model when this is false.
-          allowsDerivedAi: allowsDerivedAi(source.descriptor),
         },
+        aiUse: decisionAiUse({
+          source: { allowsDerivedAi: allowsDerivedAi(source.descriptor) },
+          bodySource: resolvedBody.bodySource,
+        }),
         judges,
         citationsFrom: citationsFromPage.items,
         citationsTo: citationsToPage.items,
         citationsNextCursor,
         languageAlternates,
         caseFile,
-        fulltext,
+        fulltext: selectedText.type === "text" ? selectedText.text : null,
       },
       bodyPayload,
     );

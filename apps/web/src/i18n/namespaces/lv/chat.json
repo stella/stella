@@ -1103,6 +1103,7 @@
       "resolve_comment": "Komentāra atrisināšana",
       "review_folder_consistency": "Mapes konsekvences pārbaude",
       "run-stella-query": "Lietas datu lasīšana",
+      "run_document_review": "Sākt dokumenta pārbaudi",
       "run_playbook": "Palaist pārbaudes ceļvedi",
       "save_clause": "Saglabāt klauzulu",
       "save_contact": "Saglabāt kontaktu",
@@ -1154,6 +1155,7 @@
       "exactCall": "Precīzs izsaukums",
       "failed": "Šis solis neizdevās.",
       "field": "Lauks",
+      "fileMoved": "{from} → {to}",
       "input": "Ievade",
       "interrupted": "Pārtraukts pirms pabeigšanas",
       "localOutput": {

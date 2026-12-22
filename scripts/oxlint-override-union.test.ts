@@ -143,7 +143,7 @@ const DELIBERATE_NARROWINGS = [
       "packages/ui/src/**/*.test.{ts,tsx}, packages/ui/src/**/*.dom.test.tsx",
     drops: ["pattern:@stll/*|@stll/*/**"],
     reason:
-      "@stll/ui tests may import the workspace test-helper packages (UI_TEST_HELPER_PACKAGES); the same scope re-declares the pattern with those packages excepted, and tsdown builds no test file, so nothing ships.",
+      "@stll/ui tests may import the workspace test-helper packages (UI_TEST_HELPER_PACKAGES); the same scope re-declares the pattern with those packages excepted, and the UI build excludes tests.",
   },
   {
     rule: "no-restricted-imports",

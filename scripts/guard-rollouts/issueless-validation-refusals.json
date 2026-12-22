@@ -1,0 +1,5 @@
+{
+  "id": "issueless-validation-refusals",
+  "type": "full",
+  "check": ["bun", "scripts/ratchet.ts", "--check"]
+}

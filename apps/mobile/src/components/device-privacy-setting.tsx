@@ -1,7 +1,7 @@
 import { Suspense, use, useState, useTransition } from "react";
 
 import { Result } from "better-result";
-import { View } from "react-native";
+import { Alert, View } from "react-native";
 import { useTranslations } from "use-intl";
 
 import { Switch } from "@stll/ui/switch";
@@ -15,6 +15,10 @@ import {
   DEVICE_PRIVACY_AVAILABLE,
   setPrivacyBlurEnabled,
 } from "@/native/device-privacy";
+import {
+  keyboardPinsAvailable,
+  setKeyboardPins,
+} from "@/native/keyboard-dictation";
 import {
   effectivePrivacyBlur,
   readDevicePrivacyPreferences,
@@ -32,6 +36,7 @@ export const DevicePrivacySetting = ({
   session: StoredSession;
 }) => {
   const t = useTranslations("devicePrivacy");
+  const pins = useTranslations("pinSync");
   const read = async () => {
     const outcome = await readDevicePrivacyPreferences(
       deviceAccountStore,
@@ -61,6 +66,10 @@ export const DevicePrivacySetting = ({
       if (next.appLock !== current.appLock) {
         const verified = await authenticateDevice(t("unlockReason"));
         if (!verified) {
+          return;
+        }
+        if (next.appLock && keyboardPinsAvailable() && !setKeyboardPins(null)) {
+          Alert.alert(pins("keyboardFailed"));
           return;
         }
       }

@@ -34,7 +34,7 @@ export const MCP_APPS = [
   {
     directory: "case-law-results",
     uri: CASE_LAW_RESULTS_RESOURCE_URI,
-    linkedTools: ["search_case_law", "resolve_case_law_decision"],
+    linkedTools: ["preview_case_law_results", "resolve_case_law_decision"],
     type: "presentation",
     callableTools: [
       MCP_WEB_HANDOFF_TOOL_NAME,
@@ -89,6 +89,13 @@ export type PresentationApp = Extract<
   (typeof MCP_APPS)[number],
   { type: "presentation" }
 >;
+
+// Native chat chooses which saved calls to display itself. Existing messages
+// refer to search calls, while external hosts open a grouped preview explicitly.
+export const chatPresentationTools = (app: PresentationApp) =>
+  app.linkedTools.map((name) =>
+    name === "preview_case_law_results" ? "search_case_law" : name,
+  );
 
 // Every presentation app opens links through the shared handoff refresh, so
 // its host must allow the handoff tool; a manifest without it fails to build.

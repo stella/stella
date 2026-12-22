@@ -31,6 +31,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
 import { repoRelativePath } from "@stll/portable-path";
 
 import {
@@ -782,6 +783,15 @@ const descriptorPath = (argument: string) => {
 
 const traceCallFailed = (line: string) => /\)\s+=\s+-1\b/u.test(line);
 
+// A link read that fails with EINVAL found the path and saw it is not a
+// symbolic link; Bun resolves real paths this way, one component at a time.
+const traceLinkReadOfNonLink = (line: string) =>
+  /\breadlink(?:at)?\(/u.test(line) && /\)\s+=\s+-1\s+EINVAL\b/u.test(line);
+
+/** A failed call that probed for a path, so its absence is an input. */
+const traceProbedAbsence = (line: string) =>
+  traceCallFailed(line) && !traceLinkReadOfNonLink(line);
+
 const TRACE_ESCAPES: Readonly<Record<string, number>> = {
   n: 0x0a,
   t: 0x09,
@@ -803,7 +813,7 @@ export const decodeTraceString = (value: string): string => {
   for (let index = 0; index < value.length; index += 1) {
     const char = String.fromCodePoint(value.codePointAt(index) ?? 0);
     if (char !== "\\") {
-      bytes.push(...Buffer.from(char, "utf-8"));
+      pushEach(bytes, Buffer.from(char, "utf-8"));
       index += char.length - 1;
       continue;
     }
@@ -884,7 +894,7 @@ export const undeclaredTracedFiles = ({
     if (
       outsideRepositoryInputs(relative) ||
       closure.has(relative) ||
-      (!tracked.has(relative) && !traceCallFailed(line)) ||
+      (!tracked.has(relative) && !traceProbedAbsence(line)) ||
       // Bun reads these for every test, and a change to any of them already
       // selects every test.
       Object.values(SCRIPT_TEST_ALL_RULES).some((rule) =>
@@ -1045,8 +1055,9 @@ const observeWorkingDirectory = (cwd: WorkingDirectory, observed: string) => {
   if (cwd.anchor.state.type === "known") {
     return;
   }
+  const [first = "", ...rest] = cwd.changes.filter(Boolean);
   const segments = path
-    .join(...cwd.changes)
+    .join(first, rest.join(path.sep))
     .split(path.sep)
     .filter((part) => part !== "" && part !== ".");
   if (segments.includes("..")) {
@@ -1073,8 +1084,13 @@ const resolveTracePath = ({ value, cwd, context }: ResolveTracePathOptions) => {
     return path.normalize(value);
   }
   switch (cwd.anchor.state.type) {
-    case "known":
-      return path.resolve(cwd.anchor.state.directory, ...cwd.changes, value);
+    case "known": {
+      let directory = cwd.anchor.state.directory;
+      for (const change of cwd.changes) {
+        directory = path.resolve(directory, change);
+      }
+      return path.resolve(directory, value);
+    }
     case "unknown":
       return panic(context);
     default: {

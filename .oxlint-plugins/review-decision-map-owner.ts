@@ -11,7 +11,7 @@
 // Allowed: reading the owner.
 //   REVIEW_STATUS_DECISION.claim[status]
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -73,7 +73,7 @@ const mentionsDecision = (type: unknown, names: Set<string>): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -120,4 +120,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

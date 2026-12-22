@@ -6,7 +6,7 @@
 // literal strings. This keeps
 // IDs, URLs, names, and other unbounded values out of issue identity.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getPropertyName,
@@ -125,7 +125,7 @@ const labelValue = (argument: unknown): unknown => {
   return undefined;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-static-timeout-label" },
   rules: {
     "require-static-timeout-label": {
@@ -194,4 +194,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

@@ -3846,6 +3846,7 @@ test("ci-checks gates each generated-output guard on its planned scope", () => {
     ["Web API types determinism guard", "web_api_types_required"],
     ["Route tree drift guard", "route_tree_required"],
     ["Workspace package export map guard", "published_exports_required"],
+    ["Bun library declarations and entry points", "published_exports_required"],
     [
       "npm release jobs match the package dependency graph",
       "published_exports_required",

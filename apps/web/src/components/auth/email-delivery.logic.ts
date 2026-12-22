@@ -9,8 +9,12 @@ const SIGN_IN_ATTEMPT_BYTES = 32;
  */
 export const newSignInAttempt = (): string => {
   const bytes = crypto.getRandomValues(new Uint8Array(SIGN_IN_ATTEMPT_BYTES));
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCodePoint(byte);
+  }
   return (
-    btoa(String.fromCodePoint(...bytes))
+    btoa(binary)
       .replaceAll("+", "-")
       .replaceAll("/", "_")
       // Padding only ever ends a base64 string.

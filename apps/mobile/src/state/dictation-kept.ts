@@ -26,7 +26,13 @@ import type { ModelClass } from "@/state/dictation-fallback";
  */
 
 /** The kinds of field a dictation is for, which a recovered text is offered in. */
-const DICTATION_FIELDS = ["chat", "message", "task", "timer"] as const;
+const DICTATION_FIELDS = [
+  "chat",
+  "message",
+  "task",
+  "timer",
+  "document",
+] as const;
 
 export type DictationField = (typeof DICTATION_FIELDS)[number];
 

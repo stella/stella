@@ -11,7 +11,7 @@
 // remain valid. The `ad-hoc-relative-time-formatting` ratchet metric covers
 // aliases and textual variants these exact AST shapes cannot identify.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -60,7 +60,7 @@ const objectPropertyNames = (node: unknown): Set<string> => {
   return names;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-relative-time-helpers" },
   rules: {
     "require-relative-time-helpers": {
@@ -167,4 +167,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

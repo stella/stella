@@ -114,7 +114,7 @@ describe("external runtime workspace closure", () => {
 // The fixture reproduces the runner-image layout: node_modules/@stll/* is a
 // symlink into packages/*, and the package manifest is source-shaped
 // (exports -> ./src/*.ts) with the conventions of the real publishable
-// packages (sideEffects: false, explicit .ts specifiers, tsdown build). A
+// packages (sideEffects: false, explicit .ts specifiers, Bun build). A
 // tree carrying only the manifest — what the runner ships from out/json —
 // must fail to import; the staged dist-shaped tree must succeed. Exercises
 // the sourceless-manifest failure mode end to end through Bun's real
@@ -124,7 +124,10 @@ describe("stageWorkspacePackage", () => {
     exports: { ".": "./src/index.ts" },
     files: ["dist", "src", "README.md"],
     name: "@stll/stage-fixture",
-    scripts: { build: "tsdown" },
+    scripts: {
+      build:
+        "bun build src/index.ts --outdir=dist --target=node --packages=external --dts",
+    },
     sideEffects: false,
     type: "module",
     version: "0.0.1",
@@ -157,9 +160,6 @@ describe("stageWorkspacePackage", () => {
   });
 
   test("manifest-only tree fails to import; staged tree succeeds", async () => {
-    // Inside the repo (not the OS tmpdir) so the fixture's `bun run build`
-    // resolves the workspace's real tsdown toolchain, like every closure
-    // member does in the Docker builder.
     const cacheRoot = path.join(repoRoot, "node_modules", ".cache");
     await mkdir(cacheRoot, { recursive: true });
     workDir = await mkdtemp(path.join(cacheRoot, "stage-web-runtime-test-"));
@@ -169,22 +169,6 @@ describe("stageWorkspacePackage", () => {
     await Bun.write(
       path.join(pkgDir, "package.json"),
       `${JSON.stringify(fixtureManifest, null, 2)}\n`,
-    );
-    await Bun.write(
-      path.join(pkgDir, "tsdown.config.ts"),
-      [
-        'import { defineConfig } from "tsdown";',
-        "",
-        "export default defineConfig({",
-        '  entry: ["src/index.ts"],',
-        '  format: ["esm"],',
-        '  platform: "neutral",',
-        "  dts: false,",
-        '  outDir: "dist",',
-        "  clean: true,",
-        "});",
-        "",
-      ].join("\n"),
     );
     // Explicit .ts specifier, matching how workspace source imports its own
     // modules; the build must rewrite or inline it rather than emit a

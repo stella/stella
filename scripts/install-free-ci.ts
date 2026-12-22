@@ -666,9 +666,11 @@ const BUN_BUILTIN_SUBCOMMANDS = new Set([
   "build",
   "create",
   "exec",
+  "fmt",
   "info",
   "init",
   "link",
+  "lint",
   "outdated",
   "patch",
   "pm",
@@ -1501,6 +1503,10 @@ const classifyShellString = ({
 };
 
 /** Classifies, in order, each Bun command that runs outside every install. */
+const isProgramLookup = (program: string, target: string | undefined) =>
+  program === "which" ||
+  (program === "command" && (target === "-v" || target === "-V"));
+
 const walkCommands = ({
   context,
   cwd,
@@ -1561,9 +1567,7 @@ const walkCommands = ({
               : "$PWD";
           break;
         }
-        const looksUp =
-          program === "which" ||
-          (program === "command" && (target === "-v" || target === "-V"));
+        const looksUp = isProgramLookup(program, target);
         if (isCovered(current) || looksUp) {
           break;
         }
@@ -1596,9 +1600,14 @@ const walkCommands = ({
           /^(?:bash|sh|zsh)$/u.test(program) &&
           words.some(isCommandStringOption)
         ) {
-          expansions.push(
-            ...classifyShellString({ context, cwd: current, words, mode }),
-          );
+          for (const item of classifyShellString({
+            context,
+            cwd: current,
+            words,
+            mode,
+          })) {
+            expansions.push(item);
+          }
         } else if (
           program !== "echo" &&
           program !== "printf" &&
@@ -1728,7 +1737,9 @@ const walkParallelSteps = ({
         prefix,
         steps: [step],
       });
-      invocations.push(...branch.invocations);
+      for (const item of branch.invocations) {
+        invocations.push(item);
+      }
       return branch.installs;
     },
   });
@@ -1892,38 +1903,16 @@ const walkWorkflowStep = ({
       prefix: `${label} › `,
       steps: Array.isArray(runs["steps"]) ? runs["steps"] : [],
     });
-    invocations.push(...inner.invocations);
+    for (const item of inner.invocations) {
+      invocations.push(item);
+    }
     for (const install of inner.installs) {
       if (install.condition.length === 0 && !covered.has(install.dir)) {
         stepInstalls.push({ condition, dir: install.dir });
       }
     }
   }
-  if (
-    step["continue-on-error"] === undefined ||
-    step["continue-on-error"] === false
-  ) {
-    installs.push(...stepInstalls);
-  }
-  if (typeof step["id"] === "string") {
-    for (const { dir } of stepInstalls) {
-      installs.push({
-        condition: [`steps.${step["id"]}.outcome == 'success'`],
-        dir,
-      });
-    }
-  }
-  if (step["background"] === true) {
-    const added = installs.splice(installStart);
-    if (typeof step["id"] === "string") {
-      const records = pending.get(step["id"]);
-      if (records === undefined) {
-        pending.set(step["id"], added);
-      } else {
-        records.push(...added);
-      }
-    }
-  }
+  recordStepInstalls({ step, installs, pending, stepInstalls, installStart });
   return invocations;
 };
 
@@ -1945,7 +1934,9 @@ const walkSteps = ({
     }
     const completed = synchronizeWorkflowBackgroundSteps(step, pending);
     if (completed !== undefined) {
-      installs.push(...completed);
+      for (const item of completed) {
+        installs.push(item);
+      }
       continue;
     }
     if ("parallel" in step) {
@@ -1971,22 +1962,26 @@ const walkSteps = ({
         pending,
         siblings: step["parallel"],
       });
-      invocations.push(...parallel.invocations);
-      installs.push(...parallel.installs);
+      for (const item of parallel.invocations) {
+        invocations.push(item);
+      }
+      for (const item of parallel.installs) {
+        installs.push(item);
+      }
       continue;
     }
-    invocations.push(
-      ...walkWorkflowStep({
-        context,
-        defaults,
-        job,
-        prefix,
-        position,
-        step,
-        installs,
-        pending,
-      }),
-    );
+    for (const item of walkWorkflowStep({
+      context,
+      defaults,
+      job,
+      prefix,
+      position,
+      step,
+      installs,
+      pending,
+    })) {
+      invocations.push(item);
+    }
   }
   return { installs, invocations, pending };
 };
@@ -2164,15 +2159,17 @@ const installedBunSubprocesses = (source: string): string[] => {
       cursor += 2;
     }
     const command = args.filter((arg) => arg !== "--bun");
-    const name = command.at(0) === "run" ? command.at(1) : command.at(0);
+    const viaRun = command.at(0) === "run";
+    const name = viaRun ? command.at(1) : command.at(0);
     if (
       name !== undefined &&
       !name.startsWith("-") &&
       !name.includes("/") &&
       !SOURCE_FILE.test(name) &&
-      !BUN_BUILTIN_SUBCOMMANDS.has(name) &&
-      !INSTALL_SUBCOMMANDS.has(name) &&
-      name !== "test"
+      (viaRun ||
+        (!BUN_BUILTIN_SUBCOMMANDS.has(name) &&
+          !INSTALL_SUBCOMMANDS.has(name) &&
+          name !== "test"))
     ) {
       packages.push(name);
     }
@@ -2271,4 +2268,45 @@ export const importProblems = ({
     });
   }
   return problems;
+};
+
+const recordStepInstalls = ({
+  step,
+  installs,
+  pending,
+  stepInstalls,
+  installStart,
+}: Pick<WalkWorkflowStepOptions, "step" | "installs" | "pending"> & {
+  stepInstalls: InstallRecord[];
+  installStart: number;
+}) => {
+  if (
+    step["continue-on-error"] === undefined ||
+    step["continue-on-error"] === false
+  ) {
+    for (const item of stepInstalls) {
+      installs.push(item);
+    }
+  }
+  if (typeof step["id"] === "string") {
+    for (const { dir } of stepInstalls) {
+      installs.push({
+        condition: [`steps.${step["id"]}.outcome == 'success'`],
+        dir,
+      });
+    }
+  }
+  if (step["background"] === true) {
+    const added = installs.splice(installStart);
+    if (typeof step["id"] === "string") {
+      const records = pending.get(step["id"]);
+      if (records === undefined) {
+        pending.set(step["id"], added);
+      } else {
+        for (const item of added) {
+          records.push(item);
+        }
+      }
+    }
+  }
 };

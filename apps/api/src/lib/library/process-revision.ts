@@ -5,6 +5,9 @@ import { EPUB_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
+  DEFAULT_DOCUMENT_PROCESSING_MODE,
+  DOCUMENT_PROCESSING_MODE,
+  type DocumentProcessingMode,
   libraryCitationOccurrences,
   type LibraryCompletenessManifest,
   libraryEditions,
@@ -36,6 +39,7 @@ import {
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
+import { bindBookSections } from "./bind-book-sections";
 import {
   extractLibraryRevisionCitations,
   LIBRARY_CITATION_EXTRACTOR_VERSION,
@@ -58,6 +62,7 @@ import {
   type IngestPdfError,
   LIBRARY_PDF_PROCESSOR_VERSION,
 } from "./ingest-pdf";
+import { readLocalPages } from "./pdf-recovery";
 
 const LIBRARY_CITATION_EXTRACTION_FAILED_SINK = failureSink({
   event: "library.citation_extraction_failed",
@@ -79,8 +84,20 @@ const LIBRARY_PARSE_FAILED_STATUS_SINK = failureSink({
 export type IngestBookError =
   IngestDocxError | IngestPdfError | IngestEpubError;
 
+export const libraryProcessingMode = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+) => {
+  const settings = await tx.query.organizationSettings.findFirst({
+    where: { organizationId: { eq: organizationId } },
+    columns: { documentProcessingMode: true },
+  });
+  return settings?.documentProcessingMode ?? DEFAULT_DOCUMENT_PROCESSING_MODE;
+};
+
 export const ingestLibrarySourceFile = async (
   file: ScannedFile,
+  mode: DocumentProcessingMode,
 ): Promise<{
   result: Result<IngestedLibraryBook, IngestBookError>;
   processorVersion: number;
@@ -88,7 +105,12 @@ export const ingestLibrarySourceFile = async (
 }> => {
   if (file.mimeType === PDF_MIME_TYPE) {
     return {
-      result: await ingestPdfBook(file),
+      result: await ingestPdfBook(file, {
+        readOcr:
+          mode === DOCUMENT_PROCESSING_MODE.SEARCHABLE_TEXT
+            ? readLocalPages
+            : undefined,
+      }),
       processorVersion: LIBRARY_PDF_PROCESSOR_VERSION,
       errorCode: "pdf_parse_failed",
     };
@@ -106,16 +128,6 @@ export const ingestLibrarySourceFile = async (
     errorCode: "docx_parse_failed",
   };
 };
-
-const bindTocSectionIds = (
-  nodes: readonly LibraryTocNode[],
-  idBySlug: ReadonlyMap<string, SafeId<"librarySection">>,
-): LibraryTocNode[] =>
-  nodes.map((node) => ({
-    ...node,
-    sectionId: idBySlug.get(node.slug) ?? node.sectionId,
-    children: bindTocSectionIds(node.children, idBySlug),
-  }));
 
 export const extractAndPersistCitations = async ({
   safeDb,
@@ -487,6 +499,9 @@ export const processLibraryParseRevision = async ({
         recordTransitionAuditEvent: NOOP_LIBRARY_TRANSITION_AUDIT,
       });
     }
+    return file.mimeType === PDF_MIME_TYPE
+      ? await libraryProcessingMode(tx, organizationId)
+      : DEFAULT_DOCUMENT_PROCESSING_MODE;
   });
   if (Result.isError(started)) {
     return started;
@@ -496,7 +511,7 @@ export const processLibraryParseRevision = async ({
     result: ingested,
     processorVersion,
     errorCode,
-  } = await ingestLibrarySourceFile(file);
+  } = await ingestLibrarySourceFile(file, started.value);
   if (Result.isError(ingested)) {
     await markRevisionParseFailed({
       safeDb,
@@ -508,22 +523,15 @@ export const processLibraryParseRevision = async ({
     return ingested;
   }
 
-  const { sections, toc, completenessManifest } = ingested.value;
+  const { completenessManifest } = ingested.value;
   const parseStatus = completenessManifest.truncated ? "incomplete" : "ready";
 
-  const idBySlug = new Map<string, SafeId<"librarySection">>();
-  const sectionRows = sections.map((section) => {
-    const id = createSafeId<"librarySection">();
-    idBySlug.set(section.slug, id);
-    return { id, section };
-  });
-
-  const boundToc = bindTocSectionIds(toc, idBySlug);
+  const { rows: sectionRows, toc: boundToc } = bindBookSections(ingested.value);
 
   const committed = await safeDb(async (tx) => {
     if (sectionRows.length > 0) {
       await tx.insert(librarySections).values(
-        sectionRows.map(({ id, section }) => ({
+        sectionRows.map(({ id, section, parentSectionId }) => ({
           id,
           organizationId,
           editionId,
@@ -532,7 +540,7 @@ export const processLibraryParseRevision = async ({
           slug: section.slug,
           title: section.title,
           headingLevel: section.headingLevel,
-          parentSectionId: null,
+          parentSectionId,
           blocks: section.blocks,
           notes: section.notes,
           pageProvenance: arrayOrEmpty(section.pageProvenance),

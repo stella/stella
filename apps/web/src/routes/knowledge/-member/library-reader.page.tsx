@@ -1,16 +1,16 @@
-import { useRef, useState } from "react";
+import { type ReactElement, useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, useLinkProps, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
 import type { ReaderAnnotationVisibility } from "@stll/api-contract/legal-reader-annotations";
+import { isUuid } from "@stll/api-contract/safe-id";
 import type {
   AnnotationAnchorSource,
   buildAnnotationAnchors,
 } from "@stll/decision-reader/annotation-anchors";
-import { BlockRenderer } from "@stll/decision-reader/document-ast-text";
 import {
   createReaderSearchIndex,
   searchReaderIndex,
@@ -18,11 +18,16 @@ import {
 import type { ReaderMarkRange } from "@stll/decision-reader/reader-search";
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { hasReplacementCharacter } from "@stll/legal-ast/page-furniture";
 import { placeReaderMarks } from "@stll/legal-ast/reader-text-quote";
-import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import {
+  useDebouncedValue,
+  useExternalSyncEffect,
+  useLatestCallback,
+} from "@stll/ui/effects";
+import { useLayoutMeasurement } from "@stll/ui/effects-dom";
 import { Form } from "@stll/ui/form";
 import {
   ChevronDownIcon,
@@ -31,6 +36,7 @@ import {
   CopyFromMenuIcon,
   GlobeIcon,
   InfoIcon,
+  LinkIcon,
   ListTreeIcon,
   LockIcon,
   Maximize2Icon,
@@ -41,7 +47,7 @@ import {
 } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { ScrollArea } from "@stll/ui/scroll-area";
-import { Skeleton } from "@stll/ui/skeleton";
+import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "@stll/ui/sheet";
 import { Textarea } from "@stll/ui/textarea";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { typedCharacter } from "@stll/ui/typed-character";
@@ -49,15 +55,11 @@ import { cn } from "@stll/ui/utils";
 
 import { BlockingFields } from "@/components/blocking-form";
 import { useCopyControl } from "@/components/copy-control";
-import { FloatingZoomControls } from "@/components/inspector/zoom-controls";
 import type { SelectionAnchor } from "@/components/legal-reader/annotations/selection-anchor";
 import { LegalReaderAIChat } from "@/components/legal-reader/legal-reader-ai-chat";
-import {
-  LEGAL_READER_CONTENT_CLEARANCE_CLASS_NAME,
-  LEGAL_READER_CONTROLS_BAR_CLASS_NAME,
-  LEGAL_READER_LAYOUT_CLASS_NAME,
-} from "@/components/legal-reader/legal-reader-controls.pending";
+import { LEGAL_READER_LAYOUT_CLASS_NAME } from "@/components/legal-reader/legal-reader-controls.pending";
 import { OutlineJumpField } from "@/components/legal-reader/outline-jump-field";
+import { ReaderParagraphsPending } from "@/components/legal-reader/reader-text.pending";
 import { useWebReaderTextScale } from "@/components/legal-reader/use-web-reader-text-scale";
 import { openPublicLawChat } from "@/components/public-law-ask";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -67,13 +69,21 @@ import {
   LibraryReaderInspector,
   type ReaderInspectorTab,
 } from "@/features/library/components/library-reader-inspector";
+import { LibraryReadingCanvas } from "@/features/library/components/library-reading-canvas";
+import { LibrarySectionText } from "@/features/library/components/library-section-text";
 import {
   buildLibraryReaderTextAnchors,
   useOpenLibraryCitation,
 } from "@/features/library/library-citation-anchors";
 import {
+  libraryPageRange,
+  resolveLibraryPassage,
+  selectedLibraryPages,
+} from "@/features/library/library-passage";
+import {
   libraryEditionOptions,
   libraryEditionSearchOptions,
+  type LibrarySection,
   librarySectionCitationsOptions,
   librarySectionOptions,
 } from "@/features/library/library-queries";
@@ -99,15 +109,8 @@ import { useLibraryNavStore } from "@/stores/knowledge/library-nav-store";
 
 const routeApi = getRouteApi("/knowledge/library_/$workId/$editionId");
 
-type WebReaderTextScale = ReturnType<typeof useWebReaderTextScale>;
-
-const buildReaderTextPieces = (blocks: readonly Block[]): ReaderTextPiece[] =>
-  blocks.flatMap((block) =>
-    readerAnchorPiecesOf(block).map((piece) => ({
-      anchorId: piece.anchorId,
-      text: piece.text,
-    })),
-  );
+const SEARCH_DELAY_MS = 220;
+const EMPTY_SECTION_ID = "00000000-0000-0000-0000-000000000000";
 
 const buildShardMatchRanges = (
   blocks: readonly Block[],
@@ -130,12 +133,8 @@ const buildShardMatchRanges = (
     return { rangesByPieceId: {}, totalMatches: 0 };
   }
   const index = createReaderSearchIndex(pieces);
-  const { rangesByPieceId } = searchReaderIndex(index, trimmed);
-  let totalMatches = 0;
-  for (const ranges of Object.values(rangesByPieceId)) {
-    totalMatches += ranges.length;
-  }
-  return { rangesByPieceId, totalMatches };
+  const { rangesByPieceId, matchCount } = searchReaderIndex(index, trimmed);
+  return { rangesByPieceId, totalMatches: matchCount };
 };
 
 const FloatingSelectionToolbar = ({
@@ -143,6 +142,8 @@ const FloatingSelectionToolbar = ({
   annotations: { isCreating, createComment, createHighlight },
   onCompose,
   onCopyCitation,
+  copyControl,
+  sectionId,
   onAskAi,
   onDismiss,
 }: {
@@ -153,12 +154,25 @@ const FloatingSelectionToolbar = ({
   >;
   onCompose: () => void;
   onCopyCitation: () => void;
+  copyControl: ReturnType<typeof useCopyControl>;
+  sectionId: string;
   onAskAi: () => void;
   onDismiss: () => void;
 }) => {
   const t = useTranslations();
   const [visibility, setVisibility] =
     useState<ReaderAnnotationVisibility>("private");
+  const params = routeApi.useParams({
+    select: ({ workId, editionId }) => ({ workId, editionId }),
+  });
+  const { href } = useLinkProps({
+    to: "/knowledge/library/$workId/$editionId",
+    params,
+    search: {
+      section: sectionId,
+      passage: selection.anchors.at(0)?.blockAnchorId,
+    },
+  });
   const commentOpen = selection.mode === "comment";
   const [commentBody, setCommentBody] = useState("");
 
@@ -170,14 +184,14 @@ const FloatingSelectionToolbar = ({
     onClose: onDismiss,
   });
   const top = Math.max(56, selection.rect.top - 48);
-  const left = Math.max(
-    180,
-    Math.min(window.innerWidth - 220, selection.rect.left),
-  );
+  const left =
+    window.innerWidth < 480
+      ? window.innerWidth / 2
+      : Math.max(230, Math.min(window.innerWidth - 230, selection.rect.left));
 
   return (
     <div
-      className="bg-popover text-popover-foreground fixed z-50 -translate-x-1/2 rounded-md border shadow-lg"
+      className="bg-popover text-popover-foreground fixed z-50 max-w-[calc(100vw-1rem)] -translate-x-1/2 rounded-md border shadow-lg"
       onMouseDown={(event) => {
         if (!(
           event.target instanceof HTMLTextAreaElement ||
@@ -191,7 +205,7 @@ const FloatingSelectionToolbar = ({
       tabIndex={-1}
     >
       <BlockingFields pending={submission.pending}>
-        <div className="flex items-center gap-1 px-2 py-1.5">
+        <div className="flex flex-wrap items-center gap-1 px-2 py-1.5">
           {!commentOpen && (
             <>
               <MarkColorSwatches
@@ -219,6 +233,24 @@ const FloatingSelectionToolbar = ({
                 {t("internalLibrary.citeAction")}
               </Button>
 
+              {href ? (
+                <Button
+                  aria-label={t("common.copyLink")}
+                  onClick={() => {
+                    detached(
+                      copyControl.copy(
+                        new URL(href, window.location.origin).href,
+                      ),
+                      "library.copy-passage-link",
+                    );
+                    onDismiss();
+                  }}
+                  size="icon-xs"
+                  variant="ghost"
+                >
+                  <LinkIcon className="size-3.5" />
+                </Button>
+              ) : null}
               <CapabilityAction action={{ capability: "ai" }}>
                 {(capabilityProps) => (
                   <Button
@@ -320,7 +352,6 @@ const TocTreeBranch = ({
   onSelectSection: (sectionId: string) => void;
   depth?: number;
 }) => {
-  const t = useTranslations();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
 
   const toggle = (key: string) => {
@@ -336,7 +367,9 @@ const TocTreeBranch = ({
   };
 
   return (
-    <ul className="flex flex-col gap-0.5">
+    <ul
+      className={cn("flex flex-col gap-0.5", depth > 0 && depth <= 4 && "ps-3")}
+    >
       {nodes.map((node) => {
         const resolvedId =
           node.sectionId ?? sectionIdByIndex.get(node.sectionIndex) ?? null;
@@ -348,12 +381,11 @@ const TocTreeBranch = ({
 
         return (
           <li key={key}>
-            <div
-              className={cn("flex items-center gap-0.5", depth > 0 && "ps-3")}
-            >
+            <div className="flex items-center gap-0.5">
               {hasChildren ? (
                 <Button
-                  aria-label={t("internalLibrary.contentsTab")}
+                  aria-expanded={!isCollapsed}
+                  aria-label={node.title}
                   onClick={() => toggle(key)}
                   size="icon-xs"
                   variant="ghost"
@@ -368,9 +400,11 @@ const TocTreeBranch = ({
                 <span className="w-2 shrink-0" />
               )}
               <Button
-                className="min-w-0 flex-1 justify-start text-start"
+                aria-current={isActive ? "location" : undefined}
+                className="h-auto min-w-0 flex-1 justify-start text-start"
+                layout="wrap"
                 disabled={resolvedId === null}
-                disabledReason={t("internalLibrary.contentsTab")}
+                disabledReason={node.title}
                 onClick={() => {
                   if (resolvedId) {
                     onSelectSection(resolvedId);
@@ -379,7 +413,7 @@ const TocTreeBranch = ({
                 size="xs"
                 variant={isActive ? "secondary" : "ghost"}
               >
-                <TruncatedText>{node.title}</TruncatedText>
+                <TruncatedText lines={2}>{node.title}</TruncatedText>
               </Button>
             </div>
             {hasChildren && !isCollapsed ? (
@@ -418,7 +452,7 @@ const LibraryReaderLeftRail = ({
   clampedMatchIndex,
   onPrevMatch,
   onNextMatch,
-  searchViewType,
+  searchView,
   searchHits,
 }: {
   leftTab: "contents" | "search";
@@ -440,11 +474,22 @@ const LibraryReaderLeftRail = ({
   clampedMatchIndex: number;
   onPrevMatch: () => void;
   onNextMatch: () => void;
-  searchViewType: string;
+  searchView: ReturnType<typeof queryView>;
   searchHits: readonly { sectionId: string; title: string; snippet: string }[];
 }) => {
   const t = useTranslations();
   const format = useFormatter();
+  const outline = useRef<HTMLElement | null>(null);
+  useExternalSyncEffect(() => {
+    if (leftTab === "contents" && activeSectionId && !jumpQuery.trim()) {
+      outline.current
+        ?.querySelector('[aria-current="location"]')
+        ?.scrollIntoView({
+          block: "nearest",
+          inline: "nearest",
+        });
+    }
+  }, [activeSectionId, leftTab, jumpQuery]);
 
   return (
     <aside className="bg-background flex w-64 shrink-0 flex-col border-e">
@@ -487,7 +532,7 @@ const LibraryReaderLeftRail = ({
             />
           </div>
           <ScrollArea className="min-h-0 flex-1">
-            <nav className="p-2">
+            <nav ref={outline} className="p-2">
               {jumpQuery.trim().length === 0 && tocNodes.length > 0 ? (
                 <TocTreeBranch
                   activeSectionId={activeSectionId}
@@ -500,6 +545,11 @@ const LibraryReaderLeftRail = ({
                   {jumpMatches.map((section) => (
                     <li key={section.id}>
                       <Button
+                        aria-current={
+                          section.id === activeSectionId
+                            ? "location"
+                            : undefined
+                        }
                         className="w-full justify-start text-start"
                         onClick={() => onSelectSection(section.id)}
                         size="xs"
@@ -522,6 +572,20 @@ const LibraryReaderLeftRail = ({
             <Input
               autoFocus
               onChange={(event) => onSearchInputChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.nativeEvent.isComposing &&
+                  totalMatches > 0
+                ) {
+                  event.preventDefault();
+                  if (event.shiftKey) {
+                    onPrevMatch();
+                  } else {
+                    onNextMatch();
+                  }
+                }
+              }}
               placeholder={t("internalLibrary.searchInBookPlaceholder")}
               size="sm"
               value={searchInput}
@@ -559,16 +623,16 @@ const LibraryReaderLeftRail = ({
             <div className="flex flex-col gap-1.5 p-2">
               {submittedQuery.length === 0 ? (
                 <p className="text-muted-foreground px-2 py-4 text-center text-xs">
-                  {t("internalLibrary.searchEmptyHint")}
+                  {searchInput.trim()
+                    ? t("internalLibrary.searching")
+                    : t("internalLibrary.searchEmptyHint")}
                 </p>
               ) : null}
-              {submittedQuery.length > 0 && searchViewType === "loading" ? (
-                <p className="text-muted-foreground px-2 py-4 text-center text-xs">
-                  {t("internalLibrary.searching")}
-                </p>
+              {submittedQuery.length > 0 ? (
+                <QueryViewFeedback view={searchView} />
               ) : null}
               {submittedQuery.length > 0 &&
-              searchViewType !== "loading" &&
+              searchView.type === "items" &&
               searchHits.length === 0 ? (
                 <p className="text-muted-foreground px-2 py-4 text-center text-xs">
                   {t("internalLibrary.noSearchHits", {
@@ -607,38 +671,6 @@ const LibraryReaderLeftRail = ({
       )}
     </aside>
   );
-};
-
-const formatSectionPageLabel = (
-  provenance: readonly {
-    printedPage?: string | undefined;
-    pdfPageIndex?: number | undefined;
-  }[],
-): string | null => {
-  const resolvePage = (
-    entry:
-      | { printedPage?: string | undefined; pdfPageIndex?: number | undefined }
-      | undefined,
-  ): string | null => {
-    if (!entry) {
-      return null;
-    }
-    if (entry.printedPage && entry.printedPage.length > 0) {
-      return entry.printedPage;
-    }
-    if (entry.pdfPageIndex !== undefined) {
-      return String(entry.pdfPageIndex + 1);
-    }
-    return null;
-  };
-  const firstPage = resolvePage(provenance.at(0));
-  if (firstPage === null) {
-    return null;
-  }
-  const lastPage = resolvePage(provenance.at(-1));
-  return lastPage !== null && lastPage !== firstPage
-    ? `p. ${firstPage}-${lastPage}`
-    : `p. ${firstPage}`;
 };
 
 const LibraryReaderHeader = ({
@@ -701,7 +733,9 @@ const LibraryReaderHeader = ({
           aria-label={t("internalLibrary.contentsTab")}
           onClick={onToggleLeftRail}
           size="icon-xs"
-          variant={showLeftRail ? "secondary" : "ghost"}
+          variant={
+            showLeftRail && leftTab === "contents" ? "secondary" : "ghost"
+          }
         >
           <ListTreeIcon className="size-3.5" />
         </Button>
@@ -750,17 +784,17 @@ const LibraryReaderHeader = ({
 };
 
 type SectionNavItem = {
+  slug: string;
   id: string;
   title: string;
 };
 
 type LibraryReaderArticleProps = {
   articleRef: React.RefObject<HTMLElement | null>;
-  textScale: WebReaderTextScale;
   isLoading: boolean;
   sectionView: ReturnType<typeof queryView>;
   blocks: Block[];
-  notes: readonly { noteId: string; label: string; blocks: Block[] }[];
+  notes: LibrarySection["notes"];
   hasData: boolean;
   clampedMatchIndex: number;
   annotationAnchorsByPieceId: ReturnType<typeof buildAnnotationAnchors>;
@@ -772,7 +806,6 @@ type LibraryReaderArticleProps = {
 
 const LibraryReaderArticle = ({
   articleRef,
-  textScale,
   isLoading,
   sectionView,
   blocks,
@@ -786,17 +819,9 @@ const LibraryReaderArticle = ({
   onSelectSection,
 }: LibraryReaderArticleProps) => {
   const t = useTranslations();
-  const format = useFormatter();
 
   if (isLoading) {
-    return (
-      <div className="flex flex-col gap-4 py-8">
-        <Skeleton className="h-7 w-2/3" />
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-4 w-11/12" />
-        <Skeleton className="h-4 w-4/5" />
-      </div>
-    );
+    return <ReaderParagraphsPending />;
   }
 
   if (sectionView.type !== "items" || !hasData) {
@@ -809,60 +834,19 @@ const LibraryReaderArticle = ({
   }
 
   return (
-    <article
-      ref={articleRef}
-      className="flex flex-col"
-      {...textScale.rootProps}
-    >
-      {blocks.map((block) => (
-        <BlockRenderer
-          key={block.id}
-          activeMatchIndex={clampedMatchIndex}
-          anchorsByPieceId={annotationAnchorsByPieceId}
-          block={block}
-          rangesByPieceId={rangesByPieceId}
-          variant="library-book"
-        />
-      ))}
-
-      {notes.length > 0 ? (
-        <section className="mt-6 flex flex-col gap-3 border-t pt-6 font-sans">
-          <h2 className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
-            {t("internalLibrary.footnotesHeading")} (
-            {format.number(notes.length)})
-          </h2>
-          <div className="flex flex-col gap-2.5" role="list">
-            {notes.map((note) => (
-              <div
-                key={note.noteId}
-                className="bg-muted/25 flex items-baseline gap-2.5 rounded-md border px-3.5 py-2.5 text-xs leading-relaxed"
-                role="listitem"
-              >
-                <span className="text-muted-foreground text-2xs shrink-0 font-mono font-semibold">
-                  [{note.label}]
-                </span>
-                <div className="min-w-0 flex-1 font-serif text-sm">
-                  {note.blocks.map((block) => (
-                    <BlockRenderer
-                      key={block.id}
-                      activeMatchIndex={clampedMatchIndex}
-                      anchorsByPieceId={annotationAnchorsByPieceId}
-                      block={block}
-                      rangesByPieceId={rangesByPieceId}
-                      variant="library-book"
-                    />
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
+    <article ref={articleRef} className="flex flex-col">
+      <LibrarySectionText
+        blocks={blocks}
+        notes={notes}
+        activeMatchIndex={clampedMatchIndex}
+        anchorsByPieceId={annotationAnchorsByPieceId}
+        rangesByPieceId={rangesByPieceId}
+      />
 
       <footer className="mt-8 flex items-center justify-between gap-4 border-t pt-6 font-sans">
         {prevSection ? (
           <Button
-            className="max-w-xs"
+            className="max-w-xs min-w-0"
             onClick={() => onSelectSection(prevSection.id)}
             size="sm"
             variant="outline"
@@ -875,7 +859,7 @@ const LibraryReaderArticle = ({
         )}
         {nextSection ? (
           <Button
-            className="max-w-xs"
+            className="max-w-xs min-w-0"
             onClick={() => onSelectSection(nextSection.id)}
             size="sm"
             variant="outline"
@@ -939,7 +923,7 @@ const useLibraryReaderTextAnchors = ({
     ...librarySectionCitationsOptions({
       organizationId,
       editionId,
-      sectionId: sectionId ?? "00000000-0000-0000-0000-000000000000",
+      sectionId: sectionId ?? EMPTY_SECTION_ID,
     }),
     enabled: sectionId !== null,
   });
@@ -951,7 +935,10 @@ const useLibraryReaderTextAnchors = ({
 
   const placement =
     activeBlocks.length > 0
-      ? placeReaderMarks(annotationItems, buildReaderTextPieces(activeBlocks))
+      ? placeReaderMarks(
+          annotationItems,
+          activeBlocks.flatMap(readerAnchorPiecesOf),
+        )
       : { placed: [], orphaned: [] };
   const annotationSources: AnnotationAnchorSource[] = placement.placed.map(
     (item) => ({
@@ -1080,13 +1067,44 @@ const useLibraryReaderSectionSelection = ({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const urlSectionId = routeApi.useSearch({
-    select: (search) => search.section ?? null,
+    select: (search) => search.section,
   });
-  const resolvedSelectedId =
-    urlSectionId !== null && sections.some((s) => s.id === urlSectionId)
+  const passage = routeApi.useSearch({ select: (search) => search.passage });
+  const current = sections.find((item) => item.id === urlSectionId);
+  // A published revision allocates new section IDs. Recover the old slug and
+  // paragraph from the authorized edition instead of putting book text in URLs.
+  const priorId =
+    passage &&
+    !current &&
+    sections.length > 0 &&
+    urlSectionId &&
+    isUuid(urlSectionId)
       ? urlSectionId
       : null;
-  const activeSectionId = resolvedSelectedId ?? sections.at(0)?.id ?? null;
+  const prior = useQuery({
+    ...librarySectionOptions({
+      organizationId,
+      editionId,
+      sectionId: priorId ?? EMPTY_SECTION_ID,
+    }),
+    enabled: priorId !== null,
+  });
+  const previous = priorId ? prior.data : undefined;
+  const selected =
+    current ??
+    (previous && sections.find((item) => item.slug === previous.slug));
+  const activeSectionId =
+    priorId && prior.isPending
+      ? null
+      : (selected?.id ?? sections.at(0)?.id ?? null);
+  const sectionQuery = useQuery({
+    ...librarySectionOptions({
+      organizationId,
+      editionId,
+      sectionId: activeSectionId ?? EMPTY_SECTION_ID,
+    }),
+    enabled: activeSectionId !== null,
+  });
   const activeSectionIndex = sections.findIndex(
     (s) => s.id === activeSectionId,
   );
@@ -1103,7 +1121,11 @@ const useLibraryReaderSectionSelection = ({
     detached(
       navigate({
         replace: true,
-        search: (previous) => ({ ...previous, section: sectionId }),
+        search: (search) => ({
+          ...search,
+          section: sectionId,
+          passage: undefined,
+        }),
         to: ".",
       }),
       "library.select-section",
@@ -1122,6 +1144,11 @@ const useLibraryReaderSectionSelection = ({
   };
 
   return {
+    passage,
+    sectionQuery,
+    priorView: priorId ? queryView(prior) : null,
+    selected,
+    previous,
     activeSectionId,
     activeSectionIndex,
     prevSection,
@@ -1150,25 +1177,14 @@ const readerPanesSchema = v.strictObject({
 const readSavedReaderPanes = (): {
   leftOpen: boolean;
   inspectorOpen: boolean;
-} => {
-  const wide = typeof window !== "undefined" ? window.innerWidth >= 1280 : true;
-  const medium =
-    typeof window !== "undefined" ? window.innerWidth >= 1024 : true;
-  if (typeof window === "undefined") {
-    return { leftOpen: medium, inspectorOpen: false };
-  }
-  const parsed = readStoredJson(
+} =>
+  readStoredJson(
     deviceStorage("local").getItem(READER_PANES_STORAGE_KEY),
     readerPanesSchema,
-  );
-  if (!parsed) {
-    return { leftOpen: medium, inspectorOpen: false };
-  }
-  return {
-    leftOpen: medium ? parsed.leftOpen : false,
-    inspectorOpen: wide ? parsed.inspectorOpen : false,
+  ) ?? {
+    leftOpen: true,
+    inspectorOpen: false,
   };
-};
 
 const saveReaderPanes = (panes: {
   leftOpen: boolean;
@@ -1180,38 +1196,73 @@ const saveReaderPanes = (panes: {
   writeStoredJson(deviceStorage("local"), READER_PANES_STORAGE_KEY, panes);
 };
 
+type ReaderPane = "leftOpen" | "inspectorOpen";
+
 const useReaderPanesState = () => {
+  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  const compact = useLayoutMeasurement(
+    frame,
+    (element) => element.clientWidth < 1024,
+    [],
+    true,
+  );
   const [panes, setPanes] = useState(readSavedReaderPanes);
-  const setLeftOpen = (updater: boolean | ((prev: boolean) => boolean)) => {
-    setPanes((prev) => {
-      const next = {
-        ...prev,
-        leftOpen:
-          typeof updater === "function" ? updater(prev.leftOpen) : updater,
-      };
-      saveReaderPanes(next);
-      return next;
-    });
-  };
-  const setInspectorOpen = (
-    updater: boolean | ((prev: boolean) => boolean),
-  ) => {
-    setPanes((prev) => {
-      const next = {
-        ...prev,
-        inspectorOpen:
-          typeof updater === "function" ? updater(prev.inspectorOpen) : updater,
-      };
-      saveReaderPanes(next);
-      return next;
-    });
+  const [drawer, setDrawer] = useState<ReaderPane | null>(null);
+  const setOpen = (pane: ReaderPane, open: boolean) => {
+    if (compact) {
+      setDrawer(open ? pane : null);
+      return;
+    }
+    const next = { ...panes, [pane]: open };
+    setPanes(next);
+    saveReaderPanes(next);
   };
   return {
-    leftOpen: panes.leftOpen,
-    inspectorOpen: panes.inspectorOpen,
-    setLeftOpen,
-    setInspectorOpen,
+    setFrame,
+    compact,
+    leftOpen: compact ? drawer === "leftOpen" : panes.leftOpen,
+    inspectorOpen: compact ? drawer === "inspectorOpen" : panes.inspectorOpen,
+    setOpen,
+    closeDrawer: () => setDrawer(null),
   };
+};
+
+const ReaderSidePane = ({
+  children,
+  compact,
+  title,
+  side,
+  onClose,
+  open,
+}: {
+  children: ReactElement;
+  compact: boolean;
+  title: string;
+  side: "inline-start" | "inline-end";
+  onClose: () => void;
+  open: boolean;
+}) => {
+  const t = useTranslations();
+  if (!compact) {
+    return open ? children : null;
+  }
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) {
+          onClose();
+        }
+      }}
+    >
+      <SheetPopup side={side} closeLabel={t("common.close")}>
+        <SheetHeader>
+          <SheetTitle>{title}</SheetTitle>
+        </SheetHeader>
+        <div className="flex min-h-0 flex-1 [&>aside]:w-full">{children}</div>
+      </SheetPopup>
+    </Sheet>
+  );
 };
 
 const usePublishLibraryBreadcrumb = (
@@ -1241,10 +1292,78 @@ const usePublishLibraryBreadcrumb = (
   }, [editionId, workTitle, handleBackToLibrary, setNavOpen, clearNav]);
 };
 
-const buildActiveSectionBlocks = (
-  data: { blocks: Block[]; notes: { blocks: Block[] }[] } | undefined,
-): Block[] =>
+const buildActiveSectionBlocks = (data: LibrarySection | undefined): Block[] =>
   data ? [...data.blocks, ...data.notes.flatMap((note) => note.blocks)] : [];
+
+const useReaderPassage = ({
+  navigation: {
+    passage,
+    selected,
+    previous,
+    priorView,
+    sectionQuery: { data: section },
+  },
+  blocks,
+  selection,
+}: {
+  navigation: ReturnType<typeof useLibraryReaderSectionSelection>;
+  blocks: readonly Block[];
+  selection: FloatingSelectionState | null;
+}) => {
+  const t = useTranslations();
+  const pages = optionalArray(section?.pageProvenance);
+  const formatPages = (page: string | null) =>
+    page === null ? null : t("common.page", { page });
+  const target =
+    passage && selected && section
+      ? resolveLibraryPassage({
+          passage,
+          blocks,
+          priorBlocks: previous
+            ? buildActiveSectionBlocks(previous)
+            : undefined,
+        })
+      : null;
+  const unavailable =
+    Boolean(passage) &&
+    !target &&
+    section !== undefined &&
+    priorView?.type !== "error";
+  return {
+    target,
+    pageLabel: formatPages(libraryPageRange(pages)),
+    selectionPageLabel:
+      selection && section
+        ? formatPages(
+            selectedLibraryPages({
+              pages,
+              blocks: section.blocks,
+              anchors: selection.anchors,
+            }),
+          )
+        : null,
+    notices: (
+      <>
+        {blocks.some((block) => hasReplacementCharacter(block.plainText)) ? (
+          <p role="status" className="text-muted-foreground text-sm">
+            {t("internalLibrary.checkOriginalText")}
+          </p>
+        ) : null}
+        {priorView?.type === "error" ? (
+          <QueryViewFeedback
+            view={priorView}
+            message={t("inspector.review.passageUnavailable")}
+          />
+        ) : null}
+        {unavailable ? (
+          <p role="status" className="text-muted-foreground text-sm">
+            {t("inspector.review.passageUnavailable")}
+          </p>
+        ) : null}
+      </>
+    ),
+  };
+};
 
 const buildSelectionCitationHandlers = ({
   selectionState,
@@ -1317,7 +1436,7 @@ const MemberLibraryReaderPage = () => {
 
   const sections = optionalArray(editionQuery.data?.sections);
   const [leftTab, setLeftTab] = useState<"contents" | "search">("contents");
-  const { leftOpen, inspectorOpen, setLeftOpen, setInspectorOpen } =
+  const { leftOpen, inspectorOpen, setOpen, compact, setFrame, closeDrawer } =
     useReaderPanesState();
   const [inspectorTab, setInspectorTab] = useState<ReaderInspectorTab>("notes");
   const [focusMode, setFocusMode] = useState(false);
@@ -1328,7 +1447,9 @@ const MemberLibraryReaderPage = () => {
 
   const [searchInput, setSearchInput] = useState("");
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
-  const submittedQuery = searchInput.trim();
+  const delayedQuery = useDebouncedValue(searchInput.trim(), SEARCH_DELAY_MS);
+  const submittedQuery =
+    searchInput.trim() === delayedQuery ? delayedQuery : "";
 
   const {
     selectionState,
@@ -1338,6 +1459,17 @@ const MemberLibraryReaderPage = () => {
     jumpToBlock,
   } = useLibrarySelection(readerArticleRef);
 
+  const navigation = useLibraryReaderSectionSelection({
+    editionId,
+    organizationId,
+    sections,
+    onSectionChanged: () => {
+      closeDrawer();
+      resetSelection();
+      setActiveMatchIndex(0);
+    },
+  });
+
   const {
     activeSectionId,
     activeSectionIndex,
@@ -1346,24 +1478,8 @@ const MemberLibraryReaderPage = () => {
     selectSection,
     selectPrevSection,
     selectNextSection,
-  } = useLibraryReaderSectionSelection({
-    editionId,
-    organizationId,
-    sections,
-    onSectionChanged: () => {
-      resetSelection();
-      setActiveMatchIndex(0);
-    },
-  });
-
-  const sectionQuery = useQuery({
-    ...librarySectionOptions({
-      organizationId,
-      editionId,
-      sectionId: activeSectionId ?? "00000000-0000-0000-0000-000000000000",
-    }),
-    enabled: activeSectionId !== null,
-  });
+    sectionQuery,
+  } = navigation;
   const sectionView = queryView(sectionQuery);
 
   const sectionAnnotations = useLibrarySectionAnnotations({
@@ -1383,7 +1499,7 @@ const MemberLibraryReaderPage = () => {
 
   const openLeftSearch = () => {
     setFocusMode(false);
-    setLeftOpen(true);
+    setOpen("leftOpen", true);
     setLeftTab("search");
   };
 
@@ -1405,6 +1521,11 @@ const MemberLibraryReaderPage = () => {
   });
 
   const activeBlocks = buildActiveSectionBlocks(sectionQuery.data);
+  const passage = useReaderPassage({
+    navigation,
+    blocks: activeBlocks,
+    selection: selectionState,
+  });
 
   const annotationAnchorsByPieceId = useLibraryReaderTextAnchors({
     organizationId,
@@ -1414,7 +1535,7 @@ const MemberLibraryReaderPage = () => {
     activeBlocks,
   });
 
-  if (editionQuery.isLoading) {
+  if (editionQuery.isLoading || (sections.length > 0 && !activeSectionId)) {
     return <LibraryReaderPending />;
   }
 
@@ -1447,10 +1568,6 @@ const MemberLibraryReaderPage = () => {
   const clampedMatchIndex =
     totalMatches > 0 ? activeMatchIndex % totalMatches : 0;
 
-  const pageLabel = formatSectionPageLabel(
-    optionalArray(sectionQuery.data?.pageProvenance),
-  );
-
   const { copySelectedCitation, askAiAboutSelection } =
     buildSelectionCitationHandlers({
       selectionState,
@@ -1458,7 +1575,7 @@ const MemberLibraryReaderPage = () => {
       workTitle: work.title,
       editionLabel: edition.editionLabel,
       sectionTitle: sectionQuery.data?.title ?? null,
-      pageLabel,
+      pageLabel: passage.selectionPageLabel,
       copyControl,
       dismissSelection,
     });
@@ -1468,7 +1585,7 @@ const MemberLibraryReaderPage = () => {
   const showInspector = inspectorOpen && !focusMode;
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div ref={setFrame} className="flex h-full min-h-0 flex-col">
       <LibraryReaderHeader
         editionLabel={edition.editionLabel}
         focusMode={focusMode}
@@ -1477,13 +1594,14 @@ const MemberLibraryReaderPage = () => {
         onToggleFocus={() => setFocusMode((prev) => !prev)}
         onToggleInspector={() => {
           setFocusMode(false);
-          setInspectorOpen((prev) => (focusMode ? true : !prev));
+          setOpen("inspectorOpen", !showInspector);
         }}
         onToggleLeftRail={() => {
           setFocusMode(false);
-          setLeftOpen((prev) => (focusMode ? true : !prev));
+          setOpen("leftOpen", !showLeftRail || leftTab !== "contents");
+          setLeftTab("contents");
         }}
-        pageLabel={pageLabel}
+        pageLabel={passage.pageLabel}
         sectionPosition={activeSectionIndex === -1 ? 0 : activeSectionIndex + 1}
         showInspector={showInspector}
         showLeftRail={showLeftRail}
@@ -1491,7 +1609,13 @@ const MemberLibraryReaderPage = () => {
       />
 
       <div className="flex min-h-0 flex-1">
-        {showLeftRail ? (
+        <ReaderSidePane
+          open={showLeftRail}
+          compact={compact}
+          title={work.title}
+          side="inline-start"
+          onClose={closeDrawer}
+        >
           <LibraryReaderLeftRail
             activeSectionId={activeSectionId}
             clampedMatchIndex={clampedMatchIndex}
@@ -1504,14 +1628,16 @@ const MemberLibraryReaderPage = () => {
               setJumpQuery(val);
               setJumpIndex(0);
             }}
-            onNextMatch={() =>
-              setActiveMatchIndex((prev) => (prev + 1) % totalMatches)
-            }
-            onPrevMatch={() =>
+            onNextMatch={() => {
+              closeDrawer();
+              setActiveMatchIndex((prev) => (prev + 1) % totalMatches);
+            }}
+            onPrevMatch={() => {
+              closeDrawer();
               setActiveMatchIndex((prev) =>
                 prev <= 0 ? totalMatches - 1 : prev - 1,
-              )
-            }
+              );
+            }}
             onSearchInputChange={(val) => {
               setSearchInput(val);
               setActiveMatchIndex(0);
@@ -1520,14 +1646,14 @@ const MemberLibraryReaderPage = () => {
             onTabChange={setLeftTab}
             searchHits={searchHits}
             searchInput={searchInput}
-            searchViewType={searchView.type}
+            searchView={searchView}
             sectionIdByIndex={sectionIdByIndex}
             selectedJumpTarget={selectedJumpTarget}
             submittedQuery={submittedQuery}
             tocNodes={tocNodes}
             totalMatches={totalMatches}
           />
-        ) : null}
+        </ReaderSidePane>
 
         <LegalReaderAIChat
           activeLegal={{
@@ -1539,52 +1665,52 @@ const MemberLibraryReaderPage = () => {
           aiMode="enabled"
           className={cn("min-w-0 flex-1", LEGAL_READER_LAYOUT_CLASS_NAME)}
         >
-          <FloatingZoomControls
-            atMax={textScale.atMax}
-            atMin={textScale.atMin}
-            className={LEGAL_READER_CONTROLS_BAR_CLASS_NAME}
-            level={textScale.level}
-            onReset={textScale.reset}
-            onZoom={textScale.zoom}
-          />
-          <ScrollArea className="h-full min-w-0 flex-1">
-            <div
-              className={cn(
-                "mx-auto flex w-full max-w-3xl flex-col gap-6 px-8 py-10 pb-28",
-                LEGAL_READER_CONTENT_CLEARANCE_CLASS_NAME,
-              )}
-            >
-              {selectionState ? (
-                <FloatingSelectionToolbar
-                  annotations={sectionAnnotations}
-                  onAskAi={askAiAboutSelection}
-                  onCompose={compose}
-                  onCopyCitation={copySelectedCitation}
-                  onDismiss={dismissSelection}
-                  selection={selectionState}
-                />
-              ) : null}
+          {selectionState && activeSectionId ? (
+            <FloatingSelectionToolbar
+              copyControl={copyControl}
+              sectionId={activeSectionId}
+              annotations={sectionAnnotations}
+              onAskAi={askAiAboutSelection}
+              onCompose={compose}
+              onCopyCitation={copySelectedCitation}
+              onDismiss={dismissSelection}
+              selection={selectionState}
+            />
+          ) : null}
 
-              <LibraryReaderArticle
-                annotationAnchorsByPieceId={annotationAnchorsByPieceId}
-                articleRef={readerArticleRef}
-                blocks={optionalArray(sectionQuery.data?.blocks)}
-                clampedMatchIndex={clampedMatchIndex}
-                hasData={sectionQuery.data !== undefined}
-                isLoading={sectionQuery.isLoading}
-                nextSection={nextSection}
-                notes={optionalArray(sectionQuery.data?.notes)}
-                onSelectSection={selectSection}
-                prevSection={prevSection}
-                rangesByPieceId={rangesByPieceId}
-                sectionView={sectionView}
-                textScale={textScale}
-              />
-            </div>
-          </ScrollArea>
+          <LibraryReadingCanvas
+            passage={passage.target}
+            sectionId={activeSectionId}
+            blocks={optionalArray(sectionQuery.data?.blocks)}
+            textScale={textScale}
+            matchIndex={totalMatches > 0 ? clampedMatchIndex : null}
+            query={submittedQuery}
+          >
+            {passage.notices}
+            <LibraryReaderArticle
+              annotationAnchorsByPieceId={annotationAnchorsByPieceId}
+              articleRef={readerArticleRef}
+              blocks={optionalArray(sectionQuery.data?.blocks)}
+              clampedMatchIndex={clampedMatchIndex}
+              hasData={sectionQuery.data !== undefined}
+              isLoading={sectionQuery.isLoading}
+              nextSection={nextSection}
+              notes={optionalArray(sectionQuery.data?.notes)}
+              onSelectSection={selectSection}
+              prevSection={prevSection}
+              rangesByPieceId={rangesByPieceId}
+              sectionView={sectionView}
+            />
+          </LibraryReadingCanvas>
         </LegalReaderAIChat>
 
-        {showInspector ? (
+        <ReaderSidePane
+          open={showInspector}
+          compact={compact}
+          title={work.title}
+          side="inline-end"
+          onClose={closeDrawer}
+        >
           <LibraryReaderInspector
             activeTab={inspectorTab}
             annotations={sectionAnnotations.items}
@@ -1592,7 +1718,10 @@ const MemberLibraryReaderPage = () => {
             edition={edition}
             editionId={editionId}
             onDeleteAnnotation={(id) => sectionAnnotations.deleteAnnotation(id)}
-            onJumpToBlock={jumpToBlock}
+            onJumpToBlock={(id) => {
+              closeDrawer();
+              jumpToBlock(id);
+            }}
             onTabChange={setInspectorTab}
             onToggleVisibility={(annotationId, visibility) =>
               sectionAnnotations.toggleVisibility({ annotationId, visibility })
@@ -1602,7 +1731,7 @@ const MemberLibraryReaderPage = () => {
             sectionId={activeSectionId}
             work={work}
           />
-        ) : null}
+        </ReaderSidePane>
       </div>
     </div>
   );

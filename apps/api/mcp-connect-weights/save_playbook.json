@@ -1,9 +1,9 @@
 {
   "name": "save_playbook",
   "nameChars": 13,
-  "descriptionChars": 396,
-  "inputSchemaChars": 6303,
-  "totalChars": 6712,
-  "estimatedTokens": 2763,
-  "modelVisibleTokens": 2763
+  "descriptionChars": 411,
+  "inputSchemaChars": 5767,
+  "totalChars": 6191,
+  "estimatedTokens": 2545,
+  "modelVisibleTokens": 2545
 }

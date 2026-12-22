@@ -57,6 +57,7 @@ import {
 import { queryView } from "@/lib/query-view.logic";
 import { afterOnboardingNavigation } from "@/lib/redirect";
 import { useQueryViewError } from "@/lib/use-query-view";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { CatalogueDetailPreview } from "@/routes/onboarding/-components/catalogue-detail-preview";
 import { CatalogueStackPreview } from "@/routes/onboarding/-components/catalogue-stack-preview";
 import {
@@ -339,14 +340,25 @@ export const OnboardingWizard = () => {
         }
 
         if (finalData.practiceJurisdictions.length > 0) {
-          const { error: jurisdictionError } = await api[
-            "organization-settings"
-          ]["practice-jurisdictions"].post({
-            practiceJurisdictions: finalData.practiceJurisdictions,
+          const saveJurisdictions = resourceMutation({
+            mutation: "updatePracticeJurisdictions",
+            queryClient,
+            scope: { type: "organization" },
+            mutationFn: async (chosen: WizardData["practiceJurisdictions"]) =>
+              unwrapApiResponse(
+                await api["organization-settings"][
+                  "practice-jurisdictions"
+                ].post({ practiceJurisdictions: chosen }),
+              ),
+          });
+          const savedJurisdictions = await Result.tryPromise({
+            try: async () =>
+              await saveJurisdictions(finalData.practiceJurisdictions),
+            catch: (error) => error,
           });
 
-          if (jurisdictionError) {
-            analytics.captureError(toAPIError(jurisdictionError), {
+          if (Result.isError(savedJurisdictions)) {
+            analytics.captureError(savedJurisdictions.error, {
               fingerprintKey: "OnboardingWizard:failure-3",
               scope: {
                 type: "handler",
@@ -413,15 +425,25 @@ export const OnboardingWizard = () => {
 
         // Phase 2: Save AI config (BYOK) if user provided one
         if (hasUsableProviderDrafts(finalData.aiProviders)) {
-          const { error: aiConfigError } = await api["organization-settings"][
-            "ai-config"
-          ].post({
-            providers: serializeProviderDrafts(finalData.aiProviders),
-            overrideModels: null,
+          const saveAIProviders = resourceMutation({
+            mutation: "updateOrganizationAIConfig",
+            queryClient,
+            scope: { type: "organization" },
+            mutationFn: async (chosen: WizardData["aiProviders"]) =>
+              unwrapApiResponse(
+                await api["organization-settings"]["ai-config"].post({
+                  providers: serializeProviderDrafts(chosen),
+                  overrideModels: null,
+                }),
+              ),
+          });
+          const savedAIProviders = await Result.tryPromise({
+            try: async () => await saveAIProviders(finalData.aiProviders),
+            catch: (error) => error,
           });
 
-          if (aiConfigError) {
-            analytics.captureError(toAPIError(aiConfigError), {
+          if (Result.isError(savedAIProviders)) {
+            analytics.captureError(savedAIProviders.error, {
               fingerprintKey: "OnboardingWizard:failure-4",
               scope: {
                 type: "handler",

@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
+
 const script = fileURLToPath(
   new URL("prefetch-comparison-objects.sh", import.meta.url),
 );
@@ -46,7 +48,7 @@ const spawn = (
     stderr: "pipe",
   });
   return {
-    exitCode: result.exitCode,
+    exitCode: childExitStatus(result),
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
   };
@@ -427,11 +429,51 @@ describe("prefetch-comparison-objects.sh", () => {
     },
   );
 
+  // Git before 2.45 rejects the option and ignores the variable.
+  test("older Git gets every comparison blob too", () => {
+    const { root, origin, base } = source();
+    const clone = blobless(root, origin);
+    const bin = path.join(root, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      path.join(bin, "git"),
+      `#!/usr/bin/env bash
+unset GIT_NO_LAZY_FETCH
+for argument in "$@"; do
+  if [[ "$argument" == --no-lazy-fetch ]]; then
+    echo "unknown option: --no-lazy-fetch" >&2
+    exit 129
+  fi
+done
+exec "${Bun.which("git") ?? "git"}" "$@"
+`,
+      { mode: 0o755 },
+    );
+    const older = {
+      PATH: `${bin}${path.delimiter}${process.env["PATH"] ?? ""}`,
+    };
+    const fetched = prefetch(clone, [], older);
+    expect(fetched.exitCode, fetched.stderr).toBe(0);
+
+    git(clone, ["remote", "set-url", "origin", UNREACHABLE]);
+    const after = renames(clone, base);
+    expect(after.exitCode, after.stderr).toBe(0);
+    expect(after.stdout).toMatch(/^R\d+\tledger\.txt\tmoved\.txt$/mu);
+    const again = prefetch(clone, [], older);
+    expect(again.exitCode, again.stderr).toBe(0);
+  });
+
   // The wrapper fails one Git read and passes every other command on.
   test.each([
-    { name: "the first tree listing", match: "diff-tree", call: 1 },
-    { name: "the last object scan", match: "cat-file", call: 2 },
-  ])("a failure of $name is not an empty result", ({ match, call }) => {
+    { name: "the first tree listing", match: "diff-tree", call: 1, args: [] },
+    { name: "the last object scan", match: "cat-file", call: 2, args: [] },
+    {
+      name: "the history listing",
+      match: "--full-history",
+      call: 1,
+      args: ["--history", "--", "kept.txt"],
+    },
+  ])("a failure of $name is not an empty result", ({ match, call, args }) => {
     const { root, origin } = source();
     const clone = blobless(root, origin);
     const bin = path.join(root, "bin");
@@ -448,7 +490,7 @@ exec "${Bun.which("git") ?? "git"}" "$@"
 `,
       { mode: 0o755 },
     );
-    const result = prefetch(clone, [], {
+    const result = prefetch(clone, args, {
       PATH: `${bin}${path.delimiter}${process.env["PATH"] ?? ""}`,
     });
     expect(result.exitCode).not.toBe(0);

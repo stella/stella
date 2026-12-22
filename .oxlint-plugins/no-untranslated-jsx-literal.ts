@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 import { panic } from "better-result";
 
 import { elementName, isAstNode } from "./utils.ts";
@@ -157,7 +157,7 @@ const regexArrayOption = (
     }
   });
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-untranslated-jsx-literal" },
   rules: {
     "no-untranslated-jsx-literal": {
@@ -299,4 +299,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

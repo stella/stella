@@ -21,9 +21,9 @@ import {
   legislationWindowClause,
 } from "@/api/lib/legal-search/legislation-index-window";
 import {
-  inForceOn,
   legislationStatusToday,
   legislationVersionRefAt,
+  windowAppliesOn,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -124,7 +124,7 @@ const versionAt = (position: number) =>
 test("the index finds every version PostgreSQL holds in force on a date, and no dated one it does not", async () => {
   const { rows } = await db.execute(sql`
     SELECT d.position, day.value AS day,
-           ${inForceOn(legislationVersionRefAt("d"), sql`day.value::date`)} AS in_force
+           ${windowAppliesOn(legislationVersionRefAt("d"), sql`day.value::date`)} AS in_force
       FROM ${versionRows},
            jsonb_array_elements_text(${JSON.stringify(DAYS)}::text::jsonb) AS day(value)
   `);
@@ -165,7 +165,7 @@ test("the index finds every version PostgreSQL holds in force on a date, and no 
 test("the index finds every version PostgreSQL shows as current today, on either side of midnight", async () => {
   const { rows } = await db.execute(sql`
     SELECT d.position, stored.status,
-           ${legislationStatusToday(legislationVersionRefAt("d"), sql`stored.status`)} AS today
+           ${legislationStatusToday({ ...legislationVersionRefAt("d"), status: sql`stored.status` })} AS today
       FROM ${versionRows},
            jsonb_array_elements_text(${JSON.stringify(LEGISLATION_DOCUMENT_STATUSES)}::text::jsonb) AS stored(status)
   `);

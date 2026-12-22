@@ -5,7 +5,10 @@ import {
   CITED_PART,
   CITED_PARTS,
 } from "@/api/lib/case-law/citation-vocabulary";
-import type { CitedPart } from "@/api/lib/case-law/citation-vocabulary";
+import type {
+  CitedPart,
+  ServedCitedPart,
+} from "@/api/lib/case-law/citation-vocabulary";
 
 /** A name cannot cross punctuation, a reference number, or a clause connector. */
 const NAME_WORD =
@@ -113,3 +116,19 @@ export const classifyCitedPart = ({
     ? (parts.values().next().value ?? CITED_PART.NOT_STATED)
     : CITED_PART.NOT_STATED;
 };
+
+// parser-output-unchanged: [case-law-citations] servedCitedPart runs at answer time; classifyCitedPart and what it stores are unchanged.
+/**
+ * The stored part as a reader may be told it. Without rules for the citing
+ * text's language, or with that language unknown, no part was looked for, and
+ * "not stated" would claim a reading that did not run.
+ */
+export const servedCitedPart = (
+  stored: CitedPart,
+  citingLanguage: string | null,
+): ServedCitedPart =>
+  stored === CITED_PART.NOT_STATED &&
+  (citingLanguage === null ||
+    ownEntry(CITED_PART_RULES, citingLanguage) === undefined)
+    ? "not-checked"
+    : stored;

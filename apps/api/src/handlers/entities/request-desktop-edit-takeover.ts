@@ -5,6 +5,7 @@ import * as v from "valibot";
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 
 import { member, user } from "@/api/db/auth-schema";
+import { allOf } from "@/api/db/predicates";
 import { desktopEditSessions } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
@@ -44,12 +45,12 @@ export default createSafeHandler(
       safeDb(async (tx) => {
         const editSession = await lockDesktopEditSession(
           tx,
-          and(
+          allOf([
             eq(desktopEditSessions.entityId, body.entityId),
             eq(desktopEditSessions.propertyId, body.propertyId),
             eq(desktopEditSessions.workspaceId, workspaceId),
             ...liveDesktopEditSessionPredicates(new Date()),
-          ),
+          ]),
         );
         if (!editSession) {
           return { status: "no_session" as const };

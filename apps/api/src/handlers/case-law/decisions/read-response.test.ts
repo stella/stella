@@ -1,9 +1,10 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
 import { DECISION_BODY_TEXT_SOURCE } from "@stll/api-contract/case-law-body-source";
+import { DECISION_FACT_METADATA_KEYS } from "@stll/api-contract/case-law-decision-facts";
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
 import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
 import { DECISION_JUDGE_ROLES } from "@stll/api-contract/case-law-judges";
@@ -12,6 +13,13 @@ import {
   CITATION_TEXT_INCOMPLETE_REASONS,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
+import {
+  indexedProvisionText,
+  PROVISION_QUOTATION_STATUS,
+  provisionCitationSchema,
+  provisionCitationText,
+} from "@stll/api-contract/provision-citation";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   courtListenerClusterReference,
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
@@ -29,7 +37,13 @@ import {
 import { assertProperty } from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import { DECISION_READ_STATUS } from "@/api/lib/case-law/decision-read-vocabulary";
+import { DECISION_READER_PROSE_BYTES } from "@/api/lib/case-law/reader-text-fields";
+import { READ_CASE_LAW_DECISION_PROJECTION } from "@/api/lib/chat/projections";
+import { logger } from "@/api/lib/observability/logger";
+import * as observation from "@/api/lib/observability/observe-failure";
 
+import { withProvisionQuotations } from "./provision-quotations";
 import {
   DECISION_READER_NON_DOCUMENT_MAX_BYTES,
   projectDecisionReader,
@@ -148,8 +162,8 @@ const decisionWithText = (text: string) => {
       id: sourceId,
       name: text,
       adapterKey: text,
-      allowsDerivedAi: false,
     },
+    aiUse: { text: false, publisherFields: false },
     judges: [
       {
         role: DECISION_JUDGE_ROLES[0],
@@ -257,6 +271,88 @@ test("decision readers bound every non-document Unicode field and retain officia
     ),
     { numRuns: 12 },
   );
+});
+
+test("BOE relationships survive exhausted metadata budgets with whole entries and exact omissions", () => {
+  const decision = decisionWithText("Texto");
+  const source = { ...decision.source, adapterKey: ADAPTER_KEYS.ES_TC_BOE };
+  const ids = Array.from({ length: 70 }, (_, i) => `BOE-A-2024-${i + 1}`);
+  const vote = {
+    role: "unknown" as const,
+    byline: "Voto particular de doña Alba Loma.",
+    authors: { type: "corroborated" as const, names: ["Alba Loma"] },
+    headingBlockId: "b2",
+    bodyBlockIds: Array.from({ length: 178 }, (_, i) => `b${i + 3}`),
+  };
+  const oversized = {
+    ...vote,
+    authors: {
+      type: "corroborated",
+      names: Array.from({ length: 17 }, () => "Alba Loma"),
+    },
+  };
+  const span = { start: 0, end: 5 };
+  const mentions = [
+    { ...span, type: "act" },
+    { ...span, type: "gap:unverified", spanKind: "clause", work: null },
+    { ...span, type: "range", from: "14", to: "16", work: "CE" },
+    ...Array.from({ length: 67 }, () => ({
+      ...span,
+      type: "article" as const,
+      article: "24.2",
+      qualifier: "párrafo segundo",
+      work: "CE",
+    })),
+  ] as const;
+  const metadata = {
+    padding: ids,
+    provisionMentions: mentions,
+    votes: [oversized, ...Array.from({ length: 9 }, () => vote)],
+    correctsBoeIds: ids,
+    correctedByBoeIds: ids.slice(0, 1),
+    referencedBoeIds: ids,
+  };
+  for (const window of [
+    DOCUMENT_WINDOW_KIND.whole,
+    DOCUMENT_WINDOW_KIND.head,
+  ]) {
+    const read = projectDecisionReader(
+      { ...decision, source, metadata },
+      window,
+    );
+    expect(schemaIssues(read)).toEqual([]);
+    expect(read.metadata).toEqual({ padding: ids.slice(0, 31) });
+    expect(read.metadataOmitted).toBe(ids.length - 31);
+    expect(read.boeRelationships).toEqual({
+      provisionMentions: { items: mentions.slice(0, 64), omitted: 6 },
+      votes: { items: Array.from({ length: 7 }, () => vote), omitted: 3 },
+      correctsBoeIds: { items: ids.slice(0, 64), omitted: 6 },
+      correctedByBoeIds: { items: ids.slice(0, 1), omitted: 0 },
+      referencedBoeIds: { items: ids.slice(0, 64), omitted: 6 },
+    });
+  }
+  const invalid = projectDecisionReader({
+    ...decision,
+    source,
+    metadata: {
+      votes: "unreadable",
+      provisionMentions: [
+        { ...span, type: "article", article: "24", work: "x".repeat(513) },
+        ...mentions.slice(0, 1),
+      ],
+    },
+  });
+  expect(invalid.boeRelationships?.provisionMentions).toEqual({
+    items: mentions.slice(0, 1),
+    omitted: 1,
+  });
+  expect(invalid.boeRelationships?.votes).toEqual({ items: [], omitted: null });
+  const other = projectDecisionReader({
+    ...decision,
+    metadata: { votes: ["other"] },
+  });
+  expect(other).not.toHaveProperty("boeRelationships");
+  expect(other.metadata).toEqual({ votes: ["other"] });
 });
 
 test("decision readers serve the publisher's language list whole, past the metadata budget", () => {
@@ -586,23 +682,743 @@ test.each([
   },
 );
 
-test("metadata projection preserves publisherBlocked even when earlier keys exceed the node cap", () => {
+test("metadata projection preserves source credits and publisherBlocked even when earlier keys exceed the node cap", () => {
   const oversizedMetadata: Record<string, unknown> = {};
   for (let index = 0; index < 40; index += 1) {
     oversizedMetadata[`extra_${index}`] = { nested: index };
   }
+  const credit = {
+    publisher: "Archiv",
+    licence: "CC-BY-4.0",
+    adaptation: { type: "adapted" },
+  } as const;
   oversizedMetadata["publisherBlocked"] = {
     blocked: true,
     dateBlocked: "2020-01-01",
   };
   const decision = {
     ...decisionWithText("text"),
+    sourceAttribution: credit,
     metadata: oversizedMetadata,
   };
   const projected = projectDecisionReader(decision);
   expect(schemaIssues(projected)).toEqual([]);
+  expect(projected.sourceAttribution).toEqual(credit);
   expect(projected.metadata["publisherBlocked"]).toEqual({
     blocked: true,
     dateBlocked: "2020-01-01",
+  });
+});
+
+test("metadata projection keeps every fact the reader prints when earlier keys exceed the node cap", () => {
+  const facts = Object.fromEntries(
+    DECISION_FACT_METADATA_KEYS.map((key) => [key, `stated ${key}`]),
+  );
+  const projected = projectDecisionReader({
+    ...decisionWithText("text"),
+    metadata: {
+      ...Object.fromEntries(
+        Array.from({ length: 40 }, (_, index) => [`extra_${index}`, index]),
+      ),
+      ...facts,
+    },
+  });
+  expect(schemaIssues(projected)).toEqual([]);
+  expect(projected.metadata).toMatchObject(facts);
+  expect(projected.metadataOmitted).toBeGreaterThan(0);
+});
+
+test("metadata projection counts skipped branches once and captures one cut per read", () => {
+  const info = spyOn(logger, "info").mockImplementation(() => undefined);
+  const observed = spyOn(observation, "observeFailure").mockImplementation(
+    () => undefined,
+  );
+  try {
+    const read = decisionWithText("text");
+    const values = Array.from({ length: 31 }, (_, index) => index);
+    const whole = projectDecisionReader({ ...read, metadata: { values } });
+    expect(whole.metadata).toEqual({ values });
+    expect(whole).not.toHaveProperty("metadataOmitted");
+    expect(observed).not.toHaveBeenCalled();
+    expect(info).not.toHaveBeenCalled();
+    const cut = projectDecisionReader({
+      ...read,
+      metadata: { values: [...values, 31, 32], extra: { nested: true } },
+    });
+    expect(cut.metadata).toEqual({ values });
+    expect(cut).toHaveProperty("metadataOmitted", 3);
+    expect(observed).not.toHaveBeenCalled();
+    expect(info.mock.calls).toEqual([
+      [
+        "case_law.decision_metadata_bounded",
+        {
+          country: read.country,
+          skippedNodes: 3,
+          nodeLimit: 32,
+        },
+      ],
+    ]);
+    const controlled = projectDecisionReader({
+      ...read,
+      metadata: { extra: true, publisherBlocked: { values } },
+    });
+    expect(controlled.metadataOmitted).toBe(2);
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(observed).toHaveBeenCalledTimes(1);
+    expect(observed.mock.calls.at(0)?.[1].sink.event).toBe(
+      "case_law.decision_metadata_omitted",
+    );
+  } finally {
+    info.mockRestore();
+    observed.mockRestore();
+  }
+});
+
+test("key conflicts and depth or text cuts stay visible alongside a full node budget", () => {
+  const info = spyOn(logger, "info").mockImplementation(() => undefined);
+  const observed = spyOn(observation, "observeFailure").mockImplementation(
+    () => undefined,
+  );
+  try {
+    const read = decisionWithText("text");
+    const key = "k".repeat(512);
+    for (const fields of [
+      { [key]: "first", [`${key}x`]: "second" },
+      { a: { b: { c: { d: { e: { f: 1 } } } } } },
+      { a: "a".repeat(65_537) },
+    ]) {
+      observed.mockClear();
+      const cut = projectDecisionReader({
+        ...read,
+        metadata: { ...fields, values: Array.from({ length: 40 }, () => 1) },
+      });
+      expect(cut.metadataOmitted).toBeGreaterThan(1);
+      expect(observed).toHaveBeenCalledTimes(1);
+      expect(info).not.toHaveBeenCalled();
+    }
+  } finally {
+    info.mockRestore();
+    observed.mockRestore();
+  }
+});
+
+test("exact metadata keys win in either order and each clipped or skipped branch counts once", () => {
+  const read = decisionWithText("text");
+  const key = "k".repeat(512);
+  const clipped = `${key}x`;
+  const text = "a".repeat(65_536);
+  for (const metadata of [
+    { [clipped]: "A", [key]: "B" },
+    { [key]: "B", [clipped]: "A" },
+  ]) {
+    const response = projectDecisionReader({ ...read, metadata });
+    expect(response.metadata).toEqual({ [key]: "B" });
+    expect(response.metadataOmitted).toBe(1);
+  }
+  const response = projectDecisionReader({
+    ...read,
+    metadata: {
+      [clipped]: `${text}x`,
+      a: { b: { c: { d: { e: { f: 1, g: 2 } } } } },
+      metadataOmitted: 99,
+    },
+  });
+  expect(response.metadata).toEqual({
+    [key]: text,
+    a: { b: { c: { d: { e: null } } } },
+    metadataOmitted: 99,
+  });
+  expect(response.metadataOmitted).toBe(3);
+});
+
+test("decision metadata survives the wire whole or reports a positive omission count", () => {
+  const info = spyOn(logger, "info").mockImplementation(() => undefined);
+  const observed = spyOn(observation, "observeFailure").mockImplementation(
+    () => undefined,
+  );
+  try {
+    const read = decisionWithText("text");
+    const key = fc.oneof(
+      fc.string(),
+      fc.constantFrom(
+        "publisherBlocked",
+        "constructor",
+        "__proto__",
+        "prototype",
+        "Ω".repeat(257),
+      ),
+    );
+    const value = fc.oneof(
+      fc.jsonValue(),
+      fc.constant("🌍".repeat(16_385)),
+      fc.array(fc.integer(), { maxLength: 45 }),
+      fc.constant({ a: { b: { c: { d: { e: 1 } } } } }),
+    );
+    assertProperty(
+      "decision metadata survives the wire whole or reports a positive omission count",
+      fc.property(
+        fc.oneof(
+          fc.dictionary(key, value),
+          fc
+            .array(fc.integer(), { minLength: 30, maxLength: 48 })
+            .map((items) =>
+              Object.fromEntries(
+                items.map((item, index) => [String(index), item]),
+              ),
+            ),
+        ),
+        (metadata) => {
+          observed.mockClear();
+          info.mockClear();
+          const response = v.parse(
+            readDecisionSuccessResponseSchema,
+            projectDecisionReader({ ...read, metadata }),
+          );
+          expect(response.metadataOmitted === undefined).toBe(
+            Bun.deepEquals(response.metadata, metadata),
+          );
+          if (response.metadataOmitted === undefined) {
+            expect(response.metadata).toEqual(metadata);
+            expect(observed).not.toHaveBeenCalled();
+            expect(info).not.toHaveBeenCalled();
+          } else {
+            expect(response.metadataOmitted).toBeGreaterThan(0);
+            expect(observed.mock.calls.length + info.mock.calls.length).toBe(1);
+          }
+        },
+      ),
+    );
+  } finally {
+    info.mockRestore();
+    observed.mockRestore();
+  }
+});
+
+test("the reader derives overlapping quotations before the document and metadata windows", async () => {
+  const prefix = "😀".repeat(SERVER_RENDER_DOCUMENT_WINDOW.headBytes);
+  const passage = "Art. 1 e art. 2 della Reg. auton. Sardegna";
+  const fulltext = prefix + passage;
+  const note = "😀 art. 7";
+  const metadata = await withProvisionQuotations({
+    metadata: {
+      italianArchive: { massimaCitationCount: 1 },
+      noisy: Array.from({ length: 50 }, (_, index) => index),
+      archive: {
+        decision: {
+          provisionCitations: [
+            {
+              type: "unverified",
+              leadStart: prefix.length,
+              clauseEnd: fulltext.length,
+            },
+            {
+              type: "unverified",
+              leadStart: prefix.length + 9,
+              clauseEnd: fulltext.length,
+            },
+          ],
+        },
+      },
+    },
+    readMassime: async () =>
+      await Promise.resolve([
+        {
+          massimaId: "m1",
+          testo: { text: note },
+          provisionCitations: [
+            { type: "unverified", leadStart: 3, clauseEnd: note.length },
+          ],
+        },
+      ]),
+    readFulltext: async () =>
+      await Promise.resolve({ type: "text", text: fulltext } as const),
+  });
+  const result = projectDecisionReader(
+    { ...decisionWithBlocks([]), documentAst: null, fulltext, ...metadata },
+    DOCUMENT_WINDOW_KIND.head,
+  );
+  expect(schemaIssues(result)).toEqual([]);
+  expect(result.fulltext).not.toContain(passage);
+  expect(result).toMatchObject({
+    provisionQuotations: {
+      items: [
+        { quotation: passage },
+        { quotation: "art. 2 della Reg. auton. Sardegna" },
+        { target: { massimaNumber: "m1" }, quotation: "art. 7" },
+      ],
+      omitted: 0,
+      unavailable: 0,
+    },
+  });
+});
+
+test("decision offsets are bounded and unavailable text is never replaced with an unrelated body", async () => {
+  const span = { type: "unverified", leadStart: 0, clauseEnd: 5 };
+  const metadata = {
+    provisionCitations: [span, { ...span, leadStart: -1 }],
+  };
+  expect(
+    await withProvisionQuotations({
+      metadata,
+      readFulltext: async () =>
+        await Promise.resolve({
+          type: "unavailable",
+          reason: "read-failed",
+        } as const),
+    }),
+  ).toMatchObject({
+    provisionQuotations: { items: [], unavailable: 2 },
+  });
+  const repeated = Array.from({ length: 10_000 }, () => span);
+  let reads = 0;
+  const bounded = await withProvisionQuotations({
+    metadata: {
+      provisionCitations: [
+        ...repeated,
+        { ...span, leadStart: 5 },
+        { ...span, clauseEnd: 65_537 },
+        { ...span, leadStart: 0.1 },
+        { ...span, leadStart: 6 },
+      ],
+    },
+    readFulltext: async () => {
+      reads++;
+      return await Promise.resolve({ type: "text", text: "Art.1" } as const);
+    },
+  });
+  expect(reads).toBe(1);
+  expect(bounded).toMatchObject({
+    provisionQuotations: { omitted: 9996, unavailable: 4 },
+  });
+  const ordinary = { title: "Ordinary metadata" };
+  expect(
+    await withProvisionQuotations({
+      metadata: ordinary,
+      readFulltext: async () => panic("Unexpected fulltext demand"),
+    }),
+  ).toEqual({ metadata: ordinary });
+});
+
+test("independent act mentions and unrelated metadata survive citation projection", async () => {
+  const fields = {
+    provisionMentions: [{ act: "Ley 12/1999", position: 7 }],
+    year: 2026,
+    title: "Ley 12/1999",
+  };
+  const stored = {
+    ...fields,
+    provisionCitations: [],
+    provisionQuotations: ["stale"],
+  };
+  const projected = await withProvisionQuotations({
+    metadata: {
+      ...stored,
+      archive: { ...stored, decision: stored, massime: [stored] },
+    },
+    readFulltext: async () => panic("Act mentions need no citation lookup"),
+  });
+  expect(projected).toEqual({
+    metadata: {
+      ...fields,
+      archive: { ...fields, decision: fields, massime: [fields] },
+    },
+  });
+});
+
+test("archive projection preserves non-citation fields without requiring massime", async () => {
+  for (const children of [{}, { massime: null }, { massime: [] }]) {
+    const archive = { title: "T", ...children, year: 2026 };
+    const readFulltext = async () => panic("Parsed records need no text");
+    expect(
+      await withProvisionQuotations({ metadata: { archive }, readFulltext }),
+    ).toEqual({ metadata: { archive } });
+    const parsed = { type: "parsed", text: "Art. 1" };
+    expect(
+      await withProvisionQuotations({
+        metadata: {
+          archive: {
+            ...archive,
+            decision: {
+              provisionCitations: Array.from({ length: 6 }, () => parsed),
+            },
+          },
+        },
+        readFulltext,
+      }),
+    ).toEqual({
+      metadata: { archive: { ...archive, decision: {} } },
+      provisionQuotations: {
+        items: Array.from({ length: 4 }, () => ({
+          target: "decision",
+          quotation: parsed.text,
+        })),
+        quoted: 4,
+        omitted: 2,
+        unavailable: 0,
+      },
+    });
+  }
+});
+
+test("case-law-provision-quotation-byte-budget", async () => {
+  await assertProperty(
+    "case-law-provision-quotation-byte-budget",
+    fc.asyncProperty(
+      fc.array(fc.constantFrom("a", "é", "字", "😀"), {
+        minLength: 1,
+        maxLength: 8,
+      }),
+      fc.boolean(),
+      async (chars, parsed) => {
+        const unit = chars.join("");
+        const text = unit.repeat(
+          Math.floor(DECISION_READER_PROSE_BYTES / Buffer.byteLength(unit)) + 1,
+        );
+        const oversized = parsed
+          ? { type: "parsed", text }
+          : { type: "unverified", leadStart: 0, clauseEnd: text.length };
+        const fits = "a".repeat(
+          DECISION_READER_PROSE_BYTES - Buffer.byteLength(unit),
+        );
+        const metadata = await withProvisionQuotations({
+          metadata: {
+            italianArchive: {
+              decision: {
+                provisionCitations: [
+                  oversized,
+                  { type: "parsed", text: fits },
+                  { type: "parsed", text: unit },
+                  { type: "parsed", text: "X" },
+                ],
+              },
+            },
+          },
+          readFulltext: async () =>
+            await Promise.resolve({ type: "text", text } as const),
+        });
+        expect(metadata).toEqual({
+          metadata: { italianArchive: { decision: {} } },
+          provisionQuotations: {
+            items: [
+              { target: "decision", quotation: fits },
+              { target: "decision", quotation: unit },
+            ],
+            quoted: 2,
+            omitted: 2,
+            unavailable: 0,
+          },
+        });
+      },
+    ),
+    { numRuns: 40 },
+  );
+});
+
+test("invalid text affects only unverified citations and child titles never consume quotation bytes", async () => {
+  const span = { type: "unverified", leadStart: 0, clauseEnd: 2 };
+  const title = "é".repeat(DECISION_READER_PROSE_BYTES);
+  const metadata = await withProvisionQuotations({
+    metadata: {
+      italianArchive: { massimaCitationCount: 6 },
+      archive: {
+        year: 2026,
+        title,
+        decision: { year: 2025, provisionCitations: [span] },
+      },
+    },
+    readMassime: async () =>
+      await Promise.resolve([
+        { massimaId: "0", testo: { text: "uncited sibling" }, title },
+        {
+          massimaId: "1",
+          testo: { text: 42 },
+          provisionCitations: [
+            span,
+            { type: "parsed", text: "GH" },
+            span,
+            span,
+          ],
+        },
+        {
+          massimaId: "2",
+          title,
+          testo: { text: "AB" },
+          provisionCitations: [span],
+        },
+        {
+          massimaId: "3",
+          title: "É",
+          testo: { text: "CD" },
+          provisionCitations: [span],
+        },
+      ]),
+    readFulltext: async () =>
+      await Promise.resolve({ type: "text", text: "EF" } as const),
+  });
+  expect(metadata).toEqual({
+    metadata: {
+      italianArchive: { massimaCitationCount: 6 },
+      archive: {
+        year: 2026,
+        decision: { year: 2025 },
+        title,
+      },
+    },
+    provisionQuotations: {
+      items: [
+        { target: "decision", quotation: "EF" },
+        { target: { massimaNumber: "1" }, quotation: "GH" },
+        { target: { massimaNumber: "2" }, quotation: "AB" },
+        { target: { massimaNumber: "3" }, quotation: "CD" },
+      ],
+      quoted: 4,
+      unavailable: 3,
+      omitted: 0,
+    },
+  });
+});
+
+test("case-law-provision-byte-offsets", () => {
+  assertProperty(
+    "case-law-provision-byte-offsets",
+    fc.property(
+      fc.array(fc.constantFrom("a", "😀", "字", "é", "\ud800", "\udc00"), {
+        minLength: 1,
+        maxLength: 12,
+      }),
+      (chars) => {
+        const text = chars.join("");
+        const index = indexedProvisionText(
+          text,
+          Array.from({ length: text.length + 1 }, (_, i) => i),
+        );
+        for (let start = 0; start < text.length; start++) {
+          for (let end = start + 1; end <= text.length; end++) {
+            const citation = v.parse(provisionCitationSchema, {
+              type: "unverified",
+              leadStart: start,
+              clauseEnd: end,
+            });
+            const quotation = text.slice(start, end);
+            const bytes = Buffer.byteLength(quotation);
+            const valid = text.isWellFormed() && quotation.isWellFormed();
+            const { UNAVAILABLE, QUOTED, OMITTED } = PROVISION_QUOTATION_STATUS;
+            expect(provisionCitationText(citation, index, bytes)).toEqual(
+              valid ? { status: QUOTED, quotation } : { status: UNAVAILABLE },
+            );
+            expect(provisionCitationText(citation, index, bytes - 1)).toEqual({
+              status: valid ? OMITTED : UNAVAILABLE,
+            });
+          }
+        }
+      },
+    ),
+  );
+});
+
+test("case-law-overlapping-multibyte-offsets", async () => {
+  const check = async (unit: string, count: number) => {
+    const text = unit.repeat(
+      Math.floor(DECISION_READER_PROSE_BYTES / Buffer.byteLength(unit)) + 1,
+    );
+    let reads = 0;
+    const metadata = await withProvisionQuotations({
+      metadata: {
+        provisionCitations: Array.from({ length: count }, () => ({
+          type: "unverified",
+          leadStart: 0,
+          clauseEnd: text.length,
+        })),
+      },
+      readFulltext: async () => {
+        reads++;
+        return await Promise.resolve({ type: "text", text } as const);
+      },
+    });
+    expect(reads).toBe(1);
+    expect(metadata).toEqual({
+      metadata: {},
+      provisionQuotations: {
+        items: [],
+        quoted: 0,
+        omitted: count,
+        unavailable: 0,
+      },
+    });
+  };
+  await check("é", 10_000);
+  await assertProperty(
+    "case-law-overlapping-multibyte-offsets",
+    fc.asyncProperty(
+      fc.constantFrom("字", "é😀", "😀"),
+      fc.integer({ min: 1, max: 10_000 }),
+      check,
+    ),
+    { numRuns: 10 },
+  );
+});
+
+test("one sparse quotation in a 10 MiB document needs only its two endpoints", async () => {
+  const prefix = "x".repeat(10 * 1024 * 1024);
+  const text = `${prefix}Art. 2`;
+  const result = await withProvisionQuotations({
+    metadata: {
+      provisionCitations: [
+        {
+          type: "unverified",
+          leadStart: prefix.length,
+          clauseEnd: text.length,
+        },
+      ],
+    },
+    readFulltext: async () =>
+      await Promise.resolve({ type: "text", text } as const),
+  });
+  expect(result.provisionQuotations).toEqual({
+    items: [{ target: "decision", quotation: "Art. 2" }],
+    quoted: 1,
+    omitted: 0,
+    unavailable: 0,
+  });
+});
+
+const expectQuotationReads = (
+  projected: Awaited<ReturnType<typeof withProvisionQuotations>>,
+  expected: NonNullable<typeof projected.provisionQuotations>,
+) => {
+  const reader = projectDecisionReader({
+    ...decisionWithBlocks([]),
+    ...projected,
+  });
+  expect(reader.provisionQuotations).toEqual(expected);
+  const mcp = v.parse(READ_CASE_LAW_DECISION_PROJECTION, {
+    items: [
+      {
+        status: DECISION_READ_STATUS.found,
+        decisionId,
+        decision: {
+          decisionId,
+          caseNumber: "1/2026",
+          extractionWarnings: [],
+          ...projected,
+        },
+      },
+    ],
+  });
+  expect(mcp.items[0]).toMatchObject({
+    decision: { provisionQuotations: expected },
+  });
+};
+
+test("a corrupt linked count cannot inflate decision citation counts", async () => {
+  const projected = await withProvisionQuotations({
+    metadata: {
+      italianArchive: { massimaCitationCount: Number.MAX_SAFE_INTEGER },
+      provisionCitations: [null],
+    },
+    readMassime: async () => panic("Invalid counts cannot request linked rows"),
+    readFulltext: async () => panic("Invalid citation cannot request text"),
+  });
+  expectQuotationReads(projected, {
+    items: [],
+    quoted: 0,
+    omitted: 0,
+    unavailable: 1,
+    reason: "corrupt",
+  });
+});
+
+test("repeated unidentified children leave only the stored shortfall", async () => {
+  const child = {
+    massimaId: 7,
+    provisionCitations: [{ type: "parsed", text: "Art. 7" }],
+  };
+  const projected = await withProvisionQuotations({
+    metadata: { italianArchive: { massimaCitationCount: 1 } },
+    readMassime: async () => await Promise.resolve([child, child]),
+    readFulltext: async () => panic("No decision citation"),
+  });
+  expectQuotationReads(projected, {
+    items: [],
+    quoted: 0,
+    omitted: 0,
+    unavailable: 1,
+    reason: "corrupt",
+  });
+});
+
+test("malformed parsed text is unavailable even after four complete quotations", async () => {
+  const valid = { type: "parsed", text: "Art. 1" };
+  const projected = await withProvisionQuotations({
+    metadata: {
+      provisionCitations: [
+        { type: "parsed", text: "\ud800" },
+        valid,
+        valid,
+        valid,
+        valid,
+        { type: "parsed", text: "\udc00" },
+      ],
+    },
+    readFulltext: async () => panic("Parsed text needs no lookup"),
+  });
+  const expected = {
+    items: Array.from({ length: 4 }, () => ({
+      target: "decision" as const,
+      quotation: valid.text,
+    })),
+    quoted: 4,
+    omitted: 0,
+    unavailable: 2,
+  };
+  expectQuotationReads(projected, expected);
+});
+
+test("one of two expected linked citations can be returned independently", async () => {
+  const result = await withProvisionQuotations({
+    metadata: {
+      italianArchive: { massimaCitationCount: 2 },
+      provisionCitations: [{ type: "parsed", text: "Art. 1" }],
+    },
+    readMassime: async () =>
+      await Promise.resolve([
+        {
+          massimaId: "3",
+          provisionCitations: [{ type: "parsed", text: "Art. 3" }],
+        },
+      ]),
+    readFulltext: async () => panic("Parsed text needs no lookup"),
+  });
+  expect(result.provisionQuotations).toEqual({
+    items: [
+      { target: "decision", quotation: "Art. 1" },
+      { target: { massimaNumber: "3" }, quotation: "Art. 3" },
+    ],
+    quoted: 2,
+    omitted: 0,
+    unavailable: 1,
+  });
+});
+
+test("a repeated linked row cannot replace missing citations or erase repeated leads", async () => {
+  const span = { type: "unverified", leadStart: 0, clauseEnd: 1 };
+  const parsed = { type: "parsed", text: "Art. 4" };
+  const child = {
+    massimaId: "4",
+    testo: { text: "a\ud800b" },
+    provisionCitations: [parsed, parsed, span, { ...span, clauseEnd: 3 }],
+  };
+  const result = await withProvisionQuotations({
+    metadata: { italianArchive: { massimaCitationCount: 5 } },
+    readMassime: async () => await Promise.resolve([child, child]),
+    readFulltext: async () => panic("No decision citation"),
+  });
+  const item = { target: { massimaNumber: "4" }, quotation: parsed.text };
+  expect(result.provisionQuotations).toEqual({
+    items: [item, item],
+    quoted: 2,
+    omitted: 0,
+    unavailable: 3,
+    reason: "corrupt",
   });
 });

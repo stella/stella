@@ -29,6 +29,7 @@ import {
 } from "@/api/handlers/case-law/decisions/citation-graph";
 import type { DecisionCitationRow } from "@/api/handlers/case-law/decisions/citation-graph";
 import { readGatedDecisionCitations } from "@/api/handlers/case-law/decisions/citation-passages";
+import { citationSummaryResponse } from "@/api/handlers/case-law/decisions/summarize-citations";
 import { citationSummaryResponseSchema } from "@/api/handlers/case-law/public-response-schemas";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -48,7 +49,6 @@ import {
 } from "@/api/lib/case-law/polarity/consts";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
-import { projectResponseText } from "@/api/lib/search/project-response-text";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import {
@@ -106,9 +106,9 @@ const summaryOf = async (
   if (!("incoming" in result)) {
     throw new Error("expected a citation summary, got a status response");
   }
-  const projected = projectResponseText(result, citationSummaryResponseSchema);
+  const projected = citationSummaryResponse(result);
   expect(v.is(citationSummaryResponseSchema, projected)).toBe(true);
-  return projected;
+  return result;
 };
 
 const citationId = (value: number): SafeId<"caseLawCitation"> =>
@@ -119,6 +119,34 @@ const citationId = (value: number): SafeId<"caseLawCitation"> =>
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 let caseLawDb: CaseLawPublicReadDb;
+/**
+ * The same reads as the owner. The citation evidence columns are granted to
+ * the public reader outside migrations, so a read that needs them runs here.
+ */
+let ownerCaseLawDb: CaseLawPublicReadDb;
+
+type TestTransaction = Parameters<
+  Parameters<ReturnType<typeof drizzle>["transaction"]>[0]
+>[0];
+
+/** A public read handle whose transactions `open` starts. */
+const publicReadDbOver = (
+  open: <T>(fn: (tx: TestTransaction) => Promise<T>) => Promise<T>,
+): CaseLawPublicReadDb => {
+  const readDb = async <T>(
+    fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+  ) =>
+    await open(
+      async (tx) =>
+        // SAFETY: the test transaction has the same Drizzle read surface as
+        // the public-law handle; writes remain on the owner database.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- PGlite test transaction stands in for the public read handle
+        await fn(tx as unknown as CaseLawPublicReadTransaction),
+    );
+  // SAFETY: brand-only wrapper; the reads never inspect the marker.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
+  return readDb as unknown as CaseLawPublicReadDb;
+};
 
 /**
  * Every stored polarity spelling, with the unclassified ones first so the
@@ -137,20 +165,10 @@ beforeAll(
   async () => {
     client = await createTestPglite();
     db = drizzle({ client });
-    const readDb = async <T>(
-      fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
-    ) =>
-      await withPublicLawReaderRole(
-        db,
-        async (tx) =>
-          // SAFETY: the role transaction has the same Drizzle read surface as
-          // the public-law handle; writes remain on the owner database above.
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- PGlite test transaction stands in for the public read handle
-          await fn(tx as unknown as CaseLawPublicReadTransaction),
-      );
-    // SAFETY: brand-only wrapper; the reads never inspect the marker.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
-    caseLawDb = readDb as unknown as CaseLawPublicReadDb;
+    caseLawDb = publicReadDbOver(
+      async (fn) => await withPublicLawReaderRole(db, fn),
+    );
+    ownerCaseLawDb = publicReadDbOver(async (fn) => await db.transaction(fn));
 
     await db.insert(caseLawSources).values([
       caseLawSourceRow({ adapterKey: "open", id: openSourceId, name: "open" }),
@@ -435,6 +453,27 @@ test("treatment folds both unclassified spellings and passes the rest by name", 
   expect([...reachable].toSorted()).toEqual(
     [...CITATION_TREATMENTS].toSorted(),
   );
+});
+
+test("the HTTP summary omits zero treatments and keeps recorded counts", async () => {
+  const summary = await withSubject(
+    subjectId,
+    async (subject) => await summaryOf({ subject }),
+  );
+  const wire = citationSummaryResponse(summary);
+  const sparse = (counts: Record<string, number>) =>
+    Object.fromEntries(Object.entries(counts).filter(([, count]) => count > 0));
+  expect(wire.incoming).toEqual(sparse(summary.incoming));
+  expect(wire.outgoing).toEqual(sparse(summary.outgoing));
+  expect(wire.incomingByYear).toEqual(
+    summary.incomingByYear.map(({ year, ...counts }) => ({
+      year,
+      ...sparse(counts),
+    })),
+  );
+  expect(
+    v.is(citationSummaryResponseSchema, { ...wire, incoming: { negative: 0 } }),
+  ).toBe(false);
 });
 
 test("incoming pages carry treatment and the citing decision, and the rollup matches them", async () => {
@@ -1445,6 +1484,98 @@ test("exact empty projections report zero totals without falling back", async ()
     CITATION_TREATMENTS.map(() => 0),
   );
   expect(exact.incomingByYear).toEqual([]);
+  expect(exact.incomingTracking).toBe("partly_tracked");
+  expect(exact.outgoingTracking).toBe("partly_tracked");
+});
+
+test("an empty list and summary say when the country's citations are not tracked", async () => {
+  const untrackedId = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    caseNumber: "untracked-citation-graph",
+    country: "USA",
+    court: "Court",
+    courtId: "scotus",
+    id: untrackedId,
+    language: "en",
+    sourceId: openSourceId,
+  });
+  const countries = ["USA"];
+  const read = await withRedistributableSubject(
+    caseLawDb,
+    {
+      surface: "pages",
+      surfaceCountries: {
+        identity: countries,
+        pages: countries,
+        search: countries,
+      },
+    },
+    { kind: "id", id: untrackedId },
+    async (subject) => ({
+      summary: await summaryOf({ currentYear: 2026, subject }),
+      incoming: await listDecisionCitationsHandler({
+        subject,
+        query: { direction: "incoming" },
+      }),
+      outgoing: await listDecisionCitationsHandler({
+        subject,
+        query: { direction: "outgoing" },
+      }),
+    }),
+  );
+  expect(read?.summary).toMatchObject({
+    incomingTracking: "not_tracked",
+    outgoingTracking: "not_tracked",
+  });
+  for (const page of [read?.incoming, read?.outgoing]) {
+    expect(page).toMatchObject({ items: [], tracking: "not_tracked" });
+  }
+});
+
+test("a page names the courts it links only by ECLI, in its own direction", async () => {
+  const countries = ["CZE", "COE"];
+  const pagesOf = async (country: string) => {
+    const id = createSafeId<"caseLawDecision">();
+    await db.insert(caseLawDecisions).values({
+      caseNumber: `ecli-only-${country}`,
+      country,
+      court: "Court",
+      id,
+      language: "en",
+      sourceId: openSourceId,
+    });
+    return await withRedistributableSubject(
+      caseLawDb,
+      {
+        surface: "pages",
+        surfaceCountries: {
+          identity: countries,
+          pages: countries,
+          search: countries,
+        },
+      },
+      { kind: "id", id },
+      async (subject) => ({
+        incoming: await listDecisionCitationsHandler({
+          subject,
+          query: { direction: "incoming" },
+        }),
+        outgoing: await listDecisionCitationsHandler({
+          subject,
+          query: { direction: "outgoing" },
+        }),
+      }),
+    );
+  };
+  const czech = await pagesOf("CZE");
+  expect(czech?.outgoing).toMatchObject({ linkedOnlyByEcli: ["COE"] });
+  expect(czech?.incoming).toMatchObject({ linkedOnlyByEcli: [] });
+
+  const strasbourg = await pagesOf("COE");
+  expect(strasbourg?.outgoing).toMatchObject({ linkedOnlyByEcli: [] });
+  expect(strasbourg?.incoming).toMatchObject({
+    linkedOnlyByEcli: expect.arrayContaining(["CZE", "SVK"]),
+  });
 });
 
 test("exact totals follow source redistribution changes without rebuilding buckets", async () => {
@@ -1606,6 +1737,65 @@ test("citation reads carry withheld text dispositions", async () => {
       ],
     },
   });
+});
+
+test("a citation's cited part is read in the citing decision's language, shown text or not", async () => {
+  const citedId = createSafeId<"caseLawDecision">();
+  const withdrawnId = createSafeId<"caseLawDecision">();
+  const unreadLanguageId = createSafeId<"caseLawDecision">();
+  const decisionOf = (
+    id: SafeId<"caseLawDecision">,
+    language: string,
+    textWithdrawnAt: Date | null,
+  ) => ({
+    id,
+    caseNumber: `cited-part-${id}`,
+    country: "CZE",
+    court: "Court",
+    language,
+    sourceId: openSourceId,
+    textWithdrawnAt,
+  });
+  await db
+    .insert(caseLawDecisions)
+    .values([
+      decisionOf(citedId, "cs", null),
+      decisionOf(withdrawnId, "cs", new Date("2026-10-01T00:00:00.000Z")),
+      decisionOf(unreadLanguageId, "de", null),
+    ]);
+  await db.insert(caseLawCitations).values(
+    [withdrawnId, unreadLanguageId].map((citingDecisionId) => ({
+      id: createSafeId<"caseLawCitation">(),
+      citingDecisionId,
+      citedDecisionId: citedId,
+      citationText: "21 Cdo 501/2019",
+      citedPart: "not-stated" as const,
+    })),
+  );
+  const citedPartsOf = async (decisionId: SafeId<"caseLawDecision">) => {
+    const read = await readGatedDecisionCitations({
+      caseLawDb: ownerCaseLawDb,
+      cursor: undefined,
+      decisionId,
+      direction: "cites",
+      limit: 10,
+      surface: "search",
+    });
+    if (read?.type !== "page") {
+      throw new Error("Expected a citation page");
+    }
+    return read.page.items.map(({ citedPart, evidenceIncompleteReason }) => ({
+      citedPart,
+      evidenceIncompleteReason,
+    }));
+  };
+  // Czech opinions are read whether or not the citing text is still shown.
+  expect(await citedPartsOf(withdrawnId)).toEqual([
+    { citedPart: "not-stated", evidenceIncompleteReason: null },
+  ]);
+  expect(await citedPartsOf(unreadLanguageId)).toEqual([
+    { citedPart: "not-checked", evidenceIncompleteReason: null },
+  ]);
 });
 
 test("citation passages retry when sections replace the AST version they accompany", async () => {

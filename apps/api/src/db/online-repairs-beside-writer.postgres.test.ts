@@ -732,6 +732,14 @@ const withFixtureUser = async (client: SQL) => {
   await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER]);
 };
 
+const withFixtureMcpConnector = async (client: SQL) => {
+  await exec(client, [
+    FIXTURE_ORGANIZATION,
+    FIXTURE_USER,
+    `INSERT INTO mcp_connectors (id, slug, organization_id, display_name, description, url, auth_type) VALUES ('${ID_2}', 'fixture-connector', 'org', 'Fixture', 'Fixture connector', 'https://mcp.example.invalid/mcp', 'bearer')`,
+  ]);
+};
+
 const withFixtureSession = async (client: SQL) => {
   await exec(client, [FIXTURE_USER, FIXTURE_SESSION]);
 };
@@ -1113,6 +1121,14 @@ const proposalSeed = (constraint: string) =>
       },
     },
   );
+const seedTeamSkill = async (client: SQL) => {
+  await exec(client, [FIXTURE_ORGANIZATION, FIXTURE_USER, FIXTURE_MEMBER]);
+  await withFixtureAuthor(client, async (scoped) => {
+    await scoped.unsafe(`INSERT INTO agent_skills (id, organization_id, user_id, scope, origin, slug, name, description, content_hash, body)
+      VALUES ('${ID}', 'org', 'user', 'team', 'authored', 'fixture', 'Fixture', 'Fixture', repeat('a',64), 'Fixture')`);
+  });
+};
+
 const SEEDS = {
   agent_skill_proposals_status_check: proposalSeed(
     "agent_skill_proposals_status_check",
@@ -1129,6 +1145,33 @@ const SEEDS = {
 
   signals_kind_check: signalSeed("signals_kind_check"),
   signals_kind_origin_check: signalSeed("signals_kind_origin_check"),
+  "agent-skill-default-grants": {
+    kind: "row-work",
+    ...repairedWhen(
+      "agent-skill-default-grants",
+      "SELECT EXISTS(SELECT 1 FROM agent_skill_grants WHERE skill_id = $1::uuid AND grantee_type = 'organization' AND tier = 'view') AS repaired",
+    ),
+    seed: async (client) => {
+      await seedTeamSkill(client);
+      await client.unsafe(
+        `DELETE FROM agent_skill_grants WHERE skill_id = '${ID}'`,
+      );
+    },
+    writerLock: { id: ID, table: "agent_skills" },
+  },
+  agent_skill_grants_skill_fk: {
+    kind: "no-row-work",
+    tables: ["agent_skill_grants"],
+    snapshot: async (client) =>
+      await snapshotRows(client, ["agent_skill_grants"]),
+    seed: async (client) => {
+      await seedTeamSkill(client);
+      await exec(client, [
+        "ALTER TABLE agent_skill_grants DROP CONSTRAINT agent_skill_grants_skill_fk",
+        "ALTER TABLE agent_skill_grants ADD CONSTRAINT agent_skill_grants_skill_id_fk FOREIGN KEY (skill_id) REFERENCES agent_skills(id) ON DELETE CASCADE",
+      ]);
+    },
+  },
   ...LIBRARY_LAST_EDITOR_SEEDS,
   ...FILING_YEAR_REINDEX_SEEDS,
   ...EARLIER_NOT_VALID_SEEDS,
@@ -2520,6 +2563,12 @@ const SEEDS = {
     SHAREPOINT_FILE_LINK_INSERT,
     { parents: withFixtureEntity },
   ),
+  mcp_user_connections_write_policy_check: noRowSeed(
+    "mcp_user_connections",
+    "mcp_user_connections_write_policy_check",
+    `INSERT INTO mcp_user_connections (id, organization_id, connector_id, user_id, status) VALUES ('${ID}', 'org', '${ID_2}', 'user', 'connected')`,
+    { parents: withFixtureMcpConnector },
+  ),
   sharepoint_push_attempts_entity_workspace_fk: noRowSeed(
     "sharepoint_push_attempts",
     "sharepoint_push_attempts_entity_workspace_fk",
@@ -2624,6 +2673,12 @@ const SEEDS = {
     "chat_limit_reminders",
     "chat_limit_reminders_on_reset_check",
     `INSERT INTO chat_limit_reminders (thread_id, turn_id, organization_id, user_id, remind_at, on_reset) VALUES ('${ID}', '${ID_2}', 'org', 'user', now(), 'continue')`,
+  ),
+  // Written by the owner: the request role may add only its own rewrites.
+  chat_message_rewrites_kept_for_check: noRowSeed(
+    "chat_message_rewrites",
+    "chat_message_rewrites_kept_for_check",
+    `INSERT INTO chat_message_rewrites (id, rewrite_id, thread_id, message_id, fate, kind, kept_for, role, content, message_created_at) VALUES ('${ID}', '${ID_2}', '${ID_3}', '${ENTITY_ID}', 'replaced', 'edit', 'legal_hold', 'user', '{"version":3,"data":[{"type":"text","text":"Message"}]}'::jsonb, now())`,
   ),
   chat_turns_status_values_check: noRowSeed(
     "chat_turns",

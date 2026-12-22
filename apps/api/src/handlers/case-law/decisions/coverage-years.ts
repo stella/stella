@@ -1,5 +1,5 @@
 import type { SQL } from "drizzle-orm";
-import { and, eq, inArray, not, or, sql } from "drizzle-orm";
+import { and, eq, inArray, not, sql } from "drizzle-orm";
 
 import {
   ADAPTER_KEYS,
@@ -10,6 +10,7 @@ import {
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { Temporal } from "@stll/time";
 
+import { anyOf } from "@/api/db/predicates";
 import { caseLawCoverageSlices } from "@/api/db/schema";
 import { readPublicationCoverageRows } from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -80,6 +81,42 @@ export type CaseLawKnownGaps =
     }
   | { type: "not_reconciled"; reason: string };
 
+/**
+ * How far a source's listing was compared with the corpus, slice by slice,
+ * and what that comparison found missing.
+ */
+export type SourceReconciliation =
+  | { type: "whole"; missing: number }
+  | { type: "partial"; missing: number }
+  | { type: "none" };
+
+/**
+ * A slice that failed, waits for its first walk or a recheck is not compared.
+ * A whole publication-month ledger means every closed month from the first
+ * was compared. The current month contributes to the publisher total but is
+ * still open, so equal totals can hide offsetting discrepancies there.
+ * A month never walked counts as not surveyed. A year-prefix ledger holds
+ * only the slices walked so far and omits undated ones. It cannot reveal
+ * a year nobody walked, so it is at most partial.
+ */
+export const sourceReconciliationOf = (
+  knownGaps: CaseLawKnownGaps,
+): SourceReconciliation => {
+  if (knownGaps.type === "not_reconciled") {
+    return { type: "none" };
+  }
+  const { basis, summary } = knownGaps;
+  const open =
+    summary.unlistedSlices +
+    (summary.notYetSurveyedSlices ?? 0) +
+    (summary.provedWithIncompleteRecheck ?? 0);
+  return {
+    type:
+      basis === PUBLICATION_COVERAGE_BASIS && open === 0 ? "whole" : "partial",
+    missing: summary.missing,
+  };
+};
+
 type CoverageSliceGrammar =
   | {
       readonly type: "year-prefix";
@@ -122,10 +159,12 @@ const COVERAGE_SLICE_GRAMMAR = {
   [ADAPTER_KEYS.PL_COURTS]: YEAR_PREFIX_SLICE,
   [ADAPTER_KEYS.PL_SN]: YEAR_PREFIX_SLICE,
   [ADAPTER_KEYS.PL_KIO]: YEAR_PREFIX_SLICE,
+  [ADAPTER_KEYS.ES_TC_BOE]: YEAR_PREFIX_SLICE,
   [ADAPTER_KEYS.PL_TK]: YEAR_PREFIX_SLICE,
   [ADAPTER_KEYS.PL_NSA]: NOT_DATE_SLICED,
   [ADAPTER_KEYS.PL_NCOURT]: YEAR_PREFIX_SLICE,
   [ADAPTER_KEYS.AT_COURTS]: YEAR_PREFIX_SLICE,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: YEAR_PREFIX_SLICE,
   [ADAPTER_KEYS.AT_VFGH]: YEAR_PREFIX_SLICE,
   [ADAPTER_KEYS.AT_VWGH]: YEAR_PREFIX_SLICE,
   [ADAPTER_KEYS.AT_BVWG]: YEAR_PREFIX_SLICE,
@@ -313,7 +352,7 @@ export const summarizePublicationCoverage = (
       unlistedSlices: 0,
     };
     const proofObservedAt =
-      row !== undefined && row.reported !== null && row.collected !== null
+      typeof row?.reported === "number" && row.collected !== null
         ? row.checkedAt.toISOString()
         : null;
     if (recheck !== undefined && proofObservedAt !== null) {
@@ -438,7 +477,7 @@ export const readCaseLawCoverageYearsQuery = async (
           inArray(caseLawCoverageSlices.sourceId, reconciledSourceIds),
           undatedSlices.length === 0
             ? undefined
-            : not(or(...undatedSlices) ?? sql`false`),
+            : not(anyOf(undatedSlices) ?? sql`false`),
         ),
       )
       .groupBy(caseLawCoverageSlices.sourceId, sliceYear)

@@ -1,3 +1,16 @@
+import { panic, Result, TaggedError } from "better-result";
+import { and, eq, inArray, sql } from "drizzle-orm";
+
+import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
+import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import type {
+  CitationEvidenceIncompleteReason,
+  CitationTextIncompleteReason,
+  DecisionTextWithheldReason,
+} from "@stll/api-contract/case-law-text-field";
+import { CITATION_EVIDENCE_INCOMPLETE_REASON } from "@stll/api-contract/case-law-text-field";
+import type { CitationTracking } from "@stll/api-contract/citation-tracking";
+import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 /**
  * The citation graph with the text that drew each edge.
  *
@@ -13,17 +26,7 @@
  * then read the documents in bounded groups once it has closed. Nothing a
  * citation count could multiply is read while the gate's transaction is open.
  */
-import { panic, Result, TaggedError } from "better-result";
-import { and, eq, inArray, sql } from "drizzle-orm";
-
-import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
-import type {
-  CitationEvidenceIncompleteReason,
-  CitationTextIncompleteReason,
-  DecisionTextWithheldReason,
-} from "@stll/api-contract/case-law-text-field";
-import { CITATION_EVIDENCE_INCOMPLETE_REASON } from "@stll/api-contract/case-law-text-field";
-import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { declareFingerprintFields } from "@stll/errors";
 import {
@@ -51,6 +54,7 @@ import {
   decisionTextCompletionGate,
   decisionTextCompletionOf,
 } from "@/api/handlers/case-law/decisions/text-completion";
+import { servedCitedPart } from "@/api/handlers/case-law/polarity/cited-part";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
@@ -62,7 +66,7 @@ import type {
   CitationPolaritySource,
   CitationReadDirection,
   CitationTreatment,
-  CitedPart,
+  ServedCitedPart,
 } from "@/api/lib/case-law/citation-vocabulary";
 import { GRAPH_DIRECTION } from "@/api/lib/case-law/citation-vocabulary";
 import { readDecisionAnalysisAst } from "@/api/lib/case-law/decision-analysis";
@@ -125,7 +129,7 @@ type CitationEvidenceFields =
   | {
       evidenceIncompleteReason: null;
       polarityEvidence: CitationPolarityEvidence;
-      citedPart: CitedPart;
+      citedPart: ServedCitedPart;
     }
   | {
       evidenceIncompleteReason: CitationEvidenceIncompleteReason;
@@ -151,6 +155,10 @@ export type CitationWithPassage = Omit<
   };
 
 type DecisionCitationsPage = {
+  /** How far the citations in this direction are read; see its owner. */
+  tracking: CitationTracking;
+  /** Jurisdictions whose citations here link only by ECLI; see its owner. */
+  linkedOnlyByEcli: readonly CaseLawJurisdiction[];
   doctrineAvailability: "available" | "unavailable";
   items: CitationWithPassage[];
   nextCursor: string | null;
@@ -725,14 +733,15 @@ const readDecisionTextAttempt = async ({
   const changed = new Set<SafeId<"caseLawDecision">>();
   const entries: Awaited<ReturnType<typeof readDecisionPayloadGroup>> = [];
   for (const group of chunkItems(admitted, PASSAGE_AST_GROUP_SIZE)) {
-    entries.push(
-      ...(await readDecisionPayloadGroup({
+    pushEach(
+      entries,
+      await readDecisionPayloadGroup({
         caseLawDb,
         admitted: group,
         evidenceDecisionIds,
         readTombstones,
         changed,
-      })),
+      }),
     );
   }
   const textByDecision = new Map<string, DecisionTextRead>(
@@ -1001,8 +1010,19 @@ export const prepareDecisionCitations = async ({
               classifierVersion: caseLawCitations.polarityClassifierVersion,
               evidenceWindows: caseLawCitations.polarityEvidenceWindows,
               citedPart: caseLawCitations.citedPart,
+              // Whose rules read the part: the citing decision's language,
+              // read here rather than from the passage sources, which leave
+              // out a citing decision whose text is not shown.
+              citingLanguage: publishedCaseLawDecisions.language,
             })
             .from(caseLawCitations)
+            .leftJoin(
+              publishedCaseLawDecisions,
+              eq(
+                publishedCaseLawDecisions.id,
+                caseLawCitations.citingDecisionId,
+              ),
+            )
             .where(
               inArray(
                 caseLawCitations.id,
@@ -1165,7 +1185,10 @@ export const completeDecisionCitations = async ({
           }
         : {
             evidenceIncompleteReason: null,
-            citedPart: evidence.citedPart,
+            citedPart: servedCitedPart(
+              evidence.citedPart,
+              evidence.citingLanguage,
+            ),
             polarityEvidence: {
               source: evidence.source,
               ruleId: evidence.ruleId,
@@ -1205,6 +1228,8 @@ export const completeDecisionCitations = async ({
           ? items
           : items.filter(({ passage }) => passage !== null),
       nextCursor: gated.page.nextCursor,
+      tracking: gated.page.tracking,
+      linkedOnlyByEcli: gated.page.linkedOnlyByEcli,
       doctrineAvailability: gated.page.doctrineAvailability,
       ...(passageFilter === undefined
         ? {}

@@ -3,7 +3,7 @@
 //! 1.2; with an older loader, or none, it must never call into the DLL.
 
 use windows_sys::Win32::{
-  Foundation::FreeLibrary,
+  Foundation::{FreeLibrary, HMODULE},
   System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
   },
@@ -26,12 +26,7 @@ impl VulkanVersion {
   }
 }
 
-/// The loader's Vulkan version; `None` without vulkan-1.dll in the system
-/// folder, or with a Vulkan 1.0 loader, which lacks
-/// `vkEnumerateInstanceVersion`. Only the system folder is searched, so a
-/// DLL planted beside stella is never loaded here. The loader is unloaded
-/// again: the speech engine runs in a process of its own.
-pub fn vulkan_loader_version() -> Option<VulkanVersion> {
+fn with_loader<T>(probe: impl FnOnce(HMODULE) -> Option<T>) -> Option<T> {
   let name: Vec<u16> = "vulkan-1.dll\0".encode_utf16().collect();
   // SAFETY: a NUL-terminated name and no file handle, as the call requires.
   let module = unsafe {
@@ -44,8 +39,21 @@ pub fn vulkan_loader_version() -> Option<VulkanVersion> {
   if module.is_null() {
     return None;
   }
-  // SAFETY: a loaded module and a NUL-terminated name.
-  let version =
+  let result = probe(module);
+  // SAFETY: `module` was loaded above and is released once; nothing from it
+  // is used afterwards.
+  unsafe { FreeLibrary(module) };
+  result
+}
+
+/// The loader's Vulkan version; `None` without vulkan-1.dll in the system
+/// folder, or with a Vulkan 1.0 loader, which lacks
+/// `vkEnumerateInstanceVersion`. Only the system folder is searched, so a
+/// DLL planted beside stella is never loaded here. The loader is unloaded
+/// again: the speech engine runs in a process of its own.
+pub fn vulkan_loader_version() -> Option<VulkanVersion> {
+  with_loader(|module| {
+    // SAFETY: a loaded module and a NUL-terminated name.
     unsafe { GetProcAddress(module, c"vkEnumerateInstanceVersion".as_ptr().cast()) }
       .and_then(|enumerate| {
         // SAFETY: the loader exports `VkResult vkEnumerateInstanceVersion(uint32_t*)`
@@ -60,11 +68,30 @@ pub fn vulkan_loader_version() -> Option<VulkanVersion> {
         // SAFETY: the function writes one `u32`; 0 is `VK_SUCCESS`.
         (unsafe { enumerate(&raw mut packed) } == 0)
           .then(|| VulkanVersion::from_packed(packed))
-      });
-  // SAFETY: `module` was loaded above and is released once; nothing from it
-  // is used afterwards.
-  unsafe { FreeLibrary(module) };
-  version
+      })
+  })
+}
+
+/// Called only in the probe child because instance creation loads vendor drivers.
+pub fn vulkan_has_device() -> bool {
+  use crate::vulkan_devices::{Create, Destroy, Enumerate, has_device};
+  type Export = unsafe extern "system" fn() -> isize;
+  with_loader(|module| {
+    // SAFETY: each export is resolved by its exact Vulkan name and converted
+    // to the corresponding system ABI. The module stays loaded throughout.
+    unsafe {
+      let create = GetProcAddress(module, c"vkCreateInstance".as_ptr().cast())?;
+      let enumerate =
+        GetProcAddress(module, c"vkEnumeratePhysicalDevices".as_ptr().cast())?;
+      let destroy = GetProcAddress(module, c"vkDestroyInstance".as_ptr().cast())?;
+      Some(has_device(
+        std::mem::transmute::<Export, Create>(create),
+        std::mem::transmute::<Export, Enumerate>(enumerate),
+        std::mem::transmute::<Export, Destroy>(destroy),
+      ))
+    }
+  })
+  .unwrap_or(false)
 }
 
 #[cfg(test)]

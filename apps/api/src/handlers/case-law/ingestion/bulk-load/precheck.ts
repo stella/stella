@@ -6,6 +6,7 @@ import {
   CASE_LAW_BULK_LOAD_SOURCE_DOCUMENT_ID_LENGTH,
   type CaseLawBulkLoadExceptionKind,
   caseLawDecisionAliases,
+  caseLawDecisionAliasMovedIdentities,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
 } from "@/api/db/schema";
@@ -74,7 +75,8 @@ type PrecheckRow = v.InferOutput<typeof PRECHECK_ROW>;
 /**
  * What holds each record off, decided in this order: a row of the source
  * already stores its publisher document (redacted or not); the document's
- * identity is reserved for a decision that is retired (an alias names it),
+ * identity is reserved for a decision that is retired (an alias names it, or
+ * a link moved the identity off its retired decision),
  * stored under another of its publisher ids (redacted or not), or not stored
  * at all (a reservation the online path completes or a decision it removed);
  * a row of the source stored before its publisher ids were known holds the
@@ -201,6 +203,7 @@ export const precheckBulkChunkTx = async (
   const decisions = caseLawDecisions;
   const identities = caseLawDecisionSourceIdentities;
   const aliases = caseLawDecisionAliases;
+  const moved = caseLawDecisionAliasMovedIdentities;
   const result = await tx.execute(
     // sql-perf-allow: index case_law_decisions_slug_uidx and case_law_decisions_source_docket_cohort_idx, bounded by five slugs and one docket per record
     sql`
@@ -213,9 +216,21 @@ export const precheckBulkChunkTx = async (
            stored.id IS NOT NULL AS "stored",
            stored.redacted_at IS NOT NULL AS "redacted",
            reserved.decision_id IS NOT NULL AS "reserved",
-           EXISTS (
-             SELECT 1 FROM ${aliases}
-              WHERE ${aliases.retiredDecisionId} = reserved.decision_id
+           (
+             EXISTS (
+               SELECT 1 FROM ${aliases}
+                WHERE ${aliases.retiredDecisionId} = reserved.decision_id
+             )
+             -- A link moves the retired decision's identities to the one that
+             -- stays; the document's own decision is the retired one.
+             OR EXISTS (
+               SELECT 1 FROM ${aliases} AS linked
+                 JOIN ${moved}
+                   ON ${moved.retiredDecisionId} = linked.retired_decision_id
+                WHERE linked.canonical_decision_id = reserved.decision_id
+                  AND ${moved.sourceId} = ${sourceId}
+                  AND ${moved.sourceDocumentId} = input.document
+             )
            ) AS "reservedRetired",
            held.id IS NOT NULL AS "reservedStored",
            held.redacted_at IS NOT NULL AS "reservedRedacted",

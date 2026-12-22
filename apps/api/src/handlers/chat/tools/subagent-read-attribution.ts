@@ -51,6 +51,7 @@ export type SubagentReadSink = {
  * is `unattributable`. Reads chat never projects cannot run in a subagent.
  */
 export const SUBAGENT_REGISTRY_READ_ATTRIBUTION = {
+  preview_case_law_results: unattributable,
   open_case_law_decision: unattributable,
   read_case_law_decision_blocks: unattributable,
   preview_cited_provision: unattributable,
@@ -71,6 +72,7 @@ export const SUBAGENT_REGISTRY_READ_ATTRIBUTION = {
   list_properties: unattributable,
   list_tasks: refs,
   list_clauses: unattributable,
+  read_document_review: refs,
   list_playbooks: unattributable,
   list_reader_annotations: unattributable,
   list_time_entries: refs,
@@ -146,6 +148,8 @@ const SUBAGENT_TOOL_READ_ATTRIBUTION = {
   "read-skill-resource": unattributable,
   "search-chat-history": unattributable,
   "search-memory": unattributable,
+  search_library: unattributable,
+  read_library_section: unattributable,
   "search-past-chats": unattributable,
   suggest_template_fields: unattributable,
   validate_skill_package: unattributable,

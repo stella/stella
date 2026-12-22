@@ -130,6 +130,14 @@ const vocabularySchema = v.strictObject({
    * court's metadata. Keyed like the unread places.
    */
   valuesShapedElsewhere: reasoned,
+  /**
+   * Names added ahead of the tool that first uses them, keyed
+   * `<table>.<name>` with that tool. A name lands apart from the tools that
+   * use it, so until its first tool lands it is used by none; listed here, it
+   * is not read as one no tool uses any more. The change that first uses it
+   * removes the row.
+   */
+  awaitingFirstUse: reasoned,
 });
 
 const exceptionsSchema = v.strictObject({
@@ -258,6 +266,86 @@ export const SURFACE_ECHOES: Readonly<
         `echoesLooserThanInput.${orphan} names no echo of the vocabulary; list it under the echo and the input it is passed as`,
       );
 })();
+
+/** The tables a name may wait in for its first use. */
+const AWAITING_FIRST_USE_TABLES = [
+  "idInputNames",
+  "outputIdNames",
+  "toolVerbs",
+] as const;
+
+type AwaitingFirstUseTable = (typeof AWAITING_FIRST_USE_TABLES)[number];
+
+type AwaitingFirstUseVocabulary = Pick<
+  SurfaceVocabularyFile["vocabulary"],
+  AwaitingFirstUseTable | "awaitingFirstUse"
+>;
+
+/**
+ * The names of `table` that the surface uses nowhere and that do not await
+ * their first use: names it no longer uses, to be removed.
+ */
+export const unusedVocabularyNames = ({
+  vocabulary,
+  table,
+  used,
+}: {
+  vocabulary: AwaitingFirstUseVocabulary;
+  table: AwaitingFirstUseTable;
+  used: ReadonlySet<string>;
+}): string[] =>
+  Object.keys(vocabulary[table]).filter(
+    (name) =>
+      !used.has(name) &&
+      !Object.hasOwn(vocabulary.awaitingFirstUse, `${table}.${name}`),
+  );
+
+/**
+ * The entries of `table` a rule may rely on: all but the names awaiting
+ * their first use, which excuse nothing until a tool uses them.
+ */
+export const activeVocabularyNames = ({
+  vocabulary,
+  table,
+}: {
+  vocabulary: AwaitingFirstUseVocabulary;
+  table: AwaitingFirstUseTable;
+}): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(vocabulary[table]).filter(
+      ([name]) =>
+        !Object.hasOwn(vocabulary.awaitingFirstUse, `${table}.${name}`),
+    ),
+  );
+
+const isAwaitingFirstUseTable = (
+  table: string,
+): table is AwaitingFirstUseTable =>
+  AWAITING_FIRST_USE_TABLES.some((listed) => listed === table);
+
+/**
+ * The `awaitingFirstUse` rows to remove: one whose name a tool now uses, and
+ * one that names no entry of a table a name may wait in.
+ */
+export const settledAwaitingFirstUse = ({
+  vocabulary,
+  used,
+}: {
+  vocabulary: AwaitingFirstUseVocabulary;
+  used: Readonly<Record<AwaitingFirstUseTable, ReadonlySet<string>>>;
+}): string[] =>
+  Object.keys(vocabulary.awaitingFirstUse).flatMap((row) => {
+    const dot = row.indexOf(".");
+    const table = dot > 0 ? row.slice(0, dot) : "";
+    const name = row.slice(dot + 1);
+    if (
+      !isAwaitingFirstUseTable(table) ||
+      !Object.hasOwn(vocabulary[table], name)
+    ) {
+      return [`${row} (names no entry)`];
+    }
+    return used[table].has(name) ? [`${row} (used)`] : [];
+  });
 
 /** Where the tables live, from the repository root. */
 export const SURFACE_VOCABULARY_PATH =

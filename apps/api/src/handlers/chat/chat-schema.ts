@@ -56,6 +56,7 @@ import {
   CHAT_TURN_INTENT,
   type ChatRunMode,
 } from "@stll/api-contract/chat-turn-request";
+import { pushEach } from "@stll/collections";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import type { StoredFileRef } from "@/api/handlers/chat/attachment-validation";
@@ -489,6 +490,11 @@ const agUiMessageEnvelopeSchema = v.looseObject({
 const agUiEnvelopeCommonProperties = {
   threadId: resourceIdSchema("chatThread"),
   runId: agUiRunIdSchema,
+  // TanStack's client can state the AG-UI version it speaks. Any version is
+  // accepted: a page and the API it reaches may run different SDK releases.
+  protocolVersion: v.exactOptional(
+    v.pipe(v.string(), v.maxLength(16), v.regex(/^\d+\.\d+$/u)),
+  ),
   state: v.looseObject({}),
   messages: v.pipe(v.array(agUiMessageEnvelopeSchema), v.maxLength(4096)),
   tools: v.pipe(
@@ -2896,8 +2902,9 @@ export const parseMessage = ({
       const remainingMentionCapacity =
         CHAT_RICH_PART_LIMITS.mentionsMax - mentions.length;
       if (remainingMentionCapacity > 0) {
-        mentions.push(
-          ...normalizedText.mentions.slice(0, remainingMentionCapacity),
+        pushEach(
+          mentions,
+          normalizedText.mentions.slice(0, remainingMentionCapacity),
         );
       }
       normalizedParts.push({

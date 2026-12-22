@@ -54,50 +54,51 @@ mcp_connector_authorization_reviews.status                     text             
 mcp_connector_authorization_reviews.updated_at                 timestamptz         default,not null  mcp.ts:143
 ```
 
-## mcp_user_connections · `mcpUserConnections` · mcp.ts:203 · rls
+## mcp_user_connections · `mcpUserConnections` · mcp.ts:216 · rls
 
 ```text
-mcp_user_connections.id                         pUuid               pk,not null       mcp.ts:206
-mcp_user_connections.organization_id            safeOrganizationId  fk,not null       mcp.ts:207
-mcp_user_connections.connector_id               safeUuid            fk,not null       mcp.ts:210
-mcp_user_connections.user_id                    text                fk,not null       mcp.ts:213
-mcp_user_connections.response_disposition       text                default,not null  mcp.ts:217
-mcp_user_connections.response_target_url        text                null              mcp.ts:221
-mcp_user_connections.access_token_encrypted     bytea               null              mcp.ts:222
-mcp_user_connections.access_token_iv            bytea               null              mcp.ts:223
-mcp_user_connections.refresh_token_encrypted    bytea               null              mcp.ts:224
-mcp_user_connections.refresh_token_iv           bytea               null              mcp.ts:225
-mcp_user_connections.static_token_encrypted     bytea               null              mcp.ts:226
-mcp_user_connections.static_token_iv            bytea               null              mcp.ts:227
-mcp_user_connections.token_type                 varchar             null              mcp.ts:228
-mcp_user_connections.scope                      text                null              mcp.ts:229
-mcp_user_connections.resource_url               text                null              mcp.ts:230
-mcp_user_connections.authorization_server_url   text                null              mcp.ts:231
-mcp_user_connections.refresh_lease_expires_at   timestamptz         null              mcp.ts:232
-mcp_user_connections.refresh_retry_after        timestamptz         null              mcp.ts:233
-mcp_user_connections.expires_at                 timestamptz         null              mcp.ts:234
-mcp_user_connections.cached_tools               jsonb               null              mcp.ts:235
-mcp_user_connections.cached_tools_refreshed_at  timestamptz         null              mcp.ts:238
-mcp_user_connections.server_version             text                null              mcp.ts:242  Metadata the server reports during the MCP `initialize` handshake, captured with this user's credentials.
-mcp_user_connections.instructions               text                null              mcp.ts:243
-mcp_user_connections.status                     text                not null          mcp.ts:244
-mcp_user_connections.enabled                    boolean             default,not null  mcp.ts:248
-mcp_user_connections.last_used_at               timestamptz         null              mcp.ts:249
-mcp_user_connections.created_at                 timestamptz         default,not null  mcp.ts:250
-mcp_user_connections.updated_at                 timestamptz         default,not null  mcp.ts:251
+mcp_user_connections.id                         pUuid               pk,not null       mcp.ts:219
+mcp_user_connections.organization_id            safeOrganizationId  fk,not null       mcp.ts:220
+mcp_user_connections.connector_id               safeUuid            fk,not null       mcp.ts:223
+mcp_user_connections.user_id                    text                fk,not null       mcp.ts:226
+mcp_user_connections.response_disposition       text                default,not null  mcp.ts:230
+mcp_user_connections.write_policy               text                default,not null  mcp.ts:234
+mcp_user_connections.response_target_url        text                null              mcp.ts:239
+mcp_user_connections.access_token_encrypted     bytea               null              mcp.ts:240
+mcp_user_connections.access_token_iv            bytea               null              mcp.ts:241
+mcp_user_connections.refresh_token_encrypted    bytea               null              mcp.ts:242
+mcp_user_connections.refresh_token_iv           bytea               null              mcp.ts:243
+mcp_user_connections.static_token_encrypted     bytea               null              mcp.ts:244
+mcp_user_connections.static_token_iv            bytea               null              mcp.ts:245
+mcp_user_connections.token_type                 varchar             null              mcp.ts:246
+mcp_user_connections.scope                      text                null              mcp.ts:247
+mcp_user_connections.resource_url               text                null              mcp.ts:248
+mcp_user_connections.authorization_server_url   text                null              mcp.ts:249
+mcp_user_connections.refresh_lease_expires_at   timestamptz         null              mcp.ts:250
+mcp_user_connections.refresh_retry_after        timestamptz         null              mcp.ts:251
+mcp_user_connections.expires_at                 timestamptz         null              mcp.ts:252
+mcp_user_connections.cached_tools               jsonb               null              mcp.ts:253
+mcp_user_connections.cached_tools_refreshed_at  timestamptz         null              mcp.ts:256
+mcp_user_connections.server_version             text                null              mcp.ts:260  Metadata the server reports during the MCP `initialize` handshake, captured with this user's credentials.
+mcp_user_connections.instructions               text                null              mcp.ts:261
+mcp_user_connections.status                     text                not null          mcp.ts:262
+mcp_user_connections.enabled                    boolean             default,not null  mcp.ts:266
+mcp_user_connections.last_used_at               timestamptz         null              mcp.ts:267
+mcp_user_connections.created_at                 timestamptz         default,not null  mcp.ts:268
+mcp_user_connections.updated_at                 timestamptz         default,not null  mcp.ts:269
 ```
 
-## mcp_oauth_state · `mcpOAuthState` · mcp.ts:285 · rls
+## mcp_oauth_state · `mcpOAuthState` · mcp.ts:310 · rls
 
 ```text
-mcp_oauth_state.state                           varchar             pk,not null       mcp.ts:288
-mcp_oauth_state.organization_id                 safeOrganizationId  fk,not null       mcp.ts:289
-mcp_oauth_state.connector_id                    safeUuid            fk,not null       mcp.ts:292
-mcp_oauth_state.user_id                         text                fk,not null       mcp.ts:295
-mcp_oauth_state.code_verifier                   text                not null          mcp.ts:299
-mcp_oauth_state.redirect_uri                    text                not null          mcp.ts:300
-mcp_oauth_state.resource_url                    text                not null          mcp.ts:301
-mcp_oauth_state.authorization_server_url        text                not null          mcp.ts:302
-mcp_oauth_state.authorization_response_binding  jsonb               null              mcp.ts:303
-mcp_oauth_state.created_at                      timestamptz         default,not null  mcp.ts:306
+mcp_oauth_state.state                           varchar             pk,not null       mcp.ts:313
+mcp_oauth_state.organization_id                 safeOrganizationId  fk,not null       mcp.ts:314
+mcp_oauth_state.connector_id                    safeUuid            fk,not null       mcp.ts:317
+mcp_oauth_state.user_id                         text                fk,not null       mcp.ts:320
+mcp_oauth_state.code_verifier                   text                not null          mcp.ts:324
+mcp_oauth_state.redirect_uri                    text                not null          mcp.ts:325
+mcp_oauth_state.resource_url                    text                not null          mcp.ts:326
+mcp_oauth_state.authorization_server_url        text                not null          mcp.ts:327
+mcp_oauth_state.authorization_response_binding  jsonb               null              mcp.ts:328
+mcp_oauth_state.created_at                      timestamptz         default,not null  mcp.ts:331
 ```

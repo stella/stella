@@ -677,6 +677,8 @@ describe("fetchWithResolvedAddress", () => {
 
   test("a body that crosses the cap mid-stream fails once and closes the connection", async () => {
     const connectionClosed = deferred<undefined>();
+    const publisher = deferred<ServerResponse>();
+    const chunk = "x".repeat(1024);
     await withoutUncaughtErrors(async () => {
       await withHttpServer(
         (_request, response) => {
@@ -684,10 +686,8 @@ describe("fetchWithResolvedAddress", () => {
             connectionClosed.resolve(undefined);
           });
           response.writeHead(200);
-          // Four writes of 1 KiB against a 2 KiB cap, never ended.
-          for (let index = 0; index < 4; index++) {
-            response.write("x".repeat(1024));
-          }
+          response.write(chunk);
+          publisher.resolve(response);
         },
         async (port) => {
           const result = await fetchStreamWithResolvedAddress({
@@ -697,9 +697,23 @@ describe("fetchWithResolvedAddress", () => {
             timeoutMs: HAPPY_PATH_TIMEOUT_MS,
             url: new URL(`http://example.test:${port}/growing`),
           });
-          const reader = result.unwrap().body.getReader();
-          let received = 0;
+          if (Result.isError(result)) {
+            throw result.error;
+          }
+          const reader = result.value.body.getReader();
           try {
+            // Let the reader observe progress before the publisher can cross the cap.
+            const first = await settledWithin(reader.read(), {
+              description: "the first bytes below the cap",
+            });
+            let received = first.done
+              ? expect.unreachable("The publisher never ends the response")
+              : first.value.byteLength;
+            expect(received).toBeGreaterThan(0);
+            const response = await publisher.promise;
+            for (let index = 1; index < 4; index++) {
+              response.write(chunk);
+            }
             const read = await settledWithin(
               Result.tryPromise(async () => {
                 for (

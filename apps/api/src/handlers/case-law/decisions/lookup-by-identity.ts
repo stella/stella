@@ -25,7 +25,7 @@
  */
 
 import { panic } from "better-result";
-import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Column, SQL, SQLWrapper, Subquery } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
@@ -60,6 +60,7 @@ import {
   normalizeStructuredDecisionIdentifier,
 } from "@stll/legal-ast/decision-identifier";
 
+import { anyOf } from "@/api/db/predicates";
 import {
   caseLawDecisionAliases,
   caseLawDecisionIdentifiers,
@@ -410,7 +411,7 @@ const identifierRowDecisionIds = ({
     .where(
       conditions.length === 1 && onlyCondition !== undefined
         ? onlyCondition
-        : or(...conditions),
+        : anyOf(conditions),
     );
 };
 
@@ -632,9 +633,17 @@ const canonicalIdsNamedBy = (
       .where(canonicalRequirementSql(tx, canonical, id));
   };
   const [second, ...others] = rest;
-  return second === undefined
-    ? read(first)
-    : unionAll(read(first), read(second), ...others.map(read));
+  const firstQuery = read(first);
+  if (second === undefined) {
+    return firstQuery;
+  }
+  const secondQuery = read(second);
+  const remaining = others.map(read);
+  let merged = unionAll(firstQuery, secondQuery);
+  for (const query of remaining) {
+    merged = unionAll(firstQuery, query);
+  }
+  return merged;
 };
 
 type LegacyUsDocketDecisionIdsOptions = {
@@ -796,11 +805,12 @@ const namedEvidenceOf = ({
           .select({ id: publishedCaseLawDecisions.id })
           .from(publishedCaseLawDecisions)
           .where(ownCondition);
+  let ids = own === null ? identifierRows : unionAll(own, identifierRows);
+  if (own !== null && family !== null) {
+    ids = unionAll(own, family);
+  }
   const main: NamedEvidence = {
-    ids:
-      own === null
-        ? identifierRows
-        : unionAll(own, identifierRows, ...(family === null ? [] : [family])),
+    ids,
     canonical: CANONICAL_REQUIREMENTS.NONE,
   };
   const [firstUsKey, ...otherUsKeys] =
@@ -1157,9 +1167,9 @@ type LookupDecisionsByIdentitiesOptions = {
 };
 
 /** One condition, or the disjunction of several, without a lone `OR` wrapper. */
-const anyOf = (conditions: readonly [SQL, ...SQL[]]): SQL => {
+const nonemptyDisjunction = (conditions: readonly [SQL, ...SQL[]]): SQL => {
   const [only, ...rest] = conditions;
-  return rest.length === 0 ? only : (or(...conditions) ?? only);
+  return rest.length === 0 ? only : (anyOf(conditions) ?? only);
 };
 
 /**
@@ -1239,7 +1249,7 @@ export const lookupDecisionsByIdentity = async ({
     const exactDocketIdentity =
       firstExactSet === undefined
         ? sql<boolean>`false`
-        : sql<boolean>`${anyOf([firstExactSet, ...otherExactSets])}`;
+        : sql<boolean>`${nonemptyDisjunction([firstExactSet, ...otherExactSets])}`;
     const readCondition = ({ country, locator }: JurisdictionIdentityRead) =>
       and(
         namedPublishedDecisionsCondition({
@@ -1291,19 +1301,22 @@ export const lookupDecisionsByIdentity = async ({
       )
       .where(
         and(
-          anyOf([readCondition(firstRead), ...laterReads.map(readCondition)]),
+          nonemptyDisjunction([
+            readCondition(firstRead),
+            ...laterReads.map(readCondition),
+          ]),
           redistributableCaseLawSourceFor(caseLawSources.descriptor),
         ),
       )
       // Court, then date, then id: the candidates a caller has to choose
       // between come back in the same order twice, and in the order the choice
       // is actually made in.
-      .orderBy(
+      .orderBy(() => [
         ...(exactDocketIds === null ? [] : [desc(exactDocketIdentity)]),
         publishedCaseLawDecisions.court,
         publishedCaseLawDecisions.decisionDate,
         publishedCaseLawDecisions.id,
-      )
+      ])
       .limit(IDENTITY_CANDIDATE_SCAN_MAX + 1);
     const exactIdentityRead = identityReadOf({
       scanned: scannedDecisions,

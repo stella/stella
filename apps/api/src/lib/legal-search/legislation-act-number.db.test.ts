@@ -39,6 +39,14 @@ const CZECH_WORKS = [
   "https://www.e-sbirka.cz/eli/cz/sb/2020/123",
 ];
 
+// Positions share digits (93, 193), and both gazettes number one of each year.
+const POLISH_WORKS = [
+  "https://eli.gov.pl/eli/DU/1964/93",
+  "https://eli.gov.pl/eli/DU/1964/193",
+  "https://eli.gov.pl/eli/DU/1965/93",
+  "https://eli.gov.pl/eli/MP/1964/93",
+];
+
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 
@@ -58,6 +66,9 @@ beforeAll(async () => {
         language: "hu",
       })),
       ...CZECH_WORKS.map((eli) => ({ eli, country: "CZE", language: "cs" })),
+      ...POLISH_WORKS.map((eli) => ({ eli, country: "POL", language: "pl" })),
+      // A section whose address ends like an act number would.
+      { eli: "/us/usc/1996/456", country: "USA", language: "en" },
     ].map(({ eli, country, language }) => ({
       id: createSafeId<"legislationDocument">(),
       sourceId,
@@ -136,6 +147,43 @@ describe("act numbers of Magyar Közlöny Works", () => {
         country: "CZE",
       }),
     ).toBeNull();
+  });
+
+  test("a Polish position is read in its gazette", async () => {
+    const inGazette = async (collection: string | undefined) =>
+      await worksWhere(
+        "POL",
+        actNumberCondition({ number: "93/1964", collection, country: "POL" }),
+      );
+    expect(await inGazette("DU")).toEqual([
+      "https://eli.gov.pl/eli/DU/1964/93",
+    ]);
+    expect(await inGazette("MP")).toEqual([
+      "https://eli.gov.pl/eli/MP/1964/93",
+    ]);
+    expect(await inGazette(undefined)).toEqual([
+      "https://eli.gov.pl/eli/DU/1964/93",
+      "https://eli.gov.pl/eli/MP/1964/93",
+    ]);
+    expect(await inGazette("sb")).toBeNull();
+    expect(await worksWhere("POL", actYearCondition(1965, "POL"))).toEqual([
+      "https://eli.gov.pl/eli/DU/1965/93",
+    ]);
+    expect(await worksWhere("POL", actYearCondition(1964, "POL"))).toEqual([
+      "https://eli.gov.pl/eli/DU/1964/193",
+      "https://eli.gov.pl/eli/DU/1964/93",
+      "https://eli.gov.pl/eli/MP/1964/93",
+    ]);
+  });
+
+  test("a section of a code answers to no act number or year", async () => {
+    expect(
+      await worksWhere(
+        "USA",
+        actNumberCondition({ number: "456/1996", country: "USA" }),
+      ),
+    ).toEqual([]);
+    expect(await worksWhere("USA", actYearCondition(1996, "USA"))).toEqual([]);
   });
 
   test("the year filter reads a law's year and a numbered act's year", async () => {

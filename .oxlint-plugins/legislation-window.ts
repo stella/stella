@@ -48,8 +48,7 @@
 // computed key (`row["windowHintNextStart"]`), an import rename and raw SQL
 // text all count: naming the field at all is the capability being confined.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { Node } from "@oxlint/plugins";
+import type { Node, Plugin } from "@oxlint/plugins";
 
 import {
   getCalleeName,
@@ -331,7 +330,7 @@ const sqlTextOf = (node: unknown): string | null => {
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "legislation-window" },
   rules: {
     "legislation-window-through-helper": {
@@ -436,4 +435,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

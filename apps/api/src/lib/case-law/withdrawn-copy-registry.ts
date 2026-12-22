@@ -140,6 +140,7 @@ export const WITHDRAWN_COPY_REGISTRY = {
       "librarySectionId",
       "entityId",
       "pageTextSha256",
+      "pdfOffsetVersion",
       "groupId",
       "kind",
       "visibility",

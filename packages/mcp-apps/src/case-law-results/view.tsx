@@ -17,7 +17,9 @@ import {
   parseDecisionParagraphFragment,
 } from "@stll/api-contract/decision-paragraph-range";
 import { parseLegalCitationHttpUrl } from "@stll/api-contract/legal-citation-links";
+import { SEARCH_PAGE_END, type SearchPageEnd } from "@stll/api-contract/search";
 import { foldSearchMatchText } from "@stll/text-normalize";
+import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { Temporal, todayFor } from "@stll/time";
 import {
   Accordion,
@@ -46,6 +48,8 @@ import {
   PaginationContent,
   PaginationItem,
   PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
 } from "@stll/ui/pagination";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import {
@@ -71,6 +75,7 @@ import {
   TableHeader,
   TableRow,
 } from "@stll/ui/table";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@stll/ui/tabs";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@stll/ui/tooltip";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
@@ -107,6 +112,24 @@ type OpenReader = (
 ) => void;
 type SearchPage = Extract<CaseLawView, { type: "search" }>;
 
+const useResultHeadnote = (row: ResultRow) => {
+  const t = useTranslations();
+  if (row.type === "resolve" || row.headnote === null) {
+    return null;
+  }
+  const { headnote } = row;
+  switch (headnote.type) {
+    case "present":
+      return headnote.text;
+    case "omitted":
+      return t("headnoteOmitted");
+    case "not_stated":
+      return t("headnoteNotStated");
+    default:
+      return panic("Unknown headnote state", headnote satisfies never);
+  }
+};
+
 const ResultTableRow = ({
   row,
   bridge,
@@ -120,22 +143,7 @@ const ResultTableRow = ({
   const format = useFormatter();
   const panelId = useId();
   const [expanded, setExpanded] = useState(false);
-  const headnoteText = (() => {
-    if (row.type === "resolve") {
-      return null;
-    }
-    const { headnote } = row;
-    switch (headnote.type) {
-      case "present":
-        return headnote.text;
-      case "omitted":
-        return t("headnoteOmitted");
-      case "not_stated":
-        return t("headnoteNotStated");
-      default:
-        return panic("Unknown headnote state", headnote satisfies never);
-    }
-  })();
+  const headnoteText = useResultHeadnote(row);
   const url = row.url;
   const sourceUrl = row.source_url;
   const openWeb = () => {
@@ -147,7 +155,11 @@ const ResultTableRow = ({
     <TableRow
       className="max-[480px]:flex max-[480px]:flex-wrap"
       onClick={containedEventHandler((event) => {
-        if (row.type === "resolve" || !(event.target instanceof Element)) {
+        if (
+          row.type === "resolve" ||
+          row.headnote === null ||
+          !(event.target instanceof Element)
+        ) {
           return;
         }
         if (
@@ -229,9 +241,25 @@ const ResultTableRow = ({
             </span>
           )}
         </div>
+        {row.type === "panel" && row.headnote !== null && (
+          <TruncatedText
+            className="text-muted-foreground mt-1 block text-xs"
+            render={<BidiText />}
+          >
+            {row.court}
+          </TruncatedText>
+        )}
       </TableCell>
       <TableCell className="py-3 max-[480px]:order-last max-[480px]:w-full max-[480px]:pt-0">
-        {row.type === "search" && (
+        {row.type === "panel" && row.headnote === null && (
+          <TruncatedText
+            className="text-muted-foreground text-sm"
+            render={<BidiText />}
+          >
+            {row.court}
+          </TruncatedText>
+        )}
+        {row.type !== "resolve" && row.headnote !== null && (
           <Accordion
             value={expanded ? [row.decisionId] : []}
             onValueChange={(value) => setExpanded(value.length > 0)}
@@ -390,52 +418,83 @@ const ResultTableRow = ({
   );
 };
 
+/**
+ * Where a search that stopped on its budget ends: in place of "no results"
+ * when it found nothing, under the results when it found some, as on the web.
+ */
+const SearchStoppedNotice = () => {
+  const t = useTranslations();
+  return (
+    <p className="text-muted-foreground p-4 text-center text-sm" role="status">
+      {t("searchStopped")}
+    </p>
+  );
+};
+
 const ResultsTable = ({
   rows,
+  end,
   bridge,
   onOpen,
 }: {
   rows: readonly ResultRow[];
+  /** What follows: a later page may hold rows, so an empty one answers nothing. */
+  end: SearchPageEnd;
   bridge: CaseLawBridge;
   onOpen: OpenReader;
 }) => {
   const t = useTranslations();
   if (rows.length === 0) {
-    return (
-      <div
-        className="bg-muted/40 flex flex-col items-center gap-3 rounded-xl px-6 py-12 text-center"
-        role="status"
-      >
-        <SearchIcon className="text-muted-foreground size-6" />
-        <p className="font-medium">{t("noResults")}</p>
-      </div>
-    );
+    switch (end) {
+      case SEARCH_PAGE_END.MORE:
+        return null;
+      case SEARCH_PAGE_END.STOPPED:
+        return <SearchStoppedNotice />;
+      case SEARCH_PAGE_END.COMPLETE:
+        return (
+          <div
+            className="bg-muted/40 flex flex-col items-center gap-3 rounded-xl px-6 py-12 text-center"
+            role="status"
+          >
+            <SearchIcon className="text-muted-foreground size-6" />
+            <p className="font-medium">{t("noResults")}</p>
+          </div>
+        );
+      default:
+        end satisfies never;
+        return panic("Unhandled search page end");
+    }
   }
   return (
-    <Table className="table-fixed">
-      <TableHeader className="max-[480px]:hidden">
-        <TableRow className="hover:bg-transparent">
-          <TableHead className="w-72 ps-4">{t("reference")}</TableHead>
-          <TableHead>{t("summary")}</TableHead>
-          <TableHead className="w-28 whitespace-nowrap">{t("date")}</TableHead>
-          <TableHead className="w-20">
-            <span className="sr-only">{t("open")}</span>
-          </TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {[...new Map(rows.map((row) => [row.decisionId, row])).values()].map(
-          (row) => (
-            <ResultTableRow
-              key={row.decisionId}
-              row={row}
-              bridge={bridge}
-              onOpen={onOpen}
-            />
-          ),
-        )}
-      </TableBody>
-    </Table>
+    <>
+      <Table className="table-fixed">
+        <TableHeader className="max-[480px]:hidden">
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="w-72 ps-4">{t("reference")}</TableHead>
+            <TableHead>{t("summary")}</TableHead>
+            <TableHead className="w-28 whitespace-nowrap">
+              {t("date")}
+            </TableHead>
+            <TableHead className="w-20">
+              <span className="sr-only">{t("open")}</span>
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {[...new Map(rows.map((row) => [row.decisionId, row])).values()].map(
+            (row) => (
+              <ResultTableRow
+                key={row.decisionId}
+                row={row}
+                bridge={bridge}
+                onOpen={onOpen}
+              />
+            ),
+          )}
+        </TableBody>
+      </Table>
+      {end === SEARCH_PAGE_END.STOPPED && <SearchStoppedNotice />}
+    </>
   );
 };
 
@@ -713,6 +772,226 @@ const SearchControls = ({
   );
 };
 
+const ResultSortMenu = ({
+  sort,
+  setSort,
+}: {
+  sort: ResultSort;
+  setSort: (sort: ResultSort) => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <div className="ms-auto grid">
+      {[t("relevance"), t("court"), t("newest")].map((label) => (
+        <span
+          key={label}
+          aria-hidden="true"
+          className="invisible col-start-1 row-start-1 px-9 text-xs whitespace-nowrap"
+        >
+          {label}
+        </span>
+      ))}
+      <Select
+        value={sort}
+        onValueChange={(value) => {
+          switch (value) {
+            case "court":
+            case "date":
+            case "relevance":
+              setSort(value);
+              break;
+            case null:
+              break;
+            default:
+              panic("Unknown result sort", value satisfies never);
+          }
+        }}
+      >
+        <SelectTrigger
+          aria-label={t("sort")}
+          size="sm"
+          className="col-start-1 row-start-1 w-auto min-w-0"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup>
+          <SelectItem value="relevance">{t("relevance")}</SelectItem>
+          <SelectItem value="court">{t("court")}</SelectItem>
+          <SelectItem value="date">{t("newest")}</SelectItem>
+        </SelectPopup>
+      </Select>
+    </div>
+  );
+};
+
+const PANEL_PAGE_SIZE = 10;
+type PanelView = Extract<CaseLawView, { type: "panel" }>;
+
+const PanelList = ({
+  rows,
+  bridge,
+  onOpen,
+}: {
+  rows: PanelView["rows"];
+  bridge: CaseLawBridge;
+  onOpen: OpenReader;
+}) => {
+  const t = useTranslations();
+  const locale = useLocale();
+  const format = useFormatter();
+  const [sort, setSort] = useState<ResultSort>("relevance");
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
+  const matching = filterBySearchQuery({
+    items: rows,
+    query,
+    fields: (row) => [
+      row.caseNumber,
+      row.court,
+      row.courtAbbreviation,
+      row.ecli,
+      row.headnote?.text,
+    ],
+  });
+  const sorted = sortResultRows(matching, sort, locale);
+  const pages = Math.ceil(sorted.length / PANEL_PAGE_SIZE);
+  const current = Math.min(page, Math.max(0, pages - 1));
+  const start = current * PANEL_PAGE_SIZE;
+  return (
+    <div className="bg-background overflow-hidden rounded-xl border">
+      <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+        <SearchField
+          value={query}
+          onValueChange={(value) => {
+            setQuery(value);
+            setPage(0);
+          }}
+          clearLabel={t("reset")}
+          aria-label={t("filterResults")}
+          placeholder={t("filterResults")}
+          groupClassName="min-w-32 flex-1"
+        />
+        <ResultSortMenu
+          sort={sort}
+          setSort={(value) => {
+            setSort(value);
+            setPage(0);
+          }}
+        />
+      </div>
+      <ResultsTable
+        rows={sorted.slice(start, start + PANEL_PAGE_SIZE)}
+        end={SEARCH_PAGE_END.COMPLETE}
+        bridge={bridge}
+        onOpen={onOpen}
+      />
+      {pages > 1 && (
+        <Pagination aria-label={t("decisions")} className="border-t px-4 py-3">
+          <PaginationContent>
+            <PaginationItem>
+              <PaginationPrevious
+                label={t("previous")}
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={current === 0}
+                    disabledReason={t("firstSearchResultsPage")}
+                    onClick={() => setPage(current - 1)}
+                  />
+                }
+              />
+            </PaginationItem>
+            <PaginationItem
+              className="px-2 text-sm tabular-nums"
+              aria-live="polite"
+            >
+              {format.number(current + 1)} / {format.number(pages)}
+            </PaginationItem>
+            <PaginationItem>
+              <PaginationNext
+                label={t("next")}
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={current === pages - 1}
+                    disabledReason={t("lastSearchResultsPage")}
+                    onClick={() => setPage(current + 1)}
+                  />
+                }
+              />
+            </PaginationItem>
+          </PaginationContent>
+        </Pagination>
+      )}
+    </div>
+  );
+};
+
+const PanelResults = ({
+  view,
+  bridge,
+  onOpen,
+}: {
+  view: PanelView;
+  bridge: CaseLawBridge;
+  onOpen: OpenReader;
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const tabs = [
+    { key: "all", label: t("all"), rows: view.rows },
+    ...view.groups.map(({ label, rows }) => ({
+      key: `group:${label}`,
+      label,
+      rows,
+    })),
+  ];
+  return (
+    <div className="space-y-3">
+      {view.unavailableCount > 0 && (
+        <p role="status" className="text-muted-foreground text-sm">
+          {t("unavailableDecisions", {
+            count: format.number(view.unavailableCount),
+          })}
+        </p>
+      )}
+      {view.groups.length > 1 ? (
+        <Tabs defaultValue="all" className="min-w-0">
+          <TabsList aria-label={t("decisions")}>
+            {tabs.map(({ key, label, rows }) => (
+              <TabsTab key={key} value={key} className="max-w-full">
+                <TruncatedText render={<BidiText />}>{label}</TruncatedText>
+                <span className="text-muted-foreground text-xs tabular-nums">
+                  {format.number(rows.length)}
+                </span>
+              </TabsTab>
+            ))}
+          </TabsList>
+          {tabs.map(({ key, rows }) => (
+            <TabsPanel key={key} value={key}>
+              <PanelList rows={rows} bridge={bridge} onOpen={onOpen} />
+            </TabsPanel>
+          ))}
+        </Tabs>
+      ) : (
+        <>
+          <h2 className="flex items-center gap-2 text-sm font-medium">
+            <BidiText>{view.groups.at(0)?.label ?? t("decisions")}</BidiText>
+            <span className="text-muted-foreground tabular-nums">
+              {format.number(view.rows.length)}
+            </span>
+          </h2>
+          <PanelList rows={view.rows} bridge={bridge} onOpen={onOpen} />
+        </>
+      )}
+    </div>
+  );
+};
+
 const SearchResults = ({
   bridge,
   page,
@@ -753,48 +1032,14 @@ const SearchResults = ({
               {format.number(page.results.length)}
             </span>
           </p>
-          <div className="ms-auto grid">
-            {[t("relevance"), t("court"), t("newest")].map((label) => (
-              <span
-                key={label}
-                aria-hidden="true"
-                className="invisible col-start-1 row-start-1 px-9 text-xs whitespace-nowrap"
-              >
-                {label}
-              </span>
-            ))}
-            <Select
-              value={sort}
-              onValueChange={(value) => {
-                switch (value) {
-                  case "court":
-                  case "date":
-                  case "relevance":
-                    setSort(value);
-                    break;
-                  case null:
-                    break;
-                  default:
-                    panic("Unknown result sort", value satisfies never);
-                }
-              }}
-            >
-              <SelectTrigger
-                aria-label={t("sort")}
-                size="sm"
-                className="col-start-1 row-start-1 w-auto min-w-0"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectPopup>
-                <SelectItem value="relevance">{t("relevance")}</SelectItem>
-                <SelectItem value="court">{t("court")}</SelectItem>
-                <SelectItem value="date">{t("newest")}</SelectItem>
-              </SelectPopup>
-            </Select>
-          </div>
+          <ResultSortMenu sort={sort} setSort={setSort} />
         </div>
-        <ResultsTable rows={sorted} bridge={bridge} onOpen={onOpen} />
+        <ResultsTable
+          rows={sorted}
+          end={page.end}
+          bridge={bridge}
+          onOpen={onOpen}
+        />
         <div className="border-t px-4 py-3">
           <Pagination aria-label={t("next")} className="justify-end">
             <PaginationContent>
@@ -806,7 +1051,11 @@ const SearchResults = ({
                       variant="outline"
                       size="sm"
                       disabled={page.nextCursor === null}
-                      disabledReason={t("lastSearchResultsPage")}
+                      disabledReason={
+                        page.end === SEARCH_PAGE_END.STOPPED
+                          ? t("searchStopped")
+                          : t("lastSearchResultsPage")
+                      }
                       onClick={() =>
                         bridge.detached(
                           bridge.call({
@@ -893,6 +1142,8 @@ const ViewResult = ({ bridge, view, input, onOpen }: ViewResultProps) => {
           {view.message} {view.hint}
         </p>
       );
+    case "panel":
+      return <PanelResults view={view} bridge={bridge} onOpen={onOpen} />;
     case "search":
       return (
         <SearchResults
@@ -974,7 +1225,14 @@ const ResolveResults = ({
   const t = useTranslations();
   switch (view.status) {
     case "resolved":
-      return <ResultsTable rows={view.rows} bridge={bridge} onOpen={onOpen} />;
+      return (
+        <ResultsTable
+          rows={view.rows}
+          end={SEARCH_PAGE_END.COMPLETE}
+          bridge={bridge}
+          onOpen={onOpen}
+        />
+      );
     case "ambiguous":
       return (
         <div className="space-y-4">

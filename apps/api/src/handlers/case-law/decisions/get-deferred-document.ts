@@ -35,7 +35,10 @@ import {
   isDeferredDocumentFetchable,
   requestDeferredDocument,
 } from "@/api/handlers/case-law/decisions/document-demand";
-import { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
+import {
+  type ProvisionDemand,
+  readDecisionHandler,
+} from "@/api/handlers/case-law/decisions/get";
 import {
   checkDecisionTextCompletion,
   decisionTextCompletionReasons,
@@ -130,6 +133,7 @@ const DECISION_READ_FIELD_KINDS = {
   citationCount: DECISION_READ_FIELD_KIND.METADATA,
   appealReviews: DECISION_READ_FIELD_KIND.METADATA,
   sourceUrl: DECISION_READ_FIELD_KIND.METADATA,
+  sourceAttribution: DECISION_READ_FIELD_KIND.METADATA,
   sourceAttributionUrl: DECISION_READ_FIELD_KIND.METADATA,
   documentUrl: DECISION_READ_FIELD_KIND.METADATA,
   sourceLanguages: DECISION_READ_FIELD_KIND.METADATA,
@@ -145,6 +149,7 @@ const DECISION_READ_FIELD_KINDS = {
   fulltext: DECISION_READ_FIELD_KIND.TEXT,
   bodySource: DECISION_READ_FIELD_KIND.TEXT,
   metadata: DECISION_READ_FIELD_KIND.TEXT,
+  provisionQuotations: DECISION_READ_FIELD_KIND.TEXT,
   publisherMetadataConflicts: DECISION_READ_FIELD_KIND.TEXT,
   headnote: DECISION_READ_FIELD_KIND.TEXT,
   textFields: DECISION_READ_FIELD_KIND.TEXT,
@@ -159,7 +164,8 @@ const DECISION_READ_FIELD_KINDS = {
   documentUnavailable: DECISION_READ_FIELD_KIND.STATE,
   hasDocument: DECISION_READ_FIELD_KIND.STATE,
   bodyUnavailableReason: DECISION_READ_FIELD_KIND.STATE,
-  source: DECISION_READ_FIELD_KIND.STATE,
+  source: DECISION_READ_FIELD_KIND.METADATA,
+  aiUse: DECISION_READ_FIELD_KIND.STATE,
 } as const satisfies Record<keyof ReadableDecision, DecisionReadFieldKind>;
 
 type DecisionReadFieldsOf<Kind extends DecisionReadFieldKind> = {
@@ -201,6 +207,9 @@ const decisionReadMetadata = (
   citationCount: read.citationCount,
   appealReviews: read.appealReviews,
   sourceUrl: read.sourceUrl,
+  ...(read.sourceAttribution === undefined
+    ? {}
+    : { sourceAttribution: read.sourceAttribution }),
   sourceAttributionUrl: read.sourceAttributionUrl,
   documentUrl: read.documentUrl,
   sourceLanguages: read.sourceLanguages,
@@ -209,6 +218,7 @@ const decisionReadMetadata = (
   judges: read.judges,
   languageAlternates: read.languageAlternates,
   caseFile: read.caseFile,
+  source: read.source,
 });
 
 /** Every text field as its absence; nothing here is read from a decision. */
@@ -240,12 +250,13 @@ const incompleteTextAbsenceReason = (
   switch (reason) {
     case "text_changed":
       return TEXT_ABSENCE_REASON.TEXT_CHANGED;
-    case "not_published":
-      return TEXT_ABSENCE_REASON.NOT_PUBLISHED;
     case "redistribution_withheld":
       return TEXT_ABSENCE_REASON.REDISTRIBUTION_WITHHELD;
-    // The check could not run, so nothing is known beyond the text's absence.
+    // The check could not run, or this surface no longer serves the decision;
+    // either way nothing is known beyond the text's absence, and least of all
+    // that its publisher stopped publishing it.
     case "gate_failed":
+    case "not_served":
       return TEXT_ABSENCE_REASON.MISSING_TEXT;
     default:
       reason satisfies never;
@@ -326,12 +337,7 @@ const withheldDecisionRead = ({
             decisionTextHold({ textIncompleteReason, textWithheldReason }),
           ),
         )),
-    source: {
-      id: read.source.id,
-      name: read.source.name,
-      adapterKey: read.source.adapterKey,
-      allowsDerivedAi,
-    },
+    aiUse: { text: allowsDerivedAi, publisherFields: allowsDerivedAi },
   };
   return {
     ...decisionReadMetadata(read),
@@ -341,6 +347,7 @@ const withheldDecisionRead = ({
 };
 
 type PrepareDecisionDocumentReadOptions = {
+  provisionDemand?: ProvisionDemand | undefined;
   subject: RedistributableDecisionSubject;
   citationsCursor?: string | null | undefined;
   caseFileCursor?: string | null | undefined;
@@ -350,11 +357,13 @@ const PREPARED_DOCUMENT: unique symbol = Symbol("preparedDecisionDocument");
 
 /** Bind the text-return proof to the same snapshot that produced the initial read. */
 export const prepareDecisionDocumentRead = async ({
+  provisionDemand,
   subject,
   citationsCursor,
   caseFileCursor,
 }: PrepareDecisionDocumentReadOptions) => {
   const read = await readDecisionHandler({
+    provisionDemand,
     subject,
     citationsCursor,
     caseFileCursor,
@@ -454,6 +463,7 @@ export const completeDecisionDocumentRead = async ({
 };
 
 export type ReadGatedDecisionOptions = {
+  provisionDemand?: ProvisionDemand | undefined;
   caseLawDb: CaseLawPublicReadDb;
   locator: DecisionSubjectLocator;
   caller: DecisionReadCaller;
@@ -564,7 +574,7 @@ export type DecisionTextHold =
  * back reports its body as unavailable, so its document state alone would
  * answer a text its terms took back (`redistribution_withheld`) as one that
  * is not there, and could not tell it from a decision that left the corpus
- * meanwhile (`not_published`).
+ * meanwhile (`not_served`).
  */
 export const decisionTextHold = (
   read: Pick<ReadableDecision, "textIncompleteReason" | "textWithheldReason">,
@@ -578,7 +588,7 @@ export const decisionTextHold = (
       return DECISION_TEXT_HOLD.none;
     case "redistribution_withheld":
       return DECISION_TEXT_HOLD.keptBack;
-    case "not_published":
+    case "not_served":
       return DECISION_TEXT_HOLD.leftCorpus;
     case "text_changed":
       return DECISION_TEXT_HOLD.changed;
@@ -636,6 +646,7 @@ export const decisionTextRead = (
  * source may not be redistributed.
  */
 export const readGatedDecisionWithDocument = async ({
+  provisionDemand,
   caseLawDb,
   locator,
   caller,
@@ -647,7 +658,11 @@ export const readGatedDecisionWithDocument = async ({
     surface,
     locator,
     async (subject) =>
-      await prepareDecisionDocumentRead({ citationsCursor, subject }),
+      await prepareDecisionDocumentRead({
+        citationsCursor,
+        subject,
+        provisionDemand,
+      }),
   );
 
   return prepared === null

@@ -19,8 +19,13 @@
 )]
 
 use std::{
-  io::{self, BufRead, Write},
+  io::{self, BufRead, BufReader, Write},
   path::{Path, PathBuf},
+  process::{Child, ChildStdin, ChildStdout},
+  sync::{
+    Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError,
+    atomic::{AtomicBool, Ordering},
+  },
 };
 
 use serde::{Deserialize, Serialize};
@@ -152,6 +157,263 @@ fn serve(
   }
 }
 
+type SharedChild = Arc<Mutex<Child>>;
+
+/// Who a speech process works for, and so how many may run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seat {
+  /// One at a time in the whole app: the next one starts only once the one
+  /// before is reaped, whichever dictation thread it belonged to.
+  Dictation,
+  /// A recording takes minutes, so dictation does not wait for it.
+  Recording,
+}
+
+/// Every speech process of the app, from before it starts until it is
+/// reaped, so quitting finds each of them.
+#[derive(Default)]
+pub struct SpeechProcesses {
+  state: Mutex<Processes>,
+  /// Told when a process is gone, and when an owner or the app stops.
+  changed: Condvar,
+}
+
+#[derive(Default)]
+struct Processes {
+  quitting: bool,
+  next_id: u64,
+  live: Vec<Live>,
+}
+
+struct Live {
+  id: u64,
+  owner: u64,
+  seat: Seat,
+  /// `None` while the process is being started.
+  child: Option<SharedChild>,
+}
+
+impl Processes {
+  const fn take_id(&mut self) -> u64 {
+    self.next_id += 1;
+    self.next_id
+  }
+}
+
+impl SpeechProcesses {
+  fn lock(&self) -> MutexGuard<'_, Processes> {
+    self.state.lock().unwrap_or_else(PoisonError::into_inner)
+  }
+
+  /// Ends every process and lets no other start.
+  pub fn quit(&self) {
+    let mut state = self.lock();
+    state.quitting = true;
+    let children = state
+      .live
+      .iter()
+      .filter_map(|live| live.child.clone())
+      .collect::<Vec<_>>();
+    drop(state);
+    self.changed.notify_all();
+    children.iter().for_each(kill_child);
+  }
+}
+
+fn processes() -> &'static Arc<SpeechProcesses> {
+  static PROCESSES: OnceLock<Arc<SpeechProcesses>> = OnceLock::new();
+  PROCESSES.get_or_init(Arc::default)
+}
+
+/// stella quits: every speech process ends now, even in the middle of
+/// loading its model.
+pub fn quit() {
+  processes().quit();
+  // The app may be gone before the thread that waited on it says so.
+  crate::dictation_gpu::quit();
+}
+
+/// One owner's way to the speech processes: a dictation thread, or a
+/// recording's job. Stopping it from any thread ends what it runs, and with
+/// that the wait on its pipes; after that it starts nothing more.
+pub struct LocalWorkers {
+  processes: Arc<SpeechProcesses>,
+  owner: u64,
+  seat: Seat,
+  /// Set under the lock of `processes`.
+  stopped: AtomicBool,
+}
+
+impl LocalWorkers {
+  pub fn new(seat: Seat) -> Self {
+    Self::among(Arc::clone(processes()), seat)
+  }
+
+  pub fn among(processes: Arc<SpeechProcesses>, seat: Seat) -> Self {
+    let owner = processes.lock().take_id();
+    Self {
+      processes,
+      owner,
+      seat,
+      stopped: AtomicBool::new(false),
+    }
+  }
+
+  pub fn kill(&self) {
+    let state = self.processes.lock();
+    self.stopped.store(true, Ordering::SeqCst);
+    let children = state
+      .live
+      .iter()
+      .filter(|live| live.owner == self.owner)
+      .filter_map(|live| live.child.clone())
+      .collect::<Vec<_>>();
+    drop(state);
+    self.processes.changed.notify_all();
+    children.iter().for_each(kill_child);
+  }
+
+  pub fn stopped(&self) -> bool {
+    self.stopped_in(&self.processes.lock())
+  }
+
+  fn stopped_in(&self, state: &Processes) -> bool {
+    state.quitting || self.stopped.load(Ordering::SeqCst)
+  }
+
+  /// Starts a process with `spawn`, once its seat is free: `spawn` runs
+  /// only then. Fails once this owner or the app stopped, a wait included.
+  pub fn start<T>(
+    &self,
+    spawn: impl FnOnce() -> io::Result<(Child, T)>,
+  ) -> io::Result<(LocalProcess, T)> {
+    let place = self.wait_for_place()?;
+    let (mut child, with) = spawn()?;
+    let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
+    let child = Arc::new(Mutex::new(child));
+    let reaper = Reaper {
+      child: Arc::clone(&child),
+      place,
+    };
+    let mut state = self.processes.lock();
+    if let Some(live) = state
+      .live
+      .iter_mut()
+      .find(|live| live.id == reaper.place.id)
+    {
+      live.child = Some(child);
+    }
+    let stopped = self.stopped_in(&state);
+    drop(state);
+    if stopped {
+      return Err(io::ErrorKind::Interrupted.into());
+    }
+    let (Some(stdin), Some(stdout)) = (stdin, stdout) else {
+      return Err(io::ErrorKind::BrokenPipe.into());
+    };
+    let process = LocalProcess {
+      stdin,
+      stdout: BufReader::new(stdout),
+      reaper,
+    };
+    Ok((process, with))
+  }
+
+  fn wait_for_place(&self) -> io::Result<Place> {
+    let mut state = self.processes.lock();
+    while !self.stopped_in(&state)
+      && self.seat == Seat::Dictation
+      && state.live.iter().any(|live| live.seat == Seat::Dictation)
+    {
+      state = self
+        .processes
+        .changed
+        .wait(state)
+        .unwrap_or_else(PoisonError::into_inner);
+    }
+    if self.stopped_in(&state) {
+      return Err(io::ErrorKind::Interrupted.into());
+    }
+    let id = state.take_id();
+    state.live.push(Live {
+      id,
+      owner: self.owner,
+      seat: self.seat,
+      child: None,
+    });
+    drop(state);
+    Ok(Place {
+      processes: Arc::clone(&self.processes),
+      id,
+    })
+  }
+}
+
+/// A process's entry among the live ones, given up when dropped.
+struct Place {
+  processes: Arc<SpeechProcesses>,
+  id: u64,
+}
+
+impl Drop for Place {
+  fn drop(&mut self) {
+    self.processes.lock().live.retain(|live| live.id != self.id);
+    self.processes.changed.notify_all();
+  }
+}
+
+/// Ends and reaps its process when dropped, and only then gives up its place.
+struct Reaper {
+  child: SharedChild,
+  place: Place,
+}
+
+impl Drop for Reaper {
+  fn drop(&mut self) {
+    let mut child = self.child.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Err(error) = child.kill() {
+      tracing::debug!(%error, "speech worker already gone");
+    }
+    if let Err(error) = child.wait() {
+      tracing::debug!(%error, "speech worker could not be reaped");
+    }
+  }
+}
+
+/// A running speech process and its pipes.
+pub struct LocalProcess {
+  stdin: ChildStdin,
+  stdout: BufReader<ChildStdout>,
+  #[cfg_attr(not(all(test, unix)), expect(dead_code, reason = "held for its drop"))]
+  reaper: Reaper,
+}
+
+impl LocalProcess {
+  /// Sends one request and waits for its reply.
+  pub fn ask(
+    &mut self,
+    model: &Path,
+    samples: &[f32],
+    run: Run<'_>,
+  ) -> io::Result<Reply> {
+    write_request(&mut self.stdin, model, samples, run)?;
+    read_response(&mut self.stdout)
+  }
+}
+
+/// Ends a process without waiting: one whose lock is taken is being ended
+/// already, by its reaper or by another stop.
+fn kill_child(child: &SharedChild) {
+  let killed = match child.try_lock() {
+    Ok(mut child) => child.kill(),
+    Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().kill(),
+    Err(TryLockError::WouldBlock) => return,
+  };
+  if let Err(error) = killed {
+    tracing::debug!(%error, "speech worker already gone");
+  }
+}
+
 #[cfg(dictation)]
 mod engine {
   use std::path::{Path, PathBuf};
@@ -244,6 +506,13 @@ mod engine {
 /// exit code; `None` for an ordinary launch.
 #[cfg(dictation)]
 pub fn run_if_requested(args: &[std::ffi::OsString]) -> Option<i32> {
+  #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+  if args
+    .get(1)
+    .is_some_and(|arg| arg == crate::dictation_gpu::PROBE_ARG)
+  {
+    return Some(i32::from(!stella_desktop_macos::vulkan_has_device()));
+  }
   if args.get(1).is_none_or(|arg| arg != WORKER_ARG) {
     return None;
   }
@@ -260,10 +529,173 @@ pub fn run_if_requested(args: &[std::ffi::OsString]) -> Option<i32> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
   use std::io::Cursor;
+  #[cfg(unix)]
+  use std::{
+    process::{ChildStderr, Stdio},
+    sync::mpsc::{self, RecvTimeoutError},
+    thread,
+    time::Duration,
+  };
 
   use super::*;
+
+  /// Only ends a test that would otherwise hang.
+  #[cfg(unix)]
+  const HANG: Duration = Duration::from_secs(60);
+
+  /// A real process that takes one request, says so and never answers. Not
+  /// killed, it ends well, so its exit status tells whether it was.
+  #[cfg(unix)]
+  pub struct SilentWorker {
+    pub process: LocalProcess,
+    /// Said once the request arrived.
+    pub asked: BufReader<ChildStderr>,
+    child: SharedChild,
+  }
+
+  #[cfg(unix)]
+  impl SilentWorker {
+    pub fn start(workers: &LocalWorkers) -> io::Result<Self> {
+      let (process, asked) = workers.start(|| {
+        let mut child =
+          std::process::Command::new("sh") // kit-allow: a real worker process, killed and reaped; no timing is waited on
+            .args(["-c", "read -r request; echo asked >&2; exec sleep 30"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let asked = BufReader::new(child.stderr.take().unwrap());
+        Ok((child, asked))
+      })?;
+      let child = Arc::clone(&process.reaper.child);
+      Ok(Self {
+        process,
+        asked,
+        child,
+      })
+    }
+
+    /// Its exit, to look at after the process went elsewhere.
+    pub fn ending(&self) -> Exit {
+      Exit(Arc::clone(&self.child))
+    }
+
+    /// Gives it a request and waits until it has it.
+    fn busy(mut self) -> Self {
+      write_request(
+        &mut self.process.stdin,
+        Path::new("/m"),
+        &[],
+        Run::default(),
+      )
+      .unwrap();
+      wait_until_asked(&mut self.asked);
+      self
+    }
+  }
+
+  #[cfg(unix)]
+  pub fn wait_until_asked(asked: &mut impl BufRead) {
+    let mut line = String::new();
+    asked.read_line(&mut line).unwrap();
+    assert_eq!(line, "asked\n");
+  }
+
+  #[cfg(unix)]
+  pub struct Exit(SharedChild);
+
+  #[cfg(unix)]
+  impl Exit {
+    pub fn was_killed(&self) -> bool {
+      !self.0.lock().unwrap().wait().unwrap().success()
+    }
+
+    pub fn is_reaped(&self) -> bool {
+      self.0.lock().unwrap().try_wait().unwrap().is_some()
+    }
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn stopping_kills_a_worker_that_is_still_busy() {
+    let processes = Arc::<SpeechProcesses>::default();
+    let workers = LocalWorkers::among(Arc::clone(&processes), Seat::Recording);
+    let other = LocalWorkers::among(processes, Seat::Recording);
+    let busy = SilentWorker::start(&workers).unwrap().busy();
+    let neighbour = SilentWorker::start(&other).unwrap();
+    workers.kill();
+    assert!(busy.ending().was_killed());
+    assert!(
+      !neighbour.ending().is_reaped(),
+      "another owner's worker ended"
+    );
+    assert!(
+      SilentWorker::start(&workers).is_err(),
+      "a stopped owner starts no new worker"
+    );
+  }
+
+  /// The second start waits for the first process, which goes on: a
+  /// recording already released still gets its text. The same owner starts
+  /// it, as after a load that was let go of, or the next dictation thread.
+  #[cfg(unix)]
+  #[test]
+  fn dictation_starts_no_process_before_the_last_one_is_reaped() {
+    let processes = Arc::<SpeechProcesses>::default();
+    let first_owner =
+      Arc::new(LocalWorkers::among(Arc::clone(&processes), Seat::Dictation));
+    let next_owner = Arc::new(LocalWorkers::among(processes, Seat::Dictation));
+    for owner in [Arc::clone(&first_owner), next_owner] {
+      let first = SilentWorker::start(&first_owner).unwrap().busy();
+      let exit = first.ending();
+      let (started, starts) = mpsc::channel();
+      let waiting = thread::spawn(move || {
+        let worker = SilentWorker::start(&owner);
+        started.send(()).unwrap();
+        worker.is_ok()
+      });
+      assert_eq!(
+        starts.recv_timeout(Duration::from_millis(200)),
+        Err(RecvTimeoutError::Timeout),
+        "two processes at once"
+      );
+      assert!(!exit.is_reaped(), "the first process was ended");
+      drop(first);
+      starts.recv_timeout(HANG).unwrap();
+      assert!(exit.is_reaped());
+      assert!(waiting.join().unwrap());
+    }
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn quitting_ends_every_owners_process_and_every_wait() {
+    let processes = Arc::<SpeechProcesses>::default();
+    let owner = |seat| LocalWorkers::among(Arc::clone(&processes), seat);
+    let earlier = SilentWorker::start(&owner(Seat::Dictation)).unwrap().busy();
+    let recording = SilentWorker::start(&owner(Seat::Recording)).unwrap().busy();
+    let later = owner(Seat::Dictation);
+    let (ended, ends) = mpsc::channel();
+    let waiting = thread::spawn(move || {
+      ended.send(SilentWorker::start(&later).is_err()).unwrap();
+    });
+    processes.quit();
+    assert_eq!(ends.recv_timeout(HANG), Ok(true), "a wait went on");
+    waiting.join().unwrap();
+    assert!(earlier.ending().was_killed());
+    assert!(recording.ending().was_killed());
+  }
+
+  #[test]
+  fn a_process_that_does_not_start_gives_up_its_place() {
+    let workers = LocalWorkers::among(Arc::default(), Seat::Dictation);
+    for _ in 0..2 {
+      let failed = workers.start::<()>(|| Err(io::ErrorKind::NotFound.into()));
+      assert!(failed.is_err_and(|error| error.kind() == io::ErrorKind::NotFound));
+    }
+  }
 
   fn request(samples: &[f32]) -> Vec<u8> {
     let mut bytes = Vec::new();

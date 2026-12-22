@@ -1,4 +1,3 @@
-import { PDF } from "@libpdf/core";
 import { panic, Result, TaggedError } from "better-result";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -16,6 +15,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import type { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
 import { recordText } from "@/api/lib/fields/record-text";
+import {
+  type CitationPdf,
+  openCitationPdf,
+} from "@/api/lib/files/darkline-page-editor";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
@@ -36,7 +39,7 @@ export type GenerateBBoxesProps = {
     prompt: string;
     fieldContent: string;
     justificationText: string;
-    pdf: PDF;
+    pdf: CitationPdf;
     pageNumber: number;
   };
 };
@@ -284,7 +287,7 @@ export const prepareJustificationData = async (
       key: fileKey,
       maxBytes: FILE_SIZE_LIMIT_BYTES.document,
     });
-    const pdf = await PDF.load(fileBytes);
+    const pdf = await openCitationPdf(fileBytes);
 
     return Result.ok({
       prompt: tool.prompt,

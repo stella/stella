@@ -4,13 +4,13 @@ import {
   asc,
   eq,
   inArray,
-  or,
   sql,
   type SQLWrapper,
   TransactionRollbackError,
 } from "drizzle-orm";
 
 import { canonicalizePublicCountry } from "@stll/api-contract/public-country-capability";
+import { pushEach } from "@stll/collections";
 import {
   compareDecisionIdentifierKeys,
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
@@ -20,6 +20,7 @@ import {
   shownDecisionIdentifiers,
 } from "@stll/legal-ast/decision-identifier";
 
+import { anyOf } from "@/api/db/predicates";
 import {
   caseLawDecisions,
   caseLawSources,
@@ -1424,8 +1425,8 @@ export type DesiredStateKey = Pick<
 >;
 
 const desiredStateKeys = (keys: readonly DesiredStateKey[]) =>
-  or(
-    ...keys.map(({ family, generation, entityId }) =>
+  anyOf(
+    keys.map(({ family, generation, entityId }) =>
       and(
         eq(corpusIndexProjectionStates.family, family),
         eq(corpusIndexProjectionStates.generation, generation),
@@ -2718,8 +2719,7 @@ export const refreshCaseLawProjectionTextTx = async (
   const values = upserts.flatMap(({ generation, descriptor }) => {
     const state = existing.get(generation);
     if (
-      state === undefined ||
-      state.appliedAction !== "upsert" ||
+      state?.appliedAction !== "upsert" ||
       state.appliedEpoch !== state.desiredEpoch ||
       state.appliedFingerprint !== state.desiredFingerprint ||
       state.appliedIndexId !== state.desiredIndexId ||
@@ -3192,9 +3192,10 @@ export const deriveLockedCaseLawProjectionBatchTx = async (
     if (plan.epoch !== row.projectionEpoch) {
       advanced.push({ id: row.documentId, epoch: plan.epoch });
     }
-    values.push(...plan.values);
-    staleHeld.push(
-      ...staleHeldSkips(owed.heldSkips, {
+    pushEach(values, plan.values);
+    pushEach(
+      staleHeld,
+      staleHeldSkips(owed.heldSkips, {
         from: row.projectionEpoch,
         to: plan.epoch,
       }),

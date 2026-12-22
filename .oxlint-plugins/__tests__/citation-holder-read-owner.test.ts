@@ -16,7 +16,7 @@ test("candidate holder reads require the owner on their own alias", async () => 
     .flatMap((line, index) =>
       line.includes(`oxlint-disable-next-line ${RULE}/`) ? [index + 2] : [],
     );
-  expect(expected).toHaveLength(19);
+  expect(expected).toHaveLength(24);
   const source = fixture.replaceAll(/^.*oxlint-disable-next-line.*$/gmu, "");
   expect(
     await lintSingleRule(RULE, source, { sourcePath: CITATION_MODULE }),
@@ -56,7 +56,7 @@ test("a role alias is read only as a whole name, never a prefix", async () => {
   ).toEqual([3, 4, 6]);
 });
 
-test("test files are out of scope", async () => {
+test("excludes test files", async () => {
   const source = [
     'import { sql } from "drizzle-orm";',
     'import { caseLawDecisions } from "@/api/db/schema";',

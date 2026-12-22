@@ -512,7 +512,7 @@ jobs:
       # the workflow revision; the copy is removed before it can enter the build
       # context.
       - name: Checkout workflow tooling
-        uses: stella/.github/actions/partial-clone-checkout@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
+        uses: stella/.github/actions/partial-clone-checkout@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           ref: ${{ github.workflow_sha }}
           path: .workflow-tooling
@@ -758,7 +758,7 @@ jobs:
 
       - name: Setup Bun
         timeout-minutes: 3
-        uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
+        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -1053,7 +1053,7 @@ jobs:
 
       - name: Setup Bun
         timeout-minutes: 3
-        uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
+        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -1116,21 +1116,11 @@ jobs:
           # so it doesn't race the ECS task rollover.
           EXPECTED_COMMIT: ${{ needs.resolve.outputs.sha }}
 
-      # The declared cache and robots headers of Knowledge responses. Also
-      # runs on its own through staging-response-policy.yml. Report-only
-      # until it has a record of green runs.
       - name: Run staging response policy checks
+        id: response-policy
         timeout-minutes: 5
         if: ${{ !cancelled() && steps.smoke-deps.conclusion == 'success' && steps.proof-readiness.outputs.status == 'ready' }}
-        continue-on-error: true
-        run: |
-          if bun apps/api/src/scripts/post-deploy-response-policy.ts; then
-            echo "Staging response policy checks passed." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::warning title=Staging response policy checks failed (report-only)::See the step log for the failed checks."
-            echo "Staging response policy checks FAILED (report-only, promotion not blocked). See the step log." >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
+        run: bun apps/api/src/scripts/post-deploy-response-policy.ts
         env:
           E2E_WEB_URL: https://staging.stll.app
           E2E_API_URL: https://api-staging.stll.app
@@ -1368,6 +1358,7 @@ jobs:
           DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
           DEPLOY_SHA: ${{ needs.resolve.outputs.sha }}
           WEB_SMOKE: ${{ steps.web-smoke.outcome }}
+          RESPONSE_POLICY: ${{ steps.response-policy.outcome }}
           API_SMOKE: ${{ steps.api-smoke.outcome }}
           DEPLOYED_JOURNEYS: ${{ steps.deployed-journeys.outcome }}
           MOCK_JOURNEYS: ${{ steps.mock-journeys.outcome }}

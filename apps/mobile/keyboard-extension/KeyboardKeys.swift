@@ -1,22 +1,43 @@
 import UIKit
 
 extension KeyboardLayoutChoice {
-  /// Without a choice from the app, or without Full Access to read it: the
-  /// layout of the person's first language.
-  static var fallback: KeyboardLayoutChoice {
-    let language = Locale.preferredLanguages.first.map { String($0.prefix { $0 != "-" }) }
-    return language == "cs" || language == "sk" ? .qwertz : .qwerty
+  var languageCode: String {
+    switch self {
+    case .qwertz: return "cs"
+    case .qwerty: return "en"
+    default: return rawValue
+    }
   }
 
-  /// Display name shown on the spacebar for the active typing layout.
   var spacebarLabel: String {
+    let code = languageCode
+    let locale = Locale(identifier: code)
+    return locale.localizedString(forLanguageCode: code)?.capitalized(with: locale) ?? code
+  }
+
+  var letterRows: (top: String, middle: String, bottom: String) {
     switch self {
-    case .qwertz:
-      let primary = Locale.preferredLanguages.first.map { String($0.prefix { $0 != "-" }) }
-      return primary == "sk" ? "Slovenčina" : "Čeština"
-    case .qwerty:
-      return "English"
+    case .qwertz, .sk, .hu: return ("qwertzuiop", "asdfghjkl", "yxcvbnm")
+    case .qwerty, .it, .pt, .pl, .nl, .ro: return ("qwertyuiop", "asdfghjkl", "zxcvbnm")
+    case .de: return ("qwertzuiopü", "asdfghjklöä", "yxcvbnm")
+    case .fr: return ("azertyuiop", "qsdfghjklm", "wxcvbn")
+    case .es: return ("qwertyuiop", "asdfghjklñ", "zxcvbnm")
+    case .tr: return ("qwertyuıopğü", "asdfghjklşi", "zxcvbnmöç")
+    case .sv, .fi: return ("qwertyuiopå", "asdfghjklöä", "zxcvbnm")
+    case .da: return ("qwertyuiopå", "asdfghjklæø", "zxcvbnm")
+    case .no: return ("qwertyuiopå", "asdfghjkløæ", "zxcvbnm")
+    case .el: return ("ςερτυθιοπ", "ασδφγηξκλ", "ζχψωβνμ")
+    case .ru: return ("йцукенгшщзх", "фывапролджэ", "ячсмитьбю")
+    case .uk: return ("йцукенгшщзхї", "фівапролджє", "ячсмитьбю")
+    case .ar: return ("ضصثقفغعهخحج", "شسيبلاتنمكط", "ئءؤرىةوزظذد")
+    case .he: return ("קראטוןםפ", "שדגכעיחלךף", "זסבהנמצתץ")
     }
+  }
+
+  func uppercase(_ letter: String) -> String {
+    if self == .tr && letter == "i" { return "İ" }
+    if letter == "ß" { return "ẞ" }
+    return letter.uppercased()
   }
 }
 
@@ -51,7 +72,7 @@ enum KeyboardPalette {
   static let backing = UIColor { traits in
     traits.userInterfaceStyle == .dark
       ? UIColor(red: 0x1F / 255, green: 0x1F / 255, blue: 0x1F / 255, alpha: 1)
-      : UIColor(red: 0xD1 / 255, green: 0xD5 / 255, blue: 0xDB / 255, alpha: 1)
+      : UIColor.systemGray5
   }
 
   static let characterKey = UIColor { traits in
@@ -93,24 +114,28 @@ enum KeyboardPalette {
   }
 }
 
-/// The characters behind a long press, dead-key composition, and symbol/emoji planes.
+/// The characters behind a long press and the symbol/emoji planes.
 enum KeyboardCharacters {
-  /// Held, a letter offers these: Czech first, then Slovak.
   static let accents: [String: [String]] = [
-    "a": ["á", "ä"],
-    "c": ["č"],
-    "d": ["ď"],
-    "e": ["é", "ě"],
-    "i": ["í"],
-    "l": ["ľ", "ĺ"],
-    "n": ["ň"],
-    "o": ["ó", "ô"],
+    "a": ["á", "ä", "à", "â", "ã", "å", "æ", "ą", "ă"],
+    "c": ["č", "ç", "ć"],
+    "d": ["ď", "đ"],
+    "e": ["é", "ě", "è", "ê", "ë", "ę"],
+    "g": ["ğ"],
+    "i": ["í", "ì", "î", "ï", "ı"],
+    "l": ["ľ", "ĺ", "ł"],
+    "n": ["ň", "ñ", "ń"],
+    "o": ["ó", "ô", "ö", "ò", "õ", "ø", "œ", "ő"],
     "r": ["ř", "ŕ"],
-    "s": ["š"],
-    "t": ["ť"],
-    "u": ["ú", "ů"],
-    "y": ["ý"],
-    "z": ["ž"],
+    "s": ["š", "ß", "ś", "ş", "ș"],
+    "t": ["ť", "ț"],
+    "u": ["ú", "ů", "ü", "ù", "û", "ű"],
+    "y": ["ý", "ÿ"],
+    "z": ["ž", "ź", "ż"],
+    "е": ["ё"], "ь": ["ъ"], "г": ["ґ"],
+    "α": ["ά"], "ε": ["έ"], "η": ["ή"], "ι": ["ί", "ϊ", "ΐ"],
+    "ο": ["ό"], "υ": ["ύ", "ϋ", "ΰ"], "ω": ["ώ"],
+    "ا": ["أ", "إ", "آ", "ٱ"],
   ]
 
   static let symbols: [[String]] = [
@@ -124,58 +149,10 @@ enum KeyboardCharacters {
     ["_", "\\", "|", "~", "<", ">", "€", "£", "„", "“"],
     [".", ",", "?", "!", "'"],
   ]
-
-  static let emojis: [[String]] = [
-    ["😀", "😂", "😊", "😍", "🤔", "🙏", "👍", "👎", "🔥", "✨"],
-    ["❤️", "🎉", "👏", "💯", "🙌", "🤝", "⚖️", "📄", "📌", "✅"],
-    ["😅", "😭", "😎", "🤷", "👀", "💡", "⏰", "📅"],
-  ]
-
-  enum DeadKey: String, Equatable {
-    case acute = "´"
-    case caron = "ˇ"
-
-    /// Composes this dead key with `letter` (preserving case), or nil if unsupported.
-    func compose(with letter: String) -> String? {
-      let lower = letter.lowercased()
-      let composedLower: String?
-      switch self {
-      case .acute:
-        switch lower {
-        case "a": composedLower = "á"
-        case "e": composedLower = "é"
-        case "i": composedLower = "í"
-        case "l": composedLower = "ĺ"
-        case "o": composedLower = "ó"
-        case "r": composedLower = "ŕ"
-        case "u": composedLower = "ú"
-        case "y": composedLower = "ý"
-        default: composedLower = nil
-        }
-      case .caron:
-        switch lower {
-        case "c": composedLower = "č"
-        case "d": composedLower = "ď"
-        case "e": composedLower = "ě"
-        case "l": composedLower = "ľ"
-        case "n": composedLower = "ň"
-        case "r": composedLower = "ř"
-        case "s": composedLower = "š"
-        case "t": composedLower = "ť"
-        case "z": composedLower = "ž"
-        default: composedLower = nil
-        }
-      }
-      guard let result = composedLower else {
-        return nil
-      }
-      return letter == lower ? result : result.uppercased()
-    }
-  }
 }
 
 /// Native-proportioned UIKit typing plane with pixel-snapped frames, gap-free
-/// multi-touch hit routing, real Czech `´`/`ˇ` dead keys, long-press accents,
+/// multi-touch hit routing, Czech and Slovak accent keys, long-press accents,
 /// key preview popups, emoji plane, spacebar trackpad, and reversible word delete.
 final class KeyboardKeys: UIView {
   struct Labels {
@@ -190,12 +167,8 @@ final class KeyboardKeys: UIView {
     let nextKeyboard: String
   }
 
-  private enum Plane {
-    case letters
-    case symbols
-    case moreSymbols
-    case emoji
-  }
+  private typealias Plane = KeyboardPlane
+  private typealias KeyKind = KeyboardKeyKind
 
   private enum Shift {
     case off
@@ -203,27 +176,15 @@ final class KeyboardKeys: UIView {
     case locked
   }
 
-  private enum KeyKind: Equatable {
-    case letter(String)
-    case symbol(String)
-    case emoji(String)
-    case deadKey(KeyboardCharacters.DeadKey)
-    case shift
-    case delete
-    case planeSwitch(Plane, String)
-    case emojiSwitch
-    case space
-    case returnKey
-    case globe
-  }
-
   private final class KeyCapView: UIView {
     let kind: KeyKind
     let label = UILabel()
+    private var digitLetters: UILabel?
     let iconView = UIImageView()
     var hitFrame: CGRect = .zero
+    var highlightUntil: TimeInterval = 0
 
-    init(kind: KeyKind) {
+    init(kind: KeyKind, numberPad: Bool) {
       self.kind = kind
       super.init(frame: .zero)
       isUserInteractionEnabled = false
@@ -237,6 +198,15 @@ final class KeyboardKeys: UIView {
       label.minimumScaleFactor = 0.75
       label.isUserInteractionEnabled = false
       addSubview(label)
+
+      if numberPad, case .symbol(let digit) = kind, let letters = KeyboardFieldKind.letters(for: digit) {
+        let detail = UILabel()
+        detail.text = letters
+        detail.font = .systemFont(ofSize: 10, weight: .semibold)
+        detail.textAlignment = .center
+        digitLetters = detail
+        addSubview(detail)
+      }
 
       iconView.contentMode = .center
       iconView.isUserInteractionEnabled = false
@@ -252,10 +222,20 @@ final class KeyboardKeys: UIView {
       super.layoutSubviews()
       label.frame = bounds.insetBy(dx: 2, dy: 0)
       iconView.frame = bounds
+      if let detail = digitLetters {
+        if bounds.height >= 40 {
+          label.frame.size.height = bounds.height - 12
+          detail.frame = CGRect(x: 0, y: label.frame.maxY - 2, width: bounds.width, height: 12)
+        } else {
+          label.frame = CGRect(x: bounds.midX - 29, y: 0, width: 20, height: bounds.height)
+          detail.frame = CGRect(x: label.frame.maxX, y: 0, width: 38, height: bounds.height)
+        }
+      }
     }
   }
 
   private final class TouchState {
+    var enteredAt = CACurrentMediaTime()
     var key: KeyCapView
     var startPoint: CGPoint
     var lastPoint: CGPoint
@@ -275,6 +255,7 @@ final class KeyboardKeys: UIView {
     }
   }
 
+  private static let minimumHighlight: TimeInterval = 0.085
   private static let holdDelay: TimeInterval = 0.35
   private static let doubleTapWindow: TimeInterval = 0.32
   private static let trackpadStepPt: CGFloat = 10
@@ -285,6 +266,7 @@ final class KeyboardKeys: UIView {
   var insert: (String) -> Void = { _ in }
   var deleteBackward: () -> Void = {}
   var adjustCursor: (Int) -> Void = { _ in }
+  var hasSelection: () -> Bool = { false }
   var textBeforeCursor: () -> String = { "" }
   var wantsCapital: () -> Bool = { false }
   var returnKeyType: UIReturnKeyType = .default {
@@ -297,7 +279,7 @@ final class KeyboardKeys: UIView {
   var showGlobeKey = false {
     didSet {
       if oldValue != showGlobeKey {
-        setNeedsLayout()
+        rebuild()
       }
     }
   }
@@ -308,9 +290,10 @@ final class KeyboardKeys: UIView {
 
   private let labels: Labels
   private var layout: KeyboardLayoutChoice
+  private(set) var field = KeyboardFieldKind.text
+  private var documentID: UUID?
   private var plane = Plane.letters
   private var shift = Shift.off
-  private var pendingDeadKey: KeyboardCharacters.DeadKey?
   private var lastShiftTap: Date?
   private var lastSpaceTap: Date?
   private var keyRows: [[KeyCapView]] = []
@@ -321,6 +304,10 @@ final class KeyboardKeys: UIView {
   private var callout: AccentCallout?
   private var calloutTouchId: ObjectIdentifier?
   private var keyPopup: KeyPreviewPopup?
+  var presentEmoji: ((KeyboardEmojiPanel) -> Void)?
+  var returnToEmoji: (() -> Void)?
+  private weak var emojiPanel: KeyboardEmojiPanel?
+  private var recentEmoji: [String] = []
 
   init(layout: KeyboardLayoutChoice, labels: Labels) {
     self.layout = layout
@@ -329,7 +316,10 @@ final class KeyboardKeys: UIView {
     isMultipleTouchEnabled = true
     clipsToBounds = false
     nextKeyboardButton.tintColor = .label
-    nextKeyboardButton.backgroundColor = .clear
+    nextKeyboardButton.layer.cornerRadius = KeyboardMetrics.cornerRadius
+    nextKeyboardButton.configurationUpdateHandler = { button in
+      button.backgroundColor = button.isHighlighted ? KeyboardPalette.pressedKey : .clear
+    }
     nextKeyboardButton.setImage(
       UIImage(
         systemName: "globe",
@@ -350,7 +340,27 @@ final class KeyboardKeys: UIView {
       return
     }
     layout = next
-    pendingDeadKey = nil
+    rebuild()
+  }
+
+  func setField(_ type: UIKeyboardType?, document: UUID) {
+    let next: KeyboardFieldKind = switch type {
+    case .URL: .url
+    case .emailAddress: .email
+    case .webSearch: .webSearch
+    case .numbersAndPunctuation: .numbersAndPunctuation
+    case .numberPad, .asciiCapableNumberPad: .numberPad
+    case .decimalPad: .decimalPad
+    default: .text
+    }
+    // A held delete or the second tap of a double space belongs to the old document.
+    guard documentID != document || field != next else { return }
+    documentID = document
+    field = next
+    plane = field.initialPlane(isPad: traitCollection.userInterfaceIdiom == .pad)
+    shift = .off
+    lastShiftTap = nil
+    lastSpaceTap = nil
     rebuild()
   }
 
@@ -358,23 +368,26 @@ final class KeyboardKeys: UIView {
     guard shift != .locked else {
       return
     }
-    shift = wantsCapital() ? .once : .off
+    shift = field.takesWords && wantsCapital() ? .once : .off
     refreshKeyAppearance()
   }
 
   func stop() {
+    emojiPanel?.removeFromSuperview()
+    emojiPanel = nil
+    nextKeyboardButton.isHidden = !showGlobeKey
     stopDeleting()
     for state in activeTouches.values {
       state.accentTimer?.invalidate()
       state.spaceHoldTimer?.invalidate()
     }
     activeTouches.removeAll()
+    for cap in allKeys { cap.highlightUntil = 0 }
     callout?.removeFromSuperview()
     callout = nil
     calloutTouchId = nil
     keyPopup?.removeFromSuperview()
     keyPopup = nil
-    pendingDeadKey = nil
     refreshKeyAppearance()
   }
 
@@ -390,20 +403,20 @@ final class KeyboardKeys: UIView {
 
     let specs: [[KeyKind]]
     switch plane {
+    case .numberPad:
+      specs = field.numberPadRows(locale: .current, showsGlobe: showGlobeKey)
     case .letters:
       specs = letterPlaneSpecs()
     case .symbols:
       specs = symbolPlaneSpecs(rows: KeyboardCharacters.symbols, alternate: (.moreSymbols, "#+="))
     case .moreSymbols:
       specs = symbolPlaneSpecs(rows: KeyboardCharacters.moreSymbols, alternate: (.symbols, "123"))
-    case .emoji:
-      specs = emojiPlaneSpecs()
     }
 
     for rowSpec in specs {
       var row: [KeyCapView] = []
       for kind in rowSpec {
-        let cap = KeyCapView(kind: kind)
+        let cap = KeyCapView(kind: kind, numberPad: plane == .numberPad)
         addSubview(cap)
         row.append(cap)
         allKeys.append(cap)
@@ -422,23 +435,19 @@ final class KeyboardKeys: UIView {
   }
 
   private func letterPlaneSpecs() -> [[KeyKind]] {
-    switch layout {
-    case .qwertz:
-      // Uniform 10-column Czech QWERTZ matching Hex / native iOS Czech layout.
-      return [
-        ["q", "w", "e", "r", "t", "z", "u", "i", "o", "p"].map(KeyKind.letter),
-        ["a", "s", "d", "f", "g", "h", "j", "k", "l"].map(KeyKind.letter) + [.deadKey(.acute)],
-        [.shift] + ["y", "x", "c", "v", "b", "n", "m"].map(KeyKind.letter) + [.deadKey(.caron), .delete],
-        bottomRowSpecs(left: .planeSwitch(.symbols, "123")),
-      ]
-    case .qwerty:
-      return [
-        ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"].map(KeyKind.letter),
-        ["a", "s", "d", "f", "g", "h", "j", "k", "l"].map(KeyKind.letter),
-        [.shift] + ["z", "x", "c", "v", "b", "n", "m"].map(KeyKind.letter) + [.delete],
-        bottomRowSpecs(left: .planeSwitch(.symbols, "123")),
-      ]
+    let rows = layout.letterRows
+    let top = rows.top.map { KeyKind.letter(String($0)) }
+    var middle = rows.middle.map { KeyKind.letter(String($0)) }
+    var bottom = rows.bottom.map { KeyKind.letter(String($0)) }
+    if layout != .ar && layout != .he {
+      bottom.insert(.shift, at: 0)
     }
+    if layout == .qwertz || layout == .sk {
+      middle.append(.accent(CzechTyping.acuteKey))
+      bottom.append(.accent(CzechTyping.caronKey))
+    }
+    bottom.append(.delete)
+    return [top, middle, bottom, bottomRowSpecs(left: .planeSwitch(.symbols, "123"))]
   }
 
   private func symbolPlaneSpecs(
@@ -453,20 +462,13 @@ final class KeyboardKeys: UIView {
     ]
   }
 
-  private func emojiPlaneSpecs() -> [[KeyKind]] {
-    [
-      KeyboardCharacters.emojis[0].map(KeyKind.emoji),
-      KeyboardCharacters.emojis[1].map(KeyKind.emoji),
-      KeyboardCharacters.emojis[2].map(KeyKind.emoji) + [.delete],
-      bottomRowSpecs(left: .planeSwitch(.letters, "ABC")),
-    ]
-  }
-
   private func bottomRowSpecs(left: KeyKind) -> [KeyKind] {
-    if showGlobeKey {
-      return [left, .globe, .emojiSwitch, .space, .returnKey]
-    }
-    return [left, .emojiSwitch, .space, .returnKey]
+    var row = [left]
+    if showGlobeKey { row.append(.globe) }
+    row += [.emojiSwitch, .space]
+    row += field.keysRightOfSpace
+    row.append(.returnKey)
+    return row
   }
 
   override func layoutSubviews() {
@@ -474,11 +476,11 @@ final class KeyboardKeys: UIView {
     guard bounds.width > 0, bounds.height > 0, keyRows.count == 4 else {
       return
     }
-    let scale = max(window?.screen.scale ?? UIScreen.main.scale, 1)
+    let scale = max(traitCollection.displayScale, 1)
     let compact = bounds.width > 500
     let inset = KeyboardMetrics.horizontalInset
     let colGap = KeyboardMetrics.columnGap
-    let rowGap = compact ? KeyboardMetrics.landscapeRowGap : KeyboardMetrics.rowGap
+    let rowGap = plane == .numberPad ? colGap : (compact ? KeyboardMetrics.landscapeRowGap : KeyboardMetrics.rowGap)
     let totalW = bounds.width - 2 * inset
     let keyH = floor(((bounds.height - 3 * rowGap) / 4) * scale) / scale
 
@@ -491,22 +493,31 @@ final class KeyboardKeys: UIView {
     for (rowIndex, row) in keyRows.enumerated() {
       let y = snap(CGFloat(rowIndex) * (keyH + rowGap))
       let frames: [CGRect]
-      if rowIndex == 3 {
+      if plane == .numberPad {
+        // Splitting the decimal pad's first slot leaves zero and delete aligned.
+        let width = min(totalW, 424)
+        var columns = uniformFrames(
+          count: 3, xStart: (bounds.width - width) / 2, y: y, width: width,
+          height: keyH, gap: colGap, snap: snap)
+        if row.count == 4 {
+          let first = columns[0]
+          columns.replaceSubrange(0...0, with: uniformFrames(
+            count: 2, xStart: first.minX, y: y, width: first.width,
+            height: keyH, gap: colGap, snap: snap))
+        }
+        frames = columns
+      } else if rowIndex == 3 {
         frames = layoutBottomRow(row: row, xStart: inset, y: y, totalWidth: totalW, height: keyH, gap: colGap, snap: snap)
-      } else if rowIndex == 1 && plane == .letters && layout == .qwerty {
-        // Staggered 9-key middle row on English QWERTY.
+      } else if rowIndex == 1 && plane == .letters && row.count == 9 && keyRows[0].count == 10 {
+        // Staggered 9-key middle row on ten-column layouts.
         let unitW = (totalW - 9 * colGap) / 10
         let rowW = 9 * unitW + 8 * colGap
         let startX = inset + (totalW - rowW) / 2
         frames = uniformFrames(count: row.count, xStart: startX, y: y, width: rowW, height: keyH, gap: colGap, snap: snap)
-      } else if rowIndex == 2 && ((plane == .letters && layout == .qwerty) || plane == .symbols || plane == .moreSymbols) {
+      } else if rowIndex == 2 && ((plane == .letters && row.count < 10 && row.first?.kind == .shift) || plane == .symbols || plane == .moreSymbols) {
         // Wider Shift/Symbol and Delete on staggered rows.
         frames = layoutFlankedRow(row: row, xStart: inset, y: y, totalWidth: totalW, height: keyH, gap: colGap, snap: snap)
-      } else if rowIndex == 2 && plane == .emoji {
-        // 8 emojis + wider delete.
-        frames = layoutEmojiRow3(row: row, xStart: inset, y: y, totalWidth: totalW, height: keyH, gap: colGap, snap: snap)
       } else {
-        // Uniform 10-column grid (Hex Czech QWERTZ rows 0-2, QWERTY row 0, Symbols rows 0-1).
         frames = uniformFrames(count: row.count, xStart: inset, y: y, width: totalW, height: keyH, gap: colGap, snap: snap)
       }
 
@@ -514,10 +525,10 @@ final class KeyboardKeys: UIView {
         let frame = frames[colIndex]
         cap.frame = frame
         // Extend hit target halfway into adjacent gaps so no gap drops input.
-        let leftPad = colIndex == 0 ? inset : colGap / 2
-        let rightPad = colIndex == row.count - 1 ? inset : colGap / 2
-        let topPad = rowIndex == 0 ? rowGap / 2 : rowGap / 2
-        let bottomPad = rowIndex == 3 ? rowGap / 2 : rowGap / 2
+        let leftPad = colIndex == 0 ? frame.minX : colGap / 2
+        let rightPad = colIndex == row.count - 1 ? bounds.width - frame.maxX : colGap / 2
+        let topPad = rowGap / 2
+        let bottomPad = rowGap / 2
         cap.hitFrame = CGRect(
           x: frame.minX - leftPad,
           y: frame.minY - topPad,
@@ -529,10 +540,9 @@ final class KeyboardKeys: UIView {
       }
     }
 
-    nextKeyboardButton.isHidden = !showGlobeKey
+    nextKeyboardButton.isHidden = !showGlobeKey || emojiPanel != nil
     if showGlobeKey {
       nextKeyboardButton.frame = nextGlobeFrame
-      bringSubviewToFront(nextKeyboardButton)
     }
   }
 
@@ -568,17 +578,6 @@ final class KeyboardKeys: UIView {
     return result
   }
 
-  private func layoutEmojiRow3(
-    row: [KeyCapView], xStart: CGFloat, y: CGFloat, totalWidth: CGFloat, height: CGFloat, gap: CGFloat,
-    snap: (CGFloat) -> CGFloat
-  ) -> [CGRect] {
-    let deleteW = snap(totalWidth * 0.14)
-    let emojiWidth = totalWidth - deleteW - gap
-    var result = uniformFrames(count: row.count - 1, xStart: xStart, y: y, width: emojiWidth, height: height, gap: gap, snap: snap)
-    result.append(CGRect(x: snap(xStart + totalWidth - deleteW), y: y, width: deleteW, height: height))
-    return result
-  }
-
   private func layoutBottomRow(
     row: [KeyCapView], xStart: CGFloat, y: CGFloat, totalWidth: CGFloat, height: CGFloat, gap: CGFloat,
     snap: (CGFloat) -> CGFloat
@@ -608,11 +607,12 @@ final class KeyboardKeys: UIView {
   // MARK: - Key Styling
 
   private func refreshKeyAppearance() {
+    let now = CACurrentMediaTime()
     let pressedKeys = Set(activeTouches.values.map { ObjectIdentifier($0.key) })
     let uppercase = shift != .off
 
     for cap in allKeys {
-      let isPressed = pressedKeys.contains(ObjectIdentifier(cap))
+      let isPressed = cap.highlightUntil > now || pressedKeys.contains(ObjectIdentifier(cap))
       cap.iconView.image = nil
       cap.label.text = nil
       cap.label.textColor = .label
@@ -622,26 +622,19 @@ final class KeyboardKeys: UIView {
       case .letter(let base):
         cap.backgroundColor = isPressed ? KeyboardPalette.pressedKey : KeyboardPalette.characterKey
         cap.label.font = .systemFont(ofSize: uppercase ? 23 : 25, weight: .regular)
-        cap.label.text = uppercase ? base.uppercased() : base
+        cap.label.text = uppercase ? layout.uppercase(base) : base
       case .symbol(let text):
-        cap.backgroundColor = isPressed ? KeyboardPalette.pressedKey : KeyboardPalette.characterKey
-        cap.label.font = .systemFont(ofSize: 23, weight: .regular)
+        let digit = plane == .numberPad && text.first?.isNumber == true
+        let background = plane == .numberPad && !digit ? UIColor.clear : KeyboardPalette.characterKey
+        cap.backgroundColor = isPressed ? KeyboardPalette.pressedKey : background
+        cap.label.font = .systemFont(ofSize: digit ? 25 : 23, weight: .regular)
         cap.label.text = text
-      case .emoji(let emoji):
+      case .accent(let accent):
         cap.backgroundColor = isPressed ? KeyboardPalette.pressedKey : KeyboardPalette.characterKey
         cap.label.font = .systemFont(ofSize: 24, weight: .regular)
-        cap.label.text = emoji
-      case .deadKey(let dead):
-        let active = pendingDeadKey == dead
-        cap.backgroundColor =
-          active
-          ? KeyboardPalette.activeKeyBackground
-          : (isPressed ? KeyboardPalette.pressedKey : KeyboardPalette.characterKey)
-        cap.label.textColor = active ? KeyboardPalette.activeKeyForeground : .label
-        cap.label.font = .systemFont(ofSize: 24, weight: .regular)
-        cap.label.text = dead.rawValue
+        cap.label.text = accent
       case .shift:
-        let active = shift != .off
+        let active = !isPressed && shift != .off
         cap.backgroundColor =
           active
           ? KeyboardPalette.activeKeyBackground
@@ -653,7 +646,8 @@ final class KeyboardKeys: UIView {
           withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .regular))
         cap.iconView.tintColor = active ? KeyboardPalette.activeKeyForeground : .label
       case .delete:
-        cap.backgroundColor = isPressed ? KeyboardPalette.pressedKey : KeyboardPalette.functionKey
+        let background = plane == .numberPad ? UIColor.clear : KeyboardPalette.functionKey
+        cap.backgroundColor = isPressed ? KeyboardPalette.pressedKey : background
         cap.iconView.image = UIImage(
           systemName: "delete.left",
           withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .regular))
@@ -662,15 +656,10 @@ final class KeyboardKeys: UIView {
         cap.label.font = .systemFont(ofSize: 18, weight: .regular)
         cap.label.text = title
       case .emojiSwitch:
-        let active = plane == .emoji
-        cap.backgroundColor =
-          active
-          ? KeyboardPalette.activeKeyBackground
-          : (isPressed ? KeyboardPalette.pressedKey : KeyboardPalette.functionKey)
-        cap.iconView.image = UIImage(
-          systemName: "face.smiling",
-          withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .regular))
-        cap.iconView.tintColor = active ? KeyboardPalette.activeKeyForeground : .label
+        cap.backgroundColor = isPressed ? KeyboardPalette.pressedKey : KeyboardPalette.functionKey
+        cap.iconView.image = KeyboardEmojiPanel.grin
+      case .blank:
+        cap.backgroundColor = .clear
       case .globe:
         cap.backgroundColor = KeyboardPalette.functionKey
       case .space:
@@ -680,11 +669,10 @@ final class KeyboardKeys: UIView {
         cap.label.text = layout.spacebarLabel
       case .returnKey:
         let accented = isAccentedReturnKey
-        cap.backgroundColor =
-          accented
-          ? (isPressed ? tintColor.withAlphaComponent(0.75) : tintColor)
-          : (isPressed ? KeyboardPalette.pressedKey : KeyboardPalette.functionKey)
-        let fg: UIColor = accented ? .white : .label
+        cap.backgroundColor = isPressed
+          ? KeyboardPalette.pressedKey
+          : (accented ? tintColor : KeyboardPalette.functionKey)
+        let fg: UIColor = accented && !isPressed ? .white : .label
         if let title = returnKeyTitle {
           cap.label.font = .systemFont(ofSize: 16, weight: .medium)
           cap.label.textColor = fg
@@ -721,12 +709,12 @@ final class KeyboardKeys: UIView {
   // MARK: - Plane-Level Multi-Touch Coordinator
 
   private func key(at point: CGPoint) -> KeyCapView? {
-    if let direct = allKeys.first(where: { $0.kind != .globe && $0.hitFrame.contains(point) }) {
-      return direct
+    if let direct = allKeys.first(where: { $0.hitFrame.contains(point) }) {
+      return direct.kind == .blank || direct.kind == .globe ? nil : direct
     }
     // Nearest key fallback so taps near the border never drop input.
     return allKeys
-      .filter { $0.kind != .globe }
+      .filter { $0.kind != .globe && $0.kind != .blank }
       .min { a, b in
         hypot(a.center.x - point.x, a.center.y - point.y)
           < hypot(b.center.x - point.x, b.center.y - point.y)
@@ -739,6 +727,7 @@ final class KeyboardKeys: UIView {
       guard let cap = key(at: point) else { continue }
       let id = ObjectIdentifier(touch)
       let state = TouchState(key: cap, point: point)
+      cap.highlightUntil = 0
       activeTouches[id] = state
       beginKey(cap, state: state, touchId: id)
     }
@@ -775,12 +764,14 @@ final class KeyboardKeys: UIView {
         continue
       }
 
-      // Slide-between-keys for character / dead keys before committing on release.
-      if isSlidable(state.key.kind), let hovered = key(at: point), hovered !== state.key,
-        isSlidable(hovered.kind)
+      // Slide-between-keys for character / accent keys before committing on release.
+      if isSlidable(state.key.kind), KeyboardTouch.leavesKey(at: point, hitFrame: state.key.hitFrame),
+        let hovered = key(at: point), hovered !== state.key, isSlidable(hovered.kind)
       {
         state.accentTimer?.invalidate()
         state.accentTimer = nil
+        state.enteredAt = CACurrentMediaTime()
+        hovered.highlightUntil = 0
         state.key = hovered
         showKeyPopup(for: hovered)
         scheduleAccentIfNeeded(for: hovered, state: state, touchId: id)
@@ -794,6 +785,7 @@ final class KeyboardKeys: UIView {
     for touch in touches {
       let id = ObjectIdentifier(touch)
       guard let state = activeTouches.removeValue(forKey: id) else { continue }
+      state.lastPoint = touch.location(in: self)
       finishTouch(state: state, touchId: id, cancelled: false)
     }
     refreshKeyAppearance()
@@ -810,7 +802,7 @@ final class KeyboardKeys: UIView {
 
   private func isSlidable(_ kind: KeyKind) -> Bool {
     switch kind {
-    case .letter, .symbol, .emoji, .deadKey:
+    case .letter, .symbol, .accent:
       return true
     default:
       return false
@@ -819,7 +811,7 @@ final class KeyboardKeys: UIView {
 
   private func beginKey(_ cap: KeyCapView, state: TouchState, touchId: ObjectIdentifier) {
     switch cap.kind {
-    case .letter, .symbol, .emoji, .deadKey:
+    case .letter, .symbol, .accent:
       haptics?.keyTap()
       showKeyPopup(for: cap)
       scheduleAccentIfNeeded(for: cap, state: state, touchId: touchId)
@@ -828,14 +820,41 @@ final class KeyboardKeys: UIView {
       toggleShift()
     case .planeSwitch(let target, _):
       haptics?.keyTap()
-      pendingDeadKey = nil
+      // Rebuilding replaces the pressed 123, ABC or symbol key under the finger.
+      let row = keyRows.firstIndex { $0.first === cap }
       plane = target
       rebuild()
+      if let row, let replacement = keyRows[row].first, case .planeSwitch = replacement.kind {
+        state.key = replacement
+        activeTouches[touchId] = state
+      }
     case .emojiSwitch:
       haptics?.keyTap()
-      pendingDeadKey = nil
-      plane = plane == .emoji ? .letters : .emoji
-      rebuild()
+      stop()
+      if let returnToEmoji {
+        returnToEmoji()
+        return
+      }
+      let panel = KeyboardEmojiPanel(recent: recentEmoji, layout: layout, labels: labels)
+      panel.haptics = haptics
+      panel.pick = { [weak self] emoji in
+        guard let self else { return }
+        self.haptics?.keyTap()
+        self.lastSpaceTap = nil
+        self.insert(emoji)
+        self.recentEmoji.removeAll { $0 == emoji }
+        self.recentEmoji.insert(emoji, at: 0)
+        if self.recentEmoji.count > KeyboardEmojiPanel.recentLimit { self.recentEmoji.removeLast() }
+      }
+      panel.erase = deleteBackward
+      panel.close = { [weak self] in
+        self?.plane = .letters
+        self?.rebuild()
+        self?.followCursor()
+      }
+      nextKeyboardButton.isHidden = true
+      emojiPanel = panel
+      presentEmoji?(panel)
     case .delete:
       haptics?.keyTap()
       beginDelete(state: state)
@@ -850,8 +869,34 @@ final class KeyboardKeys: UIView {
       }
     case .returnKey:
       haptics?.keyTap()
-    case .globe:
+    case .globe, .blank:
       break
+    }
+  }
+
+  // Edge gestures can deliver down and up within one display frame. Keep
+  // only the visual feedback alive. Text entry still finishes on touch-up.
+  private func finishHighlight(_ state: TouchState, cancelled: Bool) {
+    let cap = state.key
+    let popup = keyPopup?.anchorKey === cap ? keyPopup : nil
+    let until = state.enteredAt + Self.minimumHighlight
+    let remaining = until - CACurrentMediaTime()
+    guard !cancelled, remaining > 0 else {
+      if let popup {
+        popup.removeFromSuperview()
+        keyPopup = nil
+      }
+      return
+    }
+    cap.highlightUntil = until
+    DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self, weak cap, weak popup] in
+      guard let self, let cap, cap.highlightUntil == until else { return }
+      cap.highlightUntil = 0
+      if let popup, self.keyPopup === popup {
+        popup.removeFromSuperview()
+        self.keyPopup = nil
+      }
+      self.refreshKeyAppearance()
     }
   }
 
@@ -866,16 +911,20 @@ final class KeyboardKeys: UIView {
       callout?.removeFromSuperview()
       callout = nil
       calloutTouchId = nil
-      if !cancelled, let chosen {
-        commitCharacter(chosen)
+      if let chosen,
+        KeyboardTouch.acceptsAccent(at: state.lastPoint, keyFrame: state.key.frame, cancelled: cancelled)
+      {
+        if case .accent = state.key.kind {
+          commitAccent(chosen)
+        } else {
+          commitCharacter(chosen)
+        }
       }
       return
     }
 
-    if keyPopup?.anchorKey === state.key {
-      keyPopup?.removeFromSuperview()
-      keyPopup = nil
-    }
+    finishHighlight(state, cancelled: cancelled)
+    if case .planeSwitch = state.key.kind { return }
 
     if state.key.kind == .delete {
       stopDeleting()
@@ -891,51 +940,23 @@ final class KeyboardKeys: UIView {
 
     switch state.key.kind {
     case .letter(let base):
-      let text = shift == .off ? base : base.uppercased()
-      commitLetter(text)
+      let text = shift == .off ? base : layout.uppercase(base)
+      commitCharacter(text)
     case .symbol(let sym):
-      flushPendingDeadKey()
       insert(sym)
       lastSpaceTap = nil
       followCursor()
-    case .emoji(let emoji):
-      flushPendingDeadKey()
-      insert(emoji)
-      lastSpaceTap = nil
-    case .deadKey(let dead):
-      if pendingDeadKey == dead {
-        // Double-tap dead key inserts the standalone mark.
-        pendingDeadKey = nil
-        insert(dead.rawValue)
-      } else {
-        flushPendingDeadKey()
-        pendingDeadKey = dead
-      }
+    case .accent(let accent):
+      commitAccent(accent)
     case .space:
       handleSpaceTap()
     case .returnKey:
-      flushPendingDeadKey()
       lastSpaceTap = nil
       insert("\n")
       followCursor()
-    case .shift, .delete, .planeSwitch, .emojiSwitch, .globe:
+    case .shift, .delete, .planeSwitch, .emojiSwitch, .globe, .blank:
       break
     }
-  }
-
-  // MARK: - Character & Dead-Key Composition
-
-  private func commitLetter(_ text: String) {
-    if let dead = pendingDeadKey {
-      pendingDeadKey = nil
-      if let composed = dead.compose(with: text) {
-        commitCharacter(composed)
-      } else {
-        commitCharacter(dead.rawValue + text)
-      }
-      return
-    }
-    commitCharacter(text)
   }
 
   private func commitCharacter(_ text: String) {
@@ -946,22 +967,9 @@ final class KeyboardKeys: UIView {
     }
   }
 
-  private func flushPendingDeadKey() {
-    if let dead = pendingDeadKey {
-      pendingDeadKey = nil
-      insert(dead.rawValue)
-    }
-  }
-
   private func handleSpaceTap() {
-    if let dead = pendingDeadKey {
-      pendingDeadKey = nil
-      insert(dead.rawValue)
-      lastSpaceTap = nil
-      return
-    }
     let now = Date()
-    if let previous = lastSpaceTap, now.timeIntervalSince(previous) <= Self.doubleTapWindow {
+    if field.takesWords, let previous = lastSpaceTap, now.timeIntervalSince(previous) <= Self.doubleTapWindow {
       let before = textBeforeCursor()
       if before.hasSuffix(" ") {
         let prior = before.dropLast()
@@ -1007,11 +1015,6 @@ final class KeyboardKeys: UIView {
   // MARK: - Reversible Delete & Word-Swipe
 
   private func beginDelete(state: TouchState) {
-    if pendingDeadKey != nil {
-      pendingDeadKey = nil
-      refreshKeyAppearance()
-      return
-    }
     lastSpaceTap = nil
     let before = textBeforeCursor()
     state.initialDeletedChar = before.last.map(String.init)
@@ -1101,6 +1104,7 @@ final class KeyboardKeys: UIView {
   // MARK: - Popups & Accents
 
   private func showKeyPopup(for cap: KeyCapView) {
+    guard plane != .numberPad else { return }
     keyPopup?.removeFromSuperview()
     guard let text = cap.label.text, !text.isEmpty else { return }
     let popup = KeyPreviewPopup(anchorKey: cap, text: text)
@@ -1112,12 +1116,31 @@ final class KeyboardKeys: UIView {
     keyPopup = popup
   }
 
+  private func commitAccent(_ mark: String) {
+    lastSpaceTap = nil
+    // Read the host at the tap. The cursor may have moved since the last key.
+    if !hasSelection(),
+      let accented = CzechTyping.accenting(mark, after: textBeforeCursor(), slovak: layout == .sk)
+    {
+      deleteBackward()
+      insert(accented)
+    } else {
+      insert(mark)
+    }
+    followCursor()
+  }
+
   private func scheduleAccentIfNeeded(for cap: KeyCapView, state: TouchState, touchId: ObjectIdentifier) {
-    guard case .letter(let base) = cap.kind, let choices = KeyboardCharacters.accents[base] else {
+    let options: [String]
+    switch cap.kind {
+    case .letter(let base):
+      guard let choices = KeyboardCharacters.accents[base] else { return }
+      options = ([base] + choices).map { shift == .off ? $0 : layout.uppercase($0) }
+    case .accent(CzechTyping.caronKey):
+      options = [CzechTyping.caronKey, CzechTyping.ringKey]
+    default:
       return
     }
-    let uppercase = shift != .off
-    let options = ([base] + choices).map { uppercase ? $0.uppercased() : $0 }
     state.accentTimer = Timer.scheduledTimer(withTimeInterval: Self.holdDelay, repeats: false) {
       [weak self, weak cap] _ in
       guard let self, let cap else { return }
@@ -1131,7 +1154,7 @@ final class KeyboardKeys: UIView {
     callout?.removeFromSuperview()
     haptics?.selectionTick()
     let view = AccentCallout(options: options)
-    let width = CGFloat(options.count) * 40 + 12
+    let width = min(bounds.width - 8, CGFloat(options.count) * 40 + 12)
     let height: CGFloat = 50
     let x = min(max(cap.frame.midX - width / 2, 4), max(bounds.width - width - 4, 4))
     view.frame = CGRect(x: x, y: cap.frame.minY - height - 6, width: width, height: height)
@@ -1179,11 +1202,13 @@ private final class AccentCallout: UIView {
   init(options: [String]) {
     self.options = options
     super.init(frame: .zero)
-    backgroundColor = KeyboardPalette.accessoryCapsule
+    // The top row overlaps the toolbar. Keep its controls out of the accent choices.
+    backgroundColor = KeyboardPalette.characterKey
     layer.cornerRadius = 12
     layer.cornerCurve = .continuous
 
     let stack = UIStackView()
+    stack.semanticContentAttribute = .forceLeftToRight
     stack.distribution = .fillEqually
     stack.spacing = 2
     stack.translatesAutoresizingMaskIntoConstraints = false

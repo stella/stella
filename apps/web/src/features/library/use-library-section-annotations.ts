@@ -93,16 +93,13 @@ export const useLibrarySectionAnnotations = ({
   );
   const annotationsView = queryView(annotationsQuery);
 
+  // The same mark can be visible on its original section and a newer parse.
   const invalidate = async () => {
-    if (sectionId === null) {
-      return;
-    }
     await queryClient.invalidateQueries({
-      queryKey: libraryKeys.sectionAnnotations(
+      queryKey: libraryKeys.editionAnnotations(
         organizationId,
         userId,
         editionId,
-        sectionId,
       ),
     });
   };
@@ -111,7 +108,7 @@ export const useLibrarySectionAnnotations = ({
     resource: {
       type: "none",
       reason:
-        "Creates a library section highlight or comment and invalidates libraryKeys.sectionAnnotations in onSuccess.",
+        "Creates a library section highlight or comment and invalidates libraryKeys.editionAnnotations in onSuccess.",
     },
     mutationFn: async (
       input:
@@ -183,7 +180,7 @@ export const useLibrarySectionAnnotations = ({
     resource: {
       type: "none",
       reason:
-        "Updates library annotation visibility and invalidates libraryKeys.sectionAnnotations in onSuccess.",
+        "Updates library annotation visibility and invalidates libraryKeys.editionAnnotations in onSuccess.",
     },
     mutationFn: async ({
       annotationId,
@@ -208,7 +205,7 @@ export const useLibrarySectionAnnotations = ({
     resource: {
       type: "none",
       reason:
-        "Deletes a library annotation and invalidates libraryKeys.sectionAnnotations in onSuccess.",
+        "Deletes a library annotation and invalidates libraryKeys.editionAnnotations in onSuccess.",
     },
     mutationFn: async (annotationId: string) => {
       await deleteLibraryAnnotationRequest(editionId, annotationId);
@@ -220,7 +217,7 @@ export const useLibrarySectionAnnotations = ({
   });
 
   return {
-    items: annotationsView.type === "items" ? annotationsView.items.items : [],
+    items: annotationsView.type === "items" ? annotationsView.items : [],
     view: annotationsView,
     createHighlight: (args: {
       color: ReaderAnnotationColor;

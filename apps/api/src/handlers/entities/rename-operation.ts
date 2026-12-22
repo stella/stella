@@ -17,6 +17,7 @@ import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-q
 import { DOCUMENT_NAMING_RENAMED_ERROR_CODE } from "@/api/lib/uploads/document-naming/document-naming.logic";
 
 type RenameEntityHandlerProps = {
+  requiredKind?: "document" | undefined;
   safeDb: SafeDb;
   workspaceId: SafeId<"workspace">;
   recordAuditEvent: AuditRecorder;
@@ -39,6 +40,7 @@ export const createRenameEntityHandler = ({
 }: RenameEntityDependencies) =>
   async function* ({
     safeDb,
+    requiredKind,
     workspaceId,
     recordAuditEvent,
     body,
@@ -62,7 +64,10 @@ export const createRenameEntityHandler = ({
           .for("update");
         const entity = entityRows.at(0);
 
-        if (!entity) {
+        if (
+          !entity ||
+          (requiredKind !== undefined && entity.kind !== requiredKind)
+        ) {
           return {
             ok: false as const,
             status: 404 as const,

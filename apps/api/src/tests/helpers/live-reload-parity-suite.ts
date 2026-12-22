@@ -28,6 +28,7 @@ import {
   chatToolGrants,
   chatTurns,
   mcpConnectors,
+  mcpUserConnections,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { env } from "@/api/env";
@@ -135,6 +136,14 @@ export const registerLiveReloadParityFixture = (file: string) => {
           description: "",
           url: "https://external.example.test/mcp",
           authType: "bearer",
+        });
+        await testDb.insert(mcpUserConnections).values({
+          organizationId: ids.orgA,
+          connectorId: APPROVAL_CONNECTOR_ID,
+          userId: ids.userA1,
+          status: "connected",
+          enabled: true,
+          writePolicy: "allow_writes",
         });
       }),
   );

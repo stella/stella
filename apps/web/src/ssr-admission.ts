@@ -78,6 +78,8 @@ export type SsrAdmissionLimits = {
    * for signed-in viewers, so a burst of anonymous traffic never fills it.
    */
   anonymousQueue: number;
+  /** A subset of anonymous places, leaving room for viewer bursts. */
+  crawlerQueue: number;
 };
 
 export class SsrAdmissionConfigError extends TaggedError(
@@ -100,18 +102,19 @@ const maxInFlightSchema = v.optional(
 );
 
 /**
- * Waiters hold a connection but start no loaders. Allow two batches of
- * anonymous arrivals to wait under the same deadline, preserving the
- * signed-in reserve and the memory bound on active renders.
+ * Waiters hold a connection but start no loaders. Three 600 ms batches
+ * can start within the two-second deadline. Keep crawlers below two
+ * batches so the extra room goes to viewers.
  */
 export const ssrAdmissionLimitsFor = (total: number): SsrAdmissionLimits => {
   const anonymous = Math.max(1, Math.floor(total * ANONYMOUS_SHARE));
-  const anonymousQueue = 2 * anonymous;
+  const anonymousQueue = 3 * anonymous;
   return {
     total,
     anonymous,
     queue: anonymousQueue + (total - anonymous),
     anonymousQueue,
+    crawlerQueue: 2 * anonymous - 1,
   };
 };
 
@@ -164,7 +167,10 @@ export type SsrAdmission = {
    */
   admit: (
     request: Request,
-    render: (hold: HoldRenderWork) => Promise<Response>,
+    render: (
+      hold: HoldRenderWork,
+      startRendering: () => void,
+    ) => Promise<Response>,
   ) => Promise<Response>;
 };
 
@@ -195,6 +201,10 @@ export type SsrRenderReport = {
   /** Body bytes sent before the render ended. */
   bytes: number;
   ms: number;
+  /** Elapsed from admission. Unreached milestones remain null. */
+  renderStartMs: number | null;
+  responseReadyMs: number | null;
+  bodyEndMs: number | null;
   /** Whether the slot was returned by the overdue limit. */
   overdue: boolean;
 };
@@ -284,7 +294,7 @@ export const createSsrAdmission = ({
       (anonymous && waiting.anonymousQueued >= limits.anonymousQueue) ||
       (traffic === "crawler" &&
         queue.filter((waiter) => waiter.traffic === "crawler").length >=
-          limits.anonymousQueue - 1)
+          limits.crawlerQueue)
     ) {
       onRefused?.("queue-full", waiting, traffic);
       return "queue-full";
@@ -328,6 +338,10 @@ export const createSsrAdmission = ({
     let released = false;
     const startedAt = now();
     const served = { status: 0, bytes: 0 };
+    const elapsed = () => Math.round(now() - startedAt);
+    let renderStartMs: number | null = null;
+    let responseReadyMs: number | null = null;
+    let bodyEndMs: number | null = null;
     const release = (overdue = false) => {
       if (released) {
         return;
@@ -340,6 +354,9 @@ export const createSsrAdmission = ({
         status: served.status,
         bytes: served.bytes,
         ms: now() - startedAt,
+        renderStartMs,
+        responseReadyMs,
+        bodyEndMs,
         overdue,
       });
     };
@@ -366,7 +383,21 @@ export const createSsrAdmission = ({
       release(true);
       onOverdue?.(state());
     }, overdueMs);
-    return { drop, hold, served };
+    return {
+      drop,
+      hold,
+      served,
+      startRendering: () => {
+        renderStartMs = elapsed();
+      },
+      ready: () => {
+        responseReadyMs = elapsed();
+      },
+      endBody: () => {
+        bodyEndMs = elapsed();
+        drop();
+      },
+    };
   };
 
   return {
@@ -382,15 +413,16 @@ export const createSsrAdmission = ({
         return refusedRenderResponse(SSR_BUSY_CAUSE.ADMISSION);
       }
       const slot = openSlot(request, anonymous);
-      const rendering = render(slot.hold);
+      const rendering = render(slot.hold, slot.startRendering);
       // A render that rejects has no body to hold its slot; awaiting it below
       // still hands the rejection to the server, which answers 500.
       rendering.catch((_renderError: unknown) => {
         slot.drop();
       });
       const response = await rendering;
+      slot.ready();
       slot.served.status = response.status;
-      return releaseWithBody(response, request.signal, slot.drop, (size) => {
+      return releaseWithBody(response, request.signal, slot.endBody, (size) => {
         slot.served.bytes += size;
       });
     },
@@ -604,7 +636,7 @@ const COUNTRY_SEGMENT = /^[a-z]{3}$/u;
 
 /**
  * The family a path belongs to, for logs, from a closed set: under `/law` a
- * known section or a three-letter country with a known kind
+ * known section or the EU or a three-letter country with a known kind
  * (`/law/svk/statutes`), `/` for the home page, and `/other` for any other
  * address, so a log never carries text a caller typed into an address.
  */
@@ -624,7 +656,7 @@ export const renderFamily = (pathname: string): string => {
   if (LAW_SECTIONS.includes(second)) {
     return `/law/${second}`;
   }
-  if (!COUNTRY_SEGMENT.test(second)) {
+  if (second !== "eu" && !COUNTRY_SEGMENT.test(second)) {
     return "/law/other";
   }
   if (third === undefined) {
@@ -668,6 +700,9 @@ export const createRenderReportLog =
         status: report.status,
         bytes: report.bytes,
         ms: Math.round(report.ms),
+        renderStartMs: report.renderStartMs,
+        responseReadyMs: report.responseReadyMs,
+        bodyEndMs: report.bodyEndMs,
         overdue: report.overdue,
         rss,
         heapUsed,

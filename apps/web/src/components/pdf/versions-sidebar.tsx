@@ -35,8 +35,10 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { RecoveryDrafts } from "@/components/inspector/recovery-drafts";
 import { isMenuNavigationKey } from "@/components/menu-input-keys";
 import Tooltip from "@/components/tooltip";
+import { versionDisplayLabel } from "@/components/versions/version-label";
 import { VersionList, VersionRow } from "@/components/versions/version-list";
 import type { VersionDiffSegment } from "@/components/versions/version-list";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -332,6 +334,7 @@ export const VersionsSidebar = ({
     <div className="flex h-full flex-col">
       {/* Version list */}
       <ScrollArea className="flex-1" viewportRef={viewportRef}>
+        <RecoveryDrafts entityId={entityId} workspaceId={workspaceId} />
         <VersionList>
           {orderedVersions.map((version, idx) => {
             const isDocx = version.file?.mimeType === DOCX_MIME_TYPE;
@@ -572,7 +575,9 @@ const VersionItem = ({
                       labelDotColor,
                     )}
                   />
-                  <TruncatedText>{version.label}</TruncatedText>
+                  <TruncatedText>
+                    {versionDisplayLabel(version, t)}
+                  </TruncatedText>
                 </span>
               )}
             </div>

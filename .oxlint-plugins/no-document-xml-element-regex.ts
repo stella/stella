@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { filenameForContext, isAstNode } from "./utils.ts";
 
@@ -30,7 +30,7 @@ const regexFields = (
     : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-document-xml-element-regex" },
   rules: {
     "no-document-xml-element-regex": {
@@ -60,4 +60,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

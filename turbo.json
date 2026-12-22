@@ -161,6 +161,13 @@
         "!$TURBO_ROOT$/apps/**/.env*",
         "!$TURBO_ROOT$/apps/**/.turbo/**",
         "!$TURBO_ROOT$/apps/**/*.tsbuildinfo",
+        // Match CAPABILITY_CACHE_EXCLUSIONS in the local generators.
+        "!$TURBO_ROOT$/apps/api/scripts/**/*.test.ts",
+        "!$TURBO_ROOT$/apps/api/scripts/**/*.test.tsx",
+        "!$TURBO_ROOT$/apps/api/src/**/*.test.ts",
+        "!$TURBO_ROOT$/apps/api/src/**/*.test.tsx",
+        "!$TURBO_ROOT$/packages/*/src/**/*.test.ts",
+        "!$TURBO_ROOT$/packages/*/src/**/*.test.tsx",
         "!$TURBO_ROOT$/packages/**/node_modules/**",
         "!$TURBO_ROOT$/packages/cli/capabilities/**",
         "!$TURBO_ROOT$/packages/**/.cache/**",
@@ -224,7 +231,7 @@
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/lint.ts",
         "$TURBO_ROOT$/scripts/lint-command.ts",
-        "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+        "$TURBO_ROOT$/lint/result-boundary/oxlint.config.ts",
         "$TURBO_ROOT$/.oxlint-plugins/**",
         "$TURBO_ROOT$/scripts/oxlint-presets/**",
         "$TURBO_ROOT$/scripts/ownership.ts",
@@ -238,6 +245,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -322,7 +331,7 @@
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/lint.ts",
         "$TURBO_ROOT$/scripts/lint-command.ts",
-        "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+        "$TURBO_ROOT$/lint/result-boundary/oxlint.config.ts",
         "$TURBO_ROOT$/.oxlint-plugins/**",
         "$TURBO_ROOT$/scripts/oxlint-presets/**",
         "$TURBO_ROOT$/scripts/ownership.ts",
@@ -336,6 +345,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -410,6 +421,33 @@
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**"]
     },
+    "@stll/chat#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "$TURBO_ROOT$/scripts/build-ui-library.ts"
+      ],
+      "outputs": ["dist/**"]
+    },
+    "@stll/ui#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "$TURBO_ROOT$/scripts/build-ui-library.ts"
+      ],
+      "outputs": ["dist/**"]
+    },
+    "@stll/workspace-ui#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*",
+        "$TURBO_ROOT$/scripts/build-ui-library.ts"
+      ],
+      "outputs": ["dist/**"]
+    },
     // The landing build also reads files outside its workspace graph: release
     // notes, the generated tool reference, and the media sync script its build
     // script runs. scripts/landing-deploy-scope.ts reads these inputs to decide
@@ -437,10 +475,6 @@
     },
     "dev": {
       "persistent": true,
-      "cache": false
-    },
-    "typegen": {
-      "dependsOn": ["transit"],
       "cache": false
     },
     // Successful diagnostic-only tasks cache their logs; no stamp or compiler
@@ -563,7 +597,7 @@
         "^generate:capability-runtime",
         "tailwind-cache"
       ],
-      // Root oxlint, oxlint-tsgolint, oxlint-tailwindcss, tsrs and
+      // Root oxlint, oxlint-tailwindcss, tsrs and
       // better-result are covered by Turbo's global root dependency hash.
       // Type-aware lint reads the same external install and compiler inputs as
       // TypeScript, in addition to Oxlint's root config and plugins.
@@ -574,7 +608,7 @@
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/lint.ts",
         "$TURBO_ROOT$/scripts/lint-command.ts",
-        "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+        "$TURBO_ROOT$/lint/result-boundary/oxlint.config.ts",
         "$TURBO_ROOT$/.oxlint-plugins/**",
         "$TURBO_ROOT$/scripts/oxlint-presets/**",
         "$TURBO_ROOT$/scripts/ownership.ts",
@@ -588,6 +622,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -704,7 +740,8 @@
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/lint.ts",
         "$TURBO_ROOT$/scripts/lint-command.ts",
-        "$TURBO_ROOT$/oxlint.tailwind.config.ts",
+        "$TURBO_ROOT$/lint/tailwind/oxlint.config.ts",
+        "$TURBO_ROOT$/lint/scopes.ts",
         "$TURBO_ROOT$/scripts/generate-tailwind-classes.ts",
         "$TURBO_ROOT$/scripts/tailwind-lint-cache.ts",
         "$TURBO_ROOT$/packages/scripts/src/generated-files.ts",
@@ -728,7 +765,7 @@
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/lint.ts",
         "$TURBO_ROOT$/scripts/lint-command.ts",
-        "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+        "$TURBO_ROOT$/lint/result-boundary/oxlint.config.ts",
         "$TURBO_ROOT$/.oxlint-plugins/**",
         "$TURBO_ROOT$/scripts/oxlint-presets/**",
         "$TURBO_ROOT$/scripts/ownership.ts",
@@ -742,6 +779,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -811,7 +850,7 @@
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/lint.ts",
         "$TURBO_ROOT$/scripts/lint-command.ts",
-        "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+        "$TURBO_ROOT$/lint/result-boundary/oxlint.config.ts",
         "$TURBO_ROOT$/.oxlint-plugins/**",
         "$TURBO_ROOT$/scripts/oxlint-presets/**",
         "$TURBO_ROOT$/scripts/ownership.ts",
@@ -825,6 +864,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -896,7 +937,7 @@
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/lint.ts",
         "$TURBO_ROOT$/scripts/lint-command.ts",
-        "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+        "$TURBO_ROOT$/lint/result-boundary/oxlint.config.ts",
         "$TURBO_ROOT$/.oxlint-plugins/**",
         "$TURBO_ROOT$/scripts/oxlint-presets/**",
         "$TURBO_ROOT$/scripts/ownership.ts",
@@ -910,6 +951,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -978,7 +1021,7 @@
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/lint.ts",
         "$TURBO_ROOT$/scripts/lint-command.ts",
-        "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+        "$TURBO_ROOT$/lint/result-boundary/oxlint.config.ts",
         "$TURBO_ROOT$/.oxlint-plugins/**",
         "$TURBO_ROOT$/scripts/oxlint-presets/**",
         "$TURBO_ROOT$/scripts/ownership.ts",
@@ -992,6 +1035,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -1048,25 +1093,11 @@
       ],
       "cache": false
     },
-    "i18n:check": {
-      "dependsOn": ["transit"],
-      "cache": false
-    },
-    "i18n:sync": {
-      "dependsOn": ["transit"],
-      "cache": false
-    },
+    // A package's Tear models run as their own task so that `bun run test
+    // <file>` passes the file to the test runner (check-workspace-test-gating).
     "test": {
-      "dependsOn": ["transit"],
+      "dependsOn": ["transit", "test:tear"],
       "inputs": ["$TURBO_DEFAULT$"]
-    },
-    "@stll/chat#test": {
-      "dependsOn": ["transit"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/run-tear.ts"]
-    },
-    "@stll/concurrency#test": {
-      "dependsOn": ["transit"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/run-tear.ts"]
     },
     // These test scripts run the shared cargo test runner.
     "@stll/heic-decoder#test": {
@@ -1091,6 +1122,7 @@
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/source-line-number.ts",
         "$TURBO_ROOT$/packages/**",
         "$TURBO_ROOT$/apps/mobile/src/ui-theme.gen.ts",
         "$TURBO_ROOT$/apps/web/public/prepaint-init.js",
@@ -1197,7 +1229,7 @@
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/lint.ts",
         "$TURBO_ROOT$/scripts/lint-command.ts",
-        "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+        "$TURBO_ROOT$/lint/result-boundary/oxlint.config.ts",
         "$TURBO_ROOT$/.oxlint-plugins/**",
         "$TURBO_ROOT$/scripts/oxlint-presets/**",
         "$TURBO_ROOT$/scripts/ownership.ts",
@@ -1211,6 +1243,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -1279,7 +1313,7 @@
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/lint.ts",
         "$TURBO_ROOT$/scripts/lint-command.ts",
-        "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+        "$TURBO_ROOT$/lint/result-boundary/oxlint.config.ts",
         "$TURBO_ROOT$/.oxlint-plugins/**",
         "$TURBO_ROOT$/scripts/oxlint-presets/**",
         "$TURBO_ROOT$/scripts/ownership.ts",
@@ -1293,6 +1327,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -1366,14 +1402,13 @@
       ]
     },
     "@stll/agent-engine#test": {
-      "dependsOn": ["transit"],
+      "dependsOn": ["transit", "test:tear"],
       // The real CLIs CI installed (scripts/ci-harness-clis.sh): their suites
       // run only where one is installed, so a pass without one never replays
       // where one is.
       "env": ["STELLA_REAL_HARNESS_CLIS"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/run-tear.ts",
         "$TURBO_ROOT$/.github/workflows/agent-sandbox-canary.yml",
         "$TURBO_ROOT$/.github/workflows/scheduled-run-alerts.yml",
         // The compatibility test binds the policy to the pinned releases.
@@ -1396,6 +1431,13 @@
         "!.cache/**",
         "!**/*.tsbuildinfo",
         "$TURBO_ROOT$/packages/**",
+        // Match CAPABILITY_CACHE_EXCLUSIONS in the local generators.
+        "!scripts/**/*.test.ts",
+        "!scripts/**/*.test.tsx",
+        "!src/**/*.test.ts",
+        "!src/**/*.test.tsx",
+        "!$TURBO_ROOT$/packages/*/src/**/*.test.ts",
+        "!$TURBO_ROOT$/packages/*/src/**/*.test.tsx",
         "!$TURBO_ROOT$/packages/**/node_modules/**",
         "!$TURBO_ROOT$/packages/cli/capabilities/**",
         "!$TURBO_ROOT$/packages/**/.cache/**",
@@ -1473,7 +1515,7 @@
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/lint.ts",
         "$TURBO_ROOT$/scripts/lint-command.ts",
-        "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+        "$TURBO_ROOT$/lint/result-boundary/oxlint.config.ts",
         "$TURBO_ROOT$/.oxlint-plugins/**",
         "$TURBO_ROOT$/scripts/oxlint-presets/**",
         "$TURBO_ROOT$/scripts/ownership.ts",
@@ -1487,6 +1529,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -1561,6 +1605,11 @@
         "$TURBO_ROOT$/apps/web/src/fonts.css",
         "$TURBO_ROOT$/apps/web/public/fonts/**",
         "$TURBO_ROOT$/packages/**",
+        // Match CAPABILITY_CACHE_EXCLUSIONS in the local generators.
+        "!$TURBO_ROOT$/apps/api/src/**/*.test.ts",
+        "!$TURBO_ROOT$/apps/api/src/**/*.test.tsx",
+        "!$TURBO_ROOT$/packages/*/src/**/*.test.ts",
+        "!$TURBO_ROOT$/packages/*/src/**/*.test.tsx",
         "!$TURBO_ROOT$/packages/**/node_modules/**",
         "!$TURBO_ROOT$/packages/cli/capabilities/**",
         // The CLI runtime derived after this build never feeds the bundles.
@@ -1585,6 +1634,8 @@
         "src/*/generated/app.css.txt",
         "src/shared/generated/messages.json",
         "src/shared/generated/schemas.json",
+        "src/shared/generated/input-schemas.json",
+        "src/shared/generated/input-projections.json",
         "src/shared/generated/reader-messages.json",
         "src/shared/generated/reader-inputs.json",
         "src/shared/generated/contracts.js",
@@ -1647,6 +1698,7 @@
         "$TURBO_ROOT$/packages/ai-catalog/**",
         "$TURBO_ROOT$/packages/analytics-config/**",
         "$TURBO_ROOT$/packages/anonymize-chat/**",
+        "$TURBO_ROOT$/packages/api-client/**",
         "$TURBO_ROOT$/packages/api-contract/**",
         "$TURBO_ROOT$/packages/auth-model/**",
         "$TURBO_ROOT$/packages/boe/**",
@@ -1661,6 +1713,7 @@
         "$TURBO_ROOT$/packages/chat/**",
         "$TURBO_ROOT$/packages/cli/**",
         "$TURBO_ROOT$/packages/collation/**",
+        "$TURBO_ROOT$/packages/collections/**",
         "$TURBO_ROOT$/packages/concurrency/**",
         "$TURBO_ROOT$/packages/conditions/**",
         "$TURBO_ROOT$/packages/country-codes/**",
@@ -1689,6 +1742,7 @@
         "$TURBO_ROOT$/packages/money/**",
         "$TURBO_ROOT$/packages/normattiva/**",
         "$TURBO_ROOT$/packages/parameter-store/**",
+        "$TURBO_ROOT$/packages/pdf-engine/**",
         "$TURBO_ROOT$/packages/permissions/**",
         "$TURBO_ROOT$/packages/playwright-tools/**",
         "$TURBO_ROOT$/packages/png-encode/**",
@@ -1765,6 +1819,7 @@
         "$TURBO_ROOT$/packages/chat/**",
         "$TURBO_ROOT$/packages/cli/**",
         "$TURBO_ROOT$/packages/collation/**",
+        "$TURBO_ROOT$/packages/collections/**",
         "$TURBO_ROOT$/packages/concurrency/**",
         "$TURBO_ROOT$/packages/conditions/**",
         "$TURBO_ROOT$/packages/country-codes/**",
@@ -1792,6 +1847,7 @@
         "$TURBO_ROOT$/packages/money/**",
         "$TURBO_ROOT$/packages/normattiva/**",
         "$TURBO_ROOT$/packages/parameter-store/**",
+        "$TURBO_ROOT$/packages/pdf-engine/**",
         "$TURBO_ROOT$/packages/permissions/**",
         "$TURBO_ROOT$/packages/png-encode/**",
         "$TURBO_ROOT$/packages/portable-path/**",
@@ -1850,6 +1906,7 @@
         "$TURBO_ROOT$/packages/agent-input/**",
         "$TURBO_ROOT$/packages/ai-catalog/**",
         "$TURBO_ROOT$/packages/anonymize-chat/**",
+        "$TURBO_ROOT$/packages/api-client/**",
         "$TURBO_ROOT$/packages/api-contract/**",
         "$TURBO_ROOT$/packages/auth-model/**",
         "$TURBO_ROOT$/packages/boe/**",
@@ -1858,12 +1915,14 @@
         "$TURBO_ROOT$/packages/case-law-parsers/**",
         "$TURBO_ROOT$/packages/cli/**",
         "$TURBO_ROOT$/packages/collation/**",
+        "$TURBO_ROOT$/packages/collections/**",
         "$TURBO_ROOT$/packages/concurrency/**",
         "$TURBO_ROOT$/packages/conditions/**",
         "$TURBO_ROOT$/packages/country-codes/**",
         "$TURBO_ROOT$/packages/db-load-gate/**",
         "$TURBO_ROOT$/packages/deadlines/**",
         "$TURBO_ROOT$/packages/decision-reader/**",
+        "$TURBO_ROOT$/packages/docx-authoring/**",
         "$TURBO_ROOT$/packages/docx-engine/**",
         "$TURBO_ROOT$/packages/docx-utils/**",
         "$TURBO_ROOT$/packages/errors/**",
@@ -1878,6 +1937,7 @@
         "$TURBO_ROOT$/packages/mcp-kit/**",
         "$TURBO_ROOT$/packages/mojibake/**",
         "$TURBO_ROOT$/packages/money/**",
+        "$TURBO_ROOT$/packages/pdf-engine/**",
         "$TURBO_ROOT$/packages/permissions/**",
         "$TURBO_ROOT$/packages/png-encode/**",
         "$TURBO_ROOT$/packages/portable-path/**",
@@ -1949,6 +2009,7 @@
         "$TURBO_ROOT$/packages/chat/**",
         "$TURBO_ROOT$/packages/cli/**",
         "$TURBO_ROOT$/packages/collation/**",
+        "$TURBO_ROOT$/packages/collections/**",
         "$TURBO_ROOT$/packages/concurrency/**",
         "$TURBO_ROOT$/packages/conditions/**",
         "$TURBO_ROOT$/packages/country-codes/**",
@@ -1976,6 +2037,7 @@
         "$TURBO_ROOT$/packages/money/**",
         "$TURBO_ROOT$/packages/normattiva/**",
         "$TURBO_ROOT$/packages/parameter-store/**",
+        "$TURBO_ROOT$/packages/pdf-engine/**",
         "$TURBO_ROOT$/packages/permissions/**",
         "$TURBO_ROOT$/packages/playwright-tools/**",
         "$TURBO_ROOT$/packages/png-encode/**",
@@ -2052,6 +2114,7 @@
         "$TURBO_ROOT$/packages/chat/**",
         "$TURBO_ROOT$/packages/cli/**",
         "$TURBO_ROOT$/packages/collation/**",
+        "$TURBO_ROOT$/packages/collections/**",
         "$TURBO_ROOT$/packages/concurrency/**",
         "$TURBO_ROOT$/packages/conditions/**",
         "$TURBO_ROOT$/packages/country-codes/**",
@@ -2079,6 +2142,7 @@
         "$TURBO_ROOT$/packages/money/**",
         "$TURBO_ROOT$/packages/normattiva/**",
         "$TURBO_ROOT$/packages/parameter-store/**",
+        "$TURBO_ROOT$/packages/pdf-engine/**",
         "$TURBO_ROOT$/packages/permissions/**",
         "$TURBO_ROOT$/packages/png-encode/**",
         "$TURBO_ROOT$/packages/portable-path/**",
@@ -2130,6 +2194,7 @@
       "inputs": [
         "$TURBO_ROOT$/packages/agent-input/**",
         "$TURBO_ROOT$/packages/api-contract/**",
+        "$TURBO_ROOT$/packages/collections/**",
         "$TURBO_ROOT$/packages/conditions/**",
         "$TURBO_ROOT$/packages/country-codes/**",
         "$TURBO_ROOT$/packages/errors/**",
@@ -2181,7 +2246,7 @@
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/lint.ts",
         "$TURBO_ROOT$/scripts/lint-command.ts",
-        "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+        "$TURBO_ROOT$/lint/result-boundary/oxlint.config.ts",
         "$TURBO_ROOT$/.oxlint-plugins/**",
         "$TURBO_ROOT$/scripts/oxlint-presets/**",
         "$TURBO_ROOT$/scripts/ownership.ts",
@@ -2195,6 +2260,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -2267,7 +2334,7 @@
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/scripts/lint.ts",
         "$TURBO_ROOT$/scripts/lint-command.ts",
-        "$TURBO_ROOT$/oxlint.result-boundary.config.ts",
+        "$TURBO_ROOT$/lint/result-boundary/oxlint.config.ts",
         "$TURBO_ROOT$/.oxlint-plugins/**",
         "$TURBO_ROOT$/scripts/oxlint-presets/**",
         "$TURBO_ROOT$/scripts/ownership.ts",
@@ -2281,6 +2348,8 @@
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
+        "$TURBO_ROOT$/.gitmodules",
         "$TURBO_ROOT$/scripts/guard-rollout-policy.ts",
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.sh",
@@ -2382,6 +2451,7 @@
     "@stll/api#test": {
       "dependsOn": [
         "transit",
+        "test:tear",
         "@stll/cli#codegen:runtime",
         "generate:capability-runtime"
       ],
@@ -2406,7 +2476,7 @@
         "$TURBO_ROOT$/packages/html/src/email.ts",
         "$TURBO_ROOT$/packages/business-registries/src/entity-checks/__fixtures__/isir-file-found.xml",
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/run-tear.ts",
+        "$TURBO_ROOT$/scripts/source-line-number.ts",
         "$TURBO_ROOT$/scripts/prepare-mcp-apps.ts",
         // A run started at the repository root, in scripts/test-start-guards.test.ts.
         "$TURBO_ROOT$/bunfig.toml",
@@ -2493,6 +2563,7 @@
         "$TURBO_ROOT$/scripts/design-lint-baseline.json",
         "$TURBO_ROOT$/scripts/design-lint-policy.ts",
         "$TURBO_ROOT$/scripts/generated-artifacts.ts",
+        "$TURBO_ROOT$/scripts/lint-config.ts",
         "$TURBO_ROOT$/scripts/ownership-loader.ts",
         "$TURBO_ROOT$/scripts/ownership-types.ts",
         "$TURBO_ROOT$/scripts/ownership.ts",
@@ -2500,6 +2571,7 @@
         "$TURBO_ROOT$/scripts/oxlint-config-scopes.ts",
         "$TURBO_ROOT$/scripts/oxlint-disable-rule-ids.ts",
         "$TURBO_ROOT$/scripts/oxlint-ignore-patterns.ts",
+        "$TURBO_ROOT$/scripts/submodule-paths.ts",
         "$TURBO_ROOT$/scripts/oxlint-presets/**",
         "$TURBO_ROOT$/scripts/oxlint-rule-ids.ts",
         "$TURBO_ROOT$/scripts/provider-client-modules.ts",
@@ -2516,10 +2588,9 @@
     // The app is held to the web it is styled from: its tests read the web's
     // sign-in backdrop, navigation, icons and button variants.
     "@stll/mobile#test": {
-      "dependsOn": ["transit"],
+      "dependsOn": ["transit", "test:tear"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/run-tear.ts",
         "$TURBO_ROOT$/apps/web/src/styles/app.css",
         "$TURBO_ROOT$/apps/web/src/components/workspace-primary-nav.ts",
         "$TURBO_ROOT$/apps/web/src/components/sidebar-user-menu.tsx",
@@ -2534,13 +2605,14 @@
     "@stll/web#test": {
       "dependsOn": [
         "transit",
+        "test:tear",
         "generate:api-types",
         "generate:route-tree",
         "generate:messages"
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/run-tear.ts",
+        "$TURBO_ROOT$/scripts/source-line-number.ts",
         "$TURBO_ROOT$/scripts/mutation-query-invalidation-baseline.json",
         "$TURBO_ROOT$/packages/ui/src/**",
         "$TURBO_ROOT$/packages/workspace-ui/src/**",
@@ -2548,7 +2620,6 @@
         "$TURBO_ROOT$/apps/api/src/**",
         "$TURBO_ROOT$/apps/api/scripts/**",
         "$TURBO_ROOT$/apps/desktop/src/**",
-        "$TURBO_ROOT$/apps/landing/public/fonts/CabinetGrotesk-Regular.otf",
         "$TURBO_ROOT$/apps/landing/public/images/gradients/**",
         "$TURBO_ROOT$/apps/landing/public/robots.txt",
         "$TURBO_ROOT$/apps/mobile/src/ui-theme.gen.ts",
@@ -2558,6 +2629,22 @@
         "$TURBO_ROOT$/scripts/guard-rollouts/**",
         "$TURBO_ROOT$/scripts/canonical-base.ts",
         "$TURBO_ROOT$/scripts/network-baseline-scope.ts"
+      ]
+    },
+    // The web's Tear models load the generated message loaders.
+    "@stll/web#test:tear": {
+      "dependsOn": [
+        "transit",
+        "generate:api-types",
+        "generate:route-tree",
+        "generate:messages"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        // The shared runner and what it imports outside the package graph.
+        "$TURBO_ROOT$/scripts/run-tear.ts",
+        "$TURBO_ROOT$/packages/scripts/src/child-exit-status.ts",
+        "$TURBO_ROOT$/packages/test-policy/**"
       ]
     },
     // The palette test checks the colours DESIGN.md documents.
@@ -2695,13 +2782,17 @@
       "inputs": ["$TURBO_DEFAULT$"],
       "cache": false
     },
+    // Seeded models are deterministic, so a cached pass replays like the
+    // `test` task it gates.
     "test:tear": {
-      "dependsOn": [],
-      "inputs": ["$TURBO_DEFAULT$"],
-      "cache": false
-    },
-    "clean": {
-      "cache": false
+      "dependsOn": ["transit"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        // The shared runner and what it imports outside the package graph.
+        "$TURBO_ROOT$/scripts/run-tear.ts",
+        "$TURBO_ROOT$/packages/scripts/src/child-exit-status.ts",
+        "$TURBO_ROOT$/packages/test-policy/**"
+      ]
     }
   }
 }

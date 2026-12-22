@@ -1,6 +1,9 @@
 import { panic } from "better-result";
 import { and, asc, eq, inArray, isNull, not } from "drizzle-orm";
 
+import { maxOf, minOf } from "@stll/collections";
+
+import { allOf } from "@/api/db/predicates";
 import {
   caseLawDecisions,
   corpusIndexProjectionStates,
@@ -658,7 +661,7 @@ const runCorpusBootstrapPage = async <
     deferredCount,
     entityIds,
     nextAfterEntityId: pageEndEntityId,
-    createdSeqs: { first: Math.min(...seqs), last: Math.max(...seqs) },
+    createdSeqs: { first: minOf(seqs), last: maxOf(seqs) },
   };
 };
 
@@ -859,7 +862,7 @@ const bootstrapCaseLaw = async ({
           projectionEpoch: caseLawDecisions.projectionEpoch,
         })
         .from(caseLawDecisions)
-        .leftJoin(corpusIndexProjectionStates, and(...projectionConditions))
+        .leftJoin(corpusIndexProjectionStates, allOf(projectionConditions))
         .where(
           and(
             isNull(corpusIndexProjectionStates.entityId),
@@ -1017,7 +1020,7 @@ const bootstrapLegislation = async ({
           projectionEpoch: legislationDocuments.projectionEpoch,
         })
         .from(legislationDocuments)
-        .leftJoin(corpusIndexProjectionStates, and(...projectionConditions))
+        .leftJoin(corpusIndexProjectionStates, allOf(projectionConditions))
         .where(
           and(
             isNull(corpusIndexProjectionStates.entityId),

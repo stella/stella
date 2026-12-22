@@ -7,7 +7,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   PROVISION_LINK_READ_MAX_ROWS,
   type ProvisionKeyLink,
-  provisionKeysOfLinks,
+  provisionKeysOfRecordedLinks,
 } from "@/api/lib/case-law/provision-keys";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { caseLawJurisdictionReadsProvisionLinks } from "@/api/lib/legal-search/case-law-index-groups";
@@ -86,8 +86,8 @@ const readProvisionLinkRows = async (
  * decision's text.
  *
  * A decision with more links than the bound keeps the keys of its first links
- * in text order; that, and a key set past its own bound, is a typed, logged
- * condition and never a silent cut.
+ * in text order; that, and a key set past its own bound, writes the capped
+ * marker (`provisionKeysOfRecordedLinks`) and is logged, never a silent cut.
  */
 export const readCaseLawProvisionKeys = async (
   tx: Transaction,
@@ -118,12 +118,14 @@ export const readCaseLawProvisionKeys = async (
   return new Map(
     [...byDecision].map(([id, rows]): [string, readonly string[]] => {
       const rowsCapped = rows.length > PROVISION_LINK_READ_MAX_ROWS;
-      const { keys, dropped } = provisionKeysOfLinks(
-        rowsCapped ? rows.slice(0, PROVISION_LINK_READ_MAX_ROWS) : rows,
-      );
-      if (rowsCapped || dropped > 0) {
+      const { keys, dropped, completeness } = provisionKeysOfRecordedLinks({
+        links: rowsCapped ? rows.slice(0, PROVISION_LINK_READ_MAX_ROWS) : rows,
+        linksCut: rowsCapped,
+      });
+      if (completeness === "capped" || dropped > 0) {
         logger.warn("case_law.provision_keys.capped", {
           decisionId: id,
+          completeness,
           rowsCapped,
           droppedKeys: dropped,
           keptKeys: keys.length,

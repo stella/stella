@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -16,6 +16,7 @@ import {
 import type { LegislationInconsistentVersion } from "@stll/api-contract/legislation-expression";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 
+import { allOf } from "@/api/db/predicates";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { projectInconsistentVersion } from "@/api/handlers/legislation/catalog-response";
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
@@ -31,7 +32,6 @@ import {
 import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislation-redistribution";
 import {
   eligibleExpression,
-  inForceOn,
   legalDayAt,
   legislationVersionRef,
   legislationVersionRow,
@@ -39,6 +39,7 @@ import {
   promulgatedOnly,
   stillOpenOn,
   versionSortKey,
+  windowAppliesOn,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import { versionAstColumns } from "@/api/lib/legal-search/legislation-version-blocks";
 import {
@@ -175,7 +176,7 @@ export const resolveStatuteWorkVersion = async (
         legislationSources,
         eq(legislationSources.id, legislationDocuments.sourceId),
       )
-      .where(and(...conditions))
+      .where(allOf(conditions))
       .orderBy(
         desc(eligibleExpression(documentRef)),
         desc(versionSortKey(legislationDocuments.versionValidFrom)),
@@ -221,7 +222,7 @@ const applicableExpression = (
       legislationSources,
       eq(legislationSources.id, legislationDocuments.sourceId),
     )
-    .where(and(...workConditions, inForceOn(documentRef, asOf)))
+    .where(allOf([...workConditions, windowAppliesOn(documentRef, asOf)]))
     .orderBy(
       desc(versionSortKey(legislationDocuments.versionValidFrom)),
       asc(legislationDocuments.language),
@@ -338,7 +339,7 @@ export const resolveStoredWording = async (
     })
     .from(d)
     .innerJoin(legislationSources, eq(legislationSources.id, d.sourceId))
-    .where(and(...workConditions))
+    .where(allOf(workConditions))
     .groupBy(d.sourceId, d.eli, d.language, d.country)
     .orderBy(asc(d.language), asc(d.sourceId), asc(d.eli))
     .limit(1);

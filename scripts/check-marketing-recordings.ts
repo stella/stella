@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 import { createSha256 } from "@stll/sha256/bun";
 
 import {
@@ -288,7 +289,10 @@ export const judgeEntry = (
     if (changedPaths.length === 0) {
       basis = "recording";
     } else {
-      reasons.push(...changedPaths.map((path) => `changed: ${path}`));
+      pushEach(
+        reasons,
+        changedPaths.map((path) => `changed: ${path}`),
+      );
     }
   }
 

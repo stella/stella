@@ -121,6 +121,11 @@ describe("every per-jurisdiction provision table agrees with the admission map, 
             reason:
               "reads Magyar Közlöny designations for statute lookups; reads no provision citation in a decision",
           },
+          USA: {
+            expected: true,
+            reason:
+              "US Code and federal regulation citations: their own read-time grammar, for statute lookups",
+          },
         },
       ),
     ).toEqual([]);

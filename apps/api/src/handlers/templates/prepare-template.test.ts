@@ -6,6 +6,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { deriveManifestFromDocx } from "@/api/lib/docx/derived-manifest";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
+import { wireTemplateStories } from "@/api/tests/helpers/template-stories";
 
 import { prepareTemplateFromDocument } from "./prepare-template";
 
@@ -85,31 +86,29 @@ describe("prepareTemplateFromDocument", () => {
     expect(unapplied).toEqual([]);
   });
 
-  test("keeps the original document when a part cannot be read completely", async () => {
-    // The body is readable and holds the literal, so it is rewritten first;
-    // the header part (rewritten too, though no section references it) ends
-    // inside an open <w:t>. The partial rewrite must not reach the result.
+  test("a malformed referenced header refuses preparation before any suggestions", async () => {
     const file = await makeDocx(["Granted by Acme Ltd."]);
     const zip = await ZipArchive.read(file.bytes);
     zip.set(
       "word/header1.xml",
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Acme</w:hdr>`,
     );
+    await wireTemplateStories(zip);
     const incomplete = testDocxFile(
       await zip.generate({ compression: "store" }),
     );
-    const suggestions = [
-      { literalText: "Acme Ltd.", fieldPath: "company.name" },
-    ];
-
-    const result = await prepareTemplateFromDocument({
-      file: incomplete,
-      suggest: async () => suggestions,
-    });
-
-    expect(result.file).toBe(incomplete);
-    expect(result.fields).toEqual([]);
-    expect(result.unapplied).toEqual(suggestions);
+    let suggestCalls = 0;
+    const rejection = await rejectionOf(
+      prepareTemplateFromDocument({
+        file: incomplete,
+        suggest: async () => {
+          suggestCalls += 1;
+          return [{ literalText: "Acme Ltd.", fieldPath: "company.name" }];
+        },
+      }),
+    );
+    expect(rejection).toBeInstanceOf(Error);
+    expect(suggestCalls).toBe(0);
   });
 
   test("refuses a document whose main part cannot be read, before any suggestion", async () => {

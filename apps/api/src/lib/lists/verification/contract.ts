@@ -10,6 +10,7 @@
 import { panic } from "better-result";
 
 import { DECISION_UNDECIDED_REASONS } from "@stll/api-contract/ai-decision-provider";
+import type { PdfOffsetVersion } from "@stll/api-contract/pdf-page-lines";
 import type { ReadsExactly } from "@stll/api-contract/review-decision";
 import type { SpotTarget } from "@stll/api-contract/spot";
 
@@ -205,6 +206,7 @@ export type VerificationScope =
   | { kind: "whole" }
   | {
       kind: "paragraphs";
+      pdfOffsetVersion?: PdfOffsetVersion;
       from: number;
       to: number;
       numbering: ParagraphNumbering;

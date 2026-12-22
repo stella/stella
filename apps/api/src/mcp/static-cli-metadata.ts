@@ -20,6 +20,11 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       excluded: true,
       scope: "read",
     },
+    preview_case_law_results: {
+      command: ["case-law", "preview"],
+      excluded: true,
+      scope: "search",
+    },
     open_case_law_decision: {
       command: ["case-law", "open"],
       scope: "read",
@@ -239,6 +244,14 @@ export const DEFAULT_MCP_CLI_ANNOTATIONS = defineMcpCliToolAnnotations(
       itemsKey: "items",
     },
     save_playbook: { command: ["playbook", "save"], scope: "knowledge_write" },
+    read_document_review: {
+      command: ["document", "read-review"],
+      scope: "read",
+    },
+    run_document_review: {
+      command: ["document", "start-review"],
+      scope: "knowledge_write",
+    },
     run_playbook: { command: ["playbook", "run"], scope: "knowledge_write" },
 
     list_reader_annotations: {

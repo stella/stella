@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, TaggedError } from "better-result";
 import { type SQL, sql } from "drizzle-orm";
 
 import {
@@ -10,6 +10,7 @@ import { CASE_LAW_DECISION_ALIAS_PAIR_KIND } from "@/api/db/schema";
 import type { CaseLawDecisionAliasPairKind } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { writeDecisionResolution } from "@/api/lib/case-law/decision-resolution-write";
 import { republishedRulingCourtPredicate } from "@/api/lib/case-law/ruling-identity-match";
 import { lockCaseLawRepublication } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -39,10 +40,12 @@ export const SOURCE_AUTHORITY = {
   [ADAPTER_KEYS.PL_COURTS]: 1,
   [ADAPTER_KEYS.PL_SN]: 0,
   [ADAPTER_KEYS.PL_KIO]: 0,
+  [ADAPTER_KEYS.ES_TC_BOE]: 0,
   [ADAPTER_KEYS.PL_TK]: 0,
   [ADAPTER_KEYS.PL_NSA]: 0,
   [ADAPTER_KEYS.PL_NCOURT]: 0,
   [ADAPTER_KEYS.AT_COURTS]: 1,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: 0,
   [ADAPTER_KEYS.AT_VFGH]: 0,
   [ADAPTER_KEYS.AT_VWGH]: 0,
   [ADAPTER_KEYS.AT_BVWG]: 0,
@@ -91,6 +94,12 @@ export type RepublishedDecisionReport = {
     };
   };
   bySource: ReadonlyMap<string, number>;
+};
+
+/** Two stored decisions of one ruling, and which of them stays. */
+export type DecisionAliasPair = {
+  canonical: { id: SafeId<"caseLawDecision"> };
+  duplicate: { id: SafeId<"caseLawDecision"> };
 };
 
 export type RepublishedDecisionCandidate = {
@@ -158,7 +167,7 @@ const side = (
   };
 };
 
-const pairStateSql = (duplicateId: SQL, canonicalId: SQL) => {
+export const pairStateSql = (duplicateId: SQL, canonicalId: SQL) => {
   const survivor = sql`EXISTS (SELECT 1 FROM case_law_decision_aliases alias
                                 WHERE alias.canonical_decision_id = ${duplicateId})`;
   const alreadyRetired = sql`EXISTS (SELECT 1 FROM case_law_decision_aliases alias
@@ -406,12 +415,12 @@ export const selectRepublishedDecisionReport = async (
 };
 
 type Reconcile = (
-  candidates: readonly RepublishedDecisionCandidate[],
+  pairs: readonly DecisionAliasPair[],
   direction: "apply" | "reverse",
 ) => Promise<void>;
 
 const decisionIdArray = (
-  candidates: readonly RepublishedDecisionCandidate[],
+  candidates: readonly DecisionAliasPair[],
   candidateSide: "canonical" | "duplicate",
 ): SQL =>
   sql`ARRAY[${sql.join(
@@ -439,28 +448,36 @@ export type ReadPartHosts = (
  *   its ruling, so the republished check would refuse every one. Instead
  *   `readPartHosts` says, inside the write, which host each post points at
  *   now; a pair whose post no longer points at its canonical is skipped.
+ * - `source-twin`: two documents one source publishes of one ruling, as a
+ *   comparison of their texts named them. Nothing the rows state proves such
+ *   a pair, so each must still hold the content that was compared:
+ *   `comparedContentHash` gives it by decision, and a pair with another
+ *   content, or none given, is skipped. Several twins share one canonical.
  */
 export type RepublishedPairKind =
   | { type: typeof CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished }
   | {
       type: typeof CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart;
       readPartHosts: ReadPartHosts;
+    }
+  | {
+      type: typeof CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin;
+      comparedContentHash: ReadonlyMap<SafeId<"caseLawDecision">, string>;
     };
 
 /**
- * The pairs of a batch, with what still holds of each, by its kind. Each
- * row carries `retired_id`, `canonical_id` and `points_at_host`, null for
- * a kind that does not ask.
+ * The pairs of a batch, as `retired_id` and `canonical_id`, with what its
+ * kind's `stillMatchesSql` compares besides.
  */
 const requestedPairsSql = async (
   tx: ExclusiveCitationGraphTransaction,
   kind: RepublishedPairKind,
-  candidates: readonly RepublishedDecisionCandidate[],
+  candidates: readonly DecisionAliasPair[],
 ): Promise<SQL> => {
   switch (kind.type) {
     case CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished:
       return sql`
-        SELECT retired_id, canonical_id, NULL::boolean AS points_at_host
+        SELECT retired_id, canonical_id
           FROM unnest(
             ${decisionIdArray(candidates, "duplicate")},
             ${decisionIdArray(candidates, "canonical")}
@@ -484,6 +501,24 @@ const requestedPairsSql = async (
             )}]::boolean[]
           ) AS pair(retired_id, canonical_id, points_at_host)`;
     }
+    case CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin: {
+      const compared = (member: keyof DecisionAliasPair) =>
+        sql`ARRAY[${sql.join(
+          candidates.map(
+            (candidate) =>
+              sql`${kind.comparedContentHash.get(candidate[member].id) ?? null}`,
+          ),
+          sql`, `,
+        )}]::text[]`;
+      return sql`
+        SELECT retired_id, canonical_id, retired_content, canonical_content
+          FROM unnest(
+            ${decisionIdArray(candidates, "duplicate")},
+            ${decisionIdArray(candidates, "canonical")},
+            ${compared("duplicate")},
+            ${compared("canonical")}
+          ) AS pair(retired_id, canonical_id, retired_content, canonical_content)`;
+    }
     default:
       kind satisfies never;
       return panic(`Unhandled republished pair kind: ${String(kind)}`);
@@ -491,21 +526,133 @@ const requestedPairsSql = async (
 };
 
 /**
- * Whether a joined pair is still one its kind may alias. Both kinds join two
- * sources, which is also what reverse takes: a part never folds into a host
- * of its own source.
+ * Whether a kind's pair has the sources it joins, as a condition on the table
+ * aliases `retired` and `canonical`. Apply writes no other pair and reverse
+ * takes none: a part never folds into a host of its own source, and a twin
+ * never into another source's decision.
  */
+const joinsItsSourcesSql = (pairKind: CaseLawDecisionAliasPairKind): SQL => {
+  switch (pairKind) {
+    case CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished:
+    case CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart:
+      return sql`retired.source_id <> canonical.source_id`;
+    case CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin:
+      return sql`retired.source_id = canonical.source_id`;
+    default:
+      pairKind satisfies never;
+      return panic(`Unhandled alias pair kind: ${String(pairKind)}`);
+  }
+};
+
+/**
+ * Whether the joined twins `retired` and `canonical` still hold the content
+ * that was compared, which `requested` states.
+ */
+export const twinsHoldComparedContentSql = (): SQL =>
+  // A withdrawn text has no reader; a twin of it must keep its own.
+  sql`(${joinsItsSourcesSql(CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin)}
+       AND retired.text_withdrawn_at IS NULL
+       AND canonical.text_withdrawn_at IS NULL
+       AND COALESCE(retired.content_hash = requested.retired_content, false)
+       AND COALESCE(canonical.content_hash = requested.canonical_content, false))`;
+
+/** Whether a joined pair is still one its kind may alias. */
 const stillMatchesSql = (kind: RepublishedPairKind): SQL => {
   switch (kind.type) {
     case CASE_LAW_DECISION_ALIAS_PAIR_KIND.republished:
       return stillOnlyMatchSql();
     case CASE_LAW_DECISION_ALIAS_PAIR_KIND.collectionPart:
-      return sql`(retired.source_id <> canonical.source_id
+      return sql`(${joinsItsSourcesSql(kind.type)}
                   AND COALESCE(requested.points_at_host, false))`;
+    case CASE_LAW_DECISION_ALIAS_PAIR_KIND.sourceTwin:
+      return twinsHoldComparedContentSql();
     default:
       kind satisfies never;
       return panic(`Unhandled republished pair kind: ${String(kind)}`);
   }
+};
+
+const ALIAS_PAGE_EDGE_LIMIT = 5000;
+
+export class AliasPageTooLarge extends TaggedError("AliasPageTooLarge")<{
+  message: string;
+  pairs: number;
+}> {}
+
+/**
+ * Retirement can change which version answers for a whole language group.
+ * Count each possible target once across the locked page. The lateral scan
+ * can stop on the cited-page index even for a single very popular decision.
+ */
+const checkAliasPage = async (
+  tx: ExclusiveCitationGraphTransaction,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+  pairs: number,
+) => {
+  const [row] = executedRows(
+    await tx.execute(sql`
+    WITH named AS (
+      SELECT unnest(string_to_array(${decisionIds.join(",")}, ',')::uuid[]) AS id
+    ), targets AS (
+      SELECT id FROM named
+      UNION
+      SELECT member.id
+        FROM named
+        JOIN case_law_decisions held ON held.id = named.id
+        JOIN case_law_decisions member ON member.language_group_key = held.language_group_key
+    )
+    SELECT count(*)::int AS edges FROM (
+      SELECT 1 FROM targets t
+      CROSS JOIN LATERAL (
+        SELECT 1 FROM case_law_citations c
+         WHERE c.cited_decision_id = t.id
+         LIMIT ${ALIAS_PAGE_EDGE_LIMIT + 1}
+      ) incoming
+      LIMIT ${ALIAS_PAGE_EDGE_LIMIT + 1}
+    ) probe`),
+  );
+  if (!isRecord(row)) {
+    panic("Missing alias page citation count");
+  }
+  if (reportCount(row, "edges") <= ALIAS_PAGE_EDGE_LIMIT) {
+    return;
+  }
+  const message = `Alias page covers more than ${ALIAS_PAGE_EDGE_LIMIT.toLocaleString("en-US")} citation edges`;
+  if (pairs > 1) {
+    throw new AliasPageTooLarge({
+      message: `${message}. Rerun with a smaller page (--limit for republications, --page for twins).`,
+      pairs,
+    });
+  }
+  console.warn(`${message}. Processing one pair alone.`);
+};
+
+/**
+ * Run the one statement that makes or removes aliases of `pairs`, and decide
+ * the citations it moves again. Their links are kept until the walk answers:
+ * most still hold, and a batch would otherwise blank them all at once.
+ */
+const writeAliases = async (
+  tx: ExclusiveCitationGraphTransaction,
+  pairs: readonly DecisionAliasPair[],
+  statement: SQL,
+): Promise<unknown[]> => {
+  const decisionIds = pairs.flatMap(({ canonical, duplicate }) => [
+    canonical.id,
+    duplicate.id,
+  ]);
+  await checkAliasPage(tx, decisionIds, pairs.length);
+  const { value } = await writeDecisionResolution(
+    tx,
+    decisionIds,
+    async (write) => ({
+      value: executedRows(await write.execute(statement)),
+      written: new Set(decisionIds),
+    }),
+    // `retired_at` is nothing the citation statistics count by.
+    { countedInputs: "kept", holderReopen: "keep-links" },
+  );
+  return value;
 };
 
 /**
@@ -519,11 +666,15 @@ const stillMatchesSql = (kind: RepublishedPairKind): SQL => {
  * admitted to the graph, so none runs beside the check. The decision rows
  * are not locked: reconcile locks their sources next, and sources come
  * before decision rows.
+ *
+ * A retired copy stops answering citations and its canonical decision starts
+ * to answer for it, so the write goes through the resolution write owner,
+ * which decides the citations either one may answer differently again.
  */
 export const applyRepublishedDecisionBatch = async (
   tx: ExclusiveCitationGraphTransaction,
   kind: RepublishedPairKind,
-  candidates: readonly RepublishedDecisionCandidate[],
+  candidates: readonly DecisionAliasPair[],
   reconcile: Reconcile,
 ): Promise<ApplyRepublishedDecisionOutcome[]> => {
   if (candidates.length === 0) {
@@ -535,8 +686,10 @@ export const applyRepublishedDecisionBatch = async (
     sql`requested.canonical_id`,
   );
   const requested = await requestedPairsSql(tx, kind, candidates);
-  const rows = executedRows(
-    await tx.execute(sql`
+  const rows = await writeAliases(
+    tx,
+    candidates,
+    sql`
       WITH requested AS MATERIALIZED (${requested}
       ), pairs AS MATERIALIZED (
         SELECT requested.retired_id, requested.canonical_id,
@@ -582,7 +735,7 @@ export const applyRepublishedDecisionBatch = async (
               OR NOT pairs.still_matches
               OR aliases.retired_decision_id IS NOT NULL)
        ORDER BY pairs.retired_id
-    `),
+    `,
   );
   const appliedIds = new Set<string>();
   const outcomes: ApplyRepublishedDecisionOutcome[] = [];
@@ -623,29 +776,21 @@ export const applyRepublishedDecisionBatch = async (
   return outcomes;
 };
 
+/** The aliases a reversal takes: the next page of its kind, or named pairs. */
+export type ReverseScope =
+  | { type: "page"; limit: number }
+  | { type: "pairs"; pairs: readonly DecisionAliasPair[] };
+
 /**
- * Undo aliases of one pair kind in a bounded page and restore identities to
- * their stored owner, under an exclusive graph admission like apply. An alias
- * of another kind is never taken.
+ * The aliases of one kind a reversal may take, as a query: each pair, and
+ * what refuses it. `taken` is a condition on the alias `a`.
  */
-export const reverseRepublishedDecisionBatch = async (
-  tx: ExclusiveCitationGraphTransaction,
+const reversibleAliasesSql = (
   pairKind: CaseLawDecisionAliasPairKind,
-  limit: number,
-  reconcile: Reconcile,
-): Promise<ReverseRepublishedDecisionOutcome[]> => {
-  // Like apply: the erasure check below stays valid for the whole page only
-  // while no erasure can run beside it.
-  await lockCaseLawRepublication({ tx, mode: "exclusive" });
-  const rows = executedRows(
-    await tx.execute(sql`
-    WITH selected AS MATERIALIZED (
+  taken: SQL,
+): SQL => sql`
       SELECT a.retired_decision_id, a.canonical_decision_id,
-             ds.adapter_key AS retired_adapter_key,
-             d.created_at AS retired_created_at,
-             cs.adapter_key AS canonical_adapter_key,
-             c.created_at AS canonical_created_at,
-             (c.redacted_at IS NOT NULL OR d.redacted_at IS NOT NULL) AS either_erased,
+             (canonical.redacted_at IS NOT NULL OR retired.redacted_at IS NOT NULL) AS either_erased,
              -- All or nothing: one moved identity removed or reassigned since
              -- apply leaves the pair aliased, with its recovery record intact.
              EXISTS (SELECT 1
@@ -659,16 +804,93 @@ export const reverseRepublishedDecisionBatch = async (
                              AND i.decision_id = a.canonical_decision_id
                         )) AS unrestorable
         FROM case_law_decision_aliases a
-        JOIN case_law_decisions d ON d.id = a.retired_decision_id
-        JOIN case_law_decisions c ON c.id = a.canonical_decision_id
-        JOIN case_law_sources ds ON ds.id = d.source_id
-        JOIN case_law_sources cs ON cs.id = c.source_id
+        JOIN case_law_decisions retired ON retired.id = a.retired_decision_id
+        JOIN case_law_decisions canonical ON canonical.id = a.canonical_decision_id
        WHERE a.pair_kind = ${pairKind}
-         AND d.source_id <> c.source_id
+         AND ${taken}
+         AND ${joinsItsSourcesSql(pairKind)}
          AND EXISTS (SELECT 1 FROM case_law_decision_alias_moved_identities m
-                      WHERE m.retired_decision_id = a.retired_decision_id)
-       ORDER BY either_erased, unrestorable, a.retired_decision_id
-       LIMIT ${limit}
+                      WHERE m.retired_decision_id = a.retired_decision_id)`;
+
+/** A reversal row, with the pair it names. */
+const reversalRowOf = (
+  value: unknown,
+): { pair: DecisionAliasPair; row: Record<string, unknown> } => {
+  if (
+    !isRecord(value) ||
+    typeof value["retiredId"] !== "string" ||
+    typeof value["canonicalId"] !== "string"
+  ) {
+    return panic(
+      "Republished-decision reverse selection returned an invalid row",
+    );
+  }
+  return {
+    pair: {
+      canonical: { id: brandPersistedCaseLawDecisionId(value["canonicalId"]) },
+      duplicate: { id: brandPersistedCaseLawDecisionId(value["retiredId"]) },
+    },
+    row: value,
+  };
+};
+
+/**
+ * The pairs a reversal takes. The resolution write reads its decisions before
+ * the aliases go, so a page is named first; the republication lock the caller
+ * holds keeps it as named.
+ */
+const pairsToReverse = async (
+  tx: ExclusiveCitationGraphTransaction,
+  pairKind: CaseLawDecisionAliasPairKind,
+  scope: ReverseScope,
+): Promise<readonly DecisionAliasPair[]> => {
+  switch (scope.type) {
+    case "page":
+      return executedRows(
+        await tx.execute(sql`
+          SELECT retired_decision_id AS "retiredId",
+                 canonical_decision_id AS "canonicalId"
+            FROM (${reversibleAliasesSql(pairKind, sql`true`)}) reversible
+           ORDER BY either_erased, unrestorable, retired_decision_id
+           LIMIT ${scope.limit}`),
+      ).map((value) => reversalRowOf(value).pair);
+    case "pairs":
+      return scope.pairs;
+    default:
+      scope satisfies never;
+      return panic(`Unhandled reverse scope: ${String(scope)}`);
+  }
+};
+
+/**
+ * Undo aliases of one pair kind, as `scope` bounds them, and restore
+ * identities to their stored owner, under an exclusive graph admission like
+ * apply. An alias of another kind is never taken.
+ */
+export const reverseRepublishedDecisionBatch = async (
+  tx: ExclusiveCitationGraphTransaction,
+  pairKind: CaseLawDecisionAliasPairKind,
+  scope: ReverseScope,
+  reconcile: Reconcile,
+): Promise<ReverseRepublishedDecisionOutcome[]> => {
+  // Like apply: the erasure check below stays valid for the whole page only
+  // while no erasure can run beside it.
+  await lockCaseLawRepublication({ tx, mode: "exclusive" });
+  const pairs = await pairsToReverse(tx, pairKind, scope);
+  if (pairs.length === 0) {
+    return [];
+  }
+  const named = sql`(a.retired_decision_id, a.canonical_decision_id) IN (
+    SELECT retired_id, canonical_id
+      FROM unnest(
+        ${decisionIdArray(pairs, "duplicate")},
+        ${decisionIdArray(pairs, "canonical")}
+      ) AS named(retired_id, canonical_id))`;
+  const rows = await writeAliases(
+    tx,
+    pairs,
+    sql`
+    WITH selected AS MATERIALIZED (${reversibleAliasesSql(pairKind, named)}
     ), restored AS (
       UPDATE case_law_decision_source_identities identity
          SET decision_id = selected.retired_decision_id
@@ -689,68 +911,34 @@ export const reverseRepublishedDecisionBatch = async (
        USING selected, restored_page
        WHERE alias.retired_decision_id = selected.retired_decision_id
          AND restored_page.retired_decision_id = selected.retired_decision_id
-      RETURNING selected.retired_decision_id AS "retiredId",
-                selected.canonical_decision_id AS "canonicalId",
-                selected.retired_adapter_key AS "retiredAdapterKey",
-                selected.retired_created_at AS "retiredCreatedAt",
-                selected.canonical_adapter_key AS "canonicalAdapterKey",
-                selected.canonical_created_at AS "canonicalCreatedAt"
+      RETURNING selected.retired_decision_id AS "retiredId"
     )
     SELECT selected.retired_decision_id AS "retiredId",
            selected.canonical_decision_id AS "canonicalId",
-           selected.retired_adapter_key AS "retiredAdapterKey",
-           selected.retired_created_at AS "retiredCreatedAt",
-           selected.canonical_adapter_key AS "canonicalAdapterKey",
-           selected.canonical_created_at AS "canonicalCreatedAt",
            selected.either_erased AS "refusedErased",
            deleted."retiredId" IS NOT NULL AS "aliasDeleted"
       FROM selected
       LEFT JOIN deleted
         ON deleted."retiredId" = selected.retired_decision_id
      ORDER BY selected.retired_decision_id
-  `),
+  `,
   );
-  const reversed: RepublishedDecisionCandidate[] = [];
+  const reversed: DecisionAliasPair[] = [];
   const outcomes: ReverseRepublishedDecisionOutcome[] = [];
   for (const value of rows) {
-    if (
-      !isRecord(value) ||
-      typeof value["retiredId"] !== "string" ||
-      typeof value["canonicalId"] !== "string"
-    ) {
-      return panic(
-        "Republished-decision reverse selection returned an invalid row",
-      );
-    }
-    const retiredId = brandPersistedCaseLawDecisionId(value["retiredId"]);
-    if (value["refusedErased"] === true) {
+    const { pair, row } = reversalRowOf(value);
+    const retiredId = pair.duplicate.id;
+    if (row["refusedErased"] === true) {
       outcomes.push({ type: "refused_erased", retiredId });
       continue;
     }
     // Only a deleted alias is a reversal; an unrestorable pair keeps its alias
     // and must not be reconciled as live.
-    if (value["aliasDeleted"] !== true) {
+    if (row["aliasDeleted"] !== true) {
       outcomes.push({ type: "refused_unrestorable", retiredId });
       continue;
     }
-    const canonicalId = brandPersistedCaseLawDecisionId(value["canonicalId"]);
-    const retired = side(
-      {
-        rightId: retiredId,
-        rightAdapterKey: value["retiredAdapterKey"],
-        rightCreatedAt: value["retiredCreatedAt"],
-      },
-      "right",
-    );
-    const canonical = side(
-      {
-        leftId: canonicalId,
-        leftAdapterKey: value["canonicalAdapterKey"],
-        leftCreatedAt: value["canonicalCreatedAt"],
-      },
-      "left",
-    );
-    reversed.push({ canonical, disposition: "link", duplicate: retired });
+    reversed.push(pair);
     outcomes.push({ type: "reversed", retiredId });
   }
   if (reversed.length > 0) {

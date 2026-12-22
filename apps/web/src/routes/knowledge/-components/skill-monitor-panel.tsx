@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { maxOf } from "@stll/collections";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import {
   Select,
@@ -90,11 +91,11 @@ export function SkillMonitorPanel({ skillId }: SkillMonitorPanelProps) {
     : [];
 
   const maxFileReads = data
-    ? Math.max(
+    ? maxOf([
         1,
         data.instructionsReads,
         ...data.contextFiles.map((file) => file.reads),
-      )
+      ])
     : 1;
 
   return (

@@ -5,6 +5,7 @@ import {
   rewriteFixture,
   ruleCoverageFailures,
 } from "./check-oxlint-fixture-counts.ts";
+import { sourceLineNumber } from "./source-line-number.ts";
 
 const FILE = ".oxlint-plugins/__fixtures__/example.fixture.ts";
 const RULE = "no-bare-error/no-bare-error";
@@ -40,7 +41,9 @@ const explicit = <Select><SelectItem value="one">One</SelectItem></Select>;
     const { source, expected, clean } = rewriteFixture(FILE, fixture);
     expect(source).toContain("const imported = <Select>");
     expect(source).not.toContain("String.raw");
-    expect(source.split("\n")).toHaveLength(fixture.split("\n").length);
+    expect(sourceLineNumber(source, source.length)).toBe(
+      sourceLineNumber(fixture, fixture.length),
+    );
     expect(expected).toEqual(new Map([[`${FILE}:4:${RULE}`, 1]]));
     expect(clean).toEqual(new Set([`${FILE}:6:${RULE}`]));
   });

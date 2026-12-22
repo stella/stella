@@ -3,8 +3,8 @@
  * viewer that draws it and the API that writes it into a downloaded copy, so
  * the two cannot place the same mark differently.
  *
- * A mark's anchor is a page and UTF-16 offsets into that page's text as
- * `readPdfPageLines` orders LibPDF's extraction, the quoted words, and the
+ * A mark's anchor is a page and UTF-16 offsets into that page's text in its
+ * recorded extraction version, the quoted words, and the
  * digest of the page text it was placed on. Both sides read the same bytes
  * with the same extractor and keep the glyph box behind every unit, so
  * placing a mark is a slice of those boxes, in PDF user space.
@@ -19,7 +19,9 @@ import type {
   ReaderAnnotationStyle,
 } from "./legal-reader-annotations";
 import {
+  DARKLINE_OFFSET_VERSION,
   isUprightGlyph,
+  PDF_OFFSET_VERSION,
   PDF_PAGE_LINE_ORDER,
   pdfPageLinesText,
   readPdfPageLines,
@@ -27,6 +29,7 @@ import {
 import type {
   ExtractedPdfChar,
   ExtractedPdfPageText,
+  PdfOffsetVersion,
   PdfPageLine,
   PdfTextBox,
 } from "./pdf-page-lines";
@@ -80,6 +83,33 @@ const toGlyphBox = (glyph: ExtractedPdfChar) => {
 export type PdfPageGlyphText = {
   boxesByOffset: (PdfTextBox | null)[];
   text: string;
+};
+
+export const unpackPageGlyphs = ({
+  text,
+  boxes,
+}: {
+  text: string;
+  boxes: Float32Array | readonly number[];
+}): PdfPageGlyphText => {
+  const boxesByOffset: PdfPageGlyphText["boxesByOffset"] = [];
+  for (let i = 0; i < boxes.length; i += 4) {
+    const x = boxes[i];
+    const y = boxes[i + 1];
+    const width = boxes[i + 2];
+    const height = boxes[i + 3];
+    boxesByOffset.push(
+      x !== undefined &&
+        y !== undefined &&
+        width !== undefined &&
+        height !== undefined &&
+        width > 0 &&
+        height > 0
+        ? { x, y, width, height }
+        : null,
+    );
+  }
+  return { text, boxesByOffset };
 };
 
 const glyphTextOf = (lines: readonly PdfPageLine[]): PdfPageGlyphText => {
@@ -237,6 +267,7 @@ export type MarkAnchor = {
   endOffset: number;
   quote: string;
   pageTextSha256: string;
+  pdfOffsetVersion?: string | null;
 };
 
 /** A page's glyph text with its digest, in reading order and, where the page
@@ -244,6 +275,7 @@ export type MarkAnchor = {
  *  order name (`PdfPageAnchorText`). */
 type DigestedGlyphText = PdfPageGlyphText & { sha256: string };
 export type MarkPageText = DigestedGlyphText & {
+  pdfOffsetVersion?: PdfOffsetVersion;
   lineOrder: (PdfLineOrderGlyphText & { sha256: string }) | null;
 };
 
@@ -337,10 +369,12 @@ const squeeze = (text: string) => {
  * characters wherever it is.
  */
 export const findWordsOnPage = ({
+  unique = false,
   near,
   pageText,
   words,
 }: {
+  unique?: boolean;
   near: number;
   pageText: string;
   words: string;
@@ -363,6 +397,9 @@ export const findWordsOnPage = ({
     const whole =
       (found === 0 || page.starts.at(found - 1) !== start) &&
       page.starts.at(last + 1) !== page.starts.at(last);
+    if (unique && (best !== null || !whole)) {
+      return null;
+    }
     if (
       best === null ||
       (whole && !best.whole) ||
@@ -459,6 +496,14 @@ export const placeMark = ({
   pagesRead,
   viewedFieldId,
 }: PlaceMarkOptions): MarkPlacement => {
+  const version = anchor.pdfOffsetVersion ?? null;
+  if (
+    version !== null &&
+    version !== PDF_OFFSET_VERSION &&
+    version !== DARKLINE_OFFSET_VERSION
+  ) {
+    return { type: "detached", reason: DETACHED_REASON.textChanged };
+  }
   if (page === undefined) {
     return pagesRead
       ? {
@@ -470,7 +515,16 @@ export const placeMark = ({
         }
       : { type: "reading" };
   }
-  const orders = placingTexts(page);
+  const pageVersion = page.pdfOffsetVersion ?? PDF_OFFSET_VERSION;
+  const migrating =
+    pageVersion === DARKLINE_OFFSET_VERSION &&
+    version !== DARKLINE_OFFSET_VERSION;
+  if (!migrating && (version ?? PDF_OFFSET_VERSION) !== pageVersion) {
+    return { type: "detached", reason: DETACHED_REASON.textChanged };
+  }
+  const orders = placingTexts(
+    version === null ? page : { ...page, lineOrder: null },
+  );
   const sameText = orders.find(
     ({ glyphs }) =>
       glyphs.sha256 === anchor.pageTextSha256 &&
@@ -493,6 +547,8 @@ export const placeMark = ({
   let nearest: { order: PlacingText; range: TextRange } | null = null;
   for (const order of orders) {
     const range = findWordsOnPage({
+      // Across extractors a changed digest invalidates proximity.
+      unique: migrating,
       near: anchor.startOffset,
       pageText: order.glyphs.text,
       words: anchor.quote,

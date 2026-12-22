@@ -51,6 +51,7 @@ export type CorpusAstCache<Context = never> = {
 export type CorpusAstCacheReadOptions<Context> = {
   /** An admitted row generation may scope reuse of the same stored address. */
   cacheKey?: string;
+  onLookup?: (result: "hit" | "miss") => void;
   readTombstones?: CorpusTombstoneReader;
   report?: StoredAstReportContext;
   context?: Context;
@@ -115,6 +116,7 @@ export const createCorpusAstCache = <Context = never>({
   ): Promise<CachedAst> => {
     const { cacheKey = storedKey } = options;
     const hit = entries.get(cacheKey);
+    options.onLookup?.(hit === undefined ? "miss" : "hit");
     if (hit !== undefined) {
       recordReadWork("cacheHits");
       // Re-inserted so the map's insertion order stays recency order.

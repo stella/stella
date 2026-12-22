@@ -13,7 +13,6 @@ import {
   RESOURCE_TYPE,
   resourceRef,
 } from "@stll/api-contract";
-import { decisionBodyAllowsDerivedAi } from "@stll/api-contract/case-law-body-source";
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 import { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
@@ -29,8 +28,8 @@ import { legalFileFormat } from "@stll/api-contract/document-format";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { publicCountryUnavailable } from "@stll/api-contract/public-country-capability";
 import {
-  SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_NOT_COUNTED,
+  stoppedOnTimeBudget,
 } from "@stll/api-contract/search";
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -88,8 +87,10 @@ import {
   readDecisionReviews,
   requireDecisionReviews,
 } from "@/api/lib/case-law/decision-reviews";
+import { readPublicDecisionSummaries } from "@/api/lib/case-law/decision-summaries";
 import { readPreferredLanguageVersionIds } from "@/api/lib/case-law/language-alternates";
 import { withFacetValues } from "@/api/lib/case-law/search-warnings";
+import { CASE_LAW_PANEL_PROJECTION } from "@/api/lib/chat/case-law-result-projections";
 import { withPublisherLinkKeys } from "@/api/lib/chat/decision-body-source-projection";
 import {
   CASE_LAW_COVERAGE_PROJECTION,
@@ -114,6 +115,7 @@ import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
 import { createFileKey } from "@/api/lib/files/utils";
 import { externalRefFromColumns } from "@/api/lib/imports/external-ref";
 import { storedCorpusValidationFailure } from "@/api/lib/legal-search/corpus-storage";
+import type { MergedSearchPart } from "@/api/lib/legal-search/merged-search-part";
 import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
 import type {
   LegalSearchDefaultProjection,
@@ -156,6 +158,7 @@ import {
   locateDecisionBlocks,
 } from "@/api/mcp/case-law-decision-outline";
 import {
+  citationBasisOutput,
   citationSummaryOutput,
   compactDecisionMetadata,
   DECISION_QUERY_SECTIONS,
@@ -272,6 +275,7 @@ import {
   mismatchedSearchCursorResult,
   PARTIAL_MATCH_WARNING_CODES,
   phrasingResultSet,
+  readCaseLawQueryPages,
   readSearchProvision,
   resolveCaseLawSearchCursors,
   runCaseLawPhrasing,
@@ -283,8 +287,7 @@ import {
   searchCaseLawCallProfile,
   type SearchCaseLawData,
   type SearchProvisionArgRead,
-  settleCaseLawQueryPages,
-  stoppedOnTimeBudget,
+  settledPhrasingNote,
   timedOutPhrasingNote,
   validateSearchQueryPage,
 } from "./stella-tools-case-law-helpers";
@@ -367,6 +370,35 @@ const searchAcrossMattersArgsSchema = nullAsAbsent(
     cursor: cursorInput({
       description: "nextCursor from the previous page",
     }),
+  }),
+);
+
+const CASE_LAW_PANEL_TOOL = "preview_case_law_results";
+export const previewCaseLawResultsArgs = nullAsAbsent(
+  v.strictObject({
+    groups: v.pipe(
+      v.array(
+        v.strictObject({
+          label: v.pipe(
+            v.string(),
+            v.minLength(LIMITS.mcpNonEmptyMin),
+            v.maxLength(LIMITS.caseLawFilterValueMaxChars),
+            v.description("Short topic in the user’s language."),
+          ),
+          decision_ids: v.pipe(
+            v.array(uuidInputSchema("decisionId")),
+            v.nonEmpty(),
+            v.maxLength(LIMITS.caseLawDecisionBatchMax),
+            v.description(
+              "Copy decisionId values from search hits, best first.",
+            ),
+          ),
+        }),
+      ),
+      v.nonEmpty(),
+      v.maxLength(LIMITS.caseLawSearchQueriesMax),
+      v.description("One tab per legal issue. Combine alternate phrasings."),
+    ),
   }),
 );
 
@@ -482,7 +514,7 @@ const readCaseLawDecisionArgsSchema = nullAsAbsent(
     matches_cursor: cursorInput({
       maxLength: LIMITS.caseLawDecisionQueryCursorMaxLength,
       description:
-        "matches.nextMatchesCursor of a previous query; pass the same query and section, one decision id.",
+        "nextMatchesCursor; reuse with the same single decision id, query, section, preferred_language.",
     }),
     section: v.optional(
       v.pipe(
@@ -616,7 +648,7 @@ export const STELLA_TOOL_DEFINITIONS = [
       readOnlyHint: true,
       openWorldHint: false,
     },
-    description: `${SEARCH_CASE_LAW_TEXTS.description} Reader: \`url\`; publisher: \`source_url\`.`,
+    description: `${SEARCH_CASE_LAW_TEXTS.description} Reader: \`url\`; publisher: \`source_url\`. In Apps, finish with preview_case_law_results once.`,
     inputSchema: searchCaseLawArgs,
     inputNormalization: SEARCH_CASE_LAW_INPUT_NORMALIZATION,
     inputAbsence: SEARCH_CASE_LAW_INPUT_ABSENCE,
@@ -627,13 +659,29 @@ export const STELLA_TOOL_DEFINITIONS = [
     // Backed by the public case-law corpus (caseLawPublicReadDb), the same
     // surface the public routes gate behind the same feature flag.
     feature: "FEATURE_PUBLIC_LAW",
-    _meta: {
-      ui: {
-        resourceUri: CASE_LAW_RESULTS_RESOURCE_URI,
-        visibility: ["model", "app"],
-      },
-    },
     name: SEARCH_CASE_LAW_TOOL,
+    scope: "stella:search",
+  }),
+  defineValibotMcpTool({
+    consumesServices: false,
+    annotations: {
+      title: "Show case-law results",
+      destructiveHint: false,
+      readOnlyHint: true,
+      openWorldHint: false,
+    },
+    description:
+      "In MCP Apps call once per answer after all search_case_law calls. Group decisionIds by legal issue, not search attempt. Use short labels without names or matter details. All merges duplicates.",
+    inputSchema: previewCaseLawResultsArgs,
+    access: "read",
+    permissions: openMcpRead("public case-law corpus"),
+    readClass: "public",
+    anonymized: { exposure: "passthrough" },
+    feature: "FEATURE_PUBLIC_LAW",
+    _meta: {
+      ui: { resourceUri: CASE_LAW_RESULTS_RESOURCE_URI, visibility: ["model"] },
+    },
+    name: CASE_LAW_PANEL_TOOL,
     scope: "stella:search",
   }),
   defineValibotMcpTool({
@@ -645,7 +693,7 @@ export const STELLA_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "Check held case-law years, sync, pending text, courts and reconciled knownGaps before claiming missing data. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
+      "Check case-law years, sync, pending text, courts and reconciled knownGaps before flagging gaps. publisherCensus: unknown/none-recorded/known; publisher/stored/text counts (slices may overlap). Unmeasured cannot prove completeness. Unadmitted countries return unavailable.",
     inputSchema: caseLawCoverageArgsSchema,
     inputNormalization: {
       country: countryNormalization({
@@ -704,14 +752,16 @@ export const STELLA_TOOL_DEFINITIONS = [
     },
     description:
       "Read `decision_ids[]` in order. `page`: `max_chars` window. " +
-      "page/pageCount, textSource 'ast'/'fulltext'. textVersion as " +
+      "page/pageCount, textSource ast/fulltext. textVersion as " +
       "text_version; versionChanged flags changes. " +
-      `\`full: true\` up to ${READ_DECISION_FULL_MAX_TEXT_CHARS} chars. ` +
+      `\`full: true\`: ${READ_DECISION_FULL_MAX_TEXT_CHARS} chars max. ` +
       "`query`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: " +
-      "reader/publisher URLs, metadata, textFields, citation summaries (top " +
-      `citers limited to ${CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT} edges). ` +
-      "appealReviews: not_read means check court records. More: read_case_law_citations. One id adds outline. " +
-      "`include` selects fields; []: text/identity only.",
+      "reader/publisher URLs, metadata, textFields, top " +
+      `citers of ${CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT} edges. ` +
+      "Counts are recorded citations. citationBasis says how far they were read, " +
+      "never proof of absence. appealReviews not_read: check court records. " +
+      "More: read_case_law_citations. One id adds outline. " +
+      "`include`: fields; []: text/identity.",
     inputSchema: readCaseLawDecisionArgsSchema,
     inputNormalization: {
       max_chars: {
@@ -751,15 +801,15 @@ export const STELLA_TOOL_DEFINITIONS = [
     // polarity vocabulary and the two readings a model would otherwise guess
     // at, the passage's bounds, and the next call spelled out.
     description:
-      "Read `cited_by`: citers, `cites`: citations. appealReviews: not_read means check court records. " +
-      "`doctrine` AND `polarity` filters. `polarity`: " +
+      "Recorded citations. appealReviews not_read: check court records. " +
+      "Filter by `doctrine` AND `polarity`. " +
       "'unclassified': unread; 'mixed': mentions disagreed. " +
       "`doctrine`: reviewed 'distinguishes'/'limits'; rejected when unavailable. " +
-      "'not_stated' does not mean followed; 'unread': none " +
-      "was read; null when `doctrineAvailability` is 'unavailable'. " +
-      "`passage.evidenceQuote`: verbatim evidence when text is " +
+      "'not_stated' does not mean followed. 'unread': no review. " +
+      "Null if doctrineAvailability is unavailable. " +
+      "`passage.evidenceQuote`: verbatim when " +
       `available. \`passage.text\` max ${LIMITS.caseLawCitationPassageChars} ` +
-      "chars, cut when `passage.truncated`; `passage.mention`: " +
+      "chars. `passage.truncated` flags cuts. `passage.mention`: " +
       "'sole', 'classified_section' (polarity source mention) or " +
       "'latest_of_several' (may not be). `detail`, `passage_query` narrow " +
       "replies. nextCursor as cursor. " +
@@ -1738,7 +1788,7 @@ type CaseLawPhrasingRequestsOptions = {
   provisionBody: Extract<SearchProvisionArgRead, { type: "read" }>["body"];
   queries: readonly string[];
   searchArgs: SearchCaseLawArgs;
-  subCursors: readonly (string | null | undefined)[];
+  parts: readonly MergedSearchPart[];
 };
 
 /** Each phrasing's search body, its cursor, and how its query was read. */
@@ -1751,24 +1801,21 @@ const caseLawPhrasingRequests = ({
   provisionBody,
   queries,
   searchArgs,
-  subCursors,
+  parts,
 }: CaseLawPhrasingRequestsOptions) => {
   // Exhausted phrasings echo their required words from the request without
   // running the search again.
   const grammar = decisionDocketGrammarForCountry(country);
   const reporters = decisionReporterGrammarForJurisdiction(country);
   return queries.map((query, index) => {
-    // Three states, not two: a string continues this phrasing, `undefined` is
-    // its first page, and `null` means it ended on an earlier one. Only a
-    // string is a cursor the search can be given.
-    const subCursor = subCursors[index];
+    const part = parts.at(index) ?? panic("A phrasing has no cursor position");
     const body = {
       query,
       ...phrasingResultSet(index, searchArgs.facets),
       sentenceAlignedExcerpt: true,
       headnotePresentation: "expanded" as const,
       limit: perQueryLimit,
-      ...(typeof subCursor === "string" ? { cursor: subCursor } : {}),
+      ...(part.type === "continues" ? { cursor: part.cursor } : {}),
       ...(courtFilter === undefined ? {} : { court: courtFilter }),
       ...(courtListFilter === undefined ? {} : { courts: courtListFilter }),
       ...caseLawSearchRequestFilters(searchArgs),
@@ -1778,7 +1825,7 @@ const caseLawPhrasingRequests = ({
     return {
       body,
       query,
-      subCursor,
+      part,
       interpretation: interpretDecisionQuery({
         body,
         configuredVariant: mcpCorpusQueryVariant(context),
@@ -1836,8 +1883,10 @@ const searchCaseLawWork = async ({
       `Pass one of the admitted country codes: ${ADMITTED_CASE_LAW_COUNTRIES}.`,
     );
   }
+  const callScope = createCaseLawSearchCallScope();
   const provisionRead = await readSearchProvision({
     args: searchArgs,
+    callScope,
     context,
     country: publicCountry,
   });
@@ -1900,15 +1949,14 @@ const searchCaseLawWork = async ({
     provisionBody: provisionRead.body,
     queries,
     searchArgs,
-    subCursors: resolved.cursors,
+    parts: resolved.parts,
   });
-  const callScope = createCaseLawSearchCallScope();
   const outcomes = await mapWithConcurrency({
     items: requests.map((request, lane) => ({ ...request, lane })),
     limit: LIMITS.caseLawSearchQueriesMax,
-    operation: async ({ body, subCursor, lane }) => {
+    operation: async ({ body, part, lane }) => {
       const outcome = await runCaseLawPhrasing(
-        subCursor,
+        part,
         lane,
         async () =>
           await search({
@@ -1925,7 +1973,13 @@ const searchCaseLawWork = async ({
     },
   });
 
-  const read = await settleCaseLawQueryPages(outcomes, cursor);
+  const read = readCaseLawQueryPages(outcomes, cursor);
+  if (read.type === "rejected") {
+    // Re-await only the rejected search to propagate its original failure
+    // through the tool boundary, just as an unmerged search would.
+    await read.run;
+    return panic("A rejected case-law search answered when read again");
+  }
   if (read.type === "failed") {
     return read.result;
   }
@@ -1936,7 +1990,9 @@ const searchCaseLawWork = async ({
   }
   const { pages } = read;
 
-  const mergedOrder = mergedCaseLawHitOrder(pages);
+  const mergedOrder = mergedCaseLawHitOrder(
+    pages.flatMap((outcome) => (outcome.type === "page" ? [outcome.page] : [])),
+  );
   const merged = mergeCaseLawSearchHits(
     pages.map((outcome) => (outcome.type === "page" ? outcome.page.hits : [])),
     mergedOrder,
@@ -1949,65 +2005,62 @@ const searchCaseLawWork = async ({
     queries.length === 1 && first.type === "page" ? first.page : undefined;
   // One entry per query, in input order. Required words and warnings belong
   // to each phrasing independently of the first phrasing's facets.
-  const searches = requests.map(
-    ({ interpretation, query, subCursor }, index) => {
-      const warnings = index === 0 ? filterWarnings : [];
-      const outcome = pages.at(index);
-      if (outcome?.type === "timed_out") {
-        return timedOutPhrasingNote({
-          query,
-          queryUsed: interpretation.queryUsed,
-          warnings: [...warnings, ...provisionRead.warnings],
-        });
-      }
-      if (outcome === undefined || outcome.type === "exhausted") {
-        // Exhausted phrasings echo the prior interpretation without new warnings.
-        return {
-          query,
-          queryUsed: interpretation.queryUsed,
-          paginationOutcome: SEARCH_PAGINATION_COMPLETE,
-          warnings: warnings.concat(provisionRead.warnings),
-        };
-      }
-      const values = facetValuesForFilters({
-        facets: outcome.page.facets,
-        filters: {
-          court:
-            courtListFilter ??
-            (courtFilter === undefined ? undefined : [courtFilter]),
-          decisionType,
-          language,
-        },
-      });
-      return {
+  const searches = requests.map(({ interpretation, query }, index) => {
+    const warnings = index === 0 ? filterWarnings : [];
+    const outcome = pages.at(index) ?? panic("A phrasing has no outcome");
+    if (outcome.type === "timed_out") {
+      return timedOutPhrasingNote({
         query,
-        queryUsed: outcome.page.queryUsed,
-        paginationOutcome: toolSearchOutcome(outcome.page.paginationOutcome),
-        ...(outcome.page.termDecisionCounts === null
-          ? {}
-          : { termDecisionCounts: outcome.page.termDecisionCounts }),
-        warnings: [
-          ...warnings,
-          ...provisionRead.warnings,
-          // Recount partial matches after deduplication: another phrasing
-          // may have promoted a partial hit to a full match.
-          ...outcome.page.warnings
-            .filter(({ code }) => !PARTIAL_MATCH_WARNING_CODES.has(code))
-            .map((warning) => withFacetValues(warning, values)),
-          ...answeredPhrasingWarnings({
-            query,
-            subCursor,
-            page: outcome.page,
-            slots: perQueryLimit,
-            merged,
-            order: mergedOrder,
-            queryIndex: index,
-            countsStrictSet: single !== undefined,
-          }),
-        ],
-      };
-    },
-  );
+        queryUsed: interpretation.queryUsed,
+        warnings: [...warnings, ...provisionRead.warnings],
+      });
+    }
+    if (outcome.type === "settled") {
+      return settledPhrasingNote({
+        query,
+        queryUsed: interpretation.queryUsed,
+        part: outcome.part,
+        warnings: [...warnings, ...provisionRead.warnings],
+      });
+    }
+    const values = facetValuesForFilters({
+      facets: outcome.page.facets,
+      filters: {
+        court:
+          courtListFilter ??
+          (courtFilter === undefined ? undefined : [courtFilter]),
+        decisionType,
+        language,
+      },
+    });
+    return {
+      query,
+      queryUsed: outcome.page.queryUsed,
+      paginationOutcome: toolSearchOutcome(outcome.page.paginationOutcome),
+      ...(outcome.page.termDecisionCounts === null
+        ? {}
+        : { termDecisionCounts: outcome.page.termDecisionCounts }),
+      warnings: [
+        ...warnings,
+        ...provisionRead.warnings,
+        // Recount partial matches after deduplication: another phrasing
+        // may have promoted a partial hit to a full match.
+        ...outcome.page.warnings
+          .filter(({ code }) => !PARTIAL_MATCH_WARNING_CODES.has(code))
+          .map((warning) => withFacetValues(warning, values)),
+        ...answeredPhrasingWarnings({
+          query,
+          part: outcome.part,
+          page: outcome.page,
+          slots: perQueryLimit,
+          merged,
+          order: mergedOrder,
+          queryIndex: index,
+          countsStrictSet: single !== undefined,
+        }),
+      ],
+    };
+  });
 
   const payload = boundCaseLawSearchHeadnotes({
     headnotes: "included",
@@ -2168,6 +2221,92 @@ const caseLawDecisionAppUrlOf = (decision: {
     languageAlternates: decision.languageAlternates,
     slug: decision.slug,
   });
+
+const handlePreviewCaseLawResults: TypedMcpToolHandler<
+  v.InferInput<typeof CASE_LAW_PANEL_PROJECTION>
+> = async ({ args, context }) => {
+  const parsed = v.safeParse(previewCaseLawResultsArgs, args);
+  if (!parsed.success) {
+    return validationErrorResult(parsed.issues);
+  }
+  const topics = new Map<string, Set<string>>();
+  for (const [
+    index,
+    { label: rawLabel, decision_ids },
+  ] of parsed.output.groups.entries()) {
+    const label = rawLabel.trim();
+    if (label.length === 0) {
+      return structuredErrorResult({
+        code: "validation_error",
+        message: "A case-law group needs a topic.",
+        issues: [
+          {
+            path: `groups[${index}].label`,
+            message: "Use a short legal topic.",
+            reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+          },
+        ],
+        hint: "Retry preview_case_law_results with a topic for each group.",
+      });
+    }
+    const ids = topics.get(label) ?? new Set<string>();
+    for (const id of decision_ids) {
+      ids.add(id.toLowerCase());
+    }
+    topics.set(label, ids);
+  }
+  const ordered = [...new Set([...topics.values()].flatMap((ids) => [...ids]))];
+  const read =
+    context.testDependencies?.readPublicDecisionSummaries ??
+    readPublicDecisionSummaries;
+  const rows = await read({
+    caseLawDb:
+      context.testDependencies?.caseLawPublicReadDb ?? caseLawPublicReadDb,
+    decisionIds: ordered.map((id) => brandPersistedCaseLawDecisionId(id)),
+  });
+  const available = new Map<string, (typeof rows)[number]>(
+    rows.map((row) => [row.id, row]),
+  );
+  const unavailable = new Set<string>();
+  const results = ordered.flatMap((id) => {
+    const row = available.get(id);
+    if (!row) {
+      unavailable.add(id);
+      return [];
+    }
+    const links = legalCitationLinkFields({
+      url: caseLawDecisionAppUrlOf(row),
+      sourceUrl: row.sourceUrl,
+    });
+    return [
+      {
+        decisionId: row.id,
+        court: row.court,
+        courtAbbreviation: null,
+        caseNumber: row.caseNumber,
+        ecli: row.ecli,
+        decisionDate: toIsoDateString(row.decisionDate),
+        url: links.url,
+        source_url: links.source_url ?? null,
+        headnote:
+          row.textWithheldReason === null &&
+          row.headnote.type === TEXT_FIELD_TYPE.PRESENT
+            ? row.headnote
+            : null,
+      },
+    ];
+  });
+  return toolDataResult(
+    projectionPayload(CASE_LAW_PANEL_PROJECTION, {
+      groups: [...topics].map(([label, ids]) => ({
+        label,
+        decisionIds: [...ids.difference(unavailable)],
+      })),
+      results,
+      unavailableCount: unavailable.size,
+    }),
+  );
+};
 
 type FoundDecision = Extract<
   DecisionItemResult,
@@ -2343,7 +2482,7 @@ const decisionStaticFields = ({
     read.source.name.trim().toLowerCase() === read.court.trim().toLowerCase()
       ? null
       : read.source.name;
-  const citationFields: Pick<FoundDecision, "citations"> = {};
+  const citationFields: Pick<FoundDecision, "citations" | "citationBasis"> = {};
   if (includedFields.has("citations")) {
     if (publicCountryUnavailable(read.country, SEARCH_ADMISSION) !== null) {
       citationFields.citations = {
@@ -2352,6 +2491,7 @@ const decisionStaticFields = ({
         country: read.country,
       };
     } else if (digest !== undefined && digest !== null) {
+      citationFields.citationBasis = citationBasisOutput(digest);
       citationFields.citations = citationSummaryOutput(digest, (cited) =>
         caseLawDecisionAppUrlOf(cited),
       );
@@ -2380,17 +2520,22 @@ const decisionStaticFields = ({
           ...(read.ecli === null ? {} : { ecli: read.ecli }),
         }
       : {}),
-    ...(read.source.allowsDerivedAi &&
+    ...(read.aiUse.publisherFields &&
     includedFields.has("metadata") &&
     Object.keys(metadata).length > 0
       ? { metadata }
       : {}),
-    ...(read.source.allowsDerivedAi &&
+    ...(read.aiUse.publisherFields &&
+    includedFields.has("metadata") &&
+    read.provisionQuotations !== undefined
+      ? { provisionQuotations: read.provisionQuotations }
+      : {}),
+    ...(read.aiUse.publisherFields &&
     includedFields.has("metadata") &&
     read.publisherMetadataConflicts !== undefined
       ? { publisherMetadataConflicts: read.publisherMetadataConflicts }
       : {}),
-    ...(read.source.allowsDerivedAi &&
+    ...(read.aiUse.publisherFields &&
     includedFields.has("textFields") &&
     Object.keys(textFields).length > 0
       ? { textFields }
@@ -2520,7 +2665,7 @@ const decisionTextAbsence = (
     decisionDocumentState(read, readsSharedCorpus) !==
       DECISION_DOCUMENT_STATE.unavailable
   ) {
-    return decisionBodyAllowsDerivedAi(read)
+    return read.aiUse.text
       ? {}
       : {
           textWithheldReason:
@@ -2567,7 +2712,7 @@ const decisionItemResult = ({
   // allowsRedistribution gates whether the decision is publicly
   // readable; allowsDerivedAi additionally gates feeding full text to a
   // model, which is exactly this tool's context.
-  const aiTextAllowed = decisionBodyAllowsDerivedAi(read);
+  const aiTextAllowed = read.aiUse.text;
   // A text the licence withholds never arrives here, so such a decision is
   // not one to read again later.
   const pending =
@@ -2710,7 +2855,7 @@ const readableDecisionBody = (
     read === null ||
     !isReadCaseLawDecisionSuccess(read) ||
     isDecisionDocumentPending(read, readsSharedCorpus) ||
-    !decisionBodyAllowsDerivedAi(read)
+    !read.aiUse.text
   ) {
     return { blocks: null, text: null, editions: null };
   }
@@ -2981,6 +3126,9 @@ const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
     await read({
       caseLawDb: caseLawPublicReadDb,
       locator: { kind: "id", id: brandPersistedCaseLawDecisionId(decisionId) },
+      ...(includedFields.has("metadata")
+        ? { provisionDemand: "mcp-metadata" as const }
+        : {}),
       citationsCursor: null,
       // An agent holding a token is a reader we can attribute, so its
       // interest counts as demand.
@@ -3231,6 +3379,8 @@ const handleReadCaseLawCitationsTool: TypedMcpToolHandler<
         }),
         read.decisionId,
       ),
+      tracking: read.page.tracking,
+      linkedOnlyByEcli: [...read.page.linkedOnlyByEcli],
       doctrineAvailability: read.page.doctrineAvailability,
       ...(doctrine === undefined ? {} : { doctrine }),
       ...(polarity === undefined ? {} : { polarity }),
@@ -3565,6 +3715,7 @@ export const STELLA_TOOL_HANDLERS = {
   read_contact: handleReadContactTool,
   read_content_across_matters: handleReadContentAcrossMattersTool,
   search_case_law: handleSearchCaseLawTool,
+  preview_case_law_results: handlePreviewCaseLawResults,
   search_across_matters: handleSearchAcrossMattersTool,
   set_practice_jurisdictions: handleSetPracticeJurisdictionsTool,
 } satisfies Record<
@@ -3592,6 +3743,9 @@ export const STELLA_TOOL_SET = defineMcpToolSet(
     ),
     search_across_matters: defineChatProjectionMcpToolOutput(
       SEARCH_ACROSS_MATTERS_PROJECTION,
+    ),
+    preview_case_law_results: defineChatProjectionMcpToolOutput(
+      CASE_LAW_PANEL_PROJECTION,
     ),
     search_case_law: defineChatProjectionMcpToolOutput(
       SEARCH_CASE_LAW_PROJECTION,

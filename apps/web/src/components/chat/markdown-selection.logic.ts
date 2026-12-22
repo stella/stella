@@ -3,6 +3,8 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
+
 export const normalizeMarkdownSelectionText = (text: string) =>
   text.replace(/\s+/gu, " ").trim();
 
@@ -62,7 +64,7 @@ export const markdownTextLeaves = (source: string): MarkdownTextLeaf[] => {
   const nodes = tree.children.toReversed();
   for (let node = nodes.pop(); node !== undefined; node = nodes.pop()) {
     if ("children" in node) {
-      nodes.push(...node.children.toReversed());
+      pushEach(nodes, node.children.toReversed());
       continue;
     }
     const start = node.position?.start.offset;

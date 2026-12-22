@@ -35,6 +35,12 @@ test("cloud setup bytes come from the shared generator and bind the Node selecto
     );
     // A Node patch the shared policy does not pin needs the repository's own
     // archive checksums; these fixture values only have the required shape.
+    const selector = (
+      await readFile(path.join(directory, ".node-version"), "utf-8")
+    ).trim();
+    const nextPatch = selector.replace(/\d+$/u, (patch) =>
+      String(Number(patch) + 1),
+    );
     const amd64 = "a".repeat(64);
     const arm64 = "b".repeat(64);
     const toolchainPath = path.join(directory, "stll-toolchain.json");
@@ -54,15 +60,15 @@ test("cloud setup bytes come from the shared generator and bind the Node selecto
           ...toolchain.cloud,
           runtimeArchiveSha256: {
             ...toolchain.cloud.runtimeArchiveSha256,
-            node: { "26.10.1": { amd64, arm64 } },
+            node: { [nextPatch]: { amd64, arm64 } },
           },
         },
       }),
     );
-    await writeFile(path.join(directory, ".node-version"), "26.10.1\n");
+    await writeFile(path.join(directory, ".node-version"), `${nextPatch}\n`);
     const changed = await generateCloudSetupArtifact(directory);
     expect(changed.contents).not.toBe(original.contents);
-    expect(changed.contents).toContain("NODE_VERSION='26.10.1'");
+    expect(changed.contents).toContain(`NODE_VERSION='${nextPatch}'`);
     expect(changed.contents).toContain(`NODE_SHA256='${amd64}'`);
     expect(changed.contents).toContain(`NODE_SHA256='${arm64}'`);
   } finally {

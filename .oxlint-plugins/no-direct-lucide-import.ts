@@ -1,14 +1,14 @@
 // Entry point that keeps the `no-direct-lucide-import/no-direct-lucide-import` rule id; the table row and
 // the detector live in ./restricted-import.ts.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   restrictedImportMeta,
   restrictedImportVisitors,
 } from "./restricted-import.ts";
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-direct-lucide-import" },
   rules: {
     "no-direct-lucide-import": {
@@ -18,4 +18,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

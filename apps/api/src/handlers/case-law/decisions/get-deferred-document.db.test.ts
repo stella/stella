@@ -54,24 +54,24 @@ const REVISED_CONTENT_HASH = "f".repeat(64);
 
 const WITHHELD_EXPECTATIONS = {
   "publication changed": {
-    absenceReason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
-    textIncompleteReason: "not_published",
+    absenceReason: TEXT_ABSENCE_REASON.MISSING_TEXT,
+    textIncompleteReason: "not_served",
     textWithheldReason: null,
     allowsDerivedAi: false,
     bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
   },
   deleted: {
-    absenceReason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
-    textIncompleteReason: "not_published",
+    absenceReason: TEXT_ABSENCE_REASON.MISSING_TEXT,
+    textIncompleteReason: "not_served",
     textWithheldReason: null,
     allowsDerivedAi: false,
     bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
   },
   // The completion read admits only the surface's countries, so for this
-  // surface the decision is no longer published.
+  // surface the decision is no longer served.
   "country changed": {
-    absenceReason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
-    textIncompleteReason: "not_published",
+    absenceReason: TEXT_ABSENCE_REASON.MISSING_TEXT,
+    textIncompleteReason: "not_served",
     textWithheldReason: null,
     allowsDerivedAi: false,
     bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
@@ -405,7 +405,7 @@ const checkDeferredRead = async (
         // A pending read serves no sections without a usable stored AST.
         sections: null,
         citationsFrom: [{ id: citationId }],
-        source: { allowsDerivedAi: true },
+        aiUse: { text: true, publisherFields: true },
       });
     } else {
       const expected = WITHHELD_EXPECTATIONS[change];
@@ -467,7 +467,10 @@ const checkDeferredRead = async (
         documentUnavailable: true,
         hasDocument: false,
         bodyUnavailableReason: expected.bodyUnavailableReason,
-        source: { allowsDerivedAi: expected.allowsDerivedAi },
+        aiUse: {
+          text: expected.allowsDerivedAi,
+          publisherFields: expected.allowsDerivedAi,
+        },
       });
       const answer = MID_READ_ANSWERS[change];
       if (!isReadCaseLawDecisionSuccess(hydrated)) {

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type { ReaderAnnotationVisibility } from "@stll/api-contract/legal-reader-annotations";
+import { ExternalCitationLink } from "@stll/decision-reader/citation-link";
 import { Badge } from "@stll/ui/badge";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -25,17 +26,16 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { useCopyControl } from "@/components/copy-control";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import {
-  type LibraryDecisionTarget,
-  type LibraryStatuteTarget,
-  useOpenLibraryCitation,
-} from "@/features/library/library-citation-anchors";
+import { useOpenLibraryCitation } from "@/features/library/library-citation-anchors";
 import {
   formatByteSize,
   formatStatuteEliChip,
   formatWorkKindLabel,
 } from "@/features/library/library-presentation";
-import { librarySectionCitationsOptions } from "@/features/library/library-queries";
+import {
+  type LibrarySectionCitations,
+  librarySectionCitationsOptions,
+} from "@/features/library/library-queries";
 import { useFormatter } from "@/i18n/formatting-context";
 import { optionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
@@ -240,22 +240,7 @@ const CitationsTab = ({
   statutes,
   decisions,
   onJumpToBlock,
-}: {
-  statutes: readonly {
-    targetEli: string;
-    targetProvisionAnchor: string | null;
-    rawText: string;
-    occurrenceCount: number;
-    blockAnchorIds: string[];
-    statuteTarget?: LibraryStatuteTarget | null;
-  }[];
-  decisions: readonly {
-    targetDecisionId: string | null;
-    rawText: string;
-    occurrenceCount: number;
-    blockAnchorIds: string[];
-    decisionTarget?: LibraryDecisionTarget | null;
-  }[];
+}: Pick<LibrarySectionCitations, "statutes" | "decisions"> & {
   onJumpToBlock: (blockAnchorId: string) => void;
 }) => {
   const t = useTranslations();
@@ -321,6 +306,17 @@ const CitationsTab = ({
                     >
                       <ExternalLinkIcon className="size-3.5" />
                     </Button>
+                  ) : null}
+                  {!target && statute.sourceUrl ? (
+                    <ExternalCitationLink
+                      href={statute.sourceUrl}
+                      className="inline-flex size-7 shrink-0 items-center justify-center"
+                    >
+                      <span className="sr-only">
+                        {t("common.openInNewTab")} {statute.rawText}
+                      </span>
+                      <ExternalLinkIcon className="size-3.5" />
+                    </ExternalCitationLink>
                   ) : null}
                 </li>
               );

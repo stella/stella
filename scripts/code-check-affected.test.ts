@@ -18,11 +18,15 @@ import {
   CODE_CHECK_LEGS,
   ownsCodeCheckPath,
 } from "../packages/scripts/src/code-quality-partition";
-import { trackedPaths } from "../packages/scripts/src/git-tracked-paths";
+import {
+  repositoryGitEnv,
+  trackedPaths,
+} from "../packages/scripts/src/git-tracked-paths";
 import {
   ALL_WORKSPACE_CACHE_INPUTS,
   cgroupMemoryLimitFiles,
   cgroupMounts,
+  changedPathArguments,
   CODE_CHECK_EXECUTION_BUDGET_MS,
   codeCheckConcurrency,
   CommandFailedError,
@@ -31,6 +35,7 @@ import {
   discoverAffectedWorkspaces,
   executeCheckCommands,
   failureExitCode,
+  formatCheckCommand,
   formatCheckFailure,
   greenBaseScope,
   greenBaseScopeMessage,
@@ -203,10 +208,11 @@ describe("changed-file result boundary lint", () => {
       ),
     ).toEqual([
       "bun",
-      "--bun",
-      "oxlint",
+      "lint",
+      "--no-script",
+      "--flavor=oxlint",
       "-c",
-      "oxlint.result-boundary.config.ts",
+      "lint/result-boundary/oxlint.config.ts",
       "--deny-warnings",
       "apps/api/src/lib/new-client.ts",
       "packages/boe/src/new-client.ts",
@@ -239,10 +245,11 @@ describe("changed-file result boundary lint", () => {
       ),
     ).toEqual([
       "bun",
-      "--bun",
-      "oxlint",
+      "lint",
+      "--no-script",
+      "--flavor=oxlint",
       "-c",
-      "oxlint.result-boundary.config.ts",
+      "lint/result-boundary/oxlint.config.ts",
       "--deny-warnings",
       "apps/api/src/lib/new-client.ts",
       "apps/web/src/lib/example.ts",
@@ -351,10 +358,11 @@ describe("affected code-check planning", () => {
       "scripts/ci-generated-sources.ts",
       "prepare",
     ]);
-    const oxc = commands.find((command) => command.includes("oxlint"));
-    expect(oxc).toContain("--type-aware");
-    expect(oxc).toContain("--type-check");
-    expect(oxc?.at(-1)).toBe("scripts/guard.ts");
+    expect(commands).toContainEqual([
+      "bun",
+      "scripts/lint.ts",
+      "scripts/guard.ts",
+    ]);
   });
 
   // timeout: starts the real type-aware Oxlint on a fixture; 5.3 s measured on CI.
@@ -379,7 +387,7 @@ describe("affected code-check planning", () => {
         throw new Error("Expected a scoped code-check plan");
       }
       const command = scopedCommands(planned).find((candidate) =>
-        candidate.includes("oxlint"),
+        candidate.includes("scripts/lint.ts"),
       );
       expect(command).toBeDefined();
       expect(command).toContain(fixture);
@@ -796,7 +804,7 @@ describe("plugin fixture selection", () => {
         writeFileSync(path.join(directory, file), text);
       };
       write("oxlint.config.ts", "export default {};\n");
-      write("oxlint.result-boundary.config.ts", "export default {};\n");
+      write("lint/result-boundary/oxlint.config.ts", "export default {};\n");
       write(
         ".oxlint-plugins/rule.ts",
         'import { owned } from "../apps/api/src/lib/owned.ts";\nexport default owned;\n',
@@ -1044,7 +1052,7 @@ process.exit(childExitStatus(result));
       expect(output).toContain("code-check: lint all; typecheck all");
       expect(output).toContain("turbo run lint typecheck");
       expect(output).not.toContain(
-        "oxlint -c oxlint.result-boundary.config.ts",
+        "--flavor=oxlint -c lint/result-boundary/oxlint.config.ts",
       );
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -1325,7 +1333,7 @@ process.exit(childExitStatus(result));
   });
 });
 
-const BUN_TYPECHECK_COMMAND = "bun check --no-pretty --all --project=";
+const BUN_TYPECHECK_COMMAND = "bun check -i --no-pretty --all --project=";
 
 type TurboTask = Record<string, unknown>;
 
@@ -1603,6 +1611,7 @@ describe("parallel code-quality legs", () => {
     );
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     const output = result.stdout.toString();
+    expect(output).toContain("bun fmt --check");
     expect(output).not.toContain("turbo run lint typecheck");
     const typecheckAt = output.indexOf("turbo run typecheck --concurrency");
     const lintAt = output.indexOf("turbo run lint --concurrency");
@@ -2258,6 +2267,7 @@ test("the CLI stops after failure, reports it, and propagates its exit code", ()
     "result-boundary-globs.ts",
     "root-script-lint.ts",
     "rust-source-mask.ts",
+    "source-line-number.ts",
     "rust-test-determinism-scan.ts",
   ]) {
     symlinkSync(
@@ -2436,7 +2446,7 @@ describe("check failure summary", () => {
     const summary = summarizeCheckFailure(
       failure(TURBO_LINT_TYPECHECK, [
         "@stll/errors:lint: cache miss, executing c50df39634620efa",
-        "@stll/errors:typecheck: $ bun check --no-pretty --all --project=tsconfig.json",
+        "@stll/errors:typecheck: $ bun check -i --no-pretty --all --project=tsconfig.json",
         "@stll/errors:typecheck: src/zz-broken.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.",
         '@stll/errors:typecheck: error: script "typecheck" exited with code 1',
         ...turboRunSummary("@stll/errors#typecheck"),
@@ -2553,11 +2563,96 @@ describe("main's code check compares with the last green commit", () => {
         "commit.gpgsign=false",
         ...args,
       ],
-      { cwd: root, stdout: "pipe", stderr: "pipe" },
+      { cwd: root, env: repositoryGitEnv(), stdout: "pipe", stderr: "pipe" },
     );
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     return result.stdout.toString().trim();
   };
+
+  test("formatting uses the merge base and leaves unrelated files alone", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "format-base-"));
+    try {
+      repository(root, "init", "--quiet", "--template=");
+      const changed = "changed file.ts";
+      const file = path.join(root, changed);
+      const clean = "const value = 1;\n";
+      const dirty = "const value=2";
+      writeFileSync(path.join(root, "unrelated.ts"), dirty);
+      writeFileSync(path.join(root, ".prettierignore"), "ignored.ts\n");
+      writeFileSync(file, clean);
+      repository(root, "add", ".");
+      repository(root, "commit", "--quiet", "-m", "base");
+      const mergeBase = repository(root, "rev-parse", "HEAD");
+      const command = formatCheckCommand({
+        changedPaths: [changed],
+        mergeBase,
+        leg: undefined,
+      });
+      if (command === null) {
+        panic("Missing format check");
+      }
+      const run = () =>
+        Bun.spawnSync(command, { cwd: root, env: repositoryGitEnv() });
+      writeFileSync(file, dirty);
+      repository(root, "commit", "--quiet", "-am", "change");
+      const result = run();
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout.toString() + result.stderr.toString()).toContain(
+        changed,
+      );
+      expect(readFileSync(file, "utf-8")).toBe(dirty);
+      writeFileSync(file, "const value = 2;\n");
+      repository(root, "commit", "--quiet", "-am", "format");
+      const formatted = run();
+      expect(formatted.exitCode, formatted.stderr.toString()).toBe(0);
+
+      repository(root, "mv", ".prettierignore", "previous-ignore");
+      repository(root, "commit", "--quiet", "-m", "move config");
+      const paths = repository(root, ...changedPathArguments(mergeBase))
+        .split("\0")
+        .filter(Boolean);
+      expect(
+        formatCheckCommand({ changedPaths: paths, mergeBase, leg: undefined }),
+      ).toEqual(["bun", "fmt", "--check"]);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
+  test("formatter inputs and full plans check the entire tree exactly once", () => {
+    const full = ["bun", "fmt", "--check"];
+    for (const file of [
+      "bunfig.toml",
+      "bun.lock",
+      "patches/example.patch",
+      ".editorconfig",
+      ".gitignore",
+      ".prettierignore",
+      "apps/web/package.json",
+      "packages/ui/.prettierrc.yml",
+      "oxfmt.config.ts",
+    ]) {
+      expect(
+        formatCheckCommand({
+          changedPaths: [file],
+          mergeBase: "base",
+          leg: undefined,
+        }),
+      ).toEqual(full);
+    }
+    expect(
+      formatCheckCommand({ changedPaths: [], mergeBase: null, leg: undefined }),
+    ).toEqual(full);
+    for (const leg of CODE_CHECK_LEGS) {
+      expect(
+        formatCheckCommand({
+          changedPaths: ["README.md"],
+          mergeBase: "base",
+          leg,
+        }),
+      ).toBeNull();
+    }
+  });
 
   test("a base option never takes the next flag as its value", () => {
     for (const flag of ["--base", "--green-base"]) {

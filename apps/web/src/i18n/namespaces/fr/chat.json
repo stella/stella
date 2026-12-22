@@ -1103,6 +1103,7 @@
       "resolve_comment": "Résolution du commentaire",
       "review_folder_consistency": "Vérification de la cohérence du dossier",
       "run-stella-query": "Lecture des données du dossier",
+      "run_document_review": "Lancer la révision du document",
       "run_playbook": "Exécuter le playbook",
       "save_clause": "Enregistrer la clause",
       "save_contact": "Enregistrer le contact",
@@ -1154,6 +1155,7 @@
       "exactCall": "Appel exact",
       "failed": "Cette étape a échoué.",
       "field": "Champ",
+      "fileMoved": "{from} → {to}",
       "input": "Entrée",
       "interrupted": "Interrompu avant la fin",
       "localOutput": {

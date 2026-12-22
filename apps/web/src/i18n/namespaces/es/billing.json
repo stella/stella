@@ -289,6 +289,7 @@
         "refundDue": "Reembolso pendiente",
         "summary": "Pagado {paid}, pendiente {outstanding}",
         "title": "Pagos",
+        "unconfirmed": "Es posible que el pago ya se haya registrado. Revisa los pagos de esta factura antes de volver a intentarlo.",
         "void": "Anular pago",
         "voided": "Anulado"
       },
@@ -656,7 +657,7 @@
       "value": "Valor del campo"
     },
     "datePrecision": "Precisión de la fecha",
-    "deleteBlockedByMattersCount": "Este contacto sigue asignado como cliente en asuntos. Reasigne o elimine esos asuntos antes de eliminar el contacto.",
+    "deleteBlockedByMattersCount": "Los contactos que son clientes en asuntos o facturas no se pueden eliminar. Primero reasigne o elimine esos asuntos y elimine esas facturas. Si una factura no se puede eliminar, su cliente también se conserva.",
     "deleteBlockedCount": "Contactos no eliminados: {count}",
     "deleteContact": "Eliminar contacto",
     "deleteContactBlockedByMatters": "Este contacto sigue asignado como cliente en asuntos. Reasigne o elimine esos asuntos antes de eliminar el contacto.",

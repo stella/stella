@@ -37,6 +37,8 @@ export const REVIEWED_UNOFFERED_TRANSCRIPTION_MODELS: Readonly<
   "cohere/transcribe-2-nano": "2026-12-16: not yet evaluated for dictation",
   "elevenlabs/scribe-v2-medical":
     "2026-11-16: medical vocabulary variant of Scribe v2",
+  "elevenlabs/scribe-v3":
+    "2026-12-21: Scribe v3 is offered directly through ElevenLabs. The OpenRouter route has not been evaluated for dictation.",
   "fish-audio/transcribe-1": "2026-11-16: not yet evaluated for dictation",
   "fish-audio/transcribe-1-pro": "2026-11-16: not yet evaluated for dictation",
   "microsoft/mai-transcribe-1.5": "2026-11-16: superseded by MAI-Transcribe 2",

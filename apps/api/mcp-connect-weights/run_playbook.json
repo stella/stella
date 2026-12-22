@@ -1,9 +1,9 @@
 {
   "name": "run_playbook",
   "nameChars": 12,
-  "descriptionChars": 272,
+  "descriptionChars": 250,
   "inputSchemaChars": 281,
-  "totalChars": 565,
-  "estimatedTokens": 212,
-  "modelVisibleTokens": 212
+  "totalChars": 543,
+  "estimatedTokens": 205,
+  "modelVisibleTokens": 191
 }

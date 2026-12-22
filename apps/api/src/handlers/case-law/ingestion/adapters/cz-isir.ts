@@ -1,3 +1,4 @@
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: The checked SOAP boundary uses the existing event and tip parsers.
 // parser-output-unchanged: [cz-isir] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -74,7 +75,7 @@
 // parser-output-unchanged: Strike-off fencing suppresses withdrawn inputs while preserving the parse of still-published decisions.
 // parser-output-unchanged: The opt-in scope admits new events without changing decisions stored under the existing scopes.
 // parser-output-unchanged: The shared stored-action schema and part names preserve the existing ISIR envelope and parser output.
-import { PDF } from "@libpdf/core";
+// parser-output-unchanged: [cz-isir] the shared reader checks the same attachments before extracting paragraphs from the same PDF.
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
@@ -128,6 +129,10 @@ import type {
   UnreadListedItem,
   UnreadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import {
@@ -137,7 +142,7 @@ import {
 } from "@stll/case-law-parsers/cz-isir";
 import {
   assemblePdfParagraphs,
-  extractPdfBodyAndNotes,
+  extractStandalonePdfBodyAndNotes,
   PDF_PARAGRAPH_START,
   type PdfLine,
   pdfNotesOf,
@@ -551,18 +556,15 @@ export const readCzIsirDocumentParagraphs = async (
     | typeof CZ_ISIR_UNBUILT.UNREADABLE
   >
 > => {
-  const loaded = await Result.tryPromise(async () => await PDF.load(bytes));
-  if (Result.isError(loaded)) {
-    return Result.err(CZ_ISIR_UNBUILT.UNREADABLE);
-  }
-  if (loaded.value.getAttachments().size > 0) {
-    return Result.err(CZ_ISIR_UNBUILT.PORTFOLIO);
-  }
   const read = await Result.tryPromise(
-    async () => await extractPdfBodyAndNotes(bytes, PDF_PARAGRAPH_START.INDENT),
+    async () =>
+      await extractStandalonePdfBodyAndNotes(bytes, PDF_PARAGRAPH_START.INDENT),
   );
   if (Result.isError(read)) {
     return Result.err(CZ_ISIR_UNBUILT.UNREADABLE);
+  }
+  if (read.value === null) {
+    return Result.err(CZ_ISIR_UNBUILT.PORTFOLIO);
   }
   const joined = (runs: readonly PdfRun[]) =>
     runs
@@ -865,7 +867,7 @@ const crawlPage = async ({
   );
   const decisions: IngestionResult[] = [];
   const unreadItems: UnreadListedItem[] = [];
-  let failed = 0;
+  const failed: ItemBuildFailure[] = [];
   for (const action of page.value.actions) {
     if (isStruckOff(action)) {
       continue;
@@ -877,7 +879,10 @@ const crawlPage = async ({
       ) {
         // A listed decision the reader cannot address: counted, never
         // taken for an update without a document.
-        failed += 1;
+        failed.push({
+          kind: ITEM_BUILD_FAILURE_KIND.LISTING_INVALID,
+          reference: String(action.id),
+        });
         getIngestionDiagnosticsSink().warn(
           "case_law.ingestion.cz_isir_document_reference_malformed",
           {
@@ -911,7 +916,10 @@ const crawlPage = async ({
     // A failed build keeps the listing, never the document; the reason is
     // counted and logged, and reconciliation builds it again.
     if (!isDeliberateSkip(read.value.reason)) {
-      failed += 1;
+      failed.push({
+        kind: ITEM_BUILD_FAILURE_KIND.BUILD_FAILED,
+        reference: selected.documentId,
+      });
       decisions.push(czIsirListingOnlyDecision(action, selected.documentId));
     }
     getIngestionDiagnosticsSink().info(
@@ -927,7 +935,7 @@ const crawlPage = async ({
   const lastId = page.value.lastId;
   return Result.ok({
     decisions,
-    itemBuildFailures: { type: "item_build_failed", count: failed },
+    itemBuildFailures: failed,
     ...(unreadItems.length === 0 ? {} : { unreadItems }),
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     // At the feed's end the cursor stays: the next cycle asks for what was

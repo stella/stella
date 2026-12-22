@@ -3,43 +3,43 @@
 export const devices = Object.freeze({
   "Desktop Chrome": Object.freeze({
     userAgent:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.8195.19 Safari/537.36",
     viewport: Object.freeze({ width: 1280, height: 720 } as const),
-    screen: Object.freeze({ width: 1920, height: 1080 } as const),
     deviceScaleFactor: 1,
     isMobile: false,
     hasTouch: false,
     defaultBrowserType: "chromium",
+    screen: Object.freeze({ width: 1920, height: 1080 } as const),
   } as const),
   "Desktop Firefox": Object.freeze({
     userAgent:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) Gecko/20100101 Firefox/159.0",
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0",
     viewport: Object.freeze({ width: 1280, height: 720 } as const),
-    screen: Object.freeze({ width: 1920, height: 1080 } as const),
     deviceScaleFactor: 1,
     isMobile: false,
     hasTouch: false,
     defaultBrowserType: "firefox",
+    screen: Object.freeze({ width: 1920, height: 1080 } as const),
   } as const),
   "Desktop Safari": Object.freeze({
     userAgent:
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
     viewport: Object.freeze({ width: 1280, height: 720 } as const),
-    screen: Object.freeze({ width: 1792, height: 1120 } as const),
     deviceScaleFactor: 2,
     isMobile: false,
     hasTouch: false,
     defaultBrowserType: "webkit",
+    screen: Object.freeze({ width: 1792, height: 1120 } as const),
   } as const),
   "iPhone 13": Object.freeze({
     userAgent:
       "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1",
     viewport: Object.freeze({ width: 390, height: 664 } as const),
-    screen: Object.freeze({ width: 390, height: 844 } as const),
     deviceScaleFactor: 3,
     isMobile: true,
     hasTouch: true,
     defaultBrowserType: "webkit",
+    screen: Object.freeze({ width: 390, height: 844 } as const),
   } as const),
   "iPhone SE (3rd gen)": Object.freeze({
     userAgent:

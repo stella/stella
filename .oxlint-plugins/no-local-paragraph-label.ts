@@ -10,7 +10,7 @@
 // label is (`^\d{1,3}\.`, `^\(?\d{1,3}[.)]`, `^\[\d{1,4}\]`), in a regex
 // literal or a `RegExp` string argument.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import { regexSourceVisitors } from "./regex-sources.ts";
@@ -28,7 +28,7 @@ const LABEL_OPENING = new RegExp(`${OPENING}${NUMBER}${CLOSER}`, "u");
 export const readsParagraphLabel = (pattern: string): boolean =>
   LABEL_OPENING.test(pattern);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-local-paragraph-label" },
   rules: {
     "no-local-paragraph-label": {
@@ -55,4 +55,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

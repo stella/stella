@@ -20,9 +20,10 @@ import type { SearchTotal } from "@stll/api-contract/search";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import { AGENT_CASE_LAW_SEARCH_WARNING_CODES } from "../case-law/search-warnings";
-import { SEARCH_PAGINATION_OUTCOME_SCHEMA } from "../search/pagination-outcome-projection";
+import { SEARCH_PAGINATION_OUTCOME_PROJECTION_SCHEMA } from "../search/pagination-outcome-projection";
 import { CASE_LAW_COURT_PROJECTION } from "./case-law-court-projection";
 import {
+  contentText,
   passthroughId,
   projectionBranch,
   publicUrl,
@@ -112,6 +113,8 @@ const caseLawSearchIdentityFields = {
   url: v.nullable(publicUrl()),
   source_url: v.optional(publicUrl()),
   ...DECISION_REFERENCE.entries,
+  // The released numeric field uses 0 for an unknown count. The agent
+  // receives citation_counts_unread for the affected countries.
   citationCount: v.number(),
   // `ln(1 + weighted citations)`, the score the ranking blends in.
   citationAuthority: v.number(),
@@ -143,6 +146,14 @@ const caseLawSearchIdentityFields = {
   }),
 } as const;
 
+const decisionHeadnoteProjection = v.nullable(
+  v.strictObject({
+    type: v.literal(TEXT_FIELD_TYPE.PRESENT),
+    text: v.string(),
+    truncated: v.boolean(),
+  }),
+);
+
 /** One decision on a search page, whether its text may be shown or is withheld. */
 const caseLawSearchResultProjection = v.union([
   projectionBranch(
@@ -158,13 +169,7 @@ const caseLawSearchResultProjection = v.union([
         }),
       ),
       // Publisher prose uses the expanded reading budget (up to 4000 characters).
-      headnote: v.nullable(
-        v.strictObject({
-          type: v.literal(TEXT_FIELD_TYPE.PRESENT),
-          text: v.string(),
-          truncated: v.boolean(),
-        }),
-      ),
+      headnote: decisionHeadnoteProjection,
     }),
   ),
   projectionBranch(
@@ -213,7 +218,9 @@ export const SEARCH_CASE_LAW_PROJECTION = v.union([
       // memory of what earlier pages emitted, so the deduplication `results`
       // carries is within the page; a caller paging keys on `decisionId`.
       nextCursor: v.nullable(passthroughId()),
-      paginationOutcome: v.optional(SEARCH_PAGINATION_OUTCOME_SCHEMA),
+      paginationOutcome: v.optional(
+        SEARCH_PAGINATION_OUTCOME_PROJECTION_SCHEMA,
+      ),
       // One entry per `queries[]` entry, in the same order. Per query rather than
       // per call because each phrasing is interpreted on its own: one may carry
       // function words and another none.
@@ -225,7 +232,9 @@ export const SEARCH_CASE_LAW_PROJECTION = v.union([
           // The words this phrasing actually required, itself a valid query:
           // send it back as a `queries` entry to repeat the same search.
           queryUsed: v.string(),
-          paginationOutcome: v.optional(SEARCH_PAGINATION_OUTCOME_SCHEMA),
+          paginationOutcome: v.optional(
+            SEARCH_PAGINATION_OUTCOME_PROJECTION_SCHEMA,
+          ),
           // When few decisions hold every word: decisions holding each word
           // alone (estimates) and all of them, so the rare word shows.
           termDecisionCounts: v.optional(
@@ -260,3 +269,26 @@ export const SEARCH_CASE_LAW_PROJECTION = v.union([
     }),
   ),
 ]);
+
+/** Ordered public decisions selected for a single research answer. */
+export const CASE_LAW_PANEL_PROJECTION = v.strictObject({
+  groups: v.array(
+    v.strictObject({
+      label: contentText(),
+      decisionIds: v.array(passthroughId()),
+    }),
+  ),
+  results: v.array(
+    v.strictObject({
+      decisionId: passthroughId(),
+      ...CASE_LAW_COURT_PROJECTION.entries,
+      caseNumber: v.string(),
+      ecli: v.nullable(v.string()),
+      decisionDate: v.nullable(v.string()),
+      url: v.nullable(publicUrl()),
+      source_url: v.nullable(publicUrl()),
+      headnote: decisionHeadnoteProjection,
+    }),
+  ),
+  unavailableCount: v.number(),
+});

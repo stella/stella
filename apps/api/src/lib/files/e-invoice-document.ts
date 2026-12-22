@@ -2,6 +2,7 @@ import { Result } from "better-result";
 
 import type { EInvoicePreview } from "@stll/api-contract/e-invoice";
 import { compareCodeUnit } from "@stll/collation";
+import { maxOf } from "@stll/collections";
 
 import { hasZipMagic } from "@/api/lib/file-scan/zip";
 import { DOCUMENT_ARCHIVE_MAX_BYTES } from "@/api/lib/files/archive-preview-protocol";
@@ -81,7 +82,7 @@ const fitPreview = (
   const fits = (candidate: EInvoiceDocument["preview"]) =>
     Buffer.byteLength(JSON.stringify(candidate)) <=
     E_INVOICE_PREVIEW_MAX_JSON_BYTES;
-  let keep = Math.max(0, ...preview.invoices.map((i) => i.lines.length));
+  let keep = maxOf([0, ...preview.invoices.map((i) => i.lines.length)]);
   let fitted = preview;
   while (!fits(fitted)) {
     if (keep === 0) {

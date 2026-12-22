@@ -51,6 +51,31 @@ const normalizePath = (filePath: string): string =>
 const isSrcPath = (filePath: string): boolean =>
   filePath.startsWith("src/") || filePath.includes("/src/");
 
+/**
+ * The released MCP surface: curated tools, the capabilities projected from
+ * handler configs (and their committed CLI shards), and the contract schemas
+ * both use. The check compares it with the last stable release.
+ */
+const MCP_SURFACE_PREFIXES = [
+  "apps/api/src/mcp/",
+  "apps/api/src/handlers/",
+  "packages/api-contract/src/",
+  "packages/cli/capabilities/",
+] as const;
+
+const mcpSurfaceSteps = (normalized: readonly string[]): FastPreflightStep[] =>
+  normalized.some((file) =>
+    MCP_SURFACE_PREFIXES.some((prefix) => file.startsWith(prefix)),
+  )
+    ? [
+        {
+          id: "mcp-surface-compat",
+          name: "MCP surface compatibility with the last release",
+          command: ["bun", "run", "check:mcp-surface-compat"],
+        },
+      ]
+    : [];
+
 export const planFastPreflightSteps = (
   changedFiles: readonly string[],
   base: string,
@@ -78,8 +103,8 @@ export const planFastPreflightSteps = (
   );
   if (tsFiles.length > 0) {
     steps.push({
-      id: "oxlint-type-aware",
-      name: `oxlint --type-aware --type-check (${tsFiles.length} ${tsFiles.length === 1 ? "file" : "files"})`,
+      id: "bun-lint-type-aware",
+      name: `bun lint --type-aware --type-check (${tsFiles.length} ${tsFiles.length === 1 ? "file" : "files"})`,
       command: [
         "bun",
         "scripts/lint.ts",
@@ -224,9 +249,37 @@ export const planFastPreflightSteps = (
     });
   }
 
+  if (
+    normalized.some(
+      (file) =>
+        file === "docs/capability-coverage.md" ||
+        file === "apps/web/e2e/core/workflows.ts" ||
+        file === "packages/scripts/src/chat-matrix-scenarios.ts" ||
+        file.endsWith("-mutation-matrix.json") ||
+        file.startsWith("apps/api/src/handlers/") ||
+        file.startsWith("apps/api/src/lib/") ||
+        file.startsWith("apps/api/src/tests/workflows/") ||
+        file === "apps/api/src/tests/helpers/write-workflow.ts" ||
+        file.startsWith("scripts/workflow-evidence") ||
+        file === "scripts/guard-rollouts/workflow-evidence.json",
+    )
+  ) {
+    steps.push({
+      id: "workflow-evidence",
+      name: "Workflow evidence",
+      command: ["bun", "scripts/workflow-evidence.ts", "--base", base],
+      env: { RATCHET_BASE_REF: base },
+    });
+  }
+
+  for (const item of mcpSurfaceSteps(normalized)) {
+    steps.push(item);
+  }
+
   const hasRatchetChange = normalized.some(
     (file) =>
       PACKAGE_MANIFEST_RE.test(file) ||
+      file === "packages/scripts/src/git-objects.ts" ||
       file === "packages/scripts/src/tree-base-revision.ts" ||
       file.startsWith("scripts/ratchet") ||
       TOP_LEVEL_API_LIB_RE.test(file),

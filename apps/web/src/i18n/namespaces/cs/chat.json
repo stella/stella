@@ -1103,6 +1103,7 @@
       "resolve_comment": "Řešení komentáře",
       "review_folder_consistency": "Kontrola konzistence složky",
       "run-stella-query": "Čtu data spisu",
+      "run_document_review": "Spustit kontrolu dokumentu",
       "run_playbook": "Spustit playbook",
       "save_clause": "Uložit ustanovení",
       "save_contact": "Uložit kontakt",
@@ -1154,6 +1155,7 @@
       "exactCall": "Přesné volání",
       "failed": "Tento krok selhal.",
       "field": "Pole",
+      "fileMoved": "{from} → {to}",
       "input": "Vstup",
       "interrupted": "Přerušeno před dokončením",
       "localOutput": {

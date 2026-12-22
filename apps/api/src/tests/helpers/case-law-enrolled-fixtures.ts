@@ -1,3 +1,4 @@
+// parser-output-unchanged: The new ITA entry leaves existing jurisdictions and their outputs unchanged.
 // parser-output-unchanged: the cz-ns-sbirka adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: the TST adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 import { panic, Result } from "better-result";
@@ -48,6 +49,7 @@ import { AT_UVS_SOURCE } from "@stll/case-law-adapters/at-uvs";
 import { AT_VERG_SOURCE } from "@stll/case-law-adapters/at-verg";
 import { AT_VFGH_SOURCE } from "@stll/case-law-adapters/at-vfgh";
 import { AT_VWGH_SOURCE } from "@stll/case-law-adapters/at-vwgh";
+import type { BoeListing } from "@stll/case-law-adapters/es-tc-boe-summary";
 import {
   buildPlDecision,
   normalizeSaosDumpItem,
@@ -90,6 +92,7 @@ import {
   withSourceRawObjects,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import { listFindokDocumentFields } from "@stll/case-law-parsers/at-findok";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { load } from "@stll/html";
@@ -714,7 +717,10 @@ export const czRegionalFixture = (): EnrolledAdapterFixture => ({
       async () => {
         const crawled = await buildCzRegionalDecision(CZ_REGIONAL_LISTING_ROW);
         // A row held listing-only states its typed read outcome.
-        if (crawled.type === "detail-unavailable") {
+        if (
+          crawled.type === "detail-unavailable" ||
+          crawled.type === "detail-unread"
+        ) {
           return crawled.decision;
         }
         if (crawled.type !== "built") {
@@ -2315,8 +2321,13 @@ export const atRisListingItem = (
   };
 };
 
+type RisFixtureSpacing = "omitted" | "with-text";
+
 /** The document, printing a section for every content type the profile names. */
-const atRisDocumentXml = (adapter: AtRisFixtureAdapter): string => {
+const atRisDocumentXml = (
+  adapter: AtRisFixtureAdapter,
+  spacing: RisFixtureSpacing,
+): string => {
   const sections = AT_RIS_APPLICATIONS[adapter].document
     .map(
       (field) =>
@@ -2327,7 +2338,7 @@ const atRisDocumentXml = (adapter: AtRisFixtureAdapter): string => {
   return (
     `<?xml version="1.0" encoding="UTF-8"?><risdok><metadaten/><nutzdaten>` +
     `<kzinhalt><absatz>www.ris.bka.gv.at</absatz></kzinhalt>` +
-    `${sections}</nutzdaten></risdok>`
+    `${sections}${spacing === "with-text" ? "<abstand>Zusatz</abstand>" : ""}</nutzdaten></risdok>`
   );
 };
 
@@ -2386,6 +2397,7 @@ const atRisHeadnoteListing = (adapter: AtRisFixtureAdapter): string => {
 
 export const atRisFixture = (
   adapter: AtRisFixtureAdapter,
+  spacing: RisFixtureSpacing = "omitted",
 ): EnrolledAdapterFixture => ({
   rawFieldValues: {
     "Technisch/Applikation": AT_RIS_APPLICATIONS[adapter].application,
@@ -2397,7 +2409,7 @@ export const atRisFixture = (
     ...Object.fromEntries(
       AT_RIS_APPLICATIONS[adapter].document.map((field) => [
         `Dokument/${field}`,
-        atRisDocumentXml(adapter),
+        atRisDocumentXml(adapter, spacing),
       ]),
     ),
   },
@@ -2409,7 +2421,7 @@ export const atRisFixture = (
         );
         if (url.pathname.startsWith("/Dokumente/")) {
           return await Promise.resolve(
-            new Response(atRisDocumentXml(adapter), {
+            new Response(atRisDocumentXml(adapter, spacing), {
               headers: { "Content-Type": "application/xml" },
             }),
           );
@@ -2458,7 +2470,7 @@ export const AT_FINDOK_MANIFEST = JSON.stringify({
 });
 
 /** The envelope both archive entries share. */
-const findokEnvelope = (): string =>
+const findokEnvelope = (term: string, reference: string): string =>
   `<Grundk><appdat>10.09.2026</appdat><appdatbis>31.12.7999</appdatbis>` +
   `<av_veroeffentlicht>1</av_veroeffentlicht><behoerde>BFG</behoerde>` +
   `<betreff>Energiekrisenbeitrag Strom: keine verfassungsrechtlichen Bedenken</betreff>` +
@@ -2468,6 +2480,9 @@ const findokEnvelope = (): string =>
   `<gid>d2c8016a-7c61-4607-9b46-17c3b6a732be_1_01.01.1970</gid>` +
   `<gz>${AT_FINDOK_CASE_NUMBER}</gz>` +
   `<lastchangedat>17.09.2026 02:15:26</lastchangedat>` +
+  `<fachaus_erf_sub><fachaus_erf>${term}</fachaus_erf></fachaus_erf_sub>` +
+  `<vgesamt_erf_sub><vgesamt_erf>${reference}</vgesamt_erf></vgesamt_erf_sub>` +
+  `<vquelle_erf_sub><vquelle_erf>Intern</vquelle_erf></vquelle_erf_sub>` +
   `<matbez_erf_sub><matbez_erf>Steuer</matbez_erf></matbez_erf_sub>` +
   `<matnr_erf_sub><matnr_erf>10</matnr_erf></matnr_erf_sub>` +
   `<ngesamt_erf_sub><ngesamt_erf>§ 1 Abs. 1 EKBSG</ngesamt_erf></ngesamt_erf_sub>` +
@@ -2479,6 +2494,9 @@ const findokSegmentBookkeeping = (): string =>
   `<dok_fassungsnr>1</dok_fassungsnr><dokformat>text/xhtml</dokformat>` +
   `<fsgnr>[1]</fsgnr><gid>dce662f0-f271-4538-8adc-9bcbc0cd9a2a_1</gid>` +
   `<id_multifassung>dce662f0-f271-4538-8adc-9bcbc0cd9a2a</id_multifassung>` +
+  `<inkraftbis>31.12.7999</inkraftbis><korrdat>17.09.2026</korrdat>` +
+  `<keinrs>Keine</keinrs><stammnr>${AT_FINDOK_STAMM_NR}</stammnr>` +
+  `<uebersex_net_sub><uebersex_net>Entscheidungsgründe</uebersex_net></uebersex_net_sub>` +
   `<inkraftvon>01.01.1970</inkraftvon>` +
   `<lastchangedat>17.09.2026 02:15:26</lastchangedat>` +
   `<neuzdat>17.09.2026 02:15:26</neuzdat><segbez>Textbeginn</segbez>` +
@@ -2490,16 +2508,16 @@ const AT_FINDOK_DECISION_XHTML =
   "&lt;p&gt;Die Beschwerde wird als unbegründet abgewiesen.&lt;/p&gt;" +
   "&lt;/body&gt;&lt;/html&gt;";
 
-const AT_FINDOK_DECISION_XML =
-  `<?xml version="1.0" encoding="UTF-8"?><Segmente><Segment>${findokEnvelope()}` +
-  `<Segk>${findokSegmentBookkeeping()}<txt>${AT_FINDOK_DECISION_XHTML}</txt>` +
+export const AT_FINDOK_DECISION_XML =
+  `<?xml version="1.0" encoding="UTF-8"?><Segmente><Segment>${findokEnvelope("Frist", "RV/1000001/2025")}` +
+  `<Segk>${findokSegmentBookkeeping()}<ngesamt_sub><ngesamt>§ 2 Abs. 1 EKBSG</ngesamt></ngesamt_sub><txt>${AT_FINDOK_DECISION_XHTML}</txt><txtascii>Zusatz</txtascii><rsnr>2</rsnr>` +
   `</Segk></Segment></Segmente>`;
 
-const AT_FINDOK_HEADNOTE_XML =
-  `<?xml version="1.0" encoding="UTF-8"?><Segmente><Segment>${findokEnvelope()}` +
+export const AT_FINDOK_HEADNOTE_XML =
+  `<?xml version="1.0" encoding="UTF-8"?><Segmente><Segment>${findokEnvelope("Antrag", "RV/1000002/2025")}` +
   `<Segk>${findokSegmentBookkeeping()}<rsnr>1</rsnr>` +
   `<ngesamt_sub><ngesamt>§ 3 Abs. 1 EKBSG</ngesamt></ngesamt_sub>` +
-  `<txtascii>Der Energiekrisenbeitrag Strom begegnet keinen verfassungsrechtlichen Bedenken.</txtascii>` +
+  `<txt>Hinweis</txt><txtascii>Der Energiekrisenbeitrag Strom begegnet keinen verfassungsrechtlichen Bedenken.</txtascii>` +
   `</Segk></Segment></Segmente>`;
 
 export const atFindokFixture = (): EnrolledAdapterFixture => ({
@@ -2507,15 +2525,14 @@ export const atFindokFixture = (): EnrolledAdapterFixture => ({
     gueltig: true,
     inFindokSeit: "17.09.2026 02:15:26",
     ...Object.fromEntries(
-      load(AT_FINDOK_DECISION_XML, { xml: true })("Grundk > *, Segk > *")
-        .toArray()
-        .flatMap((node) => {
-          const parent = node.parent;
-          if (parent === null || !("name" in parent)) {
-            return [];
-          }
-          return [[`${parent.name}/${node.name}`, AT_FINDOK_DECISION_XML]];
-        }),
+      [AT_FINDOK_DECISION_XML, AT_FINDOK_HEADNOTE_XML].flatMap((xml) => {
+        const prefix = xml === AT_FINDOK_HEADNOTE_XML ? "headnote/" : "";
+        const inventory = listFindokDocumentFields(xml);
+        if (inventory.type !== "present") {
+          return panic("Expected a readable fiscal fixture");
+        }
+        return inventory.names.map((name) => [`${prefix}${name}`, xml]);
+      }),
     ),
   },
   buildDecision: async () => {
@@ -2733,6 +2750,107 @@ export const brTjdftFixture = (): EnrolledAdapterFixture => {
     },
   };
 };
+
+const ES_TC_BOE_PDF = "https://www.boe.es/boe/dias/2025/07/14/pdfs/";
+const ES_TC_BOE_ITEM = {
+  identificador: "BOE-A-2025-301",
+  titulo: "Pleno. Sentencia 77/2025, de 9 de junio de 2025.",
+  control: "2025/10001",
+  url_pdf: {
+    texto: `${ES_TC_BOE_PDF}BOE-A-2025-301.pdf`,
+    szBytes: "229376",
+    szKBytes: "224",
+    pagina_inicial: "301",
+    pagina_final: "304",
+  },
+  url_html: "https://www.boe.es/diario_boe/txt.php?id=BOE-A-2025-301",
+  url_xml: "https://www.boe.es/diario_boe/xml.php?id=BOE-A-2025-301",
+};
+const boeContext = {
+  metadatos: { publicacion: "BOE", fecha_publicacion: "20250714" },
+  diario: {
+    numero: "168",
+    sumario_diario: {
+      identificador: "BOE-S-2025-168",
+      url_pdf: {
+        texto: `${ES_TC_BOE_PDF}BOE-S-2025-168.pdf`,
+        szBytes: "348160",
+        szKBytes: "340",
+      },
+    },
+  },
+  seccion: { codigo: "T", nombre: "T.C. Sección del Tribunal Constitucional" },
+  departamento: { codigo: "1410", nombre: "TRIBUNAL CONSTITUCIONAL" },
+  texto: {},
+  epigrafe: { nombre: "Sentencias" },
+} as const satisfies BoeListing["context"];
+export const ES_TC_BOE_SUMMARY = {
+  status: { code: "200", text: "ok" },
+  data: {
+    sumario: {
+      metadatos: boeContext.metadatos,
+      diario: [
+        {
+          ...boeContext.diario,
+          seccion: [
+            {
+              ...boeContext.seccion,
+              departamento: {
+                ...boeContext.departamento,
+                texto: {
+                  epigrafe: [
+                    { ...boeContext.epigrafe, item: [ES_TC_BOE_ITEM] },
+                  ],
+                },
+              },
+            },
+          ],
+        },
+      ],
+    },
+  },
+};
+export const ES_TC_BOE_LISTING = {
+  date: boeContext.metadatos.fecha_publicacion,
+  issueId: boeContext.diario.sumario_diario.identificador,
+  item: ES_TC_BOE_ITEM,
+  context: boeContext,
+} satisfies BoeListing;
+export const ES_TC_BOE_HTML = `
+ <h3 class="documento-tit">${ES_TC_BOE_ITEM.titulo}</h3>
+ <div class="metadatos"><dl><dt>Referencia:</dt><dd>${ES_TC_BOE_ITEM.identificador}</dd></dl></div>
+ <div id="textoxslt"><p>ECLI:ES:TC:2025:77</p>
+ <p>Art. 14 CE y Ley Orgánica 2/1979</p><p>FALLO</p><p>Otorgar el amparo.</p>
+ <p class="centro_cursiva">Voto particular</p><p>Discrepo de la fundamentación.</p></div>
+ <div id="analisis"><ul><li>Fecha de publicación: 14/07/2025</li></ul></div>`;
+
+export const esTcBoeFixture = (): EnrolledAdapterFixture => ({
+  rawFieldValues: {
+    analisis: ES_TC_BOE_HTML,
+    context: ES_TC_BOE_LISTING.context,
+    url_pdf: ES_TC_BOE_ITEM.url_pdf,
+  },
+  buildDecision: async () => {
+    // The parser comparison also loads these fixtures on revisions predating this adapter.
+    const { esTcBoeAdapter } =
+      await import("@stll/case-law-adapters/es-tc-boe");
+    const built = await withTestFetch(
+      asFetchMock(
+        async () =>
+          await Promise.resolve(
+            new Response(ES_TC_BOE_HTML, {
+              headers: { "Content-Type": "text/html; charset=utf-8" },
+            }),
+          ),
+      ),
+      async () =>
+        await esTcBoeAdapter.reconciliation.buildDecision(ES_TC_BOE_LISTING),
+    );
+    return built.type === "built"
+      ? built.decision
+      : panic(`the es-tc-boe fixture built ${built.type}`);
+  },
+});
 
 // ── PL TK fixture ────────────────────────────────────────
 
@@ -3907,6 +4025,89 @@ const hudocFixture = (
 export const coeEchrFixture = () => hudocFixture("docx");
 export const coeEchrPlaceholderFixture = () => hudocFixture("placeholder");
 
+const italianArchivePayload = () =>
+  ({
+    asOf: "2026-12-19",
+    period: "1956_1980",
+    decisionXml: readFileSync(
+      new URL(
+        "../../handlers/case-law/ingestion/adapters/__fixtures__/it-constitutional.xml",
+        import.meta.url,
+      ),
+      "utf-8",
+    ),
+    massimeXml: `<corte_costituzionale_archiviomassime><pronuncia><pronuncia_testata>
+  <anno_pronuncia>1956</anno_pronuncia><numero_pronuncia>1</numero_pronuncia><tipologia_pronuncia>S</tipologia_pronuncia>
+  <data_decisione>05/06/1956</data_decisione><data_deposito>14/06/1956</data_deposito><tipologia_giudizio>Incidentale</tipologia_giudizio>
+  </pronuncia_testata><massime><massima><numero>1</numero><titolo>Giudizio incidentale</titolo>
+  <testo>La libertà di manifestazione del pensiero è tutelata dalla Costituzione.</testo>
+  <parametri><parametro><codice>1</codice><descrizione>Costituzione</descrizione><articolo>21</articolo></parametro></parametri>
+  <norme><norma><descrizione>Legge</descrizione><numero>87</numero><data>11/03/1953</data><articolo>23</articolo><comma>1</comma></norma></norme>
+  </massima></massime></pronuncia></corte_costituzionale_archiviomassime>`,
+  }) as const;
+
+export const italianConstitutionalFixture = (): EnrolledAdapterFixture => {
+  const rawFieldValues = italianArchivePayload();
+  return {
+    rawFieldValues,
+    buildDecision: async () => {
+      const { buildItalianDecision } =
+        await import("@/api/handlers/case-law/ingestion/adapters/it-constitutional");
+      return guardParser(buildItalianDecision)(rawFieldValues).unwrap(
+        "The Italian conformance fixture parses",
+      );
+    },
+  };
+};
+
+export const italianPeriodZip = async (
+  collection: "Pronunce" | "Massime",
+  xml: string,
+) => {
+  const period = new ZipArchive();
+  for (let year = 1956; year <= 1980; year++) {
+    const name = `Cc_Opendata_${collection}_${year}`;
+    const annual = new ZipArchive();
+    annual.set(
+      `${name}.xml`,
+      xml.replaceAll("1956", () => String(year)),
+    );
+    period.set(`${name}.zip`, await annual.generate({ compression: "store" }));
+  }
+  return period.generate({ compression: "store" });
+};
+
+export const italianCrawlFixture = (): EnrolledAdapterFixture => ({
+  buildDecision: async () => {
+    const { itConstitutionalAdapter } =
+      await import("@/api/handlers/case-law/ingestion/adapters/it-constitutional");
+    const { decisionXml, massimeXml } = italianArchivePayload();
+    const page = await withTestFetch(
+      asFetchMock(async (input: string | URL | Request) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : String(input),
+        );
+        if (pathname.endsWith("/CC_OpenPronunce_1956_1980.zip")) {
+          return new Response(await italianPeriodZip("Pronunce", decisionXml), {
+            headers: { "Content-Type": "application/zip" },
+          });
+        }
+        if (pathname.endsWith("/CC_OpenMassime_1956_1980.zip")) {
+          return new Response(await italianPeriodZip("Massime", massimeXml), {
+            headers: { "Content-Type": "application/zip" },
+          });
+        }
+        return panic(`Unexpected Italian archive ${pathname}`);
+      }),
+      async () => await itConstitutionalAdapter.fetchPage(null, {}),
+    );
+    if (page.isErr()) {
+      return panic("Italian archive fixture read failed", page.error);
+    }
+    return page.value.decisions.at(0) ?? panic("No annual decision");
+  },
+});
+
 /** Total fixture coverage shared by field inventory and publication invariants. */
 export const CASE_LAW_CONFORMANCE_FIXTURES = {
   [COURTLISTENER_IMPORT_KEY]: courtListenerConformanceFixture,
@@ -3923,7 +4124,9 @@ export const CASE_LAW_CONFORMANCE_FIXTURES = {
   [ADAPTER_KEYS.PL_COURTS]: plCourtsFixture,
   [ADAPTER_KEYS.PL_SN]: plSnFixture,
   [ADAPTER_KEYS.PL_KIO]: plKioFixture,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: italianConstitutionalFixture,
   [ADAPTER_KEYS.PL_TK]: plTkFixture,
+  [ADAPTER_KEYS.ES_TC_BOE]: esTcBoeFixture,
   [ADAPTER_KEYS.PL_NSA]: plNsaFixture,
   [ADAPTER_KEYS.PL_NCOURT]: plNcourtFixture,
   [ADAPTER_KEYS.AT_COURTS]: () => atRisFixture(ADAPTER_KEYS.AT_COURTS),

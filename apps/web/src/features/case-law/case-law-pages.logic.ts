@@ -19,6 +19,16 @@ type CaseLawPageRestInput = {
 };
 
 /**
+ * Whether the search on screen stopped on a budget with nothing after its
+ * page, so neither its rows nor their absence are the whole answer.
+ */
+export const caseLawSearchStopped = ({
+  page,
+  rows,
+}: CaseLawPageRestInput): boolean =>
+  rows === "rows" && page?.end === SEARCH_PAGE_END.STOPPED;
+
+/**
  * What follows the page on screen, read only from that page's own answer:
  * rows kept from another page while this one loads say nothing about it, and
  * neither does a page whose scan stopped on a budget.

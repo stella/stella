@@ -5,6 +5,8 @@
 
 import { panic } from "better-result";
 
+import { minOf, pushEach } from "@stll/collections";
+
 import {
   countedOrdinal,
   digitsValue,
@@ -147,7 +149,7 @@ const contentsHeadsOf = (lines: readonly DocxBlock[]): DocxBlock[] => {
     const text = line.text.trim();
     const columns = CONTENTS_COLUMNS.test(text);
     if (columns || CONTENTS_CAPTION.test(text)) {
-      heads.push(...between, line);
+      pushEach(heads, [...between, line]);
       between = [];
       if (!columns) {
         break;
@@ -693,9 +695,9 @@ const nextTitleBlock = (
   position: number,
 ): DocxBlock | null => {
   const next = rows[position + 1];
+  const isUnlabelled = next?.raw === null;
   if (
-    next === undefined ||
-    next.raw !== null ||
+    !isUnlabelled ||
     next.block.kind !== "paragraph" ||
     printedLabel(next.block) !== null ||
     next.block.text.trim() === "" ||
@@ -806,7 +808,7 @@ const partHeadingPositions = (
   if (bareLevels.length < NUMBERED_HEADINGS_MIN) {
     return new Set();
   }
-  const articleLevel = Math.min(...bareLevels);
+  const articleLevel = minOf(bareLevels);
   return new Set(
     labelled
       .filter(

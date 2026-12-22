@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import type { UnhandledException } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 /** A destination that exists on the server and can be written to directly. */
 export type ResolvedMatterTarget = {
   workspaceId: string;
@@ -195,7 +197,7 @@ export const matterFolderMoveDestinations = (
       invalidParentIds.add(folderId);
       const childIds = childrenByParentId.get(folderId);
       if (childIds !== undefined) {
-        remaining.push(...childIds);
+        pushEach(remaining, childIds);
       }
     }
   }

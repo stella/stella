@@ -154,11 +154,6 @@ export const SHAREPOINT_KEPT_COPY = {
 export type SharepointKeptCopy =
   (typeof SHAREPOINT_KEPT_COPY)[keyof typeof SHAREPOINT_KEPT_COPY];
 
-type SharepointConflictPrompt = {
-  messageKey: TranslationKey;
-  choices: readonly SharepointConflictChoice[];
-};
-
 /** What the dialog says happened, and what each decision then does. */
 const PROMPT_BY_STATE = {
   /** SharePoint's version is a version of the document. */
@@ -209,7 +204,7 @@ export const sharepointConflictPrompt = ({
   reason: SharepointSyncConflictReason;
   remoteVersionId: string | null;
   decisions: readonly SharepointSyncConflictDecision[];
-}): SharepointConflictPrompt => {
+}) => {
   const { messageKey, choice } =
     PROMPT_BY_STATE[promptState(reason, remoteVersionId)];
   return {

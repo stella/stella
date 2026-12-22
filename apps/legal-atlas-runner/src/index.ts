@@ -76,8 +76,9 @@ const runImplementedRunner = async ({
   }
 
   if (runnerName === "case-law-ingest") {
-    const { runCaseLawIngest } = await import("./runners/case-law-ingest.js");
-    return await runCaseLawIngest(argv);
+    const { runCaseLawIngest } =
+      await import("./runners/case-law-runner-sources.js");
+    return await runCaseLawIngest(argv, { writeOut, writeErr });
   }
 
   await writeErr(`Runner ${runnerName} is registered without an entrypoint.`);

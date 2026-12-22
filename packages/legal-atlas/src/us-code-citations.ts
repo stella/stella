@@ -27,7 +27,7 @@
  * `us-code-citations.LICENSE`) and against real opinion text.
  */
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { US_REPORTER_SPELLING_SOURCE } from "@stll/api-contract/us-reporter-citation";
@@ -50,7 +50,12 @@ import {
   hasSectionForm,
   isPrintedSection,
 } from "./us-code-section-range";
-import { dashedSectionInForce, isRegulationPart } from "./us-regulation-dashes";
+import {
+  dashedSectionInForce,
+  hasValidTemporaryDesignation,
+  isRegulationPart,
+  TEMPORARY_DESIGNATION,
+} from "./us-regulation-dashes";
 
 /** The two codes, keyed as the corpus addresses them. */
 export const US_CODES = {
@@ -104,7 +109,7 @@ const USC_SECTION = new RegExp(
   "u",
 );
 const CFR_SECTION =
-  /^(?:0|[1-9]\d{0,3})[a-zA-Z]?\.\d{1,5}[a-zA-Z0-9]*(?:(?:\((?:[a-zA-Z]{1,3}|\d{1,2})\))*-\d{1,4}[a-zA-Z]?)?$/u;
+  /^(?:0|[1-9]\d{0,3})[a-zA-Z]?\.\d{1,5}[a-zA-Z0-9]*(?:(?:\((?:[a-zA-Z]{1,3}|\d{1,2})\))*-\d{1,4}[a-zA-Z]?(?:\(T\))?)?$/u;
 const SECTION_PATTERNS = {
   usc: USC_SECTION,
   cfr: CFR_SECTION,
@@ -118,6 +123,7 @@ export const isUsCodeWork = (work: UsCodeWork): boolean =>
   work.title >= 1 &&
   work.title <= US_CODES[work.code].maxTitle &&
   SECTION_PATTERNS[work.code].test(work.section) &&
+  hasValidTemporaryDesignation(work.section, work.title) &&
   (work.code !== "usc" || hasSectionForm(work.section)) &&
   // Elsewhere six digits can be a section with a footnote call attached.
   (work.code !== "usc" ||
@@ -180,13 +186,25 @@ export const isConcurrentUsCodeSection = (work: UsCodeWork): boolean => {
   return US_CODE_CONCURRENT_SECTIONS.some((address) => address === eli);
 };
 
+/** A section's own address, and the second one where its number has two. */
+export type UsCodeWorkAddresses = readonly [own: string, other?: string];
+
+/**
+ * Every address the corpus may store a cited section under: its own, and the
+ * second page's where the Code prints two sections under the number.
+ */
+export const usCodeWorkAddresses = (work: UsCodeWork): UsCodeWorkAddresses => {
+  const eli = usCodeWorkEli(work);
+  return isConcurrentUsCodeSection(work) ? [eli, `${eli}/other`] : [eli];
+};
+
 /**
  * What the reader locates in a text, and how it names it. Raised whenever the
  * same text reads differently: index contracts carry it, so keys read under
  * two revisions never share an index (`us-code-citations.corpus.test.ts` pins
  * the output of each).
  */
-export const US_CODE_READER_REVISION = 6;
+export const US_CODE_READER_REVISION = 8;
 
 type UsSectionIdentity =
   | { type: "section"; work: UsCodeWork; eli: string }
@@ -199,7 +217,23 @@ const USLM_ADDRESS = /^\/us\/usc\/t(?<title>[1-9]\d?)(?<tail>.+)$/u;
 const ECFR_ADDRESS =
   /^https:\/\/www\.ecfr\.gov\/current\/title-(?<title>[1-9]\d?)(?<tail>\/.+)$/u;
 const USLM_APPENDIX = /^a\/pl\/[1-9]\d*\/[1-9]\d*\/s(?<section>[^/]+)$/u;
-const ECFR_APPENDIX = /^\/part-\d+\/appendix-(?:[\w.!'()*~-]|%[\dA-F]{2})+$/u;
+const ECFR_APPENDIX =
+  /^\/(?:part-\d[\dA-Za-z.-]*\/)?appendix-(?<heading>(?:[\w.!'()*~-]|%[\dA-F]{2})+)$/u;
+// A listed name may include a slash (Factor/Fuel), but never a second work.
+const isSingleAppendix = (tail: string) => {
+  const encoded = ECFR_APPENDIX.exec(tail)?.groups?.["heading"];
+  if (encoded === undefined) {
+    return false;
+  }
+  const heading = Result.try(() => decodeURIComponent(encoded)).unwrapOr(
+    undefined,
+  );
+  return (
+    heading !== undefined &&
+    !/(?:https?:\/\/|\bus\/usc\/t|\bcurrent\/title-)/iu.test(heading) &&
+    readUsCodeCitations(heading).citations.length === 0
+  );
+};
 const USLM_SECTION = /^\/s(?<section>[^/]+)(?<other>\/other)?$/u;
 const ECFR_SECTION = /^\/section-(?<section>[^/]+)$/u;
 
@@ -222,7 +256,7 @@ export const usSectionIdentity = (address: string): UsSectionIdentity => {
     code === "usc"
       ? appendix !== undefined &&
         USC_SECTION.test(canonicalSection(code, appendix))
-      : ECFR_APPENDIX.test(tail)
+      : isSingleAppendix(tail)
   ) {
     return { type: "appendix" };
   }
@@ -686,64 +720,35 @@ const readUscDesignator = (
 
 /** The title of the Treasury's rules. */
 const TREASURY_TITLE = 26;
-/** What a dash and digits after a regulation's section are. */
-type DashAfterSection =
-  /** More of the section's number. */
-  | "inside"
-  /** The sign of a range, or of a sentence, after the section. */
-  | "after"
-  | "undecided";
 
-/** A regulation's number after its point that can take a dash: `205`, `10b`. */
-const PLAIN_NUMBER = /^\d+[a-zA-Z]*$/u;
-
-/**
- * Whether a dash and digits belong to a regulation's number (`31.205-41`),
- * follow it (`1026.18 - 12 claims`), or leave open which section is meant.
- *
- * They belong to it only where the publisher lists exactly this section, and
- * after a sign for several only where it has none where a range would end. A
- * dash set off by space on both sides is the number's own only before a path
- * (`240.10b - 5(b)`).
- */
-const readCfrDash = (
-  { title, announced }: SectionPlace,
-  section: string,
-  text: string,
-  dash: RegExpExecArray,
-): DashAfterSection => {
-  const { path = "", tail = "" } = dash.groups ?? {};
-  const point = section.indexOf(".");
-  const part = section.slice(0, point);
-  const number = section.slice(point + 1);
-  const end = endOf(dash);
-  if (matchAt(TITLE_AFTER, text, end) !== null) {
-    return "after";
-  }
-  const listed =
-    path === "" && PLAIN_NUMBER.test(number)
-      ? dashedSectionInForce(title, `${section}-${tail}`)
-      : "none";
-  if (matchAt(DECIMALS_AFTER, text, end) !== null) {
-    // `404.1520-404.1530` ends on a number of its own; before a lower part
-    // (`240.10b-5.1`) none does.
-    const opensNumber =
-      listed === "none" &&
-      (tail === part ||
-        ((announced === "several" || tail.length > 2) &&
-          !tail.startsWith("0") &&
-          leadNumber(tail) > leadNumber(part)));
-    return opensNumber ? "after" : "undecided";
-  }
-  if (listed === "none") {
-    return "undecided";
-  }
-  return (!isSetOff(dash) || matchAt(PATH, text, end) !== null) &&
-    (announced === "one" || listed === "alone")
-    ? "inside"
-    : "undecided";
+type RegulationNumber = {
+  title: number | null;
+  section: string;
+  text: string;
+  end: number;
 };
 
+const withTemporaryDesignation = ({
+  title,
+  section,
+  text,
+  end,
+}: RegulationNumber) => {
+  if (text.startsWith(TEMPORARY_DESIGNATION, end)) {
+    const temporary = `${section}${TEMPORARY_DESIGNATION}`;
+    if (hasValidTemporaryDesignation(temporary, title)) {
+      return { value: temporary, end: end + TEMPORARY_DESIGNATION.length };
+    }
+  }
+  return { value: section, end };
+};
+
+/**
+ * Take the longest listed section before reading paragraphs. A label before
+ * the dash belongs to the candidate (`1.401(k)-1`), and a final `(T)` belongs
+ * to it only where listed. Never fall back to a shorter number across an
+ * unproved dash. A full decimal number can instead start a range.
+ */
 const readCfrDesignator = (
   place: SectionPlace,
   text: string,
@@ -765,24 +770,39 @@ const readCfrDesignator = (
   if (dash === null) {
     return { type: "section", value: section, end };
   }
-  const read = readCfrDash(place, section, text, dash);
-  switch (read) {
-    case "inside": {
-      const { tail = "" } = dash.groups ?? {};
-      return {
-        type: "section",
-        value: `${section}-${tail}`,
-        end: endOf(dash),
-      };
-    }
-    case "after":
-      return { type: "section", value: section, end };
-    case "undecided":
-      return UNDECIDED;
-    default:
-      read satisfies never;
-      return panic(`Unhandled dash: ${String(read)}`);
+  const { path = "", tail = "" } = dash.groups ?? {};
+  const after = endOf(dash);
+  if (matchAt(TITLE_AFTER, text, after) !== null) {
+    return { type: "section", value: section, end };
   }
+  const { value, end: numberEnd } = withTemporaryDesignation({
+    title: place.title,
+    section: `${section}${path}-${tail}`,
+    text,
+    end: after,
+  });
+  const listed = dashedSectionInForce(place.title, value);
+  if (matchAt(DECIMALS_AFTER, text, numberEnd) !== null) {
+    // `404.1520-404.1530` ends on a number of its own; before a lower part
+    // (`240.10b-5.1`) none does.
+    const part = section.slice(0, section.indexOf("."));
+    const opensNumber =
+      listed === "none" &&
+      (tail === part ||
+        ((place.announced === "several" || tail.length > 2) &&
+          !tail.startsWith("0") &&
+          leadNumber(tail) > leadNumber(part)));
+    return opensNumber ? { type: "section", value: section, end } : UNDECIDED;
+  }
+  // A dash set off on both sides needs a following path (`240.10b - 5(b)`).
+  if (
+    listed === "none" ||
+    (place.announced === "several" && listed === "range") ||
+    (isSetOff(dash) && matchAt(PATH, text, numberEnd) === null)
+  ) {
+    return UNDECIDED;
+  }
+  return { type: "section", value, end: numberEnd };
 };
 
 /** A section with the path it resolved to. */
@@ -2038,7 +2058,10 @@ const sectionOf = (reference: ProvisionReference): string =>
 
 /** The code whose section numbering a section designator follows. */
 const codeOfSection = (section: string): UsCode | null => {
-  if (CFR_SECTION.test(section)) {
+  if (
+    CFR_SECTION.test(section) &&
+    hasValidTemporaryDesignation(section, null)
+  ) {
     return "cfr";
   }
   return USC_SECTION.test(section) ? "usc" : null;
@@ -2122,7 +2145,17 @@ export const parseUsCodeReference = (
   if (dashed === null || code === null) {
     return null;
   }
-  const section = canonicalSection(code, dashed);
+  const path = groups?.["path"] ?? "";
+  // The lexical split puts every trailing label in the paragraph path.
+  const { value: section, end } =
+    code === "cfr"
+      ? withTemporaryDesignation({
+          title: null,
+          section: dashed,
+          text: path,
+          end: 0,
+        })
+      : { value: canonicalSection(code, dashed), end: 0 };
   if (
     code === "usc" &&
     groups?.["sign"] === "§§" &&
@@ -2132,7 +2165,7 @@ export const parseUsCodeReference = (
   }
   return usCodeReference({
     work: { code, title: 1, section },
-    path: pathLabels(groups?.["path"] ?? ""),
+    path: pathLabels(path.slice(end)),
     openEnded: false,
   });
 };

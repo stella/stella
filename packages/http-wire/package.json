@@ -15,8 +15,8 @@
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
-    "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "test": "bun test",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/http-wire",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/http-wire"
   },

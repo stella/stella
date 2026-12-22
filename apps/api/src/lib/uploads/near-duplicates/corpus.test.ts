@@ -8,11 +8,10 @@
  * license families must not match. The report lines carry the measured
  * numbers that the thresholds in `minhash.ts` were tuned on.
  */
-
-import { PDF, StandardFonts } from "@libpdf/core";
 import { describe, expect, test } from "bun:test";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import { extractFileTextResult } from "@/api/lib/search/extract-content";
 import {
@@ -108,7 +107,7 @@ const docxText = async (text: string): Promise<string> => {
 const LINES_PER_PAGE = 50;
 
 const pdfText = async (text: string): Promise<string> => {
-  const pdf = PDF.create();
+  const pdf = new PdfFixture();
   const all = lines(text);
   for (let start = 0; start < all.length; start += LINES_PER_PAGE) {
     const page = pdf.addPage({ size: "letter" });
@@ -119,13 +118,13 @@ const pdfText = async (text: string): Promise<string> => {
         x: 54,
         y: 740 - index * 14,
         size: 9,
-        font: StandardFonts.Helvetica,
+        font: "Helvetica",
       });
     }
   }
   const extracted = await extractFileTextResult(
     testScannedFile({
-      bytes: new Uint8Array(await pdf.save()).buffer,
+      bytes: new Uint8Array(pdf.bytes()).buffer,
       mimeType: PDF_MIME_TYPE,
     }),
     { zipNameCodePage: "ibm437" },

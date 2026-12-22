@@ -223,7 +223,7 @@ describe("the case-law freshness badge", () => {
 
     expect(trigger().textContent).toBe("Case law updated 6 hours ago");
     expect(trigger().getAttribute("aria-label")).toBe(
-      "Case law updated 6 hours ago. Up to date",
+      "Case law updated 6 hours ago. Checked recently",
     );
   });
 
@@ -293,6 +293,25 @@ describe("the case-law freshness badge", () => {
       screen.queryByRole("list", { name: "Sources not up to date" }),
     ).toBeNull();
     expect(screen.getByText("2 of 2")).toBeDefined();
+  });
+
+  test("only regularly updated sources count toward recent checks", async () => {
+    mount({
+      ...CURRENT,
+      sources: [
+        CURRENT.sources[0],
+        { ...CURRENT.sources[1], health: { state: "disabled" } },
+        { ...PAUSED.sources[1], health: { state: "snapshot" } },
+      ],
+    });
+    await act(async () => {
+      fireEvent.click(trigger());
+    });
+
+    expect(
+      screen.getByText("Regularly updated sources checked recently"),
+    ).toBeDefined();
+    expect(screen.getByText("1 of 1")).toBeDefined();
   });
 
   test("a failing source says since when, not how long ago it last synced", async () => {

@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import * as pkijs from "pkijs";
 
+import { pushEach } from "@stll/collections";
 import { sha256Base64 } from "@stll/sha256/bun";
 
 import {
@@ -69,7 +70,7 @@ const descendantElements = (
     if (matches(next)) {
       found.push(next);
     } else if (!isXmlSignature(next)) {
-      pending.push(...next.children.toReversed());
+      pushEach(pending, next.children.toReversed());
     }
   }
   return found;

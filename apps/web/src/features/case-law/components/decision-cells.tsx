@@ -108,7 +108,7 @@ export type Decision = {
   /** The publisher's one-line summary, when the source carries one. */
   headnote: DecisionHeadnotePreview;
   /** Decisions in the corpus that cite this one. */
-  citationCount: number;
+  citationCount: number | null;
 };
 
 type IntlFormatter = ReturnType<typeof useFormatter>;
@@ -911,9 +911,9 @@ export const CitedByCell = ({ decision }: { decision: Decision }) => {
   const format = useFormatter();
   return (
     <span className="tabular-nums">
-      {decision.citationCount > 0
-        ? format.number(decision.citationCount)
-        : EMPTY_VALUE}
+      {decision.citationCount === null || decision.citationCount === 0
+        ? EMPTY_VALUE
+        : format.number(decision.citationCount)}
     </span>
   );
 };

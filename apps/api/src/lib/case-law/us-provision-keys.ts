@@ -12,10 +12,15 @@
 
 import { panic } from "better-result";
 
-import type { ProvisionRef } from "@stll/api-contract/provision-key";
 import {
+  cfrAppendixAliasIdentities,
+  cfrAppendixWorkIdentifier,
+} from "@stll/legal-atlas/cfr-appendix";
+import { locateCfrAppendices } from "@stll/legal-atlas/cfr-appendix-citations";
+import {
+  appendixRefOf,
   provisionRefOf,
-  type SupportedProvisionJurisdiction,
+  type SectionProvisionRef,
 } from "@stll/legal-atlas/provision-key";
 import {
   type LocatedUsCodeCitation,
@@ -34,12 +39,12 @@ import {
   type ProvisionKeyLink,
   type ProvisionKeySet,
   provisionKeysOfLinks,
+  wholeWorkTerm,
 } from "@/api/lib/case-law/provision-keys";
 
 /**
- * Most distinct citations of one decision that become keys, the first ones
- * printed: as many as the links read for a decision whose links are stored. A
- * citation printed again costs a lookup; only a new one is parsed and held.
+ * Distinct citations retained per decision, independently for sections and
+ * appendices, before applying the shared passage limit.
  */
 export const US_CITATIONS_MAX_DISTINCT = PROVISION_LINK_READ_MAX_ROWS;
 
@@ -88,7 +93,7 @@ type SectionRange = { title: number; from: string; to: string };
 export const usProvisionOf = ({
   work,
   path,
-}: PrintedCitation): ProvisionRef<SupportedProvisionJurisdiction> | null => {
+}: PrintedCitation): SectionProvisionRef | null => {
   // `et seq.` names the section it follows and no other.
   const reference = usCodeReference({ work, path, openEnded: false });
   if (reference === null) {
@@ -203,11 +208,19 @@ const keysWithRanges = ({ links, ranges }: DistinctCitations): ExpandedKeys => {
       };
 };
 
+/** Mint the same bounded term for a cited appendix and a search for it. */
+export const appendixTermOf = (workIdentifier: string) => {
+  const provision = appendixRefOf(workIdentifier);
+  if (provision === null) {
+    return null;
+  }
+  const key = wholeWorkTerm(provision.workIdentifier);
+  return key === null ? null : { provision, key };
+};
+
 /**
- * The keys of every section any of the texts cites. The texts are editions of
- * one decision: a section one of them cites is a section the decision cites.
- * Their order matters only past `US_CITATIONS_MAX_DISTINCT`, where the
- * citations of the earlier ones are the ones kept.
+ * The texts are editions of one decision. Retain the section keys first,
+ * then fill remaining slots with distinct appendices in reading order.
  */
 export const usProvisionKeysOfTexts = (
   texts: readonly string[],
@@ -227,9 +240,43 @@ export const usProvisionKeysOfTexts = (
       citations.add(citation);
     }
   }
+  // An appendix never displaces a section, a paragraph or a range interior.
+  const sections = keysWithRanges(citations);
+  const appendices = new Set<string>();
+  let droppedCitations = citations.dropped;
+  for (const text of texts) {
+    for (const target of locateCfrAppendices(text)) {
+      const identifier = cfrAppendixWorkIdentifier(target);
+      if (appendices.size < US_CITATIONS_MAX_DISTINCT) {
+        appendices.add(identifier);
+      } else if (!appendices.has(identifier)) {
+        droppedCitations += 1;
+      }
+    }
+  }
+  const retained: string[] = [];
+  let dropped = sections.dropped;
+  for (const identifier of appendices) {
+    const term = appendixTermOf(identifier);
+    if (term === null) {
+      refused += 1;
+    } else if (
+      sections.keys.length + retained.length <
+      PROVISION_KEYS_MAX_COUNT
+    ) {
+      retained.push(term.key);
+    } else {
+      dropped += 1;
+    }
+  }
   return {
-    ...keysWithRanges(citations),
-    droppedCitations: citations.dropped,
+    ...sections,
+    keys:
+      retained.length === 0
+        ? sections.keys
+        : [...sections.keys, ...retained].toSorted(),
+    dropped,
+    droppedCitations,
     ranges,
     refused: refused + citations.refused,
     unproven,
@@ -257,6 +304,18 @@ const builderSamples = (): Record<string, readonly string[]> => {
   );
   const half = US_CITATIONS_MAX_DISTINCT / 2;
   return {
+    appendices: [
+      "See 12 C.F.R. pt. 1026, Supp. I, 42 U.S.C. § 1983 (10 CFR pt. 2, app. B).",
+      "Appendix A to Chapter V, Title 31. 14 CFR pt. 91, SFAR No. 108.",
+      "12 CFR §1026, Supp. I and the commentary. 12 CFR pt. 1026, Supp. I, the court held.",
+      "12 CFR pt. 1026, Supp. I, Appendix A to Chapter V, Title 31.",
+    ],
+    appendixAtCapacity: ["12 CFR Supplement I to Part 1026.", ...sections],
+    appendixWithRange: [
+      "31 CFR ch. V, app. A.",
+      ...sections.slice(0, PROVISION_KEYS_MAX_COUNT - 3),
+      "42 U.S.C. §§ 1981-82.",
+    ],
     paths: [
       "42 U.S.C. § 2000e-2(a)(1)(A)(iv)(II). 26 C.F.R. § 1.61-2(a)(4)(iii).",
     ],
@@ -279,8 +338,9 @@ const builderSamples = (): Record<string, readonly string[]> => {
         ...sections.slice(0, half),
       ].join(" "),
     ],
-    longLists: [64, 65].map(
-      (paths) => `42 U.S.C. § 1983(a)${", (b)(1)".repeat(paths - 1)}.`,
+    // The opening (a) counts toward the 64-path limit.
+    longLists: [63, 64].map(
+      (additional) => `42 U.S.C. § 1983(a)${", (b)(1)".repeat(additional)}.`,
     ),
     // Four sections; as many as are expanded and one more; an end not listed.
     ranges: [
@@ -323,13 +383,14 @@ let builderDigest: string | undefined;
  */
 export const usKeyBuilderDigest = (): string => {
   builderDigest ??= sha256Hex(
-    JSON.stringify(
+    JSON.stringify([
+      cfrAppendixAliasIdentities(),
       Object.entries(builderSamples()).map(([name, texts]) => ({
         name,
         read: texts.map((text) => readUsCodeCitations(text)),
         built: usProvisionKeysOfTexts(texts),
       })),
-    ),
+    ]),
   );
   return builderDigest;
 };

@@ -665,6 +665,13 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     transports: ["module:@stll/fetch"],
   },
   {
+    path: "apps/web/src/components/chat/mcp-app-message-transport.ts",
+    class: "package-owned-client",
+    reason:
+      "Parses MCP JSON-RPC messages for a frame-local MessagePort. No HTTP client is opened.",
+    transports: ["module:@modelcontextprotocol/client"],
+  },
+  {
     path: "apps/web/src/components/docx/use-docx-session-events.ts",
     class: "operator-configured-infrastructure",
     reason: "Reads edit-session events from the configured API.",

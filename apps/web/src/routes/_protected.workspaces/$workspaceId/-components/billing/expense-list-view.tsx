@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { useSuspenseQuery } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -10,9 +11,8 @@ import { PlusIcon } from "@stll/ui/icons";
 import { ExpenseForm } from "@/components/billing/expense-form";
 import type { ExpenseFormValues } from "@/components/billing/expense-form";
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { useSingleFlight } from "@/hooks/use-single-flight";
-import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
 import {
   useCreateExpense,
   useDeleteExpense,
@@ -52,7 +52,12 @@ export const ExpenseListView = ({
   const matterNameMap = useMatterNameMap(workspaceId);
 
   const createExpense = useCreateExpense();
-  const createOnce = useSingleFlight();
+  const owner = useAsyncOwner(
+    JSON.stringify([workspaceId, formOpen, editingId]),
+  );
+  // Validation can finish after the dialog has been replaced. Only its
+  // current visit may start a write or dismiss the editor.
+  const save = useSingleFlight(owner);
   const updateExpense = useUpdateExpense();
   const deleteExpense = useDeleteExpense();
 
@@ -74,74 +79,51 @@ export const ExpenseListView = ({
     ? expenses.find((e) => e.id === editingId)
     : null;
 
-  const createFromValues = (values: ExpenseFormValues, settled: () => void) => {
-    createExpense.mutate(
-      {
-        workspaceId,
-        matterId: values.matterId,
-        dateIncurred: values.dateIncurred,
-        timezoneId: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        amount: values.amount,
-        currency: values.currency,
-        category: values.category,
-        description: values.description,
-        billable: values.billable,
-        markup: values.markup,
-      },
-      {
-        onSettled: settled,
-        onSuccess: () => setFormOpen(false),
-        onError: (error) => {
-          notifyUserError(error, t("billing.failedToSave"));
-        },
-      },
-    );
-  };
-  const handleCreate = (values: ExpenseFormValues) => {
-    detached(
-      createOnce.runSettled((settled) => createFromValues(values, settled)),
-      "expense-list-view.create",
-    );
+  const handleCreate = async (values: ExpenseFormValues) => {
+    await save.run(async () => {
+      const result = await Result.tryPromise(
+        async () =>
+          await createExpense.mutateAsync({
+            workspaceId,
+            ...values,
+            timezoneId: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          }),
+      );
+      if (Result.isOk(result) && owner.isCurrent()) {
+        setFormOpen(false);
+      }
+    });
   };
 
-  const handleEdit = (values: ExpenseFormValues) => {
+  const handleEdit = async ({
+    matterId: selectedId,
+    ...values
+  }: ExpenseFormValues) => {
     if (!editingId) {
       return;
     }
-    updateExpense.mutate(
-      {
-        workspaceId,
-        id: editingId,
-        ...(editingExpense?.matterReference?.type === "unavailable" &&
-        values.matterId === ""
-          ? {}
-          : { matterId: values.matterId }),
-        dateIncurred: values.dateIncurred,
-        amount: values.amount,
-        currency: values.currency,
-        category: values.category,
-        description: values.description,
-        billable: values.billable,
-        markup: values.markup,
-      },
-      {
-        onSuccess: () => setEditingId(null),
-        onError: (error) => {
-          notifyUserError(error, t("billing.failedToSave"));
-        },
-      },
-    );
+    const id = editingId;
+    await save.run(async () => {
+      const result = await Result.tryPromise(
+        async () =>
+          await updateExpense.mutateAsync({
+            workspaceId,
+            id,
+            ...values,
+            ...(editingExpense?.matterReference?.type === "unavailable" &&
+            selectedId === ""
+              ? {}
+              : { matterId: selectedId }),
+          }),
+      );
+      if (Result.isOk(result) && owner.isCurrent()) {
+        setEditingId(null);
+      }
+    });
   };
 
   const handleDelete = (id: string) => {
-    deleteExpense.mutate(
-      { workspaceId, id },
-      {
-        onError: (error) => {
-          notifyUserError(error, t("billing.failedToDelete"));
-        },
-      },
-    );
+    deleteExpense.mutate({ workspaceId, id });
   };
 
   return (

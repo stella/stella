@@ -1,5 +1,10 @@
 [
   {
+    "file": "apps/desktop/src-tauri/src/dictation_gpu.rs",
+    "line": "let mut process = std::process::Command::new(\"worker\"); // kit-allow: inspect env only, no spawn",
+    "reason": "The test inspects the actual worker command environment with get_envs. It never spawns the command or changes process-wide variables."
+  },
+  {
     "file": "apps/desktop/src-tauri/tests/local_file_creation_guard.rs",
     "line": "let output = Command::new(\"cargo\")",
     "reason": "real cargo clippy compile-fail check that the disallowed file-creation lint fires; the process boundary is the subject of the test"
@@ -20,9 +25,9 @@
     "reason": "polls a condition another process (the stand-in holder) makes true; it signals by files and its socket only"
   },
   {
-    "file": "apps/desktop/src-tauri/src/transcribe_recording.rs",
-    "line": "std::process::Command::new(\"sleep\") // kit-allow: a real worker process, killed and reaped; no timing is waited on",
-    "reason": "Stop must kill a worker child process that is still busy; the process boundary is the subject of the test, and the test waits on the child's exit, never on time"
+    "file": "apps/desktop/src-tauri/src/dictation_worker.rs",
+    "line": "std::process::Command::new(\"sh\") // kit-allow: a real worker process, killed and reaped; no timing is waited on",
+    "reason": "Stopping and quitting must kill a worker child process that is still busy; the process boundary is the subject of the tests, and they wait on the child's request and exit, never on time"
   },
   {
     "file": "apps/desktop/src-tauri/src/dictation_learned.rs",

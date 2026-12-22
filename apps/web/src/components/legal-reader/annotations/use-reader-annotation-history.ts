@@ -1,9 +1,9 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { useIsMounted, useLatest } from "@stll/ui/effects";
+import { useLatest } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
 import type {
@@ -29,6 +29,7 @@ import type {
   ReaderAnnotationStepOutcome,
   ReaderAnnotationWrites,
 } from "@/components/legal-reader/annotations/reader-annotation-history.logic";
+import { useAsyncOwner } from "@/hooks/use-async-owner";
 import { detached } from "@/lib/detached";
 import { ClientOperationError } from "@/lib/errors/client";
 
@@ -75,35 +76,25 @@ export const useReaderAnnotationHistory = ({
   writes: ReaderAnnotationWrites;
 }): ReaderAnnotationController => {
   const t = useTranslations();
-  // A fresh identity on every scope transition also invalidates A → B → A.
-  const [prevScope, setPrevScope] = useState(scope);
-  const [currentScope, setCurrentScope] = useState(() => ({ scope }));
-  if (prevScope !== scope) {
-    setPrevScope(scope);
-    setCurrentScope({ scope });
-  }
+  const owner = useAsyncOwner(scope);
   const state = useRef({
     history: EMPTY_READER_ANNOTATION_HISTORY,
-    scope: currentScope,
+    scope: owner.id,
     seq: 0,
     inFlight: new Set<Promise<unknown>>(),
     queue: Promise.resolve(),
   });
   // Async writes must see the committed scope before passive effects run.
-  const latest = useLatest({ identity: currentScope, writes });
-  const isMounted = useIsMounted();
-
-  const isActive = (identity: typeof currentScope) =>
-    isMounted() && latest.current.identity === identity;
+  const latestWrites = useLatest(writes);
 
   const current = () => {
-    if (!isActive(currentScope)) {
+    if (!owner.isCurrent()) {
       return null;
     }
-    if (state.current.scope !== currentScope) {
+    if (state.current.scope !== owner.id) {
       state.current = {
         history: EMPTY_READER_ANNOTATION_HISTORY,
-        scope: currentScope,
+        scope: owner.id,
         seq: 0,
         inFlight: new Set<Promise<unknown>>(),
         queue: Promise.resolve(),
@@ -116,7 +107,7 @@ export const useReaderAnnotationHistory = ({
     session: NonNullable<ReturnType<typeof current>>,
     change: (history: ReaderAnnotationHistory) => ReaderAnnotationHistory,
   ) => {
-    if (isActive(session.scope)) {
+    if (owner.isCurrent()) {
       session.history = change(session.history);
     }
   };
@@ -178,11 +169,11 @@ export const useReaderAnnotationHistory = ({
       return;
     }
     const run = async () => {
-      if (!isActive(session.scope)) {
+      if (!owner.isCurrent()) {
         return;
       }
       await Promise.allSettled([...session.inFlight]);
-      if (!isActive(session.scope)) {
+      if (!owner.isCurrent()) {
         return;
       }
       const taken = takeReaderAnnotationStep(session.history, direction);
@@ -198,10 +189,10 @@ export const useReaderAnnotationHistory = ({
       setHistory(session, () => taken.history);
       const { entry } = taken;
       const result = await performReaderAnnotationStep(
-        latest.current.writes,
+        latestWrites.current,
         entry.inverse,
       );
-      if (!isActive(session.scope)) {
+      if (!owner.isCurrent()) {
         return;
       }
       setHistory(session, (history) =>

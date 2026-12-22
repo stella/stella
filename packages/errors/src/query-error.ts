@@ -1,3 +1,4 @@
+// parser-output-unchanged: logging forwards the same fields and does not change parsed records.
 // parser-output-unchanged: a projected error without a stack sets `stack` to undefined instead of deleting it; parsed output never holds one.
 import { Result } from "better-result";
 
@@ -565,30 +566,30 @@ export const sanitizeErrorAttributesForOutput = (
     : { diagnostic: projected };
 };
 
-type ErrorOutputOptions = {
-  level: "debug" | "info" | "warn" | "error";
-  values: readonly unknown[];
-};
+type ErrorOutputLevel = "debug" | "info" | "warn" | "error";
 
 /** Preserve SDK log levels while projecting every value before inspection. */
-export const logErrorOutput = ({ level, values }: ErrorOutputOptions): void => {
+export const logErrorOutput = (
+  level: ErrorOutputLevel,
+  ...values: unknown[]
+): void => {
   const method = level === "info" ? "log" : level;
   const safeValues = sanitizeErrorForOutput(values);
-  console[method](...(isUnknownArray(safeValues) ? safeValues : [safeValues]));
+  if (!isUnknownArray(safeValues)) {
+    console[method](safeValues);
+    return;
+  }
+  // Rest arguments are dense. The scan visits every index or returns a
+  // truncation string above, so an array projection has the same length.
+  console[method](...values.map((_, index) => safeValues[index]));
 };
 
 /** Logger contract used by SDKs that own their exception printing. */
-export const errorOutputLogger = {
-  log: (
-    level: ErrorOutputOptions["level"],
-    message: string,
-    ...args: unknown[]
-  ): void => logErrorOutput({ level, values: [message, ...args] }),
-};
+export const errorOutputLogger = { log: logErrorOutput };
 
 /** Shared script printer: sanitize while errors still have their structure. */
 export const printError = (...values: unknown[]): void => {
-  logErrorOutput({ level: "error", values });
+  logErrorOutput("error", ...values);
 };
 
 /** Project query payload text at string output boundaries. */

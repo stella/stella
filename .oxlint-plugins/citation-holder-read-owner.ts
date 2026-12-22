@@ -1,6 +1,6 @@
 // Proves a local owner boundary, not SQL data flow: in the citation library
 // modules every read of `case_law_decisions` names its role by its alias. A
-// role alias holds only with the join that binds it to its role, and any
+// role alias holds only with the conditions that bind it to its role, and any
 // other alias is a candidate holder, which applies `resolvableHolderSql` to
 // it in the same SQL template. The owner call and a role binding each stand
 // as their own AND conjunct of a WHERE or JOIN ON: under NOT, OR or IS NOT,
@@ -8,7 +8,7 @@
 // closed. Text in `sql.raw` is SQL too. A decision its publisher
 // removed keeps its row, key, ECLI, court and date, so a candidate read
 // without the owner would let it answer citations again.
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -29,27 +29,45 @@ const OWNER = "resolvableHolderSql";
 const SCHEMA_MODULE = "apps/api/src/db/schema";
 const TABLE = "caseLawDecisions";
 
+/** The owner naming the decision that answers for a row. */
+const CANONICAL_MODULE = "apps/api/src/lib/case-law/decision-alias";
+const CANONICAL = "canonicalDecisionIdSql";
+
 /**
  * Aliases that read a decision in a role other than a candidate holder, each
- * with the join that binds it to that role, which the same template must
- * state. Every other alias is a candidate. A citing decision may also be
- * bound to the interpolated `citingDecisionId`.
+ * with the conditions that bind it to that role, all of which the same
+ * template must state. Every other alias is a candidate. An interpolation a
+ * condition captures is one `bindsRole` accepts for the alias.
  */
-const ROLE_BINDINGS: ReadonlyMap<string, RegExp> = new Map([
+const ROLE_BINDINGS: ReadonlyMap<string, readonly RegExp[]> = new Map([
   // The decision whose text cites.
   [
     "citing",
-    /\bciting\.id\s*=\s*(?:[A-Za-z_][A-Za-z0-9_]*\.citing_decision_id\b|@@(\d+)@@(?:::uuid)?)/gu,
+    [
+      /\bciting\.id\s*=\s*(?:[A-Za-z_][A-Za-z0-9_]*\.citing_decision_id\b|@@(?<marker>\d+)@@(?:::uuid)?)/gu,
+    ],
   ],
   // The decision an arrival came from, read for its own source.
   [
     "arriving_decision",
-    /\barriving_decision\.id\s*=\s*arriving\.decision_id\b/gu,
+    [/\barriving_decision\.id\s*=\s*arriving\.decision_id\b/gu],
   ],
-  // A citation's current target, reopened whatever its state.
+  // A citation's current target, or a retired copy of it, reopened whatever
+  // its state.
   [
     "linked",
-    /\blinked\.id\s*=\s*[A-Za-z_][A-Za-z0-9_]*\.cited_decision_id\b/gu,
+    [
+      /\blinked\.id\s*=\s*[A-Za-z_][A-Za-z0-9_]*\.cited_decision_id\b|\bcited_decision_id\s*=\s*@@(?<marker>\d+)@@/gu,
+    ],
+  ],
+  // The row a key is stated on, which may be a retired copy: the decision
+  // that answers for it is the candidate, and a removed row states nothing.
+  [
+    "stating",
+    [
+      /(?<holder>@@\d+@@|\b[A-Za-z_][A-Za-z0-9_]*)\.id\s*=\s*@@(?<marker>\d+)@@/gu,
+      /\bstating\.redacted_at\s+IS\s+NULL\b/gu,
+    ],
   ],
 ]);
 
@@ -197,6 +215,36 @@ const aliasOfExpression = (node: unknown): Alias | null => {
   return name === null ? null : { kind: "literal", name };
 };
 
+/**
+ * Whether an interpolation is the one that binds `alias` to its role: the
+ * citing decision's id, or the canonical decision of the aliased row.
+ */
+const bindsRole = (
+  context: Parameters<typeof resolveImport>[0],
+  alias: string,
+  node: unknown,
+): boolean => {
+  const expression = unwrapExpression(node);
+  if (alias === "citing") {
+    return isIdentifier(expression, CITING_DECISION_ID);
+  }
+  if (
+    !isAstNode(expression) ||
+    expression.type !== "CallExpression" ||
+    !Array.isArray(expression.arguments)
+  ) {
+    return false;
+  }
+  const owner = resolveImport(context, unwrapExpression(expression.callee));
+  const named = aliasOfExpression(expression.arguments.at(0));
+  return (
+    owner?.moduleId === CANONICAL_MODULE &&
+    owner.imported === CANONICAL &&
+    named?.kind === "literal" &&
+    named.name === `${alias}.id`
+  );
+};
+
 const quasiText = (quasi: unknown): string | null =>
   isAstNode(quasi) &&
   typeof quasi.value === "object" &&
@@ -205,6 +253,25 @@ const quasiText = (quasi: unknown): string | null =>
   typeof quasi.value.raw === "string"
     ? quasi.value.raw
     : null;
+
+/** The alias a relation interpolated at `index` is read under. */
+const aliasAfter = (
+  quasis: readonly unknown[],
+  expressions: readonly unknown[],
+  index: number,
+): Alias | null => {
+  const after = quasiText(quasis.at(index + 1));
+  if (after === null) {
+    return null;
+  }
+  if (/^\s+$/u.test(after)) {
+    return aliasOfExpression(expressions.at(index + 1));
+  }
+  const name = /^\s+(?:AS\s+)?([A-Za-z_][A-Za-z0-9_]*)\b/iu.exec(after)?.[1];
+  return name === undefined || SQL_KEYWORDS.has(name.toLowerCase())
+    ? null
+    : { kind: "literal", name };
+};
 
 /**
  * Whether a reference to the table can read its rows outside a SQL template:
@@ -240,7 +307,7 @@ const readsRows = (node: AstNode, parent: AstNode): boolean => {
   return true;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -253,9 +320,9 @@ export default eslintCompatPlugin({
           ownerNotConjunct:
             "`resolvableHolderSql` stands as its own AND conjunct of the WHERE or JOIN ON that reads the holder: under NOT, OR or IS NOT, or in a bracketed group of them, it no longer keeps a removed decision out.",
           missingOwner:
-            "A candidate holder read of case_law_decisions applies `resolvableHolderSql(<its alias>)` from apps/api/src/lib/case-law/citation-resolution.ts in the same SQL template: a decision its publisher removed keeps its row and must never answer a citation. A read in another role uses its role alias (citing, arriving_decision, linked) and the join that binds it.",
+            "A candidate holder read of case_law_decisions applies `resolvableHolderSql(<its alias>)` from apps/api/src/lib/case-law/citation-resolution.ts in the same SQL template: a decision its publisher removed keeps its row and must never answer a citation. A read in another role uses its role alias (citing, arriving_decision, linked, stating) and the conditions that bind it.",
           unnamedRole:
-            "Read case_law_decisions here only in a SQL template, with the table followed by an alias that names its role: a candidate holder alias with `resolvableHolderSql(<alias>)`, or a role alias (citing, arriving_decision, linked) with the join that binds it.",
+            "Read case_law_decisions here only in a SQL template, with the table followed by an alias that names its role: a candidate holder alias with `resolvableHolderSql(<alias>)`, or a role alias (citing, arriving_decision, linked, stating) with the conditions that bind it.",
         },
       },
       createOnce(context) {
@@ -295,26 +362,6 @@ export default eslintCompatPlugin({
                 : null;
             return alias === null ? [] : [alias];
           });
-        /** The alias a relation interpolated at `index` is read under. */
-        const aliasAfter = (
-          quasis: readonly unknown[],
-          expressions: readonly unknown[],
-          index: number,
-        ): Alias | null => {
-          const after = quasiText(quasis.at(index + 1));
-          if (after === null) {
-            return null;
-          }
-          if (/^\s+$/u.test(after)) {
-            return aliasOfExpression(expressions.at(index + 1));
-          }
-          const name = /^\s+(?:AS\s+)?([A-Za-z_][A-Za-z0-9_]*)\b/iu.exec(
-            after,
-          )?.[1];
-          return name === undefined || SQL_KEYWORDS.has(name.toLowerCase())
-            ? null
-            : { kind: "literal", name };
-        };
         return {
           before() {
             return !isTestFile(filenameForContext(context));
@@ -365,33 +412,52 @@ export default eslintCompatPlugin({
                 });
               }
             }
-            /** Whether the template binds `alias` to its role, as a conjunct. */
+            const owned = ownerAliases(expressions);
+            const ownsDecision = (left: string): boolean => {
+              const alias = left.startsWith("@@")
+                ? aliasOfExpression(expressions.at(Number(left.slice(2, -2))))
+                : ({ kind: "literal", name: left } as const);
+              return (
+                alias !== null &&
+                owned.some((candidate) => sameAlias(candidate, alias)) &&
+                expressions.some((expression, index) => {
+                  if (!isTable(expression)) {
+                    return false;
+                  }
+                  const read = aliasAfter(quasis, expressions, index);
+                  return read !== null && sameAlias(read, alias);
+                })
+              );
+            };
+            /** Whether the template binds `alias` to its role, in conjuncts. */
             const bound = (alias: string): boolean => {
-              const binding = ROLE_BINDINGS.get(alias);
-              if (binding === undefined) {
+              const conditions = ROLE_BINDINGS.get(alias);
+              if (conditions === undefined) {
                 return false;
               }
-              return [...text.matchAll(binding)].some((match) => {
-                const marker = match[1];
-                if (
-                  marker !== undefined &&
-                  !isIdentifier(
-                    unwrapExpression(expressions.at(Number(marker))),
-                    CITING_DECISION_ID,
-                  )
-                ) {
-                  return false;
-                }
-                return standsAsConjunct(
-                  text,
-                  depths,
-                  match.index,
-                  match.index + match[0].length,
-                );
-              });
+              return conditions.every((condition) =>
+                [...text.matchAll(condition)].some((match) => {
+                  const holder = match.groups?.holder;
+                  if (holder !== undefined && !ownsDecision(holder)) {
+                    return false;
+                  }
+                  const marker = match.groups?.marker;
+                  if (
+                    marker !== undefined &&
+                    !bindsRole(context, alias, expressions.at(Number(marker)))
+                  ) {
+                    return false;
+                  }
+                  return standsAsConjunct(
+                    text,
+                    depths,
+                    match.index,
+                    match.index + match[0].length,
+                  );
+                }),
+              );
             };
             // An owner that is no conjunct is reported above, once.
-            const owned = ownerAliases(expressions);
             for (const [index, expression] of expressions.entries()) {
               if (!isTable(expression) || !isAstNode(expression)) {
                 continue;
@@ -451,4 +517,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

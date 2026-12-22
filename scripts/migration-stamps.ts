@@ -122,7 +122,7 @@ export const runGit = ({
   });
   if (result.exitCode !== 0) {
     panic(
-      `git ${arguments_.join(" ")} failed (${result.exitCode}): ${result.stderr.toString()}`,
+      `git ${arguments_.join(" ")} failed (${result.exitCode ?? result.signalCode ?? "unknown"}): ${result.stderr.toString()}`,
     );
   }
   return result.stdout;

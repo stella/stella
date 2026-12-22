@@ -9,6 +9,7 @@ import type { PermissionInput } from "@stll/permissions";
 import { roles } from "@stll/permissions";
 
 import deleteBrowserSiteNoteEndpoint from "@/api/handlers/chat/browser-site-notes/delete";
+import createDocumentReviewRun from "@/api/handlers/document-reviews/create-run";
 import feedbackCreateEndpoint from "@/api/handlers/feedback/create";
 import readAIConfigEndpoint from "@/api/handlers/organization-settings/read-ai-config";
 import updateAIConfigEndpoint from "@/api/handlers/organization-settings/update-ai-config";
@@ -180,6 +181,20 @@ const ADDITIONAL_REST_OPERATIONS: Readonly<
       ],
       reason:
         "Applying a template to a document reads the version, uses the template and saves the output as a new document.",
+    },
+  ],
+  run_document_review: [
+    {
+      endpoints: [
+        {
+          type: "handler",
+          name: "document-reviews.runs.create",
+          config: createDocumentReviewRun.config,
+        },
+        capability("playbooks.run"),
+      ],
+      reason:
+        "The panel accepts ephemeral positions. A tool call always starts a document review with a saved playbook, requiring both the panel grant and playbook application.",
     },
   ],
   save_site_notes: [

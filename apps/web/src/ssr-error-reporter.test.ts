@@ -94,6 +94,17 @@ test("a transport failure names how the read failed", () => {
   });
 });
 
+test("only string route identifiers enter diagnostics", () => {
+  for (const status of ["success", "error"]) {
+    expect(
+      describeSsrRouteFailure({
+        matches: [{ routeId: { path: "unrelated" }, status }],
+        status: 503,
+      })?.route,
+    ).toBe("unknown");
+  }
+});
+
 test("a server-error document without a failed match is still reported", () => {
   expect(
     describeSsrRouteFailure({

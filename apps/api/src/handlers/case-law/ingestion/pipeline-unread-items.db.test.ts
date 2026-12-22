@@ -19,6 +19,9 @@ import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constan
 import {
   decodeSourceRawEnvelope,
   encodeSourceRawEnvelope,
+  LISTING_EXCLUSION_EVIDENCE,
+  LISTING_EXCLUSION_REASON,
+  listingIdentityKey,
   PUBLISHER_REQUEST,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   StoredRawReadError,
@@ -28,6 +31,7 @@ import type {
   SyncPage,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { ITEM_BUILD_FAILURE_KIND } from "@stll/case-law-ingestion-core/item-build-failure";
 import {
   MAX_DOCUMENT_CANARY_SKIPS,
   ORDERED_DOCUMENT_HOLD_KEY,
@@ -56,16 +60,28 @@ import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  caseLawCoverageSlices,
   caseLawDecisions,
   caseLawHeldDecisionAttachments,
+  caseLawIngestionEvents,
   caseLawIngestionFailureEvidence,
+  caseLawIngestionFailures,
   caseLawReconciliationItems,
   caseLawSources,
+  RECONCILIATION_ITEM_STATUS,
   relations,
 } from "@/api/db/schema";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import {
+  ADAPTER_PARK_ATTEMPT_INTERVAL_MS,
+  ADAPTER_PARK_MIN_CYCLES,
+  adapterParkOf,
+  readAdapterFailureRunsIn,
+} from "@/api/handlers/case-law/ingestion/adapter-park";
+import {
+  assembleAtFindokDecision,
   atFindokAdapter,
+  type AtFindokDecisionPayloads,
   createAtFindokAdapter,
   parseFindokManifest,
 } from "@/api/handlers/case-law/ingestion/adapters/at-findok";
@@ -81,12 +97,20 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
 import { resetCzNssSessionForTests } from "@/api/handlers/case-law/ingestion/adapters/cz-nss";
 import {
+  czRegionalAdapter,
+  isCzRegionalApiItem,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-regional";
+import {
   type EcjSparqlBinding,
   euEcjAdapter,
   readEcjNoticeCapture,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { readPlKioListing } from "@/api/handlers/case-law/ingestion/adapters/pl-kio";
 import { resetPublisherGateFixtures } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+import {
+  SLICE_LISTING_UNFINISHED,
+  SLICE_NEVER_READ_AT,
+} from "@/api/handlers/case-law/ingestion/coverage-ledger";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
@@ -102,6 +126,10 @@ import {
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { UNAVAILABLE_ITEMS_CONFIG_KEY } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { runReconciliationWorkUnit } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
+import {
+  RECONCILIATION_SLICE_STALE_MS,
+  SLICE_WALK_REASON,
+} from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -147,9 +175,10 @@ import {
 import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import { logger } from "@/api/lib/observability/logger";
 import { MissingCorpusObjectError } from "@/api/lib/s3";
-import { isRecord } from "@/api/lib/type-guards";
-import { readPgliteTestSnapshotPath } from "@/api/tests/env";
+import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import {
+  AT_FINDOK_DECISION_XML,
+  AT_FINDOK_HEADNOTE_XML,
   AT_FINDOK_MANIFEST,
   atRisListingItem,
   CZ_NS_SBIRKA_HEADING_ONLY_FIXTURE,
@@ -173,7 +202,10 @@ import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // A listed item whose read stays unavailable holds its page for a bounded
@@ -185,11 +217,11 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 let scopedDb: ScopedDb;
 let fakeS3: FakeS3;
-let standaloneRereadSnapshot: Blob | undefined;
 
-const bindIngestionDatabase = (connection: typeof client) => {
+beforeAll(async () => {
+  client = await createTestPglite();
   db = drizzle({
-    client: connection,
+    client,
     relations: { ...relations, ...authRelationsPart },
   });
   // The pipeline runs as the deployment's ingestion role.
@@ -198,20 +230,10 @@ const bindIngestionDatabase = (connection: typeof client) => {
       await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
       return await callback(testTransaction(tx));
     });
-};
-
-beforeAll(async () => {
-  client = await createTestPglite();
-  if (!readPgliteTestSnapshotPath("PGLITE_TEST_SNAPSHOT")) {
-    // Standalone runs have no runner snapshot. Save the clean corpus once.
-    standaloneRereadSnapshot = await client.dumpDataDir();
-  }
-  bindIngestionDatabase(client);
   fakeS3 = startFakeS3();
 }, 120_000);
 
 afterAll(async () => {
-  standaloneRereadSnapshot = undefined;
   fakeS3.stop();
   await client.close();
 });
@@ -232,7 +254,6 @@ const originalFetchPage = czNsAdapter.fetchPage;
 const testFetchState = createTestFetch();
 
 afterEach(() => {
-  bindIngestionDatabase(client);
   czNsAdapter.fetchPage = originalFetchPage;
   testFetchState.restore();
   setSystemTime();
@@ -341,7 +362,7 @@ const storeDecision = async (
   storage: CaseLawCorpusDependencies = corpus,
 ) => {
   observationOrder += 1n;
-  await processDecision({
+  const processed = await processDecision({
     input,
     observationOrder,
     sourceId,
@@ -350,6 +371,7 @@ const storeDecision = async (
     refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
     corpus: storage,
   });
+  processed.unwrap("Expected the pipeline to store the fixture observation");
   return (
     (await decisionRow(
       sourceId,
@@ -1880,6 +1902,582 @@ test("a saved EU hold starts fresh when the unavailable surface changes", () => 
   });
 });
 
+describe("a page's excluded records", () => {
+  const exclusion = {
+    reason: LISTING_EXCLUSION_REASON.NON_COURT_LISTING,
+    evidence: LISTING_EXCLUSION_EVIDENCE.COURT_CODE_NONE,
+  } as const;
+  const excludedRecord = (id: string) => ({
+    identityKey:
+      listingIdentityKey({ type: "document", sourceDocumentId: id }) ??
+      panic("An excluded record keys on its publisher id"),
+    slice: BASE.decisionDate,
+    payload: { id },
+    ...exclusion,
+  });
+
+  test("are retired with their reason and evidence as the page advances, and never stored", async () => {
+    const sourceId = await crawlSource();
+    const record = excludedRecord("notice-1");
+
+    const advanced = await cycle(sourceId, {
+      decisions: [fullDecision("kept")],
+      excludedItems: [record],
+    });
+
+    expect(advanced.haltReason).toBeNull();
+    expect((await sourceState(sourceId)).cursor).toBe("page-2");
+    expect(
+      await db
+        .select({
+          identityKey: caseLawReconciliationItems.identityKey,
+          slice: caseLawReconciliationItems.slice,
+          status: caseLawReconciliationItems.status,
+          lastError: caseLawReconciliationItems.lastError,
+        })
+        .from(caseLawReconciliationItems)
+        .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
+    ).toEqual([
+      {
+        identityKey: record.identityKey,
+        slice: record.slice,
+        status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+        lastError: "non_court_listing:court_code_none",
+      },
+    ]);
+    expect(await decisionRow(sourceId, "notice-1")).toBeUndefined();
+    expect(await decisionRow(sourceId, "kept")).toBeDefined();
+  });
+
+  test("an empty list opens no store transaction", async () => {
+    const transactionsFor = async (
+      page: Omit<SyncPage, "nextCursor" | "publisherRequest">,
+    ) => {
+      const sourceId = await crawlSource();
+      const sourceLease =
+        (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
+        panic("expected the source lease to be free");
+      let opened = 0;
+      const counted: ScopedDb = async (callback) => {
+        opened += 1;
+        return await scopedDb(callback);
+      };
+      czNsAdapter.fetchPage = async () =>
+        await Promise.resolve(
+          Result.ok({
+            ...page,
+            publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+            nextCursor: "page-2",
+          }),
+        );
+      try {
+        await runIngestionPipeline({
+          checkPublisherProceedings: undefined,
+          source: sourceLease.source,
+          sourceLease,
+          scopedDb: counted,
+          maxPages: 1,
+          corpus,
+        });
+      } finally {
+        await sourceLease.release();
+      }
+      return opened;
+    };
+
+    expect(
+      await transactionsFor({
+        decisions: [fullDecision("listed-a")],
+        excludedItems: [],
+      }),
+    ).toBe(await transactionsFor({ decisions: [fullDecision("listed-b")] }));
+  });
+});
+
+describe("regional recovery from a parked crawl", () => {
+  const slice = "2025-06-11";
+  const cursor = `${slice}:0`;
+  const documentId = "e53d0e6b-949a-44b1-8224-5a3d63a27571";
+
+  const parkedSource = async (now: Date) => {
+    const sourceId = await crawlSource(ADAPTER_KEYS.CZ_REGIONAL, cursor);
+    // The old worker persisted failed cycles and its cursor, without a
+    // per-item hold. The next daily probe must work from that state alone.
+    await db.insert(caseLawIngestionEvents).values(
+      Array.from({ length: ADAPTER_PARK_MIN_CYCLES }, (_, index) => {
+        const at = new Date(
+          now.getTime() - (index + 1) * ADAPTER_PARK_ATTEMPT_INTERVAL_MS,
+        );
+        return {
+          id: createSafeId<"caseLawIngestionEvent">(),
+          sourceId,
+          status: "failed" as const,
+          durationMs: 1,
+          errorMessage:
+            "1 adapter item build failure(s) lack replayable per-item outcomes; cursor held for retry",
+          startedAt: at,
+          finishedAt: at,
+        };
+      }),
+    );
+    const runs = await transactionScopedDb(db)(
+      async (tx) => await readAdapterFailureRunsIn(tx, [sourceId]),
+    );
+    const park = runs.get(sourceId)?.park ?? panic("Expected a parked source");
+    expect(adapterParkOf(park, now.getTime() - 1)?.untilMs).toBe(now.getTime());
+    expect(adapterParkOf(park, now.getTime())).toBeNull();
+    return sourceId;
+  };
+
+  const appellateItem = async () => {
+    const page: unknown = JSON.parse(
+      await fixtureText("cz-regional-listing.json.gz"),
+    );
+    const listed = isRecord(page) ? page["items"] : undefined;
+    const item = isUnknownArray(listed)
+      ? listed
+          .filter(isCzRegionalApiItem)
+          .find((row) => row.odkaz?.endsWith(documentId))
+      : undefined;
+    if (!item?.odkaz) {
+      return panic("Expected the appellate document on the regional listing");
+    }
+    return { ...item, odkaz: item.odkaz };
+  };
+
+  const documentWithCourt = async (courtCode: string | number) => {
+    const doc: unknown = JSON.parse(
+      await fixtureText("cz-regional-finaldoc-appellate.json.gz"),
+    );
+    if (!isRecord(doc) || !isRecord(doc["metadata"])) {
+      return panic("Expected regional document metadata");
+    }
+    return JSON.stringify({
+      ...doc,
+      metadata: { ...doc["metadata"], ecli: null, courtCode },
+    });
+  };
+
+  test("a ministry document retires its listing even without a docket", async () => {
+    const sourceId = await crawlSource(ADAPTER_KEYS.CZ_REGIONAL, cursor);
+    const item = {
+      ...(await appellateItem()),
+      soud: "(nezadán)",
+      jednaciCislo: null,
+      ecli: null,
+    };
+    const document = await documentWithCourt("NONE");
+    testFetchState.set(
+      asFetchMock(async (input: string) =>
+        input === item.odkaz
+          ? new Response(document)
+          : Response.json({ items: [item], totalPages: 1 }),
+      ),
+    );
+    expect(
+      (await runSourceCycle(sourceId, { caseLawCorpus: postgresOnly }))
+        .haltReason,
+    ).toBeNull();
+    expect((await sourceState(sourceId)).cursor).toBe("2025-06-12:0");
+    expect(await decisionRow(sourceId, documentId)).toBeUndefined();
+    expect(
+      await db
+        .select({
+          identityKey: caseLawReconciliationItems.identityKey,
+          status: caseLawReconciliationItems.status,
+          lastError: caseLawReconciliationItems.lastError,
+        })
+        .from(caseLawReconciliationItems)
+        .where(eq(caseLawReconciliationItems.sourceId, sourceId)),
+    ).toEqual([
+      {
+        identityKey: `document:${documentId}`,
+        status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+        lastError: "non_court_listing:court_code_none",
+      },
+    ]);
+  });
+
+  test.each([
+    { kind: "unknown codes", listed: false, first: "ZZZZ", second: "YYYY" },
+    {
+      kind: "malformed codes without a listed court",
+      listed: false,
+      first: 7,
+      second: 7,
+    },
+    {
+      kind: "malformed codes with a listed court",
+      listed: true,
+      first: 7,
+      second: 7,
+    },
+  ])(
+    "distinct regional documents on one docket keep both failure records on replay for $kind",
+    async ({ listed, first, second }) => {
+      const sourceId = await crawlSource(ADAPTER_KEYS.CZ_REGIONAL, cursor);
+      const item = await appellateItem();
+      const ids = [documentId, "f53d0e6b-949a-44b1-8224-5a3d63a27571"];
+      const items = ids.map((id) => ({
+        ...item,
+        ...(listed ? {} : { soud: "(nezadán)", ecli: null }),
+        odkaz: item.odkaz.replace(documentId, () => id),
+      }));
+      const documents = new Map([
+        [items[0]?.odkaz, await documentWithCourt(first)],
+        [items[1]?.odkaz, await documentWithCourt(second)],
+      ]);
+      testFetchState.set(
+        asFetchMock(
+          async (input: string) =>
+            new Response(
+              documents.get(input) ?? JSON.stringify({ items, totalPages: 1 }),
+            ),
+        ),
+      );
+      for (const replay of [false, true]) {
+        if (replay) {
+          // db-await-in-loop: replay the same page after losing the checkpoint
+          await db
+            .update(caseLawSources)
+            .set({ syncCursor: cursor })
+            .where(eq(caseLawSources.id, sourceId));
+        }
+        for (
+          let attempt = 0;
+          attempt < UNAVAILABLE_CYCLES_BEFORE_MARKING;
+          attempt++
+        ) {
+          // db-await-in-loop: reacquire the source for each attempt
+          await runSourceCycle(sourceId, { caseLawCorpus: postgresOnly });
+        }
+        // db-await-in-loop: check the ledger after each pass
+        expect(
+          await db
+            .select({ reference: caseLawIngestionFailures.caseNumber })
+            .from(caseLawIngestionFailures)
+            .where(eq(caseLawIngestionFailures.sourceId, sourceId))
+            .orderBy(caseLawIngestionFailures.caseNumber),
+        ).toEqual(ids.map((reference) => ({ reference })));
+      }
+    },
+  );
+
+  test.each([
+    "listed court",
+    "court only in document",
+    "ministry record",
+  ] as const)(
+    "a parked regional page advances and reconciliation recovers the %s",
+    withLogicalPublisherWaits(async (identity) => {
+      const now = new Date("2025-06-12T12:00:00Z");
+      setSystemTime(now);
+      const sourceId = await parkedSource(now);
+      const item = await appellateItem();
+      const identified = identity === "listed court";
+      const ministry = identity === "ministry record";
+      const row = identified
+        ? item
+        : {
+            ...item,
+            soud: "(nezadán)",
+            ecli: null,
+            ...(ministry ? { jednaciCislo: "0 OINS 9/2018" } : {}),
+          };
+      const document = ministry
+        ? await documentWithCourt("NONE")
+        : await fixtureText("cz-regional-finaldoc-appellate.json.gz");
+      if (!identified) {
+        // A recently settled day outside the tip has no reason to run again
+        // unless the crawl records the unread listing.
+        await db.insert(caseLawCoverageSlices).values({
+          id: createSafeId<"caseLawCoverageSlice">(),
+          sourceId,
+          slice,
+          reported: 1,
+          collected: 1,
+          checkedAt: now,
+        });
+      }
+      let available = false;
+      let reads = 0;
+      testFetchState.set(
+        asFetchMock(async (input: string) => {
+          if (input === item.odkaz) {
+            reads += 1;
+            return available
+              ? new Response(document)
+              : new Response("unavailable", { status: 503 });
+          }
+          return new Response(
+            JSON.stringify({
+              items: input.endsWith("/opendata/2025/6/11?page=0") ? [row] : [],
+              totalPages: 1,
+            }),
+          );
+        }),
+      );
+
+      const day = async () =>
+        (
+          await db
+            .select()
+            .from(caseLawCoverageSlices)
+            .where(
+              and(
+                eq(caseLawCoverageSlices.sourceId, sourceId),
+                eq(caseLawCoverageSlices.slice, slice),
+              ),
+            )
+        ).at(0);
+      for (let n = 1; n < UNAVAILABLE_CYCLES_BEFORE_MARKING; n += 1) {
+        // db-await-in-loop: each attempt reacquires the source from the stored cursor
+        const result = await runSourceCycle(sourceId, {
+          caseLawCorpus: postgresOnly,
+        });
+        expect(result.haltReason).toContain("cursor held for retry");
+        if (n === 1) {
+          // db-await-in-loop: the runner records the first new attempt before rescheduling
+          await db.insert(caseLawIngestionEvents).values({
+            id: createSafeId<"caseLawIngestionEvent">(),
+            sourceId,
+            status: "failed",
+            errorMessage: result.haltReason,
+            pagesProcessed: result.pagesProcessed,
+            durationMs: 1,
+            startedAt: now,
+            finishedAt: now,
+          });
+          // db-await-in-loop: read the new streak from the production function
+          const runs = await transactionScopedDb(db)(
+            async (tx) => await readAdapterFailureRunsIn(tx, [sourceId]),
+          );
+          const run =
+            runs.get(sourceId) ?? panic("Expected the new failed attempt");
+          expect(run.failedCycles).toBe(ADAPTER_PARK_MIN_CYCLES + 1);
+          expect(adapterParkOf(run.park, now.getTime())).toBeNull();
+        }
+        // db-await-in-loop: inspect the persisted checkpoint after each attempt
+        expect((await sourceState(sourceId)).cursor).toBe(cursor);
+      }
+      expect(
+        (await runSourceCycle(sourceId, { caseLawCorpus: postgresOnly }))
+          .haltReason,
+      ).toBeNull();
+      expect((await sourceState(sourceId)).cursor).toBe("2025-06-12:0");
+      const held = await decisionRow(sourceId, documentId);
+      if (identified) {
+        expect(await day()).toBeUndefined();
+        expect(held?.metadata?.[READ_OUTCOME_METADATA_KEY]).toMatchObject({
+          type: "unavailable",
+          scope: "document",
+          cause: { kind: "status", status: 503 },
+          consecutiveCycles: UNAVAILABLE_CYCLES_BEFORE_MARKING,
+        });
+        expect(partialObservationFromMetadata(held?.metadata).detail).toBe(
+          OBSERVATION_DETAIL.LISTING_ONLY,
+        );
+      } else {
+        expect(held).toBeUndefined();
+        expect(await day()).toMatchObject({
+          walkError: SLICE_LISTING_UNFINISHED,
+          checkedAt: SLICE_NEVER_READ_AT,
+        });
+      }
+
+      const retry = async () =>
+        (
+          await db
+            .select()
+            .from(caseLawReconciliationItems)
+            .where(eq(caseLawReconciliationItems.sourceId, sourceId))
+        ).at(0);
+      // The publisher's fixture covers this day and the following empty day.
+      const reconcile = async (at: Date) => {
+        setSystemTime(at);
+        return await runReconciliationWorkUnit({
+          adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
+          sourceId,
+          reconciliation: {
+            ...czRegionalAdapter.reconciliation,
+            firstSlice: slice,
+            tipWindowDays: identified ? 3 : 1,
+          },
+          reparseStoredRaw: czRegionalAdapter.reparseStoredRaw,
+          scopedDb,
+          now: () => at,
+          fetchDelayMs: 0,
+          sleep: async () => {},
+          sliceRetries: new Map(),
+        });
+      };
+      const retryDocument = async (at: Date) => {
+        const before = reads;
+        // A due retry shares the schedule with up to three listing days.
+        for (let turn = 0; turn < 4; turn += 1) {
+          // db-await-in-loop: advance one scheduled unit at a time
+          const work = await reconcile(at);
+          if (
+            !identified &&
+            at === now &&
+            work.type === "worked" &&
+            work.summary.slice === slice
+          ) {
+            expect(work.summary.reason).toBe(SLICE_WALK_REASON.RETRY);
+          }
+          if (reads > before) {
+            break;
+          }
+        }
+        expect(reads).toBeGreaterThan(before);
+      };
+      await retryDocument(now);
+      const parked =
+        (await retry()) ?? panic("Expected a scheduled document retry");
+      expect(parked).toMatchObject({
+        identityKey: `document:${documentId}`,
+        status: RECONCILIATION_ITEM_STATUS.PARKED,
+        lastError: "detail-unavailable",
+      });
+      const due = parked.nextAttemptAt ?? panic("Expected a retry deadline");
+      await retryDocument(due);
+      const again =
+        (await retry()) ?? panic("Expected the retry to remain due");
+      expect(again.firstSeenAt).toEqual(parked.firstSeenAt);
+      expect(again.lastError).toBe(parked.lastError);
+      expect(again.attempts).toBeGreaterThan(parked.attempts);
+      available = true;
+      await retryDocument(
+        again.nextAttemptAt ?? panic("Expected the next retry"),
+      );
+      if (ministry) {
+        expect(await decisionRow(sourceId, documentId)).toBeUndefined();
+        expect(await retry()).toMatchObject({
+          identityKey: `document:${documentId}`,
+          status: RECONCILIATION_ITEM_STATUS.TERMINAL,
+          lastError: "non_court_listing:court_code_none",
+        });
+        expect((await sourceState(sourceId)).cursor).toBe("2025-06-12:0");
+        return;
+      }
+      const repaired =
+        (await decisionRow(sourceId, documentId)) ??
+        panic("Missing repaired document");
+      if (identified) {
+        expect(held?.id).toBe(repaired.id);
+      }
+      expect(partialObservationFromMetadata(repaired.metadata).detail).toBe(
+        OBSERVATION_DETAIL.COMPLETE,
+      );
+      expect(repaired.fulltext).toBeTruthy();
+      expect(repaired.metadata?.[READ_OUTCOME_METADATA_KEY]).toBeUndefined();
+      expect(await retry()).toBeUndefined();
+      // The retry resolves the item. The next complete day walk counts it.
+      const nextWalk = new Date(
+        now.getTime() + RECONCILIATION_SLICE_STALE_MS + 1,
+      );
+      for (let turn = 0; turn < 4; turn += 1) {
+        // db-await-in-loop: advance one scheduled listing at a time
+        const work = await reconcile(nextWalk);
+        if (work.type === "worked" && work.summary.slice === slice) {
+          break;
+        }
+      }
+      expect(await day()).toMatchObject({
+        walkError: null,
+        reported: 1,
+        collected: 1,
+      });
+      expect((await sourceState(sourceId)).cursor).toBe("2025-06-12:0");
+    }),
+  );
+});
+
+describe("an unread item no row names", () => {
+  const coverage = async (sourceId: SafeId<"caseLawSource">) =>
+    await db
+      .select({
+        slice: caseLawCoverageSlices.slice,
+        walkError: caseLawCoverageSlices.walkError,
+        checkedAt: caseLawCoverageSlices.checkedAt,
+      })
+      .from(caseLawCoverageSlices)
+      .where(eq(caseLawCoverageSlices.sourceId, sourceId))
+      .orderBy(caseLawCoverageSlices.slice);
+
+  test("marks the slices that list it owed as its page passes it, and not before", async () => {
+    const sourceId = await crawlSource();
+    const page = {
+      decisions: [fullDecision("ok-1")],
+      itemBuildFailures: [
+        {
+          kind: ITEM_BUILD_FAILURE_KIND.READ_FAILED,
+          reference: null,
+          httpStatus: 503,
+          rewalk: { fromSlice: "2024-01-09", toSlice: "2024-01-10" },
+        },
+      ],
+    };
+
+    for (let n = 1; n < UNAVAILABLE_CYCLES_BEFORE_MARKING; n += 1) {
+      // db-await-in-loop: one held cycle after another
+      expect((await cycle(sourceId, page)).haltReason).toContain(
+        "cursor held for retry",
+      );
+      // db-await-in-loop: what each held cycle left in the ledger
+      expect(await coverage(sourceId)).toEqual([]);
+    }
+
+    expect((await cycle(sourceId, page)).haltReason).toBeNull();
+    expect((await sourceState(sourceId)).cursor).toBe("page-2");
+    // Persisted, so a restart finds it; only a whole walk of each slice
+    // clears it, see the reconciliation engine's tests.
+    expect(await coverage(sourceId)).toEqual(
+      ["2024-01-09", "2024-01-10"].map((slice) => ({
+        slice,
+        walkError: SLICE_LISTING_UNFINISHED,
+        checkedAt: SLICE_NEVER_READ_AT,
+      })),
+    );
+  });
+
+  test("a slice a walk already finished is owed again", async () => {
+    const sourceId = await crawlSource();
+    const walkedAt = new Date("2024-02-01T00:00:00.000Z");
+    await db.insert(caseLawCoverageSlices).values({
+      id: createSafeId<"caseLawCoverageSlice">(),
+      sourceId,
+      slice: "2024-01-09",
+      reported: 4,
+      collected: 4,
+      checkedAt: walkedAt,
+    });
+    const page = {
+      decisions: [],
+      itemBuildFailures: [
+        {
+          kind: ITEM_BUILD_FAILURE_KIND.READ_FAILED,
+          reference: null,
+          httpStatus: null,
+          rewalk: { fromSlice: "2024-01-09", toSlice: "2024-01-09" },
+        },
+      ],
+    };
+    for (let n = 1; n <= UNAVAILABLE_CYCLES_BEFORE_MARKING; n += 1) {
+      // db-await-in-loop: the held cycles, then the one that advances
+      await cycle(sourceId, page);
+    }
+
+    expect(await coverage(sourceId)).toEqual([
+      {
+        slice: "2024-01-09",
+        walkError: SLICE_LISTING_UNFINISHED,
+        checkedAt: SLICE_NEVER_READ_AT,
+      },
+    ]);
+  });
+});
+
 describe("a listed item whose read stays unavailable", () => {
   test("holds its page for the bound, then the page advances with the item kept listing-only", async () => {
     const sourceId = await crawlSource();
@@ -2015,39 +2613,41 @@ describe("a listed item whose read stays unavailable", () => {
     expect(await decisionRow(sourceId, "first")).toBeUndefined();
   });
 
-  const findokArchiveFaults: {
-    name: string;
-    body: string | Uint8Array<ArrayBuffer>;
-    inArchive?: boolean;
-    missingEntry?: boolean;
-    unusable?: boolean;
-  }[] = [
+  const findokArchiveFaults = [
     {
       name: "HTML replacing the archive",
+      type: "archive",
       body: "<html><script></script></html>",
     },
-    { name: "empty JSON replacing the archive", body: "{}" },
-    { name: "wrong JSON replacing the archive", body: '{"data":[]}' },
-    { name: "truncated ZIP", body: new Uint8Array([0x50, 0x4b, 3, 4]) },
+    { name: "empty JSON replacing the archive", type: "archive", body: "{}" },
+    {
+      name: "wrong JSON replacing the archive",
+      type: "archive",
+      body: '{"data":[]}',
+    },
+    {
+      name: "truncated ZIP",
+      type: "archive",
+      body: new Uint8Array([0x50, 0x4b, 3, 4]),
+    },
     {
       name: "HTML replacing the decision XML",
+      type: "partial",
       body: "<html><form></form></html>",
-      inArchive: true,
+      decision: { type: "present" },
     },
     {
       name: "malformed decision XML with the expected root",
+      type: "partial",
       body: "<Segmente><Segment></Segmente>",
-      inArchive: true,
-      unusable: true,
+      decision: { type: "invalid", reason: "invalid-syntax" },
     },
     {
       name: "complete ZIP missing decision XML",
+      type: "missing",
       body: "<Segmente/>",
-      inArchive: true,
-      missingEntry: true,
-      unusable: true,
     },
-  ];
+  ] as const;
   test.each(
     findokArchiveFaults.flatMap(
       (fault) =>
@@ -2057,10 +2657,9 @@ describe("a listed item whose read stays unavailable", () => {
         ] as const,
     ),
   )(
-    "Findok $name holds the ordered row with a $canary canary",
-    async ({ body, canary, inArchive, missingEntry, unusable }) => {
-      const stopKind =
-        unusable === true ? "adapter_error" : "source_unreachable";
+    "Findok $name preserves ordered progress with a $canary canary",
+    async (fault) => {
+      const { canary } = fault;
       const base = parseFindokManifest("bfg", AT_FINDOK_MANIFEST).items.at(0);
       if (base?.type !== "document") {
         panic("Expected the fixture manifest document");
@@ -2099,12 +2698,12 @@ describe("a listed item whose read stays unavailable", () => {
         return await zip.generate({ compression: "store" });
       };
       const blockedBody =
-        inArchive && typeof body === "string"
-          ? await zipBody(
-              missingEntry === true ? suffix.stammNr : blocked.stammNr,
-              body,
-            )
-          : body;
+        fault.type === "archive"
+          ? fault.body
+          : await zipBody(
+              fault.type === "missing" ? suffix.stammNr : blocked.stammNr,
+              fault.body,
+            );
       const recoveredBody = await zipBody(blocked.stammNr, document);
       const suffixBody = await zipBody(suffix.stammNr, document);
       const manifest = Bun.gzipSync(
@@ -2161,6 +2760,38 @@ describe("a listed item whose read stays unavailable", () => {
             },
           });
         const first = await run();
+        if (fault.type === "partial") {
+          expect(first.outcome).toBe("completed");
+          expect(JSON.parse(first.nextCursor ?? "null")).toMatchObject({
+            phase: "verify",
+            collected: 3,
+          });
+          expect((await sourceState(sourceId)).cursor).toBe(first.nextCursor);
+          expect(await decisionRow(sourceId, blocked.dokumentId)).toMatchObject(
+            {
+              fulltext: null,
+              metadata: {
+                detailStatus: "detail-partial",
+                fiscalFields: {
+                  decision: fault.decision,
+                  headnote: { type: "missing" },
+                  textFailure: "parse_failed",
+                },
+              },
+            },
+          );
+          expect(
+            (await decisionRow(sourceId, prefix.dokumentId))?.fulltext,
+          ).toBeTruthy();
+          expect(
+            (await decisionRow(sourceId, suffix.dokumentId))?.fulltext,
+          ).toBeTruthy();
+          expect(prefixReads).toBe(1);
+          expect(buildSpy).not.toHaveBeenCalled();
+          return;
+        }
+        const stopKind =
+          fault.type === "missing" ? "adapter_error" : "source_unreachable";
         expect(first).toMatchObject({
           outcome: "failed",
           stopKind,
@@ -3622,6 +4253,103 @@ describe("a listed item whose read stays unavailable", () => {
     expect(locks).toEqual([identities, identities, identities, identities]);
   });
 
+  const paragraph =
+    "Nejvyšší soud rozhodl o podaném dovolání. Soud prvního stupně rozsudkem zamítl žalobu a odvolací soud jeho rozsudek potvrdil.";
+  const webDocument = `<html><body><font face="Times New Roman">${paragraph}</font></body></html>`;
+  const printDocument = `<html><body><table id="box-table-a"><tr><td>Soud:</td><td>Nejvyšší soud</td></tr></table><p align="center">USNESENÍ</p><p>${paragraph}</p></body></html>`;
+  // Exhaust the six orders of built, unread and refused, plus the minimal
+  // unread/refused pair. Each turn reacquires the source from its checkpoint.
+  test.each(["UR", "BUR", "BRU", "UBR", "URB", "RBU", "RUB"])(
+    "CZ NS settles every prefix before advancing across %s",
+    withLogicalPublisherWaits(async (order: string) => {
+      resetPublisherGateFixtures();
+      const rows = Array.from(order, (kind, index) => ({
+        kind,
+        unid: `0123456789ABCDEF0123456789ABCDE${index}`,
+        docket: `22 Cdo ${1001 + index}/2026`,
+      }));
+      let served = false;
+      testFetchState.set(
+        asFetchMock(async (input: string | URL | Request) => {
+          const url = new URL(input instanceof Request ? input.url : input);
+          if (url.searchParams.has("ReadViewEntries")) {
+            const start = Number(url.searchParams.get("Start"));
+            return Response.json({
+              "@toplevelentries": String(rows.length),
+              viewentry: rows.slice(start - 1).map((row) => ({
+                "@unid": row.unid,
+                entrydata: [{ "@name": "znacka", text: { "0": row.docket } }],
+              })),
+            });
+          }
+          const row =
+            rows.find((entry) => url.pathname.endsWith(entry.unid)) ??
+            panic("Unknown CZ NS document");
+          const print = url.pathname.includes("/WebPrint/");
+          if (row.kind === "U" && print) {
+            return new Response("", { status: 503 });
+          }
+          if (row.kind === "R" && !served) {
+            return new Response("<html><body>Dočasná odstávka</body></html>");
+          }
+          return new Response(print ? printDocument : webDocument);
+        }),
+      );
+      const sourceId = await crawlSource(ADAPTER_KEYS.CZ_NS, "1");
+      const refusal = order.indexOf("R");
+      const unread = order.indexOf("U");
+      for (let turn = 0; turn < UNAVAILABLE_CYCLES_BEFORE_MARKING + 2; turn++) {
+        // db-await-in-loop: one independently leased attempt
+        await runSourceCycle(sourceId, { caseLawCorpus: postgresOnly });
+        // db-await-in-loop: read the committed cursor and hold
+        const state = await sourceState(sourceId);
+        const passed = Number(state.cursor) - 1;
+        const hold = orderedDocumentHoldState(state.config);
+        // db-await-in-loop: every crossed position needs its own durable row
+        const stored = await db
+          .select()
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceId, sourceId));
+        for (const [index, row] of rows.entries()) {
+          const decision = stored.find(
+            (record) => record.sourceDocumentId === row.unid,
+          );
+          if (index < passed || (row.kind === "B" && index < refusal)) {
+            expect(decision).toBeDefined();
+            if (row.kind === "U") {
+              expect(
+                decision?.metadata?.[READ_OUTCOME_METADATA_KEY],
+              ).toMatchObject({ type: "unavailable" });
+            } else {
+              expect(decision?.fulltext).toBeTruthy();
+            }
+          }
+        }
+        if (
+          !served &&
+          unread < refusal &&
+          turn < UNAVAILABLE_CYCLES_BEFORE_MARKING
+        ) {
+          expect(hold).toBeUndefined();
+          expect(passed).toBe(
+            turn + 1 < UNAVAILABLE_CYCLES_BEFORE_MARKING ? 0 : refusal,
+          );
+        } else if (!served) {
+          expect(passed).toBe(refusal);
+          expect(hold?.documentId).toBe(rows[refusal]?.unid);
+          served = true;
+        }
+        if (passed === rows.length) {
+          break;
+        }
+      }
+      expect(served).toBe(true);
+      expect((await sourceState(sourceId)).cursor).toBe(
+        String(rows.length + 1),
+      );
+    }),
+  );
+
   test.each(["served", "refused"] as const)(
     "CZ NS holds the document cursor when the stored canary is %s",
     async (canary) => {
@@ -3647,10 +4375,6 @@ describe("a listed item whose read stays unavailable", () => {
         "cz-ns-29-odo-231-2002.print.html.gz",
         "parsers",
       );
-      const paragraph =
-        "Nejvyšší soud rozhodl o podaném dovolání. Soud prvního stupně rozsudkem zamítl žalobu a odvolací soud jeho rozsudek potvrdil.";
-      const webDocument = `<html><body><font face="Times New Roman">${paragraph}</font></body></html>`;
-      const printDocument = `<html><body><table id="box-table-a"><tr><td>Soud:</td><td>Nejvyšší soud</td></tr></table><p align="center">USNESENÍ</p><p>${paragraph}</p></body></html>`;
       const requests: string[] = [];
       let prefixDetails = 0;
       let recovered = false;
@@ -4214,27 +4938,16 @@ describe("a listed item whose read stays unavailable", () => {
   )(unreadDetailTestName, verifyRepeatedUnreadDetail);
 
   describe("identical rereads in an isolated corpus", () => {
-    let rereadClient: typeof client | undefined;
     beforeAll(async () => {
-      // The attachment cases install hosts for these captures in the shared corpus.
-      // Both rereads can use one clean corpus because their decisions are distinct.
-      rereadClient = await createTestPglite(standaloneRereadSnapshot);
-      standaloneRereadSnapshot = undefined;
-    });
-    afterAll(async () => {
-      await rereadClient?.close();
-      rereadClient = undefined;
+      // The attachment cases installed hosts for these captures. Both
+      // rereads need a clean corpus and use distinct decision identities.
+      await client.exec("TRUNCATE case_law_sources CASCADE");
     });
     test.each(
       unreadDetailFixtures.filter(
         ({ recovery }) => recovery === "identical reread",
       ),
-    )(unreadDetailTestName, async (fixture) => {
-      bindIngestionDatabase(
-        rereadClient ?? panic("Expected the reread corpus"),
-      );
-      await verifyRepeatedUnreadDetail(fixture);
-    });
+    )(unreadDetailTestName, verifyRepeatedUnreadDetail);
   });
 
   test.each(["served", "refused"] as const)(
@@ -5931,6 +6644,68 @@ describe("a listed item whose read stays unavailable", () => {
     ).toMatchObject({ consecutiveCycles: 3 });
   });
 
+  test("a failed Findok headnote read publishes the first decision and preserves recovered XML until replacement", async () => {
+    const sourceId = await crawlSource(ADAPTER_KEYS.AT_FINDOK, null);
+    const item = parseFindokManifest("bfg", AT_FINDOK_MANIFEST).items.at(0);
+    if (item?.type !== "document") {
+      panic("Expected a Findok document");
+    }
+    const write = async (
+      headnoteXml: AtFindokDecisionPayloads["headnoteXml"],
+    ) =>
+      await storeDecision(
+        sourceId,
+        assembleAtFindokDecision(
+          { collection: "bfg", item },
+          { documentXml: AT_FINDOK_DECISION_XML, headnoteXml },
+        ),
+        postgresOnly,
+      );
+    const first = await write("<Segmente>");
+    expect(first.fulltext).toBeTruthy();
+    expect(partialObservationFromMetadata(first.metadata).detail).toBe(
+      OBSERVATION_DETAIL.SECONDARY_PENDING,
+    );
+    const recovered = await write(AT_FINDOK_HEADNOTE_XML);
+    expect(recovered.metadata).toMatchObject({
+      headnoteReferences: ["RV/1000002/2025"],
+      fiscalFields: { headnote: { type: "present" } },
+    });
+    for (const failure of [
+      {
+        type: "invalid",
+        reason: "archive-read-failed",
+        archiveHash: "a".repeat(64),
+      },
+      { type: "invalid", reason: "invalid-utf8", bytes: new Uint8Array([255]) },
+      "<Segmente>",
+      `<Segmente>${"<Segk/>".repeat(100)}</Segmente>`,
+    ] as const) {
+      const retained = await write(failure);
+      expect(retained.metadata).toEqual(recovered.metadata);
+      expect(retained.sourceRawS3Key).toBe(recovered.sourceRawS3Key);
+      expect(retained.contentHash).toBe(recovered.contentHash);
+    }
+    const key =
+      recovered.sourceRawS3Key ?? panic("Expected retained Findok source");
+    const bytes =
+      (await readStoredRawFromS3(key)).unwrap(
+        "Fixture source object must be readable",
+      ) ?? panic("Expected Findok bytes");
+    expect(
+      decodeSourceRawEnvelope(new TextDecoder().decode(bytes))?.[
+        "headnote-xml"
+      ],
+    ).toBe(AT_FINDOK_HEADNOTE_XML);
+    const updated = await write(
+      AT_FINDOK_HEADNOTE_XML.replace("RV/1000002/2025", "RV/1000003/2025"),
+    );
+    expect(updated.metadata).toMatchObject({
+      headnoteReferences: ["RV/1000003/2025"],
+    });
+    expect(updated.sourceRawS3Key).not.toBe(recovered.sourceRawS3Key);
+  });
+
   test("a pending secondary part can create a decision and cannot replace a stored one", async () => {
     const sourceId = await crawlSource();
     await cycle(sourceId, { decisions: [fullDecision("complete")] });
@@ -6079,44 +6854,60 @@ describe("a listed item whose read stays unavailable", () => {
     }
   });
 
-  test("a page of only unread items writes under the database slot", async () => {
-    const sourceId = await crawlSource();
-    const sourceLease =
-      (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
-      panic("expected the source lease to be free");
-    czNsAdapter.fetchPage = async () =>
-      await Promise.resolve(
-        Result.ok({
-          decisions: [],
-          unreadItems: [forbidden("slotted")],
-          publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-          nextCursor: "page-2",
-        }),
-      );
-    const slot = { acquired: 0, released: 0 };
+  test.each(["unread", "unbuilt"] as const)(
+    "a page of only %s items writes under the database slot",
+    async (kind) => {
+      const sourceId = await crawlSource();
+      const sourceLease =
+        (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
+        panic("expected the source lease to be free");
+      czNsAdapter.fetchPage = async () =>
+        await Promise.resolve(
+          Result.ok({
+            decisions: [],
+            ...(kind === "unread"
+              ? { unreadItems: [forbidden("slotted")] }
+              : {
+                  itemBuildFailures: [
+                    {
+                      kind: ITEM_BUILD_FAILURE_KIND.UNKEYABLE,
+                      reference: "slotted",
+                    },
+                  ],
+                }),
+            publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+            nextCursor: "page-2",
+          }),
+        );
+      const slot = { acquired: 0, released: 0 };
 
-    await runIngestionPipeline({
-      checkPublisherProceedings: undefined,
-      source: sourceLease.source,
-      sourceLease,
-      scopedDb,
-      maxPages: 1,
-      corpus,
-      dbSlot: {
-        acquire: async () => {
-          slot.acquired += 1;
-          await Promise.resolve();
+      await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
+        source: sourceLease.source,
+        sourceLease,
+        scopedDb,
+        maxPages: 1,
+        corpus,
+        dbSlot: {
+          acquire: async () => {
+            slot.acquired += 1;
+            await Promise.resolve();
+          },
+          release: () => {
+            slot.released += 1;
+          },
         },
-        release: () => {
-          slot.released += 1;
-        },
-      },
-    });
-    await sourceLease.release();
+      });
+      await sourceLease.release();
 
-    expect(slot).toEqual({ acquired: 1, released: 1 });
-    expect(await decisionRow(sourceId, "slotted")).toBeDefined();
-  });
+      expect(slot).toEqual({ acquired: 1, released: 1 });
+      if (kind === "unread") {
+        expect(await decisionRow(sourceId, "slotted")).toBeDefined();
+      } else {
+        expect((await sourceState(sourceId)).cursor).toBe("page-1");
+      }
+    },
+  );
 
   test("a refusal is stored typed at once and holds nothing", async () => {
     const sourceId = await crawlSource();

@@ -24,6 +24,8 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 
 /** The settings strings a refused reset names, by the API's refusal code. */
 const REFUSAL_KEYS = {
+  [TWO_FACTOR_SETTINGS_REFUSAL_CODE.enablerNotCovered]:
+    "settings.organization.twoFactor.enablerNotCovered",
   [TWO_FACTOR_SETTINGS_REFUSAL_CODE.memberInOtherOrganizations]:
     "settings.organization.twoFactor.resetRefusedOtherOrganizations",
   [TWO_FACTOR_SETTINGS_REFUSAL_CODE.memberNotEnrolled]:
@@ -37,6 +39,7 @@ const refusalKeyOf = (error: unknown) => {
     return undefined;
   }
   switch (error.code) {
+    case TWO_FACTOR_SETTINGS_REFUSAL_CODE.enablerNotCovered:
     case TWO_FACTOR_SETTINGS_REFUSAL_CODE.memberInOtherOrganizations:
     case TWO_FACTOR_SETTINGS_REFUSAL_CODE.memberNotEnrolled:
     case TWO_FACTOR_SETTINGS_REFUSAL_CODE.memberRoleOutranks:

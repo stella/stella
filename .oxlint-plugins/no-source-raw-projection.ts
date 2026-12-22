@@ -5,7 +5,7 @@
  * on paths into raw writes. Analysis follows local bindings and helper bodies;
  * imported implementations and runtime mutations need their own checks.
  */
-import { type Context, eslintCompatPlugin } from "@oxlint/plugins";
+import type { Context, Plugin } from "@oxlint/plugins";
 
 import {
   type AstNode,
@@ -61,7 +61,9 @@ const returnedValues = (value: unknown): unknown[] => {
       continue;
     }
     for (const candidate of Array.isArray(child) ? child : [child]) {
-      values.push(...returnedValues(candidate));
+      for (const item of returnedValues(candidate)) {
+        values.push(item);
+      }
     }
   }
   return values;
@@ -250,7 +252,9 @@ const projectionChildren = (node: AstNode): unknown[] => {
     ) {
       continue;
     }
-    children.push(...(Array.isArray(child) ? child : [child]));
+    for (const item of Array.isArray(child) ? child : [child]) {
+      children.push(item);
+    }
   }
   return children;
 };
@@ -341,7 +345,7 @@ const lossyProjection = (
   return null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-source-raw-projection" },
   rules: {
     "no-source-raw-projection": {
@@ -392,4 +396,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

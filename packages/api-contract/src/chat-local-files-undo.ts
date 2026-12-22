@@ -1,10 +1,16 @@
 import * as v from "valibot";
 
 import { apiDateTimeSchema } from "./api-date";
+import { CHAT_LOCAL_FILES_UNDO_REFUSALS } from "./chat-local-files-undo-codes";
 import {
   DESKTOP_RUNNER_FOLDER_RESTORE_REFUSALS,
   type DesktopRunnerFolderRestoreRefusal,
 } from "./desktop-runner-stored";
+
+export {
+  CHAT_LOCAL_FILES_UNDO_REFUSALS,
+  type ChatLocalFilesUndoRefusal,
+} from "./chat-local-files-undo-codes";
 
 /**
  * Undoing the file changes made on the member's computer since one of their
@@ -48,27 +54,6 @@ export const CHAT_LOCAL_FILES_UNDO_COMPUTER_REFUSALS =
   DESKTOP_RUNNER_FOLDER_RESTORE_REFUSALS;
 export type ChatLocalFilesUndoComputerRefusal =
   DesktopRunnerFolderRestoreRefusal;
-
-/**
- * Why the file changes since a message cannot be undone (the read's
- * `unavailable`, the request's 409): a turn or run of the thread is still
- * going; no saved copy of the folder from before the message's turn is kept;
- * later turns worked on another computer or in another folder; another chat
- * worked in the same linked folder since; an earlier undo already took these
- * changes away; the computer is offline, or runs a desktop app too old to
- * undo.
- */
-export const CHAT_LOCAL_FILES_UNDO_REFUSALS = [
-  "thread_busy",
-  "no_checkpoint",
-  "several_folders",
-  "folder_shared",
-  "already_undone",
-  "desktop_offline",
-  "desktop_update_required",
-] as const;
-export type ChatLocalFilesUndoRefusal =
-  (typeof CHAT_LOCAL_FILES_UNDO_REFUSALS)[number];
 
 /** An undo as the member sees it. */
 export const chatLocalFilesUndoSchema = v.object({

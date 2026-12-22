@@ -643,7 +643,12 @@
       "privateCredentialOnly": "Private credential only",
       "searchPlaceholder": "Search connections",
       "title": "Connections",
-      "turnedOff": "Turned off"
+      "turnedOff": "Turned off",
+      "writePolicyAllowWrites": "Allow writes",
+      "writePolicyAskBeforeWriting": "Ask before writing",
+      "writePolicyLabel": "Write access for {name}",
+      "writePolicyReadOnly": "Read-only",
+      "writePolicyUpdateError": "Could not update write access"
     },
     "organization": {
       "activeMembers": "Active members",

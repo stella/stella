@@ -289,6 +289,7 @@
         "refundDue": "Remboursement dû",
         "summary": "Payé {paid}, reste dû {outstanding}",
         "title": "Paiements",
+        "unconfirmed": "Ce paiement a peut-être déjà été enregistré. Vérifiez les paiements de cette facture avant de réessayer.",
         "void": "Annuler le paiement",
         "voided": "Annulé"
       },
@@ -656,7 +657,7 @@
       "value": "Valeur du champ"
     },
     "datePrecision": "Précision de la date",
-    "deleteBlockedByMattersCount": "Ce contact est encore défini comme client dans des dossiers. Réattribuez ou supprimez ces dossiers avant de supprimer le contact.",
+    "deleteBlockedByMattersCount": "Les contacts définis comme clients dans des dossiers ou sur des factures ne peuvent pas être supprimés. Réattribuez ou supprimez d’abord ces dossiers et supprimez ces factures. Si une facture ne peut pas être supprimée, son client est également conservé.",
     "deleteBlockedCount": "Contacts non supprimés : {count}",
     "deleteContact": "Supprimer le contact",
     "deleteContactBlockedByMatters": "Ce contact est encore défini comme client dans des dossiers. Réattribuez ou supprimez ces dossiers avant de supprimer le contact.",

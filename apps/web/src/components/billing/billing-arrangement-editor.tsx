@@ -6,7 +6,10 @@ import { useTranslations } from "use-intl";
 import type * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
-import { BPS_PER_PERCENTAGE_POINT } from "@stll/api-contract/billing";
+import {
+  BPS_PER_PERCENTAGE_POINT,
+  EMPTY_ARRANGEMENT_REVISION,
+} from "@stll/api-contract/billing";
 import { CURRENCY_CODE_LENGTH } from "@stll/api-contract/currency-code";
 import {
   EMPTY_LOCALE_INPUT_TEXT,
@@ -32,7 +35,7 @@ import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useCapabilityMutation } from "@/lib/capabilities/use-capability-mutation";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { ratesQueryRoot } from "@/lib/resource-query-roots.logic";
@@ -70,9 +73,14 @@ export const BillingArrangementEditor = ({
 }) => {
   const t = useTranslations();
   const [open, setOpen] = useState(false);
+  // Pin the original revision, including an empty configuration, on first edit.
+  // A refresh may replace the entire form with a flat-fee notice.
+  const [draft, setDraft] = useState<{ arrangement: Arrangement } | null>(null);
   const view = queryView(
     useQuery({ ...arrangementOptions(workspaceId), enabled: open }),
   );
+  const latest = view.type === "items" ? view.items : null;
+  const source = draft ?? latest;
   return (
     <div className="rounded-md border p-3">
       <Collapsible onOpenChange={setOpen} open={open}>
@@ -95,15 +103,29 @@ export const BillingArrangementEditor = ({
           has not saved yet. */}
         <CollapsiblePanel keepMounted>
           {open && <QueryViewFeedback view={view} />}
-          {view.type === "items" &&
-            (view.items.arrangement?.mode === "flat_fee" ? (
+          {source &&
+            (source.arrangement?.mode === "flat_fee" ? (
               <p className="text-muted-foreground mt-3 text-sm">
                 {t("billing.arrangement.flatFee")}
               </p>
             ) : (
               <HourlyArrangementForm
-                key={view.items.arrangement?.revision ?? "initial"}
-                arrangement={view.items.arrangement}
+                key={source.arrangement?.revision ?? "initial"}
+                arrangement={source.arrangement}
+                stale={
+                  latest !== null &&
+                  source.arrangement?.revision !== latest.arrangement?.revision
+                }
+                onDirtyChange={(dirty) => {
+                  if (dirty) {
+                    setDraft(source);
+                  } else {
+                    // A save may finish after Reload mounted a different editor.
+                    setDraft((current) =>
+                      current === source ? null : current,
+                    );
+                  }
+                }}
                 workspaceId={workspaceId}
               />
             ))}
@@ -115,9 +137,13 @@ export const BillingArrangementEditor = ({
 
 const HourlyArrangementForm = ({
   arrangement,
+  stale,
+  onDirtyChange,
   workspaceId,
 }: {
   arrangement: Arrangement;
+  stale: boolean;
+  onDirtyChange: (dirty: boolean) => void;
   workspaceId: string;
 }) => {
   const t = useTranslations();
@@ -141,17 +167,27 @@ const HourlyArrangementForm = ({
             {
               mode: "hourly",
               ...body,
-              ...(arrangement && { revision: arrangement.revision }),
+              revision: arrangement?.revision ?? EMPTY_ARRANGEMENT_REVISION,
             },
             request,
           ),
       ),
     onSuccess: (saved) => {
-      queryClient.setQueryData(arrangementOptions(workspaceId).queryKey, {
-        arrangement: saved,
-      });
+      queryClient.setQueryData(
+        arrangementOptions(workspaceId).queryKey,
+        (current) =>
+          current?.arrangement && current.arrangement.revision >= saved.revision
+            ? current
+            : { arrangement: saved },
+      );
+      onDirtyChange(false);
     },
-    onError: (error) => {
+    onError: async (error) => {
+      if (APIError.is(error) && error.code === "billing_arrangement_stale") {
+        await queryClient.invalidateQueries({
+          queryKey: arrangementOptions(workspaceId).queryKey,
+        });
+      }
       analytics.captureError(error, {
         fingerprintKey: "HourlyArrangementForm:save",
         scope: { type: "handler", handlerId: "HourlyArrangementForm:save" },
@@ -159,6 +195,8 @@ const HourlyArrangementForm = ({
       notifyUserError(error, t("common.somethingWentWrong"));
     },
   });
+  const refusedRevision =
+    APIError.is(save.error) && save.error.code === "billing_arrangement_stale";
   const hourly = arrangement?.mode === "hourly" ? arrangement : null;
   const currency = hourly?.currency ?? "USD";
   const schema = hourlyArrangementSchema(
@@ -191,20 +229,27 @@ const HourlyArrangementForm = ({
             : formatLocaleDecimalInput({ amount: "80", locale }),
       },
       onSubmit: async ({ value }) => {
-        await save.mutateAsync(value);
+        if (!stale && !refusedRevision) {
+          await save.mutateAsync(value);
+        }
       },
     }),
   );
-  const { errors, dirty } = useSelector(form.store, (state) => ({
+  const { errors, dirty, submitting } = useSelector(form.store, (state) => ({
     errors: toFormErrors(state.fieldMeta),
     dirty: !state.isDefaultValue,
+    submitting: state.isSubmitting,
   }));
+  const discard = () => {
+    form.reset();
+    onDirtyChange(false);
+  };
   return (
     <Form
       className="mt-3"
       density="snug"
       dirty={dirty}
-      onDiscard={() => form.reset()}
+      onDiscard={discard}
       errors={errors}
       onSubmit={(event) => {
         event.preventDefault();
@@ -237,6 +282,7 @@ const HourlyArrangementForm = ({
             <Field name={field.name}>
               <FieldLabel>{t(label)}</FieldLabel>
               <Input
+                readOnly={submitting}
                 dir="ltr"
                 inputMode={mode}
                 maxLength={
@@ -244,28 +290,43 @@ const HourlyArrangementForm = ({
                 }
                 value={field.state.value}
                 onBlur={field.handleBlur}
-                onChange={(event) =>
+                onChange={(event) => {
                   field.handleChange(
                     name === "currency"
                       ? event.currentTarget.value.toUpperCase()
                       : localeInputText(event.currentTarget),
-                  )
-                }
+                  );
+                  onDirtyChange(!form.state.isDefaultValue);
+                }}
               />
               <FieldError />
             </Field>
           )}
         </form.Field>
       ))}
-      <Button
-        className="self-end"
-        size="sm"
-        type="submit"
-        disabled={save.isPending}
-        disabledReason={t("common.saving")}
-      >
-        {t("common.save")}
-      </Button>
+      {stale || refusedRevision ? (
+        <div>
+          <p role="status">
+            {t("common.stale")}
+            {stale && <> · {t("common.reloadDiscardChanges")}</>}
+          </p>
+          {stale && (
+            <Button type="button" onClick={discard}>
+              {t("common.reload")}
+            </Button>
+          )}
+        </div>
+      ) : (
+        <Button
+          className="self-end"
+          size="sm"
+          type="submit"
+          disabled={submitting}
+          disabledReason={t("common.saving")}
+        >
+          {t("common.save")}
+        </Button>
+      )}
     </Form>
   );
 };

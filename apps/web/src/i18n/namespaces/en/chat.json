@@ -1103,6 +1103,7 @@
       "resolve_comment": "Resolving comment",
       "review_folder_consistency": "Reviewing folder consistency",
       "run-stella-query": "Reading workspace data",
+      "run_document_review": "Start document review",
       "run_playbook": "Run playbook",
       "save_clause": "Save clause",
       "save_contact": "Save contact",
@@ -1154,6 +1155,7 @@
       "exactCall": "Exact call",
       "failed": "This step failed.",
       "field": "Field",
+      "fileMoved": "{from} → {to}",
       "input": "Input",
       "interrupted": "Interrupted before finishing",
       "localOutput": {

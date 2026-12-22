@@ -28,12 +28,6 @@ type TemplateInputKeySources =
       primitiveArrayPaths: Iterable<string>;
     };
 
-type TemplateInputField = {
-  condition?: unknown;
-  conditionAst?: unknown;
-  formula?: unknown;
-};
-
 type RawDiscoveredField = {
   itemFields?: readonly RawDiscoveredField[];
   kind: "array" | "boolean" | "object" | "string";
@@ -88,13 +82,6 @@ export const collectRawTemplateInputSources = ({
   }
   return { arrayPaths, primitiveArrayPaths, terminalPaths };
 };
-
-export const isFillableTemplateInputField = (
-  field: TemplateInputField,
-): boolean =>
-  field.formula === undefined &&
-  field.condition === undefined &&
-  field.conditionAst === undefined;
 
 export const collectTemplateInputKeys = (
   sources: TemplateInputKeySources,

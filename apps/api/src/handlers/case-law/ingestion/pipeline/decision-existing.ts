@@ -1,3 +1,4 @@
+// parser-output-unchanged: Drizzle omits undefined conditions.
 import { Result } from "better-result";
 import { and, eq, isNull, sql } from "drizzle-orm";
 
@@ -91,9 +92,8 @@ const synchronizeSettledProjection = async (
         .limit(1)
     ).at(0);
     if (
-      current === undefined ||
-      current.redactedAt !== null ||
-      current.corpusMirrorStatus !== CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED
+      current?.corpusMirrorStatus !== CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED ||
+      current.redactedAt !== null
     ) {
       return;
     }
@@ -426,11 +426,9 @@ const advanceUnchangedObservationWatermark = async ({
             sql`${caseLawDecisions.metadata} IS NOT DISTINCT FROM ${JSON.stringify(existing.metadata)}::text::jsonb`,
             // Only a declared policy planned against this canonical date.
             // Without a policy, retain the previous predicate and bind order.
-            ...(datePolicyBasis === undefined
-              ? []
-              : [
-                  sql`${caseLawDecisions.decisionDate} IS NOT DISTINCT FROM ${datePolicyBasis.storedDate}::date`,
-                ]),
+            datePolicyBasis === undefined
+              ? undefined
+              : sql`${caseLawDecisions.decisionDate} IS NOT DISTINCT FROM ${datePolicyBasis.storedDate}::date`,
           ),
         )
         .returning(watermarkAdvance)

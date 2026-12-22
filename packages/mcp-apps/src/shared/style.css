@@ -23,8 +23,10 @@
 @source "../../../decision-reader/src/decision-title.ts";
 @source "../../../decision-reader/src/display-elision-policy.tsx";
 @source "../../../decision-reader/src/document-ast-text.tsx";
+@source "../../../decision-reader/src/publisher-credit.tsx";
 @source "../../../decision-reader/src/reader-adapters.tsx";
 @source "../../../decision-reader/src/reader-disclosure.tsx";
+@source "../../../decision-reader/src/reader-landing.ts";
 @source "../../../decision-reader/src/sanitize-href.ts";
 @source "../../../decision-reader/src/source-link-policy.tsx";
 @source "../../../ui/src/components/accordion.tsx";
@@ -74,6 +76,7 @@
 @source "../../../ui/src/components/table-shell.tsx";
 @source "../../../ui/src/components/table.tsx";
 @source "../../../ui/src/components/tabs-classes.ts";
+@source "../../../ui/src/components/tabs.tsx";
 @source "../../../ui/src/components/textarea.tsx";
 @source "../../../ui/src/components/time-field.tsx";
 @source "../../../ui/src/components/toggle-classes.ts";
@@ -84,7 +87,9 @@
 @source "../../../ui/src/components/truncated-text-popover.tsx";
 @source "../../../ui/src/components/truncated-text.tsx";
 @source "../../../ui/src/effects/debouncer.ts";
+@source "../../../ui/src/effects/dom.ts";
 @source "../../../ui/src/effects/effects.ts";
+@source "../../../ui/src/effects/refs.ts";
 @source "../../../ui/src/hooks/use-contained-handler.ts";
 @source "../../../ui/src/hooks/use-content-dir.ts";
 @source "../../../ui/src/icons.ts";
@@ -98,6 +103,8 @@
 @source "../../../ui/src/lib/overlay-motion.ts";
 @source "../../../ui/src/lib/positioner-sizing.ts";
 @source "../../../ui/src/lib/renders-nothing.ts";
+@source "../../../ui/src/lib/sideways-scroller.ts";
+@source "../../../ui/src/lib/tab-order.ts";
 @source "../../../ui/src/lib/tooltip-content.ts";
 @source "../../../ui/src/lib/touch-target.ts";
 @source "../../../ui/src/lib/utils.ts";

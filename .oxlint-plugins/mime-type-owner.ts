@@ -27,7 +27,7 @@
  * not MIME types and stay out of scope.
  */
 
-import { eslintCompatPlugin, type Ranged } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 
 import * as mimeTypeOwner from "../packages/api-contract/src/mime-types.ts";
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
@@ -101,7 +101,7 @@ const lineOf = (context: LineContext, node: Ranged): number =>
 const isOwnerFile = (filename: string): boolean =>
   filename === OWNER_FILE || filename.endsWith(`/${OWNER_FILE}`);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "mime-type-owner" },
   rules: {
     "no-local-mime-type": {
@@ -216,4 +216,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

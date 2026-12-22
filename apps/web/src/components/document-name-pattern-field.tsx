@@ -9,6 +9,7 @@ import { MatterNumberPreview } from "@/components/matter-number-preview.pending"
 const EXAMPLE_PATTERN = "{date}_{matterNumber}_{docType}_{title}";
 
 type DocumentNamePatternFieldProps = {
+  disabled?: boolean;
   value: string;
   onChange: (value: string) => void;
   /** Why the pattern cannot be saved, or null. */
@@ -20,6 +21,7 @@ type DocumentNamePatternFieldProps = {
  * name a signed contract would get. Empty keeps uploaded names.
  */
 export const DocumentNamePatternField = ({
+  disabled = false,
   onChange,
   problem,
   value,
@@ -44,6 +46,7 @@ export const DocumentNamePatternField = ({
       <Field>
         <FieldLabel>{t("organization.documentNaming.pattern")}</FieldLabel>
         <Input
+          disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
           placeholder={EXAMPLE_PATTERN}
           value={value}

@@ -1,0 +1,1044 @@
+import { panic, Result, TaggedError } from "better-result";
+import * as v from "valibot";
+
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { apiDateTimeSchema } from "@stll/api-contract/api-date";
+import {
+  MASSIMA_XML_BYTE_LIMIT,
+  MAX_MASSIMA_CITATIONS,
+} from "@stll/api-contract/provision-citation";
+import { SOURCE_LICENCES } from "@stll/api-contract/source-attribution";
+import { publisherCredit } from "@stll/case-law-adapters/publisher-credits";
+import {
+  readPublisherBytesPage,
+  settleCheckedPublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
+import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
+import {
+  readPageResponseBytes,
+  readPublisher,
+  unreadPublisherError,
+} from "@stll/case-law-adapters/publisher-read";
+import { adapterCatch } from "@stll/case-law-adapters/utils";
+import type { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
+import {
+  ADAPTER_KEYS,
+  PARSER_VERSIONS,
+} from "@stll/case-law-ingestion-core/case-law-consts";
+import {
+  absentDecisionTextFields,
+  checkedDecisionMetadata,
+  TEXT_ABSENCE_REASON,
+} from "@stll/case-law-ingestion-core/decision-text";
+import {
+  defineSourceAdapter,
+  encodeSourceRawEnvelope,
+  type IngestionResult,
+  PUBLISHER_REQUEST,
+  readStoredRawListing,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  sourceTotalListed,
+  STORED_RAW_REPARSE_REJECTION,
+  storedSourceSurface,
+  type SyncPage,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
+import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
+import {
+  ITALIAN_DECISION_TYPES,
+  italianProvisionCitations,
+  parseItalianDecisions,
+  parseItalianMassime,
+} from "@stll/case-law-parsers/it-constitutional";
+import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
+import { ZipArchive, type ZipEntry } from "@stll/docx-core/zip";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { positionalBlockAnchor } from "@stll/legal-ast/stable-block-anchors";
+import { sha256Hex } from "@stll/sha256/bun";
+import { parsePlainDate, Temporal } from "@stll/time";
+
+import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
+
+import { METADATA_URL_SCHEMAS } from "../metadata-url-schemas";
+
+const HOME = "https://dati.cortecostituzionale.it";
+const KEY = ADAPTER_KEYS.IT_CONSTITUTIONAL;
+const CREDIT = publisherCredit(KEY, { type: "adapted" });
+const LICENCE =
+  SOURCE_LICENCES[CREDIT.licence ?? panic("Missing Italian archive licence")];
+const SOURCE = {
+  key: KEY,
+  country: "ITA",
+  language: "it",
+  attribution: CREDIT.publisher,
+  publisherUrl: HOME,
+  licence: LICENCE.label,
+  licenceUrl: LICENCE.url,
+} as const;
+
+const PERIODS = {
+  "1956_1980": { first: 1956, last: 1980 },
+  "1981_2000": { first: 1981, last: 2000 },
+  "2001_oggi": { first: 2001, last: null },
+} as const;
+
+type Period = keyof typeof PERIODS;
+type Collection = "Pronunce" | "Massime";
+
+const italianArchiveUrl = (period: Period, collection: Collection) =>
+  `${HOME}/opendata/distribuzione/CC_Open${collection}_${period}.zip`;
+
+class ItalianArchiveError extends TaggedError("ItalianArchiveError")<{
+  message: string;
+  cause?: unknown;
+}> {}
+class ItalianArchiveTruncation extends TaggedError("ItalianArchiveTruncation")<{
+  message: string;
+  missingYear: number;
+}> {}
+const invalid = (message: string) => new ItalianArchiveError({ message });
+const MiB = 1024 * 1024;
+
+const indexYears = (bytes: Uint8Array, collection: Collection) =>
+  Result.gen(function* () {
+    if (bytes.length > 96 * MiB) {
+      return Result.err(invalid("Oversized outer archive"));
+    }
+    const zip = yield* ZipArchive.readDirectory(bytes, {
+      limits: {
+        maxEntries: 100,
+        maxEntryBytes: 16 * MiB,
+        maxTotalBytes: 96 * MiB,
+      },
+    });
+    const years = new Map<number, ZipEntry>();
+    for (const entry of zip.entries()) {
+      const match = /^Cc_Opendata_(Pronunce|Massime)_(\d{4})\.zip$/iu.exec(
+        entry.path,
+      );
+      if (!match || match[1]?.toLowerCase() !== collection.toLowerCase()) {
+        return Result.err(invalid("Unexpected yearly archive"));
+      }
+      const year = yield* parseIntegerToken(match[2]);
+      if (years.has(year)) {
+        return Result.err(invalid("Duplicate archive year"));
+      }
+      years.set(year, entry);
+    }
+    return Result.ok(years);
+  });
+
+const readYear = async (entry: ZipEntry) =>
+  await Result.gen(async function* () {
+    const failure = (cause: unknown) =>
+      new ItalianArchiveError({
+        message: `Cannot decode ${entry.path}`,
+        cause,
+      });
+    const bytes = yield* Result.await(
+      Result.tryPromise({
+        try: async () => await entry.bytes(),
+        catch: failure,
+      }),
+    );
+    const zip = yield* ZipArchive.readDirectory(bytes, {
+      limits: {
+        maxEntries: 1,
+        maxEntryBytes: MASSIMA_XML_BYTE_LIMIT,
+        maxTotalBytes: MASSIMA_XML_BYTE_LIMIT,
+      },
+    });
+    const file = zip.entries().at(0);
+    if (
+      !file ||
+      file.path.toLowerCase() !==
+        entry.path.toLowerCase().replace(/\.zip$/u, ".xml")
+    ) {
+      return Result.err(invalid("Unexpected annual XML member"));
+    }
+    return await Result.tryPromise({
+      try: async () => ({
+        path: file.path,
+        xml: new TextDecoder("utf-8", { fatal: true }).decode(
+          await file.bytes(),
+        ),
+      }),
+      catch: failure,
+    });
+  });
+
+type ArchiveInput = {
+  period: Period;
+  asOf: string;
+  pronunce: Uint8Array;
+  massime: Uint8Array;
+};
+
+// One annual pair per read bounds expansion and gives the caller a replayable checkpoint.
+export const openItalianArchive = ({
+  period,
+  asOf,
+  pronunce,
+  massime,
+}: ArchiveInput) =>
+  Result.gen(function* () {
+    const decisions = yield* indexYears(pronunce, "Pronunce");
+    const summaries = yield* indexYears(massime, "Massime");
+    const { first, last } = PERIODS[period];
+    const censusDate = parsePlainDate(asOf);
+    if (!censusDate) {
+      return Result.err(invalid("Invalid inventory date"));
+    }
+    // A matched pair can lose the same tail. The snapshot date sets a
+    // floor for the rolling archive, never a ceiling on new members.
+    const expectedThrough = last ?? censusDate.year;
+    for (let year = first; year <= expectedThrough; year++) {
+      if (!decisions.has(year) || !summaries.has(year)) {
+        return Result.err(
+          new ItalianArchiveTruncation({
+            message: `Missing documented Italian archive year ${year}`,
+            missingYear: year,
+          }),
+        );
+      }
+    }
+    if (
+      decisions.size === 0 ||
+      (last !== null && decisions.size !== last - first + 1) ||
+      summaries.size !== decisions.size
+    ) {
+      return Result.err(invalid("Incomplete archive period"));
+    }
+    const years = Array.from(
+      { length: decisions.size },
+      (_, offset) => first + offset,
+    );
+    if (years.some((year) => !decisions.has(year) || !summaries.has(year))) {
+      return Result.err(invalid("Missing archive year"));
+    }
+    const source = (collection: Collection, member: string) => ({
+      ...SOURCE,
+      collection,
+      asOf,
+      member,
+      sourceUri: italianArchiveUrl(period, collection),
+    });
+    return Result.ok({
+      years,
+      read: async (year: number) =>
+        await Result.gen(async function* () {
+          const d = decisions.get(year);
+          const m = summaries.get(year);
+          if (!d || !m) {
+            return Result.err(invalid("Year outside inventory"));
+          }
+          const texts = yield* Result.await(readYear(d));
+          const records = yield* parseItalianDecisions(texts.xml);
+          const notes = yield* Result.await(readYear(m));
+          const annotations = yield* parseItalianMassime(notes.xml);
+          if (
+            records.some((record) => record.year !== String(year)) ||
+            annotations.headers.some(
+              ({ fields }) => fields.year !== String(year),
+            )
+          ) {
+            return Result.err(invalid("Misfiled annual record"));
+          }
+          const groups = new Map<string, string[]>();
+          for (const {
+            fields: { decisionId },
+            sourceXml,
+          } of annotations.headers) {
+            const group = groups.get(decisionId);
+            if (group) {
+              group.push(sourceXml);
+            } else {
+              groups.set(decisionId, [sourceXml]);
+            }
+          }
+          const ids = new Set(records.map((record) => record.decisionId));
+          const census = italianDecisionCensus(
+            { year, asOf, decisions: records },
+            { status: "unknown" },
+          );
+          return Result.ok({
+            year,
+            asOf,
+            publisherCount: census.publisherCount,
+            decisions: records.map((record) => {
+              const linkedGroups = groups.get(record.decisionId);
+              return {
+                ...record,
+                source: source("Pronunce", texts.path),
+                massimeXml: linkedGroups
+                  ? `<corte_costituzionale_archiviomassime>${linkedGroups.join("")}</corte_costituzionale_archiviomassime>`
+                  : "",
+              };
+            }),
+            massimaHeaders: annotations.headers.map(({ fields }) => fields),
+            massime: annotations.records.map((record) => ({
+              ...record,
+              source: source("Massime", notes.path),
+              link: ids.has(
+                annotations.headers[record.headerIndex]?.fields.decisionId ??
+                  panic("Missing Italian massima header"),
+              )
+                ? ("verified" as const)
+                : ("unresolved" as const),
+            })),
+          });
+        }),
+    });
+  });
+
+type AnnualInventory = {
+  year: number;
+  asOf: string;
+  decisions: readonly { decisionId: string }[];
+};
+type StoredInventory =
+  { status: "unknown" } | { status: "read"; decisionIds: readonly string[] };
+
+export const italianDecisionCensus = (
+  { year, asOf, decisions }: AnnualInventory,
+  stored: StoredInventory,
+) => {
+  const published = new Set(decisions.map((row) => row.decisionId));
+  const inventory = { year, asOf, publisherCount: published.size };
+  if (stored.status === "unknown") {
+    return { ...inventory, status: "unknown" } as const;
+  }
+  const held = new Set(stored.decisionIds);
+  return {
+    ...inventory,
+    status: "compared",
+    storedCount: held.size,
+    duplicateRows: stored.decisionIds.length - held.size,
+    missing: [...published].filter((id) => !held.has(id)),
+    unexpected: [...held].filter((id) => !published.has(id)),
+  } as const;
+};
+
+const SCHEMA = METADATA_URL_SCHEMAS[KEY];
+const INVENTORY = {
+  asOf: "2026-12-19",
+  pronunceSha256: {
+    "1956_1980":
+      "d9a40f7d2935e33306700ca7003c1633171e2e1a2e10ef1673c21cca8c9726cc",
+    "1981_2000":
+      "981cc05389bbca5a35903886e8fa23938756cdad1b9d823cabca0cb568e06b80",
+    "2001_oggi":
+      "998e3bb024aa0bbb5d3a921c51c7dcc67d8604061aee2d033d856bee1cd05afd",
+  } satisfies Record<Period, string>,
+  entries: {
+    "1956_1980": 3850,
+    "1981_2000": 9865,
+    "2001_oggi": 8743,
+  } satisfies Record<Period, number>,
+};
+const FIRST_YEAR = PERIODS["1956_1980"].first;
+const periodFor = (year: number): Period => {
+  if (year <= PERIODS["1956_1980"].last) {
+    return "1956_1980";
+  }
+  return year <= PERIODS["1981_2000"].last ? "1981_2000" : "2001_oggi";
+};
+
+const digestSchema = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/u));
+const retrievalSchema = v.object({
+  retrievedAt: apiDateTimeSchema,
+  pronunceSha256: digestSchema,
+  massimeSha256: digestSchema,
+});
+const storedProvenance = v.object({
+  italianArchive: v.object({
+    source: v.object({ retrieval: v.optional(retrievalSchema) }),
+  }),
+});
+const payloadSchema = v.object({
+  retrieval: v.optional(retrievalSchema),
+  period: v.picklist(["1956_1980", "1981_2000", "2001_oggi"]),
+  asOf: v.string(),
+  decisionXml: v.string(),
+  massimeXml: v.string(),
+});
+type ItalianPayload = v.InferOutput<typeof payloadSchema>;
+
+const censusMatch = ({ period, asOf, retrieval }: ItalianPayload) => {
+  if (!retrieval || asOf !== INVENTORY.asOf) {
+    return "unobserved";
+  }
+  return retrieval.pronunceSha256 === INVENTORY.pronunceSha256[period]
+    ? "matched"
+    : "changed";
+};
+
+type References = Extract<
+  ReturnType<typeof parseItalianMassime>,
+  { status: "ok" }
+>["value"]["records"][number]["norme"];
+const referenceMetadata = (refs: References) =>
+  refs.status === "absent"
+    ? refs
+    : {
+        status: refs.status,
+        // Plain-text projection strips tags, so preserve the serialized XML
+        // as a reversible UTF-8 payload alongside the searchable fields.
+        entries: refs.entries.map(({ original, ...fields }) => ({
+          ...fields,
+          originalXmlBase64: new TextEncoder().encode(original).toBase64(),
+        })),
+      };
+const readInventory = (raw: string) =>
+  Result.gen(function* () {
+    const value = yield* Result.try({
+      try: (): unknown => JSON.parse(raw),
+      catch: () => invalid("Invalid archive envelope JSON"),
+    });
+    const parsed = v.safeParse(payloadSchema, value);
+    return parsed.success
+      ? Result.ok(parsed.output)
+      : Result.err(invalid("Invalid archive envelope fields"));
+  });
+
+const exposedArchive = v.looseObject({
+  decision: v.looseObject({}),
+  massime: v.array(
+    v.looseObject({ testo: v.looseObject({ text: v.optional(v.string()) }) }),
+  ),
+});
+
+// Decision prose retains its spacing, while the shared metadata reader
+// normalizes each headnote. Both coordinates belong to the assembled row.
+const withProvisionSpans = (row: IngestionResult) =>
+  Result.gen(function* () {
+    if (row.plainTextOutcome.type === "item_build_failed") {
+      return Result.ok(row);
+    }
+    const parsed = v.safeParse(exposedArchive, row.metadata["italianArchive"]);
+    if (!parsed.success || row.fulltext === undefined) {
+      return Result.err(invalid("Missing Italian text projection"));
+    }
+    const { massime, ...archive } = parsed.output;
+    const records = massime.map(({ testo, ...item }, position) => ({
+      ...item,
+      testo,
+      position,
+      ...italianProvisionCitations(testo.text ?? ""),
+    }));
+    const massimaCitationCount = records.reduce(
+      (sum, item) => sum + item.provisionCitations.length,
+      0,
+    );
+    if (massimaCitationCount > MAX_MASSIMA_CITATIONS) {
+      return Result.err(
+        invalid("Italian headnote citation count exceeds the archive limit"),
+      );
+    }
+    const { linkedMassime } = yield* toPlainTextMetadataObject({
+      linkedMassime: records,
+    });
+    if (!Array.isArray(linkedMassime)) {
+      return Result.err(invalid("Missing Italian headnotes"));
+    }
+    const metadata = yield* toPlainTextMetadataObject(
+      {
+        ...row.metadata,
+        italianArchive: {
+          ...archive,
+          decision: {
+            ...archive.decision,
+            ...italianProvisionCitations(row.fulltext),
+          },
+          massimaCitationCount,
+        },
+      },
+      SCHEMA,
+    );
+    return Result.ok({
+      ...row,
+      metadata,
+      linkedMassime,
+    } satisfies IngestionResult);
+  });
+
+export const buildItalianDecision = (payload: ItalianPayload) =>
+  Result.gen(function* () {
+    const { period, asOf, decisionXml, massimeXml, retrieval } = payload;
+    const records = yield* parseItalianDecisions(decisionXml);
+    const decision = records.at(0);
+    if (
+      !decision ||
+      records.length !== 1 ||
+      !parsePlainDate(asOf) ||
+      periodFor(
+        parseIntegerToken(decision.year).unwrap(
+          "The parsed decision year has four digits",
+        ),
+      ) !== period
+    ) {
+      return Result.err(
+        invalid("Expected one decision in its publication period"),
+      );
+    }
+    const { headers, records: massime } =
+      massimeXml === ""
+        ? { headers: [], records: [] }
+        : yield* parseItalianMassime(massimeXml);
+    if (
+      headers.some(({ fields }) => fields.decisionId !== decision.decisionId)
+    ) {
+      return Result.err(invalid("Unmatched massima"));
+    }
+    const { decisionId, year, number, type } = decision;
+    const decisionType = ITALIAN_DECISION_TYPES[type];
+    const caseNumber = `${type} ${number}/${year}`;
+    const printedDate = decision.data_decisione;
+    const date =
+      printedDate.status === "present"
+        ? parsePlainDate(
+            printedDate.text.trim().split("/").toReversed().join("-"),
+          )
+        : null;
+    if (printedDate.status === "present" && !date) {
+      return Result.err(invalid("Invalid decision date"));
+    }
+    const decisionDate = date?.toString();
+    const ecli =
+      decision.ecli.status === "verified" ? decision.ecli.value : undefined;
+    const sourceUrl = italianArchiveUrl(period, "Pronunce");
+    const sourceRaw = encodeSourceRawEnvelope({
+      document: JSON.stringify({
+        decisionId,
+        period,
+        asOf,
+        decisionXml,
+        massimeXml,
+      }),
+    });
+    const { paragraphs } = decision;
+    if (!paragraphs.length) {
+      return Result.err(invalid("Empty decision"));
+    }
+    const court = SOURCE.attribution;
+    const source = {
+      ...SOURCE,
+      censusAsOf: asOf,
+      retrieval,
+      pronunceCensusMatch: censusMatch(payload),
+      sourceUri: toMetadataUrl(sourceUrl, "constructed"),
+      publisherUrl: toMetadataUrl(SOURCE.publisherUrl, "constructed"),
+      licenceUrl: toMetadataUrl(SOURCE.licenceUrl, "constructed"),
+    };
+    const result: IngestionResult = plainTextIngestionResult(
+      {
+        sourceDocumentId: decisionId,
+        caseNumber,
+        caseNumberType: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+        court,
+        country: SOURCE.country,
+        language: SOURCE.language,
+        decisionDate,
+        decisionType,
+        ecli,
+        fulltext: decision.fullText,
+        sourceUrl,
+        metadata: checkedDecisionMetadata(
+          {
+            sourceAttribution: CREDIT,
+            italianArchive: {
+              source,
+              decision: {
+                year,
+                number,
+                type,
+                decisionId,
+                printedDate,
+                data_deposito: decision.data_deposito,
+                presidente: decision.presidente,
+                relatore_pronuncia: decision.relatore_pronuncia,
+                redattore_pronuncia: decision.redattore_pronuncia,
+                ecli: decision.ecli,
+                missing: decision.missing,
+                sections: decision.sections,
+              },
+              massimaHeaders: headers.map(({ fields }) => fields),
+              massime: massime.map((item) => ({
+                massimaId: item.massimaId,
+                headerIndex: item.headerIndex,
+                titolo: item.titolo,
+                testo: item.testo,
+                originalTextBase64:
+                  item.testo.status === "absent"
+                    ? undefined
+                    : new TextEncoder().encode(item.testo.text).toBase64(),
+                parametri: referenceMetadata(item.parametri),
+                norme: referenceMetadata(item.norme),
+              })),
+            },
+            sourceUrlStatus: "published",
+            documentUrlStatus: "not-published-by-source",
+            ecliAvailability: { status: ecli ? "published" : "not_stated" },
+            decisionDateAvailability: {
+              status: decisionDate ? "published" : "not-published-by-source",
+            },
+            decisionTypeAvailability: { status: "published" },
+          },
+          SCHEMA,
+        ),
+        textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+        sourceRaw,
+        sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+        rawHash: sourceFingerprint({ sourceRaw }),
+        parserVersion: PARSER_VERSIONS[ADAPTER_KEYS.IT_CONSTITUTIONAL],
+        documentAst: {
+          version: 1,
+          source: {
+            system: "dati.cortecostituzionale.it",
+            documentId: decisionId,
+            webUrl: sourceUrl,
+            printUrl: "",
+          },
+          metadata: {
+            caseNumber,
+            court,
+            ecli: ecli ?? null,
+            decisionDate: decisionDate ?? null,
+            decisionType,
+            keywords: [],
+            statutes: [],
+          },
+          blocks: paragraphs.map((text, index) => ({
+            id: `b${index + 1}`,
+            anchorId: positionalBlockAnchor({ kind: "p", ordinal: index + 1 }),
+            type: "paragraph" as const,
+            inlines: [{ type: "text" as const, text }],
+            plainText: text,
+          })),
+        },
+      },
+      SCHEMA,
+    );
+    return withProvisionSpans(result);
+  });
+
+const readArchiveBytes = async (url: string, signal?: AbortSignal) => {
+  const context = { adapterKey: KEY, cursor: null };
+  const target = restrictOutboundUrl({
+    rawUrl: url,
+    hostPolicy: { type: "exact-origin", origins: [HOME] },
+    pathPrefixes: ["/opendata/distribuzione/"],
+  });
+  if (!target) {
+    return Result.err(
+      adapterCatch(KEY, null)(invalid("Invalid archive origin")),
+    );
+  }
+  const response = await readPublisher(target, {
+    adapterKey: KEY,
+    fetchStage: "listing",
+    refusalScope: "source",
+    refusalMode: "stop-refusal",
+    timeoutMs: 120_000,
+    redirect: "error",
+    signal,
+    headers: { "User-Agent": INGESTION_USER_AGENT },
+  });
+  const body =
+    response.type === "present"
+      ? await readPageResponseBytes(response.value, signal)
+      : response;
+  if (body.type !== "present") {
+    return Result.err(
+      unreadPublisherError({
+        ...context,
+        message: "Could not read constitutional archive",
+        outcome: body,
+      }),
+    );
+  }
+  const checked = readPublisherBytesPage({
+    ...context,
+    ...body.value,
+    inspect: (bytes) =>
+      ZipArchive.readDirectory(bytes, {
+        limits: { maxEntries: 100, maxTotalBytes: 96 * MiB },
+      }).isErr()
+        ? Result.err({
+            type: "expected-content-missing",
+            message: "Expected a period ZIP archive",
+          } as const)
+        : Result.ok(bytes),
+    isEmpty: () => false,
+  });
+  return await settleCheckedPublisherPage(checked, context, signal);
+};
+
+const loadPeriod = async (period: Period, signal?: AbortSignal) =>
+  await Result.gen(async function* () {
+    const pronunce = yield* Result.await(
+      readArchiveBytes(italianArchiveUrl(period, "Pronunce"), signal),
+    );
+    const massime = yield* Result.await(
+      readArchiveBytes(italianArchiveUrl(period, "Massime"), signal),
+    );
+    const archive = yield* openItalianArchive({
+      period,
+      asOf: INVENTORY.asOf,
+      pronunce,
+      massime,
+    });
+    return Result.ok({
+      period,
+      archive,
+      retrieval: {
+        retrievedAt: Temporal.Now.instant().toString(),
+        pronunceSha256: sha256Hex(pronunce),
+        massimeSha256: sha256Hex(massime),
+      },
+    });
+  });
+
+type LoadedPeriod = Extract<
+  Awaited<ReturnType<typeof loadPeriod>>,
+  { status: "ok" }
+>["value"];
+type ListedDecision = ItalianPayload & { decisionId: string };
+type AnnualListing = {
+  year: number;
+  nextYear: number | null;
+  revision: string;
+  rows: ListedDecision[];
+};
+// Acquisition time and period-wide digests describe the observation, not
+// a decision revision. Re-fetching an identical year must resume its cursor.
+const recordRevision = ({ decisionXml, massimeXml }: ItalianPayload) => ({
+  decisionXml,
+  massimeXml,
+});
+const PAGE_SIZE = 20;
+
+// Keep at most one pair and one annual projection. A resumed page must still
+// describe the same XML, even after eviction or a process restart.
+const archiveReader = () => {
+  let loaded: LoadedPeriod | undefined;
+  let annual: AnnualListing | undefined;
+  let expires = 0;
+  return async (year: number, signal?: AbortSignal) =>
+    await Result.gen(async function* () {
+      const period = periodFor(year);
+      const cached =
+        loaded?.period === period &&
+        Temporal.Now.instant().epochMilliseconds < expires;
+      const publisherRequest = cached
+        ? PUBLISHER_REQUEST.NONE
+        : PUBLISHER_REQUEST.ANSWERED;
+      if (!loaded || !cached) {
+        annual = undefined;
+        loaded = undefined;
+        loaded = yield* Result.await(loadPeriod(period, signal));
+        expires = Temporal.Now.instant().epochMilliseconds + 30 * 60_000;
+      }
+      if (annual?.year === year) {
+        return Result.ok({ ...annual, publisherRequest });
+      }
+      const { archive, retrieval } = loaded;
+      const snapshot = yield* Result.await(archive.read(year));
+      if (snapshot.massime.some((note) => note.link !== "verified")) {
+        return Result.err(invalid("Unresolved massima parent"));
+      }
+      const rows = snapshot.decisions.map(
+        ({ decisionId, sourceXml, massimeXml }) => ({
+          period,
+          asOf: snapshot.asOf,
+          retrieval,
+          decisionId,
+          decisionXml: `<elenco_pronunce>${sourceXml}</elenco_pronunce>`,
+          massimeXml,
+        }),
+      );
+      const revision = sha256Hex(
+        rows
+          .map((row) => sha256Hex(JSON.stringify(recordRevision(row))))
+          .join(""),
+      );
+      annual = {
+        year,
+        revision,
+        rows,
+        nextYear:
+          PERIODS[period].last === null && year === archive.years.at(-1)
+            ? null
+            : year + 1,
+      };
+      return Result.ok({ ...annual, publisherRequest });
+    });
+};
+
+const pageFor = async ({
+  year,
+  page,
+  signal,
+  cursor,
+  revision,
+}: {
+  year: number;
+  page: number;
+  signal?: AbortSignal | undefined;
+  cursor: string | null;
+  revision?: string | undefined;
+}) => {
+  const failure = adapterCatch(KEY, cursor);
+  if (
+    !Number.isSafeInteger(year) ||
+    year < FIRST_YEAR ||
+    year > 9999 ||
+    !Number.isSafeInteger(page) ||
+    page < 0
+  ) {
+    return Result.err(failure(invalid("Invalid annual position")));
+  }
+  readAnnual ??= archiveReader();
+  const reader = readAnnual;
+  const read = await Result.tryPromise({
+    try: async () => await reader(year, signal),
+    catch: failure,
+  });
+  if (read.isErr()) {
+    return Result.err(read.error);
+  }
+  if (read.value.isErr()) {
+    return Result.err(failure(read.value.error));
+  }
+  const current = read.value.value;
+  const totalPages = Math.ceil(current.rows.length / PAGE_SIZE);
+  if (
+    page >= totalPages ||
+    (revision !== undefined && revision !== current.revision)
+  ) {
+    return Result.err(
+      failure(invalid("Annual snapshot changed or page outside inventory")),
+    );
+  }
+  return Result.ok({
+    rows: current.rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE),
+    totalPages,
+    nextYear: current.nextYear,
+    publisherCount: current.rows.length,
+    revision: current.revision,
+    publisherRequest: current.publisherRequest,
+  });
+};
+
+let readAnnual: ReturnType<typeof archiveReader> | undefined;
+const fetchPage = async (
+  cursor: string | null,
+  _config: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<Result<SyncPage, AdapterFetchError>> => {
+  if (cursor === null) {
+    readAnnual = archiveReader();
+  }
+  const match = /^(\d{4}):(\d+)(?::([a-f0-9]{64}))?$/u.exec(
+    cursor ?? `${FIRST_YEAR}:0`,
+  );
+  const parsedPage = parseIntegerToken(match?.[2], { min: 0 });
+  if (!match || parsedPage.isErr() || (parsedPage.value > 0 && !match[3])) {
+    return Result.err(
+      adapterCatch(KEY, cursor)(invalid("Invalid archive cursor")),
+    );
+  }
+  const year = parseIntegerToken(match[1]).unwrap(
+    "The cursor grammar captures a four-digit year",
+  );
+  const page = parsedPage.value;
+  const result = await pageFor({
+    year,
+    page,
+    cursor,
+    revision: match[3],
+    signal,
+  });
+  if (result.isErr()) {
+    return Result.err(result.error);
+  }
+  const { rows, totalPages, revision } = result.value;
+  const decisions = [];
+  for (const row of rows) {
+    const built = buildItalianDecision(row);
+    if (built.isErr()) {
+      return Result.err(adapterCatch(KEY, cursor)(built.error));
+    }
+    decisions.push(built.value);
+  }
+  const nextYear =
+    result.value.nextYear === null ? null : `${result.value.nextYear}:0`;
+  return Result.ok({
+    decisions,
+    publisherRequest: result.value.publisherRequest,
+    sourceUrl: italianArchiveUrl(periodFor(year), "Pronunce"),
+    nextCursor:
+      page + 1 < totalPages ? `${year}:${page + 1}:${revision}` : nextYear,
+  });
+};
+
+const rawTarget = (part: string) =>
+  ({
+    disposition: "stored",
+    target: {
+      type: "raw",
+      part: "document",
+      path: [part],
+      reason:
+        "Preserve the complete XML fragment including mixed text and empty fields.",
+    },
+  }) as const;
+
+export const itConstitutionalAdapter = defineSourceAdapter({
+  key: KEY,
+  language: SOURCE.language,
+  documentStage: "inline",
+  minRequestIntervalMs: publisherRequestIntervalMs(KEY),
+  pageTimeoutMs: 300_000,
+  sourceSurfaces: { surfaces: { document: storedSourceSurface("document") } },
+  sourceFields: {
+    status: "declared",
+    fields: {
+      decisionXml: rawTarget("decisionXml"),
+      massimeXml: rawTarget("massimeXml"),
+    },
+    listSourceFields: (parts) => {
+      const raw = parts["document"];
+      if (!raw) {
+        return [];
+      }
+      const parsed = readInventory(raw);
+      if (parsed.isErr()) {
+        return panic(parsed.error.message);
+      }
+      const fields = parsed.value;
+      return fields.massimeXml
+        ? ["decisionXml", "massimeXml"]
+        : ["decisionXml"];
+    },
+  },
+  fetchPage,
+  getTotalCount: async () =>
+    await Promise.resolve(
+      sourceTotalListed(
+        Object.values(INVENTORY.entries).reduce((sum, count) => sum + count, 0),
+      ),
+    ),
+  reparseStoredRaw: (stored) => {
+    const read = readStoredRawListing({
+      stored,
+      part: "document",
+      identityOf: (row) =>
+        typeof row["decisionId"] === "string" ? row["decisionId"] : undefined,
+    });
+    if (read.type === "rejected") {
+      return read;
+    }
+    const parsed = v.safeParse(payloadSchema, read.listing);
+    if (!parsed.success) {
+      return {
+        type: "rejected",
+        rejection: STORED_RAW_REPARSE_REJECTION.RAW_FIDELITY_LOST,
+        detail: "Incomplete Italian archive envelope",
+      };
+    }
+    // Keep acquisition evidence outside the raw fingerprint. A replay
+    // must use the recorded observation, never its own clock.
+    const provenance = v.safeParse(storedProvenance, stored.metadata);
+    if (!provenance.success) {
+      return {
+        type: "rejected",
+        rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
+        detail: "Invalid Italian archive provenance",
+      };
+    }
+    const result = buildItalianDecision({
+      ...parsed.output,
+      retrieval: provenance.output.italianArchive.source.retrieval,
+    });
+    if (result.isErr()) {
+      return {
+        type: "rejected",
+        rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
+        detail: result.error.message,
+      };
+    }
+    if (result.value.sourceDocumentId !== stored.sourceDocumentId) {
+      return {
+        type: "rejected",
+        rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+        detail: "XML identity differs from stored decision",
+      };
+    }
+    return { type: "parsed", result: result.value };
+  },
+  reconciliation: {
+    firstSlice: String(FIRST_YEAR),
+    sliceOf: (now) => String(now.getUTCFullYear()),
+    nextSlice: (slice) => {
+      const year = parseIntegerToken(slice).unwrap(
+        "Italian reconciliation slices are integer years",
+      );
+      return year < Temporal.Now.plainDateISO("UTC").year
+        ? String(year + 1)
+        : null;
+    },
+    previousSlice: (slice) => {
+      const year = parseIntegerToken(slice).unwrap(
+        "Italian reconciliation slices are integer years",
+      );
+      return year > FIRST_YEAR ? String(year - 1) : null;
+    },
+    heldRequiresDetail: true,
+    tipWindowDays: 1,
+    revisionOf: (payload) => {
+      const row = v.safeParse(payloadSchema, payload);
+      return row.success ? recordRevision(row.output) : null;
+    },
+    listSlicePage: async ({ slice, page, signal }) => {
+      const year = parseIntegerToken(slice);
+      if (year.isErr()) {
+        return await Promise.reject(year.error);
+      }
+      const read = await pageFor({
+        year: year.value,
+        page,
+        cursor: slice,
+        signal,
+      });
+      if (read.isErr()) {
+        return await Promise.reject(read.error);
+      }
+      const { rows, totalPages, publisherCount } = read.value;
+      return {
+        totalPages,
+        publisherCount,
+        items: rows.map((payload) => ({
+          identity: {
+            type: "document" as const,
+            sourceDocumentId: payload.decisionId,
+          },
+          payload,
+        })),
+      };
+    },
+    buildDecision: async (payload) => {
+      const validated = v.safeParse(payloadSchema, payload);
+      if (!validated.success) {
+        return { type: "unkeyable" };
+      }
+      const result = buildItalianDecision(validated.output);
+      if (result.isErr()) {
+        return await Promise.reject(adapterCatch(KEY, null)(result.error));
+      }
+      return { type: "built", decision: result.value };
+    },
+  },
+});

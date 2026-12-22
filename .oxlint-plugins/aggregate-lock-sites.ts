@@ -1,5 +1,7 @@
 import {
+  locator,
   type Node,
+  type ParsedSource,
   parseSource,
   type TemplateLiteral,
   walk,
@@ -440,7 +442,7 @@ const enclosingSql = (
 ): SqlClauseContext => {
   let before = "";
   let after = "";
-  const expressionsBefore: Node[] = [];
+  const beforeGroups: Node[][] = [];
   const expressionsAfter: Node[] = [];
   for (const ancestor of ancestors.toReversed()) {
     if (ancestor.type !== "TemplateLiteral") {
@@ -455,10 +457,17 @@ const enclosingSql = (
     const parts = templateText(ancestor);
     before = `${parts.slice(0, at + 1).join(` ${PLACEHOLDER} `)} ${before}`;
     after = `${after} ${parts.slice(at + 1).join(` ${PLACEHOLDER} `)}`;
-    expressionsBefore.unshift(...ancestor.expressions.slice(0, at));
-    expressionsAfter.push(...ancestor.expressions.slice(at + 1));
+    beforeGroups.push(ancestor.expressions.slice(0, at));
+    for (const item of ancestor.expressions.slice(at + 1)) {
+      expressionsAfter.push(item);
+    }
   }
-  return { before, after, expressionsBefore, expressionsAfter };
+  return {
+    before,
+    after,
+    expressionsBefore: beforeGroups.toReversed().flat(),
+    expressionsAfter,
+  };
 };
 // Drizzle query-builder steps that add a relation to the FROM clause.
 const BUILDER_RELATION_METHODS: ReadonlySet<string> = new Set([
@@ -829,10 +838,48 @@ const declaredConstants = (program: Node) => {
   });
   return constants;
 };
+
+const sqlSite = ({
+  textOf,
+  match,
+  lockedText,
+  expressions,
+  enclosing,
+}: {
+  textOf: (node: Node) => string;
+  match: RegExpExecArray;
+  lockedText: string;
+  expressions: readonly string[];
+  enclosing: SqlClauseContext;
+}) => {
+  const primitive = match[0].toLowerCase().replace(/\s+/gu, " ");
+  if (!ROW_LOCK_PRIMITIVES.has(primitive)) {
+    return { primitive };
+  }
+  const before = `${enclosing.before} ${lockedText.slice(0, match.index)}`;
+  const after = `${lockedText.slice(match.index + match[0].length)} ${enclosing.after}`;
+  return {
+    primitive,
+    ...readSqlRowLock({
+      before,
+      clause: match[0],
+      after,
+      expressions: [
+        ...enclosing.expressionsBefore.map(textOf),
+        ...expressions,
+        ...enclosing.expressionsAfter.map(textOf),
+      ],
+    }),
+  };
+};
+
 export const aggregateLockSites = (
   file: string,
-  source: string,
+  input: string | ParsedSource,
 ): AggregateLockSite[] => {
+  const source = typeof input === "string" ? input : input.sourceText;
+  const textOf = (node: Node) => source.slice(node.start, node.end);
+  const locate = typeof input === "string" ? locator(source) : input.locate;
   const sites: AggregateLockSite[] = [];
   const add = ({
     primitive,
@@ -845,47 +892,17 @@ export const aggregateLockSites = (
       file,
       primitive,
       fingerprint: fingerprint(primitive, text),
-      line: source.slice(0, offset).split("\n").length,
+      line: locate(offset).line,
       ...(rowLock === undefined ? {} : { rowLock }),
       ...(rowLockOrdering === undefined ? {} : orderFields(rowLockOrdering)),
     });
-  const sqlSite = ({
-    match,
-    lockedText,
-    expressions,
-    enclosing,
-  }: {
-    match: RegExpExecArray;
-    lockedText: string;
-    expressions: readonly string[];
-    enclosing: SqlClauseContext;
-  }) => {
-    const primitive = match[0].toLowerCase().replace(/\s+/gu, " ");
-    if (!ROW_LOCK_PRIMITIVES.has(primitive)) {
-      return { primitive };
-    }
-    const before = `${enclosing.before} ${lockedText.slice(0, match.index)}`;
-    const after = `${lockedText.slice(match.index + match[0].length)} ${enclosing.after}`;
-    return {
-      primitive,
-      ...readSqlRowLock({
-        before,
-        clause: match[0],
-        after,
-        expressions: [
-          ...enclosing.expressionsBefore.map(textOf),
-          ...expressions,
-          ...enclosing.expressionsAfter.map(textOf),
-        ],
-      }),
-    };
-  };
   if (file.endsWith(".sql")) {
     for (const match of sqlLocks(source, "sql")) {
       const start = source.lastIndexOf(";", match.index) + 1;
       const end = source.indexOf(";", match.index);
       add({
         ...sqlSite({
+          textOf,
           match,
           lockedText: source,
           expressions: [],
@@ -897,9 +914,9 @@ export const aggregateLockSites = (
     }
     return sites;
   }
-  const { program } = parseSource(file, source);
-  const textOf = (node: Node) => source.slice(node.start, node.end);
-  const constants = declaredConstants(program);
+  const { program } =
+    typeof input === "string" ? parseSource(file, input) : input;
+  let constants: BuilderRowLockOptions["constants"] | undefined;
   const addFragmentedSites = (
     node: Node,
     ancestors: readonly Node[],
@@ -958,6 +975,7 @@ export const aggregateLockSites = (
         });
       }
       if (method === "for" && receiver !== "Symbol") {
+        constants ??= declaredConstants(program);
         add({
           primitive: "builder-for",
           text: textOf(node),
@@ -1017,6 +1035,7 @@ export const aggregateLockSites = (
     )) {
       add({
         ...sqlSite({
+          textOf,
           match,
           lockedText: text,
           expressions,

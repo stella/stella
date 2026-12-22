@@ -17,6 +17,7 @@ import {
   nonEmptyStringSchema,
   positiveIntegerSchema,
 } from "@stll/api-contract/domain-schemas";
+import { pushEach } from "@stll/collections";
 import { BLOCK_DIRECTIVE_KINDS } from "@stll/template-conditions";
 
 import { listCategoriesHandler } from "@/api/handlers/clauses/categories";
@@ -39,6 +40,10 @@ import { loadOrgSettingsForAuth } from "@/api/lib/ai-config-loader";
 import { captureError } from "@/api/lib/analytics/capture";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  READ_DOCUMENT_REVIEW_PROJECTION,
+  START_DOCUMENT_REVIEW_PROJECTION,
+} from "@/api/lib/chat/document-review-projections";
 import {
   DELETED_TRUE_PROJECTION,
   LIST_CLAUSES_PROJECTION,
@@ -93,7 +98,17 @@ import type {
   Position,
   PositionSource,
 } from "@/api/lib/workflow/playbook-positions";
+import {
+  REFERENCED_CLAUSE_NOT_FOUND,
+  REFERENCED_CLAUSE_VERSION_NOT_FOUND,
+} from "@/api/lib/workflow/playbook-positions-validation";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
+import {
+  handleReadDocumentReviewTool,
+  handleStartDocumentReviewTool,
+  readDocumentReviewDefinition,
+  startDocumentReviewDefinition,
+} from "@/api/mcp/document-review-tools";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import { refusalIssues } from "@/api/mcp/error-codes";
 import {
@@ -110,6 +125,7 @@ import {
 } from "@/api/mcp/list-selection";
 import {
   mergePlaybookPositions,
+  PLAYBOOK_EDITOR_FIELDS,
   playbookPositionInputSchema,
 } from "@/api/mcp/playbook-position-input";
 import type {
@@ -304,8 +320,9 @@ const readClauseDetail = async ({
     clauseCoreTextFieldSpecs(organizationId),
     { clause },
   );
-  textFields.push(
-    ...runTextFieldSpecs(
+  pushEach(
+    textFields,
+    runTextFieldSpecs(
       [
         clauseBodyTextFieldSpec({
           path: CLAUSE_BODY_TEXT_FIELD_PATH,
@@ -317,13 +334,15 @@ const readClauseDetail = async ({
     ),
   );
   for (const variant of clause.variants) {
-    textFields.push(
-      ...runTextFieldSpecs(variantLabelTextFieldSpecs(organizationId), {
+    pushEach(
+      textFields,
+      runTextFieldSpecs(variantLabelTextFieldSpecs(organizationId), {
         variant,
       }),
     );
-    textFields.push(
-      ...runTextFieldSpecs(
+    pushEach(
+      textFields,
+      runTextFieldSpecs(
         [
           clauseBodyTextFieldSpec({
             path: CLAUSE_VARIANT_BODY_TEXT_FIELD_PATH,
@@ -1119,6 +1138,10 @@ const handleListPlaybooksTool: TypedMcpToolHandler<
   }
 
   const payload = projectionPayload(LIST_PLAYBOOKS_PROJECTION, {
+    whenToUse:
+      "For contract review, match the description and check the scope with detail full. Review only the requested document unless the user asks for a matter-wide review.",
+    whenNotToUse:
+      "Skip playbooks for drafting or summarizing. Never substitute a matter-wide run for an unavailable single-document review.",
     items,
     nextCursor: listed.value.nextCursor,
   });
@@ -1144,8 +1167,7 @@ const savePlaybookArgsSchema = nullAsAbsent(
         v.pipe(
           v.string(),
           v.description(
-            "The playbook's updatedAt, copied from the last list_playbooks " +
-              "read or save_playbook result; required when updating",
+            "On update copy updatedAt from list_playbooks or save_playbook",
           ),
         ),
       ),
@@ -1167,26 +1189,19 @@ const savePlaybookArgsSchema = nullAsAbsent(
             document_type_key: v.optional(
               v.pipe(
                 documentTypeKeySchema,
-                v.description(
-                  "Key read from the document-types.list capability; omit it " +
-                    "otherwise, a guessed key is refused",
-                ),
+                v.description("Only from document-types.list; never guess"),
               ),
             ),
             perspective: v.optional(
               v.pipe(
                 v.picklist(PLAYBOOK_PERSPECTIVES),
                 v.description(
-                  "Side the review takes. Set only for a buyer, seller, or " +
-                    "neutral side; a recipient, controller, or customer has " +
-                    "none, so omit it",
+                  "Omit for other roles such as recipient, controller or customer",
                 ),
               ),
             ),
           }),
-          v.description(
-            "What the playbook targets; a field left out keeps its stored value",
-          ),
+          v.description("Omit fields to retain"),
         ),
       ),
       positions: v.optional(
@@ -1194,9 +1209,7 @@ const savePlaybookArgsSchema = nullAsAbsent(
           v.array(playbookPositionInputSchema),
           v.maxLength(POSITION_LIMITS.positionsMaxItems),
           v.description(
-            "Only the positions to add or change. One with source_id " +
-              "replaces that stored position whole; one without is added. " +
-              "Stored positions not listed are untouched.",
+            "Each source_id replaces one whole position. Unlisted positions stay",
           ),
         ),
       ),
@@ -1313,8 +1326,7 @@ const PLAYBOOK_MERGE_ISSUE_HINTS = {
   reference_standard:
     "Tell the user to edit this position in the playbook editor.",
   mode_change:
-    "A stored position keeps its mode. Remove it with remove_source_ids and " +
-    "add the new one without source_id.",
+    "Change mode in the playbook editor to keep this position's sourceId.",
   too_many_positions:
     "Remove positions with remove_source_ids before adding more.",
   empty_tiers:
@@ -1373,6 +1385,30 @@ const savePlaybookConflictResult = (currentUpdatedAt: string) =>
  * The two refusals of the shared create and update paths an agent can act on,
  * given the step that acts on them; anything else takes the common sink.
  */
+const playbookInputRefusals = new Map([
+  [
+    DOCUMENT_TYPE_NOT_FOUND_MESSAGE,
+    {
+      path: "scope.document_type_key",
+      hint: "Leave scope.document_type_key out and save again. Valid keys come from the document-types.list capability.",
+    },
+  ],
+  [
+    REFERENCED_CLAUSE_NOT_FOUND,
+    {
+      path: "positions[].tiers.ideal.clause_id",
+      hint: "Nothing was saved. Use list_clauses to choose a clause in this organization, or replace the link with inline wording.",
+    },
+  ],
+  [
+    REFERENCED_CLAUSE_VERSION_NOT_FOUND,
+    {
+      path: "positions[].tiers.ideal.clause_version",
+      hint: 'Nothing was saved. Read the clause with list_clauses and detail "full" for valid version numbers, or omit clause_version to follow the latest.',
+    },
+  ],
+]);
+
 const savePlaybookFailureResult = (error: unknown) => {
   if (HandlerError.is(error) && error.status === 409) {
     return structuredErrorResult({
@@ -1381,24 +1417,22 @@ const savePlaybookFailureResult = (error: unknown) => {
       hint: SAVE_PLAYBOOK_REREAD_HINT,
     });
   }
-  if (
-    HandlerError.is(error) &&
-    error.message === DOCUMENT_TYPE_NOT_FOUND_MESSAGE
-  ) {
-    return structuredErrorResult({
-      code: "validation_error",
-      message: error.message,
-      issues: [
-        {
-          path: "scope.document_type_key",
-          message: error.message,
-          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
-        },
-      ],
-      hint:
-        "Leave scope.document_type_key out and save again. Valid keys come " +
-        "from the document-types.list capability.",
-    });
+  if (HandlerError.is(error)) {
+    const refusal = playbookInputRefusals.get(error.message);
+    if (refusal !== undefined) {
+      return structuredErrorResult({
+        code: "validation_error",
+        message: error.message,
+        issues: [
+          {
+            path: refusal.path,
+            message: error.message,
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+          },
+        ],
+        hint: refusal.hint,
+      });
+    }
   }
   return internalFailureResult(error, "mcp.savePlaybookFailureResult.error");
 };
@@ -1808,10 +1842,24 @@ const handleRunPlaybookTool: TypedMcpToolHandler<
     );
   }
 
+  const { tableRuns } = outcome;
+  const report = projectionPayload(RUN_PLAYBOOK_PROJECTION, {
+    runPropertyCount: outcome.materializedPropertyIds.length,
+    documentsMatched:
+      tableRuns.runs.length +
+      tableRuns.skippedActiveCount +
+      tableRuns.uncoveredCount,
+    reviewsStarted: tableRuns.runs.length,
+    skipped: {
+      notDocx: tableRuns.skippedNotDocxCount,
+      unclassified: tableRuns.skippedUnclassifiedCount,
+      typeMismatch: tableRuns.skippedTypeMismatchCount,
+      activeReview: tableRuns.skippedActiveCount,
+      overLimit: tableRuns.uncoveredCount,
+    },
+  });
   if (outcome.materializedPropertyIds.length === 0) {
-    return toolDataResult(
-      projectionPayload(RUN_PLAYBOOK_PROJECTION, { runPropertyCount: 0 }),
-    );
+    return toolDataResult(report);
   }
 
   const started = await Result.tryPromise({
@@ -1853,14 +1901,12 @@ const handleRunPlaybookTool: TypedMcpToolHandler<
     userId: context.userId,
     uses: use === null ? [] : [use],
   });
-  return toolDataResult(
-    projectionPayload(RUN_PLAYBOOK_PROJECTION, {
-      runPropertyCount: outcome.materializedPropertyIds.length,
-    }),
-  );
+  return toolDataResult(report);
 };
 
 export const KNOWLEDGE_TOOL_DEFINITIONS = [
+  startDocumentReviewDefinition,
+  readDocumentReviewDefinition,
   defineValibotMcpTool({
     consumesServices: false,
     annotations: {
@@ -1958,7 +2004,7 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "List the review playbooks in this organization (newest first). " +
+      "List review playbooks before reviewing a contract, even if the request does not mention a playbook. " +
       'detail "full" adds the playbook\'s positions (the issues it ' +
       "reviews, their questions, tiered rules, and ideal language) and scope.",
     inputSchema: listPlaybooksArgsSchema,
@@ -1978,12 +2024,15 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: false,
     description:
-      "Create a review playbook or change its positions. Omit playbook_id to " +
-      "create (name required); to update, pass it with expected_updated_at. " +
-      "positions is a patch: source_id replaces one position, while no source_id " +
-      "adds one. Invalid entries return in issues; valid entries are saved. The " +
-      "result is a draft for human approval and returns the id, updatedAt for the " +
-      "next update, and written sourceIds.",
+      "Draft a playbook for approval. Create with name; update with playbook_id and " +
+      "expected_updated_at. Entry issues allow partial saves; invalid links block all. " +
+      `Returns id, updatedAt and sourceIds. Use the editor for ${Object.values(
+        PLAYBOOK_EDITOR_FIELDS,
+      )
+        .flatMap((fields) => Object.values(fields))
+        .join(
+          ", ",
+        )}, single-select options, mode changes, reference standards or conversion to rules, reordering and clearing document type or perspective.`,
     inputSchema: savePlaybookArgsSchema,
     inputNormalization: {
       "scope.perspective": { kind: AGENT_INPUT_NORMALIZATION_KIND.enum },
@@ -2023,10 +2072,9 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
   defineValibotMcpTool({
     consumesServices: true,
     description:
-      "Run a review playbook over a matter's documents. Materializes the " +
-      "playbook's extraction and verdict columns onto the matter's table " +
-      "and starts the AI review; findings populate asynchronously. Pass " +
-      "matter_id and playbook_id. Returns the number of columns queued for review.",
+      "Run a matter-wide playbook review. For one document use run_document_review. " +
+      "Adds columns to the matter table and starts asynchronous reviews. " +
+      "Returns counts of matched documents (including active and over-limit), reviews started and skips by reason.",
     inputSchema: runPlaybookArgsSchema,
     annotations: {
       title: "Run playbook",
@@ -2045,6 +2093,8 @@ export const KNOWLEDGE_TOOL_DEFINITIONS = [
 ] as const satisfies readonly McpToolDefinition[];
 
 export const KNOWLEDGE_TOOL_HANDLERS = {
+  run_document_review: handleStartDocumentReviewTool,
+  read_document_review: handleReadDocumentReviewTool,
   delete_clause: handleDeleteClauseTool,
   list_clauses: handleListClausesTool,
   list_playbooks: handleListPlaybooksTool,
@@ -2064,6 +2114,12 @@ export const KNOWLEDGE_TOOL_SET = defineMcpToolSet(
     list_clauses: defineChatProjectionMcpToolOutput(LIST_CLAUSES_PROJECTION),
     list_playbooks: defineChatProjectionMcpToolOutput(
       LIST_PLAYBOOKS_PROJECTION,
+    ),
+    run_document_review: defineChatProjectionMcpToolOutput(
+      START_DOCUMENT_REVIEW_PROJECTION,
+    ),
+    read_document_review: defineChatProjectionMcpToolOutput(
+      READ_DOCUMENT_REVIEW_PROJECTION,
     ),
     run_playbook: defineChatProjectionMcpToolOutput(RUN_PLAYBOOK_PROJECTION),
     save_clause: defineChatProjectionMcpToolOutput(SAVE_CLAUSE_PROJECTION),

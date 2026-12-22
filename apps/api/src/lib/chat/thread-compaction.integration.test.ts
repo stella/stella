@@ -28,10 +28,10 @@ import {
   toPersistableChatMessage,
   toPersistedChatMessageContentV3,
 } from "@/api/handlers/chat/chat-message-parts";
-import { invalidateChatCompactionChain } from "@/api/handlers/chat/persistent-compaction";
 import { estimateTextTokens } from "@/api/lib/ai-generation/token-estimate";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { invalidateChatCompactionChains } from "@/api/lib/chat/compaction-chain";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import {
@@ -199,7 +199,8 @@ const invalidateChain = async (
   threadId: SafeId<"chatThread">,
 ): Promise<void> => {
   const result = await countedSafeDb()(
-    async (tx) => await invalidateChatCompactionChain({ threadId, tx }),
+    async (tx) =>
+      await invalidateChatCompactionChains({ threadIds: sql`${threadId}`, tx }),
   );
   if (Result.isError(result)) {
     throw new TypeError(`invalidation failed: ${result.error.message}`);

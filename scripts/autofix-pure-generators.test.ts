@@ -73,6 +73,8 @@ const PURE_AUTOFIX = {
   // CLI contracts; setup-env supplies static validation defaults, never live data.
   "capability-coverage": "apps/api/scripts/export-capability-catalog.ts",
   "cli-registry": "codegen:registry",
+  // Static imports of the registry commands, less their declared inputs.
+  "cli-registry-check-inputs": "scripts/generate-cli-registry-check-inputs.ts",
   // Projects the committed registry snapshot and the derived route map.
   "cli-tool-reference": "packages/cli/scripts/generate-tool-reference.ts",
   // Compiler input discovery and pinned bundlers consume repository sources.
@@ -162,6 +164,10 @@ const EXCLUDED_AUTOFIX = {
     "Cargo test requires native platform dependencies and toolchain state",
   "desktop-rpc":
     "Cargo test requires native platform dependencies and toolchain state",
+  "pdf-editor-wasm":
+    "Downloads pinned Darkline sources and requires Rust and wasm-bindgen",
+  "pdf-engine-wasm":
+    "Downloads pinned Darkline sources and requires Rust and wasm-bindgen",
   "scan-engine-wasm":
     "Requires canonical Linux Rust host and external WASM toolchain",
   "heic-decoder-wasm":

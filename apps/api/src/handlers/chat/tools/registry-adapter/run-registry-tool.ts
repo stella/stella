@@ -40,7 +40,7 @@ import { SITE_NOTES_TOOL_HANDLERS } from "@/api/mcp/site-notes-tools";
 import { SOFT_LAW_TOOL_HANDLERS } from "@/api/mcp/soft-law-tools";
 import {
   DEFAULT_MCP_TOOL_DEFINITIONS,
-  getStaticMcpToolDefinition,
+  getChatRegistryToolDefinition,
   getStaticMcpToolOutputContract,
 } from "@/api/mcp/static-tool-definitions";
 import { STELLA_TOOL_HANDLERS } from "@/api/mcp/stella-tools";
@@ -112,6 +112,7 @@ export const REGISTRY_READ_TOOL_HANDLERS = {
   check_counterparty: MATTER_TOOL_HANDLERS.check_counterparty,
   lookup_court_proceeding: MATTER_TOOL_HANDLERS.lookup_court_proceeding,
   list_clauses: KNOWLEDGE_TOOL_HANDLERS.list_clauses,
+  read_document_review: KNOWLEDGE_TOOL_HANDLERS.read_document_review,
   list_playbooks: KNOWLEDGE_TOOL_HANDLERS.list_playbooks,
   list_reader_annotations:
     READER_ANNOTATION_TOOL_HANDLERS.list_reader_annotations,
@@ -139,6 +140,7 @@ export const REGISTRY_READ_TOOL_HANDLERS = {
     CAPABILITY_TOOL_HANDLERS[MCP_CAPABILITY_EXECUTORS.read],
   // Non-projectable: MCP host reader navigation and widget data. Wired only
   // to keep this map exhaustive over every read tool.
+  preview_case_law_results: STELLA_TOOL_HANDLERS.preview_case_law_results,
   open_case_law_decision:
     DECISION_READER_TOOL_SET.handlers.open_case_law_decision,
   read_case_law_decision_blocks:
@@ -383,7 +385,7 @@ export const executeRegistryRead = async ({
   scopeArgs,
 }: ExecuteRegistryReadProps): Promise<RegistryReadOutcome> => {
   const staticDefinition =
-    getStaticMcpToolDefinition(toolName) ??
+    getChatRegistryToolDefinition(toolName) ??
     panic(`Read tool ${toolName} is missing from the static registry`);
   if (
     !isMcpDescriptorFeatureEnabled({

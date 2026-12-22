@@ -1,5 +1,0 @@
-{
-  "metric": "lib-to-handler-imports",
-  "delta": 1,
-  "reason": "The expiry worker calls the existing desktop-edit finalizer so interactive and recovered writes share one audited transaction, storage cleanup and version conflict policy. Its guarded field writes remain at their registered owner."
-}

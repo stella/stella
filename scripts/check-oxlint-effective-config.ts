@@ -1,9 +1,9 @@
-// Fails when the oxlint severities this repository declares are not the ones
+// Fails when the Bun lint severities this repository declares are not the ones
 // it gets, in two ways:
 //
 // - effective: a base rule's severity, merged from oxlint.config.ts and its
 //   presets as scripts/oxlint-effective-config.ts documents, differs from the
-//   severity `oxlint --print-config` resolves. A plugin missing from
+//   severity `bun lint --print-config` reports. A plugin missing from
 //   `plugins`, a spelling oxlint reads as another rule, or a precedence the
 //   config's readers assume but oxlint does not apply would otherwise leave a
 //   rule silently off (or on).
@@ -15,8 +15,7 @@
 // Usage: bun scripts/check-oxlint-effective-config.ts
 
 import { panic } from "better-result";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import config from "../oxlint.config.ts";
@@ -36,20 +35,23 @@ const SECTIONS = ["effective", "shadowed"] as const;
 type Section = (typeof SECTIONS)[number];
 
 const printConfig = (): unknown => {
-  // The output goes to a file: a piped stdout from the Node shim can be cut
-  // short when the process exits before the pipe drains.
-  const directory = mkdtempSync(path.join(tmpdir(), "oxlint-print-config-"));
-  const output = path.join(directory, "config.json");
+  // Bun requires a real input path. The root config sits outside workspace overrides.
   const result = Bun.spawnSync(
-    ["bun", "--bun", "oxlint", "-c", CONFIG_FILE, "--print-config"],
-    { cwd: repoRoot, stdout: Bun.file(output), stderr: "inherit" },
+    [
+      process.execPath,
+      "lint",
+      "--no-script",
+      "--flavor=oxlint",
+      "-c",
+      CONFIG_FILE,
+      "--print-config=oxlint.config.ts",
+    ],
+    { cwd: repoRoot, stderr: "inherit", maxBuffer: 8 * 1024 * 1024 },
   );
-  const text = result.success ? readFileSync(output, "utf-8") : undefined;
-  rmSync(directory, { recursive: true, force: true });
-  if (text === undefined) {
-    return panic("oxlint --print-config failed");
+  if (!result.success) {
+    return panic("bun lint --print-config failed");
   }
-  return JSON.parse(text);
+  return JSON.parse(result.stdout.toString());
 };
 
 // Keys written literally in the top-level `rules` block, the same block
@@ -79,7 +81,7 @@ const declared = declaredBaseRules({
 });
 const effective =
   effectiveBaseRules(printConfig(), { builtins, canonical }) ??
-  panic("oxlint --print-config printed no readable `rules` object");
+  panic("bun lint --print-config printed no readable `rules` object");
 
 const findings: Record<Section, Finding[]> = {
   effective: compareSeverities({
@@ -120,5 +122,5 @@ if (failures.length > 0) {
 }
 
 process.stdout.write(
-  `check-oxlint-effective-config: ${String(declared.rules.size)} base rules match oxlint.\n`,
+  `check-oxlint-effective-config: ${String(declared.rules.size)} base rules match Bun lint.\n`,
 );

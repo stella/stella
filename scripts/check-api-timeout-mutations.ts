@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { compareCodeUnit } from "@stll/collation";
+import { pushEach } from "@stll/collections";
 
 import {
   type CallExpression,
@@ -578,7 +579,7 @@ export const checkApiTimeoutMutations = ({
     if (!DEDICATED_OWNERS.has(file) && !isTimeoutMutationSource(file)) {
       continue;
     }
-    findings.push(...findApiTimeoutMutations(file, read(file)));
+    pushEach(findings, findApiTimeoutMutations(file, read(file)));
   }
   return findings.toSorted(
     (left, right) =>

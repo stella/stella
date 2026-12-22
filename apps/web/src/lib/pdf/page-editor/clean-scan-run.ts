@@ -10,7 +10,7 @@ import type {
 } from "@stll/scan-engine/types";
 
 import { ClientOperationError } from "@/lib/errors/client";
-import type { PDFPageProxy } from "@/lib/pdf/pdfjs-loader";
+import type { PDFPageProxy } from "@/lib/pdf/viewer-loader";
 
 import type { PageCleanScan } from "./clean-scan-placement";
 

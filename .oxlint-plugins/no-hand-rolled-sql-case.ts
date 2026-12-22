@@ -35,7 +35,7 @@
 // The rule is a guard against the shape, not a proof that no other spelling
 // exists.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { filenameForContext, getPropertyName, isAstNode } from "./utils.ts";
 
@@ -175,7 +175,7 @@ const rawTextOf = (quasi: unknown): string => {
   return holdsRawText(value) ? value.raw : "";
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -229,4 +229,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

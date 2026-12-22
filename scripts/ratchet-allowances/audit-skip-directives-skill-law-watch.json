@@ -1,5 +1,0 @@
-{
-  "metric": "audit-skip-directives",
-  "delta": 5,
-  "reason": "Citation replacement is part of the audited skill write. The worker acknowledges uncited work, claims and reschedules cursors, and logs counts. Only signal publication is durable user-visible activity and emitSignals records its events."
-}

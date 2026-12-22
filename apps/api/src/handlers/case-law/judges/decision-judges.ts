@@ -21,6 +21,12 @@ import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import type { SafeId } from "@/api/lib/branded-types";
 import { judgeNameStorage } from "@/api/lib/case-law/judge-name-storage";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import {
+  savedDecisionId,
+  type SavedDecisionState,
+  savedSatelliteInsert,
+  savedSatelliteRows,
+} from "@/api/lib/case-law/saved-decision-state";
 import { lockCaseLawDecisionWalkPage } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { jsonbParameter } from "@/api/lib/db/incoming-rows";
@@ -453,6 +459,42 @@ export const relinkJudgesToDecisionCourtTx = async (
         inArray(caseLawDecisionJudges.decisionId, [...decisionIds]),
       ),
     );
+};
+
+/**
+ * Write each decision's saved judges back in place of the ones it stores. A
+ * judge keeps its roster entry while there is one; else it is linked as an
+ * import would link it now, to the court the decision's row names. The caller
+ * holds the decision rows and has written them.
+ */
+export const restoreJudgesOfDecisionsTx = async (
+  tx: Pick<Transaction, "delete" | "execute">,
+  states: readonly SavedDecisionState[],
+): Promise<void> => {
+  if (states.length === 0) {
+    return;
+  }
+  // audit: skip - public case-law judge attributions contain no workspace data
+  await tx.delete(caseLawDecisionJudges).where(
+    inArray(
+      caseLawDecisionJudges.decisionId,
+      states.map(({ decisionId }) => decisionId),
+    ),
+  );
+  const { relation, column } = savedSatelliteRows(states, "judges");
+  const { columns, values } = savedSatelliteInsert("judges", {
+    judgeId: sql`coalesce(
+      (SELECT j.id FROM ${caseLawJudges} AS j WHERE j.id = ${column("judgeId")}),
+      (SELECT j.id
+         FROM ${caseLawDecisions} AS d
+         JOIN ${caseLawJudges} AS j ON j.country = d.country AND j.court = d.court
+        WHERE d.id = ${savedDecisionId} AND j.name_key = ${column("nameKey")}))`,
+  });
+  // audit: skip - public case-law judge attributions contain no workspace data
+  await tx.execute(sql`
+    INSERT INTO ${caseLawDecisionJudges} (${columns})
+    SELECT ${values} FROM ${relation}
+  `);
 };
 
 type RelinkUnmatchedDecisionJudgesPageOptions = DecisionCourt & {

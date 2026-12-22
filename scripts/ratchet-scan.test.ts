@@ -164,6 +164,8 @@ describe("shared ratchet scan", () => {
           'classifyFailure(new HandlerError({ status: 500, message: "e" }), "rls_denied");',
           'new HandlerError({ status: 404, message: "f" });',
           'new HandlerError({ status, message: "g" });',
+          // A string literal names no status.
+          'new HandlerError({ status: raw === "500" ? 404 : 409, message: "h" });',
         ].join("\n"),
       );
       expect(
@@ -171,6 +173,46 @@ describe("shared ratchet scan", () => {
           metric.id
         ],
       ).toEqual({ count: 3, files: { [file]: 3 } });
+      expect(metric.perFile).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the issueless validation refusal census counts validation refusals that name no field", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "ratchet-issueless-"));
+    const file = "apps/api/src/handlers/fixture.ts";
+    const metric =
+      RATCHET_METRICS.find(
+        ({ id }) => id === "issueless-validation-refusals",
+      ) ?? panic("Issueless validation refusal metric is missing");
+    try {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(
+        path.join(root, file),
+        [
+          // Counted: a validation code, or no code and a validation status.
+          'new HandlerError({ status: 400, code: "validation_error", message: "a" });',
+          'new HandlerError({ status: 400, message: "b" });',
+          'new HandlerError({ status: ok ? 422 : 404, message: "c" });',
+          'new HandlerError({ status: 409, code: ok ? "validation_error" : "conflict", message: "d" });',
+          'new HandlerError({ status: 400, message: "k", issues: [] });',
+          // Not counted: issues named, a domain code (a stated census limit:
+          // it falls back to its status), another status, opaque, a string.
+          'new HandlerError({ status: 400, code: "validation_error", message: "e", issues });',
+          'new HandlerError({ status: 400, code: "name_search_unsupported", message: "f" });',
+          'new HandlerError({ status: 404, message: "g" });',
+          'new HandlerError({ status, message: "h" });',
+          'new HandlerError({ ...props, status: 400, message: "i" });',
+          'new HandlerError({ status: 400, code, message: "j" });',
+          'new HandlerError({ status: raw === "400" ? 404 : 409, message: "l" });',
+        ].join("\n"),
+      );
+      expect(
+        scanTree({ tree: openSourceTree(root), metrics: [metric] }).snapshot[
+          metric.id
+        ],
+      ).toEqual({ count: 5, files: { [file]: 5 } });
       expect(metric.perFile).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });

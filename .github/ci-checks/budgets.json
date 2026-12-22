@@ -64,6 +64,11 @@
       "fullRangeSeconds": 336,
       "peakRssMiB": 4602
     },
+    "Workflow evidence": {
+      "minutes": 30,
+      "samples": 0,
+      "peakRssMiB": 4096
+    },
     "Deployment feature guard": {
       "minutes": 5,
       "samples": 10,
@@ -71,6 +76,11 @@
       "p99Seconds": 38,
       "fullRangeSeconds": 50,
       "peakRssMiB": 1185
+    },
+    "Search page-end readers": {
+      "minutes": 20,
+      "samples": 0,
+      "peakRssMiB": 4096
     },
     "Processed-field backlog guard": {
       "minutes": 5,
@@ -331,6 +341,11 @@
       "p99Seconds": 3,
       "fullRangeSeconds": 5,
       "peakRssMiB": 116
+    },
+    "Discarded Git status guard": {
+      "minutes": 30,
+      "samples": 0,
+      "peakRssMiB": 4096
     },
     "Lockfile workspace-version guard": {
       "minutes": 5,

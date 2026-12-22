@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 /**
  * The same proposal as `POST /positions`, reported as it is written.
  *
@@ -12,8 +13,6 @@
  * same model output.
  */
 
-import { panic, Result } from "better-result";
-
 import { DOCUMENT_REVIEW_LIMITS } from "@stll/api-contract";
 
 import { prepareReferenceProposal } from "@/api/handlers/document-reviews/prepare-proposal";
@@ -22,6 +21,7 @@ import {
   proposalHandlerError,
 } from "@/api/handlers/document-reviews/reference-positions";
 import { proposeReviewPositionsBodySchema } from "@/api/handlers/document-reviews/schemas";
+import { SSE_MEDIA_TYPE } from "@/api/http/cache";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -44,6 +44,7 @@ const config = {
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
+  responseMediaType: SSE_MEDIA_TYPE,
   mcp: { type: "internal", reason: "realtime_stream" },
   body: proposeReviewPositionsBodySchema,
 } satisfies WorkspaceHandlerConfig;

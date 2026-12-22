@@ -79,11 +79,12 @@ export const TEST_SHARD_PACKAGES = {
 type WorkspacePackage = {
   readonly name: string;
   readonly hasTestScript: boolean;
+  readonly scripts: ReadonlySet<string>;
 };
 
 type PackageManifest = {
   name?: unknown;
-  scripts?: { test?: unknown };
+  scripts?: Record<string, unknown>;
 };
 
 export const workspacePackages = (): readonly WorkspacePackage[] =>
@@ -104,7 +105,8 @@ export const workspacePackages = (): readonly WorkspacePackage[] =>
         if (typeof name !== "string") {
           panic(`${manifestPath} has no package name`);
         }
-        return [{ hasTestScript: manifest.scripts?.test !== undefined, name }];
+        const scripts = new Set(Object.keys(manifest.scripts ?? {}));
+        return [{ hasTestScript: scripts.has("test"), name, scripts }];
       }),
   );
 

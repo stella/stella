@@ -4,7 +4,7 @@
 // runtime lookups. Build new object literals, assign declared fields, or store
 // sideband tags/metadata in a WeakSet or WeakMap instead.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   filenameForContext,
@@ -87,7 +87,7 @@ const isObjectStaticCall = (callee: unknown, method: string): boolean =>
   isIdentifier(callee.object, "Object") &&
   getPropertyName(callee.property) === method;
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -147,4 +147,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

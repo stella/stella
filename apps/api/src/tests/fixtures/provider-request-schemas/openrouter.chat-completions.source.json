@@ -7,8 +7,8 @@
     "path": "/chat/completions"
   },
   "source": {
-    "retrievedAt": "2026-12-12",
-    "sha256": "00eada93208a36fd23d0b6eea27d166a1544c98c4bbc9736c824c78244469876",
+    "retrievedAt": "2026-12-21",
+    "sha256": "4f5446185f57b4e6a3bb3510b98b775058d1e5c7c85fe291090a66701d344ed1",
     "url": "https://openrouter.ai/openapi.json"
   }
 }

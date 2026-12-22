@@ -289,6 +289,7 @@
         "refundDue": "Na vrátenie",
         "summary": "Uhradené {paid}, zostáva uhradiť {outstanding}",
         "title": "Platby",
+        "unconfirmed": "Platba už môže byť zaevidovaná. Pred opätovným zadaním skontrolujte platby na tejto faktúre.",
         "void": "Zrušiť platbu",
         "voided": "Zrušená"
       },
@@ -656,7 +657,7 @@
       "value": "Hodnota poľa"
     },
     "datePrecision": "Presnosť dátumu",
-    "deleteBlockedByMattersCount": "Tento kontakt je stále priradený ako klient v spisoch. Pred odstránením kontaktu tieto spisy priraďte inému klientovi alebo ich odstráňte.",
+    "deleteBlockedByMattersCount": "Kontakty, ktoré sú klientmi v spisoch alebo na faktúrach, nie je možné odstrániť. Najprv tieto spisy priraďte inému klientovi alebo ich odstráňte a tieto faktúry odstráňte. Ak faktúru nie je možné odstrániť, zostáva v evidencii aj jej klient.",
     "deleteBlockedCount": "Neodstránené kontakty: {count}",
     "deleteContact": "Vymazať kontakt",
     "deleteContactBlockedByMatters": "Tento kontakt je stále priradený ako klient v spisoch. Pred odstránením kontaktu tieto spisy priraďte inému klientovi alebo ich odstráňte.",

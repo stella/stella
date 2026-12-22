@@ -140,6 +140,7 @@
     "currency": "Pénznem",
     "currentPage": "Aktuális oldal",
     "custom": "Egyéni",
+    "customize": "Testreszabás",
     "date": "Dátum",
     "datePicker": {
       "label": "Dátumválasztó",
@@ -304,6 +305,14 @@
     "lastUpdated": "Utoljára frissítve",
     "layoutResetAfterProblem": "Egy probléma miatt visszaállítottuk az alapértelmezett elrendezést.",
     "legalDatabase": "Jogi adatbázis",
+    "letterhead": {
+      "description": "Válasszon egy DOCX-fájlt élőfejjel vagy élőlábbal, beleértve az első oldalét is. A meglévő dokumentumok nem változnak.",
+      "remove": "Eltávolítja a levélpapírt a jövőbeli dokumentumokból és sablonokból?",
+      "replace": "DOCX cseréje",
+      "template": "Levélpapír hozzáadása, ha a sablonnak nincs élőfeje vagy élőlába",
+      "title": "A szervezet levélpapírja",
+      "use": "A szervezet levélpapírjának használata"
+    },
     "loadFailed": "Nem sikerült betölteni.",
     "loadMore": "Több betöltése",
     "loading": "Betöltés",
@@ -601,6 +610,7 @@
       "legalHoldActive": "A törlés le van tiltva, mert ezeket az adatokat meg kell őrizni.",
       "legalSourceEntityLimitReached": "Ez az ügy elérte az elemek korlátját, ezért a dokumentum nem hozható létre.",
       "legalSourceFilePropertyMissing": "Ebből az ügyből hiányzik egy fájltulajdonság, ezért a dokumentum nem hozható létre.",
+      "letterheadNotApplied": "Nem sikerült hozzáadni a levélpapírt. Ellenőrizze az élőfejeket és az élőlábakat, vagy kapcsolja ki a levélpapírt, majd próbálja újra.",
       "localRunAnonymizedRefusal": "A számítógépén futó kódoló ügynök a dokumentumait eredeti formájukban olvassa, ezért a neki szóló üzenet nem anonimizálható. Küldje el anonimizálás nélkül.",
       "matterContactCapacityExceeded": "Ez az ügy több kapcsolatot tartalmaz, mint amennyi megjeleníthető. A többi kapcsolat megjelenítéséhez szüntesse meg néhány látható kapcsolat ügyhöz rendelését.",
       "matterContactCapacityReached": "Ez az ügy elérte a kapcsolatok számának felső határát. Új kapcsolat hozzáadása előtt szüntesse meg az egyik kapcsolat ügyhöz rendelését.",

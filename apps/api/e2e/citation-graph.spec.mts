@@ -92,6 +92,8 @@ const firstPage = {
   doctrineAvailability: "unavailable",
   decisionId: SUBJECT_ID,
   direction: "cites",
+  tracking: "partly_tracked",
+  linkedOnlyByEcli: [],
   nextCursor: "fixture-cites-more",
   citations: firstCitations,
 } satisfies CitationPage;
@@ -100,6 +102,8 @@ const morePage = {
   doctrineAvailability: "unavailable",
   decisionId: SUBJECT_ID,
   direction: "cites",
+  tracking: "partly_tracked",
+  linkedOnlyByEcli: [],
   nextCursor: null,
   // The repeated citationId is intentional: a cursor page must not duplicate
   // an edge already rendered from the subject's first page.
@@ -113,6 +117,8 @@ const expandedPage = {
   doctrineAvailability: "unavailable",
   decisionId: DECISION_IDS[0],
   direction: "cites",
+  tracking: "partly_tracked",
+  linkedOnlyByEcli: [],
   nextCursor: null,
   citations: [
     citation(8, "supportive", "00000000-0000-4000-8000-000000000009"),
@@ -462,6 +468,8 @@ for (const direction of ["cites", "cited_by"] as const) {
           doctrineAvailability: "unavailable",
           decisionId: DECISION_IDS[0],
           direction,
+          tracking: "partly_tracked",
+          linkedOnlyByEcli: [],
           nextCursor: null,
           citations: [
             depth === 1
@@ -474,6 +482,8 @@ for (const direction of ["cites", "cited_by"] as const) {
           doctrineAvailability: "unavailable",
           decisionId: DECISION_IDS[1],
           direction,
+          tracking: "partly_tracked",
+          linkedOnlyByEcli: [],
           nextCursor: null,
           citations: [subjectCitation],
         },

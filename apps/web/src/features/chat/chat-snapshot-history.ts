@@ -5,6 +5,7 @@ import { panic } from "better-result";
 
 import { ownEntry } from "@stll/api-contract/own-key";
 import { keyReasoningSteps } from "@stll/api-contract/reasoning-steps";
+import { pushEach } from "@stll/collections";
 
 type SnapshotChunk = Extract<
   StreamChunk,
@@ -51,8 +52,9 @@ export const keepPostedMessages = (
                 "An activity message must contain exactly one activity part",
               );
             }
-            restored.push(
-              ...uiMessagesToWire([message], { includeActivity: true }),
+            pushEach(
+              restored,
+              uiMessagesToWire([message], { includeActivity: true }),
             );
             continue;
           }
@@ -84,7 +86,7 @@ export const keepPostedMessages = (
   }
   const tail = restored.splice(afterLastPosted);
   restore(next, posted.length);
-  restored.push(...tail);
+  pushEach(restored, tail);
   return restored;
 };
 

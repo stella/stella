@@ -26,7 +26,7 @@
 // (retained-promise-sites.ts); everywhere else the `retained-promise` ratchet
 // metric holds the count, which only shrinks.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   isPublicReadPathModule,
@@ -49,7 +49,7 @@ const ancestorsOf = (node: AstNode): AstNode[] => {
   return ancestors.toReversed();
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -82,4 +82,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

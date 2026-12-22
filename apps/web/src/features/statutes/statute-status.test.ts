@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  isLegislationWindowStatus,
+  LEGISLATION_DOCUMENT_STATUSES,
+} from "@stll/api-contract/legislation-status";
+
+import {
   resolveStatuteDisplayStatus,
   STATUTE_STATUS_LABEL_KEYS,
 } from "@/features/statutes/statute-status";
@@ -27,6 +32,22 @@ describe("statute display status", () => {
         validFrom: "2027-01-01",
       }),
     ).toBe("future");
+  });
+
+  test.each(
+    LEGISLATION_DOCUMENT_STATUSES.filter(
+      (status) => !isLegislationWindowStatus(status),
+    ),
+  )("a recorded %s holds whatever the dates say", (status) => {
+    for (const validFrom of [null, "2020-01-01", "2027-01-01"]) {
+      expect(
+        resolveStatuteDisplayStatus({
+          status,
+          today: "2026-09-10",
+          validFrom,
+        }),
+      ).toBe(status);
+    }
   });
 
   test("lifecycle statuses remain unchanged once their window has started", () => {

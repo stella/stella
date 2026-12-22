@@ -65,14 +65,9 @@ const restoreState = async ({
   const artifactFile = path.join(directory, "artifacts.json");
   const zipFile = path.join(directory, "state.zip");
   await Bun.write(artifactFile, JSON.stringify(artifacts));
-  await Bun.write(
-    path.join(directory, "state.json"),
-    '{"consecutiveInconclusive":2}',
-  );
-  const zip = Bun.spawn(["zip", "-q", zipFile, "state.json"], {
-    cwd: directory,
+  await Bun.Archive.write(zipFile, {
+    "state.json": '{"consecutiveInconclusive":2}',
   });
-  expect(await zip.exited).toBe(0);
   const ghFile = path.join(directory, "gh");
   await Bun.write(
     ghFile,

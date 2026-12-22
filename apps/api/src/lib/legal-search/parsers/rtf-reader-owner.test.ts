@@ -162,7 +162,9 @@ test("RTF decoding and residue detection remain confined to their owner", async 
 
   expect(readers).toEqual([OWNER]);
   // OFD glyph names can encode a character as a backslash and four hex digits.
-  expect(otherDetectors).toEqual([
+  // The file scanner flags linked objects in raw RTF before decoding.
+  expect(otherDetectors.toSorted()).toEqual([
+    String.raw`apps/api/src/lib/file-scan/signatures.ts: \\objlink`,
     String.raw`apps/api/src/lib/files/ofd-document.ts: \\([\da-f]{4})`,
   ]);
 });

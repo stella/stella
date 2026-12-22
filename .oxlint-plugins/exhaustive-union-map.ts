@@ -32,8 +32,7 @@
 // apps' product source; sites that predate it are counted per file in
 // scripts/design-lint-baseline.json, and each count may only fall.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { ESTree, Variable } from "@oxlint/plugins";
+import type { ESTree, Plugin, Variable } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
@@ -372,7 +371,7 @@ const satisfiesKeyRefLiteral = (
   return keys === null ? null : { keyRef, mapName: id.name, keys };
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "exhaustive-union-map" },
   rules: {
     "exhaustive-union-map": {
@@ -578,4 +577,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

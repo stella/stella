@@ -1,12 +1,3 @@
-// parser-output-unchanged: [pl-uokik] a failed source total keeps the refusal behind it; no decision it builds changes.
-// parser-output-unchanged: the MIME type constants moved to their shared owner with the same values; parsed output is unchanged.
-// parser-output-unchanged: [pl-uokik] extracted pl-uokik adapter into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: The decision page passes its byte count to failure evidence; the parsed page is unchanged.
-// parser-output-unchanged: [pl-uokik] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
-// parser-output-unchanged: Carry the existing view's observed byte count and transport failure facts without changing the parsed view or document.
-// parser-output-unchanged: The checked reader forwards valid decision markup, PDFs and scans unchanged.
-// parser-output-unchanged: The count probe reports a checked refusal without changing parsed decisions.
-// parser-output-unchanged: Only quarantined attachment inputs gain a replay envelope part.
 import { panic, Result } from "better-result";
 
 import { isPlUokikDecisionNumber } from "@stll/api-contract/decision-docket-grammar";
@@ -63,6 +54,10 @@ import type {
   StoredRawReparseValue,
   SyncPage,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   observePublisherBody,
@@ -86,6 +81,18 @@ import {
   toMetadataUrl,
 } from "@stll/case-law-parsers/sanitize-url";
 import { visibleHtmlText } from "@stll/case-law-parsers/shared-inlines";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+// parser-output-unchanged: [pl-uokik] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
+// parser-output-unchanged: the MIME type constants moved to their shared owner with the same values; parsed output is unchanged.
+// parser-output-unchanged: [pl-uokik] extracted pl-uokik adapter into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: The decision page passes its byte count to failure evidence; the parsed page is unchanged.
+// parser-output-unchanged: [pl-uokik] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: Carry the existing view's observed byte count and transport failure facts without changing the parsed view or document.
+// parser-output-unchanged: The checked reader forwards valid decision markup, PDFs and scans unchanged.
+// parser-output-unchanged: The count probe reports a checked refusal without changing parsed decisions.
+// parser-output-unchanged: Only quarantined attachment inputs gain a replay envelope part.
+import { pushEach } from "@stll/collections";
 /**
  * Polish competition and consumer protection authority (Prezes UOKiK) adapter.
  *
@@ -2025,7 +2032,7 @@ type BuildOptions = {
 type PlUokikObservation = {
   built: PlUokikBuildResult;
   rulings: IngestionResult[];
-  itemBuildFailures: number;
+  itemBuildFailures: ItemBuildFailure[];
 };
 
 /**
@@ -2046,7 +2053,7 @@ export const buildPlUokikDecision = async ({
         rawParts: plUokikRawPartsOf(entry, undefined),
       }),
       rulings: [],
-      itemBuildFailures: 0,
+      itemBuildFailures: [],
     });
   }
   const unid = row.unid;
@@ -2062,7 +2069,7 @@ export const buildPlUokikDecision = async ({
         detailStatus: fetched.value.status,
       }),
       rulings: [],
-      itemBuildFailures: 0,
+      itemBuildFailures: [],
     });
   }
   const { html } = fetched.value;
@@ -2085,7 +2092,7 @@ export const buildPlUokikDecision = async ({
     files,
   });
   if (built.type !== "built") {
-    return Result.ok({ built, rulings: [], itemBuildFailures: 0 });
+    return Result.ok({ built, rulings: [], itemBuildFailures: [] });
   }
   const decision: PlUokikDecisionLink = {
     sourceDocumentId: row.unid,
@@ -2093,7 +2100,7 @@ export const buildPlUokikDecision = async ({
     decisionDate: built.decision.decisionDate,
   };
   const rulings: IngestionResult[] = [];
-  let itemBuildFailures = 0;
+  const itemBuildFailures: ItemBuildFailure[] = [];
   for (const file of fieldFiles(detail ?? undefined, PL_UOKIK_LABEL.RULINGS)) {
     // One file at a time, behind the publisher's gate.
     const got = await fetchFile({ cursor, unid: row.unid, file, signal });
@@ -2116,7 +2123,10 @@ export const buildPlUokikDecision = async ({
         }),
     });
     if (captured.type === "item_build_failed") {
-      itemBuildFailures += 1;
+      itemBuildFailures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        reference: captured.decision.sourceDocumentId ?? null,
+      });
       rulings.push(captured.decision);
       continue;
     }
@@ -2655,7 +2665,7 @@ const readPastAnchor = async (
 
 type Collected = {
   decisions: IngestionResult[];
-  itemBuildFailures: number;
+  itemBuildFailures: ItemBuildFailure[];
   aborted: boolean;
 };
 
@@ -2665,7 +2675,7 @@ const collectDecisions = async (
   signal?: AbortSignal,
 ): Promise<Result<Collected, AdapterFetchError>> => {
   const decisions: IngestionResult[] = [];
-  let itemBuildFailures = 0;
+  const itemBuildFailures: ItemBuildFailure[] = [];
   for (const entry of entries) {
     if (signal?.aborted) {
       return Result.ok({ decisions, itemBuildFailures, aborted: true });
@@ -2707,10 +2717,13 @@ const collectDecisions = async (
       rulings,
       itemBuildFailures: rulingFailures,
     } = attempted.value;
-    itemBuildFailures += rulingFailures;
+    pushEach(itemBuildFailures, rulingFailures);
     if (captured.type === "item_build_failed") {
-      itemBuildFailures += 1;
-      decisions.push(captured.decision, ...rulings);
+      itemBuildFailures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        reference: captured.decision.sourceDocumentId ?? null,
+      });
+      pushEach(decisions, [captured.decision, ...rulings]);
       continue;
     }
     switch (built.type) {
@@ -2718,7 +2731,7 @@ const collectDecisions = async (
       case "detail-unavailable":
         // The crawl keeps a row stored on its view row; only the census
         // refuses it, so the page is asked for again there.
-        decisions.push(built.decision, ...rulings);
+        pushEach(decisions, [built.decision, ...rulings]);
         break;
       case "unkeyable":
         getIngestionDiagnosticsSink().warn(
@@ -2852,14 +2865,7 @@ const plUokikFetchPage = async (
     // it never reached; the page is read again next cycle.
     return Result.ok({
       decisions,
-      ...(itemBuildFailures === 0
-        ? {}
-        : {
-            itemBuildFailures: {
-              type: "item_build_failed" as const,
-              count: itemBuildFailures,
-            },
-          }),
+      ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
       sourceUrl: url,
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       nextCursor: encoded,
@@ -2881,14 +2887,7 @@ const plUokikFetchPage = async (
         };
   return Result.ok({
     decisions,
-    ...(itemBuildFailures === 0
-      ? {}
-      : {
-          itemBuildFailures: {
-            type: "item_build_failed" as const,
-            count: itemBuildFailures,
-          },
-        }),
+    ...(itemBuildFailures.length === 0 ? {} : { itemBuildFailures }),
     sourceUrl: url,
     publisherRequest: PUBLISHER_REQUEST.ANSWERED,
     nextCursor: encodePlUokikCursor(

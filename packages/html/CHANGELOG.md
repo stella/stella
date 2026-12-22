@@ -1,5 +1,17 @@
 # @stll/html
 
+## 0.3.0
+
+### Minor Changes
+
+- [#11710](https://github.com/stella/stella/pull/11710) [`9d6ff6a`](https://github.com/stella/stella/commit/9d6ff6aa6544315a0761a2123c57bb3d90f61bad) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Adds `@stll/html/stray-marks`: `escapeMarks` escapes a `<` that opens no tag, so the text after it is kept. Adds `loadWithNodeLimit` to `@stll/html/bounded`: it loads HTML up to a number of DOM nodes, with the options of the HTML parser only.
+
+## 0.2.1
+
+### Patch Changes
+
+- [#11654](https://github.com/stella/stella/pull/11654) [`6846584`](https://github.com/stella/stella/commit/6846584e8541b42391a1851afbf77d6b757c6999) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build the ESM entry points and their TypeScript declarations with Bun 1.5.
+
 ## 0.2.0
 
 ### Minor Changes

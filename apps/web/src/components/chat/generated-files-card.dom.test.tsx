@@ -1,9 +1,16 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { ZipArchive } from "@stll/docx-core/zip";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { ChatAttachmentPart } from "@/components/chat/chat-ui-tools-types";
+import { observeDownloads } from "@/testing/browser-download.test-fixtures";
+import {
+  downloadDocxFixture,
+  downloadedDocumentXml,
+} from "@/testing/download-docx.test-fixtures";
 
 import { createWebTestEnvironment } from "../../../tests/environment.test-fixtures";
 
@@ -14,8 +21,6 @@ const testEnvironment = createWebTestEnvironment({ file: import.meta.path });
 testEnvironment.setEnvIfAbsent("VITE_API_URL", "http://localhost:3001");
 
 const originalFetch = globalThis.fetch;
-const originalCreateObjectURL = URL.createObjectURL;
-const originalRevokeObjectURL = URL.revokeObjectURL;
 
 const { cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
@@ -36,8 +41,6 @@ const { apiFileUrl, USER_FILE_RENDITION } =
 afterEach(() => {
   cleanup();
   globalThis.fetch = originalFetch;
-  URL.createObjectURL = originalCreateObjectURL;
-  URL.revokeObjectURL = originalRevokeObjectURL;
   mock.restore();
 });
 
@@ -129,18 +132,18 @@ describe("generated-files-card pure helpers", () => {
 describe("GeneratedFilesCard", () => {
   test("renders header count, file metadata, bdi filename, and open link for a single file", async () => {
     const requestedUrls: string[] = [];
-    URL.createObjectURL = () => "blob:stella-single";
-    URL.revokeObjectURL = () => {};
+    using downloads = observeDownloads();
+    const lease = await downloadDocxFixture("The lease expires in June.");
     globalThis.fetch = Object.assign(
       async (input: string | URL | Request) => {
         requestedUrls.push(
           input instanceof Request ? input.url : String(input),
         );
-        return new Response(new Blob(["draft body"]), {
+        return new Response(lease, {
           status: 200,
           headers: {
-            "content-disposition":
-              'attachment; filename="lease-agreement.docx"',
+            "content-type": DOCX_MIME_TYPE,
+            "content-disposition": 'attachment; filename="signed-lease.docx"',
           },
         });
       },
@@ -168,21 +171,33 @@ describe("GeneratedFilesCard", () => {
     );
 
     fireEvent.click(view.getByRole("button", { name: "Download all" }));
-    await waitFor(() => {
-      expect(requestedUrls).toEqual([expectedContentUrl]);
-    });
+    const file = await waitFor(() => downloads.singleBlob("signed-lease.docx"));
+    expect(file.type).toBe(DOCX_MIME_TYPE);
+    expect(await downloadedDocumentXml(file)).toContain(
+      "The lease expires in June.",
+    );
+    expect(requestedUrls).toEqual([expectedContentUrl]);
   });
 
   test("triggers bulk files.zip download when multiple files are present", async () => {
     const requestedUrls: string[] = [];
-    URL.createObjectURL = () => "blob:stella-zip";
-    URL.revokeObjectURL = () => {};
+    using downloads = observeDownloads();
+    const zip = new ZipArchive();
+    zip.set(
+      "lease-agreement.docx",
+      new Uint8Array(await downloadDocxFixture("Lease agreement")),
+    );
+    zip.set(
+      "court-filing.docx",
+      new Uint8Array(await downloadDocxFixture("Court record")),
+    );
+    const archive = await zip.generate({ compression: "store" });
     globalThis.fetch = Object.assign(
       async (input: string | URL | Request) => {
         requestedUrls.push(
           input instanceof Request ? input.url : String(input),
         );
-        return new Response(new Blob(["PK\x03\x04"]), {
+        return new Response(archive, {
           status: 200,
           headers: {
             "content-type": "application/zip",
@@ -197,7 +212,7 @@ describe("GeneratedFilesCard", () => {
     const view = renderCard({
       parts: [
         docxPart("file_1", "lease-agreement.docx", 120_000),
-        pdfPart("file_2", "court-filing.pdf", 84_000),
+        docxPart("file_2", "court-filing.docx", 84_000),
       ],
       threadId: "thread_99",
       messageId: "msg_42",
@@ -206,11 +221,19 @@ describe("GeneratedFilesCard", () => {
     expect(view.getByText("2 files created")).toBeTruthy();
 
     fireEvent.click(view.getByRole("button", { name: "Download all" }));
-    await waitFor(() => {
-      expect(requestedUrls).toEqual([
-        chatMessageFilesZipUrl("thread_99", "msg_42"),
-      ]);
-    });
+    const file = await waitFor(() =>
+      downloads.singleBlob("Lease Review-2026-04-15.zip"),
+    );
+    expect(file.type).toBe("application/zip");
+    const saved = await ZipArchive.read(await file.arrayBuffer());
+    expect(saved.paths().toSorted()).toEqual([
+      "court-filing.docx",
+      "lease-agreement.docx",
+    ]);
+    expect(await file.arrayBuffer()).toEqual(archive.buffer);
+    expect(requestedUrls).toEqual([
+      chatMessageFilesZipUrl("thread_99", "msg_42"),
+    ]);
   });
 
   test("collapses more than 5 files behind a Show more toggle", () => {

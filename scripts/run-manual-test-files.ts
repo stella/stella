@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
 
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import { SCRIPT_TEST_TIMEOUT_MS } from "./script-test-timeout";
 
 type TestFileGroup = { directory: string; files: string[] };
@@ -78,7 +79,7 @@ if (import.meta.main) {
       stdout: "inherit",
       stderr: "inherit",
     });
-    status = Math.max(status, run.exitCode);
+    status = Math.max(status, childExitStatus(run));
   }
   process.exit(status);
 }

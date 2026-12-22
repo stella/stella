@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import { createCaseLawSearchCallScope } from "@/api/handlers/case-law/decisions/search-call-scope";
 import { provisionFilterUnavailable } from "@/api/handlers/case-law/decisions/search-provision-key";
 import {
+  readCaseLawQueryPages,
   readSearchProvision,
-  settleCaseLawQueryPages,
 } from "@/api/mcp/stella-tools-case-law-helpers";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -21,6 +22,7 @@ const read = async ({ provision, queries }: ReadOptions) =>
       strict: false,
       ...(queries === undefined ? {} : { queries: [...queries] }),
     },
+    callScope: createCaseLawSearchCallScope(),
     context: asTestRaw<AuthorizedMcpRequestContext>({}),
     country: "USA",
   });
@@ -72,12 +74,12 @@ describe("a United States provision in search_case_law", () => {
     });
   });
 
-  test("an index that holds no keys is a refusal that names the next call", async () => {
-    const settled = await settleCaseLawQueryPages(
+  test("an index that holds no keys is a refusal that names the next call", () => {
+    const settled = readCaseLawQueryPages(
       [
         {
           type: "answered",
-          subCursor: undefined,
+          part: { type: "first" },
           result: provisionFilterUnavailable("USA"),
         },
       ],

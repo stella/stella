@@ -200,6 +200,12 @@ const transcript: ModelMessage[] = [
   { role: "user", content: "Search both." },
 ];
 
+/** The key Codex finds a folder by: on Windows, ASCII letters in lower case. */
+const projectKey = (folder: string) =>
+  process.platform === "win32"
+    ? folder.replaceAll(/[A-Z]+/gu, (letters) => letters.toLowerCase())
+    : folder;
+
 const turnInput = (
   workspaceDir: string,
   overrides: Partial<HarnessTurnInput> = {},
@@ -360,6 +366,12 @@ describe("Codex adapter over a stdio app-server", () => {
       approvalPolicy: "untrusted",
       sandbox: "workspace-write",
       config: {
+        projects: {
+          [projectKey(workspaceDir)]: { trust_level: "untrusted" },
+          [projectKey(realpathSync(workspaceDir))]: {
+            trust_level: "untrusted",
+          },
+        },
         // At Ask Codex cannot pause a search for approval, so its web
         // search is off.
         web_search: "disabled",
@@ -387,6 +399,43 @@ describe("Codex adapter over a stdio app-server", () => {
       boundary: harnessBoundary("turn-1"),
     });
   });
+
+  test.each([
+    ["starts", "tool_calls", { type: "fresh" }],
+    [
+      "resumes",
+      "resume_ok",
+      { type: "resume", sessionId: harnessSessionId(FAKE_RESUMED_THREAD_ID) },
+    ],
+  ] as const)(
+    "a thread that %s takes no settings from the run's folder or any folder above it",
+    async (_how, scenario, continuation) => {
+      const { received, workspaceDir } = await run(scenario, {
+        overrides: { continuation },
+      });
+      const opened = received().find(
+        ({ method }) => method === "thread/start" || method === "thread/resume",
+      );
+      const { config } = v.parse(
+        v.object({
+          config: v.object({ projects: v.record(v.string(), v.unknown()) }),
+        }),
+        opened?.params,
+      );
+      for (const spelling of [workspaceDir, realpathSync(workspaceDir)]) {
+        let folder = spelling;
+        while (folder !== path.dirname(folder)) {
+          expect(config.projects[projectKey(folder)]).toEqual({
+            trust_level: "untrusted",
+          });
+          folder = path.dirname(folder);
+        }
+        expect(config.projects[projectKey(folder)]).toEqual({
+          trust_level: "untrusted",
+        });
+      }
+    },
+  );
 
   test("registers the browser steps that may wait on the member as plain calls only, outside code mode, and the rest where scripts reach them", async () => {
     const browser = {
@@ -2284,6 +2333,11 @@ describe("Codex items as chat parts", () => {
           changes: [
             { path: "drafts/lease.md", kind: "update" },
             { path: "drafts/notice.md", kind: "add" },
+            {
+              path: "drafts/annex.md",
+              kind: "move",
+              movedTo: "final/annex.md",
+            },
           ],
         },
       },
@@ -2704,6 +2758,12 @@ describe("Codex background terminals after a turn", () => {
     expect(terminal(collected.events)).toMatchObject({
       type: "turn.completed",
     });
+    const released = await next.value.release();
+    await released?.end();
+    expect(released).toBeNull();
+    expect(received().map(({ method }) => method)).toContain(
+      "thread/backgroundTerminals/clean",
+    );
     const startups = readFileSync(logPath, "utf-8")
       .split("\n")
       .filter((line) => line.includes('"startup"'));
@@ -2865,6 +2925,16 @@ const ThreadItemTypes = v.object({
             type: v.object({ enum: v.tuple([v.string()]) }),
           }),
         }),
+      ),
+    }),
+  }),
+});
+
+const PatchChangeKinds = v.object({
+  definitions: v.object({
+    PatchChangeKind: v.object({
+      oneOf: v.array(
+        v.object({ properties: v.record(v.string(), v.unknown()) }),
       ),
     }),
   }),
@@ -3175,6 +3245,20 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         ({ properties }) => properties.type.enum[0],
       );
     expect(new Set(itemTypes)).toEqual(new Set(CODEX_ITEM_TYPES));
+
+    // A file change is one of these, and only an update may name a new path.
+    const changeKinds = v.parse(
+      PatchChangeKinds,
+      await readJson(out, "codex_app_server_protocol.v2.schemas.json"),
+    ).definitions.PatchChangeKind.oneOf;
+    expect(changeKinds.map(({ properties }) => properties)).toEqual([
+      { type: expect.objectContaining({ enum: ["add"] }) },
+      { type: expect.objectContaining({ enum: ["delete"] }) },
+      {
+        type: expect.objectContaining({ enum: ["update"] }),
+        move_path: { type: ["string", "null"] },
+      },
+    ]);
 
     // `turn/start` takes an image as a URL, which a data URL is.
     const userInputs = v.parse(
@@ -3520,6 +3604,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         approvalPolicy: "never",
         approvalsReviewer: "user",
         sandbox: "read-only",
+        config: { projects: {} },
       });
       const threadId = v.parse(
         v.object({ thread: v.object({ id: v.string() }) }),

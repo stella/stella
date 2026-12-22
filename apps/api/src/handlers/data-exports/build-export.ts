@@ -18,6 +18,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
 import { createSha256, sha256Hex } from "@stll/sha256/bun";
 
 import { planArchivePaths } from "@/api/handlers/data-exports/archive-path-plan";
@@ -917,7 +918,7 @@ const completeExportManifest = (
     totals.versions += part.totals.versions;
     totals.files += part.totals.files;
     totals.fileBytes += part.totals.fileBytes;
-    problems.push(...part.problems);
+    pushEach(problems, part.problems);
   }
   const manifest: ExportManifest = {
     ...common,

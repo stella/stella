@@ -11,6 +11,7 @@ import { roles } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 
 import { member } from "@/api/db/auth-schema";
+import { allOf } from "@/api/db/predicates";
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
@@ -298,12 +299,12 @@ const joinFolioCollabRoomHandler = async function* ({
         .select({ id: desktopEditSessions.id })
         .from(desktopEditSessions)
         .where(
-          and(
+          allOf([
             eq(desktopEditSessions.entityId, entityId),
             eq(desktopEditSessions.propertyId, propertyId),
             eq(desktopEditSessions.workspaceId, workspaceId),
             ...liveDesktopEditSessionPredicates(new Date()),
-          ),
+          ]),
         )
         .limit(1);
 

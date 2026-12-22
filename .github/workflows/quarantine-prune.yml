@@ -47,7 +47,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
+        uses: stella/.github/actions/setup-bun-cached@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
 
@@ -57,7 +57,11 @@ jobs:
         run: |
           set -euo pipefail
 
-          mapfile -d '' tracked_bunfigs < <(git ls-files -z '*bunfig.toml')
+          git ls-files -z '*bunfig.toml' > "$RUNNER_TEMP/tracked-bunfigs"
+          tracked_bunfigs=()
+          while IFS= read -r -d '' file; do
+            tracked_bunfigs+=("$file")
+          done < "$RUNNER_TEMP/tracked-bunfigs"
           bun scripts/check-stll-quarantine-excludes.ts --prune "${tracked_bunfigs[@]}"
 
           if git diff --quiet -- bunfig.toml ':(glob)**/bunfig.toml'; then
@@ -100,7 +104,7 @@ jobs:
       - name: Open or update the removal PR
         id: removal-pr
         if: steps.decision.outputs.outcome == 'write'
-        uses: stella/.github/.github/actions/signed-commit@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
+        uses: stella/.github/.github/actions/signed-commit@a4f213c17b1859653b66b5cecb061c02bc8ea656
         with:
           token: ${{ steps.app-token.outputs.token }}
           mode: refresh-pr

@@ -1,4 +1,3 @@
-import { useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -14,12 +13,14 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
-import { useIsMounted, useLatestCallback } from "@stll/ui/effects";
+import { useKeyedState } from "@stll/ui/effects";
 
 import { openEntityFileFieldInInspector } from "@/components/chat/entity-open";
 import { planInspectorGroupTransfer } from "@/components/inspector/inspector-group-transfer.logic";
 import { getInspectorTabGroupId } from "@/components/inspector/inspector-groups.logic";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { useAsyncOwner } from "@/hooks/use-async-owner";
+import { useSingleFlight } from "@/hooks/use-single-flight";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -54,11 +55,6 @@ type InspectorGroupTransfer = {
 
 type ChatTransferAction = "add-context" | "group-only";
 
-type TransferScope = {
-  activeOrganizationId: string;
-  userId: string;
-};
-
 class InspectorCopyMappingError extends TaggedError(
   "InspectorCopyMappingError",
 )<{ message: string }> {}
@@ -68,7 +64,13 @@ export const useInspectorGroupTransfer = (
 ): InspectorGroupTransfer => {
   const t = useTranslations();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
-  const [pending, setPending] = useState<PendingTransfer | null>(null);
+  const scope = JSON.stringify([activeOrganizationId, userId]);
+  const owner = useAsyncOwner(scope);
+  const [pending, setPending] = useKeyedState<PendingTransfer | null>(
+    scope,
+    null,
+  );
+  const flight = useSingleFlight(owner);
   const dataQuery = useQuery({
     ...workspacesRouteOptions(activeOrganizationId),
     enabled: pending !== null,
@@ -77,25 +79,10 @@ export const useInspectorGroupTransfer = (
   useQueryViewError(dataView, "useInspectorGroupTransfer:query");
   const data = dataView.type === "items" ? dataView.items : undefined;
   const queryClient = useQueryClient();
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const submittingRef = useRef(false);
-  const isMounted = useIsMounted();
-  const getActiveScope = useLatestCallback(() => ({
-    activeOrganizationId,
-    userId,
-  }));
-  const isCurrentScope = (scope: TransferScope): boolean => {
-    if (!isMounted()) {
-      return false;
-    }
-    const currentScope = getActiveScope();
-    return (
-      currentScope.activeOrganizationId === scope.activeOrganizationId &&
-      currentScope.userId === scope.userId
-    );
-  };
-
   const requestMove = (tabId: string, groupId: string | null) => {
+    if (!owner.isCurrent() || flight.isPending()) {
+      return;
+    }
     const store = useInspectorTabsStore.getState();
     const tab = store.tabs.find((candidate) => candidate.id === tabId);
     if (tab === undefined) {
@@ -134,13 +121,13 @@ export const useInspectorGroupTransfer = (
   };
 
   const close = () => {
-    if (!submittingRef.current) {
+    if (owner.isCurrent() && !flight.isPending()) {
       setPending(null);
     }
   };
 
   const assignPending = (action: ChatTransferAction) => {
-    if (pending?.type !== "chat") {
+    if (!owner.isCurrent() || pending?.type !== "chat") {
       return;
     }
     const store = useInspectorTabsStore.getState();
@@ -163,7 +150,7 @@ export const useInspectorGroupTransfer = (
   };
 
   const copyAndAssign = async () => {
-    if (pending?.type !== "file" || submittingRef.current) {
+    if (pending?.type !== "file" || !owner.isCurrent()) {
       return;
     }
     const source = useInspectorTabsStore
@@ -174,9 +161,6 @@ export const useInspectorGroupTransfer = (
       return;
     }
 
-    submittingRef.current = true;
-    setIsSubmitting(true);
-    const requestScope = { activeOrganizationId, userId };
     let copiedFile = pending.copiedFile;
     if (copiedFile === null) {
       const result = await Result.tryPromise(async () => {
@@ -202,10 +186,8 @@ export const useInspectorGroupTransfer = (
             handlerId: "useInspectorGroupTransfer.copyAndAssign:failure",
           },
         });
-        submittingRef.current = false;
-        if (isCurrentScope(requestScope)) {
+        if (owner.isCurrent()) {
           notifyUserError(result.error, t("errors.actionFailed"));
-          setIsSubmitting(false);
         }
         return;
       }
@@ -215,12 +197,7 @@ export const useInspectorGroupTransfer = (
         entityId: result.value.entityId,
         fieldId: mappedField?.fieldId ?? null,
       };
-      if (!isCurrentScope(requestScope)) {
-        submittingRef.current = false;
-        if (isMounted()) {
-          setIsSubmitting(false);
-          setPending(null);
-        }
+      if (!owner.isCurrent()) {
         return;
       }
       setPending({ ...pending, copiedFile });
@@ -240,8 +217,6 @@ export const useInspectorGroupTransfer = (
           },
         );
         notifyUserProblem("inspector-transfer", t("errors.actionFailed"));
-        submittingRef.current = false;
-        setIsSubmitting(false);
         return;
       }
       const invalidation = await Result.tryPromise(
@@ -258,28 +233,19 @@ export const useInspectorGroupTransfer = (
             handlerId: "useInspectorGroupTransfer.copyAndAssign:failure-2",
           },
         });
-        submittingRef.current = false;
-        if (isCurrentScope(requestScope)) {
+        if (owner.isCurrent()) {
           notifyUserError(invalidation.error, t("errors.actionFailed"));
-          setIsSubmitting(false);
         }
         return;
       }
     }
     if (copiedFile.fieldId === null) {
       notifyUserProblem("inspector-transfer", t("errors.actionFailed"));
-      submittingRef.current = false;
-      setIsSubmitting(false);
       return;
     }
     const copiedEntityId = copiedFile.entityId;
     const copiedFieldId = copiedFile.fieldId;
-    if (!isCurrentScope(requestScope)) {
-      submittingRef.current = false;
-      if (isMounted()) {
-        setIsSubmitting(false);
-        setPending(null);
-      }
+    if (!owner.isCurrent()) {
       return;
     }
     const openResult = await Result.tryPromise(async () => {
@@ -288,7 +254,7 @@ export const useInspectorGroupTransfer = (
         .entity({ entityId: toSafeId<"entity">(copiedEntityId) })
         .get();
       const copiedEntity = unwrapApiResponse(response);
-      if (!isCurrentScope(requestScope)) {
+      if (!owner.isCurrent()) {
         return false;
       }
       return openEntityFileFieldInInspector({
@@ -307,19 +273,12 @@ export const useInspectorGroupTransfer = (
           handlerId: "useInspectorGroupTransfer.copyAndAssign:failure-3",
         },
       });
-      submittingRef.current = false;
-      if (isCurrentScope(requestScope)) {
+      if (owner.isCurrent()) {
         notifyUserError(openResult.error, t("errors.actionFailed"));
-        setIsSubmitting(false);
       }
       return;
     }
-    if (!isCurrentScope(requestScope)) {
-      submittingRef.current = false;
-      if (isMounted()) {
-        setIsSubmitting(false);
-        setPending(null);
-      }
+    if (!owner.isCurrent()) {
       return;
     }
     const opened = openResult.value;
@@ -331,14 +290,10 @@ export const useInspectorGroupTransfer = (
       );
     if (!opened || copiedTab?.type !== "pdf") {
       notifyUserProblem("inspector-transfer", t("errors.actionFailed"));
-      submittingRef.current = false;
-      setIsSubmitting(false);
       return;
     }
 
     useInspectorTabsStore.getState().setTabGroup(copiedTab.id, pending.groupId);
-    submittingRef.current = false;
-    setIsSubmitting(false);
     setPending(null);
   };
 
@@ -360,6 +315,7 @@ export const useInspectorGroupTransfer = (
 
   const dialog = (
     <Dialog
+      key={scope}
       onOpenChange={(open) => {
         if (!open) {
           close();
@@ -391,7 +347,7 @@ export const useInspectorGroupTransfer = (
         </DialogHeader>
         <DialogFooter>
           <Button
-            disabled={isSubmitting}
+            disabled={flight.pending}
             disabledReason={t("common.saving")}
             onClick={close}
             variant="ghost"
@@ -413,10 +369,10 @@ export const useInspectorGroupTransfer = (
           ) : (
             <>
               <Button
-                disabled={isSubmitting}
+                disabled={flight.pending}
                 disabledReason={t("common.saving")}
                 onClick={() => {
-                  if (pending) {
+                  if (owner.isCurrent() && pending && !flight.isPending()) {
                     useInspectorTabsStore
                       .getState()
                       .setTabGroup(pending.tabId, pending.groupId);
@@ -428,10 +384,13 @@ export const useInspectorGroupTransfer = (
                 {t("inspector.groups.groupOnly")}
               </Button>
               <Button
-                disabled={isSubmitting}
+                disabled={flight.pending}
                 disabledReason={t("common.saving")}
                 onClick={() => {
-                  detached(copyAndAssign(), "inspector-group-transfer.copy");
+                  detached(
+                    flight.run(copyAndAssign),
+                    "inspector-group-transfer.copy",
+                  );
                 }}
               >
                 {t("inspector.groups.copyIntoMatter")}

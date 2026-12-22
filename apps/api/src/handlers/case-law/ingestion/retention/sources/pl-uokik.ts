@@ -1,7 +1,9 @@
-/** The register keeps PDFs beside its text envelope; project the original sidecar bytes. */
 import { panic } from "better-result";
 
 import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
+// parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
+/** The register keeps PDFs beside its text envelope; project the original sidecar bytes. */
+import { pushEach } from "@stll/collections";
 
 import {
   RETENTION_PROJECTION_FAILURE,
@@ -58,7 +60,7 @@ const projectPlUokik = async (
     if (typeof projection.source === "string") {
       return panic("The PDF projection must return text paragraphs");
     }
-    paragraphs.push(...projection.source.paragraphs.map(asPrinted));
+    pushEach(paragraphs, projection.source.paragraphs.map(asPrinted));
   }
   return {
     type: "source",

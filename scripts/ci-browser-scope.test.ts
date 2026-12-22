@@ -65,7 +65,7 @@ const workflow = v.parse(
   Bun.YAML.parse(source),
 );
 
-// Vite serves the frontend roots and their imported shared modules; no API
+// Bun and Vite serve the frontend roots and their imported shared modules; no API
 // process is started by these configs. Include test sources and config imports.
 const frontendRoots = [
   "apps/desktop/src/mainview/",
@@ -80,7 +80,7 @@ const configFiles = [
   "apps/web/e2e/playwright.ui-playground.config.ts",
   "apps/extension/playwright.config.ts",
   "packages/ui/playwright.config.ts",
-  "packages/ui/vite.config.ts",
+  "packages/ui/fixtures/serve.ts",
 ];
 
 test("analytics imports stay independent of generated web route projections", () => {

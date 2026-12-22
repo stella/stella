@@ -248,7 +248,8 @@ describe("profile-driven law resolution over stored consolidations", () => {
             country: "SVK",
             title: act.title,
             section: SECTION,
-            inForce: { from: CURRENT_FROM, to: null },
+            versionValidFrom: CURRENT_FROM,
+            versionValidTo: null,
             versionStatus: "current",
             readerUrl: expect.stringContaining(`#${ANCHOR}`),
             blocks: expect.arrayContaining([
@@ -277,7 +278,8 @@ describe("profile-driven law resolution over stored consolidations", () => {
         status: "resolved",
         document: {
           documentId: act.oldId,
-          inForce: { from: OLD_FROM, to: CURRENT_FROM },
+          versionValidFrom: OLD_FROM,
+          versionValidTo: CURRENT_FROM,
           versionStatus: "outdated",
           readerUrl: expect.stringContaining(`/v/${OLD_FROM}#${ANCHOR}`),
           blocks: expect.arrayContaining([

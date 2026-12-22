@@ -34,7 +34,7 @@
 // list assembled through variables or a single role tested at a time is not
 // matched. Tests are out of scope: a role matrix there is the oracle.
 
-import { eslintCompatPlugin, type Node } from "@oxlint/plugins";
+import type { Node, Plugin } from "@oxlint/plugins";
 
 import { ORGANIZATION_ROLE_NAMES } from "../packages/auth-model/src/contract.ts";
 import {
@@ -188,7 +188,7 @@ const continuesChain = (node: unknown): boolean => {
   );
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -251,4 +251,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

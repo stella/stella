@@ -176,8 +176,8 @@ export const censusSites = ({
       : Bun.spawnSync(
           [
             process.execPath,
-            "--bun",
-            path.join(ROOT, "node_modules/oxlint/bin/oxlint"),
+            "lint",
+            "--no-script",
             "-c",
             config,
             "--format=json",
@@ -310,7 +310,7 @@ const check = (): number => {
   return 0;
 };
 
-// The census lints a copy of the tree with oxlint; it writes nothing, so it
+// The census lints a copy of the tree with Bun; it writes nothing, so it
 // takes no `--check` flag (the offline-verification convention for
 // generated artifacts).
 if (import.meta.main) {

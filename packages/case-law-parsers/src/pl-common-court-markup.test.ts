@@ -89,7 +89,9 @@ describe("a line the court ended stays ended", () => {
     ],
   ])("%s keeps its lines", (_, html) => {
     const [paragraph] = paragraphs(html);
-    expect(paragraph?.split("\n").length).toBe(html.split("<br/>").length);
+    expect(paragraph).toBe(
+      html.replace(/^<p>|<\/p>$/gu, "").replaceAll("<br/>", "\n"),
+    );
   });
 
   test.each([

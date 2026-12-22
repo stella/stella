@@ -9,6 +9,7 @@ import {
 
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
+import { wireTemplateStories } from "@/api/tests/helpers/template-stories";
 
 import { discoverTemplate } from "./discover-template";
 import { writeFieldFilters } from "./write-field-filters";
@@ -34,6 +35,7 @@ const makeDocx = async (
   for (const [path, xml] of Object.entries(extra)) {
     zip.set(path, xml);
   }
+  await wireTemplateStories(zip);
   return testDocxFile(await zip.generate({ compression: "store" }));
 };
 

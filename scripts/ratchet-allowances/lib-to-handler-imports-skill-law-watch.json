@@ -1,5 +1,0 @@
-{
-  "metric": "lib-to-handler-imports",
-  "delta": 5,
-  "reason": "Active skill writers and the scheduler share the existing law resolver, expression lookup, provision reader, wording normalizer and work identity owner with the legal tools. Reusing these readers keeps exact anchors and applied versions consistent."
-}

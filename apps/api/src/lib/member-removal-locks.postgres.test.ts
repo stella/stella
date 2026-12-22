@@ -292,14 +292,14 @@ if (!databaseUrl || !runPostgresTests) {
       });
     });
 
-    test("erasure holding the membership refuses the busy matter, keeps its code, and retries", async () => {
+    test("removal arriving second waits for the erasure, holding no matter, and completes", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const { db } = openClient();
         const { db: blockerDb } = openClient();
         const { db: removalDb } = openClient();
         const data = await fixture(db);
         // A co-owner row share-lock pauses erasure after it holds the
-        // leaver's own membership rows and before it reaches any matter.
+        // organization's hold fence and before it reaches any matter.
         const blockerPid = Promise.withResolvers<number>();
         const releaseBlocker = Promise.withResolvers<undefined>();
         const blocker = blockerDb.transaction(async (tx) => {
@@ -320,13 +320,61 @@ if (!databaseUrl || !runPostgresTests) {
             data.code,
           );
           await waitUntilHolding(db, heldBy);
-          // Organization removal takes the matter, then waits on the
-          // membership the erasure already holds.
           removal = heldRemoval(removalDb, data);
           await waitUntilBlocked(db, await removal.pid);
           releaseBlocker.resolve(undefined);
           await blocker;
-          const refused = await erasure;
+          // The waiting removal locked nothing the erasure needs.
+          expect(Result.isOk(await erasure)).toBe(true);
+          await removal.removed;
+          removal.release.resolve(undefined);
+          await removal.done;
+          expect(await data.otpRows()).toBe(0);
+          expect(
+            await db.$count(member, eq(member.userId, data.leaverId)),
+          ).toBe(0);
+          expect(
+            await db.$count(
+              workspaceMembers,
+              and(
+                eq(workspaceMembers.workspaceId, data.workspaceId),
+                eq(workspaceMembers.userId, data.leaverId),
+              ),
+            ),
+          ).toBe(0);
+        } finally {
+          releaseBlocker.resolve(undefined);
+          removal?.release.resolve(undefined);
+          // The happy path already awaited both; this only drains a failed run.
+          await Promise.allSettled([blocker, removal?.done]);
+          await data.cleanUp();
+        }
+      });
+    });
+
+    test("erasure refuses a busy matter, keeps its code, and retries", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        const { db: matterDb } = openClient();
+        const data = await fixture(db);
+        const matterHeld = Promise.withResolvers<undefined>();
+        const releaseMatter = Promise.withResolvers<undefined>();
+        const matterWork = matterDb.transaction(async (tx) => {
+          await tx
+            .select({ id: workspaces.id })
+            .from(workspaces)
+            .where(eq(workspaces.id, data.workspaceId))
+            .for("update");
+          matterHeld.resolve(undefined);
+          await releaseMatter.promise;
+        });
+        try {
+          await Promise.race([matterHeld.promise, matterWork]);
+          const refused = await verifyAndDeleteUser(
+            data.leaverId,
+            data.email,
+            data.code,
+          );
           expect(Result.isError(refused)).toBe(true);
           if (Result.isError(refused)) {
             expect(refused.error).toMatchObject({
@@ -335,12 +383,10 @@ if (!databaseUrl || !runPostgresTests) {
               retryable: true,
             });
           }
-          // The refusal released the membership; removal finishes.
-          await removal.removed;
-          removal.release.resolve(undefined);
-          await removal.done;
           // The refused attempt never consumed the code.
           expect(await data.otpRows()).toBe(1);
+          releaseMatter.resolve(undefined);
+          await matterWork;
           const retried = await verifyAndDeleteUser(
             data.leaverId,
             data.email,
@@ -358,10 +404,9 @@ if (!databaseUrl || !runPostgresTests) {
             ),
           ).toBe(0);
         } finally {
-          releaseBlocker.resolve(undefined);
-          removal?.release.resolve(undefined);
-          // The happy path already awaited both; this only drains a failed run.
-          await Promise.allSettled([blocker, removal?.done]);
+          releaseMatter.resolve(undefined);
+          // The happy path already awaited it; this only drains a failed run.
+          await Promise.allSettled([matterWork]);
           await data.cleanUp();
         }
       });

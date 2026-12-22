@@ -1,6 +1,6 @@
 // PlainText proves the shared sanitizer ran. Assertions and claimed type
 // predicates cannot supply that proof, including through local aliases.
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { filenameForContext, isAstNode, isIdentifier } from "./utils.ts";
 
@@ -11,7 +11,7 @@ const PROOF_TYPES = new Set([
   "IngestionResult",
 ]);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-forged-plain-text" },
   rules: {
     "no-forged-plain-text": {
@@ -135,4 +135,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

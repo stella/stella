@@ -1,5 +1,5 @@
-# Pin to digest for supply-chain integrity (oven/bun:1.4.5-slim)
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS base
+# Pin to digest for supply-chain integrity (oven/bun:1.5.0-slim)
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS base
 WORKDIR /app
 # BEGIN GENERATED INSTALL TOOLING
 COPY packages/scripts/src/child-exit-status.ts packages/scripts/src/child-exit-status.ts
@@ -72,36 +72,30 @@ RUN bun apps/api/scripts/generate-mcp-app-contracts.ts && bun packages/mcp-apps/
 # when it loads. The committed example environment supplies static
 # validation defaults; no runtime configuration enters the derived catalog.
 RUN NODE_ENV=test bun --env-file=apps/api/.env.example apps/api/scripts/generate-capability-runtime.ts
-# The server and collab are bundles run by the image's Bun, not --compile
-# binaries: each compiled binary embeds another full copy of the runtime.
-# Every bundle sets --public-path to the directory it lands in on the runner.
-# Without it Bun emits `with { type: "file" }` asset paths as "./name-hash.ext",
-# which resolve against the working directory instead of the bundle.
-# Long-running bundles ship a linked source map so error frames name source
-# positions; the strip step drops the embedded source text, which runtime
-# mapping never reads.
-RUN bun build \
+# Compile on the runner architecture. Both services use the image's pinned Bun runtime.
+# The API loads the separately bundled sanctions and recording workers from disk.
+RUN bun build --compile --aot --no-compile-runtime --aot-allow-code-from-disk \
     --define __STELLA_RELEASE__=true \
     --minify \
     --keep-names \
-    --sourcemap=linked \
-    --target bun \
-    --outdir /app/bundles \
-    --public-path /app/ \
-    --entry-naming server.js \
-    apps/api/src/server.ts && \
-    bun apps/api/scripts/strip-source-map-content.ts /app/bundles/server.js.map
+    --no-compile-autoload-dotenv \
+    --no-compile-autoload-bunfig \
+    --asset apps/api/scripts/__fixtures__/case-law \
+    --asset apps/api/src/handlers/visual-sandbox/fixtures/showcase/change-of-control-exposure.html \
+    --outfile /app/bundles/server.aot \
+    apps/api/src/server.ts
+# JavaScript bundles use absolute asset paths because the runner starts in
+# /app/apps/api. Long-running worker bundles also ship stripped source maps.
 # Dedicated Hocuspocus collaboration service. The infrastructure runs it from
 # the same immutable image with command override ["/app/collab"], through the
 # apps/api/docker/collab launcher.
-RUN bun build \
+RUN bun build --compile --aot --no-compile-runtime \
     --define __STELLA_RELEASE__=true \
     --minify \
     --keep-names \
-    --target bun \
-    --outdir /app/bundles \
-    --public-path /app/ \
-    --entry-naming collab.js \
+    --no-compile-autoload-dotenv \
+    --no-compile-autoload-bunfig \
+    --outfile /app/bundles/collab.aot \
     apps/collab/src/index.ts
 # Operator scripts and the image smoke probes build together with
 # --splitting: code they share ships once, as /app/chunk-*.js, instead of once
@@ -226,10 +220,16 @@ RUN bun build \
 #      "--extract-prefix", "<prefix/>", "--output-prefix", "<prefix/>",
 #      "--part", "<part>", "--source-id", "<uuid>"]
 #
+# The documents a source publishes twice are linked, or unlinked, the same way:
+# it counts without writing until `--apply`, and resumes when run again:
+#     ["bun", "/app/link-source-twins.js", "--bucket", "<bucket>",
+#      "--pairs-key", "<key>", "--pairs-sha256", "<sha256>",
+#      "--source-id", "<uuid>"]
+#
 # The image smoke probes run in the verification stage below, on the runner
 # filesystem, so their native addons and WASM load from the same sidecar
 # layout as the scripts: image-smoke.js initializes the anonymize and QuickJS
-# runtimes plus the external YARA rules, worker bundles, OCR model and font;
+# runtimes plus the embedded file signatures, worker bundles, OCR model;
 # image-smoke-model-ingress.js exercises the model guard.
 RUN bun build \
     --define __STELLA_RELEASE__=true \
@@ -261,6 +261,7 @@ RUN bun build \
     apps/api/src/scripts/case-law-raw-layout.ts \
     apps/api/src/scripts/complete-sk-us-raw.ts \
     apps/api/src/scripts/load-bulk-case-law-part.ts \
+    apps/api/src/scripts/link-source-twins.ts \
     apps/api/src/scripts/decision-analysis-candidates.ts \
     apps/api/src/scripts/decision-analysis-input.ts \
     apps/api/src/scripts/decision-analysis-save.ts \
@@ -399,8 +400,6 @@ RUN mkdir -p /app/bundles/runtime/workers && \
       /app/bundles/runtime/workers/xlsx_parser_bg.wasm && \
     cp node_modules/@silurus/ooxml/dist/pptx_parser_bg.wasm \
       /app/bundles/runtime/workers/pptx_parser_bg.wasm && \
-    cp node_modules/@embedpdf/pdfium/dist/pdfium.wasm \
-      /app/bundles/runtime/workers/pdfium.wasm && \
     cp packages/heic-decoder/generated/heic_decoder_bg.wasm \
       /app/bundles/runtime/workers/heic_decoder_bg.wasm && \
     cp packages/pst-reader/generated/pst_reader_bg.wasm \
@@ -434,17 +433,21 @@ RUN cd apps/api && bun src/scripts/fetch-ocr-models.ts /ocr-models
 FROM scratch AS ocr-models
 COPY --from=ocr-models-fetch /ocr-models/ /
 
+# Static CLI, pinned independently for the two API image platforms.
+FROM base AS darkline
+ARG TARGETARCH
+ADD --checksum=sha256:e850afdeb7844b5201788b4306b17840805d6cfb62180facb69d0a877cc4c667 https://github.com/anomalyco/darkline/releases/download/v1.5.0/darkline-1.5.0-linux-x64-musl.tar.gz /darkline-amd64.tar.gz
+ADD --checksum=sha256:55ac23cd434accd27cfbbb78e44f45a87eecf9ab10c6d737fa08b640c1b42153 https://github.com/anomalyco/darkline/releases/download/v1.5.0/darkline-1.5.0-linux-arm64-musl.tar.gz /darkline-arm64.tar.gz
+RUN tar -xzf "/darkline-${TARGETARCH}.tar.gz" -C /usr/local/bin darkline && /usr/local/bin/darkline --version
+
 FROM base AS document-worker-build
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libseccomp-dev
 COPY apps/api/docker/document-worker.c /tmp/document-worker.c
 RUN gcc -O2 -Wall -Werror -o /document-worker /tmp/document-worker.c -Wl,-Bstatic -lseccomp -Wl,-Bdynamic
 
-# Run the API as non-root. Built from the bare base image: every entrypoint is
-# a `bun build --target bun` bundle (the scripts share /app/chunk-*.js) run by
-# the image's Bun, so the runtime image ships one runtime plus those outputs
-# and the asset trees they read at runtime; the workspace install (node_modules, manifest tree)
-# stays in the build stages.
+# The non-root runner shares Bun across AOT services and JavaScript workers. The workspace install stays in the builder.
 FROM base AS runner
+COPY --from=darkline --chmod=0555 /usr/local/bin/darkline /usr/local/bin/darkline
 COPY --from=document-worker-build --chown=10002:10002 /document-worker /usr/local/bin/document-worker
 RUN chmod 6555 /usr/local/bin/document-worker
 # Stamp the running container with the release version so the API can
@@ -459,15 +462,13 @@ ENV RAILWAY_GIT_COMMIT_SHA=${RAILWAY_GIT_COMMIT_SHA}
 ENV NODE_ENV=production
 ENV REQUIRE_PERSONAL_AI_KEY=true
 ENV STELLA_WORKER_DIR=/app/runtime/workers
-ENV STELLA_OCR_PDF_FONT_PATH=/app/runtime/fonts/CabinetGrotesk-Regular.otf
-ENV STELLA_YARA_RULES_DIR=/app/yara
 ENV DOCUMENT_OCR_MODEL_DIR=/app/ocr-models
 ENV TEMPLATE_PACKS_CONTENT_DIR=/app/template-packs-content
 RUN groupadd --system --gid 1001 stella && \
     useradd --system --uid 1001 --gid stella --no-create-home stella
-COPY --chown=stella:stella --from=builder /app/bundles/ /app/
+COPY --chown=0:0 --from=builder /app/bundles/ /app/
 # The collab task definition runs ["/app/collab"]: a launcher for the bundle.
-COPY --chown=stella:stella --from=install-inputs /app/apps/api/docker/collab /app/collab
+COPY --chown=0:0 --from=install-inputs /app/apps/api/docker/collab /app/collab
 # The snippet report reads its query set from a file passed with `--queries`.
 COPY --chown=stella:stella --from=builder /app/apps/api/src/scripts/corpus-snippet-compare.sample.json /app/corpus-snippet-compare.sample.json
 COPY --chown=stella:stella --from=builder /app/apps/legal-atlas-runner/dist/index.js /app/legal-atlas.js
@@ -482,12 +483,6 @@ COPY --chown=stella:stella --from=builder /app/apps/api/drizzle /app/apps/api/dr
 # smoke executes a real model so a broken native closure fails the build.
 COPY --chown=stella:stella --from=builder /app/runtime-onnx/bin /app/runtime/bin
 COPY --chown=stella:stella --from=ocr-models / /app/ocr-models
-COPY --chown=stella:stella --from=install-inputs \
-    /app/apps/landing/public/fonts/CabinetGrotesk-Regular.otf \
-    /app/runtime/fonts/CabinetGrotesk-Regular.otf
-COPY --chown=stella:stella --from=builder /app/apps/api/src/lib/file-scan/yara /app/yara
-# The isolated extraction worker inherits no application environment.
-RUN ln -s /app/yara /app/runtime/workers/yara
 # Bundled template packs: the manifest is compiled into the binary, the DOCX
 # bytes are read from TEMPLATE_PACKS_CONTENT_DIR when a pack is installed.
 # Copied from the unpruned context stage, which fetches the pinned content when
@@ -500,8 +495,7 @@ WORKDIR /app/apps/api
 
 USER stella
 EXPOSE 3001 3002
-# --no-env-file: a release never reads a .env from its working directory.
-CMD ["bun", "--no-env-file", "/app/server.js"]
+CMD ["bun", "--aot-program-file", "/app/server.aot"]
 
 # Throwaway verification stage: run the runtime-asset probe on the exact
 # runner filesystem, so a missing or unloadable hand-copied asset fails the

@@ -1,0 +1,18 @@
+{
+  "id": "no-suspended-shared-write",
+  "rules": ["no-suspended-shared-write/no-suspended-shared-write"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-suspended-shared-write/no-suspended-shared-write",
+    "."
+  ]
+}

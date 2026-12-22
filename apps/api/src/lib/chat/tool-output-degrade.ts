@@ -1,6 +1,7 @@
 import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
+import { pushEach } from "@stll/collections";
 import { declareFailureClass } from "@stll/errors";
 
 import { captureError } from "@/api/lib/analytics/capture";
@@ -104,7 +105,7 @@ const stripUnion = (
   if (best === undefined) {
     return value;
   }
-  removed.push(...best.removed);
+  pushEach(removed, best.removed);
   return best.value;
 };
 

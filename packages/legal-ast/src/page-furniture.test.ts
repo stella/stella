@@ -4,6 +4,7 @@ import fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  bookPageNumberToken,
   continuesAcrossPageBreak,
   isPageNumberLine,
   isRunningHeaderLine,
@@ -61,6 +62,12 @@ describe("running headers", () => {
 });
 
 describe("page numbers", () => {
+  test("allows longer printed numbers only with book layout evidence", () => {
+    expect(bookPageNumberToken("\u2014 1234 \u2014")).toBe("1234");
+    expect(isPageNumberLine("1234")).toBe(false);
+    expect(bookPageNumberToken("1234.")).toBeUndefined();
+  });
+
   test.each(["2", "- 2 -", "-12-", " 4 "])("reads %j as one", (line) => {
     expect(isPageNumberLine(line)).toBe(true);
   });

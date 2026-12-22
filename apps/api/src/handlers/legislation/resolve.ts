@@ -11,6 +11,7 @@ import {
   wordingBasis,
   wordingCheck,
 } from "@/api/lib/legal-search/legal-answer-basis";
+import { legislationDocumentStatusToday } from "@/api/lib/legal-search/legislation-current-version";
 import { legislationCountriesFor } from "@/api/lib/legal-search/legislation-redistribution";
 import { resolveWorksAtDate } from "@/api/lib/legal-search/legislation-works-at-date";
 import type { WorkAtDateRequest } from "@/api/lib/legal-search/legislation-works-at-date";
@@ -48,6 +49,7 @@ const resolvedStatuteColumns = {
   title: legislationDocuments.title,
   country: legislationDocuments.country,
   language: legislationDocuments.language,
+  status: legislationDocumentStatusToday,
   versionValidFrom: legislationDocuments.versionValidFrom,
   versionValidTo: legislationDocuments.versionValidTo,
   expressionKind: legislationDocuments.expressionKind,
@@ -56,7 +58,10 @@ const resolvedStatuteColumns = {
 
 /**
  * Many point-in-time reads at once: for each Work plus date, the consolidation
- * in force then, or null when the corpus holds none.
+ * whose window covers it, or null when the corpus holds none. An answer is the
+ * wording on record for the date, not a claim that it was in force: its
+ * `status` is the one the list and the document show, with the publisher's
+ * statement (`unknown`, `repealed`, `draft`) where there is one.
  *
  * A null answer says why when the corpus knows: `unresolvedReason` is
  * `publisher-data-inconsistent` when the publisher's own dates leave that

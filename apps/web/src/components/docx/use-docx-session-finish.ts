@@ -13,6 +13,10 @@ import { getTranslator } from "@/i18n/translator";
 import type { TranslationKey } from "@/i18n/types";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
+import {
+  checkpointBeforeLeave,
+  type FinishAfterDrain,
+} from "./checkpoint-protocol";
 import { shouldFinalizeEditSession } from "./docx-browser-editor.logic";
 import type {
   DocxPreviewFile,
@@ -128,14 +132,14 @@ export const useDocxEditSession = ({
   });
 
 export type UseDocxSessionFinishOptions = {
-  finishAfterCheckpoints: (finish: () => Promise<boolean>) => Promise<boolean>;
+  finishAfterCheckpoints: (finish: FinishAfterDrain) => Promise<boolean>;
   collaboration: Pick<
     DocxBrowserCollaboration,
     | "cancelCollaboration"
     | "isCollaborativeEditing"
     | "publishCollaborationVersion"
   >;
-  editSession: Pick<EditSession, "finalize" | "isDirty" | "saveCheckpoint">;
+  editSession: Pick<EditSession, "finalize" | "isDirty">;
   editorRef: RefObject<Pick<
     DocxEditorRef,
     "save" | "hasPendingChanges"
@@ -178,11 +182,7 @@ export const useDocxSessionFinish = ({
     isCollaborativeEditing,
     publishCollaborationVersion,
   } = collaboration;
-  const {
-    finalize: finalizeActiveSession,
-    isDirty,
-    saveCheckpoint: saveActiveCheckpoint,
-  } = editSession;
+  const { finalize: finalizeActiveSession, isDirty } = editSession;
   const t = useTranslations();
 
   // The server owns the no-change decision. A resumed checkpoint can
@@ -199,7 +199,7 @@ export const useDocxSessionFinish = ({
     return result.value;
   };
 
-  const finalize = async () => {
+  const finalize: FinishAfterDrain = async (prepare) => {
     // Soft, non-blocking reminder: if AI suggestions are still pending
     // for this entity, note it once before finalizing. Purely
     // informational — finalize proceeds either way (the suggestions
@@ -240,20 +240,19 @@ export const useDocxSessionFinish = ({
     ) {
       return await commit();
     }
-    // Changes were made, but the editor holding them is gone.
-    if (!ref) {
-      notifySaveUnavailable("editorUnmounted");
+    const snapshot = await checkpointBeforeLeave(
+      prepare,
+      editorRef,
+      (reason) => {
+        setAutosaveStatus("failed");
+        notifySaveUnavailable(reason);
+      },
+    );
+    if (!snapshot) {
       return false;
     }
-
-    const buffer = await ref.save({ selective: true });
-    if (!buffer) {
-      notifySaveUnavailable("serializeFailed");
-      return false;
-    }
-
-    setAutosaveStatus("syncing");
-    const leave = checkpointLeaveAction(await saveActiveCheckpoint(buffer), {
+    const { checkpoint, buffer } = snapshot;
+    const leave = checkpointLeaveAction(checkpoint, {
       userEdited: hasSessionChangesRef.current,
     });
     switch (leave.type) {

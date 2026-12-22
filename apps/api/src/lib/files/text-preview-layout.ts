@@ -19,6 +19,7 @@
 
 import { panic } from "better-result";
 
+import { maxOf, minOf } from "@stll/collections";
 import {
   BIDI_DIRECTION,
   SHAPING_DIRECTION,
@@ -378,9 +379,9 @@ const rowOf = (
   // Rule L2: from the highest level down to the lowest odd one, reverse
   // every stretch of pieces at that level or higher.
   const levels = pieces.map(({ run }) => run.level);
-  const highest = Math.max(0, ...levels);
-  const lowestOdd = Math.min(
-    ...levels.map((level) => (level % 2 === 1 ? level : level + 1)),
+  const highest = maxOf([0, ...levels]);
+  const lowestOdd = minOf(
+    levels.map((level) => (level % 2 === 1 ? level : level + 1)),
   );
   for (let level = highest; level >= lowestOdd; level -= 1) {
     let index = 0;
@@ -397,7 +398,9 @@ const rowOf = (
         stretchEnd += 1;
       }
       const reversed = pieces.slice(index, stretchEnd).toReversed();
-      pieces.splice(index, reversed.length, ...reversed);
+      for (const [offset, piece] of reversed.entries()) {
+        pieces[index + offset] = piece;
+      }
       index = stretchEnd;
     }
   }
@@ -532,11 +535,11 @@ export const paragraphPieces = (line: string): string[] => {
 /** Ascent and line pitch of a row, in ems, from the faces it draws in. */
 export const rowMetrics = (row: StampRow, base: StampFace) => {
   const faces = [base, ...row.runs.map(({ face }) => face)];
-  const ascent = Math.max(
-    ...faces.map(({ font }) => font.ascender / font.unitsPerEm),
+  const ascent = maxOf(
+    faces.map(({ font }) => font.ascender / font.unitsPerEm),
   );
-  const descent = Math.max(
-    ...faces.map(({ font }) => -font.descender / font.unitsPerEm),
+  const descent = maxOf(
+    faces.map(({ font }) => -font.descender / font.unitsPerEm),
   );
   return { ascent, pitch: Math.max(LINE_PITCH_MIN, ascent + descent) };
 };

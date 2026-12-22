@@ -127,6 +127,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/handlers/vat-rates/**/*.ts",
   "apps/api/src/handlers/organization-settings/**/*.ts",
   "apps/api/src/handlers/organizations/**/*.ts",
+  "apps/api/src/handlers/pin-sync/**/*.ts",
   "apps/api/src/handlers/public-knowledge/**/*.ts",
   "apps/api/src/handlers/data-exports/**/*.ts",
   "apps/api/src/handlers/reports/**/*.ts",
@@ -223,6 +224,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/web/src/components/flows/**/*.{ts,tsx}",
   "apps/web/src/components/inbox/**/*.{ts,tsx}",
   "apps/web/src/components/legal-reader/**/*.{ts,tsx}",
+  "apps/web/src/components/letterhead/**/*.{ts,tsx}",
   "packages/markdown-editor/src/**/*.{ts,tsx}",
   "apps/web/src/components/oauth-consent/**/*.{ts,tsx}",
   "apps/web/src/components/organization/**/*.{ts,tsx}",
@@ -286,6 +288,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "packages/catalogue/src/**/*.ts",
   "packages/chat-limits/src/**/*.ts",
   "packages/clipboard/src/**/*.ts",
+  "packages/collections/src/**/*.ts",
   "packages/concurrency/src/**/*.ts",
   "packages/conditions/src/**/*.ts",
   "packages/country-codes/src/**/*.ts",
@@ -485,9 +488,8 @@ export const RESULT_BOUNDARY_GLOBS = [
   // TanStack AI reads a chat tool's failure only from the error its server
   // function throws; tools keep `Result`s and raise through this one module.
   "apps/api/src/handlers/chat/tools/tool-failure.ts",
-  // Handed to LibPDF as a signer and a timestamp authority, which report a
-  // failure back through `pdf.sign` only by rejecting.
-  "apps/api/src/lib/files/pdf-signing/libpdf-callbacks.ts",
+  // Timestamp callbacks report failed requests by rejecting.
+  "apps/api/src/lib/files/pdf-signing/timestamp-callback.ts",
   // These packages are boundary adapters by design: the runtime turns
   // invalid startup state into fatal exceptions, while the testkit exposes
   // assertion failures to test runners.

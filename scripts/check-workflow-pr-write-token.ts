@@ -4,6 +4,8 @@ import { panic, TaggedError } from "better-result";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { pushEach } from "@stll/collections";
+
 import { isRepositoryCheckoutAction } from "./ci-job-classification/checkout-actions";
 import { stellaSharedBumpSteps, stellaSharedShift } from "./stella-shared-ref";
 
@@ -270,7 +272,7 @@ export const WORKFLOW_PRIVILEGE_ALLOWLIST = {
       ],
     },
     calls:
-      "stella/.github/.github/workflows/npm-independent-release.yml@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b",
+      "stella/.github/.github/workflows/npm-independent-release.yml@a4f213c17b1859653b66b5cecb061c02bc8ea656",
     privileges: {
       write: ["contents", "id-token"],
       secrets: ["STELLA_RELEASE_APP_ID", "STELLA_RELEASE_APP_PRIVATE_KEY"],
@@ -1321,8 +1323,9 @@ const analyseJob = (
       (trigger) => !excludesEvent(rawStep["if"], trigger),
     );
     if (reachableTriggers.length > 0) {
-      findings.push(
-        ...finding(
+      pushEach(
+        findings,
+        finding(
           typeof rawStep["name"] === "string"
             ? rawStep["name"]
             : "unnamed step",
@@ -1335,7 +1338,7 @@ const analyseJob = (
   // check out and run whatever the event names.
   const reusableUses = stringField(rawJob["uses"]);
   if (reusableUses !== "") {
-    findings.push(...finding(reusableUses, reachingTriggers));
+    pushEach(findings, finding(reusableUses, reachingTriggers));
   }
   return {
     key: `${file}:${jobName}`,

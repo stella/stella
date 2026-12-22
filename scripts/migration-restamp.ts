@@ -71,7 +71,9 @@ const trackedReferenceFiles = (cwd: string, name: string) => {
     { cwd, stdout: "pipe", stderr: "pipe" },
   );
   if (result.exitCode !== 0 && result.exitCode !== 1) {
-    panic(`git grep failed (${result.exitCode}): ${result.stderr.toString()}`);
+    panic(
+      `git grep failed (${result.exitCode ?? result.signalCode ?? "unknown"}): ${result.stderr.toString()}`,
+    );
   }
   return result.stdout
     .toString()

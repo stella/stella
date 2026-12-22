@@ -13,6 +13,7 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { anyOf } from "@/api/db/predicates";
 import {
   corpusIndexGenerations,
   corpusIndexGenerationSeedingPasses,
@@ -1008,8 +1009,8 @@ export const lockCorpusProjectionStatesNamingStalledCopies = async (
     entityId: string;
   }[],
 ) => {
-  const named = or(
-    ...keys.map(({ family, generation, entityId }) =>
+  const named = anyOf(
+    keys.map(({ family, generation, entityId }) =>
       and(
         eq(corpusIndexProjectionStates.family, family),
         eq(corpusIndexProjectionStates.generation, generation),

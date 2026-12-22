@@ -1,3 +1,4 @@
+import { maxOf, minOf, pushEach } from "@stll/collections";
 /**
  * A PDF page's text lines in reading order.
  *
@@ -16,6 +17,14 @@
  * Every measure is in ems of the page's typical font size, so a layout reads
  * the same at any scale.
  */
+
+/** Persist this with UTF-16 ranges. Unversioned rows can also name the
+ * historical baseline order. Search text is never an anchor coordinate. */
+export const PDF_OFFSET_VERSION = "libpdf-reading-utf16-v1";
+/** Darkline searchPage lines, separated by one newline, in UTF-16 units. */
+export const DARKLINE_OFFSET_VERSION = "darkline-utf16-v2";
+export type PdfOffsetVersion =
+  typeof PDF_OFFSET_VERSION | typeof DARKLINE_OFFSET_VERSION;
 
 /** A glyph's box in PDF user space: origin bottom left, in points. */
 export type PdfTextBox = {
@@ -443,7 +452,7 @@ const shareBeside = (
 };
 
 const spanOf = (baselines: readonly number[]) =>
-  Math.max(...baselines) - Math.min(...baselines);
+  maxOf(baselines) - minOf(baselines);
 
 /** Whether two sides' lines, by baseline, stand beside each other: judged
  *  from the side spanning less height, or from both when they span as much.
@@ -645,16 +654,16 @@ const orderRegion = (
   const ordered: Part[] = [];
   let cursor = 0;
   for (const { from, to, gutter } of runs) {
-    ordered.push(...orderRegion(parts.slice(cursor, from), em, depth + 1));
+    pushEach(ordered, orderRegion(parts.slice(cursor, from), em, depth + 1));
     const run = parts.slice(from, to);
     const rightToLeft = readsRightToLeft(run);
     const { left, right } = splitRun(run, gutter, rightToLeft);
     for (const column of rightToLeft ? [right, left] : [left, right]) {
-      ordered.push(...orderRegion(column, em, depth + 1));
+      pushEach(ordered, orderRegion(column, em, depth + 1));
     }
     cursor = to;
   }
-  ordered.push(...orderRegion(parts.slice(cursor), em, depth + 1));
+  pushEach(ordered, orderRegion(parts.slice(cursor), em, depth + 1));
   return ordered;
 };
 
@@ -666,7 +675,7 @@ const partChars = ({ row, segments }: Part): ExtractedPdfChar[] => {
   for (const [at, segment] of segments.entries()) {
     const next = segments.at(at + 1);
     const end = next?.index === segment.index + 1 ? next.start : segment.end;
-    chars.push(...row.chars.slice(segment.start, end));
+    pushEach(chars, row.chars.slice(segment.start, end));
   }
   return chars;
 };

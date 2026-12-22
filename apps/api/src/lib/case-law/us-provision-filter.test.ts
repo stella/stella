@@ -177,3 +177,77 @@ describe("readUsProvisionFilter", () => {
     },
   );
 });
+
+test.each([
+  ["12 C.F.R. pt. 1026, Supp. I", '[12,"1026","Supplement I to Part 1026"]|'],
+  ["12 CFR pt. 1026, app. A(1)", '[12,"1026","Appendix A(1) to Part 1026"]|'],
+  ["10 CFR pt. 2, app. B", '[10,"2","Appendix B to 10 CFR Part 2"]|'],
+  ["31 CFR ch. V, app. A", '[31,null,"Appendix A to Chapter V"]|'],
+  ["Appendix A to Chapter V, Title 31", '[31,null,"Appendix A to Chapter V"]|'],
+  [
+    "14 CFR pt. 107, SFAR No. 118",
+    '[14,"107","Special Federal Aviation Regulation No. 118"]|',
+  ],
+  [
+    "14 CFR pt. 125, SFAR No. 118",
+    '[14,"125","Special Federal Aviation Regulation No. 118"]|',
+  ],
+])("%s names one exact term in prose", (citation, key) => {
+  expect(filterKeyOf(citation)).toBe(key);
+  for (const prose of [
+    `See ${citation}. 42 U.S.C. § 1983.`,
+    `Under ${citation}, 42 U.S.C. § 1983 applies.`,
+    `See 42 U.S.C. § 1983 (${citation}).`,
+  ]) {
+    expect(usProvisionKeysOfTexts([prose]).keys).toEqual([
+      "42 U.S.C. 1983|s1983",
+      key,
+    ]);
+    expect(readUsProvisionFilter(prose).type).toBe("refused");
+  }
+});
+
+test("an overlong appendix term is refused by both lookup and projection", () => {
+  const part = "1".repeat(32);
+  const designation = Array.from({ length: 5 }, () => "A".repeat(16)).join(
+    " through ",
+  );
+  const citation = `12 CFR Appendixes ${designation} (North) to Subpart ${"B".repeat(32)} of Part ${part}`;
+  expect(readUsProvisionFilter(citation)).toEqual({
+    type: "refused",
+    reason: "too_deep",
+  });
+  expect(usProvisionKeysOfTexts([citation])).toMatchObject({
+    keys: [],
+    refused: 1,
+  });
+});
+
+describe("appendix boundaries", () => {
+  const supplement = "12 CFR pt. 1026, Supp. I";
+  const chapter = "Appendix A to Chapter V, Title 31";
+  test.each([
+    " and the commentary",
+    ", the court held",
+    " and held",
+    ", however,",
+  ])("stops before %s", (suffix) => {
+    const prose = supplement + suffix;
+    expect(usProvisionKeysOfTexts([prose]).keys).toEqual([
+      filterKeyOf(supplement),
+    ]);
+    expect(readUsProvisionFilter(prose).type).toBe("refused");
+  });
+  test("a comma between two appendix citations preserves both", () => {
+    const text = `${supplement}, ${chapter}`;
+    expect(usProvisionKeysOfTexts([text]).keys).toEqual([
+      filterKeyOf(supplement),
+      filterKeyOf(chapter),
+    ]);
+    expect(readUsProvisionFilter(text).type).toBe("refused");
+  });
+  test("a section sign may touch the part number", () => {
+    const text = "12 CFR §1026, Supp. I";
+    expect(usProvisionKeysOfTexts([text]).keys).toEqual([filterKeyOf(text)]);
+  });
+});

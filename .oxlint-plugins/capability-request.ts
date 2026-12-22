@@ -21,10 +21,10 @@
  * Boundary: the API client write must sit directly in the capability callback (not in
  * a nested function) and be rooted at a registered client import, followed
  * through local immutable aliases. Writes outside capability callbacks are
- * counted by the `undeclared-eden-writes` ratchet metric, which can only
+ * counted by the `undeclared-api-client-writes` ratchet metric, which can only
  * shrink; this rule checks the shape of declared writes.
  */
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { CAPABILITY_REQUEST_HEADER } from "../packages/api-contract/src/capability-request.ts";
 import {
@@ -304,7 +304,7 @@ const capabilityArgument = (
   };
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "capability-request" },
   rules: {
     "capability-request": {
@@ -352,4 +352,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

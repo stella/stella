@@ -643,6 +643,24 @@ export const installPgliteAgentSkillRevisionTrigger = async (
     db,
     migrationPath: SKILL_WRITE_TIMESTAMPS_MIGRATION_PATH,
   });
+  const grants = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261222023132_agent_skill_grants",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("GRANT EXECUTE ON FUNCTION") ||
+      AGENT_SKILL_REVISION_TRIGGER_STATEMENT_PREFIXES.some((prefix) =>
+        source.startsWith(prefix),
+      )
+    );
+  });
+  for (const statement of grants) {
+    await db.execute(sql.raw(statement));
+  }
   // The anchor lock migration holds only its function and grants.
   await installPgliteMigration({
     db,
@@ -2325,14 +2343,45 @@ export const installPgliteLegalHoldDeleteBackstop = async (
   }
 };
 
+/** The migrations that define the hold checks' owner-run reads, in order. */
+const LEGAL_HOLD_READ_MIGRATIONS = [
+  "20261218191721_chat_subagent_runs",
+  "20261219073719_matter_derived_record_holds",
+] as const;
+
+/** The statements that define the hold checks' owner-run reads, in order. */
+export const readLegalHoldReads = (): string[] =>
+  LEGAL_HOLD_READ_MIGRATIONS.flatMap((migration) => {
+    const statements = readMigrationStatements(
+      nodePath.join(DRIZZLE_DIR, migration, "migration.sql"),
+    ).filter((statement) =>
+      /^(?:CREATE (?:OR REPLACE )?FUNCTION|REVOKE ALL ON FUNCTION|GRANT EXECUTE ON FUNCTION)\s/u.test(
+        executableSql(statement),
+      ),
+    );
+    return statements.length === 0
+      ? panic(`Expected hold reads in ${migration}`)
+      : statements;
+  });
+
 /** Install the hold checks' owner-run reads. */
 export const installPgliteLegalHoldReads = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  for (const statement of readLegalHoldReads()) {
+    // db-await-in-loop: a later definition replaces an earlier one.
+    await db.execute(sql.raw(statement));
+  }
+};
+
+/** Install the bulk contact deletion's owner-run read of client contacts. */
+export const installPgliteClientContactsRead = async (
   db: PgliteSchemaDb,
 ): Promise<void> => {
   const statements = readMigrationStatements(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261218191721_chat_subagent_runs",
+      "20261219073349_client_contacts_read",
       "migration.sql",
     ),
   ).filter((statement) =>
@@ -2340,8 +2389,8 @@ export const installPgliteLegalHoldReads = async (
       executableSql(statement),
     ),
   );
-  if (statements.length !== 6) {
-    panic("Expected two hold reads, each with its revoke and its grant");
+  if (statements.length !== 3) {
+    panic("Expected the client contacts read with its revoke and its grant");
   }
   for (const statement of statements) {
     await db.execute(sql.raw(statement));
@@ -2528,6 +2577,17 @@ export const installPgliteMigration = async ({
     }
     await db.execute(sql.raw(statement));
   }
+};
+
+export const installPgliteEditorRevisions = async (db: PgliteSchemaDb) => {
+  await installPgliteMigration({
+    db,
+    migrationPath: nodePath.join(
+      DRIZZLE_DIR,
+      "20261220140900_editor_write_revisions",
+      "migration.sql",
+    ),
+  });
 };
 
 export const installPgliteDocumentProcessingPreference = async (

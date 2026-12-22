@@ -152,6 +152,7 @@ export const TABLE_POLICY_SETTINGS_BASELINE: readonly string[] = [
   "library_works",
   "matter_counters",
   "matter_deadlines",
+  "matter_deletion_remainders",
   "mcp_connectors",
   "mcp_oauth_clients",
   "mcp_oauth_state",

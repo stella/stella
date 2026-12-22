@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { resultTx } from "@/api/db/safe-db";
@@ -10,6 +10,7 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockSkillComment } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const updateSkillCommentParamsSchema = v.object({
@@ -43,6 +44,11 @@ const updateSkillComment = createSafeRootHandler(
   async function* ({ body, params, recordAuditEvent, safeDb, session, user }) {
     yield* Result.await(
       resultTx(safeDb, async (tx) => {
+        const existing = await lockSkillComment(tx, {
+          organizationId: session.activeOrganizationId,
+          skillId: params.skillId,
+          commentId: params.commentId,
+        });
         const skill = await loadVisibleSkill(tx, {
           skillId: params.skillId,
           organizationId: session.activeOrganizationId,
@@ -51,27 +57,18 @@ const updateSkillComment = createSafeRootHandler(
           return Result.err(skill.error);
         }
 
-        const rows = await tx
-          .select({
-            id: agentSkillComments.id,
-            resolvedAt: agentSkillComments.resolvedAt,
-            resolvedBy: agentSkillComments.resolvedBy,
-          })
-          .from(agentSkillComments)
-          .where(
-            and(
-              eq(agentSkillComments.id, params.commentId),
-              eq(agentSkillComments.skillId, params.skillId),
-              eq(
-                agentSkillComments.organizationId,
-                session.activeOrganizationId,
-              ),
-            ),
-          )
-          .limit(1);
+        const resolution = body.resolved
+          ? { resolvedAt: new Date(), resolvedBy: user.id }
+          : { resolvedAt: null, resolvedBy: null };
 
-        const existing = rows.at(0);
-        if (!existing) {
+        const [changed] = existing
+          ? await tx
+              .update(agentSkillComments)
+              .set(resolution)
+              .where(eq(agentSkillComments.id, existing.id))
+              .returning({ id: agentSkillComments.id })
+          : [];
+        if (!existing || !changed) {
           return Result.err(
             new HandlerError({
               status: 404,
@@ -80,19 +77,10 @@ const updateSkillComment = createSafeRootHandler(
           );
         }
 
-        const resolution = body.resolved
-          ? { resolvedAt: new Date(), resolvedBy: user.id }
-          : { resolvedAt: null, resolvedBy: null };
-
-        await tx
-          .update(agentSkillComments)
-          .set(resolution)
-          .where(eq(agentSkillComments.id, existing.id));
-
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL_COMMENT,
-          resourceId: existing.id,
+          resourceId: changed.id,
           changes: {
             resolvedAt: {
               old: existing.resolvedAt,

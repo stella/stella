@@ -9,7 +9,9 @@ class TestInputDeclarationError extends Error {
 
 const TURBO_CONFIG = "turbo.json";
 const TURBO_ROOT_INPUT_PREFIX = "$TURBO_ROOT$/";
-const TEST_TASK_SUFFIX = "#test";
+const TEST_TASK = "test";
+const TEST_TASK_SUFFIX = `#${TEST_TASK}`;
+const TEST_SUBTASK_PREFIX = `${TEST_TASK}:`;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -180,7 +182,9 @@ export const readStringLiterals = (
       const end = source.indexOf("*/", state.index + 2);
       const stop = end === -1 ? source.length : end + 2;
       onIgnored?.(state.index, stop);
-      state.line += source.slice(state.index, stop).split("\n").length - 1;
+      for (let index = state.index; index < stop; index += 1) {
+        state.line += Number(source[index] === "\n");
+      }
       state.index = stop;
       continue;
     }
@@ -289,9 +293,7 @@ export const readLiteralCallOptions = (
   return state.index === source.length ? options : undefined;
 };
 
-export const readTestInputs = (
-  root: string,
-): ReadonlyMap<string, readonly string[]> => {
+const readTasks = (root: string): Record<string, unknown> => {
   const parsed: unknown = Bun.JSONC.parse(
     readFileSync(path.join(root, TURBO_CONFIG), "utf-8"),
   );
@@ -299,33 +301,106 @@ export const readTestInputs = (
   if (!isRecord(tasks)) {
     throw new TestInputDeclarationError(`${TURBO_CONFIG} must declare tasks`);
   }
+  return tasks;
+};
+
+const stringList = (
+  label: string,
+  declared: unknown,
+): readonly string[] | undefined => {
+  if (declared === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(declared)) {
+    throw new TestInputDeclarationError(
+      `${TURBO_CONFIG}: ${label} must be strings`,
+    );
+  }
+  return declared.map((entry: unknown) => {
+    if (typeof entry !== "string") {
+      throw new TestInputDeclarationError(
+        `${TURBO_CONFIG}: ${label} must be strings`,
+      );
+    }
+    return entry;
+  });
+};
+
+const rootInputs = (
+  task: string,
+  definition: Record<string, unknown>,
+): readonly string[] | undefined =>
+  stringList(`${task}.inputs`, definition["inputs"])
+    ?.filter((entry) => entry.startsWith(TURBO_ROOT_INPUT_PREFIX))
+    .map((entry) => entry.slice(TURBO_ROOT_INPUT_PREFIX.length));
+
+/** The root inputs of each package's own `test` task. */
+export const readTestInputs = (
+  root: string,
+): ReadonlyMap<string, readonly string[]> => {
+  const tasks = readTasks(root);
   const inputs = new Map<string, readonly string[]>();
   for (const [task, definition] of Object.entries(tasks)) {
     if (!task.endsWith(TEST_TASK_SUFFIX) || !isRecord(definition)) {
       continue;
     }
-    const declared = definition["inputs"];
-    if (declared === undefined) {
-      continue;
+    const declared = rootInputs(task, definition);
+    if (declared !== undefined) {
+      inputs.set(task.slice(0, -TEST_TASK_SUFFIX.length), declared);
     }
-    if (
-      !Array.isArray(declared) ||
-      declared.some((entry) => typeof entry !== "string")
-    ) {
-      throw new TestInputDeclarationError(
-        `${TURBO_CONFIG}: ${task}.inputs must be strings`,
-      );
+  }
+  return inputs;
+};
+
+type TestPackage = {
+  readonly name: string;
+  readonly scripts: ReadonlySet<string>;
+};
+
+/**
+ * The root inputs that select a package for a scoped `test` run: those of its
+ * `test` task and of every `test:*` task it depends on and the package has a
+ * script for. Turbo runs such a task only through the selected package.
+ */
+export const readTestSelectionInputs = (
+  root: string,
+  packages: readonly TestPackage[],
+): ReadonlyMap<string, readonly string[]> => {
+  const tasks = readTasks(root);
+  const inputs = new Map<string, readonly string[]>();
+  for (const { name, scripts } of packages) {
+    const selected = new Set<string>();
+    const visited = new Set<string>();
+    const pending = scripts.has(TEST_TASK) ? [TEST_TASK] : [];
+    for (let task = pending.pop(); task !== undefined; task = pending.pop()) {
+      if (visited.has(task)) {
+        continue;
+      }
+      visited.add(task);
+      const packageTask = `${name}#${task}`;
+      const label = tasks[packageTask] === undefined ? task : packageTask;
+      const definition = tasks[label];
+      if (!isRecord(definition)) {
+        continue;
+      }
+      for (const input of rootInputs(label, definition) ?? []) {
+        selected.add(input);
+      }
+      for (const dependency of stringList(
+        `${label}.dependsOn`,
+        definition["dependsOn"],
+      ) ?? []) {
+        if (
+          dependency.startsWith(TEST_SUBTASK_PREFIX) &&
+          scripts.has(dependency)
+        ) {
+          pending.push(dependency);
+        }
+      }
     }
-    inputs.set(
-      task.slice(0, -TEST_TASK_SUFFIX.length),
-      declared
-        .filter(
-          (entry): entry is string =>
-            typeof entry === "string" &&
-            entry.startsWith(TURBO_ROOT_INPUT_PREFIX),
-        )
-        .map((entry) => entry.slice(TURBO_ROOT_INPUT_PREFIX.length)),
-    );
+    if (selected.size > 0) {
+      inputs.set(name, [...selected]);
+    }
   }
   return inputs;
 };

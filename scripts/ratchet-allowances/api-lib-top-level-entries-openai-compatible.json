@@ -1,5 +1,0 @@
-{
-  "metric": "api-lib-top-level-entries",
-  "delta": 1,
-  "reason": "apps/api/src/lib/openai-compatible is the domain directory for the OpenAI-compatible provider runtime: its config, transport, adapter and text recovery modules."
-}

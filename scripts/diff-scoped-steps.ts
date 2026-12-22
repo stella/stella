@@ -163,6 +163,8 @@ export const DIFF_SCOPED_STEPS = {
     operational("Seeds the recorder from the last published recording."),
   "route-scale-nightly.yml:measure#Prepare network comparison baseline":
     fullTree(NETWORK_BUDGET),
+  "journey-canary.yml:journeys#Fetch the release manifests and version history":
+    operational("Makes the objects of the checks after it local; no verdict."),
   "journey-canary.yml:journeys#Check published versions": operational(
     "Compares the published versions with main before the journeys run.",
   ),
@@ -274,6 +276,12 @@ export const DIFF_SCOPED_STEPS = {
   ),
   "ci.yml:ci-checks-policy#Test subject reachability census": fullTree(
     "Scans the whole tree against a shrink-only baseline.",
+  ),
+  "ci.yml:ci-checks-policy#Workflow evidence": diffComplete(
+    "The obligation to supply workflow evidence belongs to the change that introduces the surface or edits the test.",
+  ),
+  "ci.yml:ci-checks-policy#Search page-end readers": expands(
+    "Checks every reading project CI's affected-package selection picks for the change, dependents included, and every project when the check's own modules change.",
   ),
   "ci.yml:ci-checks-policy#Deployment feature guard": fullTree(
     "Scans the whole tree against a shrink-only baseline.",

@@ -156,6 +156,7 @@ const Fixture = ({
               dateOrder={null}
               decisions={answer.rows}
               firstRowNumber={1}
+              hasLaterRows={false}
               isLoading={false}
               layout={DEFAULT_DECISION_TABLE_LAYOUT}
               onLayoutChange={() => undefined}

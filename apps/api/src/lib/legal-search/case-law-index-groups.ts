@@ -46,9 +46,11 @@ export const CASE_LAW_INDEX_GROUP_OF = {
   BRA: "bra",
   COE: "coe",
   CZE: "cs_sk",
+  ESP: "esp",
   EU: "eu",
   GBR: "gbr",
   HUN: "hun",
+  ITA: "ita",
   POL: "pol",
   SVK: "cs_sk",
   USA: "usa",
@@ -79,7 +81,7 @@ export type CaseLawIndexGroup =
 
 /** Groups that join generation-wide reads and proofs through enrollment. */
 export const CASE_LAW_INDEX_GROUPS_REQUIRE_ENROLLMENT: readonly CaseLawIndexGroup[] =
-  ["coe"];
+  ["coe", "esp", "ita"];
 
 /**
  * Group contracts beyond the generation's own manifest. A group under one of
@@ -117,9 +119,11 @@ export const CASE_LAW_INDEX_GROUP_CONTRACT_OF = {
   coe: "base",
   cs_sk: "base",
   cze: "provision_keys_v1",
+  esp: "base",
   eu: "base",
   gbr: "base",
   hun: "base",
+  ita: "base",
   pol: "base",
   usa: "court_partition_v1",
 } as const satisfies Record<

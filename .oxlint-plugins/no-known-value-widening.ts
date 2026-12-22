@@ -1,11 +1,6 @@
 // Same-file evidence only: API calls, mutable values, and public contracts are
 // boundaries, not proof that a broad type is redundant.
-import {
-  type Context,
-  eslintCompatPlugin,
-  type ESTree,
-  type Variable,
-} from "@oxlint/plugins";
+import type { Context, ESTree, Plugin, Variable } from "@oxlint/plugins";
 
 import {
   isAstNode,
@@ -242,7 +237,7 @@ const isArgumentValue = (node: unknown): boolean => {
   return false;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-known-value-widening" },
   rules: {
     "no-known-value-widening": {
@@ -321,4 +316,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

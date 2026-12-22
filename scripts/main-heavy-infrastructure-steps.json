@@ -177,6 +177,7 @@
   "ci-checks-generated": {
     "displayName": { "prefix": "ci-checks-generated", "suffix": "" },
     "declaredStepNames": [
+      "Bun library declarations and entry points",
       "CLI sharded registry and derived runtime guard",
       "Capability catalog drift guard",
       "Checkout",
@@ -303,6 +304,7 @@
       "Fetch comparison blobs",
       "Install dependencies",
       "Install pinned harness CLIs",
+      "Install the docs MCP server",
       "Prepare environment",
       "Repeat changed tests",
       "Report route effect proofs",
@@ -436,6 +438,7 @@
       "Checkout",
       "Download generated sources",
       "Fetch comparison blobs",
+      "Generate API typecheck declarations",
       "Install dependencies",
       "Install the docs MCP server",
       "Prepare environment",

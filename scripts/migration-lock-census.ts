@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { pushEach } from "@stll/collections";
+
 import {
   matchingMigrationGuardedRules,
   reviewedMigrationStatements,
@@ -677,15 +679,17 @@ const censusSqlSource = (source: string, topLevel: boolean) => {
         /^(?:INTO|USING|$)/iu.test(after)
       ) {
         const nested = censusSqlSource(literal.value, false);
-        forms.push(
-          ...nested.forms.map((form) => ({
+        pushEach(
+          forms,
+          nested.forms.map((form) => ({
             ...form,
             line: statement.line,
             statementIndex,
           })),
         );
-        errors.push(
-          ...nested.errors.map(
+        pushEach(
+          errors,
+          nested.errors.map(
             (error) => `line ${statement.line}: dynamic SQL: ${error}`,
           ),
         );
@@ -835,7 +839,10 @@ export const checkMigrationLocks = ({
   for (const { file, source } of sources) {
     const migration = migrationFolder(file);
     const census = censusSql(source);
-    errors.push(...census.errors.map((error) => `${file}: ${error}`));
+    pushEach(
+      errors,
+      census.errors.map((error) => `${file}: ${error}`),
+    );
     const reviewed = reviewedMigrationStatements(source);
     for (const {
       form,

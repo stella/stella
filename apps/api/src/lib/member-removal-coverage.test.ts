@@ -85,6 +85,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "case_law_citations.polarity_evidence_windows",
   // Global corpus coverage counts and source metadata contain no member identifiers.
   "case_law_coverage_summaries.answer",
+  // Publisher headnotes contain court text, source identifiers and citation offsets.
+  "case_law_decision_massime.payload",
   // Review evidence quotes public court text and its offsets; no member ids.
   "case_law_decision_reviews.opening_evidence",
   "case_law_decision_supplements.document_ast",
@@ -245,6 +247,8 @@ const JSON_COLUMNS_WITHOUT_MEMBER_REFERENCES = [
   "organization_settings.practice_jurisdictions",
   "organization_settings.native_tool_overrides",
   "organization_settings.disabled_native_tools",
+  // Saved designs reference only organization styles and stationery.
+  "organization_settings.saved_designs",
   "pdf_signing_sessions.signer_certificate_chain",
   "pdf_signing_sessions.stamp",
   "pending_uploads.purpose_data",
@@ -437,6 +441,7 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "case_law_matter_links.linked_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "agent_skill_grants.created_by": "Historical attribution for skill access.",
   "organization_groups.created_by":
     "Historical attribution for group creation.",
   "organization_group_members.added_by":
@@ -759,8 +764,14 @@ const MATTER_REMOVAL_RETAINED_COLUMNS = {
     "Organization-scoped history ordering state outlives a matter removal.",
   "search_history_tombstones.user_id":
     "Organization-scoped deletion identities outlive a matter removal.",
+  "clipboard_pin_envelopes.user_id":
+    "The member’s encrypted clipboard pins belong to their organization membership and outlive removal from one matter.",
   "dictation_learned_fixes.user_id":
     "The person's own organization-scoped dictation spellings; they stay an organization member.",
+  "agent_skill_grants.organization_id":
+    "Team grants outlive matter removal. Binding reach still applies.",
+  "agent_skill_grants.grantee_user_id":
+    "Team grants outlive matter removal. Binding reach still applies.",
   "organization_group_members.organization_id":
     "Organization groups outlive matter removal.",
   "organization_group_members.user_id":

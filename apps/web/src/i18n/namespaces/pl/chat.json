@@ -1103,6 +1103,7 @@
       "resolve_comment": "Rozwiązywanie komentarza",
       "review_folder_consistency": "Sprawdzanie spójności folderu",
       "run-stella-query": "Odczytywanie danych sprawy",
+      "run_document_review": "Rozpocznij przegląd dokumentu",
       "run_playbook": "Uruchom playbook",
       "save_clause": "Zapisz klauzulę",
       "save_contact": "Zapisz kontakt",
@@ -1154,6 +1155,7 @@
       "exactCall": "Dokładne wywołanie",
       "failed": "Ten krok się nie powiódł.",
       "field": "Pole",
+      "fileMoved": "{from} → {to}",
       "input": "Dane wejściowe",
       "interrupted": "Przerwano przed ukończeniem",
       "localOutput": {

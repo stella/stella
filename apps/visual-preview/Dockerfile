@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS builder
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS builder
 WORKDIR /app
 COPY . .
 # Match the API image's filtered, frozen install; materialize dependencies so
@@ -16,7 +16,7 @@ RUN mkdir -p /chromium && tar -xf /chromium.tar -C /chromium
 # Provision its AL2023 libraries explicitly for the custom runtime.
 RUN mkdir /al2023 && bun apps/visual-preview/unpack-libraries.ts && tar -xf /al2023.tar -C /al2023 && rm /chromium/al2023.tar.br
 
-FROM public.ecr.aws/lambda/provided:al2023-arm64@sha256:6b2f181695b24b652090f025f3706f3bc2f10c4fd08399e7b994d9c28e9f9cc4
+FROM public.ecr.aws/lambda/provided:al2023-arm64@sha256:87fa2d8d5dd053118eca3762b14764beb05847461b56e7b8eb4670b2ea365f0f
 COPY --from=builder /usr/local/bin/bun /usr/local/bin/bun
 COPY scripts/lambda/bootstrap.ts /var/task/bootstrap.ts
 COPY --from=builder /al2023 /opt/al2023

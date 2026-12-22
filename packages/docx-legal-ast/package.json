@@ -11,13 +11,14 @@
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",
-    "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json",
+    "test": "bun test",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "lint": "cd ../.. && bun scripts/lint.ts packages/docx-legal-ast",
     "lint:fix": "cd ../.. && bun scripts/lint.ts --fix packages/docx-legal-ast"
   },
   "dependencies": {
     "@stll/agent-input": "workspace:*",
+    "@stll/collections": "workspace:*",
     "@stll/docx-core": "catalog:",
     "@stll/legal-ast": "workspace:*",
     "better-result": "catalog:"

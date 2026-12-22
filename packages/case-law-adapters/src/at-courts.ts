@@ -1,4 +1,6 @@
+// parser-output-unchanged: census checks affect listing scope only. Decisions retain the original date and identity.
 // parser-output-unchanged: a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: Checked RIS listing envelopes use the same record parser and preserve the original document inputs.
 // parser-output-unchanged: [at-courts] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -51,6 +53,10 @@ import type {
   SourceAdapter,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ITEM_BUILD_FAILURE_KIND,
+  type ItemBuildFailure,
+} from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   isReadRefusal,
@@ -89,6 +95,7 @@ import {
   isAdapterRecord as isRecord,
 } from "./internal-helpers";
 import { buildPlainTextItem } from "./item-build";
+import { publisherCredit } from "./publisher-credits";
 import {
   inspectPublisherJson,
   PublisherPageError,
@@ -174,7 +181,15 @@ export type AtRisSourceDefinition = {
   excludeForeignCourts: boolean;
   firstSlice: string;
   key: AtRisAdapterKey;
-  lastSlice?: string | undefined;
+  archive?: {
+    readonly lastSlice: string;
+    readonly census:
+      | Extract<
+          (typeof ADAPTER_MANIFESTS)[AtRisAdapterKey]["dateRange"]["through"],
+          { census: unknown }
+        >["census"]
+      | undefined;
+  };
 };
 
 export type AtRisDependencies = {
@@ -207,7 +222,13 @@ export const defineAtRisSource = <const TKey extends AtRisAdapterKey>({
         excludeForeignCourts,
         firstSlice,
         key,
-        lastSlice: dateRange.through.date.slice(0, 7),
+        archive: {
+          lastSlice: dateRange.through.date.slice(0, 7),
+          census:
+            "census" in dateRange.through
+              ? dateRange.through.census
+              : undefined,
+        },
       };
     default: {
       dateRange.through satisfies never;
@@ -312,8 +333,8 @@ export const atRisLastCompleteMonth = (date: Date): string =>
 
 const tipSlice = (source: AtRisSourceDefinition, now: Date): string => {
   const complete = atRisLastCompleteMonth(now);
-  return source.lastSlice !== undefined && source.lastSlice < complete
-    ? source.lastSlice
+  return source.archive !== undefined && source.archive.lastSlice < complete
+    ? source.archive.lastSlice
     : complete;
 };
 
@@ -472,7 +493,10 @@ const listingQuery = (
     "Dokumenttyp.SucheInEntscheidungstexten": "true",
     DokumenteProSeite: "OneHundred",
     Seitennummer: String(page),
-    "Sortierung.SortDirection": "Ascending",
+    "Sortierung.SortDirection":
+      source.archive?.census !== undefined && slice === undefined
+        ? "Descending"
+        : "Ascending",
     "Sortierung.SortedByColumn": "Datum",
   });
   if (slice !== undefined) {
@@ -481,7 +505,14 @@ const listingQuery = (
       panic(`Invalid RIS month slice: ${slice}`);
     }
     params.set("EntscheidungsdatumVon", range.from);
-    params.set("EntscheidungsdatumBis", range.to);
+    // Only include the tail when the publisher's open-ended query has been
+    // checked for this archive. Every other month stays bounded.
+    const includeTail =
+      source.archive?.census !== undefined &&
+      source.archive.lastSlice === slice;
+    if (!includeTail) {
+      params.set("EntscheidungsdatumBis", range.to);
+    }
   }
   if (courtFilter !== undefined) {
     params.set("Gericht", courtFilter);
@@ -804,7 +835,6 @@ const decisionMetadata = (
     branch: data.sourceMetadata,
     sections,
   }).metadataValues,
-  sourceAttribution: "RIS, Austrian Federal Chancellery, CC BY 4.0",
 });
 
 /**
@@ -1108,6 +1138,7 @@ const buildListingOnly = ({
       metadata: checkedDecisionMetadata(
         {
           ...decisionMetadata(source, data, NO_SECTIONS),
+          sourceAttribution: publisherCredit("ris", { type: "unmodified" }),
           court,
           detailStatus: reason,
           ...(readOutcome === undefined
@@ -1412,6 +1443,7 @@ export const assembleAtRisDecision = (
       metadata: checkedDecisionMetadata(
         {
           ...decisionMetadata(source, data, parsed.sections),
+          sourceAttribution: publisherCredit("ris", { type: "adapted" }),
           headnotes: headnotesOf(source, headnoteListing, sourceDocumentId),
           ...(headnotesReadOutcome === undefined
             ? {}
@@ -1442,8 +1474,19 @@ type FetchListingOptions = {
   courtFilter?: string | undefined;
 };
 
-/** A parsed listing beside the request that served it. */
-type RisListingFetch = RisListingPage & { url: string };
+const ARCHIVE_CENSUS_FAILURE = {
+  MISSING_DATE: "missing-publisher-date",
+  LATER_DATE: "unexpected-publisher-date-after-closure",
+} as const;
+
+type ArchiveCensusFailure =
+  (typeof ARCHIVE_CENSUS_FAILURE)[keyof typeof ARCHIVE_CENSUS_FAILURE];
+
+/** A failed census never invalidates the other decisions on a listing. */
+type RisListingFetch = RisListingPage & {
+  url: string;
+  censusFailure: ArchiveCensusFailure | undefined;
+};
 
 const fetchListing = async ({
   cursor,
@@ -1494,7 +1537,51 @@ const fetchListing = async ({
   if (settled.isErr()) {
     throw settled.error;
   }
-  return { ...settled.value, url };
+  let censusFailure: ArchiveCensusFailure | undefined;
+  const { archive } = source;
+  if (
+    archive?.census !== undefined &&
+    (slice === undefined || slice === archive.lastSlice)
+  ) {
+    for (const item of settled.value.items) {
+      const { decisionDate: publisherDate } = readDecisionMetadata(
+        source,
+        item,
+      );
+      if (
+        publisherDate !== undefined &&
+        publisherDate.slice(0, 7) <= archive.lastSlice
+      ) {
+        continue;
+      }
+      const sourceDocumentId = sourceDocumentIdOf(item);
+      const discrepancy = archive.census.discrepancies.find(
+        (entry) =>
+          entry.sourceDocumentId === sourceDocumentId &&
+          entry.publisherDate === publisherDate,
+      );
+      if (discrepancy !== undefined) {
+        getIngestionDiagnosticsSink().warn("case_law.ris.archive_discrepancy", {
+          adapterKey: source.key,
+          ...discrepancy,
+        });
+        continue;
+      }
+      const type =
+        publisherDate === undefined
+          ? ARCHIVE_CENSUS_FAILURE.MISSING_DATE
+          : ARCHIVE_CENSUS_FAILURE.LATER_DATE;
+      censusFailure ??= type;
+      getIngestionDiagnosticsSink().warn("case_law.ris.archive_discrepancy", {
+        adapterKey: source.key,
+        type,
+        sourceDocumentId: sourceDocumentId ?? null,
+        publisherDate: publisherDate ?? null,
+        lastSlice: archive.lastSlice,
+      });
+    }
+  }
+  return { ...settled.value, url, censusFailure };
 };
 
 const nextSliceCursor = (
@@ -1674,6 +1761,8 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
         ),
     },
 
+    // Hits covers the listing. Only the first descending page (up to
+    // PAGE_SIZE rows) is sampled for closed-archive date discrepancies.
     async getTotalCount(signal) {
       try {
         const all = await fetchListing({
@@ -1683,6 +1772,9 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
           signal,
           source,
         });
+        if (all.censusFailure !== undefined) {
+          return sourceTotalProbeFailed(all.censusFailure, null);
+        }
         if (!source.excludeForeignCourts) {
           return sourceTotalRead(all.total);
         }
@@ -1805,7 +1897,7 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
 
           const decisions: IngestionResult[] = [];
           const unreadItems: UnreadListedItem[] = [];
-          let refused = 0;
+          const itemBuildFailures: ItemBuildFailure[] = [];
           for (const item of page.items.filter(
             (candidate) => !isExcludedItem(source, candidate),
           )) {
@@ -1834,7 +1926,10 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
                 decisions.push(outcome.value);
                 break;
               case "item_build_failed":
-                refused += 1;
+                itemBuildFailures.push({
+                  kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+                  reference: outcome.decision.sourceDocumentId ?? null,
+                });
                 decisions.push(outcome.decision);
                 break;
               default:
@@ -1842,10 +1937,6 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
                 panic(`Unhandled RIS item outcome: ${String(outcome)}`);
             }
           }
-          const itemBuildFailures = {
-            type: "item_build_failed",
-            count: refused,
-          } as const;
           const collected =
             state.collected + decisions.length + unreadItems.length;
           const unread = unreadItems.length === 0 ? {} : { unreadItems };

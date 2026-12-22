@@ -4,6 +4,7 @@ import { USER_OWNED_TABLE_NAMES } from "./user-owned-tables.gen";
 import type { UserOwnedTableName } from "./user-owned-tables.gen";
 
 const ACCOUNT_EXPORT_EXEMPT_REASON = {
+  clientEncrypted: "client-only encrypted envelope",
   noUserContent: "no user content",
   derived: "derived/cache",
   security: "security artifact",
@@ -49,6 +50,10 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.security,
   },
   agent_skill_comments: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
+  agent_skill_grants: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
   },
@@ -153,6 +158,10 @@ export const ACCOUNT_EXPORT_REGISTRY = {
   clauses: {
     type: "exempt",
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
+  },
+  clipboard_pin_envelopes: {
+    type: "exempt",
+    reason: ACCOUNT_EXPORT_EXEMPT_REASON.clientEncrypted,
   },
   // The firm's compliance record about third parties; the runner and the
   // decider are attribution on it, not the account's own content.

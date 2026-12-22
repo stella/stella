@@ -1,14 +1,18 @@
 import { panic, Result } from "better-result";
-import { and, eq, getColumns, inArray, sql } from "drizzle-orm";
+import { eq, getColumns, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type * as v from "valibot";
 
 import { isPublicLegislationCountry } from "@stll/api-contract/legislation-publication";
 import {
   isRepeatableSearchOutcome,
+  SEARCH_PAGE_END,
+  SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_NOT_COUNTED,
+  searchPageEnd,
   searchPageOutcome,
+  type SearchPageReach,
   type SearchPaginationOutcome,
 } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
@@ -17,6 +21,7 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 import { isUuid } from "@stll/uuid-codec";
 
+import { allOf } from "@/api/db/predicates";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { projectLegislationSearchHit } from "@/api/handlers/legislation/search-response";
@@ -241,10 +246,7 @@ const toNullableString = (x: unknown): string | null => {
 const headlineRegconfig = sql`'public.stella_unaccent'::regconfig`;
 
 /** `legislationStatusToday` for the `d` alias the Postgres search reads. */
-const statusTodayAtD = legislationStatusToday(
-  legislationVersionRefAt("d"),
-  sql.raw("d.status"),
-);
+const statusTodayAtD = legislationStatusToday(legislationVersionRefAt("d"));
 
 /** The engine query for this request, under this process's clock. */
 const corpusQueryNow = (
@@ -320,7 +322,8 @@ type RehydrateLegislationCandidatesOptions = CorpusCandidateRankingInput & {
 };
 
 /** Undated search keeps historical wording discoverable; an explicit date
- * restricts matches to the consolidation actually in force on that date. */
+ * restricts matches to the consolidation actually in force on that date, so a
+ * version whose publisher states no window status never matches one. */
 const legislationSearchWindow = (
   ref: LegislationVersionRef,
   asOf: string | undefined,
@@ -394,7 +397,7 @@ type LegislationWorkRepresentativesQueryOptions = {
 
 /**
  * Per Work, the version a hit shows: the current version when the Work has
- * one (in force today and `isCurrentVersionOfWork`, the definition the
+ * one (`inForceToday` and `isCurrentVersionOfWork`, the definition the
  * listing uses), else its latest eligible version, else its latest version.
  * Only versions the request filters admit are considered.
  *
@@ -456,7 +459,7 @@ export const legislationWorkRepresentativesQuery = ({
       WHERE ${legislationDocuments.sourceId} = work.source_id
         AND ${legislationDocuments.eli} = work.eli
         AND ${legislationDocuments.language} = work.language
-        AND ${and(...filters)}
+        AND ${allOf(filters)}
       ORDER BY is_current DESC, eligible DESC, sort_key DESC, id DESC
       LIMIT 1
     ) AS r
@@ -598,11 +601,11 @@ export const legislationCandidateRowsStatement = (
       eq(legislationSources.id, legislationDocuments.sourceId),
     )
     .where(
-      and(
+      allOf([
         inArray(legislationDocuments.id, ids),
         ...legislationRequestFilters(body),
         servedLegislationCorpusProjection(generation, ids),
-      ),
+      ]),
     )
     // Bounds the content branch and keeps its subplans behind eligibility.
     .limit(ids.length)
@@ -1213,6 +1216,7 @@ const pgSearch = async (
   hits: LegislationHit[];
   nextCursor: string | null;
   paginationOutcome: SearchPaginationOutcome;
+  reach: SearchPageReach;
 }> => {
   const limit = normalizeTenantPageLimit(
     body.limit ?? LIMITS.caseLawSearchPageSizeDefault,
@@ -1348,7 +1352,12 @@ const pgSearch = async (
       score: row.score,
     };
   });
-  return { hits, nextCursor, paginationOutcome: SEARCH_PAGINATION_COMPLETE };
+  return {
+    hits,
+    nextCursor,
+    paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+    reach: SEARCH_PAGE_REACH.REACHED,
+  };
 };
 
 export const legislationQueryFingerprint = (
@@ -1430,7 +1439,16 @@ type CorpusLegislationSearchResult = {
   hits: LegislationHit[];
   nextCursor: string | null;
   paginationOutcome: SearchPaginationOutcome;
+  reach: SearchPageReach;
 };
+
+/** A query with no word to search for, which nothing can match. */
+const emptyCorpusSearchResult = (): CorpusLegislationSearchResult => ({
+  hits: [],
+  nextCursor: null,
+  paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+  reach: SEARCH_PAGE_REACH.REACHED,
+});
 
 type IndexScanTiming = {
   durationMs: number;
@@ -1698,24 +1716,23 @@ const corpusIndexSearch = async ({
     cursor: parsedCursor,
   });
   if (page === null) {
-    return {
-      hits: [],
-      nextCursor: null,
-      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
-    };
+    return emptyCorpusSearchResult();
   }
   const hits = hitsOf(page, phase);
+  // Only a strict scan that read every match lets partial ones follow: after
+  // a stop, an act holding every word could be appended as a partial match,
+  // and the stop itself would be lost behind the second pass's own end.
   if (
     phase.type === "relaxed" ||
     parsedCursor !== null ||
     hits.length >= limit ||
-    page.nextCursor !== null ||
-    page.paginationOutcome.type === "truncated"
+    searchPageEnd(page) !== SEARCH_PAGE_END.COMPLETE
   ) {
     return {
       hits,
       nextCursor: cursorOf(page, phase),
       paginationOutcome: page.paginationOutcome,
+      reach: page.reach,
     };
   }
   const strictWorkTokens = [
@@ -1744,6 +1761,7 @@ const corpusIndexSearch = async ({
       hits,
       nextCursor: null,
       paginationOutcome: page.paginationOutcome,
+      reach: page.reach,
     };
   }
   const pageHits = [...hits, ...hitsOf(extra, relaxed)];
@@ -1756,6 +1774,7 @@ const corpusIndexSearch = async ({
       nextCursor,
       outcome: extra.paginationOutcome,
     }),
+    reach: extra.reach,
   };
 };
 
@@ -2243,6 +2262,7 @@ const runSearchLegislation = async (
       hits: items,
       nextCursor,
       paginationOutcome,
+      reach,
     } = serving !== null
       ? await runCorpusIndexSearch(
           {
@@ -2270,6 +2290,7 @@ const runSearchLegislation = async (
       items: projectSearchHits(items, dependencies, body.asOf),
       nextCursor,
       paginationOutcome,
+      pageReach: reach,
       total: SEARCH_TOTAL_NOT_COUNTED,
     };
     finishStage(serializationTiming, { resultCount: response.items.length });

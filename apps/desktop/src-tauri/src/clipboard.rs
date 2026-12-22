@@ -47,6 +47,8 @@ use crate::{
   local_window::{ClipboardCaller, ClipboardSettingsCaller},
 };
 
+#[cfg(target_os = "macos")]
+use crate::clipboard_image_export::{ExportReconcileError, stable_clipboard_file};
 #[cfg(target_os = "windows")]
 use image::{DynamicImage, ImageDecoder, codecs::bmp::BmpDecoder};
 #[cfg(target_os = "macos")]
@@ -1664,6 +1666,75 @@ impl ClipboardManager {
       source_app_visuals,
       welcome_status: self.welcome.status(),
     }
+  }
+
+  pub(crate) fn pin_group_names(
+    &self,
+    _caller: &ClipboardCaller,
+    ids: &[String],
+    revision: u32,
+  ) -> Option<Vec<String>> {
+    if revision != self.revision
+      || ids.is_empty()
+      || ids.len() > MAX_GROUPS
+      || ids.iter().collect::<HashSet<_>>().len() != ids.len()
+    {
+      return None;
+    }
+    ids
+      .iter()
+      .map(|id| {
+        let group = self.groups.iter().find(|group| &group.id == id)?;
+        Some(group.name.clone())
+      })
+      .collect()
+  }
+
+  /// Build a separate wire type. The history snapshot contains unrelated
+  /// matches, source metadata, images and previews which never belong here.
+  pub(crate) fn pin_bytes(
+    &self,
+    caller: &ClipboardCaller,
+    ids: &[String],
+    revision: u32,
+  ) -> Option<zeroize::Zeroizing<Vec<u8>>> {
+    #[derive(Serialize)]
+    struct Group<'a> {
+      name: String,
+      pins: Vec<&'a str>,
+    }
+    let names = self.pin_group_names(caller, ids, revision)?;
+    let mut groups = Vec::new();
+    let mut remaining = MAX_ITEM_TEXT_BYTES;
+    for (id, name) in ids.iter().zip(names) {
+      let mut pins = Vec::new();
+      for item in &self.items {
+        if let ClipboardItem::Text {
+          group_id: Some(group),
+          plain_text,
+          full_byte_size: None,
+          origin: ClipboardItemOrigin::Copied,
+          ..
+        } = item
+          && group == id
+          && !item.is_large_text()
+          && !plain_text.trim().is_empty()
+        {
+          remaining = remaining.checked_sub(plain_text.len())?;
+          pins.push(plain_text.as_str());
+        }
+      }
+      if pins.is_empty() {
+        return None;
+      }
+      groups.push(Group { name, pins });
+    }
+    if groups.is_empty() {
+      return None;
+    }
+    serde_json::to_vec(&groups)
+      .ok()
+      .map(zeroize::Zeroizing::new)
   }
 
   pub fn settings_snapshot(
@@ -3742,12 +3813,16 @@ impl ClipboardHandler for HistoryClipboardHandler {
     };
     #[cfg(target_os = "macos")]
     if let Err(error) = manager.reconcile_image_exports() {
+      let Some(code) = error.watcher_code() else {
+        // The formats above have already been replaced. The next tick owns them.
+        return;
+      };
       tracing::warn!(error = %error, "replaced clipboard image export cleanup will be retried");
       self.telemetry.capture_with_reason(
         DesktopErrorReport {
           window: DesktopTelemetryWindow::Clipboard,
           operation: DesktopTelemetryOperation::ClipboardWatcherRead,
-          code: DesktopTelemetryErrorCode::PersistenceFailed,
+          code,
         },
         DesktopTelemetryReason::ImageExportCleanup,
       );
@@ -4525,7 +4600,9 @@ impl ClipboardManager {
         .map_err(|error| format!("clipboard image is invalid: {error}"))?;
       #[cfg(target_os = "macos")]
       {
-        self.reconcile_image_exports()?;
+        self
+          .reconcile_image_exports()
+          .map_err(|error| error.to_string())?;
         let png = encode_png_bounded(&image, MAX_ITEM_IMAGE_BYTES)?;
         return self.image_exports.publish(&png, |url| {
           // Both representations belong to one pasteboard item. Publishing
@@ -4559,41 +4636,41 @@ impl ClipboardManager {
   }
 
   #[cfg(target_os = "macos")]
-  pub fn reconcile_image_exports(&mut self) -> Result<(), String> {
-    let current_file = current_clipboard_export_file()?;
-    self.image_exports.reconcile(current_file.as_deref())
+  pub(crate) fn reconcile_image_exports(&mut self) -> Result<(), ExportReconcileError> {
+    self.image_exports.reconcile(current_clipboard_export_file)
   }
 }
 
 #[cfg(target_os = "macos")]
-fn current_clipboard_export_file() -> Result<Option<PathBuf>, String> {
+fn current_clipboard_export_file() -> Result<Option<PathBuf>, ExportReconcileError> {
   use objc2_app_kit::NSPasteboard;
   use objc2_foundation::NSString;
 
   let pasteboard = NSPasteboard::generalPasteboard();
-  let change_count = pasteboard.changeCount();
-  let file_url_type = NSString::from_str(MACOS_FILE_URL_FORMAT);
-  let has_file_url = pasteboard
-    .types()
-    .is_some_and(|types| types.containsObject(&file_url_type));
-  let path = if has_file_url {
-    let data = pasteboard
-      .dataForType(&file_url_type)
-      .ok_or_else(|| "clipboard file URL could not be read".to_string())?;
-    if data.length() > MAX_CLIPBOARD_FILE_URL_BYTES {
-      return Err("clipboard file URL exceeds the size limit".to_string());
-    }
-    String::from_utf8(data.to_vec())
-      .ok()
-      .and_then(|value| Url::parse(&value).ok())
-      .and_then(|url| url.to_file_path().ok())
-  } else {
-    None
-  };
-  if pasteboard.changeCount() != change_count {
-    return Err("clipboard changed while reading its file URL".to_string());
-  }
-  Ok(path)
+  stable_clipboard_file(
+    || pasteboard.changeCount(),
+    || {
+      let file_url_type = NSString::from_str(MACOS_FILE_URL_FORMAT);
+      let has_file_url = pasteboard
+        .types()
+        .is_some_and(|types| types.containsObject(&file_url_type));
+      if !has_file_url {
+        return Ok(None);
+      }
+      let data = pasteboard
+        .dataForType(&file_url_type)
+        .ok_or("clipboard file URL could not be read")?;
+      if data.length() > MAX_CLIPBOARD_FILE_URL_BYTES {
+        return Err("clipboard file URL exceeds the size limit");
+      }
+      String::from_utf8(data.to_vec())
+        .ok()
+        .and_then(|value| Url::parse(&value).ok())
+        .and_then(|url| url.to_file_path().ok())
+        .map(Some)
+        .ok_or("clipboard file URL is invalid")
+    },
+  )
 }
 
 /// Whether a write carries the internal marker that makes the watcher skip it.
@@ -4915,6 +4992,62 @@ mod tests {
     cache.retain(&HashSet::new());
     assert_eq!(cache.bytes, 0);
     assert!(cache.values.is_empty());
+  }
+
+  #[test]
+  fn pin_selection_is_bound_to_the_exact_groups_and_revision() {
+    let caller = ClipboardCaller::for_test();
+    let mut manager = ready_manager();
+    let now = Utc::now();
+    for id in ["first", "second", "third"] {
+      manager.groups.push(ClipboardGroup {
+        id: id.into(),
+        name: id.into(),
+        color: ClipboardGroupColor::default(),
+      });
+      let mut item = text_item(now, id);
+      item.set_group_id(Some(id.into()), now);
+      manager.items.push(item);
+      let mut picture = image_item(id, "blob", "checksum", 4);
+      picture.set_group_id(Some(id.into()), now);
+      manager.items.push(picture);
+    }
+    let mut long = text_item(now, &"x".repeat(MAX_ITEM_TEXT_BYTES + 1));
+    long.set_group_id(Some("first".into()), now);
+    manager.items.push(long);
+    manager.items.push(text_item(now, "ungrouped"));
+    for mask in 1..8 {
+      let ids: Vec<_> = manager
+        .groups
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| mask & (1 << index) != 0)
+        .map(|(_, group)| group.id.clone())
+        .collect();
+      let bytes = manager.pin_bytes(&caller, &ids, manager.revision).unwrap();
+      let projected: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+      let expected: Vec<_> = ids
+        .iter()
+        .map(|id| serde_json::json!({"name":id, "pins":[id]}))
+        .collect();
+      assert_eq!(projected, serde_json::Value::Array(expected));
+      assert!(
+        manager
+          .pin_bytes(&caller, &ids, manager.revision + 1)
+          .is_none()
+      );
+    }
+    manager
+      .items
+      .retain(|item| item.plain_text() != Some("first"));
+    for ids in [
+      vec!["first".into(), "second".into()],
+      vec![],
+      vec!["first".into(), "first".into()],
+      vec!["unknown".into()],
+    ] {
+      assert!(manager.pin_bytes(&caller, &ids, manager.revision).is_none());
+    }
   }
 
   /// A manager past initialization; a fresh `new()` rejects mutations.

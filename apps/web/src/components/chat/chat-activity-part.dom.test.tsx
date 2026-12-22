@@ -24,7 +24,8 @@ globalThis.fetch = Object.assign(
   async () => await Promise.resolve(Response.json(null)),
   { preconnect: originalFetch.preconnect },
 );
-const { cleanup, fireEvent, render } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render } =
+  await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
@@ -289,7 +290,7 @@ const CONSULT_CONTENT = {
 
 test.each([{ stickyUserMessages: false }, { stickyUserMessages: true }])(
   "opened consult rows stay open when the stored answer replaces the streamed card: %o",
-  ({ stickyUserMessages }) => {
+  async ({ stickyUserMessages }) => {
     const consultPart = {
       type: "activity",
       activityType: CHAT_CONSULT_ACTIVITY_TYPE,
@@ -318,19 +319,42 @@ test.each([{ stickyUserMessages: false }, { stickyUserMessages: true }])(
     );
     expect(view.queryByText("First worker answer.")).toBeNull();
     fireEvent.click(view.getByRole("button", { name: /first-model/u }));
-    fireEvent.click(view.getByRole("button", { name: /second-model/u }));
+    const pending = view.getByRole("button", { name: /second-model/u });
+    await act(async () => {
+      await import("@/components/ai-elements/message-response");
+      pending.focus();
+    });
+    fireEvent.pointerDown(pending);
     expect(view.getByText("First worker answer.")).toBeDefined();
 
     view.rerender(
       viewOf([
         question,
-        { id: "answer", role: "assistant", parts: [consultPart, text] },
+        {
+          id: "answer",
+          role: "assistant",
+          parts: [structuredClone(consultPart), text],
+        },
       ]),
     );
     expect(view.getByText("First worker answer.")).toBeDefined();
+    // A native click needs the same target at press and release.
+    expect(
+      view.getByRole("button", { name: /second-model/u }) === pending,
+    ).toBe(true);
+    expect(document.activeElement === pending).toBe(true);
+    expect(
+      pending
+        .closest("[data-chat-message-id]")
+        ?.matches('[data-chat-message-id="answer"]'),
+    ).toBe(true);
+    fireEvent.pointerUp(pending);
+    fireEvent.click(pending);
     expect(view.getByText("Second worker failed.")).toBeDefined();
 
-    fireEvent.click(view.getByRole("button", { name: /first-model/u }));
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: /first-model/u }));
+    });
     expect(
       view
         .getByRole("button", { name: /first-model/u })

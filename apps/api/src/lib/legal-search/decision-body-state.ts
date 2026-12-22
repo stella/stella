@@ -1,14 +1,15 @@
+import {
+  absentTextComparison,
+  SOURCE_ABSENT_TEXT,
+} from "@stll/case-law-ingestion-core/decision-text";
+import { visibleHtmlText } from "@stll/case-law-parsers/visible-html-text";
 /**
  * Whether a decision's payload carries a readable body.
  *
  * Kept apart from `corpus-content-hash.ts`: the database schema reads the empty
  * hashes from there, and this judgement needs an HTML parser.
  */
-import {
-  absentTextComparison,
-  SOURCE_ABSENT_TEXT,
-} from "@stll/case-law-ingestion-core/decision-text";
-import { visibleHtmlText } from "@stll/case-law-parsers/visible-html-text";
+import { maxOf } from "@stll/collections";
 import { load } from "@stll/html";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -19,10 +20,10 @@ import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
 const BODY_MARKERS = new Set(
   SOURCE_ABSENT_TEXT.map(({ text }) => absentTextComparison(text)),
 );
-const MAX_MARKER_CHARS = Math.max(
+const MAX_MARKER_CHARS = maxOf([
   128,
   ...Array.from(BODY_MARKERS, (marker) => marker.length),
-);
+]);
 const ERROR_REASON =
   "(?:bad request|unauthorized|forbidden|access denied|(?:page )?not found|internal server error|bad gateway|service unavailable|gateway time(?:out| out))";
 /**
@@ -80,13 +81,17 @@ const bodyTextState = (raw: string): BodyState => {
   if (!/[\p{L}\p{N}]/u.test(text)) {
     return { type: "absent", reason: "placeholder" };
   }
-  // Ordinary prose exceeds any whole-field signature. Only collapse
-  // whitespace on candidates, since fulltext can be several MB.
-  if (
-    text.length > MAX_MARKER_CHARS &&
-    !/\s{2}/u.test(text.slice(0, MAX_MARKER_CHARS + 1))
-  ) {
-    return { type: "present" };
+  // A page of repeated status lines can exceed the marker length limit.
+  // Inspect only a bounded prefix before normalizing multi-MB documents.
+  const prefix = text.slice(0, MAX_MARKER_CHARS + 1);
+  if (prefix.length > MAX_MARKER_CHARS && !/\s{2}/u.test(prefix)) {
+    const newline = prefix.indexOf("\n");
+    if (
+      newline === -1 ||
+      !ERROR_STATUS_LINE.test(absentTextComparison(prefix.slice(0, newline)))
+    ) {
+      return { type: "present" };
+    }
   }
   const compact = absentTextComparison(text);
   // A bare word (`None`, `Null`) may be printed text; `N/A` is no word, and a

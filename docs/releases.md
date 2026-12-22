@@ -333,6 +333,11 @@ the previous stable release. Only events stamped with
 excluded. An `unclassified`
 failure, or a new handler/error-class/code fingerprint occurring at least three
 times, makes the release unhealthy; an unavailable query makes it inconclusive.
+A healthy verdict also requires a fresh successful runtime check from the
+configured deployment repository. The check covers service readiness,
+deployment alarms and recent web errors. Missing evidence or a failed check
+makes an otherwise healthy result inconclusive (`runtime_unverified`).
+Inspect the private runtime run before retrying the health workflow.
 The workflow uploads `release-health.json` and alerts on a non-healthy verdict.
 It uses `POSTHOG_RELEASE_HEALTH_API_KEY` for query read and
 `POSTHOG_PROJECT_ID` to identify the project.

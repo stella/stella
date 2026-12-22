@@ -826,23 +826,6 @@ test("the Dockerfile reader's trace is covered by its declaration", () => {
   ).toEqual([]);
 });
 
-test("the YARA directory scan is covered by its repository declaration", () => {
-  const testFile = "scripts/workflow-api-probes.test.ts";
-  expect(
-    uncoveredScans({
-      scanLog: `${JSON.stringify({
-        directory: path.resolve("apps/api/src/lib/file-scan/yara"),
-        pattern: "*.yar",
-      })}\n`,
-      declared: scriptTestInputs.inputs[testFile],
-      tracked: new Set([
-        "apps/api/src/lib/file-scan/yara/executables.yar",
-        "apps/api/src/lib/file-scan/yara/office-macros.yar",
-      ]),
-    }),
-  ).toEqual([]);
-});
-
 describe("directory scan coverage", () => {
   const withTrackedFixture = (
     run: (fixture: { root: string; tracked: Set<string> }) => void,
@@ -1222,6 +1205,26 @@ describe("directory scan coverage", () => {
       const trace = [
         `1 openat(AT_FDCWD, "${path.join(root, "packages/x/node_modules/dep")}", O_RDONLY) = -1 ENOENT (No such file or directory)`,
         `1 openat(AT_FDCWD, "${path.join(root, "data/missing.txt")}", O_RDONLY) = -1 ENOENT (No such file or directory)`,
+      ].join("\n");
+      expect(
+        undeclaredTracedFiles({
+          trace,
+          closure: new Set(),
+          declared: [],
+          tracked,
+          root,
+        }),
+      ).toEqual(["data/missing.txt"]);
+    });
+  });
+
+  test("a link read of an existing non-link path is not an input", () => {
+    withTrackedFixture(({ root, tracked }) => {
+      const trace = [
+        `1 readlink("${root}", 0x5555, 1023) = -1 EINVAL (Invalid argument)`,
+        `1 readlink("${path.join(root, "packages")}", 0x5555, 1023) = -1 EINVAL (Invalid argument)`,
+        `1 readlinkat(AT_FDCWD, "${path.join(root, "packages/x")}", 0x5555, 1023) = -1 EINVAL (Invalid argument)`,
+        `1 readlink("${path.join(root, "data/missing.txt")}", 0x5555, 1023) = -1 ENOENT (No such file or directory)`,
       ].join("\n");
       expect(
         undeclaredTracedFiles({

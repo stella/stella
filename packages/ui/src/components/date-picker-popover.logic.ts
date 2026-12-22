@@ -26,6 +26,30 @@ const calendarMonthFromDate = (date: string): CalendarMonth => {
   return { month: current.month - 1, year: current.year };
 };
 
+/** Keep a saved selection visible even if the allowed range has changed. */
+export const resolveCalendarOpeningDate = ({
+  value,
+  today,
+  minDate,
+  maxDate,
+}: {
+  value: string;
+  today: string;
+  minDate?: string | undefined;
+  maxDate?: string | undefined;
+}): string => {
+  if (value) {
+    return value;
+  }
+  if (minDate && today < minDate) {
+    return minDate;
+  }
+  if (maxDate && today > maxDate) {
+    return maxDate;
+  }
+  return today;
+};
+
 export const resolveCalendarViewMonth = ({
   override,
   today,

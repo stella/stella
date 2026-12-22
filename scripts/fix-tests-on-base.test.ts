@@ -196,6 +196,21 @@ describe("which test cases a diff changes", () => {
     ]);
   });
 
+  test("only structural JUnit elements contribute cases, declarations and failures", () => {
+    const parsed = parseJunit(`<testsuites>
+      <!-- <testcase line="5"><failure /></testcase> -->
+      <testsuite line='7'>
+        <testcase name='a > b &#x26; c' line='8'>
+          <system-out><![CDATA[<failure/><testcase line="9"/>]]></system-out>
+        </testcase>
+      </testsuite>
+    </testsuites>`);
+    expect(parsed).toEqual({
+      cases: [{ name: "a > b & c", line: 8, status: "pass" }],
+      declarationLines: [7, 8],
+    });
+  });
+
   test("marks a case whose body, up to the next declaration, the diff touches", () => {
     const changed = markChangedCases({
       report,

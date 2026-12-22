@@ -4,6 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 
 import { pendingLocalRunQuestionOf } from "@stll/api-contract/chat-local-run-request";
+import { maxOf } from "@stll/collections";
 
 import {
   isChatTurnInFlight,
@@ -861,14 +862,14 @@ export const acquireChatRuntime = ({
   trackChatRuntimeRebuildChurn(threadIdentity);
   // Read before the superseded entries go: the replacement counts on from
   // the turns the page already started on the thread, on any surface.
-  const turnsStarted = Math.max(
+  const turnsStarted = maxOf([
     0,
     ...Array.from(chatRuntimeRegistry.values(), (entry) =>
       entry.threadIdentity === threadIdentity
         ? entry.runtime.getSnapshot().turnsStarted
         : 0,
     ),
-  );
+  ]);
   for (const [staleKey, entry] of chatRuntimeRegistry) {
     if (
       staleKey !== registryKey &&

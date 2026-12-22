@@ -1,12 +1,13 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import english from "@/i18n/langs/en.json";
+import { observeDownloads } from "@/testing/browser-download.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { Streamdown } = await import("streamdown");
@@ -221,55 +222,43 @@ test("the table's text formats keep cells, quotes and separators intact", () => 
   );
 });
 
-test("copy and download write the table in the chosen format", async () => {
-  const written: string[] = [];
-  Object.defineProperty(navigator, "clipboard", {
-    configurable: true,
-    value: {
-      writeText: async (text: string) => {
-        written.push(text);
-        await Promise.resolve();
-      },
-    },
-  });
-  const downloads: Blob[] = [];
-  const createObjectURL = spyOn(URL, "createObjectURL").mockImplementation(
-    (blob) => {
-      if (blob instanceof Blob) {
-        downloads.push(blob);
-      }
-      return "blob:answer-table";
-    },
-  );
-  const revokeObjectURL = spyOn(URL, "revokeObjectURL").mockImplementation(
-    () => undefined,
-  );
-  try {
-    const view = mount();
-    fireEvent.click(view.getByRole("button", { name: "Copy table" }));
-    fireEvent.click(await view.findByRole("menuitem", { name: "Copy as CSV" }));
-    await waitFor(() => expect(written).toHaveLength(1));
-    expect(written.at(0)?.split("\n").at(0)).toBe("Provision,What it requires");
-    await view.findByRole("button", { name: "Copied" });
+const provisionsCsv = [
+  "Provision,What it requires",
+  "Limitation of liability,Caps liability at twelve months of fees",
+  'Termination,"30 days\' notice, ""no reason"""',
+  "Governing law,Supplier's seat; its courts",
+  'Price,"CPI, plus two points"',
+].join("\n");
 
-    fireEvent.click(view.getByRole("button", { name: "Download table" }));
-    fireEvent.click(
-      await view.findByRole("menuitem", { name: "Download as Markdown" }),
-    );
-    expect(downloads).toHaveLength(1);
-    expect(downloads.at(0)?.type).toBe("text/markdown");
-    expect((await downloads.at(0)?.text())?.split("\n").at(0)).toBe(
-      "| Provision | What it requires |",
-    );
-  } finally {
-    createObjectURL.mockRestore();
-    revokeObjectURL.mockRestore();
-  }
+const clickTableControl = async (control: HTMLElement) => {
+  await act(async () => {
+    fireEvent.click(control);
+  });
+};
+
+test("copy and download write the table in the chosen format", async () => {
+  using downloads = observeDownloads();
+  const view = mount();
+  await clickTableControl(view.getByRole("button", { name: "Copy table" }));
+  await clickTableControl(
+    await view.findByRole("menuitem", { name: "Copy as CSV" }),
+  );
+  await view.findByRole("button", { name: "Copied" });
+  expect(await navigator.clipboard.readText()).toBe(provisionsCsv);
+  await clickTableControl(view.getByRole("button", { name: "Download table" }));
+  await clickTableControl(
+    await view.findByRole("menuitem", { name: "Download as Markdown" }),
+  );
+  const file = downloads.singleBlob("table.md");
+  expect(file.type).toBe("text/markdown");
+  expect(await file.text()).toBe(provisions);
 });
 
 test("full screen shows the same table, with its own copy and download", async () => {
   const view = mount();
-  fireEvent.click(view.getByRole("button", { name: "Open full screen" }));
+  await clickTableControl(
+    view.getByRole("button", { name: "Open full screen" }),
+  );
   const dialog = await view.findByRole("dialog", { name: "Full-screen table" });
   expect(dialog.querySelector("table")?.textContent).toContain(
     "Limitation of liability",
@@ -277,4 +266,14 @@ test("full screen shows the same table, with its own copy and download", async (
   expect(dialog.textContent).toContain("4 rows · 2 columns");
   expect(dialog.querySelector('[aria-label="Copy table"]')).not.toBeNull();
   expect(dialog.querySelector('[aria-label="Open full screen"]')).toBeNull();
+  using downloads = observeDownloads();
+  await clickTableControl(
+    within(dialog).getByRole("button", { name: "Download table" }),
+  );
+  await clickTableControl(
+    await view.findByRole("menuitem", { name: "Download as CSV" }),
+  );
+  const file = downloads.singleBlob("table.csv");
+  expect(file.type).toBe("text/csv");
+  expect(await file.text()).toBe(provisionsCsv);
 });

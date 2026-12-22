@@ -1103,6 +1103,7 @@
       "resolve_comment": "Resolvendo comentário",
       "review_folder_consistency": "Verificando a consistência da pasta",
       "run-stella-query": "Lendo dados do caso",
+      "run_document_review": "Iniciar revisão do documento",
       "run_playbook": "Executar playbook",
       "save_clause": "Salvar cláusula",
       "save_contact": "Salvar contato",
@@ -1154,6 +1155,7 @@
       "exactCall": "Chamada exata",
       "failed": "Esta etapa falhou.",
       "field": "Campo",
+      "fileMoved": "{from} → {to}",
       "input": "Entrada",
       "interrupted": "Interrompido antes de concluir",
       "localOutput": {

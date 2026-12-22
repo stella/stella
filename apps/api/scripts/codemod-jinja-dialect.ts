@@ -24,6 +24,7 @@ import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import * as slimdom from "slimdom";
 
+import { pushEach } from "@stll/collections";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { templateContentPartPaths, W_NS } from "@stll/docx-engine/ooxml";
 import {
@@ -258,7 +259,7 @@ export const migrateDocx = async (bytes: Buffer): Promise<Buffer | null> => {
   const zip = await ZipArchive.read(bytes);
   let changed = false;
 
-  for (const partName of templateContentPartPaths(zip.paths())) {
+  for (const partName of await templateContentPartPaths(zip)) {
     const entry = zip.entry(partName);
     if (!entry) {
       continue;
@@ -312,7 +313,7 @@ const walk = async (dir: string): Promise<string[]> => {
     if (entry.name === "node_modules" || entry.name.startsWith(".")) {
       continue;
     }
-    files.push(...(await walk(path.join(dir, entry.name))));
+    pushEach(files, await walk(path.join(dir, entry.name)));
   }
   return files;
 };

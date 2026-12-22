@@ -129,7 +129,7 @@ const mayOffend = (source: string): boolean =>
   source.includes("sendAuthRequest");
 
 describe("auth test request guard", () => {
-  test("test sources send auth requests only through sendAuthRequest", async () => {
+  test("sources send auth requests only through sendAuthRequest", async () => {
     const sources = await testSources();
     const candidates = sources.filter(
       ({ file, source }) => file !== HELPER && mayOffend(source),

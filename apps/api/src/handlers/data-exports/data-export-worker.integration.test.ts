@@ -101,14 +101,16 @@ const run = async (
     { exportId, organizationId: ids.orgA, userId: ids.userA1 },
     {
       db: actor.inputDb,
-      source: wrapSource(
-        createExportSource({
+      source: wrapSource({
+        ...createExportSource({
           db: actor.inputDb,
           organizationId: ids.orgA,
           signal,
           pace,
         }),
-      ),
+        // The shared membership fixture has file metadata and no object store.
+        readFile: async () => ({ type: "missing" }),
+      }),
       storage: () => ({
         sink: {
           openPart: (fileName) => {
@@ -128,6 +130,7 @@ const run = async (
   const [row] = await testDb
     .select({
       status: organizationDataExports.status,
+      parts: organizationDataExports.parts,
       error: organizationDataExports.error,
     })
     .from(organizationDataExports)
@@ -145,7 +148,6 @@ describe("organisation data export revocation", () => {
       const { outcome, row } = await run(exportId, {
         wrapSource: (source) => ({
           ...source,
-          readFile: async () => ({ type: "missing" }),
           loadMatter: async (matterId, scope) => {
             const matter = await source.loadMatter(matterId, scope);
             return matter === null
@@ -220,32 +222,57 @@ describe("organisation data export revocation", () => {
     },
   );
 
-  test("a queued export checks the current role before reading matters or opening a part", async () => {
+  test("restoring permission permits a new export without reviving refused work", async () => {
     await setRole("admin");
-    const exportId = await queueExport();
-    await setRole("member");
-    let reads = 0;
-    let manifests = 0;
-    const { outcome, parts, row } = await run(exportId, {
-      wrapSource: (source) => ({
-        ...source,
-        listMatters: async (scope) => {
-          reads += 1;
-          return await source.listMatters(scope);
+    try {
+      const exportId = await queueExport();
+      await setRole("member");
+      let reads = 0;
+      let manifests = 0;
+      const options = {
+        wrapSource: (source) => ({
+          ...source,
+          listMatters: async (scope) => {
+            reads += 1;
+            return await source.listMatters(scope);
+          },
+        }),
+        beforeManifestWrite: async () => {
+          manifests += 1;
         },
-      }),
-      beforeManifestWrite: async () => {
-        manifests += 1;
-      },
-    });
-    expect(outcome).toBe(DATA_EXPORT_RUN_OUTCOME.FAILED);
-    expect(row).toMatchObject({
-      status: "failed",
-      error: DATA_EXPORT_FAILURE_MESSAGE.notAuthorized,
-    });
-    expect(reads).toBe(0);
-    expect(parts).toEqual([]);
-    expect(manifests).toBe(0);
+      } satisfies RunOptions;
+      const refused = await run(exportId, options);
+      expect(refused.outcome).toBe(DATA_EXPORT_RUN_OUTCOME.FAILED);
+      expect(refused.row).toMatchObject({
+        status: "failed",
+        parts: [],
+        error: DATA_EXPORT_FAILURE_MESSAGE.notAuthorized,
+      });
+      expect(refused.parts).toEqual([]);
+      expect(reads).toBe(0);
+      expect(manifests).toBe(0);
+
+      await setRole("admin");
+      const redelivery = await run(exportId, options);
+      expect(redelivery.outcome).toBe(DATA_EXPORT_RUN_OUTCOME.SKIPPED);
+      expect(redelivery.row).toEqual(refused.row);
+      expect(redelivery.parts).toEqual([]);
+      expect(reads).toBe(0);
+      expect(manifests).toBe(0);
+
+      const replacement = await run(await queueExport(), options);
+      expect(replacement.outcome).toBe(DATA_EXPORT_RUN_OUTCOME.READY);
+      expect(replacement.row).toMatchObject({
+        status: "ready",
+        error: null,
+        parts: [{ matterIds: expect.arrayContaining([ids.wsA1]) }],
+      });
+      expect(replacement.parts).toHaveLength(1);
+      expect(reads).toBeGreaterThan(0);
+      expect(manifests).toBe(1);
+    } finally {
+      await setRole("member");
+    }
   });
 
   test("a run stops when its requester has left the organization", async () => {

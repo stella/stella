@@ -10,6 +10,7 @@ import {
   CHAT_STEP_LEDGER_KEY,
   type ChatStepLedger,
 } from "@stll/api-contract/chat-step-ledger";
+import { isPublicLegislationPageCountry } from "@stll/api-contract/legislation-publication";
 import {
   UNTRUSTED_CONTENT_CLOSE,
   UNTRUSTED_CONTENT_OPEN,
@@ -774,6 +775,70 @@ describe("the sources row's groups", () => {
       [["262/2006 Sb.", 2]],
     );
     expect(rest).toHaveLength(1);
+  });
+
+  test("keeps an act's number as its address writes it", () => {
+    const { groups } = groupSourceEntries({
+      appOrigins,
+      entries: [
+        statute("https://www.e-sbirka.cz/eli/cz/sb/2024/123456"),
+        statute("https://www.e-sbirka.cz/eli/cz/sb/2024/00123"),
+        statute("https://www.slov-lex.sk/eli/sk/zz/2024/7"),
+      ],
+      parts: [{ type: "text", content: "Odpověď." }],
+    });
+    expect(groups.map(({ label }) => label)).toEqual([
+      "123456/2024 Sb.",
+      "00123/2024 Sb.",
+      "7/2024 Z. z.",
+    ]);
+  });
+
+  describe("an act of a country follows its publication policy", () => {
+    const entries = [
+      statute("https://my.stll.app/law/pol/statutes/93-1964-du-kodeks-cywilny"),
+      statute("https://eli.gov.pl/eli/DU/1964/93"),
+    ];
+    const parts = [{ type: "text", content: "Odpowiedź." }] as const;
+    const grouped = (isPublished?: (country: string) => boolean) =>
+      groupSourceEntries({
+        appOrigins,
+        entries,
+        parts: [...parts],
+        ...(isPublished === undefined ? {} : { isPublished }),
+      });
+
+    test("an unpublished country's acts stay ordinary links", () => {
+      expect(grouped(() => false)).toEqual({ groups: [], rest: entries });
+    });
+
+    test("a published Polish act is named by its gazette position", () => {
+      expect(
+        grouped((country) => country === "POL").groups.map((group) => [
+          group.label,
+          group.entries.length,
+        ]),
+      ).toEqual([["Dz. U. z 1964 r. poz. 93", 2]]);
+    });
+
+    test("a publisher's address follows the same policy as a public page", () => {
+      const eli = [
+        statute("https://www.e-sbirka.cz/eli/cz/sb/2006/262"),
+        statute("https://www.e-sbirka.cz/eli/cz/sb/2006/262/2026-08-29"),
+      ];
+      expect(
+        groupSourceEntries({
+          appOrigins,
+          entries: eli,
+          parts: [],
+          isPublished: () => false,
+        }),
+      ).toEqual({ groups: [], rest: eli });
+    });
+
+    test("the policy decides where no other is given", () => {
+      expect(grouped()).toEqual(grouped(isPublicLegislationPageCountry));
+    });
   });
 
   test("takes the act's name from how the answer cites its provisions", () => {

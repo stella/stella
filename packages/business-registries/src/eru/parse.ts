@@ -474,7 +474,8 @@ const parseFacilities = (
       facilities.push({ ...header.value, capacities: null });
     } else if (classes.includes("lic-tez-data-table")) {
       const current = facilities.at(-1);
-      if (current === undefined || current.capacities !== null) {
+      const awaitingCapacities = current?.capacities === null;
+      if (!awaitingCapacities) {
         return Result.err("facility capacities without their facility");
       }
       current.capacities = parseCapacityTable(table);

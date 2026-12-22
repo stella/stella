@@ -6,6 +6,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+import { maxOf } from "@stll/collections";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
@@ -352,9 +353,11 @@ const COLOR_BY_JURISDICTION = {
   BRA: "var(--chart-2)",
   COE: "var(--chart-1)",
   CZE: "var(--chart-2)",
+  ESP: "var(--chart-4)",
   EU: "var(--chart-3)",
   GBR: "var(--chart-4)",
   HUN: "var(--chart-5)",
+  ITA: "var(--chart-3)",
   POL: "var(--chart-6)",
   SVK: "var(--chart-7)",
   USA: "var(--chart-8)",
@@ -397,7 +400,7 @@ const CoverageLegendValues = ({
   const count = (country: CaseLawCoverageCountry) =>
     country.availability === "searchable" ? country.searchable : 0;
   const ordered = countries.toSorted((a, b) => count(b) - count(a));
-  const maximum = Math.max(1, ...ordered.map(count));
+  const maximum = maxOf([1, ...ordered.map(count)]);
   return (
     <CoverageLegend>
       {ordered.map((country) => (
@@ -905,6 +908,7 @@ const MeasuredCompleteness = ({
   const counts = {
     reported: completeness.reported,
     stored: completeness.stored,
+    verdict: completeness.state,
     knownMissing:
       knownGaps.type === "reconciled" ? knownGaps.summary.missing : null,
   };
@@ -949,6 +953,7 @@ const COMPLETENESS_REASON_KEYS = {
   "units-differ": "caseLaw.coverage.reasonUnitsDiffer",
   "published-count-read-not-recorded":
     "caseLaw.coverage.reasonPublishedCountReadNotRecorded",
+  "not-reconciled": "caseLaw.coverage.reasonNotReconciled",
   "updates-not-current": "caseLaw.coverage.reasonUpdatesNotCurrent",
 } as const satisfies Record<
   Exclude<
@@ -974,6 +979,7 @@ const CompletenessReasonLabel = ({
     case "held-exceeds-published":
     case "units-differ":
     case "published-count-read-not-recorded":
+    case "not-reconciled":
     case "updates-not-current":
       return t(COMPLETENESS_REASON_KEYS[reason.type]);
     case "held-count-stale":

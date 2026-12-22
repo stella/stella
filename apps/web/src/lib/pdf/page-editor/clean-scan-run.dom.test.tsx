@@ -7,8 +7,8 @@ import type { ScanEngine } from "@stll/scan-engine/types";
 import { ScanEngineError } from "@stll/scan-engine/types";
 
 import { ClientOperationError } from "@/lib/errors/client";
-import type { PageViewport } from "@/lib/pdf/pdfjs-loader";
 import { fakeRenderTask } from "@/lib/pdf/render-task.test-fixtures";
+import type { PageViewport } from "@/lib/pdf/viewer-loader";
 
 import { runCleanScan } from "./clean-scan-run";
 import type { CleanScanFailure } from "./clean-scan-run";
@@ -17,17 +17,10 @@ GlobalRegistrator.register({ url: "http://localhost:3000/" });
 afterAll(unregisterDomEnvironment);
 
 const viewport = (): PageViewport => ({
-  viewBox: [0, 0, 1, 1],
-  userUnit: 1,
   scale: 1,
   rotation: 0,
-  offsetX: 0,
-  offsetY: 0,
-  transform: [1, 0, 0, 1, 0, 0],
   width: 1,
   height: 1,
-  rawDims: { pageWidth: 1, pageHeight: 1, pageX: 0, pageY: 0 },
-  clone: viewport,
   convertToViewportPoint: (x, y) => [x, y],
   convertToPdfPoint: (x, y) => [x, y],
 });

@@ -1,8 +1,8 @@
 import { panic, UnhandledException } from "better-result";
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, jest, spyOn, test } from "bun:test";
 
 import { readFailureBrand } from "@stll/errors";
-import { withFakeTimers } from "@stll/test-kit";
+import { useFakeTimers } from "@stll/test-kit";
 
 import { HandlerError, TimeoutError } from "@/api/lib/errors/tagged-errors";
 import {
@@ -326,70 +326,61 @@ describe("bounded request step", () => {
   });
 
   test("degrades at its sub-budget instead of waiting", async () => {
-    await withFakeTimers(async (timers) => {
-      const started = Promise.withResolvers<AbortSignal>();
-      const pending = runBoundedRequestStep(
-        async (signal) => {
-          started.resolve(signal);
-          return await never();
-        },
-        { label: "case-law-admitted-courts", budgetMs: 20 },
-      );
-      const signal = await started.promise;
-      await timers.advance(19);
-      expect(signal.aborted).toBe(false);
-      await timers.advance(1);
-      expect(signal.aborted).toBe(true);
-      const step = await pending;
-      expect(step).toMatchObject({
-        status: "degraded",
-        reason: "budget_exhausted",
-        budgetMs: 20,
-      });
-      expect(step.status === "degraded" ? step.error : undefined).toBe(
-        signal.reason,
-      );
-      expect(
-        step.status === "degraded" ? readFailureBrand(step.error) : undefined,
-      ).toEqual({ reason: "timeout_budgeted", source: "instance" });
-      expect(timers.pendingTimers()).toBe(0);
+    using _timers = useFakeTimers();
+    const started = Promise.withResolvers<AbortSignal>();
+    const pending = runBoundedRequestStep(
+      async (signal) => {
+        started.resolve(signal);
+        return await never();
+      },
+      { label: "case-law-admitted-courts", budgetMs: 20 },
+    );
+    const signal = await started.promise;
+    await jest.advanceTimersByTimeAsync(19);
+    expect(signal.aborted).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(signal.aborted).toBe(true);
+    const step = await pending;
+    expect(step).toMatchObject({
+      status: "degraded",
+      reason: "budget_exhausted",
+      budgetMs: 20,
     });
+    expect(step.status === "degraded" ? step.error : undefined).toBe(
+      signal.reason,
+    );
+    expect(
+      step.status === "degraded" ? readFailureBrand(step.error) : undefined,
+    ).toEqual({ reason: "timeout_budgeted", source: "instance" });
+    expect(jest.getTimerCount()).toBe(0);
   });
 
   test("degrades at the request's budget when that is the shorter", async () => {
-    await withFakeTimers(async (timers) => {
-      const clock = spyOn(performance, "now").mockImplementation(
-        timers.clock.monotonic,
-      );
-      try {
-        const started = Promise.withResolvers<AbortSignal>();
-        const pending = runWithinRequestLatencyBudget(
-          { label: "search_case_law", budgetMs: 20 },
-          async () =>
-            await runBoundedRequestStep(
-              async (signal) => {
-                started.resolve(signal);
-                return await never();
-              },
-              { label: "case-law-admitted-courts", budgetMs: 60_000 },
-            ),
-        );
-        const signal = await started.promise;
-        await timers.advance(19);
-        expect(signal.aborted).toBe(false);
-        await timers.advance(1);
-        expect(signal.aborted).toBe(true);
-        expect(await pending).toMatchObject({
-          status: "degraded",
-          reason: "budget_exhausted",
-          budgetMs: 20,
-          error: signal.reason,
-        });
-        expect(timers.pendingTimers()).toBe(0);
-      } finally {
-        clock.mockRestore();
-      }
+    using _timers = useFakeTimers();
+    const started = Promise.withResolvers<AbortSignal>();
+    const pending = runWithinRequestLatencyBudget(
+      { label: "search_case_law", budgetMs: 20 },
+      async () =>
+        await runBoundedRequestStep(
+          async (signal) => {
+            started.resolve(signal);
+            return await never();
+          },
+          { label: "case-law-admitted-courts", budgetMs: 60_000 },
+        ),
+    );
+    const signal = await started.promise;
+    await jest.advanceTimersByTimeAsync(19);
+    expect(signal.aborted).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(signal.aborted).toBe(true);
+    expect(await pending).toMatchObject({
+      status: "degraded",
+      reason: "budget_exhausted",
+      budgetMs: 20,
+      error: signal.reason,
     });
+    expect(jest.getTimerCount()).toBe(0);
   });
 
   test("reports any other failure as failed, with its own error", async () => {

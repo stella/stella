@@ -1,5 +1,181 @@
 # @stll/cli
 
+## 9.14.0
+
+### Minor Changes
+
+- [#11901](https://github.com/stella/stella/pull/11901) [`e724de4`](https://github.com/stella/stella/commit/e724de47029382a372bba155ecdb0a04606d0bff) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `read_case_law_citations` names in `linkedOnlyByEcli` the courts whose citations link to a decision only where they print an ECLI.
+
+- [#11901](https://github.com/stella/stella/pull/11901) [`e724de4`](https://github.com/stella/stella/commit/e724de47029382a372bba155ecdb0a04606d0bff) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `search_case_law` warns agents with `citation_counts_unread` when a zero stands for an unknown count. `read_case_law_citations` lists recorded citations. Positive counts are lower bounds.
+
+## 9.13.1
+
+### Patch Changes
+
+- [#11915](https://github.com/stella/stella/pull/11915) [`be73a47`](https://github.com/stella/stella/commit/be73a471571db55eb4ac265c48e1c273dcd4f0da) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A page whose search stopped before it read every match now says so: an empty one prints `(no results reached)` instead of `(no results)`, and every format writes a `stopped:` line to stderr, including a full read and the last page of `--all`.
+
+## 9.13.0
+
+### Minor Changes
+
+- [#11897](https://github.com/stella/stella/pull/11897) [`6d9b5e4`](https://github.com/stella/stella/commit/6d9b5e4c885e26b7ec7255f9d4d08003c57a5c7e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `read_statute` answers `pendingChanges` and each version's `amendedBy` with a list that always states its `coverage`. `not-tracked`, with a null `observedAt`, means no amendment data was read for the act; it replaces a null answer.
+
+### Patch Changes
+
+- [#11897](https://github.com/stella/stella/pull/11897) [`6d9b5e4`](https://github.com/stella/stella/commit/6d9b5e4c885e26b7ec7255f9d4d08003c57a5c7e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - An empty table page that has a cursor prints "(no results on this page)" instead of "(no results)".
+
+## 9.12.0
+
+### Minor Changes
+
+- [#11950](https://github.com/stella/stella/pull/11950) [`2ce05b4`](https://github.com/stella/stella/commit/2ce05b442448689fed44f636d3c561bb6ac36d95) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Start a playbook review of one document and read its findings. Matter-wide playbook runs now report matched documents and skips by reason.
+
+### Patch Changes
+
+- [#12032](https://github.com/stella/stella/pull/12032) [`418c921`](https://github.com/stella/stella/commit/418c92106ef1a2a0fac86f8d2913db34325ecc88) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow playbook drafts to link preferred wording to a library clause, pin a version or remove the link.
+
+## 9.11.13
+
+### Patch Changes
+
+- [#11954](https://github.com/stella/stella/pull/11954) [`a167627`](https://github.com/stella/stella/commit/a167627dbd29e8505f2e3bea8406aba7d45adc70) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow document creation to select stationery and editable starter sections.
+
+## 9.11.12
+
+### Patch Changes
+
+- [#11960](https://github.com/stella/stella/pull/11960) [`c5a1835`](https://github.com/stella/stella/commit/c5a183520789cbd46638f8ef62de89155bc9244b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark document translation starts as replayable in the capability catalog. Retrying the same request with the same idempotency key returns its original run ID.
+
+- [#11926](https://github.com/stella/stella/pull/11926) [`060ed04`](https://github.com/stella/stella/commit/060ed046437cdba2cba97c757d20eeec3c821e13) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow a complete US law citation without a separate section in `stella legislation resolve`.
+
+- [#11956](https://github.com/stella/stella/pull/11956) [`970a63a`](https://github.com/stella/stella/commit/970a63abb3063a0c3018abf9d68c9116cd48162d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accept provider-issued user identifiers in capability inputs such as task assignees and owners while keeping application resource IDs in UUID format.
+
+## 9.11.11
+
+### Patch Changes
+
+- [#11939](https://github.com/stella/stella/pull/11939) [`5cb3e31`](https://github.com/stella/stella/commit/5cb3e315deccd9b6ab55799c875cd4acd78b70ac) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose letterhead status and removal commands for organization settings.
+
+- [#11927](https://github.com/stella/stella/pull/11927) [`4ae8ffe`](https://github.com/stella/stella/commit/4ae8ffe6785a3617cd80535c3b46c5397940e165) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `read_statute_provisions` returns `public_country_unavailable` as the reason for each entry whose country is unavailable.
+- Updated dependencies [[`4ae8ffe`](https://github.com/stella/stella/commit/4ae8ffe6785a3617cd80535c3b46c5397940e165)]:
+  - @stll/agent-input@0.7.4
+
+## 9.11.10
+
+### Patch Changes
+
+- [#11920](https://github.com/stella/stella/pull/11920) [`ac5f863`](https://github.com/stella/stella/commit/ac5f86376c2ddc686076fdef39ccf2156092fd47) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark DOCX suggestion reverts as replayable in the capability catalog. Reusing the same idempotency key returns the recorded outcome of that undo.
+
+## 9.11.9
+
+### Patch Changes
+
+- [#11898](https://github.com/stella/stella/pull/11898) [`05d3f96`](https://github.com/stella/stella/commit/05d3f965d37e8e1396a42a1bcc90145cf4b2c048) Thanks [@jan-kubica](https://github.com/jan-kubica)! - An `ambiguous` result of `resolve_law_citation` can list the provisions a statute citation may mean in the new optional `provisionCandidates`.
+
+- [#11696](https://github.com/stella/stella/pull/11696) [`4bc9f35`](https://github.com/stella/stella/commit/4bc9f35852bd08fb82f80365ad82d0ee59a312ee) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow `ITA` in the case-law coverage filter while Italian case law is in preparation.
+
+- [#11887](https://github.com/stella/stella/pull/11887) [`fcc5cf6`](https://github.com/stella/stella/commit/fcc5cf6765b1141cda862cd6744b13193ce11716) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `read_statute_provisions` and `read_provision_history` results state the consolidation's own status as `documentStatus`, beside the `status` of the read. `fetch` and `resolve_law_citation` state it too, each entry in a `read_statute` result's `versions` carries its `status`, and `resolve_law_citation` names the recorded window `versionValidFrom` and `versionValidTo`; `inForce` keeps the same dates.
+
+- [#11849](https://github.com/stella/stella/pull/11849) [`d170022`](https://github.com/stella/stella/commit/d170022e35eed739c2329e67382d6850796e2490) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the ERÚ facility parser and CLI file argument generator compatible with Bun 1.5 lint checks while preserving how they handle missing input.
+
+- [#11849](https://github.com/stella/stella/pull/11849) [`d170022`](https://github.com/stella/stella/commit/d170022e35eed739c2329e67382d6850796e2490) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve decimal padding and CLI example lengths while avoiding unnecessary allocations when measuring textarea placeholders.
+
+- [#11911](https://github.com/stella/stella/pull/11911) [`8e8da9b`](https://github.com/stella/stella/commit/8e8da9bda1e0c95664563275f677a3e6e79daf44) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark DOCX suggestion resolution as replayable in the capability catalog. Retrying the same decision with the same idempotency key returns its recorded response.
+- Updated dependencies [[`d170022`](https://github.com/stella/stella/commit/d170022e35eed739c2329e67382d6850796e2490)]:
+  - @stll/agent-input@0.7.3
+
+## 9.11.8
+
+### Patch Changes
+
+- [#11877](https://github.com/stella/stella/pull/11877) [`346f812`](https://github.com/stella/stella/commit/346f812d3c3796fa6594ed6781fca6cc590d3356) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe the `status_unknown` version status and shorten two field descriptions in the CLI capability reference for legal resolve.
+
+## 9.11.7
+
+### Patch Changes
+
+- [#11720](https://github.com/stella/stella/pull/11720) [`2aad2bb`](https://github.com/stella/stella/commit/2aad2bb6cf7c9672904677c34ae0995e43490265) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accept Darkline text offsets in PDF source ranges while continuing to support references saved with earlier readers.
+
+## 9.11.6
+
+### Patch Changes
+
+- [#11860](https://github.com/stella/stella/pull/11860) [`157300f`](https://github.com/stella/stella/commit/157300fd7dbdbc9e89fdb454fe4d9326ab606bd0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The registry snapshot includes `preview_case_law_results` and updated guidance for case-law searches. CLI commands are unchanged.
+
+- [#11698](https://github.com/stella/stella/pull/11698) [`15d8a02`](https://github.com/stella/stella/commit/15d8a0249a7e0de684e96da2f781fa2654626238) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The case-law tool schemas now include Spain, the BOE licence identifier and inline image markers.
+
+## 9.11.5
+
+### Patch Changes
+
+- [#11820](https://github.com/stella/stella/pull/11820) [`dfd02b6`](https://github.com/stella/stella/commit/dfd02b61a7d216d069edf06c08c467322a922571) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Explain how to use revision zero for a first billing arrangement and the saved revision for subsequent updates in the CLI capability reference.
+
+## 9.11.4
+
+### Patch Changes
+
+- [#11834](https://github.com/stella/stella/pull/11834) [`8e9b050`](https://github.com/stella/stella/commit/8e9b0507cbf9eb04fac45e0e36b3c75355fd1300) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The case-law decision read schema says `matches_cursor` is reused with the same single decision id, query, section and `preferred_language`.
+
+## 9.11.3
+
+### Patch Changes
+
+- [#11828](https://github.com/stella/stella/pull/11828) [`6d798bf`](https://github.com/stella/stella/commit/6d798bfe172411e9082cd37c9852d3369a214bbc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reduce standalone CLI download sizes and use ahead-of-time compilation for faster startup on ARM64 macOS and Linux.
+
+## 9.11.2
+
+### Patch Changes
+
+- [#11691](https://github.com/stella/stella/pull/11691) [`bfdc4dd`](https://github.com/stella/stella/commit/bfdc4dd0cc9ed1c0b4eb779ab7ccb745e0ef838f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The case-law decision read schema now describes the `sourceAttribution` field.
+
+## 9.11.1
+
+### Patch Changes
+
+- [#11660](https://github.com/stella/stella/pull/11660) [`c6a969d`](https://github.com/stella/stella/commit/c6a969d4563c1cf802c1d77a6a20293206e0fb4b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Include the PDF text offset version in the document annotation contract.
+
+- [#11678](https://github.com/stella/stella/pull/11678) [`966f04d`](https://github.com/stella/stella/commit/966f04d898289983f764d636ef449c6342c4ec86) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The bulk contact deletion tool now says that it skips the clients of invoices as well as those of matters.
+
+- [#11639](https://github.com/stella/stella/pull/11639) [`a4db9aa`](https://github.com/stella/stella/commit/a4db9aa82000546e69d61f94e29d711f25150e13) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The capability catalog marks `flows.create` as supporting replay with an idempotency key. Retrying the same request with the same key returns the original workflow ID.
+
+## 9.11.0
+
+### Minor Changes
+
+- [#11537](https://github.com/stella/stella/pull/11537) [`e852d11`](https://github.com/stella/stella/commit/e852d113d7e048ce35bcd0f14c35a7b2bc45000b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `search` asks the organization's practice jurisdictions and the EU first and widens to the other corpus jurisdictions when those answer thin; `jurisdictionsNotSearched` lists any it left out, with the per-country search to use.
+
+## 9.10.0
+
+### Minor Changes
+
+- [#11540](https://github.com/stella/stella/pull/11540) [`c1bf21c`](https://github.com/stella/stella/commit/c1bf21c15f20479d63c33e086141f255a53261e8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella matter lookup-court-proceeding` with a `cz-isir` source also states the proceeding's trustees, its deadline for claims and the day it ended. Pass `document_url` in the source to read the text of one filed document, page by page; the answer names the pages it could not read in full.
+
+## 9.9.1
+
+### Patch Changes
+
+- [#11636](https://github.com/stella/stella/pull/11636) [`e7a1ab9`](https://github.com/stella/stella/commit/e7a1ab91cd5ae97b4b1bf6f655501fe697d19064) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The column flag tool now describes how bulk verification and locking apply to editable documents in the selection.
+
+- [#11522](https://github.com/stella/stella/pull/11522) [`f94e99b`](https://github.com/stella/stella/commit/f94e99ba91593b6b95cac466984f0427b3de58b1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Read an insolvency court by its code or its name, and name the refused input and the reason for every entity check input refusal. `EntityCheckInputError` now requires `input` and `reason` when constructed.
+
+## 9.9.0
+
+### Minor Changes
+
+- [#11431](https://github.com/stella/stella/pull/11431) [`bc47d3d`](https://github.com/stella/stella/commit/bc47d3d3bdb652a749ddfbecbafe9c28b310258f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `search_case_law`, `search_legislation` and `search` answer inside the call: a complete page, `action_concurrency_busy` with `retryAfterMs` while capacity is full, or `public_read_timeout` with a hint on how to narrow the search. `continuation_token` and the `status: "running"` answer are gone; a request that still sends `continuation_token` is refused with a hint to remove it.
+
+- [#11431](https://github.com/stella/stella/pull/11431) [`bc47d3d`](https://github.com/stella/stella/commit/bc47d3d3bdb652a749ddfbecbafe9c28b310258f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A counterparty check's sanctions list can answer `warming` while the list loads; ask again shortly.
+
+### Patch Changes
+
+- [#11431](https://github.com/stella/stella/pull/11431) [`bc47d3d`](https://github.com/stella/stella/commit/bc47d3d3bdb652a749ddfbecbafe9c28b310258f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A search page merged from several reads reports a stop that depends on the moment (`empty_page`, `exclusion_budget`, `partial_matches_budget`) over `scan_budget` when its parts stopped differently.
+
+- [#11431](https://github.com/stella/stella/pull/11431) [`bc47d3d`](https://github.com/stella/stella/commit/bc47d3d3bdb652a749ddfbecbafe9c28b310258f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A search page merged from several reads keeps `empty_page` when one of them read empty, even beside hits another read found.
+
+- [#11606](https://github.com/stella/stella/pull/11606) [`482eda4`](https://github.com/stella/stella/commit/482eda45a3c9588bdbd13f8fc4ca6905e1c75f9c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Mark `invoices.payments.create` as supporting keyed retries in the capability catalog.
+
+- [#11576](https://github.com/stella/stella/pull/11576) [`fd4e28d`](https://github.com/stella/stella/commit/fd4e28d07847591723a68ba60247fe2ad959f5b5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `batch` waits out a busy server like a rate limit, honouring its `retryAfterMs`, and reports `action_concurrency_busy` if it stays busy.
+
 ## 9.8.0
 
 ### Minor Changes

@@ -6,6 +6,7 @@ import {
 import { panic } from "better-result";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
+import { DARKLINE_OFFSET_VERSION } from "@stll/api-contract/pdf-page-lines";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import type {
@@ -91,6 +92,7 @@ export const avtKeys = {
     [
       ...avtKeys.all(workspaceId),
       "original-pdf-pages",
+      DARKLINE_OFFSET_VERSION,
       fileId,
       pageNumbers,
     ] as const,

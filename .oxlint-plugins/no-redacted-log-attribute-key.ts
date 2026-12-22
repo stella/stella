@@ -1,4 +1,4 @@
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import { isQueryErrorOutputKey } from "../packages/errors/src/query-field-policy.ts";
 import { getPropertyName, isAstNode, isIdentifier } from "./utils.ts";
@@ -131,7 +131,7 @@ const unreviewedContextKeys = (node: {
   return unreviewed;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: RULE_NAME },
   rules: {
     [RULE_NAME]: {
@@ -202,4 +202,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

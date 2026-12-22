@@ -27,9 +27,12 @@ import { REVIEW_VERSION_COLUMN_GRANTS_BY_RELATION } from "@/api/lib/case-law/rev
 import {
   CASE_LAW_DECISION_PENDING_VIEW_COLUMNS,
   CASE_LAW_DECISION_VIEWS,
+  CASE_LAW_MASSIME_COLUMN_GRANTS_BY_RELATION,
+  CASE_LAW_RETIRED_SLUG_COLUMN_GRANTS_BY_RELATION,
   CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
   caseLawDecisionViewGrantStatement,
   CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
+  LEGISLATION_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
   LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION,
   PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION,
   type PublicLawColumnGrant,
@@ -75,6 +78,7 @@ import {
   installPgliteChatTurnRunIdLookup,
   installPgliteCitationDoctrineRls,
   installPgliteCitationIdentifierMatchKey,
+  installPgliteClientContactsRead,
   installPgliteConflictCheckRoutines,
   installPgliteCorpusChangeLog,
   installPgliteCorpusIndexGenerationRetire,
@@ -90,6 +94,7 @@ import {
   installPgliteDecisionDocketFilingYear,
   installPgliteDesktopPresenceRls,
   installPgliteDocumentProcessingPreference,
+  installPgliteEditorRevisions,
   installPgliteEntityFeatureGateMaintenance,
   installPgliteFileObjectReconciliationFill,
   installPgliteFindingDecisionHistory,
@@ -316,6 +321,7 @@ export const CASE_LAW_SOURCE_INGESTION_UPDATE_COLUMNS = [
   "observation_order",
   "checkpoint_observation_order",
   "removal_checkpoint",
+  "arrivals_removed_in",
   "ingestion_lease_token",
   "ingestion_lease_expires_at",
   "ingestion_lease_reconciliation",
@@ -406,7 +412,10 @@ const PUBLIC_LAW_COLUMNS_GRANTED_IN_A_LATER_RELEASE: ReadonlySet<string> =
   new Set(
     [
       CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
+      CASE_LAW_MASSIME_COLUMN_GRANTS_BY_RELATION,
+      CASE_LAW_RETIRED_SLUG_COLUMN_GRANTS_BY_RELATION,
       CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
+      LEGISLATION_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
       LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION,
       REVIEW_VERSION_COLUMN_GRANTS_BY_RELATION,
     ]
@@ -495,6 +504,7 @@ const READER_GRANTS_IN_A_LATER_RELEASE: ReadonlySet<string> = new Set([
  * is how a REVOKE goes missing from the harness.
  */
 export const ROLE_GRANT_STATEMENTS = [
+  `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_decision_massime" TO stella_ingestion`,
   `GRANT SELECT, INSERT ON TABLE "case_law_isir_struck_off_proceedings" TO stella_ingestion`,
   `GRANT INSERT ON TABLE "case_law_removed_decisions" TO stella_ingestion`,
   `GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "case_law_isir_attachment_raw" TO stella_ingestion`,
@@ -612,6 +622,9 @@ export const ROLE_GRANT_STATEMENTS = [
   `,
   `
     GRANT SELECT ("ingestion_lease_reconciliation") ON TABLE "case_law_sources" TO stella_ingestion
+  `,
+  `
+    GRANT SELECT ("arrivals_removed_in") ON TABLE "case_law_sources" TO stella_ingestion
   `,
   // Ingestion-owned case-law tables the migrations grant one by one, as they
   // were added. `pglite-role-grants.test.ts` holds this list and the
@@ -760,7 +773,7 @@ export const ROLE_GRANT_STATEMENTS = [
     TO stella_ingestion
   `,
   `
-    GRANT UPDATE (sync_cursor, last_sync_at, updated_at, observation_order)
+    GRANT UPDATE (sync_cursor, last_sync_at, updated_at, observation_order, enabled)
       ON TABLE "legislation_sources"
       TO stella_ingestion
   `,
@@ -1103,6 +1116,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
     sql`ALTER TABLE ${schema.caseLawVisibilityRevision} FORCE ROW LEVEL SECURITY`,
   );
   await installPgliteDocumentProcessingPreference(db);
+  await installPgliteEditorRevisions(db);
   await installPgliteFlowTransitions(db);
   await installPgliteWorkspaceAccessObjects(db);
   await installPgliteInvoiceObjects(db);
@@ -1184,6 +1198,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   });
   await installPgliteLegalHoldDeleteBackstop(db);
   await installPgliteLegalHoldReads(db);
+  await installPgliteClientContactsRead(db);
   // On by default: every suite that commits a canonical row is checked.
   await installCorpusProjectionSeedingGuard(client);
 

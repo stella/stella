@@ -69,6 +69,11 @@ const declarations: Record<string, Declaration> = {
       reason:
         "replaceRowsTx reads back the decisionDocketColumns replacementValues derives",
     },
+  "src/handlers/case-law/ingestion/pipeline/settled-decision-restorer.ts:restoreRowsTx:orm-set-caseLawDecisions:1":
+    {
+      disposition: "copy",
+      reason: "the saved docket columns return as the row stored them",
+    },
   "src/handlers/case-law/ingestion/pipeline/settled-decision-writer.ts:placeSettledRowsTx:orm-values-caseLawDecisions:1":
     {
       disposition: "bounded",

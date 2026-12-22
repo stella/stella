@@ -52,6 +52,21 @@ test("rejects a cast helper called with a transaction type argument", async () =
   ).toEqual([5, 6, 7, 8, 9, 10, 11]);
 });
 
+test("resolves later aliases and imports within the same file only", async () => {
+  const casts = ["const tx = db as Tx;", "const other = raw<Tx>(db);"];
+  expect(
+    await Promise.all([
+      lint([
+        ...casts,
+        "type Tx = Nested;",
+        "type Nested = Transaction;",
+        'import { asTestRaw as raw } from "@/api/tests/helpers/test-tool-set";',
+      ]),
+      lint([...casts, "type Tx = string;"]),
+    ]),
+  ).toEqual([[1, 2], []]);
+});
+
 test("rejects a scoped database cast or assertion", async () => {
   expect(
     await lint([

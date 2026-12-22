@@ -2,9 +2,9 @@ import { Result, TaggedError } from "better-result";
 
 import { encodeRgbPng } from "@stll/png-encode";
 
+import { openDarklineDocument } from "@/api/lib/files/darkline-document";
+import type { PdfEngineError } from "@/api/lib/files/darkline-document";
 import { THUMBNAIL_MAX_EDGE } from "@/api/lib/files/image-derivative";
-import { openPdfiumDocument } from "@/api/lib/files/pdfium";
-import type { PdfiumError } from "@/api/lib/files/pdfium";
 import { rgbaToRgb } from "@/api/lib/ocr-local/rgb-image";
 
 export class PdfFirstPageError extends TaggedError("PdfFirstPageError")<{
@@ -15,12 +15,12 @@ export class PdfFirstPageError extends TaggedError("PdfFirstPageError")<{
  * The PDF's first page as a PNG whose longest edge is the thumbnail's, on
  * white, after the page's `/Rotate`. Only page 0 is loaded, so the work is
  * bounded by that page, not by the document's length. Runs inside the PDF
- * worker: PDFium parses untrusted bytes there, never in the API process.
+ * worker: Darkline parses untrusted bytes there, never in the API process.
  */
 export const renderPdfFirstPagePng = async (
   bytes: Uint8Array,
-): Promise<Result<Uint8Array, PdfiumError | PdfFirstPageError>> => {
-  const opened = await openPdfiumDocument(bytes);
+): Promise<Result<Uint8Array, PdfEngineError | PdfFirstPageError>> => {
+  const opened = await openDarklineDocument(bytes);
   if (opened.isErr()) {
     return Result.err(opened.error);
   }

@@ -418,7 +418,7 @@ const withMcpCors = async (
     );
   }
   const answer = new Response(response.body, {
-    headers,
+    headers: [...headers],
     status: response.status,
     statusText: response.statusText,
   });
@@ -1725,7 +1725,7 @@ export const createMcpHttpRequestHandler = ({
       });
 
       return new Response(monitoredBody, {
-        headers: response.headers,
+        headers: [...response.headers],
         status: response.status,
         statusText: response.statusText,
       });
@@ -1780,7 +1780,7 @@ export const createMcpHttpRequestHandler = ({
           run: async () => {
             if (incomingRequest.method === "OPTIONS") {
               return new Response(null, {
-                headers: createMcpPreflightHeaders(),
+                headers: [...createMcpPreflightHeaders()],
                 status: 204,
               });
             }

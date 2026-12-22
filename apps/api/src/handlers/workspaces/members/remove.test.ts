@@ -244,7 +244,7 @@ describe("removeWorkspaceMember", () => {
       { table: getTableName(workspaces), value: { leadUserId: null } },
       {
         table: getTableName(desktopEditSessions),
-        value: { status: "cancelled", closedAt: expect.any(Date) },
+        value: { status: "revoked", closedAt: expect.any(Date) },
       },
     ]);
     expect(insertedAuditLogs.flat()).toHaveLength(2);

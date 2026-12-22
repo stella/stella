@@ -47,6 +47,11 @@ export const positionRuleSchema = v.union([
   v.object({ kind: v.literal("positionMatch") }),
 ]);
 
+export const POSITION_GUIDANCE_MAX_LENGTH = 2000;
+export const positionGuidanceSchema = v.optional(
+  v.pipe(v.string(), v.maxLength(POSITION_GUIDANCE_MAX_LENGTH)),
+);
+
 // ── Resolved tiers (verdict-time snapshot) ────────────
 // The tiered ladder resolved at run time and snapshotted onto the verdict tool,
 // so grading is judged against exactly what the author saw even if the playbook
@@ -66,6 +71,7 @@ const resolvedTierRuleSchema = v.object({
 });
 
 export const resolvedTiersSchema = v.object({
+  guidance: positionGuidanceSchema,
   ideal: v.optional(v.pipe(v.string(), v.maxLength(10_000))),
   fallbacks: v.pipe(
     v.array(

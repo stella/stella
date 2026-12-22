@@ -13,6 +13,7 @@
  */
 
 import * as v from "valibot";
+import type { BrandSymbol } from "valibot";
 
 import { readsUsReporterCitations } from "@stll/api-contract/us-reporter-citation";
 import {
@@ -89,6 +90,7 @@ type DecisionReferences = {
 };
 
 type DeriveDecisionReferencesOptions = {
+  language?: string | undefined;
   citingDecisionId: SafeId<"caseLawDecision">;
   citingJurisdiction?: string | undefined;
   citations: readonly ExtractedCitation[];
@@ -108,8 +110,13 @@ type CitationReferenceIdentityOptions = Pick<
 const citationKeyBrand = Symbol("CitationKey");
 const citationKeySchema = v.pipe(v.string(), v.brand(citationKeyBrand));
 
+// Drizzle declarations need a public name for the brand without exposing its symbol.
+export type CitationKeyMarker = {
+  [BrandSymbol]: v.InferOutput<typeof citationKeySchema>[typeof BrandSymbol];
+};
+
 /** A canonical key for a citation row, separate from a decision's key. */
-export type CitationKey = v.InferOutput<typeof citationKeySchema>;
+export type CitationKey = string & CitationKeyMarker;
 
 /** The stored citation identity, shared by ingestion and reconciliation. */
 export const citationReferenceIdentity = ({
@@ -143,6 +150,7 @@ export const citationReferenceIdentity = ({
  * identity is carried, never looked up.
  */
 export const deriveDecisionReferences = ({
+  language,
   citingDecisionId,
   citingJurisdiction,
   citations,
@@ -161,6 +169,8 @@ export const deriveDecisionReferences = ({
       citation.sectionIndex,
     );
     const kind = classifyCitation({
+      language,
+      identifierType: citation.identifierType,
       citationText: citation.citationText,
       citationKey,
       proceduralKeys,

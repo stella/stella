@@ -63,7 +63,7 @@ import {
   RecordedElsewhereNote,
   refusesMatter,
 } from "./ActivitySuggestionCard";
-import { dayLine } from "./day-review-logic";
+import { dayLine, entriesInDayOrder } from "./day-review-logic";
 import type {
   DayEntriesRead,
   DayLine,
@@ -1014,7 +1014,7 @@ type ActivityReviewProps = {
 
 /**
  * The Review view: the day's recorded work as rows to turn into time
- * entries, most recent first, one opened at a time into its entry. Skipped
+ * entries in day order, one opened at a time into its entry. Skipped
  * work stays recoverable; work too brief to review alone waits in its own
  * group.
  */
@@ -1266,6 +1266,7 @@ export const ActivityReview = ({
       )}
       <DayEntriesSection
         dayEntries={session.elsewhere.dayEntries}
+        draftedEntries={session.review.draftedEntries}
         onOpenTimesheet={onOpenTimesheet}
         onRetry={session.elsewhere.onRetry}
       />
@@ -1275,6 +1276,8 @@ export const ActivityReview = ({
 
 type DayEntriesSectionProps = {
   dayEntries: DayEntriesRead;
+  /** The entries this computer created, which place its own in the day. */
+  draftedEntries: Parameters<typeof entriesInDayOrder>[1];
   onOpenTimesheet: () => void;
   onRetry: () => void;
 };
@@ -1283,12 +1286,12 @@ type DayEntriesSectionProps = {
  * computer, another one or the web: what the day line counts as entered. */
 const DayEntriesSection = ({
   dayEntries,
+  draftedEntries,
   onOpenTimesheet,
   onRetry,
 }: DayEntriesSectionProps) => {
   const t = useTranslations("activity");
   const format = useFormatter();
-  const locale = useLocale();
   const minutesLabel = useMinutesLabel();
   const entryTime = (worked: number, billed: number) =>
     billed === 0
@@ -1317,20 +1320,15 @@ const DayEntriesSection = ({
         dayEntries.entries.length === 0 ? (
           <RowsEmpty message={t("review.timeEntriesEmpty")} />
         ) : (
-          // A copy sorted in place: older WebViews lack `toSorted`.
-          [...dayEntries.entries]
-            .sort((left, right) =>
-              left.matterName.localeCompare(right.matterName, locale),
-            )
-            .map((entry) => (
-              <ItemRow
-                badge={entry.matterReference}
-                description={entry.narrative}
-                key={entry.id}
-                title={entry.matterName}
-                value={entryTime(entry.durationMinutes, entry.billedMinutes)}
-              />
-            ))
+          entriesInDayOrder(dayEntries.entries, draftedEntries).map((entry) => (
+            <ItemRow
+              badge={entry.matterReference}
+              description={entry.narrative}
+              key={entry.id}
+              title={entry.matterName}
+              value={entryTime(entry.durationMinutes, entry.billedMinutes)}
+            />
+          ))
         );
       break;
     default:

@@ -27,7 +27,7 @@ const triggers = (on: unknown): string[] => {
 // call must be one reviewed for that.
 const DEFAULT_SCOPE_EVENTS = ["workflow_run"];
 const REVIEWED_REUSABLE_WORKFLOWS: Record<string, string> = {
-  "stella/.github/.github/workflows/npm-independent-release.yml@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b":
+  "stella/.github/.github/workflows/npm-independent-release.yml@a4f213c17b1859653b66b5cecb061c02bc8ea656":
     "checkout, artifact download, setup-node without a cache input, hardened publish action from the pinned release-tooling checkout; no cache",
 };
 const DESKTOP_WINDOWS_BUILD_CACHE_USE =
@@ -357,18 +357,18 @@ const publishingJobNames = (workflow: unknown) => {
       dependencies.push(needs);
     }
     if (hasArtifactStep(job, "download")) {
-      dependencies.push(
-        ...Object.keys(jobs).filter((candidate) =>
-          hasArtifactStep(jobs[candidate], "upload"),
-        ),
-      );
+      for (const item of Object.keys(jobs).filter((candidate) =>
+        hasArtifactStep(jobs[candidate], "upload"),
+      )) {
+        dependencies.push(item);
+      }
     }
     if (hasArtifactStep(job, "upload")) {
-      dependencies.push(
-        ...Object.keys(jobs).filter((candidate) =>
-          hasArtifactStep(jobs[candidate], "download"),
-        ),
-      );
+      for (const item of Object.keys(jobs).filter((candidate) =>
+        hasArtifactStep(jobs[candidate], "download"),
+      )) {
+        dependencies.push(item);
+      }
     }
     for (const dependency of dependencies) {
       if (protectedJobs.has(dependency)) {

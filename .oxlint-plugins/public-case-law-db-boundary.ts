@@ -39,8 +39,7 @@
 // CTE set. Lint is the early signal. The enforcement boundary is the reader
 // role itself, whose grants and policies the reader-role suite exercises.
 
-import type { Ranged } from "@oxlint/plugins";
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin, Ranged } from "@oxlint/plugins";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -723,7 +722,9 @@ const stringValues = (node: unknown): string[] | null => {
       if (memberValues === null) {
         return null;
       }
-      values.push(...memberValues);
+      for (const item of memberValues) {
+        values.push(item);
+      }
     }
     return values;
   }
@@ -926,7 +927,9 @@ const rawText = (
       }
       const interpolated: unknown = expressions[index];
       if (isAstNode(interpolated)) {
-        parts.push(...rawText(context, interpolated, issues, depth + 1));
+        for (const item of rawText(context, interpolated, issues, depth + 1)) {
+          parts.push(item);
+        }
       }
     }
     return parts;
@@ -992,7 +995,9 @@ const compose = (context: RuleContext, root: AstNode): Composition => {
   const seen = new Set<AstNode>();
 
   const addRaw = (argument: unknown) => {
-    composition.parts.push(...rawText(context, argument, composition.issues));
+    for (const item of rawText(context, argument, composition.issues)) {
+      composition.parts.push(item);
+    }
   };
 
   const addFragment = (node: AstNode, depth: number): boolean => {
@@ -1160,7 +1165,9 @@ const tokenize = (parts: readonly SqlPart[]): SqlToken[] => {
   for (const part of parts) {
     const piece = part.kind === "text" ? part.text : PART_MARK;
     text += piece;
-    owners.push(...Array.from({ length: piece.length }, () => part));
+    for (const item of Array.from({ length: piece.length }, () => part)) {
+      owners.push(item);
+    }
   }
   const tokens: SqlToken[] = [];
   let index = 0;
@@ -1485,7 +1492,9 @@ const statementReferences = (
       continue;
     }
     if (token.value === "join") {
-      references.push(...tableReferences(tokens, index + 1, false));
+      for (const item of tableReferences(tokens, index + 1, false)) {
+        references.push(item);
+      }
       continue;
     }
     if (token.value !== "from") {
@@ -1500,7 +1509,9 @@ const statementReferences = (
     ) {
       continue;
     }
-    references.push(...tableReferences(tokens, index + 1, true));
+    for (const item of tableReferences(tokens, index + 1, true)) {
+      references.push(item);
+    }
   }
   return { references, ctes };
 };
@@ -1547,7 +1558,7 @@ const executedString = (node: unknown): AstNode | null => {
     : null;
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "public-case-law-db-boundary" },
   rules: {
     "public-case-law-db-boundary": {
@@ -1979,4 +1990,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

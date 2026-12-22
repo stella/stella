@@ -7,8 +7,7 @@
 // duplicates in those arrays. It does not compare explicitly keyed static JSX
 // siblings, which is the shape this rule owns.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
-import type { SourceCode } from "@oxlint/plugins";
+import type { Plugin, SourceCode } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
 import { isAstNode, unwrapExpression } from "./utils.ts";
@@ -88,7 +87,7 @@ const checkChildren = (node, context) => {
   }
 };
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-duplicate-jsx-sibling-key" },
   rules: {
     "no-duplicate-jsx-sibling-key": {
@@ -111,4 +110,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

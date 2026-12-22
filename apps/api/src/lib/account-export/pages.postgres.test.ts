@@ -416,6 +416,7 @@ describe.skipIf(!enabled)("account export personal data", () => {
                   verificationClaimId,
                   entityId: null,
                   pageTextSha256: null,
+                  pdfOffsetVersion: null,
                   libraryRevisionId: null,
                   librarySectionId: null,
                   groupId: null,

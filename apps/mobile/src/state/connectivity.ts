@@ -1,11 +1,29 @@
+import type { Result } from "better-result";
+
 type Listener = (offline: boolean) => void;
 
 let offline = false;
 const listeners = new Set<Listener>();
 
-/** Records whether the latest API call reached the server or failed on the network. */
-export const reportConnectivity = (online: boolean): void => {
-  const nextOffline = !online;
+/**
+ * Headers prove reachability even if the body cannot be read. An abort,
+ * including our own deadline, says nothing about network availability.
+ */
+export const reportConnectivity = (
+  transport: Result<Response, { cause?: unknown }>,
+): void => {
+  const nextOffline = transport.status === "error";
+  if (nextOffline) {
+    const { cause } = transport.error;
+    if (
+      typeof cause === "object" &&
+      cause !== null &&
+      "name" in cause &&
+      cause.name === "AbortError"
+    ) {
+      return;
+    }
+  }
   if (nextOffline === offline) {
     return;
   }

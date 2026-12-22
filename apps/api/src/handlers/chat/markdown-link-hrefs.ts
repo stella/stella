@@ -2,6 +2,8 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 
+import { pushEach } from "@stll/collections";
+
 /**
  * The href of every link the renderer draws in `markdown`, in document order:
  * inline links and reference links that resolve to a definition. Uses the
@@ -20,12 +22,12 @@ export const markdownLinkHrefs = (markdown: string): string[] => {
       definitions.set(node.identifier, node.url);
     }
     if ("children" in node) {
-      nodes.push(...node.children.toReversed());
+      pushEach(nodes, node.children.toReversed());
     }
   }
 
   const hrefs: string[] = [];
-  nodes.push(...tree.children.toReversed());
+  pushEach(nodes, tree.children.toReversed());
   for (let node = nodes.pop(); node !== undefined; node = nodes.pop()) {
     let href: string | undefined;
     if (node.type === "link") {
@@ -37,7 +39,7 @@ export const markdownLinkHrefs = (markdown: string): string[] => {
       hrefs.push(href);
     }
     if ("children" in node) {
-      nodes.push(...node.children.toReversed());
+      pushEach(nodes, node.children.toReversed());
     }
   }
   return hrefs;

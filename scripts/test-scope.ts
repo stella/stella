@@ -6,8 +6,8 @@
 // dependency's files, changed. A suite that reads another package's files
 // through the filesystem is therefore invisible to a change in what it asserts
 // on. turbo.json declares those reads as `$TURBO_ROOT$` inputs of the package's
-// `test` task (see scripts/check-test-input-coverage.ts); this script turns the
-// declarations into selection.
+// `test` task (see scripts/check-test-input-coverage.ts), or of a `test:*` task
+// it depends on; this script turns the declarations into selection.
 //
 // `--affected` itself cannot be widened, because `--affected --filter=X`
 // intersects. Explicit filters union, so the affected set is passed as filters
@@ -22,10 +22,9 @@ import { panic } from "better-result";
 import path from "node:path";
 
 import { untrackedPaths } from "../packages/scripts/src/git-tracked-paths";
-import {
-  matchesRootInput,
-  readTestInputs,
-} from "./check-test-input-coverage.ts";
+import { matchesRootInput } from "./check-test-input-coverage.ts";
+import { readTestSelectionInputs } from "./test-input-readers";
+import { workspacePackages } from "./test-shards";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 const DEFAULT_BASE = "origin/main";
@@ -42,7 +41,7 @@ const run = (
   });
   if (result.exitCode !== 0) {
     panic(
-      `Command failed (${result.exitCode}): ${command.join(" ")}\n${result.stderr.toString()}`,
+      `Command failed (${result.exitCode ?? result.signalCode ?? "unknown"}): ${command.join(" ")}\n${result.stderr.toString()}`,
     );
   }
   return result.stdout.toString();
@@ -154,7 +153,7 @@ if (import.meta.main) {
       affected: affectedPackages(base),
       base,
       changed: changedPaths(base),
-      testInputs: readTestInputs(REPO_ROOT),
+      testInputs: readTestSelectionInputs(REPO_ROOT, workspacePackages()),
     }).join(" ")}\n`,
   );
 }

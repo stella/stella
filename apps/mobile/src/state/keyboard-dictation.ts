@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { joinChunks } from "@/state/dictation-chunks";
+import type { KeyboardTimerAction, KeyboardTimerResult } from "@/state/timers";
 
 /**
  * The stella keyboard's side of the app, without the device: what the
@@ -10,7 +11,7 @@ import { joinChunks } from "@/state/dictation-chunks";
  */
 
 /**
- * The languages the keyboard's language key offers, `auto` first: the
+ * The languages the keyboard settings offer, `auto` first: the
  * transcription then hears which one is spoken. The keyboard's own list
  * (`KeyboardDictationBridge.swift`) is pinned to this one by its test.
  */
@@ -29,7 +30,30 @@ export type KeyboardLanguage = (typeof KEYBOARD_LANGUAGES)[number];
  * The keyboard's letter layouts, as Settings offers them. The keyboard's own
  * list (`KeyboardLayoutChoice` in the bridge) is pinned to this one.
  */
-export const KEYBOARD_LAYOUTS = ["qwertz", "qwerty"] as const;
+export const ANDROID_KEYBOARD_LAYOUTS = ["qwertz", "qwerty"] as const;
+export const KEYBOARD_LAYOUTS = [
+  ...ANDROID_KEYBOARD_LAYOUTS,
+  "sk",
+  "de",
+  "fr",
+  "es",
+  "it",
+  "pt",
+  "pl",
+  "tr",
+  "sv",
+  "da",
+  "no",
+  "fi",
+  "nl",
+  "ro",
+  "hu",
+  "el",
+  "ru",
+  "uk",
+  "ar",
+  "he",
+] as const;
 
 export type KeyboardLayout = (typeof KEYBOARD_LAYOUTS)[number];
 
@@ -48,9 +72,7 @@ export type KeyboardCloudModel = {
 };
 
 /**
- * The layout the keyboard uses before one is picked: Czech QWERTZ for a
- * Czech or Slovak speaker, QWERTY otherwise. The keyboard decides the same
- * by the phone's first language (`KeyboardLayoutChoice.fallback`).
+ * Android reports only an explicit pick. iOS reports its resolved layout.
  */
 export const defaultKeyboardLayout = (locale: string): KeyboardLayout => {
   const language = locale.split("-")[0];
@@ -75,8 +97,7 @@ export const keepWarmOf = (seconds: number): KeepWarm =>
   KEEP_WARM_CHOICES.find((choice) => choice === seconds) ?? 0;
 
 /**
- * A link from the keyboard older than this only warms the microphone: it
- * never starts a recording the person no longer expects
+ * The app ignores older links before requesting microphone access
  * (`handoffWindowMs` in the bridge).
  */
 export const KEYBOARD_HANDOFF_WINDOW_MS = 10_000;
@@ -89,7 +110,7 @@ export type KeyboardHandoff =
       readonly language: KeyboardLanguage;
       readonly modelId?: string | undefined;
     }
-  | { readonly type: "warm" };
+  | { readonly type: "ignored" };
 
 const handoffSchema = v.object({
   job: v.pipe(v.string(), v.uuid()),
@@ -103,7 +124,7 @@ const handoffSchema = v.object({
  * the dictation it names, once `claim` confirms the keyboard itself left
  * that dictation in the App Group (any app can open the link, only the
  * keyboard can write there); a stale, partial, foreign or unclaimed one
- * only opens the app with the microphone warm.
+ * leaves the microphone untouched.
  */
 export const readKeyboardHandoff = (
   params: Readonly<Record<string, string | string[] | undefined>>,
@@ -112,7 +133,7 @@ export const readKeyboardHandoff = (
 ): KeyboardHandoff => {
   const parsed = v.safeParse(handoffSchema, params);
   if (!parsed.success) {
-    return { type: "warm" };
+    return { type: "ignored" };
   }
   const { at, job, language, model } = parsed.output;
   const age = now - at;
@@ -123,7 +144,79 @@ export const readKeyboardHandoff = (
         language,
         ...(model === undefined ? {} : { modelId: model }),
       }
-    : { type: "warm" };
+    : { type: "ignored" };
+};
+
+export type RecordingRequest = Extract<KeyboardHandoff, { type: "record" }>;
+
+export type HandoffStart =
+  | { readonly type: "started"; readonly jobId: string }
+  | { readonly type: "denied" }
+  | { readonly type: "ignored" }
+  | { readonly type: "failed"; readonly request: RecordingRequest };
+
+type HandoffOptions = {
+  current: () => boolean;
+  active: () => boolean;
+  wait: (ms: number) => Promise<void>;
+  claim: () => KeyboardHandoff;
+  permission: () => Promise<{ granted: boolean }>;
+  open: (request: RecordingRequest) => "started" | "denied" | "failed";
+};
+
+// Opening the host and dismissing a permission prompt can both leave the
+// audio session inactive for a moment. Never start after leaving the screen.
+export const startKeyboardHandoff = async ({
+  current,
+  active,
+  wait,
+  claim,
+  permission,
+  open,
+}: HandoffOptions): Promise<HandoffStart> => {
+  const foreground = async () => {
+    for (
+      let attempt = 0;
+      attempt < 30 && current() && !active();
+      attempt += 1
+    ) {
+      await wait(100);
+    }
+    return current() && active();
+  };
+  if (!(await foreground()) || !current()) {
+    return { type: "ignored" };
+  }
+  const request = claim();
+  if (request.type === "ignored") {
+    return request;
+  }
+  const access = await Result.tryPromise(permission);
+  if (!current()) {
+    return { type: "ignored" };
+  }
+  if (access.isErr()) {
+    return { type: "failed", request };
+  }
+  if (!access.value.granted) {
+    return { type: "denied" };
+  }
+  for (const delay of [0, 250, 500]) {
+    if (delay > 0) {
+      await wait(delay);
+    }
+    if (!(await foreground()) || !current()) {
+      return { type: "ignored" };
+    }
+    const result = open(request);
+    if (result === "started") {
+      return { type: result, jobId: request.jobId };
+    }
+    if (result === "denied") {
+      return { type: result };
+    }
+  }
+  return { type: "failed", request };
 };
 
 const pieceSchema = v.object({
@@ -135,6 +228,7 @@ const pieceSchema = v.object({
   modelId: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(128))),
   durationMs: v.number(),
   last: v.boolean(),
+  cancelled: v.optional(v.literal(true)),
 });
 
 /** One recorded piece of a keyboard dictation, as the session hands it over. */
@@ -150,11 +244,14 @@ export const parseKeyboardPieces = (raw: unknown): KeyboardPiece[] =>
 
 const statusSchema = v.object({
   active: v.boolean(),
-  phase: v.picklist(["ready", "recording", "transcribing"]),
+  phase: v.picklist(["ready", "starting", "recording", "transcribing"]),
+  audioLevel: v.optional(v.pipe(v.number(), v.minValue(0), v.maxValue(1))),
+  failedStartJobId: v.optional(v.pipe(v.string(), v.uuid())),
   keepWarmSeconds: v.number(),
   warmUntil: v.optional(v.number()),
   jobId: v.optional(v.string()),
   keyboardSeenAt: v.optional(v.number()),
+  language: v.optional(v.picklist(KEYBOARD_LANGUAGES)),
   layout: v.optional(v.picklist(KEYBOARD_LAYOUTS)),
   haptics: v.optional(v.picklist(KEYBOARD_HAPTICS)),
   selectedModelId: v.optional(v.string()),
@@ -165,7 +262,8 @@ type KeyboardSession =
   | { readonly type: "off" }
   | {
       readonly type: "warm";
-      readonly phase: "ready" | "recording" | "transcribing";
+      readonly phase: v.InferOutput<typeof statusSchema>["phase"];
+      readonly audioLevel?: number;
       /** When a session with nothing under way closes. */
       readonly warmUntil: number;
       readonly jobId: string | undefined;
@@ -173,11 +271,13 @@ type KeyboardSession =
 
 export type KeyboardStatus = {
   readonly session: KeyboardSession;
+  readonly failedStartJobId?: string;
   readonly keepWarm: KeepWarm;
   /** When the keyboard last ran with Full Access; null before it has. */
   readonly keyboardSeenAt: number | null;
-  /** The layout picked in Settings; null before one is. */
+  /** The active layout, or null before a pick on Android. */
   readonly layout: KeyboardLayout | null;
+  readonly language: KeyboardLanguage;
   /** Key and dictation haptic strength; `off` disables all haptics. */
   readonly haptics: KeyboardHaptics;
   /** Cloud dictation model selected on the keyboard; null for default. */
@@ -188,28 +288,59 @@ export type KeyboardStatus = {
 export const parseKeyboardStatus = (raw: unknown): KeyboardStatus => {
   const {
     active,
+    audioLevel,
+    failedStartJobId,
     haptics,
     jobId,
     keepWarmSeconds,
     keyboardSeenAt,
+    language,
     layout,
     phase,
     selectedModelId,
     warmUntil,
   } = v.parse(statusSchema, raw);
   return {
+    ...(failedStartJobId === undefined ? {} : { failedStartJobId }),
     session: active
-      ? { type: "warm", phase, warmUntil: warmUntil ?? 0, jobId }
+      ? {
+          type: "warm",
+          phase,
+          warmUntil: warmUntil ?? 0,
+          jobId,
+          ...(phase === "recording" && audioLevel !== undefined
+            ? { audioLevel }
+            : {}),
+        }
       : { type: "off" },
     keepWarm: keepWarmOf(keepWarmSeconds),
     keyboardSeenAt: keyboardSeenAt ?? null,
     layout: layout ?? null,
+    language: language ?? KEYBOARD_LANGUAGES[0],
     haptics: haptics ?? "off",
     selectedModelId:
       selectedModelId !== undefined && selectedModelId !== ""
         ? selectedModelId
         : null,
   };
+};
+
+/** A previous link must never expose controls for another dictation. */
+export const handoffSession = (
+  status: KeyboardStatus | null,
+  jobId: string,
+) => {
+  if (status?.failedStartJobId === jobId) {
+    return { type: "failed" } as const;
+  }
+  const session = status?.session;
+  if (
+    session?.type !== "warm" ||
+    (session.phase !== "ready" && session.jobId !== jobId)
+  ) {
+    return { type: "off" } as const;
+  }
+  return session;
 };
 
 /** What a keyboard dictation came to, for the keyboard to insert or say. */
@@ -269,6 +400,10 @@ export const keyboardJobs = <Setup>(options: KeyboardJobsOptions<Setup>) => {
     take: async (pieces: readonly KeyboardPiece[]): Promise<void> => {
       const ended: Promise<void>[] = [];
       for (const piece of pieces) {
+        if (piece.cancelled) {
+          jobs.delete(piece.jobId);
+          continue;
+        }
         const job = jobs.get(piece.jobId) ?? {
           setup: options.prepare(),
           pieces: new Map(),
@@ -335,4 +470,75 @@ const conclude = async <Setup>(
   const text =
     finished.isOk() && finished.value !== "" ? finished.value : joined;
   options.deliver(jobId, { type: "text", text });
+};
+
+const timerNotices = {
+  start: "timerStarted",
+  pause: "timerPaused",
+  resume: "timerResumed",
+} as const satisfies Record<
+  Exclude<KeyboardTimerResult, string>["action"],
+  string
+>;
+
+export type KeyboardTimerNotice =
+  | (typeof timerNotices)[keyof typeof timerNotices]
+  | Extract<KeyboardTimerResult, string>;
+
+export type KeyboardTimerHost = {
+  take: () => string | null;
+  run: (action: KeyboardTimerAction) => Promise<KeyboardTimerResult>;
+  finish: (id: string, notice: KeyboardTimerNotice) => boolean;
+};
+
+/** A queued native event may outlive its sign-in. Never claim a tap after detach. */
+export const keyboardTimerHost = ({ take, run, finish }: KeyboardTimerHost) => {
+  let active = true;
+  const isActive = () => active;
+  let pending = false;
+  let next: KeyboardTimerAction = { action: "quick" };
+  return {
+    drain: async () => {
+      if (!active) {
+        return;
+      }
+      const id = take();
+      if (id === null) {
+        return;
+      }
+      if (pending) {
+        // A new native request can arrive after the previous reply timed out.
+        finish(id, "timerUnknown");
+        return;
+      }
+      pending = true;
+      const action = next;
+      next = { action: "quick" };
+      const result = await Result.tryPromise(async () => run(action));
+      pending = false;
+      if (!isActive()) {
+        return;
+      }
+      if (result.isErr()) {
+        finish(id, "timerUnknown");
+        return;
+      }
+      const change = result.value;
+      if (typeof change === "string") {
+        finish(id, change);
+        return;
+      }
+      // Only a result the IME actually accepted can turn a neutral tap
+      // into a guarded command for this particular timer.
+      if (finish(id, timerNotices[change.action])) {
+        next = {
+          action: change.state === "running" ? "quickPause" : "quickResume",
+          timerId: change.id,
+        };
+      }
+    },
+    close: () => {
+      active = false;
+    },
+  };
 };

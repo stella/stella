@@ -26,6 +26,14 @@ unchanged. The final keystrokes must appear after close in exactly one version.
    Register repeatable mutations with the existing mutation matrix. Setup errors
    and timeouts do not count as detecting the change.
 
+For a workflow that replaces one resource, use the same named capture in
+`evidence.ts` on both its write and its independent read. The observer retains
+the identifiers locally across navigations and ignores unrelated responses.
+It also checks task and file rename targets from the request body. Keep
+asserting exact content and counts in the browser test. The observer cannot
+verify the values read, identify a file from a signed download, or infer a
+new object's ID from a create response.
+
 ## Execution
 
 The regular browser suite includes the inspector close and full-view exit

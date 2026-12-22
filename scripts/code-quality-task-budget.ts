@@ -6,6 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
+import { pushEach } from "@stll/collections";
+
 import configuredBudgets from "./code-quality-task-budgets.json" with { type: "json" };
 
 export class TaskBudgetInputError extends TaggedError("TaskBudgetInputError")<{
@@ -1156,8 +1158,9 @@ const finishBudgetedCheck = async ({
       const canonicalAnnouncements = await Promise.all(
         freshAnnouncements.map(async (file) => await realpath(file)),
       );
-      candidates.push(
-        ...new Set(
+      pushEach(
+        candidates,
+        new Set(
           canonicalAnnouncements.filter(
             (file) =>
               path.dirname(file) === canonicalDirectory &&

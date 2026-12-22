@@ -12,7 +12,7 @@
 // - a `systemPrompts` property or assignment takes its value straight from a
 //   call to a function imported from the module.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   canonicalModuleId,
@@ -56,7 +56,7 @@ const ownedBuildersOf = (moduleId: string): readonly string[] =>
     namesModule(moduleId, path),
   )?.[1] ?? [];
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "no-ad-hoc-chat-request" },
   rules: {
     "no-ad-hoc-chat-request": {
@@ -168,4 +168,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

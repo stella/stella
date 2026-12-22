@@ -26,6 +26,12 @@ const firstAnswerDelay = process.argv.includes("--answer-first-slowly")
   : 0;
 const input = createReadStream("", { fd: 3 });
 const output = createWriteStream("", { fd: 4 });
+const failPipe = (error: Error) => {
+  console.error("CDP pipe failed", error);
+  process.exit(1);
+};
+input.on("error", failPipe);
+output.on("error", failPipe);
 
 const send = (message: object) => {
   output.write(`${JSON.stringify(message)}\0`);

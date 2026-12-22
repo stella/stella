@@ -224,13 +224,7 @@ export const DOC_SOURCES = {
     url: "https://zustand.docs.pmnd.rs/llms.txt",
   },
   Oxlint: {
-    dependencies: [
-      "oxlint",
-      "@oxlint/plugins",
-      "oxc-parser",
-      "oxc-transform-react",
-      "oxlint-tsgolint",
-    ],
+    dependencies: ["@oxlint/plugins", "oxc-parser", "oxc-transform-react"],
     markdownPages: {
       pathIncludes: "/docs/",
       rewrite: "replace-html-with-md",
@@ -265,10 +259,6 @@ export const DOC_SOURCES = {
     dependencies: ["lucide-react", "lucide-react-native", "lucide-static"],
     url: "https://lucide.dev/llms.txt",
   },
-  Tsdown: {
-    dependencies: ["tsdown"],
-    url: "https://tsdown.dev/llms.txt",
-  },
   WXT: {
     dependencies: ["wxt"],
     url: "https://wxt.dev/llms.txt",
@@ -296,10 +286,6 @@ export const DOC_SOURCES = {
   Uniwind: {
     dependencies: ["uniwind"],
     url: "https://docs.uniwind.dev/llms.txt",
-  },
-  "@embedpdf/pdfium": {
-    dependencies: ["@embedpdf/pdfium"],
-    url: "https://www.embedpdf.com/llms.txt",
   },
   "@silurus/ooxml": {
     dependencies: ["@silurus/ooxml"],
@@ -467,30 +453,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     dependency: "@jitl/quickjs-wasmfile-release-asyncify",
     explanation:
       "https://raw.githubusercontent.com/justjake/quickjs-emscripten/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@libpdf/core",
-    explanation:
-      "https://libpdf.documenso.com/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@litko/yara-x",
-    explanation:
-      "https://raw.githubusercontent.com/cawalch/node-yara-x/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@mcp-ui/client",
-    explanation:
-      "https://mcpui.dev/llms.txt and https://raw.githubusercontent.com/MCP-UI-Org/mcp-ui/HEAD/llms.txt return no llms.txt. Use the project's own documentation directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
@@ -747,14 +709,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     dependency: "parse5-htmlparser2-tree-adapter",
     explanation:
       "https://parse5.js.org/llms.txt and https://parse5.js.org/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "pdfjs-dist",
-    explanation:
-      "https://mozilla.github.io/llms.txt and https://mozilla.github.io/pdf.js/llms.txt return no llms.txt. Use the project's own documentation directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
@@ -1115,14 +1069,6 @@ export const DOC_SOURCE_EXCLUSIONS = [
     dependency: "bysquare",
     explanation:
       "https://raw.githubusercontent.com/xseman/bysquare/master/llms.txt and the typescript/llms.txt path return 404. Use the TypeScript README and API declarations at https://github.com/xseman/bysquare/tree/master/typescript directly; the package is used only as an independent PAY by square decoder in tests.",
-    expiresAt: "2027-01-14T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-12-15T00:00:00.000Z",
-    dependency: "@types/emscripten",
-    explanation:
-      "https://emscripten.org/llms.txt returns no llms.txt. Type declarations for the Emscripten runtime that @embedpdf/pdfium's module extends; they have no documentation site of their own. Use the Emscripten API reference at https://emscripten.org/docs/api_reference/ and the declarations directly.",
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },

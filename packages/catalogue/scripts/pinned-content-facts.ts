@@ -454,10 +454,6 @@ export const syntheticSkillSource = (
   if (references.length > bodyLength) {
     return panic("Pinned skill references exceed the recorded body length");
   }
-  lines.push(
-    "---",
-    "",
-    `${references}${"b".repeat(bodyLength - references.length)}`,
-  );
+  lines.push("---", "", references.padEnd(bodyLength, "b"));
   return lines.join("\n");
 };

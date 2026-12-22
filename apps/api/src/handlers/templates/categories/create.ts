@@ -1,8 +1,5 @@
-import { Result } from "better-result";
-
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 import {
   createTemplateCategoryBodySchema,
@@ -27,25 +24,13 @@ const config = {
 
 const createTemplateCategory = createSafeRootHandler(
   config,
-  async function* ({ scopedDb, session, body, recordAuditEvent }) {
-    const result = yield* Result.await(
-      Result.tryPromise({
-        try: async () =>
-          await createTemplateCategoryHandler({
-            scopedDb,
-            organizationId: session.activeOrganizationId,
-            body,
-            recordAuditEvent,
-          }),
-        catch: (cause) =>
-          new HandlerError({
-            status: 500,
-            message: "Internal server error",
-            cause,
-          }),
-      }),
-    );
-    return Result.ok(result);
+  async function* ({ safeDb, session, body, recordAuditEvent }) {
+    return yield* createTemplateCategoryHandler({
+      safeDb,
+      organizationId: session.activeOrganizationId,
+      body,
+      recordAuditEvent,
+    });
   },
 );
 

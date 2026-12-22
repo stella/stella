@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { childExitStatus } from "../packages/scripts/src/child-exit-status";
 import {
   CHECK_BUDGETS_PATH,
   CHECK_POOL_JOBS,
@@ -356,8 +357,8 @@ test("a regenerated output passes when current, fails when stale, and is put bac
       root: repo,
       index: path.join(repo, ".git/live-tree-index"),
       isOutput: (file) => file.endsWith(".gen.txt"),
-      run: (env) =>
-        Bun.spawnSync(
+      run: (env) => {
+        const result = Bun.spawnSync(
           [
             "bash",
             "-euo",
@@ -371,7 +372,9 @@ test("a regenerated output passes when current, fails when stale, and is put bac
             stdout: "ignore",
             stderr: "ignore",
           },
-        ).exitCode,
+        );
+        return childExitStatus(result);
+      },
     });
   try {
     git(["init", "-q"]);
@@ -473,7 +476,7 @@ test("fix mode executes exact autofix workflow blocks", () => {
     }),
   ).toBe(0);
   expect(executed).toEqual(steps);
-  const lint = steps.find(({ run }) => run.includes("oxlint"));
+  const lint = steps.find(({ run }) => run.includes("bun lint --no-script"));
   expect(lint).toBeDefined();
   if (lint === undefined) {
     throw new VerifyError("Marked autofix must include the lint fixer");
@@ -784,6 +787,7 @@ const copyVerifySources = (fixture: string) => {
     "scripts/verify-fast.ts",
     "scripts/workflow-steps.ts",
     "scripts/ci-check-pool-registry.ts",
+    "packages/scripts/src/child-exit-status.ts",
     "packages/scripts/src/git-tracked-paths.ts",
   ]) {
     const destination = path.join(fixture, file);
@@ -958,13 +962,11 @@ printf '%s' "\${CI_GENERATED_SOURCES_MANIFEST-unset}" > "$MANIFEST_RECEIPT"
 test("host configuration owns gate separators and validates installer argv", () => {
   const fixture = mkdtempSync(path.join(tmpdir(), "verify-host-config-"));
   try {
-    for (const file of ["verify-admission.ts", "verify-error.ts"]) {
-      copyFileSync(path.join(root, "scripts", file), path.join(fixture, file));
-    }
+    copyVerifySources(fixture);
     writeFileSync(
       path.join(fixture, "host-config-fixture.ts"),
       `
-import { admitLocal, hostConfig } from "./verify-admission.ts";
+import { admitLocal, hostConfig } from "./scripts/verify-admission.ts";
 const config = hostConfig();
 console.log(JSON.stringify(config));
 if (process.argv[2] === "admit") {
@@ -1115,7 +1117,7 @@ case "$1" in
   *generated-files-guard.ts) if [[ "$2" == --owned-by || "$2" == --affected ]]; then exec '${process.execPath}' "$@"; fi ;;
   run) if [[ "$2" == typegen ]]; then exec '${process.execPath}' "$@"; fi ;;
   *check-tauri-package-alignment.ts) printf false ;;
-  scripts/*|apps/*|packages/*|test|fmt|--bun|--filter|--no-install) ;;
+  scripts/*|apps/*|packages/*|test|fmt|lint|--bun|--filter|--no-install) ;;
   # Offline checks load the network preload ahead of their entry.
   --preload) [[ "$2" == ./scripts/offline-network-preload.ts ]] || { echo "Unexpected fixture preload: $2" >&2; exit 127; } ;;
   *) echo "Unexpected fixture Bun command: $1" >&2; exit 127 ;;

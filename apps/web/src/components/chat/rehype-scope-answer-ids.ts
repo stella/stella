@@ -3,6 +3,8 @@ import type { Element, Root, RootContent } from "hast";
 import { defaultRehypePlugins } from "streamdown";
 import type { PluggableList } from "unified";
 
+import { rehypeMarkdownSourceOffsets } from "@/components/chat/rehype-markdown-source-offsets";
+
 /**
  * The namespace answer ids live in. It matches the prefix remark-rehype gives
  * footnote ids and the clobber prefix Streamdown's sanitizer gives every id,
@@ -136,7 +138,14 @@ export function rehypeScopeAnswerIds(extent: AnswerTreeExtent) {
  */
 export const answerBaseRehypePlugins = (
   extent: AnswerTreeExtent,
+  sourceOffsets = false,
 ): PluggableList => [
-  ...Object.values(defaultRehypePlugins),
+  // Hardening rebuilds nodes without positions. Stamp only sanitized text
+  // while source positions still exist, then harden the entire result.
+  ...Object.entries(defaultRehypePlugins).flatMap(([name, plugin]) =>
+    sourceOffsets && name === "sanitize"
+      ? [plugin, rehypeMarkdownSourceOffsets]
+      : [plugin],
+  ),
   [rehypeScopeAnswerIds, extent],
 ];

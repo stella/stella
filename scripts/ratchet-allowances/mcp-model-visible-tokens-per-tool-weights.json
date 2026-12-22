@@ -1,5 +1,5 @@
 {
   "metric": "mcp-model-visible-tokens",
-  "delta": 59948,
-  "reason": "The connect budget moves from surface-vocabulary.json's ceilings into this metric. The base has no per-tool weight files, so it reads 0; 59948 is the modelVisibleTokens ceiling the base held equal to its measurement, and no tool changes here."
+  "delta": 58777,
+  "reason": "The connect budget moves from surface-vocabulary.json's ceilings into this metric. The base has no per-tool weight files, so it reads 0; 58777 is the modelVisibleTokens ceiling the base held equal to its measurement, and no tool changes here."
 }

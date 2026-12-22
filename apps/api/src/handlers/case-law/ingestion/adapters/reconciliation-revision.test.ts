@@ -13,6 +13,7 @@ import {
   czUsAdapter,
   type ListedDecision,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-us";
+import { ES_TC_BOE_LISTING } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 
 const risIdentityPayloads = ["JUT_20260101_1", "JUT_20260101_2"].map((id) => ({
   Data: { Metadaten: { Technisch: { ID: id } } },
@@ -36,6 +37,13 @@ const IDENTITY_REVISION_PAYLOADS = {
   [ADAPTER_KEYS.PL_COURTS]: [{ id: 1 }, { id: 2 }],
   [ADAPTER_KEYS.PL_SN]: [{ id: "1" }, { id: "2" }],
   [ADAPTER_KEYS.PL_KIO]: [{ id: "1" }, { id: "2" }],
+  [ADAPTER_KEYS.ES_TC_BOE]: [
+    ES_TC_BOE_LISTING,
+    {
+      ...ES_TC_BOE_LISTING,
+      item: { ...ES_TC_BOE_LISTING.item, titulo: "Corrección de errores" },
+    },
+  ],
   [ADAPTER_KEYS.PL_TK]: [{ documentId: "1" }, { documentId: "2" }],
   [ADAPTER_KEYS.PL_NSA]: [{ identity: "1" }, { identity: "2" }],
   [ADAPTER_KEYS.PL_NCOURT]: [
@@ -43,6 +51,13 @@ const IDENTITY_REVISION_PAYLOADS = {
     { listingXml: "<row><id>2</id></row>" },
   ],
   [ADAPTER_KEYS.AT_COURTS]: risIdentityPayloads,
+  [ADAPTER_KEYS.IT_CONSTITUTIONAL]: ["1", "2"].map((number) => ({
+    decisionId: `1956:${number}:S`,
+    period: "1956_1980",
+    asOf: "2026-12-19",
+    massimeXml: "",
+    decisionXml: `<elenco_pronunce><pronuncia><pronuncia_testata><anno_pronuncia>1956</anno_pronuncia><numero_pronuncia>${number}</numero_pronuncia><tipologia_pronuncia>S</tipologia_pronuncia></pronuncia_testata><pronuncia_testo><testo>Motivi</testo></pronuncia_testo></pronuncia></elenco_pronunce>`,
+  })),
   [ADAPTER_KEYS.AT_VFGH]: risIdentityPayloads,
   [ADAPTER_KEYS.AT_VWGH]: risIdentityPayloads,
   [ADAPTER_KEYS.AT_BVWG]: risIdentityPayloads,

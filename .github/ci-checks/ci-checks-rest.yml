@@ -184,6 +184,14 @@ checks:
       bun test scripts/check-bun-runtime.test.ts
       bun run check:bun-runtime
 
+  - name: Discarded Git status guard
+    env:
+      CI_CHECK_KIND: CONTEXTUAL
+      CI_CHECK_CONTEXT: "Enforces the changed lines of shell scripts and workflow steps against the merge base with origin/main."
+    id: discarded_git_status_guard
+    if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') }}
+    run: bun run check:discarded-git-status
+
   - name: Lockfile workspace-version guard
     id: static_check_017
     env:
@@ -1597,7 +1605,7 @@ checks:
     id: static_check_117
     if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_117 != 'true') }}
     # The write contract inventory seeds the API test environment: its own process.
-    run: bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts && bun scripts/run-custom-lint-tests.ts .oxlint-plugins/__tests__/require-write-contract.test.ts
+    run: bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts && bun scripts/run-custom-lint-tests.ts .oxlint-plugins/__tests__/require-write-contract.test.ts scripts/check-web-write-coverage.test.ts
 
   - name: Office fixture metadata
     env:

@@ -10,7 +10,11 @@ import {
 } from "@stll/api-contract/folio-collab";
 import type { FolioCollabSnapshotLoadResponse } from "@stll/api-contract/folio-collab";
 import { FetchBoundaryError } from "@stll/errors";
-import { CANONICAL_YJS_AUTHORITY } from "@stll/folio-core/controller/canonicalYjsRoom";
+import { parseCanonicalPresence } from "@stll/folio-core/controller/canonicalPresence";
+import {
+  CANONICAL_YJS_AUTHORITY,
+  CANONICAL_YJS_AWARENESS_FIELD,
+} from "@stll/folio-core/controller/canonicalYjsRoom";
 import { createDocx, createEmptyDocument } from "@stll/folio-core/server";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -784,17 +788,33 @@ describe("collaboration server", () => {
         name: "First user",
       });
 
+      firstProvider.awareness?.setLocalStateField(
+        CANONICAL_YJS_AWARENESS_FIELD,
+        {
+          actor: "user_test:editor",
+          instance: "first",
+          clock: 1,
+          rev: 0,
+          selection: null,
+          user: { name: "First user", color: "#000000" },
+        },
+      );
+      const firstPresence = () =>
+        secondProvider.awareness?.getStates().get(firstDoc.clientID);
+      const canonical = () =>
+        parseCanonicalPresence(
+          firstPresence()?.[CANONICAL_YJS_AWARENESS_FIELD],
+        );
       await waitFor(
-        () =>
-          Array.from(secondProvider.awareness?.getStates().values() ?? []).some(
-            (state) => hasAwarenessUserName(state, "Authorized user"),
-          ),
+        () => canonical() !== undefined,
         "Awareness state did not reach the second provider.",
       );
-      const authorizedPresence = Array.from(
-        secondProvider.awareness?.getStates().values() ?? [],
-      ).find((state) => hasAwarenessUserName(state, "Authorized user"));
-      expect(authorizedPresence?.user).toMatchObject({
+      const color = canonical()?.user.color;
+      expect(color).toMatch(/^#[a-f0-9]{6}$/u);
+      expect(color).not.toBe("#000000");
+      expect(canonical()?.user.name).toBe("Authorized user");
+      expect(firstPresence()?.["user"]).toMatchObject({
+        color,
         id: "user_test",
         image: null,
         name: "Authorized user",

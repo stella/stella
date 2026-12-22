@@ -51,7 +51,7 @@ import { admitCourtListenerRecord } from "./record";
 import { hasVisibleText } from "./snapshot-columns";
 
 export const COURTLISTENER_IMPORT_KEY = IMPORT_SOURCE_KEYS.COURTLISTENER;
-export const COURTLISTENER_PARSER_VERSION = 31;
+export const COURTLISTENER_PARSER_VERSION = 32;
 
 const textField = (value: string) =>
   hasVisibleText(value)
@@ -175,6 +175,7 @@ export const mapCourtListenerWithReport = (
                 case "declared-dtd":
                 case "malformed-xml":
                 case "missing-opinion":
+                case "unsettled-markup":
                 case "no-visible-text":
                 case "content-loss":
                 case "markup-residue":

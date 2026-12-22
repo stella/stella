@@ -16,3 +16,8 @@ declare module "*.woff2" {
   const asset: string | { uri: string } | number;
   export default asset;
 }
+
+declare module "*.wasm" {
+  const asset: string | { uri: string } | number;
+  export default asset;
+}

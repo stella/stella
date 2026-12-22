@@ -6,20 +6,14 @@ import {
   viewerRetryDelayMs,
 } from "@/components/viewer/viewer-recovery.logic";
 import { APIError } from "@/lib/errors/api";
-import { PDFViewerError } from "@/lib/pdf/pdf-errors";
-
-const named = (name: string, message = name): Error => {
-  const error = new Error(message);
-  error.name = name;
-  return error;
-};
+import { PDFViewerError, ViewerWorkerError } from "@/lib/pdf/pdf-errors";
 
 const apiError = (status: number, details?: Record<string, unknown>) =>
   new APIError({ status, message: `status ${String(status)}`, details });
 
 describe("classifyViewerError", () => {
   test.each([
-    // A deploy removed the chunk or the PDF.js worker script.
+    // A deploy removed the chunk or the PDF worker script.
     [
       "stale route chunk",
       new TypeError("Failed to fetch dynamically imported module: /a.js"),
@@ -36,7 +30,7 @@ describe("classifyViewerError", () => {
       "reload-app",
     ],
     [
-      "stale PDF.js worker",
+      "stale PDF worker",
       new Error('Setting up fake worker failed: "Failed to fetch".'),
       "reload-app",
     ],
@@ -46,6 +40,15 @@ describe("classifyViewerError", () => {
         code: "LOAD_FAILED",
         message: "Failed to load PDF",
         cause: new Error("Setting up fake worker failed: x"),
+      }),
+      "reload-app",
+    ],
+    [
+      "module worker failed before its first reply",
+      new PDFViewerError({
+        code: "LOAD_FAILED",
+        message: "Failed to load PDF",
+        cause: new ViewerWorkerError({ message: "", startup: true }),
       }),
       "reload-app",
     ],
@@ -65,11 +68,11 @@ describe("classifyViewerError", () => {
       "retry",
     ],
     [
-      "PDF.js worker died mid-load",
+      "PDF worker died mid-load",
       new PDFViewerError({
         code: "LOAD_FAILED",
         message: "Failed to load PDF",
-        cause: named("UnknownErrorException", "Worker was terminated"),
+        cause: new ViewerWorkerError({ message: "Worker was terminated" }),
       }),
       "retry",
     ],
@@ -88,7 +91,7 @@ describe("classifyViewerError", () => {
       new PDFViewerError({
         code: "LOAD_FAILED",
         message: "Failed to load PDF",
-        cause: named("InvalidPDFException", "Invalid PDF structure."),
+        cause: new ViewerWorkerError({ message: "invalid_pdf" }),
       }),
       "final",
     ],

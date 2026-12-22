@@ -2,7 +2,7 @@ import { Suspense, useState, useTransition } from "react";
 
 import { Result } from "better-result";
 import { randomUUID } from "expo-crypto";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { Platform, ScrollView, View } from "react-native";
 import { useFormatter, useTimeZone, useTranslations } from "use-intl";
 
@@ -15,6 +15,10 @@ import { ChoiceChip } from "@/components/choice-chip";
 import { DictateButton } from "@/components/dictate-button";
 import { DueDatePicker } from "@/components/due-date-picker";
 import { screenStyles } from "@/components/empty-state-screen";
+import {
+  linkedFormAction,
+  useLinkedScreen,
+} from "@/components/linked-screen-header";
 import { MatterPicker } from "@/components/matter-picker";
 import { MemberList } from "@/components/task-assignees";
 import { useDictationField } from "@/components/use-dictation-field";
@@ -51,8 +55,6 @@ const NewTaskScreen = () => {
 
 const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
   const t = useTranslations("tasks");
-  const tabs = useTranslations("tabs");
-  const router = useRouter();
   const { end } = useSession();
   const changed = useChanged();
   const format = useFormatter();
@@ -84,6 +86,12 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
   // Adding waits for a dictation to land in the name: closing the form drops it.
   const [dictating, setDictating] = useState(false);
   const [adding, startAdding] = useTransition();
+  const screen = useLinkedScreen({
+    beforeClose: () => intent.reset(),
+    busy: adding,
+    fallback: "/tasks",
+    presentation: "modal",
+  });
   const [matters] = useState(async () => {
     const result = await listMatters({ fetch, source });
     if (Result.isError(result) && result.error._tag === "SignedOutError") {
@@ -121,7 +129,7 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
       if (Result.isOk(created)) {
         learned();
         changed("tasks");
-        router.back();
+        screen.completed();
         return;
       }
       if (created.error._tag === "SignedOutError") {
@@ -137,26 +145,12 @@ const NewTaskForm = ({ source }: { source: AccessTokenSource }) => {
       <Stack.Screen
         options={{
           title: t("newTask"),
-          unstable_headerLeftItems: () => [
-            {
-              disabled: adding,
-              label: tabs("close"),
-              onPress: () => {
-                intent.reset();
-                router.back();
-              },
-              type: "button",
-            },
-          ],
-          unstable_headerRightItems: () => [
-            {
-              disabled: !ready,
-              label: t("add"),
-              onPress: add,
-              type: "button",
-              variant: "done",
-            },
-          ],
+          ...screen.options,
+          ...linkedFormAction({
+            disabled: !ready,
+            label: t("add"),
+            onPress: add,
+          }),
         }}
       />
       <ScrollView

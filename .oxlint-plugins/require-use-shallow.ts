@@ -24,7 +24,7 @@
 //   - `useStore(store, (s) => ({ ... }))` — the bare zustand `useStore`
 //     two-argument form, selector in argument position 1.
 
-import { eslintCompatPlugin } from "@oxlint/plugins";
+import type { Plugin } from "@oxlint/plugins";
 
 import {
   getImportedName,
@@ -88,7 +88,7 @@ const isUseShallowCall = (node, useShallowAliases) =>
   isIdentifier(node.callee) &&
   useShallowAliases.has(node.callee.name);
 
-export default eslintCompatPlugin({
+export default {
   meta: { name: "require-use-shallow" },
   rules: {
     "require-use-shallow": {
@@ -154,4 +154,4 @@ export default eslintCompatPlugin({
       },
     },
   },
-});
+} satisfies Plugin;

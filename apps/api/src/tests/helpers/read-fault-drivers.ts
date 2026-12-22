@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Panic, panic, Result } from "better-result";
 /**
  * Fault drivers for publisher reads.
  *
@@ -119,7 +119,7 @@ export const faultedResponse = async (
     case "empty-body-200": {
       const response = await served();
       await response.body?.cancel();
-      return new Response("", { status: 200, headers: response.headers });
+      return new Response("", { status: 200, headers: [...response.headers] });
     }
     default:
       fault satisfies never;
@@ -362,9 +362,13 @@ export const classifyFaultedBuild = ({
 };
 
 /** A failure that states a refusal: a source-level stop or a carried marker. */
+const isSourceRefusal = (error: unknown) =>
+  error instanceof AdapterFetchError &&
+  error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL;
+
 const isTypedRefusalFailure = (error: unknown): boolean =>
-  (error instanceof AdapterFetchError &&
-    error.stopKind === INGESTION_STOP_KIND.PUBLISHER_REFUSAL) ||
+  isSourceRefusal(error) ||
+  (Panic.is(error) && isSourceRefusal(error.cause)) ||
   isReadRefusal(error) ||
   (error instanceof Error && isReadRefusal(error.cause));
 

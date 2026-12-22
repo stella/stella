@@ -22,34 +22,45 @@ Apply these principles to regression tests generally. For changes affecting
 saved work, access, money, external effects or a core journey, follow the
 whole workflow even when one handler needs no isolated unit test.
 
-1. **Name the owner.** Trace entry points to the code that owns the operation,
-   its target and its completion. Test tenant isolation and ownership at the
-   highest meaningful layer. Define when leaving is safe and which session
-   may acknowledge a write. A late reply must never clear a newer draft or
-   update another target. [review]
-2. **Verify the outcome independently.** Drive the real entry point. Assert
-   observable behavior without copying the implementation. A toast, a
-   request count or the absence of an exception alone proves too little.
-   For persistence, read past the optimistic cache and compare content,
-   identity and the expected number of effects. For example, edit a document,
-   close it, reopen it and inspect the downloaded version. State which
-   external boundaries were simulated. [review]
-3. **Exercise transitions.** Choose the relevant failure windows. Hold a
-   write open, switch context, refuse it, retry or complete responses out
-   of order. Distinguish rejection from a lost reply after commit. Verify
-   what survived, what stayed unchanged and the next action after recovery.
-   Control timing with deferred responses or an injected clock. [review]
-4. **Enforce the invariant.** Every fix needs a durable guard. Search sibling
-   surfaces for the same assumption. Prefer a shared owner, types, derivation
-   or schemas that exclude the invalid state. Enforce bypassable boundaries
-   with lint or CI. Test remaining behavior across relevant entry points.
-   Skip dedicated examples for typos or stale literals when structural
-   coupling already excludes them. [review]
-5. **Prove detection.** Follow the mutation check below. Observe failure at
-   the intended assertion against the known-bad behavior and success after
-   restoring the fix. Verify the runner selects the test. A skip, zero
-   matches or a retry that hides the first failure gives no evidence of
-   reliability. [review]
+1. **Start with the user's intent.** Name the operation, target, scope,
+   actor and completion condition independently of the registry. Exercise
+   discovery and execution with real permissions. If the requested scope
+   is unavailable, require explicit refusal or handoff and zero broader
+   effects. A validation error gives no evidence about access. [review]
+2. **Verify the outcome independently.** Drive the real entry point. Read
+   beyond the optimistic cache and compare identity, content, effect count
+   and an unchanged neighbor. For a document, close, reopen and inspect
+   the downloaded version. A toast or a request count alone proves too
+   little. Distinguish queued work from delivery. [review]
+3. **Exercise transitions.** Separate refusal before commit from a lost
+   reply after commit. Verify recovery and safe exit. Switch targets or
+   edit again while a write is pending. A late reply must never clear a
+   newer draft or update another target. [review]
+4. **Enforce the invariant.** Search sibling surfaces. Derive eligibility,
+   types and schemas from one owner. Account for each decision-bearing
+   input and intentional absence at every translation. Confine compatibility
+   defaults to external or persisted boundaries. Use lint or CI where
+   callers could bypass the owner. Skip redundant examples when structural
+   coupling excludes the fault. [review]
+5. **Prove detection.** Break meaning while preserving shape. Swap valid
+   IDs, drop an instruction or widen scope. See the intended assertion fail,
+   restore the fix and confirm the runner selected and passed the test on
+   the first attempt. A skip or retry cannot supply this evidence. [review]
+
+### Choose the smallest test that observes the consequence
+
+| Risk                                        | Existing mechanism                                                                                    | What to observe                                                                    |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Valid inputs mapped to the wrong work       | Typed production adapter and distinct competing fixtures                                              | Final consumer receives exactly the intended values per target                     |
+| Many input shapes                           | `assertProperty` from `@stll/property-testing`                                                        | Independent invariant or round trip over generated inputs                          |
+| Timing or order                             | `deferred()` and `createTestClock()` from `@stll/test-kit`, Tear for histories (see the `tear` skill) | Hold a response, advance the operation, release it and check state after each step |
+| Stored writes or contention                 | Write verifier below, real Postgres for transaction behavior                                          | Fresh read after each attempt, including audit and handoff counts                  |
+| External effect                             | `withFakeServer()` from `@stll/test-kit` or the owning protocol fake                                  | Receiver commits, loses the reply and counts effects after retry                   |
+| Browser lifecycle or distinct client wiring | Playwright through each distinct entry point                                                          | Reopen independently and compare saved bytes or state                              |
+
+The test kit controls dependencies. The owning workflow defines success.
+For a multi-step operation, also interrupt it after the first effect and
+verify rollback or recovery. Identify the last real boundary reached.
 
 Keep deterministic checks in PR CI and expensive journeys in the nightly
 tier. For the web core suite, register the journey and required evidence in
@@ -59,6 +70,94 @@ containing the change.
 - The core suite requires a single first-attempt pass with ordered evidence
   for each registered workflow. Each journey supplies its own assertions
   about the business outcome. [test: apps/web/e2e/unit/core-workflows.test.ts]
+
+### Preserve intent across boundaries
+
+Two valid objects can describe different work. Trace the same operation,
+target, scope and instructions through the workflow checks above. Use these
+existing mechanisms where applicable. Each proves only the boundary it
+observes.
+
+- **Discovery.** Give each supported intent a realistic request without the
+  tool name and a competing operation. For example, distinguish a review of
+  one document from a matter-wide run. Check the registry for ambiguous
+  intents and that the competing tools actually appear together.
+  [test: apps/api/src/mcp/tool-routes.test.ts]
+- **Reuse.** Vary one decision-bearing input at a time. An earlier review
+  decision must stop applying when its instructions change, even if the
+  new verdict and evidence look identical.
+  [test: apps/api/src/lib/document-review/decision-carry-over.test.ts]
+- **Dispatch.** Give two positions distinct instructions. Inspect the final
+  request to ensure each set of instructions reached only its own target
+  in both single and batch grading. Simulate the provider after request
+  construction. Measure live model choices separately in evals.
+  [test: apps/api/src/lib/document-review/review-grade.test.ts,
+  apps/api/src/lib/workflow/verdict-engine.test.ts]
+
+### Workflow evidence
+
+Use `bun scripts/workflow-inventory.ts --report --details` to locate owners
+and gaps across clients. A registration, file count or smoke visit alone
+does not establish that the operation works. Report the observed outcome,
+the mutation that failed, simulated boundaries and unrun checks. [review]
+
+For every new write in the generated capability catalog and every existing
+write whose handler file or access classification changes, add or keep
+`apps/api/src/tests/workflows/<public-id>.test.ts` or the gated
+`<public-id>.postgres.test.ts`. Import the handler directly as the default
+from `@/api/handlers/…`. For destructive writes and IDs ending in `.update`,
+require the Postgres workflow on creation, handler edits or access changes. Keep Postgres
+coverage once enrolled. Register one unconditional top-level call.
+Use `testWriteWorkflow` from `@/api/tests/helpers/write-workflow` for
+ordinary fixtures. For shared PGlite data, use `testRlsWriteWorkflow`
+from `@/api/tests/helpers/rls-write-workflow`. It acquires and releases
+the fixture per suite and passes it after `verify`. For gated Postgres,
+use `testPostgresWriteWorkflow` from the ordinary verifier module with
+the literal gate `"STELLA_RUN_POSTGRES_TESTS"`. See
+`apps/api/src/tests/workflows/contacts.update.postgres.test.ts`.
+[check: bun scripts/workflow-evidence.ts]
+
+When changing a TypeScript helper under `apps/api/src/lib` or
+`apps/api/src/handlers`, trace the changed behavior to its callers. For each
+changed helper imported directly at runtime by catalogued writes, CI requires
+a registered workflow for at least one of those writes and rechecks every
+existing caller registration. If any caller is an `.update` write, at least
+one such update must have a Postgres workflow. Exercise the affected branch through the write
+and verify the saved result independently. Review indirect callers and other
+branches separately. A direct import alone cannot show which branch ran.
+[test: scripts/workflow-evidence.test.ts]
+
+Pass the supplied URL to the awaited Postgres fixture. Inside its callback,
+await the verifier once with real handler contexts. Build expected state
+from independent seeds and read storage afresh by identity. Returning the
+fixture from the reader or stubbing the subject invalidates the check.
+Include unchanged neighbors and relevant audit events. [review]
+
+Use the scenario types in `apps/api/src/tests/helpers/write-workflow.ts`.
+For generated IDs, see `billing-codes.create.postgres.test.ts`. For replay
+with the same idempotency key and a fresh context, see
+`expenses.create.postgres.test.ts`. A server failure only counts when
+the refused call itself triggers the injected fault. A retry or setup
+request consuming the fault cannot satisfy that check.
+[test: apps/api/src/tests/helpers/write-workflow.test.ts,
+apps/api/src/tests/workflows/billing-codes.create.postgres.test.ts,
+apps/api/src/tests/workflows/expenses.create.postgres.test.ts]
+
+For a shared limit, compete for the last slot through distinct entry
+points. Observe the database lock wait, then verify both responses,
+the exact committed set and audit counts. For an operation that needs a
+parent, race a parent deletion against the child write. Exercise the
+production transaction and validate the parent and available capacity
+after locking the owning resource.
+[test: apps/api/src/tests/workflows/lists.create.postgres.test.ts,
+apps/api/src/handlers/contacts/import-delete-concurrency.postgres.test.ts]
+When multiple clients or editors share an operation, test its common outcome
+at the owner and each distinct path for constructing requests, choosing a
+target or leaving safely. [review]
+
+For external effects, inspect the receiver or durable handoff independently.
+A queued handoff proves only enqueueing. Verify delivery separately at
+the receiver when claiming it succeeded. [review]
 
 ## Prefer invariants over examples
 
@@ -73,6 +172,12 @@ communicate a business rule more clearly than a property.
 template/block-directive parsing, filename and header sanitization,
 search/filter/sort helpers, tenant-scope enforcement, and error
 normalization.
+
+When correctness depends on event order, consider [TLA-ts](https://tla-ts.com/llms.txt)
+to explore a bounded model. For example, check that an older save cannot
+clear a newer edit, even when a retry races with a late reply. Replay each
+counterexample against the implementation and turn confirmed failures into
+regression tests. Report the bounds and assumptions of a passing model. [review]
 
 ## Structure
 
@@ -142,6 +247,16 @@ Until you have seen it go red against the known-bad behavior, it may be
 passing for an unrelated reason. When the test is the evidence for a fix,
 say in the PR that you ran the mutation and what it broke.
 
+For a recurring regression, keep the failing change in the nightly
+mutation matrix. Give the failing assertion a stable oracle ID. A compile
+error, a timeout or an unrelated failure does not demonstrate detection.
+Keep active entry IDs and oracle IDs when moving code or renaming tests.
+Keep either the mutation text or the test title stable in each change.
+Split simultaneous rewrites across PRs so one link remains reviewable.
+Retire an entry with a reason only when removing its target. Check one
+case with `bun apps/api/scripts/chat-mutation-matrix.ts --only <id>`.
+[check: bun scripts/workflow-evidence.ts]
+
 The usual failure is a fixture the fault cannot reach. Assert the fixture
 DIFFERS before asserting the equivalence: check
 `expect(NFD(word)).not.toBe(NFC(word))` before asserting both normalize alike,
@@ -152,6 +267,17 @@ so a fixture that is already normalized cannot make the test vacuous.
 Tests that bypass the real HTTP, proxy, or plugin boundary can stay green while
 production fails at that boundary.
 
+- **Identifier round trips.** Mint IDs with the same generator as the
+  issuer. Pass raw request data through the production schema before
+  invoking a handler directly. Verify the stored reference still names
+  the seeded object. A branded fixture alone can bypass wire validation.
+  [test: apps/api/src/lib/safe-id-boundaries.test.ts,
+  apps/api/src/tests/workflows/tasks.create.postgres.test.ts]
+- **Stored receipts.** When a handler declares replay, provide a fresh
+  request factory and `replay: "stored-response"`. The verifier supplies
+  a stable idempotency key unless the fixture sets one. Check the original
+  receipt and independently count persisted effects after both calls.
+  [test: apps/api/src/tests/helpers/write-workflow.test.ts]
 - **Proxy and origin parity:** Do not add dev-only or E2E-only reverse-proxy
   routes that production edges do not serve. Assert that redirects and browser
   navigations stay on paths the production origin actually routes.

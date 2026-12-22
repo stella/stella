@@ -4,9 +4,8 @@
  * field list for the prompt, and map the model's structured answer back to
  * field paths. The model never sees UUIDs or raw manifest internals.
  *
- * Formula (derived) fields and `{% for %}` array fields are skipped: the
- * former are computed at fill time, the latter have no single value to
- * propose.
+ * Only propose values the form can apply. Computed fields and AI drafts
+ * resolve at fill time, and arrays have no single value to propose.
  */
 
 import {
@@ -14,8 +13,13 @@ import {
   normalizeEnumValue,
   normalizeNumber,
 } from "@stll/agent-input";
+import { isTemplateFormInput } from "@stll/api-contract/template-recipe";
 import { normalizeDateFieldValue } from "@stll/docx-engine/date-fields";
-import type { FieldDateFormat, ResolvedField } from "@stll/docx-engine/types";
+import type {
+  FieldDateFormat,
+  InputType,
+  ResolvedField,
+} from "@stll/docx-engine/types";
 
 export type PrefillTarget = {
   /** Simple mapped id used in the model conversation (f1, f2, …). */
@@ -26,7 +30,7 @@ export type PrefillTarget = {
   /** The field's fill hint (FieldMeta.hint); helps the model map source
    *  text to the right field. */
   hint: string | null;
-  inputType: string;
+  inputType: InputType;
   /** Allowed values for select inputs; free-form otherwise. */
   options: string[] | null;
   /** The field's own date format, when it has one: a date is read in the
@@ -34,7 +38,7 @@ export type PrefillTarget = {
   dateFormat: FieldDateFormat | null;
 };
 
-const targetInputType = (field: ResolvedField): string =>
+const targetInputType = (field: ResolvedField) =>
   field.inputType ?? (field.kind === "boolean" ? "boolean" : "text");
 
 export const buildPrefillTargets = (
@@ -45,7 +49,7 @@ export const buildPrefillTargets = (
   const allocateId = () => `f${String(next++)}`;
 
   for (const field of fields) {
-    if (field.formula !== undefined || field.kind === "array") {
+    if (!isTemplateFormInput(field) || field.kind === "array") {
       continue;
     }
 
@@ -67,21 +71,48 @@ export const buildPrefillTargets = (
   return targets;
 };
 
-const targetFormatHint = (target: PrefillTarget): string => {
-  if (target.options) {
-    return `select, one of: ${target.options.map((o) => JSON.stringify(o)).join(", ")}`;
-  }
-  if (target.inputType === "date") {
-    return "date, ISO 8601 (YYYY-MM-DD)";
-  }
-  if (target.inputType === "boolean") {
-    return "boolean, true or false";
-  }
-  if (target.inputType === "number") {
-    return "number, digits only";
-  }
-  return target.inputType;
+type PrefillCodec = {
+  hint: (target: PrefillTarget) => string;
+  parse: (value: string, target: PrefillTarget) => string | null;
 };
+
+const prefillCodecs = {
+  text: { hint: () => "text", parse: (value) => value },
+  number: {
+    hint: () => "number, preserve the sign and decimal point",
+    parse: (value) => {
+      const number = normalizeNumber(value);
+      return number.ok ? String(number.value) : null;
+    },
+  },
+  boolean: {
+    hint: () => "boolean, true or false",
+    parse: (value) => {
+      const decided = normalizeBoolean(value);
+      return decided.ok ? String(decided.value) : null;
+    },
+  },
+  date: {
+    hint: () => "date, ISO 8601 (YYYY-MM-DD)",
+    parse: (value, { dateFormat }) => {
+      const date = normalizeDateFieldValue(value, dateFormat);
+      return date.ok ? date.value : null;
+    },
+  },
+  select: {
+    hint: ({ options }) =>
+      options
+        ? `select, one of: ${options.map((o) => JSON.stringify(o)).join(", ")}`
+        : "select",
+    parse: (value, { options }) => {
+      if (!options) {
+        return value;
+      }
+      const option = normalizeEnumValue(value, options);
+      return option.ok ? option.value : null;
+    },
+  },
+} satisfies Record<InputType, PrefillCodec>;
 
 /** One prompt line per target: `f1: company.name — "Company name" (text)`. */
 export const renderPrefillTargets = (
@@ -91,7 +122,8 @@ export const renderPrefillTargets = (
     .map((target) => {
       const label = target.label ? ` — "${target.label}"` : "";
       const hint = target.hint ? ` — hint: ${JSON.stringify(target.hint)}` : "";
-      return `${target.id}: ${target.path}${label} (${targetFormatHint(target)})${hint}`;
+      const format = prefillCodecs[target.inputType].hint(target);
+      return `${target.id}: ${target.path}${label} (${format})${hint}`;
     })
     .join("\n");
 
@@ -124,23 +156,7 @@ const normalizeValue = (
   if (value === "") {
     return null;
   }
-  if (target.options) {
-    const option = normalizeEnumValue(value, target.options);
-    return option.ok ? option.value : null;
-  }
-  if (target.inputType === "boolean") {
-    const decided = normalizeBoolean(value);
-    return decided.ok ? String(decided.value) : null;
-  }
-  if (target.inputType === "number") {
-    const number = normalizeNumber(value);
-    return number.ok ? String(number.value) : null;
-  }
-  if (target.inputType === "date") {
-    const date = normalizeDateFieldValue(value, target.dateFormat);
-    return date.ok ? date.value : null;
-  }
-  return value;
+  return prefillCodecs[target.inputType].parse(value, target);
 };
 
 /** Map the model's answer back to field paths: unknown ids and empty/null

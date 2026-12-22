@@ -11,6 +11,7 @@ import { LibraryReaderPage } from "@/routes/knowledge/-member/library-reader.pag
 import { LibraryReaderPending } from "@/routes/knowledge/-member/library-reader.pending";
 
 const libraryReaderSearchSchema = v.object({
+  passage: v.fallback(v.optional(v.string()), undefined),
   section: v.fallback(v.optional(v.string()), undefined),
 });
 

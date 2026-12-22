@@ -18,7 +18,7 @@ const browserHistoryReads = [
   "const { state: destructured } = window.history;",
   "const { length } = history;",
   "const optional = window?.history?.state;",
-].join("\n");
+];
 
 const otherReads = [
   "if (router.history.canGoBack()) router.history.back();",
@@ -29,14 +29,11 @@ const otherReads = [
   "const { back } = window.history;",
 ].join("\n");
 
-const flaggedLines = Array.from(
-  { length: browserHistoryReads.split("\n").length },
-  (_, index) => index + 1,
-);
+const flaggedLines = browserHistoryReads.map((_, index) => index + 1);
 
 describe("browser history state", () => {
   test("rejects reading state or length off the global history", async () => {
-    expect(await lint(browserHistoryReads)).toEqual(flaggedLines);
+    expect(await lint(browserHistoryReads.join("\n"))).toEqual(flaggedLines);
   });
 
   test("accepts the router's history and shadowed bindings", async () => {

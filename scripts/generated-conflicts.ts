@@ -1201,7 +1201,7 @@ export const apply = ({
   const shapes = [
     treeModes(gitDir, headTree),
     treeModes(gitDir, planned.baseline),
-  ];
+  ] as const;
   const conflicted = new Set(planned.conflicts.map(({ path: file }) => file));
   const uncovered = new Set(conflicted);
   const seen = new Set<string>();
@@ -1633,30 +1633,34 @@ export const resolveDerived = ({
     const ignoredFiles = () =>
       untrackedPaths(repo, { ignored: true, pathspecs: ["."] });
     const ignoredBefore = new Set(ignoredFiles());
-    const failed = runGenerators(
-      selected,
-      (command) =>
-        Bun.spawnSync([...command], {
-          cwd: repo,
-          stdout: "inherit",
-          stderr: "inherit",
-          env: { ...process.env, STELLA_LOCAL_AUTOFIX: "true" },
-        }).exitCode,
-    );
-    const generatedCaches = ignoredFiles().filter(
-      (file) =>
-        file !== "" &&
-        !ignoredBefore.has(file) &&
-        selected.some(({ cacheOutputs = [] }) =>
-          cacheOutputs.some((output) => matchesGeneratedGlob(output, file)),
-        ),
-    );
-    for (const file of generatedCaches) {
-      rmSync(path.join(repo, file));
+    let failed: Generator | null;
+    try {
+      failed = runGenerators(
+        selected,
+        (command) =>
+          Bun.spawnSync([...command], {
+            cwd: repo,
+            stdout: "inherit",
+            stderr: "inherit",
+            env: { ...process.env, STELLA_LOCAL_AUTOFIX: "true" },
+          }).exitCode ?? fail("Generator process terminated by a signal"),
+      );
+    } finally {
+      const generatedCaches = ignoredFiles().filter(
+        (file) =>
+          file !== "" &&
+          !ignoredBefore.has(file) &&
+          selected.some(({ cacheOutputs = [] }) =>
+            cacheOutputs.some((output) => matchesGeneratedGlob(output, file)),
+          ),
+      );
+      for (const file of generatedCaches) {
+        rmSync(path.join(repo, file));
+      }
+      // Stage even a failed generator's writes so ordinary merge --abort can
+      // restore tracked files rather than refusing unstaged output edits.
+      run(["add", "-A", "--", "."]);
     }
-    // Stage even a failed generator's writes so ordinary merge --abort can
-    // restore tracked files rather than refusing unstaged output edits.
-    run(["add", "-A", "--", "."]);
     if (failed !== null) {
       fail(
         `Generator ${failed.id} failed; merge remains pending for inspection or git merge --abort`,

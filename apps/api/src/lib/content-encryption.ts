@@ -54,6 +54,32 @@ const deriveScopeKey = async (
     );
   });
 
+const requireEncryptionKey = (masterKey: Buffer | null) => {
+  if (!masterKey) {
+    throw new ConfigurationError({
+      message: "Encrypted content requires CONTENT_ENCRYPTION_KEY",
+    });
+  }
+
+  return masterKey;
+};
+
+// A fresh public salt gives each publication its own account-scoped key.
+// Neither the content root nor a reusable member key leaves the service.
+export const pinSnapshotKey = async (
+  owner: { organizationId: string; userId: string },
+  salt: string,
+) => {
+  const root = requireEncryptionKey(getMasterKey());
+  const scope = JSON.stringify([
+    "stella:pin-snapshot:v1",
+    owner.organizationId,
+    owner.userId,
+    salt,
+  ]);
+  return (await deriveScopeKey(root, scope)).toString("hex");
+};
+
 export type EncryptedContent = {
   ciphertext: Buffer;
   iv: Buffer;
@@ -119,13 +145,7 @@ const decryptScopedContent = async (
     return ciphertext.toString("utf-8");
   }
 
-  if (!masterKey) {
-    throw new ConfigurationError({
-      message: "Content was encrypted but CONTENT_ENCRYPTION_KEY is not set",
-    });
-  }
-
-  const scopeKey = await deriveScopeKey(masterKey, scope);
+  const scopeKey = await deriveScopeKey(requireEncryptionKey(masterKey), scope);
   const keyBytes = new Uint8Array(scopeKey);
 
   const cryptoKey = await crypto.subtle.importKey(

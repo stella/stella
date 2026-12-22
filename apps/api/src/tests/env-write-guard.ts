@@ -121,23 +121,11 @@ export const WRITABLE_ENVIRONMENT_KEYS = {
     file: "src/env-soft-law.ts",
     symbol: "readSoftLawFullTextPermittedSources",
   },
-  // src/lib/runtime-worker-path.ts:runtimeOcrPdfFontPath
-  STELLA_OCR_PDF_FONT_PATH: {
-    type: "source",
-    file: RUNTIME_WORKER_PATH,
-    symbol: "runtimeOcrPdfFontPath",
-  },
   // src/lib/runtime-worker-path.ts:runtimeWorkerDir
   STELLA_WORKER_DIR: {
     type: "source",
     file: RUNTIME_WORKER_PATH,
     symbol: "runtimeWorkerDir",
-  },
-  // src/lib/runtime-worker-path.ts:runtimeYaraRulesDir
-  STELLA_YARA_RULES_DIR: {
-    type: "source",
-    file: RUNTIME_WORKER_PATH,
-    symbol: "runtimeYaraRulesDir",
   },
   // Bun: assigning `process.env.TZ` resets the local time zone at once.
   TZ: { type: "observed", reader: "Bun local-time Date methods" },

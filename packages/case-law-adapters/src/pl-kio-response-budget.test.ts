@@ -56,7 +56,15 @@ test.each([
     expect(new TextEncoder().encode(input).byteLength).toBeLessThan(
       TEST_BYTE_CAP,
     );
-    expect(input.split("<").length - 1).toBeLessThan(5);
+    let openings = 0;
+    for (
+      let at = input.indexOf("<");
+      at !== -1;
+      at = input.indexOf("<", at + 1)
+    ) {
+      openings += 1;
+    }
+    expect(openings).toBeLessThan(5);
     expect(readTestHtml(input)).toEqual({
       type: PL_KIO_DOCUMENT_REJECTION.MARKUP_BUDGET_EXCEEDED,
     });

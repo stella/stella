@@ -10,6 +10,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-agent-skill-grants",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-billing-activity-hour-cap-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -111,6 +116,11 @@
   },
   {
     "id": "constraints-chat-limit-reminder-on-reset-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-chat-message-rewrites-kept-for",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -331,6 +341,11 @@
   },
   {
     "id": "constraints-matter-visibility-constraint",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-mcp-connection-write-policy-constraint",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -973,7 +988,7 @@
   },
   {
     "id": "indexes-case-law-decisions-sitemap-content-month-idx",
-    "lifecycle": "pending",
+    "lifecycle": "finalized",
     "type": "indexes",
     "indexes": [
       {
@@ -2778,11 +2793,6 @@
     ]
   },
   {
-    "id": "maintenance-corpus-projection-revision-space",
-    "lifecycle": "pending",
-    "type": "maintenance"
-  },
-  {
     "id": "maintenance-space-reclaim",
     "lifecycle": "pending",
     "type": "maintenance"
@@ -2795,6 +2805,11 @@
   {
     "id": "repairs-agent-skill-binding-constraint-validations",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-agent-skill-grants",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {
@@ -2939,6 +2954,11 @@
   },
   {
     "id": "repairs-chat-limit-reminder-on-reset-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-chat-message-rewrites-kept-for",
     "lifecycle": "pending",
     "type": "repairs"
   },
@@ -3249,6 +3269,11 @@
   },
   {
     "id": "repairs-matter-visibility-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-mcp-connection-write-policy-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },

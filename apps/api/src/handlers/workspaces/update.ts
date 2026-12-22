@@ -14,6 +14,7 @@ import {
 import type { MatterVisibility } from "@stll/api-contract/matter-visibility";
 import type { PermissionInput } from "@stll/permissions";
 
+import { allOf } from "@/api/db/predicates";
 import type { Transaction } from "@/api/db/root";
 import { abortTransaction, transactionAbortError } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
@@ -610,7 +611,7 @@ export const updateWorkspaceHandler = async function* ({
     const updated = await tx
       .update(workspaces)
       .set(values)
-      .where(and(...conditions))
+      .where(allOf(conditions))
       .returning({ id: workspaces.id });
 
     if (updated.length === 0) {

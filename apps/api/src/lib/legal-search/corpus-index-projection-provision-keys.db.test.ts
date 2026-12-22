@@ -11,7 +11,10 @@ import {
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
-import { PROVISION_KEYS_MAX_COUNT } from "@/api/lib/case-law/provision-keys";
+import {
+  PROVISION_KEYS_CAPPED,
+  PROVISION_KEYS_MAX_COUNT,
+} from "@/api/lib/case-law/provision-keys";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
@@ -257,10 +260,11 @@ test("a decision past the key cap keeps the cap, shallowest first", async () => 
         ]),
     )
   ).get(CZE_DECISION_ID);
-  // 256 sections and 256 subsections are 512 keys; the cap keeps 256, and
-  // every one of them is a section key because those answer the broadest
-  // filter.
+  // 256 sections and 256 subsections are 512 keys; the cap keeps the capped
+  // marker and section keys only, because those answer the broadest filter,
+  // and the marker sends a filter whose key was cut to the links.
   expect(keys).toHaveLength(PROVISION_KEYS_MAX_COUNT);
+  expect(keys).toContain(PROVISION_KEYS_CAPPED);
   expect(keys?.every((key) => !key.includes("odst_"))).toBe(true);
 });
 

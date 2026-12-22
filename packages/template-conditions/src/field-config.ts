@@ -147,10 +147,10 @@ const writeInputType = (field: MarkerFieldConfig): FilterCall[] => {
       // where they come from, and the reader reads the whole chain before it
       // decides whether the field has any.
       return [
-        filterCall(
-          "select",
-          ...(field.options ?? []).map((option) => positionalArg(option)),
-        ),
+        {
+          name: "select",
+          args: (field.options ?? []).map((option) => positionalArg(option)),
+        },
       ];
     case "number":
     case "text":
@@ -199,16 +199,17 @@ const writeAi = (field: MarkerFieldConfig): FilterCall[] => {
   if (aiPrompt === undefined && aiAdapt !== true) {
     return NO_FILTERS;
   }
-  return [
-    filterCall(
-      "ai",
-      ...(aiPrompt === undefined ? [] : [positionalArg(aiPrompt)]),
-      ...(aiAdapt === undefined ? [] : [keywordArg("adapt", aiAdapt)]),
-      ...(aiSeesDocument === undefined
-        ? []
-        : [keywordArg("sees_document", aiSeesDocument)]),
-    ),
-  ];
+  const args: FilterArgument[] = [];
+  if (aiPrompt !== undefined) {
+    args.push(positionalArg(aiPrompt));
+  }
+  if (aiAdapt !== undefined) {
+    args.push(keywordArg("adapt", aiAdapt));
+  }
+  if (aiSeesDocument !== undefined) {
+    args.push(keywordArg("sees_document", aiSeesDocument));
+  }
+  return [{ name: "ai", args }];
 };
 
 const writeValidation = (field: MarkerFieldConfig): FilterCall[] => {
@@ -270,13 +271,15 @@ const MARKER_FIELD_FILTERS = {
     lookup === undefined
       ? NO_FILTERS
       : [
-          filterCall(
-            "lookup",
-            positionalArg(lookup.registry),
-            ...lookup.formats.map(({ key, template }) =>
-              keywordArg(key, template),
-            ),
-          ),
+          {
+            name: "lookup",
+            args: [
+              positionalArg(lookup.registry),
+              ...lookup.formats.map(({ key, template }) =>
+                keywordArg(key, template),
+              ),
+            ],
+          },
         ],
   source: writeSource,
   formula: ({ formula }) =>

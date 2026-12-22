@@ -242,7 +242,7 @@ const readAcrossOrigins = (response: Response): Response => {
     }
   }
   return new Response(response.body, {
-    headers,
+    headers: [...headers],
     status: response.status,
     statusText: response.statusText,
   });
@@ -553,6 +553,7 @@ export const createApprovalHarness = ({
                   slug: "external",
                   toolNames: ["delete"],
                   exposedToolNames: [APPROVAL_TOOL_NAME],
+                  writePolicy: "allow_writes",
                 },
               ],
         source: createStellaMcpToolSource({
@@ -1095,7 +1096,7 @@ export const createApprovalHarness = ({
         : [];
       const text = await drainResponse(result);
       const chunks = await readClientStreamChunks({
-        response: new Response(text, { headers: result.headers }),
+        response: new Response(text, { headers: [...result.headers] }),
         runId: body.runId,
         threadId,
       });
@@ -1424,7 +1425,7 @@ export const createApprovalHarness = ({
     const done = settleResponse();
     return {
       done,
-      response: new Response(body, { headers: response.headers }),
+      response: new Response(body, { headers: [...response.headers] }),
     };
   };
 
@@ -1559,7 +1560,7 @@ export const createApprovalHarness = ({
     );
     return {
       done: Promise.resolve(),
-      response: new Response(outcome.text, { headers: outcome.headers }),
+      response: new Response(outcome.text, { headers: [...outcome.headers] }),
     };
   };
 

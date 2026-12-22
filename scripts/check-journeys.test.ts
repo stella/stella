@@ -1574,7 +1574,14 @@ test("schedules bounded journeys and routes alerts", async () => {
   expect(workflow).toContain("bash scripts/check-journeys.sh --cli");
   expect(
     workflow.match(/github.event.schedule == '41 \*\/6 \* \* \*'/gu),
-  ).toHaveLength(4);
+  ).toHaveLength(5);
+  // The released CLI and published version checks read local objects only, so
+  // the fetch that brings them comes first.
+  const fetchAt = workflow.indexOf(
+    "bash scripts/retry.sh bun scripts/check-published-versions.ts --prefetch",
+  );
+  expect(fetchAt).toBeGreaterThan(0);
+  expect(workflow.indexOf("check-journeys.sh --cli")).toBeGreaterThan(fetchAt);
   for (const action of workflow.matchAll(/uses: (\S+)/gu)) {
     expect(action[1]).toMatch(/@[0-9a-f]{40}$/u);
   }

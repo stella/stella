@@ -122,7 +122,7 @@ export const MEASURED_REQUEST_SURFACES = {
     "GET /v1/case/decisions/latest",
     "POST /v1/case/decisions/search/facets",
   ],
-  mcpTools: ["search_case_law"],
+  mcpTools: ["search_case_law", "preview_case_law_results"],
 } as const;
 
 /** A measured request surface: a mounted route or a curated MCP tool. */

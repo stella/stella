@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { DOCX_MIME_TYPE, XLSX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { pushEach } from "@stll/collections";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import type { JustificationContent } from "@/api/db/schema";
@@ -88,7 +89,11 @@ const config = {
   transport: {
     type: "file-response",
     response: {
-      mediaTypes: ["text/csv; charset=utf-8", XLSX_MIME_TYPE, DOCX_MIME_TYPE],
+      mediaTypes: [
+        "text/csv; charset=utf-8",
+        XLSX_MIME_TYPE,
+        DOCX_MIME_TYPE,
+      ] as const,
     },
     alternative: {
       type: "none",
@@ -264,7 +269,7 @@ const exportTableView = createSafeHandler(
               columns: { fieldId: true, content: true },
               limit: JUSTIFICATION_FIELD_ID_BATCH,
             });
-            rows.push(...batchRows);
+            pushEach(rows, batchRows);
           }
           return rows;
         }),

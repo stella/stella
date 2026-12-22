@@ -7,6 +7,7 @@ import {
   isHarnessChatToolCall,
   isServerChatToolCall,
 } from "@stll/api-contract/chat";
+import { pushEach } from "@stll/collections";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
@@ -238,13 +239,6 @@ const applyAssistantPersistencePlan = ({
           ? persistencePlan.message
           : message,
       );
-    case "replace-last-assistant":
-      return [
-        ...messages.filter(
-          (message) => message.id !== persistencePlan.deleteMessageId,
-        ),
-        persistencePlan.insertMessage,
-      ];
     default: {
       persistencePlan satisfies never;
       return panic(`Unhandled persistence plan: ${String(persistencePlan)}`);
@@ -375,7 +369,7 @@ const resolveAssistantMessageRefs = ({
     const shownRefBindings = refRegistry.collectRefBindings(
       chatRefsWrittenIn({ isServerTool, parts: message.parts }),
     );
-    refBindings.push(...shownRefBindings);
+    pushEach(refBindings, shownRefBindings);
     const refContext = {
       version: 2,
       refs: shownRefBindings,

@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
@@ -63,6 +63,7 @@ import {
 } from "@/api/tests/pglite-test-db";
 
 const sourceId = createSafeId<"caseLawSource">();
+const legacySourceId = createSafeId<"caseLawSource">();
 const plenaryId = createSafeId<"caseLawDecision">();
 const supremeId = createSafeId<"caseLawDecision">();
 const reportedId = createSafeId<"caseLawDecision">();
@@ -128,11 +129,14 @@ beforeAll(
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
     caseLawDb = readDb as unknown as CaseLawPublicReadDb;
 
-    await db
-      .insert(caseLawSources)
-      .values([
-        caseLawSourceRow({ adapterKey: "open", id: sourceId, name: "open" }),
-      ]);
+    await db.insert(caseLawSources).values([
+      caseLawSourceRow({ adapterKey: "open", id: sourceId, name: "open" }),
+      caseLawSourceRow({
+        adapterKey: IMPORT_SOURCE_KEYS.COURTLISTENER,
+        id: legacySourceId,
+        name: "CourtListener",
+      }),
+    ]);
     await db.insert(caseLawDecisions).values([
       {
         id: plenaryId,
@@ -334,9 +338,27 @@ test.each(["74-8631", "No. 74-8631"])(
   },
 );
 
-test("the scoped backfill makes a main-era labelled US docket findable by its bare key", async () => {
+// The backfill scans every US decision on this source, including listing-only copies.
+const resetCourtListener = async () => {
   const db = drizzle({ client });
-  const legacySourceId = createSafeId<"caseLawSource">();
+  const fromSource = eq(caseLawDecisions.sourceId, legacySourceId);
+  const ids = db
+    .select({ id: caseLawDecisions.id })
+    .from(caseLawDecisions)
+    .where(fromSource);
+  await db
+    .delete(caseLawDecisionAliases)
+    .where(inArray(caseLawDecisionAliases.retiredDecisionId, ids));
+  await db.delete(caseLawDecisions).where(fromSource);
+  await db
+    .update(caseLawSources)
+    .set({ decisionIdentifierBackfillVersion: null })
+    .where(eq(caseLawSources.id, legacySourceId));
+  return db;
+};
+
+test("the scoped backfill makes a main-era labelled US docket findable by its bare key", async () => {
+  const db = await resetCourtListener();
   const decisionId = createSafeId<"caseLawDecision">();
   const partId = createSafeId<"caseLawDecision">();
   const original = "Tax Ct. Nos. 74-8632";
@@ -346,13 +368,6 @@ test("the scoped backfill makes a main-era labelled US docket findable by its ba
   const type = DECISION_IDENTIFIER_TYPES.CASE_NUMBER;
   const mainKey =
     citationKeyOf(original) ?? panic("Missing main-era docket key");
-  await db.insert(caseLawSources).values(
-    caseLawSourceRow({
-      adapterKey: IMPORT_SOURCE_KEYS.COURTLISTENER,
-      id: legacySourceId,
-      name: "CourtListener",
-    }),
-  );
   const sourceDecision = {
     sourceId: legacySourceId,
     caseNumberType: type,
@@ -480,7 +495,7 @@ test("the scoped backfill makes a main-era labelled US docket findable by its ba
 });
 
 test("a listing-only copy's US docket rows name its published canonical decision, scoped or not", async () => {
-  const db = drizzle({ client });
+  const db = await resetCourtListener();
   const copyId = createSafeId<"caseLawDecision">();
   const canonicalId = createSafeId<"caseLawDecision">();
   const unrelatedId = createSafeId<"caseLawDecision">();
@@ -505,22 +520,6 @@ test("a listing-only copy's US docket rows name its published canonical decision
       normalized,
     ),
   });
-  // The one CourtListener source, with its rows still legacy-keyed.
-  const [legacySource] = await db
-    .insert(caseLawSources)
-    .values(
-      caseLawSourceRow({
-        adapterKey: IMPORT_SOURCE_KEYS.COURTLISTENER,
-        id: createSafeId<"caseLawSource">(),
-        name: "CourtListener",
-      }),
-    )
-    .onConflictDoUpdate({
-      target: caseLawSources.adapterKey,
-      set: { decisionIdentifierBackfillVersion: null },
-    })
-    .returning({ id: caseLawSources.id });
-  const legacySourceId = legacySource?.id ?? panic("No CourtListener source");
   const decision = (id: SafeId<"caseLawDecision">, caseNumber: string) => ({
     id,
     sourceId: legacySourceId,
@@ -927,6 +926,27 @@ test("a call naming five decisions reads them as one naming one does", async () 
   // versions: one transaction each, however many decisions the call names.
   expect(alone.transactions).toBeGreaterThan(0);
   expect(together.transactions).toBe(alone.transactions);
+});
+
+test("the language facet counts a recognized decision that has no text search document", async () => {
+  const page = await searchPostgresDecisions(
+    {
+      country: "CZE",
+      query: "č. 3528/2017 Sb. NSS",
+      limit: 10,
+      facets: ["language"],
+    },
+    caseLawDb,
+  );
+  if (!("hits" in page)) {
+    panic("Expected a successful collection search page");
+  }
+  expect(page.hits.map(({ decisionId }) => decisionId)).toEqual([
+    nssReportedId,
+  ]);
+  expect(
+    page.facets?.language.map(({ value, count }) => ({ value, count })),
+  ).toEqual([{ value: "cs", count: 1 }]);
 });
 
 for (const provider of ["postgres", "corpus-index"] as const) {

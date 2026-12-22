@@ -1,19 +1,21 @@
 import { Suspense } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
-// Records whether PDF.js was loaded: in a browser that cannot run it, it
-// must not be.
-let pdfjsLoads = 0;
-await mock.module("pdfjs-dist", () => {
-  pdfjsLoads += 1;
-  return {};
-});
+const viewer = await import("@/lib/pdf/darkline-viewer");
 
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -21,7 +23,7 @@ const { cleanup, render, screen } = await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const messages = (await import("@/i18n/langs/en.json")).default;
 const { PDFViewport } = await import("@/lib/pdf/pdf-viewport");
-const { loadPdfjs } = await import("@/lib/pdf/pdfjs-loader");
+const { loadViewer } = await import("@/lib/pdf/viewer-loader");
 const { BrowserFeatureUnsupportedError } =
   await import("@/lib/browser-support/gated-feature-loader");
 const { renderPage } = await import("@/lib/pdf/pdf-renderer");
@@ -30,31 +32,31 @@ const { default: floor } =
 const { BROWSER_UPDATE_HELP, GENERAL_BROWSER_HELP } =
   await import("@/lib/browser-support/browser-update");
 
-// Stands in for a browser without one API PDF.js needs.
-const sumPrecise: unknown = Reflect.get(Math, "sumPrecise");
+// Stands in for a browser without one API the viewer needs.
+const instantiate: unknown = Reflect.get(WebAssembly, "instantiate");
 beforeEach(() => {
-  Reflect.deleteProperty(Math, "sumPrecise");
-  pdfjsLoads = 0;
+  Reflect.deleteProperty(WebAssembly, "instantiate");
+  spyOn(viewer, "createReader");
 });
 afterEach(() => {
   cleanup();
-  Object.defineProperty(Math, "sumPrecise", {
+  mock.restore();
+  Object.defineProperty(WebAssembly, "instantiate", {
     configurable: true,
-    value: sumPrecise,
+    value: instantiate,
     writable: true,
   });
 });
 afterAll(async () => {
-  mock.restore();
   await unregisterDomEnvironment();
 });
 
-test("loadPdfjs names the missing APIs and does not load PDF.js", async () => {
-  const loaded = await loadPdfjs();
+test("loadViewer names the missing APIs and does not start a worker", async () => {
+  const loaded = await loadViewer();
   const error = loaded.isErr() ? loaded.error : null;
   expect(BrowserFeatureUnsupportedError.is(error)).toBe(true);
-  expect(error?.missing).toEqual(["Math.sumPrecise"]);
-  expect(pdfjsLoads).toBe(0);
+  expect(error?.missing).toEqual(["WebAssembly.instantiate"]);
+  expect(viewer.createReader).not.toHaveBeenCalled();
 });
 
 test("the PDF viewer shows how to go on instead of the document", async () => {
@@ -93,7 +95,7 @@ test("the PDF viewer shows how to go on instead of the document", async () => {
   expect(status.textContent).toContain(text.otherBrowser);
   expect(screen.getByRole("button", { name: text.reload })).toBeDefined();
   expect(screen.getByText(text.details)).toBeDefined();
-  expect(pdfjsLoads).toBe(0);
+  expect(viewer.createReader).not.toHaveBeenCalled();
   queryClient.clear();
 });
 
@@ -105,5 +107,5 @@ test("rendering a page answers in place too, never as a render failure", async (
     new AbortController().signal,
   );
   expect(result.isErr() ? result.error.code : "ok").toBe("BROWSER_UNSUPPORTED");
-  expect(pdfjsLoads).toBe(0);
+  expect(viewer.createReader).not.toHaveBeenCalled();
 });
