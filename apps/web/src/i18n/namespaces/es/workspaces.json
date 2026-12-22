@@ -985,6 +985,7 @@
       "emptyFoldersToDelete": "{count, plural, one {# carpeta vacía para eliminar} other {# carpetas vacías para eliminar} many {# carpetas vacías para eliminar}}",
       "expandFolder": "Expandir carpeta",
       "failed": "Error al organizar",
+      "foldersKept": "Se han conservado las carpetas que ya no están vacías: {folders}",
       "generateAi": "Generar sugerencias de IA",
       "generating": "Generando sugerencias de IA…",
       "instructionsEmpty": "Sin instrucciones personalizadas",

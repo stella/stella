@@ -1252,7 +1252,7 @@
   {
     "access": "destructive",
     "command": ["capability", "entities", "delete"],
-    "description": "Permanently delete documents, folders, or tasks from one matter, together with their versions, field values, and stored files. Refused while any of them is read-only or has a document-processing run in flight; unlike entities.versions.delete this is a real delete, not a tombstone.",
+    "description": "Permanently delete documents, folders, or tasks from one matter, together with their versions, field values, and stored files. Refused while any of them is read-only or has a document-processing run in flight; unlike entities.versions.delete this is a real delete, not a tombstone. A folder takes everything inside it along; mode only_if_empty refuses instead.",
     "name": "capability:entities.delete",
     "title": "entities.delete"
   },

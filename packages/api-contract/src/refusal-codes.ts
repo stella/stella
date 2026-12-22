@@ -402,6 +402,7 @@ export type StructuralApiRefusalCode =
   | "filing_too_large"
   | "flat_fee_expenses"
   | "flat_fee_invoice_locked"
+  | "folder_not_empty"
   | "folder_not_found"
   | "folio_collab_base_version_changed"
   | "folio_collab_checkpoint_changed"
