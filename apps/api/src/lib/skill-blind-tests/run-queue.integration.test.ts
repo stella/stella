@@ -424,7 +424,7 @@ const capturingModel = ({
       },
     },
   });
-  return { requests, resolveTextModel: () => model };
+  return { requests, resolveTextModel: async () => model };
 };
 
 const actorOf = (id: string) =>
