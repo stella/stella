@@ -132,7 +132,6 @@ const LEGACY_MODES = {
     chat: DEFAULT_OMIT,
     reasoning: {
       type: "anthropic-thinking",
-      thinking: { type: "adaptive" },
       temperaturePolicy: "omit",
     },
     pdf: DEFAULT_OMIT,

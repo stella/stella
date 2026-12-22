@@ -97,9 +97,8 @@ export type ModelMode =
       temperaturePolicy: TemperaturePolicy;
     }
   | {
+      /** Thinking on, in the form the model that runs takes. */
       type: "anthropic-thinking";
-      thinking:
-        { type: "adaptive" } | { type: "enabled"; budget_tokens: number };
       temperaturePolicy: "omit";
     };
 
@@ -337,7 +336,6 @@ const REASONING_DEFAULTS = {
       modelId: "claude-opus-5-6",
       mode: {
         type: "anthropic-thinking",
-        thinking: { type: "adaptive" },
         temperaturePolicy: "omit",
       },
     },
