@@ -96,6 +96,7 @@ import type {
   PersistedChatMessageContent,
   PersistedChatMessageContentV3,
 } from "@/api/handlers/chat/types";
+import { SKILL_STATES } from "@/api/lib/agent-skills/skill-folder";
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -269,6 +270,8 @@ export const activeSkillSchema = activeContextSchema({
   // A built-in skill has no row: `skillName` alone names it.
   skillId: v.exactOptional(resourceIdSchema("agentSkill")),
   skillName: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  // `draft` reads the skill's unpublished changes, for those who may edit it.
+  state: v.exactOptional(v.picklist(SKILL_STATES)),
 });
 
 const agUiRunIdSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(256));

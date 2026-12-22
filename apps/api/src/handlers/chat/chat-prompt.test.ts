@@ -1357,6 +1357,8 @@ describe("chat prompt builders", () => {
       requiredTools: [],
       resources: [{ path: "references/checklist.md" }],
       source: "installed",
+      state: "published",
+      unpublishedChanges: false,
       toolName: "active-workflow",
       version: "1.0",
     } satisfies ActiveChatSkillContext;
@@ -1372,6 +1374,14 @@ describe("chat prompt builders", () => {
     expect(section).toContain("This skill is editable in this chat");
     expect(section).toContain("- references/checklist.md");
     expect(section).toContain("# Skill body");
+    expect(section).not.toContain("unpublished draft");
+    expect(
+      buildActiveSkillSection({
+        ...activeSkill,
+        state: "draft",
+        unpublishedChanges: true,
+      }),
+    ).toContain("This is the skill's unpublished draft");
   });
 
   test("marks long active skill bodies as truncated", () => {
@@ -1390,6 +1400,8 @@ describe("chat prompt builders", () => {
       requiredTools: [],
       resources: [],
       source: "installed",
+      state: "published",
+      unpublishedChanges: false,
       toolName: "active-workflow",
       version: null,
     } satisfies ActiveChatSkillContext;

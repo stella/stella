@@ -42,11 +42,17 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
-const seedSkill = async (updatedAt?: Date) => {
+type SeedSkillOptions = {
+  publication: "published" | "unpublished";
+  updatedAt?: Date;
+};
+
+const seedSkill = async ({ publication, updatedAt }: SeedSkillOptions) => {
   const skillId = await insertTestSkill(testDb, {
     organizationId: ids.orgA,
     userId: ids.userAdmin,
     scope: "team",
+    publication,
     edit: updatedAt ? { updatedAt, updatedBy: ids.userAdmin } : undefined,
   });
   skillIds.push(skillId);
@@ -80,7 +86,7 @@ const readSkill = async (skillId: SafeId<"agentSkill">) => {
 };
 
 test("settings changes pair the new timestamp with the acting member", async () => {
-  const skillId = await seedSkill();
+  const skillId = await seedSkill({ publication: "published" });
   const before = await skillBase(testDb, skillId);
   expect(
     handlerFailure(await update(skillId, { enabled: false }, before)),
@@ -98,7 +104,7 @@ test("settings changes pair the new timestamp with the acting member", async () 
 
 describe("renaming a skill", () => {
   test("derives a valid slug from the new name", async () => {
-    const skillId = await seedSkill();
+    const skillId = await seedSkill({ publication: "unpublished" });
 
     const result = await update(skillId, {
       name: "Contract Review: Žluťoučký",
@@ -112,8 +118,8 @@ describe("renaming a skill", () => {
   });
 
   test("two skills renamed to the same name keep distinct slugs", async () => {
-    const first = await seedSkill();
-    const second = await seedSkill();
+    const first = await seedSkill({ publication: "unpublished" });
+    const second = await seedSkill({ publication: "unpublished" });
 
     const results = [
       await update(first, { name: "Shared name" }),
@@ -135,7 +141,10 @@ describe("concurrent skill edits", () => {
   test("every database update advances the wire base even when the clock is behind", async () => {
     // Start ahead of the clock to exercise the one-millisecond floor deterministically.
     const start = new Date("2099-01-01T00:00:00.000Z");
-    const skillId = await seedSkill(start);
+    const skillId = await seedSkill({
+      publication: "published",
+      updatedAt: start,
+    });
     const first = await testDb.transaction(async (tx) => {
       const write = async (enabled: boolean) => {
         const [row] = await tx
@@ -167,7 +176,7 @@ describe("concurrent skill edits", () => {
   });
 
   test("two writers sharing a base cannot replace each other's instructions", async () => {
-    const skillId = await seedSkill();
+    const skillId = await seedSkill({ publication: "unpublished" });
     const base = await skillBase(testDb, skillId);
     const first = await update(
       skillId,
@@ -207,7 +216,7 @@ describe("concurrent skill edits", () => {
   });
 
   test("a member who may not manage the skill is refused before anything is written", async () => {
-    const skillId = await seedSkill();
+    const skillId = await seedSkill({ publication: "unpublished" });
 
     const result = await updateSkill.handler(
       skillHandlerContext<UpdateContext>({

@@ -2,11 +2,12 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { agentSkills } from "@/api/db/schema";
+import { agentSkillDrafts, agentSkills } from "@/api/db/schema";
 import type { AgentSkillScope } from "@/api/db/schema";
 import { canManageSkill } from "@/api/lib/agent-skills/access";
 import type { SkillBinding } from "@/api/lib/agent-skills/binding";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import { workingSkillVersion } from "@/api/lib/agent-skills/skill-folder";
 import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -83,12 +84,17 @@ export const loadManagedSkill = async ({
             boundWorkspaceId: agentSkills.boundWorkspaceId,
             id: agentSkills.id,
             updatedAt: agentSkills.updatedAt,
+            draftUpdatedAt: agentSkillDrafts.updatedAt,
             origin: agentSkills.origin,
             scope: agentSkills.scope,
             userId: agentSkills.userId,
             slug: agentSkills.slug,
           })
           .from(agentSkills)
+          .leftJoin(
+            agentSkillDrafts,
+            eq(agentSkillDrafts.skillId, agentSkills.id),
+          )
           .where(
             and(
               eq(agentSkills.id, skillId),
@@ -109,7 +115,10 @@ export const loadManagedSkill = async ({
     // The writer repeats this comparison under the parent lock.
     if (expectedUpdatedAt !== undefined) {
       yield* requireEditableSkillOrigin(skill.origin);
-      const conflict = skillConflict(skill.updatedAt, expectedUpdatedAt);
+      const conflict = skillConflict(
+        workingSkillVersion(skill, skill.draftUpdatedAt),
+        expectedUpdatedAt,
+      );
       if (conflict) {
         return Result.err(conflict);
       }

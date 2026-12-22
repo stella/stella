@@ -54,6 +54,8 @@ const UNPROJECTED_SKILL_HANDLE_COLUMNS = [
   // Edit bookkeeping does not affect handle eligibility.
   "updatedAt",
   "updatedBy",
+  // An unpublished skill is switched off, which the handle already reports.
+  "publication",
 ] as const satisfies readonly (keyof typeof agentSkills.$inferSelect)[];
 
 type MissingSkillHandleColumn = UnprojectedColumns<

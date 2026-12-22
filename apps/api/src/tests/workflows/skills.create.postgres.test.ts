@@ -6,6 +6,7 @@ import { agentSkills, type AgentSkillScope, auditLogs } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import createSkill from "@/api/handlers/skills/create";
 import { unwrapStatus } from "@/api/http/status";
+import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -181,6 +182,7 @@ testPostgresWriteWorkflow(
             const name = `installed-${scope}`;
             const response = await race(async ({ block }) => {
               const result = await installSkill({
+                use: INSTALLED_SKILL_USE,
                 safeDb: createSafeDb(
                   markRlsDatabase(holder.db),
                   [],

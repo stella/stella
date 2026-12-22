@@ -43,7 +43,8 @@ export const ENUM_COLUMN_ROLES = {
   agent_skills: {
     invocation: ATTRIBUTE,
     origin: ATTRIBUTE,
-    publication: LIFECYCLE,
+    // A library item takes no transitions; publish-draft.ts alone moves it.
+    publication: ATTRIBUTE,
     scope: ATTRIBUTE,
   },
   ai_execution_records: {

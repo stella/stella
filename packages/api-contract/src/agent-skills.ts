@@ -16,9 +16,14 @@ export const SKILL_SOURCE_UNREACHABLE_CODE = "skill_source_unreachable";
 /**
  * A skill resource refusal: an unsafe path, a DOCX or PDF whose text cannot
  * be read, or a file's text past what one stored resource may hold or past
- * what a model may read in one piece (an AI rewrite reads the whole file).
+ * what a model may read in one piece (an AI rewrite reads the whole file); a
+ * file that is not in the skill, a path another file has, or a skill that
+ * holds as many files as it may.
  */
 export const SKILL_RESOURCE_REFUSAL_CODE = {
+  countLimit: "skill_resource_count_limit",
+  notFound: "skill_resource_not_found",
+  pathTaken: "skill_resource_path_taken",
   pathInvalid: "skill_resource_path_invalid",
   textUnreadable: "skill_resource_text_unreadable",
   tooLarge: "skill_resource_too_large",
@@ -68,6 +73,15 @@ export const SKILL_FROM_CHAT_REFUSAL_CODE = {
  */
 export const SKILL_PACKAGE_SKILL_NOT_FOUND_CODE =
   "skill_package_skill_not_found";
+
+/** Publish found nothing in the skill's draft that is not published yet. */
+export const SKILL_NOTHING_TO_PUBLISH_CODE = "skill_nothing_to_publish";
+
+/**
+ * The published instructions changed after the skill's draft changed them, so
+ * publishing needs a choice between the two.
+ */
+export const SKILL_DRAFT_CONFLICT_CODE = "skill_draft_conflict";
 
 /** A skill holds more than one archive download may carry. */
 export const SKILL_EXPORT_TOO_LARGE_CODE = "skill_export_too_large";
@@ -148,3 +162,6 @@ export const CHAT_SKILL_CONTEXT_NEED = {
 
 export type ChatSkillContextNeed =
   (typeof CHAT_SKILL_CONTEXT_NEED)[keyof typeof CHAT_SKILL_CONTEXT_NEED];
+
+/** Another skill of the organization has this name or slash command. */
+export const SKILL_NAME_TAKEN_CODE = "skill_name_taken";

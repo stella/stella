@@ -19,6 +19,7 @@ import {
 import { createSafeDb } from "@/api/db/scoped";
 import { createUploadSkillResource } from "@/api/handlers/skills/resources/upload";
 import { readSkillResourceOriginals } from "@/api/lib/agent-skills/resource-originals";
+import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import type { SafeId } from "@/api/lib/branded-types";
 import { SKILL_PACKAGE_SIZE_CONSTRAINT } from "@/api/lib/db/constraint-refusals";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -112,6 +113,7 @@ const installPackage = async ({
     return Result.err(parsed.error);
   }
   const installed = await installSkill({
+    use: INSTALLED_SKILL_USE,
     binaryFiles: parsed.value.binaryFiles,
     memberRole: sessionMemberRole("member"),
     onSlugTaken: "copy",

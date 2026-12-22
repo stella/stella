@@ -189,6 +189,7 @@ const listSkills = createSafeRootHandler(
             sourceUrl: agentSkills.sourceUrl,
             contentHash: agentSkills.contentHash,
             enabled: agentSkills.enabled,
+            publication: agentSkills.publication,
             invocation: agentSkills.invocation,
             boundWorkspaceId: agentSkills.boundWorkspaceId,
             boundClientId: agentSkills.boundClientId,

@@ -17,6 +17,7 @@ import { locateLawCitations } from "@/api/handlers/legal-resolve/law";
 import createSkill from "@/api/handlers/skills/create";
 import createSkillFromBlueprint from "@/api/handlers/skills/from-blueprint/create";
 import reviewSkillProposal from "@/api/handlers/skills/proposals/review";
+import publishSkill from "@/api/handlers/skills/publish";
 import createSkillResource from "@/api/handlers/skills/resources/create";
 import deleteSkillResource from "@/api/handlers/skills/resources/delete";
 import renameSkillResource from "@/api/handlers/skills/resources/rename";
@@ -29,6 +30,7 @@ import {
 } from "@/api/lib/agent-skills/binding";
 import { seedDefaultSkills } from "@/api/lib/agent-skills/default-skills";
 import { noModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
+import { INSTALLED_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import {
   type ActiveEditableSkillContext,
   createSkillTools,
@@ -168,6 +170,7 @@ const seedSkillWithResource = async () => {
     organizationId: ids.orgA,
     userId: ids.userA1,
     body: CITED_BODY,
+    publication: "unpublished",
   });
   const prepared = await prepareSkillCitations(
     CITED_BODY,
@@ -213,6 +216,8 @@ const skillEditTools = async (skillId: SafeId<"agentSkill">) => {
     requiredTools: [],
     resources: [{ path: "references/checklist.md" }],
     source: "installed",
+    state: "draft",
+    unpublishedChanges: false,
     toolName: "fixture",
     version: null,
   };
@@ -314,6 +319,36 @@ const MUTATION_PATHS = {
         ),
       );
     return seeded?.id ?? panic("seeded skill is missing");
+  },
+  "skills.publish": async () => {
+    const skillId = await seedSkillWithResource();
+    const publish = async () => {
+      expectOk(
+        await publishSkill.handler(
+          context(publishSkill.handler, {
+            body: {
+              conflict: "refuse",
+              expectedUpdatedAt: await skillBase(testDb, skillId),
+            },
+            params: { skillId },
+          }),
+        ),
+      );
+    };
+    await publish();
+    expectOk(
+      await updateSkill.handler(
+        context(updateSkill.handler, {
+          body: {
+            expectedUpdatedAt: await skillBase(testDb, skillId),
+            body: "Published instructions.",
+          },
+          params: { skillId },
+        }),
+      ),
+    );
+    await publish();
+    return skillId;
   },
   "skills.update body": async () => {
     const skillId = await seedSkillWithResource();
@@ -558,6 +593,7 @@ describe("skill content hash", () => {
     }
     const install = async () =>
       await installSkill({
+        use: INSTALLED_SKILL_USE,
         memberRole: sessionMemberRole("owner"),
         origin: "url",
         parsed: fetched.value,
@@ -583,6 +619,17 @@ describe("skill content hash", () => {
             expectedUpdatedAt: await skillBase(testDb, skillId),
             path: "references/local.md",
             content: "Local addition.",
+          },
+          params: { skillId },
+        }),
+      ),
+    );
+    expectOk(
+      await publishSkill.handler(
+        context(publishSkill.handler, {
+          body: {
+            conflict: "refuse",
+            expectedUpdatedAt: await skillBase(testDb, skillId),
           },
           params: { skillId },
         }),

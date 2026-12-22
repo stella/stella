@@ -96,6 +96,8 @@ const registrationProps = (memberRole: MemberRole) =>
     activeSkillContext: {
       updatedAt: "2026-03-01T10:00:00.000Z",
       source: "installed",
+      state: "published",
+      unpublishedChanges: false,
       id: skillId,
       origin: "authored",
       toolName: "sample-skill",

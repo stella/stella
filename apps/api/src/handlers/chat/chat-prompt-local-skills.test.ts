@@ -62,6 +62,8 @@ const loadedSkill = (
   origin: "authored",
   resources: [{ path: "references/positions.md" }],
   source: "installed",
+  state: "published",
+  unpublishedChanges: false,
   version: null,
   ...overrides,
 });
@@ -218,6 +220,8 @@ describe("skills on a run on the member's computer", () => {
       requiredTools: [],
       resources: [{ path: "references/checklist.md" }],
       source: "installed",
+      state: "published",
+      unpublishedChanges: false,
       toolName: "nda-review",
       version: null,
     } satisfies ActiveChatSkillContext;

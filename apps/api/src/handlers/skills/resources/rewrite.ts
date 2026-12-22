@@ -14,6 +14,7 @@ import {
 } from "@/api/lib/agent-skills/file-changes";
 import { stripMarkdownFences } from "@/api/lib/agent-skills/markdown-fences";
 import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+import { skillStateQuery } from "@/api/lib/agent-skills/skill-folder";
 import {
   readSkillSnapshot,
   validateSkillPreview,
@@ -56,7 +57,10 @@ const rewriteSkillResourceParamsSchema = v.object({
 
 const rewriteSkillResourceBodySchema = v.object({
   preview: v.optional(
-    v.strictObject({ expectedUpdatedAt: expectedUpdatedAtSchema }),
+    v.strictObject({
+      expectedUpdatedAt: expectedUpdatedAtSchema,
+      state: skillStateQuery(),
+    }),
   ),
   path: v.pipe(v.string(), v.minLength(1), v.maxLength(512)),
   prompt: v.pipe(
@@ -182,6 +186,7 @@ export const createRewriteSkillResource = (
           userId: user.id,
           expectedUpdatedAt: body.preview?.expectedUpdatedAt,
           resourcePath: body.preview ? undefined : body.path,
+          state: body.preview?.state ?? "draft",
         }),
       );
       yield* requireEditableSkillOrigin(snapshot.skill.origin);

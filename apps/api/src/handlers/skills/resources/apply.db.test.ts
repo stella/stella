@@ -94,6 +94,7 @@ const setup = async () => {
     organizationId,
     userId: ids.userAdmin,
     scope: "team",
+    publication: "unpublished",
     body,
   });
   await testDb.insert(agentSkillResources).values(

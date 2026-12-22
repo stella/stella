@@ -1,26 +1,23 @@
-import { Result } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { abortableTx, abortTransaction } from "@/api/db/safe-db";
-import { agentSkillResources } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
 import {
-  lockSkillForResourceWrite,
-  refreshSkillContentHash,
-} from "@/api/lib/agent-skills/content-hash";
-import { requireEditableSkillOrigin } from "@/api/lib/agent-skills/origin";
+  lockSkillFolder,
+  requireFreeSkillPath,
+  requireSkillFile,
+} from "@/api/lib/agent-skills/edit-skill";
 import {
   RESOURCE_PATH_MAX_CHARS,
   RESOURCE_PATH_PATTERN,
 } from "@/api/lib/agent-skills/resource-path";
-import { skillConflict } from "@/api/lib/agent-skills/write-base";
+import { readSkillFolderFiles } from "@/api/lib/agent-skills/skill-folder";
+import { writeSkillFolder } from "@/api/lib/agent-skills/skill-folder-write";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 
@@ -90,8 +87,8 @@ const renameSkillResource = createSafeRootHandler(
       );
     }
 
-    const read = async () =>
-      await loadManagedSkill({
+    const skill = yield* Result.await(
+      loadManagedSkill({
         safeDb,
         skillId: params.skillId,
         expectedUpdatedAt: body.expectedUpdatedAt,
@@ -99,115 +96,66 @@ const renameSkillResource = createSafeRootHandler(
         memberRole,
         userId: user.id,
         action: "edit",
-      });
-    const skill = yield* Result.await(read());
-    yield* requireEditableSkillOrigin(skill.origin);
-
-    const existingRows = yield* Result.await(
-      safeDb((tx) =>
-        tx
-          .select({
-            id: agentSkillResources.id,
-            path: agentSkillResources.path,
-            sizeBytes: agentSkillResources.sizeBytes,
-            content: agentSkillResources.content,
-          })
-          .from(agentSkillResources)
-          .where(
-            and(
-              eq(agentSkillResources.skillId, params.skillId),
-              eq(agentSkillResources.path, body.oldPath),
-            ),
-          )
-          .limit(1),
-      ),
+      }),
     );
-    const existing = existingRows.at(0);
-    if (!existing) {
-      // A concurrent edit can change the path or file count after the first read.
-      yield* Result.await(read());
-      return Result.err(
-        new HandlerError({ status: 404, message: "Resource not found" }),
-      );
-    }
 
-    const collisionRows = yield* Result.await(
-      safeDb((tx) =>
-        tx
-          .select({ id: agentSkillResources.id })
-          .from(agentSkillResources)
-          .where(
-            and(
-              eq(agentSkillResources.skillId, params.skillId),
-              eq(agentSkillResources.path, newPath),
-            ),
-          )
-          .limit(1),
-      ),
-    );
-    if (collisionRows.length > 0) {
-      // A concurrent edit can change the path or file count after the first read.
-      yield* Result.await(read());
-      return Result.err(
-        new HandlerError({ status: 409, message: "File already exists" }),
-      );
-    }
-
-    const updatedAt = yield* Result.await(
-      abortableTx(
-        safeDb,
+    const moved = yield* Result.await(
+      safeDb(
         async (tx) =>
-          await withAggregateSavepoint(tx, async (innerTx) => {
-            const lockedSkill = await lockSkillForResourceWrite(
-              innerTx,
-              params.skillId,
+          await Result.gen(async function* () {
+            const folder = yield* Result.await(
+              lockSkillFolder(tx, {
+                expectedUpdatedAt: body.expectedUpdatedAt,
+                organizationId: session.activeOrganizationId,
+                skillId: params.skillId,
+              }),
             );
-            const conflict = skillConflict(
-              lockedSkill.updatedAt,
-              body.expectedUpdatedAt,
-            );
-            if (conflict) {
-              abortTransaction(conflict);
-            }
-
-            await innerTx
-              .update(agentSkillResources)
-              .set({ path: newPath })
-              .where(eq(agentSkillResources.id, existing.id));
-            const nextBase = await refreshSkillContentHash(
-              innerTx,
-              lockedSkill,
-              user.id,
-            );
-
-            await recordAuditEvent(innerTx, {
-              action: AUDIT_ACTION.UPDATE,
-              resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-              resourceId: params.skillId,
-              changes: {
-                resource: {
-                  old: { path: existing.path },
-                  new: { path: newPath },
+            const file = yield* requireSkillFile(folder, body.oldPath);
+            yield* requireFreeSkillPath(folder, newPath);
+            const { updatedAt } = yield* Result.await(
+              writeSkillFolder(tx, folder, {
+                audit: {
+                  action: AUDIT_ACTION.UPDATE,
+                  changes: {
+                    resource: {
+                      old: { path: file.path },
+                      new: { path: newPath },
+                    },
+                  },
+                  metadata: {
+                    slug: skill.slug,
+                    oldPath: file.path,
+                    newPath,
+                  },
                 },
-              },
-              metadata: {
-                slug: skill.slug,
-                oldPath: existing.path,
-                newPath,
-              },
-            });
-            return nextBase;
+                recordAuditEvent,
+                changes: { moves: [{ from: file.path, to: newPath }] },
+                editorId: user.id,
+              }),
+            );
+            const [stored] = yield* Result.await(
+              readSkillFolderFiles(tx, {
+                selection: { path: newPath },
+                skillId: params.skillId,
+                state: "draft",
+              }),
+            );
+            return Result.ok({ stored, updatedAt });
           }),
       ),
     );
+    const { stored, updatedAt } = yield* moved;
+    if (stored === undefined) {
+      return panic("A renamed file is in the folder");
+    }
 
     return Result.ok({
       updatedAt,
-      id: existing.id,
+      id: stored.id,
       skillId: params.skillId,
-      path: newPath,
-      content: existing.content,
-      sizeBytes: existing.sizeBytes,
+      path: stored.path,
+      content: stored.content,
+      sizeBytes: stored.sizeBytes,
     });
   },
 );

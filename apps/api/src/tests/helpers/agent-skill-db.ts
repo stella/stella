@@ -5,6 +5,7 @@ import type { roles } from "@stll/permissions";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
+  agentSkillDrafts,
   agentSkillProposals,
   agentSkillRevisions,
   agentSkills,
@@ -12,6 +13,7 @@ import {
 import type { AgentSkillOrigin, AgentSkillScope } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { isHttpStatusResponse } from "@/api/http/status";
+import { workingSkillVersion } from "@/api/lib/agent-skills/skill-folder";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -104,6 +106,8 @@ type InsertTestSkillOptions = {
   userId: SafeId<"user">;
   scope?: AgentSkillScope;
   origin?: AgentSkillOrigin;
+  /** Edits of an unpublished skill write its own rows, not a draft. */
+  publication?: (typeof agentSkills.$inferSelect)["publication"];
   slug?: string;
   name?: string;
   description?: string;
@@ -121,6 +125,7 @@ export const insertTestSkill = async (
     edit,
     scope = "private",
     origin = "authored",
+    publication = "published",
     slug = `skill-${Bun.randomUUIDv7()}`,
     name = slug,
     description = "Agent skill test fixture",
@@ -137,13 +142,14 @@ export const insertTestSkill = async (
     userId,
     scope,
     origin,
+    publication,
     slug,
     name,
     description,
     metadata: {},
     contentHash,
     body,
-    enabled: true,
+    enabled: publication === "published",
     ...edit,
     command,
     sourceUrl,
@@ -170,10 +176,16 @@ export const latestTestSkillRevisionId = async (
 
 export const skillBase = async (db: TestDatabase, id: SafeId<"agentSkill">) => {
   const [row] = await db
-    .select({ updatedAt: agentSkills.updatedAt })
+    .select({
+      draftUpdatedAt: agentSkillDrafts.updatedAt,
+      updatedAt: agentSkills.updatedAt,
+    })
     .from(agentSkills)
+    .leftJoin(agentSkillDrafts, eq(agentSkillDrafts.skillId, agentSkills.id))
     .where(eq(agentSkills.id, id));
-  return row?.updatedAt.toISOString() ?? panic("Missing skill fixture");
+  return row === undefined
+    ? panic("Missing skill fixture")
+    : workingSkillVersion(row, row.draftUpdatedAt).toISOString();
 };
 
 export const proposalBase = async (

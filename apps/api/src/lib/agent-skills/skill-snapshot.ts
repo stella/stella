@@ -1,5 +1,4 @@
 import { Result } from "better-result";
-import { and, asc, eq } from "drizzle-orm";
 
 import { SKILL_PACKAGE_REFUSAL_CODE } from "@stll/api-contract";
 import {
@@ -8,12 +7,15 @@ import {
 } from "@stll/skills/format";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
-import { agentSkillResources, agentSkills } from "@/api/db/schema";
+import type { agentSkills } from "@/api/db/schema";
+import {
+  readSkillFolder,
+  readSkillFolderFiles,
+  type SkillState,
+} from "@/api/lib/agent-skills/skill-folder";
 import { skillConflict } from "@/api/lib/agent-skills/write-base";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { LIMITS } from "@/api/lib/limits";
 
 import {
   type FileChange,
@@ -31,6 +33,13 @@ import {
   type SkillPackageChanges,
 } from "./skill-package-store";
 
+const notFound = () =>
+  new HandlerError({
+    status: 404,
+    code: "not_found",
+    message: "Skill not found",
+  });
+
 export type Snapshot = {
   skill: typeof agentSkills.$inferSelect;
   files: (FileSnapshot & { sizeBytes: number })[];
@@ -43,33 +52,25 @@ export const readSkillSnapshot = async (
     userId,
     expectedUpdatedAt,
     resourcePath,
+    state = "published",
   }: {
     skillId: SafeId<"agentSkill">;
     organizationId: SafeId<"organization">;
     userId: SafeId<"user">;
     resourcePath?: string | undefined;
     expectedUpdatedAt?: string | undefined;
+    state?: SkillState | undefined;
   },
 ): Promise<Result<Snapshot, HandlerError | SafeDbError>> => {
   const read = await safeDb(async (tx) => {
-    const [skill] = await tx
-      .select()
-      .from(agentSkills)
-      .where(
-        and(
-          eq(agentSkills.id, skillId),
-          eq(agentSkills.organizationId, organizationId),
-        ),
-      )
-      .limit(1);
+    const folder = await readSkillFolder(tx, {
+      organizationId,
+      skillId,
+      state,
+    });
+    const skill = folder?.skill;
     if (!skill || (skill.scope === "private" && skill.userId !== userId)) {
-      return Result.err(
-        new HandlerError({
-          status: 404,
-          code: "not_found",
-          message: "Skill not found",
-        }),
-      );
+      return Result.err(notFound());
     }
     if (expectedUpdatedAt !== undefined) {
       const conflict = skillConflict(skill.updatedAt, expectedUpdatedAt);
@@ -77,51 +78,21 @@ export const readSkillSnapshot = async (
         return Result.err(conflict);
       }
     }
-    const resources = await readBounded(
-      tx
-        .select({
-          path: agentSkillResources.path,
-          sizeBytes: agentSkillResources.sizeBytes,
-          content: agentSkillResources.content,
-          originalMediaType: agentSkillResources.originalMediaType,
-        })
-        .from(agentSkillResources)
-        .where(
-          and(
-            eq(agentSkillResources.skillId, skillId),
-            resourcePath === undefined
-              ? undefined
-              : eq(agentSkillResources.path, resourcePath),
-          ),
-        )
-        .orderBy(asc(agentSkillResources.path)),
-      LIMITS.agentSkillResourcesPerSkill,
-    );
-    if (resources.type === "overflow") {
-      return Result.err(
-        new HandlerError({
-          status: 413,
-          code: SKILL_PACKAGE_REFUSAL_CODE.tooLarge,
-          message: "Too many files to review this skill.",
-        }),
-      );
+    const resources = await readSkillFolderFiles(tx, {
+      selection:
+        resourcePath === undefined ? undefined : { path: resourcePath },
+      skillId,
+      state,
+    });
+    if (Result.isError(resources)) {
+      return resources;
     }
-    const [end] = await tx
-      .select({ updatedAt: agentSkills.updatedAt })
-      .from(agentSkills)
-      .where(eq(agentSkills.id, skillId))
-      .limit(1);
-    if (!end) {
-      return Result.err(
-        new HandlerError({
-          status: 404,
-          code: "not_found",
-          message: "Skill not found",
-        }),
-      );
+    const end = await readSkillFolder(tx, { organizationId, skillId, state });
+    if (end === null) {
+      return Result.err(notFound());
     }
     const conflict = skillConflict(
-      end.updatedAt,
+      end.skill.updatedAt,
       skill.updatedAt.toISOString(),
     );
     if (conflict) {
@@ -136,7 +107,14 @@ export const readSkillSnapshot = async (
           originalMediaType: null,
           sizeBytes: Buffer.byteLength(skill.body),
         },
-        ...resources.rows,
+        ...resources.value.map(
+          ({ content, originalMediaType, path, sizeBytes }) => ({
+            content,
+            originalMediaType,
+            path,
+            sizeBytes,
+          }),
+        ),
       ],
     });
   });

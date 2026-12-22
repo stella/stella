@@ -1,5 +1,4 @@
 import { Result } from "better-result";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
 import {
   SKILL_EXPORT_TOO_LARGE_CODE,
@@ -17,15 +16,18 @@ import type {
   SkillPackageSource,
 } from "@stll/skills/package";
 
-import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { originalFromColumns } from "@/api/lib/agent-skills/resource-originals";
 import type { SkillResourceOriginal } from "@/api/lib/agent-skills/resource-originals";
 import { renderSkillFile } from "@/api/lib/agent-skills/skill-file";
+import {
+  readSkillFolder,
+  readSkillFolderFiles,
+  type SkillFileSelection,
+  type SkillState,
+} from "@/api/lib/agent-skills/skill-folder";
 import type { SafeId } from "@/api/lib/branded-types";
-import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { LIMITS } from "@/api/lib/limits";
 import { readTenantS3ArrayBuffer } from "@/api/lib/s3-presign";
 
 const UTF8_ENCODER = new TextEncoder();
@@ -128,9 +130,6 @@ type LoadedSkillPackage = SkillPackageSource & {
   resourceCount: number;
 };
 
-type SkillFileSelection =
-  { folder: string } | { resourceIds: readonly SafeId<"agentSkillResource">[] };
-
 /**
  * One skill as the package it exports to, read in one transaction under the
  * caller's row security: a skill the caller cannot read (another member's
@@ -144,39 +143,18 @@ export const loadSkillPackageSource = async (
     organizationId,
     skillId,
     selection,
+    state = "published",
     userId,
   }: {
     organizationId: SafeId<"organization">;
     skillId: SafeId<"agentSkill">;
     selection?: SkillFileSelection;
+    state?: SkillState;
     userId: SafeId<"user">;
   },
 ): Promise<Result<LoadedSkillPackage, HandlerError>> => {
-  const skill = (
-    await tx
-      .select({
-        body: agentSkills.body,
-        command: agentSkills.command,
-        compatibility: agentSkills.compatibility,
-        description: agentSkills.description,
-        invocation: agentSkills.invocation,
-        license: agentSkills.license,
-        metadata: agentSkills.metadata,
-        name: agentSkills.name,
-        scope: agentSkills.scope,
-        slug: agentSkills.slug,
-        userId: agentSkills.userId,
-        version: agentSkills.version,
-      })
-      .from(agentSkills)
-      .where(
-        and(
-          eq(agentSkills.id, skillId),
-          eq(agentSkills.organizationId, organizationId),
-        ),
-      )
-      .limit(1)
-  ).at(0);
+  const skill = (await readSkillFolder(tx, { organizationId, skillId, state }))
+    ?.skill;
   // The row policy already hides another member's private skill; the check
   // keeps the answer the same if a policy ever widens.
   if (
@@ -199,38 +177,13 @@ export const loadSkillPackageSource = async (
     selection && "resourceIds" in selection
       ? [...new Set(selection.resourceIds)]
       : undefined;
-  const folder =
-    selection && "folder" in selection ? `${selection.folder}/` : undefined;
-  const filter = ids ? inArray(agentSkillResources.id, ids) : undefined;
-  const read = await readBounded(
-    tx
-      .select({
-        content: agentSkillResources.content,
-        mediaType: agentSkillResources.originalMediaType,
-        path: agentSkillResources.path,
-        s3Key: agentSkillResources.originalS3Key,
-        sha256: agentSkillResources.originalSha256,
-        sizeBytes: agentSkillResources.originalSizeBytes,
-      })
-      .from(agentSkillResources)
-      .where(
-        and(
-          eq(agentSkillResources.skillId, skillId),
-          filter,
-          folder
-            ? sql`starts_with(${agentSkillResources.path}, ${folder})`
-            : undefined,
-        ),
-      )
-      .orderBy(asc(agentSkillResources.path)),
-    LIMITS.agentSkillResourcesPerSkill,
-  );
-  if (read.type === "overflow") {
+  const read = await readSkillFolderFiles(tx, { selection, skillId, state });
+  if (Result.isError(read)) {
     return Result.err(skillTooLargeToExport());
   }
   if (
     selection &&
-    (!read.rows.length || (ids && read.rows.length !== ids.length))
+    (!read.value.length || (ids && read.value.length !== ids.length))
   ) {
     return Result.err(
       new HandlerError({
@@ -240,10 +193,15 @@ export const loadSkillPackageSource = async (
       }),
     );
   }
-  const rows = read.rows.map(({ content, path, ...columns }) => ({
-    content,
-    original: originalFromColumns(columns),
-    path,
+  const rows = read.value.map((file) => ({
+    content: file.content,
+    original: originalFromColumns({
+      mediaType: file.originalMediaType,
+      s3Key: file.originalS3Key,
+      sha256: file.originalSha256,
+      sizeBytes: file.originalSizeBytes,
+    }),
+    path: file.path,
   }));
   const packageBytes = rows.reduce(
     (total, { content, original }) =>

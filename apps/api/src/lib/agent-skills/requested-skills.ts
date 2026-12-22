@@ -12,7 +12,10 @@ import {
 } from "@/api/lib/agent-skills/skill-read-audit";
 import { extractSkillRefSlugs } from "@/api/lib/agent-skills/skill-refs";
 import { loadAvailableChatSkills } from "@/api/lib/agent-skills/skills";
-import type { LoadedChatSkill } from "@/api/lib/agent-skills/skills";
+import type {
+  ActiveSkillRead,
+  LoadedChatSkill,
+} from "@/api/lib/agent-skills/skills";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 
@@ -33,7 +36,7 @@ export type RequestedSkills = {
 };
 
 export type ResolveRequestedSkillsOptions = {
-  activeSkillId?: SafeId<"agentSkill"> | undefined;
+  activeSkill?: ActiveSkillRead | undefined;
   /** Where the conversation may use a bound skill. */
   bindingScope: SkillBindingScope;
   /** The skills the caller may use in this turn (the chat catalog). */
@@ -52,7 +55,7 @@ export type ResolveRequestedSkillsOptions = {
  * model choosing to load it.
  */
 export const resolveRequestedSkills = async ({
-  activeSkillId,
+  activeSkill,
   bindingScope,
   catalog,
   messageText,
@@ -70,7 +73,7 @@ export const resolveRequestedSkills = async ({
   const unavailable = referenced.filter((slug) => !available.has(slug));
 
   const loadResult = await loadAvailableChatSkills({
-    activeSkillId,
+    activeSkill,
     bindingScope,
     organizationId,
     safeDb,

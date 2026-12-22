@@ -3944,6 +3944,16 @@ export const buildRequestedSkillsSection = (
   return sections.join("\n\n");
 };
 
+const hasUnpublishedChanges = (skill: ActiveChatSkillContext): boolean =>
+  skill.source === CHAT_SKILL_SOURCE.installed && skill.unpublishedChanges;
+
+const unpublishedSkillLines = (skill: ActiveChatSkillContext): string[] =>
+  hasUnpublishedChanges(skill)
+    ? [
+        "This is the skill's unpublished draft, which its editor is trying out. Everyone else still gets the published skill.",
+      ]
+    : [];
+
 export const buildActiveSkillSection = (
   activeSkillContext: ActiveChatSkillContext | null,
   /** Required tools of the active skill that this turn does not offer. */
@@ -4013,6 +4023,7 @@ export const buildActiveSkillSection = (
     )}${version}`,
     'When the user says "this skill", "the current skill", "its files", or "SKILL.md", they mean this active skill. Do not propose unrelated skill names.',
     editability,
+    ...unpublishedSkillLines(activeSkillContext),
     ...(missingRequiredTools.length === 0
       ? []
       : [
@@ -4071,6 +4082,12 @@ const buildLocalRunActiveSkillSection = (
       : `Its stella MCP tool is ${sanitizePromptLine({ maxLength: 80, text: toolName })}: call it for the full instructions, and with \`resource\` set to a path to read one of its files.`,
     'When the user says "this skill", "the current skill", "its files", or "SKILL.md", they mean this active skill. Do not propose unrelated skill names.',
     "This skill is read-only in this run; do not attempt to edit its files.",
+    ...unpublishedSkillLines(activeSkillContext),
+    ...(toolName !== undefined && hasUnpublishedChanges(activeSkillContext)
+      ? [
+          "Its MCP tool still serves the published files: use the text below for the instructions, and say so when a file's unpublished text would matter.",
+        ]
+      : []),
     resourceLines.length > 0
       ? `Files:\n${resourceLines.join("\n")}`
       : "Files: none",

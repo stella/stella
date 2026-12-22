@@ -122,8 +122,8 @@ const SAVE_DESCRIPTION =
   "to the user's skills. No skillId creates one from skillMd and " +
   "resources; skillId changes that skill. Send a large package over " +
   "several calls with the returned skillId. Checked first: on any problem " +
-  "but missingReferences nothing is written. A new skill is saved disabled " +
-  `for the user to enable in Knowledge. ${LIMITS_SENTENCE}`;
+  "but missingReferences nothing is written. A save stays unpublished until " +
+  `the user selects Publish in Knowledge. ${LIMITS_SENTENCE}`;
 
 /** Read the input the way both tools do: one meaning per combination. */
 /** A new package, or changes to a saved skill. */
@@ -541,5 +541,8 @@ const saved = ({
   missingReferences: check.missingReferences,
   totals: check.totals,
   warnings,
-  next: nextStep(check),
+  next:
+    check.missingReferences.length === 0
+      ? "The package is complete but not published. Others get it once the user opens url and selects Publish."
+      : nextStep(check),
 });

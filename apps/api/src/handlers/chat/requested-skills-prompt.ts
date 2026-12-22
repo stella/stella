@@ -9,7 +9,10 @@ import type { ChatMessage } from "@/api/handlers/chat/types";
 import { resolveRequestedSkills } from "@/api/lib/agent-skills/requested-skills";
 import type { ResolveRequestedSkillsOptions } from "@/api/lib/agent-skills/requested-skills";
 import { extractSkillRefSlugs } from "@/api/lib/agent-skills/skill-refs";
-import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
+import {
+  activeSkillRead,
+  CHAT_SKILL_SOURCE,
+} from "@/api/lib/agent-skills/skills";
 import type { LoadedChatSkill } from "@/api/lib/agent-skills/skills";
 import type { SafeId } from "@/api/lib/branded-types";
 import { tryLibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
@@ -20,7 +23,7 @@ import type {
 
 type RequestedSkillsPromptOptions = Omit<
   ResolveRequestedSkillsOptions,
-  "activeSkillId" | "messageText"
+  "activeSkill" | "messageText"
 > & {
   activeSkillContext: ActiveChatSkillContext | null;
   messages: readonly ChatMessage[];
@@ -57,7 +60,7 @@ export const loadRequestedSkillsPrompt = async ({
   const operationKey = chatSkillUseOperationKey(messages);
   const requested = await resolveRequestedSkills({
     ...options,
-    activeSkillId: activeSkillContext?.id ?? undefined,
+    activeSkill: activeSkillRead(activeSkillContext),
     messageText: messageText(latest),
   });
   return requested.map((skills) => ({

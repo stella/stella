@@ -1,0 +1,357 @@
+import { panic, Result } from "better-result";
+import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import * as v from "valibot";
+
+import {
+  SKILL_PACKAGE_REFUSAL_CODE,
+  SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
+} from "@stll/api-contract";
+
+import {
+  agentSkillDraftFiles,
+  agentSkillDrafts,
+  agentSkillResources,
+  agentSkills,
+} from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { readBounded } from "@/api/lib/db/read-bounded";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { LIMITS } from "@/api/lib/limits";
+
+/**
+ * Which state of a skill a reader asks for. `published` is what everybody
+ * runs and the default everywhere; `draft` is the folder its editors are
+ * working on, which equals the published one while nothing is unpublished.
+ * An unpublished skill has one state, so both read its rows.
+ */
+export const SKILL_STATES = ["published", "draft"] as const;
+export type SkillState = (typeof SKILL_STATES)[number];
+
+/** The `state` query of a skill read. */
+export const skillStateQuery = () =>
+  v.optional(
+    v.pipe(
+      v.picklist(SKILL_STATES),
+      v.description(
+        "`draft` reads the skill with its unpublished changes; default `published`.",
+      ),
+    ),
+    "published",
+  );
+
+type SkillRow = typeof agentSkills.$inferSelect;
+export type SkillDraftRow = typeof agentSkillDrafts.$inferSelect;
+
+/** Text columns of the draft laid over the published row; the slug waits. */
+export const workingSkillRow = (
+  skill: SkillRow,
+  draft: SkillDraftRow | null,
+): SkillRow => {
+  if (draft === null) {
+    return skill;
+  }
+  const { slug: _publishedLater, ...fields } = draft.fields;
+  return {
+    ...skill,
+    ...fields,
+    body: draft.body ?? skill.body,
+    contentHash: draft.contentHash,
+  };
+};
+
+/**
+ * The version an editor of the skill holds: the newer of the skill's and its
+ * draft's. Any write to either ends it, so no editor saves over a change
+ * they have not seen.
+ */
+export const workingSkillVersion = (
+  skill: Pick<SkillRow, "updatedAt">,
+  draftUpdatedAt: Date | null,
+): Date =>
+  draftUpdatedAt !== null && draftUpdatedAt > skill.updatedAt
+    ? draftUpdatedAt
+    : skill.updatedAt;
+
+export const draftChangesText = (draft: SkillDraftRow | null): boolean =>
+  draft !== null &&
+  (draft.body !== null || Object.keys(draft.fields).length > 0);
+
+type SkillFolderFile = Pick<
+  typeof agentSkillResources.$inferSelect,
+  | "content"
+  | "id"
+  | "originalMediaType"
+  | "originalS3Key"
+  | "originalSha256"
+  | "originalSizeBytes"
+  | "path"
+  | "sizeBytes"
+>;
+
+export type SkillFolder = {
+  draft: SkillDraftRow | null;
+  /** The skill as stored, whichever state was asked for. */
+  published: SkillRow;
+  /** The skill in the state asked for, with that state's `updatedAt`. */
+  skill: SkillRow;
+};
+
+type ReadSkillFolderOptions = {
+  organizationId: SafeId<"organization">;
+  skillId: SafeId<"agentSkill">;
+  state: SkillState;
+};
+
+/** A skill without its files, or null when the caller cannot see one. */
+export const readSkillFolder = async (
+  tx: Transaction,
+  { organizationId, skillId, state }: ReadSkillFolderOptions,
+): Promise<SkillFolder | null> => {
+  const rows = await tx
+    .select({
+      changedFiles: sql<boolean>`EXISTS (SELECT 1 FROM ${agentSkillDraftFiles} WHERE ${agentSkillDraftFiles.skillId} = ${agentSkills.id})`,
+      draft: agentSkillDrafts,
+      skill: agentSkills,
+    })
+    .from(agentSkills)
+    .leftJoin(agentSkillDrafts, eq(agentSkillDrafts.skillId, agentSkills.id))
+    .where(
+      and(
+        eq(agentSkills.id, skillId),
+        eq(agentSkills.organizationId, organizationId),
+      ),
+    )
+    .limit(1);
+  const row = rows.at(0);
+  if (row === undefined) {
+    return null;
+  }
+  const { changedFiles, draft, skill } = row;
+  const pending = changedFiles || draftChangesText(draft);
+  return {
+    draft: pending ? draft : null,
+    published: skill,
+    // A published read with changes pending keeps the skill's own version:
+    // an edit based on it is refused instead of undoing the draft.
+    skill:
+      state === "draft"
+        ? {
+            ...workingSkillRow(skill, pending ? draft : null),
+            updatedAt: workingSkillVersion(skill, draft?.updatedAt ?? null),
+          }
+        : {
+            ...skill,
+            updatedAt: pending
+              ? skill.updatedAt
+              : workingSkillVersion(skill, draft?.updatedAt ?? null),
+          },
+  };
+};
+
+export const skillNotFound = () =>
+  new HandlerError({
+    status: 404,
+    code: SKILL_PACKAGE_SKILL_NOT_FOUND_CODE,
+    message: "Skill not found",
+  });
+
+/** Some files of a skill: one path, a folder with everything in it, or ids. */
+export type SkillFileSelection =
+  | { folder: string }
+  | { path: string }
+  | { resourceIds: readonly SafeId<"agentSkillResource">[] };
+
+const selectionCondition = (
+  selection: SkillFileSelection | undefined,
+  { id, path }: { id: AnyPgColumn; path: AnyPgColumn | SQL },
+): SQL | undefined => {
+  if (selection === undefined) {
+    return undefined;
+  }
+  if ("resourceIds" in selection) {
+    return inArray(id, [...selection.resourceIds]);
+  }
+  return "path" in selection
+    ? sql`${path} = ${selection.path}`
+    : sql`starts_with(${path}, ${`${selection.folder}/`})`;
+};
+
+type ReadSkillFolderFilesOptions = {
+  selection?: SkillFileSelection | undefined;
+  skillId: SafeId<"agentSkill">;
+  state: SkillState;
+};
+
+/** The files of one state of a skill with their texts, in path order. */
+export const readSkillFolderFiles = async (
+  tx: Transaction,
+  { selection, skillId, state }: ReadSkillFolderFilesOptions,
+): Promise<Result<SkillFolderFile[], HandlerError>> => {
+  const limit = LIMITS.agentSkillResourcesPerSkill;
+  const tooMany = () =>
+    Result.err(
+      new HandlerError({
+        status: 413,
+        code: SKILL_PACKAGE_REFUSAL_CODE.tooLarge,
+        message: "This skill holds more files than one skill may have.",
+      }),
+    );
+  if (state === "published") {
+    const read = await readBounded(
+      tx
+        .select({
+          content: agentSkillResources.content,
+          id: agentSkillResources.id,
+          originalMediaType: agentSkillResources.originalMediaType,
+          originalS3Key: agentSkillResources.originalS3Key,
+          originalSha256: agentSkillResources.originalSha256,
+          originalSizeBytes: agentSkillResources.originalSizeBytes,
+          path: agentSkillResources.path,
+          sizeBytes: agentSkillResources.sizeBytes,
+        })
+        .from(agentSkillResources)
+        .where(
+          and(
+            eq(agentSkillResources.skillId, skillId),
+            selectionCondition(selection, agentSkillResources),
+          ),
+        )
+        .orderBy(asc(agentSkillResources.path)),
+      limit,
+    );
+    return read.type === "overflow" ? tooMany() : Result.ok(read.rows);
+  }
+  // The draft's text replaces the published one together with its original.
+  const drafted = <T>(column: AnyPgColumn, published: AnyPgColumn) =>
+    sql<T>`CASE WHEN ${agentSkillDraftFiles.content} IS NOT NULL THEN ${column} ELSE ${published} END`;
+  const workingPath = sql<string>`CASE WHEN ${agentSkillDraftFiles.id} IS NULL THEN ${agentSkillResources.path} ELSE ${agentSkillDraftFiles.path} END`;
+  const kept = await readBounded(
+    tx
+      .select({
+        content: sql<string>`COALESCE(${agentSkillDraftFiles.content}, ${agentSkillResources.content})`,
+        id: agentSkillResources.id,
+        originalMediaType: drafted<string | null>(
+          agentSkillDraftFiles.originalMediaType,
+          agentSkillResources.originalMediaType,
+        ),
+        originalS3Key: drafted<string | null>(
+          agentSkillDraftFiles.originalS3Key,
+          agentSkillResources.originalS3Key,
+        ),
+        originalSha256: drafted<string | null>(
+          agentSkillDraftFiles.originalSha256,
+          agentSkillResources.originalSha256,
+        ),
+        originalSizeBytes: drafted<number | null>(
+          agentSkillDraftFiles.originalSizeBytes,
+          agentSkillResources.originalSizeBytes,
+        ),
+        path: workingPath,
+        sizeBytes: sql<number>`COALESCE(${agentSkillDraftFiles.sizeBytes}, ${agentSkillResources.sizeBytes})`,
+      })
+      .from(agentSkillResources)
+      .leftJoin(
+        agentSkillDraftFiles,
+        eq(agentSkillDraftFiles.resourceId, agentSkillResources.id),
+      )
+      .where(
+        and(
+          eq(agentSkillResources.skillId, skillId),
+          sql`${workingPath} IS NOT NULL`,
+          selectionCondition(selection, {
+            id: agentSkillResources.id,
+            path: workingPath,
+          }),
+        ),
+      )
+      .orderBy(asc(workingPath)),
+    limit,
+  );
+  const added = await readBounded(
+    tx
+      .select({
+        content: agentSkillDraftFiles.content,
+        id: agentSkillDraftFiles.id,
+        originalMediaType: agentSkillDraftFiles.originalMediaType,
+        originalS3Key: agentSkillDraftFiles.originalS3Key,
+        originalSha256: agentSkillDraftFiles.originalSha256,
+        originalSizeBytes: agentSkillDraftFiles.originalSizeBytes,
+        path: agentSkillDraftFiles.path,
+        sizeBytes: agentSkillDraftFiles.sizeBytes,
+      })
+      .from(agentSkillDraftFiles)
+      .where(
+        and(
+          eq(agentSkillDraftFiles.skillId, skillId),
+          isNull(agentSkillDraftFiles.resourceId),
+          selectionCondition(selection, agentSkillDraftFiles),
+        ),
+      )
+      .orderBy(asc(agentSkillDraftFiles.path)),
+    limit,
+  );
+  if (kept.type === "overflow" || added.type === "overflow") {
+    return tooMany();
+  }
+  const files = [
+    ...kept.rows,
+    ...added.rows.map(({ content, path: addedPath, sizeBytes, ...file }) =>
+      content === null || addedPath === null || sizeBytes === null
+        ? panic("An added draft file has a path and a text")
+        : { ...file, content, path: addedPath, sizeBytes },
+    ),
+  ];
+  if (files.length > limit) {
+    return tooMany();
+  }
+  return Result.ok(
+    files.toSorted((a, b) => {
+      if (a.path === b.path) {
+        return 0;
+      }
+      return a.path < b.path ? -1 : 1;
+    }),
+  );
+};
+
+/** The paths `readSkillFolderFiles` serves, without the texts. */
+export const readSkillFolderPaths = async (
+  tx: Transaction,
+  { skillId, state }: Omit<ReadSkillFolderFilesOptions, "selection">,
+): Promise<string[]> => {
+  const limit = LIMITS.agentSkillResourcesPerSkill;
+  if (state === "published") {
+    const rows = await tx
+      .select({ path: agentSkillResources.path })
+      .from(agentSkillResources)
+      .where(eq(agentSkillResources.skillId, skillId))
+      .orderBy(asc(agentSkillResources.path))
+      .limit(limit);
+    return rows.map(({ path }) => path);
+  }
+  const kept = await tx
+    .select({ path: agentSkillResources.path })
+    .from(agentSkillResources)
+    .leftJoin(
+      agentSkillDraftFiles,
+      eq(agentSkillDraftFiles.resourceId, agentSkillResources.id),
+    )
+    .where(
+      and(
+        eq(agentSkillResources.skillId, skillId),
+        isNull(agentSkillDraftFiles.id),
+      ),
+    )
+    .limit(limit);
+  const changed = await tx
+    .select({ path: agentSkillDraftFiles.path })
+    .from(agentSkillDraftFiles)
+    .where(eq(agentSkillDraftFiles.skillId, skillId))
+    .limit(limit * 2);
+  return [...kept, ...changed]
+    .flatMap(({ path }) => (path === null ? [] : [path]))
+    .toSorted()
+    .slice(0, limit);
+};

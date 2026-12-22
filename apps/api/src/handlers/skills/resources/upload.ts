@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { SKILL_RESOURCE_REFUSAL_CODE } from "@stll/api-contract";
@@ -10,17 +10,16 @@ import {
 import { isKnownBinaryResourcePath } from "@stll/skills/format";
 
 import { abortableTx, abortTransaction } from "@/api/db/safe-db";
-import { agentSkillResources } from "@/api/db/schema";
 import { skillRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
-import { loadSkillForNewResource } from "@/api/handlers/skills/resources/new-resource-skill";
+import { loadManagedSkill } from "@/api/handlers/skills/managed-skill";
 import {
-  lockSkillForResourceWrite,
-  refreshSkillContentHash,
-} from "@/api/lib/agent-skills/content-hash";
+  lockSkillFolder,
+  requireFreeSkillPath,
+  requireRoomForSkillFile,
+} from "@/api/lib/agent-skills/edit-skill";
 import {
   abandonSkillResourceOriginals,
   binarySkillResourceText,
-  originalColumns,
   publishSkillResourceOriginals,
   storeSkillResourceOriginals,
 } from "@/api/lib/agent-skills/resource-originals";
@@ -29,12 +28,14 @@ import {
   RESOURCE_PATH_MAX_CHARS,
   RESOURCE_PATH_PATTERN,
 } from "@/api/lib/agent-skills/resource-path";
-import { skillConflict } from "@/api/lib/agent-skills/write-base";
+import {
+  skillFileWrite,
+  writeSkillFolder,
+} from "@/api/lib/agent-skills/skill-folder-write";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { AUDIT_ACTION } from "@/api/lib/audit-log";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
-import { withAggregateSavepoint } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { scanUploadForHandler } from "@/api/lib/file-scan/scan-upload-handler";
 import { readZipNameCodePage } from "@/api/lib/files/organization-zip-name-code-page";
@@ -167,14 +168,14 @@ export const createUploadSkillResource = (
       }
 
       const skill = yield* Result.await(
-        loadSkillForNewResource({
+        loadManagedSkill({
           safeDb,
           skillId: params.skillId,
           expectedUpdatedAt: body.expectedUpdatedAt,
           organizationId: session.activeOrganizationId,
           memberRole,
           userId: user.id,
-          path,
+          action: "edit",
         }),
       );
 
@@ -275,82 +276,66 @@ export const createUploadSkillResource = (
       );
       const storedOriginal = stored.originals.get(path);
 
-      const insertResult = await abortableTx(
+      const saved = await abortableTx(
         safeDb,
         async (tx) =>
-          await withAggregateSavepoint(tx, async (innerTx) => {
-            const lockedSkill = await lockSkillForResourceWrite(
-              innerTx,
-              params.skillId,
-            );
-            const conflict = skillConflict(
-              lockedSkill.updatedAt,
-              body.expectedUpdatedAt,
-            );
-            if (conflict) {
-              abortTransaction(conflict);
-            }
-
-            await publishSkillResourceOriginals(innerTx, stored);
-            const rows = await innerTx
-              .insert(agentSkillResources)
-              .values({
+          await Result.gen(async function* () {
+            // The organization's intent lock comes before any row lock.
+            await publishSkillResourceOriginals(tx, stored);
+            const folder = yield* Result.await(
+              lockSkillFolder(tx, {
+                expectedUpdatedAt: body.expectedUpdatedAt,
                 organizationId: session.activeOrganizationId,
                 skillId: params.skillId,
-                path,
-                content,
-                sizeBytes,
-                ...(storedOriginal === undefined
-                  ? {}
-                  : originalColumns(storedOriginal)),
-              })
-              .returning({
-                id: agentSkillResources.id,
-                path: agentSkillResources.path,
-                content: agentSkillResources.content,
-                sizeBytes: agentSkillResources.sizeBytes,
-              });
-            const updatedAt = await refreshSkillContentHash(
-              innerTx,
-              lockedSkill,
-              user.id,
+              }),
             );
-
-            await recordAuditEvent(innerTx, {
-              action: AUDIT_ACTION.CREATE,
-              resourceType: AUDIT_RESOURCE_TYPE.AGENT_SKILL,
-              resourceId: params.skillId,
-              changes: {
-                resource: {
-                  old: null,
-                  new: { path, sizeBytes },
+            yield* requireRoomForSkillFile(folder);
+            yield* requireFreeSkillPath(folder, path);
+            const written = yield* Result.await(
+              writeSkillFolder(tx, folder, {
+                audit: {
+                  action: AUDIT_ACTION.CREATE,
+                  changes: {
+                    resource: { old: null, new: { path, sizeBytes } },
+                  },
+                  metadata: {
+                    slug: skill.slug,
+                    path,
+                    origin: "upload",
+                  },
                 },
-              },
-              metadata: { slug: skill.slug, path, origin: "upload" },
-            });
-
-            return { rows, updatedAt };
-          }),
+                recordAuditEvent,
+                changes: {
+                  files: [
+                    skillFileWrite({
+                      content,
+                      original: storedOriginal ?? null,
+                      path,
+                    }),
+                  ],
+                },
+                editorId: user.id,
+              }),
+            );
+            return Result.ok(written);
+          }).then((written) =>
+            // A refused file must leave its recovery intent in place.
+            Result.isError(written) ? abortTransaction(written.error) : written,
+          ),
       );
-      if (Result.isError(insertResult)) {
+      if (Result.isError(saved)) {
         await abandonSkillResourceOriginals({ safeDb, stored });
+        return Result.err(saved.error);
       }
-      const inserted = yield* insertResult;
-
-      const row = inserted.rows.at(0);
-      if (!row) {
-        return Result.err(
-          new HandlerError({ status: 500, message: "Could not create file" }),
-        );
-      }
+      const { files, updatedAt } = yield* saved.value;
 
       return Result.ok({
-        updatedAt: inserted.updatedAt,
-        id: row.id,
+        updatedAt,
+        id: files.get(path)?.id ?? panic("A saved file is in the folder"),
         skillId: params.skillId,
-        path: row.path,
-        content: row.content,
-        sizeBytes: row.sizeBytes,
+        path,
+        content,
+        sizeBytes,
       });
     },
   );

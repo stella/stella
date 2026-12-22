@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 
 import {
   listSkillMetadata,
@@ -17,6 +17,7 @@ import type { SkillInvocation, SkillMetadata } from "@stll/skills/frontmatter";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import {
+  agentSkillDrafts,
   type AgentSkillOrigin,
   agentSkillResources,
   agentSkills,
@@ -30,6 +31,12 @@ import type {
   SkillBinding,
   SkillBindingScope,
 } from "@/api/lib/agent-skills/binding";
+import {
+  readSkillFolder,
+  readSkillFolderFiles,
+  readSkillFolderPaths,
+  type SkillState,
+} from "@/api/lib/agent-skills/skill-folder";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -139,7 +146,12 @@ type ChatSkillContext = ChatSkillCaller & {
 type ActiveChatSkillRequest = {
   skillId?: SafeId<"agentSkill"> | undefined;
   skillName: string;
+  /** `draft` for a chat its editor opened; published when absent. */
+  state?: SkillState | undefined;
 };
+
+/** The active skill as a turn reads it, resolved once per send. */
+export type ActiveSkillRead = { id: SafeId<"agentSkill">; state: SkillState };
 
 type ChatMemberRole = AuthorizedMemberRole;
 
@@ -172,6 +184,10 @@ export type ActiveSkillContext = {
   | {
       source: typeof CHAT_SKILL_SOURCE.installed;
       editable: boolean;
+      /** The state this turn reads, after the caller's rights are applied. */
+      state: SkillState;
+      /** The turn reads changes nobody but the skill's editors gets yet. */
+      unpublishedChanges: boolean;
       updatedAt: string;
       id: SafeId<"agentSkill">;
       origin: AgentSkillOrigin;
@@ -183,6 +199,21 @@ export type ActiveSkillContext = {
       origin: typeof CHAT_SKILL_SOURCE.builtIn;
     }
 );
+
+/** How a turn's reads of its active skill find it; a built-in has no row. */
+export const activeSkillRead = (
+  skill:
+    | Pick<
+        Extract<ActiveSkillContext, { source: "installed" }>,
+        "id" | "source" | "state"
+      >
+    | Pick<Extract<ActiveSkillContext, { source: "built-in" }>, "source">
+    | null
+    | undefined,
+): ActiveSkillRead | undefined =>
+  skill?.source === CHAT_SKILL_SOURCE.installed
+    ? { id: skill.id, state: skill.state }
+    : undefined;
 
 /**
  * Resolved before the turn's matters are known, so it reads any skill row
@@ -205,10 +236,10 @@ export const resolveActiveSkillContext = async ({
     return Result.ok(null);
   }
 
-  const { skillId, skillName } = activeSkill;
+  const { skillId, skillName, state = "published" } = activeSkill;
   if (skillId !== undefined) {
     return await resolveInstalledActiveSkill({
-      activeSkill: { skillId, skillName },
+      activeSkill: { skillId, state },
       memberRole,
       organizationId,
       safeDb,
@@ -234,7 +265,7 @@ export const resolveActiveSkillContext = async ({
       );
     }
     return await resolveInstalledActiveSkill({
-      activeSkill: { skillId: row.id, skillName },
+      activeSkill: { skillId: row.id, state },
       memberRole,
       organizationId,
       safeDb,
@@ -268,48 +299,41 @@ const resolveInstalledActiveSkill = async ({
   safeDb,
   userId,
 }: ChatSkillCaller & {
-  activeSkill: { skillId: SafeId<"agentSkill">; skillName: string };
+  activeSkill: { skillId: SafeId<"agentSkill">; state: SkillState };
   memberRole: ChatMemberRole;
 }): Promise<
   Result<ActiveSkillContext, HandlerError<403 | 404> | SafeDbError>
 > => {
-  const skillRows = await safeDb((tx) =>
-    tx
-      .select({
-        id: agentSkills.id,
-        body: agentSkills.body,
-        updatedAt: agentSkills.updatedAt,
-        boundClientId: agentSkills.boundClientId,
-        boundWorkspaceId: agentSkills.boundWorkspaceId,
-        description: agentSkills.description,
-        enabled: agentSkills.enabled,
-        metadata: agentSkills.metadata,
-        name: agentSkills.name,
-        origin: agentSkills.origin,
-        scope: agentSkills.scope,
-        slug: agentSkills.slug,
-        userId: agentSkills.userId,
-        version: agentSkills.version,
-      })
-      .from(agentSkills)
-      .where(
-        and(
-          eq(agentSkills.id, activeSkill.skillId),
-          eq(agentSkills.organizationId, organizationId),
-        ),
-      )
-      .limit(1),
+  const read = await safeDb(
+    async (tx) =>
+      await readSkillFolder(tx, {
+        organizationId,
+        skillId: activeSkill.skillId,
+        state: activeSkill.state,
+      }),
   );
-  if (Result.isError(skillRows)) {
-    return Result.err(skillRows.error);
+  if (Result.isError(read)) {
+    return Result.err(read.error);
   }
-
-  const skill = skillRows.value.at(0);
-  if (!skill) {
+  if (read.value === null) {
     return Result.err(
       new HandlerError({ status: 404, message: "Skill not found" }),
     );
   }
+  const { draft, published } = read.value;
+  const canEdit = canEditActiveSkill({
+    boundClientId: published.boundClientId,
+    boundWorkspaceId: published.boundWorkspaceId,
+    memberRole,
+    origin: published.origin,
+    scope: published.scope,
+    skillUserId: published.userId,
+    userId,
+  });
+  // A thread keeps the skill it was opened with. One whose member may no
+  // longer edit the skill goes on with what everybody gets.
+  const state = canEdit ? activeSkill.state : "published";
+  const skill = state === activeSkill.state ? read.value.skill : published;
 
   if (skill.scope === "private" && skill.userId !== userId) {
     return Result.err(
@@ -331,15 +355,8 @@ const resolveInstalledActiveSkill = async ({
     return Result.err(new HandlerError({ status: 403, message: "Forbidden" }));
   }
 
-  const resources = await safeDb((tx) =>
-    tx
-      .select({
-        path: agentSkillResources.path,
-      })
-      .from(agentSkillResources)
-      .where(eq(agentSkillResources.skillId, skill.id))
-      .orderBy(asc(agentSkillResources.path))
-      .limit(LIMITS.agentSkillResourcesPerSkill),
+  const resources = await safeDb(
+    async (tx) => await readSkillFolderPaths(tx, { skillId: skill.id, state }),
   );
   if (Result.isError(resources)) {
     return Result.err(resources.error);
@@ -355,20 +372,15 @@ const resolveInstalledActiveSkill = async ({
     displayName: skill.name,
     documentedChatReads: readDocumentedChatReads(skill.metadata),
     updatedAt: skill.updatedAt.toISOString(),
-    editable: canEditActiveSkill({
-      boundClientId: skill.boundClientId,
-      boundWorkspaceId: skill.boundWorkspaceId,
-      memberRole,
-      origin: skill.origin,
-      scope: skill.scope,
-      skillUserId: skill.userId,
-      userId,
-    }),
+    // Edits go to the draft: only a chat that reads it may write to it.
+    editable: canEdit && (state === "draft" || draft === null),
+    state,
+    unpublishedChanges: state === "draft" && draft !== null,
     excludedChatTools: readExcludedChatTools(skill.metadata),
     id: skill.id,
     origin: skill.origin,
     requiredTools: readSkillRequiredTools(skill.metadata),
-    resources: resources.value,
+    resources: resources.value.map((path) => ({ path })),
     source: CHAT_SKILL_SOURCE.installed,
     toolName: skill.slug,
     version: skill.version,
@@ -438,7 +450,7 @@ export const loadAvailableChatSkill = async ({
   skillName,
   ...context
 }: ChatSkillContext & {
-  activeSkillId?: SafeId<"agentSkill"> | undefined;
+  activeSkill?: ActiveSkillRead | undefined;
   skillName: string;
 }): Promise<Result<LoadedChatSkill | null, SafeDbError>> =>
   (await loadAvailableChatSkills({ ...context, skillNames: [skillName] })).map(
@@ -451,18 +463,18 @@ export const loadAvailableChatSkill = async ({
  * built-in with the same slug, as in the catalog.
  */
 export const loadAvailableChatSkills = async ({
-  activeSkillId,
+  activeSkill,
   bindingScope,
   organizationId,
   safeDb,
   skillNames,
   userId,
 }: ChatSkillContext & {
-  activeSkillId?: SafeId<"agentSkill"> | undefined;
+  activeSkill?: ActiveSkillRead | undefined;
   skillNames: readonly string[];
 }): Promise<Result<Map<string, LoadedChatSkill>, SafeDbError>> => {
   const rowsResult = await findInstalledSkills({
-    activeSkillId,
+    activeSkill,
     bindingScope,
     organizationId,
     safeDb,
@@ -499,6 +511,27 @@ export const loadAvailableChatSkills = async ({
   if (Result.isError(resources)) {
     return Result.err(resources.error);
   }
+  const draftPaths =
+    activeSkill?.state === "draft" &&
+    rows.some(({ id }) => id === activeSkill.id)
+      ? await safeDb(
+          async (tx) =>
+            await readSkillFolderPaths(tx, {
+              skillId: activeSkill.id,
+              state: "draft",
+            }),
+        )
+      : Result.ok(null);
+  if (Result.isError(draftPaths)) {
+    return Result.err(draftPaths.error);
+  }
+  const pathsOf = (skillId: SafeId<"agentSkill">) =>
+    draftPaths.value !== null && skillId === activeSkill?.id
+      ? draftPaths.value
+      : resources.value
+          .filter((resource) => resource.skillId === skillId)
+          .slice(0, LIMITS.agentSkillResourcesPerSkill)
+          .map(({ path }) => path);
 
   return Result.ok(
     new Map([
@@ -514,10 +547,7 @@ export const loadAvailableChatSkills = async ({
           metadata: row.metadata,
           name: row.slug,
           origin: row.origin,
-          resources: resources.value
-            .filter(({ skillId }) => skillId === row.id)
-            .slice(0, LIMITS.agentSkillResourcesPerSkill)
-            .map(({ path }) => ({ path })),
+          resources: pathsOf(row.id).map((path) => ({ path })),
           source: CHAT_SKILL_SOURCE.installed,
           version: row.version,
         },
@@ -563,7 +593,7 @@ export type AvailableChatSkillResourceRead =
   | { status: typeof SKILL_RESOURCE_READ_STATUS.skillNotFound };
 
 export const readAvailableChatSkillResource = async ({
-  activeSkillId,
+  activeSkill,
   bindingScope,
   organizationId,
   path,
@@ -571,12 +601,12 @@ export const readAvailableChatSkillResource = async ({
   skillName,
   userId,
 }: ChatSkillContext & {
-  activeSkillId?: SafeId<"agentSkill"> | undefined;
+  activeSkill?: ActiveSkillRead | undefined;
   path: string;
   skillName: string;
 }): Promise<Result<AvailableChatSkillResourceRead, SafeDbError>> => {
   const rowResult = await findInstalledSkills({
-    activeSkillId,
+    activeSkill,
     bindingScope,
     organizationId,
     safeDb,
@@ -597,25 +627,22 @@ export const readAvailableChatSkillResource = async ({
     origin: row.origin,
   };
 
-  const resources = await safeDb((tx) =>
-    tx
-      .select({
-        content: agentSkillResources.content,
-      })
-      .from(agentSkillResources)
-      .where(
-        and(
-          eq(agentSkillResources.skillId, row.id),
-          eq(agentSkillResources.path, path),
-        ),
-      )
-      .limit(1),
+  const resources = await safeDb(
+    async (tx) =>
+      await readSkillFolderFiles(tx, {
+        selection: { path },
+        skillId: row.id,
+        state:
+          activeSkill !== undefined && activeSkill.id === row.id
+            ? activeSkill.state
+            : "published",
+      }),
   );
   if (Result.isError(resources)) {
     return Result.err(resources.error);
   }
 
-  const resource = resources.value.at(0);
+  const resource = resources.value.unwrapOr([]).at(0);
   if (!resource) {
     return Result.ok({
       status: SKILL_RESOURCE_READ_STATUS.resourceNotFound,
@@ -669,7 +696,7 @@ const ANY_READABLE_BINDING = Symbol("any readable binding");
  * nor shadow an unbound one with the same slug outside its binding.
  */
 const findInstalledSkills = async ({
-  activeSkillId,
+  activeSkill,
   bindingScope,
   includeDisabled = false,
   organizationId,
@@ -677,7 +704,7 @@ const findInstalledSkills = async ({
   skillNames,
   userId,
 }: ChatSkillCaller & {
-  activeSkillId?: SafeId<"agentSkill"> | undefined;
+  activeSkill?: ActiveSkillRead | undefined;
   bindingScope: SkillBindingScope | typeof ANY_READABLE_BINDING;
   includeDisabled?: boolean | undefined;
   skillNames: readonly string[];
@@ -686,9 +713,9 @@ const findInstalledSkills = async ({
     return Result.ok(new Map<string, InstalledSkillRow>());
   }
   const activeSkillEnabledCondition =
-    activeSkillId === undefined
+    activeSkill === undefined
       ? eq(agentSkills.enabled, true)
-      : or(eq(agentSkills.enabled, true), eq(agentSkills.id, activeSkillId));
+      : or(eq(agentSkills.enabled, true), eq(agentSkills.id, activeSkill.id));
   const enabledOrActive = includeDisabled
     ? undefined
     : activeSkillEnabledCondition;
@@ -731,8 +758,8 @@ const findInstalledSkills = async ({
   const bySlug = new Map<string, InstalledSkillRow>();
   for (const row of rows.value.toSorted(
     (a, b) =>
-      activeSkillPriority(a.id, activeSkillId) -
-        activeSkillPriority(b.id, activeSkillId) ||
+      activeSkillPriority(a.id, activeSkill?.id) -
+        activeSkillPriority(b.id, activeSkill?.id) ||
       scopePriority(a.scope) - scopePriority(b.scope) ||
       // oxlint-disable-next-line require-cached-collator/require-cached-collator -- id tiebreak for deterministic ordering, not display text
       a.id.localeCompare(b.id),
@@ -740,6 +767,28 @@ const findInstalledSkills = async ({
     if (!bySlug.has(row.slug)) {
       bySlug.set(row.slug, row);
     }
+  }
+  if (activeSkill?.state !== "draft") {
+    return Result.ok(bySlug);
+  }
+  const drafted = [...bySlug.values()].find(({ id }) => id === activeSkill.id);
+  if (drafted === undefined) {
+    return Result.ok(bySlug);
+  }
+  const folder = await safeDb(
+    async (tx) =>
+      await readSkillFolder(tx, {
+        organizationId,
+        skillId: activeSkill.id,
+        state: "draft",
+      }),
+  );
+  if (Result.isError(folder)) {
+    return Result.err(folder.error);
+  }
+  // The slug stays the published one: it names the tool in this chat.
+  if (folder.value !== null) {
+    bySlug.set(drafted.slug, folder.value.skill);
   }
   return Result.ok(bySlug);
 };
@@ -766,7 +815,8 @@ type InstalledSkillRow = {
  * an inaccessible or deleted identity is absent and therefore withheld.
  */
 export type ReadableChatSkillBinding = SkillBinding & {
-  contentHash: string;
+  /** The published folder's hash and, while there is one, the draft's. */
+  contentHashes: readonly string[];
 };
 
 export const loadReadableChatSkillBindings = async ({
@@ -788,9 +838,14 @@ export const loadReadableChatSkillBindings = async ({
           boundClientId: agentSkills.boundClientId,
           boundWorkspaceId: agentSkills.boundWorkspaceId,
           contentHash: agentSkills.contentHash,
+          draftContentHash: agentSkillDrafts.contentHash,
           id: agentSkills.id,
         })
         .from(agentSkills)
+        .leftJoin(
+          agentSkillDrafts,
+          eq(agentSkillDrafts.skillId, agentSkills.id),
+        )
         .where(
           and(
             eq(agentSkills.organizationId, organizationId),
@@ -812,10 +867,25 @@ export const loadReadableChatSkillBindings = async ({
   }
   return Result.ok(
     new Map(
-      rows.value.map(({ boundClientId, boundWorkspaceId, contentHash, id }) => [
-        id,
-        { boundClientId, boundWorkspaceId, contentHash },
-      ]),
+      rows.value.map(
+        ({
+          boundClientId,
+          boundWorkspaceId,
+          contentHash,
+          draftContentHash,
+          id,
+        }) => [
+          id,
+          {
+            boundClientId,
+            boundWorkspaceId,
+            contentHashes: [
+              contentHash,
+              ...(draftContentHash === null ? [] : [draftContentHash]),
+            ],
+          },
+        ],
+      ),
     ),
   );
 };

@@ -224,6 +224,8 @@ const editableActiveSkillContext: ActiveChatSkillContext = {
   requiredTools: [],
   resources: [{ path: "references/checklist.md" }],
   source: "installed",
+  state: "published",
+  unpublishedChanges: false,
   toolName: "closing-review",
   version: null,
 };
