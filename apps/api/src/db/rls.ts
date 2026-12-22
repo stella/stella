@@ -2336,10 +2336,10 @@ const skillBuildCheck = sql`(${organizationCheck} AND ${userCheck})`;
 const skillBuildWriteCheck = (skillRule: SQL) => sql`(
   ${organizationCheck} AND ${userCheck}
   AND (thread_id IS NULL OR EXISTS (
-    SELECT 1 FROM chat_threads t
-    WHERE t.id = skill_builds.thread_id
-      AND t.organization_id = skill_builds.organization_id
-      AND t.user_id = skill_builds.user_id
+    SELECT 1 FROM chat_threads ct
+    WHERE ct.id = skill_builds.thread_id
+      AND ct.organization_id = skill_builds.organization_id
+      AND ct.user_id = skill_builds.user_id
   ))
   AND (skill_id IS NULL OR EXISTS (
     SELECT 1 FROM agent_skills s

@@ -37,10 +37,10 @@ CREATE POLICY "skill_build_select" ON "skill_builds" AS PERMISSIVE FOR SELECT TO
 CREATE POLICY "skill_build_insert" ON "skill_builds" AS PERMISSIVE FOR INSERT TO "stella" WITH CHECK ((
   organization_id = (SELECT current_setting('app.organization_id', true)) AND user_id = (SELECT current_setting('app.user_id', true))
   AND (thread_id IS NULL OR EXISTS (
-    SELECT 1 FROM chat_threads t
-    WHERE t.id = skill_builds.thread_id
-      AND t.organization_id = skill_builds.organization_id
-      AND t.user_id = skill_builds.user_id
+    SELECT 1 FROM chat_threads ct
+    WHERE ct.id = skill_builds.thread_id
+      AND ct.organization_id = skill_builds.organization_id
+      AND ct.user_id = skill_builds.user_id
   ))
   AND (skill_id IS NULL OR EXISTS (
     SELECT 1 FROM agent_skills s
@@ -80,10 +80,10 @@ CREATE POLICY "skill_build_insert" ON "skill_builds" AS PERMISSIVE FOR INSERT TO
 CREATE POLICY "skill_build_update" ON "skill_builds" AS PERMISSIVE FOR UPDATE TO "stella" USING ((organization_id = (SELECT current_setting('app.organization_id', true)) AND user_id = (SELECT current_setting('app.user_id', true)))) WITH CHECK ((
   organization_id = (SELECT current_setting('app.organization_id', true)) AND user_id = (SELECT current_setting('app.user_id', true))
   AND (thread_id IS NULL OR EXISTS (
-    SELECT 1 FROM chat_threads t
-    WHERE t.id = skill_builds.thread_id
-      AND t.organization_id = skill_builds.organization_id
-      AND t.user_id = skill_builds.user_id
+    SELECT 1 FROM chat_threads ct
+    WHERE ct.id = skill_builds.thread_id
+      AND ct.organization_id = skill_builds.organization_id
+      AND ct.user_id = skill_builds.user_id
   ))
   AND (skill_id IS NULL OR EXISTS (
     SELECT 1 FROM agent_skills s
