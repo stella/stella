@@ -74,6 +74,8 @@ export const SkillFileWorkspace = ({
       <MarkdownHybridEditor
         ref={editor}
         allowsImageSource={isSafeMarkdownPreviewImageSrc}
+        // The page saves after a pause; it learns of the text at once.
+        changeEmission="immediate"
         key={seed}
         label={t("markdownEditor.rawLabel")}
         markdown={toEditorMarkdown(content)}
@@ -113,7 +115,12 @@ export const SkillFileWorkspace = ({
               onClick={() =>
                 detached(
                   downloadSkillFile(
-                    { fileName: path.split("/").at(-1) ?? path, id, skillId },
+                    {
+                      fileName: path.split("/").at(-1) ?? path,
+                      id,
+                      skillId,
+                      state,
+                    },
                     t("knowledge.agentSkills.resourceDownloadFailed"),
                   ),
                   "skill-file.download",

@@ -64,6 +64,11 @@ import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { detached } from "@/lib/detached";
 import { formatFullTimestamp, formatRelativeTime } from "@/lib/relative-time";
 
+import {
+  SKILL_HEADER_CONTROLS_CLASS,
+  SkillPhoneHeader,
+} from "./skill-page-shape";
+
 /** How much of the header's row there is to stand in. */
 type HeaderRoom = "wide" | "medium" | "narrow";
 
@@ -163,7 +168,9 @@ export const SkillPageHeader = ({
     skillId: detail.id,
     updatedAt: detail.updatedAt,
   });
-  const reviewActions = useSkillReviewActions(review);
+  const reviewActions = useSkillReviewActions(review, {
+    listsProposals: isPhone ? "always" : "none-open",
+  });
   const editable = access === "content";
   const draft = editable ? detail.draft : null;
   const discard = async () => {
@@ -215,7 +222,7 @@ export const SkillPageHeader = ({
   const controls = (
     <EntityActions actions={actions} label={t("common.actions")}>
       <div
-        className="flex min-w-0 items-center gap-1"
+        className={SKILL_HEADER_CONTROLS_CLASS}
         ref={setRow}
         data-slot="skill-header-controls"
         {...FULL_SCREEN_ROOT}
@@ -229,7 +236,7 @@ export const SkillPageHeader = ({
         {!editable && changes !== null && (
           <DraftSwitch onShow={onShow} shown={shown} />
         )}
-        {countOpenProposals(review.proposals) > 0 && (
+        {!isPhone && countOpenProposals(review.proposals) > 0 && (
           <ProposalMenu
             authorName={review.authorName}
             compact={room === "narrow"}
@@ -249,7 +256,8 @@ export const SkillPageHeader = ({
           >
             <SelectTrigger
               aria-label={t("organization.aiConfig.configure")}
-              className="h-8 w-fit min-w-0 sm:h-7"
+              className="w-fit min-w-0"
+              size="sm"
             >
               <SelectValue>
                 {views.find(({ value }) => value === view)?.label}
@@ -329,12 +337,7 @@ export const SkillPageHeader = ({
     </EntityActions>
   );
   return isPhone ? (
-    <div
-      className="flex shrink-0 justify-end border-b px-4 py-1.5"
-      data-slot="skill-editor-identity"
-    >
-      {controls}
-    </div>
+    <SkillPhoneHeader>{controls}</SkillPhoneHeader>
   ) : (
     <ChromeHeaderActions>{controls}</ChromeHeaderActions>
   );

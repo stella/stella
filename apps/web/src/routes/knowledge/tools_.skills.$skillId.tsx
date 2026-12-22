@@ -18,6 +18,8 @@ import { ToolEntryNotFound } from "@/routes/knowledge/-tool-entry-not-found";
  *  nothing here, and nothing is asked for. */
 export const Route = createFileRoute("/knowledge/tools_/skills/$skillId")({
   validateSearch: routeSearchSchema({
+    /** A reader looks at the unpublished changes. */
+    draft: optionalFlagSearchSchema,
     /** The path of the file on screen; without it, the instructions. */
     file: optionalSearchStringSchema(),
     fullScreen: optionalFlagSearchSchema,

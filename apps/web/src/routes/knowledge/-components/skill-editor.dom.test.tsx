@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
@@ -62,6 +62,9 @@ const { useInspectorTabsStore } =
 const { SkillResourcePanel } =
   await import("@/components/inspector/skill-resource-panel");
 const { ChromeHeaderActionsSlot } = await import("@/lib/chrome-header-actions");
+const { SkillBreadcrumb } =
+  await import("@/components/breadcrumbs/skill-breadcrumb");
+const { hasUnsavedWork } = await import("@/hooks/use-unsaved-work");
 const { SkillEditor } = await import("./skill-editor");
 const { MemberSkillEditorPage } =
   await import("@/routes/knowledge/-member/member-skill-editor-page");
@@ -223,8 +226,25 @@ type MountOptions = {
   /** Unpublished changes, and the instructions they hold. */
   changes?: SkillDetail["draft"];
   draftBody?: string;
+  /** The files everybody gets, where the draft has others. */
+  publishedFiles?: SkillDetail["resources"];
   /** Opens the page at its address instead of the editor alone. */
   history?: ReturnType<typeof router.createMemoryHistory>;
+};
+
+/** The panel stands in the app, whose router guards its unsaved text. */
+const InRouter = ({ children }: { children: ReactNode }) => {
+  const [app] = useState(() =>
+    router.createRouter({
+      history: router.createMemoryHistory(),
+      routeTree: router.createRootRoute(),
+    }),
+  );
+  return (
+    <router.RouterContextProvider router={app}>
+      {children}
+    </router.RouterContextProvider>
+  );
 };
 
 /** The skill's page behind its own address, search included. */
@@ -233,10 +253,15 @@ const SkillAt = ({ history }: Pick<Required<MountOptions>, "history">) => {
     const root = router.createRootRoute();
     const page = router.createRoute({
       component: () => (
-        <MemberSkillEditorPage
-          organizationId={user.activeOrganizationId}
-          skillId={SKILL_ID}
-        />
+        <>
+          <nav>
+            <SkillBreadcrumb />
+          </nav>
+          <MemberSkillEditorPage
+            organizationId={user.activeOrganizationId}
+            skillId={SKILL_ID}
+          />
+        </>
       ),
       getParentRoute: () => root,
       path: "/knowledge/tools_/skills/$skillId",
@@ -267,6 +292,7 @@ const mount = ({
   publication = "published",
   changes = null,
   draftBody,
+  publishedFiles,
   history,
 }: MountOptions = {}) => {
   const client = new QueryClient({
@@ -315,6 +341,7 @@ const mount = ({
     ...current,
     body: "Instructions",
     draft: null,
+    ...(publishedFiles === undefined ? {} : { resources: publishedFiles }),
   });
   if (withPair) {
     current.resources = [resource, second];
@@ -334,6 +361,7 @@ const mount = ({
   }
   const requests: PatchRequest[] = [];
   const downloads: string[] = [];
+  const downloadedCopies: (string | null)[] = [];
   client.setQueryData(
     skillDetailOptions(user.activeOrganizationId, user.id, SKILL_ID).queryKey,
     current,
@@ -399,9 +427,9 @@ const mount = ({
           });
         }
         if (pathname === `/v1/skills/${SKILL_ID}/resources/download`) {
-          downloads.push(
-            new URL(request.url).searchParams.get("resourceId") ?? "",
-          );
+          const { searchParams } = new URL(request.url);
+          downloads.push(searchParams.get("resourceId") ?? "");
+          downloadedCopies.push(searchParams.get("state"));
           return new Response(resource.content, {
             headers: {
               "content-type": MARKDOWN_MIME_TYPE,
@@ -571,22 +599,24 @@ const mount = ({
             <AIAvailabilityProvider>
               <ChromeHeaderActionsSlot />
               {resourcePanel ? (
-                <SkillResourcePanel
-                  onClose={() => undefined}
-                  tab={{
-                    type: "skill-resource",
-                    id: "skill-resource:notes",
-                    label: "příloha.md",
-                    skillName: "Clause review",
-                    origin: "authored",
-                    skillId: SKILL_ID,
-                    target: "resource",
-                    resourcePath: resource.path,
-                    mimeType: "text/markdown",
-                    content: resource.content,
-                    updatedAt: tabVersion,
-                  }}
-                />
+                <InRouter>
+                  <SkillResourcePanel
+                    onClose={() => undefined}
+                    tab={{
+                      type: "skill-resource",
+                      id: "skill-resource:notes",
+                      label: "příloha.md",
+                      skillName: "Clause review",
+                      origin: "authored",
+                      skillId: SKILL_ID,
+                      target: "resource",
+                      resourcePath: resource.path,
+                      mimeType: "text/markdown",
+                      content: resource.content,
+                      updatedAt: tabVersion,
+                    }}
+                  />
+                </InRouter>
               ) : (
                 view
               )}
@@ -599,7 +629,15 @@ const mount = ({
   const editRemotely = (edited: Partial<SkillDetail>) => {
     current = { ...current, ...edited };
   };
-  return { patches, posts, requests, downloads, client, editRemotely };
+  return {
+    patches,
+    posts,
+    requests,
+    downloads,
+    downloadedCopies,
+    client,
+    editRemotely,
+  };
 };
 
 const openViewSelect = async () => {
@@ -961,7 +999,7 @@ test("the Context menu exports the entire skill using the package endpoint", asy
 });
 
 test("right-click downloads the addressed resource under its UTF-8 name", async () => {
-  const { downloads } = mount({ withFile: true });
+  const { downloadedCopies, downloads } = mount({ withFile: true });
   using saved = observeDownloads();
   await openFileMenu();
   fireEvent.click(
@@ -970,6 +1008,7 @@ test("right-click downloads the addressed resource under its UTF-8 name", async 
   const file = await waitFor(() => saved.singleBlob("příloha.md"));
   expect(await file.text()).toBe(resource.content);
   expect(downloads).toEqual([resource.id]);
+  expect(downloadedCopies).toEqual(["draft"]);
 });
 
 test.each([
@@ -1771,6 +1810,7 @@ const instructionsChanged = {
   updatedAt: reviewBase,
 } as const satisfies SkillDetail["draft"];
 const publishing = messages.knowledge.agentSkills.publishing;
+const skillAddress = `/knowledge/tools_/skills/${SKILL_ID}`;
 /** Like the real editor, it reads its text once, when it mounts. */
 const mountWithEditor = (options: MountOptions = {}) => {
   const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
@@ -1899,9 +1939,13 @@ test("discarded changes leave the published instructions in the editor", async (
 });
 
 test("a reader sees the published skill and may look at the draft", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [skillAddress],
+  });
   const { patches } = mountWithEditor({
     changes: instructionsChanged,
     draftBody: "Rewritten instructions",
+    history,
     ownerUserId: "someone-else",
   });
   await screen.findByDisplayValue("Instructions");
@@ -1917,12 +1961,32 @@ test("a reader sees the published skill and may look at the draft", async () => 
   expect(patches).toEqual([]);
 });
 
+test("the files listed for a reader are those of the copy on the page", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?draft=true`],
+  });
+  mountWithEditor({
+    changes: instructionsChanged,
+    draftBody: "Rewritten instructions",
+    history,
+    ownerUserId: "someone-else",
+    publishedFiles: [],
+    withFile: true,
+  });
+  await screen.findByDisplayValue("Rewritten instructions");
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.knowledge.agentSkills.fileSwitcher.trigger,
+    }),
+  );
+  const list = await screen.findByRole("listbox");
+  expect(list.textContent).toContain(resource.path);
+});
+
 const fullScreenButton = {
   enter: { name: messages.chat.answerTable.fullscreen },
   leave: { name: messages.skillHistory.exitFullScreen },
 };
-const skillAddress = `/knowledge/tools_/skills/${SKILL_ID}`;
-
 const press = async (target: Element, key: string) =>
   await act(async () => {
     fireEvent.keyDown(target, { key });
@@ -2050,6 +2114,89 @@ test("the instructions stay on screen when they cannot be saved", async () => {
   expect(screen.getByDisplayValue("New instructions")).toBe(editor);
 });
 
+const ELSEWHERE = "/knowledge/tools_/other";
+
+test("leaving the page saves the text on the way", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [ELSEWHERE, skillAddress],
+  });
+  const { patches } = mountWithEditor({ history });
+  fireEvent.change(await screen.findByDisplayValue("Instructions"), {
+    target: { value: "New instructions" },
+  });
+  await act(async () => {
+    history.back();
+  });
+  await waitFor(() => expect(history.location.pathname).toBe(ELSEWHERE));
+  expect(patches.map(({ body }) => body)).toMatchObject([
+    { body: "New instructions" },
+  ]);
+});
+
+test("the page is not left with text that cannot be saved, unless told to", async () => {
+  spies.push(spyOn(stellaToast, "add").mockReturnValue("failure"));
+  const history = router.createMemoryHistory({
+    initialEntries: [ELSEWHERE, skillAddress],
+  });
+  mountWithEditor({ history, patchStatus: 500 });
+  const editor = await screen.findByDisplayValue("Instructions");
+  fireEvent.change(editor, { target: { value: "New instructions" } });
+  await act(async () => {
+    history.back();
+  });
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages.common.goBackToEditing,
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      Boolean(screen.queryByText(messages.common.unsavedLeaveConfirm)),
+    ).toBe(false),
+  );
+  expect(history.location.pathname).toBe(skillAddress);
+  expect(screen.getByDisplayValue("New instructions")).toBe(editor);
+
+  await act(async () => {
+    history.back();
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.confirm }),
+  );
+  await waitFor(() => expect(history.location.pathname).toBe(ELSEWHERE));
+});
+
+test.each([
+  { address: skillAddress, text: "Instructions" },
+  { address: `${skillAddress}?file=${resource.path}`, text: resource.content },
+])("text counts as unsaved from the first key at $address", async (at) => {
+  spies.push(
+    spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
+      ({ changeEmission, label, markdown: value, onMarkdownChange }) => (
+        <textarea
+          aria-label={label}
+          defaultValue={value}
+          dir={contentDir(value)}
+          onChange={({ currentTarget: { value: next } }) => {
+            // The editor reports later unless told otherwise.
+            if (changeEmission === "immediate") {
+              onMarkdownChange(next);
+            }
+          }}
+        />
+      ),
+    ),
+  );
+  mount({
+    history: router.createMemoryHistory({ initialEntries: [at.address] }),
+    withFile: true,
+  });
+  const editor = await screen.findByDisplayValue(at.text);
+  expect(hasUnsavedWork()).toBe(false);
+  fireEvent.change(editor, { target: { value: "Typed" } });
+  expect(hasUnsavedWork()).toBe(true);
+});
+
 test("a file stays on screen when someone else changed the skill", async () => {
   const history = router.createMemoryHistory({
     initialEntries: [fileAddress(resource.path)],
@@ -2125,6 +2272,24 @@ test("the skill is renamed from its menu, in the settings", async () => {
     name: messages.common.name,
   });
   await waitFor(() => expect(document.activeElement === name).toBe(true));
+});
+
+test("renaming from full screen leaves it in the address too", async () => {
+  const history = router.createMemoryHistory({
+    initialEntries: [`${skillAddress}?fullScreen=true`],
+  });
+  mountWithEditor({ history });
+  await screen.findByRole("button", fullScreenButton.leave);
+  fireEvent.click(
+    screen.getByRole("button", { name: messages.common.actions }),
+  );
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: messages.common.rename }),
+  );
+  await waitFor(() => expect(history.location.search).toBe(""));
+  expect(
+    screen.getByRole("textbox", { name: messages.common.name }),
+  ).toBeDefined();
 });
 
 test("a reader is not offered to rename the skill", async () => {

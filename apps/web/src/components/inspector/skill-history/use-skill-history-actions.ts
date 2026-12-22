@@ -276,10 +276,10 @@ export const useSkillHistoryActions = (options: SkillHistoryActionsOptions) => {
     },
   );
 
-  const [saveProposalBody] = useState(() =>
+  const [{ save: saveProposalBody }] = useState(() =>
     createSerializedSaver(writeProposalBody),
   );
-  const [saveProposalSummary] = useState(() =>
+  const [{ save: saveProposalSummary }] = useState(() =>
     createSerializedSaver(writeProposalSummary),
   );
 

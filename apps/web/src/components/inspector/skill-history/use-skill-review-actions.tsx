@@ -15,28 +15,31 @@ import type { SkillBodyReview } from "./use-skill-body-review";
 /**
  * What a skill's "…" menu offers for its instructions. Proposals that wait
  * for a decision have their own place in the header, so the menu lists them
- * only while there is none.
+ * only while there is none, or where the header has no room for them.
  */
-export const useSkillReviewActions = ({
-  authorName,
-  canManage,
-  commenting,
-  isProposable,
-  openProposal,
-  proposals,
-  propose,
-  toggleComments,
-}: Pick<
-  SkillBodyReview,
-  | "authorName"
-  | "canManage"
-  | "commenting"
-  | "isProposable"
-  | "openProposal"
-  | "proposals"
-  | "propose"
-  | "toggleComments"
->): EntityAction[] => {
+export const useSkillReviewActions = (
+  {
+    authorName,
+    canManage,
+    commenting,
+    isProposable,
+    openProposal,
+    proposals,
+    propose,
+    toggleComments,
+  }: Pick<
+    SkillBodyReview,
+    | "authorName"
+    | "canManage"
+    | "commenting"
+    | "isProposable"
+    | "openProposal"
+    | "proposals"
+    | "propose"
+    | "toggleComments"
+  >,
+  { listsProposals }: { listsProposals: "always" | "none-open" },
+): EntityAction[] => {
   const t = useTranslations();
   const format = useFormatter();
   const actions: EntityAction[] = [
@@ -46,10 +49,14 @@ export const useSkillReviewActions = ({
       onClick: toggleComments,
     },
   ];
-  if (countOpenProposals(proposals) === 0) {
+  const openCount = countOpenProposals(proposals);
+  if (openCount === 0 || listsProposals === "always") {
     actions.push({
       icon: <GitPullRequestIcon />,
-      label: t("skillHistory.proposals"),
+      label: [
+        t("skillHistory.proposals"),
+        ...(openCount === 0 ? [] : [format.number(openCount)]),
+      ].join(" · "),
       submenu:
         proposals.length === 0
           ? [{ disabled: true, label: t("skillHistory.proposalsEmpty") }]

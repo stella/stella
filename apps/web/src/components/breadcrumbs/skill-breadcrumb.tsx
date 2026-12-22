@@ -22,19 +22,22 @@ const toolEntryRoute = getRouteApi("/knowledge/tools_/$entry");
 export const SkillBreadcrumb = () => {
   const skillLabel = useSkillLabel();
   const skillId = skillRoute.useParams({ select: (params) => params.skillId });
-  // The page may show a reader the draft; its files are listed as they are
-  // published, as is all that is said about the skill outside that page.
-  const { changes, detail, state } = useSkillView({ skillId });
-  const skillView = queryView(detail);
   // The review of the skill's changes shares this crumb and shows no file.
   const page = useMatch({
     from: "/knowledge/tools_/skills/$skillId",
-    select: ({ search: { file, fullScreen } }) => ({
+    select: ({ search: { draft, file, fullScreen } }) => ({
       fullScreen: fullScreen === true,
+      looksAtDraft: draft === true,
       openPath: file,
     }),
     shouldThrow: false,
   });
+  // The copy on the page is the one whose files are listed.
+  const { changes, detail, state } = useSkillView({
+    lookAtDraft: page?.looksAtDraft === true,
+    skillId,
+  });
+  const skillView = queryView(detail);
 
   if (skillView.type !== "items") {
     return <BreadcrumbQueryContent view={skillView} />;

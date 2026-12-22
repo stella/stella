@@ -16,6 +16,13 @@ const { cleanup, render, renderHook, fireEvent, waitFor, act } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
+const {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterContextProvider,
+} = await import("@tanstack/react-router");
+const { useState } = await import("react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
@@ -103,9 +110,18 @@ const skillDetail = ({
 });
 
 const MountedPanel = () => {
+  const [app] = useState(() =>
+    createRouter({
+      history: createMemoryHistory(),
+      routeTree: createRootRoute(),
+    }),
+  );
   const active = useInspectorTabsStore((state) => state.tabs.at(0));
   return active?.type === "skill-resource" ? (
-    <SkillResourcePanel tab={active} onClose={() => undefined} />
+    // The panel stands in the app, whose router guards its unsaved text.
+    <RouterContextProvider router={app}>
+      <SkillResourcePanel tab={active} onClose={() => undefined} />
+    </RouterContextProvider>
   ) : null;
 };
 

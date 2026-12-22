@@ -89,7 +89,7 @@ export const SkillFileSwitcher = ({
             value={`${change ?? ""}:${path}`}
           >
             <SkillFileIcon fileName={name} />
-            <TruncatedText render={<BidiText as="span" />}>
+            <TruncatedText render={<BidiText />}>
               {folder === "" ? null : (
                 <span className="text-muted-foreground">{`${folder}/`}</span>
               )}

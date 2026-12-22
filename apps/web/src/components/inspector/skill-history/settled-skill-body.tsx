@@ -2,8 +2,9 @@ import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
-import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
+
+import { SkillBodyPending } from "@/components/inspector/skill-history/skill-body.pending";
 
 type SettledSkillBodyProps = {
   children: ReactNode;
@@ -28,28 +29,11 @@ export const SettledSkillBody = ({
   return (
     <>
       {!settled && (
-        <div
-          className="relative min-h-64 flex-1 overflow-hidden pb-40"
-          data-slot="skill-body-pending"
-        >
+        <SkillBodyPending text={text}>
           <span className="sr-only" role="status">
             {t("loading")}
           </span>
-          <div
-            aria-hidden
-            className="invisible px-6 py-4 text-sm leading-relaxed wrap-break-word whitespace-pre-wrap"
-          >
-            {text}
-          </div>
-          <div
-            aria-hidden
-            className="absolute inset-x-6 top-4 flex flex-col gap-3"
-          >
-            <Skeleton className="h-4 w-2/5" />
-            <Skeleton className="h-4 w-4/5" />
-            <Skeleton className="h-4 w-3/5" />
-          </div>
-        </div>
+        </SkillBodyPending>
       )}
       <div
         className={cn(

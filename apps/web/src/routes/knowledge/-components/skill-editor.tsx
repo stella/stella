@@ -26,6 +26,7 @@ import {
   SKILL_PACKAGE_LIMITS,
 } from "@stll/skills/format";
 import { Temporal } from "@stll/time";
+import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { useLatestCallback } from "@stll/ui/effects";
 import { EntityActionsButton } from "@stll/ui/entity-actions";
@@ -82,10 +83,6 @@ import {
   type SkillFullScreen,
   useFocusHandoff,
 } from "@/components/inspector/skill-history/full-screen-toggle";
-import {
-  createSerializedSaver,
-  type SerializedSaveContext,
-} from "@/components/inspector/skill-history/serialized-save";
 import { SkillBodyWorkspace } from "@/components/inspector/skill-history/skill-body-workspace";
 import type {
   SkillEditAccess,
@@ -114,6 +111,7 @@ import {
   shownFileChanges,
   type SkillChanges,
 } from "@/components/skill-publishing/skill-publish.logic";
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
@@ -135,7 +133,7 @@ import { toSafeId } from "@/lib/safe-id";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 
 import { SkillAvailabilitySummary } from "./skill-availability-field";
-import { SkillFilesPending } from "./skill-detail.pending";
+import { SkillDetailPending } from "./skill-detail.pending";
 import { exportSkillPackage, SkillExportMenu } from "./skill-export-menu";
 import { SkillFileWorkspace } from "./skill-file-workspace";
 import {
@@ -152,6 +150,13 @@ import type {
 } from "./skill-metadata-draft.logic";
 import { SkillMonitorPanel } from "./skill-monitor-panel";
 import { SkillPageHeader } from "./skill-page-header";
+import {
+  SKILL_DESCRIPTION_CLASS,
+  SKILL_EDITOR_CARD_CLASS,
+  SKILL_EDITOR_COLUMN_CLASS,
+  SkillFileCardHeader,
+  SkillInstructionsTitle,
+} from "./skill-page-shape";
 import {
   FILENAME_PATTERN,
   reserveReferencesPath,
@@ -222,7 +227,13 @@ export type SkillFileNavigation = {
   select: (path: string | undefined, options: { replace: boolean }) => void;
 };
 
+/** Whether a reader looks at the unpublished changes, as the address says. */
+type SkillDraftView = { active: boolean; show: (draft: boolean) => void };
+
+const isActive = (view: SkillDraftView | undefined) => view?.active === true;
+
 type SkillEditorProps = {
+  draftView?: SkillDraftView | undefined;
   fileNavigation?: SkillFileNavigation | undefined;
   fullScreen?: SkillFullScreen | undefined;
   proposalNavigation?: SkillProposalNavigation | undefined;
@@ -343,48 +354,97 @@ const isCommandConflict = (request: MetadataWrite, error: unknown) =>
 /**
  * The page's view. It belongs to one place in the history, so opening a file
  * or a proposal turns to its text, and Back returns to the view left there.
+ * Only the text fills the page, so another view leaves full screen first and
+ * belongs to the place that leads to.
  */
-const useSkillEditorTab = (navigation: SkillFileNavigation | undefined) => {
+const useSkillEditorTab = (
+  navigation: SkillFileNavigation | undefined,
+  fullScreen: SkillFullScreen | undefined,
+) => {
   const place = navigation?.place;
+  const isFullScreen = fullScreen?.active === true;
   const [view, setView] = useState<{
+    onMove: "follow" | "stay";
     place: string | undefined;
     tab: SkillEditorTab;
-  }>({ place, tab: "configure" });
+  }>({ onMove: "stay", place, tab: "configure" });
+  const [lastPlace, setLastPlace] = useState(place);
+  if (lastPlace !== place) {
+    setLastPlace(place);
+    if (view.onMove === "follow") {
+      setView({ onMove: "stay", place, tab: view.tab });
+    }
+  }
   return {
     activeTab: view.place === place ? view.tab : "configure",
-    setActiveTab: (tab: SkillEditorTab) => setView({ place, tab }),
+    setActiveTab: (tab: SkillEditorTab) => {
+      if (isFullScreen && tab !== "configure") {
+        setView({ onMove: "follow", place, tab });
+        fullScreen.leave();
+        return;
+      }
+      setView({ onMove: "stay", place, tab });
+    },
   };
 };
 
 type SkillTextGuardProps = {
-  /** The instructions; `settle` saves them, false when it could not. */
-  body: { isDirty: boolean; settle: () => Promise<boolean> };
-  files: ReturnType<typeof useSkillFileDrafts>;
-  /** The file on screen; none for the instructions. */
-  openPath: string | undefined;
+  files: Pick<ReturnType<typeof useSkillFileDrafts>, "drafts" | "settle">;
 };
 
 const shownFile = (search: object) =>
   "file" in search ? search.file : undefined;
 
-/** Holds a change to another file of the page until the text is saved. */
-const SkillTextGuard = ({ body, files, openPath }: SkillTextGuardProps) => {
+/**
+ * Nothing typed is left behind unsaved. Another file of the skill opens once
+ * the text is saved. Leaving the page saves it too; when that fails, only the
+ * person may decide to lose it.
+ */
+const SkillTextGuard = ({ files: { drafts, settle } }: SkillTextGuardProps) => {
+  const [leaving, setLeaving] = useState<{
+    decide: (stays: boolean) => void;
+  } | null>(null);
+  const isDirty = drafts.size > 0;
   useUnsavedWork({
     guard: "decide-navigation",
-    isDirty: openPath === undefined ? body.isDirty : files.drafts.has(openPath),
+    isDirty,
     leavesWork: ({ current, next }) =>
       current.pathname === next.pathname &&
       shownFile(current.search) !== shownFile(next.search),
+    shouldBlockNavigation: async () => !(await settle()),
+    surface: "skill-editor",
+  });
+  useUnsavedWork({
+    guard: "decide-navigation",
+    isDirty,
+    leavesWork: ({ current, next }) => current.pathname !== next.pathname,
     shouldBlockNavigation: async () => {
-      const saved =
-        openPath === undefined
-          ? await body.settle()
-          : await files.settle(openPath);
-      return !saved;
+      if (await settle()) {
+        return false;
+      }
+      const decision = Promise.withResolvers<boolean>();
+      setLeaving({ decide: decision.resolve });
+      return await decision.promise;
     },
     surface: "skill-editor",
   });
-  return null;
+  const decide = (stays: boolean) => {
+    leaving?.decide(stays);
+    setLeaving(null);
+  };
+  return (
+    <UnsavedWorkDialog
+      blocker={
+        leaving === null
+          ? { status: "idle" }
+          : {
+              status: "blocked",
+              proceed: () => decide(false),
+              reset: () => decide(true),
+            }
+      }
+    />
+  );
 };
 
 type EnableSkillButtonProps = {
@@ -417,6 +477,11 @@ const EnableSkillButton = ({
   );
 };
 
+const instructionsText = (
+  unsaved: string | undefined,
+  saved: { body: string } | undefined,
+) => unsaved ?? saved?.body ?? "";
+
 type OpenSkillFileOptions = {
   canEdit: boolean;
   files: ReturnType<typeof useSkillFileDrafts>;
@@ -447,8 +512,6 @@ const useSkillDraft = (
   const write = useSkillWrites(id, detail?.updatedAt);
   const t = useTranslations();
   const [conflict, setConflict] = useState(false);
-  const [unsaved, setUnsaved] = useState<string>();
-  const bodyContent = unsaved ?? detail?.body ?? "";
   const reportFailure = (error: unknown, title?: string) => {
     if (isVersionConflict(error)) {
       setConflict(true);
@@ -467,15 +530,13 @@ const useSkillDraft = (
   return {
     write,
     conflict,
-    unsaved,
-    setUnsaved,
-    bodyContent,
     reportFailure,
     reportUnsaved,
   };
 };
 
 export function SkillEditor({
+  draftView,
   fileNavigation,
   fullScreen,
   skillId,
@@ -491,8 +552,10 @@ export function SkillEditor({
   );
   const openChat = useInspectorTabsStore((s) => s.openChat);
 
-  const [lookAtDraft, setLookAtDraft] = useState(false);
-  const { changes, detail, state } = useSkillView({ lookAtDraft, skillId });
+  const { changes, detail, state } = useSkillView({
+    lookAtDraft: isActive(draftView),
+    skillId,
+  });
   const detailOptions = skillDetailOptions(
     activeOrganizationId,
     userId,
@@ -525,7 +588,10 @@ export function SkillEditor({
   // Highlights the context file currently open in the inspector.
   const [selected, setSelected] = useState<SelectedFile>(null);
   const openPath = fileNavigation?.path;
-  const { activeTab, setActiveTab } = useSkillEditorTab(fileNavigation);
+  const { activeTab, setActiveTab } = useSkillEditorTab(
+    fileNavigation,
+    fullScreen,
+  );
   const canViewMonitor = access !== "none";
   const resolvedTab = resolveSkillEditorTab(activeTab, canViewMonitor);
   const filled = isFilled(resolvedTab, fullScreen);
@@ -672,15 +738,10 @@ export function SkillEditor({
   const safeSkillId = toSafeId<"agentSkill">(skillId);
   // The slug identifies the skill in tab ids; the name is only its title.
   const skillName = detail.data?.slug ?? "";
-  const {
-    write,
-    conflict,
-    unsaved,
-    setUnsaved,
-    bodyContent,
-    reportFailure,
-    reportUnsaved,
-  } = useSkillDraft(skillId, detail.data);
+  const { write, conflict, reportFailure, reportUnsaved } = useSkillDraft(
+    skillId,
+    detail.data,
+  );
   const sendBody = async (body: string) => {
     const saved = await Result.tryPromise(async () =>
       write(async (expectedUpdatedAt) =>
@@ -702,47 +763,54 @@ export function SkillEditor({
     }
     return saved;
   };
-  const settleBody = async () => {
-    if (unsaved === undefined) {
-      return true;
-    }
-    const saved = await sendBody(unsaved);
-    if (saved.isErr()) {
-      reportUnsaved(saved.error.cause, SKILL_FILE_NAME);
-      return false;
-    }
-    setUnsaved((current) => (current === unsaved ? undefined : current));
-    return true;
+  const writeFile = async (payload: { path: string; content: string }) => {
+    const saved = await write(async (expectedUpdatedAt) =>
+      unwrapApiResponse(
+        await invokeCapability("skills.resources.update", async (request) =>
+          api
+            .skills({ skillId: safeSkillId })
+            .resources.patch({ ...payload, expectedUpdatedAt }, request),
+        ),
+      ),
+    );
+    queryClient.setQueryData(detailOptions.queryKey, (current) =>
+      current
+        ? {
+            ...current,
+            resources: current.resources.map((entry) =>
+              entry.path === saved.path
+                ? { ...entry, content: saved.content }
+                : entry,
+            ),
+          }
+        : current,
+    );
+    useInspectorTabsStore
+      .getState()
+      .updateSkillResourceTabContent(
+        buildSkillResourceTabId({ skillName, resourcePath: saved.path }),
+        saved.content,
+        saved.updatedAt,
+        { skillId },
+      );
+    onChanged();
+    return saved;
   };
-  // Inline Instructions (SKILL.md) autosave: preserves the frontmatter block
-  // owned by the metadata fields above and refreshes the detail cache.
-  const writeBodyMarkdown = useLatestCallback(
-    async (
-      _key: string,
-      { markdown, storedBase }: { markdown: string; storedBase: string },
-      {
-        hasPending,
-      }: SerializedSaveContext<{ markdown: string; storedBase: string }>,
-    ) => {
-      const saved = await sendBody(toStoredMarkdown(markdown, storedBase));
-      if (saved.isErr() && !hasPending()) {
-        reportUnsaved(saved.error.cause, SKILL_FILE_NAME);
-      }
-      if (saved.isOk() && !hasPending()) {
-        setUnsaved(undefined);
-      }
-    },
-  );
-  const [saveBodyMarkdown] = useState(() =>
-    createSerializedSaver(writeBodyMarkdown),
-  );
-  const persistBody = (editorMarkdown: string) => {
-    setUnsaved(toStoredMarkdown(editorMarkdown, bodyContent));
-    saveBodyMarkdown(skillId, {
-      markdown: editorMarkdown,
-      storedBase: bodyContent,
-    });
-  };
+  const files = useSkillFileDrafts(async (file, { reportFailure: report }) => {
+    const saved =
+      file.path === SKILL_FILE_NAME
+        ? await sendBody(file.content)
+        : await Result.tryPromise(async () => writeFile(file));
+    if (saved.isErr() && report) {
+      reportUnsaved(saved.error.cause, file.path);
+    }
+    return saved.isOk();
+  });
+  // The instructions keep the frontmatter their metadata fields own.
+  const unsaved = files.drafts.get(SKILL_FILE_NAME);
+  const bodyContent = instructionsText(unsaved, detail.data);
+  const persistBody = (editorMarkdown: string) =>
+    files.edit(SKILL_FILE_NAME, toStoredMarkdown(editorMarkdown, bodyContent));
   const adoptBody = (editorMarkdown: string) => {
     queryClient.setQueryData(detailOptions.queryKey, (current) =>
       current
@@ -974,47 +1042,6 @@ export function SkillEditor({
     onError: (error) => reportFailure(error),
   });
 
-  const writeFile = async (payload: { path: string; content: string }) => {
-    const saved = await write(async (expectedUpdatedAt) =>
-      unwrapApiResponse(
-        await invokeCapability("skills.resources.update", async (request) =>
-          api
-            .skills({ skillId: safeSkillId })
-            .resources.patch({ ...payload, expectedUpdatedAt }, request),
-        ),
-      ),
-    );
-    queryClient.setQueryData(detailOptions.queryKey, (current) =>
-      current
-        ? {
-            ...current,
-            resources: current.resources.map((entry) =>
-              entry.path === saved.path
-                ? { ...entry, content: saved.content }
-                : entry,
-            ),
-          }
-        : current,
-    );
-    useInspectorTabsStore
-      .getState()
-      .updateSkillResourceTabContent(
-        buildSkillResourceTabId({ skillName, resourcePath: saved.path }),
-        saved.content,
-        saved.updatedAt,
-        { skillId },
-      );
-    onChanged();
-    return saved;
-  };
-  const files = useSkillFileDrafts(async (file, { reportFailure: report }) => {
-    const saved = await Result.tryPromise(async () => writeFile(file));
-    if (saved.isErr() && report) {
-      reportUnsaved(saved.error.cause, file.path);
-    }
-    return saved.isOk();
-  });
-
   const replaceResource = useResourceMutation({
     resource: {
       mutation: "updateSkillResource",
@@ -1047,6 +1074,7 @@ export function SkillEditor({
       ) {
         setSelected(null);
       }
+      files.discard(result.path);
       if (openPath === result.path) {
         fileNavigation?.select(undefined, { replace: true });
       }
@@ -1395,10 +1423,10 @@ export function SkillEditor({
         }
       }}
       onReplaced={() => {
-        setUnsaved(undefined);
+        files.discard(SKILL_FILE_NAME);
         setBodyGeneration((generation) => generation + 1);
       }}
-      onShow={(next) => setLookAtDraft(next === "draft")}
+      onShow={(next) => draftView?.show(next === "draft")}
       reload={async () => {
         onChanged();
         const current = await detail.refetch();
@@ -1406,7 +1434,6 @@ export function SkillEditor({
       }}
       review={review}
       saving={[
-        unsaved !== undefined,
         files.drafts.size > 0,
         patchMetadata.isPending,
         detail.isFetching,
@@ -1424,6 +1451,10 @@ export function SkillEditor({
     </SkillPageHeader>
   );
 
+  if (detail.isPending) {
+    return <SkillDetailPending />;
+  }
+
   return (
     <div
       className="flex min-h-0 w-full flex-1 flex-col"
@@ -1435,13 +1466,7 @@ export function SkillEditor({
           {t("folio.editSessionReleasedUnsaved")}
         </p>
       )}
-      {fileNavigation !== undefined && (
-        <SkillTextGuard
-          body={{ isDirty: unsaved !== undefined, settle: settleBody }}
-          files={files}
-          openPath={openPath}
-        />
-      )}
+      {fileNavigation !== undefined && <SkillTextGuard files={files} />}
       {header}
 
       {resolvedTab === "monitor" && <SkillMonitorPanel skillId={skillId} />}
@@ -1486,7 +1511,7 @@ export function SkillEditor({
           <div
             className={cn(
               "mx-auto flex w-full flex-col",
-              filled ? "min-h-full max-w-5xl" : "max-w-4xl gap-5 px-6 py-5",
+              filled ? "min-h-full max-w-5xl" : SKILL_EDITOR_COLUMN_CLASS,
             )}
           >
             <SkillInstructionsCard
@@ -1498,7 +1523,7 @@ export function SkillEditor({
               filled={filled}
               bodyContent={bodyContent}
               description={
-                <div className="text-muted-foreground flex border-b px-6 py-3 text-sm leading-relaxed">
+                <div className={SKILL_DESCRIPTION_CLASS}>
                   <Textarea
                     aria-label={t("common.description")}
                     className="-ms-1.5"
@@ -1518,7 +1543,6 @@ export function SkillEditor({
               error={detail.error}
               hasData={detail.data !== undefined}
               generation={bodyGeneration}
-              isLoading={detail.isPending}
               openFile={openSkillFile({
                 canEdit: canEditContent,
                 files,
@@ -1533,7 +1557,7 @@ export function SkillEditor({
             />
 
             {/* Context — supporting files in a clean card; + Add lives in the header. */}
-            <div className="overflow-hidden rounded-xl border" hidden={filled}>
+            <div className={SKILL_EDITOR_CARD_CLASS} hidden={filled}>
               <FileDropZone
                 exceptionScope={{
                   type: "handler",
@@ -1681,7 +1705,6 @@ type SkillInstructionsCardProps = {
   /** Counts the times the text was replaced underneath the editor. */
   generation: number;
   hasData: boolean;
-  isLoading: boolean;
   onAdoptBody: (editorMarkdown: string) => void;
   onPersistBody: (editorMarkdown: string) => void;
   /** Another of the skill's files, in place of the instructions. */
@@ -1707,7 +1730,6 @@ function SkillInstructionsCard({
   filled,
   generation,
   hasData,
-  isLoading,
   onAdoptBody,
   onPersistBody,
   openFile,
@@ -1756,7 +1778,6 @@ function SkillInstructionsCard({
       className={cn(filled && "flex flex-1 flex-col")}
       data-slot="skill-editor-instructions"
     >
-      {isLoading && <SkillFilesPending />}
       {error && (
         <p className="text-destructive text-sm">
           {userErrorFromThrown(error, t("common.unexpectedError"))}
@@ -1765,28 +1786,21 @@ function SkillInstructionsCard({
       {hasData && (
         <div
           className={cn(
-            filled
-              ? "flex flex-1 flex-col"
-              : "overflow-hidden rounded-xl border",
+            filled ? "flex flex-1 flex-col" : SKILL_EDITOR_CARD_CLASS,
           )}
         >
-          {/* Names the file in the card; the page's header is the skill's. */}
           {!filled && (
-            <div className="flex min-h-10 items-center gap-2 border-b px-3 py-1">
-              <p className="text-foreground flex min-w-0 flex-1 items-baseline gap-2 text-sm font-medium">
-                {openFile === undefined ? (
-                  <>
-                    {t("flows.steps.instructions")}
-                    <span className="text-muted-foreground font-normal">
-                      {SKILL_FILE_NAME}
-                    </span>
-                  </>
-                ) : (
-                  <TruncatedText>{openFile.path}</TruncatedText>
-                )}
-              </p>
-              {expand}
-            </div>
+            <SkillFileCardHeader action={expand}>
+              {openFile === undefined ? (
+                <SkillInstructionsTitle>
+                  {t("flows.steps.instructions")}
+                </SkillInstructionsTitle>
+              ) : (
+                <TruncatedText>
+                  <BidiText>{openFile.path}</BidiText>
+                </TruncatedText>
+              )}
+            </SkillFileCardHeader>
           )}
           {renderText()}
         </div>
@@ -2257,7 +2271,9 @@ function SkillFileTree({
       }}
       renderName={(node) => (
         <>
-          <TruncatedText className="whitespace-pre">{node.name}</TruncatedText>
+          <TruncatedText className="whitespace-pre">
+            <BidiText>{node.name}</BidiText>
+          </TruncatedText>
           <SkillFileChangeNote
             file={resourceById.get(node.id)}
             files={changedFiles}

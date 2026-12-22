@@ -7,7 +7,11 @@ import { MarkdownHybridEditor } from "@stll/markdown-editor";
 import { isKnownBinaryResourcePath } from "@stll/skills/format";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
-import { useLatestCallback } from "@stll/ui/effects";
+import {
+  useDebouncedCallback,
+  useLatestCallback,
+  useMountLayoutEffect,
+} from "@stll/ui/effects";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import { PencilIcon, SaveIcon, XIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
@@ -24,6 +28,7 @@ import {
 } from "@/components/skill-body-markdown";
 import Tooltip from "@/components/tooltip";
 import { useSingleFlight } from "@/hooks/use-single-flight";
+import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
@@ -128,6 +133,9 @@ const BuiltInSkillResourcePanel = ({
     />
   </div>
 );
+
+/** How long typing pauses before it is saved. */
+const SAVE_DELAY_MS = 400;
 
 type SkillResourceSave = {
   tab: Pick<
@@ -331,6 +339,14 @@ const InstalledSkillResourcePanel = ({
     setRawDraft(null);
   };
 
+  // Text the server does not hold yet, known from the first keystroke.
+  const [typed, setTyped] = useState<string | null>(null);
+  useUnsavedWork({
+    guard: "unload",
+    isDirty: typed !== null,
+    surface: "skill-editor",
+  });
+
   // Keep the tab snapshot for the whole batch: a save can outlive a tab switch.
   const writeMarkdown = useLatestCallback(
     async (
@@ -366,10 +382,13 @@ const InstalledSkillResourcePanel = ({
       }
       saved(skillId, target, base, response.data.updatedAt);
       acknowledged.set(initialValue, response.data.updatedAt);
+      setTyped((current) => (current === markdown ? null : current));
       updateSkillResourceTabContent(tabId, stored, response.data.updatedAt);
     },
   );
-  const [saveMarkdown] = useState(() => createSerializedSaver(writeMarkdown));
+  const [{ save: saveMarkdown }] = useState(() =>
+    createSerializedSaver(writeMarkdown),
+  );
   const persistMarkdown = (markdown: string) => {
     // Unmount flushes a debounced edit. A replaced editor no longer owns
     // this file, but ordinary tab switches must still save their draft.
@@ -394,6 +413,16 @@ const InstalledSkillResourcePanel = ({
     });
   };
 
+  const saveSoon = useDebouncedCallback(persistMarkdown, SAVE_DELAY_MS);
+  // Before the pending save is cancelled with the panel.
+  useMountLayoutEffect(() => () => {
+    saveSoon.flush();
+  });
+  const edit = (markdown: string) => {
+    setTyped(markdown);
+    saveSoon(markdown);
+  };
+
   // The body was replaced wholesale by something other than the editor (an
   // accepted proposal). The server already holds it; only the open tab needs
   // to catch up, and the frontmatter stays the metadata the form owns.
@@ -406,7 +435,8 @@ const InstalledSkillResourcePanel = ({
   };
 
   const restoreBody = (editorMarkdown: string) => {
-    persistMarkdown(editorMarkdown);
+    edit(editorMarkdown);
+    saveSoon.flush();
     updateSkillResourceTabContent(
       tab.id,
       toStoredMarkdown(editorMarkdown, tab.content),
@@ -437,7 +467,8 @@ const InstalledSkillResourcePanel = ({
         onOpenLink={openIsolatedWindow}
         key={`${tab.id}:${String(tab.editorGeneration ?? 0)}`}
         markdown={toEditorMarkdown(tab.content)}
-        onMarkdownChange={persistMarkdown}
+        changeEmission="immediate"
+        onMarkdownChange={edit}
       />
     );
   };
@@ -448,7 +479,7 @@ const InstalledSkillResourcePanel = ({
         key={tab.id}
         onAdoptBody={adoptBody}
         onClose={onClose}
-        onPersistBody={persistMarkdown}
+        onPersistBody={edit}
         onRestoreBody={restoreBody}
         state={state}
         tab={tab}
@@ -575,7 +606,9 @@ const SkillBodyPanel = ({
 }: SkillBodyPanelProps) => {
   const t = useTranslations();
   const review = useSkillBodyReview({ onRestoreBody, skillId: tab.skillId });
-  const actions = useSkillReviewActions(review);
+  const actions = useSkillReviewActions(review, {
+    listsProposals: "none-open",
+  });
   return (
     <div className="bg-background flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <InspectorTabHeader

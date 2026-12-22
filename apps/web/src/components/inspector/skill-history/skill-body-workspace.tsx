@@ -15,6 +15,7 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
+import type { QueryView } from "@/lib/query-view.logic";
 
 import { CommentList } from "./comment-list";
 import { ProposalReview } from "./proposal-review";
@@ -46,11 +47,18 @@ type SkillBodyWorkspaceProps = {
   state: SkillState;
   /** The live body in editor form (frontmatter already stripped). */
   liveMarkdown: string;
-  /** Debounced autosave of the live body. Only reachable for managers. */
+  /** Every change to the live body, as typed. Only reachable for managers. */
   onPersistBody: (editorMarkdown: string) => void;
   /** Syncs the open tab with a body the server already holds. */
   onAdoptBody: (editorMarkdown: string, updatedAt?: string) => void;
 };
+
+/** The text holds its place while it is read, so only an outcome is told. */
+const SettledFeedback = <TData, TError>({
+  view,
+}: {
+  view: QueryView<TData, TError>;
+}) => (view.type === "pending" ? null : <QueryViewFeedback view={view} />);
 
 /**
  * The SKILL.md body as its review shows it: the text itself, compared with a
@@ -154,6 +162,8 @@ export const SkillBodyWorkspace = ({
     ) : (
       <MarkdownHybridEditor
         ref={bodyEditor}
+        // The host saves after a pause; it learns of the text at once.
+        changeEmission="immediate"
         key={review.editorGeneration}
         {...editor}
         onReady={() => setEditorStands(true)}
@@ -172,11 +182,11 @@ export const SkillBodyWorkspace = ({
 
   return (
     <>
-      <QueryViewFeedback view={views.detail} />
-      <QueryViewFeedback view={views.role} />
-      <QueryViewFeedback view={views.organization} />
-      <QueryViewFeedback view={views.revisions} />
-      <QueryViewFeedback view={views.proposals} />
+      <SettledFeedback view={views.detail} />
+      <SettledFeedback view={views.role} />
+      <SettledFeedback view={views.organization} />
+      <SettledFeedback view={views.revisions} />
+      <SettledFeedback view={views.proposals} />
       {commenting && <QueryViewFeedback view={views.comments} />}
       {commenting ? (
         <CommentList

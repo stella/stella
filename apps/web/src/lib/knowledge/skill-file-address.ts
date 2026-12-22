@@ -1,6 +1,7 @@
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 
 type SkillPageSearch = {
+  draft?: boolean | undefined;
   file?: string | undefined;
   fullScreen?: boolean | undefined;
   proposalId?: string | undefined;
@@ -8,13 +9,14 @@ type SkillPageSearch = {
 
 /**
  * The skill page's address with another of its files on screen. The
- * instructions have no path of their own, full screen stays as it is, and a
- * proposal closes: it stands in place of the text.
+ * instructions have no path of their own, the copy of the skill and full screen
+ * stay as they are, and a proposal closes: it stands in place of the text.
  */
 export const skillFileSearch = (
-  { fullScreen }: SkillPageSearch,
+  { draft, fullScreen }: SkillPageSearch,
   path: string | undefined,
 ): SkillPageSearch => ({
+  ...(draft === true ? { draft } : {}),
   ...(fullScreen === true ? { fullScreen } : {}),
   ...(path === undefined || path === SKILL_FILE_NAME ? {} : { file: path }),
 });

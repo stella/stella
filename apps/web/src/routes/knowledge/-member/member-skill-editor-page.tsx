@@ -21,6 +21,9 @@ export function MemberSkillEditorPage({
     select: (search) => search.proposalId,
   });
   const file = skillRoute.useSearch({ select: (search) => search.file });
+  const looksAtDraft = skillRoute.useSearch({
+    select: (search) => search.draft === true,
+  });
   const fullScreen = skillRoute.useSearch({
     select: (search) => search.fullScreen === true,
   });
@@ -40,6 +43,19 @@ export function MemberSkillEditorPage({
       />
       <SkillEditor
         key={`${organizationId}:${skillId}`}
+        draftView={{
+          active: looksAtDraft,
+          show: (shown) => {
+            detached(
+              navigate({
+                replace: true,
+                search: ({ draft: _shown, ...search }) =>
+                  shown ? { ...search, draft: true } : search,
+              }),
+              "skill-editor.show-copy",
+            );
+          },
+        }}
         fullScreen={{
           active: fullScreen,
           enter: () => {

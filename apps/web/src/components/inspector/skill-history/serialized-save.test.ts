@@ -9,7 +9,7 @@ test("serialized saves coalesce per key while keeping the batch's first snapshot
   const followupStarted = Promise.withResolvers<undefined>();
   const writes: { key: string; markdown: string; snapshot: string }[] = [];
   const pending: boolean[] = [];
-  const save = createSerializedSaver(
+  const { save } = createSerializedSaver(
     async (
       key,
       value: { markdown: string; snapshot: string },
@@ -53,7 +53,7 @@ test("serialized saves coalesce per key while keeping the batch's first snapshot
 
 test("an idle serialized queue starts a new snapshot batch", async () => {
   const snapshots: string[] = [];
-  const save = createSerializedSaver(
+  const { save } = createSerializedSaver(
     async (_key, value: string, { initialValue }) => {
       snapshots.push(`${initialValue}:${value}`);
     },
@@ -78,7 +78,7 @@ test("a rejected save reports its failure and drains the latest queued value", a
     },
   );
   const writes: string[] = [];
-  const save = createSerializedSaver(
+  const { save } = createSerializedSaver(
     async (_key, value: string, { initialValue }) => {
       writes.push(`${initialValue}:${value}`);
       if (value === "first") {
