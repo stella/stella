@@ -101,53 +101,45 @@ const expectedPreview = ({
   ],
 });
 
-const previewFixture = ({
+/** Every library row and event the organization has, not only the seeded ones. */
+const readOrganizationLibrary = async (
+  scope: ReturnType<typeof executeRowsScopedDb>,
+) =>
+  await scope(async (tx) => ({
+    works: await tx
+      .select({ id: libraryWorks.id, title: libraryWorks.title })
+      .from(libraryWorks)
+      .orderBy(libraryWorks.id),
+    editions: await tx
+      .select({ id: libraryEditions.id, label: libraryEditions.editionLabel })
+      .from(libraryEditions)
+      .orderBy(libraryEditions.id),
+    revisions: await tx
+      .select({ id: libraryRevisions.id })
+      .from(libraryRevisions)
+      .orderBy(libraryRevisions.id),
+    events: await tx
+      .select({ id: auditLogs.id })
+      .from(auditLogs)
+      .orderBy(auditLogs.id),
+  }));
+
+const previewFixture = async ({
   scope,
   uploaded,
 }: {
   scope: ReturnType<typeof executeRowsScopedDb>;
   uploaded: LibraryImportUpload;
 }) => {
-  const { editionId, siblingId, store, title, workId } = uploaded;
+  const readLibrary = async () => ({
+    ...(await readOrganizationLibrary(scope)),
+    objects: uploaded.store.objects.size,
+  });
   return {
     preview: expectedPreview(uploaded),
     /** The library as it was seeded, which no preview changes. */
-    library: {
-      works: [{ id: workId, title }],
-      editions: new Set([
-        { id: editionId, label: "1" },
-        { id: siblingId, label: "2" },
-      ]),
-      revisions: [],
-      events: [],
-      objects: 1,
-    },
-    readLibrary: async () => ({
-      ...(await scope(async (tx) => ({
-        works: await tx
-          .select({ id: libraryWorks.id, title: libraryWorks.title })
-          .from(libraryWorks)
-          .where(eq(libraryWorks.title, title)),
-        editions: new Set(
-          await tx
-            .select({
-              id: libraryEditions.id,
-              label: libraryEditions.editionLabel,
-            })
-            .from(libraryEditions)
-            .where(eq(libraryEditions.workId, workId)),
-        ),
-        revisions: await tx
-          .select({ id: libraryRevisions.id })
-          .from(libraryRevisions)
-          .where(eq(libraryRevisions.editionId, editionId)),
-        events: await tx
-          .select({ id: auditLogs.id })
-          .from(auditLogs)
-          .where(eq(auditLogs.resourceId, editionId)),
-      }))),
-      objects: store.objects.size,
-    }),
+    library: await readLibrary(),
+    readLibrary,
   };
 };
 
@@ -170,7 +162,7 @@ const previewContext =
   };
 
 type LibraryImportPreview = LibraryImportUpload &
-  ReturnType<typeof previewFixture> & {
+  Awaited<ReturnType<typeof previewFixture>> & {
     context: ReturnType<typeof previewContext>;
   };
 
@@ -191,7 +183,7 @@ export const withLibraryImportPreview = async (
       try {
         await run({
           ...uploaded,
-          ...previewFixture({ scope, uploaded }),
+          ...(await previewFixture({ scope, uploaded })),
           context: previewContext(rls),
         });
       } finally {
