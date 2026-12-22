@@ -88,7 +88,7 @@ export function ChatWideBlocksPlayground() {
                   activitySession={activitySession}
                   isGenerating={false}
                   messages={messages}
-                  onAskUserSubmit={noop}
+                  onAskUserSubmit={() => undefined}
                   onCreateDocumentResolve={noop}
                   onOpenCreatedDocument={noop}
                   onResend={noop}

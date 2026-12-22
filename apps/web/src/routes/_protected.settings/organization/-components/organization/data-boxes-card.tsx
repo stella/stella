@@ -18,18 +18,17 @@ import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { isUnconfirmedWriteError, unwrapApiResponse } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
 import { allCorrespondenceQueryRoot } from "@/lib/resource-query-roots.logic";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   OrganizationDataBoxesCardFrame,
   OrganizationDataBoxesCardPending,
 } from "@/routes/_protected.settings/organization/-components/organization/data-boxes-card.pending";
+import { SETTINGS_SAVE_ORDER } from "@/routes/_protected.settings/organization/-hooks/settings-save-order.logic";
 import { useSettingsMutation } from "@/routes/_protected.settings/organization/-hooks/use-settings-mutation";
-import {
-  organizationDataBoxesKeys,
-  organizationDataBoxesOptions,
-} from "@/routes/_protected.settings/organization/-queries/organization-data-boxes";
+import { organizationDataBoxesOptions } from "@/routes/_protected.settings/organization/-queries/organization-data-boxes";
 
 /**
  * The organization's own data boxes. A filed data-box message sent from one
@@ -55,11 +54,16 @@ export const OrganizationDataBoxesCard = () => {
       queryClient.invalidateQueries({ queryKey: allCorrespondenceQueryRoot() }),
       "data-boxes.refresh-correspondence",
     );
-  const add = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "OrganizationDataBoxesCard.add",
-    },
+  // A write whose reply was lost may have re-derived directions too.
+  const refreshCorrespondenceIfUnconfirmed = (error: unknown) => {
+    if (isUnconfirmedWriteError(error)) {
+      refreshCorrespondence();
+    }
+  };
+  const addBox = resourceMutation({
+    mutation: "addOrganizationDataBox",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (boxId: string) =>
       invokeCapability(
         "organization-settings.correspondence.data-boxes.create",
@@ -70,18 +74,25 @@ export const OrganizationDataBoxesCard = () => {
             ].post({ boxId }, request),
           ),
       ),
-    invalidate: organizationDataBoxesKeys.all,
+  });
+  const add = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "OrganizationDataBoxesCard.add",
+    },
+    mutationFn: addBox,
+    saveOrder: SETTINGS_SAVE_ORDER.dataBoxes,
     errorToast: { title: t("errors.actionFailed") },
     onSuccess: () => {
       setDraft("");
       refreshCorrespondence();
     },
+    onError: refreshCorrespondenceIfUnconfirmed,
   });
-  const remove = useSettingsMutation({
-    exceptionScope: {
-      type: "handler",
-      handlerId: "OrganizationDataBoxesCard.remove",
-    },
+  const removeBox = resourceMutation({
+    mutation: "removeOrganizationDataBox",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (boxId: string) =>
       invokeCapability(
         "organization-settings.correspondence.data-boxes.delete",
@@ -92,9 +103,17 @@ export const OrganizationDataBoxesCard = () => {
             }).delete(undefined, request),
           ),
       ),
-    invalidate: organizationDataBoxesKeys.all,
+  });
+  const remove = useSettingsMutation({
+    exceptionScope: {
+      type: "handler",
+      handlerId: "OrganizationDataBoxesCard.remove",
+    },
+    mutationFn: removeBox,
+    saveOrder: SETTINGS_SAVE_ORDER.dataBoxes,
     errorToast: { title: t("errors.actionFailed") },
     onSuccess: refreshCorrespondence,
+    onError: refreshCorrespondenceIfUnconfirmed,
   });
 
   if (view.type === "pending") {

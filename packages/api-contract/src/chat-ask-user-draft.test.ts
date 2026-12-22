@@ -9,6 +9,7 @@ import {
   initialAskUserDrafts,
   pickAllAskUserOptions,
   pickAskUserOption,
+  unsentAskUserWords,
 } from "./chat-ask-user-draft";
 
 const documents = {
@@ -133,5 +134,42 @@ describe("ask-user drafts", () => {
         [{ question: documents.question, answer: "Every lease" }],
       ),
     ).toEqual({ 0: draft({ ownWords: true, text: "Every lease" }) });
+  });
+});
+
+describe("words left in an ask-user card that closed", () => {
+  const typed = (text: string) => draft({ ownWords: true, text });
+
+  test("keep each question with its words, in the order asked", () => {
+    expect(
+      unsentAskUserWords(
+        [documents, side, deadline],
+        {
+          2: draft({ text: " End of May " }),
+          1: draft({ picked: ["Tenant"] }),
+          0: typed("All leases"),
+        },
+        {},
+      ),
+    ).toBe(
+      `${documents.question}\nAll leases\n\n${deadline.question}\nEnd of May`,
+    );
+  });
+
+  test("leave out blanks, picked options and what the card opened with", () => {
+    const questions = [documents, side, { ...deadline, default: "Today" }];
+    const opened = initialAskUserDrafts(questions);
+    expect(unsentAskUserWords(questions, opened, opened)).toBe("");
+    expect(
+      unsentAskUserWords(
+        questions,
+        { ...opened, 0: typed("  "), 1: draft({ picked: ["Tenant"] }) },
+        opened,
+      ),
+    ).toBe("");
+    // A default the user changed is theirs.
+    expect(
+      unsentAskUserWords(questions, { 2: draft({ text: "Friday" }) }, opened),
+    ).toBe(`${deadline.question}\nFriday`);
   });
 });

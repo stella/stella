@@ -210,7 +210,8 @@
       "noOptionsSelected": "لا توجد خيارات محددة لإلغاء تحديدها.",
       "placeholder": "إجابتك",
       "rerun": "إعادة التشغيل من هنا",
-      "submit": "إرسال الإجابات"
+      "submit": "إرسال الإجابات",
+      "waitsForOthers": "بانتظار إجاباتك الأخرى"
     },
     "attachFile": "إرفاق ملف",
     "attachedImage": "صورة مرفقة",

@@ -210,7 +210,8 @@
       "noOptionsSelected": "Nie sú vybraté žiadne možnosti, ktorých výber možno zrušiť.",
       "placeholder": "Vaša odpoveď",
       "rerun": "Spustiť znovu odtiaľto",
-      "submit": "Odoslať odpovede"
+      "submit": "Odoslať odpovede",
+      "waitsForOthers": "Čaká na vaše ďalšie odpovede"
     },
     "attachFile": "Priložiť súbor",
     "attachedImage": "Priložený obrázok",
