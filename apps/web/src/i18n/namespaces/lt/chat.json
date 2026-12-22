@@ -1124,6 +1124,7 @@
       "set_practice_jurisdictions": "Nustatyti praktikos jurisdikcijas",
       "show_app": "Rodomas interaktyvus vaizdas",
       "show_in_document": "Rodoma dokumente",
+      "skill_build": "Atnaujinamas įgūdžio kūrimas",
       "spawn_subagents": "Deleguojama subagentams",
       "suggestChangesApplied": "Pritaikyta {applied, plural, one {# pakeitimas} few {# pakeitimai} other {# pakeitimų} many {# pakeitimų}}",
       "suggestChangesAppliedWithSkipped": "Pritaikyta {applied, plural, one {# pakeitimas} few {# pakeitimai} other {# pakeitimų} many {# pakeitimų}} (praleista {skipped, plural, one {#} few {#} other {#} many {#}})",

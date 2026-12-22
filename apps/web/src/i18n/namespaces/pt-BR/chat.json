@@ -1124,6 +1124,7 @@
       "set_practice_jurisdictions": "Definir jurisdições de atuação",
       "show_app": "Exibindo visualização interativa",
       "show_in_document": "Mostrando no documento",
+      "skill_build": "Atualizando a criação da habilidade",
       "spawn_subagents": "Delegando para subagentes",
       "suggestChangesApplied": "{applied, plural, one {# edição aplicada} other {# edições aplicadas} many {# edições aplicadas}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# edição aplicada} other {# edições aplicadas} many {# edições aplicadas}} ({skipped, plural, one {# ignorada} other {# ignoradas} many {# ignoradas}})",

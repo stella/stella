@@ -1124,6 +1124,7 @@
       "set_practice_jurisdictions": "Nastaviť jurisdikcie",
       "show_app": "Zobrazenie interaktívneho prehľadu",
       "show_in_document": "Zobrazenie v dokumente",
+      "skill_build": "Aktualizácia tvorby zručnosti",
       "spawn_subagents": "Delegovanie na čiastkových agentov",
       "suggestChangesApplied": "{applied, plural, one {Použitá # úprava} few {Použité # úpravy} many {Použitých # úprav} other {Použitých # úpravy}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {Použitá # úprava} few {Použité # úpravy} many {Použitých # úprav} other {Použitých # úpravy}} ({skipped, plural, one {preskočená # úprava} few {preskočené # úpravy} many {preskočených # úprav} other {preskočených # úpravy}})",

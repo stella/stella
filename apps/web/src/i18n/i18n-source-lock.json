@@ -2460,6 +2460,7 @@
   "chat.tool.set_practice_jurisdictions": "Set practice jurisdictions",
   "chat.tool.show_app": "Showing interactive view",
   "chat.tool.show_in_document": "Showing in document",
+  "chat.tool.skill_build": "Updating the skill build",
   "chat.tool.spawn_subagents": "Delegating to subagents",
   "chat.tool.suggestChangesApplied": "Applied {applied, plural, one {# edit} other {# edits}}",
   "chat.tool.suggestChangesAppliedWithSkipped": "Applied {applied, plural, one {# edit} other {# edits}} ({skipped, plural, one {# skipped} other {# skipped}})",

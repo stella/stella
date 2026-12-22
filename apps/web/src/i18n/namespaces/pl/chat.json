@@ -1124,6 +1124,7 @@
       "set_practice_jurisdictions": "Ustaw jurysdykcje praktyki",
       "show_app": "Wyświetlanie widoku interaktywnego",
       "show_in_document": "Pokazywanie w dokumencie",
+      "skill_build": "Aktualizowanie tworzenia umiejętności",
       "spawn_subagents": "Delegowanie do subagentów",
       "suggestChangesApplied": "Zastosowano {applied, plural, one {# zmianę} few {# zmiany} many {# zmian} other {# zmiany}}",
       "suggestChangesAppliedWithSkipped": "Zastosowano {applied, plural, one {# zmianę} few {# zmiany} many {# zmian} other {# zmiany}} (pominięto {skipped, plural, one {#} few {#} many {#} other {#}})",

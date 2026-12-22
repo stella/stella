@@ -1124,6 +1124,7 @@
       "set_practice_jurisdictions": "Set practice jurisdictions",
       "show_app": "Showing interactive view",
       "show_in_document": "Showing in document",
+      "skill_build": "Updating the skill build",
       "spawn_subagents": "Delegating to subagents",
       "suggestChangesApplied": "Applied {applied, plural, one {# edit} other {# edits}}",
       "suggestChangesAppliedWithSkipped": "Applied {applied, plural, one {# edit} other {# edits}} ({skipped, plural, one {# skipped} other {# skipped}})",

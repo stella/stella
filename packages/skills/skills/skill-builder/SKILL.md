@@ -49,8 +49,14 @@ private and switched off. The user reads it and turns it on; you never do.
   search, call `discover_tools` once for all of them your instructions do not
   already document, then write each call from its signature. If a call is
   rejected, re-read the signature and correct the call yourself.
-- `validate_skill_package`, `save_skill_package` and `ask-user` are direct
-  tool calls, never functions in a script.
+- `validate_skill_package`, `save_skill_package`, `skill_build` and `ask-user`
+  are direct tool calls, never functions in a script.
+- `skill_build` holds this chat's build: the country, language, use of books,
+  sources, folders and checks the page beside the chat shows. If it is in your
+  tool list, call it without fields before anything else and take what it
+  holds as answered. Record each fact in the step that settles it. Pass
+  `basedOn` from the last build you got; on `stale`, reapply your change to
+  the build returned, since the user may have edited the page.
 
 If `save_skill_package` is not in your tool list, say that you cannot save a
 skill here and stop; do not draft one only in the conversation.
@@ -71,7 +77,8 @@ those that are missing, in one batch:
 - the language of the skill;
 - where it starts and stops, when the work is broad.
 
-Never assume a country or English.
+Never assume a country or English. Record the country and language with
+`skill_build`.
 
 ## 2. Sources
 
@@ -86,11 +93,17 @@ material first: show what you found, then ask in one batch:
 A checklist, template or note the user attached is extra material: use it, and
 check its statements of law like any other.
 
+Record with `skill_build` every source you will use, each with a stable
+reference, the date it states the law as of when it names one, and a note only
+when the title does not say what it is for. List the most useful missing book
+as `wanted`. Record the use of books once the user answers.
+
 ## 3. Folders
 
 Read `references/skill-structure.md`. Propose the folders as a short list:
 each folder, what it is for, and the sources it rests on. Ask the user to
-confirm or change it before you write the files.
+confirm or change it before you write the files. Record the same proposal with
+`skill_build`; the user may read it on the page.
 
 ## 4. Write and save
 
@@ -115,7 +128,10 @@ and authors of cited works may stay.
 
 Read `references/skill-verification.md` and check every citation in the saved
 files against its source, including those you wrote from a source you had
-open. Correct what is wrong and save the corrected files together. Then tell
+open. Correct what is wrong and save the corrected files together. Record every
+citation with `skill_build`, file by file: `checked` only after you compared it
+with the source, `corrected` with the text before and after, `unverified`
+otherwise. A file you change later is checked again. Then tell
 the user, by folder, how many citations are checked, what you corrected and
 from what to what, and which stay unchecked and why.
 
@@ -131,3 +147,7 @@ If the user brings finished files and wants them kept as they are, do not
 restructure or rewrite them. Save them unchanged, fixing only what
 `validate_skill_package` refuses, and tell the user what you had to change.
 Offer the citation check once; do not run it unasked.
+
+When the build's `mode` is `own_files`, the skill is saved already (`skillId`).
+Do only the check the user asked for, record it, and suggest changes instead
+of making them.

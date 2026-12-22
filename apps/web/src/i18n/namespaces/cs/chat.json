@@ -1124,6 +1124,7 @@
       "set_practice_jurisdictions": "Nastavit jurisdikce",
       "show_app": "Zobrazení interaktivního přehledu",
       "show_in_document": "Zobrazení v dokumentu",
+      "skill_build": "Aktualizace tvorby dovednosti",
       "spawn_subagents": "Delegování na dílčí agenty",
       "suggestChangesApplied": "{applied, plural, one {Použita # úprava} few {Použity # úpravy} other {Použito # úprav} many {Použito # úpravy}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {Použita # úprava} few {Použity # úpravy} other {Použito # úprav} many {Použito # úpravy}} ({skipped, plural, one {přeskočena # úprava} few {přeskočeny # úpravy} other {přeskočeno # úprav} many {přeskočeno # úpravy}})",
