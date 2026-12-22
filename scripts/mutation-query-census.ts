@@ -26,6 +26,7 @@ import {
   type Program,
   walk,
 } from "../packages/scripts/src/syntax-tree";
+import { AUTH_ROUTE_EFFECTS } from "./auth-client-routes";
 
 // The census reads the TypeScript compiler's view of a module: an optional
 // chain is no node of its own, a method is one node, and a parameter is the
@@ -475,11 +476,14 @@ const CACHE_EFFECTS = new Set([
   "removeQueries",
 ]);
 const METHODS = new Set(["get", "post", "put", "patch", "delete", "head"]);
-/** Auth client routes that change no cached resource, so a mutation reaching
- *  them owes no contract write. Any other auth client call stays unresolved
- *  until a contract declares it. `/get-session` may extend the session's
- *  expiry, which no query reads. */
-const AUTH_CLIENT_READ_ROUTES: ReadonlySet<string> = new Set(["/get-session"]);
+/** Auth client routes that only read, so a mutation reaching them owes no
+ *  contract write. Any other auth client call stays unresolved until a
+ *  contract declares it. */
+const AUTH_CLIENT_READ_ROUTES: ReadonlySet<string> = new Set(
+  Object.entries(AUTH_ROUTE_EFFECTS)
+    .filter(([, { declares }]) => declares === "read")
+    .map(([route]) => route),
+);
 const EXCLUDED_DIRECTORIES = new Set([
   "__tests__",
   "__fixtures__",
