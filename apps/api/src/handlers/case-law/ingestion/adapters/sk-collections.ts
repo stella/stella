@@ -710,7 +710,12 @@ const createIndexReader = (request: typeof requestIssue) => {
   let position: IndexRequests["position"] = "first";
   return async (options: ReadIndexPageOptions) => {
     const read = await readIndexPage({ ...options, request, position });
-    if (read.isOk() && read.value.status === "advanced") {
+    // A settled run answers without a request, so it asked nothing.
+    if (
+      read.isOk() &&
+      read.value.status === "advanced" &&
+      nextSkCourtIndexPage(options.run) !== null
+    ) {
       position = "later";
     }
     return read;

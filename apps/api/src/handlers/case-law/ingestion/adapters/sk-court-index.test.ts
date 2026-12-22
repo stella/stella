@@ -550,14 +550,20 @@ describe("court index connector", () => {
       readSkCourtIndexPage(answer(list, 1)) ?? panic("Must be a page"),
     );
     expect(nextSkCourtIndexPage(saved)).toBe(2);
-    const connector = connect(async ({ method }) =>
-      method === "GET"
+    const requested: string[] = [];
+    const connector = connect(async ({ method, url }) => {
+      requested.push(new URL(url).pathname);
+      return method === "GET"
         ? readPresent(new Response("User-agent: *\nDisallow: /wp-json/"))
-        : panic("A disallowed index must not be requested"),
-    );
+        : panic("A disallowed index must not be requested");
+    });
+    // A settled run asks nothing, so the resumed one still has to.
+    await connector.readIndexPage({ run: completeRun(records(1)) });
+    expect(requested).toEqual([]);
     expect((await connector.readIndexPage({ run: saved })).unwrap()).toEqual({
       status: "robots-denied",
     });
+    expect(requested).toEqual(["/robots.txt"]);
   });
 
   test("a failed or unrecognised answer is an error, never an advanced run", async () => {
