@@ -1379,11 +1379,13 @@ fn transcribe(
         Response::Text(text) => Some(text),
         Response::Failed => None,
       });
+    // Each start is settled before its worker goes: the next one may start,
+    // and write its own marker, as soon as the seat is free.
     if reply.is_err() && workers.stopped() {
-      *worker = None;
       if attempt == GpuAttempt::FirstOnGpu {
         dictation_gpu::interrupted_start();
       }
+      *worker = None;
       return None;
     }
     match dictation_gpu::settle(attempt, reply) {
@@ -1394,12 +1396,12 @@ fn transcribe(
         return text;
       }
       Settled::RetryOnProcessor => {
-        *worker = None;
         match attempt {
           GpuAttempt::FirstOnGpu => dictation_gpu::failed_start(),
           GpuAttempt::LaterOnGpu => dictation_gpu::failed_later(),
           GpuAttempt::Processor => {}
         }
+        *worker = None;
       }
       Settled::Stopped => {
         *worker = None;

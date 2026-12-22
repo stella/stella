@@ -23,7 +23,7 @@ use std::{
   path::{Path, PathBuf},
   process::{Child, ChildStdin, ChildStdout},
   sync::{
-    Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError,
+    Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError,
     atomic::{AtomicBool, Ordering},
   },
 };
@@ -370,13 +370,11 @@ struct Reaper {
 
 impl Drop for Reaper {
   fn drop(&mut self) {
-    kill_child(&self.child);
-    let reaped = self
-      .child
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .wait();
-    if let Err(error) = reaped {
+    let mut child = self.child.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Err(error) = child.kill() {
+      tracing::debug!(%error, "speech worker already gone");
+    }
+    if let Err(error) = child.wait() {
       tracing::debug!(%error, "speech worker could not be reaped");
     }
   }
@@ -386,7 +384,7 @@ impl Drop for Reaper {
 pub struct LocalProcess {
   stdin: ChildStdin,
   stdout: BufReader<ChildStdout>,
-  #[cfg_attr(not(test), expect(dead_code, reason = "held for its drop"))]
+  #[cfg_attr(not(all(test, unix)), expect(dead_code, reason = "held for its drop"))]
   reaper: Reaper,
 }
 
@@ -403,8 +401,14 @@ impl LocalProcess {
   }
 }
 
+/// Ends a process without waiting: one whose lock is taken is being ended
+/// already, by its reaper or by another stop.
 fn kill_child(child: &SharedChild) {
-  let killed = child.lock().unwrap_or_else(PoisonError::into_inner).kill();
+  let killed = match child.try_lock() {
+    Ok(mut child) => child.kill(),
+    Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner().kill(),
+    Err(TryLockError::WouldBlock) => return,
+  };
   if let Err(error) = killed {
     tracing::debug!(%error, "speech worker already gone");
   }
