@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { toSafeId } from "@/lib/safe-id";
+import { type SafeId, toSafeId } from "@/lib/safe-id";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 type SectionRoutes =
@@ -18,7 +18,7 @@ export type LibrarySectionCitations =
 
 /** The edition files are about to be imported into. */
 export type LibraryImportTarget =
-  | { type: "existing_edition"; editionId: string }
+  | { type: "existing_edition"; editionId: SafeId<"libraryEdition"> }
   | { type: "new_edition"; editorialCutoffDate: string | null };
 
 export const libraryKeys = {

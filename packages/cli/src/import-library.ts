@@ -201,12 +201,14 @@ export type ImportLibraryDependencies = {
 };
 
 /** The deadline each endpoint declares for itself. */
-export const LIBRARY_IMPORT_CAPABILITY_TIMEOUT_MS = {
+export const LIBRARY_IMPORT_CAPABILITY_TIMEOUT_MS: Readonly<
+  Record<LibraryImportCapability, number | undefined>
+> = {
   [LIBRARY_IMPORT_CAPABILITIES.reserve]: undefined,
   [LIBRARY_IMPORT_CAPABILITIES.inspect]: 120_000,
   [LIBRARY_IMPORT_CAPABILITIES.commit]: 300_000,
   [LIBRARY_IMPORT_CAPABILITIES.assignCollections]: undefined,
-} as const satisfies Record<LibraryImportCapability, number | undefined>;
+};
 
 export const createImportLibraryDependencies = ({
   serverUrl,

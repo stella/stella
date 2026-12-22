@@ -19,7 +19,7 @@ const REASON_LABELS = {
   not_checked: "internalLibrary.statedLinkNotChecked",
 } as const satisfies Record<LibraryCitationResolutionReason, TranslationKey>;
 
-const problemMessage = (field: string): TranslationKey => {
+const problemMessage = (field: string) => {
   switch (field) {
     case "block":
       return "internalLibrary.frontMatterBlockUnread";

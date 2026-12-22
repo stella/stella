@@ -662,7 +662,10 @@ const importTargetOf = ({
   "lawAsOf" | "mode" | "targetEditionId"
 >): LibraryImportTarget =>
   mode === "append_parts"
-    ? { type: "existing_edition", editionId: targetEditionId }
+    ? {
+        type: "existing_edition",
+        editionId: toSafeId<"libraryEdition">(targetEditionId),
+      }
     : { type: "new_edition", editorialCutoffDate: lawAsOf };
 
 const isSameTarget = (

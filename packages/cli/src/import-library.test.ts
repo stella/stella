@@ -526,10 +526,10 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
       refusal,
       input: { collectionIds: ["collection-1"] },
     });
-    if (Result.isOk(result)) {
-      return panic("A refused import was told as imported");
-    }
-    expect(result.error).toEqual({ type: "tool", result: refusal.result });
+    expect(result).toMatchObject({
+      status: "error",
+      error: { type: "tool", result: refusal.result },
+    });
   });
 
   test("an unreadable book is not committed", async () => {

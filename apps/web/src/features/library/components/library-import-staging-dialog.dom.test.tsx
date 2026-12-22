@@ -168,7 +168,10 @@ const importedParts = async (list: ReturnType<typeof mount>) => {
     fetched.mockRestore();
   }
   const body = sent.at(0) ?? panic("No request");
-  const manifest: unknown = JSON.parse(String(body.get("manifestJson")));
+  const manifestJson = body.get("manifestJson");
+  const manifest: unknown = JSON.parse(
+    typeof manifestJson === "string" ? manifestJson : panic("No manifest"),
+  );
   const files = body
     .getAll("files")
     .map((file) => (file instanceof File ? file.name : panic("Not a file")));
@@ -219,21 +222,33 @@ test("a dragged file takes its place in the import request with its name", async
 });
 
 test.each([
-  ["a new name", (list: Mounted) => list.rename("First", "Preface")],
-  ["a removed file", (list: Mounted) => list.remove("First")],
-  [
-    "another order",
-    (list: Mounted) =>
-      fireEvent.keyDown(list.handle("First"), { key: "ArrowDown" }),
-  ],
-  [
-    "another title",
-    ({ view }: Mounted) =>
+  {
+    what: "a new name",
+    change: (list: Mounted) => {
+      list.rename("First", "Preface");
+    },
+  },
+  {
+    what: "a removed file",
+    change: (list: Mounted) => {
+      list.remove("First");
+    },
+  },
+  {
+    what: "another order",
+    change: (list: Mounted) => {
+      fireEvent.keyDown(list.handle("First"), { key: "ArrowDown" });
+    },
+  },
+  {
+    what: "another title",
+    change: ({ view }: Mounted) => {
       fireEvent.change(view.getByDisplayValue("An invented book"), {
         target: { value: "Another invented book" },
-      }),
-  ],
-])("closing asks before it drops %s", async (_, change) => {
+      });
+    },
+  },
+])("closing asks before it drops $what", async ({ change }) => {
   let closed = 0;
   const onClose = () => {
     closed += 1;
@@ -320,8 +335,9 @@ test("the destination is one choice, and an empty library says why it is short",
   for (const other of others) {
     expect(other).toHaveProperty("disabled", true);
     expect(
-      document.querySelector(`[id="${other.getAttribute("aria-describedby")}"]`)
-        ?.textContent,
+      document.querySelector(
+        `[id="${other.getAttribute("aria-describedby") ?? ""}"]`,
+      )?.textContent,
     ).toBe(LABELS.empty);
   }
   cleanup();
