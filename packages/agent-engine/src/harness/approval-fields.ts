@@ -1,4 +1,8 @@
 import {
+  localRunProposedPlan,
+  localRunToolView,
+} from "@stll/api-contract/chat-local-run-steps";
+import {
   CHAT_LOCAL_RUN_TOOL_NAMES,
   type ChatLocalRunToolName,
   isChatLocalRunToolName,
@@ -62,17 +66,16 @@ const drawnTexts = (
     // The approval carries the command whole.
     return textsIn(spelled);
   }
-  const call = parseChatLocalRunToolCall(name, spelled);
-  if (call?.name !== CHAT_LOCAL_RUN_TOOL_NAMES.nativeTool) {
-    return textsIn(call?.input);
-  }
-  const { detail, tool } = call.input;
-  if (detail === undefined) {
+  const view = localRunToolView({ name, input: spelled, output: undefined });
+  if (
+    name === CHAT_LOCAL_RUN_TOOL_NAMES.nativeTool &&
+    view?.titleKind === null
+  ) {
     return null;
   }
-  // The kind picks the step's title and is no text of the call.
-  const { kind: _kind, ...drawn } = detail;
-  return [tool, ...textsIn(drawn)];
+  // The type picks the sentence the texts stand in and is no text of the call.
+  const { type: _type, ...drawn } = view?.subtitle ?? { type: null };
+  return textsIn([drawn, localRunProposedPlan({ name, input: spelled })]);
 };
 
 type UnshownFieldsOptions = {
@@ -182,20 +185,23 @@ type SaidFieldsOptions = {
  * approval shows already. It may be of any length: as much shows as fits.
  */
 export const saidFields = ({
-  toolCall,
+  toolCall: { name: tool, input },
   said,
   fields,
 }: SaidFieldsOptions): ApprovalField[] => {
+  const drawn = isChatLocalRunToolName(tool) ? drawnTexts(tool, input) : null;
   const shown = new Set([
-    ...textsIn(toolCall.input),
-    ...fields.flatMap((field) => (field.type === "value" ? [field.value] : [])),
+    ...(drawn ?? textsIn(spelledOutValue(input))),
+    ...fields.flatMap((field) =>
+      field.type === "value" ? [spelledOutText(field.value)] : [],
+    ),
   ]);
   return said.flatMap(({ name, value }) => {
     const text = fieldText(value);
-    if (value === "" || shown.has(text)) {
+    if (value === "" || shown.has(spelledOutText(text))) {
       return [];
     }
-    shown.add(text);
+    shown.add(spelledOutText(text));
     return [{ type: "value" as const, name, value: text, shows: "part" }];
   });
 };

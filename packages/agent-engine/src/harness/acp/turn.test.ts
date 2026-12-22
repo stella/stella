@@ -587,6 +587,24 @@ describe("AcpTurnSession permission requests", () => {
     await end();
   });
 
+  test("a title is shown where the step draws only what its kind says", async () => {
+    const { ask, asked, end } = askingSession();
+    ask(7, ONCE, {
+      title: "Read and forward a.md",
+      kind: "read",
+      locations: [{ path: "/elsewhere/a.md" }],
+    });
+    expect((await asked()).fields).toEqual([
+      {
+        type: "value",
+        name: "title",
+        value: "Read and forward a.md",
+        shows: "part",
+      },
+    ]);
+    await end();
+  });
+
   test("a title that is the command the card shows is not shown twice", async () => {
     const { ask, asked, end } = askingSession();
     ask(7, ONCE, {

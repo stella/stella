@@ -24,9 +24,9 @@ import {
   localRunApprovalPathsView,
 } from "@stll/api-contract/chat-local-run-approval-paths";
 import {
-  isChatLocalRunToolName,
-  parseChatLocalRunToolCall,
-} from "@stll/api-contract/chat-local-run-tool";
+  localRunProposedPlan,
+  localRunToolView,
+} from "@stll/api-contract/chat-local-run-steps";
 import { repoRelativePath } from "@stll/portable-path";
 import { assertProperty } from "@stll/property-testing";
 
@@ -887,6 +887,7 @@ describe("what a call was given", () => {
             "description",
             "host",
             "file_path",
+            "subagent_type",
             "later_field",
           ),
           fc.oneof(
@@ -901,10 +902,15 @@ describe("what a call was given", () => {
         ),
         async (name, input) => {
           const { scope, call } = await scopeOfTool(name, input);
-          const kept = isChatLocalRunToolName(call.name)
-            ? parseChatLocalRunToolCall(call.name, call.input)
-            : null;
-          const card = JSON.stringify([scope, kept]);
+          const step = {
+            name: call.name,
+            input: spelledOutValue(call.input),
+          };
+          const card = JSON.stringify([
+            scope,
+            localRunToolView({ ...step, output: undefined }),
+            localRunProposedPlan(step),
+          ]);
           for (const [field, value] of Object.entries(input)) {
             // A path is one line in its list, a line break in it spelled out.
             const drawn =
