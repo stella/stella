@@ -246,6 +246,8 @@ const bookSource = (
   linkOf: (link: Stated) => string,
 ): string =>
   [
+    // A book of comments alone is refused, for it has no text.
+    "Úvod.",
     ...parts.flatMap(({ text, links }) => [
       text,
       ...links.map((link) => `Věta ${linkOf(link)} končí.`),
