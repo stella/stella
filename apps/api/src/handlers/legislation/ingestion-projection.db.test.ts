@@ -75,11 +75,19 @@ const corpus = {
   write: corpusWrite,
 } satisfies LegislationCorpusDependencies;
 
+/**
+ * A Work no other test holds. Each test, and each row of a `test.each`, takes
+ * its own, so none reads another's rows in any order or on a repeated run.
+ */
+const newStatuteEli = () =>
+  `eli/cz/sb/2012/${createSafeId<"legislationDocument">()}`;
+
 const input = (
+  eli: string,
   status: NonNullable<LegislationDocumentInput["status"]>,
 ): LegislationDocumentInput => ({
   sourceId,
-  eli: "eli/cz/sb/2012/89",
+  eli,
   title: "Občanský zákoník",
   country: "CZE",
   language: "cs",
@@ -88,7 +96,7 @@ const input = (
   effectiveDate: "2014-01-01",
   version: { type: "unversioned" },
   fulltext: "§ 1 Soukromé právo chrání důstojnost a svobodu člověka.",
-  rawHash: `publisher-${status}`,
+  rawHash: `publisher-${eli}-${status}`,
 });
 
 beforeAll(async () => {
@@ -120,8 +128,9 @@ afterAll(async () => {
 });
 
 test("a settled legislation write advances desired state and replay is a fixed point", async () => {
+  const eli = newStatuteEli();
   const first = await processSingleLegislationDocument(
-    input("current"),
+    input(eli, "current"),
     scopedDb,
     {
       corpus,
@@ -140,7 +149,7 @@ test("a settled legislation write advances desired state and replay is a fixed p
       .where(eq(corpusIndexProjectionStates.entityId, first.id))
   ).at(0);
 
-  const refreshedInput = input("repealed");
+  const refreshedInput = input(eli, "repealed");
   await processSingleLegislationDocument(refreshedInput, scopedDb, { corpus });
   const refreshedState = (
     await db
@@ -173,8 +182,9 @@ test("a settled legislation write advances desired state and replay is a fixed p
 });
 
 test("a failed upload leaves the previous projection intact until retry", async () => {
+  const eli = newStatuteEli();
   const first = await processSingleLegislationDocument(
-    { ...input("current"), eli: "eli/cz/sb/2012/90" },
+    input(eli, "current"),
     scopedDb,
     { corpus },
   );
@@ -188,8 +198,7 @@ test("a failed upload leaves the previous projection intact until retry", async 
       await Promise.reject(new Error("object storage unavailable")),
   } satisfies LegislationCorpusDependencies;
   const changed = {
-    ...input("current"),
-    eli: "eli/cz/sb/2012/90",
+    ...input(eli, "current"),
     fulltext: "§ 1 Nové znění.",
     rawHash: "publisher-changed",
   };
@@ -260,9 +269,9 @@ const corpusWritingAfter = (
 });
 
 test("a changed body is never read through the previous body's corpus pointers", async () => {
-  const eli = "eli/cz/sb/2012/91";
+  const eli = newStatuteEli();
   const first = await processSingleLegislationDocument(
-    { ...input("current"), eli },
+    input(eli, "current"),
     scopedDb,
     { corpus },
   );
@@ -274,8 +283,7 @@ test("a changed body is never read through the previous body's corpus pointers",
   expect(settled?.action).toBe("upsert");
 
   const changed = {
-    ...input("current"),
-    eli,
+    ...input(eli, "current"),
     title: "Občanský zákoník (nové znění)",
     fulltext: "§ 1 Nové znění chrání soukromí.",
     rawHash: "publisher-new-wording",
@@ -297,9 +305,9 @@ test("a changed body is never read through the previous body's corpus pointers",
 });
 
 test("a metadata-only refresh keeps serving its unchanged body from the corpus", async () => {
-  const eli = "eli/cz/sb/2012/92";
+  const eli = newStatuteEli();
   const first = await processSingleLegislationDocument(
-    { ...input("current"), eli },
+    input(eli, "current"),
     scopedDb,
     { corpus },
   );
@@ -311,8 +319,7 @@ test("a metadata-only refresh keeps serving its unchanged body from the corpus",
   const inFlight: Awaited<ReturnType<typeof bodyState>>[] = [];
   await processSingleLegislationDocument(
     {
-      ...input("current"),
-      eli,
+      ...input(eli, "current"),
       title: "Občanský zákoník (opravený název)",
       rawHash: "publisher-new-title",
     },
@@ -361,7 +368,7 @@ const withdrawalState = async (documentId: SafeId<"legislationDocument">) =>
   ).at(0);
 
 test("a replay keeps a withdrawn version's stored kind, so its payload revision stays put", async () => {
-  const live = { ...input("current"), eli: "eli/cz/sb/2012/92" };
+  const live = input(newStatuteEli(), "current");
   const replay = { ...live, origin: "stored-raw-replay" } as const;
 
   const first = await processSingleLegislationDocument(live, scopedDb, {
@@ -406,8 +413,7 @@ test("a replay keeps a withdrawn version's stored kind, so its payload revision 
 
 test("a withdrawn version erases, a replay of its stored payload keeps it withdrawn, and a live listing restores it", async () => {
   const live = {
-    ...input("current"),
-    eli: "eli/cz/sb/2012/91",
+    ...input(newStatuteEli(), "current"),
     origin: "live",
   } as const;
   const replay = { ...live, origin: "stored-raw-replay" } as const;
@@ -475,12 +481,11 @@ test("a withdrawn version erases, a replay of its stored payload keeps it withdr
   expect(relistedAgain).toMatchObject({ id: first.id, skipped: true });
 });
 const edition = (eli: string, version: number) => ({
-  ...input("current"),
-  eli,
+  ...input(eli, "current"),
   title: `Zákon o obcích (znění ${version})`,
   metadata: { version },
   fulltext: `§ 1 Obec vede evidenci podle § ${version + 2}.`,
-  rawHash: `edition-${version}`,
+  rawHash: `edition-${eli}-${version}`,
 });
 
 const objectStore = () => {
@@ -541,14 +546,14 @@ const objectStore = () => {
 };
 
 test.each([
-  { first: "older", initial: "existing", number: 93 },
-  { first: "newer", initial: "existing", number: 94 },
-  { first: "older", initial: "absent", number: 95 },
-  { first: "newer", initial: "absent", number: 96 },
+  { first: "older", initial: "existing" },
+  { first: "newer", initial: "existing" },
+  { first: "older", initial: "absent" },
+  { first: "newer", initial: "absent" },
 ] as const)(
   "the newer observation wins when $first finishes first ($initial)",
-  async ({ first, initial, number }) => {
-    const eli = `eli/cz/sb/2012/${number}`;
+  async ({ first, initial }) => {
+    const eli = newStatuteEli();
     const store = objectStore();
     const base = edition(eli, 0);
     const original =
@@ -640,8 +645,8 @@ const packedPointers = (name: string) => {
   };
 };
 
-const packedStatute = async (number: number) => {
-  const eli = `eli/cz/sb/2012/${number}`;
+const packedStatute = async () => {
+  const eli = newStatuteEli();
   const observed = edition(eli, 0);
   const published = await processSingleLegislationDocument(observed, scopedDb, {
     corpus,
@@ -676,7 +681,7 @@ const packedStatute = async (number: number) => {
 };
 
 test("a refresh never points a statute back at a pack it has left", async () => {
-  const { read, refreshed, repoint } = await packedStatute(97);
+  const { read, refreshed, repoint } = await packedStatute();
   const left = packedPointers("left");
   const current = packedPointers("current");
   await repoint(left);
@@ -701,7 +706,7 @@ test("a refresh never points a statute back at a pack it has left", async () => 
 });
 
 test("a statute deleted under its refresh comes back without its stored original", async () => {
-  const eli = "eli/cz/sb/2012/96";
+  const eli = newStatuteEli();
   const observed = edition(eli, 0);
   const published = await processSingleLegislationDocument(observed, scopedDb, {
     corpus,
@@ -749,7 +754,7 @@ test("a statute deleted under its refresh comes back without its stored original
 });
 
 test("a statute that moves again on every attempt waits for the next pass", async () => {
-  const { read, refreshed, repoint } = await packedStatute(98);
+  const { read, refreshed, repoint } = await packedStatute();
   await repoint(packedPointers("move-0"));
   let moves = 0;
 
@@ -774,7 +779,7 @@ test("a statute that moves again on every attempt waits for the next pass", asyn
 });
 
 test("a refresh writes nothing while the pack it would keep is being removed", async () => {
-  const { read, refreshed, repoint } = await packedStatute(99);
+  const { read, refreshed, repoint } = await packedStatute();
   const pack = packedPointers("removing");
   await repoint(pack);
   await scopedDb(
@@ -800,7 +805,7 @@ test("a refresh writes nothing while the pack it would keep is being removed", a
 });
 
 test("a refresh never points a statute back at standalone objects it has left", async () => {
-  const { read, refreshed, repoint } = await packedStatute(101);
+  const { read, refreshed, repoint } = await packedStatute();
   const current = packedPointers("moved-in");
   let repointed = false;
 
@@ -836,8 +841,8 @@ const endHolds = async (addresses: readonly string[]) => {
 };
 
 /** A statute that has moved on from its first text, and that text's objects. */
-const statuteWithEarlierText = async (number: number) => {
-  const eli = `eli/cz/sb/2012/${number}`;
+const statuteWithEarlierText = async () => {
+  const eli = newStatuteEli();
   const earlier = edition(eli, 0);
   const publish = async (
     observed: ReturnType<typeof edition>,
@@ -863,8 +868,7 @@ const statuteWithEarlierText = async (number: number) => {
 };
 
 test("a statute uploads nothing to an address that is being removed", async () => {
-  const { addresses, earlier, left, publish } =
-    await statuteWithEarlierText(102);
+  const { addresses, earlier, left, publish } = await statuteWithEarlierText();
   const current = await addresses();
   await holdObjects(left.slice(-1));
   let uploads = 0;
@@ -886,8 +890,7 @@ test("a statute uploads nothing to an address that is being removed", async () =
 });
 
 test("a statute is not pointed at an object whose removal began during its upload", async () => {
-  const { addresses, earlier, left, publish } =
-    await statuteWithEarlierText(103);
+  const { addresses, earlier, left, publish } = await statuteWithEarlierText();
   const current = await addresses();
 
   expect(
@@ -902,7 +905,7 @@ test("a statute is not pointed at an object whose removal began during its uploa
 });
 
 test("a statute's object is removed only once the statute has left it", async () => {
-  const { addresses, left } = await statuteWithEarlierText(104);
+  const { addresses, left } = await statuteWithEarlierText();
   const [used] = await addresses();
   const [unused] = left;
   if (used === undefined || unused === undefined) {
@@ -947,7 +950,7 @@ const countingLocksAtFence = () => {
 };
 
 test("a refresh locks the pack it keeps before its caller's own lock", async () => {
-  const { read, refreshed, repoint } = await packedStatute(100);
+  const { read, refreshed, repoint } = await packedStatute();
   const pack = packedPointers("kept");
   await repoint(pack);
   const { counts, fencedDb } = countingLocksAtFence();
@@ -965,7 +968,7 @@ test("a statute locks the objects it uploads when it asks and when it points at 
 
   expect(
     await processSingleLegislationDocument(
-      edition("eli/cz/sb/2012/105", 0),
+      edition(newStatuteEli(), 0),
       fencedDb,
       { corpus },
     ),
@@ -987,7 +990,7 @@ test(
           { minLength: 2, maxLength: 6 },
         ),
         async (steps) => {
-          const eli = `eli/cz/sb/2012/${createSafeId<"legislationDocument">()}`;
+          const eli = newStatuteEli();
           const store = objectStore();
           let expected = edition(eli, 0);
           const first = await processSingleLegislationDocument(
@@ -1097,19 +1100,19 @@ const statusState = async (id: SafeId<"legislationDocument">) =>
       .where(eq(legislationDocuments.id, id))
   ).at(0);
 
-/** One Work per expression kind, open since its publication. */
+/** A Work of one expression kind, open since its publication. */
 const statusObservation = (
+  eli: string,
   kind: LegislationExpressionKind,
   status: LegislationDocumentInput["status"],
 ): LegislationDocumentInput => {
-  const { status: _status, ...base } = input("current");
+  const { status: _status, ...base } = input(eli, "current");
   const window = { validFrom: "2015-01-01", end: { type: "open" } } as const;
   const identified = {
     ...base,
-    eli: `eli/cz/sb/2015/status-${kind}`,
     ...(status === undefined ? {} : { status }),
-    rawHash: `publisher-status-${kind}`,
-    expression: { publisherId: `projection:2015/status-${kind}`, kind },
+    rawHash: `publisher-${eli}`,
+    expression: { publisherId: `projection:${eli}`, kind },
   };
   switch (kind) {
     case "consolidation":
@@ -1125,7 +1128,7 @@ const statusObservation = (
       return {
         ...identified,
         expression: {
-          publisherId: `projection:work:${identified.eli}`,
+          publisherId: `projection:work:${eli}`,
           kind,
         },
         version: { type: "unversioned" },
@@ -1139,9 +1142,10 @@ const statusObservation = (
 test.each([...LEGISLATION_EXPRESSION_KINDS])(
   "a %s version stored as current is rewritten only where its text cannot apply",
   async (kind) => {
+    const eli = newStatuteEli();
     const observe = async (status: LegislationDocumentInput["status"]) => {
       const result = await processSingleLegislationDocument(
-        statusObservation(kind, status),
+        statusObservation(eli, kind, status),
         scopedDb,
         { corpus },
       );
