@@ -50,12 +50,15 @@ export const registerPushDevice = async ({
   });
 
 /**
- * Registers this phone once per sign-in. An attempt without the person's
- * leave, a device token or an answer leaves it to the next one, so allowing
- * notifications in the system settings and coming back is enough.
+ * Registers this phone once per sign-in: now, asking the person's leave,
+ * and again each time the app comes back to the front until that worked. An
+ * attempt without their leave, a device token or an answer leaves it to the
+ * next one, so allowing notifications in the system settings and coming back
+ * is enough. Returns how to stop.
  */
-export const createPushRegistrar = ({
+export const keepPushRegistered = ({
   currentDevice,
+  onForeground,
   onRegistered,
   register,
 }: {
@@ -63,29 +66,33 @@ export const createPushRegistrar = ({
   readonly currentDevice: (options: {
     readonly ask: boolean;
   }) => Promise<PushDevice | null>;
+  /** Calls back when the app comes to the front; returns how to stop. */
+  readonly onForeground: (listener: () => void) => () => void;
   readonly onRegistered: () => void;
   readonly register: (device: PushDevice) => Promise<Result<void, ApiError>>;
-}) => {
+}): (() => void) => {
   let state: "idle" | "attempting" | "registered" = "idle";
-  return {
-    attempt: async ({ ask }: { readonly ask: boolean }): Promise<void> => {
-      if (state !== "idle") {
-        return;
-      }
-      state = "attempting";
-      const device = await Result.tryPromise(
-        async () => await currentDevice({ ask }),
-      );
-      const registered =
-        device.isOk() && device.value !== null
-          ? (await register(device.value)).isOk()
-          : false;
-      state = registered ? "registered" : "idle";
-      if (registered) {
-        onRegistered();
-      }
-    },
+  const attempt = async ({ ask }: { readonly ask: boolean }) => {
+    if (state !== "idle") {
+      return;
+    }
+    state = "attempting";
+    const device = await Result.tryPromise(
+      async () => await currentDevice({ ask }),
+    );
+    const registered =
+      device.isOk() && device.value !== null
+        ? (await register(device.value)).isOk()
+        : false;
+    state = registered ? "registered" : "idle";
+    if (registered) {
+      onRegistered();
+    }
   };
+  void attempt({ ask: true });
+  return onForeground(() => {
+    void attempt({ ask: false });
+  });
 };
 
 /** Stops the server sending to this phone, as the person signs out. */

@@ -247,18 +247,27 @@ const scriptedPhone = () => {
 const PATCH = "PATCH /v1/me/notification-preferences";
 const GET = "GET /v1/me/notification-preferences";
 
-/** What the settings show besides the switches themselves. */
-const notices = (view: NotificationPreferencesView) =>
+const refusalOf = (view: NotificationPreferencesView) =>
   view.status === "ready"
-    ? {
-        refused:
-          view.refused?._tag === "ApiRequestError"
-            ? (view.refused.status ?? "no answer")
-            : (view.refused?._tag ?? null),
-        saving: [...view.saving],
-        unconfirmed: [...view.unconfirmed],
-      }
+    ? view.notices.find((notice) => notice.kind === "refused")?.error
     : undefined;
+
+/** What the settings show besides the switches themselves. */
+const notices = (view: NotificationPreferencesView) => {
+  if (view.status !== "ready") {
+    return undefined;
+  }
+  const error = refusalOf(view);
+  return {
+    refused:
+      error?._tag === "ApiRequestError"
+        ? (error.status ?? "no answer")
+        : (error?._tag ?? null),
+    reload: view.notices.some(({ kind }) => kind === "unconfirmed"),
+    saving: [...view.saving],
+    unconfirmed: [...view.unconfirmed],
+  };
+};
 
 const mentionEmail = (view: NotificationPreferencesView) =>
   view.status === "ready"
@@ -297,6 +306,7 @@ describe("the phone's notification switches", () => {
     expect(mentionEmail(view)).toBe(true);
     expect(notices(view)).toEqual({
       refused: 403,
+      reload: false,
       saving: [],
       unconfirmed: [],
     });
@@ -316,11 +326,10 @@ describe("the phone's notification switches", () => {
 
     const view = phone.preferences.read();
     expect(mentionEmail(view)).toBe(true);
-    expect(
-      view.status === "ready" &&
-        view.refused?._tag === "ApiRequestError" &&
-        view.refused.code,
-    ).toBe(TWO_FACTOR_SETUP_REQUIRED_CODE);
+    const refusal = refusalOf(view);
+    expect(refusal?._tag === "ApiRequestError" && refusal.code).toBe(
+      TWO_FACTOR_SETUP_REQUIRED_CODE,
+    );
   });
 
   test("a save whose answer is lost shows what the server stored, read back", async () => {
@@ -337,6 +346,7 @@ describe("the phone's notification switches", () => {
     expect(mentionEmail(view)).toBe(false);
     expect(notices(view)).toEqual({
       refused: null,
+      reload: false,
       saving: [],
       unconfirmed: [],
     });
@@ -367,6 +377,7 @@ describe("the phone's notification switches", () => {
       expect(mentionEmail(view)).toBe(true);
       expect(notices(view)).toEqual({
         refused: null,
+        reload: true,
         saving: [],
         unconfirmed: ["mention:email"],
       });
@@ -393,6 +404,7 @@ describe("the phone's notification switches", () => {
     expect(mentionEmail(view)).toBe(true);
     expect(notices(view)).toEqual({
       refused: 503,
+      reload: false,
       saving: [],
       unconfirmed: [],
     });
@@ -416,13 +428,17 @@ describe("the phone's notification switches", () => {
         "email",
         false,
       );
-      expect(notices(phone.preferences.read())?.unconfirmed).toEqual([
-        "mention:email",
-      ]);
+      expect(notices(phone.preferences.read())).toEqual({
+        refused: null,
+        reload: true,
+        saving: ["task_assigned:email"],
+        unconfirmed: ["mention:email"],
+      });
       await saving;
 
       expect(notices(phone.preferences.read())).toEqual({
         refused,
+        reload: true,
         saving: [],
         unconfirmed: ["mention:email"],
       });
@@ -443,6 +459,7 @@ describe("the phone's notification switches", () => {
     expect(mentionEmail(view)).toBe(true);
     expect(notices(view)).toEqual({
       refused: 403,
+      reload: false,
       saving: [],
       unconfirmed: [],
     });
@@ -460,6 +477,7 @@ describe("the phone's notification switches", () => {
     expect(mentionEmail(view)).toBe(false);
     expect(notices(view)).toEqual({
       refused: 403,
+      reload: true,
       saving: [],
       unconfirmed: ["mention:email"],
     });
@@ -517,6 +535,7 @@ describe("the phone's notification switches", () => {
     expect(mentionEmail(view)).toBe(false);
     expect(notices(view)).toEqual({
       refused: null,
+      reload: true,
       saving: [],
       unconfirmed: ["mention:email"],
     });
@@ -528,6 +547,7 @@ describe("the phone's notification switches", () => {
     expect(mentionEmail(settled)).toBe(false);
     expect(notices(settled)).toEqual({
       refused: null,
+      reload: false,
       saving: [],
       unconfirmed: [],
     });

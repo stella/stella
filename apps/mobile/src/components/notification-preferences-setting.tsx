@@ -20,6 +20,7 @@ import { PUSH_NOTIFICATIONS } from "@/env";
 import { notificationCell } from "@/state/notification-preferences";
 import type {
   NotificationCell,
+  NotificationNotice,
   NotificationPreferenceRow,
   NotificationPreferencesStore,
 } from "@/state/notification-preferences";
@@ -92,27 +93,44 @@ export const NotificationPreferencesSetting = ({
         ))}
       </View>
       {pushOff ? <PushOffNotice /> : null}
-      {view.refused === null ? null : (
-        <View className="px-1">
-          <WriteFailureNotice
-            failure={writeFailure(view.refused)}
-            message={t("saveFailed")}
-          />
-        </View>
-      )}
-      {view.unconfirmed.size === 0 ? null : (
-        <View className="gap-3 px-1">
-          <Text variant="caption">{t("saveUnconfirmed")}</Text>
-          <Button
-            onPress={() => {
-              void store.refresh();
-            }}
-            variant="outline"
-          >
-            {errors("reload")}
-          </Button>
-        </View>
-      )}
+      {view.notices.map((notice) => (
+        <SaveNotice
+          key={notice.kind}
+          notice={notice}
+          onReload={() => {
+            void store.refresh();
+          }}
+        />
+      ))}
+    </View>
+  );
+};
+
+const SaveNotice = ({
+  notice,
+  onReload,
+}: {
+  readonly notice: NotificationNotice;
+  readonly onReload: () => void;
+}) => {
+  const t = useTranslations("notifications.preferences");
+  const errors = useTranslations("errors");
+  if (notice.kind === "refused") {
+    return (
+      <View className="px-1">
+        <WriteFailureNotice
+          failure={writeFailure(notice.error)}
+          message={t("saveFailed")}
+        />
+      </View>
+    );
+  }
+  return (
+    <View className="gap-3 px-1">
+      <Text variant="caption">{t("saveUnconfirmed")}</Text>
+      <Button onPress={onReload} variant="outline">
+        {errors("reload")}
+      </Button>
     </View>
   );
 };

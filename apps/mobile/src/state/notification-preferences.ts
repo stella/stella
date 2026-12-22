@@ -127,6 +127,13 @@ export const notificationCell = (
   channel: NotificationChannel,
 ): NotificationCell => `${kind}:${channel}`;
 
+/** What the settings say below the switches. */
+export type NotificationNotice =
+  /** The server refused the last change; its switch went back. */
+  | { readonly kind: "refused"; readonly error: ApiError }
+  /** Some switch is unconfirmed; reloading settles it. */
+  | { readonly kind: "unconfirmed" };
+
 export type NotificationPreferencesView =
   | { readonly status: "loading" }
   | { readonly status: "failed"; readonly error: ApiError }
@@ -141,8 +148,7 @@ export type NotificationPreferencesView =
        * have landed or failed: what they show may not be what is stored.
        */
       readonly unconfirmed: ReadonlySet<NotificationCell>;
-      /** Why the server refused the last change; its switch went back. */
-      readonly refused: ApiError | null;
+      readonly notices: readonly NotificationNotice[];
     };
 
 /** Answers a proxy gives for a server that may still be working. */
@@ -190,6 +196,14 @@ const cellOf = (
     rows.find((row) => row.kind === kind) ??
     panic(`Notification preferences hold no row for ${kind}`)
   ).channels[channel];
+
+const noticesOf = (
+  refusal: ApiError | null,
+  unconfirmed: ReadonlySet<NotificationCell>,
+): readonly NotificationNotice[] => [
+  ...(refusal === null ? [] : [{ kind: "refused", error: refusal } as const]),
+  ...(unconfirmed.size === 0 ? [] : [{ kind: "unconfirmed" } as const]),
+];
 
 /**
  * The person's notification preferences for one sign-in, kept apart from the
@@ -247,7 +261,7 @@ export const createNotificationPreferencesStore = ({
     pushDeviceRegistered: pushDeviceRegistered || registeredHere,
     saving: new Set(saving),
     unconfirmed: new Set(unconfirmed),
-    refused: refused?.error ?? null,
+    notices: noticesOf(refused?.error ?? null, unconfirmed),
   });
 
   const read = async () => {

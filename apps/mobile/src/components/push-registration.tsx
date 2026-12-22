@@ -11,7 +11,7 @@ import { useSession } from "@/connection/session-provider";
 import { PUSH_NOTIFICATIONS } from "@/env";
 import { currentPushDevice } from "@/native/push-device";
 import { notificationPreferencesFor } from "@/state/notification-preferences";
-import { createPushRegistrar, registerPushDevice } from "@/state/push-devices";
+import { keepPushRegistered, registerPushDevice } from "@/state/push-devices";
 import { routeForPush } from "@/state/push-route";
 
 /**
@@ -33,22 +33,23 @@ export const PushRegistration = () => {
     if (!PUSH_NOTIFICATIONS || source === null) {
       return undefined;
     }
-    const registrar = createPushRegistrar({
+    return keepPushRegistered({
       currentDevice: async ({ ask }) =>
         await currentPushDevice({ ask, locale }),
+      onForeground: (listener) => {
+        const returns = AppState.addEventListener("change", (next) => {
+          if (next === "active") {
+            listener();
+          }
+        });
+        return () => {
+          returns.remove();
+        };
+      },
       onRegistered: notificationPreferencesFor(source).pushRegistered,
       register: async (device) =>
         await registerPushDevice({ device, fetch, source }),
     });
-    void registrar.attempt({ ask: true });
-    const returns = AppState.addEventListener("change", (next) => {
-      if (next === "active") {
-        void registrar.attempt({ ask: false });
-      }
-    });
-    return () => {
-      returns.remove();
-    };
   }, [locale, source]);
 
   useExternalSyncEffect(() => {
