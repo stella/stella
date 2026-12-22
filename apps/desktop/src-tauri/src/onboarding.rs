@@ -1461,6 +1461,7 @@ mod tests {
     y: 0.0,
     width: 2880.0,
     height: 1800.0,
+    scale_factor: 1.0,
   };
 
   fn icon_at(x: f64, y: f64) -> WorkArea {
@@ -1469,6 +1470,7 @@ mod tests {
       y,
       width: 44.0,
       height: 44.0,
+      scale_factor: 1.0,
     }
   }
 
@@ -1486,6 +1488,7 @@ mod tests {
       y: 0.0,
       width: 1920.0,
       height: 1080.0,
+      scale_factor: 1.0,
     };
     let location = tray_location(icon_at(2880.0 + 1700.0, 1040.0), second).unwrap();
     assert_eq!(location.edge, ScreenEdge::Bottom);

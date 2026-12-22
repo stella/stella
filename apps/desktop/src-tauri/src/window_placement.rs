@@ -6,7 +6,8 @@
 //! the screen under the cursor, else the focused screen, else the primary.
 
 use tauri::{
-  AppHandle, LogicalPosition, LogicalSize, Wry, webview::WebviewWindowBuilder,
+  AppHandle, LogicalPosition, LogicalSize, Position, WebviewWindow, Wry,
+  webview::WebviewWindowBuilder,
 };
 
 /// A screen's work area in Tauri logical coordinates: origin at the top-left
@@ -17,6 +18,43 @@ pub struct WorkArea {
   pub y: f64,
   pub width: f64,
   pub height: f64,
+  /// Screen pixels per logical unit. 1 on macOS, which places windows in
+  /// points whatever the screen's density.
+  pub scale_factor: f64,
+}
+
+/// `origin` as the window system takes it. Tauri converts a logical position
+/// with the scale of the screen the window is on now, not of the screen it
+/// goes to, so on Windows a reused window would land elsewhere whenever the
+/// two differ; pixels mean one place.
+fn native_position(origin: LogicalPosition<f64>, area: WorkArea) -> Position {
+  if cfg!(target_os = "macos") {
+    Position::Logical(origin)
+  } else {
+    Position::Physical(origin.to_physical(area.scale_factor))
+  }
+}
+
+/// Moves an existing window to `origin` on the screen of `area`, resizing it to
+/// `size` when given.
+#[allow(
+  clippy::disallowed_methods,
+  reason = "this is the owner of window positions; the ban keeps unscaled ones from appearing elsewhere"
+)]
+pub fn place_window(
+  window: &WebviewWindow,
+  area: WorkArea,
+  origin: LogicalPosition<f64>,
+  size: Option<LogicalSize<f64>>,
+) -> tauri::Result<()> {
+  let position = native_position(origin, area);
+  // On the target screen first: a size is converted with the scale of the
+  // screen the window is on. Then again, as a scale change may nudge it.
+  window.set_position(position)?;
+  if let Some(size) = size {
+    window.set_size(size)?;
+  }
+  window.set_position(position)
 }
 
 /// Top-left corner that centres a window of `size` in `work_area`, pinned to
@@ -149,6 +187,7 @@ pub(crate) fn logical_work_area(
     y: primary_height - (visible_frame.origin.y + visible_frame.size.height),
     width: visible_frame.size.width,
     height: visible_frame.size.height,
+    scale_factor: 1.0,
   }
 }
 
@@ -187,6 +226,7 @@ pub fn target_work_area(app: &AppHandle) -> Option<WorkArea> {
     y: position.y,
     width: size.width,
     height: size.height,
+    scale_factor,
   })
 }
 
@@ -247,12 +287,14 @@ pub fn physical_rect_placement(
       y: position.y / scale_factor,
       width: size.width / scale_factor,
       height: size.height / scale_factor,
+      scale_factor,
     },
     screen: WorkArea {
       x: screen_position.x,
       y: screen_position.y,
       width: screen_size.width,
       height: screen_size.height,
+      scale_factor,
     },
   })
 }
@@ -269,6 +311,7 @@ mod tests {
       y: 25.0,
       width: 2560.0,
       height: 1415.0,
+      scale_factor: 1.0,
     };
 
     let origin = centered_origin(work_area, LogicalSize::new(700.0, 520.0));
@@ -284,11 +327,36 @@ mod tests {
       y: 40.0,
       width: 600.0,
       height: 400.0,
+      scale_factor: 1.0,
     };
 
     let origin = centered_origin(work_area, LogicalSize::new(700.0, 520.0));
 
     assert_eq!((origin.x, origin.y), (100.0, 40.0));
+  }
+
+  #[cfg(not(target_os = "macos"))]
+  #[test]
+  fn a_window_lands_on_the_target_screen_from_a_screen_of_any_scale() {
+    // Screens starting at pixel 1920, right of a 1920x1080 one.
+    for target_scale in [1.0, 1.25, 1.5, 2.0] {
+      let area = WorkArea {
+        x: 1920.0 / target_scale,
+        y: 0.0,
+        width: 2560.0 / target_scale,
+        height: 1400.0 / target_scale,
+        scale_factor: target_scale,
+      };
+      let size = LogicalSize::new(700.0, 520.0);
+      let position = native_position(centered_origin(area, size), area);
+      for current_scale in [1.0, 1.25, 1.5, 2.0] {
+        let placed = position.to_physical::<f64>(current_scale);
+        let expected_x = 1920.0 + (2560.0 - 700.0 * target_scale) / 2.0;
+        let expected_y = (1400.0 - 520.0 * target_scale) / 2.0;
+        assert!((placed.x - expected_x).abs() <= 1.0, "{placed:?}");
+        assert!((placed.y - expected_y).abs() <= 1.0, "{placed:?}");
+      }
+    }
   }
 
   #[cfg(target_os = "macos")]
@@ -309,6 +377,7 @@ mod tests {
         y: -1415.0,
         width: 2560.0,
         height: 1415.0,
+        scale_factor: 1.0,
       }
     );
   }

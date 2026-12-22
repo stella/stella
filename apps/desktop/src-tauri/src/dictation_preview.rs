@@ -468,10 +468,15 @@ fn clamped(value: f64, low: f64, high: f64) -> f64 {
   value.min(high).max(low)
 }
 
-fn position(app: &AppHandle) -> Option<(LogicalPosition<f64>, Anchor)> {
-  crate::tray::status_icon_placement(app)
-    .map(|icon| placement(icon.frame, icon.screen))
-    .or_else(|| crate::window_placement::target_work_area(app).map(corner_placement))
+fn position(app: &AppHandle) -> Option<(WorkArea, LogicalPosition<f64>, Anchor)> {
+  let (screen, (origin, anchor)) = match crate::tray::status_icon_placement(app) {
+    Some(icon) => (icon.screen, placement(icon.frame, icon.screen)),
+    None => {
+      let area = crate::window_placement::target_work_area(app)?;
+      (area, corner_placement(area))
+    }
+  };
+  Some((screen, origin, anchor))
 }
 
 /// Creates the panel the first time it is needed; it is hidden, not closed,
@@ -513,16 +518,17 @@ fn window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
 /// the page reads it with the text.
 fn place(app: &AppHandle) {
   let placement = position(app);
-  if let (Some((_, anchor)), Some(state)) = (placement, app.try_state::<PreviewState>())
+  if let (Some((_, _, anchor)), Some(state)) =
+    (placement, app.try_state::<PreviewState>())
   {
     state.update(|preview| preview.set_anchor(anchor));
   }
   let Some(window) = window(app) else {
     return;
   };
-  if let Some((origin, _)) = placement {
+  if let Some((screen, origin, _)) = placement {
     crate::logging::best_effort(
-      window.set_position(origin),
+      crate::window_placement::place_window(&window, screen, origin, None),
       "dictation preview could not be placed",
     );
   }
@@ -581,6 +587,7 @@ mod tests {
       y,
       width,
       height,
+      scale_factor: 1.0,
     }
   }
 
