@@ -412,6 +412,7 @@ export const isAnalysisGenerating = (val: unknown): val is AnalysisGenerating =>
 export const isDecisionAnalysis = (val: unknown): val is DecisionAnalysis =>
   v.is(decisionAnalysisSchema, val);
 
+// parser-output-unchanged: [case-law-citations] Only stored significance display and freshness checks change.
 /**
  * Every layer beyond the tree, for a reader that must handle both stored
  * versions. A `switch` over the version rather than a property probe: a
