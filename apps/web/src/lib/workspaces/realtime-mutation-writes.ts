@@ -550,6 +550,13 @@ export const RESOURCE_MUTATION_WRITES = {
   updateMemory: [
     { type: "handler-route", method: "PATCH", route: "/memories/:memoryId" },
   ],
+  widenMemory: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/memories/:memoryId/use-everywhere",
+    },
+  ],
   deleteMemory: [
     { type: "handler-route", method: "DELETE", route: "/memories/:memoryId" },
   ],

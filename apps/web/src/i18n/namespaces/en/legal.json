@@ -927,7 +927,6 @@
         "turnOnCheck": "Turn on: {check}",
         "yourFiles": "Your files"
       },
-      "deleteFile": "Delete file",
       "deleteFileConfirm": "Delete file? This cannot be undone.",
       "disableSkill": "Disable skill",
       "discoverSkills": "Find skills",

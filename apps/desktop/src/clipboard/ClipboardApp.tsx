@@ -882,8 +882,8 @@ const ClipboardCard = ({
           number: index + 1,
         })}
         className="flex min-h-0 flex-1 flex-col self-stretch"
-        // The card clips its overflow; an outside ring would be cut off.
-        focusRing="inside"
+        // Focus makes the card active, and its blue border then shows it.
+        focusRing="container"
         data-clipboard-card-trigger=""
         aria-pressed={selected}
         onClick={(event) => {

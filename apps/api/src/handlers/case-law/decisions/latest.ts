@@ -29,6 +29,10 @@ import {
 import { languageVersionRankSql } from "@/api/lib/case-law/decision-language-sql";
 import { whileDecisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import {
+  hasPreferredWorkVersionSql,
+  normalizedDecisionLanguageSql,
+} from "@/api/lib/case-law/decision-work";
+import {
   type PublicDecisionLanguageAlternate,
   readPublicDecisionLanguageAlternatesInTx,
 } from "@/api/lib/case-law/language-alternates";
@@ -165,6 +169,18 @@ export const readLatestDecisionsByCourt = async ({
     { language: sql.raw("d.language"), metadata: sql.raw("d.metadata") },
     readingLanguages,
   );
+  const earlierSibling = sql`
+    SELECT sibling.id
+    FROM case_law_published_decisions sibling
+    JOIN case_law_sources sibling_source
+      ON sibling_source.id = sibling.source_id
+     AND ${sql.raw(redistributableCaseLawSourceSqlFor("sibling_source"))}
+    WHERE sibling.language_group_key = d.language_group_key
+      AND sibling.country = d.country
+      AND sibling.court = d.court
+      AND ${normalizedDecisionLanguageSql(sql.raw("sibling.language"))} <> ${normalizedDecisionLanguageSql(sql.raw("d.language"))}
+      AND (${siblingRank}, sibling.created_at, sibling.id)
+        < (${rowRank}, d.created_at, d.id)`;
   const { rows, alternatesByGroupKey } = await caseLawDb(async (tx) => {
     const result: unknown = await tx.execute(sql`
         SELECT
@@ -209,18 +225,13 @@ export const readLatestDecisionsByCourt = async ({
            AND ${sql.raw(redistributableCaseLawSourceSqlFor("s"))}
           WHERE d.country = ${country}
             AND d.court = shelf.court
-            AND NOT EXISTS (
-                SELECT 1
-                FROM case_law_published_decisions sibling
-                JOIN case_law_sources sibling_source
-                  ON sibling_source.id = sibling.source_id
-                 AND ${sql.raw(redistributableCaseLawSourceSqlFor("sibling_source"))}
-                WHERE sibling.language_group_key = d.language_group_key
-                  AND sibling.country = d.country
-                  AND sibling.court = d.court
-                  AND (${siblingRank}, sibling.created_at, sibling.id)
-                    < (${rowRank}, d.created_at, d.id)
-              )
+            AND NOT ${hasPreferredWorkVersionSql(
+              {
+                id: sql.raw("d.id"),
+                languageGroupKey: sql.raw("d.language_group_key"),
+              },
+              earlierSibling,
+            )}
           ORDER BY ${decisionDateSortKeySql(sql.raw("d.decision_date"))} DESC, d.id DESC
           LIMIT ${LIMITS.caseLawLatestPerCourt}
         ) d

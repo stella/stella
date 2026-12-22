@@ -9,7 +9,7 @@ import {
   createTestOrgAISettingsGetter,
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
-import { capturePrepareModel } from "@/api/tests/helpers/template-prepare-model";
+import { withPrepareModel } from "@/api/tests/helpers/template-prepare-model";
 import { testWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -17,7 +17,6 @@ testWriteWorkflow(
   suggest,
   "suggestions cover only the text that was sent, after unreadable AI settings are refused",
   async (verify) => {
-    const model = capturePrepareModel();
     const db = createScopedDbMock({
       select: () => ({
         from: () => ({ where: () => ({ limit: async () => [] }) }),
@@ -44,10 +43,10 @@ testWriteWorkflow(
         }),
       });
     const { code, message, status } = storedAIConfigUnreadableError();
-    try {
+    await withPrepareModel(async (prompts) => {
       await verify({
         read: async () =>
-          model.prompts.map((prompt) => ({
+          prompts.map((prompt) => ({
             text: prompt.includes(text),
             instructions: prompt.includes("Only the parties"),
           })),
@@ -71,8 +70,6 @@ testWriteWorkflow(
         },
         after: [{ text: true, instructions: true }],
       });
-    } finally {
-      model.restore();
-    }
+    });
   },
 );

@@ -209,6 +209,10 @@ if (!Array.isArray(shardConditions)) {
 }
 const sampleCountry =
   publicCaseLawCountry("CZE") ?? panic("The query-plan country must be public");
+const datedCountry =
+  publicCaseLawCountry("SVK") ?? panic("The dated walk needs a public country");
+const rareCountry =
+  publicCaseLawCountry("HUN") ?? panic("The rare walk needs a public country");
 const citationPageSize = 10;
 const keyReopenSample = QUERY_PLAN_SAMPLE.caseLaw.keyReopen;
 /** The folded key of one seeded case file, as the key reopen queue stores it. */
@@ -270,6 +274,11 @@ const DECISION_LIST_PLAN_IDS = {
     undated: "case-law.decisions-list-oldest-undated",
   },
 } as const satisfies Record<DecisionListSort, Record<DecisionDateBand, string>>;
+
+const RARE_LIST_PLAN_IDS = {
+  newest: "case-law.decisions-list-rare",
+  oldest: "case-law.decisions-list-rare-oldest",
+} as const satisfies Record<DecisionListSort, string>;
 
 /**
  * The same walks with one language chosen. A language is a minority of a
@@ -629,7 +638,7 @@ export const QUERY_PLAN_REGISTRY = [
           band,
           position: undefined,
           take: LIMITS.caseLawSearchPageSizeDefault + 1,
-          query: { country: sampleCountry },
+          query: { country: band === "dated" ? datedCountry : sampleCountry },
           sort,
           tx,
         }),
@@ -637,6 +646,22 @@ export const QUERY_PLAN_REGISTRY = [
       contract: planContracts[DECISION_LIST_PLAN_IDS[sort][band]],
     })),
   ),
+  ...DECISION_LIST_SORTS.map((sort) => ({
+    id: RARE_LIST_PLAN_IDS[sort],
+    class: "page" as const,
+    role: "public-law-reader" as const,
+    build: (tx: Transaction) =>
+      listDecisionsPageQuery({
+        band: "dated",
+        position: undefined,
+        take: LIMITS.caseLawSearchPageSizeDefault + 1,
+        query: { country: rareCountry },
+        sort,
+        tx,
+      }),
+    seed: "case-law" as const,
+    contract: planContracts[RARE_LIST_PLAN_IDS[sort]],
+  })),
   ...DECISION_LIST_SORTS.flatMap((sort) =>
     DECISION_DATE_BANDS.map((band) => ({
       id: DECISION_LIST_LANGUAGE_PLAN_IDS[sort][band],

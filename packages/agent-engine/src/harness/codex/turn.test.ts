@@ -115,6 +115,7 @@ const eventsOf = async (
   feed: (notify: (method: string, params: unknown) => void) => void,
 ): Promise<HarnessEvent[]> => {
   const session = new CodexTurnSession({
+    workspaceDir: "/tmp/chat",
     gracePeriodMs: 10,
     detached: () => undefined,
     stellaServer: "stella",

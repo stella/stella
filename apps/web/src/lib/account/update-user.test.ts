@@ -6,10 +6,13 @@ import {
 import type { QueryKey, QueryMeta } from "@tanstack/react-query";
 import { Result, TaggedError } from "better-result";
 import { expect, spyOn, test } from "bun:test";
+import { setImmediate as nextMacrotask } from "node:timers/promises";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { installSessionChangeListener } from "@/lib/account/session-change-listener";
+import { SESSION_CHANNEL_NAME } from "@/lib/account/session-signal";
 import {
   createUserUpdateMutation,
   updateUserResource,
@@ -331,6 +334,89 @@ test.each([
       expect(readers.calendar.value()).toBe("Zulu");
     } finally {
       fetch.mockRestore();
+      readers.close();
+    }
+  },
+);
+
+/** Another tab of the browser: its own cache, hearing the shared channel. */
+const openOtherTab = (session: unknown) => {
+  const client = new QueryClient();
+  client.setQueryData(rootKeys.session, session);
+  const channel = new BroadcastChannel(SESSION_CHANNEL_NAME);
+  const reloads: string[] = [];
+  const uninstall = installSessionChangeListener(client, {
+    // This process is one tab to the signal, which ignores a tab's own notes.
+    listen: (onSignal) => {
+      channel.addEventListener("message", onSignal);
+      return () => channel.removeEventListener("message", onSignal);
+    },
+    onRestore: () => () => undefined,
+    isHidden: () => false,
+    onVisible: () => () => undefined,
+    reloadDocument: () => {
+      reloads.push("reload");
+    },
+  });
+  return {
+    reloads,
+    session: () => client.getQueryData(rootKeys.session),
+    close: () => {
+      uninstall();
+      channel.close();
+      client.clear();
+    },
+  };
+};
+
+test.each([
+  { field: "checkCitationsWhileWriting", answer: "saved" },
+  { field: "memoryInAnswers", answer: "saved" },
+  { field: "checkCitationsWhileWriting", answer: "refused" },
+] as const)(
+  "the browser's other tabs read an account field again once it is saved: $field $answer",
+  async ({ answer, field }) => {
+    const sessionHolding = (on: boolean) => ({
+      session: { userId, activeOrganizationId: organizationId },
+      user: { id: userId, [field]: on },
+    });
+    let stored = true;
+    let sessionReads = 0;
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (input: URL | RequestInfo) => {
+          const url = input instanceof Request ? input.url : input.toString();
+          if (url.includes("/get-session")) {
+            sessionReads += 1;
+            return Response.json(sessionHolding(stored));
+          }
+          expect(url).toContain("/update-user");
+          if (answer === "refused") {
+            return Response.json({ message: "Refused" }, { status: 403 });
+          }
+          stored = false;
+          return Response.json({ status: true });
+        },
+        { preconnect: () => undefined },
+      ),
+    );
+    const readers = createReaders();
+    const otherTab = openOtherTab(sessionHolding(true));
+    try {
+      await updateUserResource({
+        queryClient: readers.client,
+        input: { [field]: false },
+        owner: { userId, organizationId },
+      });
+      for (let turn = 0; turn < 8; turn += 1) {
+        await nextMacrotask();
+      }
+      expect(sessionReads).toBe(answer === "saved" ? 1 : 0);
+      expect(otherTab.session()).toEqual(sessionHolding(answer !== "saved"));
+      expect(otherTab.reloads).toEqual([]);
+    } finally {
+      fetch.mockRestore();
+      otherTab.close();
       readers.close();
     }
   },

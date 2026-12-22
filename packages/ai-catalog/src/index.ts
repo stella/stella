@@ -21,6 +21,8 @@
  */
 import * as v from "valibot";
 
+import { ANTHROPIC_THINKING_FORMS } from "./anthropic-thinking";
+import type { AnthropicThinkingSupport } from "./anthropic-thinking";
 import {
   MODEL_DEFAULT_REASONING_EFFORTS,
   MODEL_DOCUMENT_INPUT_OPTIONS,
@@ -1202,13 +1204,6 @@ export const resolveWorkingBYOKModelForTask = ({
   return fallback?.modelId ?? null;
 };
 
-/** Native Anthropic adaptive-thinking models, derived from replay capabilities. */
-export const ANTHROPIC_ADAPTIVE_THINKING_MODELS =
-  BYOK_MODEL_OPTIONS.anthropic.filter(
-    (model) =>
-      MODEL_REASONING_CAPABILITIES[model].anthropicThinking === "adaptive",
-  );
-
 /**
  * Canonical reasoning-effort ladder, ordered weakest to strongest.
  * Union of every effort keyword the offered providers accept; no
@@ -1526,6 +1521,30 @@ export const getModelReasoningEfforts = (
   modelId: string,
 ): readonly ReasoningEffort[] | null =>
   MODEL_REASONING_EFFORTS_BY_ID[normalizeModelCatalogId(modelId)] ?? null;
+
+const ANTHROPIC_THINKING_FORMS_BY_ID: Readonly<
+  Record<string, AnthropicThinkingSupport["form"]>
+> = ANTHROPIC_THINKING_FORMS;
+
+/** How a Claude model takes thinking, or null for any other model. */
+export const getAnthropicThinkingSupport = (
+  modelId: string,
+): AnthropicThinkingSupport | null => {
+  const normalized = normalizeModelCatalogId(modelId);
+  const form = Object.hasOwn(ANTHROPIC_THINKING_FORMS_BY_ID, normalized)
+    ? ANTHROPIC_THINKING_FORMS_BY_ID[normalized]
+    : undefined;
+  if (form === undefined) {
+    return null;
+  }
+  return form === "budget"
+    ? { form, canTurnOff: true }
+    : {
+        form,
+        canTurnOff:
+          getModelReasoningEfforts(normalized)?.includes("none") === true,
+      };
+};
 
 const MODEL_DEFAULT_REASONING_EFFORTS_BY_ID: Readonly<
   Record<string, ReasoningEffort | null>
@@ -1863,6 +1882,7 @@ export {
   MODEL_REASONING_CAPABILITIES,
   REASONING_REPLAY_FORMATS,
 } from "./reasoning-capabilities";
+export type { AnthropicThinkingSupport } from "./anthropic-thinking";
 export type {
   ModelReasoningCapabilities,
   ReasoningProvenance,

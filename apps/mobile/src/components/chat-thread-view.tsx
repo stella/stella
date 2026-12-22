@@ -320,6 +320,8 @@ const ThreadEnd = ({
         <LocalRunRequestCard
           onAnswer={turn.answerRequest}
           requests={live.answer.localRunRequests}
+          source={source}
+          threadId={threadId}
         />
       ) : null}
       {answerable &&

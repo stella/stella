@@ -160,6 +160,7 @@
     "delete": "Dzēst",
     "deleteCategory": "Dzēst kategoriju",
     "deleteConfirmDescription": "Vai tiešām vēlaties dzēst \"{name}\"? Šo darbību nevar atsaukt.",
+    "deleteFile": "Dzēst failu",
     "deletedCount": "{count, plural, zero {# vienumu dzēsts} one {# vienums dzēsts} other {# vienumi dzēsti}}",
     "deleting": "Notiek dzēšana…",
     "description": "Apraksts",

@@ -64,11 +64,15 @@ export const replacementDiff = (removed: string, added: string) =>
  * `file` relative to the run's folder, with `/` between its parts, when it is
  * inside the folder; else as given.
  */
-export const runRelativePath = (file: string, workspaceDir: string) => {
-  if (!path.isAbsolute(file) || !isPathInside(workspaceDir, file)) {
+export const runRelativePath = (
+  file: string,
+  workspaceDir: string,
+  pathApi: typeof path.posix = path,
+) => {
+  if (!pathApi.isAbsolute(file) || !isPathInside(workspaceDir, file, pathApi)) {
     return file;
   }
-  const relative = repoRelativePath(workspaceDir, file);
+  const relative = repoRelativePath(workspaceDir, file, pathApi);
   return relative === "" ? "." : relative;
 };
 

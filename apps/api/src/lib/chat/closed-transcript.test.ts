@@ -495,7 +495,7 @@ describe("continuing a tool-use turn whose reasoning was not replayed", () => {
       thinking: [{ content: "Stored", signature: "stored" }],
     } satisfies ModelMessage;
     expect(decide([stored, result], anthropic)).toEqual({
-      decision: "disabled",
+      decision: { type: "disabled" },
       drops: [
         {
           fromProvider: "unknown",
@@ -505,6 +505,14 @@ describe("continuing a tool-use turn whose reasoning was not replayed", () => {
         },
       ],
     });
+  });
+
+  test("a model that always thinks continues the turn as requested", () => {
+    for (const modelId of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+      expect(
+        decide([call, result], { provider: "anthropic", modelId }),
+      ).toEqual({ decision: null, drops: [] });
+    }
   });
 
   test("a turn whose own reasoning is replayed keeps thinking as requested", () => {
@@ -523,18 +531,18 @@ describe("continuing a tool-use turn whose reasoning was not replayed", () => {
       ],
     };
     expect(decide([own, result], anthropic)).toEqual({
-      decision: "as-requested",
+      decision: null,
       drops: [],
     });
   });
 
   test("other providers, unrequested thinking and answered turns keep the request as built", () => {
     expect(decide([call, result], target)).toEqual({
-      decision: "as-requested",
+      decision: null,
       drops: [],
     });
     expect(decide([call, result], anthropic, false)).toEqual({
-      decision: "as-requested",
+      decision: null,
       drops: [],
     });
     expect(
@@ -542,6 +550,6 @@ describe("continuing a tool-use turn whose reasoning was not replayed", () => {
         [call, result, { role: "user", content: "Next question" }],
         anthropic,
       ),
-    ).toEqual({ decision: "as-requested", drops: [] });
+    ).toEqual({ decision: null, drops: [] });
   });
 });

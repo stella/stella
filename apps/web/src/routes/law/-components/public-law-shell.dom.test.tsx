@@ -43,7 +43,7 @@ const decision = {
   country: "CZE",
   caseFile: { items: [], nextCursor: null, limit: 50 },
   id: toSafeId<"caseLawDecision">("decision-7-azs-172-2025"),
-  languageGroupKey: null,
+  languageAlternates: [],
   court: "Nejvyšší správní soud",
   courtAbbreviation: "NSS",
   courtTier: "supreme",

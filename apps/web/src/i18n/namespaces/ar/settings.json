@@ -430,6 +430,8 @@
       "chatNotificationsUnsupported": "لا يدعم هذا المتصفح الإشعارات.",
       "chatTechnicalDetails": "التفاصيل التقنية في الدردشة",
       "chatTechnicalDetailsDescription": "تعرض كل خطوة في الدردشة ما بحثت عنه وما وجدته. فعّل هذا الخيار لترى أيضًا الشيفرة والنتائج الخام وراءها.",
+      "checkCitationsWhileWriting": "التحقق من الاستشهادات أثناء الكتابة",
+      "checkCitationsWhileWritingDescription": "عندما تتوقف في فقرة تستشهد بحكم، تتحقق stella من الاستشهاد بالرجوع إلى نص الحكم. عند إيقاف هذا الخيار، يظل بإمكانك التحقق من أي استشهاد من قائمة النقر بالزر الأيمن.",
       "checkTaskReassignments": "راجع الأعضاء المحددين لنقل المهام إليهم.",
       "confirmDelete": "تأكيد حذف الحساب",
       "dangerZone": "منطقة الخطر",
@@ -593,7 +595,6 @@
         "regenerateOtpDescription": "أرسلنا رمز تحقق إلى بريدك الإلكتروني. أدخله أدناه لتأكيد إعادة إنشاء الرموز الاحتياطية.",
         "scanQrDescription": "امسح رمز الاستجابة السريعة (QR) هذا باستخدام تطبيق المصادقة، أو أدخل مفتاح الإعداد يدويًا."
       },
-      "wordEditIdentity": "هوية تعديل مستندات Word",
       "wordEditIdentitySaved": "تم تحديث هوية تحرير Word",
       "wordEditShortcut": "الأحرف الأولى لتعديلات Word",
       "wordEditShortcutDescription": "وسم قصير للأحرف الأولى من اسمك في تحريرات Word.",

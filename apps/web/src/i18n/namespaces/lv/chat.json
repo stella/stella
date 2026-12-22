@@ -196,6 +196,7 @@
       "deny": "Noraidīt",
       "externalMcpDescription": "Tiks nosūtīta tikai šim rīka izsaukumam nepieciešamā informācija.",
       "externalMcpQuestion": "Vai stella drīkst nosūtīt šo pieprasījumu uz {provider}?",
+      "externalMcpToolQuestion": "Vai stella drīkst palaist rīku “{tool}” pakalpojumā {provider}?",
       "searchAllPastChatsDescription": "Tiks meklēts arī jūsu tērzēšanās par citām lietām.",
       "searchAllPastChatsQuestion": "Meklēt visās jūsu tērzēšanās?",
       "uploadedDocumentPlaceholder": "(augšupielādēts dokuments)"
@@ -508,6 +509,23 @@
       "sendKeepFiles": "Nosūtīt, saglabāt failus"
     },
     "localRun": {
+      "approvalAgentRemembers": "To, ko atcerēties no šīs atbildes, izlemj aģents jūsu datorā.",
+      "approvalAlsoAllows": "Atļaujot jūs atļaujat arī:",
+      "approvalAlsoAllowsInConversation": "Atļaujot šajā sarunā, jūs bez atkārtotas jautāšanas atļaujat arī:",
+      "approvalChangeAdd": "Izveidot failu",
+      "approvalChangeMove": "Pārvietot failu",
+      "approvalChangeUpdate": "Rediģēt failu",
+      "approvalCommand": "Pilna komanda",
+      "approvalCommandShortened": "Redzams tikai komandas sākums.",
+      "approvalCommandShow": "Rādīt pilnu komandu",
+      "approvalContentShow": "Rādīt saturu",
+      "approvalGrantFolder": "Visu mapē",
+      "approvalGrantRule": "Katru darbību, kas atbilst kārtulai",
+      "approvalGrantTool": "Katru rīka lietojumu",
+      "approvalLinesNotShown": "{count, plural, zero {# rindu netiek rādītas.} one {# rinda netiek rādīta.} other {# rindas netiek rādītas.}}",
+      "approvalMorePaths": "{count, plural, zero {un vēl # failu} one {un vēl # fails} other {un vēl # faili}}",
+      "approvalPaths": "Faili un mapes",
+      "approvalScopeUnknown": "Nav zināms, kurus failus tas skar un ko vēl atļauj.",
       "backgroundTasks": "{count, plural, zero {Fonā darbojas # uzdevumu} one {Fonā darbojas # uzdevums} other {Fonā darbojas # uzdevumi}}",
       "desktopSettingsSteps": "Savā datorā lietotnē stella desktop atveriet sadaļu Iestatījumi › Vispārīgi › AI abonementi.",
       "errorActionsUnchecked": "Programmēšanas aģents jūsu datorā nevarēja pārbaudīt dažas savas darbības, tāpēc tās netika izpildītas. Izvēlieties citu iespēju izvēlnē Atļaujas, lai aģents jums par tām pajautātu, un nosūtiet vēlreiz.",
@@ -540,6 +558,8 @@
       "limitResumeScheduled": "Automātiski turpināsies pēc {time}.",
       "notices": {
         "agentNotice": "Programmēšanas aģents jūsu datorā ziņoja par problēmu un turpināja darbu. Ja atbilde šķiet nepareiza, pārbaudiet aģentu šajā datorā vai nosūtiet ziņojumu vēlreiz.",
+        "approvalChanged": "Programmēšanas aģents jūsu datorā mainīja darbību pēc tam, kad lūdza atļauju, tāpēc jūsu apstiprinājums netika izmantots un darbība tika noraidīta. Ja to joprojām vēlaties, lūdziet vēlreiz.",
+        "approvalNotShown": "Programmēšanas aģents jūsu datorā lūdza atļaut darbību, kuru nevarēja parādīt pilnībā, tāpēc tā tika noraidīta. Uzdodiet darbu mazākos soļos.",
         "browserUnavailable": "Šim ziņojumam neizdevās palaist pārlūku, tāpēc aģents strādāja bez tā.",
         "configWarning": "Programmēšanas aģents jūsu datorā brīdināja par saviem iestatījumiem un turpināja darbu. Ja kaut kas šķiet nepareizi, pārbaudiet tā iestatījumus šajā datorā.",
         "recovered": "Modelis atkal atbildēja, kad programmēšanas aģents jūsu datorā mēģināja vēlreiz.",
@@ -1241,6 +1261,14 @@
     "deletedToast": "Atmiņa dzēsta",
     "empty": "Atmiņā vēl nekā nav.",
     "enterMemory": "Ievadiet tekstu, ko vēlaties saglabāt atmiņā.",
+    "everywhere": {
+      "action": "Izmantot visās manās lietās",
+      "alreadySaved": "Tāda pati piezīme jau ir saglabāta visām jūsu lietām. Dzēsiet šo kopiju vai atjaunojiet otru, ja tā ir arhivēta.",
+      "changed": "Šī piezīme pa to laiku ir mainījusies. Pārbaudiet to un mēģiniet vēlreiz.",
+      "description": "Asistents varēs izmantot šo piezīmi katrā lietā, pie kuras strādājat. To redzat tikai jūs. Pārbaudiet, vai tajā nav konfidenciālas informācijas no vienas lietas.",
+      "doneToast": "Piezīme tagad attiecas uz visām jūsu lietām",
+      "title": "Vai izmantot šo piezīmi visās jūsu lietās?"
+    },
     "kinds": {
       "decision": "Lēmums",
       "instruction": "Norādījums",
@@ -1252,6 +1280,7 @@
     },
     "pageTitle": "Atmiņa",
     "provenance": "{source} · {date}",
+    "provenanceConfined": "{source} · {date} · Attiecas tikai uz: {matters}",
     "restoredToast": "Atmiņa atjaunota",
     "searchEmpty": "Atmiņā nekas neatbilst vaicājumam “{query}”.",
     "searchPlaceholder": "Meklēt atmiņā…",
