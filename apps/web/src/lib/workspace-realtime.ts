@@ -236,6 +236,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   transitionInvoice: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
+  sendInvoice: {
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
   revokeInvoiceSend: {
     resources: [RESOURCE_TYPE.INVOICE],
   },

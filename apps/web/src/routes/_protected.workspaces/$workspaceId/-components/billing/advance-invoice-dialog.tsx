@@ -45,6 +45,7 @@ import {
   invoicePrefillOptions,
   invoicesKeys,
 } from "@/lib/workspaces/queries/invoices";
+import type { InvoicePrefill } from "@/lib/workspaces/queries/invoices";
 
 /** The draft a dialog opens once it is created. */
 type CreatedInvoice = { id: string };
@@ -54,94 +55,35 @@ type CreateLineBody = Parameters<
   ReturnType<ReturnType<typeof api.invoices>>["lines"]["post"]
 >[0];
 
-type AdvanceInvoiceDialogProps = {
+type AdvanceInvoiceVars = {
   workspaceId: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  /** What the matter's next invoice would start from, as the form showed it. */
+  prefill: Pick<InvoicePrefill, "invoiceDate" | "vat">;
+  currency: string;
+  description: string;
+  amountMinor: number;
 };
 
 /**
- * Starts a draft advance invoice for the matter: one line for the agreed
- * amount at the VAT the matter's next invoice would carry. The draft opens
- * for review before it is issued.
+ * Creates the draft and its one line. The dialog holds it rather than the
+ * form, so a retry after the form was closed repeats the same submission.
  */
-export const AdvanceInvoiceDialog = ({
-  workspaceId,
-  open,
-  onOpenChange,
-}: AdvanceInvoiceDialogProps) => {
-  const submit = useIdempotentSubmit();
-  return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogPopup className="max-w-md">
-        {open && (
-          <Suspense
-            fallback={
-              <div className="flex flex-col gap-3 p-4">
-                <Skeleton className="h-5 w-40" />
-                <Skeleton className="h-9 w-full" />
-                <Skeleton className="h-9 w-full" />
-              </div>
-            }
-          >
-            <AdvanceInvoiceForm
-              key={workspaceId}
-              submit={submit}
-              onClose={() => onOpenChange(false)}
-              workspaceId={workspaceId}
-            />
-          </Suspense>
-        )}
-      </DialogPopup>
-    </Dialog>
-  );
-};
-
-const AdvanceInvoiceForm = ({
-  workspaceId,
-  onClose,
-  submit,
-}: {
-  workspaceId: string;
-  submit: ReturnType<typeof useIdempotentSubmit>;
-  onClose: () => void;
-}) => {
+const useCreateAdvanceInvoice = () => {
   const t = useTranslations();
-  const locale = useFormattingLocale();
-  const navigate = useNavigate();
-  const isMounted = useIsMounted();
   const queryClient = useQueryClient();
-  const { data: prefill } = useSuspenseQuery(
-    invoicePrefillOptions(workspaceId),
-  );
-  const descriptionId = useId();
-  const amountId = useId();
-  const [description, setDescription] = useState("");
-  const [amountInput, setAmountInput] = useState(EMPTY_LOCALE_INPUT_TEXT);
-  // A matter with nothing billed and no seller currency has none to offer.
-  const currency = prefill.currency;
-  const amount =
-    currency === null
-      ? null
-      : parseLocaleMinorUnits({ amount: amountInput, currency, locale });
-  const amountMinor =
-    amount !== null && amount.isOk() && amount.value > 0 ? amount.value : null;
-  const trimmed = description.trim();
-  const createAdvanceInvoice = resourceMutation({
+  const submit = useIdempotentSubmit();
+  return resourceMutation({
     mutation: "createAdvanceInvoice",
     queryClient,
-    mutationFn: async (variables: {
-      workspaceId: string;
-      currency: string;
-      description: string;
-      amountMinor: number;
-    }): Promise<CreatedInvoice> => {
+    mutationFn: async (
+      variables: AdvanceInvoiceVars,
+    ): Promise<CreatedInvoice> => {
       const created = unwrapApiResponse(
         await submit.run({
-          operation: `invoices.${workspaceId}.advance`,
+          operation: `invoices.${variables.workspaceId}.advance`,
           body: {
             documentType: "advance",
-            invoiceDate: prefill.invoiceDate,
+            invoiceDate: variables.prefill.invoiceDate,
             currency: variables.currency,
             timeEntryIds: [],
           } satisfies CreateInvoiceBody,
@@ -174,8 +116,8 @@ const AdvanceInvoiceForm = ({
                 quantity: "1",
                 unitPriceMinor: variables.amountMinor,
               },
-              vatRateBps: prefill.vat.vatRateBps,
-              vatTreatment: prefill.vat.vatTreatment,
+              vatRateBps: variables.prefill.vat.vatRateBps,
+              vatTreatment: variables.prefill.vat.vatTreatment,
             } satisfies CreateLineBody,
             send: async (payload, replay) =>
               await invokeCapability("invoices.lines.create", async (request) =>
@@ -196,7 +138,7 @@ const AdvanceInvoiceForm = ({
           }),
       );
       if (line.isErr()) {
-        notifyUserError(line.error, t("billing.failedToSave"));
+        notifyUserError(line.error.cause, t("billing.failedToSave"));
       } else if (line.value.error) {
         notifyUserError(
           toAPIError(line.value.error),
@@ -206,6 +148,81 @@ const AdvanceInvoiceForm = ({
       return created;
     },
   });
+};
+
+type AdvanceInvoiceDialogProps = {
+  workspaceId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+};
+
+/**
+ * Starts a draft advance invoice for the matter: one line for the agreed
+ * amount at the VAT the matter's next invoice would carry. The draft opens
+ * for review before it is issued.
+ */
+export const AdvanceInvoiceDialog = ({
+  workspaceId,
+  open,
+  onOpenChange,
+}: AdvanceInvoiceDialogProps) => {
+  const createAdvanceInvoice = useCreateAdvanceInvoice();
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogPopup className="max-w-md">
+        {open && (
+          <Suspense
+            fallback={
+              <div className="flex flex-col gap-3 p-4">
+                <Skeleton className="h-5 w-40" />
+                <Skeleton className="h-9 w-full" />
+                <Skeleton className="h-9 w-full" />
+              </div>
+            }
+          >
+            <AdvanceInvoiceForm
+              key={workspaceId}
+              createAdvanceInvoice={createAdvanceInvoice}
+              onClose={() => onOpenChange(false)}
+              workspaceId={workspaceId}
+            />
+          </Suspense>
+        )}
+      </DialogPopup>
+    </Dialog>
+  );
+};
+
+const AdvanceInvoiceForm = ({
+  workspaceId,
+  onClose,
+  createAdvanceInvoice,
+}: {
+  workspaceId: string;
+  createAdvanceInvoice: ReturnType<typeof useCreateAdvanceInvoice>;
+  onClose: () => void;
+}) => {
+  const t = useTranslations();
+  const locale = useFormattingLocale();
+  const navigate = useNavigate();
+  const isMounted = useIsMounted();
+  const queryClient = useQueryClient();
+  const { data: prefill } = useSuspenseQuery(
+    invoicePrefillOptions(workspaceId),
+  );
+  const descriptionId = useId();
+  const amountId = useId();
+  const [description, setDescription] = useState("");
+  const [amountInput, setAmountInput] = useState(EMPTY_LOCALE_INPUT_TEXT);
+  // A matter with nothing billed and no seller currency has none to offer.
+  const currency = prefill.currency;
+  const amount =
+    currency === null
+      ? null
+      : parseLocaleMinorUnits({ amount: amountInput, currency, locale });
+  const amountMinor =
+    amount !== null && amount.isOk() && amount.value > 0 ? amount.value : null;
+  const trimmed = description.trim();
   const mutationKey = [
     ...invoicesKeys.all(workspaceId),
     "createAdvanceInvoice",
@@ -215,9 +232,11 @@ const AdvanceInvoiceForm = ({
     mutationKey,
     mutationFn: createAdvanceInvoice,
     onSuccess: async (created) => {
-      await queryClient.invalidateQueries({
-        queryKey: invoicesKeys.all(workspaceId),
-      });
+      // The write already started this read; the draft opens once it is in.
+      await queryClient.invalidateQueries(
+        { queryKey: invoicesKeys.all(workspaceId) },
+        { cancelRefetch: false },
+      );
       // A dialog dismissed while the draft was created leaves the page as it is.
       if (!isMounted()) {
         return;
@@ -236,6 +255,7 @@ const AdvanceInvoiceForm = ({
         async () =>
           await create.mutateAsync({
             workspaceId,
+            prefill,
             currency,
             description: trimmed,
             amountMinor,

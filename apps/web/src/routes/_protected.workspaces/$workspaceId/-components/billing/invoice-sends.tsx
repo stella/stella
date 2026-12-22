@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { INVOICE_SEND_LIMITS } from "@stll/api-contract";
@@ -36,7 +36,7 @@ import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
-import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import type { FeatureAdmission } from "@/lib/organization/feature-access/access";
 import { queryView } from "@/lib/query-view.logic";
@@ -102,20 +102,31 @@ export const SendInvoiceForm = ({
   );
   useQueryViewError(sends, "SendInvoiceForm:query");
 
-  const onSent = async ({
-    failedRecipients,
-  }: {
-    failedRecipients: string[];
-  }) => {
+  const createSend = resourceMutation({
+    mutation: "sendInvoice",
+    queryClient,
+    mutationFn: async ({
+      recipients: to,
+      message,
+      ...invoice
+    }: InvoiceRef & { recipients: string[]; message: string }) =>
+      await invokeCapability("invoices.sends.create", async (request) =>
+        unwrapApiResponse(
+          await invoiceApi(invoice).sends.post(
+            { recipients: to, ...(message === "" ? {} : { message }) },
+            request,
+          ),
+        ),
+      ),
+  });
+
+  const onSent = ({ failedRecipients }: { failedRecipients: string[] }) => {
     stellaToast.add({
       type: failedRecipients.length === 0 ? "success" : "warning",
       title:
         failedRecipients.length === 0
           ? t("sent")
           : t("sentPartial", { addresses: failedRecipients.join(", ") }),
-    });
-    await queryClient.invalidateQueries({
-      queryKey: invoicesKeys.all(workspaceId),
     });
     onClose();
   };
@@ -142,22 +153,16 @@ export const SendInvoiceForm = ({
       onSent={onSent}
       replyTo={sends.type === "items" ? sends.items.replyTo : null}
       send={async (values) => {
-        const response = await invokeCapability(
-          "invoices.sends.create",
-          async (request) =>
-            invoiceApi({ workspaceId, invoiceId }).sends.post(
-              {
-                recipients: values.recipients,
-                ...(values.message === "" ? {} : { message: values.message }),
-              },
-              request,
-            ),
-        );
-        if (response.error) {
-          notifyUserError(toAPIError(response.error), t("failed"));
+        const sent = await Result.tryPromise({
+          try: async () =>
+            await createSend({ workspaceId, invoiceId, ...values }),
+          catch: (cause: unknown): unknown => cause,
+        });
+        if (Result.isError(sent)) {
+          notifyUserError(sent.error, t("failed"));
           return null;
         }
-        return response.data;
+        return sent.value;
       }}
       title={rootT("billing.invoices.sending.title", { number: invoiceNumber })}
     />
@@ -173,7 +178,7 @@ type SendInvoiceFieldsProps = {
     recipients: string[];
     message: string;
   }) => Promise<{ failedRecipients: string[] } | null>;
-  onSent: (result: { failedRecipients: string[] }) => Promise<void>;
+  onSent: (result: { failedRecipients: string[] }) => void;
   onClose: () => void;
 };
 
@@ -203,7 +208,7 @@ const SendInvoiceFields = ({
       onSubmit: async ({ value }) => {
         const sent = await send(value);
         if (sent !== null) {
-          await onSent(sent);
+          onSent(sent);
         }
       },
     }),

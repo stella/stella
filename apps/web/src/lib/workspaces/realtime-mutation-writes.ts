@@ -288,6 +288,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/invoices/:workspaceId/:invoiceId/transition",
     },
   ],
+  sendInvoice: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/invoices/:workspaceId/:invoiceId/sends",
+    },
+  ],
   revokeInvoiceSend: [
     {
       type: "handler-route",
