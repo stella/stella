@@ -1,9 +1,9 @@
 import { panic, Result, TaggedError } from "better-result";
 
-import { resolveStatuteExpressionBatch } from "@/api/handlers/legislation/by-eli";
 import { provisionAnchorLineage } from "@/api/lib/case-law/provision-anchor-lineage";
 import { corpusReadFailureIsPermanent } from "@/api/lib/legal-search/corpus-storage";
 import { readVersionBlocks } from "@/api/lib/legal-search/legislation-version-blocks";
+import { resolveStatuteExpressionBatch } from "@/api/lib/legal-search/statute-expression-batch";
 import {
   legislationPublicReadDb,
   type LegislationReadDb,
@@ -27,8 +27,6 @@ class ActProvisionsReadError extends TaggedError("ActProvisionsReadError")<{
   message: string;
   cause: unknown;
 }> {}
-
-const SURFACE = "search";
 
 /**
  * A read that may answer next time (a lost connection, a timeout, a store that
@@ -77,7 +75,7 @@ export const actProvisionsReaderFor =
           const [row] = await resolveStatuteExpressionBatch(
             [{ country: jurisdiction, eli, asOf: citedOn }],
             legislationDb,
-            SURFACE,
+            "search",
           );
           documentId = row?.id;
           return row === undefined
@@ -86,7 +84,7 @@ export const actProvisionsReaderFor =
                 row,
                 legislationDb,
                 step: "library.actProvisions",
-                surface: SURFACE,
+                surface: "search",
               });
         },
         catch: (cause) =>
