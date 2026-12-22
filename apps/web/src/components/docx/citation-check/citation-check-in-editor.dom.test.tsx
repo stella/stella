@@ -378,12 +378,10 @@ test("once the answer is dismissed the paragraph is checked again as it settles"
   );
 });
 
-test("choosing a decision leaves only the caret's own paragraph alone", async () => {
-  const { checks, ticks } = holdChecks();
-  const settleAt = await openClock(ticks);
-  const { askAbout, placeCaretIn, press, shownInFull } =
-    await openDocument(STATEMENT);
-  const claims = () => checks.map(({ claim }) => claim);
+/** Chooses a decision from the card with the caret in the second paragraph. */
+const chooseFromSecondParagraph = async (checks: readonly HeldCheck[]) => {
+  const opened = await openDocument(STATEMENT);
+  const { askAbout, placeCaretIn, press, shownInFull } = opened;
   await askAbout(FIRST_PART);
   await act(async () => checks.at(0)?.answer(AMBIGUOUS));
   await waitFor(() => expect(shownInFull()).toContain("Supreme Court"));
@@ -391,7 +389,22 @@ test("choosing a decision leaves only the caret's own paragraph alone", async ()
   await placeCaretIn(SECOND_PARAGRAPH);
   await press("Check this one");
   await placeCaretIn(SECOND_PARAGRAPH);
+  return opened;
+};
+
+test("choosing a decision leaves the caret's own paragraph alone", async () => {
+  const { checks, ticks } = holdChecks();
+  const settleAt = await openClock(ticks);
+  await chooseFromSecondParagraph(checks);
   await settleAt(CLOCK_PARAGRAPHS[0]);
+
+  expect(checks.map(({ claim }) => claim)).toEqual([FIRST_PART, FIRST_PART]);
+});
+
+test("choosing a decision leaves no other paragraph alone, nor its own for good", async () => {
+  const { checks } = holdChecks();
+  const { placeCaretIn } = await chooseFromSecondParagraph(checks);
+  const claims = () => checks.map(({ claim }) => claim);
   expect(claims()).toEqual([FIRST_PART, FIRST_PART]);
 
   await placeCaretIn("The debtor paid");
