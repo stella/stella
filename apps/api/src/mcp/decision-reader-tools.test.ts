@@ -772,6 +772,7 @@ describe("decision reader tool contracts", () => {
           language: "cs",
           anchorId: anchor,
           citedAnchorId: citedAnchor ?? null,
+          wordingOnDay: { status: "undated" },
           headings: [],
           heading: null,
           blocks: [

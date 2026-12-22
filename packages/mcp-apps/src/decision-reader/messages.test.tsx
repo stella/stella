@@ -117,6 +117,7 @@ for (const { statuteTitle, eli, jurisdiction } of [
         statuteTitle,
         versionValidFrom: null,
         versionCount: 1,
+        wording: { type: "on_day", day: "2026-01-01" },
       }),
     ).toBe(statuteTitle);
   });

@@ -28,7 +28,7 @@ import {
 } from "@/api/lib/legal-search/legal-answer-basis";
 import {
   buildProvisionPreview,
-  previewedAnchor,
+  previewedLocation,
   previewVersionColumns,
 } from "@/api/lib/legal-search/legislation-provision-preview";
 import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislation-redistribution";
@@ -144,12 +144,13 @@ const readPreviewAt = async (
     return status(404, documentMiss(documentId));
   }
   const citedAnchor = at.type === "provision" ? at.citedAnchor : undefined;
+  const day = wordingDayOf(version, asOf ?? today(version.country));
   const preview = buildProvisionPreview({
     version,
     blocks: structure.blocks,
     anchor,
     citedAnchor,
-    day: wordingDayOf(version, asOf ?? today(version.country)),
+    day,
   });
 
   if (preview.blocks.length === 0) {
@@ -167,7 +168,7 @@ const readPreviewAt = async (
       eli: version.eli,
       slug: version.slug,
       version: version.versionValidFrom,
-      anchor: previewedAnchor(preview),
+      ...previewedLocation(preview, day),
     }),
   });
 };

@@ -2,6 +2,8 @@ import { blocksNestedUnder } from "@stll/legal-ast/provision-preview";
 import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import { printedWordingDates } from "./printed-wording-date.logic";
+import type { PrintedWordingDate } from "./printed-wording-date.logic";
 import type {
   CitedProvisionTarget,
   ProvisionPreviewData,
@@ -161,6 +163,20 @@ const hasProvisionWording = (
   wording !== null && wording !== undefined && wording.blocks.length > 0;
 
 /**
+ * Whether the dated wording read has no such part: the read then shows the
+ * whole provision and names no cited anchor, so the card says which part is
+ * missing instead of marking the rest as cited.
+ */
+const lacksCitedPart = (
+  target: CitedProvisionTarget,
+  { citedAnchorId, wordingOnDay }: ProvisionPreviewData,
+): boolean =>
+  !citesWholeProvision(target) &&
+  citedAnchorId === null &&
+  wordingOnDay !== undefined &&
+  wordingOnDay.status !== "undated";
+
+/**
  * What a card quotes before the reader asks for the whole provision. Every
  * block in it is wording some citation names; `cited` marks the blocks a
  * citation of a part names, so a card quoting a whole provision still shows
@@ -172,6 +188,7 @@ export type ProvisionCardPassage =
       type: "passage";
       blocks: ProvisionWordingBlock[];
       cited: ReadonlySet<string>;
+      dates: ReadonlyMap<string, PrintedWordingDate>;
       language: string | null;
       /** Distinct labels of quoted citations with no wording or no text blocks. */
       unavailable: string[];
@@ -312,12 +329,16 @@ export const provisionCardPassage = (
   const unavailable = [
     ...new Set(
       quoted
-        .filter(({ wording }) => !hasProvisionWording(wording))
+        .filter(
+          ({ target, wording }) =>
+            !hasProvisionWording(wording) || lacksCitedPart(target, wording),
+        )
         .map(({ target }) => target.payload.provisionLabel),
     ),
   ];
   const blocks: ProvisionWordingBlock[] = [];
   const seen = new Set<string>();
+  const dates = new Map<string, PrintedWordingDate>();
   let language: string | null = null;
   const displayed =
     fullRead === null
@@ -328,6 +349,9 @@ export const provisionCardPassage = (
       continue;
     }
     language ??= wording.language;
+    for (const [blockId, date] of printedWordingDates(wording)) {
+      dates.set(blockId, date);
+    }
     for (const block of wording.blocks) {
       if (seen.has(block.id)) {
         continue;
@@ -341,12 +365,12 @@ export const provisionCardPassage = (
     if (!hasProvisionWording(wording)) {
       continue;
     }
-    if (citesWholeProvision(target)) {
+    if (citesWholeProvision(target) || lacksCitedPart(target, wording)) {
       continue;
     }
     for (const block of wording.blocks) {
       cited.add(block.id);
     }
   }
-  return { type: "passage", blocks, cited, language, unavailable };
+  return { type: "passage", blocks, cited, dates, language, unavailable };
 };

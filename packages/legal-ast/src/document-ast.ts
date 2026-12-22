@@ -58,6 +58,7 @@ import * as v from "valibot";
 import { pushEach } from "@stll/collections";
 import { collapseSpacedLetters } from "@stll/text-normalize";
 
+import type { AppliedAnchor } from "./applied-anchor.js";
 import {
   DECISION_DOCUMENT_KIND,
   DOCUMENT_ISSUER_TYPES,
@@ -429,23 +430,7 @@ const annexNamed = <TBlock extends Block>(
   return annexes.length === 1 ? (annexes[0] ?? null) : null;
 };
 
-const appliedAnchorSchema = v.pipe(v.string(), v.brand("AppliedAnchor"));
-
-/**
- * An anchor whose wording is settled. A consolidation can print one provision
- * in several wordings, so a provision's number names a text only with a day:
- * `appliedAnchor` turns the two into this, and every lookup in a statute takes
- * nothing less.
- */
-export type AppliedAnchor = v.InferOutput<typeof appliedAnchorSchema>;
-
-/**
- * The anchor of a block exactly as the document prints it: one read off a
- * block, or off a link that names one. A provision's number from a citation
- * or a request goes through `appliedAnchor` with the day it is read for.
- */
-export const printedAnchor = (anchorId: string): AppliedAnchor =>
-  v.parse(appliedAnchorSchema, anchorId);
+export type { AppliedAnchor } from "./applied-anchor.js";
 
 export const resolveDocumentAnchor = (
   statute: StatuteBlocks<Block>,

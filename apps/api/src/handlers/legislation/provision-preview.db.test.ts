@@ -306,7 +306,7 @@ describe("reading one provision preview", () => {
       expect(blockIds(preview)).toEqual([block]);
       expect(preview).toMatchObject({
         citedAnchorId: anchorId,
-        url: `http://localhost:3000/law/cze/statutes/3-2021-sb/v/2021-01-01#${anchorId}`,
+        url: `http://localhost:3000/law/cze/statutes/3-2021-sb/v/2021-01-01?wordingDay=${day}#${anchorId}`,
       });
     },
   );

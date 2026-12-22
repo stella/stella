@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { settledAnchor } from "./applied-anchor";
 import {
   APPARATUS_ROLES,
   documentParts,
@@ -16,7 +17,6 @@ import {
   parseDocumentAst,
   parseUsableDocumentAst,
   persistedAstDegradations,
-  printedAnchor,
   resolveDocumentAnchor,
   resolveDocumentHeadingAnchor,
   withProjectedPlainText,
@@ -112,7 +112,7 @@ describe("document anchor resolution", () => {
 
   test("an exact anchor wins over a structurally qualified suffix", () => {
     expect(
-      resolveDocumentHeadingAnchor(czech(blocks), printedAnchor("cl_7"))?.id,
+      resolveDocumentHeadingAnchor(czech(blocks), settledAnchor("cl_7"))?.id,
     ).toBe("h-main");
   });
 
@@ -120,11 +120,11 @@ describe("document anchor resolution", () => {
     expect(
       resolveDocumentHeadingAnchor(
         czech(blocks.slice(1)),
-        printedAnchor("cl_7"),
+        settledAnchor("cl_7"),
       )?.id,
     ).toBe("h-annex");
     expect(
-      resolveDocumentAnchor(czech(blocks), printedAnchor("cl_7-odst_1"))?.id,
+      resolveDocumentAnchor(czech(blocks), settledAnchor("cl_7-odst_1"))?.id,
     ).toBe("p-annex");
   });
 
@@ -142,7 +142,7 @@ describe("document anchor resolution", () => {
     ] satisfies Block[];
 
     expect(
-      resolveDocumentHeadingAnchor(czech(repeated), printedAnchor("cl_7")),
+      resolveDocumentHeadingAnchor(czech(repeated), settledAnchor("cl_7")),
     ).toBeNull();
   });
 
@@ -152,7 +152,7 @@ describe("document anchor resolution", () => {
     expect(
       resolveDocumentHeadingAnchor(
         { blocks: blocks.slice(1), scheme: SLOV_LEX_ANCHORS },
-        printedAnchor("cl_7"),
+        settledAnchor("cl_7"),
       ),
     ).toBeNull();
   });
@@ -170,7 +170,7 @@ describe("an annex named by its number", () => {
   const foundByPolishNames = (blocks: Block[], scheme: StatuteAnchorScheme) =>
     ["zal_2", "zał. 2", "Załącznik nr 2"].map(
       (name) =>
-        resolveDocumentAnchor({ blocks, scheme }, printedAnchor(name))?.id ??
+        resolveDocumentAnchor({ blocks, scheme }, settledAnchor(name))?.id ??
         null,
     );
 
@@ -228,7 +228,7 @@ describe("an annex named by its number", () => {
         requested,
         heading: resolveDocumentHeadingAnchor(
           czech(procurement),
-          printedAnchor(requested),
+          settledAnchor(requested),
         )?.anchorId,
       }).toEqual({ requested, heading: "pril_3" });
     }
@@ -248,7 +248,7 @@ describe("an annex named by its number", () => {
     expect(
       resolveDocumentHeadingAnchor(
         { blocks: slovak, scheme: SLOV_LEX_ANCHORS },
-        printedAnchor("priloha_2"),
+        settledAnchor("priloha_2"),
       )?.anchorId,
     ).toBe("prilohy.priloha-priloha_c_2_k_zakonu_c_108_2024_z_z");
   });
@@ -257,7 +257,7 @@ describe("an annex named by its number", () => {
     expect(
       resolveDocumentHeadingAnchor(
         czech(procurement),
-        printedAnchor("priloha_9"),
+        settledAnchor("priloha_9"),
       ),
     ).toBeNull();
     const twoFirstAnnexes = [
@@ -273,7 +273,7 @@ describe("an annex named by its number", () => {
     expect(
       resolveDocumentHeadingAnchor(
         { blocks: twoFirstAnnexes, scheme: SLOV_LEX_ANCHORS },
-        printedAnchor("priloha_1"),
+        settledAnchor("priloha_1"),
       ),
     ).toBeNull();
   });
@@ -282,7 +282,7 @@ describe("an annex named by its number", () => {
     expect(
       resolveDocumentHeadingAnchor(
         czech([...procurement, annexHeading("pril_3:2", "Příloha")]),
-        printedAnchor("priloha 3:2"),
+        settledAnchor("priloha 3:2"),
       )?.anchorId,
     ).toBe("pril_3:2");
   });

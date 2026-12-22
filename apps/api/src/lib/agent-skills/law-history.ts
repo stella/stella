@@ -3,12 +3,16 @@ import { and, asc, inArray, or, sql } from "drizzle-orm";
 
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
+import { wordingDayOf } from "@stll/api-contract/statute-version";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { allOf } from "@/api/db/predicates";
 import type { agentSkillCitations } from "@/api/db/schema";
 import { legislationDocuments } from "@/api/db/schema";
-import { readProvision } from "@/api/handlers/legislation/provision-text";
+import {
+  everyPrintedReading,
+  readProvision,
+} from "@/api/handlers/legislation/provision-text";
 import { normalizeProvisionWording } from "@/api/handlers/legislation/provision-wording-change";
 import {
   selectWorkKey,
@@ -51,17 +55,10 @@ class SkillProvisionUnavailableError extends TaggedError(
 type Wording = { text: string; eli: string; versionValidFrom: string | null };
 type Wordings = Map<SafeId<"legislationDocument">, Wording>;
 
-/**
- * The day a version is compared on: its first, so a pinned citation keeps the
- * wording it was made with. A Work with no dated versions is read for today.
- */
-const openingDay = ({
-  country,
-  versionValidFrom,
-}: {
-  country: string;
-  versionValidFrom: string | null;
-}): string => versionValidFrom ?? legalToday(country);
+/** The day a version is read for: today, or the nearest its window holds. */
+const readingDay = (
+  read: Parameters<typeof wordingDayOf>[0] & { country: string },
+): string => wordingDayOf(read, legalToday(read.country));
 
 const provisionWording = (
   structure: VersionStructure,
@@ -71,9 +68,8 @@ const provisionWording = (
   if (structure.type !== "blocks") {
     return structure;
   }
-  const reading = readProvision(
-    { blocks: structure.blocks, scheme },
-    provision,
+  const reading = everyPrintedReading(
+    readProvision({ blocks: structure.blocks, scheme }, provision),
   );
   if (reading === null) {
     return { type: "absent" } as const;
@@ -103,6 +99,7 @@ export const readSkillProvisionBatch = async (
     LegislationVersionAstRow & {
       country: string;
       versionValidFrom: string | null;
+      versionValidTo: string | null;
       anchors: Set<string>;
     }
   >,
@@ -122,7 +119,7 @@ export const readSkillProvisionBatch = async (
           anchor,
           provisionWording(structure, scheme, {
             anchorId: anchor,
-            day: openingDay(document),
+            day: readingDay(document),
           }),
         );
       }
@@ -149,6 +146,7 @@ const readWordings = async (
           country: legislationDocuments.country,
           eli: legislationDocuments.eli,
           versionValidFrom: legislationDocuments.versionValidFrom,
+          versionValidTo: legislationDocuments.versionValidTo,
         })
         .from(legislationDocuments)
         .where(
@@ -176,7 +174,7 @@ const readWordings = async (
         panic("Unknown provision version");
       return provisionWording(structure, scheme, {
         anchorId: anchor,
-        day: openingDay(row),
+        day: readingDay(row),
       });
     },
   });

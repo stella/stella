@@ -10,8 +10,10 @@
 
 import { panic } from "better-result";
 
-import { printedAnchor, resolveDocumentAnchor } from "./document-ast.js";
-import type { AppliedAnchor, Block, HeadingBlock } from "./document-ast.js";
+import { settledAnchor } from "./applied-anchor.js";
+import type { AppliedAnchor } from "./applied-anchor.js";
+import { resolveDocumentAnchor } from "./document-ast.js";
+import type { Block, HeadingBlock, ProvisionWording } from "./document-ast.js";
 import { anchorWithin } from "./statute-anchor-scheme.js";
 import type { StatuteBlocks } from "./statute-anchor-scheme.js";
 
@@ -27,6 +29,54 @@ export type ProvisionWordingChoice =
       /** The heading whose wording was picked, as the document prints it. */
       anchorId: string;
     };
+
+/** Why the dates a provision's wordings state settle on none for a day. */
+export const WORDING_UNDETERMINED_REASONS = [
+  "before_first_wording",
+  "after_last_wording",
+  "wording_gap",
+  "wording_overlap",
+  "wording_date_unknown",
+] as const;
+
+export type WordingUndeterminedReason =
+  (typeof WORDING_UNDETERMINED_REASONS)[number];
+
+/** One wording a statute prints, with the date it states for itself. */
+export type PrintedWording = {
+  /** What was asked for, as this wording prints it. */
+  anchorId: AppliedAnchor;
+  /** Null where the statute states no date for it. */
+  wording: ProvisionWording | null;
+};
+
+/** What a provision's number, or a subdivision of it, names on a day. */
+export type AnchorOnDay =
+  | {
+      type: "applied";
+      anchorId: AppliedAnchor;
+      /** Null for a provision the statute does not print in dated wordings. */
+      wording: ProvisionWording | null;
+    }
+  | {
+      type: "undetermined";
+      reason: WordingUndeterminedReason;
+      /** Every wording the statute prints, in its order; never empty. */
+      printed: readonly [PrintedWording, ...PrintedWording[]];
+    };
+
+/** Settles an anchor as asked for on what the statute prints. */
+export type AnchorReader = (anchorId: string) => AnchorOnDay;
+
+/** The anchor of a block in hand, exactly as the document prints it. */
+export const printedAnchor = ({ anchorId }: Block): AppliedAnchor =>
+  settledAnchor(anchorId);
+
+/** Every anchor a settled one stands for: one, or each printed wording's. */
+export const anchorsRead = (read: AnchorOnDay): readonly AppliedAnchor[] =>
+  read.type === "applied"
+    ? [read.anchorId]
+    : read.printed.map(({ anchorId }) => anchorId);
 
 /** One provision's number, with every heading that prints it. */
 type PrintedWordings = {
@@ -60,42 +110,76 @@ const datedProvisions = ({
       ].map(([number, printed]) => ({ number, headings: printed }));
 };
 
+const datedAt = <T extends { date: string }>(
+  dated: readonly T[],
+  date: string | undefined,
+): T[] => dated.filter((candidate) => candidate.date === date);
+
+type WordingInForce =
+  | { type: "applied"; heading: HeadingBlock }
+  | { type: "undetermined"; reason: WordingUndeterminedReason };
+
+const undetermined = (reason: WordingUndeterminedReason): WordingInForce => ({
+  type: "undetermined",
+  reason,
+});
+
 /**
  * The wording in force on `day`, by the dates the headings state and never by
- * the order they are printed in: the latest one begun by then, else the one
- * that ends soonest after it, else one that states no end, else the last to
- * have ended. A beginning whose date is unknown never counts as reached.
- * Before every wording begins, the first to begin.
+ * the order they are printed in. The latest beginning reached by then
+ * supersedes the earlier ones; where none is reached, the wording that ends
+ * soonest after the day. Anything else the dates leave open is an answer of
+ * its own: two wordings that both claim the day (one still running, or two of
+ * the same date), and a day no wording claims.
  */
 const wordingInForce = (
   { headings }: PrintedWordings,
   day: string,
-): HeadingBlock => {
-  // Sorting is stable: on one date the headings keep their printed order.
+): WordingInForce => {
   const stating = (type: "from" | "until") =>
-    headings
-      .flatMap((heading) => {
-        const { wording } = heading;
-        return wording?.type === type && wording.date !== null
-          ? [{ heading, date: wording.date }]
-          : [];
-      })
-      .toSorted((left, right) => left.date.localeCompare(right.date));
+    headings.flatMap((heading) => {
+      const { wording } = heading;
+      return wording?.type === type && wording.date !== null
+        ? [{ heading, date: wording.date }]
+        : [];
+    });
   const from = stating("from");
   const until = stating("until");
-  return (
-    from.findLast(({ date }) => date <= day)?.heading ??
-    until.find(({ date }) => date > day)?.heading ??
-    headings.find(
-      ({ wording }) =>
-        wording === undefined ||
-        (wording.type === "until" && wording.date === null),
-    ) ??
-    until.at(-1)?.heading ??
-    from.at(0)?.heading ??
-    headings[0] ??
-    panic("A dated provision has no heading")
-  );
+  const begun = from.filter(({ date }) => date <= day);
+  const running = until.filter(({ date }) => date > day);
+  if (begun.length > 0 && running.length > 0) {
+    return undetermined("wording_overlap");
+  }
+  const nearest =
+    begun.length > 0
+      ? datedAt(
+          begun,
+          begun
+            .map(({ date }) => date)
+            .toSorted()
+            .at(-1),
+        )
+      : datedAt(
+          running,
+          running
+            .map(({ date }) => date)
+            .toSorted()
+            .at(0),
+        );
+  const [only, another] = nearest;
+  if (another !== undefined) {
+    return undetermined("wording_overlap");
+  }
+  if (only !== undefined) {
+    return { type: "applied", heading: only.heading };
+  }
+  if (from.length + until.length < headings.length) {
+    return undetermined("wording_date_unknown");
+  }
+  if (until.length === 0) {
+    return undetermined("before_first_wording");
+  }
+  return undetermined(from.length === 0 ? "after_last_wording" : "wording_gap");
 };
 
 const names = (
@@ -105,35 +189,64 @@ const names = (
   anchorId === heading ||
   anchorWithin(scheme, { ancestor: heading, anchor: anchorId });
 
+const undatedAnchor: AnchorReader = (anchorId) => ({
+  type: "applied",
+  anchorId: settledAnchor(anchorId),
+  wording: null,
+});
+
 /**
  * A reader of anchors for one statute on one day: the provision or
  * subdivision a number names, in the wording that applies then. A restatement
  * asked for by its own anchor (`arti_65~2`) stays itself, as does a number
- * the statute prints once.
+ * the statute prints once and without a date.
  */
 export const appliedAnchorsOn = (
   statute: StatuteBlocks<Block>,
   day: string,
-): ((anchorId: string) => AppliedAnchor) => {
+): AnchorReader => {
   const provisions = datedProvisions(statute).toSorted(
     (left, right) => right.number.length - left.number.length,
   );
   if (provisions.length === 0) {
-    return printedAnchor;
+    return undatedAnchor;
   }
   return (requested) => {
     // A number may be stated without the container it is filed under.
     const anchorId =
-      resolveDocumentAnchor(statute, printedAnchor(requested))?.anchorId ??
+      resolveDocumentAnchor(statute, settledAnchor(requested))?.anchorId ??
       requested;
     const provision = provisions.find(({ number }) =>
       names(statute, { heading: number, anchorId }),
     );
-    return printedAnchor(
-      provision === undefined
-        ? anchorId
-        : `${wordingInForce(provision, day).anchorId}${anchorId.slice(provision.number.length)}`,
-    );
+    if (provision === undefined) {
+      return undatedAnchor(anchorId);
+    }
+    const inWording = ({ anchorId: heading, wording }: HeadingBlock) => ({
+      anchorId: settledAnchor(
+        `${heading}${anchorId.slice(provision.number.length)}`,
+      ),
+      wording: wording ?? null,
+    });
+    const inForce = wordingInForce(provision, day);
+    switch (inForce.type) {
+      case "applied":
+        return { type: "applied", ...inWording(inForce.heading) };
+      case "undetermined": {
+        const [first, ...others] = provision.headings;
+        return {
+          type: "undetermined",
+          reason: inForce.reason,
+          printed: [
+            inWording(first ?? panic("A dated provision has no heading")),
+            ...others.map(inWording),
+          ],
+        };
+      }
+      default:
+        inForce satisfies never;
+        return panic("Unhandled wording in force");
+    }
   };
 };
 
@@ -145,14 +258,14 @@ export const appliedAnchorsOn = (
 export const chosenAnchors = (
   statute: StatuteBlocks<Block>,
   choice: ProvisionWordingChoice,
-): ((anchorId: string) => AppliedAnchor) => {
+): AnchorReader => {
   switch (choice.type) {
     case "on_day":
       return appliedAnchorsOn(statute, choice.day);
     case "printed": {
       const number = provisionNumberAnchor(statute, choice.anchorId);
       return (anchorId) =>
-        printedAnchor(
+        undatedAnchor(
           names(statute, { heading: number, anchorId })
             ? `${choice.anchorId}${anchorId.slice(number.length)}`
             : anchorId,
@@ -164,7 +277,7 @@ export const chosenAnchors = (
   }
 };
 
-type ProvisionOnDay = {
+export type ProvisionOnDay = {
   anchorId: string;
   /** ISO day the provision is read for. */
   day: string;
@@ -174,7 +287,7 @@ type ProvisionOnDay = {
 export const appliedAnchor = (
   statute: StatuteBlocks<Block>,
   { anchorId, day }: ProvisionOnDay,
-): AppliedAnchor => appliedAnchorsOn(statute, day)(anchorId);
+): AnchorOnDay => appliedAnchorsOn(statute, day)(anchorId);
 
 /**
  * The number a printed heading is cited and versioned by: a dated restatement

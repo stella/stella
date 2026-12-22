@@ -1,0 +1,43 @@
+import * as v from "valibot";
+
+import { WORDING_UNDETERMINED_REASONS } from "@stll/legal-ast/provision-wording";
+
+const anchorSchema = v.pipe(v.string(), v.maxLength(1024));
+const daySchema = v.pipe(v.string(), v.maxLength(10));
+const wordingTypeSchema = v.picklist(["until", "from"]);
+
+/** The most wordings of one provision a preview shows. */
+export const PREVIEW_PRINTED_WORDINGS_MAX = 8;
+
+/** Which wording a provision's preview shows, where a statute prints dated ones. */
+export const provisionWordingOnDaySchema = v.variant("status", [
+  /** The statute prints the provision once and states no date for it. */
+  v.strictObject({ status: v.literal("undated") }),
+  /** The wording the day reads, with the date it states for itself. */
+  v.strictObject({
+    status: v.literal("dated"),
+    type: wordingTypeSchema,
+    date: v.nullable(daySchema),
+  }),
+  /** No wording is determined for the day: the blocks hold every one. */
+  v.strictObject({
+    status: v.literal("undetermined"),
+    reason: v.picklist(WORDING_UNDETERMINED_REASONS),
+    printed: v.pipe(
+      v.array(
+        v.strictObject({
+          anchorId: anchorSchema,
+          type: v.nullable(wordingTypeSchema),
+          date: v.nullable(daySchema),
+          /** Where in the blocks this wording begins; null when it has no text. */
+          firstBlockId: v.nullable(anchorSchema),
+        }),
+      ),
+      v.maxLength(PREVIEW_PRINTED_WORDINGS_MAX),
+    ),
+  }),
+]);
+
+export type ProvisionWordingOnDay = v.InferOutput<
+  typeof provisionWordingOnDaySchema
+>;

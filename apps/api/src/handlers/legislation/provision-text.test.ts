@@ -23,8 +23,10 @@ const ANY_DAY = "2026-01-01";
 
 type Statute = Parameters<typeof readProvisionOn>[0];
 
-const readProvision = (statute: Statute, anchorId: string) =>
-  readProvisionOn(statute, { anchorId, day: ANY_DAY });
+const readProvision = (statute: Statute, anchorId: string) => {
+  const read = readProvisionOn(statute, { anchorId, day: ANY_DAY });
+  return read.type === "found" ? read.reading : null;
+};
 
 const extractProvisionText = (statute: Statute, anchorId: string) =>
   extractProvisionTextOn(statute, { anchorId, day: ANY_DAY });
@@ -108,13 +110,26 @@ describe("a provision printed in the wording that ends and the one that begins",
     expect(textOn("2029-10-01", "arti_65-para_2")).toBeNull();
   });
 
-  test("an unstated date keeps the old wording on every day", () => {
+  test("an unstated date keeps both wordings, and settles on neither", () => {
     expect(
       extractProvisionTextOn(statuteTurningOn(null), {
         anchorId: "arti_65",
         day: "2099-01-01",
       }),
-    ).toBe("Art. 65.\nOld rule.\nOld exception.");
+    ).toBe("Art. 65.\nOld rule.\nOld exception.\nArt. 65.\nNew rule.");
+    expect(
+      readProvisionOn(statuteTurningOn(null), {
+        anchorId: "arti_65",
+        day: "2099-01-01",
+      }),
+    ).toMatchObject({
+      type: "undetermined",
+      reason: "wording_date_unknown",
+      printed: [
+        { wording: { type: "until", date: null } },
+        { wording: { type: "from", date: null } },
+      ],
+    });
   });
 
   test("the new wording stays readable by its own anchor before its day", () => {

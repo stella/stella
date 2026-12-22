@@ -13,7 +13,10 @@ import { mapWithConcurrency } from "@stll/concurrency";
 
 import { allOf } from "@/api/db/predicates";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
-import { readProvision } from "@/api/handlers/legislation/provision-text";
+import {
+  everyPrintedReading,
+  readProvision,
+} from "@/api/handlers/legislation/provision-text";
 import {
   provisionWordingChange,
   type VersionProvisionReading,
@@ -235,15 +238,17 @@ export const readProvisionHistoryHandler = async ({
       if (structure.type !== "blocks") {
         return { type: "unavailable" };
       }
-      const reading = readProvision(
-        {
-          blocks: structure.blocks,
-          scheme: statuteAnchorSchemeFor(version.country),
-        },
-        {
-          anchorId: anchor,
-          day: wordingDayOf(version, today(version.country)),
-        },
+      const reading = everyPrintedReading(
+        readProvision(
+          {
+            blocks: structure.blocks,
+            scheme: statuteAnchorSchemeFor(version.country),
+          },
+          {
+            anchorId: anchor,
+            day: wordingDayOf(version, today(version.country)),
+          },
+        ),
       );
       return reading === null ? { type: "absent" } : { type: "found", reading };
     },

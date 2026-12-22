@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import type { MouseEventHandler, ReactNode } from "react";
 
 import { panic } from "better-result";
@@ -17,6 +17,8 @@ import { cn } from "@stll/ui/utils";
 
 import { LEGAL_CITATION_LINK_CLASS_NAME } from "./citation-link";
 import { BlockRenderer } from "./document-ast-text";
+import { PrintedWordingDateLine } from "./printed-wording-date";
+import type { PrintedWordingDate } from "./printed-wording-date.logic";
 import {
   fullProvisionOutcome,
   informativeProvisionTrail,
@@ -225,6 +227,7 @@ type ProvisionWordingProps = {
   blocks: ProvisionPreviewData["blocks"];
   /** Blocks a citation of a part names, marked beside the rest. */
   cited: ReadonlySet<string>;
+  dates: ReadonlyMap<string, PrintedWordingDate>;
   extent: ProvisionWordingExtent;
   language: string | null;
   placement: ProvisionCardPlacement;
@@ -240,6 +243,7 @@ type ProvisionWordingProps = {
 const ProvisionWording = ({
   blocks,
   cited,
+  dates,
   extent,
   language,
   placement,
@@ -267,15 +271,17 @@ const ProvisionWording = ({
         key={run.blocks.at(0)?.id}
       >
         {run.blocks.map((block) => (
-          <BlockRenderer
-            activeMatchIndex={NO_ACTIVE_MATCH}
-            anchorPresentation="quoted"
-            block={paragraphFromPreview(block)}
-            key={block.id}
-            rangesByPieceId={NO_RANGES}
-            statuteAnchors={statuteAnchors}
-            variant="statute"
-          />
+          <Fragment key={block.id}>
+            <PrintedWordingDateLine date={dates.get(block.id)} />
+            <BlockRenderer
+              activeMatchIndex={NO_ACTIVE_MATCH}
+              anchorPresentation="quoted"
+              block={paragraphFromPreview(block)}
+              rangesByPieceId={NO_RANGES}
+              statuteAnchors={statuteAnchors}
+              variant="statute"
+            />
+          </Fragment>
         ))}
       </div>
     ))}
@@ -305,6 +311,7 @@ const PassageBody = ({
           <ProvisionWording
             blocks={passage.blocks}
             cited={passage.cited}
+            dates={passage.dates}
             extent={extent}
             language={passage.language}
             placement={placement}

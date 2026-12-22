@@ -6,6 +6,7 @@ import { STATED_DATE_RELATIONS } from "@stll/api-contract/provision-applied-vers
 import { PROVISION_CITING_SNAPSHOT_LIMIT } from "@stll/api-contract/provision-citing-decisions";
 import type { ProvisionLinkCapability } from "@stll/api-contract/provision-link-capability";
 import { PROVISION_LINK_STATUS_TYPES } from "@stll/api-contract/provision-link-status";
+import { provisionWordingOnDaySchema } from "@stll/api-contract/provision-wording-on-day";
 
 import { caseLawProvisionCitations } from "@/api/db/schema";
 import { languageAlternatesSchema } from "@/api/handlers/case-law/decisions/search-schema";
@@ -63,6 +64,9 @@ type ProvisionItem = Extract<
   { items: unknown[] }
 >["items"][number];
 
+/** A document id, an anchor and, for a dated wording, the day it is read for. */
+const PREVIEW_KEY_BYTES = 36 + 1 + 1024 + 11;
+
 const citationFields = {
   jurisdiction: boundedString(12),
   workIdentifier: boundedString(1024),
@@ -115,7 +119,7 @@ const citationFields = {
     v.picklist(caseLawProvisionCitations.targetStatus.enumValues),
     v.null(),
   ]),
-  previewKey: nullableBoundedString(1061),
+  previewKey: nullableBoundedString(PREVIEW_KEY_BYTES),
 } as const satisfies Record<
   keyof ProvisionItem | "previewKey",
   v.GenericSchema
@@ -135,11 +139,12 @@ const previewHeading = {
   text: boundedString(PROVISION_PREVIEW_TEXT_BYTES),
 };
 const provisionPreviewSchema = v.object({
-  key: boundedString(1061),
+  key: boundedString(PREVIEW_KEY_BYTES),
   documentId: resourceIdSchema("legislationDocument"),
   language: boundedString(32),
   anchorId: boundedString(1024),
   citedAnchorId: shortText,
+  wordingOnDay: provisionWordingOnDaySchema,
   headings: v.pipe(
     v.array(v.object(previewHeading)),
     v.maxLength(PROVISION_PREVIEW_HEADINGS_MAX),

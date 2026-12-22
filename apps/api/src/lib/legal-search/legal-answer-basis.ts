@@ -8,6 +8,8 @@ import type {
 } from "@stll/api-contract/legal-resolve";
 import { WORDING_MISS } from "@stll/api-contract/legal-resolve";
 import type { LegislationExpressionEligibility } from "@stll/api-contract/legislation-expression";
+import type { ProvisionWording } from "@stll/legal-ast/document-ast";
+import type { WordingUndeterminedReason } from "@stll/legal-ast/provision-wording";
 
 import {
   statedWindowCovers,
@@ -114,6 +116,62 @@ export const wordingMissMessage = ({ reason, basis }: WordingMiss) => {
       reason satisfies never;
       return panic("Unhandled wording reason");
   }
+};
+
+type UndeterminedWording = {
+  day: string;
+  reason: WordingUndeterminedReason;
+  printed: readonly {
+    type: ProvisionWording["type"] | null;
+    date: string | null;
+  }[];
+};
+
+const UNDETERMINED_WORDING = {
+  before_first_wording: "it is printed only in wording that begins later",
+  after_last_wording: "it is printed only in wording that has ended",
+  wording_gap: "no printed wording covers the day",
+  wording_overlap: "more than one printed wording claims the day",
+  wording_date_unknown: "a printed wording states no date",
+} as const satisfies Record<WordingUndeterminedReason, string>;
+
+/**
+ * The published reason for a day no wording is determined for. Dates that
+ * overlap or are not stated are the publisher's own dates leaving the day
+ * unanswered; the message beside it says which.
+ */
+export const undeterminedWordingMiss = (reason: WordingUndeterminedReason) => {
+  switch (reason) {
+    case "before_first_wording":
+    case "after_last_wording":
+    case "wording_gap":
+      return reason;
+    case "wording_overlap":
+    case "wording_date_unknown":
+      return WORDING_MISS.publisherWindowInconsistent;
+    default:
+      reason satisfies never;
+      return panic("Unhandled undetermined wording reason");
+  }
+};
+
+/**
+ * A provision the consolidation prints without a wording for the day, with
+ * the dates its wordings state: each is a day `as_of` can ask for.
+ */
+export const undeterminedWordingMessage = ({
+  day,
+  reason,
+  printed,
+}: UndeterminedWording): string => {
+  const dates = printed
+    .map(({ type, date }) =>
+      type === null || date === null
+        ? "without a date"
+        : `${type === "from" ? "from" : "before"} ${date}`,
+    )
+    .join("; ");
+  return `No wording of this provision is determined for ${day}: ${UNDETERMINED_WORDING[reason]}. Printed wordings: ${dates}. Pass as_of with a day one of them covers.`;
 };
 
 /** Nothing was looked up: the named part of the request could not be read. */

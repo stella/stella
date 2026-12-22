@@ -10,8 +10,8 @@ import { panic } from "better-result";
  */
 import { pushEach } from "@stll/collections";
 
+import { settledAnchor } from "./applied-anchor.js";
 import {
-  printedAnchor,
   resolveDocumentAnchor,
   resolveDocumentHeadingAnchor,
 } from "./document-ast.js";
@@ -203,7 +203,7 @@ export const enclosingHeadingAnchor = (
       enclosing = block.anchorId;
     }
   }
-  return enclosing === null ? null : printedAnchor(enclosing);
+  return enclosing === null ? null : settledAnchor(enclosing);
 };
 
 /**

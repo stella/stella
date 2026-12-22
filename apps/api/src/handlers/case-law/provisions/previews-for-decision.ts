@@ -20,7 +20,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-subject";
 import {
   buildProvisionPreview,
-  previewedAnchor,
+  previewedLocation,
   previewVersionColumns,
 } from "@/api/lib/legal-search/legislation-provision-preview";
 import type { ProvisionPreview } from "@/api/lib/legal-search/legislation-provision-preview";
@@ -259,14 +259,21 @@ export const attachDecisionProvisionPreviews = async <
       return { ...row, previewKey: null };
     }
 
-    const readAnchor = appliedAnchor(
+    const day = wordingDayOf(version, asOf);
+    const named = appliedAnchor(
       {
         blocks: structure.blocks,
         scheme: statuteAnchorSchemeFor(version.country),
       },
-      { anchorId: row.anchor, day: wordingDayOf(version, asOf) },
+      { anchorId: row.anchor, day },
     );
-    const key = previewKeyOf(version.id, readAnchor);
+    // A dated wording is linked with its day, so each day has its own preview.
+    const key = previewKeyOf(
+      version.id,
+      named.type === "applied" && named.wording === null
+        ? named.anchorId
+        : `${row.anchor}@${day}`,
+    );
     if (!previewByKey.has(key)) {
       const preview = buildProvisionPreview({
         version,
@@ -276,7 +283,7 @@ export const attachDecisionProvisionPreviews = async <
           statuteAnchorNestingFor(row.jurisdiction),
         ),
         citedAnchor: row.anchor,
-        day: wordingDayOf(version, asOf),
+        day,
       });
       previewByKey.set(key, {
         key,
@@ -286,7 +293,7 @@ export const attachDecisionProvisionPreviews = async <
           eli: version.eli,
           slug: version.slug,
           version: version.versionValidFrom,
-          anchor: previewedAnchor(preview),
+          ...previewedLocation(preview, day),
         }),
         ...preview,
       });

@@ -3095,6 +3095,42 @@
         "citedAnchorId": {
           "type": ["string", "null"]
         },
+        "wordingOnDay": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "examples": ["undated", "dated", "undetermined"],
+              "type": "string"
+            },
+            "type": {
+              "examples": ["until", "from"],
+              "type": "string"
+            },
+            "date": {
+              "type": ["string", "null"],
+              "maxLength": 10
+            },
+            "reason": {
+              "examples": [
+                "before_first_wording",
+                "after_last_wording",
+                "wording_gap",
+                "wording_overlap",
+                "wording_date_unknown"
+              ],
+              "type": "string"
+            },
+            "printed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              },
+              "maxItems": 8
+            }
+          },
+          "required": ["status"]
+        },
         "headings": {
           "type": "array",
           "items": {

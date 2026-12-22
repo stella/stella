@@ -12,6 +12,7 @@ import {
   READER_PROVISION_ANCHOR_MIN_CHARS,
 } from "@stll/api-contract/limits";
 import { PROVISION_LINK_STATUS_TYPES } from "@stll/api-contract/provision-link-status";
+import { provisionWordingOnDaySchema } from "@stll/api-contract/provision-wording-on-day";
 import { sourceAttributionSchema } from "@stll/api-contract/source-attribution";
 import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-identifier";
 import { blockSchema } from "@stll/legal-ast/document-ast";
@@ -103,7 +104,9 @@ export const provisionAnchorSchema = v.strictObject({
         v.maxLength(READER_PROVISION_ANCHOR_MAX_CHARS),
       ),
     ),
-    as_of: v.string(),
+    // Absent from a page of a server that does not send it, which a card can
+    // meet while a deployment replaces its servers; it is read for today.
+    as_of: v.optional(v.string()),
   }),
 });
 const blockFragmentSchema = v.strictObject({
@@ -151,6 +154,8 @@ export const provisionPreviewOutput = v.strictObject({
   language: v.string(),
   anchorId: v.string(),
   citedAnchorId: v.nullable(v.string()),
+  // Absent as `as_of` above can be; the wording is then shown without a date.
+  wordingOnDay: v.optional(provisionWordingOnDaySchema),
   headings: v.array(previewHeading),
   heading: v.nullable(
     v.strictObject({ id: v.string(), ...previewHeading.entries }),

@@ -60,6 +60,7 @@ import {
 } from "@/api/handlers/legislation/by-eli";
 import type { readProvisionHistoryHandler } from "@/api/handlers/legislation/provision-history";
 import { readProvision } from "@/api/handlers/legislation/provision-text";
+import type { ProvisionRead } from "@/api/handlers/legislation/provision-text";
 import type { LegislationProvisionVersion } from "@/api/handlers/legislation/provision-versions";
 import type { listStatuteVersionsHandler } from "@/api/handlers/legislation/versions";
 import {
@@ -75,6 +76,8 @@ import { derivedTextAnswer } from "@/api/lib/legal-search/derived-text-answer";
 import {
   requestBasis,
   structureMiss,
+  undeterminedWordingMessage,
+  undeterminedWordingMiss,
   wordingCheck,
 } from "@/api/lib/legal-search/legal-answer-basis";
 import { PROVISION_STATUS } from "@/api/lib/legal-search/legislation-provision-vocabulary";
@@ -1217,6 +1220,7 @@ const readingDayOf = (
 const citedProvisionFields = (
   version: LegislationProvisionVersion,
   anchor: string,
+  wordingDay?: string,
 ) => ({
   ...legalCitationLinkFields({
     url: buildLegislationDocumentAppUrl({
@@ -1226,6 +1230,7 @@ const citedProvisionFields = (
       slug: version.slug,
       version: version.versionValidFrom,
       anchor,
+      ...(wordingDay === undefined ? {} : { wordingDay }),
     }),
     sourceUrl: version.sourceUrl,
   }),
@@ -1235,6 +1240,24 @@ const citedProvisionFields = (
     eli: version.eli,
   }),
 });
+
+/** Why a day reads none of the wordings printed, and the dates they state. */
+const undeterminedFields = (
+  { printed, reason }: Extract<ProvisionRead, { type: "undetermined" }>,
+  day: string,
+) =>
+  ({
+    message: undeterminedWordingMessage({
+      day,
+      reason,
+      printed: printed.map(({ wording }) => ({
+        type: wording?.type ?? null,
+        date: wording?.date ?? null,
+      })),
+    }),
+    reason: undeterminedWordingMiss(reason),
+    status: PROVISION_STATUS.uncoveredDate,
+  }) as const;
 
 const provisionItemResult = ({
   item,
@@ -1348,11 +1371,20 @@ const provisionItemResult = ({
         blocks,
         scheme: statuteAnchorSchemeFor(version.country),
       };
-      const reading = readProvision(statute, {
-        anchorId: item.anchor,
-        day: readingDayOf(version, resolution.asOf),
-      });
-      if (reading === null) {
+      const day = readingDayOf(version, resolution.asOf);
+      const read = readProvision(statute, { anchorId: item.anchor, day });
+      if (read.type === "undetermined") {
+        return {
+          type: "item",
+          item: {
+            ...subject,
+            ...citedProvisionFields(version, item.anchor, day),
+            ...undeterminedFields(read, day),
+            basis: { ...basis, read: "provision", completeness: "complete" },
+          },
+        };
+      }
+      if (read.type === "absent") {
         return {
           type: "item",
           item: {
@@ -1367,6 +1399,7 @@ const provisionItemResult = ({
         };
       }
 
+      const { reading } = read;
       const window = windowBoundText({
         ...(item.text_cursor === undefined ? {} : { cursor: item.text_cursor }),
         limit: LIMITS.legislationProvisionTextChars,
@@ -1381,7 +1414,11 @@ const provisionItemResult = ({
         type: "item",
         item: {
           ...subject,
-          ...citedProvisionFields(version, reading.anchor),
+          ...citedProvisionFields(
+            version,
+            reading.anchor,
+            read.wording === null ? undefined : day,
+          ),
           text: window.text,
           // Once per read: a continuation window carries on the same text.
           governingText: firstWindow ? reading.governing : [],

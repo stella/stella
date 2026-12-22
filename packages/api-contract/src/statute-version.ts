@@ -44,6 +44,12 @@ export const pickVersionAt = <TVersion extends StatuteVersionWindow>(
 ): TVersion | null =>
   versions.find((version) => versionCoversDate(version, date)) ?? null;
 
+/** The last day a wording is read on, by the day the next one takes over. */
+export const lastDayBefore = (end: string): string =>
+  (parsePlainDate(end) ?? panic(`Stored window end ${end} is not a date`))
+    .subtract({ days: 1 })
+    .toString();
+
 /**
  * The day a consolidation's text is read for, when the reader asks about
  * `day`: that day while the version covers it, else the nearest day the
@@ -63,10 +69,7 @@ export const wordingDayOf = (
   if (versionValidTo === null || day < versionValidTo) {
     return day;
   }
-  const end =
-    parsePlainDate(versionValidTo) ??
-    panic(`Stored window end ${versionValidTo} is not a date`);
-  const lastDay = end.subtract({ days: 1 }).toString();
+  const lastDay = lastDayBefore(versionValidTo);
   return versionValidFrom !== null && lastDay < versionValidFrom
     ? versionValidFrom
     : lastDay;

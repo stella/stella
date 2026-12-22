@@ -6,6 +6,7 @@ import type {
   DecisionBodyUnavailableReason,
   ReadDecisionTextFields,
 } from "@stll/api-contract/case-law-text-field";
+import type { ProvisionWordingOnDay } from "@stll/api-contract/provision-wording-on-day";
 import type { SourceAttribution } from "@stll/api-contract/source-attribution";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import type { HeadingLevel } from "@stll/legal-ast/document-ast";
@@ -96,6 +97,8 @@ export type ProvisionPreviewData = {
   documentId: string;
   anchorId: string;
   citedAnchorId: string | null;
+  /** Absent on a page of a server that does not send it; see the MCP output. */
+  wordingOnDay?: ProvisionWordingOnDay | undefined;
   language: string;
   headings: readonly { anchorId: string; level: HeadingLevel; text: string }[];
   heading: {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { printedAnchor } from "@stll/legal-ast/document-ast";
+import { printedAnchor } from "@stll/legal-ast/provision-wording";
 import { assertProperty } from "@stll/property-testing";
 
 import type { ProvisionReading } from "@/api/handlers/legislation/provision-text";
@@ -11,13 +11,21 @@ import {
   sameProvisionWording,
 } from "@/api/handlers/legislation/provision-wording-change";
 
+const PROVISION = printedAnchor({
+  type: "paragraph",
+  id: "par_1",
+  anchorId: "par_1",
+  inlines: [],
+  plainText: "",
+});
+
 const reading = (
   text: string,
   governing: ProvisionReading["governing"] = [],
 ): ProvisionReading => ({
   text,
-  anchor: printedAnchor("par_1"),
-  provisionAnchor: printedAnchor("par_1"),
+  anchor: PROVISION,
+  provisionAnchor: PROVISION,
   governing,
   governingTruncated: false,
 });

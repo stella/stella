@@ -1,4 +1,4 @@
-import { useRef, useSyncExternalStore } from "react";
+import { Fragment, useRef, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
 import { DirectionProvider } from "@base-ui/react/direction-provider";
@@ -9,6 +9,8 @@ import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-scheme
 import { DecisionIdentity } from "@stll/decision-reader/decision-identity";
 import { BlockRenderer } from "@stll/decision-reader/document-ast-text";
 import type { TextAnchor } from "@stll/decision-reader/document-ast-text";
+import { PrintedWordingDateLine } from "@stll/decision-reader/printed-wording-date";
+import { printedWordingDates } from "@stll/decision-reader/printed-wording-date.logic";
 import { PublisherCredit } from "@stll/decision-reader/publisher-credit";
 import { ReaderPresentationProvider } from "@stll/decision-reader/reader-adapters";
 import { ReaderDisclosure } from "@stll/decision-reader/reader-disclosure";
@@ -192,6 +194,7 @@ const McpProvisionPreview = ({
 }) => {
   const previewUrl = preview.url;
   const statuteAnchors = statuteAnchorSchemeFor(preview.country);
+  const dates = printedWordingDates(preview);
   return (
     <aside className="mt-4 space-y-2" lang={preview.language} dir="ltr">
       {previewUrl !== null && (
@@ -208,21 +211,23 @@ const McpProvisionPreview = ({
         </Button>
       )}
       {preview.blocks.map((block) => (
-        <BlockRenderer
-          key={block.id}
-          block={{
-            type: "paragraph",
-            id: block.id,
-            anchorId: block.anchorId,
-            plainText: block.text,
-            inlines: [{ type: "text", text: block.text }],
-          }}
-          activeMatchIndex={-1}
-          rangesByPieceId={{}}
-          statuteAnchors={statuteAnchors}
-          variant="statute"
-          anchorPresentation="embedded"
-        />
+        <Fragment key={block.id}>
+          <PrintedWordingDateLine date={dates.get(block.id)} />
+          <BlockRenderer
+            block={{
+              type: "paragraph",
+              id: block.id,
+              anchorId: block.anchorId,
+              plainText: block.text,
+              inlines: [{ type: "text", text: block.text }],
+            }}
+            activeMatchIndex={-1}
+            rangesByPieceId={{}}
+            statuteAnchors={statuteAnchors}
+            variant="statute"
+            anchorPresentation="embedded"
+          />
+        </Fragment>
       ))}
     </aside>
   );

@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { printedAnchor } from "./document-ast.js";
+import { settledAnchor } from "./applied-anchor.js";
 import type { Block } from "./document-ast.js";
 import {
   section5Filed,
@@ -76,8 +76,8 @@ describe("provisionPreviewBlocks", () => {
   test("shows only an exactly cited subdivision", () => {
     expect(
       provisionPreviewBlocks(czech(blocks), {
-        provisionAnchorId: printedAnchor("par_1"),
-        citedAnchorId: printedAnchor("par_1-odst_1-pism_a"),
+        provisionAnchorId: settledAnchor("par_1"),
+        citedAnchorId: settledAnchor("par_1-odst_1-pism_a"),
       }),
     ).toEqual(blocks.slice(2, 3));
   });
@@ -85,7 +85,7 @@ describe("provisionPreviewBlocks", () => {
   test("shows the provision body for a provision-level citation", () => {
     expect(
       provisionPreviewBlocks(czech(blocks), {
-        provisionAnchorId: printedAnchor("par_1"),
+        provisionAnchorId: settledAnchor("par_1"),
         citedAnchorId: undefined,
       }),
     ).toEqual(blocks.slice(1, 5));
@@ -94,8 +94,8 @@ describe("provisionPreviewBlocks", () => {
   test("keeps the body owned by a cited nested heading", () => {
     expect(
       provisionPreviewBlocks(czech(blocks), {
-        provisionAnchorId: printedAnchor("par_1"),
-        citedAnchorId: printedAnchor("par_1-detail"),
+        provisionAnchorId: settledAnchor("par_1"),
+        citedAnchorId: settledAnchor("par_1-detail"),
       }),
     ).toEqual(blocks.slice(3, 5));
   });
@@ -103,7 +103,7 @@ describe("provisionPreviewBlocks", () => {
   test("has no wording for an anchor the document does not carry", () => {
     expect(
       provisionPreviewBlocks(czech(blocks), {
-        provisionAnchorId: printedAnchor("par_9"),
+        provisionAnchorId: settledAnchor("par_9"),
         citedAnchorId: undefined,
       }),
     ).toBeNull();
@@ -128,8 +128,8 @@ describe("provisionPreviewBlocks over subdivisions", () => {
 
   const idsFor = (citedAnchorId: string): string[] | null =>
     provisionPreviewBlocks(czech(subdivided), {
-      provisionAnchorId: printedAnchor("par_898"),
-      citedAnchorId: printedAnchor(citedAnchorId),
+      provisionAnchorId: settledAnchor("par_898"),
+      citedAnchorId: settledAnchor(citedAnchorId),
     })?.map(({ id }) => id) ?? null;
 
   test("a cited paragraph keeps its letters and their points", () => {
@@ -185,10 +185,10 @@ describe("unnumbered wording of a paragraph", () => {
   ];
   const idsOf = (statute: Block[], citedAnchorId: string) =>
     provisionPreviewBlocks(czech(statute), {
-      provisionAnchorId: printedAnchor(
+      provisionAnchorId: settledAnchor(
         statute.at(0)?.anchorId ?? panic("No heading"),
       ),
-      citedAnchorId: printedAnchor(citedAnchorId),
+      citedAnchorId: settledAnchor(citedAnchorId),
     })?.map(({ id }) => id);
 
   test("a cited paragraph runs up to the next paragraph", () => {
@@ -226,8 +226,8 @@ describe("unnumbered wording of a paragraph", () => {
     ];
     const slovakIds = (citedAnchorId: string) =>
       provisionPreviewBlocks(slovak(section212), {
-        provisionAnchorId: printedAnchor("paragraf-212"),
-        citedAnchorId: printedAnchor(citedAnchorId),
+        provisionAnchorId: settledAnchor("paragraf-212"),
+        citedAnchorId: settledAnchor(citedAnchorId),
       })?.map(({ id }) => id);
     expect(slovakIds("paragraf-212.odsek-1")).toEqual(["p1", "a", "t"]);
     expect(slovakIds("paragraf-212.odsek-1.pismeno-a")).toEqual(["a"]);
@@ -246,7 +246,7 @@ describe("unnumbered wording of a paragraph", () => {
 
 describe("provisionBlocks", () => {
   test("keeps the heading and every block it owns", () => {
-    expect(provisionBlocks(czech(blocks), printedAnchor("par_1"))).toEqual(
+    expect(provisionBlocks(czech(blocks), settledAnchor("par_1"))).toEqual(
       blocks.slice(0, 5),
     );
   });
@@ -295,7 +295,7 @@ describe("enclosingHeadingAnchor", () => {
 
   test("reads the heading off the document in the publisher's grammar", () => {
     expect(enclosingHeadingAnchor(us(statute), "s2000e-2/a/1")).toBe(
-      printedAnchor("s2000e-2"),
+      settledAnchor("s2000e-2"),
     );
     expect(
       enclosingHeadingAnchor(
@@ -305,7 +305,7 @@ describe("enclosingHeadingAnchor", () => {
         ]),
         "par_90-odst_5",
       ),
-    ).toBe(printedAnchor("par_90"));
+    ).toBe(settledAnchor("par_90"));
   });
 
   test("a prefix that is not a path step is no heading", () => {
@@ -361,8 +361,8 @@ describe("provisionPreviewBlocks over Slov-Lex subdivisions", () => {
 
   const idsFor = (citedAnchorId: string): string[] | null =>
     provisionPreviewBlocks(slovak(section15), {
-      provisionAnchorId: printedAnchor("paragraf-15"),
-      citedAnchorId: printedAnchor(citedAnchorId),
+      provisionAnchorId: settledAnchor("paragraf-15"),
+      citedAnchorId: settledAnchor(citedAnchorId),
     })?.map(({ id }) => id) ?? null;
 
   test("a cited letter keeps its points and their sub-points", () => {
@@ -393,7 +393,7 @@ describe("provisionPreviewBlocks over Slov-Lex subdivisions", () => {
   test("the subdivision's own heading is found in the publisher's grammar", () => {
     expect(
       enclosingHeadingAnchor(slovak(section15), "paragraf-15.pismeno-b.bod-1"),
-    ).toBe(printedAnchor("paragraf-15"));
+    ).toBe(settledAnchor("paragraf-15"));
     // Read in e-Sbírka's grammar the letter continues no heading.
     expect(
       enclosingHeadingAnchor(czech(section15), "paragraf-15.pismeno-b.bod-1"),
@@ -415,7 +415,7 @@ describe("provisionHeadingChain", () => {
 
   test("lists the enclosing headings outermost first", () => {
     expect(
-      provisionHeadingChain(czech(nested), printedAnchor("par_1729"))?.map(
+      provisionHeadingChain(czech(nested), settledAnchor("par_1729"))?.map(
         ({ anchorId }) => anchorId,
       ),
     ).toEqual(["cast_4", "hlava_1", "dil_2"]);
@@ -423,7 +423,7 @@ describe("provisionHeadingChain", () => {
 
   test("stops at the heading that encloses the provision", () => {
     expect(
-      provisionHeadingChain(czech(nested), printedAnchor("par_2000"))?.map(
+      provisionHeadingChain(czech(nested), settledAnchor("par_2000"))?.map(
         ({ anchorId }) => anchorId,
       ),
     ).toEqual(["cast_5"]);
@@ -431,7 +431,7 @@ describe("provisionHeadingChain", () => {
 
   test("has no chain for an anchor the document does not carry", () => {
     expect(
-      provisionHeadingChain(czech(nested), printedAnchor("par_9")),
+      provisionHeadingChain(czech(nested), settledAnchor("par_9")),
     ).toBeNull();
   });
 });
@@ -439,8 +439,8 @@ describe("provisionHeadingChain", () => {
 describe("the wording that governs a cited letter", () => {
   const read = (stream: readonly Block[], citedAnchorId: string) => {
     const target = {
-      provisionAnchorId: printedAnchor("par_5"),
-      citedAnchorId: printedAnchor(citedAnchorId),
+      provisionAnchorId: settledAnchor("par_5"),
+      citedAnchorId: settledAnchor(citedAnchorId),
     };
     return {
       text: (provisionPreviewBlocks(czech(stream), target) ?? []).map(
@@ -498,8 +498,8 @@ describe("the wording that governs a cited letter", () => {
   test("a whole provision is governed by nothing outside it", () => {
     expect(
       governingWording(czech(section5Filed), {
-        provisionAnchorId: printedAnchor("par_5"),
-        citedAnchorId: printedAnchor("par_5"),
+        provisionAnchorId: settledAnchor("par_5"),
+        citedAnchorId: settledAnchor("par_5"),
       }),
     ).toEqual([]);
   });
@@ -512,24 +512,24 @@ describe("a Hungarian provision read in the gazette's anchors", () => {
   const read = (provisionAnchorId: string, citedAnchorId: string) => ({
     text: anchorsOf(
       provisionPreviewBlocks(statute, {
-        provisionAnchorId: printedAnchor(provisionAnchorId),
-        citedAnchorId: printedAnchor(citedAnchorId),
+        provisionAnchorId: settledAnchor(provisionAnchorId),
+        citedAnchorId: settledAnchor(citedAnchorId),
       }),
     ),
     governing: governingWording(statute, {
-      provisionAnchorId: printedAnchor(provisionAnchorId),
-      citedAnchorId: printedAnchor(citedAnchorId),
+      provisionAnchorId: settledAnchor(provisionAnchorId),
+      citedAnchorId: settledAnchor(citedAnchorId),
     }).map(({ block, position }) => [position, block.plainText]),
   });
 
   test("a section owns its points and the word that closes them, up to the next section", () => {
-    expect(anchorsOf(provisionBlocks(statute, printedAnchor("sz_9")))).toEqual([
+    expect(anchorsOf(provisionBlocks(statute, settledAnchor("sz_9")))).toEqual([
       "sz_9",
       "sz_9-pont_a",
       "sz_9-pont_b",
       "sz_9-szoveg_1",
     ]);
-    expect(anchorsOf(provisionBlocks(statute, printedAnchor("sz_10")))).toEqual(
+    expect(anchorsOf(provisionBlocks(statute, settledAnchor("sz_10")))).toEqual(
       ["sz_10", "sz_10-bek_1", "sz_10-bek_2", "sz_10-bek_3", "sz_10-bek_4"],
     );
   });
@@ -545,7 +545,7 @@ describe("a Hungarian provision read in the gazette's anchors", () => {
 
   test("a subsection is filed under its section and reads as itself", () => {
     expect(enclosingHeadingAnchor(statute, "sz_10-bek_2")).toBe(
-      printedAnchor("sz_10"),
+      settledAnchor("sz_10"),
     );
     expect(read("sz_10", "sz_10-bek_2")).toEqual({
       text: ["sz_10-bek_2"],
@@ -556,9 +556,9 @@ describe("a Hungarian provision read in the gazette's anchors", () => {
   test("an annex is found by its Hungarian number and owns what is filed under it", () => {
     for (const spelling of ["1. melléklet", "melléklet 1", "mell_1"]) {
       expect(
-        anchorsOf(provisionBlocks(statute, printedAnchor(spelling))),
+        anchorsOf(provisionBlocks(statute, settledAnchor(spelling))),
       ).toEqual(["mell_1", "mell_1-szoveg_1"]);
     }
-    expect(provisionBlocks(statute, printedAnchor("2. melléklet"))).toBeNull();
+    expect(provisionBlocks(statute, settledAnchor("2. melléklet"))).toBeNull();
   });
 });

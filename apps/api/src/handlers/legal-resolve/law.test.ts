@@ -126,6 +126,7 @@ const preview = projectProvisionPreview({
   language: "cs",
   anchorId: "par_12a",
   citedAnchorId: null,
+  wordingOnDay: { status: "undated" },
   headings: [],
   heading: null,
   blocks: [],
@@ -389,6 +390,7 @@ describe("law citation resolution", () => {
         language: "cs",
         anchorId: "par_52",
         citedAnchorId: null,
+        wordingOnDay: { status: "undated" },
         headings: [],
         heading: null,
         blocks: anchorIds.map((anchorId, index) => ({
