@@ -106,10 +106,12 @@ apps/api/src/lib/signals/proofs/signal-visible-to.ts
 apps/api/src/lib/signals/read.ts
 apps/api/src/lib/signals/scout.ts
 apps/api/src/lib/signals/view-schema.ts
+apps/api/src/lib/skill-blind-tests/answer-model.ts
 apps/api/src/lib/skill-blind-tests/comparison.ts
 apps/api/src/lib/skill-blind-tests/contract.ts
 apps/api/src/lib/skill-blind-tests/eligibility.ts
 apps/api/src/lib/skill-blind-tests/model.ts
+apps/api/src/lib/skill-blind-tests/output-budget.ts
 apps/api/src/lib/skill-blind-tests/prompts.ts
 apps/api/src/lib/skill-blind-tests/run-queue.ts
 apps/api/src/lib/skill-blind-tests/skill-answer-tools.ts
