@@ -34,7 +34,6 @@ import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import { sanitizeRunningToolCalls } from "@/components/chat/chat-ui-tools";
 import type { ActiveSkillChatContext } from "@/components/inspector/inspector-active-skill";
 import { finishPaidRead } from "@/lib/ai-execution/paid-read";
-import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api";
 import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
@@ -43,6 +42,7 @@ import { STALE_TIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { parseDeterministicDate } from "@/lib/deterministic-date";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { captureQueryError } from "@/lib/errors/query-result";
 import { ClientTelemetryError } from "@/lib/errors/telemetry";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
@@ -249,7 +249,7 @@ const readChatContext = (context: ChatContextUsage | null) => {
     return parsed.output;
   }
   // Neither the payload nor validation issues belong in telemetry.
-  getAnalytics().captureError(
+  captureQueryError(
     new ClientTelemetryError({
       area: "chat-context-meter",
       message: "The context meter response did not match the client contract.",
@@ -1171,7 +1171,7 @@ const fetchThreadRecap = async (
   if (response.error) {
     // A recap is a non-critical nicety: surface nothing on failure,
     // but keep the error in telemetry.
-    getAnalytics().captureError(toAPIError(response.error), {
+    captureQueryError(toAPIError(response.error), {
       fingerprintKey: "fetchThreadRecap:failure",
       scope: { type: "handler", handlerId: "fetchThreadRecap:failure" },
     });
@@ -1223,7 +1223,7 @@ const fetchThreadSuggestedPrompts = async (
   });
 
   if (response.error) {
-    getAnalytics().captureError(toAPIError(response.error), {
+    captureQueryError(toAPIError(response.error), {
       fingerprintKey: "fetchThreadSuggestedPrompts:failure",
       scope: {
         type: "handler",
