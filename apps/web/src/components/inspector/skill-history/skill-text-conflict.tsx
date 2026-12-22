@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
@@ -16,6 +16,7 @@ import {
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
+import { cn } from "@stll/ui/utils";
 
 import { CopyControl } from "@/components/copy-control";
 import { toEditorMarkdown } from "@/components/skill-body-markdown";
@@ -27,8 +28,86 @@ import { lastColleague, type SkillEditors } from "./skill-text-conflict.logic";
 import { useReadSkillAgain } from "./use-read-skill-again";
 import type { SkillText } from "./use-skill-text";
 
+type SkillNoticeProps = {
+  children: ReactNode;
+  /** The column of what stands below it. */
+  className?: string | undefined;
+};
+
+/** The place of a notice, above the text it is about and in line with it. */
+export const SkillNotice = ({
+  children,
+  className = "px-4",
+}: SkillNoticeProps) => (
+  <div className={cn("mx-auto w-full pt-2", className)} role="alert">
+    {children}
+  </div>
+);
+
+const NO_FIELDS: readonly string[] = [];
+
+type SkillSaveFailureProps = {
+  className?: string | undefined;
+  /** Details beside the files whose save failed, by the name they are shown. */
+  fields?: readonly string[];
+  onTryAgain: () => Promise<boolean>;
+  text: SkillText;
+};
+
+/** Says what is not saved for as long as it waits, and offers to try again. */
+export const SkillSaveFailure = ({
+  className,
+  fields = NO_FIELDS,
+  onTryAgain,
+  text: { owner, unsaved },
+}: SkillSaveFailureProps) => {
+  const t = useTranslations();
+  const [trying, setTrying] = useState(false);
+  const reasons = useSyncExternalStore(
+    owner.failedSaves.subscribe,
+    owner.failedSaves.getReasons,
+  );
+  const names = new Set([
+    ...fields,
+    ...[...unsaved]
+      .filter(([, { failure }]) => failure === "other")
+      .map(([path]) => path.split("/").at(-1) ?? path),
+  ]);
+  if (names.size === 0) {
+    return null;
+  }
+  const tryAgain = async () => {
+    setTrying(true);
+    await onTryAgain();
+    setTrying(false);
+  };
+  return (
+    <SkillNotice className={className}>
+      <ReviewOutOfDateNotice
+        actionLabel={t("common.tryAgain")}
+        actionPending={trying}
+        className="mb-0"
+        onAction={() => detached(tryAgain(), "skill-text.try-again")}
+        reasons={[...names].flatMap((name) => {
+          const reason = reasons.get(name);
+          return [
+            {
+              id: name,
+              label: t("knowledge.agentSkills.fileSwitcher.notSaved", { name }),
+            },
+            ...(reason === undefined
+              ? []
+              : [{ id: `${name}:reason`, label: reason }]),
+          ];
+        })}
+      />
+    </SkillNotice>
+  );
+};
+
 type TextConflictNoticeProps = {
   changedBy: string | undefined;
+  className?: string | undefined;
   /** What the text belongs to: a file's name or a field's label. */
   name: string;
   /** Brings the stored text in; false when it could not be read. */
@@ -43,6 +122,7 @@ type TextConflictNoticeProps = {
  */
 export const TextConflictNotice = ({
   changedBy,
+  className,
   name,
   onLoad,
   typed,
@@ -58,7 +138,7 @@ export const TextConflictNotice = ({
     setStep("closed");
   };
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 pt-2" role="alert">
+    <SkillNotice className={className}>
       <ReviewOutOfDateNotice
         actionLabel={t("knowledge.agentSkills.textConflict.loadLatest")}
         actionPending={step === "loading"}
@@ -127,11 +207,12 @@ export const TextConflictNotice = ({
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
-    </div>
+    </SkillNotice>
   );
 };
 
 type SkillTextConflictProps = {
+  className?: string | undefined;
   /** The file on screen, whose conflict comes first. */
   path: string;
   /** The skill as last read, which tells who changed it. */
@@ -142,6 +223,7 @@ type SkillTextConflictProps = {
 
 /** Says which file somebody else changed under text typed here, if any. */
 export const SkillTextConflict = ({
+  className,
   path,
   skill,
   skillId,
@@ -160,6 +242,7 @@ export const SkillTextConflict = ({
   return (
     <TextConflictNotice
       changedBy={skill && lastColleague(skill, { path: at, userId })?.name}
+      className={className}
       key={at}
       name={at.split("/").at(-1) ?? at}
       onLoad={async () => {

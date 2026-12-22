@@ -1,23 +1,30 @@
-import { useState } from "react";
-
 import { useTranslations } from "use-intl";
 
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
+import { cn } from "@stll/ui/utils";
 
 import {
+  SkillNotice,
+  SkillSaveFailure,
   SkillTextConflict,
   TextConflictNotice,
 } from "@/components/inspector/skill-history/skill-text-conflict";
 import { lastColleague } from "@/components/inspector/skill-history/skill-text-conflict.logic";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { detached } from "@/lib/detached";
 
 import { SKILL_TEXT_FIELD_LABELS } from "./skill-metadata-draft.logic";
 import type { SkillTextField } from "./skill-metadata-draft.logic";
+import { SKILL_EDITOR_WIDTH_CLASS } from "./skill-page-shape";
 import type { SkillPageWork } from "./use-typed-skill-work";
 
-type SkillPageConflictProps = Parameters<typeof SkillTextConflict>[0] & {
-  failed: SkillPageWork["failed"];
+type SkillPageConflictProps = Omit<
+  Parameters<typeof SkillTextConflict>[0],
+  "className"
+> & {
+  /** Details whose last save failed. */
+  failed: SkillPageWork["failedFields"];
+  /** The page is one file, as wide as it can be read. */
+  filled: boolean;
   /** The field somebody else's change keeps from being saved. */
   heldBack: SkillTextField | null;
   /** The skill changed, and the page could not read it again. */
@@ -30,6 +37,7 @@ type SkillPageConflictProps = Parameters<typeof SkillTextConflict>[0] & {
 /** What keeps this page from saving, and the way on. */
 export const SkillPageConflict = ({
   failed,
+  filled,
   heldBack,
   isOutdated,
   onLoadField,
@@ -39,46 +47,32 @@ export const SkillPageConflict = ({
 }: SkillPageConflictProps) => {
   const t = useTranslations();
   const { id: userId } = useAuthenticatedUser();
-  const [trying, setTrying] = useState(false);
-  const tryAgain = async () => {
-    setTrying(true);
-    await onTryAgain();
-    setTrying(false);
-  };
-  const names = [
-    ...failed.fields.map((name) => t(SKILL_TEXT_FIELD_LABELS[name])),
-    ...failed.files.map((path) => path.split("/").at(-1) ?? path),
-  ];
+  const column = cn(
+    filled ? "max-w-5xl max-lg:px-4" : SKILL_EDITOR_WIDTH_CLASS,
+  );
   return (
     <>
-      <SkillTextConflict {...file} />
-      {names.length > 0 && (
-        <div className="mx-auto w-full max-w-5xl px-4 pt-2" role="alert">
-          <ReviewOutOfDateNotice
-            actionLabel={t("common.tryAgain")}
-            actionPending={trying}
-            className="mb-0"
-            onAction={() => detached(tryAgain(), "skill-text.try-again")}
-            reasons={names.map((name) => ({
-              id: name,
-              label: t("knowledge.agentSkills.fileSwitcher.notSaved", { name }),
-            }))}
-          />
-        </div>
-      )}
+      <SkillTextConflict {...file} className={column} />
+      <SkillSaveFailure
+        className={column}
+        fields={failed.map((name) => t(SKILL_TEXT_FIELD_LABELS[name]))}
+        onTryAgain={onTryAgain}
+        text={file.text}
+      />
       {isOutdated && (
-        <div className="mx-auto w-full max-w-5xl px-4 pt-2" role="alert">
+        <SkillNotice className={column}>
           <ReviewOutOfDateNotice
             className="mb-0"
             reasons={[
               { id: "outdated", label: t("errors.apiCodes.versionConflict") },
             ]}
           />
-        </div>
+        </SkillNotice>
       )}
       {heldBack !== null && (
         <TextConflictNotice
           changedBy={file.skill && lastColleague(file.skill, { userId })?.name}
+          className={column}
           name={t(SKILL_TEXT_FIELD_LABELS[heldBack])}
           onLoad={async () => await onLoadField(heldBack)}
           typed={typed[heldBack]}

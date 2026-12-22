@@ -228,7 +228,10 @@ test.each([403, 404, 409, 500])(
     try {
       const view = mount();
       await type(view, "Updated notes");
-      await waitFor(() => expect(toast).toHaveBeenCalledTimes(1), WAIT);
+      expect((await view.findByRole("alert", {}, WAIT)).textContent).toContain(
+        NOT_SAVED,
+      );
+      expect(toast).not.toHaveBeenCalled();
       expect(saves).toEqual([
         {
           path: "/v1/skills/skill/resources",
@@ -240,11 +243,7 @@ test.each([403, 404, 409, 500])(
           },
         },
       ]);
-      expect(toast.mock.calls.at(0)?.at(0)).toMatchObject({
-        type: "error",
-        title: NOT_SAVED,
-      });
-      expect(JSON.stringify(toast.mock.calls)).not.toContain(privateMessage);
+      expect(view.container.textContent).not.toContain(privateMessage);
       expect(editorOf(view)).toHaveProperty("value", "Updated notes");
       expect(unsavedIn(view)).toBe(tab.resourcePath);
     } finally {
@@ -253,6 +252,61 @@ test.each([403, 404, 409, 500])(
     }
   },
 );
+
+test("a save that fails without a connection says why and can be tried again", async () => {
+  let isOnline = false;
+  const { restore } = serve({
+    onSave: async () =>
+      isOnline
+        ? Response.json({ copyVersion: "copy-2" })
+        : await Promise.reject(new TypeError("Failed to fetch")),
+    stored: () => ({ content: "Updated notes", copyVersion: "copy-2" }),
+  });
+  const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+  try {
+    const view = mount();
+    await type(view, "Updated notes");
+    const notice = await view.findByRole("alert", {}, WAIT);
+    expect(notice.textContent).toContain(NOT_SAVED);
+    expect(notice.textContent).toContain(messages.common.networkError);
+    expect(toast).not.toHaveBeenCalled();
+    isOnline = true;
+    fireEvent.click(
+      view.getByRole("button", { name: messages.common.tryAgain }),
+    );
+    await waitFor(
+      () => expect(Boolean(view.queryByRole("alert"))).toBe(false),
+      WAIT,
+    );
+    expect(unsavedIn(view)).toBe("");
+  } finally {
+    toast.mockRestore();
+    restore();
+  }
+});
+
+test("a save that fails after the file was closed is told in a toast", async () => {
+  const answer = Promise.withResolvers<Response>();
+  const { restore, saves } = serve({
+    onSave: async () => await answer.promise,
+  });
+  const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+  try {
+    const view = mount();
+    await type(view, "Updated notes");
+    await waitFor(() => expect(saves).toHaveLength(1), WAIT);
+    view.unmount();
+    answer.resolve(Response.json({ message: "Failed" }, { status: 500 }));
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1), WAIT);
+    expect(toast.mock.calls.at(0)?.at(0)).toMatchObject({
+      type: "error",
+      title: NOT_SAVED,
+    });
+  } finally {
+    toast.mockRestore();
+    restore();
+  }
+});
 
 test("text typed beside the page is unsaved from the first keystroke", async () => {
   const { restore, saves } = serve({
@@ -287,7 +341,6 @@ test.each([
     const { restore, saves } = serve({
       onSave: () => Response.json({ message: "Conflict" }, { status: 409 }),
     });
-    const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
     try {
       const view = mount();
       if (typedBefore) {
@@ -300,7 +353,7 @@ test.each([
         );
       });
       await type(view, "Local notes");
-      await waitFor(() => expect(toast).toHaveBeenCalled(), WAIT);
+      await view.findByRole("alert", {}, WAIT);
       expect(saves.at(-1)?.body).toEqual({
         path: tab.resourcePath,
         content: "Local notes",
@@ -308,7 +361,6 @@ test.each([
       });
       expect(editorOf(view)).toHaveProperty("value", "Local notes");
     } finally {
-      toast.mockRestore();
       restore();
     }
   },

@@ -206,6 +206,40 @@ const createWriteLine = (onWritten: (write: SkillCopyWrite) => void) => {
   return { follow, inTurn, newestCopy, write, written };
 };
 
+type FailedSaveReasons = ReadonlyMap<string, string>;
+
+/**
+ * Why saves failed, by the name the reader knows the text by. Whoever follows
+ * this shows the failures, so nothing else needs to announce them.
+ */
+const createFailedSaves = () => {
+  let reasons: FailedSaveReasons = new Map();
+  const listeners = new Set<() => void>();
+  return {
+    getReasons: () => reasons,
+    /** Null: there is no more to say than that it failed. */
+    show: (name: string, reason: string | null) => {
+      const next = new Map(reasons);
+      if (reason === null) {
+        next.delete(name);
+      } else {
+        next.set(name, reason);
+      }
+      reasons = next;
+      for (const listener of listeners) {
+        listener();
+      }
+      return listeners.size > 0;
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+};
+
 /** The unsaved texts by path, and everyone who follows them. */
 const createUnsavedTexts = (onUnsaved: (anyUnsaved: boolean) => void) => {
   let unsaved = NOTHING_UNSAVED;
@@ -232,7 +266,6 @@ const createUnsavedTexts = (onUnsaved: (anyUnsaved: boolean) => void) => {
   return {
     all: () => unsaved,
     change,
-    isWatched: () => listeners.size > 0,
     textOf,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -567,7 +600,7 @@ export const createSkillTextOwner = ({
   return {
     subscribe: texts.subscribe,
     getSnapshot: texts.all,
-    isWatched: texts.isWatched,
+    failedSaves: createFailedSaves(),
     /** Takes text typed into a file; it saves once the typing pauses. */
     edit: (
       path: string,

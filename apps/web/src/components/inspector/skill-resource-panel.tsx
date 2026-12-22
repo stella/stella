@@ -30,7 +30,10 @@ import { ProposalMenu } from "./skill-history/proposal-panel";
 import { RevisionMenu } from "./skill-history/revision-menu";
 import { SkillBodyWorkspace } from "./skill-history/skill-body-workspace";
 import { countOpenProposals } from "./skill-history/skill-history.logic";
-import { SkillTextConflict } from "./skill-history/skill-text-conflict";
+import {
+  SkillSaveFailure,
+  SkillTextConflict,
+} from "./skill-history/skill-text-conflict";
 import { useSkillBodyReview } from "./skill-history/use-skill-body-review";
 import { useSkillReviewActions } from "./skill-history/use-skill-review-actions";
 import {
@@ -147,12 +150,15 @@ const InstalledSkillResourcePanel = ({
     !storedFile?.originalMediaType &&
     !isKnownBinaryResourcePath(tab.resourcePath);
   const conflict = (
-    <SkillTextConflict
-      path={path}
-      skill={data}
-      skillId={tab.skillId}
-      text={text}
-    />
+    <>
+      <SkillTextConflict
+        path={path}
+        skill={data}
+        skillId={tab.skillId}
+        text={text}
+      />
+      <SkillSaveFailure onTryAgain={text.owner.settle} text={text} />
+    </>
   );
 
   // The instructions gate themselves: non-managers still get them,

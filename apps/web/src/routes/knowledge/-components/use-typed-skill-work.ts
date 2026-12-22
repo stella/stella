@@ -38,8 +38,8 @@ type TypedSkillWorkOptions = {
 };
 
 export type SkillPageWork = SkillTypedWork & {
-  /** Fields and files whose last save failed, and still wait. */
-  failed: { fields: readonly SkillTextField[]; files: readonly string[] };
+  /** Details whose last save failed, and still wait. */
+  failedFields: readonly SkillTextField[];
   isDirty: boolean;
   /** A save is running or about to; a failed one is not. */
   isSaving: boolean;
@@ -182,14 +182,9 @@ export const useTypedSkillWork = ({
       dropAllText();
       setFailedFields(new Set());
     },
-    failed: {
-      fields: unsavedFields.filter(
-        (field) => failedFields.has(field) && field !== heldBack,
-      ),
-      files: texts
-        .filter(([, { failure }]) => failure === "other")
-        .map(([path]) => path),
-    },
+    failedFields: unsavedFields.filter(
+      (field) => failedFields.has(field) && field !== heldBack,
+    ),
     isDirty: unsavedFields.length > 0 || texts.length > 0,
     isSaving:
       isSwitching ||

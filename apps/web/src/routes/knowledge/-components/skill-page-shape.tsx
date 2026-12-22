@@ -10,15 +10,22 @@ import { cn } from "@stll/ui/utils";
  * provider: the server paints the loading view before any of them mounts.
  */
 
+/** How wide the page's cards are, and the notices above them. */
+export const SKILL_EDITOR_WIDTH_CLASS = "max-w-4xl px-6";
+
 /** The page's cards, one under the other. */
-export const SKILL_EDITOR_COLUMN_CLASS = "max-w-4xl gap-5 px-6 py-5";
+export const SKILL_EDITOR_COLUMN_CLASS = `${SKILL_EDITOR_WIDTH_CLASS} gap-5 py-5`;
 
 /** One card of the page. */
 export const SKILL_EDITOR_CARD_CLASS = "overflow-hidden rounded-xl border";
 
+/** The inset the instructions' card gives its description and its text. */
+export const SKILL_TEXT_INSET_CLASS =
+  "[--markdown-inset-block-start:0px] [--markdown-inset-inline:0.75rem] sm:[--markdown-inset-block-start:2rem] sm:[--markdown-inset-inline:3rem]";
+
 /** The description's line, first in the instructions' card. */
 export const SKILL_DESCRIPTION_CLASS =
-  "text-muted-foreground flex border-b px-6 py-3 text-sm leading-relaxed";
+  "text-muted-foreground flex border-b px-[var(--markdown-inset-inline)] py-3 text-sm leading-relaxed";
 
 /** The skill's controls, on one line. */
 export const SKILL_HEADER_CONTROLS_CLASS = "flex min-w-0 items-center gap-1";

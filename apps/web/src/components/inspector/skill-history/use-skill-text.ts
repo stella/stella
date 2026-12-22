@@ -216,17 +216,20 @@ const createOwner = (
   const owner: SkillTextOwner = createSkillTextOwner({
     isConflict: isVersionConflict,
     onFailed: (path, error) => {
+      const name = path.split("/").at(-1) ?? path;
       // An open editor says that somebody else changed the skill, for as long
       // as its text waits.
-      if (isVersionConflict(error) && owner.isWatched()) {
+      if (isVersionConflict(error) && owner.failedSaves.show(name, null)) {
         return;
       }
-      notifyUserError(
-        error,
-        getTranslator()("knowledge.agentSkills.fileSwitcher.notSaved", {
-          name: path.split("/").at(-1) ?? path,
-        }),
+      const message = getTranslator()(
+        "knowledge.agentSkills.fileSwitcher.notSaved",
+        { name },
       );
+      notifyUserError(error, message, {
+        showInPlace: (reason) =>
+          owner.failedSaves.show(name, reason === message ? null : reason),
+      });
     },
     onFound: (file, copyVersion) => {
       syncFoundFile(skillId, file, copyVersion);

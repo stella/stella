@@ -142,6 +142,7 @@ import { SkillFileWorkspace } from "./skill-file-workspace";
 import {
   followSkillMetadata,
   settleSkillTextWrite,
+  SKILL_TEXT_FIELD_LABELS,
   SKILL_TEXT_FIELDS,
   skillMetadataDraft,
   withoutSkillTextField,
@@ -162,6 +163,7 @@ import {
   SKILL_DESCRIPTION_CLASS,
   SKILL_EDITOR_CARD_CLASS,
   SKILL_EDITOR_COLUMN_CLASS,
+  SKILL_TEXT_INSET_CLASS,
   SkillFileCardHeader,
   SkillInstructionsTitle,
 } from "./skill-page-shape";
@@ -583,7 +585,16 @@ const useSkillPageText = (detail: SkillPageDetail, text: SkillText) => {
       setRefused((current) => (current === field ? null : current)),
     reportFailure: (error: unknown, field?: SkillTextField) => {
       if (!isVersionConflict(error)) {
-        toastError(error, t("common.unexpectedError"));
+        const message = t("common.unexpectedError");
+        notifyUserError(error, message, {
+          ...(field !== undefined && {
+            showInPlace: (reason) =>
+              text.owner.failedSaves.show(
+                t(SKILL_TEXT_FIELD_LABELS[field]),
+                reason === message ? null : reason,
+              ),
+          }),
+        });
         return;
       }
       if (field === undefined) {
@@ -1516,7 +1527,8 @@ export function SkillEditor({
       {...fullScreenPage(filled)}
     >
       <SkillPageConflict
-        failed={work.failed}
+        failed={work.failedFields}
+        filled={filled}
         heldBack={refused}
         isOutdated={isOutdated}
         onLoadField={loadField}
@@ -1594,7 +1606,8 @@ export function SkillEditor({
                 <div className={SKILL_DESCRIPTION_CLASS}>
                   <Textarea
                     aria-label={t("common.description")}
-                    className="-ms-1.5"
+                    // The field's own inset overhangs the line on both sides.
+                    className="w-[calc(100%+0.5rem)] shrink-0"
                     dir={contentDir(description)}
                     onBlur={() => commit("description")}
                     onChange={(event) =>
@@ -1830,7 +1843,7 @@ function SkillInstructionsCard({
     }
     if (openFile.file === undefined) {
       return (
-        <p className="text-muted-foreground px-6 py-4 text-sm">
+        <p className="text-muted-foreground px-[var(--markdown-inset-inline)] py-4 text-sm">
           {t("knowledge.agentSkills.fileSwitcher.missing")}
         </p>
       );
@@ -1849,7 +1862,7 @@ function SkillInstructionsCard({
   };
   return (
     <div
-      className={cn(filled && "flex flex-1 flex-col")}
+      className={cn(SKILL_TEXT_INSET_CLASS, filled && "flex flex-1 flex-col")}
       data-slot="skill-editor-instructions"
     >
       {error && (
@@ -2611,7 +2624,3 @@ function RootAddMenu({
     </>
   );
 }
-
-const toastError = (error: unknown, fallback: string) => {
-  notifyUserError(error, fallback);
-};

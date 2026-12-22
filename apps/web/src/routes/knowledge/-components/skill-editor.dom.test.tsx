@@ -2419,13 +2419,9 @@ test("the instructions stay on screen when they cannot be saved", async () => {
   await act(async () => {
     history.push(fileAddress(resource.path));
   });
-  await waitFor(() => expect(toast).toHaveBeenCalled());
-  expect(toast.mock.calls.at(0)?.[0].title).toBe(
-    messages.knowledge.agentSkills.fileSwitcher.notSaved.replace(
-      "{name}",
-      "SKILL.md",
-    ),
-  );
+  // Said once: in the notice above the text, not in a toast as well.
+  await screen.findByText(notSaved("SKILL.md"));
+  expect(toast).not.toHaveBeenCalled();
   expect(history.location.search).toBe("");
   expect(screen.getByDisplayValue("New instructions")).toBe(editor);
 });
@@ -2737,7 +2733,8 @@ const descriptionField = async () =>
   await screen.findByRole("textbox", { name: messages.common.description });
 
 test("the page is not left with a description that cannot be saved, unless told to", async () => {
-  spies.push(spyOn(stellaToast, "add").mockReturnValue("failure"));
+  const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
+  spies.push(toast);
   const history = router.createMemoryHistory({
     initialEntries: [skillAddress],
   });
@@ -2746,6 +2743,7 @@ test("the page is not left with a description that cannot be saved, unless told 
   fireEvent.change(field, { target: { value: "Typed description" } });
   fireEvent.blur(field);
   await screen.findByText(notSaved(messages.common.description));
+  expect(toast).not.toHaveBeenCalled();
   await act(async () => {
     history.push(ELSEWHERE);
   });

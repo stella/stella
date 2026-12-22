@@ -10,8 +10,9 @@ type SkillBodyPendingProps = {
   text?: string;
 };
 
-/** Where the editor starts its text. */
-const TEXT_INSET_CLASS = "px-7 py-11 sm:px-12";
+/** Where the editor starts its text, in the inset a host names for both. */
+const TEXT_INSET_CLASS =
+  "px-[var(--markdown-inset-inline,1.75rem)] pt-[var(--markdown-inset-block-start,2rem)] pb-11 sm:px-[var(--markdown-inset-inline,3rem)]";
 
 /** A skill's instructions before the editor stands. */
 export const SkillBodyPending = ({
@@ -19,7 +20,7 @@ export const SkillBodyPending = ({
   text = "",
 }: SkillBodyPendingProps) => (
   <div
-    className="relative min-h-64 flex-1 overflow-hidden pb-40"
+    className="relative min-h-64 flex-1 overflow-hidden pt-3 pb-40"
     data-slot="skill-body-pending"
   >
     {children}
@@ -35,7 +36,7 @@ export const SkillBodyPending = ({
     <div
       aria-hidden
       className={cn(
-        "absolute inset-x-0 top-0 flex flex-col gap-3",
+        "absolute inset-x-0 top-3 flex flex-col gap-3",
         TEXT_INSET_CLASS,
       )}
     >

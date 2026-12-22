@@ -73,6 +73,20 @@
   padding-block: 0.75rem;
 }
 
+/* A host that names the inset keeps the text in line with what stands around
+   it; otherwise the engine picks one for the editor's width. */
+.md-editor.md-theme-stella > .md-editor-content {
+  padding-block-start: var(--markdown-inset-block-start, 32px);
+  padding-inline-start: var(
+    --markdown-inset-inline,
+    var(--md-editor-content-inline-start-padding)
+  );
+  padding-inline-end: var(
+    --markdown-inset-inline,
+    var(--md-editor-content-inline-end-padding)
+  );
+}
+
 .dark .md-editor.md-theme-stella {
   --vscode-editor-findMatchBackground: color-mix(
     in oklab,

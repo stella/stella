@@ -15,6 +15,7 @@ import {
   SKILL_EDITOR_CARD_CLASS,
   SKILL_EDITOR_COLUMN_CLASS,
   SKILL_HEADER_CONTROLS_CLASS,
+  SKILL_TEXT_INSET_CLASS,
   SkillFileCardHeader,
   SkillInstructionsTitle,
   SkillPhoneHeader,
@@ -55,7 +56,10 @@ export const SkillDetailPending = () => (
           SKILL_EDITOR_COLUMN_CLASS,
         )}
       >
-        <div data-slot="skill-editor-instructions">
+        <div
+          className={SKILL_TEXT_INSET_CLASS}
+          data-slot="skill-editor-instructions"
+        >
           <div className={SKILL_EDITOR_CARD_CLASS}>
             <SkillFileCardHeader
               action={
@@ -72,7 +76,7 @@ export const SkillDetailPending = () => (
               </SkillInstructionsTitle>
             </SkillFileCardHeader>
             <p className={SKILL_DESCRIPTION_CLASS}>
-              <FaceLabelPending className="-ms-1.5 w-64" />
+              <FaceLabelPending className="w-64" />
             </p>
             <SkillBodyPending />
           </div>

@@ -58,6 +58,11 @@ type UserErrorToastOptions = Omit<
 };
 
 type WriteFailureOptions = UserErrorToastOptions & {
+  /**
+   * Shows the message in place; false leaves it to a toast. Notices with a step
+   * of their own, such as signing in again, stay toasts.
+   */
+  showInPlace?: (message: string) => boolean;
   /** A missing reply can mean a committed write. Avoid generic retry advice. */
   unconfirmedWriteMessage?: string;
 };
@@ -192,6 +197,7 @@ export const notifyUserError = <Cause>(
     feature,
     occurrence,
     routeTemplate,
+    showInPlace,
     toastId,
     unconfirmedWriteMessage,
     ...options
@@ -256,6 +262,12 @@ export const notifyUserError = <Cause>(
       stellaToast.close(toastId);
     }
     return false;
+  }
+  if (showInPlace?.(title) === true) {
+    if (toastId !== undefined) {
+      stellaToast.close(toastId);
+    }
+    return true;
   }
   // A provider refusal adds its setup fix; its own wording stays out of sight.
   const setupCode = providerDiagnosticFromThrown(error)?.code ?? null;
