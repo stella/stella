@@ -53,6 +53,7 @@ import {
   buildScriptCallGuide,
   type ScriptCallCatalog,
 } from "@/api/handlers/chat/tools/execute/script-call-guide";
+import { SCRIPT_FUNCTION_PREFIX } from "@/api/handlers/chat/tools/execute/script-function-name";
 import {
   entityNameLookupOf,
   holdReadToMentionedEntities,
@@ -441,9 +442,6 @@ const withStepLedgerResult = (base: StandardSchemaV1): StandardSchemaV1 => ({
     },
   },
 });
-
-/** The prefix code mode gives every tool it exposes to a script. */
-const SCRIPT_FUNCTION_PREFIX = "external_";
 
 /**
  * Every chat read by its script name: registry `access: "read"` handlers,
