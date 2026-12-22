@@ -98,20 +98,30 @@ const answerOf = async (events: HarnessEvent[]) => {
   return { live, read, reloaded };
 };
 
+/** The request a read showed while its run waited on it. */
+const askedIn = (read: readonly StreamChunk[]) =>
+  read
+    .flatMap((chunk) =>
+      "metadata" in chunk ? chatLocalRunRequestsOf(chunk.metadata) : [],
+    )
+    .find(({ status }) => status === "pending");
+
 describe("a step the run asked the member to approve", () => {
-  test("names the call as it was asked and all its paths, live and after a reload", async () => {
-    const { live, reloaded } = await answerOf(EVENTS);
-    const shown = chatLocalRunRequestsOf(live.metadata);
-    expect(shown).toMatchObject([
-      {
-        ask: {
-          toolName: ASKED.name,
-          input: ASKED.input,
-          scope: { type: "known", paths: PATHS },
-        },
+  test("names the call as it was asked and all its paths while it asks, and closes alike live and after a reload", async () => {
+    const { live, read, reloaded } = await answerOf(EVENTS);
+    expect(askedIn(read)).toMatchObject({
+      ask: {
+        toolName: ASKED.name,
+        toolNamedBy: "harness",
+        input: ASKED.input,
+        scope: { type: "known", paths: PATHS },
       },
+    });
+    const closed = chatLocalRunRequestsOf(live.metadata);
+    expect(closed).toMatchObject([
+      { ask: { kind: "approval", approvalKind: "file_change" } },
     ]);
-    expect(chatLocalRunRequestsOf(reloaded.metadata)).toEqual(shown);
+    expect(chatLocalRunRequestsOf(reloaded.metadata)).toEqual(closed);
     // The step itself stays the one call it opened as.
     const steps = live.parts.filter(({ type }) => type === "tool-call");
     expect(steps).toMatchObject([{ name: OPENED.name }]);
@@ -138,12 +148,7 @@ describe("a step the run asked the member to approve", () => {
       },
       { type: "turn.completed", usage: null, boundary: null },
     ]);
-    const asked = read
-      .flatMap((chunk) =>
-        "metadata" in chunk ? chatLocalRunRequestsOf(chunk.metadata) : [],
-      )
-      .find(({ status }) => status === "pending");
-    expect(asked).toMatchObject({ ask: { scope: { command } } });
+    expect(askedIn(read)).toMatchObject({ ask: { scope: { command } } });
     expect(JSON.stringify([live, reloaded])).not.toContain("terms");
   });
 
@@ -154,7 +159,7 @@ describe("a step the run asked the member to approve", () => {
       name: "request_permissions",
       input: { fileSystem: { write: [place] } },
     };
-    const { live, reloaded } = await answerOf([
+    const { live, read, reloaded } = await answerOf([
       ...EVENTS.slice(0, 1),
       {
         type: "approval.requested",
@@ -173,11 +178,10 @@ describe("a step the run asked the member to approve", () => {
       },
       { type: "turn.completed", usage: null, boundary: null },
     ]);
-    for (const { metadata, parts } of [live, reloaded]) {
-      expect(JSON.stringify(parts)).not.toContain(place);
-      expect(chatLocalRunRequestsOf(metadata)).toMatchObject([
-        { ask: { input: toolCall.input, scope: { paths: [place] } } },
-      ]);
-    }
+    expect(askedIn(read)).toMatchObject({
+      ask: { input: toolCall.input, scope: { paths: [place] } },
+    });
+    // Nor on the closed request.
+    expect(JSON.stringify([live, reloaded])).not.toContain(place);
   });
 });

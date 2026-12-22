@@ -37,8 +37,9 @@ import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   CHAT_LOCAL_RUN_TOOL_NAMED_BY,
   type ChatLocalRunRequest,
+  type ChatLocalRunRequestEnd,
   chatLocalRunRequestSchema,
-  closedLocalRunAsk,
+  closedLocalRunRequest,
   DESKTOP_RUNNER_REQUEST_EVENT,
   type DesktopRunnerRequestEvent,
   desktopRunnerRequestEventSchema,
@@ -980,11 +981,6 @@ type HarnessError = {
 };
 
 /** How a request's end reads, beside its id. */
-type RequestClosed = DistributiveOmit<DesktopRunnerRequestEvent, "requestId">;
-type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
-  ? Omit<T, K>
-  : never;
-
 /**
  * How a finished run closes a request its computer left open: the computer
  * closes every request at its run's end (`harnessEventsToChunks`), so this
@@ -997,10 +993,19 @@ const REQUEST_CLOSED_BY_OUTCOME = {
   failed: { status: "expired", expiry: "run_failed" },
   limit_reached: { status: "expired", expiry: "run_failed" },
   needs_login: { status: "expired", expiry: "run_failed" },
-} as const satisfies Record<StoredOutcome, RequestClosed>;
+} as const satisfies Record<StoredOutcome, ChatLocalRunRequestEnd>;
 
 /** A request still open when the API ends the read on its own. */
-const REQUEST_LOST: RequestClosed = { status: "expired", expiry: "run_lost" };
+const REQUEST_LOST: ChatLocalRunRequestEnd = {
+  status: "expired",
+  expiry: "run_lost",
+};
+
+/** How a reported request ended, without the request's own id. */
+const endOf = ({
+  requestId: _requestId,
+  ...end
+}: DesktopRunnerRequestEvent): ChatLocalRunRequestEnd => end;
 
 /** The end of a request a stored chunk reports, if that is what it is. */
 const requestEventOf = (
@@ -1101,16 +1106,15 @@ const createRunRequests = (rewrite: RewriteContext) => {
       return opened ? restated() : [];
     },
     /** Close one request as its run reported; chunks only when it was open. */
-    close: (requestId: string, closed: RequestClosed): PublicStreamChunk[] => {
+    close: (
+      requestId: string,
+      closed: ChatLocalRunRequestEnd,
+    ): PublicStreamChunk[] => {
       const request = requests.get(requestId);
       if (request?.status !== "pending") {
         return [];
       }
-      requests.set(requestId, {
-        ...request,
-        ...closed,
-        ask: closedLocalRunAsk(request.ask),
-      });
+      requests.set(requestId, closedLocalRunRequest(request, closed));
       return restated();
     },
     /**
@@ -1124,19 +1128,15 @@ const createRunRequests = (rewrite: RewriteContext) => {
       }
       return closed === "malformed"
         ? []
-        : tracker.close(closed.requestId, closed);
+        : tracker.close(closed.requestId, endOf(closed));
     },
     /** Close every request still open, the run's end being `closed`. */
-    closeAll: (closed: RequestClosed): PublicStreamChunk[] => {
+    closeAll: (closed: ChatLocalRunRequestEnd): PublicStreamChunk[] => {
       const open = [...requests.values()].filter(
-        ({ status }) => status === "pending",
+        (request) => request.status === "pending",
       );
       for (const request of open) {
-        requests.set(request.requestId, {
-          ...request,
-          ...closed,
-          ask: closedLocalRunAsk(request.ask),
-        });
+        requests.set(request.requestId, closedLocalRunRequest(request, closed));
       }
       return open.length === 0 ? [] : restated();
     },

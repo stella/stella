@@ -2439,15 +2439,9 @@ export const createChatRuntime = ({
     // running turn: its answer goes to the run at once, never after the
     // request ends.
     const localRequest = snapshot.messages
-      .flatMap((message) =>
-        message.parts.flatMap((part) =>
-          part.type === "tool-call"
-            ? [pendingLocalRunApprovalOf(message.metadata, part.id)]
-            : [],
-        ),
-      )
-      .find((request) => request?.requestId === response.id);
-    if (localRequest !== undefined && localRequest !== null) {
+      .map(({ metadata }) => pendingLocalRunApprovalOf(metadata, response.id))
+      .find((request) => request !== null);
+    if (localRequest !== undefined) {
       const outcome = await answerLocalRunRequest(localRequest.requestId, {
         type: "approval",
         decision: localRunDecisionOf(response),

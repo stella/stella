@@ -18,7 +18,8 @@ import {
 } from "./chat-local-run-approval-paths";
 import {
   chatLocalRunRequestAskSchema,
-  closedLocalRunAsk,
+  chatLocalRunRequestSchema,
+  closedLocalRunRequest,
 } from "./chat-local-run-request";
 
 const scopeOf = (
@@ -117,33 +118,35 @@ describe("all an approval allows", () => {
     });
   });
 
-  test("keeps a command's whole text only while it is asked about", () => {
-    const ask = v.parse(chatLocalRunRequestAskSchema, {
-      kind: "approval",
-      message: "cat > a.md…",
-      reason: null,
-      toolName: "command_execution",
-      input: { command: "cat > a.md…" },
-      scope: scopeOf({
-        paths: ["a.md"],
-        command: "cat > a.md\ntext",
-        fields: [
-          {
-            type: "value",
-            name: "host",
-            value: "files.example.com",
-            hiddenLines: 0,
-          },
-        ],
+  test("is gone once the request closed, with all else the call was given", () => {
+    const pending = {
+      requestId: "00000000-0000-7000-8000-0000000000a1",
+      toolCallId: "call-1",
+      status: "pending" as const,
+      ask: v.parse(chatLocalRunRequestAskSchema, {
+        kind: "approval",
+        message: "cat > a.md…",
+        reason: "Writes the draft",
+        toolName: "command_execution",
+        toolNamedBy: "harness",
+        input: { command: "cat > a.md…" },
+        scope: scopeOf({ paths: ["a.md"], command: "cat > a.md\ntext" }),
+        approvalKind: "command",
+        decisions: ["approve"],
       }),
-      approvalKind: "command",
-      decisions: ["approve"],
-    });
-    expect(closedLocalRunAsk(ask)).toEqual(
-      v.parse(chatLocalRunRequestAskSchema, {
-        ...ask,
-        scope: scopeOf({ paths: ["a.md"] }),
-      }),
+    };
+    const closed = {
+      requestId: pending.requestId,
+      toolCallId: pending.toolCallId,
+      ask: { kind: "approval", approvalKind: "command" },
+      status: "resolved",
+      decision: "approve",
+    };
+    const end = { status: "resolved", decision: "approve" } as const;
+    expect(closedLocalRunRequest(pending, end)).toEqual(closed);
+    // A stored one that kept more reads the same.
+    expect(v.parse(chatLocalRunRequestSchema, { ...pending, ...end })).toEqual(
+      closed,
     );
   });
 

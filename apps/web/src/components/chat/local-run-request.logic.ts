@@ -24,8 +24,14 @@ const localRunRequestsByCall = (
   }
   const byCall = new Map<string, ChatLocalRunRequest>();
   for (const request of chatLocalRunRequestsOf(metadata)) {
-    // Forward iteration preserves findLast semantics: later requests overwrite earlier ones.
-    byCall.set(request.toolCallId, request);
+    // The latest one the run waits on, else the latest: a call may ask again
+    // before its first request closes.
+    if (
+      request.status === "pending" ||
+      byCall.get(request.toolCallId)?.status !== "pending"
+    ) {
+      byCall.set(request.toolCallId, request);
+    }
   }
   localRunRequestsByCallCache.set(metadata, byCall);
   return byCall;
@@ -33,7 +39,7 @@ const localRunRequestsByCall = (
 
 /**
  * The request a run on the member's computer asked about call `toolCallId`,
- * in its latest state, from the answer's metadata: the stream restates it
+ * the latest it waits on or else its latest, in its latest state, from the answer's metadata: the stream restates it
  * there and the stored answer keeps it, so a live and a reloaded answer read
  * the same. `null` for a call no request names.
  */
@@ -44,15 +50,15 @@ export const localRunRequestOfCall = (
   localRunRequestsByCall(metadata)?.get(toolCallId) ?? null;
 
 /**
- * A call as the run asked about it, with all its approval allows: what its
- * card shows, asking and once answered. The step itself keeps the
- * call as it opened, which may have changed since.
+ * A call as the run asks about it, with all its approval allows: what its
+ * card shows while the request waits. The step itself keeps the call as it
+ * opened, which may have changed since, and is what a closed card shows.
  */
 export const askedLocalRunCall = <Part extends object>(
   part: Part,
   request: ChatLocalRunRequest | null,
 ): { part: Part; asked: ChatLocalRunApprovalAsk | null } =>
-  request?.ask.kind !== "approval"
+  request?.status !== "pending" || request.ask.kind !== "approval"
     ? { part, asked: null }
     : {
         part:

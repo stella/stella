@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequest,
+  closedLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
 
 import type { Fetch } from "@/connection/http";
@@ -358,32 +359,27 @@ describe("what a thread shows of a stored message", () => {
         metadata: { [CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY]: requests },
       })?.unansweredRequests;
     const finished = (requestId: string) =>
-      ({
-        ...pending,
-        requestId,
-        status: "expired",
-        expiry: "run_finished",
-      }) as const satisfies ChatLocalRunRequest;
+      closedLocalRunRequest(
+        { ...pending, requestId },
+        { status: "expired", expiry: "run_finished" },
+      );
     expect(
       answer([
         finished("00000000-0000-7000-8000-0000000000b2"),
         finished("00000000-0000-7000-8000-0000000000b3"),
-        {
-          ...pending,
-          requestId: "00000000-0000-7000-8000-0000000000b4",
-          status: "cancelled",
-        },
+        closedLocalRunRequest(
+          { ...pending, requestId: "00000000-0000-7000-8000-0000000000b4" },
+          { status: "cancelled" },
+        ),
       ]),
     ).toEqual(["runFinished", "cancelled"]);
     expect(
       answer([
         pending,
-        {
-          ...pending,
-          requestId: "00000000-0000-7000-8000-0000000000b5",
-          status: "resolved",
-          decision: "approve",
-        },
+        closedLocalRunRequest(
+          { ...pending, requestId: "00000000-0000-7000-8000-0000000000b5" },
+          { status: "resolved", decision: "approve" },
+        ),
       ]),
     ).toBeUndefined();
   });

@@ -363,9 +363,8 @@ describe("a turn on the member's computer", () => {
     expect((await turn.ended()).end).toBe("stored");
     expect(await stopped).toBe("stored");
     expect(turn.outcomes).toMatchObject([{ type: "cancelled" }]);
-    // The question stays as the stream last said; a stopped turn's request
-    // can no longer be answered, and every reader reads it as stopped
-    // (`unansweredLocalRunRequest`, `answerRunRequest`).
+    // The stream leaves the question as it last said; the stored answer
+    // closes it with the turn (`attachTerminalTurnOutcome`).
     expect(turn.requests()).toMatchObject([
       { requestId: REQUEST_ID, status: "pending" },
     ]);

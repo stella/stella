@@ -840,16 +840,7 @@ test("a fork keeps a message's metadata whole for its author, and as a reader se
     requestId: Bun.randomUUIDv7(),
     toolCallId: `call-${answer}`,
     status: "resolved",
-    ask: {
-      kind: "approval",
-      message: "Run a command",
-      reason: null,
-      toolName: "command_execution",
-      input: { command: `cat notes-${answer}.md` },
-      scope: { type: "unknown" },
-      approvalKind: "command",
-      decisions: ["approve", "deny"],
-    },
+    ask: { kind: "approval", approvalKind: "command" },
   });
   for (const { author, ask, answer } of turns) {
     await testDb

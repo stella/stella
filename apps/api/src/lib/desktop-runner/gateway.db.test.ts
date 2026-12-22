@@ -6113,7 +6113,7 @@ describe("chat turns on a computer", () => {
       {
         requestId,
         status: "resolved",
-        ask: { kind: "approval", toolName: COMMAND_EXECUTION },
+        ask: { kind: "approval", approvalKind: "command" },
       },
     ]);
 
@@ -6804,7 +6804,6 @@ describe("chat turns on a computer", () => {
     expect(JSON.stringify({ finish: turn.finish, stored })).not.toContain(
       secret,
     );
-    const shownCommand = "cat > notes.md <<'EOF'…";
     // The request keeps only what its card shows, and reads as expired
     // once the run ended without the step.
     expect(requestsOf(turn.emitted)).toEqual([
@@ -6813,23 +6812,7 @@ describe("chat turns on a computer", () => {
         toolCallId: expect.any(String),
         status: "expired",
         expiry: "run_finished",
-        ask: {
-          kind: "approval",
-          message: shownCommand,
-          reason: "Writes notes…",
-          toolName: COMMAND_EXECUTION,
-          input: { command: shownCommand },
-          scope: {
-            type: "known",
-            paths: [],
-            command: null,
-            fields: [],
-            grants: [],
-            lasting: null,
-          },
-          approvalKind: "command",
-          decisions: ["approve"],
-        },
+        ask: { kind: "approval", approvalKind: "command" },
       },
     ]);
     expect(chatLocalRunRequestsOf(stored.reloaded.metadata)).toEqual(
