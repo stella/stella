@@ -90,6 +90,7 @@ import {
   SCREENING_COVERAGE_TRANSITIONS,
 } from "@/api/lib/lists/sanctions/monitoring-transition-specs";
 import { RECORDING_TRANSCRIPTION_TRANSITIONS } from "@/api/lib/recording-transcription/transitions";
+import { SKILL_BLIND_TEST_TRANSITIONS } from "@/api/lib/skill-blind-tests/transitions";
 import { DOCUMENT_NAMING_TRANSITIONS } from "@/api/lib/uploads/document-naming/transitions";
 import { MATTER_DEADLINE_TRANSITIONS } from "@/api/lib/workspaces/deadlines/transitions";
 import { WORKSPACE_TRANSITIONS } from "@/api/lib/workspaces/status-transition";
@@ -930,6 +931,7 @@ export const TRANSITIONS = {
   sharepointSyncConflicts: SHAREPOINT_SYNC_CONFLICT_TRANSITIONS,
   sharepointOAuthState: { unmanaged: UNMANAGED_REASONS.antiForgery },
   signals: { unmanaged: UNMANAGED_REASONS.userWorkflow },
+  skillBlindTests: SKILL_BLIND_TEST_TRANSITIONS,
   softLawDocumentLocators: { unmanaged: UNMANAGED_REASONS.projection },
   softLawDocuments: { unmanaged: UNMANAGED_REASONS.projection },
   softLawIngestionAttempts: { unmanaged: UNMANAGED_REASONS.workerRun },

@@ -314,6 +314,10 @@ const AUDIT_RESOURCE_RESOLVERS = {
     type: "unresolvable",
     reason: "No canonical user-facing name source",
   },
+  [AUDIT_RESOURCE_TYPE.SKILL_BLIND_TEST]: {
+    type: "unresolvable",
+    reason: "No canonical user-facing name source",
+  },
   [AUDIT_RESOURCE_TYPE.DOCUMENT_REVIEW_RUN]: {
     type: "unresolvable",
     reason: "No canonical user-facing name source",

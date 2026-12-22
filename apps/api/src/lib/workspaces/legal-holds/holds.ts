@@ -21,6 +21,7 @@ import {
   legalHolds,
   pdfSigningSessions,
   pendingUploads,
+  skillBlindTests,
   userFiles,
   workspaces,
 } from "@/api/db/schema";
@@ -332,6 +333,12 @@ const docxSuggestionRetained = sql`${legalHolds.organizationId} = (SELECT w.orga
  */
 const pdfSigningSessionRetained = sql`${legalHolds.organizationId} = (SELECT w.organization_id FROM ${workspaces} w WHERE w.id = ${pdfSigningSessions.workspaceId}) AND ${holdIsOnMatter(sql`ARRAY[${pdfSigningSessions.workspaceId}]::uuid[]`)}`;
 
+/**
+ * Whether the hold row in scope retains the `skill_blind_tests` row in scope:
+ * the test holds texts of the held matter.
+ */
+const skillBlindTestRetained = sql`${legalHolds.organizationId} = ${skillBlindTests.organizationId} AND ${holdIsOnMatter(sql`ARRAY[${skillBlindTests.workspaceId}]::uuid[]`)}`;
+
 /** An active hold retains the row in scope, by the given `...Retained` rule. */
 const retainedByActiveHold = (retained: SQL): SQL<boolean> =>
   sql<boolean>`EXISTS (SELECT 1 FROM ${legalHolds} WHERE ${legalHolds.releasedAt} IS NULL AND ${retained})`;
@@ -365,6 +372,12 @@ export const aiMemoryHeld = retainedByActiveHold(aiMemoryRetained);
 export const pdfSigningSessionHeld = retainedByActiveHold(
   pdfSigningSessionRetained,
 );
+
+/**
+ * Whether an active legal hold retains the `skill_blind_tests` row in scope,
+ * as a column of a statement over that table.
+ */
+export const skillBlindTestHeld = retainedByActiveHold(skillBlindTestRetained);
 
 /**
  * One kind of record that names every matter its content draws on, so it can
@@ -497,6 +510,7 @@ const accountMatterPredicate = (userId: SafeId<"user">) => sql`EXISTS (
   UNION ALL SELECT 1 FROM ${folioCollabRooms} r WHERE r.seed_claimed_by = ${userId} AND ${holdIsOnMatter(sql`ARRAY[r.workspace_id]`)}
   UNION ALL SELECT 1 FROM ${desktopEditSessions} d WHERE d.created_by = ${userId} AND ${holdIsOnMatter(sql`ARRAY[d.workspace_id]`)}
   UNION ALL SELECT 1 FROM ${pdfSigningSessions} WHERE ${pdfSigningSessions.createdBy} = ${userId} AND ${pdfSigningSessionRetained}
+  UNION ALL SELECT 1 FROM ${skillBlindTests} WHERE ${skillBlindTests.userId} = ${userId} AND ${skillBlindTestRetained}
   UNION ALL SELECT 1 FROM ${pendingUploads} p WHERE p.user_id = ${userId} AND ${holdIsOnMatter(sql`ARRAY[p.workspace_id]`)}
   UNION ALL SELECT 1 FROM ${aiMemories} WHERE (${aiMemories.userId} = ${userId} OR ${aiMemories.createdBy} = ${userId}) AND ${aiMemoryRetained}
 )`;
@@ -755,6 +769,7 @@ export const heldMatterIdsForAccount = async ({
     UNION SELECT organization_id FROM ${chatSubagentRuns} WHERE user_id = ${userId}
     UNION SELECT organization_id FROM ${aiMemories} WHERE user_id = ${userId} OR created_by = ${userId}
     UNION SELECT organization_id FROM ${pendingUploads} WHERE user_id = ${userId}
+    UNION SELECT organization_id FROM ${skillBlindTests} WHERE user_id = ${userId}
     UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${folioCollabRooms} r ON r.workspace_id = w.id WHERE r.seed_claimed_by = ${userId}
     UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${desktopEditSessions} d ON d.workspace_id = w.id WHERE d.created_by = ${userId}
     UNION SELECT w.organization_id FROM ${workspaces} w JOIN ${pdfSigningSessions} p ON p.workspace_id = w.id WHERE p.created_by = ${userId}`;

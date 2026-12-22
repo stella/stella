@@ -97,6 +97,7 @@ import {
   searchHistoryOwners,
   sellerProfiles,
   signals,
+  skillBlindTests,
   skillBuilds,
   styleSets,
   templateLookupFormats,
@@ -286,6 +287,14 @@ import { searchBodySchema } from "@/api/handlers/search/search";
 import getSellerProfile from "@/api/handlers/seller-profiles/get";
 import listSellerProfiles from "@/api/handlers/seller-profiles/list";
 import listSignals from "@/api/handlers/signals/list";
+import confirmSkillBlindTestPoints from "@/api/handlers/skill-blind-tests/confirm-points";
+import startSkillBlindTest from "@/api/handlers/skill-blind-tests/create";
+import decideSkillBlindTestPoint from "@/api/handlers/skill-blind-tests/decide";
+import deleteSkillBlindTest from "@/api/handlers/skill-blind-tests/delete";
+import getSkillBlindTest from "@/api/handlers/skill-blind-tests/get";
+import listSkillBlindTests from "@/api/handlers/skill-blind-tests/list";
+import runSkillBlindTestAgain from "@/api/handlers/skill-blind-tests/run-again";
+import stopSkillBlindTest from "@/api/handlers/skill-blind-tests/stop";
 import getSkillCitationCheck from "@/api/handlers/skill-builds/citation-check";
 import createSkillBuild from "@/api/handlers/skill-builds/create";
 import getSkillBuildByThread from "@/api/handlers/skill-builds/get-by-thread";
@@ -328,6 +337,7 @@ import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DESKTOP_REGISTRY_REQUEST_USER_AGENT } from "@/api/lib/business-registries/desktop/request-contract";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { encryptContent } from "@/api/lib/content-encryption";
 import { createDesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import { createLocalDoorbell } from "@/api/lib/desktop-runner/doorbell";
 import type { DesktopRunnerDb } from "@/api/lib/desktop-runner/store";
@@ -568,6 +578,8 @@ const reportExportB = toSafeId<"reportExport">(
 const agentSkillB = toSafeId<"agentSkill">(
   "22222222-2222-4222-8222-2222222229a6",
 );
+const skillBlindTestB = toSafeId<"skillBlindTest">(Bun.randomUUIDv7());
+const skillBlindTestToDeleteB = toSafeId<"skillBlindTest">(Bun.randomUUIDv7());
 const skillBuildB = toSafeId<"skillBuild">(
   "22222222-2222-4222-8222-222222222ab8",
 );
@@ -972,6 +984,29 @@ const skillBuildCountryOf = async (threadId: SafeId<"chatThread">) =>
       .from(skillBuilds)
       .where(eq(skillBuilds.threadId, threadId))
   ).at(0)?.country ?? null;
+
+/** Whether a blind test is still stored, read past RLS. */
+const skillBlindTestExists = async (id: SafeId<"skillBlindTest">) =>
+  (await testDb.$count(skillBlindTests, eq(skillBlindTests.id, id))) === 1;
+
+/** Each write on a blind test by id, as `context` would send it. */
+const writeSkillBlindTestB = async (context: TestHandlerContext) => {
+  const params = { testId: skillBlindTestB };
+  return [
+    await runHandler(confirmSkillBlindTestPoints, context, {
+      params,
+      body: {
+        points: [{ id: "p1", kind: "deadline", text: "Point", quote: null }],
+      },
+    }),
+    await runHandler(runSkillBlindTestAgain, context, { params }),
+    await runHandler(stopSkillBlindTest, context, { params }),
+    await runHandler(decideSkillBlindTestPoint, context, {
+      params,
+      body: { pointId: "p1", decision: "found" },
+    }),
+  ].map(getStatusCode);
+};
 
 const moveSkillBuildB = async (context: TestHandlerContext) =>
   await runHandler(updateSkillBuild, context, {
@@ -4643,6 +4678,113 @@ const isolationCases: IsolationCase[] = [
     expectPositive: (result) =>
       expectRecordFieldEquals(result, "id", agentSkillB),
   },
+  // A blind test is its author's own, so a colleague in the author's
+  // organization is refused as another organization is.
+  {
+    name: "skill blind test read",
+    runAAgainstB: async ({ workspaceA, workspaceB }) =>
+      [
+        await runHandler(getSkillBlindTest, workspaceA, {
+          params: { testId: skillBlindTestB },
+        }),
+        await runHandler(getSkillBlindTest, workspaceB, {
+          params: { testId: skillBlindTestB },
+        }),
+      ].map(getStatusCode),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(getSkillBlindTest, sameUserWorkspaceB, {
+        params: { testId: skillBlindTestB },
+      }),
+    expectDenied: (result) => expect(result).toEqual([404, 404]),
+    expectPositive: (result) =>
+      expectRecordFieldEquals(result, "id", skillBlindTestB),
+  },
+  {
+    name: "skill blind tests listed",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(listSkillBlindTests, workspaceA, {
+        params: { skillId: agentSkillB },
+      }),
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(listSkillBlindTests, sameUserWorkspaceB, {
+        params: { skillId: agentSkillB },
+      }),
+    expectDenied: (result) => expect(result).toEqual({ tests: [] }),
+    expectPositive: (result) =>
+      expectFieldArrayContainsId(result, "tests", skillBlindTestB),
+  },
+  {
+    name: "skill blind test writes by id",
+    runAAgainstB: async ({ workspaceA, workspaceB }) => [
+      await writeSkillBlindTestB(workspaceA),
+      await writeSkillBlindTestB(workspaceB),
+    ],
+    // The stored test is completed: its author stops it for nothing, decides
+    // on a point, and cannot move it on.
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await writeSkillBlindTestB(sameUserWorkspaceB),
+    expectDenied: (result) =>
+      expect(result).toEqual([
+        [404, 404, 404, 404],
+        [404, 404, 404, 404],
+      ]),
+    expectPositive: (result) => expect(result).toEqual([409, 409, null, null]),
+  },
+  {
+    name: "skill blind test start",
+    runAAgainstB: async ({ workspaceA }) =>
+      await runHandler(startSkillBlindTest, workspaceA, {
+        body: {
+          skillId: agentSkillB,
+          workspaceId: ids.wsB1,
+          outcomeEntityId: ids.entityB1,
+          documentEntityIds: [ids.entityA1],
+        },
+      }),
+    // Past the matter and the skill, only the documents stand in the way.
+    runBPositive: async ({ sameUserWorkspaceB }) =>
+      await runHandler(startSkillBlindTest, sameUserWorkspaceB, {
+        body: {
+          skillId: agentSkillB,
+          workspaceId: ids.wsB1,
+          outcomeEntityId: ids.entityB1,
+          documentEntityIds: [ids.entityA1],
+        },
+      }),
+    expectDenied: (result) =>
+      expect(result).toEqual({ type: "refused", reason: "not_matter_member" }),
+    expectPositive: (result) =>
+      expectRecordFieldEquals(result, "type", "documents"),
+  },
+  {
+    name: "skill blind test deletion",
+    runAAgainstB: async ({ workspaceA, workspaceB }) => {
+      const params = { testId: skillBlindTestToDeleteB };
+      return {
+        statuses: [
+          getStatusCode(
+            await runHandler(deleteSkillBlindTest, workspaceA, { params }),
+          ),
+          getStatusCode(
+            await runHandler(deleteSkillBlindTest, workspaceB, { params }),
+          ),
+        ],
+        stored: await skillBlindTestExists(skillBlindTestToDeleteB),
+      };
+    },
+    runBPositive: async ({ sameUserWorkspaceB }) => ({
+      status: getStatusCode(
+        await runHandler(deleteSkillBlindTest, sameUserWorkspaceB, {
+          params: { testId: skillBlindTestToDeleteB },
+        }),
+      ),
+      stored: await skillBlindTestExists(skillBlindTestToDeleteB),
+    }),
+    expectDenied: (result) =>
+      expect(result).toEqual({ statuses: [404, 404], stored: true }),
+    expectPositive: (result) =>
+      expect(result).toEqual({ status: null, stored: false }),
+  },
   // A build is its author's own, so a colleague in the author's organization
   // is refused as another organization is.
   {
@@ -5806,6 +5948,38 @@ testState.beforeAll(async () => {
     contentHash: sha256Hex("isolation-skill-b"),
     body: "Skill B instructions",
   });
+  const blindTestPacket = await encryptContent(
+    ids.orgB,
+    JSON.stringify({ documents: [] }),
+  );
+  const blindTestOutcome = await encryptContent(
+    ids.orgB,
+    JSON.stringify({
+      entityId: ids.entityB1,
+      name: "Outcome",
+      text: "",
+      skillPassage: null,
+    }),
+  );
+  await testDb.insert(skillBlindTests).values(
+    [skillBlindTestB, skillBlindTestToDeleteB].map((id) => ({
+      id,
+      organizationId: ids.orgB,
+      userId: ids.userA1,
+      workspaceId: ids.wsB1,
+      skillId: agentSkillB,
+      skillContentHash: sha256Hex("isolation-skill-b"),
+      status: "completed" as const,
+      documentCount: 1,
+      promptVersion: 1,
+      confirmedUnits: 1,
+      packetCiphertext: blindTestPacket.ciphertext,
+      packetIv: blindTestPacket.iv,
+      outcomeCiphertext: blindTestOutcome.ciphertext,
+      outcomeIv: blindTestOutcome.iv,
+      expiresAt: new Date("2099-01-01T00:00:00.000Z"),
+    })),
+  );
   await testDb.insert(skillBuilds).values({
     id: skillBuildB,
     organizationId: ids.orgB,
