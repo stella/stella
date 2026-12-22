@@ -9,6 +9,8 @@ import { containedHandler } from "@stll/ui/use-contained-handler";
 
 import Tooltip from "@/components/tooltip";
 
+import "./full-screen.css";
+
 /** Whether the instructions take the whole page, as the page's address says. */
 export type SkillFullScreen = {
   active: boolean;
@@ -18,6 +20,10 @@ export type SkillFullScreen = {
 
 /** Marks what a filled page consists of, where Escape leaves full screen. */
 export const FULL_SCREEN_ROOT = { "data-full-screen-root": "" } as const;
+
+/** The page itself: while it is filled, the rails beside it stand aside. */
+export const fullScreenPage = (isFilled: boolean) =>
+  ({ "data-full-screen-root": isFilled ? "filled" : "" }) as const;
 
 /** A notice is a dialog by role, yet it only stands beside the page. */
 const LAYER =

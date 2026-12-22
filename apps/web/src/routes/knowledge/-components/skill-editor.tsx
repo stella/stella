@@ -79,7 +79,7 @@ import {
   useInspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
 import {
-  FULL_SCREEN_ROOT,
+  fullScreenPage,
   type SkillFullScreen,
 } from "@/components/inspector/skill-history/full-screen-toggle";
 import {
@@ -1388,7 +1388,10 @@ export function SkillEditor({
   );
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col" {...FULL_SCREEN_ROOT}>
+    <div
+      className="flex min-h-0 w-full flex-1 flex-col"
+      {...fullScreenPage(filled)}
+    >
       {conflict && (
         <p role="alert" className="text-destructive px-6 py-2 text-sm">
           {t("errors.apiCodes.versionConflict")}{" "}
@@ -1483,8 +1486,8 @@ export function SkillEditor({
         >
           <div
             className={cn(
-              "mx-auto flex w-full max-w-4xl flex-col",
-              filled ? "min-h-full" : "gap-5 px-6 py-5",
+              "mx-auto flex w-full flex-col",
+              filled ? "min-h-full max-w-5xl" : "max-w-4xl gap-5 px-6 py-5",
             )}
           >
             <SkillInstructionsCard
