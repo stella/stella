@@ -390,6 +390,40 @@ describe("chat history compaction", () => {
     expect(transcript).not.toContain("stella-user-file://file_1");
   });
 
+  test("a file's payload changes neither what a step keeps nor its transcript", () => {
+    const history = (payload: string): ModelMessage[] => [
+      {
+        role: "user",
+        content: [
+          { type: "text", content: "Review the contract" },
+          {
+            type: "document",
+            source: {
+              type: "data",
+              value: payload,
+              mimeType: "application/pdf",
+            },
+            metadata: { filename: "contract.pdf" },
+          },
+        ],
+      },
+      { role: "assistant", content: "Clause 4 caps liability." },
+      { role: "user", content: "And clause 5?" },
+    ];
+    const small = history("JVBE");
+    // Four megabytes of base64, far over the default trigger as text.
+    const large = history("JVBE".repeat(1_000_000));
+
+    expect(planModelCompaction({ messages: large })).toEqual(
+      planModelCompaction({ messages: small }),
+    );
+    expect(planModelCompaction({ messages: large }).type).toBe("none");
+    const transcript = renderModelMessagesForCompaction(large);
+    expect(transcript).toBe(renderModelMessagesForCompaction(small));
+    expect(transcript).toContain("contract.pdf");
+    expect(transcript).not.toContain("JVBE");
+  });
+
   test("omits anonymization restoration metadata from the transcript", () => {
     const transcript = renderChatMessagesForCompaction([
       {
