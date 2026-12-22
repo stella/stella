@@ -627,7 +627,7 @@ describe("ACP adapter over a stdio agent", () => {
       paths: [],
       fields: [],
       grants: [],
-      lasting: { option: null },
+      lasting: { option: "Always allow" },
       toolNamedBy: "agent",
       reason: null,
       // `reject_always` is never offered.

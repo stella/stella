@@ -7104,11 +7104,8 @@ describe("chat turns on a computer", () => {
         toolCallId: commandCallId,
         status: "expired",
         expiry: "run_finished",
-        ask: {
-          kind: "approval",
-          toolName: COMMAND_EXECUTION,
-          input: { command: "rm draft.md" },
-        },
+        // Closed, so it keeps only what its card draws; the call has the rest.
+        ask: { kind: "approval", approvalKind: "command" },
       },
     ]);
     expect(chatLocalRunRequestsOf(stored.reloaded.metadata)).toEqual(
