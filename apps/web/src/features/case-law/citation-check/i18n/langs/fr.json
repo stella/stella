@@ -21,6 +21,8 @@
     "refusedChatAnonymized": "L’anonymisation a été utilisée dans cette conversation : les citations de ses réponses ne peuvent pas être vérifiées.",
     "refusedChatNotFound": "Vous n’avez plus accès à cette conversation : ses citations ne peuvent pas être vérifiées.",
     "refusedNotAvailable": "La vérification des citations n’est pas disponible pour vous dans cette organisation.",
+    "refusedNotChecked": "Cette citation ne peut pas être vérifiée.",
+    "refusedSelectionTooLong": "Le texte sélectionné est trop long pour être vérifié. Sélectionnez au maximum {limit, number} caractères.",
     "showPassage": "Afficher le passage",
     "supports": "Confirme",
     "supportsHint": "{document, select, decision {Le texte de la décision énonce ce que dit la phrase.} opinion {Le texte de l’avis énonce ce que dit la phrase.} other {Le texte du document énonce ce que dit la phrase.}}",

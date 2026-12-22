@@ -21,6 +21,8 @@
     "refusedChatAnonymized": "Šajā tērzēšanā ir izmantota anonimizācija, tāpēc tās atbilžu atsauces nevar pārbaudīt.",
     "refusedChatNotFound": "Šī tērzēšana jums vairs nav pieejama, tāpēc tās atsauces nevar pārbaudīt.",
     "refusedNotAvailable": "Atsauču pārbaude jums šajā organizācijā nav pieejama.",
+    "refusedNotChecked": "Šo atsauci nevar pārbaudīt.",
+    "refusedSelectionTooLong": "Atlasītais teksts ir pārāk garš pārbaudei. Atlasiet ne vairāk kā {limit, number} rakstzīmes.",
     "showPassage": "Rādīt fragmentu",
     "supports": "Apstiprina",
     "supportsHint": "{document, select, decision {Nolēmuma tekstā ir pausts tas, kas teikts teikumā.} opinion {Atzinuma tekstā ir pausts tas, kas teikts teikumā.} other {Dokumenta tekstā ir pausts tas, kas teikts teikumā.}}",

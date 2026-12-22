@@ -21,6 +21,8 @@
     "refusedChatAnonymized": "Selles vestluses on kasutatud anonüümimist, seega ei saa selle vastustes olevaid viiteid kontrollida.",
     "refusedChatNotFound": "See vestlus ei ole teile enam kättesaadav, seega ei saa selle viiteid kontrollida.",
     "refusedNotAvailable": "Viidete kontroll ei ole teile selles organisatsioonis kättesaadav.",
+    "refusedNotChecked": "Seda viidet ei saa kontrollida.",
+    "refusedSelectionTooLong": "Valitud tekst on kontrollimiseks liiga pikk. Valige kuni {limit, number} tähemärki.",
     "showPassage": "Näita lõiku",
     "supports": "Toetab",
     "supportsHint": "{document, select, decision {Lahendi tekst ütleb sama, mida lause.} opinion {Arvamuse tekst ütleb sama, mida lause.} other {Dokumendi tekst ütleb sama, mida lause.}}",

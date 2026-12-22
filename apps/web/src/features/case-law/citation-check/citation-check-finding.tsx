@@ -4,7 +4,10 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { namedDecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
-import { checkedDocumentOf } from "@stll/api-contract/citation-check";
+import {
+  checkedDocumentOf,
+  CITATION_CHECK_CLAIM_MAX_CHARS,
+} from "@stll/api-contract/citation-check";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Loader } from "@stll/ui/loader";
@@ -45,8 +48,9 @@ const REFUSAL_LABEL = {
   chat_anonymized: "citationCheck.refusedChatAnonymized",
   chat_not_found: "citationCheck.refusedChatNotFound",
   not_available: "citationCheck.refusedNotAvailable",
+  not_checked: "citationCheck.refusedNotChecked",
 } as const satisfies Record<
-  Exclude<CitationCheckRefusal["reason"], "usage_limit">,
+  Exclude<CitationCheckRefusal["reason"], "usage_limit" | "selection_too_long">,
   string
 >;
 
@@ -63,13 +67,7 @@ export const CitationCheckFinding = ({
         <p className="text-destructive text-sm">{t("citationCheck.failed")}</p>
       );
     case "refused":
-      return result.refusal.reason === "usage_limit" ? (
-        <UsageLimitNotice reason={result.refusal.limit} />
-      ) : (
-        <p className="text-muted-foreground text-sm">
-          {t(REFUSAL_LABEL[result.refusal.reason])}
-        </p>
-      );
+      return <CheckRefused refusal={result.refusal} />;
     case "not_found": {
       const held = result.heldDecisions;
       return held === undefined || held.length === 0 ? (
@@ -106,6 +104,22 @@ export const CitationCheckFinding = ({
       result satisfies never;
       return panic("Unhandled citation-check result");
   }
+};
+
+const CheckRefused = ({ refusal }: { refusal: CitationCheckRefusal }) => {
+  const t = citationCheckCatalog.useTranslations();
+  if (refusal.reason === "usage_limit") {
+    return <UsageLimitNotice reason={refusal.limit} />;
+  }
+  return (
+    <p className="text-muted-foreground text-sm">
+      {refusal.reason === "selection_too_long"
+        ? t("citationCheck.refusedSelectionTooLong", {
+            limit: CITATION_CHECK_CLAIM_MAX_CHARS,
+          })
+        : t(REFUSAL_LABEL[refusal.reason])}
+    </p>
+  );
 };
 
 type NotFoundResult = Extract<CitationCheckResult, { status: "not_found" }>;

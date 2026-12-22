@@ -21,6 +21,8 @@
     "refusedChatAnonymized": "Šiame pokalbyje naudotas anonimizavimas, todėl jo atsakymuose esančių citatų patikrinti negalima.",
     "refusedChatNotFound": "Šis pokalbis jums nebeprieinamas, todėl jo citatų patikrinti negalima.",
     "refusedNotAvailable": "Citatų patikra jums šioje organizacijoje neprieinama.",
+    "refusedNotChecked": "Šios citatos patikrinti negalima.",
+    "refusedSelectionTooLong": "Pažymėtas tekstas per ilgas patikrai. Pažymėkite ne daugiau kaip {limit, number} simbolių.",
     "showPassage": "Rodyti ištrauką",
     "supports": "Patvirtina",
     "supportsHint": "{document, select, decision {Sprendimo tekste teigiama tai, kas pasakyta sakinyje.} opinion {Nuomonės tekste teigiama tai, kas pasakyta sakinyje.} other {Dokumento tekste teigiama tai, kas pasakyta sakinyje.}}",

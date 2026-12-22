@@ -62,11 +62,13 @@ export type CitationCheckRefusalCode =
   | typeof CITATION_CHECK_CHAT_ANONYMIZED_CODE
   | Extract<
       HandlerErrorCode,
+      | "PUBLIC_READ_TIMEOUT"
       | "access_denied"
       | "account_access_unavailable"
       | "ai_config_stored_unreadable"
       | "ai_member_assignment_required"
       | "forbidden"
+      | "internal_error"
       | "internal_server_error"
       | "permission_denied"
       | "upstream_unavailable"

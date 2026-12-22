@@ -21,6 +21,8 @@
     "refusedChatAnonymized": "In diesem Chat wurde Anonymisierung verwendet, daher können Zitate in seinen Antworten nicht geprüft werden.",
     "refusedChatNotFound": "Dieser Chat ist für Sie nicht mehr verfügbar, daher können seine Zitate nicht geprüft werden.",
     "refusedNotAvailable": "Die Zitatprüfung steht Ihnen in dieser Organisation nicht zur Verfügung.",
+    "refusedNotChecked": "Dieses Zitat kann nicht geprüft werden.",
+    "refusedSelectionTooLong": "Der ausgewählte Text ist zu lang für die Prüfung. Wählen Sie höchstens {limit, number} Zeichen aus.",
     "showPassage": "Textstelle anzeigen",
     "supports": "Stützt",
     "supportsHint": "{document, select, decision {Der Text der Entscheidung sagt das, was der Satz aussagt.} opinion {Der Text der Stellungnahme sagt das, was der Satz aussagt.} other {Der Text des Dokuments sagt das, was der Satz aussagt.}}",

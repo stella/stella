@@ -20,6 +20,8 @@
   "citationCheck.refusedChatAnonymized": "This chat has used anonymization, so citations in its answers cannot be checked.",
   "citationCheck.refusedChatNotFound": "This chat is no longer available to you, so its citations cannot be checked.",
   "citationCheck.refusedNotAvailable": "Citation checks are not available to you in this organization.",
+  "citationCheck.refusedNotChecked": "This citation cannot be checked.",
+  "citationCheck.refusedSelectionTooLong": "The selected text is too long to check. Select at most {limit, number} characters.",
   "citationCheck.showPassage": "Show the passage",
   "citationCheck.supports": "Supports",
   "citationCheck.supportsHint": "{document, select, decision {The decision’s text states what the sentence says.} opinion {The opinion’s text states what the sentence says.} other {The document’s text states what the sentence says.}}",

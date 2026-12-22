@@ -21,6 +21,8 @@
     "refusedChatAnonymized": "V tomto chate bola použitá anonymizácia, takže citácie v jeho odpovediach nemožno overiť.",
     "refusedChatNotFound": "Tento chat už pre vás nie je dostupný, takže jeho citácie nemožno overiť.",
     "refusedNotAvailable": "Overovanie citácií pre vás v tejto organizácii nie je dostupné.",
+    "refusedNotChecked": "Túto citáciu nemožno overiť.",
+    "refusedSelectionTooLong": "Vybraný text je na overenie príliš dlhý. Vyberte kratší, najviac {limit, number} znakov.",
     "showPassage": "Zobraziť pasáž",
     "supports": "Podporuje",
     "supportsHint": "{document, select, decision {Text rozhodnutia uvádza to, čo hovorí veta.} opinion {Text stanoviska uvádza to, čo hovorí veta.} other {Text dokumentu uvádza to, čo hovorí veta.}}",

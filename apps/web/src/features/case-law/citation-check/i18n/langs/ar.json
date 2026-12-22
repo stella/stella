@@ -21,6 +21,8 @@
     "refusedChatAnonymized": "استُخدم التجهيل في هذه الدردشة، لذا لا يمكن التحقق من الاستشهادات الواردة في إجاباتها.",
     "refusedChatNotFound": "لم تعد هذه الدردشة متاحة لك، لذا لا يمكن التحقق من استشهاداتها.",
     "refusedNotAvailable": "التحقق من الاستشهادات غير متاح لك في هذه المؤسسة.",
+    "refusedNotChecked": "لا يمكن التحقق من هذا الاستشهاد.",
+    "refusedSelectionTooLong": "النص المحدد أطول من أن يُتحقَّق منه. حدّد {limit, number} حرف كحد أقصى.",
     "showPassage": "عرض المقطع",
     "supports": "يؤيد",
     "supportsHint": "{document, select, decision {يقول نص الحكم ما تقوله الجملة.} opinion {يقول نص الرأي ما تقوله الجملة.} other {يقول نص المستند ما تقوله الجملة.}}",

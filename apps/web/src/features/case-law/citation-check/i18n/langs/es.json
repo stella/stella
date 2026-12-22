@@ -21,6 +21,8 @@
     "refusedChatAnonymized": "En este chat se ha usado la anonimización, así que las citas de sus respuestas no se pueden comprobar.",
     "refusedChatNotFound": "Este chat ya no está disponible para ti, así que sus citas no se pueden comprobar.",
     "refusedNotAvailable": "La comprobación de citas no está disponible para ti en esta organización.",
+    "refusedNotChecked": "Esta cita no se puede comprobar.",
+    "refusedSelectionTooLong": "El texto seleccionado es demasiado largo para comprobarlo. Selecciona como máximo {limit, number} caracteres.",
     "showPassage": "Mostrar el pasaje",
     "supports": "Respalda",
     "supportsHint": "{document, select, decision {El texto de la resolución afirma lo que dice la frase.} opinion {El texto del dictamen afirma lo que dice la frase.} other {El texto del documento afirma lo que dice la frase.}}",

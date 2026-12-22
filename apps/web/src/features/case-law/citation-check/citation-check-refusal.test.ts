@@ -28,9 +28,24 @@ describe("what a check without an answer means", () => {
   test("a code no one classified is final and reported, never a failure to retry", () => {
     for (const status of [400, 402, 403, 409, 423]) {
       expect(citationCheckFailureOf(errorOf(status, "added_later")).type).toBe(
-        "unclassified",
+        "unexpected",
       );
     }
+  });
+
+  test("a request the endpoint does not accept is final and reported", () => {
+    for (const code of ["validation", undefined]) {
+      expect(citationCheckFailureOf(errorOf(422, code))).toEqual({
+        type: "unexpected",
+        refusal: { reason: "not_checked" },
+      });
+    }
+  });
+
+  test("a session the server could not verify can be asked again", () => {
+    expect(citationCheckFailureOf(errorOf(500, "internal_error")).type).toBe(
+      "failed",
+    );
   });
 
   test("an unclassified code on a transient status can be asked again", () => {

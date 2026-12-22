@@ -13,7 +13,10 @@ import { useRef, useState } from "react";
 
 import { panic, Result } from "better-result";
 
-import { CITED_AS } from "@stll/api-contract/citation-check";
+import {
+  CITATION_CHECK_CLAIM_MAX_CHARS,
+  CITED_AS,
+} from "@stll/api-contract/citation-check";
 import { servedCompleteness } from "@stll/api-contract/legal-resolve";
 import type { LegalAnswerBasis } from "@stll/api-contract/legal-resolve";
 
@@ -138,6 +141,82 @@ const MAX_RESULTS = 5;
  */
 const MAX_REMEMBERED_CHECKS = 200;
 
+/** The results with this one first, in place of any earlier one it repeats. */
+const withResult = (
+  results: readonly CitationCheckResult[],
+  result: CitationCheckResult,
+): CitationCheckResult[] =>
+  [result, ...results.filter((earlier) => earlier.key !== result.key)].slice(
+    0,
+    MAX_RESULTS,
+  );
+
+type ResultOfArgs = {
+  answer: Awaited<ReturnType<typeof requestCitationCheck>>;
+  blockId: string | null;
+  citation: string;
+  claim: string;
+  key: string;
+};
+
+/** What the card shows for an answer the endpoint gave. */
+const resultOf = ({
+  answer,
+  blockId,
+  citation,
+  claim,
+  key,
+}: ResultOfArgs): CitationCheckResult => {
+  switch (answer.status) {
+    case "not_found":
+      return {
+        key,
+        blockId,
+        status: "not_found",
+        citation,
+        claim,
+        completeness: servedCompleteness(answer.basis),
+        ...(answer.heldDecisions === undefined
+          ? {}
+          : { heldDecisions: answer.heldDecisions }),
+      };
+    case "ambiguous":
+      return {
+        key,
+        blockId,
+        status: "ambiguous",
+        citation,
+        claim,
+        candidates: answer.candidates,
+        ...(answer.candidateSet === undefined
+          ? {}
+          : { candidateSet: answer.candidateSet }),
+      };
+    case "unavailable":
+      return {
+        key,
+        blockId,
+        status: "unavailable",
+        citation,
+        reason: answer.reason,
+      };
+    case "checked":
+      return {
+        key,
+        blockId,
+        status: "checked",
+        citation,
+        decision: answer.decision,
+        relation: answer.relation,
+        probability: answer.probability,
+        passage: answer.passage,
+      };
+    default:
+      answer satisfies never;
+      return panic("Unhandled citation-check answer");
+  }
+};
+
 export const useCitationCheck = (): CitationCheckController => {
   const [state, setState] = useState<CitationCheckState>({
     results: [],
@@ -183,10 +262,7 @@ export const useCitationCheck = (): CitationCheckController => {
     // than replacing what the writer is looking at.
     const settle = (result: CitationCheckResult) => {
       setState((current) => ({
-        results: [
-          result,
-          ...current.results.filter((earlier) => earlier.key !== result.key),
-        ].slice(0, MAX_RESULTS),
+        results: withResult(current.results, result),
         pending: current.pending?.runId === runId ? null : current.pending,
       }));
     };
@@ -229,7 +305,7 @@ export const useCitationCheck = (): CitationCheckController => {
           settle({ key, blockId, status: "failed", citation });
           return;
         case "refused":
-        case "unclassified":
+        case "unexpected":
           settle({
             key,
             blockId,
@@ -243,70 +319,32 @@ export const useCitationCheck = (): CitationCheckController => {
           panic("Unhandled citation-check failure");
       }
     }
-    const answer = checked.value;
-    switch (answer.status) {
-      case "not_found":
-        settle({
-          key,
-          blockId,
-          status: "not_found",
-          citation,
-          claim,
-          completeness: servedCompleteness(answer.basis),
-          ...(answer.heldDecisions === undefined
-            ? {}
-            : { heldDecisions: answer.heldDecisions }),
-        });
-        return;
-      case "ambiguous":
-        settle({
-          key,
-          blockId,
-          status: "ambiguous",
-          citation,
-          claim,
-          candidates: answer.candidates,
-          ...(answer.candidateSet === undefined
-            ? {}
-            : { candidateSet: answer.candidateSet }),
-        });
-        return;
-      case "unavailable":
-        settle({
-          key,
-          blockId,
-          status: "unavailable",
-          citation,
-          reason: answer.reason,
-        });
-        return;
-      case "checked":
-        settle({
-          key,
-          blockId,
-          status: "checked",
-          citation,
-          decision: answer.decision,
-          relation: answer.relation,
-          probability: answer.probability,
-          passage: answer.passage,
-        });
-        return;
-      default:
-        answer satisfies never;
-        panic("Unhandled citation-check answer");
-    }
+    settle(resultOf({ answer: checked.value, blockId, citation, claim, key }));
   };
 
   return {
     state,
     runSelected: async ({ blockId, citation, claim }) => {
+      const key = citationCheckKey({ citation, claim });
+      if (claim.length > CITATION_CHECK_CLAIM_MAX_CHARS) {
+        setState(({ pending, results }) => ({
+          results: withResult(results, {
+            key,
+            blockId,
+            status: "refused",
+            citation,
+            refusal: { reason: "selection_too_long" },
+          }),
+          pending,
+        }));
+        return;
+      }
       await run({
         blockId,
         citation,
         cited: { as: CITED_AS.REFERENCE, citation },
         claim,
-        key: citationCheckKey({ citation, claim }),
+        key,
         origin: "manual",
       });
     },

@@ -21,6 +21,8 @@
     "refusedChatAnonymized": "V tomto chatu byla použita anonymizace, takže citace v jeho odpovědích nelze ověřit.",
     "refusedChatNotFound": "Tento chat už pro vás není dostupný, takže jeho citace nelze ověřit.",
     "refusedNotAvailable": "Ověřování citací pro vás v této organizaci není dostupné.",
+    "refusedNotChecked": "Tuto citaci nelze ověřit.",
+    "refusedSelectionTooLong": "Vybraný text je na ověření příliš dlouhý. Vyberte kratší, nejvýše {limit, number} znaků.",
     "showPassage": "Zobrazit pasáž",
     "supports": "Podporuje",
     "supportsHint": "{document, select, decision {Text rozhodnutí uvádí to, co říká věta.} opinion {Text stanoviska uvádí to, co říká věta.} other {Text dokumentu uvádí to, co říká věta.}}",

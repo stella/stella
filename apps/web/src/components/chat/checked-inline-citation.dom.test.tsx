@@ -17,6 +17,7 @@ import {
   CHAT_THREAD_NOT_FOUND_ERROR_CODE,
 } from "@stll/api-contract";
 import { CITATION_CHECK_CHAT_ANONYMIZED_CODE } from "@stll/api-contract/citation-check";
+import { API_VALIDATION_ERROR_CODE } from "@stll/api-contract/error";
 import { toSafeId } from "@stll/api-contract/safe-id";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -484,21 +485,25 @@ test("a member who cannot manage usage is told of the limit without the action",
   ).toBeNull();
 });
 
-test("a refusal no one classified is final and reported", async () => {
-  const capture = spyOn(getAnalytics(), "captureError");
-  answerChecksWith({ code: "added_later", message: "Refused" }, 403);
-  await renderAnswer({ feature: "enabled" });
-  await openCard();
-  await pressCheck();
+test.each([
+  { code: "added_later", status: 403 },
+  { code: API_VALIDATION_ERROR_CODE, status: 422 },
+])(
+  "an unexpected refusal ($status) is final and reported once",
+  async ({ code, status }) => {
+    const capture = spyOn(getAnalytics(), "captureError");
+    answerChecksWith({ code, message: "Refused" }, status);
+    await renderAnswer({ feature: "enabled" });
+    await openCard();
+    await pressCheck();
 
-  expect(
-    await screen.findByText(
-      "Citation checks are not available to you in this organization.",
-    ),
-  ).toBeDefined();
-  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-  expect(capture).toHaveBeenCalledTimes(1);
-});
+    expect(
+      await screen.findByText("This citation cannot be checked."),
+    ).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(capture).toHaveBeenCalledTimes(1);
+  },
+);
 
 test.each([429, 503])(
   "a check that answered %d can be asked again and is reported",

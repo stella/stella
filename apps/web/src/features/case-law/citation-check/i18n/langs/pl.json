@@ -21,6 +21,8 @@
     "refusedChatAnonymized": "W tym czacie użyto anonimizacji, dlatego powołań w jego odpowiedziach nie można sprawdzić.",
     "refusedChatNotFound": "Ten czat nie jest już dla Ciebie dostępny, dlatego jego powołań nie można sprawdzić.",
     "refusedNotAvailable": "Sprawdzanie powołań nie jest dla Ciebie dostępne w tej organizacji.",
+    "refusedNotChecked": "Tego powołania nie można sprawdzić.",
+    "refusedSelectionTooLong": "Zaznaczony tekst jest za długi do sprawdzenia. Zaznacz najwyżej {limit, number} znaków.",
     "showPassage": "Pokaż fragment",
     "supports": "Potwierdza",
     "supportsHint": "{document, select, decision {Tekst orzeczenia stwierdza to, co mówi zdanie.} opinion {Tekst opinii stwierdza to, co mówi zdanie.} other {Tekst dokumentu stwierdza to, co mówi zdanie.}}",

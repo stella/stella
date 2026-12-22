@@ -28,16 +28,30 @@ import {
 } from "@/lib/errors/api";
 
 /**
- * Why the server will not run a check, however often it is asked: the chat
+ * Why a check will not run, however often it is asked: the chat
  * the sentence came from used anonymized mode, the reader can no longer open
- * that chat, the check is not theirs to use, or the organization has no usage
- * left to run it.
+ * that chat, the check is not theirs to use, the selected sentence is longer
+ * than a check judges, the request was turned down for a reason the app did
+ * not expect, or the organization has no usage left to run it.
  */
 export type CitationCheckRefusal =
-  | { reason: "chat_anonymized" | "chat_not_found" | "not_available" }
+  | {
+      reason:
+        | "chat_anonymized"
+        | "chat_not_found"
+        | "not_available"
+        | "selection_too_long"
+        | "not_checked";
+    }
   | { reason: "usage_limit"; limit: UsageLimitExceededReason };
 
-type CitationCheckOutcome = CitationCheckRefusal["reason"] | "failed";
+type CitationCheckOutcome =
+  | Exclude<
+      CitationCheckRefusal["reason"],
+      "selection_too_long" | "not_checked"
+    >
+  | "unexpected"
+  | "failed";
 
 const ADMISSION_OUTCOME = {
   [ACTION_ADMISSION_CODES.periodExhausted]: "not_available",
@@ -63,8 +77,11 @@ const OUTCOME_OF_CODE = {
   ai_member_assignment_required: "not_available",
   forbidden: "not_available",
   permission_denied: "not_available",
-  [API_VALIDATION_ERROR_CODE]: "failed",
+  // The app sends only what the endpoint accepts, so the two disagree.
+  [API_VALIDATION_ERROR_CODE]: "unexpected",
+  PUBLIC_READ_TIMEOUT: "failed",
   ai_config_stored_unreadable: "failed",
+  internal_error: "failed",
   internal_server_error: "failed",
   upstream_unavailable: "failed",
 } as const satisfies Record<CitationCheckRefusalCode, CitationCheckOutcome>;
@@ -75,12 +92,16 @@ const isClassified = (code: string): code is CitationCheckRefusalCode =>
 export type CitationCheckFailure =
   | { type: "failed" }
   | { type: "refused"; refusal: CitationCheckRefusal }
-  /** Final, by a code no one has classified: shown as a refusal, and reported. */
-  | { type: "unclassified"; refusal: CitationCheckRefusal };
+  /** Final, but nothing the app expects: shown as a refusal, and reported. */
+  | { type: "unexpected"; refusal: CitationCheckRefusal };
 
 const NOT_AVAILABLE = {
   reason: "not_available",
 } as const satisfies CitationCheckRefusal;
+const UNEXPECTED = {
+  type: "unexpected",
+  refusal: { reason: "not_checked" },
+} as const satisfies CitationCheckFailure;
 const NOT_FOUND_STATUS = 404;
 
 export const citationCheckFailureOf = (
@@ -94,21 +115,19 @@ export const citationCheckFailureOf = (
     return { type: "failed" };
   }
   const { code, status } = error;
-  if (code === undefined) {
-    // The feature gate answers as an absent route does: 404, without a code.
-    return status === NOT_FOUND_STATUS
-      ? { type: "refused", refusal: NOT_AVAILABLE }
-      : { type: "failed" };
+  // The feature gate answers as an absent route does: 404, without a code.
+  if (code === undefined && status === NOT_FOUND_STATUS) {
+    return { type: "refused", refusal: NOT_AVAILABLE };
   }
-  if (!isClassified(code)) {
-    return shouldRetryAPIRequest(0, error)
-      ? { type: "failed" }
-      : { type: "unclassified", refusal: NOT_AVAILABLE };
+  if (code === undefined || !isClassified(code)) {
+    return shouldRetryAPIRequest(0, error) ? { type: "failed" } : UNEXPECTED;
   }
   const outcome = OUTCOME_OF_CODE[code];
   switch (outcome) {
     case "failed":
       return { type: "failed" };
+    case "unexpected":
+      return UNEXPECTED;
     case "usage_limit":
       return {
         type: "refused",

@@ -3,6 +3,7 @@ import { beforeEach, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract";
+import type { CitationCheckRefusalCode } from "@stll/api-contract/citation-check";
 import { createTestState } from "@stll/test-state";
 
 import type { SafeDb } from "@/api/db/safe-db";
@@ -15,6 +16,7 @@ import {
 import { caseLawRoute } from "@/api/handlers/case-law/routes";
 import { HttpStatusResponse } from "@/api/http/status";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import { AUTH_REJECTION_BODY } from "@/api/lib/auth";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { CITATION_CHECK_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -52,6 +54,18 @@ test("the check route runs the deployment gate, then the organization grant, bef
     { kind: "feature-access", featureId: CITATION_CHECK_FEATURE_ID },
     { kind: "budget" },
   ]);
+});
+
+test("the feature gate refuses only with codes a client classifies", () => {
+  // The contract cannot import the gate's bodies; the compiler binds them here.
+  const codes = [
+    AUTH_REJECTION_BODY[401].code,
+    AUTH_REJECTION_BODY[403].code,
+    AUTH_REJECTION_BODY[500].code,
+  ] satisfies CitationCheckRefusalCode[];
+  expect(new Set<string>(codes)).toEqual(
+    new Set(["permission_denied", "internal_error"]),
+  );
 });
 
 test("a check without a usable decision model is refused before it starts", () => {
