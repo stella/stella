@@ -1913,6 +1913,7 @@
         "$TURBO_ROOT$/packages/case-law-adapters/**",
         "$TURBO_ROOT$/packages/case-law-ingestion-core/**",
         "$TURBO_ROOT$/packages/case-law-parsers/**",
+        "$TURBO_ROOT$/packages/chat/**",
         "$TURBO_ROOT$/packages/cli/**",
         "$TURBO_ROOT$/packages/collation/**",
         "$TURBO_ROOT$/packages/collections/**",
