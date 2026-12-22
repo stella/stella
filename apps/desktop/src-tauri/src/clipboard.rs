@@ -100,6 +100,8 @@ const MAX_HISTORY_IMAGE_BYTES: usize = 256 * 1024 * 1024;
 const MAX_ORGANISED_IMAGE_BYTES: usize = 512 * 1024 * 1024;
 const ORGANISED_IMAGE_QUOTA_ERROR: &str =
   "organised clipboard images exceed the storage limit";
+/// The most words kept per picture: a dense page is a few kilobytes.
+const MAX_IMAGE_TEXT_BYTES: usize = 16 * 1024;
 const MAX_ITEM_NAME_CHARACTERS: usize = 80;
 const MAX_HISTORY_BYTES: usize = 16 * 1024 * 1024;
 const RETENTION_SWEEP_INTERVAL: std::time::Duration =
@@ -361,6 +363,11 @@ pub enum ClipboardItem {
     id: String,
     #[serde(skip)]
     image: Option<Arc<[u8]>>,
+    /// The words in the picture, for search only: `None` until it was read,
+    /// empty when it holds none. Left out of `byte_len`, so reading a picture
+    /// never costs history another clip; `MAX_IMAGE_TEXT_BYTES` bounds it.
+    #[serde(default, rename = "imageText", skip_serializing_if = "Option::is_none")]
+    image_text: Option<String>,
     #[serde(default)]
     name: Option<String>,
     #[serde(skip)]
@@ -538,6 +545,7 @@ impl ClipboardItem {
         grouped_at,
         height,
         id,
+        image_text,
         name,
         source_app,
         source_file_name,
@@ -553,6 +561,7 @@ impl ClipboardItem {
         height: *height,
         id: id.clone(),
         image: None,
+        image_text: image_text.clone(),
         name: name.clone().or_else(|| source_file_name.clone()),
         preview: None,
         retention_class: ClipboardItemRetentionClass::History,
@@ -820,6 +829,7 @@ impl ClipboardItem {
         group_id,
         height,
         image,
+        image_text,
         name,
         preview,
         retention_class,
@@ -837,6 +847,7 @@ impl ClipboardItem {
         height: *height,
         id,
         image: image.clone(),
+        image_text: image_text.clone(),
         name: name.clone(),
         preview: preview.clone(),
         retention_class: *retention_class,
@@ -2297,6 +2308,8 @@ impl ClipboardManager {
       height: capture.height,
       id: id.clone(),
       image: Some(capture.image.into()),
+      // Read on its own: the source's words may be redacted here.
+      image_text: None,
       name: new_name.unwrap_or_else(|| name.clone()),
       preview: Some(capture.preview.into()),
       retention_class: ClipboardItemRetentionClass::History,
@@ -2315,6 +2328,7 @@ impl ClipboardManager {
     prune_items_preserving(&mut self.items, self.retention, copied_at, &preserved);
     prune_image_history_preserving(&mut self.items, &preserved);
     self.persist_or_restore(checkpoint)?;
+    wake_image_text_reader();
     Ok(true)
   }
 
@@ -2715,6 +2729,7 @@ impl ClipboardManager {
           group_id,
           grouped_at,
           id,
+          image_text,
           name,
           retention_class,
           source_file_name,
@@ -2725,6 +2740,7 @@ impl ClipboardManager {
           *byte_size,
           group_id.clone(),
           *grouped_at,
+          image_text.clone(),
           name.clone(),
           *retention_class,
           source_file_name.clone(),
@@ -2743,6 +2759,7 @@ impl ClipboardManager {
       byte_size,
       group_id,
       grouped_at,
+      image_text,
       name,
       retention_class,
       source_file_name,
@@ -2752,6 +2769,7 @@ impl ClipboardManager {
         uuid::Uuid::new_v4().to_string(),
         uuid::Uuid::new_v4().to_string(),
         image.len(),
+        None,
         None,
         None,
         None,
@@ -2771,6 +2789,7 @@ impl ClipboardManager {
         height,
         id: id.clone(),
         image: Some(image.into()),
+        image_text,
         name,
         preview: Some(preview.into()),
         retention_class,
@@ -2786,7 +2805,48 @@ impl ClipboardManager {
       return Ok(ClipboardCaptureOutcome::Rejected);
     }
     self.persist_or_restore(checkpoint)?;
+    wake_image_text_reader();
     Ok(ClipboardCaptureOutcome::Captured)
+  }
+
+  /// The newest picture whose words were never read, by checksum. Pictures in
+  /// `skipped` could not be read since the app started.
+  fn next_unread_image(
+    &self,
+    skipped: &HashSet<String>,
+  ) -> Option<(String, Result<ClipboardImageRead, String>)> {
+    self.items.iter().find_map(|item| match item {
+      ClipboardItem::Image {
+        checksum,
+        id,
+        image_text: None,
+        ..
+      } if !skipped.contains(checksum) => Some((checksum.clone(), self.image(id))),
+      _ => None,
+    })
+  }
+
+  /// Keeps the words read in the pictures with `checksum`; false when they left
+  /// history meanwhile.
+  fn set_image_text(&mut self, checksum: &str, text: &str) -> Result<bool, String> {
+    let checkpoint = self.checkpoint();
+    let mut found = false;
+    for item in &mut self.items {
+      if let ClipboardItem::Image {
+        checksum: item_checksum,
+        image_text: image_text @ None,
+        ..
+      } = item
+        && item_checksum == checksum
+      {
+        *image_text = Some(bounded_image_text(text).to_string());
+        found = true;
+      }
+    }
+    if found {
+      self.persist_or_restore(checkpoint)?;
+    }
+    Ok(found)
   }
 
   pub fn prune_expired(&mut self, now: DateTime<Utc>) -> Result<bool, String> {
@@ -4553,6 +4613,95 @@ pub fn holds_dictation(app: &AppHandle, id: &str) -> bool {
     })
 }
 
+fn bounded_image_text(text: &str) -> &str {
+  let text = text.trim();
+  &text[..text.floor_char_boundary(MAX_IMAGE_TEXT_BYTES)]
+}
+
+/// Startup and the first copies come before reading older pictures.
+const IMAGE_TEXT_START_DELAY: std::time::Duration = std::time::Duration::from_secs(20);
+/// Between two pictures, so a long history is read without loading the computer.
+const IMAGE_TEXT_PAUSE: std::time::Duration = std::time::Duration::from_secs(2);
+
+static IMAGE_TEXT_READER: std::sync::OnceLock<std::thread::Thread> =
+  std::sync::OnceLock::new();
+
+/// Tells the reader that history has a new picture.
+fn wake_image_text_reader() {
+  if let Some(reader) = IMAGE_TEXT_READER.get() {
+    reader.unpark();
+  }
+}
+
+/// Reads the words in one picture, on this computer. An error leaves it unread,
+/// so a failure is never kept as "no text".
+fn read_image_text(image: ClipboardImageRead) -> Result<String, String> {
+  use stella_desktop_image_text::{LanguageSupport, read_image_text};
+
+  let read = read_image_text(&image.load()?, &crate::i18n::get_desktop_language())?;
+  if read.language == LanguageSupport::PackMissing && read.text.trim().is_empty() {
+    return Err("the language has no text recognition installed".to_string());
+  }
+  Ok(read.text)
+}
+
+/// Reads the words in every picture of history, newest first and one at a time,
+/// so search finds pictures by them. Sleeps while there is nothing to read.
+fn run_image_text_reader(manager: &ClipboardAppState, app: &AppHandle) {
+  std::thread::sleep(IMAGE_TEXT_START_DELAY);
+  let mut skipped = HashSet::new();
+  loop {
+    let next = if crate::managed_policy::current().clipboard_disabled {
+      None
+    } else {
+      let Ok(manager) = manager.lock() else {
+        tracing::error!("clipboard manager lock is poisoned");
+        return;
+      };
+      manager.next_unread_image(&skipped)
+    };
+    let Some((checksum, image)) = next else {
+      std::thread::park();
+      continue;
+    };
+    let kept = image.and_then(read_image_text).and_then(|text| {
+      manager
+        .lock()
+        .map_err(crate::clipboard_commands::lock_error)?
+        .set_image_text(&checksum, &text)
+    });
+    match kept {
+      Ok(true) => best_effort(
+        app.emit(HISTORY_EVENT, ()),
+        "clipboard history change was not announced",
+      ),
+      Ok(false) => {}
+      Err(error) => {
+        tracing::warn!(error = %error, "the words in a clipboard picture were not read");
+        skipped.insert(checksum);
+      }
+    }
+    std::thread::sleep(IMAGE_TEXT_PAUSE);
+  }
+}
+
+fn start_image_text_reader(manager: ClipboardAppState, app: AppHandle) {
+  if !cfg!(any(target_os = "macos", target_os = "windows")) {
+    return;
+  }
+  match std::thread::Builder::new()
+    .name("stella-clipboard-image-text".to_string())
+    .spawn(move || run_image_text_reader(&manager, &app))
+  {
+    Ok(reader) => {
+      IMAGE_TEXT_READER.get_or_init(|| reader.thread().clone());
+    }
+    Err(error) => {
+      tracing::error!(error = %error, "clipboard picture reader could not start");
+    }
+  }
+}
+
 pub fn initialize_and_watch(
   manager: ClipboardAppState,
   app: AppHandle,
@@ -4577,6 +4726,8 @@ pub fn initialize_and_watch(
     app.emit(HISTORY_EVENT, ()),
     "clipboard history change was not announced",
   );
+
+  start_image_text_reader(Arc::clone(&manager), app.clone());
 
   let retention_manager = Arc::clone(&manager);
   let retention_app = app.clone();
@@ -5208,6 +5359,7 @@ mod tests {
       height: 2,
       id: id.to_string(),
       image: Some(vec![0x89, 0x50, 0x4e, 0x47].into()),
+      image_text: None,
       name: None,
       preview: Some(vec![0x89, 0x50, 0x4e, 0x47].into()),
       retention_class: ClipboardItemRetentionClass::History,
@@ -7544,6 +7696,94 @@ mod tests {
     let bytes = |id: &str| manager.image(id).unwrap().load().unwrap();
     assert_eq!(bytes(marked.id()), vec![6, 7, 8]);
     assert_eq!(bytes(&original_id), vec![1, 2, 3]);
+  }
+
+  #[test]
+  fn each_picture_is_searched_by_the_words_read_in_it() {
+    let store = ClipboardStore::new([7; 32], unique_store_path());
+    let mut manager = ready_manager();
+    manager.persistence = ClipboardPersistence::Encrypted(store.clone());
+    let capture = |checksum: &str, image: Vec<u8>| ClipboardImageCapture {
+      checksum: checksum.to_string(),
+      copied_at: Utc::now(),
+      height: 1,
+      image,
+      preview: vec![4, 5],
+      source_app: None,
+      source_app_visual: None,
+      source_file_name: None,
+      width: 1,
+    };
+    let unread = |manager: &ClipboardManager, skipped: &HashSet<String>| {
+      manager
+        .next_unread_image(skipped)
+        .map(|(checksum, image)| (checksum, image.unwrap().load().unwrap()))
+    };
+    let words = |item: &ClipboardItem| {
+      serde_json::to_value(item.for_webview()).unwrap()["imageText"].clone()
+    };
+    let none = HashSet::new();
+    manager
+      .capture(ClipboardCapture::Image(capture("original", vec![1, 2, 3])))
+      .unwrap();
+    assert_eq!(
+      unread(&manager, &none),
+      Some(("original".to_string(), vec![1, 2, 3]))
+    );
+    assert_eq!(words(&manager.items[0]), serde_json::Value::Null);
+    assert!(
+      manager
+        .set_image_text("original", " IBAN CZ65 0800\n")
+        .unwrap()
+    );
+    assert_eq!(unread(&manager, &none), None);
+
+    // A marked-up copy never inherits words its marks may cover.
+    let original_id = manager.items[0].id().to_string();
+    manager
+      .save_marked_up_image(
+        &original_id,
+        ClipboardEditorNameUpdate::Preserve,
+        None,
+        capture("marked", vec![6, 7, 8]),
+      )
+      .unwrap();
+    assert_eq!(words(&manager.items[0]), serde_json::Value::Null);
+    assert_eq!(words(&manager.items[1]), "IBAN CZ65 0800");
+    assert_eq!(
+      unread(&manager, &none),
+      Some(("marked".to_string(), vec![6, 7, 8]))
+    );
+    assert_eq!(
+      unread(&manager, &HashSet::from(["marked".to_string()])),
+      None
+    );
+    // A picture without words counts as read.
+    assert!(manager.set_image_text("marked", "").unwrap());
+    assert_eq!(unread(&manager, &none), None);
+
+    // The same picture copied again keeps its words, also after a restart.
+    manager
+      .capture(ClipboardCapture::Image(capture("original", vec![1, 2, 3])))
+      .unwrap();
+    assert_eq!(words(&manager.items[0]), "IBAN CZ65 0800");
+    let stored = store.load().unwrap().unwrap();
+    assert_eq!(words(&stored.items[0]), "IBAN CZ65 0800");
+
+    // Words read after the picture was deleted are dropped.
+    manager.items.clear();
+    assert!(!manager.set_image_text("original", "IBAN").unwrap());
+  }
+
+  #[test]
+  fn picture_words_are_bounded_at_a_character() {
+    let long = "č".repeat(MAX_IMAGE_TEXT_BYTES);
+    let kept = bounded_image_text(&long);
+    assert_eq!(kept.len(), MAX_IMAGE_TEXT_BYTES);
+    assert_eq!(
+      bounded_image_text(&format!("a{long}")).len(),
+      kept.len() - 1
+    );
   }
 
   #[test]

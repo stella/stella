@@ -903,7 +903,7 @@ const clipboardSearchableText = (
     return cached;
   }
   const searchableText = foldSearchMatchTextWithOptions(
-    `${item.name ?? ""}\n${item.type === "image" ? "" : item.plainText}`,
+    `${item.name ?? ""}\n${item.type === "image" ? (item.imageText ?? "") : item.plainText}`,
     options,
   );
   folds.set(key, searchableText);

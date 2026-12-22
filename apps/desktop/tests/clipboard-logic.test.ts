@@ -389,6 +389,14 @@ describe("filterClipboardItems", () => {
     expect(filterClipboardItems(ITEMS, "purchase")).not.toContain(IMAGE_ITEM);
   });
 
+  test("finds an image by the words in it", () => {
+    const read = { ...IMAGE_ITEM, imageText: "Smlouva o dílo\n1 250 Kč" };
+    expect(filterClipboardItems([TEXT_ITEM, read], "dilo hearing")).toEqual([
+      read,
+    ]);
+    expect(filterClipboardItems([IMAGE_ITEM], "dilo")).toEqual([]);
+  });
+
   test("preserves the source order for an empty query", () => {
     expect(filterClipboardItems(ITEMS, "  ")).toBe(ITEMS);
   });

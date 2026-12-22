@@ -1129,6 +1129,7 @@ mod tests {
         id: "image".to_string(),
         name: None,
         image: None,
+        image_text: Some("words in the picture".to_string()),
         preview: None,
         retention_class: ClipboardItemRetentionClass::History,
         source_app: None,
