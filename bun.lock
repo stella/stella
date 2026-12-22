@@ -1914,6 +1914,7 @@
         "@stll/sha256": "workspace:*",
         "@stll/text-normalize": "workspace:*",
         "better-result": "catalog:",
+        "diff": "catalog:",
       },
       "devDependencies": {
         "@stll/typescript-config": "workspace:*",
