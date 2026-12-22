@@ -26,6 +26,7 @@ import {
 } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { unwrapStatus } from "@/api/http/status";
 import { captureError } from "@/api/lib/analytics/capture";
+import { getAppOrigins } from "@/api/lib/app-origins";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
