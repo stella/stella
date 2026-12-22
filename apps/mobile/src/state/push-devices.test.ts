@@ -107,9 +107,12 @@ const phone = async () => {
   await settle();
   return {
     asked: () => lookups.map(({ ask }) => ask),
-    /** Answers the latest lookup. */
-    lookUp: async (result: "allowed" | "not-allowed" | "unreadable") => {
-      const lookup = lookups.at(-1);
+    /** Answers the latest lookup, or the one at `index`. */
+    lookUp: async (
+      result: "allowed" | "not-allowed" | "unreadable",
+      index = -1,
+    ) => {
+      const lookup = lookups.at(index);
       if (result === "unreadable") {
         lookup?.fail();
       } else {
@@ -203,6 +206,20 @@ describe("registering this phone for alerts", () => {
     expect(app.sent()).toEqual([PUT_EN, PUT_CS]);
   });
 
+  test("a device lookup that outlasts a language change registers the new language", async () => {
+    const app = await phone();
+    app.stop();
+    app.start("cs");
+    await settle();
+    // Should the change look the phone up by itself, that one answers first.
+    await app.lookUp("allowed", 1);
+    await app.reply(200);
+    await app.lookUp("allowed", 0);
+    await app.reply(200);
+
+    expect(app.sent()).toEqual([PUT_CS]);
+  });
+
   test("a sign-out waits for a registration on its way, then removes the phone", async () => {
     const app = await phone();
     await app.lookUp("allowed");
@@ -224,9 +241,10 @@ describe("registering this phone for alerts", () => {
     const ended = app.registration.end();
     await settle();
     // The sign-out's own lookup answers first, and the first one last.
-    await app.lookUp("allowed");
+    await app.lookUp("allowed", 1);
     await app.reply(200);
     await ended;
+    await app.lookUp("allowed", 0);
     await app.returnToApp();
 
     expect(app.sent()).toEqual([DELETE]);
