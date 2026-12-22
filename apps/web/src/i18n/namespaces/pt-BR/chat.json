@@ -376,6 +376,7 @@
     "credentialSendDescription": "Envie somente se quiser compartilhar este valor na conversa.",
     "credentialSendTitle": "Esta mensagem pode conter uma credencial",
     "deleteThread": "Excluir conversa",
+    "describeWork": "Descreva o trabalho",
     "desktopUpdate": {
       "browserSiteApprovals": "O stella desktop no seu computador pergunta em todo site, inclusive nos que você sempre permite, até ser atualizado."
     },
@@ -1103,6 +1104,7 @@
       "resolve_comment": "Resolvendo comentário",
       "review_folder_consistency": "Verificando a consistência da pasta",
       "run-stella-query": "Lendo dados do caso",
+      "run_document_review": "Iniciar revisão do documento",
       "run_playbook": "Executar playbook",
       "save_clause": "Salvar cláusula",
       "save_contact": "Salvar contato",
@@ -1123,8 +1125,8 @@
       "set_practice_jurisdictions": "Definir jurisdições de atuação",
       "show_app": "Exibindo visualização interativa",
       "show_in_document": "Mostrando no documento",
+      "skill_build": "Atualizando a criação da habilidade",
       "spawn_subagents": "Delegando para subagentes",
-      "run_document_review": "Iniciar revisão do documento",
       "suggestChangesApplied": "{applied, plural, one {# edição aplicada} other {# edições aplicadas} many {# edições aplicadas}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# edição aplicada} other {# edições aplicadas} many {# edições aplicadas}} ({skipped, plural, one {# ignorada} other {# ignoradas} many {# ignoradas}})",
       "suggestChangesAuthorNameDialogDescription": "As edições automáticas do documento são atribuídas a você como autor das alterações controladas. Defina um nome de preferência para continuar.",
@@ -1155,6 +1157,7 @@
       "exactCall": "Chamada exata",
       "failed": "Esta etapa falhou.",
       "field": "Campo",
+      "fileMoved": "{from} → {to}",
       "input": "Entrada",
       "interrupted": "Interrompido antes de concluir",
       "localOutput": {

@@ -235,7 +235,6 @@ export const PlaybookEditor = ({
     return (
       <PlaybookEditorForm
         autosaveQueryKey={null}
-        detailQueryKey={null}
         host={host}
         organizationId={organizationId}
         playbookId={null}
@@ -505,7 +504,6 @@ const PlaybookEditorLoader = ({
       {detailView.refetchError !== undefined && readFailure}
       <PlaybookEditorForm
         autosaveQueryKey={host.type === "pane" ? detailOptions.queryKey : null}
-        detailQueryKey={detailOptions.queryKey}
         host={host}
         key={seedState.reloadKey}
         // Derived from the org's findings on every read, so it tracks the cache.
@@ -649,7 +647,6 @@ const SCOPE_ALL_VALUE = "__all__";
 
 type PlaybookEditorFormProps = {
   autosaveQueryKey: QueryKey | null;
-  detailQueryKey: QueryKey | null;
   organizationId: string;
   playbookId: string | null;
   /** The playbook as the server last returned it, passed on every render:
@@ -702,7 +699,6 @@ const playbookSaveDisabledReason = ({
 
 const PlaybookEditorForm = ({
   autosaveQueryKey,
-  detailQueryKey,
   organizationId,
   playbookId,
   server,
@@ -750,11 +746,26 @@ const PlaybookEditorForm = ({
   // server version. A token that moved alone would pair with a stale draft,
   // and the next save, a full replace, would silently drop the other writer's
   // change instead of meeting the version conflict.
-  const detailReadCount = () =>
-    detailQueryKey === null
-      ? 0
-      : (queryClient.getQueryState(detailQueryKey)?.dataUpdateCount ?? 0);
-  const [failedReadCount, setFailedReadCount] = useState(detailReadCount);
+  // The cache updates before `server` re-renders. The count and the token come
+  // from one cached state, so a new read is never judged by the old token.
+  const readCachedDetail = () => {
+    if (playbookId === null) {
+      return { readCount: 0, updatedAt: null };
+    }
+    const state = queryClient.getQueryState(
+      playbookDetailOptions(organizationId, playbookId).queryKey,
+    );
+    const detail = state?.data;
+    return {
+      readCount: state?.dataUpdateCount ?? 0,
+      updatedAt:
+        detail !== undefined && "updatedAt" in detail ? detail.updatedAt : null,
+    };
+  };
+  const cachedDetail = readCachedDetail();
+  const [failedReadCount, setFailedReadCount] = useState(
+    cachedDetail.readCount,
+  );
   const [persisted, setPersisted] = useState(() => ({
     updatedAt: initial.updatedAt,
     baseline: initial.baseline,
@@ -834,7 +845,7 @@ const PlaybookEditorForm = ({
     initialUnacknowledgedDrafts: initial.unacknowledgedDrafts,
     sendSave: async (args) => await sendSave(args),
     onFailed: () => {
-      setFailedReadCount(detailReadCount());
+      setFailedReadCount(readCachedDetail().readCount);
       setSaveRequest("failed");
     },
   });
@@ -846,9 +857,9 @@ const PlaybookEditorForm = ({
     unacknowledgedDrafts,
     pendingSaveCount,
     changedFromBaseline,
-    serverUpdatedAt: server.updatedAt,
+    serverUpdatedAt: cachedDetail.updatedAt,
     updatedAt,
-    readCount: detailReadCount(),
+    readCount: cachedDetail.readCount,
     failedReadCount,
   });
   if (verifiedUnchanged) {

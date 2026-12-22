@@ -1,4 +1,5 @@
 // parser-output-unchanged: [br-tjdft] a failed source total keeps the refusal behind it; no decision it builds changes.
+// parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: The checked publisher boundary classifies non-data responses and retains the existing projection of served records.
 // parser-output-unchanged: [br-tjdft] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -110,6 +111,8 @@ import type {
   UnreadListedItem,
   UnreadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { ITEM_BUILD_FAILURE_KIND } from "@stll/case-law-ingestion-core/item-build-failure";
+import type { ItemBuildFailure } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { parseBrTjdftDocument } from "@stll/case-law-parsers/br-tjdft";
@@ -919,7 +922,7 @@ const collectRows = async (
 ): Promise<Result<Collected, AdapterFetchError>> => {
   const decisions: IngestionResult[] = [];
   const unreadItems: UnreadListedItem[] = [];
-  let failed = 0;
+  const failures: ItemBuildFailure[] = [];
   let excluded = 0;
   for (const row of rows) {
     signal?.throwIfAborted();
@@ -952,7 +955,10 @@ const collectRows = async (
       },
     });
     if (built.type === "item_build_failed") {
-      failed += 1;
+      failures.push({
+        kind: ITEM_BUILD_FAILURE_KIND.REFUSED_TYPED,
+        reference: uuidOf(row) ?? null,
+      });
       decisions.push(built.decision);
       continue;
     }
@@ -980,9 +986,7 @@ const collectRows = async (
   }
   return Result.ok({
     decisions,
-    ...(failed === 0
-      ? {}
-      : { itemBuildFailures: { type: "item_build_failed", count: failed } }),
+    ...(failures.length === 0 ? {} : { itemBuildFailures: failures }),
     ...(unreadItems.length === 0 ? {} : { unreadItems }),
     excluded,
   });

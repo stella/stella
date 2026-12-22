@@ -13,6 +13,7 @@ import { FOLIO_AGENT_TOOL_NAMES } from "@stll/folio-agents";
 import {
   consumeDocumentDeletionToolCalls,
   consumePlaybookSaveToolCalls,
+  consumeSkillSaveToolCalls,
   getApprovalToolName,
   getAwaitedAssistantMessageId,
   getChatAssistantTurnError,
@@ -93,6 +94,52 @@ describe("playbook save consumption", () => {
         handledToolCallIds,
         messages: saves("complete"),
       }),
+    ).toBeNull();
+  });
+});
+
+describe("skill save consumption", () => {
+  const call = (
+    id: string,
+    output: unknown,
+    state: "complete" | "input-complete" = "complete",
+  ) =>
+    ({
+      type: "tool-call",
+      id,
+      name: "save_skill_package",
+      arguments: "{}",
+      state,
+      output,
+    }) as const;
+  const consume = (
+    parts: ReturnType<typeof call>[],
+    handledToolCallIds = new Set<string>(),
+  ) =>
+    consumeSkillSaveToolCalls({
+      handledToolCallIds,
+      messages: [
+        { id: "assistant", role: "assistant", parts },
+      ] satisfies DocumentDeletionMessage[],
+    });
+
+  test("answers the skill the newest save wrote, once", () => {
+    const handled = new Set<string>();
+    const parts = [
+      call("save-1", { status: "saved", skillId: "skill-a" }),
+      call("save-2", { status: "saved", skillId: "skill-b" }),
+    ];
+    expect(consume(parts, handled)).toBe("skill-b");
+    expect(consume(parts, handled)).toBeNull();
+  });
+
+  test("a call that wrote nothing names no skill", () => {
+    expect(
+      consume([
+        call("taken", { status: "name_taken", skillId: "skill-a" }),
+        call("rejected", { status: "rejected", diagnostics: [] }),
+        call("running", undefined, "input-complete"),
+      ]),
     ).toBeNull();
   });
 });

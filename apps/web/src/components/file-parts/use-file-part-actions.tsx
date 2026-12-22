@@ -26,7 +26,7 @@ import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { downloadFilePart, saveFilePart } from "@/lib/files/file-part-queries";
 import { workspacesKeys } from "@/lib/workspaces/queries";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 type FilePartSource = { fieldId: string; workspaceId: string };
 
@@ -70,8 +70,10 @@ export const useFilePartActions = ({
         parentId: destination.parentId,
       });
       await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(saved.workspaceId),
+        invalidateChangedEntities({
+          queryClient,
+          workspaceId: saved.workspaceId,
+          entityIds: [saved.entityId],
         }),
         queryClient.invalidateQueries({
           queryKey: workspacesKeys.overview(saved.workspaceId),

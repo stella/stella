@@ -1243,9 +1243,13 @@ fn is_range(number: &str) -> bool {
 /// How many digits stand between two marks of thousands.
 const THOUSANDS_GROUP: usize = 3;
 
+/// The most decimals of an amount whose thousands stand ungrouped: more digits
+/// after the mark number a regulation ("1910.1200").
+const MAX_UNGROUPED_DECIMALS: usize = 2;
+
 /// Where a decimal or a number in groups of thousands that starts at `at`
-/// ends: "2.5", "1,500". Other digits with a mark are a date or a number of a
-/// law ("1910.1200").
+/// ends: "2.5", "1,500", "1000.0". Other digits with a mark are a date or a
+/// number of a law ("2024.05.12", "1910.1200").
 fn amount_end(text: &str, at: usize) -> Option<usize> {
   word_at(text, at).filter(|_| !goes_on_from_digits(text, at))?;
   let digits_at = |from: usize| {
@@ -1269,12 +1273,13 @@ fn amount_end(text: &str, at: usize) -> Option<usize> {
     groups.push(count);
     end = group_end;
   }
-  let (_, middle) = groups.split_last()?;
+  let (last, middle) = groups.split_last()?;
   let in_thousands =
     first <= THOUSANDS_GROUP && middle.iter().all(|count| *count == THOUSANDS_GROUP);
+  let ungrouped_decimal = middle.is_empty() && *last <= MAX_UNGROUPED_DECIMALS;
   let runs_on = character_at(text, end)
     .is_some_and(|next| word_character(next) || NUMBER_MARKS.contains(next));
-  (in_thousands && !runs_on).then_some(end)
+  ((in_thousands || ungrouped_decimal) && !runs_on).then_some(end)
 }
 
 /// Whether the number at `at` is a label and counts nothing: "loi n° 78-17",

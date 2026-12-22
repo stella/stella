@@ -9,6 +9,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import { deepStrictEqual } from "node:assert/strict";
 import * as v from "valibot";
 
 import {
@@ -131,7 +132,10 @@ import { readDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
 import { functionWordsWarning } from "@/api/lib/case-law/search-warnings";
 import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/case-law-result-projections";
 import { deriveRefMediationEntry } from "@/api/lib/chat/projection-schema";
-import { READ_STATUTE_PROJECTION } from "@/api/lib/chat/projections";
+import {
+  READ_STATUTE_PROJECTION,
+  RELEASED_DECISION_PROJECTION,
+} from "@/api/lib/chat/projections";
 import { encryptContent } from "@/api/lib/content-encryption";
 import type { EncryptedContent } from "@/api/lib/content-encryption";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
@@ -250,6 +254,7 @@ import {
   CASE_LAW_COVERAGE_EXPECTED,
   CASE_LAW_COVERAGE_FIXTURE,
 } from "@/api/tests/helpers/case-law-coverage-fixture";
+import { answeredCaseLawSearchPage } from "@/api/tests/helpers/case-law-search-page";
 import { CORPUS_SCAN_ENDS } from "@/api/tests/helpers/corpus-scan-ends";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -809,6 +814,8 @@ const createCitationDigest = (
       status: "bounded",
       capped: { incoming: false, outgoing: false },
     },
+    incomingTracking: "partly_tracked",
+    outgoingTracking: "partly_tracked",
     incomingByYear: [],
   },
   topCiting: {
@@ -901,10 +908,10 @@ const createReadDecisionResult = () => ({
   slug: "stable-official-slug",
   source: {
     adapterKey: "cz-ns",
-    allowsDerivedAi: true,
     id: "src_1",
     name: "Nejvyšší soud",
   },
+  aiUse: { text: true, publisherFields: true },
   sourceUrl: "https://example.test/decision",
   sourceAttributionUrl: "https://example.test/decision",
   bodySource: { textSource: DECISION_BODY_TEXT_SOURCE.HOST },
@@ -1987,7 +1994,7 @@ describe("OpenAI-compatible MCP tools", () => {
           type: "string",
           enum: [...CITATION_READ_DIRECTIONS],
           description:
-            "cites: decisions this decision cites; cited_by: its citers. Citing is not agreeing: both sides carry negative treatments.",
+            "Recorded citations: cites points to cited decisions, cited_by to citing decisions. Either may include negative treatment.",
         },
         doctrine: {
           type: "string",
@@ -2016,7 +2023,7 @@ describe("OpenAI-compatible MCP tools", () => {
           {
             type: "integer",
             default: 20,
-            description: "Citations per page, at most 50.",
+            description: "Recorded citations per page, at most 50.",
             minimum: 1,
             maximum: LIMITS.caseLawDecisionCitationPageSize,
           },
@@ -4178,6 +4185,48 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(none).not.toHaveProperty("sourceUrl");
   });
 
+  test("search_case_law warns where a citation count of zero is unknown", async () => {
+    searchDecisionsHandlerMock.mockResolvedValue({
+      ...answeredCaseLawSearchPage("smlouva"),
+      hits: [
+        {
+          ...createCaseLawHit(DECISION_ID, "holding"),
+          country: "CZE",
+          citationCount: 2,
+        },
+        {
+          ...createCaseLawHit(CITING_DECISION_ID, "holding"),
+          country: "USA",
+          citationCount: null,
+        },
+      ],
+      total: countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, 2),
+    });
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: { country: "CZE", queries: ["smlouva"] },
+        context: createContext(),
+        toolName: "search_case_law",
+      }),
+    );
+    expect(payload).toMatchObject({
+      results: [
+        { country: "CZE", citationCount: 2 },
+        { country: "USA", citationCount: 0 },
+      ],
+      searches: [
+        {
+          warnings: [
+            {
+              code: "citation_counts_unread",
+              message: expect.stringContaining("a decision from USA is read"),
+            },
+          ],
+        },
+      ],
+    });
+  });
+
   test("search_case_law withholds a result's text when its source licence keeps it from AI use", async () => {
     const hit = {
       caseNumber: "29 Cdo 123/2024",
@@ -6055,6 +6104,8 @@ describe("OpenAI-compatible MCP tools", () => {
         items: [],
         nextCursor: null,
         limit: 5,
+        tracking: "partly_tracked",
+        linkedOnlyByEcli: [],
         doctrineAvailability: "available",
       },
     });
@@ -6103,6 +6154,8 @@ describe("OpenAI-compatible MCP tools", () => {
       type: "page",
       decisionId: DECISION_ID,
       page: {
+        tracking: "partly_tracked",
+        linkedOnlyByEcli: [],
         doctrineAvailability: "available",
         items: [
           {
@@ -6188,6 +6241,8 @@ describe("OpenAI-compatible MCP tools", () => {
       decisionId: DECISION_ID,
       appealReviews: noDecisionReviewFound(),
       direction: "cited_by",
+      tracking: "partly_tracked",
+      linkedOnlyByEcli: [],
       doctrineAvailability: "available",
       doctrine: "limits",
       polarity: "negative",
@@ -6243,7 +6298,13 @@ describe("OpenAI-compatible MCP tools", () => {
     readGatedDecisionCitationsMock.mockResolvedValue({
       type: "page",
       decisionId: CITING_DECISION_ID,
-      page: { items: [], nextCursor: null, doctrineAvailability: "available" },
+      page: {
+        items: [],
+        nextCursor: null,
+        tracking: "partly_tracked",
+        linkedOnlyByEcli: [],
+        doctrineAvailability: "available",
+      },
     });
     const readReviews = mock(
       async ({ decisionIds }: Parameters<typeof readDecisionReviews>[0]) =>
@@ -6272,6 +6333,8 @@ describe("OpenAI-compatible MCP tools", () => {
       page: {
         items: [],
         nextCursor: null,
+        tracking: "partly_tracked",
+        linkedOnlyByEcli: [],
         doctrineAvailability: "available",
       },
     });
@@ -6347,6 +6410,8 @@ describe("OpenAI-compatible MCP tools", () => {
       type: "page",
       decisionId: DECISION_ID,
       page: {
+        tracking: "partly_tracked",
+        linkedOnlyByEcli: [],
         doctrineAvailability: "unavailable",
         items: [],
         nextCursor: null,
@@ -6384,6 +6449,8 @@ describe("OpenAI-compatible MCP tools", () => {
       type: "page",
       decisionId: DECISION_ID,
       page: {
+        tracking: "partly_tracked",
+        linkedOnlyByEcli: [],
         doctrineAvailability: "unavailable",
         items: [],
         nextCursor: "Y2l0YXRpb25fY3Vyc29yXzI",
@@ -10376,7 +10443,7 @@ describe("OpenAI-compatible MCP tools", () => {
               {
                 health: { state: "current", storedCount: "stale" },
                 healthSentence:
-                  "Updates are current. The stored count is out of date.",
+                  "Checked recently. The stored count is out of date.",
                 completeness: { state: "not-measured-yet" },
               },
             ],
@@ -10795,6 +10862,7 @@ describe("OpenAI-compatible MCP tools", () => {
       caseNumber: string;
       charCount?: number;
       citations?: unknown;
+      citationBasis?: unknown;
       matches?: {
         hitCount: number;
         numbering: "court" | "none";
@@ -10910,6 +10978,64 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  test("v0.9.136 accepts recorded citations and the decision without its additive basis", async () => {
+    const empty = { distinguishes: 0, limits: 0, not_stated: 0, unread: 0 };
+    for (const count of [0, 1]) {
+      readDecisionHandlerMock.mockResolvedValue(createReadDecisionResult());
+      const digest = createCitationDigest();
+      readGatedDecisionCitationDigestMock.mockResolvedValue({
+        ...digest,
+        summary: {
+          ...digest.summary,
+          incoming: { ...noCitations(), positive: count },
+          outgoing: noCitations(),
+        },
+        topCiting: { precision: "exact", items: [] },
+        cites: [],
+        doctrineSummary: {
+          status: "available",
+          counts: {
+            incoming: { ...empty, distinguishes: count },
+            outgoing: empty,
+          },
+          capped: { incoming: false, outgoing: false },
+          candidateWindow: CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT,
+        },
+      });
+      const { decision } = await readOne({});
+      const { citationBasis, ...released } =
+        decision ?? panic("Missing decision");
+      const citations = v.parse(
+        RELEASED_DECISION_PROJECTION.entries.citations,
+        released.citations,
+      );
+      expect(citations).toMatchObject({
+        citedBy: {
+          count,
+          doctrineCounts: {
+            status: "available",
+            counts: { ...empty, distinguishes: count },
+          },
+        },
+        cites: {
+          count: 0,
+          doctrineCounts: { status: "available", counts: empty },
+        },
+      });
+      deepStrictEqual(
+        v.parse(RELEASED_DECISION_PROJECTION, released),
+        released,
+      );
+      expect(citationBasis).toEqual({
+        citedBy: {
+          tracking: "partly_tracked",
+          doctrine: count === 0 ? "not_read" : "read",
+        },
+        cites: { tracking: "partly_tracked", doctrine: "not_read" },
+      });
+    }
+  });
+
   test("read_case_law_decision answers one compact decision", async () => {
     readDecisionHandlerMock.mockResolvedValue(createReadDecisionResult());
 
@@ -10954,6 +11080,16 @@ describe("OpenAI-compatible MCP tools", () => {
             // `source` would restate it.
             metadata: { panel: "29 Cdo" },
             appealReviews: noDecisionReviewFound(),
+            citationBasis: {
+              citedBy: {
+                tracking: "partly_tracked",
+                doctrine: "unavailable",
+              },
+              cites: {
+                tracking: "partly_tracked",
+                doctrine: "unavailable",
+              },
+            },
             citations: {
               citedBy: {
                 doctrineCounts: { status: "unavailable" },
@@ -11540,10 +11676,7 @@ describe("OpenAI-compatible MCP tools", () => {
     test("a decision without readable text is typed on both surfaces, never an empty string", async () => {
       readDecisionHandlerMock.mockResolvedValue({
         ...createReadDecisionResult(),
-        source: {
-          ...createReadDecisionResult().source,
-          allowsDerivedAi: false,
-        },
+        aiUse: { text: false, publisherFields: false },
       });
       const result = await callRead();
       const mcp = parseToolPayload(result);
@@ -11571,7 +11704,7 @@ describe("OpenAI-compatible MCP tools", () => {
         documentAst: null,
         fulltext: null,
         documentUnavailable: true,
-        source: { ...base.source, allowsDerivedAi: false },
+        aiUse: { text: false, publisherFields: false },
       });
       const { items } = asTestRaw<{ items: ReadDecisionEntry[] }>(
         parseToolPayload(await callRead()),
@@ -11585,7 +11718,7 @@ describe("OpenAI-compatible MCP tools", () => {
     // Total over the reasons: a new one fails to compile until it has an
     // answer.
     const HELD_TEXT_ANSWERS = {
-      not_published: {
+      not_served: {
         textUnavailableReason: expect.stringContaining(
           "not available from this corpus",
         ),
@@ -11606,11 +11739,9 @@ describe("OpenAI-compatible MCP tools", () => {
       "a text the completion check held back for %s answers that reason, not the body state",
       async (reason) => {
         const base = createReadDecisionResult();
-        const { allowsDerivedAi, ...held } = heldDecisionReadState(reason);
         readDecisionHandlerMock.mockResolvedValue({
           ...base,
-          ...held,
-          source: { ...base.source, allowsDerivedAi },
+          ...heldDecisionReadState(reason),
         });
         const { items } = asTestRaw<{ items: ReadDecisionEntry[] }>(
           parseToolPayload(await callRead()),
@@ -11698,6 +11829,7 @@ describe("OpenAI-compatible MCP tools", () => {
       "resourceName",
       "adapterKey",
       "allowsDerivedAi",
+      "aiUse",
       "citationsTo",
       "citationsFrom",
       "documentUrl",
@@ -11762,7 +11894,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     readDecisionHandlerMock.mockResolvedValue({
       ...base,
-      source: { ...base.source, allowsDerivedAi: false },
+      aiUse: { text: false, publisherFields: false },
     });
 
     const withheld = await readOne({ include: ["metadata"] });
@@ -12810,10 +12942,8 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(entry.decision?.text?.length).toBeGreaterThan(0);
     readDecisionHandlerMock.mockResolvedValue({
       ...base,
-      bodySource: {
-        ...bodySource,
-        source: { ...bodySource.source, allowsDerivedAi: false },
-      },
+      bodySource,
+      aiUse: { text: false, publisherFields: true },
     });
     const denied = await readOne({});
     expect(denied.decision).toHaveProperty("textWithheldReason");
@@ -12825,7 +12955,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const base = createReadDecisionResult();
     readDecisionHandlerMock.mockResolvedValue({
       ...base,
-      source: { ...base.source, allowsDerivedAi: false },
+      aiUse: { text: false, publisherFields: false },
     });
 
     const entry = await readOne({});
@@ -12845,7 +12975,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const base = createReadDecisionResult();
     readDecisionHandlerMock.mockResolvedValue({
       ...base,
-      source: { ...base.source, allowsDerivedAi: false },
+      aiUse: { text: false, publisherFields: false },
     });
     const entry = await readOne({ query: "court" });
     expect(entry.decision).not.toHaveProperty("matches");
@@ -13153,11 +13283,8 @@ describe("OpenAI-compatible MCP tools", () => {
       documentPending: true,
       // The completion check names the licence only for a text that is held.
       textWithheldReason: "source_licence",
-      source: {
-        ...base.source,
-        allowsDerivedAi: false,
-        adapterKey: "sk-courts",
-      },
+      source: { ...base.source, adapterKey: "sk-courts" },
+      aiUse: { text: false, publisherFields: false },
     });
 
     const payload = await readBatchIn(false, [DECISION_ID]);

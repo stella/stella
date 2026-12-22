@@ -376,6 +376,7 @@
     "credentialSendDescription": "Odešlete ji pouze tehdy, pokud chcete tuto hodnotu sdílet v konverzaci.",
     "credentialSendTitle": "Tato zpráva může obsahovat přístupový údaj",
     "deleteThread": "Smazat konverzaci",
+    "describeWork": "Popište práci",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop ve vašem počítači se ptá na každém webu, i na těch, které máte vždy povolené. Po aktualizaci se ptát přestane."
     },
@@ -1103,6 +1104,7 @@
       "resolve_comment": "Řešení komentáře",
       "review_folder_consistency": "Kontrola konzistence složky",
       "run-stella-query": "Čtu data spisu",
+      "run_document_review": "Spustit kontrolu dokumentu",
       "run_playbook": "Spustit playbook",
       "save_clause": "Uložit ustanovení",
       "save_contact": "Uložit kontakt",
@@ -1123,8 +1125,8 @@
       "set_practice_jurisdictions": "Nastavit jurisdikce",
       "show_app": "Zobrazení interaktivního přehledu",
       "show_in_document": "Zobrazení v dokumentu",
+      "skill_build": "Aktualizace tvorby dovednosti",
       "spawn_subagents": "Delegování na dílčí agenty",
-      "run_document_review": "Spustit kontrolu dokumentu",
       "suggestChangesApplied": "{applied, plural, one {Použita # úprava} few {Použity # úpravy} other {Použito # úprav} many {Použito # úpravy}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {Použita # úprava} few {Použity # úpravy} other {Použito # úprav} many {Použito # úpravy}} ({skipped, plural, one {přeskočena # úprava} few {přeskočeny # úpravy} other {přeskočeno # úprav} many {přeskočeno # úpravy}})",
       "suggestChangesAuthorNameDialogDescription": "Automatické úpravy dokumentu se připisují vám jako autorovi sledovaných změn. Chcete-li pokračovat, nastavte si preferované jméno.",
@@ -1155,6 +1157,7 @@
       "exactCall": "Přesné volání",
       "failed": "Tento krok selhal.",
       "field": "Pole",
+      "fileMoved": "{from} → {to}",
       "input": "Vstup",
       "interrupted": "Přerušeno před dokončením",
       "localOutput": {

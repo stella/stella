@@ -519,6 +519,8 @@ describe("runRegistryReadTool", () => {
     {
       const kept: TurnAppRead[] = [];
       const answer = {
+        tracking: "partly_tracked",
+        linkedOnlyByEcli: [],
         doctrineAvailability: "unavailable",
         appealReviews: noDecisionReviewFound(),
         decisionId: DOCUMENT_UUID,

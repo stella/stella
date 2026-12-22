@@ -197,6 +197,25 @@ export const resolvableJurisdictionsFrom = (
   ...CITATION_RESOLUTION_JURISDICTION_POLICY[jurisdiction].alsoResolvesTo,
 ];
 
+// parser-output-unchanged: [case-law-citations] reads the policy above to name the courts a citation by number cannot link; no extraction or resolution reads it.
+/**
+ * Jurisdictions `citing` cites that only an ECLI links: a citation of one by
+ * number stays text, so it naming no held decision does not show that none is
+ * held.
+ */
+export const jurisdictionsCitedUnresolved = (
+  citing: CaseLawJurisdiction,
+): readonly CaseLawJurisdiction[] =>
+  CITATION_RESOLUTION_JURISDICTION_POLICY[citing].alsoResolvesToByEcli;
+
+/** Jurisdictions whose citations of `cited` by number stay text. */
+export const jurisdictionsCitingUnresolved = (
+  cited: CaseLawJurisdiction,
+): readonly CaseLawJurisdiction[] =>
+  CASE_LAW_JURISDICTIONS.filter((citing) =>
+    jurisdictionsCitedUnresolved(citing).includes(cited),
+  );
+
 /** The jurisdictions a citation of `identifierType` may resolve into. */
 const jurisdictionsReachedBy = (
   jurisdiction: CaseLawJurisdiction,

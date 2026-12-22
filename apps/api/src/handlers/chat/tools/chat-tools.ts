@@ -10,6 +10,7 @@ import {
   CHAT_THREAD_CONTEXT_MODE,
   type ChatThreadContextMode,
 } from "@stll/api-contract/chat-thread-shares";
+import type { UiLocale } from "@stll/locales";
 import { readSkillRequiredTools } from "@stll/skills";
 import type { SkillMetadata } from "@stll/skills/frontmatter";
 
@@ -95,6 +96,7 @@ import {
 } from "@/api/handlers/chat/tools/show-app-tool";
 import type { TurnAppLedger } from "@/api/handlers/chat/tools/show-app-tool";
 import { createShowVisualTools } from "@/api/handlers/chat/tools/show-visual-tools";
+import { createSkillBuildTool } from "@/api/handlers/chat/tools/skill-build-tool";
 import { createSkillPackageTools } from "@/api/handlers/chat/tools/skill-package-tools";
 import {
   businessRegistryCallScope,
@@ -138,6 +140,7 @@ import {
   createSkillTools,
   toActiveEditableSkillContext,
 } from "@/api/lib/agent-skills/skill-tools";
+import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
@@ -177,6 +180,10 @@ import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { SignedDownloadSource } from "@/api/lib/s3-presign";
+import {
+  linkSavedSkillToBuild,
+  SKILL_BUILDER_SKILL_NAME,
+} from "@/api/lib/skill-builds/store";
 import type { LibraryUseOperationKey } from "@/api/lib/templates/library-usage/record";
 import {
   ACTION_COST_CALL_KIND,
@@ -377,6 +384,7 @@ type OrgTools = ReturnType<typeof createOrgTools>;
 type ChatExecutionTools = ChatCodeModeToolMap;
 type SkillTools = ReturnType<typeof createSkillTools>;
 type SkillPackageTools = ReturnType<typeof createSkillPackageTools>;
+type SkillBuildTools = ReturnType<typeof createSkillBuildTool>;
 type BusinessRegistryTools = ReturnType<typeof createBusinessRegistryTools>;
 type BusinessRegistryFilingTools = ReturnType<
   typeof createBusinessRegistryFilingTools
@@ -453,6 +461,7 @@ type BuiltInChatTools = ReturnType<typeof createCalendarTools> &
   ChatExecutionTools &
   SkillTools &
   SkillPackageTools &
+  SkillBuildTools &
   CurrentSkillEditTools &
   BusinessRegistryTools &
   BusinessRegistryFilingTools &
@@ -589,6 +598,8 @@ export type GetChatToolsProps = {
   pastChatScope: PastChatScope;
   userId: SafeId<"user">;
   userEmail: string;
+  /** The language the author reads stella in. */
+  interfaceLanguage?: UiLocale | undefined;
   // Use `resolveToolWorkspaceIds` to construct this — that helper is
   // the only path that intersects pinned IDs with the currently
   // accessible set, preventing stale stored pins from widening tool
@@ -1139,6 +1150,7 @@ const personalToolsForTurn = (
       : {},
     memoryEnabled: allowed("memoryWrites") && resolveMemoryEnabled(props),
     pastChats: allowed("pastChats"),
+    skillBuild: allowed("skillBuild"),
     // The chat's own history stays readable; other chats only where past
     // chats are.
     historyScope: allowed("pastChats")
@@ -1293,6 +1305,41 @@ const browserToolsForTurn = ({
   };
 };
 
+/**
+ * The build record of a chat that runs stella's own skill builder: offered in
+ * the author's top-level turn only, since the record is private to them.
+ * `buildThread` is null in every other turn.
+ */
+const skillBuildForTurn = (
+  props: GetChatToolsProps,
+  { allowed, forValidation }: { allowed: boolean; forValidation: boolean },
+) => {
+  const { activeSkillContext, delegationDepth, recordAuditEvent } = props;
+  const building =
+    allowed &&
+    hasMemberPermission(props.memberRole, { agentSkill: ["create"] }) &&
+    (delegationDepth ?? 0) === 0 &&
+    activeSkillContext?.source === CHAT_SKILL_SOURCE.builtIn &&
+    activeSkillContext.toolName === SKILL_BUILDER_SKILL_NAME;
+  if (recordAuditEvent === undefined || !(building || forValidation)) {
+    return { buildThread: null, tools: {} };
+  }
+  const buildThread = {
+    interfaceLanguage: props.interfaceLanguage ?? null,
+    owner: { organizationId: props.organizationId, userId: props.userId },
+    recordAuditEvent,
+    safeDb: props.safeDb,
+    threadId: props.threadId,
+  };
+  return {
+    buildThread,
+    tools: createSkillBuildTool({
+      ...buildThread,
+      memberRole: props.memberRole,
+    }),
+  };
+};
+
 const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   const {
     featureAccessSnapshot,
@@ -1440,7 +1487,16 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     onSkillLoaded,
     userId,
   });
+  const skillBuild = skillBuildForTurn(props, {
+    allowed: personal.skillBuild,
+    forValidation,
+  });
   const skillPackageTools = createSkillPackageTools({
+    onSaved: async (skillId) => {
+      if (skillBuild.buildThread !== null) {
+        await linkSavedSkillToBuild({ ...skillBuild.buildThread, skillId });
+      }
+    },
     editSnapshot,
     memberRole,
     offer:
@@ -1853,6 +1909,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       ...executionTools,
       ...skillTools,
       ...skillPackageTools,
+      ...skillBuild.tools,
       ...businessRegistryTools,
       ...businessRegistryFilingTools,
       ...counterpartyCheckTools,

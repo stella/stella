@@ -376,6 +376,7 @@
     "credentialSendDescription": "Senden Sie sie nur, wenn Sie diesen Wert in der Unterhaltung teilen möchten.",
     "credentialSendTitle": "Diese Nachricht könnte Zugangsdaten enthalten",
     "deleteThread": "Konversation löschen",
+    "describeWork": "Beschreiben Sie die Aufgabe",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop auf Ihrem Computer fragt auf jeder Website nach, auch auf denen, die Sie immer erlauben, bis es aktualisiert ist."
     },
@@ -1103,6 +1104,7 @@
       "resolve_comment": "Kommentar erledigen",
       "review_folder_consistency": "Ordnerkonsistenz prüfen",
       "run-stella-query": "Akten-Daten lesen",
+      "run_document_review": "Dokumentprüfung starten",
       "run_playbook": "Playbook ausführen",
       "save_clause": "Klausel speichern",
       "save_contact": "Kontakt speichern",
@@ -1123,8 +1125,8 @@
       "set_practice_jurisdictions": "Jurisdiktionen festlegen",
       "show_app": "Interaktive Ansicht wird angezeigt",
       "show_in_document": "Im Dokument anzeigen",
+      "skill_build": "Skill-Erstellung wird aktualisiert",
       "spawn_subagents": "Delegation an Subagenten",
-      "run_document_review": "Dokumentprüfung starten",
       "suggestChangesApplied": "{applied, plural, one {# Änderung angewendet} other {# Änderungen angewendet}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {# Änderung angewendet} other {# Änderungen angewendet}} ({skipped, plural, one {# übersprungen} other {# übersprungen}})",
       "suggestChangesAuthorNameDialogDescription": "Automatische Dokumentänderungen werden Ihnen als Autor der nachverfolgten Änderungen zugeordnet. Legen Sie einen bevorzugten Namen fest, um fortzufahren.",
@@ -1155,6 +1157,7 @@
       "exactCall": "Exakter Aufruf",
       "failed": "Dieser Schritt ist fehlgeschlagen.",
       "field": "Feld",
+      "fileMoved": "{from} → {to}",
       "input": "Eingabe",
       "interrupted": "Vor Abschluss unterbrochen",
       "localOutput": {

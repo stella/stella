@@ -1935,8 +1935,10 @@ export const createAuth = (
     // Better Auth rejects a request from an organization hook by the
     // APIError it throws.
     if (Result.isError(admission)) {
+      const code = admission.error.code ?? MEMBER_CAPACITY_REACHED_ERROR_CODE;
       throw new APIError("FORBIDDEN", {
-        error: admission.error.code ?? MEMBER_CAPACITY_REACHED_ERROR_CODE,
+        code,
+        error: code,
         message: admission.error.message,
       });
     }

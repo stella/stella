@@ -376,6 +376,7 @@
     "credentialSendDescription": "Send only if you intend to share this value in the conversation.",
     "credentialSendTitle": "This message may contain a credential",
     "deleteThread": "Delete conversation",
+    "describeWork": "Describe the work",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop on your computer asks on every website, even ones you always allow, until it is updated."
     },
@@ -1103,6 +1104,7 @@
       "resolve_comment": "Resolving comment",
       "review_folder_consistency": "Reviewing folder consistency",
       "run-stella-query": "Reading workspace data",
+      "run_document_review": "Start document review",
       "run_playbook": "Run playbook",
       "save_clause": "Save clause",
       "save_contact": "Save contact",
@@ -1123,8 +1125,8 @@
       "set_practice_jurisdictions": "Set practice jurisdictions",
       "show_app": "Showing interactive view",
       "show_in_document": "Showing in document",
+      "skill_build": "Updating the skill build",
       "spawn_subagents": "Delegating to subagents",
-      "run_document_review": "Start document review",
       "suggestChangesApplied": "Applied {applied, plural, one {# edit} other {# edits}}",
       "suggestChangesAppliedWithSkipped": "Applied {applied, plural, one {# edit} other {# edits}} ({skipped, plural, one {# skipped} other {# skipped}})",
       "suggestChangesAuthorNameDialogDescription": "Automatic document edits are attributed to you as the tracked-changes author. Set a preferred name to continue.",
@@ -1155,6 +1157,7 @@
       "exactCall": "Exact call",
       "failed": "This step failed.",
       "field": "Field",
+      "fileMoved": "{from} → {to}",
       "input": "Input",
       "interrupted": "Interrupted before finishing",
       "localOutput": {

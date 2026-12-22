@@ -9,6 +9,7 @@ import {
   type StatedDigest,
   statedDigestOf,
 } from "@/api/lib/files/cms-signed-data";
+import { deliveryEvidenceFields } from "@/api/lib/files/delivery-evidence";
 import {
   decodeBase64Text,
   type ParsedSignatureFile,
@@ -446,6 +447,8 @@ export const parseXadesFile = (
     return Result.ok({
       standard: "xades",
       packaging: "enveloped",
+      ...((wholeDocument || targets.includes(root)) &&
+        deliveryEvidenceFields(root)),
       signers,
       references,
       embedded: null,

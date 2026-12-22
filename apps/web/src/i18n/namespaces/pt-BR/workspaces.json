@@ -9,6 +9,11 @@
       "unknown": "Não determinado"
     },
     "backToList": "Voltar para correspondência",
+    "courtPortal": {
+      "details": "Cole os dados de uma notificação. Eles serão salvos em um arquivo de texto com o recibo EPOK e os anexos selecionados.",
+      "invalid": "Inclua apenas um Identyfikator e uma Sygnatura em linhas separadas, com até {limit, number} caracteres no total.",
+      "upload": "Selecionar e enviar arquivos"
+    },
     "createAddress": "Criar endereço",
     "dataBox": {
       "acceptedAt": "Recebido",
@@ -55,6 +60,7 @@
     "forwardedBy": "Encaminhado por <address>{sender}</address>",
     "forwardedByAuthenticated": "Encaminhado por <address>{sender}</address> · autenticado",
     "inboundNotConfigured": "O recebimento de e-mails não está configurado. Peça ao administrador para configurar o domínio de recebimento.",
+    "invalidDeliveryArchive": "Escolha um ZIP legível do e-Doręczenia com uma mensagem PPSA-E em PDF, de até {size, number} MB e {entries, number} itens.",
     "markHandled": "Marcar como resolvido",
     "markNew": "Marcar como novo",
     "noAddress": "Nenhum endereço de e-mail está ativo.",
@@ -342,7 +348,6 @@
         "warn": "Perguntar quando outras pessoas puderem abrir o caso"
       },
       "description": "Os membros conectam a própria conta da Microsoft e importam arquivos para os casos. A stella lê apenas o que cada membro pode abrir no Microsoft 365.",
-      "disableConfirm": "Desativar",
       "disableDescription": "A conexão da Microsoft de todos os membros é removida e o login armazenado deles é excluído. Os documentos já importados permanecem em seus casos. Os membros precisarão se conectar novamente se você reativar a função.",
       "disableInputLabel": "Digite {confirmation} para desativar",
       "disableTitle": "Desativar o SharePoint e o OneDrive?",

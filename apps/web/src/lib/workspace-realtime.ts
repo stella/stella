@@ -37,6 +37,10 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { isUnconfirmedWriteError } from "@/lib/errors/api";
 import {
+  isNativeFetchFailure,
+  isNativeFetchTimeout,
+} from "@/lib/errors/native-fetch-failure";
+import {
   queryResultWithExpectedRefusal,
   readQueryResult,
 } from "@/lib/errors/query-result";
@@ -265,6 +269,26 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [RESOURCE_TYPE.ENTITY],
     changedEntity: "entityId",
   },
+  // Copies picked SharePoint files into the matter, in rounds. Each answer
+  // names the documents it created, versioned or found unchanged.
+  importSharepointFiles: {
+    resources: [
+      RESOURCE_TYPE.ENTITY,
+      RESOURCE_TYPE.ENTITY_VERSION,
+      RESOURCE_TYPE.USER_FILE,
+    ],
+    changedEntities: "answer",
+  },
+  // Translates a table's AI answers, one bounded batch of cells per request.
+  translateAnswers: {
+    resources: [RESOURCE_TYPE.FIELD],
+    changedEntities: "answer",
+  },
+  // Marks or locks one column's cells on every row its filters match, so any
+  // entity of the matter may change.
+  markColumnCells: {
+    resources: [RESOURCE_TYPE.FIELD],
+  },
   importInfoSoudAgenda: {
     resources: [RESOURCE_TYPE.ENTITY],
   },
@@ -455,6 +479,19 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   saveSkillDraft: {
     resources: [RESOURCE_TYPE.AGENT_SKILL],
   },
+  // An uploaded skill pack, stored as a new skill in the chosen scope.
+  uploadSkillPack: {
+    resources: [RESOURCE_TYPE.AGENT_SKILL],
+  },
+  // What a stored skill was made from and checked against.
+  createSkillBuild: {
+    resources: [RESOURCE_TYPE.AGENT_SKILL],
+  },
+  // The author's own edit of the build, starting it when there is none; the
+  // build read takes the answer in place.
+  editSkillBuild: {
+    resources: [RESOURCE_TYPE.AGENT_SKILL],
+  },
   updateNativeTool: {
     resources: [RESOURCE_TYPE.MCP_CONNECTOR],
   },
@@ -623,13 +660,41 @@ type ChangedEntityVariable<TMutation extends ResourceMutationName> =
       : never
     : never;
 
-type OrganizationResourceMutationName = {
-  [TMutation in PrimaryResourceMutationName]: [
-    ChangedEntityVariable<TMutation>,
-  ] extends [never]
+/** The mutations whose answer, not their variables, names what they changed. */
+type AnswerNamedMutationName = {
+  [
+    TMutation in PrimaryResourceMutationName
+  ]: (typeof RESOURCE_MUTATION_CONTRACTS)[TMutation] extends {
+    changedEntities: "answer";
+  }
     ? TMutation
     : never;
 }[PrimaryResourceMutationName];
+
+/**
+ * What a run of writes changed: the entities its answers named, or, when an
+ * answer never arrived, any entity of the matter.
+ */
+export type ChangedEntities =
+  { type: "named"; entityIds: readonly string[] } | { type: "unknown" };
+
+/** A union of mutations asks for the answer as soon as one of them does. */
+type ResourceMutationAnswer<TMutation extends ResourceMutationName> = [
+  Extract<TMutation, AnswerNamedMutationName>,
+] extends [never]
+  ? unknown
+  : { changedEntities: ChangedEntities };
+
+type OrganizationResourceMutationName = Exclude<
+  {
+    [TMutation in PrimaryResourceMutationName]: [
+      ChangedEntityVariable<TMutation>,
+    ] extends [never]
+      ? TMutation
+      : never;
+  }[PrimaryResourceMutationName],
+  AnswerNamedMutationName
+>;
 
 type ResourceMutationOptions<
   TMutation extends ResourceMutationName,
@@ -654,7 +719,12 @@ type PublicTokenMutationScope = { type: "public-token" };
 
 type ResourceMutationScope =
   | { type: "organization" }
-  | { type: "workspace"; workspaceId: string; changedEntityId?: string };
+  | {
+      type: "workspace";
+      workspaceId: string;
+      /** Left out when any entity of the matter may have changed. */
+      changedEntityIds?: readonly string[];
+    };
 
 const invalidateAfterResourceMutation = async ({
   mutation,
@@ -679,11 +749,11 @@ const invalidateAfterResourceMutation = async ({
       .filter(
         ({ queryKey }) =>
           scope.type !== "workspace" ||
-          scope.changedEntityId === undefined ||
+          scope.changedEntityIds === undefined ||
           !isOtherEntityQueryKey(
             queryKey,
             scope.workspaceId,
-            scope.changedEntityId,
+            scope.changedEntityIds,
           ),
       )
       .map(({ queryKey, ...context }): ResourceQueryInvalidation => ({
@@ -697,10 +767,10 @@ const invalidateAfterResourceMutation = async ({
         pushEach(
           invalidations,
           policyScope === RESOURCE_QUERY_SCOPE.ENTITIES &&
-            scope.changedEntityId !== undefined
+            scope.changedEntityIds !== undefined
             ? getChangedEntityInvalidations(
                 scope.workspaceId,
-                scope.changedEntityId,
+                scope.changedEntityIds,
               )
             : getResourceQueryScopeKeys(policyScope, scope.workspaceId).map(
                 (queryKey): ResourceQueryInvalidation => ({
@@ -728,20 +798,61 @@ const stringVariable = (variables: unknown, name: string): string => {
     : panic(`A workspace-scoped resource mutation needs a ${name}`);
 };
 
+const isEntityIdList = (value: unknown): value is readonly string[] =>
+  Array.isArray(value) && value.every((id) => typeof id === "string");
+
+/** The entity ids an answer names, or undefined when it says any may have
+ *  changed. The overloads of `resourceMutation` require the declaration. */
+const answeredEntityIds = (answer: unknown): readonly string[] | undefined => {
+  const changed: unknown =
+    typeof answer === "object" && answer !== null
+      ? Reflect.get(answer, "changedEntities")
+      : undefined;
+  if (typeof changed === "object" && changed !== null && "type" in changed) {
+    if (changed.type === "unknown") {
+      return undefined;
+    }
+    if (
+      changed.type === "named" &&
+      "entityIds" in changed &&
+      isEntityIdList(changed.entityIds)
+    ) {
+      return changed.entityIds;
+    }
+  }
+  return panic("This resource mutation's answer must name what it changed");
+};
+
 const workspaceMutationScope = (
   mutation: ResourceMutationName,
   variables: unknown,
+  outcome: Result<unknown, Error>,
 ): ResourceMutationScope => {
   const contract = RESOURCE_MUTATION_CONTRACTS[mutation];
   const workspaceId = stringVariable(variables, "workspaceId");
-  return "changedEntity" in contract
-    ? {
-        type: "workspace",
-        workspaceId,
-        changedEntityId: stringVariable(variables, contract.changedEntity),
-      }
-    : { type: "workspace", workspaceId };
+  if ("changedEntity" in contract) {
+    return {
+      type: "workspace",
+      workspaceId,
+      changedEntityIds: [stringVariable(variables, contract.changedEntity)],
+    };
+  }
+  // A lost reply names nothing, so every entity may have changed.
+  const changedEntityIds =
+    "changedEntities" in contract && Result.isOk(outcome)
+      ? answeredEntityIds(outcome.value)
+      : undefined;
+  return changedEntityIds === undefined
+    ? { type: "workspace", workspaceId }
+    : { type: "workspace", workspaceId, changedEntityIds };
 };
+
+/** The typed API client wraps a lost reply; the auth client rejects with the
+ *  native fetch error. Either can follow a committed write. */
+const isLostWriteReply = (error: unknown): error is Error =>
+  isUnconfirmedWriteError(error) ||
+  isNativeFetchFailure(error) ||
+  isNativeFetchTimeout(error);
 
 /**
  * A confirmed or unconfirmed write marks its registered readers stale.
@@ -749,7 +860,8 @@ const workspaceMutationScope = (
  * Workspace writes carry their workspace in the variables; organization
  * writes declare `scope: { type: "organization" }` and need none. A contract
  * naming a `changedEntity` variable refreshes only that entity's queries and
- * the entity collections, never every cached entity detail.
+ * the entity collections, never every cached entity detail; one declaring
+ * `changedEntities: "answer"` does so for the entities its answer names.
  */
 type AnyResourceMutationScope =
   | { type: "workspace" }
@@ -773,7 +885,7 @@ const wrapResourceMutation =
     const owner = captureSessionQueryOwner(queryClient);
     const outcome = await queryResultWithExpectedRefusal({
       run: async () => await mutationFn(variables, ...rest),
-      isExpectedRefusal: isUnconfirmedWriteError,
+      isExpectedRefusal: isLostWriteReply,
     });
     if (scope?.type === "organization-projection") {
       if (
@@ -799,7 +911,7 @@ const wrapResourceMutation =
         scope:
           scope?.type === "organization"
             ? scope
-            : workspaceMutationScope(mutation, variables),
+            : workspaceMutationScope(mutation, variables, outcome),
         owner,
       });
     }
@@ -812,7 +924,7 @@ export function resourceMutation<
     ChangedEntityVariable<TMutation>,
     string
   >,
-  TData,
+  TData extends ResourceMutationAnswer<TMutation>,
   TRest extends unknown[] = [],
 >(
   options: ResourceMutationOptions<TMutation, TVariables, TData, TRest> & {
@@ -880,7 +992,8 @@ type UseResourceMutationBaseOptions<TData, TError, TVariables, TContext> = Omit<
  */
 export function useResourceMutation<
   TMutation extends PrimaryResourceMutationName,
-  TData = unknown,
+  TData extends ResourceMutationAnswer<TMutation> =
+    ResourceMutationAnswer<TMutation>,
   TError = DefaultError,
   TVariables extends { workspaceId: string } & Record<
     ChangedEntityVariable<TMutation>,
@@ -1212,28 +1325,33 @@ type ResourceQueryInvalidation = {
 } & Omit<ResourceRefreshContext, "match">;
 
 /**
- * One known entity changed: its own queries and every entity collection
+ * Known entities changed: their own queries and every entity collection
  * refresh, never the other entities' details under the shared entity root.
  */
 const getChangedEntityInvalidations = (
   workspaceId: string,
-  entityId: string,
+  entityIds: readonly string[],
 ): ResourceQueryInvalidation[] => [
   { queryKey: entitiesKeys.all(workspaceId), match: "entity-collections" },
-  { queryKey: entitiesKeys.detail(workspaceId, entityId), match: "prefix" },
+  ...entityIds.map((entityId): ResourceQueryInvalidation => ({
+    queryKey: entitiesKeys.detail(workspaceId, entityId),
+    match: "prefix",
+  })),
 ];
 
-/** Whether a key reads one entity of the matter other than the changed one:
+/** Whether a key reads one entity of the matter other than the changed ones:
  *  a registered reader there stays fresh, as the changed-entity
  *  invalidations above leave it. */
 const isOtherEntityQueryKey = (
   queryKey: QueryKey,
   workspaceId: string,
-  changedEntityId: string,
+  changedEntityIds: readonly string[],
 ): boolean =>
   partialMatchKey(queryKey, entitiesKeys.all(workspaceId)) &&
   !isEntityCollectionQueryKey(queryKey) &&
-  !partialMatchKey(queryKey, entitiesKeys.detail(workspaceId, changedEntityId));
+  !changedEntityIds.some((entityId) =>
+    partialMatchKey(queryKey, entitiesKeys.detail(workspaceId, entityId)),
+  );
 
 const getResourceTypeInvalidationActions = (
   resourceType: ResourceType,

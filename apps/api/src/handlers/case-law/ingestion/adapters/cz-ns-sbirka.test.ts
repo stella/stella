@@ -657,10 +657,7 @@ describe("the sitemap walk", () => {
       });
       const page = (await czNsSbirkaFetchPage(null)).unwrap();
       expect(page.decisions).toEqual([]);
-      expect(page.itemBuildFailures).toEqual({
-        type: "item_build_failed",
-        count: 0,
-      });
+      expect(page.itemBuildFailures).toEqual([]);
       expect(page.unreadItems).toMatchObject([
         {
           listing: { sourceDocumentId: "100", isListingOnly: true },

@@ -1,0 +1,9 @@
+{
+  "name": "describe_capability",
+  "nameChars": 19,
+  "descriptionChars": 393,
+  "inputSchemaChars": 256,
+  "totalChars": 668,
+  "estimatedTokens": 244,
+  "modelVisibleTokens": null
+}

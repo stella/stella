@@ -487,6 +487,7 @@ export const ACCOUNT_EXPORT_REGISTRY = {
     reason: ACCOUNT_EXPORT_EXEMPT_REASON.organization,
   },
   saved_searches: { type: "exported" },
+  skill_builds: { type: "exported" },
   saved_time_narratives: { type: "exported" },
   search_history_entries: { type: "exported" },
   search_history_country_clears: {

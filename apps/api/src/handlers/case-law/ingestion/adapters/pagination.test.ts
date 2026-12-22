@@ -12,8 +12,10 @@ import {
   encodeOffsetCursor,
   encodeTraversalCursor,
 } from "@stll/case-law-adapters/pagination";
+import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { IngestionItem } from "@stll/case-law-ingestion-core/ingestion-types";
+import { WALK_WINDOW_REWALK } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { assertProperty } from "@stll/property-testing";
@@ -94,6 +96,7 @@ const createTestPageFetcher = (opts?: {
       }
       return itemToDecision(item);
     },
+    rewalkOf: () => WALK_WINDOW_REWALK,
   });
 };
 
@@ -255,6 +258,7 @@ describe("createPagePaginatedFetch", () => {
       isResponse: (_value): _value is TestResponse => false,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
     const result = await fetchPage("offset:3", {});
@@ -441,10 +445,15 @@ describe("createPagePaginatedFetch", () => {
       parseItem: async (raw) => {
         const item = asTestRaw<TestItem>(raw);
         if (item.id === 2) {
-          return { type: "item_build_failed", decision: null };
+          return {
+            type: "item_build_failed",
+            decision: null,
+            failure: { kind: "unkeyable", reference: "2" },
+          };
         }
         return item.id === 3 ? null : itemToDecision(item);
       },
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
     const page = (await fetchPage(null, {})).unwrap();
     expect(
@@ -453,11 +462,55 @@ describe("createPagePaginatedFetch", () => {
         ["CASE-1"],
       ),
     ).toBe(true);
-    expect(page.itemBuildFailures).toEqual({
-      type: "item_build_failed",
-      count: 1,
-    });
+    // The adapter's own record passes through as it was made.
+    expect(page.itemBuildFailures).toEqual([
+      { kind: "unkeyable", reference: "2" },
+    ]);
     expect(page.nextCursor).toBe("offset:3");
+  });
+
+  test("an item whose read throws names the slices that list it again", async () => {
+    const items = [{ id: 1 }, { id: 2 }, { id: 3 }];
+    await saveFixture(FIXTURE_NAME, makeFixture(items, 10));
+    restore = await mockFetchWithFixtures([
+      { pattern: "/test-api", fixture: FIXTURE_NAME },
+    ]);
+    const fetchPage = createPagePaginatedFetch<TestResponse>({
+      adapterKey: ADAPTER_KEYS.PL_COURTS,
+      pageSize: 3,
+      firstPage: 1,
+      buildRequest: (page) => ({
+        url: `https://example.com/test-api?page=${page}`,
+      }),
+      isResponse: isTestResponse,
+      extractItems: (data) => ({ items: data.results, total: data.total }),
+      parseItem: async (raw) => {
+        const item = asTestRaw<TestItem>(raw);
+        if (item.id === 2) {
+          throw new AdapterFetchError({
+            adapterKey: ADAPTER_KEYS.PL_COURTS,
+            cursor: null,
+            message: "Detail request failed",
+            httpStatus: 503,
+          });
+        }
+        return itemToDecision(item);
+      },
+      rewalkOf: (raw) => {
+        const day = `2024-01-0${String(asTestRaw<TestItem>(raw).id)}`;
+        return { fromSlice: day, toSlice: day };
+      },
+    });
+    const page = (await fetchPage(null, {})).unwrap();
+    expect(page.decisions).toHaveLength(2);
+    expect(page.itemBuildFailures).toEqual([
+      {
+        kind: "read_failed",
+        reference: null,
+        httpStatus: 503,
+        rewalk: { fromSlice: "2024-01-02", toSlice: "2024-01-02" },
+      },
+    ]);
   });
 
   test("resumes at the next un-fetched item after page size changes", async () => {
@@ -480,6 +533,7 @@ describe("createPagePaginatedFetch", () => {
         total: data.total,
       }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
     let cursor: string | null = null;
@@ -505,6 +559,7 @@ describe("createPagePaginatedFetch", () => {
         total: data.total,
       }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
     const result = await fetchAtPageSize100(cursor, {});
@@ -548,6 +603,7 @@ describe("createPagePaginatedFetch", () => {
         }
         return itemToDecision(asTestRaw<TestItem>(raw));
       },
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
     const result = await fetchPage(null, {}, controller.signal);
@@ -1016,6 +1072,7 @@ test("a walk whose name carries the cursor separator is refused", () => {
       isResponse: isTestResponse,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
   expect(() => withName("m:2014-03")).toThrow(
@@ -1058,6 +1115,7 @@ describe("a walk that names itself as its successor", () => {
       isResponse: isTestResponse,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
   test("returns to its own head once a page comes up short", async () => {
@@ -1115,6 +1173,7 @@ describe("walks configured by the source", () => {
       isResponse: isTestResponse,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
   const windowWalk = (name: string, bucket: string) => ({
@@ -1336,6 +1395,7 @@ describe("the plain walk recovers from what a configured one left behind", () =>
       isResponse: isTestResponse,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
   test("a cursor from a walk nobody configures any more starts it over", async () => {
@@ -1400,6 +1460,7 @@ test("a walk may not take the name a plain cursor carries", () => {
       isResponse: isTestResponse,
       extractItems: (data) => ({ items: data.results, total: data.total }),
       parseItem: async (raw) => itemToDecision(asTestRaw<TestItem>(raw)),
+      rewalkOf: () => WALK_WINDOW_REWALK,
     });
 
   expect(() => withName("offset")).toThrow(

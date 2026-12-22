@@ -68,7 +68,11 @@ describe("MCP server instructions", () => {
               expect(maximum).toContain("legislation-workflow");
             }
           }
-          for (const { name } of listSkillMetadata()) {
+          for (const { invocation, name } of listSkillMetadata()) {
+            if (invocation !== "auto") {
+              expect(instructions.MCP_INSTRUCTIONS.default).not.toContain(name);
+              continue;
+            }
             expect(instructions.MCP_INSTRUCTIONS.default).toContain(name);
             for (const { path } of loadSkill(name).resources) {
               expect(instructions.MCP_INSTRUCTIONS.default).toContain(name + "/" + path);

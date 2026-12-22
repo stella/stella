@@ -22,6 +22,7 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { locateDecisionBlocks } from "@/api/mcp/case-law-decision-outline";
 import {
+  citationBasisOutput,
   citationSummaryOutput,
   compactDecisionMetadata,
   DECISION_QUERY_SECTIONS,
@@ -127,6 +128,8 @@ const digestOf = (
       status: "bounded",
       capped: { incoming: false, outgoing: false },
     },
+    incomingTracking: "partly_tracked",
+    outgoingTracking: "partly_tracked",
     incomingByYear: [],
   },
   topCiting: { precision: "exact", items: [] },
@@ -279,6 +282,8 @@ describe("citation summary", () => {
             status: "bounded",
             capped: { incoming: true, outgoing: false },
           },
+          incomingTracking: "partly_tracked",
+          outgoingTracking: "partly_tracked",
           incomingByYear: [],
         },
       }),
@@ -297,6 +302,40 @@ describe("citation summary", () => {
     });
   });
 
+  test("the basis states only tracking and the doctrine read for each direction", () => {
+    const { summary } = digestOf();
+    const digest = digestOf({
+      summary: {
+        ...summary,
+        incomingTracking: "not_tracked",
+        outgoingTracking: "partly_tracked",
+      },
+    });
+    expect(citationBasisOutput(digest)).toEqual({
+      citedBy: { tracking: "not_tracked", doctrine: "unavailable" },
+      cites: { tracking: "partly_tracked", doctrine: "unavailable" },
+    });
+    const empty = { distinguishes: 0, limits: 0, not_stated: 0, unread: 0 };
+    for (const treatment of ["distinguishes", "limits", "not_stated"]) {
+      const basis = citationBasisOutput({
+        ...digest,
+        doctrineSummary: {
+          status: "available",
+          counts: {
+            incoming: { ...empty, unread: 2 },
+            outgoing: { ...empty, [treatment]: 1 },
+          },
+          capped: { incoming: true, outgoing: false },
+          candidateWindow: CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT,
+        },
+      });
+      expect(basis).toEqual({
+        citedBy: { tracking: "not_tracked", doctrine: "not_read" },
+        cites: { tracking: "partly_tracked", doctrine: "read" },
+      });
+    }
+  });
+
   test("exact counts omit bounded count markers", () => {
     const summary = citationSummaryOutput(
       digestOf({
@@ -304,6 +343,8 @@ describe("citation summary", () => {
           incoming: counts({ positive: 51 }),
           outgoing: counts({ neutral: 3 }),
           precision: { status: "exact" },
+          incomingTracking: "partly_tracked",
+          outgoingTracking: "partly_tracked",
           incomingByYear: [],
         },
       }),
@@ -321,7 +362,7 @@ describe("citation summary", () => {
     });
   });
 
-  test("an uncited decision says so in one field", () => {
+  test("the released summary counts recorded links", () => {
     expect(citationSummaryOutput(digestOf(), appUrlOf)).toEqual({
       citedBy: {
         doctrineCounts: { status: "unavailable" },

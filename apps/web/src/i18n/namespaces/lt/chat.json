@@ -376,6 +376,7 @@
     "credentialSendDescription": "Siųskite tik jei norite bendrinti šią reikšmę pokalbyje.",
     "credentialSendTitle": "Šiame pranešime gali būti prisijungimo duomenų",
     "deleteThread": "Ištrinti pokalbį",
+    "describeWork": "Aprašykite darbą",
     "desktopUpdate": {
       "browserSiteApprovals": "Jūsų kompiuteryje esanti stella desktop klausia kiekvienoje svetainėje, net tose, kurias visada leidžiate, kol jos neatnaujinsite."
     },
@@ -1103,6 +1104,7 @@
       "resolve_comment": "Išsprendžiamas komentaras",
       "review_folder_consistency": "Tikrinamas aplanko nuoseklumas",
       "run-stella-query": "Skaitomi bylos duomenys",
+      "run_document_review": "Pradėti dokumento peržiūrą",
       "run_playbook": "Vykdyti peržiūros vadovą",
       "save_clause": "Išsaugoti sąlygą",
       "save_contact": "Išsaugoti kontaktą",
@@ -1123,8 +1125,8 @@
       "set_practice_jurisdictions": "Nustatyti praktikos jurisdikcijas",
       "show_app": "Rodomas interaktyvus vaizdas",
       "show_in_document": "Rodoma dokumente",
+      "skill_build": "Atnaujinamas įgūdžio kūrimas",
       "spawn_subagents": "Deleguojama subagentams",
-      "run_document_review": "Pradėti dokumento peržiūrą",
       "suggestChangesApplied": "Pritaikyta {applied, plural, one {# pakeitimas} few {# pakeitimai} other {# pakeitimų} many {# pakeitimų}}",
       "suggestChangesAppliedWithSkipped": "Pritaikyta {applied, plural, one {# pakeitimas} few {# pakeitimai} other {# pakeitimų} many {# pakeitimų}} (praleista {skipped, plural, one {#} few {#} other {#} many {#}})",
       "suggestChangesAuthorNameDialogDescription": "Automatiniai dokumento pakeitimai priskiriami jums kaip sekamų keitimų autoriui. Norėdami tęsti, nustatykite pageidaujamą vardą.",
@@ -1155,6 +1157,7 @@
       "exactCall": "Tikslus iškvietimas",
       "failed": "Šis žingsnis nepavyko.",
       "field": "Laukas",
+      "fileMoved": "{from} → {to}",
       "input": "Įvestis",
       "interrupted": "Nutraukta nebaigus",
       "localOutput": {

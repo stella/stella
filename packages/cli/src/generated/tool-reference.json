@@ -58,7 +58,7 @@
   {
     "access": "read",
     "command": ["case-law", "search"],
-    "description": "Search case law. `queries` merges phrasings; matchedQueries names each hit's phrasings. `limit` is split evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Reader: `url`; publisher: `source_url`. In Apps, finish with preview_case_law_results once.",
+    "description": "Search case law. Requires queries or provision. Each hit lists matchedQueries. Phrasings share the limit evenly. Facets are opt-in, first phrasing, page one. total needs facets and one phrasing; not_counted means unknown, never zero. strict needs every word, not necessarily adjacent (quote a phrase for it); otherwise function words are optional and some_terms hits may appear; terms names each hit's words. searches[] has queryUsed/warnings; time_budget, partial_matches_budget, empty_page: use nextCursor. source_id uses facets.source values. Reader: `url`; publisher: `source_url`. In Apps, finish with preview_case_law_results once.",
     "name": "search_case_law",
     "title": "Search case law"
   },
@@ -72,14 +72,14 @@
   {
     "access": "read",
     "command": ["case-law", "read"],
-    "description": "Read `decision_ids[]` in order. `page`: `max_chars` window. page/pageCount, textSource 'ast'/'fulltext'. textVersion as text_version; versionChanged flags changes. `full: true` up to 200000 chars. `query`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, citation summaries (top citers limited to 2048 edges). appealReviews: not_read means check court records. More: read_case_law_citations. One id adds outline. `include` selects fields; []: text/identity only.",
+    "description": "Read `decision_ids[]` in order. `page`: `max_chars` window. page/pageCount, textSource ast/fulltext. textVersion as text_version; versionChanged flags changes. `full: true`: 200000 chars max. `query`: matches/neighbours/deep links, matches.nextMatchesCursor. Page 1: reader/publisher URLs, metadata, textFields, top citers of 2048 edges. Counts are recorded citations. citationBasis says how far they were read, never proof of absence. appealReviews not_read: check court records. More: read_case_law_citations. One id adds outline. `include`: fields; []: text/identity.",
     "name": "read_case_law_decision",
     "title": "Read case-law decision"
   },
   {
     "access": "read",
     "command": ["case-law", "citations"],
-    "description": "Read `cited_by`: citers, `cites`: citations. appealReviews: not_read means check court records. `doctrine` AND `polarity` filters. `polarity`: 'unclassified': unread; 'mixed': mentions disagreed. `doctrine`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed; 'unread': none was read; null when `doctrineAvailability` is 'unavailable'. `passage.evidenceQuote`: verbatim evidence when text is available. `passage.text` max 1200 chars, cut when `passage.truncated`; `passage.mention`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). `detail`, `passage_query` narrow replies. nextCursor as cursor. Reader `url`, publisher `source_url`.",
+    "description": "Recorded citations. appealReviews not_read: check court records. Filter by `doctrine` AND `polarity`. 'unclassified': unread; 'mixed': mentions disagreed. `doctrine`: reviewed 'distinguishes'/'limits'; rejected when unavailable. 'not_stated' does not mean followed. 'unread': no review. Null if doctrineAvailability is unavailable. `passage.evidenceQuote`: verbatim when available. `passage.text` max 1200 chars. `passage.truncated` flags cuts. `passage.mention`: 'sole', 'classified_section' (polarity source mention) or 'latest_of_several' (may not be). `detail`, `passage_query` narrow replies. nextCursor as cursor. Reader `url`, publisher `source_url`.",
     "name": "read_case_law_citations",
     "title": "Read case-law citations"
   },

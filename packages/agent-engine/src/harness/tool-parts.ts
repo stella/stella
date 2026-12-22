@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import {
   CHAT_LOCAL_RUN_TOOL_NAMES,
+  type ChatLocalRunFileChange,
   type ChatLocalRunToolCall,
   type ChatLocalRunToolCallInput,
   chatLocalRunToolResultContent,
@@ -192,6 +193,21 @@ export const stepOfSubagent = (
 ): HarnessToolCall =>
   parentCallId === null ? call : { ...call, parentCallId };
 
+/** `change` with each path it names relative to the run's folder. */
+const withRunRelativeChange = (
+  change: ChatLocalRunFileChange,
+  workspaceDir: string,
+): ChatLocalRunFileChange => {
+  const path = runRelativePath(change.path, workspaceDir);
+  return change.kind === "move"
+    ? {
+        path,
+        kind: change.kind,
+        movedTo: runRelativePath(change.movedTo, workspaceDir),
+      }
+    : { path, kind: change.kind };
+};
+
 const withRunRelativePaths = (
   call: ChatLocalRunToolCall,
   workspaceDir: string,
@@ -203,10 +219,9 @@ const withRunRelativePaths = (
         ...call,
         input: {
           ...call.input,
-          changes: call.input.changes.map((change) => ({
-            ...change,
-            path: relative(change.path),
-          })),
+          changes: call.input.changes.map((change) =>
+            withRunRelativeChange(change, workspaceDir),
+          ),
         },
       };
     case CHAT_LOCAL_RUN_TOOL_NAMES.nativeTool: {
@@ -266,10 +281,9 @@ export const shownToolResult = (
   }
   return JSON.stringify({
     ...shown.result,
-    changes: shown.result.changes.map((change) => ({
-      ...change,
-      path: runRelativePath(change.path, workspaceDir),
-    })),
+    changes: shown.result.changes.map((change) =>
+      withRunRelativeChange(change, workspaceDir),
+    ),
   });
 };
 

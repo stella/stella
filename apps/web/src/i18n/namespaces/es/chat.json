@@ -376,6 +376,7 @@
     "credentialSendDescription": "Envíalo solo si quieres compartir este valor en la conversación.",
     "credentialSendTitle": "Este mensaje puede contener una credencial",
     "deleteThread": "Eliminar conversación",
+    "describeWork": "Describe el trabajo",
     "desktopUpdate": {
       "browserSiteApprovals": "stella desktop en tu ordenador pregunta en cada sitio web, incluso en los que siempre permites, hasta que lo actualices."
     },
@@ -1103,6 +1104,7 @@
       "resolve_comment": "Resolviendo comentario",
       "review_folder_consistency": "Revisando la coherencia de la carpeta",
       "run-stella-query": "Leyendo datos del asunto",
+      "run_document_review": "Iniciar revisión del documento",
       "run_playbook": "Ejecutar playbook",
       "save_clause": "Guardar cláusula",
       "save_contact": "Guardar contacto",
@@ -1123,8 +1125,8 @@
       "set_practice_jurisdictions": "Establecer jurisdicciones de práctica",
       "show_app": "Mostrando vista interactiva",
       "show_in_document": "Mostrando en el documento",
+      "skill_build": "Actualizando la creación de la habilidad",
       "spawn_subagents": "Delegando en subagentes",
-      "run_document_review": "Iniciar revisión del documento",
       "suggestChangesApplied": "{applied, plural, one {Se aplicó # cambio} other {Se aplicaron # cambios} many {Se aplicaron # cambios}}",
       "suggestChangesAppliedWithSkipped": "{applied, plural, one {Se aplicó # cambio} other {Se aplicaron # cambios} many {Se aplicaron # cambios}} ({skipped, plural, one {se omitió #} other {se omitieron #} many {se omitieron #}})",
       "suggestChangesAuthorNameDialogDescription": "Las ediciones automáticas del documento se te atribuyen como autor de los cambios controlados. Define un nombre preferido para continuar.",
@@ -1155,6 +1157,7 @@
       "exactCall": "Llamada exacta",
       "failed": "Este paso falló.",
       "field": "Campo",
+      "fileMoved": "{from} → {to}",
       "input": "Entrada",
       "interrupted": "Interrumpido antes de finalizar",
       "localOutput": {

@@ -1,5 +1,31 @@
 # @stll/cli
 
+## 9.15.0
+
+### Minor Changes
+
+- [#11919](https://github.com/stella/stella/pull/11919) [`2eaffa6`](https://github.com/stella/stella/commit/2eaffa668d65e727a35bc2f867b58e691b8ce3e8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `case_law_coverage` requires matching totals and a comparison of every closed publication month before it calls a source complete. The current month counts toward the totals but is still open. Matching totals alone are `unverified` with the reason `not-reconciled`.
+
+- [#11919](https://github.com/stella/stella/pull/11919) [`2eaffa6`](https://github.com/stella/stella/commit/2eaffa668d65e727a35bc2f867b58e691b8ce3e8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `citedPart` answers `not-checked` where the citing language has no rules for the part it cites.
+
+### Patch Changes
+
+- [#11919](https://github.com/stella/stella/pull/11919) [`2eaffa6`](https://github.com/stella/stella/commit/2eaffa668d65e727a35bc2f867b58e691b8ce3e8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Decision reads report `not_served` when a decision leaves the corpus or the countries served by the reader before its text is returned.
+
+## 9.14.0
+
+### Minor Changes
+
+- [#11901](https://github.com/stella/stella/pull/11901) [`e724de4`](https://github.com/stella/stella/commit/e724de47029382a372bba155ecdb0a04606d0bff) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `read_case_law_citations` names in `linkedOnlyByEcli` the courts whose citations link to a decision only where they print an ECLI.
+
+- [#11901](https://github.com/stella/stella/pull/11901) [`e724de4`](https://github.com/stella/stella/commit/e724de47029382a372bba155ecdb0a04606d0bff) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `search_case_law` warns agents with `citation_counts_unread` when a zero stands for an unknown count. `read_case_law_citations` lists recorded citations. Positive counts are lower bounds.
+
+## 9.13.1
+
+### Patch Changes
+
+- [#11915](https://github.com/stella/stella/pull/11915) [`be73a47`](https://github.com/stella/stella/commit/be73a471571db55eb4ac265c48e1c273dcd4f0da) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A page whose search stopped before it read every match now says so: an empty one prints `(no results reached)` instead of `(no results)`, and every format writes a `stopped:` line to stderr, including a full read and the last page of `--all`.
+
 ## 9.13.0
 
 ### Minor Changes

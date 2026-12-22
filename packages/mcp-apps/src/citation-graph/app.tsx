@@ -18,14 +18,14 @@ import { appLocale } from "../shared/locale";
 import { createGraphController } from "./controller";
 import {
   canExpand,
-  citationsReadToEnd,
   EXPANSION_LIMIT,
   graphElements,
+  isCitationFilterMiss,
   layoutGraph,
   POLARITY_DASH,
 } from "./model";
 import type { GraphModel, GraphNode } from "./model";
-import { parseCitationPage } from "./parse";
+import { parsePresentedCitationPage } from "./parse";
 import "../shared/generated/style.css";
 
 /**
@@ -65,7 +65,7 @@ const CitationGraphNodeButton = ({
 
 const bridge = createPresentationBridge({
   manifest: CITATION_GRAPH_APP,
-  parse: parseCitationPage,
+  parse: parsePresentedCitationPage,
 });
 const controller = createGraphController(bridge);
 const nodeLabel = (node: GraphNode, t: ReturnType<typeof useTranslations>) => {
@@ -262,7 +262,7 @@ const expandDisabledReason = ({
   return t("citationExpansionLimitReached");
 };
 
-const CitationList = ({
+export const CitationList = ({
   model,
   busy,
 }: {
@@ -274,9 +274,7 @@ const CitationList = ({
   const byId = new Map(nodes.map((node) => [node.id, node]));
   return (
     <div data-testid="citation-list" className="space-y-3">
-      {edges.length === 0 && citationsReadToEnd(model) && (
-        <p>{t("noResults")}</p>
-      )}
+      {isCitationFilterMiss(model) && <p>{t("noResults")}</p>}
       {edges.map((edge) => {
         const targetId = edge.direction === "cites" ? edge.target : edge.source;
         const node = byId.get(targetId) ?? panic("Citation list has no node");
@@ -491,5 +489,5 @@ const LocalizedApp = () => {
 const root = document.querySelector("#app");
 if (root !== null) {
   createRoot(root).render(<LocalizedApp />);
+  bridge.detached(bridge.connect(), "citationGraph.connect");
 }
-bridge.detached(bridge.connect(), "citationGraph.connect");

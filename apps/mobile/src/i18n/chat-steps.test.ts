@@ -100,6 +100,7 @@ const WEB_LOCAL_RUN_KEYS = {
   },
   patternInPath: ["chat", "toolCall", "patternInPath"],
   commandExited: ["chat", "toolCall", "commandExited"],
+  fileMoved: ["chat", "toolCall", "fileMoved"],
   browserClick: ["chat", "toolCall", "browserClick"],
   browserType: ["chat", "toolCall", "browserType"],
   browserPressKey: ["chat", "toolCall", "browserPressKey"],
@@ -289,6 +290,14 @@ describe("a failed answer", () => {
     const { chat } = CATALOGS[locale];
     expect(webMessages(web, WEB_FAILURE_KEYS)).toEqual(chat.failure);
     expect(at(web, ["chat", "resend"])).toBe(chat.resend);
+  });
+
+  test("places the two values of a learned fix as it places a moved file's paths", () => {
+    // Both are isolated and directed alike, so one phrase is one order.
+    for (const locale of UI_LOCALES) {
+      const { chat, settings } = CATALOGS[locale];
+      expect(settings.dictationLearnedFix).toBe(chat.localRun.fileMoved);
+    }
   });
 
   test("gives each failure kind the text the web gives it", () => {

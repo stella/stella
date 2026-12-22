@@ -44,6 +44,7 @@ import {
 import {
   type CaseLawKnownGaps,
   readCaseLawCoverageYearsQuery,
+  sourceReconciliationOf,
 } from "@/api/handlers/case-law/decisions/coverage-years";
 import {
   type CaseLawCourtStatusRow,
@@ -826,8 +827,7 @@ const coverageSourceVerdicts = ({
       publishedTotalRead: caseLawPublishedTotalReadOf(source),
       storedTotal: source.storedTotal,
       storedTotalAsOf: source.storedTotalAsOf,
-      knownMissing:
-        knownGaps.type === "reconciled" ? knownGaps.summary.missing : 0,
+      reconciliation: sourceReconciliationOf(knownGaps),
       now,
     }),
   };

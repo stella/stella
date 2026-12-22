@@ -650,6 +650,24 @@ describe("native AG-UI request envelope", () => {
     }
   });
 
+  test("accepts an envelope that states a protocol version, and only a version", () => {
+    const accepts = (protocolVersion: unknown) =>
+      v.is(agUiSendMessageBodySchema, { ...request, protocolVersion });
+    for (const protocolVersion of ["1.0", "1.1", "2.0"]) {
+      expect(accepts(protocolVersion)).toBe(true);
+    }
+    for (const protocolVersion of [
+      1,
+      "",
+      "1",
+      "latest",
+      null,
+      "1.".padEnd(17, "0"),
+    ]) {
+      expect(accepts(protocolVersion)).toBe(false);
+    }
+  });
+
   test("accepts the canonical envelope with a complete native resume batch", () => {
     const resume = [
       {

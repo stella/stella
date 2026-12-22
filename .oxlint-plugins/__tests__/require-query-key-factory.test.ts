@@ -75,3 +75,54 @@ test("follows local key and filter aliases to literal provenance", async () => {
     ),
   ).toEqual([2, 2]);
 });
+
+test("rejects literal keys in every cache lookup, the query cache's own included", async () => {
+  expect(
+    await lintSingleRule(
+      "require-query-key-factory",
+      `client.getQueryCache().findAll({ queryKey: [STORAGE_LINK_KEY, file] });
+cache.find({ queryKey: ["chat", id], exact: true });
+client.getQueriesData({ queryKey: ["chat"] });
+client.setQueriesData({ queryKey: ["chat"] }, update);
+client.refetchQueries({ queryKey: ["chat"] });
+client.resetQueries({ queryKey: ["chat"] });
+client.isFetching({ queryKey: ["chat"] });
+useIsFetching({ queryKey: ["chat"] });
+client.getQueryState(["chat", id]);
+client.getQueryData(["chat", id]);
+import { useIsFetching } from "@tanstack/react-query";`,
+    ),
+  ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+});
+
+test("knows the fetching hook by its import, not its name", async () => {
+  expect(
+    await lintSingleRule(
+      "require-query-key-factory",
+      `import { useIsFetching as useBusy } from "@tanstack/react-query";
+import * as query from "@tanstack/react-query";
+useBusy({ queryKey: ["chat"] });
+query.useIsFetching({ queryKey: ["chat"] });
+useBusy({ queryKey: chatKeys.all });
+const own = () => {
+  const useIsFetching = (filters) => filters;
+  useIsFetching({ queryKey: ["chat"] });
+};`,
+    ),
+  ).toEqual([3, 4]);
+});
+
+test("accepts factory keys in lookups, query definitions and unrelated find calls", async () => {
+  expect(
+    await lintSingleRule(
+      "require-query-key-factory",
+      `client.getQueryCache().findAll({ queryKey: storageLinkKeys.file(file) });
+client.getMutationCache().findAll({ mutationKey: ["chat"] });
+rows.find((row) => row.id === id);
+collection.find({ filter: ["chat"] });
+client.getQueryState(options.queryKey);
+client.query({ queryKey: ["chat"], queryFn });
+queryOptions({ queryKey: ["chat"], queryFn });`,
+    ),
+  ).toEqual([]);
+});

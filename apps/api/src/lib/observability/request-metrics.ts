@@ -112,6 +112,10 @@ type McpRequestMetricInput = {
   overlap: boolean;
   path: string;
   toolName?: string;
+  /** A capability executor's resolved catalog id, never the id as sent. */
+  capabilityId?: string;
+  /** The request body's metered size; absent when no body was read. */
+  requestBytes?: number;
   phases: Record<
     "auth" | "context" | "server_build" | "tool_projection" | "dispatch",
     number

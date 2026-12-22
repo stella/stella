@@ -180,40 +180,42 @@ const API_FILE_PATH =
 const API_URL_MODULE =
   /(?:^|\/)lib\/(?:api-url|api-origins|files\/api-file-source)$/u;
 
-// Whether `callee` is one of the `names` builders: imported from its owner
-// under any name, a same-file alias of one, or, unresolved, spelled so
+// The builder `callee` may be: the export it is imported as from its owner,
+// a same-file alias of one, or, unresolved, the name it is spelled with
 // (`apiUrl`, `api.apiUrl`). An import from another module or a same-file
 // function is not one, whatever its name.
-const calleeIsOneOf = (
+const builderName = (
   context: Context,
   callee: unknown,
-  names: ReadonlySet<string>,
   seen = new Set<unknown>(),
-): boolean => {
+): string | null => {
   const expression = unwrapExpression(callee);
   if (expression === null || seen.has(expression)) {
-    return false;
+    return null;
   }
   seen.add(expression);
   const imported = resolveImport(context, expression);
   if (imported !== null) {
-    return (
-      names.has(imported.imported) && API_URL_MODULE.test(imported.moduleId)
-    );
+    return API_URL_MODULE.test(imported.moduleId) ? imported.imported : null;
   }
   if (isIdentifierReference(expression)) {
     const variable = resolveVariable(context, expression);
     const init = variable === null ? null : stableInitializer(variable);
     if (init !== null) {
-      return calleeIsOneOf(context, init, names, seen);
+      return builderName(context, init, seen);
     }
     if (localFunction(context, expression) !== null) {
-      return false;
+      return null;
     }
   }
-  const name = getCalleeName(expression);
-  return name !== null && names.has(name.split(".").at(-1) ?? "");
+  return getCalleeName(expression)?.split(".").at(-1) ?? null;
 };
+
+const calleeIsOneOf = (
+  context: Context,
+  callee: unknown,
+  names: ReadonlySet<string>,
+): boolean => names.has(builderName(context, callee) ?? "");
 
 // The value a same-file binding holds, followed through its stable
 // initializers; any other expression is its own value.
@@ -775,6 +777,7 @@ export default {
       },
       createOnce(context) {
         let ownsApiFiles = false;
+        let namesBuilder = false;
         // A dated changed-lines rollout (scripts/guard-rollouts).
         const report = (
           node: AstNode,
@@ -823,6 +826,11 @@ export default {
         return {
           before() {
             ownsApiFiles = isFileIn(context, [API_FILE_OWNER]);
+            // An alias still spells the builder in its import or initializer.
+            const { text } = context.sourceCode;
+            namesBuilder = [...URL_MEDIA_SOURCE, ...API_PATH_BUILDERS].some(
+              (name) => text.includes(name),
+            );
           },
           CallExpression(node: unknown) {
             if (!isAstNode(node)) {
@@ -835,16 +843,17 @@ export default {
             const args: unknown[] = Array.isArray(node.arguments)
               ? node.arguments
               : [];
+            if (!namesBuilder) {
+              return;
+            }
+            const builder = builderName(context, node.callee) ?? "";
             if (
-              calleeIsOneOf(context, node.callee, URL_MEDIA_SOURCE) &&
+              URL_MEDIA_SOURCE.has(builder) &&
               yieldsApiUrl(context, args.at(0))
             ) {
               report(node, "apiMediaUrl");
             }
-            if (
-              ownsApiFiles ||
-              !calleeIsOneOf(context, node.callee, API_PATH_BUILDERS)
-            ) {
+            if (ownsApiFiles || !API_PATH_BUILDERS.has(builder)) {
               return;
             }
             const path = pathShape(context, args.at(0));

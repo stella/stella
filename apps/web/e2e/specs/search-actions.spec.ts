@@ -1,7 +1,17 @@
-import type { Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { panic } from "better-result";
+import { readFile } from "node:fs/promises";
+
+import { ZipArchive } from "@stll/docx-core/zip";
 
 import { CORE_WORKFLOW } from "../core/workflows";
-import { apiGet, apiStatus } from "../helpers/api";
+import {
+  apiDownloadFileField,
+  apiGet,
+  apiPost,
+  apiStatus,
+} from "../helpers/api";
+import { findFileFieldForProperty, readEntity } from "../helpers/docx";
 import { createProfileTestSession } from "../helpers/profile-session";
 import type { ApiOk } from "../helpers/route-mock";
 import { apiJson, respond } from "../helpers/route-mock";
@@ -339,6 +349,142 @@ test.describe("global create actions", () => {
       await expect(dialog.getByText(testWorkspace.name)).toBeVisible();
     },
   );
+
+  const openDeliveryUpload = async (page: Page, request: APIRequestContext) => {
+    if (workspace === null) {
+      return panic("Test workspace was not created");
+    }
+    const { id } = workspace;
+    const { cookies } = await request.storageState();
+    await page.context().addCookies(cookies);
+    await openSearch(page, `/workspaces/${id}`);
+    await page
+      .locator(
+        '[data-search-empty-row][data-command-action-id="upload-document"]',
+      )
+      .click();
+    const dialog = page.getByRole("dialog", { name: "Upload document" });
+    return { dialog, matter: workspace };
+  };
+
+  const expectDeliveryFiles = async (
+    request: APIRequestContext,
+    { id, filePropertyId }: TestWorkspace,
+    files: ReadonlyMap<string, Buffer>,
+  ) => {
+    const readUploadedFiles = async () => {
+      const tree = await apiPost<
+        ApiOk<"v1/entities/:workspaceId/filesystem-tree", "post">
+      >(request, `/entities/${id}/filesystem-tree`, {});
+      return tree.items.flatMap(({ fields, parentId, entityId }) =>
+        fields.flatMap(({ content }) =>
+          content.type === "file" && files.has(content.fileName)
+            ? [{ parentId, entityId, name: content.fileName }]
+            : [],
+        ),
+      );
+    };
+    await expect
+      .poll(
+        async () =>
+          (await readUploadedFiles()).map(({ name }) => name).toSorted(),
+        { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS },
+      )
+      .toEqual([...files.keys()].toSorted());
+    const saved = await readUploadedFiles();
+    expect(new Set(saved.map(({ parentId }) => parentId)).size).toBe(1);
+    for (const { parentId, entityId, name } of saved) {
+      expect(parentId).not.toBeNull();
+      const entity = await readEntity(request, id, entityId);
+      const field =
+        findFileFieldForProperty(entity, filePropertyId) ??
+        panic("Missing stored delivery file");
+      const bytes = await apiDownloadFileField(request, id, field.id);
+      expect(bytes).toEqual(files.get(name));
+    }
+  };
+
+  test("court portal files and details can be downloaded from one matter folder", async ({
+    page,
+    request,
+  }) => {
+    const { dialog, matter } = await openDeliveryUpload(page, request);
+    await dialog
+      .getByRole("button", { name: "Portal Informacyjny Sądów" })
+      .click();
+    const details = "Identyfikator: WR/D/0000000001\nSygnatura: I ACa 1/26";
+    const input = dialog.getByRole("textbox");
+    await input.fill(`${details}\n${details}`);
+    const upload = dialog.getByRole("button", {
+      name: "Choose files and upload",
+    });
+    await expect(upload).toHaveCount(0);
+    await input.fill(details);
+    await expect(
+      dialog.getByText("I ACa 1-26 · WR-D-0000000001"),
+    ).toBeVisible();
+    const chooser = page.waitForEvent("filechooser");
+    await upload.click();
+    const original = "Załącznik testowy";
+    await (
+      await chooser
+    ).setFiles({
+      name: "attachment.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from(original),
+    });
+    const files = new Map([
+      ["PI I ACa 1-26 · WR-D-0000000001.txt", Buffer.from(details)],
+      ["attachment.txt", Buffer.from(original)],
+    ]);
+    await expectDeliveryFiles(request, matter, files);
+  });
+
+  test("e-Doręczenia keeps the export and its contents in one matter folder", async ({
+    page,
+    request,
+  }) => {
+    const { dialog, matter } = await openDeliveryUpload(page, request);
+    const message = "PPSA-E-11111111-2222-4333-8444-555555555555.pdf";
+    const pdf = await readFile(
+      new URL(
+        "../../src/routes/dev/-components/page-crop.pdf",
+        import.meta.url,
+      ),
+    );
+    const attachment = Buffer.from("Załącznik do wiadomości");
+    const zip = new ZipArchive();
+    zip.set(message, pdf);
+    zip.set("pliki/test.txt", attachment);
+    const archive = Buffer.from(await zip.generate({ compression: "store" }));
+    const choose = dialog.getByRole("button", { name: "e-Doręczenia · ZIP" });
+    const upload = dialog.getByRole("button", {
+      name: "Upload files · e-Doręczenia",
+    });
+    for (const buffer of [Buffer.from("invalid"), archive]) {
+      const chooser = page.waitForEvent("filechooser");
+      await choose.click();
+      await (
+        await chooser
+      ).setFiles({ name: "export.zip", mimeType: "application/zip", buffer });
+      if (buffer !== archive) {
+        await expect(dialog.getByRole("alert")).toBeVisible();
+        await expect(upload).toHaveCount(0);
+      }
+    }
+    await expect(dialog.getByText(message)).toBeVisible();
+    await upload.click();
+    await expectDeliveryFiles(
+      request,
+      matter,
+      new Map([
+        ["export.zip", archive],
+        [message, pdf],
+        ["test.txt", attachment],
+      ]),
+    );
+  });
+
   test("fixed matter upload recovers when its name is missing from navigation", async ({
     page,
     request,

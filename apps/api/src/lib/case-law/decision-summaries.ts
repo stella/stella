@@ -5,6 +5,7 @@ import { readDecisionHeadnote } from "@stll/case-law-ingestion-core/decision-tex
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import { publicDecisionRowColumns } from "@/api/lib/case-law/decision-row-columns";
 import { readPublicDecisionLanguageAlternatesByGroup } from "@/api/lib/case-law/language-alternates";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
@@ -79,7 +80,10 @@ export const readPublicDecisionSummaries = async ({
       keywords: row.keywords,
     }),
     textWithheldReason: decisionTextWithheldReason(row.sourceDescriptor),
-    citationCount: row.citationCount,
+    citationCount: servedCitationCount({
+      country: row.country,
+      count: row.citationCount,
+    }),
     createdAt: row.createdAt.toISOString(),
   }));
 };

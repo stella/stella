@@ -490,6 +490,11 @@ const agUiMessageEnvelopeSchema = v.looseObject({
 const agUiEnvelopeCommonProperties = {
   threadId: resourceIdSchema("chatThread"),
   runId: agUiRunIdSchema,
+  // TanStack's client can state the AG-UI version it speaks. Any version is
+  // accepted: a page and the API it reaches may run different SDK releases.
+  protocolVersion: v.exactOptional(
+    v.pipe(v.string(), v.maxLength(16), v.regex(/^\d+\.\d+$/u)),
+  ),
   state: v.looseObject({}),
   messages: v.pipe(v.array(agUiMessageEnvelopeSchema), v.maxLength(4096)),
   tools: v.pipe(

@@ -217,12 +217,12 @@ launch(
 const packageLaunches = [
   "packages/agent-engine/scripts/build-sidecar.test.ts:59",
   "packages/agent-engine/scripts/fake-browser.ts:150",
-  "packages/agent-engine/scripts/fake-codex-app-server.ts:1808",
+  "packages/agent-engine/scripts/fake-codex-app-server.ts:1815",
   "packages/agent-engine/src/harness/acp/antigravity.ts:424",
-  "packages/agent-engine/src/harness/codex/adapter.test.ts:2866",
-  "packages/agent-engine/src/harness/codex/adapter.test.ts:3039",
-  "packages/agent-engine/src/harness/codex/adapter.test.ts:3182",
-  "packages/agent-engine/src/harness/codex/adapter.test.ts:3208",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:2871",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:3054",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:3197",
+  "packages/agent-engine/src/harness/codex/adapter.test.ts:3223",
   "packages/agent-engine/src/harness/process-tree.ts:412",
   "packages/agent-engine/src/sidecar/browser/stella-browser/launch.ts:384",
   "packages/api-client/src/replay-contract.test.ts:31",
@@ -863,6 +863,11 @@ review(
   "Image smoke forwards process.env to the model guard",
   ["env-telemetry"],
   `${api}scripts/image-smoke-model-ingress.ts`,
+);
+review(
+  "Index report harness supplies its settings and a preload that sends no request",
+  database,
+  `${api}scripts/sk-court-index-report.ts`,
 );
 review(
   "Restoration harness passes a scrubbed environment and an I/O guard preload",

@@ -60,7 +60,7 @@ export type SsoProvisioningOutcome =
   | { status: "pending"; pendingId: string; reason: SsoPendingMemberReason };
 
 export const countOrganizationActiveSeats = async (
-  db: SsoManagementDb,
+  db: Pick<SsoManagementDb, "select">,
   organizationId: SafeId<"organization">,
 ): Promise<number> => {
   const rows = await db

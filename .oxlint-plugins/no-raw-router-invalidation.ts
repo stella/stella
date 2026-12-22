@@ -38,7 +38,8 @@ export default {
           rawInvalidation:
             "`router.invalidate()` reruns the active route and may remount " +
             "local UI. Keep it inside an owned session, locale, or exhaustive " +
-            "route-metadata refresh boundary; use query invalidation for data.",
+            "route-metadata refresh boundary, or the route error page's " +
+            "loader retry; use query invalidation for data.",
         },
       },
       createOnce(context) {

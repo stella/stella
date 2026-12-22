@@ -89,6 +89,9 @@ export const CASE_LAW_DECISION_INPUTS = [
     read: { kind: "presence" },
     purposes: COUNTED_HOLDER,
   },
+  // A retired copy leaves its canonical decision to answer, and its group's
+  // rulings. Only the alias triggers set it.
+  { column: "retiredAt", read: { kind: "presence" }, purposes: HOLDER },
   {
     column: "metadata",
     read: { kind: "json-field", field: "sheetNumber" },

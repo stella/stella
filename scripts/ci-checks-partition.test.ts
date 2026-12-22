@@ -28,7 +28,7 @@ import { CI_GATES, CONTINUE_ON_ERROR } from "./ci-gate-classes";
 import { rootCheckGate } from "./ci-root-check-gate";
 import { STATIC_RECEIPT_STEP_NAMES } from "./ci-static-checks";
 import { withoutStaticReuseCondition } from "./ci-static-checks.test-support";
-import { CI_GENERATED_OUTPUTS, GENERATORS } from "./generated-files";
+import { GENERATORS } from "./generated-files";
 import {
   DELEGATED_CHECKS_ENV,
   UNCHANGED_CHECKS_ENV,
@@ -1468,16 +1468,23 @@ const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
     if (run !== listed) {
       Object.assign(step, { run });
     }
-    const anchor = `  packages/cli/src/generated/registry-snapshot.json${continuation}`;
-    const additions = CI_GENERATED_OUTPUTS.cliRegistry
-      .filter((output) => !run.includes(`  ${output}${continuation}`))
-      .map((output) => `  ${output}${continuation}`)
-      .join("\n");
-    if (additions.length > 0) {
-      expect(run).toContain(anchor);
-      return Object.assign(step, {
-        run: run.replace(anchor, () => `${anchor}\n${additions}`),
-      });
+    // One script checks the connect weight directory, which replaced the file
+    // the diff listed, for changed and untracked files.
+    const weightCheck = "bun scripts/check-connect-weight-files.ts\n";
+    const runtimeCheck = "bun scripts/check-cli-runtime-generation.ts\n";
+    let migrated = run.replace(
+      `  apps/api/mcp-connect-tool-weights.json${continuation}\n`,
+      "",
+    );
+    if (!migrated.includes(weightCheck)) {
+      expect(migrated).toContain(runtimeCheck);
+      migrated = migrated.replace(
+        runtimeCheck,
+        () => `${weightCheck}${runtimeCheck}`,
+      );
+    }
+    if (migrated !== run) {
+      return Object.assign(step, { run: migrated });
     }
   }
   // These structural guards no longer own expiry, so their failures block
@@ -1589,9 +1596,9 @@ const currentBaselineStep = (step: ReturnType<typeof legSteps>[number]) => {
     },
     "Test write contract inventories": {
       before:
-        "bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts .oxlint-plugins/__tests__/require-write-contract.test.ts",
-      after:
         "bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts && bun scripts/run-custom-lint-tests.ts .oxlint-plugins/__tests__/require-write-contract.test.ts",
+      after:
+        "bun scripts/run-custom-lint-tests.ts scripts/check-write-contracts.test.ts && bun scripts/run-custom-lint-tests.ts .oxlint-plugins/__tests__/require-write-contract.test.ts scripts/check-web-write-coverage.test.ts",
     },
     "Knip production dependency checks": {
       before: [

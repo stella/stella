@@ -65,10 +65,11 @@ const decision = {
   slug: "synthetic-dock-decision",
   source: {
     adapterKey: "synthetic",
-    allowsDerivedAi: true,
     id: toSafeId<"caseLawSource">("019a0000-0000-7000-8000-000000000102"),
     name: "Synthetic fixture source",
+    allowsDerivedAi: true,
   },
+  aiUse: { text: true, publisherFields: true },
   sourceAttributionUrl: null,
   sourceLanguages: null,
   sourceUrl: null,
@@ -145,10 +146,13 @@ const noCitations = {
   nextCursor: null,
   limit: 50,
   items: [],
+  tracking: "partly_tracked" as const,
+  linkedOnlyByEcli: [],
   doctrineAvailability: "unavailable" as const,
 };
 const noLeadingCitations = {
   items: [],
+  tracking: "partly_tracked" as const,
 };
 const treatmentCounts = {
   negative: 0,
@@ -162,6 +166,8 @@ const citationSummary = {
   incoming: treatmentCounts,
   outgoing: treatmentCounts,
   precision: { status: "exact" as const },
+  incomingTracking: "partly_tracked" as const,
+  outgoingTracking: "partly_tracked" as const,
   incomingByYear: [],
 };
 const {

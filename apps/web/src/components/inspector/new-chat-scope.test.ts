@@ -168,6 +168,8 @@ const SCOPED_BY_WHAT_THEY_OPEN: Record<string, string> = {
   "components/public-law-ask.ts": "a legal document's conversation, no matter",
   "routes/knowledge/-components/skill-editor.tsx":
     "tries a skill from the skill editor, which has no matter",
+  "routes/knowledge/-member/member-new-skill.tsx":
+    "builds a skill, which belongs to no matter",
 };
 
 const calleeName = (call: CallExpression): string | undefined => {

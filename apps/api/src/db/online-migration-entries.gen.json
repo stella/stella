@@ -2211,6 +2211,19 @@
     ]
   },
   {
+    "id": "indexes-library-usage-events-uncounted-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "library_usage_events_uncounted_idx",
+        "tableName": "library_usage_events",
+        "isUnique": false,
+        "definitionBody": "ON public.library_usage_events USING btree (organization_id, item_kind, item_id) WHERE (NOT all_time_counted)"
+      }
+    ]
+  },
+  {
     "id": "indexes-monitoring-session-indexes",
     "lifecycle": "finalized",
     "type": "indexes",

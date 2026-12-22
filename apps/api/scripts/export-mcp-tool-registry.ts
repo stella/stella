@@ -33,12 +33,13 @@ import {
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
 } from "@stll/api-contract/search";
+import { MCP_CONNECT_WEIGHT_DIRECTORY } from "@stll/scripts/src/generated-files";
 
 import { WRITE_TOOL_REF_FIELD_MAP } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { ACCOUNT_ACCESS } from "@/api/lib/api-handlers";
 import { pickDefined } from "@/api/lib/pick-defined";
 import { SEARCH_STOPPED_HINT } from "@/api/lib/search/pagination-outcome-projection";
-import { connectToolWeights } from "@/api/mcp/connect-tool-weights";
+import { defaultConnectWeightShards } from "@/api/mcp/connect-tool-weights";
 import {
   MCP_ADVANCED_DISCOVERY_PATH,
   MCP_ADVANCED_HTTP_PATH,
@@ -61,6 +62,8 @@ import {
   type McpCliToolAnnotation,
   type McpToolDefinition,
 } from "@/api/mcp/tool-types";
+
+import { syncCapabilityShards } from "./lib/capability-shards";
 
 type StaticMcpToolDefinition = (typeof DEFAULT_MCP_TOOL_DEFINITIONS)[number];
 
@@ -165,15 +168,17 @@ process.stderr.write(
   `Wrote ${listings.length} tool listings to ${fileURLToPath(snapshotPath)}\n`,
 );
 
-const connectWeightPath = new URL(
-  "../mcp-connect-tool-weights.json",
-  import.meta.url,
+const connectWeightDirectory = fileURLToPath(
+  new URL(`../../../${MCP_CONNECT_WEIGHT_DIRECTORY}`, import.meta.url),
 );
-await Bun.write(
-  connectWeightPath,
-  `${JSON.stringify(connectToolWeights(listings), null, 2)}\n`,
+const connectWeightChanges = await syncCapabilityShards({
+  directory: connectWeightDirectory,
+  shards: defaultConnectWeightShards(),
+  mode: "write",
+});
+process.stderr.write(
+  `Wrote ${String(connectWeightChanges.length)} connect weight files in ${connectWeightDirectory}\n`,
 );
-process.stderr.write(`Wrote ${fileURLToPath(connectWeightPath)}\n`);
 
 const projectedChatPolicyKindEntries = new Map<
   string,

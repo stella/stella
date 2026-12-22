@@ -1,0 +1,5 @@
+{
+  "metric": "mcp-connect-characters",
+  "delta": 155579,
+  "reason": "The connect budget moves from surface-vocabulary.json's ceilings into this metric. The base has no per-tool weight files, so it reads 0; 155579 is the totalConnectCharacters ceiling the base held equal to its measurement, and no tool changes here."
+}

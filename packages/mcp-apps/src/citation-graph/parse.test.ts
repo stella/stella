@@ -1,10 +1,17 @@
 import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
 
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
 import { DECISION_TEXT_WITHHELD_REASON } from "@stll/api-contract/case-law-text-field";
+import {
+  readStellaMcpAppCall,
+  STELLA_MCP_APP_MIME_TYPE,
+  stellaMcpAppPartSchema,
+} from "@stll/api-contract/stella-mcp-app";
 
+import { CITATION_GRAPH_RESOURCE_URI } from "../resource-uri";
 import { GRAPH_TEST_CITATION_TREATMENTS } from "./citation-treatments.test-support";
-import { parseCitationPage } from "./parse";
+import { parseCitationPage, parsePresentedCitationPage } from "./parse";
 import type { CitationPage } from "./parse";
 
 const validCitation = {
@@ -23,6 +30,8 @@ const validCitation = {
 } satisfies CitationPage["citations"][number];
 
 const validPage = {
+  tracking: "partly_tracked",
+  linkedOnlyByEcli: [],
   doctrineAvailability: "unavailable",
   appealReviews: noDecisionReviewFound(),
   decisionId: "synthetic-subject",
@@ -32,6 +41,44 @@ const validPage = {
 } satisfies CitationPage;
 
 describe("citation page parsing", () => {
+  test("a saved citation graph opens with the current text availability reason", () => {
+    const unavailable = {
+      ...validCitation,
+      citationText: null,
+      textIncompleteReason: "not_published",
+    };
+    const another = { ...validCitation, citationId: "another" };
+    const stored = {
+      ...validPage,
+      citations: [unavailable, another],
+    };
+    const part = v.parse(stellaMcpAppPartSchema, {
+      type: "ui-resource",
+      toolName: "read_case_law_citations",
+      toolCallId: "saved-graph",
+      resource: {
+        uri: CITATION_GRAPH_RESOURCE_URI,
+        mimeType: STELLA_MCP_APP_MIME_TYPE,
+        text: JSON.stringify({
+          input: { decisionId: stored.decisionId, direction: stored.direction },
+          result: { structuredContent: stored },
+        }),
+      },
+    });
+    const { structuredContent } = readStellaMcpAppCall(part).result;
+    expect(parseCitationPage(structuredContent)).toBeUndefined();
+    expect(parsePresentedCitationPage(structuredContent)).toEqual({
+      ...stored,
+      citations: [
+        { ...unavailable, textIncompleteReason: "not_served" },
+        another,
+      ],
+    });
+    expect(
+      parsePresentedCitationPage({ ...structuredContent, extra: true }),
+    ).toBeUndefined();
+  });
+
   test("preserves unread review coverage on a citation page", () => {
     const payload = {
       ...validPage,
@@ -125,6 +172,7 @@ describe("citation page parsing", () => {
       { ...validPage, direction: "incoming" },
     ]) {
       expect(parseCitationPage(payload)).toBeUndefined();
+      expect(parsePresentedCitationPage(payload)).toBeUndefined();
     }
   });
 });

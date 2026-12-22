@@ -67,6 +67,7 @@ import { toSafeId } from "@/lib/safe-id";
 import { useUpdateWorkspace } from "@/lib/workspaces/mutations";
 import { workspacesKeys } from "@/lib/workspaces/queries";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import {
   buildFileNameSuggestions,
   normalizeFolderPath,
@@ -609,8 +610,13 @@ const ExistingFileOrganizerBody = ({
       }
 
       await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
+        invalidateChangedEntities({
+          queryClient,
+          workspaceId,
+          entityIds: [
+            ...rowsSnapshot.map((row) => row.entityId),
+            ...deletableFolderIds,
+          ],
         }),
         queryClient.invalidateQueries({
           queryKey: workspacesKeys.overview(workspaceId),

@@ -1,9 +1,16 @@
 import { panic } from "better-result";
 
-import { chatLocalRunToolResultContent } from "@stll/api-contract/chat-local-run-tool";
+import {
+  type ChatLocalRunFileChange,
+  chatLocalRunToolResultContent,
+} from "@stll/api-contract/chat-local-run-tool";
 
 import type { HarnessToolCall, HarnessToolResult } from "../events";
-import { type HarnessStepOutput, wholeFileDiff } from "../step-output";
+import {
+  type HarnessFileDiff,
+  type HarnessStepOutput,
+  wholeFileDiff,
+} from "../step-output";
 import { HARNESS_TOOL_NAMES, mcpToolCall, nativeToolCall } from "../tool-parts";
 import {
   type CodexAgentOutcome,
@@ -115,8 +122,33 @@ const EXEC_STATUS = {
   declined: "declined",
 } as const;
 
-const fileChanges = (item: Extract<CodexItem, { type: "fileChange" }>) =>
-  item.changes.map(({ path, kind }) => ({ path, kind: kind.type }));
+type CodexFileChangeItem = Extract<CodexItem, { type: "fileChange" }>;
+
+/** Codex reports a move as an update that names where the file went. */
+const movedToOf = ({
+  kind,
+}: CodexFileChangeItem["changes"][number]): string | null =>
+  kind.type === "update" ? (kind.move_path ?? null) : null;
+
+const fileChanges = (item: CodexFileChangeItem): ChatLocalRunFileChange[] =>
+  item.changes.map((change) => {
+    const { path, kind } = change;
+    const movedTo = movedToOf(change);
+    return movedTo === null
+      ? { path, kind: kind.type }
+      : { path, kind: "move", movedTo };
+  });
+
+/**
+ * An update's diff without the note Codex ends a moved file's with: it names
+ * the new path as Codex holds it, and the diff's header already says it
+ * relative to the run's folder. A diff's own lines all start with a mark, so
+ * the note is never one of them.
+ */
+const withoutMoveNote = (diff: string, movedTo: string): string => {
+  const note = `\n\nMoved to: ${movedTo}`;
+  return diff.endsWith(note) ? diff.slice(0, -note.length) : diff;
+};
 
 /**
  * What a step produced, kept on the computer: a command's output once it ran,
@@ -131,9 +163,14 @@ const localOutputOf = (
       ? { localOutput: { type: "command", output: item.aggregatedOutput } }
       : {};
   }
-  const files = item.changes.flatMap(({ path, kind, diff }) => {
+  const files = item.changes.flatMap((change): HarnessFileDiff[] => {
+    const { path, kind, diff } = change;
     if (diff === null || diff === undefined) {
       return [];
+    }
+    const movedTo = movedToOf(change);
+    if (movedTo !== null) {
+      return [{ path, movedTo, diff: withoutMoveNote(diff, movedTo) }];
     }
     return [
       {

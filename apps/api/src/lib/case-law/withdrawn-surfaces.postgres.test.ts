@@ -34,6 +34,7 @@ import {
   legalReaderAnnotations,
   legalReaderAnswerMessages,
   legalReaderAnswers,
+  skillBuilds,
   workspaces,
 } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
@@ -59,7 +60,10 @@ import { readThreadTitleInput } from "@/api/handlers/chat/thread-title-input";
 import { SUBAGENT_ALL_DOCUMENTS } from "@/api/handlers/chat/tools/subagent-document-scope";
 import { listReaderAnswersHandler } from "@/api/handlers/legal-reader/answers/list";
 import { prepareReaderAnswer } from "@/api/handlers/legal-reader/answers/operation";
-import { exportAccountRows } from "@/api/lib/account-export/pages";
+import {
+  exportAccountRows,
+  readSkillBuildsPage,
+} from "@/api/lib/account-export/pages";
 import { createSafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { decisionReferencesIn } from "@/api/lib/case-law/withdrawn-copy-projection";
@@ -88,6 +92,7 @@ import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 import { searchGlobal } from "@/api/lib/search/index-global";
 import { readSearchPreview } from "@/api/lib/search/preview";
 import { buildSearchTsQuery } from "@/api/lib/search/query";
+import { findThreadSkillBuild } from "@/api/lib/skill-builds/store";
 import {
   openGatedTestDatabase,
   withGatedTestClients,
@@ -925,6 +930,59 @@ describe.skipIf(!enabled)("withdrawn copy read surfaces (postgres)", () => {
             marker,
           },
         };
+      },
+
+    "a skill build's sources read as withdrawn in its chat and the export":
+      async () => {
+        const buildThreadId = createSafeId<"chatThread">();
+        const owner = { organizationId, userId };
+        await scopedDb(async (tx) => {
+          await tx.insert(chatThreads).values({
+            id: buildThreadId,
+            ...owner,
+            title: own,
+            titleSource: "user",
+          });
+          await tx.insert(skillBuilds).values({
+            ...owner,
+            threadId: buildThreadId,
+            mode: "stella",
+            sources: [
+              {
+                kind: "case_law",
+                title: secret,
+                lawAsOf: null,
+                note: secret,
+                reference: { type: "decision", decisionId },
+              },
+            ],
+          });
+        });
+        const build = await request(
+          async () =>
+            await scopedDb(
+              async (tx) =>
+                await findThreadSkillBuild(tx, {
+                  interfaceLanguage: null,
+                  owner,
+                  threadId: buildThreadId,
+                }),
+            ),
+        );
+        const exported = await request(
+          async () =>
+            await readSkillBuildsPage({
+              cursor: null,
+              narrowScopedDb: scopedDb,
+              projections: ACCOUNT_EXPORT_PROJECTIONS,
+              ...owner,
+            }),
+        );
+        expect(build?.sources).toMatchObject([
+          { title: marker, note: marker, reference: { decisionId } },
+        ]);
+        await db.delete(chatThreads).where(eq(chatThreads.id, buildThreadId));
+        return { skillBuilds: [build, exported] };
       },
   };
   type ExercisedStores = {

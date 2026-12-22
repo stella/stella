@@ -376,6 +376,7 @@
     "credentialSendDescription": "Saada see ainult siis, kui soovid seda väärtust vestluses jagada.",
     "credentialSendTitle": "See sõnum võib sisaldada mandaati",
     "deleteThread": "Kustuta vestlus",
+    "describeWork": "Kirjeldage tööd",
     "desktopUpdate": {
       "browserSiteApprovals": "Teie arvutis olev stella desktop küsib igal veebisaidil, ka nendel, mida alati lubate, kuni seda uuendatakse."
     },
@@ -1103,6 +1104,7 @@
       "resolve_comment": "Kommentaari lahendamine",
       "review_folder_consistency": "Kausta kooskõla kontrollimine",
       "run-stella-query": "Toimiku andmete lugemine",
+      "run_document_review": "Alusta dokumendi ülevaatust",
       "run_playbook": "Käivita playbook",
       "save_clause": "Salvesta klausel",
       "save_contact": "Salvesta kontakt",
@@ -1123,8 +1125,8 @@
       "set_practice_jurisdictions": "Määra praktikajurisdiktsioonid",
       "show_app": "Interaktiivse vaate kuvamine",
       "show_in_document": "Dokumendis kuvamine",
+      "skill_build": "Oskuse koostamise uuendamine",
       "spawn_subagents": "Delegeerimine alamagentidele",
-      "run_document_review": "Alusta dokumendi ülevaatust",
       "suggestChangesApplied": "Rakendatud {applied, plural, one {# muudatus} other {# muudatust}}",
       "suggestChangesAppliedWithSkipped": "Rakendatud {applied, plural, one {# muudatus} other {# muudatust}} (vahele jäetud {skipped, plural, one {# muudatus} other {# muudatust}})",
       "suggestChangesAuthorNameDialogDescription": "Automaatsed dokumendimuudatused omistatakse teile jälitatud muudatuste autorina. Jätkamiseks määrake eelistatud nimi.",
@@ -1155,6 +1157,7 @@
       "exactCall": "Täpne kutse",
       "failed": "See samm ebaõnnestus.",
       "field": "Väli",
+      "fileMoved": "{from} → {to}",
       "input": "Sisend",
       "interrupted": "Katkes enne lõpetamist",
       "localOutput": {

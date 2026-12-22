@@ -19,6 +19,7 @@ import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-a
 import { openEntityInInspector } from "@/components/chat/entity-open";
 import type { FileTab } from "@/components/inspector/file-tab";
 import { FilePreviewUnavailable } from "@/components/inspector/inspector-pdf-error-fallback";
+import { DeliveryEvidenceCard } from "@/features/correspondence/delivery-evidence-card";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
@@ -183,6 +184,9 @@ export const SignatureFileViewer = ({
             <DownloadIcon />
             {t("common.downloadOriginal")}
           </Button>
+          {data.deliveryEvidence && (
+            <DeliveryEvidenceCard evidence={data.deliveryEvidence} />
+          )}
           <section className="space-y-1 text-sm">
             <h3 className="font-medium">{t("signedFile.signers")}</h3>
             <ul className="space-y-1">

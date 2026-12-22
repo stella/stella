@@ -8,7 +8,7 @@ import { ClientTelemetryError } from "@/lib/errors/telemetry";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import type { EntityId, PropertyId, WorkspaceId } from "@/lib/types";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { workspaceKeys } from "@/lib/workspaces/queries/workspace";
 
 type RetryCellArgs = {
@@ -69,8 +69,10 @@ export const useRetryCell = (workspaceId: WorkspaceId) => {
       }
 
       await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
+        invalidateChangedEntities({
+          queryClient,
+          workspaceId,
+          entityIds: [entityId],
         }),
         queryClient.invalidateQueries({
           queryKey: workspaceKeys.workflow(workspaceId),

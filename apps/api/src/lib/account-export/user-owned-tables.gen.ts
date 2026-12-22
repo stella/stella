@@ -147,6 +147,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "sharepoint_sync_conflicts",
   "signal_events",
   "signals",
+  "skill_builds",
   "sso_provider",
   "style_sets",
   "task_assignees",

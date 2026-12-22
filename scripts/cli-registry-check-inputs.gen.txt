@@ -106,6 +106,7 @@ apps/api/src/lib/signals/proofs/signal-visible-to.ts
 apps/api/src/lib/signals/read.ts
 apps/api/src/lib/signals/scout.ts
 apps/api/src/lib/signals/view-schema.ts
+apps/api/src/lib/skill-builds/store.ts
 apps/api/src/lib/skills/install.ts
 apps/api/src/lib/skills/skill-package.ts
 apps/api/src/lib/skills/skipped-skill-file.ts
@@ -200,6 +201,10 @@ packages/redis-config/src/keys.ts
 packages/redis-config/src/store-policy.ts
 packages/runtime-mode/src/index.ts
 packages/runtime-mode/src/secret-examples.generated.ts
+packages/skills/skills/skill-builder/SKILL.md
+packages/skills/skills/skill-builder/references/skill-sources.md
+packages/skills/skills/skill-builder/references/skill-structure.md
+packages/skills/skills/skill-builder/references/skill-verification.md
 packages/stable-stringify/src/index.ts
 packages/stable-stringify/src/stable-stringify.ts
 packages/test-state/src/env-write-guard.ts

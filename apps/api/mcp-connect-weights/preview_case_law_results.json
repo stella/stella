@@ -1,0 +1,9 @@
+{
+  "name": "preview_case_law_results",
+  "nameChars": 24,
+  "descriptionChars": 192,
+  "inputSchemaChars": 616,
+  "totalChars": 832,
+  "estimatedTokens": 329,
+  "modelVisibleTokens": 329
+}

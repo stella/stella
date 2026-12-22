@@ -81,10 +81,10 @@ test("work aliases change the revision fingerprint, independent of alias orderin
 
 test("a revision retains independent date meanings, provision scope and an unnormalized sentinel", () => {
   const revision = new LegislationRevision(input);
-  const stored = revision.values({
-    sourceRawS3Key: null,
-    sourceRawContentType: null,
-  });
+  const stored = revision.values(
+    { sourceRawS3Key: null, sourceRawContentType: null },
+    EFFECTIVE_CONSOLIDATION,
+  );
   expect(stored.metadata.publisherEvidence).toEqual(
     input.metadata.publisherEvidence,
   );

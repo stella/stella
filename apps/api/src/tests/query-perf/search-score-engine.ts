@@ -87,17 +87,30 @@ const answersTo = (
 };
 
 /** A hit's stored fields; a broad decision carries its own ranking signals. */
-const hitFieldsOf = (hit: RequestWorkHit | RequestWorkBroadHit) =>
-  "authorityBucket" in hit
-    ? {
-        ...requestWorkHitFields(hit),
-        [CASE_LAW_RANKING_SIGNAL_FIELDS.citationAuthorityBucket]:
-          hit.authorityBucket,
-        [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupKey]: hit.languageGroupKey,
-        [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupShared]:
-          hit.languageGroupShared,
-      }
-    : requestWorkHitFields(hit);
+const hitFieldsOf = (
+  hit: RequestWorkHit | RequestWorkBroadHit,
+  groups: ReadonlyMap<string, string | null>,
+) => {
+  if (!("authorityBucket" in hit)) {
+    const group = groups.get(hit.id);
+    if (group === undefined) {
+      return panic("Score hit has no seeded decision");
+    }
+    return {
+      ...requestWorkHitFields(hit),
+      [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupKey]: group,
+      [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupShared]: group !== null,
+    };
+  }
+  return {
+    ...requestWorkHitFields(hit),
+    [CASE_LAW_RANKING_SIGNAL_FIELDS.citationAuthorityBucket]:
+      hit.authorityBucket,
+    [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupKey]: hit.languageGroupKey,
+    [CASE_LAW_RANKING_SIGNAL_FIELDS.languageGroupShared]:
+      hit.languageGroupShared,
+  };
+};
 
 const textOf = (query: string | { query: unknown }): string =>
   typeof query === "string" ? query : JSON.stringify(query.query);
@@ -188,6 +201,7 @@ const createEngineChains = () => {
  * seam every search reaches the engine through.
  */
 type InstallSearchScoreEngineOptions = {
+  groups: ReadonlyMap<string, string | null>;
   /**
    * How long each call takes once admitted. Zero for the scorecard, whose
    * work and depth need no timers; the timing mode sets it.
@@ -218,11 +232,12 @@ type InstallSearchScoreEngineOptions = {
 const TIMING_ADMISSION_WAIT_MS = 60_000;
 
 export const installSearchScoreEngine = ({
+  groups,
   delayMs = 0,
   admission,
   countByTopic = false,
   onAdmission,
-}: InstallSearchScoreEngineOptions = {}) => {
+}: InstallSearchScoreEngineOptions) => {
   const engine = getCorpusIndexClient(REQUEST_WORK_MANIFEST.cluster);
   // Without a delay or a gate the answer settles within microtasks, which
   // the depth relies on.
@@ -296,7 +311,7 @@ export const installSearchScoreEngine = ({
           Result.ok({
             numHits: answers.length,
             hits: answers.slice(from, from + size).map((hit, rank) => ({
-              fields: hitFieldsOf(hit),
+              fields: hitFieldsOf(hit, groups),
               score: answers.length - from - rank,
             })),
           }),
@@ -325,7 +340,7 @@ export const installSearchScoreEngine = ({
         const answer = await served("search", () =>
           Result.ok({
             numHits: answers.length,
-            hits: hits.map(hitFieldsOf),
+            hits: hits.map((hit) => hitFieldsOf(hit, groups)),
             snippets:
               snippetFields === undefined
                 ? []

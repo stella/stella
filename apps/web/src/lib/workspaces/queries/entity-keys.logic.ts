@@ -16,8 +16,36 @@ export const entityDetailKey = (workspaceId: string, entityId: string) => [
   entityId,
 ];
 
-/** Every version-history read of one entity starts with this. */
-export const entityVersionsRootKey = (
+/**
+ * Every read filed under one entity, by what it shows: only that entity's own
+ * data, or data of other entities too (their names, say), which a change to
+ * any of those entities makes stale.
+ */
+const ENTITY_READ_SPAN = {
+  versions: "own",
+  "docx-suggestions": "own",
+  "sharepoint-link": "own",
+  "sharepoint-conflicts": "own",
+  similar: "many",
+} as const satisfies Record<string, "own" | "many">;
+
+const OWN_ENTITY_READS: ReadonlySet<unknown> = new Set(
+  Object.entries(ENTITY_READ_SPAN)
+    .filter(([, span]) => span === "own")
+    .map(([read]) => read),
+);
+
+/** A read filed under one entity, so a change to that entity refreshes it. */
+export const entityReadKey = (
   workspaceId: string,
   entityId: string,
-) => [...entityDetailKey(workspaceId, entityId), "versions"];
+  read: keyof typeof ENTITY_READ_SPAN,
+) => [...entityDetailKey(workspaceId, entityId), read];
+
+/** Whether the segment after the entity id names a read of its own data. */
+export const isOwnEntityRead = (read: unknown): boolean =>
+  OWN_ENTITY_READS.has(read);
+
+/** Every version-history read of one entity starts with this. */
+export const entityVersionsRootKey = (workspaceId: string, entityId: string) =>
+  entityReadKey(workspaceId, entityId, "versions");
