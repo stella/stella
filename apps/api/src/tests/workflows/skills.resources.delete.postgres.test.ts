@@ -5,6 +5,7 @@ import { agentSkillResources, agentSkills, auditLogs } from "@/api/db/schema";
 import deleteResource from "@/api/handlers/skills/resources/delete";
 import { unwrapStatus } from "@/api/http/status";
 import { hashSkillPackageContent } from "@/api/lib/agent-skills/content-hash";
+import { NEW_SKILL_USE } from "@/api/lib/agent-skills/skill-publication";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -29,7 +30,10 @@ testPostgresWriteWorkflow(
         safeDb,
         scopedDb,
         recordAuditEvent,
-      } = await seedSkillExportScaling(openClient().db, 2, start);
+      } = await seedSkillExportScaling(openClient().db, 2, {
+        updatedAt: start,
+        use: NEW_SKILL_USE,
+      });
       try {
         const remove = (path: string) =>
           createTestHandlerContext<

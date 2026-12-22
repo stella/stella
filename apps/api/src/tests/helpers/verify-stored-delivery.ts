@@ -9,6 +9,7 @@ import {
   type OwnedDeliveryFile,
   ownedDeliveryFileFromUrl,
 } from "@/api/lib/file-delivery/grant";
+import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
 import { readS3ArrayBuffer } from "@/api/lib/s3";
 import type { FillDiagnostics } from "@/api/lib/templates/template-fill-completion";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
@@ -28,6 +29,8 @@ type DeliveryExpectation = DeliveryMetadata &
           Extract<OwnedDeliveryFile["source"], { type: "stored" }>,
           "key"
         > & { keyPrefix: string };
+        /** What the answer says beside a download it nests and repeats. */
+        beside?: Record<string, unknown>;
       }
   );
 
@@ -44,19 +47,22 @@ export const verifyStoredDelivery = async (
   { metadata: delivery, readContents, expectedContents }: StoredDelivery,
 ) => {
   const wrapped = "diagnostics" in delivery;
-  const response = wrapped
-    ? v.parse(
-        v.strictObject({
-          download: fileDeliverySchema,
-          diagnostics: v.unknown(),
-        }),
-        value,
-      ).download
-    : v.parse(fileDeliverySchema, value);
+  const beside = "beside" in delivery ? delivery.beside : undefined;
+  const response =
+    wrapped || beside
+      ? v.parse(v.looseObject({ download: fileDeliverySchema }), value).download
+      : v.parse(fileDeliverySchema, value);
   if (wrapped) {
     deepStrictEqual(value, {
       download: response,
       diagnostics: delivery.diagnostics,
+    });
+  }
+  if (beside) {
+    deepStrictEqual(value, {
+      download: response,
+      ...fileDeliveryOutputAliases.flatDownload.project(response),
+      ...beside,
     });
   }
   const grant = (

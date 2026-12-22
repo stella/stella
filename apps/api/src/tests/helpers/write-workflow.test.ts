@@ -418,6 +418,51 @@ test("creation checks a named ID and the entire response against persisted state
   );
 });
 
+test("a creation nested in the answer is found there, alone and with a matching ID", async () => {
+  const id = Bun.randomUUIDv7();
+  const exercise = async (
+    result: unknown,
+    expected: (key: string) => unknown,
+  ) => {
+    const rows: string[] = [];
+    await verifyWrite(
+      {
+        handler: (retry: boolean) => {
+          if (!retry) {
+            return status(409, "conflict");
+          }
+          rows.push(id);
+          return result;
+        },
+      },
+      async (verify) =>
+        await verify({
+          refused: false,
+          refusal,
+          retry: true,
+          read: async () => rows,
+          before: [],
+          seededIds: [],
+          created: (returned) => [returned],
+          createdResponse: { idKey: "id", idIn: "made", expected },
+        }),
+    );
+  };
+  await exercise({ made: { id } }, (key) => ({ made: { id: key } }));
+  await exercise({ made: [{ id }] }, (key) => ({ made: [{ id: key }] }));
+  const one = (key: string) => ({ made: [{ id: key }] });
+  await rejects(exercise({ id }, one), /missing generated ID/u);
+  await rejects(exercise({ made: [] }, one), /missing generated ID/u);
+  await rejects(
+    exercise({ made: [{ id }, { id }] }, one),
+    /missing generated ID/u,
+  );
+  await rejects(
+    exercise({ made: [{ id }], more: true }, one),
+    /unexpected creation response/u,
+  );
+});
+
 test("a document creation receipt must name its persisted file field", async () => {
   const entityId = Bun.randomUUIDv7();
   const fieldId = Bun.randomUUIDv7();

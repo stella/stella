@@ -1,12 +1,25 @@
 import { and, eq } from "drizzle-orm";
-import { ok } from "node:assert";
+import { deepStrictEqual, ok } from "node:assert";
 
-import { agentSkillRevisions, auditLogs } from "@/api/db/schema";
+import type { SkillState } from "@stll/api-contract";
+
+import {
+  agentSkillResources,
+  agentSkillRevisions,
+  auditLogs,
+} from "@/api/db/schema";
 import getSkill from "@/api/handlers/skills/get";
+import updateSkill from "@/api/handlers/skills/update";
+import { auditedSkillBody } from "@/api/lib/agent-skills/audited-body";
 import { hashSkillPackageContent } from "@/api/lib/agent-skills/content-hash";
+import {
+  NEW_SKILL_USE,
+  type SkillUse,
+} from "@/api/lib/agent-skills/skill-publication";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
+  type AuditAction,
   type FieldDiffs,
 } from "@/api/lib/audit-log";
 import { VERSION_CONFLICT_ERROR_CODE } from "@/api/lib/optimistic-concurrency";
@@ -26,7 +39,7 @@ const conflict = {
       "Skill changed while you were editing. Keep a copy of your edits, reload the latest version and reconcile the changes.",
   },
 };
-const editFixture = ({
+const editFixture = async ({
   skillId,
   organizationId,
   userId,
@@ -44,9 +57,12 @@ const editFixture = ({
     memberRole: sessionMemberRole("member"),
     params: { skillId },
   };
-  const read = async () => {
+  const read = async (state: SkillState = "draft") => {
     const skill = await getSkill.handler(
-      createTestHandlerContext<Parameters<typeof getSkill.handler>[0]>(context),
+      createTestHandlerContext<Parameters<typeof getSkill.handler>[0]>({
+        ...context,
+        query: { state },
+      }),
     );
     ok("body" in skill);
     const { body, contentHash, updatedAt, resources } = skill;
@@ -106,15 +122,19 @@ const editFixture = ({
     events: [],
   };
   const saved = ({
+    action = AUDIT_ACTION.UPDATE,
+    added = [],
     body = original,
     file = target,
     changes,
   }: {
+    action?: AuditAction;
+    added?: (typeof target)[];
     body?: string;
     file?: typeof target;
     changes: FieldDiffs;
   }) => {
-    const files = [file, sibling];
+    const files = [file, sibling, ...added];
     const contentHash = hashSkillPackageContent({
       body,
       name: "Export scaling",
@@ -136,16 +156,65 @@ const editFixture = ({
         body === original
           ? before.revisions
           : [{ number: 1, body, contentHash }],
-      events: [
-        { userId, action: AUDIT_ACTION.UPDATE, resourceId: skillId, changes },
-      ],
+      events: [{ userId, action, resourceId: skillId, changes }],
     };
   };
+  /** Both states of a published skill, with what its history keeps. */
+  const readStates = async () => {
+    const { revisions, events } = await read("published");
+    const shown = async (state: SkillState) => {
+      const { body, updatedAt } = await read(state);
+      return { body, updatedAt };
+    };
+    return {
+      everyone: await shown("published"),
+      editors: await shown("draft"),
+      revisions: new Set(
+        revisions.map(({ number, body }) => ({ number, body })),
+      ),
+      events: new Set(events),
+    };
+  };
+  /** Saves new instructions of a published skill; answers their event. */
+  const draftInstructions = async (body: string) => {
+    const response = await updateSkill.handler(
+      createTestHandlerContext<Parameters<typeof updateSkill.handler>[0]>({
+        ...context,
+        body: { body, expectedUpdatedAt: start.toISOString() },
+      }),
+    );
+    deepStrictEqual(response, { id: skillId, updatedAt: next });
+    return {
+      userId,
+      action: AUDIT_ACTION.UPDATE,
+      resourceId: skillId,
+      changes: {
+        body: { old: auditedSkillBody(original), new: auditedSkillBody(body) },
+      },
+    };
+  };
+  const readIds = async () =>
+    await scopedDb(async (tx) => {
+      const rows = await tx
+        .select({ id: agentSkillResources.id })
+        .from(agentSkillResources)
+        .where(eq(agentSkillResources.skillId, skillId))
+        .orderBy(agentSkillResources.path);
+      return rows.map(({ id }) => id);
+    });
+  const seededIds = await readIds();
   return {
+    beforeWithIds: { ...before, ids: seededIds },
+    readWithIds: async () => ({ ...(await read()), ids: await readIds() }),
+    seededIds,
     context,
+    draftInstructions,
+    readStates,
+    organizationId,
     skillId,
     resourceId,
     target,
+    sibling,
     start,
     next,
     conflict,
@@ -155,14 +224,22 @@ const editFixture = ({
   };
 };
 
+/**
+ * One skill of its author with two files. It starts unpublished, so an edit
+ * writes the skill itself; edits of a published one go to its draft.
+ */
 export const withSkillEditWorkflow = async (
   databaseUrl: string,
-  run: (fixture: ReturnType<typeof editFixture>) => Promise<void>,
+  run: (fixture: Awaited<ReturnType<typeof editFixture>>) => Promise<void>,
+  use: SkillUse = NEW_SKILL_USE,
 ) =>
   await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-    const seed = await seedSkillExportScaling(openClient().db, 2, start);
+    const seed = await seedSkillExportScaling(openClient().db, 2, {
+      updatedAt: start,
+      use,
+    });
     try {
-      await run(editFixture(seed));
+      await run(await editFixture(seed));
     } finally {
       await seed.cleanup();
     }

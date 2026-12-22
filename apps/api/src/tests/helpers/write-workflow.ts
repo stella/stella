@@ -116,6 +116,8 @@ type Scenario<Input> = {
       created: (id: string) => unknown;
       createdResponse?: {
         idKey: string;
+        /** The property holding the created record, or a list of just it. */
+        idIn?: string;
         expected: (id: string) => unknown;
         readStoredFieldId?: (entityId: string) => Promise<string>;
         timestampFormat?: "date" | "iso";
@@ -131,6 +133,21 @@ type Scenario<Input> = {
 type Setup<Input> = (
   verify: (scenario: Scenario<Input>) => Promise<void>,
 ) => Promise<void>;
+
+const createdRecordOf = (
+  answer: unknown,
+  { idIn }: { idIn?: string | undefined } = {},
+) => {
+  if (idIn === undefined) {
+    return answer;
+  }
+  const held = isRecord(answer) ? answer[idIn] : undefined;
+  if (!Array.isArray(held)) {
+    return held;
+  }
+  const records: readonly unknown[] = held;
+  return records.length === 1 ? records[0] : undefined;
+};
 
 // Only the byte reader is executable. Snapshot all expected values before the write.
 const snapshotDelivery = (delivery: StoredDelivery | undefined) => {
@@ -271,11 +288,12 @@ export const verifyWrite = async <Input>(
       const result = unwrapStatus(await run(first));
       if (created || createdPair) {
         const { value } = result;
+        const record = createdRecordOf(value, createdResponse);
         ok(
-          isRecord(value) && Object.hasOwn(value, idKey),
+          isRecord(record) && Object.hasOwn(record, idKey),
           "missing generated ID",
         );
-        const id = value[idKey];
+        const id = record[idKey];
         ok(typeof id === "string" && isUuid(id), "expected a generated UUID");
         ok(
           result.code === undefined ||
@@ -287,13 +305,17 @@ export const verifyWrite = async <Input>(
           expected.response,
           "creation response oracle changed",
         );
+        const expectedRecord = createdRecordOf(
+          expected.response,
+          createdResponse,
+        );
         ok(
-          isRecord(expected.response) && expected.response[idKey] === probe,
+          isRecord(expectedRecord) && expectedRecord[idKey] === probe,
           "expected response must include the returned ID",
         );
         let second = secondProbe;
         if (secondKey !== undefined) {
-          const candidate = value[secondKey];
+          const candidate = record[secondKey];
           ok(
             typeof candidate === "string" && isUuid(candidate),
             "expected a second generated UUID",

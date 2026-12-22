@@ -9,6 +9,7 @@ import archiveResources from "@/api/handlers/skills/resources/archive";
 import applyChanges from "@/api/handlers/skills/resources/changes/create";
 import downloadResource from "@/api/handlers/skills/resources/download";
 import { isHttpStatusResponse } from "@/api/http/status";
+import type { SkillUse } from "@/api/lib/agent-skills/skill-publication";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
@@ -23,7 +24,7 @@ import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-del
 export const seedSkillExportScaling = async (
   db: GatedTestDb,
   size: number,
-  updatedAt?: Date,
+  { updatedAt, use }: { updatedAt?: Date; use?: SkillUse } = {},
 ) => {
   const organizationId = mintAuthProviderId<"organization">();
   const userId = mintAuthProviderId<"user">();
@@ -85,6 +86,7 @@ export const seedSkillExportScaling = async (
           scope: "private",
           slug: "export-scaling",
           updatedAt,
+          ...use,
           userId,
         })
         .returning({ updatedAt: agentSkills.updatedAt });
