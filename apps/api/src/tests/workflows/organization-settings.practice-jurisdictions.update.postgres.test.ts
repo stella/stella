@@ -20,21 +20,20 @@ import {
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 import { seedMemberBillingScaling } from "@/api/tests/read-scaling/member-billing-access";
 
-const BEFORE: PracticeJurisdiction[] = [
-  { countryCode: "CZ", isPrimary: true },
-  { countryCode: "SK", isPrimary: false },
-];
-const AFTER: PracticeJurisdiction[] = [
-  { countryCode: "SK", isPrimary: true },
-  { countryCode: "DE", isPrimary: false },
-];
-
 testPostgresWriteWorkflow(
   updatePracticeJurisdictions,
   "only an owner or admin changes the practice jurisdictions, and a change leaves every country it does not name",
   async (verify, databaseUrl) => {
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
       const { db } = openClient();
+      const listed: PracticeJurisdiction[] = [
+        { countryCode: "CZ", isPrimary: true },
+        { countryCode: "SK", isPrimary: false },
+      ];
+      const changed: PracticeJurisdiction[] = [
+        { countryCode: "SK", isPrimary: true },
+        { countryCode: "DE", isPrimary: false },
+      ];
       const current = await seedMemberBillingScaling(db, 2);
       try {
         const other = await seedMemberBillingScaling(db, 1);
@@ -51,11 +50,11 @@ testPostgresWriteWorkflow(
               .values({
                 id: createSafeId<"organizationSettings">(),
                 organizationId: id,
-                practiceJurisdictions: BEFORE,
+                practiceJurisdictions: listed,
               })
               .onConflictDoUpdate({
                 target: organizationSettings.organizationId,
-                set: { practiceJurisdictions: BEFORE },
+                set: { practiceJurisdictions: listed },
               });
           }
           const read = async () => ({
@@ -92,7 +91,7 @@ testPostgresWriteWorkflow(
           });
           const foreign = {
             organizationId: other.organizationId,
-            practiceJurisdictions: BEFORE,
+            practiceJurisdictions: listed,
           };
           const database = markRlsDatabase(db);
           const change = (userId: typeof owner) =>
@@ -125,7 +124,7 @@ testPostgresWriteWorkflow(
             read,
             before: {
               settings: new Set([
-                { organizationId, practiceJurisdictions: BEFORE },
+                { organizationId, practiceJurisdictions: listed },
                 foreign,
               ]),
               events: [],
@@ -136,10 +135,10 @@ testPostgresWriteWorkflow(
               response: { code: "forbidden", message: "Forbidden" },
             },
             retry: change(owner),
-            success: { practiceJurisdictions: AFTER },
+            success: { practiceJurisdictions: changed },
             after: {
               settings: new Set([
-                { organizationId, practiceJurisdictions: AFTER },
+                { organizationId, practiceJurisdictions: changed },
                 foreign,
               ]),
               events: [
@@ -149,7 +148,7 @@ testPostgresWriteWorkflow(
                   action: AUDIT_ACTION.UPDATE,
                   resourceId: organizationId,
                   changes: {
-                    practiceJurisdictions: { old: BEFORE, new: AFTER },
+                    practiceJurisdictions: { old: listed, new: changed },
                   },
                 },
               ],
