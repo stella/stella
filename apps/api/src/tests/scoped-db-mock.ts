@@ -253,7 +253,10 @@ const fixtureSelect =
       // needs a fixture.
       return {
         from: (table: unknown) =>
-          table === legalHolds || table === libraryEditions
+          table === legalHolds ||
+          (table === libraryEditions &&
+            columns.length === 1 &&
+            columns.at(0) === libraryEditions.id)
             ? createSelectQueryMock([]).from()
             : panic("Missing fixture select"),
       };
