@@ -1,6 +1,5 @@
-import { useState } from "react";
-
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -8,8 +7,8 @@ import { List, ListItem, ListItemContent, ListItemTitle } from "@stll/ui/list";
 
 import { useSkillWrites } from "@/components/inspector/skill-history/use-skill-writes";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { SkillPublishDialog } from "@/components/skill-publishing/skill-publish-dialog";
 import type { SkillDetail } from "@/components/skill-publishing/skill-publish.logic";
+import { hasUnsavedSkillText } from "@/components/skill-publishing/sync-skill-tabs";
 import { useSkillPublishing } from "@/components/skill-publishing/use-skill-publishing";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
@@ -59,13 +58,15 @@ type PublishOfferProps = {
 
 const PublishOffer = ({ detail, onClose, reload }: PublishOfferProps) => {
   const t = useTranslations();
-  const [reviewing, setReviewing] = useState(false);
+  const navigate = useNavigate();
   const write = useSkillWrites(detail.id, detail.updatedAt);
   const publishing = useSkillPublishing({
-    detail,
+    hasUnsavedText: () => hasUnsavedSkillText(detail.id, detail),
     // No editor of the skill's instructions is open beside this offer.
     onReplaced: () => undefined,
     reload,
+    skillId: detail.id,
+    updatedAt: detail.updatedAt,
     write,
   });
   const isFirst = detail.publication === "unpublished";
@@ -73,50 +74,47 @@ const PublishOffer = ({ detail, onClose, reload }: PublishOfferProps) => {
     return null;
   }
   return (
-    <>
-      <List>
-        <ListItem>
-          <ListItemContent>
-            <ListItemTitle>{detail.name}</ListItemTitle>
-            <p className="text-muted-foreground text-xs" role="status">
-              {t(
-                isFirst
-                  ? "knowledge.agentSkills.publishing.billingNeedsPublish"
-                  : "knowledge.agentSkills.publishing.unpublishedChanges",
-              )}
-            </p>
-          </ListItemContent>
-          {onClose !== undefined && (
-            <Button onClick={onClose} type="button" variant="ghost">
-              {t("common.close")}
-            </Button>
-          )}
-          <Button
-            loading={publishing.pending}
-            onClick={() => {
-              if (!isFirst) {
-                setReviewing(true);
-                return;
-              }
-              detached(
-                publishing.run({ type: "publish", conflict: "refuse" }),
-                "billing-skill-publish-offer.first",
-              );
-            }}
-            type="button"
-          >
-            {t("knowledge.agentSkills.publishing.publish")}
+    <List>
+      <ListItem>
+        <ListItemContent>
+          <ListItemTitle>{detail.name}</ListItemTitle>
+          <p className="text-muted-foreground text-xs" role="status">
+            {t(
+              isFirst
+                ? "knowledge.agentSkills.publishing.billingNeedsPublish"
+                : "knowledge.agentSkills.publishing.unpublishedChanges",
+            )}
+          </p>
+        </ListItemContent>
+        {onClose !== undefined && (
+          <Button onClick={onClose} type="button" variant="ghost">
+            {t("common.close")}
           </Button>
-        </ListItem>
-      </List>
-      {reviewing && detail.draft !== null && (
-        <SkillPublishDialog
-          changes={detail.draft}
-          detail={detail}
-          onClose={() => setReviewing(false)}
-          publishing={publishing}
-        />
-      )}
-    </>
+        )}
+        <Button
+          loading={publishing.pending}
+          onClick={() => {
+            if (!isFirst) {
+              detached(
+                navigate({
+                  params: { skillId: detail.id },
+                  search: { from: "billing" },
+                  to: "/knowledge/tools/skills/$skillId/changes",
+                }),
+                "billing-skill-publish-offer.review",
+              );
+              return;
+            }
+            detached(
+              publishing.run({ type: "publish", conflict: "refuse" }),
+              "billing-skill-publish-offer.first",
+            );
+          }}
+          type="button"
+        >
+          {t("knowledge.agentSkills.publishing.publish")}
+        </Button>
+      </ListItem>
+    </List>
   );
 };

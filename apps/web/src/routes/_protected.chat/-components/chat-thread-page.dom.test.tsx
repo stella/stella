@@ -173,6 +173,7 @@ const installedSkill = {
   compatibility: null,
   sourceUrl: null,
   contentHash: "hash",
+  publication: "published",
   enabled: true,
   invocation: "auto",
   boundClientId: null,

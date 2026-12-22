@@ -91,49 +91,6 @@ export const skillFieldChanges = ({
   return { compared, named };
 };
 
-type ComparedSkill = {
-  resources: readonly {
-    content: string;
-    originalMediaType?: string | undefined;
-    path: string;
-  }[];
-};
-
-type FileComparisonOptions = {
-  draft: ComparedSkill;
-  file: FileChange;
-  published: ComparedSkill;
-};
-
-/**
- * Both texts of a changed file, or null when there is nothing to compare: it
- * only moved, or it is kept as the original bytes of another format.
- */
-export const skillFileComparison = ({
-  draft,
-  file,
-  published,
-}: FileComparisonOptions): { baseline: string; text: string } | null => {
-  const before = published.resources.find(
-    ({ path }) => path === (file.publishedPath ?? file.path),
-  );
-  const after =
-    file.change === "deleted"
-      ? undefined
-      : draft.resources.find(({ path }) => path === file.path);
-  if (
-    before?.originalMediaType !== undefined ||
-    after?.originalMediaType !== undefined ||
-    (file.change === "renamed" && !file.textChanged)
-  ) {
-    return null;
-  }
-  return {
-    baseline: file.change === "added" ? "" : (before?.content ?? ""),
-    text: after?.content ?? "",
-  };
-};
-
 /** Files with changes in the copy on screen. */
 export const shownFileChanges = (
   changes: SkillChanges | null,

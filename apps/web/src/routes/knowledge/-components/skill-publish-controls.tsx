@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -19,19 +20,19 @@ import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import { UndoIcon } from "@stll/ui/icons";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
 import { ScrollArea } from "@stll/ui/scroll-area";
-import { Tooltip } from "@stll/ui/tooltip";
 
 import type { SkillEditAccess } from "@/components/inspector/skill-history/skill-history.logic";
 import { SkillChangeList } from "@/components/skill-publishing/skill-change-row";
-import { SkillPublishDialog } from "@/components/skill-publishing/skill-publish-dialog";
 import type {
   SkillChanges,
   SkillDetail,
 } from "@/components/skill-publishing/skill-publish.logic";
+import { hasUnsavedSkillText } from "@/components/skill-publishing/sync-skill-tabs";
 import {
   useSkillPublishing,
   type UseSkillPublishingOptions,
 } from "@/components/skill-publishing/use-skill-publishing";
+import Tooltip from "@/components/tooltip";
 import { detached } from "@/lib/detached";
 import { formatFullTimestamp, formatRelativeTime } from "@/lib/relative-time";
 
@@ -67,7 +68,11 @@ export const SkillPublication = ({
   );
 };
 
-type SkillPublishControlsProps = UseSkillPublishingOptions & {
+type SkillPublishControlsProps = Pick<
+  UseSkillPublishingOptions,
+  "onReplaced" | "reload" | "write"
+> & {
+  detail: SkillDetail;
   /** The page still saves something: publishing waits for it. */
   saving: boolean;
 };
@@ -77,11 +82,16 @@ type SkillPublishControlsProps = UseSkillPublishingOptions & {
  * it. A skill with nothing to publish shows nothing.
  */
 const SkillPublishControls = ({
+  detail,
   saving,
   ...options
 }: SkillPublishControlsProps) => {
-  const { detail } = options;
-  const publishing = useSkillPublishing(options);
+  const publishing = useSkillPublishing({
+    ...options,
+    hasUnsavedText: () => hasUnsavedSkillText(detail.id, detail),
+    skillId: detail.id,
+    updatedAt: detail.updatedAt,
+  });
   switch (detail.publication) {
     case "unpublished":
       return <FirstPublication publishing={publishing} saving={saving} />;
@@ -89,9 +99,9 @@ const SkillPublishControls = ({
       return detail.draft === null ? null : (
         <UnpublishedChanges
           changes={detail.draft}
-          detail={detail}
           publishing={publishing}
           saving={saving}
+          skillId={detail.id}
         />
       );
     default:
@@ -135,22 +145,23 @@ const FirstPublication = ({
 
 type UnpublishedChangesProps = PublishStepProps & {
   changes: SkillChanges;
-  detail: SkillDetail;
+  skillId: string;
 };
 
 const UnpublishedChanges = ({
   changes,
-  detail,
   publishing,
   saving,
+  skillId,
 }: UnpublishedChangesProps) => {
   const t = useTranslations();
-  const [open, setOpen] = useState<"discard" | "publish" | null>(null);
+  const navigate = useNavigate();
+  const [discarding, setDiscarding] = useState(false);
   const label = t("knowledge.agentSkills.publishing.unpublishedChanges");
   const { pending, run } = publishing;
   const discard = async () => {
     if (await run({ type: "discard" })) {
-      setOpen(null);
+      setDiscarding(false);
     }
   };
   return (
@@ -160,7 +171,7 @@ const UnpublishedChanges = ({
           variant: "destructive",
           icon: <UndoIcon />,
           label: t("knowledge.playbooks.discardChanges"),
-          onClick: () => setOpen("discard"),
+          onClick: () => setDiscarding(true),
         },
       ]}
       label={t("common.actions")}
@@ -183,7 +194,15 @@ const UnpublishedChanges = ({
         <Button
           disabled={saving}
           disabledReason={t("common.saving")}
-          onClick={() => setOpen("publish")}
+          onClick={() =>
+            detached(
+              navigate({
+                params: { skillId },
+                to: "/knowledge/tools/skills/$skillId/changes",
+              }),
+              "skill-publish.review",
+            )
+          }
           size="sm"
         >
           {t("knowledge.agentSkills.publishing.publish")}
@@ -192,21 +211,13 @@ const UnpublishedChanges = ({
           disabledReason={saving || pending ? t("common.saving") : undefined}
         />
       </div>
-      {open === "publish" && (
-        <SkillPublishDialog
-          changes={changes}
-          detail={detail}
-          onClose={() => setOpen(null)}
-          publishing={publishing}
-        />
-      )}
       <AlertDialog
         onOpenChange={(next) => {
           if (!next && !pending) {
-            setOpen(null);
+            setDiscarding(false);
           }
         }}
-        open={open === "discard"}
+        open={discarding}
       >
         <AlertDialogPopup>
           <AlertDialogHeader>

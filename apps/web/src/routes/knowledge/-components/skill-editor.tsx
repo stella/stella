@@ -20,23 +20,18 @@ import {
   MARKDOWN_MIME_TYPE,
   PDF_MIME_TYPE,
 } from "@stll/api-contract/mime-types";
-import { compareByLocale } from "@stll/collation";
 import {
   isKnownBinaryResourcePath,
   SKILL_PACKAGE_LIMITS,
 } from "@stll/skills/format";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
-import { DocumentMark } from "@stll/ui/document-mark";
 import { useLatestCallback } from "@stll/ui/effects";
 import { EntityActionsButton } from "@stll/ui/entity-actions";
 import { openFilePicker } from "@stll/ui/file-picker";
 import {
   DownloadIcon,
-  FileCodeIcon,
-  FileIcon,
   FilePlusIcon,
-  FileTextIcon,
   FolderPlusIcon,
   PencilIcon,
   PlayIcon,
@@ -97,6 +92,8 @@ import {
   toEditorMarkdown,
   toStoredMarkdown,
 } from "@/components/skill-body-markdown";
+import { SkillFileIcon } from "@/components/skill-changes/skill-file-icon";
+import { skillFileNodes } from "@/components/skill-changes/skill-file-nodes";
 import {
   SkillChangeRow,
   SkillFileChangeBadge,
@@ -893,7 +890,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
     onError: (error) => reportFailure(error),
   });
 
-  const fileNodes = buildSkillNodes(resources, emptyPendingFolders, locale);
+  const fileNodes = skillFileNodes(resources, emptyPendingFolders, locale);
   const allFolderIds = (() => {
     const ids = new Set<string>();
     const walk = (siblings: FileTreeNode[]) => {
@@ -1156,7 +1153,7 @@ export function SkillEditor({ skillId, proposalNavigation }: SkillEditorProps) {
               </div>
             </div>
 
-            <div className="ms-auto flex shrink-0 items-center gap-2 pt-0.5">
+            <div className="ms-auto flex flex-wrap items-center justify-end gap-2 pt-0.5">
               {detail.data && (
                 <Select
                   onValueChange={(value) => {
@@ -1951,7 +1948,7 @@ function SkillFileTree({
       }}
       renderIcon={(node) => {
         if (node.kind === "file") {
-          return fileIcon(node.name);
+          return <SkillFileIcon fileName={node.name} />;
         }
         return undefined;
       }}
@@ -2317,103 +2314,6 @@ function RootAddMenu({
     </>
   );
 }
-
-const CODE_EXTENSIONS = {
-  json: true,
-  yml: true,
-  yaml: true,
-  toml: true,
-  ts: true,
-  tsx: true,
-  js: true,
-  jsx: true,
-  py: true,
-  rb: true,
-  sh: true,
-} as const;
-const TEXT_EXTENSIONS = { mdx: true, txt: true, csv: true, tsv: true } as const;
-
-const fileIcon = (fileName: string) => {
-  // Recognise markdown via the shared MIME/extension helper so the file view,
-  // the inspector rail, and the panel all agree on what counts as markdown.
-  if (isMarkdownFile({ fileName })) {
-    return <DocumentMark className="size-4 shrink-0" kind="markdown" />;
-  }
-  const dotIndex = fileName.lastIndexOf(".");
-  const ext = dotIndex === -1 ? "" : fileName.slice(dotIndex + 1).toLowerCase();
-  if (Object.hasOwn(TEXT_EXTENSIONS, ext)) {
-    return <FileTextIcon className="size-4 shrink-0" />;
-  }
-  if (Object.hasOwn(CODE_EXTENSIONS, ext)) {
-    return <FileCodeIcon className="size-4 shrink-0" />;
-  }
-  return <FileIcon className="size-4 shrink-0" />;
-};
-
-// SKILL.md is pinned first; resources become a nested folder/file tree keyed by
-// path (folder node id = its path, file node id = the resource id). Pending
-// folders render as empty folder nodes until their first file persists them.
-const buildSkillNodes = (
-  resources: SkillResource[],
-  pendingFolders: string[],
-  locale: string,
-): FileTreeNode[] => {
-  const root: FileTreeNode[] = [];
-  const folderByPath = new Map<string, FileTreeNode[]>();
-  const ensureFolder = (folderPath: string): FileTreeNode[] => {
-    if (folderPath === "") {
-      return root;
-    }
-    const existing = folderByPath.get(folderPath);
-    if (existing) {
-      return existing;
-    }
-    const segments = folderPath.split("/");
-    const name = segments.at(-1) ?? folderPath;
-    const parentPath = segments.slice(0, -1).join("/");
-    const children: FileTreeNode[] = [];
-    folderByPath.set(folderPath, children);
-    ensureFolder(parentPath).push({
-      id: folderPath,
-      name,
-      kind: "folder",
-      children,
-    });
-    return children;
-  };
-  for (const resource of resources) {
-    const segments = resource.path.split("/").filter((s) => s.length > 0);
-    if (segments.length === 0) {
-      continue;
-    }
-    const fileName = segments.at(-1) ?? resource.path;
-    const folderPath = segments.slice(0, -1).join("/");
-    ensureFolder(folderPath).push({
-      id: resource.id,
-      name: fileName,
-      kind: "file",
-    });
-  }
-  for (const folder of pendingFolders) {
-    ensureFolder(folder);
-  }
-  const compareName = compareByLocale(locale);
-  const sortNodes = (siblings: FileTreeNode[]) => {
-    siblings.sort((a, b) => {
-      if (a.kind !== b.kind) {
-        return a.kind === "folder" ? -1 : 1;
-      }
-      return compareName(a.name, b.name);
-    });
-    for (const node of siblings) {
-      if (node.children) {
-        sortNodes(node.children);
-      }
-    }
-  };
-  sortNodes(root);
-  return root;
-};
 
 const toastError = (error: unknown, fallback: string) => {
   notifyUserError(error, fallback, {

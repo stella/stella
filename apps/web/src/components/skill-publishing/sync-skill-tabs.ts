@@ -1,6 +1,9 @@
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { SKILL_FILE_NAME } from "@stll/skills/format";
 
-type StoredSkill = {
+import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { matchesSkillBuffers } from "@/components/inspector/skill-history/skill-file-buffers";
+
+export type StoredSkill = {
   body: string;
   resources: readonly { content: string; path: string }[];
   updatedAt: string;
@@ -35,3 +38,21 @@ export const syncSkillTabs = (skillId: string, skill: StoredSkill) => {
     );
   }
 };
+
+/** Whether an open editor of the skill holds text that is not saved yet. */
+export const hasUnsavedSkillText = (
+  skillId: string,
+  { body, resources }: Pick<StoredSkill, "body" | "resources">,
+): boolean => {
+  const stored = new Map(resources.map(({ content, path }) => [path, content]));
+  stored.set(SKILL_FILE_NAME, body);
+  return !matchesSkillBuffers(skillId, stored, new Set(stored.keys()));
+};
+
+/** Whether files of the skill are open beside the page. */
+export const hasOpenSkillTabs = (skillId: string): boolean =>
+  useInspectorTabsStore
+    .getState()
+    .tabs.some(
+      (tab) => tab.type === "skill-resource" && tab.skillId === skillId,
+    );

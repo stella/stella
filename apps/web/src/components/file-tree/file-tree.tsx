@@ -76,7 +76,7 @@ export const FileTreeNameCell = ({
 }: FileTreeNameCellProps) => (
   <span
     className={cn(
-      "relative flex h-full min-w-0 items-center gap-1.5 self-stretch",
+      "relative flex h-full min-w-0 flex-1 items-center gap-1.5 self-stretch",
       className,
     )}
     style={{ paddingLeft: `${depth * FILE_TREE_INDENT_PX}px` }}

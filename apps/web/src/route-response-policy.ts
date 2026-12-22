@@ -244,6 +244,7 @@ export const ROUTE_CACHE_CLASSES = {
   "/knowledge/tools/$entry/download": "public-anonymous",
   "/knowledge/tools/skills/$skillId": "private-no-store",
   "/knowledge/tools/skills/new": "private-no-store",
+  "/knowledge/tools/skills/$skillId/changes": "private-no-store",
   "/knowledge/library": "private-no-store",
   "/knowledge/library/$workId/$editionId": "private-no-store",
   "/law/cases/research/$tableId": "private-no-store",

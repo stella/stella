@@ -33,7 +33,6 @@ import { useSkillEditAccess } from "@/components/inspector/skill-history/use-ski
 import { acknowledgeSkillFile } from "@/components/inspector/skill-history/use-skill-writes";
 import { useAIKeyGate } from "@/components/require-ai-key";
 import { toEditorMarkdown } from "@/components/skill-body-markdown";
-import { SkillFileDiff } from "@/components/skill-file-diff";
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api-contract";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -43,6 +42,13 @@ import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { knowledgeKeys, skillDetailOptions } from "@/lib/knowledge/queries";
 import { toSafeId } from "@/lib/safe-id";
+import { createUuid } from "@/lib/uuid";
+
+import {
+  type ProposedFile,
+  proposedFiles,
+  SkillFileChanges,
+} from "./skill-file-changes";
 
 export type SkillFileContext = {
   skillId: string;
@@ -54,46 +60,12 @@ export type SkillFileContext = {
 };
 type Preview =
   WebApiRoutes["skills"][":skillId"]["resources"]["rewrite"]["post"]["response"][200];
-type Change = Preview["changes"][number];
-type Review = { preview: Preview; before: Map<string, string> };
-
-const describeChange = (change: Change, exists: boolean) => {
-  if (change.to === null) {
-    return "common.delete";
-  }
-  if (change.to !== change.path) {
-    return "common.rename";
-  }
-  return exists ? "common.edit" : "common.add";
-};
-
-const FileDiff = ({
-  change,
-  before,
-}: {
-  change: Change;
-  before: string | undefined;
-}) => {
-  const t = useTranslations();
-  const { path, to, content } = change;
-  return (
-    <SkillFileDiff
-      baseline={before ?? ""}
-      heading={
-        <h3 className="text-sm font-medium">
-          {t(describeChange(change, before !== undefined))} <bdi>{path}</bdi>
-          {to && to !== path && (
-            <>
-              {" "}
-              → <bdi>{to}</bdi>
-            </>
-          )}
-        </h3>
-      }
-      label={path}
-      text={content ?? ""}
-    />
-  );
+type Review = {
+  before: Map<string, string>;
+  files: ProposedFile[];
+  /** Tells this answer's texts from those of any other. */
+  id: string;
+  preview: Preview;
 };
 
 const refreshTabs = (
@@ -225,7 +197,12 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
         report(result.error.cause);
         return;
       }
-      setReview({ before, preview: result.value });
+      setReview({
+        before,
+        files: proposedFiles(result.value.changes, before),
+        id: createUuid(),
+        preview: result.value,
+      });
     });
   };
   const accept = async () => {
@@ -346,7 +323,7 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
             }
           }}
         >
-          <DialogPopup className="sm:max-w-3xl" showCloseButton={!busy}>
+          <DialogPopup className="sm:max-w-5xl" showCloseButton={!busy}>
             <DialogHeader>
               <DialogTitle>
                 {t("knowledge.agentSkills.reviewFiles")}
@@ -354,13 +331,7 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
               <p className="text-muted-foreground text-sm">{prompt}</p>
             </DialogHeader>
             <DialogPanel className="flex flex-col gap-4">
-              {review.preview.changes.map((change) => (
-                <FileDiff
-                  key={change.path}
-                  change={change}
-                  before={review.before.get(change.path)}
-                />
-              ))}
+              <SkillFileChanges files={review.files} reviewId={review.id} />
               {warning}
               {!editable && (
                 <p className="text-muted-foreground text-sm">

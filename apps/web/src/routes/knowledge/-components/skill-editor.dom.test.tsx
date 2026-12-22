@@ -31,11 +31,13 @@ Object.defineProperties(document, {
 });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 const { contentDir } = await import("@stll/ui/use-content-dir");
+const { useMountEffect } = await import("@stll/ui/effects");
 const { stellaToast } = await import("@stll/ui/toast");
 const { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
+const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
@@ -1523,13 +1525,49 @@ test("an autosave conflict keeps the local instructions through a remount", asyn
   }
 });
 
+type EditorTextProps = { children: string; onReady: (() => void) | undefined };
+/** Stands at once, as the real editor does when its code is there. */
+const EditorText = ({ children, onReady }: EditorTextProps) => {
+  useMountEffect(() => onReady?.());
+  return <div>{children}</div>;
+};
+
+const giveSize = (size: keyof HTMLElement) => {
+  const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, size);
+  Object.defineProperty(HTMLElement.prototype, size, {
+    configurable: true,
+    value: 800,
+  });
+  return () => {
+    if (original === undefined) {
+      Reflect.deleteProperty(HTMLElement.prototype, size);
+    } else {
+      Object.defineProperty(HTMLElement.prototype, size, original);
+    }
+  };
+};
+
+/** Without a layout engine a list that draws what is in view draws nothing. */
+const giveElementsRoom = () => {
+  const restoreHeight = giveSize("clientHeight");
+  const restoreWidth = giveSize("clientWidth");
+  return {
+    mockRestore: () => {
+      restoreHeight();
+      restoreWidth();
+    },
+  };
+};
+
 const instruct = async (options: MountOptions) => {
   // Load the real lazy chat host before the DOM wait starts on a cold process.
   await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
   const editor = spyOn(markdown, "MarkdownHybridEditor").mockImplementation(
-    ({ markdown: value }) => <div>{value}</div>,
+    ({ markdown: value, onReady }) => (
+      <EditorText onReady={onReady}>{value}</EditorText>
+    ),
   );
-  spies.push(editor);
+  spies.push(editor, giveElementsRoom());
   const state = mount({ ...options, withFile: true });
   const path = options.resourcePanel ? resource.path : "SKILL.md";
   const input = await screen.findByPlaceholderText(
@@ -1549,7 +1587,9 @@ const instruct = async (options: MountOptions) => {
     },
   ]);
   expect(
-    screen.getByText("See [notes](references/notice.md)", { selector: "ins" }),
+    await screen.findByText("See [notes](references/notice.md)", {
+      selector: "ins",
+    }),
   ).toBeDefined();
   expect(screen.getByText("Instructions", { selector: "del" })).toBeDefined();
   return state;
@@ -1720,36 +1760,24 @@ test("the first publish of a new skill is the one step that switches it on", asy
   });
 });
 
-test("changes are reviewed before they are published, and a conflict is decided there", async () => {
+test("changes are reviewed on their own page before they are published", async () => {
+  const navigate = mock(async () => undefined);
+  spies.push(spyOn(router, "useNavigate").mockReturnValue(navigate));
   const { requests } = mountWithEditor({
-    changes: { ...instructionsChanged, conflict: true },
+    changes: instructionsChanged,
     draftBody: "Rewritten instructions",
   });
   fireEvent.click(
     await screen.findByRole("button", { name: publishing.publish }),
   );
-  const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByText(publishing.conflict)).toBeDefined();
-  expect(
-    await within(dialog).findByRole("button", {
-      name: publishing.keepPublished,
-    }),
-  ).toBeDefined();
+  expect(navigate).toHaveBeenCalledWith({
+    params: { skillId: SKILL_ID },
+    to: "/knowledge/tools/skills/$skillId/changes",
+  });
   expect(requests).toEqual([]);
-  const publish = within(dialog).getByRole("button", {
-    name: publishing.publish,
-  });
-  await waitFor(() => expect(publish).toHaveProperty("disabled", false));
-  fireEvent.click(publish);
-  await waitFor(() => {
-    expect(requests.map(({ body }) => body)).toEqual([
-      { conflict: "keep_draft", expectedUpdatedAt: reviewBase },
-    ]);
-    expect(screen.queryByRole("dialog") === null).toBe(true);
-  });
 });
 
-test("publishing and discarding both name a colleague's changes", async () => {
+test("discarding names everyone whose changes it loses", async () => {
   mountWithEditor({
     changes: {
       ...instructionsChanged,
@@ -1769,25 +1797,8 @@ test("publishing and discarding both name a colleague's changes", async () => {
     },
     draftBody: "Rewritten instructions",
   });
-  fireEvent.click(
-    await screen.findByRole("button", { name: publishing.publish }),
-  );
   // The tree already names the deleted file.
-  expect(screen.getByText("references/old.md")).toBeDefined();
-  const review = await screen.findByRole("dialog");
-  expect(
-    await within(review).findByText("Rewritten instructions", {
-      selector: "ins",
-    }),
-  ).toBeDefined();
-  // Only the colleague is news to the person who publishes.
-  expect(
-    within(review).getByText(
-      publishing.colleagueChanges.replace("{names}", "Jo Colleague"),
-    ),
-  ).toBeDefined();
-  fireEvent.keyDown(review, { key: "Escape" });
-  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  expect(await screen.findByText("references/old.md")).toBeDefined();
   fireEvent.click(
     screen.getByRole("button", { name: messages.common.actions }),
   );

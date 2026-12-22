@@ -3,7 +3,7 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { compareLines, foldUnchangedLines } from "./skill-file-diff.logic";
+import { compareLines, foldUnchangedLines } from "./compare-file.logic";
 
 const summary = (before: string, after: string) =>
   compareLines(before, after).map(({ segments }) =>

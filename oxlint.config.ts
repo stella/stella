@@ -3343,6 +3343,7 @@ const config = {
         "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column.tsx",
         "apps/web/src/components/workspaces/table/workspace-table/workspace-table.tsx",
         "apps/web/src/features/statutes/components/statute-compare-view.tsx",
+        "apps/web/src/components/skill-changes/virtual-review-rows.tsx",
         "packages/ui/src/kanban/virtual-cell.tsx",
       ],
       rules: {

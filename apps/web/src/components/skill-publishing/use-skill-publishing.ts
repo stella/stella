@@ -8,10 +8,8 @@ import {
   SKILL_NAME_TAKEN_CODE,
   SKILL_NOTHING_TO_PUBLISH_CODE,
 } from "@stll/api-contract";
-import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { stellaToast } from "@stll/ui/toast";
 
-import { matchesSkillBuffers } from "@/components/inspector/skill-history/skill-file-buffers";
 import type { useSkillWrites } from "@/components/inspector/skill-history/use-skill-writes";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
@@ -20,8 +18,7 @@ import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
-import type { SkillDetail } from "./skill-publish.logic";
-import { syncSkillTabs } from "./sync-skill-tabs";
+import { type StoredSkill, syncSkillTabs } from "./sync-skill-tabs";
 
 type SkillPublishingAction =
   | { type: "publish"; conflict: "keep_draft" | "refuse" }
@@ -30,31 +27,30 @@ type SkillPublishingAction =
   | { type: "take-published-instructions"; body: string };
 
 export type UseSkillPublishingOptions = {
-  detail: SkillDetail;
+  /** Whether an open editor holds text that is not saved yet. */
+  hasUnsavedText: () => boolean | Promise<boolean>;
   /** The skill was replaced underneath the page's own editor. */
   onReplaced: () => void;
   /** Read the skill again; null when it could not be read. */
-  reload: () => Promise<SkillDetail | null>;
+  reload: () => Promise<StoredSkill | null>;
+  skillId: string;
+  /** The version the person decides about. */
+  updatedAt: string;
   write: ReturnType<typeof useSkillWrites>;
-};
-
-/** An open editor holds text that is not saved yet. */
-const hasUnsavedText = ({ body, id, resources }: SkillDetail) => {
-  const stored = new Map(resources.map(({ content, path }) => [path, content]));
-  stored.set(SKILL_FILE_NAME, body);
-  return !matchesSkillBuffers(id, stored, new Set(stored.keys()));
 };
 
 /** Publish a skill, or give its unpublished changes up. */
 export const useSkillPublishing = ({
-  detail,
+  hasUnsavedText,
   onReplaced,
   reload,
+  skillId,
+  updatedAt,
   write,
 }: UseSkillPublishingOptions) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const skill = api.skills({ skillId: toSafeId<"agentSkill">(detail.id) });
+  const skill = api.skills({ skillId: toSafeId<"agentSkill">(skillId) });
   const { isPending, mutateAsync } = useMutation({
     mutationFn: resourceMutation({
       mutation: "settleSkillDraft",
@@ -94,12 +90,12 @@ export const useSkillPublishing = ({
               action satisfies never;
               return panic("Unhandled publishing action");
           }
-        }, detail.updatedAt),
+        }, updatedAt),
     }),
-    onSuccess: async (_saved, action) => {
+    onSuccess: async (_saved, action: SkillPublishingAction) => {
       const current = await reload();
       if (current !== null) {
-        syncSkillTabs(detail.id, current);
+        syncSkillTabs(skillId, current);
       }
       if (action.type !== "publish") {
         // The editor starts from the text just read: save against that one.
@@ -138,7 +134,7 @@ export const useSkillPublishing = ({
     pending: isPending,
     /** Whether it was done; a failure is already on screen. */
     run: async (action: SkillPublishingAction): Promise<boolean> => {
-      if (hasUnsavedText(detail)) {
+      if (await hasUnsavedText()) {
         notifyUserProblem("expected", t("common.saving"));
         return false;
       }

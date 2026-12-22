@@ -127,6 +127,23 @@ export const knowledgeKeys = {
       ...knowledgeKeys.skills.detail(organizationId, userId, skillId),
       "published",
     ],
+    review: (organizationId: string, userId: string, skillId: string) => [
+      ...knowledgeKeys.skills.detail(organizationId, userId, skillId),
+      "review",
+    ],
+    /** A text under review, named by its version: nothing refreshes it. */
+    reviewedFile: (
+      organizationId: string,
+      userId: string,
+      skillId: string,
+      file: { key: string; version: string },
+    ) => [
+      ...knowledgeKeys.skills.user(organizationId, userId),
+      skillId,
+      "reviewed-files",
+      file.key,
+      file.version,
+    ],
     monitor: (
       organizationId: string,
       userId: string,
@@ -1138,6 +1155,32 @@ export const skillDetailOptions = (
     }),
     {
       // The detail carries the skill and its files.
+      resources: [
+        RESOURCE_TYPE.AGENT_SKILL,
+        RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      ],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
+
+/** What publishing a skill would change, without the texts of its files. */
+export const skillReviewOptions = (
+  organizationId: string,
+  userId: string,
+  skillId: string,
+) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: knowledgeKeys.skills.review(organizationId, userId, skillId),
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .skills({ skillId: toSafeId<"agentSkill">(skillId) })
+          .draft.get({ fetch: { signal } });
+        return unwrapApiResponse(response);
+      },
+      staleTime: STALE_TIME.FIVE.MINUTES,
+    }),
+    {
       resources: [
         RESOURCE_TYPE.AGENT_SKILL,
         RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
