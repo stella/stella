@@ -1906,6 +1906,19 @@ describe("chat runtime", () => {
       state: "input-complete",
     },
     {
+      name: "an answer stored before the turn was refused went out",
+      respond: () =>
+        new Response(
+          JSON.stringify({
+            code: CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed,
+            message: "The turn could not be anonymized",
+          }),
+          { headers: { "Content-Type": "application/json" }, status: 422 },
+        ),
+      delivery: "sent",
+      state: "complete",
+    },
+    {
       name: "an answer the server took went out, though its stream failed",
       respond: () =>
         createSseResponse([
