@@ -178,9 +178,9 @@ describe("style set package and row", () => {
     });
 
     expect(Result.isError(replaced)).toBe(true);
-    const [row] = await storedRows();
+    const row = (await storedRows()).at(0) ?? panic("The style set is gone");
     expect([...fake.objects.keys()]).toEqual([
-      `${envBase.S3_BUCKET}/${row?.s3Key}`,
+      `${envBase.S3_BUCKET}/${row.s3Key}`,
     ]);
   });
 
