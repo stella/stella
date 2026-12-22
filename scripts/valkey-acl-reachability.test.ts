@@ -130,6 +130,18 @@ const UNPACED_GATE_IMPORTERS = [
   "apps/api/src/tests/publisher-gate-preload.ts",
 ];
 
+/** Test files that name the unpaced gate, to build on it or put it back. */
+const UNPACED_GATE_TESTS = [
+  "apps/api/scripts/capture-parser-fixture.test.ts",
+  "apps/api/src/handlers/case-law/decisions/dev-reparse.test.ts",
+  "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.smoke.test.ts",
+  "apps/api/src/handlers/case-law/ingestion/adapters/publisher-request-gate.test.ts",
+  "apps/api/src/tests/helpers/live-publisher-gate.test.ts",
+  "packages/case-law-adapters/src/pl-tk-session.test.ts",
+  "packages/case-law-adapters/src/publisher-page.property.test.ts",
+  "packages/case-law-adapters/src/publisher-read-evidence.test.ts",
+];
+
 /** Everything outside a test file that can register a gate of its own. */
 const GATE_REGISTRARS = [
   ...UNPACED_GATE_IMPORTERS,
@@ -946,7 +958,9 @@ test("every script that can send a publisher request registers the gate first", 
     Object.keys(UNFOLLOWED_GATE_MODULES).toSorted(compareCodeUnit),
   );
   expect(importersOf(UNPACED_PUBLISHER_GATE).toSorted(compareCodeUnit)).toEqual(
-    UNPACED_GATE_IMPORTERS.toSorted(compareCodeUnit),
+    [...UNPACED_GATE_IMPORTERS, ...UNPACED_GATE_TESTS].toSorted(
+      compareCodeUnit,
+    ),
   );
   expect(registrars().toSorted(compareCodeUnit)).toEqual(
     GATE_REGISTRARS.toSorted(compareCodeUnit),
@@ -995,6 +1009,48 @@ readers.set("page", readPage);
 export { readers };
 export * from "./client.ts";`,
 };
+
+test("a test that loads the unpaced gate, itself or through a helper, is an importer", async () => {
+  const root = mkdtempSync(path.join(tmpdir(), "unpaced-gate-importers-"));
+  try {
+    const files = {
+      "unpaced.ts": "export const UNPACED = {};",
+      "helper.ts": 'export { UNPACED } from "./unpaced.ts";',
+      "direct.test.ts": 'import { UNPACED } from "./unpaced.ts"; UNPACED;',
+      "indirect.spec.ts": 'import { UNPACED } from "./helper.ts"; UNPACED;',
+      "apart.test.ts": "export {};",
+    };
+    for (const [file, text] of Object.entries(files)) {
+      await Bun.write(path.join(root, file), text);
+    }
+    const { importersOf } = findPublisherGateScripts({
+      root,
+      files: Object.keys(files),
+    });
+    expect(importersOf("unpaced.ts").toSorted(compareCodeUnit)).toEqual([
+      "direct.test.ts",
+      "helper.ts",
+      "indirect.spec.ts",
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test.each(["script.ts", "broken.test.ts"])(
+  "a source that does not parse stops the walk by its name: %s",
+  async (file) => {
+    const root = mkdtempSync(path.join(tmpdir(), "unparsed-gate-source-"));
+    try {
+      await Bun.write(path.join(root, file), "export const = ;");
+      expect(() =>
+        findPublisherGateScripts({ root, files: [file] }).importersOf("a.ts"),
+      ).toThrow(`Cannot parse ${file}`);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
 
 const registrationOfScript = async (source: string) => {
   const root = mkdtempSync(path.join(tmpdir(), "publisher-gate-scripts-"));

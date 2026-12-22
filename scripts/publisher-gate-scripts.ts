@@ -11,7 +11,7 @@
  * apart; what it cannot see is a function handed over at run time by a module
  * the script never names.
  */
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { readFileSync, realpathSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import path from "node:path";
@@ -38,8 +38,9 @@ const REGISTRATIONS: ReadonlySet<string> = new Set([
   "registerSharedPublisherGate",
 ]);
 
-const SOURCE_FILE = /\.[cm]?tsx?$/u;
-const NOT_A_SCRIPT = /\.(?:test|spec|tear|d|type-test)\.[cm]?tsx?$/u;
+/** Declaration files load nothing, so they are no source. */
+const SOURCE_FILE = /(?<!\.d)\.[cm]?tsx?$/u;
+const NOT_A_SCRIPT = /\.(?:test|spec|tear|type-test)\.[cm]?tsx?$/u;
 const EVERY_EXPORT = "*";
 
 const FUNCTION_NODES: ReadonlySet<string> = new Set([
@@ -81,8 +82,6 @@ type Module = {
   effects: Statement[];
   /** Whether the module asks if it is the one the process was started with. */
   asksMain: boolean;
-  /** Everything the module loads, for its names or its effects. */
-  specifiers: string[];
 };
 
 const patternNames = (pattern: Node): string[] => {
@@ -128,9 +127,23 @@ const awaitsWhileLoading = (declaration: Node): boolean => {
   return awaits;
 };
 
-const readModule = (file: string, code: string): Module => {
-  const text = code.replace(/^#![^\n]*/u, "");
-  const loader = file.endsWith("x") ? transpilers.tsx : transpilers.ts;
+const readSource = (root: string, file: string) => ({
+  loader: file.endsWith("x") ? transpilers.tsx : transpilers.ts,
+  text: readFileSync(path.join(root, file), "utf-8").replace(/^#![^\n]*/u, ""),
+});
+
+/** What a parse of a file gives; one that fails stops the walk by its name. */
+const parsed = <T>(file: string, parse: () => T): T => {
+  const result = Result.try(parse);
+  return Result.isError(result)
+    ? panic(`Cannot parse ${file}`, result.error)
+    : result.value;
+};
+
+const readModule = ({
+  loader,
+  text,
+}: ReturnType<typeof readSource>): Module => {
   // Types and the imports only they use are gone from the transpiled code.
   const { program } = parseSource("module.js", loader.transformSync(text));
   const module: Module = {
@@ -140,9 +153,6 @@ const readModule = (file: string, code: string): Module => {
     bindings: new Map(),
     effects: [],
     asksMain: false,
-    specifiers: loader
-      .scanImports(text)
-      .map(({ path: specifier }) => specifier),
   };
   walk(program, (node) => {
     module.asksMain ||= isMainTest(node);
@@ -364,15 +374,15 @@ type FindPublisherGateScriptsOptions = {
   /** Modules whose publisher requests belong to another process. */
   passOver?: ReadonlySet<string>;
   root: string;
-  /** Repo-relative sources to look for scripts in. */
+  /** Repo-relative sources to look for scripts and importers in. */
   files?: readonly string[];
 };
 
-/** Sources that can hold a script which loads the API or the case-law code. */
-const scriptSources = (root: string): string[] =>
+/** Sources that can load the API or the case-law code, tests included. */
+const repositorySources = (root: string): string[] =>
   workingTreePaths(root, {
     pathspecs: ["apps/api", "apps/legal-atlas-runner", "packages", "scripts"],
-  }).filter((file) => SOURCE_FILE.test(file) && !NOT_A_SCRIPT.test(file));
+  }).filter((file) => SOURCE_FILE.test(file));
 
 /** Reads modules and the imports between them, each once. */
 const createModuleReader = (root: string) => {
@@ -380,10 +390,18 @@ const createModuleReader = (root: string) => {
   const moduleOf = (file: string): Module => {
     let module = modules.get(file);
     if (module === undefined) {
-      module = readModule(file, readFileSync(path.join(root, file), "utf-8"));
+      const source = readSource(root, file);
+      module = parsed(file, () => readModule(source));
       modules.set(file, module);
     }
     return module;
+  };
+  /** Everything a module loads, for its names or its effects. */
+  const specifiersOf = (file: string): string[] => {
+    const { loader, text } = readSource(root, file);
+    return parsed(file, () => loader.scanImports(text)).map(
+      ({ path: specifier }) => specifier,
+    );
   };
   type Target =
     { type: "source"; file: string } | { type: "dependency" | "missing" };
@@ -425,19 +443,20 @@ const createModuleReader = (root: string) => {
     }
     return target.type === "source" ? target.file : undefined;
   };
-  return { moduleOf, resolve, targetOf, unresolved };
+  return { moduleOf, resolve, specifiersOf, targetOf, unresolved };
 };
 
 /** Who loads a module, and who takes the hook's registration. */
 const readImportGraph = (
-  { moduleOf, targetOf }: ReturnType<typeof createModuleReader>,
-  sources: readonly string[],
+  { moduleOf, specifiersOf, targetOf }: ReturnType<typeof createModuleReader>,
+  files: readonly string[],
 ) => {
-  /** The sources that load a module, themselves or through another. */
+  const sources = files.filter((file) => !NOT_A_SCRIPT.test(file));
+  /** The files that load a module, themselves or through another; tests too. */
   const importersOf = (target: string): string[] => {
     const importers = new Map<string, string[]>();
-    for (const file of sources) {
-      for (const specifier of moduleOf(file).specifiers) {
+    for (const file of files) {
+      for (const specifier of specifiersOf(file)) {
         const imported = targetOf(file, specifier);
         if (imported.type === "source") {
           importers.getOrInsertComputed(imported.file, () => []).push(file);
@@ -484,7 +503,8 @@ export const findPublisherGateScripts = ({
   const root = realpathSync(directory);
   const reader = createModuleReader(root);
   const { moduleOf, resolve, unresolved } = reader;
-  const sources = files ?? scriptSources(root);
+  const listed = files ?? repositorySources(root);
+  const sources = listed.filter((file) => !NOT_A_SCRIPT.test(file));
   const unfollowed = new Map<string, UnfollowedReason>();
 
   type Step = { file: string; name: string; from: Step | undefined };
@@ -670,7 +690,7 @@ export const findPublisherGateScripts = ({
   return {
     scripts,
     unfollowed,
-    ...readImportGraph(reader, sources),
+    ...readImportGraph(reader, listed),
     unresolved,
     /** Where a module a script starts registers the gate for it. */
     registrationIn: (file: string) => placeOf(file, REGISTRATIONS, "library"),

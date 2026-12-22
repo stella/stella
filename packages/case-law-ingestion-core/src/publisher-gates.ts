@@ -29,6 +29,11 @@ type PublisherGate = {
    */
   readonly hosts: readonly string[];
   /**
+   * Domains whose every host is this publisher's, for one that redirects to
+   * delivery hosts it names as it likes.
+   */
+  readonly domains?: readonly string[];
+  /**
    * Opts the gate into adaptive pacing: `intervalMs` becomes a floor the gate
    * widens, up to this limit, while the publisher stops answering. Only a
    * checked case-law gate paces adaptively.
@@ -317,6 +322,7 @@ export const PUBLISHER_GATES = {
     publisher: "Hugging Face",
     intervalMs: POLITE_INTERVAL_MS,
     hosts: ["huggingface.co"],
+    domains: ["huggingface.co", "hf.co"],
   },
   /**
    * orzeczenia.uodo.gov.pl. Politeness, not a publisher statement: the portal
@@ -396,6 +402,9 @@ export const publisherGateForUrl = ({
   Object.keys(PUBLISHER_GATES)
     .filter(isPublisherGateId)
     .find((gateId) => {
-      const { hosts }: PublisherGate = PUBLISHER_GATES[gateId];
-      return hosts.includes(host);
+      const { domains = [], hosts }: PublisherGate = PUBLISHER_GATES[gateId];
+      return (
+        hosts.includes(host) ||
+        domains.some((domain) => host === domain || host.endsWith(`.${domain}`))
+      );
     });

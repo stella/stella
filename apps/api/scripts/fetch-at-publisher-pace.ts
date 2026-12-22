@@ -1,6 +1,8 @@
 /**
  * A plain request for a fixture recorder: the bytes as served, with every
- * request it takes to get them waiting for its own publisher's slot.
+ * request it takes to get them waiting for its own publisher's slot. Only the
+ * host the caller named may have no slot: a redirect to any other host without
+ * one is refused.
  */
 import { panic } from "better-result";
 
@@ -48,6 +50,11 @@ export const fetchAtPublisherPace = async ({
       return panic(`Not a web address: ${target.href}`);
     }
     const gateId = publisherGateForUrl(target);
+    if (gateId === undefined && target.host !== url.host) {
+      return panic(
+        `${url.href} redirects to ${target.host}, which no publisher gate lists. Add the host to its publisher in PUBLISHER_GATES, or capture the target's own address.`,
+      );
+    }
     if (gateId !== undefined) {
       await reservePublisherGateSlot(gateId);
     }

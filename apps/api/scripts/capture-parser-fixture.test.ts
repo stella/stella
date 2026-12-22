@@ -2,12 +2,14 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setImmediate } from "node:timers/promises";
 
 import {
   type PublisherRequestGateConfig,
   registerPublisherRequestGate,
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { UNPACED_PUBLISHER_GATE } from "@stll/case-law-ingestion-core/test-fixtures/unpaced-publisher-gate";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex as nodeSha256Hex } from "@stll/sha256/node";
 
 import { hashAdapterFixtureBytes } from "../src/tests/case-law/update-adapter-fixtures";
@@ -79,6 +81,8 @@ for (const content of [
 const REPOSITORY = "https://publications.europa.eu/resource/x";
 const PORTAL = "https://eur-lex.europa.eu/legal-content/x";
 const OTHER = "https://fixture.example/decision";
+const DATASET = "https://huggingface.co/datasets/x";
+const DATASET_CDN = "https://cdn.hf.co/x";
 
 /** The addresses a page is served over, and the slots and requests in order. */
 type RedirectChain = { chain: string[]; sent: string[] };
@@ -87,8 +91,17 @@ test.each<RedirectChain>([
   { chain: [REPOSITORY], sent: ["cellar-eu", REPOSITORY] },
   { chain: [OTHER], sent: [OTHER] },
   {
-    chain: [REPOSITORY, PORTAL, OTHER],
-    sent: ["cellar-eu", REPOSITORY, "cellar-eu", PORTAL, OTHER],
+    chain: [REPOSITORY, PORTAL],
+    sent: ["cellar-eu", REPOSITORY, "cellar-eu", PORTAL],
+  },
+  {
+    chain: [DATASET, DATASET_CDN],
+    sent: [
+      "huggingface-datasets",
+      DATASET,
+      "huggingface-datasets",
+      DATASET_CDN,
+    ],
   },
   { chain: [OTHER, PORTAL], sent: [OTHER, "cellar-eu", PORTAL] },
 ])("a capture served over $chain sends $sent", async ({ chain, sent }) => {
@@ -97,8 +110,9 @@ test.each<RedirectChain>([
   registerPublisherRequestGate({
     createPublisherRequestSlot: ({ key }: PublisherRequestGateConfig) =>
       Object.assign(async () => {
+        // A later turn of the loop, so a request that does not wait comes first.
+        await setImmediate();
         events.push(key);
-        await Promise.resolve();
       }, UNPACED_PUBLISHER_GATE.createPublisherRequestSlot()),
     publisherGateReserves: () => true,
   });
@@ -123,6 +137,28 @@ test.each<RedirectChain>([
     rmSync(apiRoot, { recursive: true, force: true });
   }
 });
+
+test.each([OTHER, "https://nothf.co/x"])(
+  "a redirect to %s, which no gate lists, is refused unsent",
+  async (location) => {
+    const sent: string[] = [];
+    const response = fetchAtPublisherPace({
+      url: new URL(REPOSITORY),
+      headers: {},
+      timeoutMs: 1000,
+      fetchPage: async ({ href }) => {
+        sent.push(href);
+        return await Promise.resolve(
+          new Response(null, { status: 302, headers: { location } }),
+        );
+      },
+    });
+    expect(await rejectionOf(response)).toMatchObject({
+      message: expect.stringContaining("which no publisher gate lists"),
+    });
+    expect(sent).toEqual([REPOSITORY]);
+  },
+);
 
 test.each([
   { status: 303, methods: ["POST", undefined] },

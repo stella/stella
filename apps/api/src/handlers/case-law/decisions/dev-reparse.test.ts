@@ -1,4 +1,5 @@
 import { afterEach, expect, mock, test } from "bun:test";
+import { setImmediate } from "node:timers/promises";
 
 import {
   type PublisherRequestGateConfig,
@@ -22,8 +23,9 @@ test("a development re-parse waits for the publisher's slot before its one reque
   registerPublisherRequestGate({
     createPublisherRequestSlot: ({ key }: PublisherRequestGateConfig) =>
       Object.assign(async () => {
+        // A later turn of the loop, so a request that does not wait comes first.
+        await setImmediate();
         events.push(key);
-        await Promise.resolve();
       }, UNPACED_PUBLISHER_GATE.createPublisherRequestSlot()),
     publisherGateReserves: () => true,
   });
