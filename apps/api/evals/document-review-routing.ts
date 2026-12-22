@@ -181,76 +181,86 @@ const SCENARIOS: readonly Scenario[] = [
 
 type DocumentRefs = { matterRef: string; entityRef: string };
 
+type DocumentReviewProjection = v.InferInput<
+  typeof READ_DOCUMENT_REVIEW_PROJECTION
+>;
+
+/** The projection as the model reads it: chat refs stand in for the ids. */
+type DocumentReviewAnswer = Omit<
+  DocumentReviewProjection,
+  "documentId" | "matterId"
+> &
+  Record<"documentId" | "matterId", string>;
+
 /** The reads a playbook review needs, answered in their chat shape. */
 const fixtureReads =
   ({ matterRef, entityRef }: DocumentRefs): ChatCodeModeReadRunner =>
   async (toolName, args) => {
-    switch (toolName) {
-      case "list_playbooks":
-        return await Promise.resolve(
-          Result.ok({
-            whenToUse: "To find the playbook a review should follow.",
-            whenNotToUse: "To read one contract.",
-            items: [
-              {
-                id: PLAYBOOK_ID,
-                name: "NDA playbook",
-                description: "Our positions on non-disclosure agreements.",
-                status: "approved",
-                createdAt: FIXTURE_TIME,
-                updatedAt: FIXTURE_TIME,
-              },
-            ],
-            nextCursor: null,
-          } satisfies v.InferInput<typeof LIST_PLAYBOOKS_PROJECTION>),
-        );
-      case "read_document_review":
-        if (
-          args["matter_id"] !== matterRef ||
-          args["document_id"] !== entityRef ||
-          args["run_id"] !== RUN_ID
-        ) {
-          return Result.err(
-            new ChatToolError({
-              kind: "not-found",
-              message: "No such review run.",
-            }),
-          );
-        }
-        return await Promise.resolve(
-          Result.ok({
-            matterId: matterRef,
-            documentId: entityRef,
-            runId: RUN_ID,
-            status: "completed",
-            playbookProvenance: "approved",
-            errorCode: null,
-            completed: 1,
-            total: 1,
-            findings: [
-              {
-                positionId: "00000000-0000-4000-8000-0000000000a5",
-                positionTitle: "Mutual liability",
-                severity: "high",
-                verdict: "deviation",
-                extracted: null,
-                rationale: "Only Beta is liable for a breach.",
-                recommendation: "Make the liability of both parties equal.",
-                fix: null,
-              },
-            ],
-          } satisfies v.InferInput<typeof READ_DOCUMENT_REVIEW_PROJECTION>),
-        );
-      default:
-        return await Promise.resolve(
-          Result.err(
-            new ChatToolError({
-              kind: "unavailable",
-              message: `${toolName} has nothing to read in this eval.`,
-            }),
-          ),
-        );
+    if (toolName === "list_playbooks") {
+      return await Promise.resolve(
+        Result.ok({
+          whenToUse: "To find the playbook a review should follow.",
+          whenNotToUse: "To read one contract.",
+          items: [
+            {
+              id: PLAYBOOK_ID,
+              name: "NDA playbook",
+              description: "Our positions on non-disclosure agreements.",
+              status: "approved",
+              createdAt: FIXTURE_TIME,
+              updatedAt: FIXTURE_TIME,
+            },
+          ],
+          nextCursor: null,
+        } satisfies v.InferInput<typeof LIST_PLAYBOOKS_PROJECTION>),
+      );
     }
+    if (toolName === "read_document_review") {
+      if (
+        args["matter_id"] !== matterRef ||
+        args["document_id"] !== entityRef ||
+        args["run_id"] !== RUN_ID
+      ) {
+        return Result.err(
+          new ChatToolError({
+            kind: "not-found",
+            message: "No such review run.",
+          }),
+        );
+      }
+      return await Promise.resolve(
+        Result.ok({
+          matterId: matterRef,
+          documentId: entityRef,
+          runId: RUN_ID,
+          status: "completed",
+          playbookProvenance: "approved",
+          errorCode: null,
+          completed: 1,
+          total: 1,
+          findings: [
+            {
+              positionId: "00000000-0000-4000-8000-0000000000a5",
+              positionTitle: "Mutual liability",
+              severity: "high",
+              verdict: "deviation",
+              extracted: null,
+              rationale: "Only Beta is liable for a breach.",
+              recommendation: "Make the liability of both parties equal.",
+              fix: null,
+            },
+          ],
+        } satisfies DocumentReviewAnswer),
+      );
+    }
+    return await Promise.resolve(
+      Result.err(
+        new ChatToolError({
+          kind: "unavailable",
+          message: `${toolName} has nothing to read in this eval.`,
+        }),
+      ),
+    );
   };
 
 type RouteCalls = Omit<ReviewTurnFacts, "reply">;
@@ -367,15 +377,25 @@ const runScenario = async ({
     buildActiveFileSection({
       activeFile: {
         docxEditSnapshot: {
-          blocks: snapshot.blocks.filter(isFolioAIContentBlock).map((block) => {
-            const blockContentHash = snapshot.anchors[block.id]?.contentHash;
-            return {
-              id: block.id,
-              kind: block.kind,
-              text: block.text,
-              ...(blockContentHash === undefined ? {} : { blockContentHash }),
-            };
-          }),
+          blocks: snapshot.blocks
+            .filter(isFolioAIContentBlock)
+            .flatMap(({ id, kind, text }) => {
+              // Read-only carriers, which the app does not send either.
+              if (kind === "diagnostic") {
+                return [];
+              }
+              const blockContentHash = snapshot.anchors[id]?.contentHash;
+              return [
+                {
+                  id,
+                  kind,
+                  text,
+                  ...(blockContentHash === undefined
+                    ? {}
+                    : { blockContentHash }),
+                },
+              ];
+            }),
         },
         entityId: DOCUMENT_ID,
         fileName: "NDA.docx",
