@@ -61,7 +61,7 @@ export const measureConnectTool = ({
  * the tool as the default audience hands it to a model (its wire listing,
  * deprecated aliases included), and null where the model is not shown it.
  */
-export type ConnectWeightShard = ConnectToolWeight & {
+type ConnectWeightShard = ConnectToolWeight & {
   modelVisibleTokens: number | null;
 };
 
