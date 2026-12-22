@@ -54,12 +54,11 @@ const FileReport = ({ filename, report }: FileReportProps) => {
             })}
           </p>
           {report.unconfirmed.length > 0 ? (
-            <ScrollArea className="max-h-40">
+            <ScrollArea className="max-h-44">
               <ul className="flex flex-col gap-1">
                 {report.unconfirmed.map((link, index) => (
                   <li
                     className="flex items-baseline gap-2"
-                    // oxlint-disable-next-line react/no-array-index-key -- A line can state one link twice, and the list never changes.
                     key={`${filename}:${String(link.line)}:${String(index)}`}
                   >
                     <span className="text-muted-foreground shrink-0">
