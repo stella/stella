@@ -222,6 +222,17 @@ const givenAnswerOutcome = async (
       : { type: "already_resolved" },
   );
 
+/** What an answer to a closed request is told: `already_resolved` only once
+ *  it was compared with the answer that resolved it. */
+const closedAnswerOutcome = async (
+  control: Pick<AnswerControl, "readRunRequestAnswer">,
+  closed: ChatLocalRunRequestAnswerOutcome,
+  given: Parameters<typeof givenAnswerOutcome>[1],
+): Promise<Result<ChatLocalRunRequestAnswerOutcome, DatabaseError>> =>
+  closed.type === "already_resolved"
+    ? await givenAnswerOutcome(control, given)
+    : Result.ok(closed);
+
 export const answerRunRequest = async (
   control: AnswerControl,
   { owner, chat, requestId, answer }: AnswerRunRequestOptions,
@@ -238,9 +249,7 @@ export const answerRunRequest = async (
   const { run, closed } = state.value;
   const given = { owner, runId: run.runId, requestId, answer };
   if (closed !== null) {
-    return closed.type === "already_resolved"
-      ? await givenAnswerOutcome(control, given)
-      : Result.ok(closed);
+    return await closedAnswerOutcome(control, closed, given);
   }
   const asksApproval =
     run.askedBy === DESKTOP_RUNNER_DESKTOP_MESSAGE.runApprovalRequest;
@@ -312,5 +321,11 @@ export const answerRunRequest = async (
   }
   // The run ended since it was read: the answer reads by how it ended.
   const ended = await requestState(control, { owner, chat, requestId });
-  return ended.map((now) => now?.closed ?? endedRunOutcome(null));
+  return ended.isErr()
+    ? Result.err(ended.error)
+    : await closedAnswerOutcome(
+        control,
+        ended.value?.closed ?? endedRunOutcome(null),
+        given,
+      );
 };

@@ -88,6 +88,7 @@ const control = ({
   queued = { type: "queued" },
   answered = null,
   ended,
+  endedClosure = closure,
 }: {
   run?: ChatRunForRequest | null;
   closure?: DesktopRunnerRequestEvent | null;
@@ -96,6 +97,8 @@ const control = ({
   answered?: QueuedRequestAnswer | null;
   /** The run as a read after the command finds it. */
   ended?: ChatRunForRequest;
+  /** How a read after the command finds the request closed. */
+  endedClosure?: DesktopRunnerRequestEvent | null;
 } = {}) => {
   const sent: string[] = [];
   let reads = 0;
@@ -115,7 +118,7 @@ const control = ({
       readRunRequestAnswer: async () =>
         await Promise.resolve(Result.ok(answered)),
       readRunRequestClosure: async () =>
-        await Promise.resolve(Result.ok(closure)),
+        await Promise.resolve(Result.ok(reads > 1 ? endedClosure : closure)),
       answerApproval: async () => await Promise.resolve(queue("approval")),
       answerQuestion: async () => await Promise.resolve(queue("question")),
       stopTurn: async () => await Promise.resolve(queue("stop")),
@@ -267,6 +270,29 @@ describe("answering what a run on the member's computer asked", () => {
         }),
       ),
     ).toEqual({ type: "expired", expiry: "run_lost" });
+  });
+
+  test("the answer a run took as it ended, between the read and the command, is told so again", async () => {
+    const taken = {
+      type: "question",
+      answers: { scope: ["All"] },
+    } satisfies QueuedRequestAnswer;
+    const endedMeanwhile = (answered: QueuedRequestAnswer) =>
+      control({
+        run: questionAsked,
+        queued: { type: "run_ended", state: "finished" },
+        answered,
+        ended: { ...questionAsked, state: "finished", outcome: "completed" },
+        endedClosure: { requestId: REQUEST_ID, status: "resolved" },
+      });
+    expect(await answer(endedMeanwhile(taken), taken)).toEqual({
+      type: "answered",
+    });
+    const other = endedMeanwhile({
+      type: "question",
+      answers: { scope: ["None"] },
+    });
+    expect(await answer(other, taken)).toEqual({ type: "already_resolved" });
   });
 
   test("dismissing a question already answered keeps the answer and stops nothing", async () => {
