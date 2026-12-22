@@ -59,7 +59,10 @@ import {
   parseResultRows,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-nss";
 import type { ParsedRow } from "@/api/handlers/case-law/ingestion/adapters/cz-nss";
-import { withPublisherGateFixture } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+import {
+  registerSharedPublisherGate,
+  withPublisherGateFixture,
+} from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import { tipWindowSlices } from "@/api/handlers/case-law/ingestion/reconciliation-plan";
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import {
@@ -83,6 +86,8 @@ import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry"
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+
+registerSharedPublisherGate();
 
 const buildCzNssDecision = guardParser(uncheckedBuildCzNssDecision);
 

@@ -124,7 +124,10 @@ import {
   type ParsedExposure,
   REPO_ROOT,
 } from "./lib/enumerate-safe-handlers";
-import { assertFeatureAccessDeclarations } from "./lib/feature-access-declarations";
+import {
+  assertFeatureAccessDeclarations,
+  type ModuleSummaryStore,
+} from "./lib/feature-access-declarations";
 import { relativePathWithin, toPosixPath } from "./lib/repo-relative-path";
 import { writeCapabilityRuntime } from "./lib/write-capability-runtime";
 
@@ -1143,6 +1146,7 @@ const validateGeneratedFeatureDeclarations = ({
   sources: sourceModules,
   dispatchRecords,
   invoiceManagementFiles,
+  summaryStore,
 }: GeneratedFeatureDeclarationOptions): void => {
   const sources = new Map(sourceModules);
   for (const file of sources.keys()) {
@@ -1164,10 +1168,13 @@ const validateGeneratedFeatureDeclarations = ({
     endpoints,
     sources,
     invoiceManagementFiles,
+    summaryStore,
   });
 };
 
-const buildCatalog = async (): Promise<BuildResult> => {
+const buildCatalog = async (
+  summaryStore?: ModuleSummaryStore,
+): Promise<BuildResult> => {
   const { endpoints, files, importErrors } = await discoverSafeHandlers();
   const errors: string[] = [];
   const featureSources = await readFeatureDeclarationSources();
@@ -1683,6 +1690,7 @@ const buildCatalog = async (): Promise<BuildResult> => {
     sources: featureSources,
     dispatchRecords,
     invoiceManagementFiles,
+    summaryStore,
   });
 
   // Class guards over the built entries (context-fidelity, file-response,
@@ -1867,7 +1875,7 @@ const computeCliCommandPaths = async (
 
 // Discovery imports descriptor helpers that consume these bindings. Seed only
 // the absent module; the runtime generator replaces it with the real bindings.
-const buildRepositoryCatalog = async () => {
+const buildRepositoryCatalog = async (summaryStore?: ModuleSummaryStore) => {
   const bindings = new URL(
     "../src/mcp/generated/capability-feature-bindings.ts",
     import.meta.url,
@@ -1879,14 +1887,19 @@ const buildRepositoryCatalog = async () => {
       "export const CAPABILITY_FEATURE_BINDINGS = new Map<string, string>();\n",
     );
   }
-  return buildCatalog();
+  return buildCatalog(summaryStore);
 };
 
 let repositoryCatalog: ReturnType<typeof buildRepositoryCatalog> | undefined;
 
-/** Build repository contract data without requiring the npm package's shards. */
-export const buildCapabilityCatalog = async () => {
-  repositoryCatalog ??= buildRepositoryCatalog();
+/**
+ * Build repository contract data without requiring the npm package's shards.
+ * Only generation passes a summary store; guards read every module anew.
+ */
+export const buildCapabilityCatalog = async (
+  summaryStore?: ModuleSummaryStore,
+) => {
+  repositoryCatalog ??= buildRepositoryCatalog(summaryStore);
   const { entries, errors } = await repositoryCatalog;
   if (errors.length > 0) {
     panic(`Capability catalog generation failed:\n${errors.join("\n")}`);

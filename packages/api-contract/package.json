@@ -29,6 +29,8 @@
     "./read-contact": "./src/read-contact.ts",
     "./json-value": "./src/json-value.ts",
     "./handler-refusal": "./src/handler-refusal.ts",
+    "./browser-routes": "./src/browser-routes.ts",
+    "./live-browser-operations": "./src/live-browser-operations.ts",
     "./operations": "./src/operations.ts",
     "./contact-export": "./src/contact-export.ts",
     "./resource-id": "./src/resource-id.ts",

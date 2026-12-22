@@ -1,3 +1,4 @@
+// parser-output-unchanged: callers hand over the registered publisher gate; an answer parses as before.
 // parser-output-unchanged: only the post-store measurement sees the header evidence.
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: retain fetched PDF bodies and settle their raw pointers; parsing is unchanged.
@@ -65,6 +66,10 @@ import {
   type PublisherPageError,
   readPublisherBytesPage,
 } from "@stll/case-law-ingestion-core/publisher-page";
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { unreadPublisherError } from "@stll/case-law-ingestion-core/publisher-response";
 import {
   isLiveReadRefusal,
@@ -1825,6 +1830,8 @@ export type DecisionDocumentOutcome =
 export const DOCUMENT_FETCH_BUDGET_MS = 60_000;
 
 export type FetchDecisionDocumentOptions = {
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
   rawStorage?: SkDocumentRawStorage | undefined;
   onDocumentObservation?: DocumentStageObserver | undefined;
   decisionId: SafeId<"caseLawDecision">;
@@ -2347,8 +2354,9 @@ const ownedDocumentOperation = async <T>({
  */
 export const fetchDecisionDocument = async (
   options: FetchDecisionDocumentOptions,
-): Promise<DecisionDocumentOutcome> =>
-  await withDocumentStageObserver({
+): Promise<DecisionDocumentOutcome> => {
+  assertRegisteredPublisherGate(options.publisherGate);
+  return await withDocumentStageObserver({
     source: ADAPTER_KEYS.SK_COURTS,
     observe: options.onDocumentObservation,
     execute: async () =>
@@ -2400,6 +2408,7 @@ export const fetchDecisionDocument = async (
       }
     },
   });
+};
 
 export const claimDocumentFetch = async (
   decisionId: SafeId<"caseLawDecision">,

@@ -15,6 +15,10 @@ import * as v from "valibot";
 import { ownEntry } from "@stll/api-contract/own-key";
 import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import {
+  assertRegisteredPublisherGate,
+  type RegisteredPublisherGate,
+} from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
@@ -104,6 +108,8 @@ type SweepOptions = {
   mode?: "publisher-discovery" | "claimed-erasures";
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
+  /** The gate this process registered; its publisher requests wait on it. */
+  publisherGate: RegisteredPublisherGate;
   signal: AbortSignal;
   now?: () => Date;
   clock?: () => number;
@@ -1173,6 +1179,7 @@ const prepareRemovalRun = async ({
 export const reconcilePublisherRemovals = async ({
   scopedDb: database,
   sourceId,
+  publisherGate,
   signal,
   now = () => new Date(),
   clock = () => performance.now(),
@@ -1180,8 +1187,9 @@ export const reconcilePublisherRemovals = async ({
   remove = removePublisherDecision,
   mode = "publisher-discovery",
   removeAttachment = removeHeldAttachmentAtPublisher,
-}: SweepOptions): Promise<Result<SweepOutcome, DatabaseError>> =>
-  await Result.tryPromise({
+}: SweepOptions): Promise<Result<SweepOutcome, DatabaseError>> => {
+  assertRegisteredPublisherGate(publisherGate);
+  return await Result.tryPromise({
     try: async () => {
       const wallDeadline = performance.now() + REMOVAL_SWEEP_TIME_BUDGET_MS;
       const deadline = clock() + REMOVAL_SWEEP_TIME_BUDGET_MS;
@@ -1309,3 +1317,4 @@ export const reconcilePublisherRemovals = async ({
         cause,
       }),
   });
+};

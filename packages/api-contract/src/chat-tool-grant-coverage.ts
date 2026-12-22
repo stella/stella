@@ -1,6 +1,9 @@
 import * as v from "valibot";
 
+import { jsonObjectAnswer } from "./browser-response";
 import { resourceIdSchema } from "./resource-id";
+
+const coverage = v.object({ covered: v.boolean() });
 
 export const chatToolGrantCoverage = {
   method: "GET",
@@ -9,7 +12,6 @@ export const chatToolGrantCoverage = {
     threadId: resourceIdSchema("chatThread"),
     toolName: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
   }),
-  response: {
-    200: v.object({ covered: v.boolean() }),
-  },
+  response: { 200: coverage },
+  wire: { 200: jsonObjectAnswer(coverage) },
 } as const;

@@ -16,6 +16,7 @@ import {
 import { createProfileTestSession } from "../helpers/profile-session";
 import { sidebarToggle } from "../helpers/sidebar-state";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
+import { openSubmenu } from "../helpers/submenu";
 import { expect, test } from "../helpers/test";
 
 const sessionLocale = async (page: Page) => {
@@ -30,6 +31,18 @@ const sessionLocale = async (page: Page) => {
     await response.json(),
   );
   return session?.user.locale ?? null;
+};
+
+const chooseTheme = async (page: Page, name: string) => {
+  const item = page.getByRole("menuitemradio", { name, exact: true });
+  await openSubmenu({
+    trigger: page.getByRole("menuitem", {
+      name: en.appearance.title,
+      exact: true,
+    }),
+    item,
+  });
+  await item.click();
 };
 
 const presentationPrefs = async (page: Page) =>
@@ -412,12 +425,7 @@ test("overlapping preference changes survive reload and update another mounted t
       .locator('[data-slot="sidebar-footer"] button[aria-haspopup="menu"]')
       .last()
       .click();
-    await page
-      .getByRole("menuitem", { name: en.appearance.title, exact: true })
-      .hover();
-    await page
-      .getByRole("menuitemradio", { name: en.appearance.dark, exact: true })
-      .click();
+    await chooseTheme(page, en.appearance.dark);
     await expect.poll(() => themeHeld).toBe(true);
     await sidebarToggle(peer).click();
     await expect(peer.locator('[data-slot="sidebar"]')).toHaveAttribute(
@@ -442,12 +450,7 @@ test("overlapping preference changes survive reload and update another mounted t
       .locator('[data-slot="sidebar-footer"] button[aria-haspopup="menu"]')
       .last()
       .click();
-    await page
-      .getByRole("menuitem", { name: en.appearance.title, exact: true })
-      .hover();
-    await page
-      .getByRole("menuitemradio", { name: en.appearance.light, exact: true })
-      .click();
+    await chooseTheme(page, en.appearance.light);
     // B makes no write or navigation here; only the broadcast can update it.
     await expect(peer.locator("html")).not.toHaveClass(/dark/u);
   } finally {

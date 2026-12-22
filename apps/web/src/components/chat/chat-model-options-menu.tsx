@@ -22,6 +22,7 @@ import {
 } from "@stll/api-contract/chat-run-target";
 import { groupReasoningEfforts } from "@stll/chat/model-selector";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
+import { Temporal } from "@stll/time";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
@@ -356,6 +357,8 @@ const LocalModelOptions = ({
       value === defaultId ||
       (selected.harness === "codex" &&
         RECOMMENDED_CHAT_MODELS.some((id) => id === value)),
+    // The computer advertises names, not release days.
+    releasedOn: null,
   });
   const unavailable = (() => {
     if (readiness === undefined) {
@@ -474,12 +477,14 @@ const ModelPicker = <TData,>({
   useFocusSearchOnOpen(open, searchRef);
   // Remounted on every open (keyed by the host), so All models starts folded.
   const [allModelsExpanded, setAllModelsExpanded] = useState(false);
+  const [today] = useState(() => Temporal.Now.plainDateISO());
   const view = getModelPickerView({
     benchmarks,
     ...(lineageOf === undefined ? {} : { lineageOf }),
     options,
     query: search,
     selectedValue,
+    today,
   });
 
   const renderRow = ({

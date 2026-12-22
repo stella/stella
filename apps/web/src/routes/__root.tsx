@@ -78,6 +78,7 @@ import { documentResponsePolicyHeaders } from "@/route-response-policy";
 import { AppFrameHost } from "@/routes/-app-frame-host";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import { requireProfessionalUseForSignedInRoute } from "@/routes/-auth-context";
+import { HydrationMatchesProvider } from "@/routes/-hydration-matches";
 import { createRootHead } from "@/routes/-root-head";
 import { RootPendingComponent } from "@/routes/-root-pending";
 import { runsSignedInGuard } from "@/routes/-signed-in-guard-routes";
@@ -367,7 +368,7 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
           <RouteErrorLifecycleProvider controller={routeErrorLifecycle}>
             <RouteProviderScopeBoundary>
               <PresentationPrefsProvider initialPrefs={prefs}>
-                {children}
+                <HydrationMatchesProvider>{children}</HydrationMatchesProvider>
               </PresentationPrefsProvider>
             </RouteProviderScopeBoundary>
           </RouteErrorLifecycleProvider>

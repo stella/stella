@@ -21,7 +21,10 @@ import {
   resetCzNssSessionForTests,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-nss";
 import { probeUkFclRemoval } from "@/api/handlers/case-law/ingestion/adapters/uk-fcl-removal";
-import { resetPublisherGateFixtures } from "@/api/lib/rate-limit/publisher-request-gate";
+import {
+  registerSharedPublisherGate,
+  resetPublisherGateFixtures,
+} from "@/api/lib/rate-limit/publisher-request-gate";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   AT_FINDOK_MANIFEST,
@@ -63,6 +66,8 @@ import {
   matchesSourceReader,
   type SourceReader,
 } from "@/api/tests/helpers/unchecked-publisher-page-sources";
+
+registerSharedPublisherGate();
 
 type Entrypoint = "crawl" | "reconciliation";
 type Surface =

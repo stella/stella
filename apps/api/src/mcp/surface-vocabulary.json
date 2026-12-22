@@ -767,7 +767,9 @@
     }
   },
   "vocabulary": {
-    "awaitingFirstUse": {},
+    "awaitingFirstUse": {
+      "outputIdNames.memoryId": "the saved memory search"
+    },
     "capabilityNonCalendarDateInputs": {
       "audit-logs.list.query.from": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
       "audit-logs.list.query.to": "an audit range bound is an ISO date-time, or an ISO date that covers its whole UTC day",
@@ -970,6 +972,7 @@
       "fileFieldId": "the file property a passage was read from",
       "linkId": "one link from a task to a record",
       "memberId": "one member's place on one matter",
+      "memoryId": "one saved memory",
       "noteId": "one footnote of a decision",
       "organizationId": "the organization a call created",
       "originalInvoiceId": "the invoice a correction amends",

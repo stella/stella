@@ -2,9 +2,13 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { DEFAULT_CLIPBOARD_GROUP_COLOR } from "../../src/clipboard/clipboard-style";
-import { isClipboardEditorContext } from "../../src/clipboard/clipboard-types";
+import {
+  CLIPBOARD_EDITOR_CLOSE_EVENT,
+  isClipboardEditorContext,
+} from "../../src/clipboard/clipboard-types";
 import type { ClipboardEditorContext } from "../../src/clipboard/clipboard-types";
-import { installTauriIpc } from "./tauri-ipc";
+import en from "../../src/i18n/langs/en.json" with { type: "json" };
+import { emitTauriEvent, installTauriIpc, tauriInvocations } from "./tauri-ipc";
 
 const EDITOR_CONTEXT = {
   groupLimit: 24,
@@ -25,13 +29,19 @@ const EDITOR_CONTEXT = {
 const openEditor = async (
   page: Page,
   context: ClipboardEditorContext = EDITOR_CONTEXT,
+  native: "answers" | "groupNeverAnswers" = "answers",
 ) => {
   expect(isClipboardEditorContext(context)).toBe(true);
   await installTauriIpc(page, {
     windowLabel: "clipboard-editor",
     unhandled: "resolveUndefined",
-    arg: { editorContext: context },
-    handlers: ({ editorContext }) => ({
+    arg: { editorContext: context, native },
+    handlers: ({ editorContext, native: answers }) => ({
+      clipboard_create_group: async () => {
+        if (answers === "groupNeverAnswers") {
+          await Promise.withResolvers<never>().promise;
+        }
+      },
       clipboard_get_editor_context: () => structuredClone(editorContext),
       get_desktop_appearance: () => "system",
       get_desktop_language: () => "en",
@@ -49,6 +59,245 @@ test("an opened clip takes typing in its text without a click", async ({
   await expect(text).toBeFocused();
   await page.keyboard.type("Draft: ");
   await expect(text).toHaveText("Draft: Quarterly memo body");
+});
+
+/** Types `text` with the keyboard and expects it at the caret's old place,
+ *  after the first word and what was `typed` there before. */
+const expectTypingAfterFirstWord = async (
+  page: Page,
+  text: string,
+  typed = "",
+) => {
+  const body = page.getByRole("textbox", { name: "Clip text" });
+  await expect(body).toBeFocused();
+  await page.keyboard.type(text);
+  await expect(body).toHaveText(`Quarterly${typed}${text} memo body`);
+};
+
+const placeCaretAfterFirstWord = async (page: Page) => {
+  await expect(page.getByRole("textbox", { name: "Clip text" })).toBeFocused();
+  await page.keyboard.press("Home");
+  for (const _character of "Quarterly") {
+    await page.keyboard.press("ArrowRight");
+  }
+};
+
+test("a press on empty space keeps the caret", async ({ page }) => {
+  await openEditor(page);
+  await placeCaretAfterFirstWord(page);
+  // The strip beside the formatting buttons.
+  const strip = page
+    .getByRole("button", { name: "Bold", exact: true })
+    .locator("..");
+  const box = await strip.boundingBox();
+  if (box === null) {
+    throw new TypeError("The formatting strip is not shown");
+  }
+  await page.mouse.click(box.x + box.width - 12, box.y + box.height / 2);
+  await expectTypingAfterFirstWord(page, "!");
+});
+
+test("choosing a group with the pointer gives the caret back", async ({
+  page,
+}) => {
+  await openEditor(page);
+  await placeCaretAfterFirstWord(page);
+  await page.getByRole("combobox").click();
+  await page.getByRole("option", { name: "Work" }).click();
+  await expect(page.getByRole("combobox")).toContainText("Work");
+  await expectTypingAfterFirstWord(page, "!");
+});
+
+test("leaving the new group form gives the caret back", async ({ page }) => {
+  await openEditor(page);
+  await placeCaretAfterFirstWord(page);
+  await page.getByRole("combobox").click();
+  await page.getByRole("option", { name: "New group…" }).click();
+  const form = page.getByRole("group", { name: "New group" });
+  await expect(form.getByRole("textbox")).toBeFocused();
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(form).toBeHidden();
+  await expectTypingAfterFirstWord(page, "!");
+});
+
+test("typing while nothing holds focus goes to the text", async ({ page }) => {
+  await openEditor(page);
+  await placeCaretAfterFirstWord(page);
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  });
+  await page.keyboard.type("!");
+  await expect(page.getByRole("textbox", { name: "Clip text" })).toHaveText(
+    "Quarterly! memo body",
+  );
+});
+
+const closeRequests = async (page: Page) =>
+  (await tauriInvocations(page)).filter(
+    ({ command }) => command === "clipboard_close_editor",
+  ).length;
+
+const CLOSE = {
+  "the Escape key": async (page: Page) => await page.keyboard.press("Escape"),
+  "the window's own close": async (page: Page) =>
+    await emitTauriEvent(page, CLIPBOARD_EDITOR_CLOSE_EVENT, null),
+} as const;
+
+for (const [name, close] of Object.entries(CLOSE)) {
+  test(`${name} asks before dropping an edited clip`, async ({ page }) => {
+    await openEditor(page);
+    await placeCaretAfterFirstWord(page);
+    await page.keyboard.type("!");
+    await close(page);
+    const question = page.getByRole("alertdialog", {
+      name: en.clipboard.unsavedTitle,
+    });
+    await expect(question).toBeVisible();
+    expect(await closeRequests(page)).toBe(0);
+
+    await question
+      .getByRole("button", { name: en.clipboard.keepEditing })
+      .click();
+    await expect(question).toBeHidden();
+    await page.keyboard.type("?");
+    await expect(page.getByRole("textbox", { name: "Clip text" })).toHaveText(
+      "Quarterly!? memo body",
+    );
+
+    await close(page);
+    await question
+      .getByRole("button", { name: en.transcribe.history.discardChanges })
+      .click();
+    await expect.poll(async () => await closeRequests(page)).toBe(1);
+  });
+}
+
+test("an open question keeps the save shortcut from saving", async ({
+  page,
+}) => {
+  await openEditor(page);
+  await placeCaretAfterFirstWord(page);
+  await page.keyboard.type("!");
+  const saves = async () =>
+    (await tauriInvocations(page)).filter(
+      ({ command }) => command === "clipboard_save_editor_item",
+    ).length;
+  const pressSaveShortcut = async () => {
+    await page.evaluate(() => {
+      for (const modifier of ["ctrlKey", "metaKey"]) {
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", [modifier]: true }),
+        );
+      }
+    });
+  };
+  await emitTauriEvent(page, CLIPBOARD_EDITOR_CLOSE_EVENT, null);
+  const question = page.getByRole("alertdialog", {
+    name: en.clipboard.unsavedTitle,
+  });
+  await expect(question).toBeVisible();
+  await pressSaveShortcut();
+  expect(await saves()).toBe(0);
+
+  await question
+    .getByRole("button", { name: en.clipboard.keepEditing })
+    .click();
+  await expect(question).toBeHidden();
+  await pressSaveShortcut();
+  await expect.poll(saves).toBeGreaterThan(0);
+});
+
+test("a close asks about typed text while a new group is on its way", async ({
+  page,
+}) => {
+  await openEditor(page, EDITOR_CONTEXT, "groupNeverAnswers");
+  await placeCaretAfterFirstWord(page);
+  await page.keyboard.type("!");
+  await page.getByRole("combobox").click();
+  await page.getByRole("option", { name: "New group…" }).click();
+  const form = page.getByRole("group", { name: "New group" });
+  await form.getByRole("textbox").fill("Lease");
+  await form.getByRole("button", { name: en.clipboard.create }).click();
+  await expect
+    .poll(async () =>
+      (await tauriInvocations(page)).some(
+        ({ command }) => command === "clipboard_create_group",
+      ),
+    )
+    .toBe(true);
+  await emitTauriEvent(page, CLIPBOARD_EDITOR_CLOSE_EVENT, null);
+  await expect(
+    page.getByRole("alertdialog", { name: en.clipboard.unsavedTitle }),
+  ).toBeVisible();
+  expect(await closeRequests(page)).toBe(0);
+});
+
+test("dropping an edited clip for another one opens that one", async ({
+  page,
+}) => {
+  await openEditor(page);
+  await placeCaretAfterFirstWord(page);
+  await page.keyboard.type("!");
+  const question = page.getByRole("alertdialog", {
+    name: en.clipboard.unsavedTitle,
+  });
+  const openedClips = async () =>
+    (await tauriInvocations(page)).flatMap(({ args, command }) =>
+      command === "clipboard_open_editor" ? [args["id"]] : [],
+    );
+  await emitTauriEvent(page, CLIPBOARD_EDITOR_CLOSE_EVENT, "clip-2");
+  await question
+    .getByRole("button", { name: en.clipboard.keepEditing })
+    .click();
+  await expect(question).toBeHidden();
+  expect(await openedClips()).toEqual([]);
+
+  await emitTauriEvent(page, CLIPBOARD_EDITOR_CLOSE_EVENT, "clip-2");
+  await question
+    .getByRole("button", { name: en.transcribe.history.discardChanges })
+    .click();
+  await expect.poll(openedClips).toEqual(["clip-2"]);
+  expect(await closeRequests(page)).toBe(0);
+});
+
+test("the caret returns to its place when the browser reports nothing about it", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const silence = (event: Event) => {
+      if (
+        event.type === "selectionchange" ||
+        (event.target instanceof HTMLElement &&
+          "clipTextField" in event.target.dataset)
+      ) {
+        event.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener("selectionchange", silence, { capture: true });
+    window.addEventListener("focusout", silence, { capture: true });
+  });
+  await openEditor(page);
+  await placeCaretAfterFirstWord(page);
+  await page.keyboard.type("!");
+  await emitTauriEvent(page, CLIPBOARD_EDITOR_CLOSE_EVENT, null);
+  const question = page.getByRole("alertdialog", {
+    name: en.clipboard.unsavedTitle,
+  });
+  await question
+    .getByRole("button", { name: en.clipboard.keepEditing })
+    .click();
+  await expect(question).toBeHidden();
+  await expectTypingAfterFirstWord(page, "?", "!");
+});
+
+test("an untouched clip closes without a question", async ({ page }) => {
+  await openEditor(page);
+  await expect(page.getByRole("textbox", { name: "Clip text" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => await closeRequests(page)).toBe(1);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
 });
 
 for (const colorScheme of ["light", "dark"] as const) {

@@ -13,6 +13,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import type { SafeId } from "@/api/lib/branded-types";
 import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
+import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
 
 /**
  * Classify every stored eu-ecj decision against Cellar's own listing.
@@ -107,6 +108,8 @@ const sparqlChunk = Math.min(
 
 // This tool only reads; the read-only session makes that a property of every
 // transaction rather than a promise, and takes no maintenance lane.
+const publisherGate = registerSharedPublisherGate();
+
 await runScriptWithErrorOutput(async () => {
   const { ingestionDb } = await openCaseLawReadOnlySession();
 
@@ -189,6 +192,7 @@ await runScriptWithErrorOutput(async () => {
   ).entries()) {
     const index = batchIndex * sparqlChunk;
     const variants = await listCelexVariants({
+      publisherGate,
       celexNumbers: chunk,
       signal: AbortSignal.timeout(ECJ_LISTING_TIMEOUT_MS),
     });

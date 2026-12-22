@@ -41,6 +41,7 @@ import {
   storedPublisherRefusalDeadline,
 } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { publisherSourceRefusalError } from "@stll/case-law-ingestion-core/publisher-refusal.test-helper";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { decodeSourceRawEnvelopeObjects } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { defaultConfig } from "@stll/db-load-gate/health";
@@ -494,6 +495,7 @@ const runUnitWith = async ({
   listingAdmission,
 }: RunUnitOptions) =>
   await runReconciliationWorkUnit({
+    publisherGate: getPublisherRequestGate(),
     adapterKey,
     sourceId,
     reconciliation,
@@ -605,6 +607,7 @@ test("an unsurveyed slice whose first walk wedges moves to durable retry", async
   const timers = new Map<() => void, number>();
   const sliceRetries: SliceRetrySchedule = new Map();
   const turn = runReconciliationWorkUnit({
+    publisherGate: getPublisherRequestGate(),
     adapterKey: "engine-fixture",
     sourceId,
     scopedDb: scope,
@@ -984,6 +987,7 @@ test("the HUDOC crawl observes a reconciliation refusal hold before contacting t
       { scopedDb: ingestionScopedDb, sourceId },
       async (sourceLease) =>
         await runIngestionPipeline({
+          publisherGate: getPublisherRequestGate(),
           checkPublisherProceedings: undefined,
           source: sourceLease.source,
           sourceLease,
@@ -1045,6 +1049,7 @@ test("a bot challenge holds pl-sn for longer each time, across restarts, crawl a
       { scopedDb: ingestionScopedDb, sourceId },
       async (sourceLease) =>
         await runIngestionPipeline({
+          publisherGate: getPublisherRequestGate(),
           checkPublisherProceedings: undefined,
           source: sourceLease.source,
           sourceLease,
@@ -1498,6 +1503,7 @@ test("a walk of the slice that lists the whole source records its total", async 
   const walkTip = async (wholeSourceSlice: string) => {
     const sourceId = await seedSource();
     const summary = await runReconciliationWorkUnit({
+      publisherGate: getPublisherRequestGate(),
       adapterKey: `reconciliation-${sourceId}`,
       sourceId,
       reconciliation: {
@@ -1541,6 +1547,7 @@ test("a walk dates the whole source's total by when its listing finished", async
   let listedAt: Date | undefined;
   const sourceId = await seedSource();
   await runReconciliationWorkUnit({
+    publisherGate: getPublisherRequestGate(),
     adapterKey: `reconciliation-${sourceId}`,
     sourceId,
     reconciliation: {
@@ -5518,6 +5525,7 @@ test("parked HUDOC retries pause once for each build and skip pauses for held or
   const clock = publisherPacedClock(fetchDelayMs);
   const pacing: unknown[] = [];
   const outcome = await runReconciliationWorkUnit({
+    publisherGate: getPublisherRequestGate(),
     adapterKey: "engine-fixture",
     sourceId,
     reparseStoredRaw: undefined,
@@ -5611,6 +5619,7 @@ test("a parked HUDOC retry resumes both listing passes before rebuilding", async
   try {
     const run = async () =>
       await runReconciliationWorkUnit({
+        publisherGate: getPublisherRequestGate(),
         adapterKey: "engine-fixture",
         sourceId,
         reconciliation: { ...walk, listSlicePage },
@@ -7058,6 +7067,7 @@ test("every turn stopped before it recorded the owed dates rests its source and 
     const verdict = Promise.withResolvers<"hold">();
     const timers = new Map<() => void, number>();
     const turn = runReconciliationWorkUnit({
+      publisherGate: getPublisherRequestGate(),
       adapterKey: "engine-fixture",
       sourceId,
       scopedDb,
@@ -10578,6 +10588,7 @@ test.each([true, false])(
     });
     let probes = 0;
     const result = await reconcilePublisherRemovals({
+      publisherGate: getPublisherRequestGate(),
       sourceId,
       scopedDb,
       signal: AbortSignal.timeout(10_000),

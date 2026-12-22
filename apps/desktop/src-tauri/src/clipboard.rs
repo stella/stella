@@ -1093,6 +1093,9 @@ pub struct ClipboardManager {
   items: Vec<ClipboardItem>,
   pending_image_blob_ids: BTreeSet<String>,
   persistence: ClipboardPersistence,
+  /// The clip deleted last, pictures included, for its Undo. In memory only,
+  /// until the clips window closes; never part of the persisted state.
+  recently_deleted: Option<DeletedClipboardItem>,
   retention: ClipboardRetention,
   /// Kept out of the persisted state and the checkpoint: the marker file
   /// behind it holds even when history cannot be persisted.
@@ -1101,6 +1104,12 @@ pub struct ClipboardManager {
   source_app_visuals: HashMap<String, ClipboardSourceAppVisual>,
   suppressed_content: Option<ClipboardSuppression>,
   welcome: ClipboardWelcome,
+}
+
+struct DeletedClipboardItem {
+  item: ClipboardItem,
+  deleted_at: Instant,
+  source_app_visuals: Vec<ClipboardSourceAppVisual>,
 }
 
 // The cache belongs to the local manager, never the persisted history or IPC
@@ -1585,6 +1594,7 @@ impl ClipboardManager {
       items: Vec::new(),
       pending_image_blob_ids: BTreeSet::new(),
       persistence: ClipboardPersistence::Initializing,
+      recently_deleted: None,
       retention: ClipboardRetention::default(),
       screen_capture: ClipboardScreenCapturePreference::new(),
       source_app_exclusions: Vec::new(),
@@ -1893,15 +1903,115 @@ impl ClipboardManager {
   }
 
   pub fn delete_item(&mut self, id: &str) -> Result<bool, String> {
-    let original_len = self.items.len();
-    let checkpoint = self.checkpoint();
-    self.items.retain(|item| item.id() != id);
-    let changed = original_len != self.items.len();
-    if !changed {
+    let Some(index) = self.items.iter().position(|item| item.id() == id) else {
       return Ok(false);
-    }
+    };
+    let deleted = self.with_loaded_image(&self.items[index]);
+    let checkpoint = self.checkpoint();
+    self.items.remove(index);
     self.persist_or_restore(checkpoint)?;
+    self.recently_deleted = deleted;
     Ok(true)
+  }
+
+  /// `item` with everything its return needs, since deleting it also removes
+  /// its stored picture. `None` when that picture cannot be read.
+  fn with_loaded_image(&self, item: &ClipboardItem) -> Option<DeletedClipboardItem> {
+    let mut item = item.clone();
+    let source_app_visuals = item
+      .source_visual_keys()
+      .filter_map(|key| self.source_app_visuals.get(key).cloned())
+      .collect();
+    if let ClipboardItem::Image {
+      blob_id,
+      image,
+      preview,
+      ..
+    } = &mut item
+      && (image.is_none() || preview.is_none())
+    {
+      let ClipboardPersistence::Encrypted(store) = &self.persistence else {
+        return None;
+      };
+      let loaded = store
+        .load_image(blob_id, MAX_ITEM_IMAGE_BYTES)
+        .and_then(|image| {
+          let preview =
+            store.load_image_preview(blob_id, MAX_ITEM_IMAGE_PREVIEW_BYTES)?;
+          Ok((image, preview))
+        });
+      match loaded {
+        Ok((loaded_image, loaded_preview)) => {
+          *image = Some(loaded_image.into());
+          *preview = Some(loaded_preview.into());
+        }
+        Err(error) => {
+          tracing::warn!(error = %error, "a deleted picture cannot be kept for undo");
+          return None;
+        }
+      }
+    }
+    Some(DeletedClipboardItem {
+      item,
+      source_app_visuals,
+      deleted_at: Instant::now(),
+    })
+  }
+
+  /// Puts the clip deleted last back where it was, in its group while that
+  /// group exists. `false` when there is none to put back.
+  pub fn restore_deleted_item(&mut self) -> Result<bool, String> {
+    let Some(DeletedClipboardItem {
+      item: deleted,
+      source_app_visuals,
+      ..
+    }) = &self.recently_deleted
+    else {
+      return Ok(false);
+    };
+    let mut item = deleted.clone();
+    let source_app_visuals = source_app_visuals.clone();
+    let now = Utc::now();
+    if item
+      .group_id()
+      .is_some_and(|group_id| !self.groups.iter().any(|group| group.id == group_id))
+    {
+      item.set_group_id(None, now);
+    }
+    let id = item.id().to_string();
+    let checkpoint = self.checkpoint();
+    let index = self
+      .items
+      .partition_point(|other| other.copied_at() > item.copied_at());
+    self.items.insert(index, item);
+    if let Err(error) = check_organised_quotas(&checkpoint.items, &self.items) {
+      self.restore(checkpoint);
+      return Err(error);
+    }
+    for visual in source_app_visuals {
+      self
+        .source_app_visuals
+        .entry(visual.key.clone())
+        .or_insert(visual);
+    }
+    prune_items_preserving(&mut self.items, self.retention, now, &[&id]);
+    prune_image_history_preserving(&mut self.items, &[&id]);
+    self.persist_or_restore(checkpoint)?;
+    self.recently_deleted = None;
+    Ok(true)
+  }
+
+  /// Whether the clip deleted last can be put back.
+  pub fn can_restore_deleted_item(&self) -> bool {
+    self.recently_deleted.is_some()
+  }
+
+  /// Ends the Undo of the clip deleted last, unless it was deleted after
+  /// `ended`, in the next window session.
+  pub fn forget_deleted_item(&mut self, ended: Instant) {
+    self
+      .recently_deleted
+      .take_if(|deleted| deleted.deleted_at <= ended);
   }
 
   pub fn duplicate_item(&mut self, id: &str) -> Result<bool, String> {
@@ -1963,9 +2073,11 @@ impl ClipboardManager {
         return Err(error);
       }
       self.persistence = ClipboardPersistence::MemoryOnly;
-      return Ok(());
+    } else {
+      self.persist_or_restore(checkpoint)?;
     }
-    self.persist_or_restore(checkpoint)
+    self.recently_deleted = None;
+    Ok(())
   }
 
   pub fn create_group(
@@ -6093,6 +6205,121 @@ mod tests {
   }
 
   #[test]
+  fn a_deleted_clip_returns_to_its_place_once() {
+    let mut manager = ready_manager();
+    let now = Utc::now();
+    for (age, text) in [(0, "newest"), (1, "middle"), (2, "oldest")] {
+      manager
+        .items
+        .push(text_item(now - Duration::minutes(age), text));
+    }
+    let before = manager.items.clone();
+    let id = before[1].id().to_string();
+
+    assert!(manager.delete_item(&id).unwrap());
+    assert_eq!(manager.items.len(), 2);
+    assert!(manager.restore_deleted_item().unwrap());
+    assert_eq!(manager.items, before);
+    assert!(!manager.restore_deleted_item().unwrap());
+  }
+
+  #[test]
+  fn a_deleted_clip_returns_without_a_group_deleted_since() {
+    let mut manager = ready_manager();
+    manager.items.push(text_item(Utc::now(), "clause"));
+    let id = manager.items[0].id().to_string();
+    let color = ClipboardGroupColor::parse(DEFAULT_GROUP_COLOR).unwrap();
+    manager.create_group("Lease", color, Some(&id)).unwrap();
+    assert!(manager.items[0].group_id().is_some());
+
+    assert!(manager.delete_item(&id).unwrap());
+    manager.groups.clear();
+    assert!(manager.restore_deleted_item().unwrap());
+    assert_eq!(manager.items[0].group_id(), None);
+  }
+
+  #[test]
+  fn a_deleted_clip_is_forgotten_with_the_window_and_the_history() {
+    let forgets: [fn(&mut ClipboardManager); 2] = [
+      |manager| {
+        let deleted_at = manager.recently_deleted.as_ref().unwrap().deleted_at;
+        manager.forget_deleted_item(deleted_at);
+      },
+      |manager| manager.clear().unwrap(),
+    ];
+    for forget in forgets {
+      let mut manager = ready_manager();
+      manager.items.push(text_item(Utc::now(), "clause"));
+      let id = manager.items[0].id().to_string();
+      assert!(manager.delete_item(&id).unwrap());
+      forget(&mut manager);
+      assert!(!manager.restore_deleted_item().unwrap());
+      assert!(manager.items.is_empty());
+    }
+  }
+
+  #[test]
+  fn a_returned_picture_keeps_the_history_within_its_image_budget() {
+    let mut manager = ready_manager();
+    // Two of these pictures fill the budget.
+    let half = MAX_HISTORY_IMAGE_BYTES / 2 - MAX_ITEM_IMAGE_PREVIEW_BYTES;
+    for id in ["deleted", "newer", "newest"] {
+      manager
+        .items
+        .insert(0, image_item(id, &format!("{id}-blob"), id, half));
+    }
+
+    assert!(manager.delete_item("deleted").unwrap());
+    assert!(manager.restore_deleted_item().unwrap());
+    let ids = manager
+      .items
+      .iter()
+      .map(ClipboardItem::id)
+      .collect::<BTreeSet<_>>();
+    assert_eq!(ids, BTreeSet::from(["deleted", "newest"]));
+    assert!(plain_image_history_bytes(&manager.items) <= MAX_HISTORY_IMAGE_BYTES);
+  }
+
+  #[test]
+  fn a_deleted_picture_returns_with_its_stored_bytes() {
+    let store_path = unique_store_path();
+    let store = ClipboardStore::new([37; 32], store_path.clone());
+    let blob_id = uuid::Uuid::new_v4().to_string();
+    let image = b"image payload";
+    store
+      .persist_image(
+        &blob_id,
+        crate::clipboard_store::ClipboardImagePayload {
+          image,
+          preview: b"preview",
+        },
+      )
+      .unwrap();
+    let mut manager = ready_manager();
+    manager.items.push(stored_image_item(
+      "image",
+      &blob_id,
+      &hex::encode(Sha256::digest(image)),
+      image.len(),
+    ));
+    manager.persistence = ClipboardPersistence::Encrypted(store.clone());
+    manager.persist().unwrap();
+
+    assert!(manager.delete_item("image").unwrap());
+    assert!(store.load_image(&blob_id, MAX_ITEM_IMAGE_BYTES).is_err());
+    assert!(manager.restore_deleted_item().unwrap());
+
+    assert_eq!(
+      store.load_image(&blob_id, MAX_ITEM_IMAGE_BYTES).unwrap(),
+      image
+    );
+    let stored = store.load().unwrap().unwrap();
+    assert_eq!(stored.items.len(), 1);
+    assert!(stored.pending_image_blob_ids.is_empty());
+    ClipboardStore::remove(&store_path).unwrap();
+  }
+
+  #[test]
   fn image_capture_normalizes_full_and_preview_payloads_to_png() {
     let image = RustImageData::from_dynamic_image(image::DynamicImage::ImageRgba8(
       image::RgbaImage::from_pixel(800, 600, image::Rgba([30, 120, 220, 255])),
@@ -7196,6 +7423,10 @@ mod tests {
     let store_path = unique_store_path();
     std::fs::create_dir_all(&store_path).unwrap();
     let mut manager = ready_manager();
+    let deleted = text_item(Utc::now(), "deleted before");
+    let deleted_id = deleted.id().to_string();
+    manager.items.push(deleted);
+    assert!(manager.delete_item(&deleted_id).unwrap());
     manager.persistence =
       ClipboardPersistence::Encrypted(ClipboardStore::new([7; 32], store_path.clone()));
     manager.items.push(text_item(Utc::now(), "must remain"));
@@ -7203,6 +7434,7 @@ mod tests {
     assert!(manager.clear().is_err());
     assert_eq!(manager.items.len(), 1);
     assert_eq!(manager.items[0].plain_text(), Some("must remain"));
+    assert!(manager.can_restore_deleted_item());
 
     std::fs::remove_dir(store_path).unwrap();
   }

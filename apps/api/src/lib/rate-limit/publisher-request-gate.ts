@@ -1,3 +1,4 @@
+// parser-output-unchanged: process-local pacing is kept per publisher slot; answers are read as before.
 // parser-output-unchanged: The HUDOC timeout label only identifies gate reservation failures.
 // parser-output-unchanged: Polish VAT and KRS reserve new source-specific request slots. Existing case-law adapters keep their request budgets and parse the same payloads.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -47,7 +48,9 @@ import {
   type PublisherPaceStep,
   type PublisherRequestGateConfig,
   type PublisherRequestGateDependencies,
+  type PublisherRequestGateImplementation,
   type PublisherRequestSlot,
+  type RegisteredPublisherGate,
   registerPublisherRequestGate,
   releasePublisherConnection,
   stepPublisherPace,
@@ -397,42 +400,70 @@ export const deployedPublisherGateClient = async () => {
   });
 };
 
+/** What the process-local gate keeps for one publisher slot. */
+type LocalGateState = {
+  generation: number;
+  nextRequestAt: number;
+  cooldownUntil: number;
+  nextDispatchAt: number;
+  lastAdmittedAt: number | undefined;
+  pace: PublisherPaceState | undefined;
+  clockFloor: number;
+};
+
+/**
+ * Keyed as the shared store keys it, so every slot a process makes for one
+ * publisher waits on the same interval, whoever holds the slot object.
+ */
+const localGateStates = new Map<string, LocalGateState>();
+
+const localGateState = ({
+  key,
+  publisherCode,
+}: Pick<
+  PublisherRequestGateConfig,
+  "key" | "publisherCode"
+>): LocalGateState => {
+  const id = `${publisherCode}\0${key}`;
+  const generation = publisherGateFixtureGeneration();
+  const kept = localGateStates.get(id);
+  if (kept?.generation === generation) {
+    return kept;
+  }
+  const state: LocalGateState = {
+    generation,
+    nextRequestAt: 0,
+    cooldownUntil: 0,
+    nextDispatchAt: 0,
+    lastAdmittedAt: undefined,
+    pace: undefined,
+    clockFloor: 0,
+  };
+  localGateStates.set(id, state);
+  return state;
+};
+
 const defaultDependencies = (
-  intervalMs: number,
-  cooldown: PublisherRequestGateConfig["cooldown"],
+  config: PublisherRequestGateConfig,
 ): PublisherRequestGateDependencies => {
-  let generation = publisherGateFixtureGeneration();
-  let localNextRequestAt = 0;
-  let localCooldownUntil = 0;
-  let localNextDispatchAt = 0;
-  let localLastAdmittedAt: number | undefined;
-  let localPace: PublisherPaceState | undefined;
-  let localClockFloor = 0;
+  const { cooldown, intervalMs } = config;
   const localRedis: PublisherGateClient = {
     send: (_command, args) => {
-      if (generation !== publisherGateFixtureGeneration()) {
-        generation = publisherGateFixtureGeneration();
-        localNextRequestAt = 0;
-        localCooldownUntil = 0;
-        localNextDispatchAt = 0;
-        localLastAdmittedAt = undefined;
-        localPace = undefined;
-        localClockFloor = 0;
-      }
+      const local = localGateState(config);
       const now = Math.max(
         Temporal.Now.instant().epochMilliseconds,
-        localClockFloor,
+        local.clockFloor,
       );
       if (args[0] === READ_COOLDOWN_SCRIPT) {
-        return localCooldownUntil > now ? localCooldownUntil : 0;
+        return local.cooldownUntil > now ? local.cooldownUntil : 0;
       }
       if (args[0] === OBSERVE_PACE_SCRIPT) {
         const { state, step } = stepPublisherPace(
-          localPace,
+          local.pace,
           paceOutcomeArgument(args.at(3)),
           paceBoundsArgument(args.at(4), args.at(5)),
         );
-        localPace = state;
+        local.pace = state;
         return [step.previousIntervalMs, step.intervalMs, step.failures];
       }
       if (args[0] === COOLDOWN_SCRIPT) {
@@ -440,34 +471,34 @@ const defaultDependencies = (
         if (durationMs.isErr()) {
           return panic("Invalid local publisher cooldown duration");
         }
-        localCooldownUntil = Math.max(
-          localCooldownUntil,
+        local.cooldownUntil = Math.max(
+          local.cooldownUntil,
           now + durationMs.value,
         );
-        return localCooldownUntil;
+        return local.cooldownUntil;
       }
       // Only an adaptive slot observes outcomes, so only it holds pace state.
-      const interval = Math.max(intervalMs, localPace?.intervalMs ?? 0);
-      const paceAdmittedAt = localPace?.admittedAt;
+      const interval = Math.max(intervalMs, local.pace?.intervalMs ?? 0);
+      const paceAdmittedAt = local.pace?.admittedAt;
       const dispatchAt =
         paceAdmittedAt === undefined
-          ? localNextDispatchAt
-          : Math.max(localNextDispatchAt, paceAdmittedAt + interval);
+          ? local.nextDispatchAt
+          : Math.max(local.nextDispatchAt, paceAdmittedAt + interval);
       const nextAdmission =
-        cooldown === "shared" ? Math.max(localCooldownUntil, dispatchAt) : now;
-      const slot = Math.max(now, localNextRequestAt, nextAdmission);
+        cooldown === "shared" ? Math.max(local.cooldownUntil, dispatchAt) : now;
+      const slot = Math.max(now, local.nextRequestAt, nextAdmission);
       const markDispatch = () => {
         if (cooldown === "shared") {
-          localLastAdmittedAt = now;
-          localNextDispatchAt = now + interval;
-          localPace = admitPublisherPace(localPace, now);
+          local.lastAdmittedAt = now;
+          local.nextDispatchAt = now + interval;
+          local.pace = admitPublisherPace(local.pace, now);
         }
       };
       if (args[0] === TRY_RESERVE_SLOT_SCRIPT) {
         if (slot > now) {
           return 0;
         }
-        localNextRequestAt = now + interval;
+        local.nextRequestAt = now + interval;
         markDispatch();
         return 1;
       }
@@ -480,20 +511,20 @@ const defaultDependencies = (
               min: 0,
             }).unwrapOr(null)
           : null;
-      if (bookedAt !== null && localCooldownUntil <= Math.max(now, bookedAt)) {
+      if (bookedAt !== null && local.cooldownUntil <= Math.max(now, bookedAt)) {
         const eligibleAt = Math.max(bookedAt, dispatchAt);
         if (eligibleAt <= now) {
           markDispatch();
           return 0;
         }
         if (
-          localLastAdmittedAt === undefined ||
-          localLastAdmittedAt < bookedAt
+          local.lastAdmittedAt === undefined ||
+          local.lastAdmittedAt < bookedAt
         ) {
           return [eligibleAt - now, bookedAt];
         }
       }
-      localNextRequestAt = slot + interval;
+      local.nextRequestAt = slot + interval;
       if (slot === now) {
         markDispatch();
       }
@@ -515,14 +546,16 @@ const defaultDependencies = (
       if (durationMs > 0 && isLocalTestRun()) {
         // A test may replace the timer while keeping the local Redis fixture.
         // A completed wait advances that fixture's clock by at least its delay.
+        const { clockFloor } = localGateState(config);
         const startedAt = Math.max(
           Temporal.Now.instant().epochMilliseconds,
-          localClockFloor,
+          clockFloor,
         );
         const fixture = publisherGateFixtureGeneration();
         await abortableSleep(durationMs, signal);
         if (fixture === publisherGateFixtureGeneration()) {
-          localClockFloor = Math.max(localClockFloor, startedAt + durationMs);
+          const local = localGateState(config);
+          local.clockFloor = Math.max(local.clockFloor, startedAt + durationMs);
         }
         return;
       }
@@ -701,7 +734,7 @@ const connectionCommands = (command: ConnectionCommand) => ({
 const createGateSlot = (
   config: PublisherRequestGateConfig,
   dependencies = publisherExclusiveAccess(config.publisherCode) === undefined
-    ? defaultDependencies(config.intervalMs, config.cooldown)
+    ? defaultDependencies(config)
     : EXCLUSIVE_DEPENDENCIES,
 ) => {
   const {
@@ -1060,10 +1093,18 @@ export const openPublisherConnection = async (
   };
 };
 
-registerPublisherRequestGate({
+const SHARED_PUBLISHER_GATE = {
   createPublisherRequestSlot,
   openPublisherConnection,
   publisherGateReserves,
-});
+} as const satisfies PublisherRequestGateImplementation;
+
+/**
+ * Make this process pace its publisher requests through the shared gate. Each
+ * entry point that can send one calls this before its first piece of work. It
+ * opens no connection: the store is reached on the first reservation.
+ */
+export const registerSharedPublisherGate = (): RegisteredPublisherGate =>
+  registerPublisherRequestGate(SHARED_PUBLISHER_GATE);
 
 export { type PublisherGateClient, type PublisherRequestGateDependencies };

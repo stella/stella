@@ -22,11 +22,13 @@ test("the complete scheduler registry counts each task invocation independently"
     queryCountLogger.logQuery("select 2", []);
     expect(currentQueryCount()).toBe(2);
   };
-  const registry = createSchedulerTaskRegistry(
-    countedTask,
-    countedTask,
-    countedTask,
-  );
+  const registry = createSchedulerTaskRegistry({
+    reapOwnerlessChatTurns: countedTask,
+    refreshCaseLawCoverage: countedTask,
+    syncSoftLaw: countedTask,
+    reconcilePublisherRemovals: countedTask,
+    reconcileClaimedErasures: countedTask,
+  });
   expect(new Set(registry.keys())).toEqual(
     new Set(REGISTERED_SCHEDULER_TASK_NAMES),
   );

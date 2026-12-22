@@ -1,15 +1,7 @@
-import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq, sql, TransactionRollbackError } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import fc from "fast-check";
 
-import { assertProperty } from "@stll/property-testing";
-
-import {
-  corpusIndexProjectionIntents,
-  corpusIndexProjectionStates,
-} from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { lockPendingCorpusProjectionCleanups } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import {
@@ -17,7 +9,6 @@ import {
   reconcileCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
-import { corpusIndexProjectionRevisionIsRestorable } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { legacyProjectionDatabase } from "@/api/tests/helpers/corpus-projection-legacy-database";
 import {
   corpusProjectionLegacyFixture,
@@ -30,7 +21,8 @@ import { testTransaction } from "@/api/tests/helpers/test-transaction";
  * Rows an earlier release writes, and what this release does with them, with
  * the earlier release's statements replayed against the guards before and
  * after this release's migration. The one-off pass over copies it left served
- * is tested in `corpus-index-projection-legacy-retire.db.test.ts`.
+ * is tested in `corpus-index-projection-legacy-retire.db.test.ts`, and the
+ * restore guard's property in `corpus-index-projection-restore-guard.db.test.ts`.
  */
 
 let db: ReturnType<typeof drizzle>;
@@ -355,145 +347,6 @@ describe("cleanup of revisions the previous release left served", () => {
     });
   });
 
-  test("corpus-projection.restore-guard-matches-predicate", async () => {
-    await assertProperty(
-      "corpus-projection.restore-guard-matches-predicate",
-      fc.asyncProperty(
-        fc.record({
-          claimedBefore: fc.boolean(),
-          lastError: fc.boolean(),
-          desiredAtRecorded: fc.boolean(),
-          erasedBeforeQueueing: fc.boolean(),
-          desiredContent: fc.constantFrom("other" as const, "same" as const),
-          changedAfterQueueing: fc.constantFrom(
-            "unchanged" as const,
-            "upsert" as const,
-            "erase" as const,
-          ),
-        }),
-        async ({
-          claimedBefore,
-          lastError,
-          desiredAtRecorded,
-          erasedBeforeQueueing,
-          desiredContent,
-          changedAfterQueueing,
-        }) => {
-          const upsertAs = (other: string) =>
-            desiredContent === "same" ? fingerprint(0) : other;
-          const { entityId, revision } = await servedEntity({
-            desiredAtRecorded,
-          });
-          let epoch = 1;
-          if (erasedBeforeQueueing) {
-            epoch += 1;
-            await changeDesired(
-              entityId,
-              epoch,
-              { action: "erase" },
-              { desiredAtRecorded },
-            );
-          }
-          epoch += 1;
-          await changeDesired(
-            entityId,
-            epoch,
-            { action: "upsert", fingerprint: upsertAs(fingerprint(1)) },
-            { desiredAtRecorded },
-          );
-          await previousPrepare(entityId, revision);
-          if (claimedBefore) {
-            await previousClaim(revision);
-            await previousSweepCleanup(revision);
-            await run(sql`
-              UPDATE corpus_index_projection_intents SET last_error = NULL
-              WHERE id = ${revision}
-            `);
-          }
-          if (lastError) {
-            await run(sql`
-              UPDATE corpus_index_projection_intents
-              SET last_error = 'projection revision scheduled by erasure'
-              WHERE id = ${revision}
-            `);
-          }
-          if (changedAfterQueueing !== "unchanged") {
-            await changeDesired(
-              entityId,
-              epoch + 1,
-              changedAfterQueueing === "upsert"
-                ? { action: "upsert", fingerprint: upsertAs(fingerprint(2)) }
-                : { action: "erase" },
-              { desiredAtRecorded },
-            );
-          }
-          const intents = corpusIndexProjectionIntents;
-          const states = corpusIndexProjectionStates;
-          const predicate = (
-            await db
-              .select({
-                restorable: corpusIndexProjectionRevisionIsRestorable({
-                  revisionId: intents.id,
-                  appliedRevision: states.appliedRevision,
-                  desiredAction: states.desiredAction,
-                  appliedAction: states.appliedAction,
-                  revisionEpoch: intents.epoch,
-                  revisionFingerprint: intents.fingerprint,
-                  revisionIndexId: intents.indexId,
-                  cleanupAttempts: intents.cleanupAttempts,
-                  revisionAppliedAt: intents.appliedAt,
-                  lastError: intents.lastError,
-                  appliedEpoch: states.appliedEpoch,
-                  desiredEpoch: states.desiredEpoch,
-                  desiredFingerprint: states.desiredFingerprint,
-                  desiredIndexId: states.desiredIndexId,
-                }).mapWith(Boolean),
-              })
-              .from(intents)
-              .innerJoin(states, eq(states.appliedRevision, intents.id))
-              .where(
-                eq(
-                  intents.id,
-                  toSafeId<"corpusIndexProjectionIntent">(revision),
-                ),
-              )
-          ).at(0)?.restorable;
-          const accepted = await Result.tryPromise(
-            async () =>
-              await db.transaction(async (tx) => {
-                await tx.execute(sql`
-                  UPDATE corpus_index_projection_intents
-                  SET status = 'applied', cleanup_not_before = NULL,
-                      lease_token = NULL, lease_expires_at = NULL
-                  WHERE id = ${revision}
-                `);
-                tx.rollback();
-              }),
-          );
-          // A rollback after the update means the guard admitted it.
-          const admitted =
-            accepted.isErr() &&
-            accepted.error.cause instanceof TransactionRollbackError;
-          expect({ admitted }).toEqual({ admitted: predicate === true });
-          // Whether `desired_at` was ever recorded does not matter.
-          const oneChange =
-            !erasedBeforeQueueing && changedAfterQueueing === "unchanged";
-          expect(predicate).toBe(
-            !claimedBefore &&
-              !lastError &&
-              changedAfterQueueing !== "erase" &&
-              (oneChange || desiredContent === "same"),
-          );
-        },
-      ),
-      { numRuns: 64 },
-    );
-  });
-});
-
-describe("the cleanup claim's row lock", () => {
-  setupDatabase("current");
-
   const lockDue = async (revision: string) =>
     await db.transaction(
       async (tx) =>
@@ -502,7 +355,7 @@ describe("the cleanup claim's row lock", () => {
         ]),
     );
 
-  test("re-checks the fence and lease the unlocked page read", async () => {
+  test("the claim's row lock re-checks the fence and lease the unlocked page read", async () => {
     // The page saw the row due; by the lock it was claimed and requeued with
     // a later fence, or holds an unexpired lease. Neither may be claimed yet.
     const { entityId, revision } = await servedEntity();

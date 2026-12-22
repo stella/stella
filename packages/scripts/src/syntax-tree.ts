@@ -12,6 +12,7 @@ import {
   type TSType,
   visitorKeys,
 } from "oxc-parser";
+import parserPackage from "oxc-parser/package.json" with { type: "json" };
 
 // Syntax-only reads of TypeScript and JavaScript sources. Guards and
 // generators that need types use tsrs instead.
@@ -349,6 +350,9 @@ export const locator = (text: string) => {
     return { line: low + 1, column: offset - (starts[low] ?? 0) + 1 };
   };
 };
+
+/** Part of any key that stores what a parsed tree said. */
+export const PARSER_VERSION = parserPackage.version;
 
 /**
  * Parses a source file by its extension (`.ts`, `.tsx`, `.d.ts`, `.js`, …).

@@ -21,7 +21,11 @@ import {
 } from "@stll/business-registries/default-formats";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
-import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
+import {
+  useExternalSyncEffect,
+  useLatestCallback,
+  useMountEffect,
+} from "@stll/ui/effects";
 import {
   BusinessRegistryIcon,
   ChevronDownIcon,
@@ -42,6 +46,7 @@ import {
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { accountExpiryDelay } from "../shared/account-expiry";
+import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import {
   describeError,
@@ -135,6 +140,56 @@ const registrySearchHint = (
     identifiers: capabilities.identifierKinds.join(", "),
   });
 };
+type RegistryEmptyTextOptions = {
+  awaitsConfirmation: boolean;
+  connection: Connection | null;
+  query: string;
+  registryId: string;
+  searchStatus: SearchState["status"];
+  settingsT: ReturnType<typeof useTranslations<"settings">>;
+  t: ReturnType<typeof useTranslations<"clipboard">>;
+};
+
+/** What the registry rail says while it shows no company. */
+const registryEmptyText = ({
+  awaitsConfirmation,
+  connection,
+  query,
+  registryId,
+  searchStatus,
+  settingsT,
+  t,
+}: RegistryEmptyTextOptions) => {
+  if (connection === null) {
+    return t("registryLoading");
+  }
+  if (connection.status === "expired") {
+    return settingsT("connectionExpiredDescription");
+  }
+  if (connection.status !== "connected") {
+    return t("registryDisconnected");
+  }
+  if (connection.registries.length === 0) {
+    return t("registryUnavailable");
+  }
+  const registry = connection.registries.find(({ id }) => id === registryId);
+  if (!registry) {
+    return t("registrySelect");
+  }
+  if (searchStatus === "loading") {
+    return t("registrySearching");
+  }
+  if (searchStatus === "ready") {
+    return t("registryEmpty");
+  }
+  if (awaitsConfirmation) {
+    return t("registryConfirmSearch", {
+      query,
+      registry: `⁨${registry.name}⁩`,
+    });
+  }
+  return registrySearchHint(t, connection, registryId);
+};
 export type DesktopConnectionStatus = Connection["status"] | "loading";
 type ResultCard = Omit<
   DesktopRegistrySearchResponse["results"][number],
@@ -159,6 +214,13 @@ type RegistrySearchProps = {
   query: string;
   composing: boolean;
   source: "clips" | "registry";
+  /** The query was typed to search clips: a registry gets it only once the
+   *  user asks, with Enter, the search button or by choosing a registry. */
+  queryHeld: boolean;
+  /** The window owns the question, so its shortcuts wait for the answer. */
+  disconnecting: "idle" | "asking";
+  onDisconnectingChange: (next: "idle" | "asking") => void;
+  onQueryReleased: () => void;
   onConnectAccount: () => Promise<unknown>;
   onConnectionFlowChange: (flow: "signIn" | "idle") => void;
   /** The shared search field; in registry scope Enter starts the search now and ArrowUp focuses the highlighted result. */
@@ -185,6 +247,10 @@ export const RegistrySearch = ({
   query,
   composing,
   source,
+  queryHeld,
+  onQueryReleased,
+  disconnecting,
+  onDisconnectingChange,
   onConnectAccount,
   onConnectionFlowChange,
   searchInput,
@@ -237,6 +303,8 @@ export const RegistrySearch = ({
       : undefined;
   const trimmedQuery = query.trim();
   const requiresExplicitSearch = isExplicitSearchRegistry(registryId);
+  const awaitsConfirmation =
+    trimmedQuery.length > 0 && (queryHeld || requiresExplicitSearch);
   const scope = JSON.stringify([
     source,
     registryId,
@@ -332,6 +400,7 @@ export const RegistrySearch = ({
       !registryId ||
       !trimmedQuery ||
       composing ||
+      queryHeld ||
       (requiresExplicitSearch &&
         (confirmedSearch?.scope !== scope ||
           confirmedSearch === lastExplicitSearch.current))
@@ -402,13 +471,20 @@ export const RegistrySearch = ({
     composing,
     scope,
     confirmedSearch,
+    queryHeld,
     requiresExplicitSearch,
     searchError,
     roleError,
   ]);
 
+  // Holding a query drops the search it had running, whose answer never
+  // comes: it is idle until the user asks again.
+  const abandoned = queryHeld && searchState.status === "loading";
   const currentSearch =
-    searchState.status !== "idle" && searchState.scope === scope && !composing
+    searchState.status !== "idle" &&
+    searchState.scope === scope &&
+    !composing &&
+    !abandoned
       ? searchState
       : ({ status: "idle" } as const);
   const connect = () => {
@@ -430,6 +506,7 @@ export const RegistrySearch = ({
     });
   };
   const disconnect = () => {
+    onDisconnectingChange("idle");
     connectionGeneration.current += 1;
     generation.current += 1;
     setSearchState({ status: "idle" });
@@ -589,6 +666,11 @@ export const RegistrySearch = ({
     });
   };
 
+  const confirmSearch = useLatestCallback(() => {
+    onQueryReleased();
+    setConfirmedSearch({ scope });
+  });
+
   useExternalSyncEffect(() => {
     const input = searchInput.current;
     if (source !== "registry" || !input) {
@@ -605,7 +687,7 @@ export const RegistrySearch = ({
         // Only a search that has not started yet is brought forward, so a
         // second Enter never repeats a request already in flight or shown.
         if (currentSearch.status === "idle") {
-          setConfirmedSearch({ scope });
+          confirmSearch();
         }
         return;
       }
@@ -631,23 +713,16 @@ export const RegistrySearch = ({
     };
     input.addEventListener("keydown", handleSearchKey);
     return () => input.removeEventListener("keydown", handleSearchKey);
-  }, [activeResult, currentSearch.status, scope, searchInput, source]);
-  let emptyText = registrySearchHint(t, connection, registryId);
-  if (connection === null) {
-    emptyText = t("registryLoading");
-  } else if (connection.status === "expired") {
-    emptyText = settingsT("connectionExpiredDescription");
-  } else if (!connected) {
-    emptyText = t("registryDisconnected");
-  } else if (connection.registries.length === 0) {
-    emptyText = t("registryUnavailable");
-  } else if (!registryId) {
-    emptyText = t("registrySelect");
-  } else if (currentSearch.status === "loading") {
-    emptyText = t("registrySearching");
-  } else if (currentSearch.status === "ready") {
-    emptyText = t("registryEmpty");
-  }
+  }, [activeResult, confirmSearch, currentSearch.status, searchInput, source]);
+  const emptyText = registryEmptyText({
+    awaitsConfirmation,
+    connection,
+    query: trimmedQuery,
+    registryId,
+    searchStatus: currentSearch.status,
+    settingsT,
+    t,
+  });
 
   // Scope switching lives on the scope button; the registry row only chooses
   // which registry the active scope searches.
@@ -692,7 +767,10 @@ export const RegistrySearch = ({
                       key={id}
                       value={id}
                       closeOnClick
-                      onClick={() => setRegistryId(id)}
+                      onClick={() => {
+                        onQueryReleased();
+                        setRegistryId(id);
+                      }}
                     >
                       {name}
                     </MenuRadioItem>
@@ -702,14 +780,14 @@ export const RegistrySearch = ({
             {connected ? (
               <>
                 <MenuSeparator />
-                <MenuItem onClick={disconnect}>
+                <MenuItem onClick={() => onDisconnectingChange("asking")}>
                   {t("registryDisconnect")}
                 </MenuItem>
               </>
             ) : null}
           </MenuPopup>
         </Menu>
-        {requiresExplicitSearch ? (
+        {requiresExplicitSearch || awaitsConfirmation ? (
           <Button
             variant="ghost"
             className="h-11 text-xs"
@@ -722,7 +800,10 @@ export const RegistrySearch = ({
               })
             }
             disabledReason={emptyText}
-            onClick={() => setConfirmedSearch({ scope })}
+            onClick={() => {
+              confirmSearch();
+              searchInput.current?.focus();
+            }}
           >
             {t("registrySearch")}
           </Button>
@@ -941,7 +1022,7 @@ export const RegistrySearch = ({
       ) : null}
     </div>
   );
-  return children({
+  const content = children({
     controls,
     results,
     feedback,
@@ -959,6 +1040,20 @@ export const RegistrySearch = ({
     ),
     retryConnection,
   });
+  return (
+    <>
+      {content}
+      {disconnecting === "asking" ? (
+        <ConfirmDialog
+          confirmLabel={settingsT("disconnect")}
+          description={settingsT("disconnectConfirmation")}
+          onClose={() => onDisconnectingChange("idle")}
+          onConfirm={disconnect}
+          title={settingsT("disconnectTitle")}
+        />
+      ) : null}
+    </>
+  );
 };
 
 type DefaultFormatItemProps = DesktopRegistryDefaultFormat & {

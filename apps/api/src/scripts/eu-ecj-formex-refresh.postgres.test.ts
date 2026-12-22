@@ -13,6 +13,7 @@ import {
   StoredRawReadError,
   toPlainTextIngestionResult,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
@@ -167,6 +168,7 @@ if (!databaseUrl || !runPostgresTests) {
         const idsFile = path.join(directory, "ids.txt");
         await Bun.write(idsFile, ids.join("\n"));
         const options = {
+          publisherGate: getPublisherRequestGate(),
           ingestionDb,
           sourceId: source.id,
           idsFile,

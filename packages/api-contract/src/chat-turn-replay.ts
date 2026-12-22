@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { jsonObjectAnswer } from "./browser-response";
 import { resourceIdSchema } from "./resource-id";
 
 const request = {
@@ -21,13 +22,38 @@ const request = {
   }),
 } as const;
 
+type ReplayBindings = { probe: v.GenericSchema };
+const streamMedia = "text/event-stream";
+
 export const chatTurnProbe = {
   ...request,
+  reader: {
+    type: "probe",
+    bind: ({ probe }: ReplayBindings) => ({ 200: jsonObjectAnswer(probe) }),
+  },
   path: "/v1/chat/threads/:threadId/turns/:turnId/resume",
 } as const;
 
 export const chatTurnJoin = {
-  responseMediaType: "text/event-stream",
+  responseMediaType: streamMedia,
+  reader: {
+    type: "probe",
+    bind: ({ probe }: ReplayBindings) => {
+      const json = jsonObjectAnswer(probe);
+      return {
+        200: {
+          type: "allowed",
+          mediaTypes: [...json.mediaTypes, streamMedia],
+          validate: (value: unknown, media: string) =>
+            media === streamMedia || json.validate(value),
+          accepts: (value: unknown, media: string) =>
+            media === streamMedia
+              ? value instanceof ReadableStream
+              : json.accepts(value),
+        },
+      } as const;
+    },
+  },
   ...request,
   path: "/v1/chat/threads/:threadId/turns/:turnId/join",
 } as const;
