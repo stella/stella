@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { DOCUMENT_VERSION_ANNOTATION_LIMITS } from "@stll/api-contract/limits";
@@ -49,10 +49,7 @@ import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { filesKeys } from "@/lib/files/queries";
-import {
-  ENTITY_VERSION_UPLOAD_RESULT,
-  uploadEntityVersion,
-} from "@/lib/files/upload-entity-version";
+import { useEntityVersionUpload } from "@/lib/files/use-entity-version-upload";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { toSafeId } from "@/lib/safe-id";
 import {
@@ -140,7 +137,10 @@ export const VersionsSidebar = ({
   const t = useTranslations();
 
   const queryClient = useQueryClient();
-  const [isUploading, setIsUploading] = useState(false);
+  const { isUploading, upload } = useEntityVersionUpload({
+    workspaceId,
+    entityId,
+  });
 
   // The viewport is the scrollable element of the Base UI ScrollArea
   // (forwarded via `viewportRef`), which is the IntersectionObserver root.
@@ -188,30 +188,11 @@ export const VersionsSidebar = ({
       queryClient.invalidateQueries({
         queryKey: entityVersionsKeys.all({ workspaceId, entityId }),
       }),
-      // Upload/restore/delete rewrite the entity's current file bytes;
+      // Restore and delete rewrite the entity's current file bytes;
       // without this, open viewers keep the previous version's cached
       // buffer for the rest of the client-wide staleTime window.
       queryClient.invalidateQueries({ queryKey: filesKeys.all() }),
     ]);
-  };
-
-  const handleUploadVersion = async (file: File) => {
-    setIsUploading(true);
-    try {
-      const result = await uploadEntityVersion({ workspaceId, entityId, file });
-      switch (result.type) {
-        case ENTITY_VERSION_UPLOAD_RESULT.cancelled:
-          return;
-        case ENTITY_VERSION_UPLOAD_RESULT.uploaded:
-          await invalidateVersions();
-          return;
-        default:
-          result satisfies never;
-          panic(`Unhandled entity version upload: ${String(result)}`);
-      }
-    } finally {
-      setIsUploading(false);
-    }
   };
 
   const handleDeleteVersion = async (versionId: string) => {
@@ -411,10 +392,7 @@ export const VersionsSidebar = ({
             openFilePicker({
               accept: ".docx,.pdf,.doc",
               onPick: ([file]) => {
-                detached(
-                  handleUploadVersion(file),
-                  "versions-sidebar.upload-version",
-                );
+                detached(upload(file), "versions-sidebar.upload-version");
               },
             });
           }}

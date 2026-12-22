@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import { DOCUMENT_UPLOAD_PUT_TIMEOUT_MS } from "@stll/api-contract";
 import { fetchWithTimeout } from "@stll/fetch";
@@ -27,16 +27,22 @@ type UploadEntityVersionOptions = {
 
 export const ENTITY_VERSION_UPLOAD_RESULT = {
   cancelled: "cancelled",
+  failed: "failed",
   uploaded: "uploaded",
 } as const;
 
-export type EntityVersionUploadResult =
+type SentEntityVersion =
   | { type: typeof ENTITY_VERSION_UPLOAD_RESULT.cancelled }
   | {
       type: typeof ENTITY_VERSION_UPLOAD_RESULT.uploaded;
       entityVersionId: SafeId<"entityVersion">;
       fileId: string;
     };
+
+/** A failure is part of the answer, so every caller decides who hears of it. */
+export type EntityVersionUploadResult =
+  | SentEntityVersion
+  | { type: typeof ENTITY_VERSION_UPLOAD_RESULT.failed; error: unknown };
 
 const abortUpload = async (
   workspaceId: string,
@@ -56,13 +62,12 @@ const abortUpload = async (
   }
 };
 
-/** Upload transformed bytes as a new version through the canonical file path. */
-export const uploadEntityVersion = async ({
+const sendEntityVersion = async ({
   workspaceId,
   entityId,
   file,
   signal,
-}: UploadEntityVersionOptions): Promise<EntityVersionUploadResult> => {
+}: UploadEntityVersionOptions): Promise<SentEntityVersion> => {
   signal?.throwIfAborted();
   const preflight = await preflightAttachedTemplateUpload([file]);
   signal?.throwIfAborted();
@@ -129,4 +134,17 @@ export const uploadEntityVersion = async ({
       fileId: finalized.fileId,
     };
   });
+};
+
+/** Upload transformed bytes as a new version through the canonical file path. */
+export const uploadEntityVersion = async (
+  options: UploadEntityVersionOptions,
+): Promise<EntityVersionUploadResult> => {
+  const sent = await Result.tryPromise({
+    try: async () => await sendEntityVersion(options),
+    catch: (cause) => cause,
+  });
+  return Result.isError(sent)
+    ? { type: ENTITY_VERSION_UPLOAD_RESULT.failed, error: sent.error }
+    : sent.value;
 };

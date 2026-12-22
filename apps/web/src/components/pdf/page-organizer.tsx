@@ -1076,6 +1076,10 @@ const LoadedPDFPageOrganizer = ({
           case ENTITY_VERSION_UPLOAD_RESULT.cancelled:
             uploadOwnerRef.current.cancel(pendingUpload);
             return { type: "cancelled" } as const;
+          case ENTITY_VERSION_UPLOAD_RESULT.failed:
+            // The operation runner owns the report; it also tells an abort
+            // from a refusal.
+            throw uploadResult.error;
           default:
             uploadResult satisfies never;
             return panic(
