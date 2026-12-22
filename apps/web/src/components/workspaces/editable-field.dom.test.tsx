@@ -271,3 +271,43 @@ test("selecting a second tag before the first save settles keeps both selections
     client.clear();
   }
 });
+
+test("a saved edit refreshes the edited item and the lists, not other open items", async () => {
+  const { cell, client, first, writes, entityId } = setup();
+  const otherEntityId = Bun.randomUUIDv7();
+  const { workspaceId } = property;
+  const readers = {
+    edited: entitiesKeys.detail(workspaceId, entityId),
+    editedVersions: entitiesKeys.versions(workspaceId, entityId),
+    list: entitiesKeys.window({ workspaceId, filters: [], sorts: [] }),
+    unrelated: entitiesKeys.detail(workspaceId, otherEntityId),
+  };
+  for (const queryKey of Object.values(readers)) {
+    client.setQueryData(queryKey, { seeded: true });
+  }
+  const ui = render(
+    cell("table", property, {
+      type: "int",
+      version: 1,
+      value: 12,
+      currency: null,
+    }),
+  );
+  try {
+    fireEvent.click(ui.getByRole("button"));
+    const input = ui.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "19" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    first.resolve(undefined);
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(
+      Object.entries(readers).flatMap(([name, queryKey]) =>
+        client.getQueryState(queryKey)?.isInvalidated ? [name] : [],
+      ),
+    ).toEqual(["edited", "editedVersions", "list"]);
+  } finally {
+    first.resolve(undefined);
+    client.clear();
+  }
+});

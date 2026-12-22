@@ -1,4 +1,4 @@
-import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 
 import type { CreateDocumentDraftPersistence } from "@/components/chat/create-document-draft-runtime";
 import {
@@ -12,6 +12,8 @@ import {
 } from "@/components/chat/create-document-draft.logic";
 import type { InspectorTabsStore } from "@/components/inspector/inspector-store-types";
 import type { ChatThreadId } from "@/features/chat/chat-thread-ref-types";
+import { workspacesKeys } from "@/lib/workspaces/queries.logic";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 
 type PromoteCreateDocumentDraftInspectorTabOptions = {
   entityId: string;
@@ -216,17 +218,25 @@ export const resolveBoundCreateDocumentDraftChatThreadId = ({
   retainedChatThreadId;
 
 type InvalidateCreatedDocumentQueriesOptions = {
-  queryKeys: readonly QueryKey[];
   queryClient: QueryClient;
+  workspaceId: string;
+  entityId: string;
 };
 
 export const invalidateCreatedDocumentQueries = async ({
-  queryKeys,
   queryClient,
+  workspaceId,
+  entityId,
 }: InvalidateCreatedDocumentQueriesOptions): Promise<void> => {
-  await Promise.all(
-    queryKeys.map(async (queryKey) => {
-      await queryClient.invalidateQueries({ queryKey });
+  await Promise.all([
+    // The matter's activity is one of the entity collections this refreshes.
+    invalidateChangedEntities({
+      queryClient,
+      workspaceId,
+      entityIds: [entityId],
     }),
-  );
+    queryClient.invalidateQueries({
+      queryKey: workspacesKeys.overviewActivityAll(workspaceId),
+    }),
+  ]);
 };

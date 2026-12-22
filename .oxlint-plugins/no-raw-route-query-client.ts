@@ -217,8 +217,25 @@ export default {
           },
 
           CallExpression(node) {
-            const hook = findRouteLoaderHook(node);
             const callee = node.callee;
+            const queryHookName = getQuerySubscriptionHookName(
+              callee,
+              queryHookAliases,
+              tanstackQueryNamespaces,
+            );
+            // Decide on the callee first: most calls name none of the three
+            // targets, and both checks below walk every ancestor.
+            const mayBeRouteQueryCall = isIdentifier(callee)
+              ? genericHelperAliases.has(callee.name)
+              : callee.type === "MemberExpression" &&
+                !callee.computed &&
+                ((isIdentifier(callee.object) &&
+                  routeQueryHelperNamespaces.has(callee.object.name)) ||
+                  isQueryClientReceiver(callee.object));
+            if (queryHookName === null && !mayBeRouteQueryCall) {
+              return;
+            }
+            const hook = findRouteLoaderHook(node);
 
             if (hook !== null) {
               if (isIdentifier(callee)) {
@@ -279,17 +296,11 @@ export default {
               }
             }
 
-            const pendingComponent = findPendingComponentCandidate(node);
-            if (pendingComponent === null) {
+            if (queryHookName === null) {
               return;
             }
-
-            const queryHookName = getQuerySubscriptionHookName(
-              callee,
-              queryHookAliases,
-              tanstackQueryNamespaces,
-            );
-            if (queryHookName === null) {
+            const pendingComponent = findPendingComponentCandidate(node);
+            if (pendingComponent === null) {
               return;
             }
 

@@ -47,7 +47,10 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
-import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
+import {
+  invoiceByIdOptions,
+  invoicesKeys,
+} from "@/lib/workspaces/queries/invoices";
 
 import {
   type AdvanceDeductionChoice,
@@ -240,7 +243,7 @@ const AdvanceDeductionForm = ({
     busy: pending,
     validate: () => {
       const state = queryClient.getQueryState(
-        invoicesKeys.byId(workspaceId, invoice.id),
+        invoiceByIdOptions(workspaceId, invoice.id).queryKey,
       );
       return (
         ready &&

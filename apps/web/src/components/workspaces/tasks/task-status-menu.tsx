@@ -22,7 +22,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { workspacesKeys } from "@/lib/workspaces/queries";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { myWorkKeys } from "@/lib/workspaces/queries/my-work";
 import { taskDetailOptions, taskKeys } from "@/lib/workspaces/queries/tasks";
 
@@ -62,10 +62,12 @@ const useTaskStatusChange = (workspaceId: string) => {
   const mutation = useMutation({
     mutationFn: saveStatus,
     onSuccess: async (_data, variables) => {
-      // `entitiesKeys.all` also covers the sidebar's matter activity list.
+      // The entity collections include the sidebar's matter activity list.
       await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
+        invalidateChangedEntities({
+          queryClient,
+          workspaceId,
+          entityIds: [variables.taskId],
         }),
         queryClient.invalidateQueries({
           queryKey: taskKeys.detail(workspaceId, variables.taskId),

@@ -15,7 +15,7 @@ import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { prefetchRouteQuery } from "@/lib/react-query";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { entityReadKey } from "@/lib/workspaces/queries/entity-keys.logic";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
 
 import {
@@ -260,10 +260,7 @@ export const sharepointLinkOptions = ({
     queryOptions({
       // The link is the document's own data, the same for every member who can
       // read it: it is read again whenever the document changes.
-      queryKey: [
-        ...entitiesKeys.detail(workspaceId, entityId),
-        "sharepoint-link",
-      ],
+      queryKey: entityReadKey(workspaceId, entityId, "sharepoint-link"),
       queryFn: async ({ signal }): Promise<SharepointLinkRead> => {
         const response = await api.sharepoint
           .links({ workspaceId })({ entityId })
@@ -300,10 +297,7 @@ export const sharepointConflictsOptions = ({
   resourceQueryOptions(
     queryOptions({
       // Conflicts are the document's own data, read again with it.
-      queryKey: [
-        ...entitiesKeys.detail(workspaceId, entityId),
-        "sharepoint-conflicts",
-      ],
+      queryKey: entityReadKey(workspaceId, entityId, "sharepoint-conflicts"),
       queryFn: async ({ signal }) =>
         unwrapApiResponse(
           await api.sharepoint

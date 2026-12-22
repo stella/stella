@@ -81,7 +81,7 @@ import { DAY_AND_MONTH_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { workspacesKeys } from "@/lib/workspaces/queries";
-import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { legalListKeys } from "@/lib/workspaces/queries/legal-lists";
 import { myWorkKeys } from "@/lib/workspaces/queries/my-work";
 import { taskDetailOptions, taskKeys } from "@/lib/workspaces/queries/tasks";
@@ -178,8 +178,10 @@ const TaskDetailPanelContent = ({
     onSuccess: async (_data, _variables, submitted) => {
       setReasonDraft(acknowledgeReasonDraft(submitted));
       await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: entitiesKeys.all(workspaceId),
+        invalidateChangedEntities({
+          queryClient,
+          workspaceId,
+          entityIds: [taskId],
         }),
         queryClient.invalidateQueries({
           queryKey: taskKeys.detail(workspaceId, taskId),
@@ -208,8 +210,10 @@ const TaskDetailPanelContent = ({
         queryKey: taskKeys.detail(workspaceId, taskId),
       }),
       queryClient.invalidateQueries({ queryKey: myWorkKeys.all }),
-      queryClient.invalidateQueries({
-        queryKey: entitiesKeys.all(workspaceId),
+      invalidateChangedEntities({
+        queryClient,
+        workspaceId,
+        entityIds: [taskId],
       }),
       queryClient.invalidateQueries({
         queryKey: workspacesKeys.overview(workspaceId),
