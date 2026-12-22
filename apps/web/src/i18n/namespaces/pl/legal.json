@@ -787,6 +787,7 @@
     "partTitlePlaceholder": "Tytuł rozdziału lub części",
     "partsHeading": "Części źródłowe",
     "partsOrderHint": "Uporządkowano automatycznie; kolejność można zmienić przed scaleniem",
+    "pdfPage": "s. {page} pliku PDF",
     "primaryActEliLabel": "ELI głównego aktu prawnego",
     "primaryStatuteLabel": "Główny akt prawny",
     "privateNoteHint": "Notatka prywatna",

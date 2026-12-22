@@ -787,6 +787,7 @@
     "partTitlePlaceholder": "Fejezet vagy rész címe",
     "partsHeading": "Forrásrészek",
     "partsOrderHint": "Automatikusan rendezve; a sorrend az összeállítás előtt módosítható",
+    "pdfPage": "PDF {page}. oldal",
     "primaryActEliLabel": "Elsődleges jogszabály ELI",
     "primaryStatuteLabel": "Elsődleges jogszabály",
     "privateNoteHint": "Privát jegyzet",

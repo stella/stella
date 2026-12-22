@@ -787,6 +787,7 @@
     "partTitlePlaceholder": "Peatüki või osa pealkiri",
     "partsHeading": "Lähteosad",
     "partsOrderHint": "Järjestatud automaatselt; järjestust saab enne koostamist muuta",
+    "pdfPage": "PDF-i lk {page}",
     "primaryActEliLabel": "Põhiakti ELI",
     "primaryStatuteLabel": "Põhiakt",
     "privateNoteHint": "Privaatne märkus",

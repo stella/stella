@@ -787,6 +787,7 @@
     "partTitlePlaceholder": "Skyriaus arba dalies pavadinimas",
     "partsHeading": "Šaltinio dalys",
     "partsOrderHint": "Surikiuota automatiškai; tvarką galima pakeisti prieš sujungiant",
+    "pdfPage": "PDF {page} psl.",
     "primaryActEliLabel": "Pagrindinio akto ELI",
     "primaryStatuteLabel": "Pagrindinis teisės aktas",
     "privateNoteHint": "Privati pastaba",

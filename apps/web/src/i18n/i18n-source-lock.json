@@ -4752,6 +4752,7 @@
   "internalLibrary.partTitlePlaceholder": "Chapter or part title",
   "internalLibrary.partsHeading": "Source parts",
   "internalLibrary.partsOrderHint": "Ordered naturally; reorder before assembling",
+  "internalLibrary.pdfPage": "PDF p. {page}",
   "internalLibrary.primaryActEliLabel": "Primary statute ELI",
   "internalLibrary.primaryStatuteLabel": "Primary statute",
   "internalLibrary.privateNoteHint": "Private note",

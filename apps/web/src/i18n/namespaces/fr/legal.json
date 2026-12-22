@@ -787,6 +787,7 @@
     "partTitlePlaceholder": "Titre du chapitre ou de la partie",
     "partsHeading": "Parties sources",
     "partsOrderHint": "Ordre établi automatiquement ; modifiable avant l’assemblage",
+    "pdfPage": "p. {page} du PDF",
     "primaryActEliLabel": "ELI du texte principal",
     "primaryStatuteLabel": "Texte principal",
     "privateNoteHint": "Note privée",

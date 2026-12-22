@@ -787,6 +787,7 @@
     "partTitlePlaceholder": "Chapter or part title",
     "partsHeading": "Source parts",
     "partsOrderHint": "Ordered naturally; reorder before assembling",
+    "pdfPage": "PDF p. {page}",
     "primaryActEliLabel": "Primary statute ELI",
     "primaryStatuteLabel": "Primary statute",
     "privateNoteHint": "Private note",

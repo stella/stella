@@ -787,6 +787,7 @@
     "partTitlePlaceholder": "Titel des Kapitels oder Teils",
     "partsHeading": "Quellteile",
     "partsOrderHint": "Automatisch sortiert; Reihenfolge vor dem Zusammenfügen änderbar",
+    "pdfPage": "PDF-S. {page}",
     "primaryActEliLabel": "ELI des Hauptgesetzes",
     "primaryStatuteLabel": "Hauptgesetz",
     "privateNoteHint": "Private Notiz",
