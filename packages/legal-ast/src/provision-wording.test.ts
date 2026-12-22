@@ -118,6 +118,8 @@ describe("the wording a day reads", () => {
     ["wording_overlap", [until(JULY), until(JULY)], APRIL],
     ["wording_date_unknown", [until(null), from(null)], JULY],
     ["wording_date_unknown", [undefined, from(APRIL)], "2027-03-31"],
+    ["wording_date_unknown", [from(APRIL), from(null)], JULY],
+    ["wording_date_unknown", [until(null), from(APRIL)], JULY],
   ] as const)(
     "%s keeps every wording with its date",
     (reason, wordings, day) => {
@@ -265,22 +267,26 @@ describe("any wordings on any day", () => {
           day: on,
         });
         const claims = printed.filter((wording) => covers(wording, on));
-        if (read.type === "applied") {
-          expect(claims.length).toBeGreaterThan(0);
-          return;
-        }
-        expect(read.reason === "wording_overlap").toBe(claims.length > 1);
-        if (claims.length > 0) {
-          return;
-        }
-        const types = new Set(printed.map((wording) => wording?.type));
-        const undated = printed.some(
-          (wording) => typeof wording?.date !== "string",
-        );
+        const dates = claims.map((wording) => String(wording?.date)).toSorted();
+        const kinds = new Set(claims.map((wording) => wording?.type));
+        const nearest = kinds.has("from") ? dates.at(-1) : dates.at(0);
         const expected = () => {
-          if (undated) {
+          if (printed.some((wording) => wording?.date === null)) {
             return "wording_date_unknown";
           }
+          if (
+            kinds.size > 1 ||
+            dates.filter((date) => date === nearest).length > 1
+          ) {
+            return "wording_overlap";
+          }
+          if (claims.length > 0) {
+            return null;
+          }
+          if (printed.includes(undefined)) {
+            return "wording_date_unknown";
+          }
+          const types = new Set(printed.map((wording) => wording?.type));
           if (types.size === 2) {
             return "wording_gap";
           }
@@ -288,7 +294,7 @@ describe("any wordings on any day", () => {
             ? "before_first_wording"
             : "after_last_wording";
         };
-        expect(read.reason).toBe(expected());
+        expect(read.type === "applied" ? null : read.reason).toBe(expected());
       }),
     );
   });

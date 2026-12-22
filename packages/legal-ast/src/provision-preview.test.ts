@@ -294,16 +294,16 @@ describe("enclosingHeadingAnchor", () => {
   ];
 
   test("reads the heading off the document in the publisher's grammar", () => {
-    expect(enclosingHeadingAnchor(us(statute), "s2000e-2/a/1")).toBe(
-      settledAnchor("s2000e-2"),
-    );
+    expect(
+      enclosingHeadingAnchor(us(statute), settledAnchor("s2000e-2/a/1")),
+    ).toBe(settledAnchor("s2000e-2"));
     expect(
       enclosingHeadingAnchor(
         czech([
           heading("h", "par_90", 1),
           paragraph("p", "par_90-odst_5", "par_90-odst_5"),
         ]),
-        "par_90-odst_5",
+        settledAnchor("par_90-odst_5"),
       ),
     ).toBe(settledAnchor("par_90"));
   });
@@ -312,7 +312,7 @@ describe("enclosingHeadingAnchor", () => {
     expect(
       enclosingHeadingAnchor(
         czech([heading("h", "par_9", 1)]),
-        "par_90-odst_5",
+        settledAnchor("par_90-odst_5"),
       ),
     ).toBeNull();
   });
@@ -392,11 +392,17 @@ describe("provisionPreviewBlocks over Slov-Lex subdivisions", () => {
 
   test("the subdivision's own heading is found in the publisher's grammar", () => {
     expect(
-      enclosingHeadingAnchor(slovak(section15), "paragraf-15.pismeno-b.bod-1"),
+      enclosingHeadingAnchor(
+        slovak(section15),
+        settledAnchor("paragraf-15.pismeno-b.bod-1"),
+      ),
     ).toBe(settledAnchor("paragraf-15"));
     // Read in e-Sbírka's grammar the letter continues no heading.
     expect(
-      enclosingHeadingAnchor(czech(section15), "paragraf-15.pismeno-b.bod-1"),
+      enclosingHeadingAnchor(
+        czech(section15),
+        settledAnchor("paragraf-15.pismeno-b.bod-1"),
+      ),
     ).toBeNull();
   });
 });
@@ -544,7 +550,7 @@ describe("a Hungarian provision read in the gazette's anchors", () => {
   });
 
   test("a subsection is filed under its section and reads as itself", () => {
-    expect(enclosingHeadingAnchor(statute, "sz_10-bek_2")).toBe(
+    expect(enclosingHeadingAnchor(statute, settledAnchor("sz_10-bek_2"))).toBe(
       settledAnchor("sz_10"),
     );
     expect(read("sz_10", "sz_10-bek_2")).toEqual({

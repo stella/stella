@@ -167,7 +167,7 @@ const readSettled = (
     return null;
   }
   const provisionAnchorId =
-    enclosingHeadingAnchor(statute, cited.anchorId) ??
+    enclosingHeadingAnchor(statute, printedAnchor(cited)) ??
     (unfiledAnchor(statute.scheme, cited.anchorId)
       ? headingHolding(statute, cited)
       : null);

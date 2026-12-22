@@ -191,7 +191,7 @@ export const provisionHeadingAnchor = (
  */
 export const enclosingHeadingAnchor = (
   { blocks, scheme }: StatuteBlocks<Block>,
-  anchor: string,
+  anchor: AppliedAnchor,
 ): AppliedAnchor | null => {
   let enclosing: string | null = null;
   for (const block of blocks) {

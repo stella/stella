@@ -72,11 +72,17 @@ export type AnchorReader = (anchorId: string) => AnchorOnDay;
 export const printedAnchor = ({ anchorId }: Block): AppliedAnchor =>
   settledAnchor(anchorId);
 
-/** Every anchor a settled one stands for: one, or each printed wording's. */
-export const anchorsRead = (read: AnchorOnDay): readonly AppliedAnchor[] =>
+/** What a settled anchor stands for: one wording, or each one printed. */
+export const printedWordings = (
+  read: AnchorOnDay,
+): readonly PrintedWording[] =>
   read.type === "applied"
-    ? [read.anchorId]
-    : read.printed.map(({ anchorId }) => anchorId);
+    ? [{ anchorId: read.anchorId, wording: read.wording }]
+    : read.printed;
+
+/** The anchors of `printedWordings`. */
+export const anchorsRead = (read: AnchorOnDay): readonly AppliedAnchor[] =>
+  printedWordings(read).map(({ anchorId }) => anchorId);
 
 /** One provision's number, with every heading that prints it. */
 type PrintedWordings = {
@@ -130,7 +136,8 @@ const undetermined = (reason: WordingUndeterminedReason): WordingInForce => ({
  * supersedes the earlier ones; where none is reached, the wording that ends
  * soonest after the day. Anything else the dates leave open is an answer of
  * its own: two wordings that both claim the day (one still running, or two of
- * the same date), and a day no wording claims.
+ * the same date), a change whose date is not stated, and a day no wording
+ * claims.
  */
 const wordingInForce = (
   { headings }: PrintedWordings,
@@ -143,6 +150,10 @@ const wordingInForce = (
         ? [{ heading, date: wording.date }]
         : [];
     });
+  if (headings.some(({ wording }) => wording?.date === null)) {
+    // The wording without its date may be the one that covers the day.
+    return undetermined("wording_date_unknown");
+  }
   const from = stating("from");
   const until = stating("until");
   const begun = from.filter(({ date }) => date <= day);

@@ -171,7 +171,10 @@ export const undeterminedWordingMessage = ({
         : `${type === "from" ? "from" : "before"} ${date}`,
     )
     .join("; ");
-  return `No wording of this provision is determined for ${day}: ${UNDETERMINED_WORDING[reason]}. Printed wordings: ${dates}. Pass as_of with a day one of them covers.`;
+  const retry = printed.some(({ date }) => date !== null)
+    ? " Pass as_of with a day one of them covers."
+    : "";
+  return `No wording of this provision is determined for ${day}: ${UNDETERMINED_WORDING[reason]}. Printed wordings: ${dates}.${retry}`;
 };
 
 /** Nothing was looked up: the named part of the request could not be read. */
