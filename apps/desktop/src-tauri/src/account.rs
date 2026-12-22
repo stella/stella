@@ -1481,13 +1481,47 @@ pub async fn account_get_state(
   Ok(DesktopAccountSnapshot::Disconnected { server })
 }
 
+/// What became of the files this computer kept for an account that left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LocalAccountFiles {
+  Erased,
+  /// Some could not be deleted; `account_erase_left_files` tries again.
+  Left,
+}
+
+impl LocalAccountFiles {
+  fn after<T, L>(transcripts: &Result<(), T>, learned: &Result<(), L>) -> Self {
+    if transcripts.is_ok() && learned.is_ok() {
+      Self::Erased
+    } else {
+      Self::Left
+    }
+  }
+}
+
+/// Tries again to delete what a disconnected account left on this computer.
+/// An account connected since keeps its own files.
+#[tauri::command]
+pub async fn account_erase_left_files(
+  app: tauri::AppHandle,
+  window: WebviewWindow,
+) -> Result<LocalAccountFiles, String> {
+  require_account_window(&window)?;
+  let _lease = lock_requests().await;
+  let connected = stored_account_namespace_for_cleanup()?;
+  let transcripts = crate::transcribe_history::erase_left(&app).await;
+  let learned = crate::dictation_learned::erase_except(connected.as_deref());
+  Ok(LocalAccountFiles::after(&transcripts, &learned))
+}
+
 #[tauri::command]
 pub async fn account_disconnect(
   app: tauri::AppHandle,
   window: WebviewWindow,
   state: State<'_, AccountState>,
   sessions: State<'_, crate::commands::AppState>,
-) -> Result<(), String> {
+) -> Result<LocalAccountFiles, String> {
   require_account_window(&window)?;
   let _lease = lock_requests().await;
   let cleanup_namespace = stored_account_namespace_for_cleanup()?;
@@ -1501,14 +1535,17 @@ pub async fn account_disconnect(
   }
   end_link(&state, &sessions, account.as_ref()).await?;
   // Transcripts kept for the account leave with it.
-  if let Some(account) = &account {
-    crate::transcribe_history::erase_account(&app, account.local_data_namespace())
-      .await;
-  }
+  let transcripts = match &account {
+    Some(account) => {
+      crate::transcribe_history::erase_account(&app, account.local_data_namespace())
+        .await
+    }
+    None => Ok(()),
+  };
   // So do the learned dictation fixes kept here, also when the account had
   // expired and its namespace is gone; the server keeps the member's own
   // list.
-  crate::dictation_learned::erase_all();
+  let learned = crate::dictation_learned::erase_all();
   // The picture leaves with the account, before any window reads again.
   crate::account_avatar::clear();
   *shared_browser_connection()
@@ -1517,7 +1554,7 @@ pub async fn account_disconnect(
   notify(&app);
   // The Local MCP settings show the signed-in account's sources and token.
   crate::local_mcp_settings::notify_changed(&app);
-  Ok(())
+  Ok(LocalAccountFiles::after(&transcripts, &learned))
 }
 
 /// The saved account Disconnect ends; one already rejected or without its

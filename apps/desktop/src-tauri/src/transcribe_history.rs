@@ -942,7 +942,8 @@ fn erase_directory(
   delete_key: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
   if !directory.exists() {
-    return delete_key();
+    delete_unused_key(delete_key);
+    return Ok(());
   }
   let marker = directory.join(ERASE_MARKER);
   if !marker.exists() {
@@ -958,12 +959,17 @@ fn finish_erasure(
   remove_dir(&directory.join(ENTRIES_DIRECTORY))?;
   remove_file(&directory.join(INDEX_FILE))?;
   remove_file(&directory.join(SETTINGS_FILE))?;
-  // Without data the old key is harmless; a later open finds and reuses it.
+  delete_unused_key(delete_key);
+  remove_file(&directory.join(ERASE_MARKER))?;
+  remove_dir(directory)
+}
+
+/// Deletes the key of a history whose data is gone. Without data a key left
+/// behind is harmless; a later open finds and reuses it.
+fn delete_unused_key(delete_key: impl FnOnce() -> Result<(), String>) {
   if let Err(error) = delete_key() {
     tracing::warn!(error = %error, "transcript history key was not removed");
   }
-  remove_file(&directory.join(ERASE_MARKER))?;
-  remove_dir(directory)
 }
 
 fn delete_key(namespace: &str) -> Result<(), String> {
@@ -1022,6 +1028,8 @@ struct Stores {
   /// request bound to the account at that generation or before was queued
   /// for the account that left, and never writes its history back.
   disconnected: HashMap<String, u64>,
+  /// Disconnected accounts whose history could not be erased yet.
+  unerased: HashSet<String>,
 }
 
 #[derive(Default)]
@@ -1153,6 +1161,8 @@ impl TranscribeHistoryState {
     {
       return Err(NO_ACCOUNT.to_string());
     }
+    // Linked again: its history is in use, no longer one left behind.
+    stores.unerased.remove(namespace);
     open_locked(&mut stores, storage, namespace, now, apply)
   }
 
@@ -1179,7 +1189,30 @@ impl TranscribeHistoryState {
       .entry(namespace.to_string())
       .or_insert(generation);
     *erased = (*erased).max(generation);
-    erase_locked(&mut stores, storage, namespace)
+    stores.unerased.insert(namespace.to_string());
+    erase_locked(&mut stores, storage, namespace)?;
+    stores.unerased.remove(namespace);
+    Ok(())
+  }
+
+  /// Erases what disconnected accounts left behind, past one that stays.
+  #[allow(
+    clippy::significant_drop_tightening,
+    reason = "the lock serializes every read and write of the store"
+  )]
+  fn erase_left(&self, storage: Storage<'_>) -> Result<(), String> {
+    let mut stores = self.lock();
+    let left: Vec<String> = stores.unerased.iter().cloned().collect();
+    let mut erased = Ok(());
+    for namespace in left {
+      match erase_locked(&mut stores, storage, &namespace) {
+        Ok(()) => {
+          stores.unerased.remove(&namespace);
+        }
+        Err(error) => erased = Err(error),
+      }
+    }
+    erased
   }
 
   /// Runs retention on one history that exists; never creates one.
@@ -1312,27 +1345,51 @@ pub(crate) fn window_closed(app: &AppHandle) {
   }
 }
 
+/// The history of a disconnected account is still on this computer.
+#[derive(Debug)]
+pub(crate) struct NotErased;
+
 /// Deletes the history of an account being disconnected.
-pub(crate) async fn erase_account(app: &AppHandle, namespace: String) {
+pub(crate) async fn erase_account(
+  app: &AppHandle,
+  namespace: String,
+) -> Result<(), NotErased> {
   // Read while the account is still bound: every request bound to it so far
   // is refused once its history is erased. Unreadable gates refuse all.
   let generation = app
     .try_state::<FeatureGates>()
     .and_then(|gates| gates.generation())
     .unwrap_or(u64::MAX);
+  erase_with(app, move |state, storage| {
+    state.erase_disconnected(storage, &namespace, generation)
+  })
+  .await
+}
+
+/// Tries again to delete the histories disconnected accounts left behind.
+pub(crate) async fn erase_left(app: &AppHandle) -> Result<(), NotErased> {
+  erase_with(app, |state, storage| state.erase_left(storage)).await
+}
+
+async fn erase_with(
+  app: &AppHandle,
+  erase: impl FnOnce(&TranscribeHistoryState, Storage<'_>) -> Result<(), String>
+  + Send
+  + 'static,
+) -> Result<(), NotErased> {
   let app = app.clone();
   let erased = tauri::async_runtime::spawn_blocking(move || {
     let root = storage_root();
     app
       .try_state::<TranscribeHistoryState>()
-      .map_or(Ok(()), |state| {
-        state.erase_disconnected(Storage::of(root.as_deref()), &namespace, generation)
-      })
+      .map_or(Ok(()), |state| erase(&state, Storage::of(root.as_deref())))
   })
   .await;
-  if !matches!(erased, Ok(Ok(()))) {
-    tracing::warn!("transcript history of a disconnected account was not erased yet");
+  if matches!(erased, Ok(Ok(()))) {
+    return Ok(());
   }
+  tracing::warn!("transcript history of a disconnected account was not erased yet");
+  Err(NotErased)
 }
 
 fn require(app: &AppHandle, window: &Window) -> Result<(), String> {
@@ -2403,6 +2460,35 @@ mod tests {
       .unwrap()
       .unwrap();
     assert!(root.join(&namespace).exists());
+    fs::remove_dir_all(root).unwrap();
+  }
+
+  #[test]
+  fn a_history_left_behind_is_erased_on_the_next_try() {
+    let root = temp_directory();
+    let keys = TestKeys::default();
+    let storage = Storage::Disk {
+      root: &root,
+      keys: &keys,
+    };
+    let state = TranscribeHistoryState::default();
+    let namespace = "a".repeat(64);
+    let directory = root.join(&namespace);
+    // A file in the directory's place refuses the erasure's marker.
+    fs::create_dir_all(&root).unwrap();
+    local_store::write_test_fixture(&directory, b"").unwrap();
+    assert!(state.erase_disconnected(storage, &namespace, 1).is_err());
+    assert!(state.erase_left(storage).is_err());
+
+    fs::remove_file(&directory).unwrap();
+    fs::create_dir_all(&directory).unwrap();
+    assert_eq!(state.erase_left(storage), Ok(()));
+    assert!(!directory.exists());
+
+    // Nothing is left to erase: a history made since stays.
+    fs::create_dir_all(&directory).unwrap();
+    assert_eq!(state.erase_left(storage), Ok(()));
+    assert!(directory.exists());
     fs::remove_dir_all(root).unwrap();
   }
 
