@@ -881,6 +881,7 @@
         "kindDeadline": "Dátum vagy határidő",
         "laterDocuments": "Az eredményt tartalmazó dokumentum után hozzáadva. Ezek elárulhatják az eredményt.",
         "listingPoints": "A stella az ügy kimenetelét olvassa. A talált pontokat ön ellenőrzi majd.",
+        "modelTooSmall": "Ezek a szövegek és a készség túl hosszúak a kiválasztott MI-modellhez. Válasszon rövidebb dokumentumokat, vagy olyan modellt, amely hosszabb szöveget is kezel.",
         "newTest": "Új teszt",
         "noFilesOpened": "A készség egyik fájlját sem nyitotta meg.",
         "noScore": "E pontok egyike sem számít, ezért nincs pontszám.",

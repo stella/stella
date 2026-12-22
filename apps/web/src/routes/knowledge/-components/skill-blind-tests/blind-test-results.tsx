@@ -12,7 +12,7 @@ import type {
 import {
   blindTestDecisionOn,
   blindTestScore,
-  blindTestStanding,
+  blindTestStandings,
 } from "@stll/api-contract/skill-blind-test-score";
 import type {
   SkillBlindTestDecisions,
@@ -183,7 +183,7 @@ const ResultRow = ({ decide, decision, result }: ResultRowProps) => {
   const t = useTranslations();
   const tTests = useTranslations("knowledge.agentSkills.blindTests");
   // The heading over the group already says why the others do not count.
-  const standing = blindTestStanding(result, decision);
+  const { withSkill: standing } = blindTestStandings(result, decision);
   const isApart =
     cause?.type === "fact_not_in_documents" && standing === "not_counted";
   // Why the skill missed the point, while the point still counts as missed.

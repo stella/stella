@@ -881,6 +881,7 @@
         "kindDeadline": "Data lub termin",
         "laterDocuments": "Dodane po dokumencie z wynikiem. Mogą go zdradzić.",
         "listingPoints": "stella czyta, jak sprawa się zakończyła. Znalezione punkty sprawdzisz później.",
+        "modelTooSmall": "Te teksty i umiejętność są zbyt długie dla wybranego modelu AI. Wybierz krótsze dokumenty albo model, który przyjmuje dłuższe teksty.",
         "newTest": "Nowy test",
         "noFilesOpened": "Umiejętność nie otworzyła żadnego ze swoich plików.",
         "noScore": "Żaden z tych punktów się nie liczy, dlatego nie ma wyniku.",

@@ -152,6 +152,7 @@ import {
 import type { LayeredSystemPrompt } from "@/api/lib/tanstack-ai-caching";
 import {
   AZURE_FOUNDRY_FAMILY_RUNTIME,
+  configuredContextWindowTokens,
   getStructuredOutputFallbackModelId,
   getTanStackTextModelById,
   getTanStackTextModelForOverrideGroup,
@@ -2259,25 +2260,33 @@ const settleStructuredOutput = async <TOutput>({
 
 /**
  * The output tokens a reply needs. A caller that must know what a request can
- * cost also states what a model the catalog does not list is held to.
+ * cost also states what a model the catalog does not list is held to, and the
+ * size of its prompt, which such a model's stated window has to hold too.
  */
 export type OutputTokenBudget =
-  number | { tokens: number; ifUnlistedModel: number };
+  | number
+  | {
+      tokens: number;
+      ifUnlistedModel: number;
+      /** Asked for each request, whose prompt may have grown by a repair. */
+      promptTokens: () => number;
+    };
 
 /**
  * The output allowance an answer that needs `budget` tokens asks the resolved
  * model for: the budget, bounded by the model's own allowance
  * (`chatTurnOutputTokens`). For a model the catalog does not list it is what
- * the budget states for one, else `undefined`, which leaves the allowance to
- * the provider rather than guess one.
+ * the budget states for one, within what the window its organization states
+ * leaves after the prompt (1 where it leaves nothing), else `undefined`, which
+ * leaves the allowance to the provider rather than guess one.
  */
 export const outputTokensWithinModelLimit = (
   model: GenerationOptionsModel,
   budget: OutputTokenBudget,
 ): number | undefined => {
-  const { ifUnlistedModel, tokens } =
+  const { ifUnlistedModel, promptTokens, tokens } =
     typeof budget === "number"
-      ? { ifUnlistedModel: undefined, tokens: budget }
+      ? { ifUnlistedModel: undefined, promptTokens: undefined, tokens: budget }
       : budget;
   for (const stated of [tokens, ifUnlistedModel]) {
     if (stated !== undefined && (!Number.isInteger(stated) || stated <= 0)) {
@@ -2285,9 +2294,13 @@ export const outputTokensWithinModelLimit = (
     }
   }
   const allowance = chatTurnOutputTokens(model);
-  return allowance === undefined
+  if (allowance !== undefined) {
+    return Math.min(tokens, allowance);
+  }
+  const window = configuredContextWindowTokens(modelRuntimeTarget(model));
+  return ifUnlistedModel === undefined || window === undefined
     ? ifUnlistedModel
-    : Math.min(tokens, allowance);
+    : Math.max(1, Math.min(ifUnlistedModel, window - promptTokens()));
 };
 
 /**
@@ -2303,6 +2316,23 @@ export const sentOutputCeiling = (
       ? model.provider
       : deploymentWireProvider(model.deployment),
     modelOptions,
+  );
+
+/** The output ceiling a request with this budget will carry, before one is
+ *  made: read from the options the request would be sent with. */
+export const plannedOutputCeiling = (
+  model: GenerationOptionsModel,
+  budget: OutputTokenBudget,
+): number | undefined =>
+  sentOutputCeiling(
+    model,
+    mergeGenerationOptions({
+      caching: { enabled: false, reason: "org-disabled" },
+      model,
+      maxOutputTokens: outputTokensWithinModelLimit(model, budget),
+      serviceTier: "standard",
+      temperature: undefined,
+    }),
   );
 
 const requestedOutputTokens = (

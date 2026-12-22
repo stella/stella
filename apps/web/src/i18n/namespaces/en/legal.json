@@ -881,6 +881,7 @@
         "kindDeadline": "Date or deadline",
         "laterDocuments": "Added after the document with the outcome. These may give away the result.",
         "listingPoints": "stella is reading how the matter ended. You will check the points it finds.",
+        "modelTooSmall": "These texts and the skill are too long for the chosen AI model. Choose shorter documents or a model that takes longer texts.",
         "newTest": "New test",
         "noFilesOpened": "The skill opened none of its files.",
         "noScore": "None of these points counts, so there is no score.",

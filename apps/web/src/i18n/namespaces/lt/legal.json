@@ -881,6 +881,7 @@
         "kindDeadline": "Data arba terminas",
         "laterDocuments": "Pridėta po dokumento su rezultatu. Šie dokumentai gali jį atskleisti.",
         "listingPoints": "stella skaito bylos baigtį. Rastus punktus paskui patikrinsite jūs.",
+        "modelTooSmall": "Šie tekstai ir įgūdis pasirinktam DI modeliui per ilgi. Pasirinkite trumpesnius dokumentus arba modelį, kuris priima ilgesnius tekstus.",
         "newTest": "Naujas testas",
         "noFilesOpened": "Įgūdis neatidarė nė vieno savo failo.",
         "noScore": "Nė vienas iš šių punktų neskaičiuojamas, todėl rezultato nėra.",

@@ -881,6 +881,7 @@
         "kindDeadline": "Data ou prazo",
         "laterDocuments": "Adicionados depois do documento com o resultado. Eles podem revelá-lo.",
         "listingPoints": "A stella está lendo o desfecho do caso. Depois você confere os pontos encontrados.",
+        "modelTooSmall": "Esses textos e a habilidade são longos demais para o modelo de IA escolhido. Escolha documentos mais curtos ou um modelo que aceite textos mais longos.",
         "newTest": "Novo teste",
         "noFilesOpened": "A habilidade não abriu nenhum dos seus arquivos.",
         "noScore": "Nenhum destes pontos conta, por isso não há pontuação.",

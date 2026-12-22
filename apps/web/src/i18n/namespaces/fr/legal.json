@@ -881,6 +881,7 @@
         "kindDeadline": "Date ou délai",
         "laterDocuments": "Ajoutés après le document contenant le résultat. Ils peuvent le révéler.",
         "listingPoints": "stella lit l’issue du dossier. Vous vérifierez les points trouvés.",
+        "modelTooSmall": "Ces textes et la compétence sont trop longs pour le modèle d’IA choisi. Choisissez des documents plus courts ou un modèle qui accepte des textes plus longs.",
         "newTest": "Nouveau test",
         "noFilesOpened": "La compétence n’a ouvert aucun de ses fichiers.",
         "noScore": "Aucun de ces points ne compte : il n’y a donc pas de score.",

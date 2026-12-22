@@ -881,6 +881,7 @@
         "kindDeadline": "Datum oder Frist",
         "laterDocuments": "Nach dem Dokument mit dem Ergebnis hinzugefügt. Diese Dokumente können es verraten.",
         "listingPoints": "stella liest den tatsächlichen Ausgang. Die gefundenen Punkte prüfen Sie danach.",
+        "modelTooSmall": "Diese Texte und der Skill sind für das gewählte KI-Modell zu lang. Wählen Sie kürzere Dokumente oder ein Modell, das längere Texte verarbeitet.",
         "newTest": "Neuer Test",
         "noFilesOpened": "Der Skill hat keine seiner Dateien geöffnet.",
         "noScore": "Keiner dieser Punkte zählt, daher gibt es kein Ergebnis in Zahlen.",

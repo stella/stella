@@ -34,6 +34,7 @@ import {
   documentsBesideOutcome,
   PROBLEM_KEY,
   REFUSAL_KEY,
+  TOO_LONG_KEY,
 } from "./skill-blind-tests.logic";
 
 type DocumentProblem = {
@@ -131,9 +132,7 @@ export const BlindTestStartForm = ({
       case "too_long":
         setProblem({
           type: "message",
-          message: tTests(
-            data.what === "outcome" ? "outcomeTooLong" : "documentsTooLong",
-          ),
+          message: t(TOO_LONG_KEY[data.what]),
         });
         return;
       case "documents": {

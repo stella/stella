@@ -881,6 +881,7 @@
         "kindDeadline": "Data o termine",
         "laterDocuments": "Aggiunti dopo il documento con l’esito. Possono rivelarlo.",
         "listingPoints": "stella sta leggendo l’esito della pratica. Poi controllerai i punti trovati.",
+        "modelTooSmall": "Questi testi e la skill sono troppo lunghi per il modello di IA scelto. Scegli documenti più brevi o un modello che accetti testi più lunghi.",
         "newTest": "Nuovo test",
         "noFilesOpened": "La skill non ha aperto nessuno dei suoi file.",
         "noScore": "Nessuno di questi punti conta, quindi non c’è un punteggio.",

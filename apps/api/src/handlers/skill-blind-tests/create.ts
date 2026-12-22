@@ -4,10 +4,15 @@ import type {
   SkillBlindTestContamination,
   SkillBlindTestDocumentProblem,
   SkillBlindTestRefusal,
+  SkillBlindTestTooLong,
 } from "@stll/api-contract/skill-blind-test";
 
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
-import { orgAIConfigStatusError } from "@/api/lib/ai-config-response";
+import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
+import {
+  orgAIConfigStatusError,
+  storedAIConfigUnreadableError,
+} from "@/api/lib/ai-config-response";
 import {
   ACCOUNT_ACCESS,
   authorizeHandlerRunSize,
@@ -19,6 +24,10 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import {
+  blindTestModelByName,
+  resolveBlindTestModel,
+} from "@/api/lib/skill-blind-tests/answer-model";
+import {
   BLIND_TEST_MODEL_TASK,
   BLIND_TEST_USAGE_ACTION,
 } from "@/api/lib/skill-blind-tests/contract";
@@ -28,13 +37,14 @@ import {
   loadBlindTestSkill,
   matterRefusal,
 } from "@/api/lib/skill-blind-tests/eligibility";
-import { estimateBlindTestUnits } from "@/api/lib/skill-blind-tests/estimate";
+import {
+  blindTestFitsModels,
+  estimateBlindTestUnits,
+} from "@/api/lib/skill-blind-tests/estimate";
 import { skillPassageFromOutcome } from "@/api/lib/skill-blind-tests/overlap";
 import { insertBlindTest } from "@/api/lib/skill-blind-tests/store";
-import {
-  formatModelRef,
-  getTanStackTextModelInfoForTask,
-} from "@/api/lib/tanstack-ai-models";
+import { resolveTanStackTextModel } from "@/api/lib/tanstack-ai-generate";
+import { formatModelRef } from "@/api/lib/tanstack-ai-models";
 
 import { blindTestBusyError, startBlindTestJob } from "./job";
 import { createSkillBlindTestBodySchema } from "./schema";
@@ -68,7 +78,7 @@ const config = {
 type StartOutcome =
   | { type: "started"; id: SafeId<"skillBlindTest"> }
   | { type: "refused"; reason: SkillBlindTestRefusal }
-  | { type: "too_long"; what: "documents" | "outcome" }
+  | { type: "too_long"; what: SkillBlindTestTooLong }
   | {
       type: "documents";
       problems: {
@@ -85,6 +95,7 @@ const refused = (reason: SkillBlindTestRefusal): StartOutcome => ({
 type CreateDeps = {
   readFile?: Parameters<typeof loadBlindDocuments>[0]["readFile"];
   startJob?: typeof startBlindTestJob;
+  resolveTextModel?: typeof resolveTanStackTextModel;
 };
 
 /**
@@ -95,6 +106,7 @@ type CreateDeps = {
 export const createStartSkillBlindTest = ({
   readFile,
   startJob = startBlindTestJob,
+  resolveTextModel = resolveTanStackTextModel,
 }: CreateDeps = {}) =>
   createSafeRootHandler(
     config,
@@ -155,29 +167,38 @@ export const createStartSkillBlindTest = ({
         return Result.ok<StartOutcome>(documents);
       }
 
-      const { orgAIConfig, orgAIConfigStatus } = await getOrgAISettings();
+      const { managedAIResidency, orgAIConfig, orgAIConfigStatus } =
+        await getOrgAISettings();
+      // Checked apart so the settings the model needs narrow to readable.
+      if (orgAIConfigStatus === ORG_AI_CONFIG_STATUS.unreadable) {
+        return Result.err(storedAIConfigUnreadableError());
+      }
       const accessError = orgAIConfigStatusError(orgAIConfigStatus);
       if (accessError) {
         return Result.err(accessError);
       }
-      const model = getTanStackTextModelInfoForTask(
-        BLIND_TEST_MODEL_TASK,
+      const source = {
+        admission: configuredModelAdmission({ modelAdmission }),
+        managedAIResidency,
+        organizationId,
         orgAIConfig,
-        {
-          dataClass: "customer",
-          organizationId,
-          modelTier: configuredModelAdmission({ modelAdmission }).modelTier,
-        },
-      );
-      const estimatedUnits = estimateBlindTestUnits({
-        modelId: model.modelId,
-        outcomeChars: documents.outcome.text.length,
-        packetChars: documents.packet.documents.reduce(
-          (total, { text }) => total + text.length,
-          0,
-        ),
+        resolveTextModel,
+      };
+      const model = await resolveBlindTestModel(source);
+      const modelRef = formatModelRef(model);
+      // The run asks for its answers by name, which can lead to other options.
+      const named = await blindTestModelByName(source, modelRef);
+      const planned = {
+        answering: named?.model ?? model,
+        comparing: model,
+        documents: documents.packet.documents.map(({ text }) => text),
+        outcome: documents.outcome.text,
         skill: tested.skill,
-      });
+      };
+      if (!blindTestFitsModels(planned)) {
+        return Result.ok<StartOutcome>({ type: "too_long", what: "model" });
+      }
+      const estimatedUnits = estimateBlindTestUnits(planned);
       const authorization = yield* Result.await(
         authorizeHandlerRunSize({
           metering: {
@@ -219,7 +240,7 @@ export const createStartSkillBlindTest = ({
                     skillId,
                     skillContentHash: tested.contentHash,
                     contaminations,
-                    modelRef: formatModelRef(model),
+                    modelRef,
                     confirmedUnits: estimatedUnits,
                     packet: documents.packet,
                     outcome: { ...documents.outcome, skillPassage },

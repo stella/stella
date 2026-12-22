@@ -13,7 +13,7 @@ import type {
   SkillBlindTestResult,
   SkillBlindTestVerdict,
 } from "./skill-blind-test";
-import { blindTestScore, blindTestStanding } from "./skill-blind-test-score";
+import { blindTestScore, blindTestStandings } from "./skill-blind-test-score";
 import type { SkillBlindTestStanding } from "./skill-blind-test-score";
 
 type GivenPoint = {
@@ -69,7 +69,8 @@ const results = fc
     ),
   );
 
-/** What each verdict becomes under each view of the author. */
+/** What each verdict of the answer with the skill becomes under each view of
+ *  the author. */
 const STANDINGS: [
   SkillBlindTestDecision | null,
   Record<SkillBlindTestVerdict, SkillBlindTestStanding>,
@@ -121,15 +122,65 @@ const STANDINGS: [
   ],
 ];
 
+const UNCHANGED = {
+  found: "found",
+  different: "not_found",
+  missed: "not_found",
+  undecided: "not_found",
+} as const;
+
+/** The same for the other answer: only a view of the point itself turns it. */
+const PLAIN_STANDINGS = {
+  found: UNCHANGED,
+  missed: UNCHANGED,
+  outcome_wrong: {
+    found: "not_found",
+    different: "found",
+    missed: "found",
+    undecided: "not_counted",
+  },
+  only_this_case: {
+    found: "not_counted",
+    different: "not_counted",
+    missed: "not_counted",
+    undecided: "not_counted",
+  },
+} as const satisfies Record<
+  SkillBlindTestDecision,
+  Record<SkillBlindTestVerdict, SkillBlindTestStanding>
+>;
+
 describe("how a point stands", () => {
   test.each(STANDINGS)("under the view %p", (given, expected) => {
+    const plain = given === null ? UNCHANGED : PLAIN_STANDINGS[given];
     for (const withSkill of SKILL_BLIND_TEST_VERDICTS) {
-      expect(
-        blindTestStanding(
-          pointResult({ withSkill, withoutSkill: "missed", cause: null }, 0),
-          given,
-        ),
-      ).toBe(expected[withSkill]);
+      for (const withoutSkill of SKILL_BLIND_TEST_VERDICTS) {
+        const result = pointResult({ withSkill, withoutSkill, cause: null }, 0);
+        const each = [expected[withSkill], plain[withoutSkill]] as const;
+        // A point that cannot count for one answer counts for neither.
+        const [own, other] = each.includes("not_counted")
+          ? (["not_counted", "not_counted"] as const)
+          : each;
+        expect(blindTestStandings(result, given)).toEqual({
+          withSkill: own,
+          withoutSkill: other,
+        });
+        expect(
+          blindTestScore([result], given === null ? {} : { p1: given }),
+        ).toEqual({
+          total: own === "not_counted" ? 0 : 1,
+          withSkill: own === "found" ? 1 : 0,
+          withoutSkill: other === "found" ? 1 : 0,
+        });
+      }
+      const alone = {
+        ...pointResult({ withSkill, withoutSkill: "missed", cause: null }, 0),
+        withoutSkill: null,
+      };
+      expect(blindTestStandings(alone, given)).toEqual({
+        withSkill: expected[withSkill],
+        withoutSkill: null,
+      });
     }
   });
 
@@ -147,8 +198,8 @@ describe("how a point stands", () => {
         0,
       );
       const reached = new Set(
-        SKILL_BLIND_TEST_DECISIONS.map((view) =>
-          blindTestStanding(given, view),
+        SKILL_BLIND_TEST_DECISIONS.map(
+          (view) => blindTestStandings(given, view).withSkill,
         ),
       );
       expect(reached).toContain("found");
@@ -165,12 +216,18 @@ describe("how a point stands", () => {
       },
       0,
     );
-    expect(blindTestStanding(absent, "found")).toBe("found");
+    expect(blindTestStandings(absent, "found")).toEqual({
+      withSkill: "found",
+      withoutSkill: "not_found",
+    });
     for (const other of [
       null,
       ...SKILL_BLIND_TEST_DECISIONS.filter((view) => view !== "found"),
     ]) {
-      expect(blindTestStanding(absent, other)).toBe("not_counted");
+      expect(blindTestStandings(absent, other)).toEqual({
+        withSkill: "not_counted",
+        withoutSkill: "not_counted",
+      });
     }
   });
 });
@@ -181,7 +238,7 @@ describe("the score of a blind test", () => {
       pointResult({ withSkill, withoutSkill: "found", cause: null }, index),
   );
 
-  test("a found point whose outcome is wrong turns 3 of 4 into 2 of 4", () => {
+  test("a wrong outcome turns a point both answers found against both", () => {
     expect(blindTestScore(four, {})).toEqual({
       total: 4,
       withSkill: 3,
@@ -190,7 +247,7 @@ describe("the score of a blind test", () => {
     expect(blindTestScore(four, { p1: "outcome_wrong" })).toEqual({
       total: 4,
       withSkill: 2,
-      withoutSkill: 4,
+      withoutSkill: 3,
     });
   });
 
@@ -260,8 +317,19 @@ describe("the score of a blind test", () => {
             counted: standing === "not_counted" ? 0 : 1,
             found: standing === "found" ? 1 : 0,
           });
-          const from = weight(blindTestStanding(target, null));
-          const to = weight(blindTestStanding(target, chosen));
+          const taken = blindTestStandings(target, chosen);
+          const earlierStandings = blindTestStandings(target, null);
+          const from = weight(earlierStandings.withSkill);
+          const to = weight(taken.withSkill);
+          expect(taken.withoutSkill === "not_counted").toBe(
+            taken.withSkill === "not_counted",
+          );
+          expect(
+            (corrected.withoutSkill ?? 0) - (original.withoutSkill ?? 0),
+          ).toBe(
+            weight(taken.withoutSkill ?? "not_counted").found -
+              weight(earlierStandings.withoutSkill ?? "not_counted").found,
+          );
           expect(corrected.total - original.total).toBe(
             to.counted - from.counted,
           );

@@ -64,6 +64,10 @@ export const SKILL_BLIND_TEST_ERROR_CODES = [
 export type SkillBlindTestErrorCode =
   (typeof SKILL_BLIND_TEST_ERROR_CODES)[number];
 
+/** What a test cannot take because of its length: the documents, the outcome,
+ *  or both with the skill, for the model it would run on. */
+export type SkillBlindTestTooLong = "documents" | "outcome" | "model";
+
 /** Why one chosen document cannot be used. */
 export const SKILL_BLIND_TEST_DOCUMENT_PROBLEMS = [
   "not_found",

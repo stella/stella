@@ -13,11 +13,12 @@ import type {
   SkillBlindTestRefusal,
   SkillBlindTestResult,
   SkillBlindTestStatus,
+  SkillBlindTestTooLong,
   SkillBlindTestVerdict,
 } from "@stll/api-contract/skill-blind-test";
 import {
   blindTestDecisionOn,
-  blindTestStanding,
+  blindTestStandings,
 } from "@stll/api-contract/skill-blind-test-score";
 import type {
   SkillBlindTestDecisions,
@@ -61,6 +62,12 @@ export const REFUSAL_KEY = {
   skill_bound_elsewhere:
     "knowledge.agentSkills.blindTests.refusedSkillElsewhere",
 } as const satisfies Record<SkillBlindTestRefusal, TranslationKey>;
+
+export const TOO_LONG_KEY = {
+  documents: "knowledge.agentSkills.blindTests.documentsTooLong",
+  outcome: "knowledge.agentSkills.blindTests.outcomeTooLong",
+  model: "knowledge.agentSkills.blindTests.modelTooSmall",
+} as const satisfies Record<SkillBlindTestTooLong, TranslationKey>;
 
 export const ERROR_KEY = {
   ...REFUSAL_KEY,
@@ -179,8 +186,8 @@ export const splitByDocuments = (
     results,
     (result) =>
       result.cause?.type === "fact_not_in_documents" &&
-      blindTestStanding(result, blindTestDecisionOn(result, decisions)) ===
-        "not_counted"
+      blindTestStandings(result, blindTestDecisionOn(result, decisions))
+        .withSkill === "not_counted"
         ? "notInDocuments"
         : "inDocuments",
   );

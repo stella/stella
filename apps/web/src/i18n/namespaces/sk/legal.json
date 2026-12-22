@@ -881,6 +881,7 @@
         "kindDeadline": "Dátum alebo lehota",
         "laterDocuments": "Pridané až po dokumente s výsledkom. Tieto dokumenty ho môžu prezradiť.",
         "listingPoints": "stella číta skutočný výsledok. Body, ktoré nájde, potom skontrolujete.",
+        "modelTooSmall": "Tieto texty a zručnosť sú pre zvolený model AI príliš dlhé. Vyberte kratšie dokumenty alebo model, ktorý zvládne dlhší text.",
         "newTest": "Nový test",
         "noFilesOpened": "Zručnosť neotvorila žiadny zo svojich súborov.",
         "noScore": "Žiadny z týchto bodov sa nepočíta, preto tu nie je skóre.",

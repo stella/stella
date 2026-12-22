@@ -59,6 +59,7 @@ import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
 import { logger } from "@/api/lib/observability/logger";
+import { openAICompatibleDeploymentModel } from "@/api/lib/openai-compatible/config";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import { brandPersistedSkillBlindTestId } from "@/api/lib/safe-id-boundaries";
@@ -72,8 +73,12 @@ import {
   ANSWER_OUTPUT_TOKENS,
   BLIND_TEST_TOKEN_CEILING,
   COMPARISON_OUTPUT_TOKENS,
+  MIN_OUTPUT_TOKENS,
+  tokensForChars,
   UNLISTED_MODEL_OUTPUT_TOKENS,
 } from "@/api/lib/skill-blind-tests/contract";
+import { planBlindTestCalls } from "@/api/lib/skill-blind-tests/estimate";
+import { answerPromptChars } from "@/api/lib/skill-blind-tests/output-budget";
 import { CAUSES_PROMPT } from "@/api/lib/skill-blind-tests/prompts";
 import { skillBlindTestQueue } from "@/api/lib/skill-blind-tests/run-queue";
 import type { resolveTanStackTextModel } from "@/api/lib/tanstack-ai-generate";
@@ -335,7 +340,13 @@ const startJob = async (job: { id: string }) => {
   queued.push(job.id);
   return await Promise.resolve(Result.ok());
 };
-const start = createStartSkillBlindTest({ startJob });
+const start = createStartSkillBlindTest({
+  startJob,
+  resolveTextModel: asTestRaw<typeof resolveTanStackTextModel>(
+    async (options: { modelId?: string | undefined }) =>
+      await capturingModel().resolveTextModel(options),
+  ),
+});
 const confirm = createConfirmSkillBlindTestPoints({ startJob });
 const runAgain = createRunSkillBlindTestAgain({ startJob });
 
@@ -445,12 +456,15 @@ type CapturingModelOptions = {
   turns?: readonly ScriptedTurn[];
   /** The model the settings lead to now. */
   current?: string;
+  /** The window of a model the organization runs itself. */
+  contextWindowTokens?: number;
   /** The models that can be asked for by name. */
   reachable?: readonly string[];
 };
 
 /** A model whose transport records every request it is given. */
 const capturingModel = ({
+  contextWindowTokens,
   current = DEFAULT_MODEL,
   onAnswer,
   modelOptions = {},
@@ -466,7 +480,17 @@ const capturingModel = ({
       keySource: "instance",
       modelId,
       modelOptions,
-      provider: "openai",
+      ...(contextWindowTokens === undefined
+        ? { provider: "openai" }
+        : {
+            provider: "openai_compatible",
+            deployment: openAICompatibleDeploymentModel({
+              id: modelId,
+              toolCalling: "supported",
+              replyStart: "answer",
+              contextWindowTokens,
+            }),
+          }),
       adapter: {
         ...scripted,
         async *chatStream(chat: Parameters<typeof scripted.chatStream>[0]) {
@@ -800,6 +824,46 @@ describe("the order of a blind test", () => {
     ]);
   });
 
+  test("a call the provider turned away is not sent again after a stop", async () => {
+    const id = await confirmedId();
+    const requests = await work(
+      id,
+      capturingModel({
+        onAnswer: async () => {
+          await stop(id);
+          throw Object.assign(new Error("Too many requests"), {
+            statusCode: 429,
+          });
+        },
+      }),
+    );
+    expect(requests).toHaveLength(1);
+    expect((await rowOf(id)).status).toBe("stopped");
+  });
+
+  test("a call the provider turned away is sent again while the test runs", async () => {
+    const id = await confirmedId();
+    let isFirst = true;
+    const requests = await work(
+      id,
+      capturingModel({
+        onAnswer: async () => {
+          if (isFirst) {
+            isFirst = false;
+            throw Object.assign(new Error("Too many requests"), {
+              statusCode: 429,
+            });
+          }
+          await Promise.resolve();
+        },
+      }),
+    );
+    expect(requests.filter(({ kind }) => kind === "answer")).toHaveLength(
+      ANSWER_TURNS.length + 1,
+    );
+    expect((await rowOf(id)).status).toBe("completed");
+  });
+
   test("causes that arrive after a stop finish the next run without a call", async () => {
     const id = await confirmedId();
     const first = await work(
@@ -950,6 +1014,136 @@ describe("the order of a blind test", () => {
       }
     },
   );
+
+  test.each([
+    { model: "a listed model", current: "gpt-5.4-mini", modelOptions: {} },
+    {
+      model: "a listed model that reasons",
+      current: "gpt-5.4-mini",
+      modelOptions: { reasoning: { effort: "high" } },
+    },
+    {
+      model: "a model without a known limit",
+      current: DEFAULT_MODEL,
+      modelOptions: {},
+    },
+  ])(
+    "what $model is planned to take covers what its run sets aside",
+    async ({ current, modelOptions }) => {
+      // A call that reports no use stays counted at all that was set aside.
+      const usage = { completionTokens: 0, promptTokens: 0, totalTokens: 0 };
+      const wrong = { type: "text", finishReason: "stop", usage } as const;
+      const model = capturingModel({
+        current,
+        modelOptions,
+        turns: [
+          ...ANSWER_TURNS.slice(0, 2).map((turn) => ({ ...turn, usage })),
+          { ...wrong, text: "The penalty is due." },
+          { ...wrong, text: PLAIN_ANSWER },
+        ],
+      });
+      const id = await startedId();
+      await work(id, model);
+      await confirmPoints(id);
+      await work(id, model);
+      const row = await rowOf(id);
+      expect(row.status).toBe("completed");
+
+      const resolved = await model.resolveTextModel({});
+      const planned = planBlindTestCalls({
+        answering: resolved,
+        comparing: resolved,
+        documents: [CONTRACT_TEXT, LETTER_TEXT],
+        outcome: OUTCOME_TEXT,
+        skill: {
+          id: skillId,
+          name: "skill",
+          description: "",
+          files: [
+            { path: "SKILL.md", content: "" },
+            { path: "references/notices.md", content: SKILL_FILE_TEXT },
+          ],
+        },
+      });
+      const plannedTokens = planned.reduce(
+        (total, { inputTokensPerCall, outputTokensPerCall, plannedCalls }) =>
+          total + plannedCalls * (inputTokensPerCall + outputTokensPerCall),
+        0,
+      );
+      expect(model.requests).toHaveLength(ANSWER_TURNS.length + 3);
+      expect(row.reservedTokens).toBeGreaterThan(0);
+      expect(plannedTokens).toBeGreaterThanOrEqual(row.reservedTokens);
+    },
+  );
+
+  const startOn = async (model: ReturnType<typeof capturingModel>) =>
+    succeeded(
+      await createStartSkillBlindTest({
+        startJob,
+        resolveTextModel: asTestRaw<typeof resolveTanStackTextModel>(
+          model.resolveTextModel,
+        ),
+      }).handler(
+        contextFor({
+          body: {
+            skillId,
+            workspaceId: ids.wsA1,
+            outcomeEntityId: outcomeId,
+            documentEntityIds: [contractId, letterId],
+          },
+        }),
+      ),
+    );
+
+  test("every call to a model with a stated window fits into it", async () => {
+    const contextWindowTokens = 8192;
+    const model = capturingModel({ contextWindowTokens });
+    const outcome = await startOn(model);
+    const id =
+      outcome.type === "started" ? outcome.id : panic("Expected a start");
+    await work(id, model);
+    await confirmPoints(id);
+    await work(id, model);
+    expect((await rowOf(id)).status).toBe("completed");
+    expect(model.requests).toHaveLength(ANSWER_TURNS.length + 2);
+    for (const { text } of model.requests) {
+      const limit = Number(/"max_tokens":(\d+)/u.exec(text)?.[1]);
+      expect(limit).toBeGreaterThanOrEqual(MIN_OUTPUT_TOKENS);
+      expect(limit).toBeLessThan(contextWindowTokens);
+    }
+    const answer = model.requests.find(({ kind }) => kind === "answer")?.text;
+    expect(
+      Number(/"max_tokens":(\d+)/u.exec(answer ?? "")?.[1]) +
+        tokensForChars(
+          answerPromptChars({
+            documents: [CONTRACT_TEXT, LETTER_TEXT],
+            skill: null,
+          }) + SKILL_FILE_TEXT.length,
+        ),
+    ).toBeLessThanOrEqual(contextWindowTokens);
+  });
+
+  test("a window with no room for an answer is said before the start", async () => {
+    const model = capturingModel({ contextWindowTokens: 2048 });
+    expect(await startOn(model)).toEqual({ type: "too_long", what: "model" });
+    expect(await testDb.select().from(skillBlindTests)).toHaveLength(0);
+    expect(model.requests).toHaveLength(0);
+  });
+
+  test("the units shown before a start follow the limit of the calls", async () => {
+    const unitsFor = async (modelOptions: Record<string, unknown>) => {
+      const model = capturingModel({ current: "gpt-5.4-mini", modelOptions });
+      const outcome = await startOn(model);
+      const { confirmedUnits } = await rowOf(
+        outcome.type === "started" ? outcome.id : panic("Expected a start"),
+      );
+      await testDb.delete(skillBlindTests);
+      return confirmedUnits;
+    };
+    expect(await unitsFor({ reasoning: { effort: "high" } })).toBeGreaterThan(
+      await unitsFor({}),
+    );
+  });
 
   test("a failed search for causes leaves the comparison standing, and says so", async () => {
     const id = await confirmedId();
@@ -1528,7 +1722,10 @@ describe("a finished test", () => {
     expect(await scoresInList()).toEqual([found]);
     expect(await decide("outcome_wrong")).toEqual({ p1: "outcome_wrong" });
     // The list takes the author's word, and nothing of it is stored.
-    expect(await scoresInList()).toEqual([{ ...found, withSkill: 0 }]);
+    // The outcome is wrong for both answers, so the other one gains the point.
+    expect(await scoresInList()).toEqual([
+      { total: 1, withSkill: 0, withoutSkill: 1 },
+    ]);
     expect(await decide("only_this_case")).toEqual({ p1: "only_this_case" });
     expect(await scoresInList()).toEqual([
       { total: 0, withSkill: 0, withoutSkill: 0 },

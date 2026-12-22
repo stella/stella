@@ -22,6 +22,8 @@ export const COMPARISON_OUTPUT_TOKENS = 16_000;
 /** What one call may answer with on a model whose own limit is not known:
  *  sent as the request's limit, so no call takes more than is counted. */
 export const UNLISTED_MODEL_OUTPUT_TOKENS = 16_000;
+/** A call that leaves the model less than this to answer with is not made. */
+export const MIN_OUTPUT_TOKENS = 1000;
 
 /**
  * Tokens one test may set aside over all its calls and repeats. It holds for

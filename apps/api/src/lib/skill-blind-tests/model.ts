@@ -17,6 +17,10 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { ModelDispatchAdmission } from "@/api/lib/rate-limit/model-dispatch-admission";
 import type { RootRunActor } from "@/api/lib/root-scoped-db";
 import {
+  blindTestModelByName,
+  resolveBlindTestModel,
+} from "@/api/lib/skill-blind-tests/answer-model";
+import {
   causesSchema,
   labelAnswers,
   listedPointsSchema,
@@ -32,14 +36,12 @@ import type {
   SkillReading,
 } from "@/api/lib/skill-blind-tests/comparison";
 import {
-  ANSWER_OUTPUT_TOKENS,
   BLIND_TEST_MODEL_TASK,
   BLIND_TEST_USAGE_ACTION,
-  COMPARISON_OUTPUT_TOKENS,
+  MIN_OUTPUT_TOKENS,
   SKILL_ANSWER_MAX_STEPS,
   SKILL_READING_CHARS,
   tokensForChars,
-  UNLISTED_MODEL_OUTPUT_TOKENS,
 } from "@/api/lib/skill-blind-tests/contract";
 import type {
   BlindInput,
@@ -47,6 +49,10 @@ import type {
   FrozenSkill,
   StoredAnswer,
 } from "@/api/lib/skill-blind-tests/contract";
+import {
+  answerOutputBudget,
+  comparisonOutputBudget,
+} from "@/api/lib/skill-blind-tests/output-budget";
 import {
   answerSystemPrompt,
   CAUSES_PROMPT,
@@ -92,7 +98,7 @@ export type BlindTestModelDeps = {
   reserveTokens: (tokens: number) => Promise<Result<void, BlindStepEnd>>;
   /** Puts what a call used in the place of what was set aside for it. */
   settleTokens: (call: { reserved: number; used: number }) => Promise<void>;
-  /** Asked before every file handed to a run. */
+  /** Asked before every file handed to a run, and before a call sent again. */
   mayContinue: () => Promise<Result<void, BlindStepEnd>>;
   resolveTextModel: typeof resolveTanStackTextModel;
 };
@@ -104,13 +110,22 @@ export type BlindTestModelDeps = {
 const outputLimitOf = ({ outputCeiling }: DispatchedRequest): number =>
   outputCeiling ?? panic("A blind test request carries no output limit");
 
+type CallTokens = { promptTokens: number; outputLimit: number };
+
 /** Counts the calls of one step against the test's ceiling, one by one. */
 const callBudget = (deps: BlindTestModelDeps) => {
   let reserved: number | null = null;
   return {
     /** Whether a call was set aside for and has reported no use yet. */
     isReserved: () => reserved !== null,
-    reserve: async (tokens: number): Promise<Result<void, BlindStepEnd>> => {
+    reserve: async ({
+      outputLimit,
+      promptTokens,
+    }: CallTokens): Promise<Result<void, BlindStepEnd>> => {
+      if (outputLimit < MIN_OUTPUT_TOKENS) {
+        return Result.err("token_limit");
+      }
+      const tokens = promptTokens + outputLimit;
       const result = await deps.reserveTokens(tokens);
       if (Result.isOk(result)) {
         reserved = tokens;
@@ -129,10 +144,6 @@ const callBudget = (deps: BlindTestModelDeps) => {
   };
 };
 
-/** `provider/model` as the model selection that asks for it by name. */
-const selectionOf = (modelRef: string): string =>
-  modelRef.replace("/", () => "::");
-
 export type AnswerModel = {
   modelRef: string;
   /** The selection to ask for; absent where only the task leads to it. */
@@ -149,29 +160,10 @@ export const settleAnswerModel = async (
   answeredWith: string | null,
   deps: BlindTestModelDeps,
 ): Promise<Result<AnswerModel, BlindStepEnd>> => {
-  const refOf = async (modelId?: string) =>
-    await Result.tryPromise({
-      try: async () =>
-        formatModelRef(
-          await deps.resolveTextModel({
-            userId: deps.admission.userId,
-            dataClass: "customer",
-            managedAIResidency: deps.managedAIResidency,
-            organizationId: deps.actor.organizationId,
-            admission: deps.admission,
-            orgAIConfig: deps.orgAIConfig,
-            task: BLIND_TEST_MODEL_TASK,
-            ...(modelId === undefined ? {} : { modelId }),
-          }),
-        ),
-      catch: (cause) => cause,
-    });
+  const source = { ...deps, organizationId: deps.actor.organizationId };
   const byName = async (modelRef: string): Promise<AnswerModel | null> => {
-    const modelId = selectionOf(modelRef);
-    const reached = await refOf(modelId);
-    return Result.isOk(reached) && reached.value === modelRef
-      ? { modelRef, modelId }
-      : null;
+    const named = await blindTestModelByName(source, modelRef);
+    return named === null ? null : { modelRef, modelId: named.modelId };
   };
   if (answeredWith !== null) {
     const kept = await byName(answeredWith);
@@ -179,7 +171,10 @@ export const settleAnswerModel = async (
       return Result.ok(kept);
     }
   }
-  const current = await refOf();
+  const current = await Result.tryPromise({
+    try: async () => formatModelRef(await resolveBlindTestModel(source)),
+    catch: (cause) => cause,
+  });
   if (Result.isError(current)) {
     observeFailure(current.error, {
       sink: MODEL_UNAVAILABLE,
@@ -218,19 +213,21 @@ export const answerBlind = async (
     onUsage: async (_ctx, { totalTokens }) => {
       await budget.settle(totalTokens);
     },
-    // Runs before every call. One sent again counts once more only when the
-    // provider billed the first.
+    // Runs before every call, one sent again included. That one counts once
+    // more only when the provider billed the first, but no call is made
+    // without asking whether the test still runs.
     onConfig: async ({ abort, iteration, phase }) => {
-      if (
-        phase !== "beforeModel" ||
-        (iteration === countedStep && budget.isReserved())
-      ) {
+      if (phase !== "beforeModel") {
         return;
       }
+      const isCounted = iteration === countedStep && budget.isReserved();
       countedStep = iteration;
-      const next = await budget.reserve(
-        tokensForChars(baseChars + reads.servedChars) + outputLimitOf(request),
-      );
+      const next = isCounted
+        ? await deps.mayContinue()
+        : await budget.reserve({
+            promptTokens: tokensForChars(baseChars + reads.servedChars),
+            outputLimit: outputLimitOf(request),
+          });
       if (Result.isError(next)) {
         reads.end = next.error;
         abort("The blind test may not make another model call");
@@ -269,10 +266,7 @@ export const answerBlind = async (
                 }),
           maxSteps,
           modelId,
-          outputTokenBudget: {
-            tokens: ANSWER_OUTPUT_TOKENS,
-            ifUnlistedModel: UNLISTED_MODEL_OUTPUT_TOKENS,
-          },
+          outputTokenBudget: answerOutputBudget({ documents, skill }),
           middleware: (request) => [accounting(request)],
           stopRequested: () => reads.end !== null,
           delegationDepth: 1,
@@ -319,6 +313,9 @@ const generateStep = async <TSchema extends v.GenericSchema>(
   /** The most the calls before this one may have written: a repair is given
    *  the refused output beside the first request. */
   let writtenTokens = 0;
+  /** What they reported to have written. */
+  let answeredTokens = 0;
+  const promptTokens = tokensForChars(system.length + content.length);
   /** Why a call was not made; set while the request runs. */
   const ended: { refusal: BlindStepEnd | null } = { refusal: null };
   const budget = callBudget(deps);
@@ -365,19 +362,17 @@ const generateStep = async <TSchema extends v.GenericSchema>(
         messages: [{ role: "user", content }],
         abortSignal: deps.abortSignal,
         deadlineMs: CALL_TIMEOUT_MS,
-        outputTokenBudget: {
-          tokens: COMPARISON_OUTPUT_TOKENS,
-          ifUnlistedModel: UNLISTED_MODEL_OUTPUT_TOKENS,
-        },
+        outputTokenBudget: comparisonOutputBudget(
+          () => promptTokens + answeredTokens,
+        ),
         outputSchema,
         resolveTextModel: deps.resolveTextModel,
         beforeEachDispatch: async (request) => {
           const outputLimit = outputLimitOf(request);
-          const reserved = await budget.reserve(
-            tokensForChars(system.length + content.length) +
-              writtenTokens +
-              outputLimit,
-          );
+          const reserved = await budget.reserve({
+            promptTokens: promptTokens + writtenTokens,
+            outputLimit,
+          });
           if (Result.isError(reserved)) {
             ended.refusal = reserved.error;
           }
@@ -387,7 +382,8 @@ const generateStep = async <TSchema extends v.GenericSchema>(
         middleware: [
           {
             name: "skill-blind-test-tokens",
-            onUsage: async (_ctx, { totalTokens }) => {
+            onUsage: async (_ctx, { completionTokens, totalTokens }) => {
+              answeredTokens += completionTokens;
               await budget.settle(totalTokens);
             },
           },

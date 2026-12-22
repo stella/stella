@@ -881,6 +881,7 @@
         "kindDeadline": "Kuupäev või tähtaeg",
         "laterDocuments": "Lisatud pärast tulemusega dokumenti. Need võivad tulemuse avaldada.",
         "listingPoints": "stella loeb tegelikku tulemust. Seejärel kontrollite leitud punkte.",
+        "modelTooSmall": "Need tekstid ja oskus on valitud tehisintellekti mudeli jaoks liiga pikad. Valige lühemad dokumendid või mudel, mis võtab vastu pikemaid tekste.",
         "newTest": "Uus test",
         "noFilesOpened": "Oskus ei avanud ühtegi oma faili.",
         "noScore": "Ükski neist punktidest ei lähe arvesse, seega tulemust ei arvutata.",
