@@ -111,6 +111,28 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/contacts",
     },
   ],
+  changeSellerProfile: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/seller-profiles",
+    },
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/seller-profiles/:sellerProfileId",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/seller-profiles/:sellerProfileId/default",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/seller-profiles/:sellerProfileId/archive",
+    },
+  ],
   changeSellerLogo: [
     {
       type: "handler-route",
@@ -779,6 +801,28 @@ export const RESOURCE_MUTATION_WRITES = {
       type: "handler-route",
       method: "POST",
       route: "/organization-settings/billing-drafts",
+    },
+  ],
+  changeOrganizationServiceKey: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/deepl",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/deepl",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/organization-settings/web-search-key",
+    },
+    {
+      type: "handler-route",
+      method: "DELETE",
+      route: "/organization-settings/web-search-key",
     },
   ],
   updateDocumentDesigns: [

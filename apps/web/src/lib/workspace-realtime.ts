@@ -175,6 +175,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   createContact: {
     resources: [RESOURCE_TYPE.CONTACT],
   },
+  changeSellerProfile: {
+    resources: [RESOURCE_TYPE.SELLER_PROFILE],
+  },
   changeSellerLogo: {
     resources: [RESOURCE_TYPE.SELLER_PROFILE],
   },
@@ -513,6 +516,7 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   updatePracticeJurisdictions: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateLocalRunApprovalCeiling: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateBillingDraftSettings: { resources: [RESOURCE_TYPE.ORGANIZATION] },
+  changeOrganizationServiceKey: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateDocumentDesigns: { resources: [RESOURCE_TYPE.ORGANIZATION] },
   updateOrganizationLetterhead: {
     resources: [RESOURCE_TYPE.ORGANIZATION],
