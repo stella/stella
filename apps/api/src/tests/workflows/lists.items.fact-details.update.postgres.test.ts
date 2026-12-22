@@ -2,7 +2,6 @@ import { and, eq } from "drizzle-orm";
 import { deepStrictEqual } from "node:assert";
 
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
-import { createTestState } from "@stll/test-state";
 
 import {
   auditLogs,
@@ -11,9 +10,9 @@ import {
   legalListItems,
   legalLists,
 } from "@/api/db/schema";
-import { env } from "@/api/env";
 import updateFactDetails from "@/api/handlers/lists/items/fact-details/update";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { resolveFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   LEGAL_LISTS_FEATURE_ID,
@@ -23,8 +22,6 @@ import { withOverlappingWrites } from "@/api/tests/helpers/definition-workflow";
 import { organizationFeatureGrants } from "@/api/tests/helpers/feature-grants";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
-
-const testState = createTestState({ file: import.meta.path, config: env });
 
 testPostgresWriteWorkflow(
   updateFactDetails,
@@ -40,13 +37,17 @@ testPostgresWriteWorkflow(
         context,
         pending,
       }) => {
-        testState.setConfig("FEATURE_LEGAL_LISTS", true);
-        testState.setConfig(
-          "API_FEATURE_ACCESS_GRANTS",
-          organizationFeatureGrants(organizationId, [
-            LEGAL_LISTS_FEATURE_ID,
-            LIST_VERIFICATION_FEATURE_ID,
-          ]),
+        const featureAccessSnapshot = await context("owner").scopedDb(
+          async (tx) =>
+            await resolveFeatureAccessSnapshot({
+              tx,
+              organizationId,
+              userId: actorUserId,
+              grants: organizationFeatureGrants(organizationId, [
+                LEGAL_LISTS_FEATURE_ID,
+                LIST_VERIFICATION_FEATURE_ID,
+              ]),
+            }),
         );
         const listId = createSafeId<"legalList">();
         const otherListId = createSafeId<"legalList">();
@@ -93,6 +94,7 @@ testPostgresWriteWorkflow(
                 { method: "PUT" },
               ),
             ),
+            featureAccessSnapshot,
             workspaceId,
             params: { workspaceId },
             route: "/v1/lists/:workspaceId/item-fact-details",

@@ -15,9 +15,6 @@ import { withOverlappingWrites } from "@/api/tests/helpers/definition-workflow";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { testPostgresWriteWorkflow } from "@/api/tests/helpers/write-workflow";
 
-const tags = (...value: string[]) =>
-  ({ version: 1, type: "multi-select", value }) as const;
-
 testPostgresWriteWorkflow(
   upsertField,
   "two people changing one cell's options at the same time keep both changes",
@@ -25,6 +22,8 @@ testPostgresWriteWorkflow(
     await withOverlappingWrites(
       databaseUrl,
       async ({ db, workspaceId, actorUserId, context, pending }) => {
+        const tags = (...value: string[]) =>
+          ({ version: 1, type: "multi-select", value }) as const;
         const entityId = createSafeId<"entity">();
         const entityVersionId = createSafeId<"entityVersion">();
         const propertyId = createSafeId<"property">();

@@ -51,9 +51,9 @@ import {
 } from "@/lib/workspaces/queries/entity-views";
 import { useViewNamePlaceholder } from "@/lib/workspaces/view-display-name";
 import {
-  applyViewLayoutPatch,
   isTableView,
   mergeLayout,
+  previewViewLayoutPatch,
 } from "@/lib/workspaces/view-layout";
 import { useConfigStore } from "@/stores/config-store";
 import type { InboxLastView } from "@/stores/config-store";
@@ -317,7 +317,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
           subgroupByPropertyId: layout.subgroupByPropertyId,
           onChange: (change: KanbanGroupingChange) =>
             onLayoutChange(
-              applyViewLayoutPatch(layout, { type: "kanban", ...change }),
+              previewViewLayoutPatch(layout, { type: "kanban", ...change }),
             ),
         }
       : null;

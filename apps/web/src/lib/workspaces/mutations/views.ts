@@ -16,7 +16,7 @@ import { propertiesKeys } from "@/lib/workspaces/queries/properties";
 import { viewsKeys, viewsOptions } from "@/lib/workspaces/queries/views";
 import { isWorkspaceViewAvailable } from "@/lib/workspaces/queries/views.logic";
 import { useTableStore } from "@/lib/workspaces/table-store";
-import { applyViewLayoutPatch } from "@/lib/workspaces/view-layout";
+import { previewViewLayoutPatch } from "@/lib/workspaces/view-layout";
 
 import {
   ensureViewMutationAvailable,
@@ -123,7 +123,7 @@ export const useUpdateView = (workspaceId: string) => {
                 ...view,
                 ...(body.name !== undefined && { name: body.name }),
                 ...(body.layout !== undefined && {
-                  layout: applyViewLayoutPatch(view.layout, body.layout),
+                  layout: previewViewLayoutPatch(view.layout, body.layout),
                 }),
               }
             : view,

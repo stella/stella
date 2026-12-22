@@ -135,7 +135,7 @@ const isPartSet = <Part>(part: Part | null | undefined): part is Part =>
  * another person converted meanwhile stays as it is: the update is refused.
  * `null` clears an optional part.
  */
-export const applyViewLayoutPatch = (
+export const previewViewLayoutPatch = (
   layout: ViewLayout,
   patch: ViewLayoutPatch,
 ): ViewLayout => {

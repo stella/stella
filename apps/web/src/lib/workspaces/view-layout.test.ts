@@ -3,10 +3,10 @@ import { describe, expect, test } from "bun:test";
 import type { ViewLayout } from "@/lib/types";
 
 import {
-  applyViewLayoutPatch,
   cellCitationColumnHidden,
   cellCitationViewId,
   correspondenceViewId,
+  previewViewLayoutPatch,
 } from "./view-layout";
 
 const view = (id: string, type: string) => ({ id, layout: { type } });
@@ -85,13 +85,13 @@ describe("a view layout with an update applied", () => {
 
   test("changes the parts sent and keeps the others", () => {
     expect(
-      applyViewLayoutPatch(board, { type: "kanban", hiddenProperties: [] }),
+      previewViewLayoutPatch(board, { type: "kanban", hiddenProperties: [] }),
     ).toEqual({ ...board, hiddenProperties: [] });
   });
 
   test("clears an optional part sent as null", () => {
     expect(
-      applyViewLayoutPatch(board, {
+      previewViewLayoutPatch(board, {
         type: "kanban",
         subgroupByPropertyId: null,
       }),
@@ -99,7 +99,7 @@ describe("a view layout with an update applied", () => {
   });
 
   test("leaves a layout converted to another type as it is", () => {
-    expect(applyViewLayoutPatch(board, { type: "table", sorts: [] })).toBe(
+    expect(previewViewLayoutPatch(board, { type: "table", sorts: [] })).toBe(
       board,
     );
   });
