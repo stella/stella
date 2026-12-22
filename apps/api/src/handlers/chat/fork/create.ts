@@ -1051,9 +1051,9 @@ export const createForkThread = ({
                   .from(userFiles)
                   .where(
                     and(
+                      // Whoever uploaded it: any member who writes the
+                      // thread may, and the copy is the caller's.
                       eq(userFiles.threadId, params.threadId),
-                      // Uploaded by the source's owner, the caller or not.
-                      eq(userFiles.userId, source.ownerUserId),
                       inArray(userFiles.id, sourceFileIds),
                     ),
                   )
