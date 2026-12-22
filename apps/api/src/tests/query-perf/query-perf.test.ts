@@ -76,6 +76,7 @@ import {
   shapeViolations,
   sharedBlockSampleProblem,
   statementScaleViolations,
+  withDedicatedMeasurementSession,
   writeScaleViolations,
 } from "./measurement";
 import { QUERY_PERF_PROFILES } from "./profiles";
@@ -496,7 +497,7 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
       await withQueryPerfFixture({
         databaseUrl,
         profileId: "corpus",
-        run: async (db) => {
+        run: async (db, _deadline, openClient) => {
           await db.execute(sql`CREATE TABLE query_perf_pending_fixture (
           id integer PRIMARY KEY,
           status text NOT NULL
@@ -505,25 +506,29 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
             sql`INSERT INTO query_perf_pending_fixture (id, status)
               VALUES (1, 'pending'), (2, 'pending')`,
           );
-          const statements = await measureScheduledStatementsInOrder({
-            database: db,
-            jobId: "scheduled.caseLaw.refreshCoverage",
-            readBudgetId: "scheduled.caseLaw.refreshCoverage",
-            captured: [
-              {
-                text: "SELECT id FROM query_perf_pending_fixture WHERE status = 'pending' ORDER BY id",
-                params: [],
-              },
-              {
-                text: "UPDATE query_perf_pending_fixture SET status = 'done' WHERE status = 'pending'",
-                params: [],
-              },
-              {
-                text: "SELECT id FROM query_perf_pending_fixture WHERE status = 'pending' ORDER BY id",
-                params: [],
-              },
-            ],
-          });
+          const statements = await withDedicatedMeasurementSession(
+            openClient,
+            async (session) =>
+              await measureScheduledStatementsInOrder({
+                session,
+                jobId: "scheduled.caseLaw.refreshCoverage",
+                readBudgetId: "scheduled.caseLaw.refreshCoverage",
+                captured: [
+                  {
+                    text: "SELECT id FROM query_perf_pending_fixture WHERE status = 'pending' ORDER BY id",
+                    params: [],
+                  },
+                  {
+                    text: "UPDATE query_perf_pending_fixture SET status = 'done' WHERE status = 'pending'",
+                    params: [],
+                  },
+                  {
+                    text: "SELECT id FROM query_perf_pending_fixture WHERE status = 'pending' ORDER BY id",
+                    params: [],
+                  },
+                ],
+              }),
+          );
           expect(
             [statements.at(0), statements.at(2)].map(
               (statement) => statement?.actualRows,

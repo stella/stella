@@ -127,6 +127,7 @@ import {
   observeMcpRequest,
   setMcpMetricParsedMethod,
   setMcpMetricProtocolPath,
+  setMcpMetricRequestBytes,
   setMcpMetricToolName,
 } from "@/api/mcp/request-metrics";
 import {
@@ -633,7 +634,8 @@ const withTransportAcceptHeader = (request: Request): Request => {
 };
 
 type McpRequestFrame =
-  { request: Request; status: "within_limit" } | { status: "too_large" };
+  | { bytes: number; request: Request; status: "within_limit" }
+  | { status: "too_large" };
 
 type DeclaredBodyLength = "undeclared" | "within_limit" | "too_large";
 
@@ -668,7 +670,11 @@ const withCappedRequestBody = async (
   if (metered !== undefined) {
     return metered.bytes > MCP_MAX_REQUEST_BODY_BYTES
       ? { status: "too_large" }
-      : { request: metered.request, status: "within_limit" };
+      : {
+          bytes: metered.bytes,
+          request: metered.request,
+          status: "within_limit",
+        };
   }
   const bounded = await reframeBoundedRequest(
     request,
@@ -676,7 +682,11 @@ const withCappedRequestBody = async (
   );
   return Result.isError(bounded)
     ? { status: "too_large" }
-    : { request: bounded.value.request, status: "within_limit" };
+    : {
+        bytes: bounded.value.bytes,
+        request: bounded.value.request,
+        status: "within_limit",
+      };
 };
 
 /**
@@ -1904,6 +1914,7 @@ export const createMcpHttpRequestHandler = ({
                   accepted,
                 );
               }
+              setMcpMetricRequestBytes(frame.bytes);
               const inbound = await readInboundMessage(
                 withTransportAcceptHeader(frame.request),
               );

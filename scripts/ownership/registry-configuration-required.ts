@@ -36,6 +36,11 @@ export default {
         reason: "Classifies the code for the MCP error envelope.",
       },
       {
+        path: "apps/web/src/lib/browser-v0.9.136.type-test.ts",
+        reason:
+          "Pins the released refusal code for browser compatibility tests.",
+      },
+      {
         path: "apps/web/src/components/company-registry-preview.tsx",
         reason: "Reads the code to offer credential setup.",
       },

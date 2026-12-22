@@ -250,12 +250,13 @@ const incompleteTextAbsenceReason = (
   switch (reason) {
     case "text_changed":
       return TEXT_ABSENCE_REASON.TEXT_CHANGED;
-    case "not_published":
-      return TEXT_ABSENCE_REASON.NOT_PUBLISHED;
     case "redistribution_withheld":
       return TEXT_ABSENCE_REASON.REDISTRIBUTION_WITHHELD;
-    // The check could not run, so nothing is known beyond the text's absence.
+    // The check could not run, or this surface no longer serves the decision;
+    // either way nothing is known beyond the text's absence, and least of all
+    // that its publisher stopped publishing it.
     case "gate_failed":
+    case "not_served":
       return TEXT_ABSENCE_REASON.MISSING_TEXT;
     default:
       reason satisfies never;
@@ -573,7 +574,7 @@ export type DecisionTextHold =
  * back reports its body as unavailable, so its document state alone would
  * answer a text its terms took back (`redistribution_withheld`) as one that
  * is not there, and could not tell it from a decision that left the corpus
- * meanwhile (`not_published`).
+ * meanwhile (`not_served`).
  */
 export const decisionTextHold = (
   read: Pick<ReadableDecision, "textIncompleteReason" | "textWithheldReason">,
@@ -587,7 +588,7 @@ export const decisionTextHold = (
       return DECISION_TEXT_HOLD.none;
     case "redistribution_withheld":
       return DECISION_TEXT_HOLD.keptBack;
-    case "not_published":
+    case "not_served":
       return DECISION_TEXT_HOLD.leftCorpus;
     case "text_changed":
       return DECISION_TEXT_HOLD.changed;

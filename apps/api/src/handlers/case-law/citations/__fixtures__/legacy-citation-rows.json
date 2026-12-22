@@ -221,7 +221,7 @@
           "citedCourtHint": null,
           "citedSheetNumber": null,
           "citedDecisionDate": null,
-          "kind": "procedural",
+          "kind": "precedent",
           "sectionIndex": 4,
           "polarity": null,
           "polarityRuleId": null
@@ -590,10 +590,10 @@
           "citedCourtHint": null,
           "citedSheetNumber": null,
           "citedDecisionDate": null,
-          "kind": "procedural",
+          "kind": "precedent",
           "sectionIndex": 0,
-          "polarity": null,
-          "polarityRuleId": null
+          "polarity": "supportive",
+          "polarityRuleId": "01920000-0000-7000-8000-000000000031"
         },
         {
           "citingDecisionId": "01920000-0000-7000-8000-00000000c004",
@@ -605,10 +605,10 @@
           "citedCourtHint": null,
           "citedSheetNumber": null,
           "citedDecisionDate": null,
-          "kind": "procedural",
+          "kind": "precedent",
           "sectionIndex": 0,
-          "polarity": null,
-          "polarityRuleId": null
+          "polarity": "supportive",
+          "polarityRuleId": "01920000-0000-7000-8000-000000000031"
         },
         {
           "citingDecisionId": "01920000-0000-7000-8000-00000000c004",
@@ -620,10 +620,10 @@
           "citedCourtHint": null,
           "citedSheetNumber": null,
           "citedDecisionDate": null,
-          "kind": "procedural",
+          "kind": "precedent",
           "sectionIndex": 1,
-          "polarity": null,
-          "polarityRuleId": null
+          "polarity": "negative",
+          "polarityRuleId": "01920000-0000-7000-8000-000000000032"
         },
         {
           "citingDecisionId": "01920000-0000-7000-8000-00000000c004",
@@ -635,7 +635,7 @@
           "citedCourtHint": null,
           "citedSheetNumber": null,
           "citedDecisionDate": null,
-          "kind": "procedural",
+          "kind": "precedent",
           "sectionIndex": 2,
           "polarity": null,
           "polarityRuleId": null
@@ -728,10 +728,10 @@
           "citedCourtHint": null,
           "citedSheetNumber": null,
           "citedDecisionDate": null,
-          "kind": "procedural",
+          "kind": "precedent",
           "sectionIndex": 0,
-          "polarity": null,
-          "polarityRuleId": null
+          "polarity": "supportive",
+          "polarityRuleId": "01920000-0000-7000-8000-000000000041"
         },
         {
           "citingDecisionId": "01920000-0000-7000-8000-00000000c005",
@@ -743,10 +743,10 @@
           "citedCourtHint": null,
           "citedSheetNumber": null,
           "citedDecisionDate": null,
-          "kind": "procedural",
+          "kind": "precedent",
           "sectionIndex": 0,
-          "polarity": null,
-          "polarityRuleId": null
+          "polarity": "supportive",
+          "polarityRuleId": "01920000-0000-7000-8000-000000000041"
         },
         {
           "citingDecisionId": "01920000-0000-7000-8000-00000000c005",
@@ -758,10 +758,10 @@
           "citedCourtHint": null,
           "citedSheetNumber": null,
           "citedDecisionDate": null,
-          "kind": "procedural",
+          "kind": "precedent",
           "sectionIndex": 1,
-          "polarity": null,
-          "polarityRuleId": null
+          "polarity": "negative",
+          "polarityRuleId": "01920000-0000-7000-8000-000000000042"
         },
         {
           "citingDecisionId": "01920000-0000-7000-8000-00000000c005",
@@ -773,7 +773,7 @@
           "citedCourtHint": null,
           "citedSheetNumber": null,
           "citedDecisionDate": null,
-          "kind": "procedural",
+          "kind": "precedent",
           "sectionIndex": 2,
           "polarity": null,
           "polarityRuleId": null

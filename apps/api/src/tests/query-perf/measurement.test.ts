@@ -8,9 +8,12 @@ import { projectionStateRowsVisited } from "./legislation-candidate-plan";
 import {
   budgetProblem,
   budgetViolations,
+  calledFunctions,
   discardScaleViolations,
+  type FunctionCatalog,
   indexSearchesOf,
   metricsFromPlan,
+  placeCalledFunctions,
   scaleViolations,
   scheduledJobBudgetProblems,
   shapeViolations,
@@ -261,6 +264,106 @@ test("write pages per written row hold across corpus sizes", () => {
   expect(
     writeScaleViolations({ size: run(0, 0), double: run(5, 50) }).join("\n"),
   ).toContain("writes appear at only one size");
+});
+
+test("a writer called by a quoted or qualified name is a write, and an unknown volatile function is refused", () => {
+  const quoted = `SELECT "ensure_case_law_provision_extraction_state"($1, 'seed')`;
+  const qualified = `SELECT public.ensure_case_law_provision_extraction_state($1, 'seed')`;
+  for (const statement of [quoted, qualified]) {
+    expect(
+      classifyMeasuredStatement({
+        statement,
+        plan: { "Node Type": "Result", "Actual Rows": 1 },
+        observedWrittenRows: 3,
+      }),
+    ).toEqual({ kind: "write", writtenRows: 3 });
+  }
+  // A parenthesis in a literal or a comment names nothing.
+  expect(
+    calledFunctions("SELECT 'refresh(' || lower($1) -- writer(\n FROM t"),
+  ).toEqual(["lower"]);
+  expect(calledFunctions(`SELECT "Mixed""Case"(1)`)).toEqual(['Mixed"Case']);
+
+  const catalog: FunctionCatalog = new Map([
+    ["lower", { volatile: false }],
+    ["nextval", { volatile: true }],
+    ["refresh_counts", { volatile: true }],
+    ["ensure_case_law_provision_extraction_state", { volatile: true }],
+  ]);
+  expect(() =>
+    placeCalledFunctions(
+      "SELECT nextval('fixture_seq'), lower($1), count(*) FROM fixture",
+      catalog,
+      "shared",
+    ),
+  ).not.toThrow();
+  // Keywords, a column list and VALUES are no functions.
+  expect(() =>
+    placeCalledFunctions(
+      "INSERT INTO fixture (id) VALUES (1) ON CONFLICT (id) DO NOTHING",
+      catalog,
+      "shared",
+    ),
+  ).not.toThrow();
+  expect(() => placeCalledFunctions(quoted, catalog, "shared")).not.toThrow();
+  // Transaction advisory locks change no row and end with the measuring
+  // transaction: the coverage refresh and the projection fence take them
+  // inside measured reads. So does the coverage refresh's pending-count read,
+  // and a notification only a commit would send.
+  const locks: FunctionCatalog = new Map([
+    ["pg_try_advisory_xact_lock_shared", { volatile: true }],
+    ["lock_corpus_projection_mutations_shared", { volatile: true }],
+    ["pg_notify", { volatile: true }],
+    ["read_case_law_provision_pending", { volatile: true }],
+    ["pg_try_advisory_lock_shared", { volatile: true }],
+    ["pg_advisory_unlock", { volatile: true }],
+    ["pg_advisory_unlock_shared", { volatile: true }],
+  ]);
+  for (const statement of [
+    "SELECT pg_try_advisory_xact_lock_shared($1, $2)",
+    "SELECT public.lock_corpus_projection_mutations_shared()",
+    "SELECT count(pg_notify($1, ''))",
+    "SELECT availability FROM read_case_law_provision_pending($1, $2, $3)",
+  ]) {
+    expect(() =>
+      placeCalledFunctions(statement, locks, "shared"),
+    ).not.toThrow();
+  }
+  // A session lock outlives the sample that took it, so only a session ended
+  // after the run may take or leave one: the maintenance lane's locks the
+  // provision-state backfill takes.
+  for (const [statement, functions] of [
+    [
+      "SELECT pg_try_advisory_lock_shared(hashtext($1), hashtext($2)) AS granted",
+      "pg_try_advisory_lock_shared",
+    ],
+    [
+      "SELECT pg_advisory_unlock_shared(hashtext($1), hashtext($2))",
+      "pg_advisory_unlock_shared",
+    ],
+    [
+      "SELECT pg_advisory_unlock($1, $2) AS released, (SELECT count(pg_notify($3, '')))",
+      "pg_advisory_unlock",
+    ],
+  ] as const) {
+    expect(() => placeCalledFunctions(statement, locks, "shared")).toThrow(
+      `session advisory locks on a session that outlives the measurement: ${functions}`,
+    );
+    expect(() =>
+      placeCalledFunctions(statement, locks, "dedicated"),
+    ).not.toThrow();
+  }
+  for (const statement of [
+    "SELECT refresh_counts($1)",
+    `SELECT "refresh_counts"($1)`,
+    "SELECT public.refresh_counts($1)",
+  ]) {
+    for (const session of ["shared", "dedicated"] as const) {
+      expect(() => placeCalledFunctions(statement, catalog, session)).toThrow(
+        "volatile functions the measurement cannot place: refresh_counts",
+      );
+    }
+  }
 });
 
 test("a sequential scan on a large table fails while a declared small table passes", () => {

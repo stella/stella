@@ -54,6 +54,7 @@ import {
   decisionTextCompletionGate,
   decisionTextCompletionOf,
 } from "@/api/handlers/case-law/decisions/text-completion";
+import { servedCitedPart } from "@/api/handlers/case-law/polarity/cited-part";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
@@ -65,7 +66,7 @@ import type {
   CitationPolaritySource,
   CitationReadDirection,
   CitationTreatment,
-  CitedPart,
+  ServedCitedPart,
 } from "@/api/lib/case-law/citation-vocabulary";
 import { GRAPH_DIRECTION } from "@/api/lib/case-law/citation-vocabulary";
 import { readDecisionAnalysisAst } from "@/api/lib/case-law/decision-analysis";
@@ -128,7 +129,7 @@ type CitationEvidenceFields =
   | {
       evidenceIncompleteReason: null;
       polarityEvidence: CitationPolarityEvidence;
-      citedPart: CitedPart;
+      citedPart: ServedCitedPart;
     }
   | {
       evidenceIncompleteReason: CitationEvidenceIncompleteReason;
@@ -1009,8 +1010,19 @@ export const prepareDecisionCitations = async ({
               classifierVersion: caseLawCitations.polarityClassifierVersion,
               evidenceWindows: caseLawCitations.polarityEvidenceWindows,
               citedPart: caseLawCitations.citedPart,
+              // Whose rules read the part: the citing decision's language,
+              // read here rather than from the passage sources, which leave
+              // out a citing decision whose text is not shown.
+              citingLanguage: publishedCaseLawDecisions.language,
             })
             .from(caseLawCitations)
+            .leftJoin(
+              publishedCaseLawDecisions,
+              eq(
+                publishedCaseLawDecisions.id,
+                caseLawCitations.citingDecisionId,
+              ),
+            )
             .where(
               inArray(
                 caseLawCitations.id,
@@ -1173,7 +1185,10 @@ export const completeDecisionCitations = async ({
           }
         : {
             evidenceIncompleteReason: null,
-            citedPart: evidence.citedPart,
+            citedPart: servedCitedPart(
+              evidence.citedPart,
+              evidence.citingLanguage,
+            ),
             polarityEvidence: {
               source: evidence.source,
               ruleId: evidence.ruleId,

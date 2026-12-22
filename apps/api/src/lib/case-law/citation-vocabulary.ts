@@ -86,3 +86,8 @@ export const CITED_PART = {
   NOT_STATED: CITED_PARTS[3],
 } as const satisfies ConstantMap<CitedPart>;
 export type CitedPart = (typeof CITED_PARTS)[number];
+
+// parser-output-unchanged: [case-law-citations] adds the served cited-part vocabulary read at answer time; the stored part is unchanged.
+/** The stored part, or that nobody looked for one in the citing text. */
+export const SERVED_CITED_PARTS = [...CITED_PARTS, "not-checked"] as const;
+export type ServedCitedPart = (typeof SERVED_CITED_PARTS)[number];

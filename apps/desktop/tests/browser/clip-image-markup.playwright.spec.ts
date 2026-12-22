@@ -1,0 +1,255 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+import type { ClipboardEditorContext } from "../../src/clipboard/clipboard-types";
+import { emitTauriEvent, installTauriIpc, tauriInvocations } from "./tauri-ipc";
+
+const IMAGE = { height: 520, width: 860 };
+
+const INVOICE_HTML = `<body style="margin:0;background:#fff;color:#1c1c1e;font:15px/1.5 Helvetica,Arial,sans-serif">
+<div style="padding:34px 44px">
+<div style="display:flex;justify-content:space-between"><b style="font-size:21px">Invoice 2026-0418</b><span style="color:#666">Due 14 December 2026</span></div>
+<p style="margin:18px 0 4px;color:#666">Bill to</p><div>Northgate Estates Ltd<br>IBAN GB33 BUKB 2020 1555 5555 55</div>
+<table style="width:100%;margin-top:24px;border-collapse:collapse">
+<tr style="color:#666;text-align:left"><th style="padding:8px 0;border-bottom:1px solid #ddd">Service</th><th style="border-bottom:1px solid #ddd">Hours</th><th style="text-align:right;border-bottom:1px solid #ddd">Amount</th></tr>
+<tr><td style="padding:10px 0">Lease review, Harbour Street 12</td><td>6.5</td><td style="text-align:right">£1,625.00</td></tr>
+<tr><td style="padding:10px 0">Negotiation of break clause</td><td>3.0</td><td style="text-align:right">£750.00</td></tr>
+<tr><td style="padding:10px 0;border-top:1px solid #ddd"><b>Total</b></td><td style="border-top:1px solid #ddd"></td><td style="text-align:right;border-top:1px solid #ddd"><b>£2,375.00</b></td></tr>
+</table><p style="color:#666;margin-top:26px">Payment terms: 14 days from receipt. Interest accrues after the due date.</p></div>`;
+
+const imageContext = (byteSize: number) =>
+  ({
+    groupLimit: 24,
+    groups: [],
+    item: {
+      byteSize,
+      copiedAt: "2026-12-08T05:00:00.000Z",
+      groupId: null,
+      groupedAt: null,
+      height: IMAGE.height,
+      id: "clip-image",
+      name: null,
+      sourceApp: null,
+      type: "image",
+      width: IMAGE.width,
+    },
+    sourceAppVisual: null,
+  }) satisfies ClipboardEditorContext;
+
+const openImageClip = async (page: Page, { holdSave = false } = {}) => {
+  await page.setViewportSize(IMAGE);
+  await page.setContent(INVOICE_HTML);
+  const png = await page.screenshot({ scale: "css" });
+  await page.setViewportSize({ height: 520, width: 700 });
+  await installTauriIpc(page, {
+    windowLabel: "clipboard-editor",
+    unhandled: "resolveUndefined",
+    arg: {
+      context: imageContext(png.byteLength),
+      holdSave,
+      png: png.toString("base64"),
+    },
+    handlers: ({ context, holdSave: held, png: base64 }) => ({
+      clipboard_get_editor_context: () => structuredClone(context),
+      clipboard_get_image: () =>
+        Uint8Array.from(
+          atob(base64),
+          (character) => character.codePointAt(0) ?? 0,
+        ).buffer,
+      clipboard_get_image_preview: () => `data:image/png;base64,${base64}`,
+      clipboard_save_marked_up_image: async (args) => {
+        // The body arrives in place of named arguments.
+        const body: unknown = args;
+        if (!(body instanceof ArrayBuffer)) {
+          throw new TypeError("The marked-up clip must be sent as bytes");
+        }
+        const saved = await createImageBitmap(
+          new Blob([body], { type: "image/png" }),
+        );
+        const canvas = document.createElement("canvas");
+        canvas.width = saved.width;
+        canvas.height = saved.height;
+        const context2d = canvas.getContext("2d");
+        context2d?.drawImage(saved, 0, 0);
+        Reflect.set(window, "savedClip", context2d);
+        if (held) {
+          await new Promise((resolve) => {
+            Reflect.set(window, "finishSave", resolve);
+          });
+        }
+      },
+      get_desktop_appearance: () => "system",
+      get_desktop_language: () => "en",
+      registry_get_state: () => ({ status: "disconnected" }),
+    }),
+  });
+  await page.goto("/");
+  const canvas = page.locator("canvas");
+  await expect(canvas).toBeVisible();
+  /** Drags between two points given in the image's own pixels. */
+  const drag = async (
+    from: readonly [number, number],
+    to: readonly [number, number],
+    { release = true, origin = [0, 0] as const, width = IMAGE.width } = {},
+  ) => {
+    const box = await canvas.boundingBox();
+    if (box === null) {
+      throw new TypeError("The clip image has no size");
+    }
+    const scale = box.width / width;
+    const at = ([x, y]: readonly [number, number]) =>
+      [
+        box.x + (x - origin[0]) * scale,
+        box.y + (y - origin[1]) * scale,
+      ] as const;
+    await page.mouse.move(...at(from));
+    await page.mouse.down();
+    await page.mouse.move(...at(to), { steps: 4 });
+    if (release) {
+      await page.mouse.up();
+    }
+  };
+  const pick = async (name: string) =>
+    await page.getByRole("button", { exact: true, name }).click();
+  return { canvas, drag, pick };
+};
+
+const savedClip = async (page: Page, points: [number, number][]) => {
+  await page.waitForFunction(() => Reflect.has(window, "savedClip"));
+  return await page.evaluate((samples) => {
+    const context: CanvasRenderingContext2D = Reflect.get(window, "savedClip");
+    return {
+      height: context.canvas.height,
+      pixels: samples.map(([x, y]) => [
+        ...context.getImageData(x, y, 1, 1).data,
+      ]),
+      width: context.canvas.width,
+    };
+  }, points);
+};
+
+test("a marked-up image saves as a new clip with every mark in place", async ({
+  page,
+}, testInfo) => {
+  const { drag, pick } = await openImageClip(page);
+  await expect(page.getByRole("button", { name: "Save" })).toHaveText("Save");
+  await testInfo.attach("open", { body: await page.screenshot() });
+
+  await pick("Redact");
+  await drag([85, 133], [310, 156]);
+  await pick("Highlight");
+  await drag([40, 250], [820, 290]);
+  await pick("Box");
+  await drag([735, 293], [828, 326]);
+  await pick("Arrow");
+  await drag([640, 420], [745, 336]);
+  await pick("Draw");
+  await drag([44, 384], [530, 388]);
+  await pick("Text");
+  await drag([540, 440], [540, 440]);
+  await page.keyboard.type("Check total");
+  await testInfo.attach("marked", { body: await page.screenshot() });
+
+  await page.getByRole("button", { name: "Save as new clip" }).click();
+  const { height, pixels, width } = await savedClip(page, [
+    [200, 140],
+    [500, 255],
+    [2, 2],
+  ]);
+  expect({ height, width }).toEqual(IMAGE);
+  expect(pixels).toEqual([
+    [17, 17, 17, 255],
+    [255, 228, 92, 255],
+    [255, 255, 255, 255],
+  ]);
+});
+
+test("Escape drops the text being typed and keeps the editor open", async ({
+  page,
+}) => {
+  const { drag, pick } = await openImageClip(page);
+  await pick("Text");
+  await drag([420, 452], [420, 452]);
+  await page.keyboard.type("Wrong place");
+  await expect(
+    page.getByRole("button", { name: "Save as new clip" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("textbox", { name: "Text" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save" })).toHaveText("Save");
+});
+
+test("a crop keeps the image's own resolution and undoes", async ({
+  page,
+}, testInfo) => {
+  const { drag, pick } = await openImageClip(page);
+  await pick("Crop");
+  await drag([30, 200], [830, 400], { release: false });
+  await testInfo.attach("cropping", { body: await page.screenshot() });
+  await page.mouse.up();
+  await testInfo.attach("cropped", { body: await page.screenshot() });
+
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await page.getByRole("button", { name: "Save as new clip" }).click();
+  const { height, width } = await savedClip(page, []);
+  // A drag lands on whole screen pixels, so allow what one of them spans.
+  expect(Math.abs(width - 800)).toBeLessThanOrEqual(3);
+  expect(Math.abs(height - 200)).toBeLessThanOrEqual(3);
+});
+
+const callsTo = async (page: Page, command: string) =>
+  (await tauriInvocations(page)).filter((call) => call.command === command);
+
+test("a save during a drag keeps the redaction on show, and saves once", async ({
+  page,
+}) => {
+  const { drag, pick } = await openImageClip(page, { holdSave: true });
+  await pick("Redact");
+  await drag([85, 133], [310, 156], { release: false });
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  const { pixels } = await savedClip(page, [[200, 140]]);
+  expect(pixels).toEqual([[17, 17, 17, 255]]);
+  expect(await callsTo(page, "clipboard_save_marked_up_image")).toHaveLength(1);
+});
+
+test("a save that ends after the editor was dismissed leaves the next clip open", async ({
+  page,
+}) => {
+  const { drag, pick } = await openImageClip(page, { holdSave: true });
+  await pick("Box");
+  await drag([735, 293], [828, 326]);
+  await page.getByRole("button", { name: "Save as new clip" }).click();
+  await page.waitForFunction(() => Reflect.has(window, "finishSave"));
+  await emitTauriEvent(page, "clipboard-editor-session", {
+    session: 1,
+    type: "open",
+  });
+  await expect(page.getByRole("button", { name: "Save" })).toHaveText("Save");
+  await page.evaluate(async () => {
+    const finish: () => void = Reflect.get(window, "finishSave");
+    finish();
+    // The save's follow-up is all promises, which settle before a frame.
+    await new Promise((resolve) => {
+      requestAnimationFrame(resolve);
+    });
+  });
+  expect(await callsTo(page, "clipboard_close_editor")).toHaveLength(0);
+});
+
+test("a new group leaves the image where it was until it is saved", async ({
+  page,
+}) => {
+  await openImageClip(page);
+  await page.getByRole("combobox", { name: "Group" }).click();
+  await page.getByRole("option", { name: "New group" }).click();
+  await page.getByRole("textbox", { name: "Group name" }).fill("Invoices");
+  await page.getByRole("button", { exact: true, name: "Create" }).click();
+  await expect
+    .poll(async () => await callsTo(page, "clipboard_create_group"))
+    .toHaveLength(1);
+  const [call] = await callsTo(page, "clipboard_create_group");
+  expect(call?.args).toMatchObject({ itemId: null, name: "Invoices" });
+});

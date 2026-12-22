@@ -28,6 +28,10 @@ import {
   FAILING_MIN_ATTEMPTS,
 } from "@/api/handlers/case-law/decisions/coverage-health";
 import {
+  type SourceReconciliation,
+  sourceReconciliationOf,
+} from "@/api/handlers/case-law/decisions/coverage-years";
+import {
   ADAPTER_PARK_MIN_CYCLES,
   ADAPTER_PARK_MIN_DURATION_MS,
   type SourceFailureRuns,
@@ -37,6 +41,7 @@ import {
   CASE_LAW_COVERAGE_HEALTH,
   type CaseLawCountryHealth,
 } from "@/api/lib/case-law/coverage-verdict-contract";
+import { PUBLICATION_COVERAGE_BASIS } from "@/api/lib/case-law/publication-coverage-contract";
 
 const NOW = new Date("2026-09-19T12:00:00.000Z");
 const ago = (ms: number): Date => new Date(NOW.getTime() - ms);
@@ -916,7 +921,8 @@ type CompletenessCase = {
   stored: number | null;
   storedAgeMs: number;
   read: CaseLawPublishedTotalRead;
-  knownMissing?: number;
+  /** Defaults to every closed month compared and all listed decisions held. */
+  reconciliation?: SourceReconciliation;
 };
 
 const completenessOf = (c: CompletenessCase) =>
@@ -930,7 +936,7 @@ const completenessOf = (c: CompletenessCase) =>
     publishedTotalRead: c.read,
     storedTotal: c.stored,
     storedTotalAsOf: c.stored === null ? null : ago(c.storedAgeMs),
-    knownMissing: c.knownMissing ?? 0,
+    reconciliation: c.reconciliation ?? { type: "whole", missing: 0 },
     now: NOW,
   });
 
@@ -1216,15 +1222,84 @@ describe("source completeness", () => {
 
   test("known reconciliation gaps rule out completeness even when the totals match", () => {
     expect(completenessOf(measured).state).toBe("complete");
-    expect(completenessOf({ ...measured, knownMissing: 30 })).toMatchObject({
+    expect(
+      completenessOf({
+        ...measured,
+        reconciliation: { type: "whole", missing: 30 },
+      }),
+    ).toMatchObject({
       state: "incomplete",
       stored: measured.stored,
       reported: measured.reported,
       missing: 30,
     });
     expect(
-      completenessOf({ ...measured, stored: 950, knownMissing: 30 }),
+      completenessOf({
+        ...measured,
+        stored: 950,
+        reconciliation: { type: "partial", missing: 30 },
+      }),
     ).toMatchObject({ state: "incomplete", missing: 51 });
+  });
+
+  test("equal totals require comparison of every closed publication month", () => {
+    for (const reconciliation of [
+      { type: "none" },
+      { type: "partial", missing: 0 },
+    ] as const) {
+      expect(completenessOf({ ...measured, reconciliation })).toMatchObject({
+        state: "unverified",
+        reasons: [{ type: CASE_LAW_COMPLETENESS_REASON.NOT_RECONCILED }],
+        stored: measured.stored,
+        reported: measured.reported,
+      });
+      expect(
+        completenessOf({ ...measured, stored: 950, reconciliation }),
+      ).toMatchObject({ state: "incomplete" });
+      const storedAgeMs = COVERAGE_COUNT_FRESH_WITHIN_MS + 1;
+      expect(
+        completenessOf({ ...measured, storedAgeMs, reconciliation }),
+      ).toMatchObject({
+        state: "unverified",
+        reasons: [
+          { type: CASE_LAW_COMPLETENESS_REASON.HELD_COUNT_STALE },
+          { type: CASE_LAW_COMPLETENESS_REASON.NOT_RECONCILED },
+        ],
+      });
+    }
+  });
+
+  test("the publication ledger is whole only when no closed month has an open slice", () => {
+    const summary = { missing: 0, shortSlices: 0, unlistedSlices: 0 };
+    const reconciled = {
+      type: "reconciled",
+      basis: PUBLICATION_COVERAGE_BASIS,
+      years: [],
+    } as const;
+    expect(sourceReconciliationOf({ ...reconciled, summary })).toEqual({
+      type: "whole",
+      missing: 0,
+    });
+    // A year-prefix ledger holds only the slices walked so far: a year never
+    // walked has no row, so nothing open is not the whole listing.
+    expect(
+      sourceReconciliationOf({ type: "reconciled", years: [], summary }),
+    ).toEqual({ type: "partial", missing: 0 });
+    for (const open of [
+      { unlistedSlices: 1 },
+      { notYetSurveyedSlices: 1 },
+      { provedWithIncompleteRecheck: 1 },
+    ]) {
+      expect(
+        sourceReconciliationOf({
+          ...reconciled,
+          summary: { ...summary, ...open },
+        }).type,
+      ).toBe("partial");
+    }
+    expect(
+      sourceReconciliationOf({ type: "not_reconciled", reason: "none" }),
+    ).toEqual({ type: "none" });
   });
 
   test("a source with nothing to compare yet still says since when its publisher cannot be read", () => {

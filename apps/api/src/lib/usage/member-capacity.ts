@@ -1,13 +1,9 @@
 /**
  * Organization member capacity and per-member AI access.
  *
- * The capacity is the `organization_member_capacity` database function: an
- * organization whose access state is not `self_managed_keys` and whose
- * effective policy (`organization_effective_policy`: a live entitlement's
- * policy, or the free floor) is bounded by it: a per-seat policy by its seat
- * count and `maxMembers`, a flat policy by `maxMembers`. A flat policy
- * without `maxMembers` bounds nothing. The
- * `member_organization_capacity`
+ * The database takes the tighter of the configured organization seat limit
+ * and the effective usage policy. Self-managed keys exempt an organization
+ * from the usage bound only. The `member_organization_capacity`
  * trigger enforces it inside every inserting transaction; the checks here
  * read the same bound, whatever `FEATURE_ORG_ACCESS_STATE` says, so a request
  * the trigger would stop is refused earlier with a readable error.
@@ -19,7 +15,14 @@
 import { panic, Result } from "better-result";
 import { and, count, eq, gt, sql } from "drizzle-orm";
 
-import { invitation, member, organization } from "@/api/db/auth-schema";
+import { SSO_SETTINGS_REFUSAL_CODE } from "@stll/api-contract/sso-entry";
+
+import {
+  invitation,
+  member,
+  organization,
+  organizationSsoPolicy,
+} from "@/api/db/auth-schema";
 import {
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
@@ -28,6 +31,7 @@ import {
 import type { USAGE_POLICY_PRICE_BASES } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { countOrganizationActiveSeats } from "@/api/lib/db/sso-provisioning";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isSyntheticPrincipal } from "@/api/lib/synthetic-principal/constants";
@@ -85,17 +89,6 @@ export const readOrganizationMemberCapacity = async (
   return rows.at(0)?.capacity ?? null;
 };
 
-const countMembers = async (
-  db: Pick<Transaction, "select">,
-  organizationId: SafeId<"organization">,
-): Promise<number> => {
-  const rows = await db
-    .select({ value: count() })
-    .from(member)
-    .where(eq(member.organizationId, organizationId));
-  return rows.at(0)?.value ?? 0;
-};
-
 const countPendingInvitations = async (
   db: Pick<Transaction, "select">,
   organizationId: SafeId<"organization">,
@@ -141,14 +134,33 @@ export const checkMemberAdmission = async (
   if (capacity === null) {
     return Result.ok(undefined);
   }
-  const members = await countMembers(db, organizationId);
+  const members = await countOrganizationActiveSeats(db, organizationId);
   const pending =
     kind === "invitation"
       ? await countPendingInvitations(db, organizationId)
       : 0;
-  return members + pending >= capacity
-    ? Result.err(memberCapacityReachedError())
-    : Result.ok(undefined);
+  if (members + pending < capacity) {
+    return Result.ok(undefined);
+  }
+  // The shared bound decides admission. Look up its source only to explain
+  // a refusal, so a usage limit is never presented as an editable seat limit.
+  const [policy] = await db
+    .select({ seatLimit: organizationSsoPolicy.seatLimit })
+    .from(organizationSsoPolicy)
+    .where(eq(organizationSsoPolicy.organizationId, organizationId));
+  if (policy?.seatLimit === capacity) {
+    return Result.err(
+      new HandlerError({
+        code: SSO_SETTINGS_REFUSAL_CODE.seatLimitReached,
+        status: 409,
+        message:
+          members < capacity
+            ? "Organization seat limit reached. Revoke a pending invitation, remove a member or increase the seat limit."
+            : "Organization seat limit reached. Remove a member or increase the seat limit.",
+      }),
+    );
+  }
+  return Result.err(memberCapacityReachedError());
 };
 
 export const MEMBER_CAPACITY_BELOW_MEMBERS_ERROR_CODE =
@@ -164,8 +176,8 @@ const memberCapacityBelowMembersError = () =>
   });
 
 /**
- * The member capacity a usage policy grants at a seat count: the same bound
- * `organization_member_capacity` computes from a stored entitlement. A
+ * The usage-policy part of the member capacity, before applying the
+ * independent organization seat limit. A
  * per-seat policy is bounded by its seats, a flat policy without a member
  * bound bounds nothing.
  */
@@ -217,7 +229,7 @@ export const checkMemberCapacityChange = async (
   if (accessState === ORGANIZATION_ACCESS_STATE.selfManagedKeys) {
     return Result.ok(undefined);
   }
-  const members = await countMembers(db, organizationId);
+  const members = await countOrganizationActiveSeats(db, organizationId);
   return members > nextCapacity
     ? Result.err(memberCapacityBelowMembersError())
     : Result.ok(undefined);

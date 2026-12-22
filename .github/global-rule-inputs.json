@@ -151,6 +151,8 @@
     "scripts/check-tracked-file-sizes.test.ts",
     "scripts/check-tracked-file-sizes.ts",
     "scripts/check-web-docker-platform.test.ts",
+    "scripts/check-web-write-coverage.test.ts",
+    "scripts/check-web-write-coverage.ts",
     "scripts/check-workflow-shells.test.ts",
     "scripts/check-workflow-shells.ts",
     "scripts/check-workflow-yaml.test.ts",

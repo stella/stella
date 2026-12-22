@@ -20,6 +20,8 @@ export const BASELINE_PATHS = {
   /** scripts/check-mutation-query-invalidation.ts */
   mutationQueryInvalidation:
     "scripts/mutation-query-invalidation-baseline.json",
+  /** scripts/check-web-write-coverage.ts */
+  webWriteCoverage: "scripts/web-write-coverage-baseline.json",
   /** scripts/seed-test-determinism-baselines.ts */
   testAmbientTime: "scripts/test-ambient-time-baseline.json",
   /** scripts/seed-test-determinism-baselines.ts */

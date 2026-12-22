@@ -1440,6 +1440,18 @@
     "expected": "2,5 článku 3 paragrafy"
   },
   {
+    "name": "a Czech decimal with ungrouped thousands counts the unit after it",
+    "text": "1000.0 paragraf 1 hlava; 1500,75 článku 3 paragrafy",
+    "languages": ["cs"],
+    "expected": "1000.0 paragraf 1 hlava; 1500,75 článku 3 paragrafy"
+  },
+  {
+    "name": "a dotted date, regulation or act number counts no Czech article",
+    "text": "2024.05.12 článek 5; 1910.1200 článek 5; zákon 1000.0 článek 5; paragraf 1000 odstavec 2",
+    "languages": ["cs"],
+    "expected": "2024.05.12 čl.\u00a05; 1910.1200 čl.\u00a05; zákon 1000.0 čl.\u00a05; §\u00a01000 odst.\u00a02"
+  },
+  {
     "name": "a Czech or Polish decimal or grouped number counts the unit after it",
     "text": "2,5 článku 3 paragrafy",
     "languages": ["cs", "pl"],

@@ -12,7 +12,7 @@ import {
  * whose source stopped redistribution names one.
  */
 const HELD_READ = {
-  not_published: {
+  not_served: {
     allowsDerivedAi: false,
     bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
   },

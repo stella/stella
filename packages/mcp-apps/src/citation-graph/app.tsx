@@ -25,7 +25,7 @@ import {
   POLARITY_DASH,
 } from "./model";
 import type { GraphModel, GraphNode } from "./model";
-import { parseCitationPage } from "./parse";
+import { parsePresentedCitationPage } from "./parse";
 import "../shared/generated/style.css";
 
 /**
@@ -65,7 +65,7 @@ const CitationGraphNodeButton = ({
 
 const bridge = createPresentationBridge({
   manifest: CITATION_GRAPH_APP,
-  parse: parseCitationPage,
+  parse: parsePresentedCitationPage,
 });
 const controller = createGraphController(bridge);
 const nodeLabel = (node: GraphNode, t: ReturnType<typeof useTranslations>) => {

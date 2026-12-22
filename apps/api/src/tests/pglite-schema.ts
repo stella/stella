@@ -2301,16 +2301,12 @@ export const installPgliteOrganizationMemberCapacity = async (
     ...readMigrationStatements(
       nodePath.join(
         DRIZZLE_DIR,
-        "20261025104500_per_seat_member_capacity",
-        "migration.sql",
-      ),
-    ),
-    ...readMigrationStatements(
-      nodePath.join(
-        DRIZZLE_DIR,
         "20261025120000_manual_entitlement_period_bound",
         "migration.sql",
       ),
+    ),
+    latestMigrationStatementContaining(
+      'CREATE OR REPLACE FUNCTION "organization_member_capacity"(',
     ),
   ].filter((statement) =>
     ORGANIZATION_MEMBER_CAPACITY_STATEMENT_PREFIXES.some((prefix) =>
