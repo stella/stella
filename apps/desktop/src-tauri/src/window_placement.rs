@@ -35,8 +35,8 @@ fn native_position(origin: LogicalPosition<f64>, area: WorkArea) -> Position {
   }
 }
 
-/// Moves an existing window to `origin` on the screen of `area`, resizing it to
-/// `size` when given.
+/// Moves an existing window to `origin` on the screen of `area`, resized to
+/// `size`.
 #[allow(
   clippy::disallowed_methods,
   reason = "this is the owner of window positions; the ban keeps unscaled ones from appearing elsewhere"
@@ -45,15 +45,13 @@ pub fn place_window(
   window: &WebviewWindow,
   area: WorkArea,
   origin: LogicalPosition<f64>,
-  size: Option<LogicalSize<f64>>,
+  size: LogicalSize<f64>,
 ) -> tauri::Result<()> {
   let position = native_position(origin, area);
   // On the target screen first: a size is converted with the scale of the
   // screen the window is on. Then again, as a scale change may nudge it.
   window.set_position(position)?;
-  if let Some(size) = size {
-    window.set_size(size)?;
-  }
+  window.set_size(size)?;
   window.set_position(position)
 }
 

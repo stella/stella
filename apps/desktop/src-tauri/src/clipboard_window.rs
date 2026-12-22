@@ -271,7 +271,7 @@ fn position_window(app: &AppHandle, window: &WebviewWindow) {
       window,
       work_area,
       LogicalPosition::new(frame.x, frame.y),
-      Some(LogicalSize::new(frame.width, frame.height)),
+      LogicalSize::new(frame.width, frame.height),
     ),
     "clipboard window was not placed",
   );
@@ -1019,7 +1019,7 @@ fn place_editor(app: &AppHandle, window: &WebviewWindow, content: EditorContent)
       window,
       work_area,
       window_placement::centered_origin(work_area, size),
-      Some(size),
+      size,
     ),
     None => window.set_size(size),
   };

@@ -528,7 +528,12 @@ fn place(app: &AppHandle) {
   };
   if let Some((screen, origin, _)) = placement {
     crate::logging::best_effort(
-      crate::window_placement::place_window(&window, screen, origin, None),
+      crate::window_placement::place_window(
+        &window,
+        screen,
+        origin,
+        tauri::LogicalSize::new(WIDTH, HEIGHT),
+      ),
       "dictation preview could not be placed",
     );
   }

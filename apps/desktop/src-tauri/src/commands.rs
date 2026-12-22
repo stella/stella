@@ -239,7 +239,7 @@ pub async fn fit_static_dialog(
       &window,
       area,
       crate::window_placement::centered_origin(area, size),
-      Some(size),
+      size,
     ),
     None => window.set_size(size),
   }
