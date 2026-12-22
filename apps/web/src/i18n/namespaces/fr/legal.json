@@ -843,7 +843,7 @@
         "causeNotApplied": "La compétence l’a lu dans {path}, mais ne l’a pas appliqué.",
         "causeNotInSkill": "La compétence n’en dit rien.",
         "causeUndecided": "stella n’a pas pu déterminer pourquoi.",
-        "chatReadMatter": "Le chat qui a créé cette compétence a lu ce dossier : elle connaît peut-être déjà le résultat.",
+        "chatReadMatter": "La conversation qui a créé cette compétence a lu ce dossier : la compétence connaît peut-être déjà le résultat.",
         "compareWords": "Comparer les formulations",
         "decisionFound": "La réponse le contient",
         "decisionOnlyThisCase": "Propre à ce dossier",
