@@ -361,6 +361,44 @@ describe("locateProvisionAnchors", () => {
     expect(located["b3"]).toBeUndefined();
   });
 
+  test("a sentence stored with one-letter words welded still places", () => {
+    const text =
+      "Hodnocení důkazů podle § 132 o. s. ř. nelze napadnout. Jsou-li obsahem dovolání námitky k hodnocení důkazů odvolacím soudem a v dovolání poukazovaná judikatura nedopadá, nezakládají přípustnost podle § 237 o. s. ř.";
+    const stored = text.replace("soudem a v dovolání", "soudem av dovolání");
+    const row = (section: number) => ({
+      id: String(section),
+      reference: reference(section),
+      sentenceText: stored,
+      spanStart: stored.indexOf(`§ ${String(section)}`),
+      target: "o-s-r",
+    });
+    const { anchorsByPieceId, failures } = locateProvisionAnchors({
+      blocks: [paragraph("b18", text)],
+      provisions: [row(132), row(237)],
+    });
+    expect(failures).toEqual([]);
+    expect(
+      anchorsByPieceId["b18"]?.map(({ start, end }) => text.slice(start, end)),
+    ).toEqual(["§ 132", "§ 237"]);
+  });
+
+  test("a stored number never matches digits printed apart", () => {
+    const { anchorsByPieceId, failures } = locateProvisionAnchors({
+      blocks: [paragraph("b1", "Ve dnech 1 1 rozhodl podle § 90 zákona.")],
+      provisions: [
+        {
+          id: "a",
+          reference: reference(90),
+          sentenceText: "Ve dnech 11 rozhodl podle § 90 zákona.",
+          spanStart: 26,
+          target: "act",
+        },
+      ],
+    });
+    expect(anchorsByPieceId).toEqual({});
+    expect(failures).toEqual([{ id: "a", reason: "sentence-unlocatable" }]);
+  });
+
   test("anchors a subsection the decision spells out", () => {
     // From 4 Tdo 348/2023, which writes "odstavec" where the rest of the
     // judgment writes "odst.". Same reference, so the anchor covers the same

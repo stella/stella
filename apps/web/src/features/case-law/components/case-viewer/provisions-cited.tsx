@@ -7,7 +7,7 @@ import { provisionVersionAsOf } from "@stll/api-contract/provision-version-basis
 import { statuteAnchorNestingFor } from "@stll/api-contract/statute-anchor-schemes";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import {
-  pickVersionAt,
+  pickCitedVersion,
   referencesOutsideVersion,
   versionCoversDate,
 } from "@stll/api-contract/statute-version";
@@ -325,7 +325,7 @@ const WorkReferences = ({
       return statute;
     }
 
-    return pickVersionAt(optionalArray(versions), asOf);
+    return pickCitedVersion(optionalArray(versions), asOf);
   };
 
   const { basis, exceptions } = summarizeProvisionVersions(group.provisions);

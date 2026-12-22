@@ -10,7 +10,7 @@ import {
 import { statuteAnchorNestingFor } from "@stll/api-contract/statute-anchor-schemes";
 import { statuteDisplayLabel } from "@stll/api-contract/statute-display-label";
 import {
-  pickVersionAt,
+  pickCitedVersion,
   referencesOutsideVersion,
   versionCoversDate,
 } from "@stll/api-contract/statute-version";
@@ -414,7 +414,7 @@ export const useDecisionProvisionAnchors = ({
     }
     const document = versionCoversDate(statute, decisionAsOf)
       ? statute
-      : pickVersionAt(optionalArray(versionsByWork.get(key)), decisionAsOf);
+      : pickCitedVersion(optionalArray(versionsByWork.get(key)), decisionAsOf);
     if (document === null) {
       continue;
     }

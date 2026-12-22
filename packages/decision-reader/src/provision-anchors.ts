@@ -79,10 +79,15 @@ export type ProvisionAnchorSpan<T = unknown> = {
  * reference; an eight-word prefix cannot distinguish repeated openings.
  */
 const sentencePattern = (sentenceText: string): RegExp | null => {
-  // A period may or may not be followed by a space in either text
-  // ("1.Žalobce" against "1. Žalobce"), so it tolerates one.
+  // Whitespace inside a stored word may be missing too: a period may or may
+  // not be followed by a space ("1.Žalobce" against "1. Žalobce"), and rows
+  // stored while letter-spacing repair welded one-letter words read "av" for
+  // the printed "a v". Digits stay together, so "11" is never "1 1".
   const tokenSource = (token: string): string =>
-    escapeRegExp(token).replaceAll("\\.", "\\.\\s*");
+    token
+      .split(/(?<!\p{N})(?!\p{M})|(?!\p{N}|\p{M})/u)
+      .map(escapeRegExp)
+      .join("\\s*");
   const lines = sentenceText
     .trim()
     .split(/\n/u)
