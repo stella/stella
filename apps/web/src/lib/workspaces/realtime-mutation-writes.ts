@@ -323,6 +323,25 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/public/email-unsubscribe/:token",
     },
   ],
+  updateWorkObligation: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/work-obligations/:workspaceId/:entityId",
+    },
+  ],
+  advanceWorkObligation: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/work-obligations/:workspaceId/:entityId/acknowledge",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/work-obligations/:workspaceId/:entityId/transition",
+    },
+  ],
   updateTask: [
     {
       type: "handler-route",

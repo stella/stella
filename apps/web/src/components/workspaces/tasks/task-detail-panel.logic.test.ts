@@ -5,8 +5,10 @@ import { toSafeId } from "@/lib/safe-id";
 import {
   acknowledgeReasonDraft,
   captureReasonDraft,
+  chosenWorkflowValues,
   getTaskDetailInstanceKey,
   getTaskStatusUpdate,
+  shownOwner,
   taskUpdateBody,
   workflowUpdateBody,
 } from "./task-detail-panel.logic";
@@ -111,4 +113,17 @@ test("only the exact submitted reason is consumed when a task update finishes", 
       acknowledgeReasonDraft(captureReasonDraft(update, draft))(draft),
     ).toBe(draft);
   }
+});
+
+test("the owner shown while it is saved is the chosen one, also when that is nobody", () => {
+  const saved = { id: "user-1", name: "Ada", image: null };
+  const chosen = (ownerUserId: string | null) =>
+    chosenWorkflowValues([{ type: "owner", value: { ownerUserId } }]).owner;
+  expect(shownOwner(chosenWorkflowValues([]).owner, saved)).toEqual(saved);
+  expect(shownOwner(chosen(null), saved)).toBeNull();
+  expect(shownOwner(chosen("user-2"), saved)).toEqual({
+    id: "user-2",
+    name: null,
+    image: null,
+  });
 });

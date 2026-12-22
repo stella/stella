@@ -42,8 +42,11 @@ import {
 import {
   acknowledgeReasonDraft,
   captureReasonDraft,
+  chosenWorkflowValues,
   getTaskDetailInstanceKey,
   getTaskStatusUpdate,
+  isWorkflowUpdate,
+  shownOwner,
   taskUpdateBody,
   workflowUpdateBody,
 } from "@/components/workspaces/tasks/task-detail-panel.logic";
@@ -70,10 +73,17 @@ import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
-import { APIError, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  APIError,
+  isUnconfirmedWriteError,
+  toAPIError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
+import { useObservedMutationState } from "@/lib/idempotency/use-observed-mutation-state";
 import { localISODate } from "@/lib/local-iso-date";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
@@ -204,25 +214,24 @@ const TaskDetailPanelContent = ({
     },
   });
 
-  const invalidateWorkflow = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: taskKeys.detail(workspaceId, taskId),
-      }),
-      queryClient.invalidateQueries({ queryKey: myWorkKeys.all }),
-      invalidateChangedEntities({
-        queryClient,
-        workspaceId,
-        entityIds: [taskId],
-      }),
-      queryClient.invalidateQueries({
-        queryKey: workspacesKeys.overview(workspaceId),
-      }),
-    ]);
-  };
+  // The controls stay locked until the saved work is read back. Joining the
+  // fetch the resource mutation started avoids a second request.
+  const readWorkflowBack = async () =>
+    await queryClient.invalidateQueries(
+      { queryKey: taskKeys.detail(workspaceId, taskId) },
+      { cancelRefetch: false },
+    );
 
-  const workflowMutation = useMutation({
-    mutationFn: async (update: WorkflowUpdate) => {
+  const saveWorkflow = resourceMutation({
+    mutation: "updateWorkObligation",
+    queryClient,
+    mutationFn: async ({
+      update,
+    }: {
+      update: WorkflowUpdate;
+      workspaceId: string;
+      entityId: string;
+    }) => {
       const response = await api["work-obligations"]({
         workspaceId: toSafeId<"workspace">(workspaceId),
       })({ entityId: toSafeId<"entity">(taskId) }).patch({
@@ -230,10 +239,32 @@ const TaskDetailPanelContent = ({
       });
       return unwrapApiResponse(response);
     },
+  });
+  // Changes to one task's work are sent in the order they were made.
+  const workflowScope = { id: `work-obligation:${workspaceId}:${taskId}` };
+  // The choices belong to the task: a panel opened again during a save still
+  // shows them.
+  const workflowKey = ["work-obligation-update", workspaceId, taskId];
+  const chosen = chosenWorkflowValues(
+    useObservedMutationState({
+      filters: { mutationKey: workflowKey, exact: true, status: "pending" },
+      select: ({ variables }) => variables,
+    }).filter(isWorkflowUpdate),
+  );
+  const workflowMutation = useMutation({
+    mutationKey: workflowKey,
+    scope: workflowScope,
+    mutationFn: async (update: WorkflowUpdate) =>
+      await saveWorkflow({ update, workspaceId, entityId: taskId }),
     onMutate: captureReason,
-    onSuccess: async (_data, _variables, submitted) => {
+    onSuccess: (_data, _variables, submitted) => {
       setReasonDraft(acknowledgeReasonDraft(submitted));
-      await invalidateWorkflow();
+    },
+    // The controls show what was chosen until the task is read back.
+    onSettled: async (_data, error) => {
+      if (error === null || isUnconfirmedWriteError(error)) {
+        await readWorkflowBack();
+      }
     },
     onError: (error) => {
       analytics.captureError(error, {
@@ -247,16 +278,23 @@ const TaskDetailPanelContent = ({
     },
   });
 
-  const workflowActionMutation = useIdempotentMutation({
-    idempotencyScope: `tasks.${workspaceId}.${taskId}.workflow`,
+  const advanceWorkflow = resourceMutation({
+    mutation: "advanceWorkObligation",
+    queryClient,
     mutationFn: async (
-      action:
-        | { type: "acknowledge" }
-        | {
-            type: "transition";
-            action: "reopen";
-          },
-      request,
+      {
+        action,
+      }: {
+        action:
+          | { type: "acknowledge" }
+          | {
+              type: "transition";
+              action: "reopen";
+            };
+        workspaceId: string;
+        entityId: string;
+      },
+      request: IdempotentRequest,
     ) => {
       const endpoint = api["work-obligations"]({
         workspaceId: toSafeId<"workspace">(workspaceId),
@@ -270,9 +308,12 @@ const TaskDetailPanelContent = ({
         }),
       );
     },
-    onSuccess: async () => {
-      await invalidateWorkflow();
-    },
+  });
+  const workflowActionMutation = useIdempotentMutation({
+    scope: workflowScope,
+    idempotencyScope: `tasks.${workspaceId}.${taskId}.workflow`,
+    mutationFn: advanceWorkflow,
+    onSuccess: readWorkflowBack,
     onError: (error) => {
       analytics.captureError(error, {
         fingerprintKey: "TaskDetailPanelContent:failure-3",
@@ -672,7 +713,11 @@ const TaskDetailPanelContent = ({
             <DatePickerPopover
               isOverdue={isOverdue === true}
               onChange={handleDueDateChange}
-              value={task.dueDate}
+              value={
+                chosen.workingTargetDate === undefined
+                  ? task.dueDate
+                  : chosen.workingTargetDate
+              }
             />
           </MetadataRow>
 
@@ -685,7 +730,7 @@ const TaskDetailPanelContent = ({
                       workflowMutation.mutate({ type: "type", value: type });
                     }
                   }}
-                  value={workflow.type}
+                  value={chosen.type ?? workflow.type}
                 />
               </MetadataRow>
 
@@ -702,7 +747,7 @@ const TaskDetailPanelContent = ({
                       },
                     });
                   }}
-                  owner={workflow.owner}
+                  owner={shownOwner(chosen.owner, workflow.owner)}
                   reason={workflowReason}
                   workspaceId={workspaceId}
                 />
@@ -723,7 +768,11 @@ const TaskDetailPanelContent = ({
                       },
                     });
                   }}
-                  value={workflow.hardDeadlineDate}
+                  value={
+                    chosen.hardDeadline === undefined
+                      ? workflow.hardDeadlineDate
+                      : chosen.hardDeadline.hardDeadlineDate
+                  }
                 />
               </MetadataRow>
 
@@ -793,7 +842,11 @@ const TaskDetailPanelContent = ({
                       disabled={workflowActionMutation.isPending}
                       disabledReason={tCommon("saving")}
                       onClick={() =>
-                        workflowActionMutation.mutate({ type: "acknowledge" })
+                        workflowActionMutation.mutate({
+                          action: { type: "acknowledge" },
+                          workspaceId,
+                          entityId: taskId,
+                        })
                       }
                       size="sm"
                     >
@@ -810,8 +863,9 @@ const TaskDetailPanelContent = ({
                     disabledReason={tCommon("saving")}
                     onClick={() =>
                       workflowActionMutation.mutate({
-                        type: "transition",
-                        action: "reopen",
+                        action: { type: "transition", action: "reopen" },
+                        workspaceId,
+                        entityId: taskId,
                       })
                     }
                     size="sm"

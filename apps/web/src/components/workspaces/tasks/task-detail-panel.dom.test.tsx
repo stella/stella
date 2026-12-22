@@ -1,0 +1,268 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import messages from "@/i18n/langs/en.json";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
+Object.assign(import.meta.env, { VITE_FEATURE_GOVERNED_WORKFLOW: "true" });
+
+const originalFetch = globalThis.fetch;
+globalThis.fetch = Object.assign(async () => Response.json(null), {
+  preconnect: () => undefined,
+});
+
+const { act, cleanup, fireEvent, render, screen, waitFor } =
+  await import("@testing-library/react");
+const { QueryClient, QueryClientProvider, QueryObserver } =
+  await import("@tanstack/react-query");
+const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { AuthenticatedUserProvider } =
+  await import("@/lib/authenticated-user-context");
+const { MEMBER_SESSION } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { sessionOptions } = await import("@/lib/auth-queries");
+const { stellaToast } = await import("@stll/ui/toast");
+const { taskDetailOptions } = await import("@/lib/workspaces/queries/tasks");
+const { TaskDetailPanel } = await import("./task-detail-panel");
+
+const ORGANIZATION = "00000000-0000-7000-8000-00000000f001";
+const WORKSPACE = "00000000-0000-7000-8000-00000000f002";
+const OTHER_WORKSPACE = "00000000-0000-7000-8000-00000000f005";
+const TASK = "00000000-0000-7000-8000-00000000f003";
+const OTHER_TASK = "00000000-0000-7000-8000-00000000f004";
+const USER = "00000000-0000-7000-8000-0000000000ff";
+
+const clients: InstanceType<typeof QueryClient>[] = [];
+afterEach(() => {
+  cleanup();
+  for (const client of clients) {
+    client.clear();
+  }
+  clients.length = 0;
+  globalThis.fetch = originalFetch;
+});
+afterAll(async () => await unregisterDomEnvironment());
+
+type ObligationStatus = "awaiting_acknowledgement" | "completed" | "open";
+
+const taskIn = (id: string, status: ObligationStatus) => ({
+  id,
+  name: "File the reply",
+  status: "open",
+  priority: "none",
+  listItemType: "task",
+  dueDate: null,
+  assignees: [],
+  children: [],
+  linksAsSource: [],
+  linksAsTarget: [],
+  flowReview: null,
+  workObligation: {
+    type: "task",
+    status,
+    ownerUserId: USER,
+    owner: { id: USER, name: "Owner", image: null, deletedAt: null },
+    hardDeadlineDate: null,
+    sourceDescription: null,
+    sourceType: "manual",
+    events: [],
+  },
+});
+
+const signedInClient = () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  clients.push(client);
+  client.setQueryData(sessionOptions.queryKey, {
+    ...MEMBER_SESSION,
+    user: { ...MEMBER_SESSION.user, id: USER },
+    session: {
+      ...MEMBER_SESSION.session,
+      userId: USER,
+      activeOrganizationId: ORGANIZATION,
+    },
+  });
+  return client;
+};
+
+const renderPanel = (client: InstanceType<typeof QueryClient>) =>
+  render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en" timeZone="UTC">
+          <AuthenticatedUserProvider
+            user={{
+              activeOrganizationId: ORGANIZATION,
+              email: "owner@example.test",
+              id: USER,
+              image: null,
+              name: "Owner",
+              preferredName: null,
+              timezoneId: "UTC",
+              wordEditShortcut: null,
+            }}
+          >
+            <TaskDetailPanel taskId={TASK} workspaceId={WORKSPACE} />
+          </AuthenticatedUserProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+
+const steps = [
+  {
+    from: "awaiting_acknowledgement",
+    button: messages.tasks.acknowledge,
+    path: "acknowledge",
+  },
+  {
+    from: "completed",
+    button: messages.tasks.reopenWork,
+    path: "transition",
+  },
+] as const;
+
+test.each(
+  steps.flatMap((step) =>
+    [{ outcome: "saved" }, { outcome: "refused" }].map(({ outcome }) => ({
+      ...step,
+      outcome,
+    })),
+  ),
+)(
+  "$path on a task's work reads that task back once ($outcome)",
+  async ({ from, button, path, outcome }) => {
+    const calls: string[] = [];
+    let status: ObligationStatus = from;
+    const taskPath = (id: string) =>
+      `/v1/tasks/${id === TASK ? WORKSPACE : OTHER_WORKSPACE}/${id}`;
+    const writePath = `/v1/work-obligations/${WORKSPACE}/${TASK}/${path}`;
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const { pathname } = new URL(request.url);
+        calls.push(`${request.method} ${pathname}`);
+        if (request.method === "POST" && pathname === writePath) {
+          if (outcome === "refused") {
+            return Response.json({ message: "Refused" }, { status: 409 });
+          }
+          status = "open";
+          return Response.json({});
+        }
+        for (const id of [TASK, OTHER_TASK]) {
+          if (pathname === taskPath(id)) {
+            return Response.json(taskIn(id, status));
+          }
+        }
+        // Reads outside this test stay pending.
+        return await new Promise<Response>(() => {});
+      },
+      { preconnect: () => undefined },
+    );
+    const client = signedInClient();
+    const toasts = spyOn(stellaToast, "add");
+    // Another matter's task, held by another tab of the inspector.
+    const stop = new QueryObserver(
+      client,
+      taskDetailOptions({
+        workspaceId: OTHER_WORKSPACE,
+        taskId: OTHER_TASK,
+        organizationId: ORGANIZATION,
+      }),
+    ).subscribe(() => undefined);
+    const reads = (id: string) =>
+      calls.filter((call) => call === `GET ${taskPath(id)}`).length;
+    try {
+      renderPanel(client);
+      const action = await screen.findByRole("button", { name: button });
+      await waitFor(() => expect(reads(OTHER_TASK)).toBe(1));
+      expect(reads(TASK)).toBe(1);
+
+      await act(async () => {
+        fireEvent.click(action);
+      });
+      await waitFor(() => expect(calls).toContain(`POST ${writePath}`));
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+
+      const refused = outcome === "refused";
+      expect(screen.queryByRole("button", { name: button }) !== null).toBe(
+        refused,
+      );
+      expect(reads(TASK)).toBe(refused ? 1 : 2);
+      expect(reads(OTHER_TASK)).toBe(1);
+      expect(toasts.mock.calls.some(([toast]) => toast.type === "error")).toBe(
+        refused,
+      );
+    } finally {
+      stop();
+      toasts.mockRestore();
+    }
+  },
+);
+
+test.each([{ outcome: "saved" }, { outcome: "refused" }])(
+  "the kind of work shows what was chosen while it is saved ($outcome)",
+  async ({ outcome }) => {
+    const { deadline, task: taskKind } = messages.tasks.workTypeValues;
+    const answer = Promise.withResolvers<undefined>();
+    let kind = "task";
+    let patches = 0;
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        const { pathname } = new URL(request.url);
+        if (request.method === "PATCH") {
+          patches += 1;
+          await answer.promise;
+          if (outcome === "refused") {
+            return Response.json({ message: "Refused" }, { status: 409 });
+          }
+          kind = "deadline";
+          return Response.json({});
+        }
+        if (pathname === `/v1/tasks/${WORKSPACE}/${TASK}`) {
+          const task = taskIn(TASK, "open");
+          return Response.json({
+            ...task,
+            workObligation: { ...task.workObligation, type: kind },
+          });
+        }
+        return await new Promise<Response>(() => {});
+      },
+      { preconnect: () => undefined },
+    );
+    const client = signedInClient();
+    renderPanel(client);
+    await screen.findByText(messages.tasks.owner);
+    const kindControl = (label: string) =>
+      screen
+        .getAllByRole("combobox")
+        .find((control) => control.textContent === label);
+    const control = kindControl(taskKind);
+    if (control === undefined) {
+      throw new TypeError("No control for the kind of work");
+    }
+    await act(async () => {
+      fireEvent.mouseDown(control, { button: 0 });
+    });
+    const option = await screen.findByRole("option", { name: deadline });
+    await act(async () => {
+      fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" });
+      fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" });
+      fireEvent.click(option, { button: 0, detail: 1 });
+    });
+    await waitFor(() => expect(patches).toBe(1));
+    expect(kindControl(deadline)).toBeDefined();
+    answer.resolve(undefined);
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    await waitFor(() =>
+      expect(
+        kindControl(outcome === "saved" ? deadline : taskKind),
+      ).toBeDefined(),
+    );
+  },
+);

@@ -255,6 +255,16 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   unsubscribeFromEmail: {
     resources: [RESOURCE_TYPE.USER],
   },
+  // A task's owner, kind of work and deadline, and its acknowledgement or
+  // reopening. The work belongs to its task, so the task's readers refresh.
+  updateWorkObligation: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
+  advanceWorkObligation: {
+    resources: [RESOURCE_TYPE.ENTITY],
+    changedEntity: "entityId",
+  },
   updateTask: {
     resources: [RESOURCE_TYPE.ENTITY],
     // Any change to a task, its status included. A task is an entity: its own
