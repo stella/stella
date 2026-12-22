@@ -6,6 +6,7 @@ import { Button } from "@stll/ui/button";
 import { DocumentIdentityBadge } from "@stll/ui/document-identity-badge";
 import { SEARCH_HIT_MARK, TextMark } from "@stll/ui/text-mark";
 
+import { SearchStoppedNotice } from "@/components/search-stopped-notice";
 import {
   STATUTE_SEARCH_RESULT_ROW_CLASS,
   StatuteSearchResultHeading,
@@ -80,6 +81,8 @@ type StatuteSearchResultsProps = {
   isLoading: boolean;
   isFetchingNextPage: boolean;
   hasNextPage: boolean;
+  /** The last page read says the search stopped before it finished. */
+  stopped: boolean;
   onLoadMore: () => void;
   titleLink: (hit: StatuteSearchHit) => ReactNode;
 };
@@ -89,6 +92,7 @@ export const StatuteSearchResults = ({
   isLoading,
   isFetchingNextPage,
   hasNextPage,
+  stopped,
   onLoadMore,
   titleLink,
 }: StatuteSearchResultsProps) => {
@@ -106,10 +110,15 @@ export const StatuteSearchResults = ({
       {isFetchingNextPage ? t("common.loading") : t("common.loadMore")}
     </Button>
   );
+  const trailing = (
+    <>
+      {stopped && <SearchStoppedNotice />}
+      {loadMore}
+    </>
+  );
   if (hits.length === 0) {
-    // An empty page with another behind it has not answered the search yet.
-    if (hasNextPage) {
-      return loadMore;
+    if (hasNextPage || stopped) {
+      return trailing;
     }
     return (
       <p role="status" className="text-muted-foreground p-4 text-sm">
@@ -134,7 +143,7 @@ export const StatuteSearchResults = ({
           )}
         </li>
       ))}
-      trailing={loadMore}
+      trailing={trailing}
     />
   );
 };

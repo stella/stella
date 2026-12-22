@@ -3,6 +3,7 @@ import type { ComponentProps, RefObject } from "react";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import type { AnnotationAnchorSource } from "@stll/decision-reader/annotation-anchors";
 import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
+import { provisionNumberingOf } from "@stll/legal-ast/statute-anchor-scheme";
 
 import { AnnotationToolbar } from "@/components/legal-reader/annotations/annotation-toolbar";
 import { GuestAnnotationPrompt } from "@/components/legal-reader/annotations/guest-annotation-prompt";
@@ -41,12 +42,16 @@ export const AnnotatedStatuteText = ({
   scrollContainerRef,
   ...statuteText
 }: AnnotatedStatuteTextProps) => {
+  const scheme = statuteAnchorSchemeFor(country);
   const target = {
     type: "statute",
     country,
     eli,
     id: statuteText.documentId,
-    provisionByAnchorId: provisionByBlockAnchor(statuteText.blocks),
+    provisionByAnchorId: provisionByBlockAnchor(
+      statuteText.blocks,
+      provisionNumberingOf(scheme),
+    ),
     title: statuteText.statuteTitle,
     versionValidFrom: statuteText.versionValidFrom,
   } as const satisfies ReaderAnnotationTarget;
@@ -96,7 +101,7 @@ export const AnnotatedStatuteText = ({
       <StatuteText
         {...statuteText}
         annotationAnchors={annotationAnchors}
-        statuteAnchors={statuteAnchorSchemeFor(country)}
+        statuteAnchors={scheme}
       />
 
       <AnnotationToolbar

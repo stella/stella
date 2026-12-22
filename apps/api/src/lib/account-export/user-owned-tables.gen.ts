@@ -9,6 +9,7 @@ export const USER_OWNED_TABLE_NAMES = [
   "agent_delegation",
   "agent_registration",
   "agent_skill_comments",
+  "agent_skill_grants",
   "agent_skill_proposals",
   "agent_skill_revisions",
   "agent_skills",

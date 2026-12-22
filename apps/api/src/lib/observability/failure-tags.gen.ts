@@ -165,6 +165,7 @@ export const FAILURE_TAGS = [
   "CorpusMemberDigestMismatchError",
   "CorpusMemberTombstonedError",
   "CorpusObjectNotDeletedError",
+  "CorpusOrphanErasesPendingError",
   "CorpusPackError",
   "CorpusPayloadUnavailableError",
   "CorpusProjectionAppendError",

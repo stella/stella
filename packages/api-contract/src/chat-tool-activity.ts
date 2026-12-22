@@ -169,6 +169,8 @@ const BUILT_IN_CHAT_TOOL_DISPLAY = {
   save_skill_package: { category: "mutation", label: "save_skill_package" },
   "search-chat-history": { category: "research", label: "search-chat-history" },
   "search-memory": { category: "research", label: "search-memory" },
+  search_library: { category: "research", label: "search_library" },
+  read_library_section: { category: "research", label: "read_section" },
   "search-past-chats": { category: "research", label: "search-past-chats" },
   set_field_value: { category: "mutation", label: "set_field_value" },
   set_practice_jurisdictions: {
@@ -553,6 +555,8 @@ const RESEARCH_TOOL_READ_AREA = {
   "search-all-past-chats": "chats",
   "search-chat-history": "chats",
   "search-memory": null,
+  search_library: "other",
+  read_library_section: "other",
   "search-past-chats": "chats",
   show_in_document: null,
   "use-browser": "web",

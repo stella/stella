@@ -5,8 +5,18 @@ import {
   PUBLIC_COUNTRY_CAPABILITIES,
   PUBLIC_COUNTRY_UNAVAILABLE_STATUS,
 } from "@stll/api-contract/public-country-capability";
+import {
+  CASE_LAW_SEARCH_PAGINATION_OUTCOMES,
+  SEARCH_PAGE_END,
+  SEARCH_PAGE_REACH,
+  SEARCH_TOTAL_NOT_COUNTED,
+  searchPageEnd,
+} from "@stll/api-contract/search";
 
-import { publicCaseLawRoute } from "@/api/handlers/case-law/public-routes";
+import {
+  publicCaseLawRoute,
+  searchDecisionsCallOutcome,
+} from "@/api/handlers/case-law/public-routes";
 import { createHttpApp } from "@/api/http/app";
 import {
   DECISION_PAGE_BEYOND_DEPTH_MESSAGE,
@@ -288,4 +298,44 @@ describe("public case-law routes", () => {
       expect(body).toContain("CZE");
     }
   });
+});
+
+describe("an HTTP search call record says how its page ended", () => {
+  const pages = CASE_LAW_SEARCH_PAGINATION_OUTCOMES.flatMap(
+    (paginationOutcome) =>
+      Object.values(SEARCH_PAGE_REACH).flatMap((pageReach) =>
+        [null, "next"].map((nextCursor) => ({
+          nextCursor,
+          paginationOutcome,
+          pageReach,
+        })),
+      ),
+  );
+  test.each(pages)(
+    "a page with no hits ending $paginationOutcome.type ($paginationOutcome.reason) at reach $pageReach, cursor $nextCursor",
+    (end) => {
+      const outcome = searchDecisionsCallOutcome({
+        type: "answered",
+        answer: {
+          hits: [],
+          facets: null,
+          total: SEARCH_TOTAL_NOT_COUNTED,
+          hitOrder: "all_words_first",
+          relaxedHitCount: 0,
+          termDecisionCounts: null,
+          queryUsed: "nájemné",
+          warnings: [],
+          ...end,
+        },
+      });
+      const stopped =
+        end.paginationOutcome.type === "truncated" ||
+        searchPageEnd({
+          nextCursor: end.nextCursor,
+          paginationOutcome: end.paginationOutcome,
+          reach: end.pageReach,
+        }) === SEARCH_PAGE_END.STOPPED;
+      expect(outcome).toBe(stopped ? "partial" : "miss");
+    },
+  );
 });

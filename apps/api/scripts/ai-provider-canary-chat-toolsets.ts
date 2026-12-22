@@ -213,6 +213,7 @@ const buildChatToolsForScenario = ({
     hasActiveDocxEditClient: true,
     hasActiveDocxFileClient,
     memberRole: sessionMemberRole("owner"),
+    libraryReadable: true,
     memoryEnabled: true,
     organizationId,
     orgAIConfig,

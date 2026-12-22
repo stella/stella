@@ -52,6 +52,7 @@ const at = (catalog: unknown, keys: readonly string[]): unknown => {
 
 /** Titles the web keeps outside `chat.tool` (`getChatToolTitleKey`). */
 const WEB_TITLE_KEYS: Readonly<Record<string, readonly string[]>> = {
+  search_library: ["knowledge", "library", "searchPlaceholder"],
   list_connectable_connectors: ["catalogue", "filter", "mcps"],
   show_visual: ["chat", "generatedView"],
   "skill-edit": ["common", "edit"],

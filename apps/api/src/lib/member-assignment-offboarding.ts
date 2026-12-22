@@ -19,6 +19,7 @@ import {
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import { abortTransaction } from "@/api/db/safe-db";
 import {
+  agentSkillGrants,
   BILLING_STATUS,
   billingDraftUserSettings,
   chatBrowserSiteGrants,
@@ -2111,6 +2112,8 @@ export const ORGANIZATION_MEMBER_CLEANUP_COLUMNS: readonly (readonly [
   [requestIdempotencyReceipts.userId, "cleared"],
   [requestIdempotencyReceipts.responseBody, "cleared"],
   // The composite membership foreign key cascades on member deletion.
+  [agentSkillGrants.organizationId, "cleared"],
+  [agentSkillGrants.granteeUserId, "cleared"],
   [organizationGroupMembers.organizationId, "cleared"],
   [organizationGroupMembers.userId, "cleared"],
   [member.userId, "cleared"],

@@ -35,6 +35,7 @@ import {
   scheduledJobBudgetProblems,
   withDedicatedMeasurementSession,
 } from "./measurement";
+import { seedRequestReceiptScenario } from "./request-receipt-seed";
 import { withQueryPerfRollback } from "./rollback";
 import { measureScheduledJobRun } from "./scheduled-run";
 import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
@@ -500,4 +501,60 @@ describe.skipIf(!enabled)("measurement session locks (postgres)", () => {
       },
     );
   });
+});
+
+describe.skipIf(!enabled)("receipt scenario seed (postgres)", () => {
+  // timeout: a database clone, a 1 s refusal and the seed after its release.
+  test("an open snapshot refuses the seed instead of leaving it partly visible", async () => {
+    await withQueryPerfFixture({
+      databaseUrl:
+        process.env["STELLA_POSTGRES_TEST_TEMPLATE_URL"] ??
+        process.env["DATABASE_URL"] ??
+        panic("Missing PostgreSQL test URL"),
+      profileId: "corpus",
+      run: async (_database, _deadline, openClient) => {
+        const connection = QUERY_PERF_CONNECTION_SETTINGS;
+        const { db } = openClient({ max: 1, connection });
+        const holder = openClient({ max: 1, connection });
+        const scenario = {
+          type: "request-receipts",
+          rows: 6000,
+          cohort: "expired",
+        } as const;
+        const held = Promise.withResolvers<undefined>();
+        const release = Promise.withResolvers<undefined>();
+        const holding = holder.sql.begin(
+          "isolation level repeatable read",
+          async (tx) => {
+            await tx`SELECT 1`;
+            held.resolve(undefined);
+            await release.promise;
+          },
+        );
+        try {
+          // A holder that fails to open rejects here instead of hanging.
+          await Promise.race([held.promise, holding]);
+          const refusal = await rejectionOf(
+            seedRequestReceiptScenario(db, scenario, {
+              timeoutMs: 1000, // timeout under test
+            }),
+          );
+          expect(refusal instanceof Error ? refusal.message : "").toMatch(
+            /^Visibility precondition: request_idempotency_receipts has \d+ of [1-9]\d* pages all-visible/u,
+          );
+        } finally {
+          release.resolve(undefined);
+          await holding;
+        }
+        await seedRequestReceiptScenario(db, scenario);
+        expect(
+          executedRows(
+            await db.execute(sql`SELECT relallvisible = relpages AS all_visible
+              FROM pg_class
+              WHERE oid = 'public.request_idempotency_receipts'::regclass`),
+          ),
+        ).toEqual([{ all_visible: true }]);
+      },
+    });
+  }, 60_000);
 });

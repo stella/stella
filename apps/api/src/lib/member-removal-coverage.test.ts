@@ -441,6 +441,7 @@ const RETAINED_MEMBER_COLUMNS = {
     "Retained attribution or request history; this column grants no matter membership.",
   "case_law_matter_links.linked_by":
     "Retained attribution or request history; this column grants no matter membership.",
+  "agent_skill_grants.created_by": "Historical attribution for skill access.",
   "organization_groups.created_by":
     "Historical attribution for group creation.",
   "organization_group_members.added_by":
@@ -767,6 +768,10 @@ const MATTER_REMOVAL_RETAINED_COLUMNS = {
     "The member’s encrypted clipboard pins belong to their organization membership and outlive removal from one matter.",
   "dictation_learned_fixes.user_id":
     "The person's own organization-scoped dictation spellings; they stay an organization member.",
+  "agent_skill_grants.organization_id":
+    "Team grants outlive matter removal. Binding reach still applies.",
+  "agent_skill_grants.grantee_user_id":
+    "Team grants outlive matter removal. Binding reach still applies.",
   "organization_group_members.organization_id":
     "Organization groups outlive matter removal.",
   "organization_group_members.user_id":

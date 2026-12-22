@@ -194,12 +194,16 @@ export const isSuggestChangesApplyOutput = (
  */
 const SHARED_CHAT_TOOL_TITLE_KEYS = {
   list_connectable_connectors: "catalogue.filter.mcps",
+  search_library: "knowledge.library.searchPlaceholder",
   show_visual: "chat.generatedView",
   "skill-edit": "common.edit",
 } as const satisfies Record<
   Extract<
     ChatToolLabel,
-    "list_connectable_connectors" | "show_visual" | "skill-edit"
+    | "list_connectable_connectors"
+    | "search_library"
+    | "show_visual"
+    | "skill-edit"
   >,
   TranslationKey
 >;

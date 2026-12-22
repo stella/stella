@@ -1,3 +1,4 @@
+// parser-output-unchanged: pass the removed header rows only to the retention observer.
 // parser-output-unchanged: the deferred parser is shared with stored-object replay without changing its output.
 import { Result } from "better-result";
 
@@ -32,11 +33,13 @@ export const parsePendingDocument = async (
     "caseNumber" | "ecli" | "court" | "decisionDate" | "decisionType"
   >,
   pdfBytes: Uint8Array,
+  onOmittedMetadataRows?: (rows: readonly string[]) => void,
 ): Promise<
   Result<BackfilledDocument | undefined, StoredCorpusValidationError>
 > => {
   const parsed = await parseSkDecisionPdf({
     pdfBytes,
+    ...(onOmittedMetadataRows === undefined ? {} : { onOmittedMetadataRows }),
     caseNumber: pending.caseNumber,
     ecli: pending.ecli ?? undefined,
     court: pending.court,
