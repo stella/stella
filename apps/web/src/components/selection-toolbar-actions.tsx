@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { READER_COPY_MODES } from "@stll/api-contract/legal-reader-annotations";
 import type { ReaderCopyMode } from "@stll/api-contract/legal-reader-annotations";
+import type { SelectionCopyText } from "@stll/citations/quoted-copy";
 import { Button } from "@stll/ui/button";
 import {
   ChevronDownIcon,
@@ -24,8 +25,7 @@ import {
 import type { CopyControlState } from "@/components/copy-control";
 import { readerCopyMenuBox } from "@/components/legal-reader/annotations/reader-copy-menu.logic";
 import type { ReaderCopyMenuBox } from "@/components/legal-reader/annotations/reader-copy-menu.logic";
-import { previewQuotation } from "@/components/legal-reader/citation-copy.logic";
-import type { SelectionCopyText } from "@/components/selection-toolbar-copy.logic";
+import { previewQuotation } from "@/components/legal-reader/quotation-preview.logic";
 import { detached } from "@/lib/detached";
 import {
   CapabilityAction,

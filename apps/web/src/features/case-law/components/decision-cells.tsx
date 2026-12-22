@@ -38,7 +38,6 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { HighlightedText } from "@/components/workspaces/table/find-highlight";
-import { parseDecisionDate } from "@/features/case-law/citation-format";
 import { languageLabel } from "@/features/case-law/components/decision-language-select";
 import { DecisionTextAvailabilityMarker } from "@/features/case-law/components/decision-text-availability";
 import { preferredDecisionTarget } from "@/features/case-law/decision-cell-target.logic";
@@ -61,6 +60,7 @@ import { decisionOptions } from "@/features/case-law/queries/decisions";
 import { useCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
+import { parseDecisionDate } from "@/lib/decision-date";
 import { detached } from "@/lib/detached";
 
 /** What a cell draws for a value the decision does not carry. */

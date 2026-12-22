@@ -2,12 +2,13 @@ import {
   TEXT_ABSENCE_REASON,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
+import { formatNationalDecision } from "@stll/citations/national-decision";
 import type { ReaderDecision } from "@stll/decision-reader/reader-types";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import { WebDecisionReader } from "@/components/legal-reader/web-decision-reader";
-import { formatDecisionCitation } from "@/features/case-law/citation-format";
+import { parseDecisionDate } from "@/lib/decision-date";
 
 export const HungarianDecisionPlayground = () => (
   <section
@@ -18,9 +19,9 @@ export const HungarianDecisionPlayground = () => (
   >
     <h1 className="mb-8 text-xl font-medium">
       <bdi>
-        {formatDecisionCitation({
+        {formatNationalDecision({
           ...HUNGARIAN_DECISION_FIXTURE,
-          decisionDate: ast.metadata.decisionDate,
+          decisionDate: parseDecisionDate(ast.metadata.decisionDate),
           decisionType: ast.metadata.decisionType,
           ecli: null,
           name: null,
