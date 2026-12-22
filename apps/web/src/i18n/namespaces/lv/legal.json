@@ -1726,6 +1726,7 @@
     "expression": {
       "invalidWindow": "Izdevēja datumi ir pretrunīgi",
       "promulgated": "Izsludinātais teksts",
+      "promulgatedNotice": "Sākotnējais teksts, kāds tas tika izsludināts. Šajā tekstā nav atspoguļoti vēlāki grozījumi vai spēka zaudēšana, un tas var atšķirties no spēkā esošajām tiesībām.",
       "withdrawn": "Izdevējs to vairs nepublicē"
     },
     "inForceSince": "Spēkā no {date}",
