@@ -87,10 +87,12 @@ import {
   LIBRARY_TOOLBAR_SLOT,
   LibraryTabLabel,
 } from "@/features/knowledge/views/intelligence-library.pending";
+import { authorsOfLines } from "@/features/library/book-authors";
 import {
   ACCEPTED_BOOK_TYPES,
   splitBookFiles,
 } from "@/features/library/book-files";
+import { BookAuthorsField } from "@/features/library/components/book-authors-field";
 import { ConvertSourceRow } from "@/features/library/components/convert-source-row";
 import {
   collectSubtreeIds,
@@ -170,7 +172,7 @@ const CreateWorkDialog = ({
 }) => {
   const t = useTranslations();
   const [title, setTitle] = useState("");
-  const [authorsInput, setAuthorsInput] = useState("");
+  const [authorLines, setAuthorLines] = useState<readonly string[]>([]);
   const [jurisdiction, setJurisdiction] = useState("CZE");
   const [primaryActEli, setPrimaryActEli] = useState("");
 
@@ -232,7 +234,7 @@ const CreateWorkDialog = ({
     onSuccess: async (createdTitle) => {
       onOpenChange(false);
       setTitle("");
-      setAuthorsInput("");
+      setAuthorLines([]);
       setPrimaryActEli("");
       await onCreated();
       stellaToast.success(createdTitle);
@@ -243,13 +245,13 @@ const CreateWorkDialog = ({
   });
 
   const titleInputId = useId();
-  const authorsInputId = useId();
   const jurisdictionInputId = useId();
   const eliInputId = useId();
 
+  const authors = authorsOfLines(authorLines);
   const dirty =
     title.trim().length > 0 ||
-    authorsInput.trim().length > 0 ||
+    authors.length > 0 ||
     primaryActEli.trim().length > 0;
 
   const submit = async () => {
@@ -257,10 +259,6 @@ const CreateWorkDialog = ({
     if (trimmedTitle.length === 0 || createWorkMutation.isPending) {
       return;
     }
-    const authors = authorsInput
-      .split(",")
-      .map((author) => author.trim())
-      .filter((author) => author.length > 0);
     await createWorkMutation.mutateAsync({
       trimmedTitle,
       authors,
@@ -300,14 +298,9 @@ const CreateWorkDialog = ({
                 />
               </div>
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor={authorsInputId}>
-                  {t("internalLibrary.authorsLabel")}
-                </Label>
-                <Input
-                  id={authorsInputId}
-                  onChange={(event) => setAuthorsInput(event.target.value)}
-                  placeholder={t("internalLibrary.authorsPlaceholder")}
-                  value={authorsInput}
+                <BookAuthorsField
+                  lines={authorLines}
+                  onLinesChange={setAuthorLines}
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">

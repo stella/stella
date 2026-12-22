@@ -39,16 +39,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
-import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { DatePickerPopover } from "@/components/date-picker-popover";
-import {
-  authorLinesOf,
-  authorsToImport,
-  authorTextOf,
-} from "@/features/library/book-authors";
+import { authorsOfLines } from "@/features/library/book-authors";
+import { BookAuthorsField } from "@/features/library/components/book-authors-field";
 import { ConvertSourceRow } from "@/features/library/components/convert-source-row";
 import { StatedLinksReport } from "@/features/library/components/stated-links-report";
 import {
@@ -349,7 +345,6 @@ const StagingMetadataFields = ({
 }) => {
   const t = useTranslations();
   const titleInputId = useId();
-  const authorsInputId = useId();
   const editionInputId = useId();
   const yearInputId = useId();
   const lawAsOfLabelId = useId();
@@ -380,15 +375,9 @@ const StagingMetadataFields = ({
             />
           </div>
           <div className="flex flex-col gap-1">
-            <Label htmlFor={authorsInputId}>
-              {t("internalLibrary.authorsLabel")}
-            </Label>
-            <Textarea
-              id={authorsInputId}
-              onChange={(e) => onAuthorsChange(authorLinesOf(e.target.value))}
-              placeholder={t("internalLibrary.authorsPlaceholder")}
-              rows={2}
-              value={authorTextOf(authorLines)}
+            <BookAuthorsField
+              lines={authorLines}
+              onLinesChange={onAuthorsChange}
             />
           </div>
           <div className="flex flex-col gap-1">
@@ -687,7 +676,7 @@ const buildImportCommitManifest = ({
       ? { editionId: toSafeId<"libraryEdition">(targetEditionId) }
       : {}),
     ...(trimmedTitle.length > 0 ? { title: trimmedTitle } : {}),
-    authors: authorsToImport(authorLines),
+    authors: authorsOfLines(authorLines),
     workKind: "commentary" as const,
     ...(trimmedEdition.length > 0 ? { editionLabel: trimmedEdition } : {}),
     publicationYear: year.type === "year" ? year.year : null,
