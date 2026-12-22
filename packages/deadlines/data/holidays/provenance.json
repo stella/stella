@@ -4,7 +4,7 @@
     "license": "MIT",
     "package": "holidays",
     "repository": "https://github.com/vacanza/holidays",
-    "version": "0.110"
+    "version": "0.111"
   },
   "settings": {
     "categories": ["public"],
@@ -1004,6 +1004,6 @@
   },
   "snapshot": {
     "file": "holidays.tsv",
-    "sha256": "070a04763bf5e412d9b87f303fd216a0369a4ee6a7b6c313bd8cbf3620fc871a"
+    "sha256": "590d043facb7e1566c6d92eb765a1519082ce04809f94c771865631a31d3e53d"
   }
 }
