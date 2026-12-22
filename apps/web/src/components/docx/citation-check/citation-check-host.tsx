@@ -14,7 +14,7 @@ import { FileSearchIcon } from "@stll/ui/icons";
 
 import type { DocxEditorRef } from "@/components/docx/app-docx-editor";
 import {
-  blockContaining,
+  blocksTouching,
   useAutomaticCitationCheck,
 } from "@/components/docx/citation-check/use-automatic-citation-check";
 import type {
@@ -54,7 +54,7 @@ const CitationCheckHostContents = ({
   // The check also runs unasked, on whatever paragraph the caret settles in,
   // in read-only documents too: reading a colleague's draft is when a
   // citation most wants checking, and the check only reads.
-  const handleCaretMoved = useAutomaticCitationCheck({
+  const automaticCheck = useAutomaticCitationCheck({
     editorRef,
     checkParagraph: citationCheck.runSettledParagraph,
   });
@@ -65,13 +65,17 @@ const CitationCheckHostContents = ({
       if (citedReference === null || selection === null) {
         return;
       }
+      const blockIds = blocksTouching(editorRef.current, range).map(
+        ({ id }) => id,
+      );
+      automaticCheck.yieldTo(blockIds);
       detached(
         citationCheck.runSelected({
           citation: citedReference,
           // The writer's own selection is the sentence being checked; the
           // editor never widens it, so what is judged is what was highlighted.
           claim: selection.text,
-          blockId: blockContaining(editorRef.current, range.from)?.id ?? null,
+          blockId: blockIds.at(0) ?? null,
         }),
         "docx.citation-check",
       );
@@ -87,7 +91,7 @@ const CitationCheckHostContents = ({
     setCitedReference((current) =>
       current === reference ? current : reference,
     );
-    handleCaretMoved(selection.from);
+    automaticCheck.caretMoved(selection.from);
   });
 
   // The editor's props live in the component that renders it, so the
@@ -126,9 +130,14 @@ const CitationCheckHostContents = ({
   return (
     <CitationCheckCard
       onChoose={(request) => {
+        const { blockId } = request.result;
+        automaticCheck.yieldTo(blockId === null ? [] : [blockId]);
         detached(citationCheck.runChosen(request), "docx.citation-check");
       }}
-      onDismiss={citationCheck.dismiss}
+      onDismiss={() => {
+        automaticCheck.resume();
+        citationCheck.dismiss();
+      }}
       onRevealParagraph={(blockId) => {
         editorRef.current?.scrollToBlock(blockId);
       }}

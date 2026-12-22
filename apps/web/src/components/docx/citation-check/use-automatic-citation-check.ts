@@ -24,23 +24,25 @@ import { detached } from "@/lib/detached";
  */
 const SETTLE_MS = 1500;
 
+type DocumentBlock = { id: string; text: string };
+
 /**
- * The paragraph a document position sits in. Null when the editor has no live
- * view or the position falls between anchors, which costs the check a run and
- * nothing else.
+ * The paragraphs a document range touches, in order. None when the editor has
+ * no live view or the range falls between anchors, which costs the check a run
+ * and nothing else.
  */
-export const blockContaining = (
+export const blocksTouching = (
   editor: DocxEditorRef | null,
-  position: number,
-): { id: string; text: string } | null => {
+  range: { from: number; to: number },
+): DocumentBlock[] => {
   const snapshot = editor?.createAIEditSnapshot() ?? null;
   if (snapshot === null) {
-    return null;
+    return [];
   }
-  const anchor = Object.values(snapshot.anchors).find(
-    (candidate) => candidate.from <= position && position <= candidate.to,
-  );
-  return anchor === undefined ? null : { id: anchor.id, text: anchor.text };
+  return Object.values(snapshot.anchors)
+    .filter(({ from, to }) => from <= range.to && range.from <= to)
+    .toSorted((left, right) => left.from - right.from)
+    .map(({ id, text }) => ({ id, text }));
 };
 
 type AutomaticCitationCheckOptions = {
@@ -51,33 +53,63 @@ type AutomaticCitationCheckOptions = {
   }) => Promise<void>;
 };
 
-/**
- * Returns what the editor calls on every selection change. Reading the whole
- * document to find the caret's paragraph is the one expensive step, so it
- * happens after the timer, not in the callback.
- */
+type AutomaticCitationCheck = {
+  /**
+   * What the editor calls on every selection change. Reading the whole
+   * document to find the caret's paragraph is the one expensive step, so it
+   * happens after the timer, not here.
+   */
+  caretMoved: (position: number) => void;
+  /**
+   * The writer asked for a check themselves: the pending one is dropped, and
+   * these paragraphs and the caret's own are left alone until the caret
+   * settles in another one.
+   */
+  yieldTo: (blockIds: readonly string[]) => void;
+  /** The writer dismissed what they asked for. */
+  resume: () => void;
+};
+
 export const useAutomaticCitationCheck = ({
   checkParagraph,
   editorRef,
-}: AutomaticCitationCheckOptions): ((position: number) => void) => {
+}: AutomaticCitationCheckOptions): AutomaticCitationCheck => {
   const caretRef = useRef<number | null>(null);
-  const checkSettledParagraph = useDebouncedCallback(() => {
+  const yieldedRef = useRef<ReadonlySet<string>>(new Set());
+  const caretBlock = () => {
     const caret = caretRef.current;
-    if (caret === null) {
+    return caret === null
+      ? undefined
+      : blocksTouching(editorRef.current, { from: caret, to: caret }).at(0);
+  };
+  const checkSettledParagraph = useDebouncedCallback(() => {
+    const block = caretBlock();
+    // The editor also reports the selection when it lays the page out again,
+    // so a report alone does not mean the writer moved.
+    if (block === undefined || yieldedRef.current.has(block.id)) {
       return;
     }
-    const block = blockContaining(editorRef.current, caret);
-    if (block === null) {
-      return;
-    }
+    yieldedRef.current = new Set();
     detached(
       checkParagraph({ paragraphText: block.text, blockId: block.id }),
       "docx.citation-check-automatic",
     );
   }, SETTLE_MS);
 
-  return (position) => {
-    caretRef.current = position;
-    checkSettledParagraph();
+  return {
+    caretMoved: (position) => {
+      caretRef.current = position;
+      checkSettledParagraph();
+    },
+    yieldTo: (blockIds) => {
+      checkSettledParagraph.cancel();
+      const block = caretBlock();
+      yieldedRef.current = new Set(
+        block === undefined ? blockIds : [...blockIds, block.id],
+      );
+    },
+    resume: () => {
+      yieldedRef.current = new Set();
+    },
   };
 };

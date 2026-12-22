@@ -1,6 +1,8 @@
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { plugin } from "bun";
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 
@@ -71,6 +73,12 @@ const { DockedChatStackProvider } =
 const { FileChatOverlay } =
   await import("@/components/ai-suggestions/file-chat-overlay");
 const { ChatTabPanel } = await import("@/components/inspector/chat-tab-panel");
+const { INSPECTOR_FOCUS_INTENT } =
+  await import("@/components/inspector/inspector-store-types");
+const { useInspectorTabsStore } =
+  await import("@/components/inspector/inspector-tabs-store");
+const { SKILL_BUILDER_SKILL_NAME } =
+  await import("@/features/chat/thread-active-skill-store");
 const { TemplateStudioChat } =
   await import("@/routes/knowledge/-components/template-studio-chat");
 const { ChatThreadPage } =
@@ -191,12 +199,37 @@ afterEach(() => {
   clients.length = 0;
   checks.length = 0;
   __resetChatRequestStateForTests();
+  useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
   globalThis.fetch = previousFetch;
 });
 afterAll(async () => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", actEnvironment);
   await unregisterDomEnvironment();
 });
+
+/** The tab the skill page opens to build a skill beside its files. */
+const openSkillBuildTab = () => {
+  useInspectorTabsStore.getState().openChat({
+    id: THREAD_ID,
+    activeSkill: { skillName: SKILL_BUILDER_SKILL_NAME },
+    focus: INSPECTOR_FOCUS_INTENT.claim,
+  });
+  const tab = useInspectorTabsStore
+    .getState()
+    .tabs.find(({ id }) => id === THREAD_ID);
+  return tab?.type === "chat" ? tab : panic("The skill page opened no chat");
+};
+
+const SkillBuildChat = () => {
+  const [tab] = useState(openSkillBuildTab);
+  return (
+    <ChatTabPanel
+      onClose={() => undefined}
+      onLabelContextMenu={() => undefined}
+      tab={tab}
+    />
+  );
+};
 
 const SURFACES: readonly { surface: string; element: () => ReactNode }[] = [
   {
@@ -219,6 +252,10 @@ const SURFACES: readonly { surface: string; element: () => ReactNode }[] = [
         }}
       />
     ),
+  },
+  {
+    surface: "the chat that builds a skill",
+    element: () => <SkillBuildChat />,
   },
   {
     surface: "the chat over a document",

@@ -80,7 +80,11 @@ export type CitationCheckResult = { key: string; blockId: string | null } & (
 export type CitationCheckState = {
   /** Newest first: the card reads the first entry in full. */
   results: readonly CitationCheckResult[];
-  pending: { runId: number; citation: string } | null;
+  pending: {
+    runId: number;
+    citation: string;
+    origin: CitationCheckOrigin;
+  } | null;
 };
 
 /**
@@ -119,7 +123,10 @@ export type CitationCheckController = {
     result: Extract<CitationCheckResult, { claim: string }>;
     decisionId: SafeId<"caseLawDecision">;
   }) => Promise<void>;
-  /** Check the paragraph the caret settled in, if it asks a new question. */
+  /**
+   * Check the paragraph the caret settled in, if it asks a new question. Asked
+   * only once the writer has moved on from the last check they asked for.
+   */
   runSettledParagraph: (request: {
     paragraphText: string;
     blockId: string | null;
@@ -217,6 +224,29 @@ const resultOf = ({
   }
 };
 
+type WithAutomaticResultArgs = {
+  results: readonly CitationCheckResult[];
+  result: CitationCheckResult;
+  /** The check the writer asked for and has not moved on from. */
+  askedKey: string | null;
+};
+
+/** An unasked answer goes below the one the writer asked for, never over it. */
+const withAutomaticResult = ({
+  askedKey,
+  result,
+  results,
+}: WithAutomaticResultArgs): readonly CitationCheckResult[] => {
+  const asked = results.find(({ key }) => key === askedKey);
+  if (asked === undefined) {
+    return withResult(results, result);
+  }
+  if (asked.key === result.key) {
+    return results;
+  }
+  return withResult(withResult(results, result), asked);
+};
+
 export const useCitationCheck = (): CitationCheckController => {
   const [state, setState] = useState<CitationCheckState>({
     results: [],
@@ -226,6 +256,8 @@ export const useCitationCheck = (): CitationCheckController => {
   // run just added rather than the ones from the render it started in.
   const checkedRef = useRef(new Set<string>());
   const runIdRef = useRef(0);
+  // The last check the writer asked for, until they dismiss it or move on.
+  const askedKeyRef = useRef<string | null>(null);
 
   const run = async ({
     blockId,
@@ -246,6 +278,9 @@ export const useCitationCheck = (): CitationCheckController => {
   }) => {
     runIdRef.current += 1;
     const runId = runIdRef.current;
+    if (origin === "manual") {
+      askedKeyRef.current = key;
+    }
     checkedRef.current.add(key);
     if (checkedRef.current.size > MAX_REMEMBERED_CHECKS) {
       const oldest = checkedRef.current.values().next();
@@ -255,14 +290,25 @@ export const useCitationCheck = (): CitationCheckController => {
     }
     setState((current) => ({
       results: current.results,
-      pending: { runId, citation },
+      pending:
+        origin === "automatic" && current.pending?.origin === "manual"
+          ? current.pending
+          : { runId, citation, origin },
     }));
     // Each answer carries the paragraph it is about, so one that lands after
     // a newer check started is still a true answer: it joins the stack rather
     // than replacing what the writer is looking at.
     const settle = (result: CitationCheckResult) => {
+      const askedKey = askedKeyRef.current;
       setState((current) => ({
-        results: withResult(current.results, result),
+        results:
+          origin === "automatic"
+            ? withAutomaticResult({
+                results: current.results,
+                result,
+                askedKey,
+              })
+            : withResult(current.results, result),
         pending: current.pending?.runId === runId ? null : current.pending,
       }));
     };
@@ -327,6 +373,7 @@ export const useCitationCheck = (): CitationCheckController => {
     runSelected: async ({ blockId, citation, claim }) => {
       const key = citationCheckKey({ citation, claim });
       if (claim.length > CITATION_CHECK_CLAIM_MAX_CHARS) {
+        askedKeyRef.current = key;
         setState(({ pending, results }) => ({
           results: withResult(results, {
             key,
@@ -374,6 +421,7 @@ export const useCitationCheck = (): CitationCheckController => {
       });
     },
     runSettledParagraph: async ({ blockId, paragraphText }) => {
+      askedKeyRef.current = null;
       const decision = decideAutomaticCitationCheck({
         checked: checkedRef.current,
         paragraphText,
@@ -390,6 +438,9 @@ export const useCitationCheck = (): CitationCheckController => {
         origin: "automatic",
       });
     },
-    dismiss: () => setState({ results: [], pending: null }),
+    dismiss: () => {
+      askedKeyRef.current = null;
+      setState({ results: [], pending: null });
+    },
   };
 };

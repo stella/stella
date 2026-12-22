@@ -21,11 +21,7 @@ import {
 
 import type { UsageLimitExceededReason } from "@/components/usage/usage-limit-text";
 import { extractFromError } from "@/components/usage/use-usage-limit";
-import {
-  APIError,
-  isSessionRefusal,
-  shouldRetryAPIRequest,
-} from "@/lib/errors/api";
+import { APIError, isSessionRefusal } from "@/lib/errors/api";
 
 /**
  * Why a check will not run, however often it is asked: the chat
@@ -103,6 +99,8 @@ const UNEXPECTED = {
   refusal: { reason: "not_checked" },
 } as const satisfies CitationCheckFailure;
 const NOT_FOUND_STATUS = 404;
+const TOO_MANY_REQUESTS_STATUS = 429;
+const SERVER_ERROR_STATUS = 500;
 
 export const citationCheckFailureOf = (
   error: unknown,
@@ -115,12 +113,16 @@ export const citationCheckFailureOf = (
     return { type: "failed" };
   }
   const { code, status } = error;
+  // The status says the server could not answer now, whatever the code names.
+  if (status === TOO_MANY_REQUESTS_STATUS || status >= SERVER_ERROR_STATUS) {
+    return { type: "failed" };
+  }
   // The feature gate answers as an absent route does: 404, without a code.
   if (code === undefined && status === NOT_FOUND_STATUS) {
     return { type: "refused", refusal: NOT_AVAILABLE };
   }
   if (code === undefined || !isClassified(code)) {
-    return shouldRetryAPIRequest(0, error) ? { type: "failed" } : UNEXPECTED;
+    return UNEXPECTED;
   }
   const outcome = OUTCOME_OF_CODE[code];
   switch (outcome) {
