@@ -925,8 +925,6 @@
         "statuteInStella": "In stella, mit aktueller Fassung und Historie",
         "turnOffCheck": "Deaktivieren: {check}",
         "turnOnCheck": "Aktivieren: {check}",
-        "writtenOff": "Entwurf geschrieben · deaktiviert",
-        "writtenOn": "Entwurf geschrieben · aktiviert",
         "yourFiles": "Ihre Dateien"
       },
       "deleteFile": "Datei löschen",

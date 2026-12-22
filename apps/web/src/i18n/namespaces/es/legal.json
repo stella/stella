@@ -925,8 +925,6 @@
         "statuteInStella": "En stella, con el texto vigente y su historial",
         "turnOffCheck": "Desactivar: {check}",
         "turnOnCheck": "Activar: {check}",
-        "writtenOff": "Borrador escrito · desactivada",
-        "writtenOn": "Borrador escrito · activada",
         "yourFiles": "Tus archivos"
       },
       "deleteFile": "Eliminar archivo",

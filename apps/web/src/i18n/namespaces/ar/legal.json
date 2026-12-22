@@ -925,8 +925,6 @@
         "statuteInStella": "متوفر في stella، بالصياغة الحالية والسجل",
         "turnOffCheck": "إيقاف: {check}",
         "turnOnCheck": "تشغيل: {check}",
-        "writtenOff": "كُتبت المسودة · متوقفة",
-        "writtenOn": "كُتبت المسودة · مشغّلة",
         "yourFiles": "ملفاتك"
       },
       "deleteFile": "حذف الملف",

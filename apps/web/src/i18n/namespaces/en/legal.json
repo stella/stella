@@ -925,8 +925,6 @@
         "statuteInStella": "In stella, with current wording and history",
         "turnOffCheck": "Turn off: {check}",
         "turnOnCheck": "Turn on: {check}",
-        "writtenOff": "Draft written · switched off",
-        "writtenOn": "Draft written · switched on",
         "yourFiles": "Your files"
       },
       "deleteFile": "Delete file",

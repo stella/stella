@@ -925,8 +925,6 @@
         "statuteInStella": "Na stella, com a redação atual e o histórico",
         "turnOffCheck": "Desativar: {check}",
         "turnOnCheck": "Ativar: {check}",
-        "writtenOff": "Rascunho escrito · desativada",
-        "writtenOn": "Rascunho escrito · ativada",
         "yourFiles": "Seus arquivos"
       },
       "deleteFile": "Excluir arquivo",

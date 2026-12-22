@@ -925,8 +925,6 @@
         "statuteInStella": "W stella, z aktualnym brzmieniem i historią",
         "turnOffCheck": "Wyłącz: {check}",
         "turnOnCheck": "Włącz: {check}",
-        "writtenOff": "Wersja robocza napisana · wyłączona",
-        "writtenOn": "Wersja robocza napisana · włączona",
         "yourFiles": "Twoje pliki"
       },
       "deleteFile": "Usuń plik",

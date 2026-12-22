@@ -925,8 +925,6 @@
         "statuteInStella": "In stella, con testo vigente e cronologia",
         "turnOffCheck": "Disattiva: {check}",
         "turnOnCheck": "Attiva: {check}",
-        "writtenOff": "Bozza scritta · disattivata",
-        "writtenOn": "Bozza scritta · attivata",
         "yourFiles": "I tuoi file"
       },
       "deleteFile": "Elimina file",

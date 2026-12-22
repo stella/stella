@@ -925,8 +925,6 @@
         "statuteInStella": "Dans stella, avec la version en vigueur et l’historique",
         "turnOffCheck": "Désactiver : {check}",
         "turnOnCheck": "Activer : {check}",
-        "writtenOff": "Brouillon rédigé · désactivée",
-        "writtenOn": "Brouillon rédigé · activée",
         "yourFiles": "Vos fichiers"
       },
       "deleteFile": "Supprimer le fichier",

@@ -925,8 +925,6 @@
         "statuteInStella": "Rakenduses stella olemas koos kehtiva teksti ja ajalooga",
         "turnOffCheck": "Lülita välja: {check}",
         "turnOnCheck": "Lülita sisse: {check}",
-        "writtenOff": "Mustand valmis · välja lülitatud",
-        "writtenOn": "Mustand valmis · sisse lülitatud",
         "yourFiles": "Teie failid"
       },
       "deleteFile": "Kustuta fail",

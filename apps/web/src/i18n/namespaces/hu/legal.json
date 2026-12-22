@@ -925,8 +925,6 @@
         "statuteInStella": "Elérhető a stella alkalmazásban, hatályos szöveggel és előzményekkel",
         "turnOffCheck": "Kikapcsolás: {check}",
         "turnOnCheck": "Bekapcsolás: {check}",
-        "writtenOff": "A piszkozat elkészült · kikapcsolva",
-        "writtenOn": "A piszkozat elkészült · bekapcsolva",
         "yourFiles": "Az Ön fájljai"
       },
       "deleteFile": "Fájl törlése",

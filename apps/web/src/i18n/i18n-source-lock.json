@@ -4877,8 +4877,6 @@
   "knowledge.agentSkills.create.statuteInStella": "In stella, with current wording and history",
   "knowledge.agentSkills.create.turnOffCheck": "Turn off: {check}",
   "knowledge.agentSkills.create.turnOnCheck": "Turn on: {check}",
-  "knowledge.agentSkills.create.writtenOff": "Draft written · switched off",
-  "knowledge.agentSkills.create.writtenOn": "Draft written · switched on",
   "knowledge.agentSkills.create.yourFiles": "Your files",
   "knowledge.agentSkills.deleteFile": "Delete file",
   "knowledge.agentSkills.deleteFileConfirm": "Delete file? This cannot be undone.",

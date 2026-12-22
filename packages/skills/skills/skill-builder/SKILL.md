@@ -13,7 +13,7 @@ stella follows for one kind of legal work. The result must hold up for a
 senior practitioner: it covers deadlines, admissibility and the points where
 cases are lost, and every statement of law rests on a primary source you
 opened. You research first; what the user adds is extra. The skill is saved
-private and switched off. The user reads it and turns it on; you never do.
+private and unpublished. The user reads it and publishes it; you never do.
 
 ## Files and when to read them
 
@@ -132,8 +132,8 @@ approve, so send a whole folder in one call, never file by file.
 
 `name_taken` means the user already has a skill of that name. Ask whether to
 use another name, which is the safe choice, or to continue that one. Say that
-a skill which is switched on stays on, so each save changes it at once for
-everyone who uses it.
+each save stays an unpublished change: everyone who uses the skill keeps the
+published version until the user publishes the new one.
 
 `names_found` lists people and organizations in the text you sent. Replace
 each client or party name with a neutral placeholder and save again. Courts
@@ -154,7 +154,8 @@ from what to what, and which stay unchecked and why.
 
 In a few lines: what the skill does, its folders, the sources it rests on with
 the date each commentary states the law as of, and what is still unchecked.
-Then the one next step: open the skill, read it, and turn it on.
+Then the one next step: open the skill, read it, and select
+Publish.
 
 ## When the user already has the files
 
