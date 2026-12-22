@@ -3,13 +3,13 @@
  * held decisions and write one outcome per index record to a local file.
  * Stores nothing in the database.
  *
- *   bun run src/scripts/sk-court-index-report.ts \
- *     --state <run.json> --out <report.json> [--walk]
+ *   bun run src/scripts/sk-court-index-report.ts --dir <folder> [--walk]
  *
  * `--walk` requests the index, one gated page at a time, and saves the run to
- * `--state` after each page, so an interrupted walk continues where it
- * stopped. Without it only a finished `--state` is read. A run that ended
- * incomplete writes no report; remove its state file to start again.
+ * `run.json` in the folder after each page, so an interrupted walk continues
+ * where it stopped. Without it only a finished run is read. The report goes to
+ * `report.json` beside it. A run that ended incomplete writes no report;
+ * remove its `run.json` to start again.
  */
 import { Result, TaggedError } from "better-result";
 import { rename } from "node:fs/promises";
@@ -30,6 +30,9 @@ import {
 import { openCaseLawReadOnlySession } from "@/api/lib/case-law/maintenance-lane";
 import { readSkCourtIndexHeldDecisions } from "@/api/lib/case-law/sk-court-index-held";
 import type { SkCourtIndexRun } from "@/api/lib/legal-search/sk-collection-enrichment";
+
+const RUN_FILE = "run.json";
+const REPORT_FILE = "report.json";
 
 class SkCourtIndexReportError extends TaggedError("SkCourtIndexReportError")<{
   message: string;
@@ -85,24 +88,17 @@ const walk = async (
 await runScriptWithErrorOutput(async () => {
   const { values } = parseArgs({
     options: {
-      state: { type: "string" },
-      out: { type: "string" },
+      dir: { type: "string" },
       walk: { type: "boolean", default: false },
     },
   });
-  const { state, out } = values;
-  if (state === undefined || out === undefined) {
-    throw new SkCourtIndexReportError({
-      message: "Both --state and --out are required",
-    });
+  const { dir } = values;
+  if (dir === undefined || dir === "") {
+    throw new SkCourtIndexReportError({ message: "--dir is required" });
   }
-  if (path.resolve(state) === path.resolve(out)) {
-    throw new SkCourtIndexReportError({
-      message: "--state and --out must be different files",
-    });
-  }
-  const saved = await loadRun(state);
-  const walked = values.walk ? await walk(saved, state) : Result.ok(saved);
+  const statePath = path.join(dir, RUN_FILE);
+  const saved = await loadRun(statePath);
+  const walked = values.walk ? await walk(saved, statePath) : Result.ok(saved);
   if (walked.isErr()) {
     throw walked.error;
   }
@@ -119,7 +115,7 @@ await runScriptWithErrorOutput(async () => {
   const held = await ingestionDb(
     async (tx) => await readSkCourtIndexHeldDecisions(tx, run.entries),
   );
-  await writeJson(out, reportSkCourtIndex(run, held));
+  await writeJson(path.join(dir, REPORT_FILE), reportSkCourtIndex(run, held));
   // The read-only handle leaves pooled connections open.
   process.exit(0);
 });
