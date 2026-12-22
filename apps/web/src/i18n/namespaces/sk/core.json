@@ -160,6 +160,7 @@
     "delete": "Vymazať",
     "deleteCategory": "Odstrániť kategóriu",
     "deleteConfirmDescription": "Naozaj chcete vymazať „{name}“? Túto akciu nie je možné vrátiť.",
+    "deleteFile": "Vymazať súbor",
     "deletedCount": "{count, plural, one {# položka zmazaná} few {# položky zmazané} other {# položiek zmazaných} many {# položky zmazané}}",
     "deleting": "Odstraňuje sa…",
     "description": "Popis",

@@ -160,6 +160,7 @@
     "delete": "Usuń",
     "deleteCategory": "Usuń kategorię",
     "deleteConfirmDescription": "Czy na pewno chcesz usunąć „{name}“? Tej operacji nie można cofnąć.",
+    "deleteFile": "Usuń plik",
     "deletedCount": "{count, plural, one {# element usunięto} few {# elementy usunięto} many {# elementów usunięto} other {# elementów usunięto}}",
     "deleting": "Usuwanie…",
     "description": "Opis",

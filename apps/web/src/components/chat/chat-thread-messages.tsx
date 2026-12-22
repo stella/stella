@@ -207,6 +207,7 @@ import { LocalRunQuestionCard } from "@/components/chat/local-run-question-card"
 import { localRunQuestionCallId } from "@/components/chat/local-run-question.logic";
 import { LocalRunRequestNotice } from "@/components/chat/local-run-request-notice";
 import {
+  askedLocalRunCall,
   awaitedLocalRunApproval,
   localRunRequestOfCall,
 } from "@/components/chat/local-run-request.logic";
@@ -3551,14 +3552,21 @@ const renderToolCallPart = (
     stepRefTargets: ReturnType<typeof stepFindsContext>["stepRefTargets"];
   },
 ): ReactElement => {
-  const approvalCard = (asked: ApprovalToolPart, awaiting: boolean) => (
+  // A reader of a shared chat answers no step a run on someone else's
+  // computer asks about.
+  const request = readOnly
+    ? null
+    : localRunRequestOfCall(message.metadata, part.id);
+  const { part: askedPart, asked } = askedLocalRunCall(part, request);
+  const approvalCard = (shown: ApprovalToolPart, awaiting: boolean) => (
     <ToolApprovalCard
       action={action}
       activeFileName={activeFileName}
       isAwaitingUser={awaiting}
       isTurnActive={isTurnActive}
       key={part.id}
-      part={asked}
+      asked={asked}
+      part={shown}
     />
   );
   const toolCallCard = (
@@ -3575,11 +3583,6 @@ const renderToolCallPart = (
       threadId={threadRef?.threadId}
     />
   );
-  // A reader of a shared chat answers no step a run on someone else's
-  // computer asks about.
-  const request = readOnly
-    ? null
-    : localRunRequestOfCall(message.metadata, part.id);
   const awaited = awaitedLocalRunApproval(part, request, isGenerating);
   if (awaited !== null) {
     return approvalCard(awaited, true);
@@ -3594,8 +3597,8 @@ const renderToolCallPart = (
       />
     );
   }
-  if (isApprovalPart(part)) {
-    return approvalCard(part, isAwaitingUser);
+  if (isApprovalPart(askedPart)) {
+    return approvalCard(askedPart, isAwaitingUser);
   }
   if (isPendingApprovalPart(part)) {
     return <PendingToolApprovalCard key={part.id} part={part} />;

@@ -430,6 +430,8 @@
       "chatNotificationsUnsupported": "See brauser ei toeta teavitusi.",
       "chatTechnicalDetails": "Tehnilised üksikasjad vestluses",
       "chatTechnicalDetailsDescription": "Iga vestluse samm näitab, mida see otsis ja mida leidis. Sisse lülitatuna näete ka selle taga olevat koodi ja töötlemata tulemusi.",
+      "checkCitationsWhileWriting": "Kontrolli viiteid kirjutamise ajal",
+      "checkCitationsWhileWritingDescription": "Kui peatute lõigus, mis viitab lahendile, kontrollib stella viidet lahendi teksti põhjal. Kui see on välja lülitatud, saate viidet endiselt kontrollida paremklõpsu menüüst.",
       "checkTaskReassignments": "Kontrollige ülesannete ülevõtmiseks valitud liikmeid.",
       "confirmDelete": "Kinnita konto kustutamine",
       "dangerZone": "Ohutsoon",
@@ -593,7 +595,6 @@
         "regenerateOtpDescription": "Saatsime teie e-postile kinnituskoodi. Varukoodide taasloomise kinnitamiseks sisestage see allpool.",
         "scanQrDescription": "Skannige see QR-kood oma autentimisrakendusega või sisestage seadistusvõti käsitsi."
       },
-      "wordEditIdentity": "Wordi muudatuste identiteet",
       "wordEditIdentitySaved": "Wordi muudatuste isik uuendatud",
       "wordEditShortcut": "Wordi muudatuste initsiaalid",
       "wordEditShortcutDescription": "Lühike silt teie initsiaalide jaoks Wordi muudatustes.",

@@ -160,6 +160,7 @@
     "delete": "Delete",
     "deleteCategory": "Delete category",
     "deleteConfirmDescription": "Are you sure you want to delete \"{name}\"? This action cannot be undone.",
+    "deleteFile": "Delete file",
     "deletedCount": "{count, plural, one {# item} other {# items}} deleted",
     "deleting": "Deleting…",
     "description": "Description",

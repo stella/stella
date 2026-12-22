@@ -160,6 +160,7 @@
     "delete": "Eliminar",
     "deleteCategory": "Eliminar categoría",
     "deleteConfirmDescription": "¿Está seguro de que desea eliminar \"{name}\"? Esta acción no se puede deshacer.",
+    "deleteFile": "Eliminar archivo",
     "deletedCount": "{count, plural, one {# elemento eliminado} other {# elementos eliminados} many {# elementos eliminados}}",
     "deleting": "Eliminando…",
     "description": "Descripción",

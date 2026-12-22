@@ -53,6 +53,8 @@ import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { CallerFeatureGate } from "@/lib/organization/feature-access/access";
+import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { queryView } from "@/lib/query-view.logic";
 import type { SafeId } from "@/lib/safe-id";
 import { toSafeId } from "@/lib/safe-id";
@@ -64,6 +66,7 @@ import {
   ProfilePageShell,
 } from "@/routes/_protected.settings/-account.profile.pending";
 import { ChatTechnicalDetailsRow } from "@/routes/_protected.settings/-components/account/chat-technical-details-row";
+import { CheckCitationsWhileWritingRow } from "@/routes/_protected.settings/-components/account/check-citations-while-writing-row";
 import { DeletionTaskReassignments } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
 import type { DeletionTaskGroup } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
 
@@ -395,7 +398,7 @@ function ProfilePageBody() {
           value={storedTz}
         />
       }
-      wordEditIdentity={
+      documentPreferences={
         <>
           <ProfileField
             name="preferredName"
@@ -405,6 +408,9 @@ function ProfilePageBody() {
             name="wordEditShortcut"
             savedValue={session?.user.wordEditShortcut ?? ""}
           />
+          <CallerFeatureGate feature={CALLER_FEATURE.citationCheck}>
+            {() => <CheckCitationsWhileWritingRow />}
+          </CallerFeatureGate>
         </>
       }
     >

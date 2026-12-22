@@ -160,6 +160,7 @@
     "delete": "Törlés",
     "deleteCategory": "Kategória törlése",
     "deleteConfirmDescription": "Biztosan törölni szeretné a következőt: „{name}“? Ez a művelet nem vonható vissza.",
+    "deleteFile": "Fájl törlése",
     "deletedCount": "{count, plural, one {# elem} other {# elem}} törölve",
     "deleting": "Törlés folyamatban…",
     "description": "Leírás",

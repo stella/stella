@@ -1,6 +1,8 @@
 import {
+  type ChatLocalRunApprovalAsk,
   type ChatLocalRunRequest,
   chatLocalRunRequestsOf,
+  localRunRequestsByCall,
 } from "@stll/api-contract/chat-local-run-request";
 
 import { isApprovalPart } from "@/components/chat/chat-ui-tools";
@@ -11,7 +13,7 @@ const localRunRequestsByCallCache = new WeakMap<
   ReadonlyMap<string, ChatLocalRunRequest>
 >();
 
-const localRunRequestsByCall = (
+const requestsByCallOf = (
   metadata: unknown,
 ): ReadonlyMap<string, ChatLocalRunRequest> | null => {
   if (typeof metadata !== "object" || metadata === null) {
@@ -21,18 +23,14 @@ const localRunRequestsByCall = (
   if (cached !== undefined) {
     return cached;
   }
-  const byCall = new Map<string, ChatLocalRunRequest>();
-  for (const request of chatLocalRunRequestsOf(metadata)) {
-    // Forward iteration preserves findLast semantics: later requests overwrite earlier ones.
-    byCall.set(request.toolCallId, request);
-  }
+  const byCall = localRunRequestsByCall(chatLocalRunRequestsOf(metadata));
   localRunRequestsByCallCache.set(metadata, byCall);
   return byCall;
 };
 
 /**
  * The request a run on the member's computer asked about call `toolCallId`,
- * in its latest state, from the answer's metadata: the stream restates it
+ * the latest it waits on or else its latest, in its latest state, from the answer's metadata: the stream restates it
  * there and the stored answer keeps it, so a live and a reloaded answer read
  * the same. `null` for a call no request names.
  */
@@ -40,7 +38,26 @@ export const localRunRequestOfCall = (
   metadata: unknown,
   toolCallId: string,
 ): ChatLocalRunRequest | null =>
-  localRunRequestsByCall(metadata)?.get(toolCallId) ?? null;
+  requestsByCallOf(metadata)?.get(toolCallId) ?? null;
+
+/**
+ * A call as the run asks about it, with all its approval allows: what its
+ * card shows while the request waits. The step itself keeps the call as it
+ * opened, which may have changed since, and is what a closed card shows.
+ */
+export const askedLocalRunCall = <Part extends object>(
+  part: Part,
+  request: ChatLocalRunRequest | null,
+): { part: Part; asked: ChatLocalRunApprovalAsk | null } =>
+  request?.status !== "pending" || request.ask.kind !== "approval"
+    ? { part, asked: null }
+    : {
+        part:
+          request.ask.toolName === null
+            ? part
+            : { ...part, name: request.ask.toolName, input: request.ask.input },
+        asked: request.ask,
+      };
 
 /**
  * The approvals the run of the latest answer still waits on, by request id:
@@ -75,7 +92,7 @@ export const awaitedLocalRunApproval = (
     return null;
   }
   const asked = {
-    ...part,
+    ...askedLocalRunCall(part, request).part,
     state: "approval-requested",
     approval: { id: request.requestId, needsApproval: true },
   };

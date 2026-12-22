@@ -197,7 +197,7 @@ describe("the account pages' pending views", () => {
       (title) => title.textContent,
     );
     expect(titles).toEqual([
-      messages.settings.account.wordEditIdentity,
+      messages.common.documents,
       messages.settings.account.localePreferences,
       messages.navigation.chat,
       messages.settings.account.title,

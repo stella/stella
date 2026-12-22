@@ -25,6 +25,7 @@ import {
   attachTerminalTurnOutcome,
   cancelPendingChatToolCalls,
   chatMessageFromPersisted,
+  closeLocalRunRequests,
   continueStoredChatPart,
   createChatAttachmentPart,
   getChatAttachmentFilename,
@@ -307,6 +308,13 @@ const settleForkedPendingInteractions = (
   // thread; the fork gets its outcome as unknown, never the approval.
   const settled = toPersistableChatMessage({
     ...message,
+    ...(message.metadata === undefined
+      ? {}
+      : {
+          metadata: closeLocalRunRequests(message.metadata, {
+            status: "cancelled",
+          }),
+        }),
     parts: settleOpenToolCallsForOutcome({
       outcome: "cancelled",
       parts: message.parts,

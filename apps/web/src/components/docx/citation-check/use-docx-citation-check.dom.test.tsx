@@ -19,7 +19,9 @@ const { QueryClient, QueryClientProvider } =
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { getAnalytics } = await import("@/lib/analytics/provider");
-const { roleOptions } = await import("@/lib/auth-queries");
+const { memberSessionFor } =
+  await import("@/lib/account/auth-session.test-fixtures");
+const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { organizationSettingsOptions } =
@@ -91,6 +93,10 @@ const renderCitationCheck = (status: "enabled" | "hidden" | "undeclared") => {
     settings(status),
   );
   client.setQueryData(roleOptions.queryKey, "member");
+  client.setQueryData(
+    sessionOptions.queryKey,
+    memberSessionFor({ userId: USER_ID, locale: "en" }),
+  );
   const forwarded: string[] = [];
   const onSelectionTextChange = (selection: { text: string }) => {
     forwarded.push(selection.text);
