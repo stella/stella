@@ -255,33 +255,41 @@ export const chatCloudRunTarget = (
  * models waits to be resumed (a computer's run takes its answers beside the
  * running turn), so that is always stella, whatever was picked since.
  *
- * The turn goes on at the level it ran at, or lower: never above the level
- * picked now for stella's models, nor above the organization's ceiling. A
- * computer picked since says nothing about stella's level.
+ * The turn goes on at the level it ran at, or lower: never above the level it
+ * was last sent with, the level picked now for stella's models, or the
+ * organization's ceiling. A computer, as the turn's target or as the pick,
+ * says nothing about stella's level.
  */
 export const answerRunTarget = ({
   turn,
+  lastSent,
   picked,
-  ceiling,
+  ceiling = CHAT_LOWEST_APPROVAL_CEILING,
 }: {
   /** Where the turn that asked ran, as far as the client knows. */
   turn: ChatRunTarget | undefined;
+  /** The level the client last sent the turn with, when it did. */
+  lastSent?: DesktopRunnerApprovalMode | undefined;
   picked?: ChatRunTarget | undefined;
-  /** The organization's ceiling, once the client has read it. */
+  /** The organization's ceiling. Until the client has read it, the answer
+   *  stays within what every organization allows. */
   ceiling?: DesktopRunnerApprovalMode | undefined;
 }): ChatCloudRunTarget => {
-  let approvals: DesktopRunnerApprovalMode =
-    turn?.kind === CHAT_RUN_TARGET_KIND.cloud
-      ? turn.approvals
-      : DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE;
+  let approvals = approvalModeWithin({
+    mode:
+      turn?.kind === CHAT_RUN_TARGET_KIND.cloud
+        ? turn.approvals
+        : DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+    ceiling,
+  });
+  if (lastSent !== undefined) {
+    approvals = approvalModeWithin({ mode: approvals, ceiling: lastSent });
+  }
   if (picked?.kind === CHAT_RUN_TARGET_KIND.cloud) {
     approvals = approvalModeWithin({
       mode: approvals,
       ceiling: picked.approvals,
     });
-  }
-  if (ceiling !== undefined) {
-    approvals = approvalModeWithin({ mode: approvals, ceiling });
   }
   return chatCloudRunTarget(approvals);
 };

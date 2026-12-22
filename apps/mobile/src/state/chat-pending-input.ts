@@ -44,7 +44,6 @@ import { memberWaitPartsOf } from "@stll/api-contract/chat-member-wait";
 import { createQuestionDrafts } from "@stll/api-contract/chat-question-drafts";
 import {
   answerRunTarget,
-  CHAT_LOWEST_APPROVAL_CEILING,
   type ChatCloudRunTarget,
   chatCloudRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
@@ -528,14 +527,12 @@ function ownerOf(
   const harness = calls.filter((call) => isHarnessChatToolCall(call));
   if (harness.length === 0) {
     const own = v.safeParse(chatCloudRunTargetSchema, runTarget);
-    // The level decides only the steps a turn takes in the browser, which the
-    // phone has none of, and the phone does not read the organization's
-    // ceiling: it answers within what every organization allows.
+    // The phone does not read the organization's ceiling, and has none of the
+    // browser steps a higher level is for.
     return {
       type: "cloud",
       runTarget: answerRunTarget({
         turn: own.success ? own.output : undefined,
-        ceiling: CHAT_LOWEST_APPROVAL_CEILING,
       }),
     };
   }

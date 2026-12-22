@@ -1,5 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import * as v from "valibot";
 
 import {
   CHAT_EDIT_APPLY_MODE,
@@ -11,17 +13,24 @@ import { CHAT_LOCAL_RUN_QUESTION_TOOL } from "@stll/api-contract/chat-local-run-
 import {
   CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_REFUSAL,
+  chatCloudRunTarget,
+  chatCloudRunTargetSchema,
   type ChatLocalRunTarget,
+  type ChatRunTarget,
+  isApprovalModeWithin,
 } from "@stll/api-contract/chat-run-target";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
 
 import { installMemberWaitStream } from "@/__fixtures__/member-wait-stream";
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
+import { recordBrowserTurnLevel } from "@/features/chat/browser-control/browser-approval-state";
 import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
 import {
   createChatRuntime,
   queuedChatSendOf,
 } from "@/features/chat/chat-runtime";
+import type { ChatRuntime } from "@/features/chat/chat-runtime";
 import {
   __resetChatRequestStateForTests,
   acquireChatRuntime,
@@ -49,6 +58,7 @@ import {
   USER_INPUT_WAITS,
 } from "@/features/chat/member-wait-test-fixtures";
 import {
+  chatThreadCacheKey,
   localRunnersOptions,
   nextChatThreadTick,
 } from "@/features/chat/queries";
@@ -100,37 +110,15 @@ describe("the runtime a surface shows now", () => {
       queryClient,
     });
 
-  test("an answer refused above the ceiling reads it again, and the next is held to it", async () => {
-    const queryClient = new QueryClient();
-    const { queryKey } = localRunnersOptions(activeOrganizationId);
-    queryClient.setQueryData(queryKey, {
-      status: "hidden",
-      maxApprovals: "full_auto",
-    });
-    const posted: unknown[] = [];
-    globalThis.fetch = Object.assign(
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        const request = new Request(input, init);
-        if (request.method === "POST") {
-          posted.push(await request.json());
-        }
-        return Response.json(
-          {
-            code: CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit,
-            message: "Above the organization's limit",
-          },
-          { status: 403 },
-        );
-      },
-      { preconnect: previousFetch.preconnect },
-    );
+  describe("an answer to a turn on stella", () => {
+    const CALL_ID = "call-ask";
+    const QUESTION_ID = "22222222-2222-4222-8222-2222222222e1";
     const input = { questions: [{ question: "Which side?", reason: "Law." }] };
-    const runtime = acquireFor(
-      queryClient,
+    const waiting = (runTarget: ChatRunTarget, threadRevision: string) =>
       buildThreadData({
         messages: [
           {
-            id: "22222222-2222-4222-8222-2222222222e1",
+            id: QUESTION_ID,
             role: "user",
             parts: [{ type: "text", content: "Draft it." }],
           },
@@ -140,7 +128,7 @@ describe("the runtime a surface shows now", () => {
             parts: [
               {
                 type: "tool-call",
-                id: "call-ask",
+                id: CALL_ID,
                 name: ASK_USER_TOOL_NAME,
                 arguments: JSON.stringify(input),
                 input,
@@ -149,37 +137,187 @@ describe("the runtime a surface shows now", () => {
             ],
           },
         ],
-        runTarget: { kind: "cloud", approvals: "full_auto" },
-      }),
-      // A computer picked since says nothing about stella's level.
-      localComposer,
-    );
-    const unsubscribe = runtime.subscribe(() => undefined);
-    const answer = async () =>
-      await runtime.answerAskUser({
-        toolCallId: "call-ask",
-        output: { answers: [{ question: "Which side?", answer: "Buyer" }] },
+        runTarget,
+        threadRevision,
       });
-    try {
-      expect(await answer()).toBe("not_sent");
-      expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
-      queryClient.setQueryData(queryKey, {
-        status: "hidden",
-        maxApprovals: "ask",
-      });
-      expect(await answer()).toBe("not_sent");
-      expect(posted).toMatchObject([
-        {
-          forwardedProps: {
-            runTarget: { kind: "cloud", approvals: "full_auto" },
-          },
+    const FULL_AUTO = chatCloudRunTarget("full_auto");
+
+    /**
+     * A server that refuses an answer above `ceiling`, and the page's own
+     * read of that ceiling. No surface observes the read here.
+     */
+    const serve = (
+      ceiling: DesktopRunnerApprovalMode,
+      readCeiling: () => Response = () =>
+        Response.json({ status: "hidden", maxApprovals: ceiling }),
+    ) => {
+      const sent: DesktopRunnerApprovalMode[] = [];
+      const server = { ceiling, sent };
+      globalThis.fetch = Object.assign(
+        async (request: RequestInfo | URL, init?: RequestInit) => {
+          const received = new Request(request, init);
+          const { pathname } = new URL(received.url);
+          if (pathname.endsWith("/chat/local-runners")) {
+            return readCeiling();
+          }
+          if (received.method !== "POST") {
+            return Response.json({ message: "Not served" }, { status: 404 });
+          }
+          const { approvals } = v.parse(
+            v.object({
+              forwardedProps: v.object({ runTarget: chatCloudRunTargetSchema }),
+            }),
+            await received.json(),
+          ).forwardedProps.runTarget;
+          server.sent.push(approvals);
+          return isApprovalModeWithin(approvals, server.ceiling)
+            ? new Response(
+                [
+                  { type: "RUN_STARTED", runId: "run-next", threadId },
+                  {
+                    type: "RUN_FINISHED",
+                    runId: "run-next",
+                    threadId,
+                    finishReason: "stop",
+                    outcome: { type: "success" },
+                  },
+                ]
+                  .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+                  .join(""),
+                { headers: { "Content-Type": "text/event-stream" } },
+              )
+            : Response.json(
+                {
+                  code: CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit,
+                  message: "Above the organization's limit",
+                },
+                { status: 403 },
+              );
         },
-        { forwardedProps: { runTarget: CHAT_CLOUD_RUN_TARGET } },
-      ]);
-    } finally {
-      unsubscribe();
-      queryClient.clear();
-    }
+        { preconnect: previousFetch.preconnect },
+      );
+      return server;
+    };
+    const answer = async (runtime: ChatRuntime) => {
+      const unsubscribe = runtime.subscribe(() => undefined);
+      try {
+        return await runtime.answerAskUser({
+          toolCallId: CALL_ID,
+          output: { answers: [{ question: "Which side?", answer: "Buyer" }] },
+        });
+      } finally {
+        unsubscribe();
+      }
+    };
+    const fullAutoComposer = { ...context, getRunTarget: () => FULL_AUTO };
+    /** The chat is left long enough for its read, and its runtime, to go. */
+    const leaveUntilSwept = (
+      queryClient: QueryClient,
+      surface: ChatThreadOptionsContext,
+      data: ChatThreadFetched,
+    ) => {
+      const queryKey = chatThreadCacheKey({
+        activeOrganizationId,
+        context: surface,
+        key: threadRef,
+      });
+      queryClient.setQueryData(queryKey, data);
+      queryClient.removeQueries({ queryKey, exact: true });
+    };
+    const readCeiling = async (queryClient: QueryClient) =>
+      await queryClient.query({
+        ...localRunnersOptions(activeOrganizationId),
+        retry: false,
+      });
+
+    test.each([
+      { recorded: "plan", stored: localTarget, composer: localComposer },
+      { recorded: "ask", stored: FULL_AUTO, composer: fullAutoComposer },
+    ] as const)(
+      "stays at $recorded, the level its turn was last sent with, on a runtime rebuilt since",
+      async ({ composer, recorded, stored }) => {
+        const queryClient = new QueryClient();
+        const server = serve("full_auto");
+        await readCeiling(queryClient);
+        const data = waiting(chatCloudRunTarget(recorded), "before");
+        const before = acquireFor(queryClient, data, composer);
+        leaveUntilSwept(queryClient, composer, data);
+        recordBrowserTurnLevel(threadId, QUESTION_ID, recorded);
+        const rebuilt = acquireFor(
+          queryClient,
+          waiting(stored, "after"),
+          composer,
+        );
+        expect(rebuilt).not.toBe(before);
+
+        expect(await answer(rebuilt)).toBe("sent");
+        expect(server.sent).toEqual([recorded]);
+        expect(rebuilt.browserGate.levelFor(CALL_ID)).toBe(recorded);
+        queryClient.clear();
+      },
+    );
+
+    test.each([
+      { state: "was never read", read: async () => await Promise.resolve() },
+      {
+        state: "could not be read",
+        read: async (queryClient: QueryClient) => {
+          const read = await Result.tryPromise(
+            async () => await readCeiling(queryClient),
+          );
+          expect(Result.isError(read)).toBe(true);
+        },
+      },
+    ])(
+      "is within every organization's ceiling while its own $state",
+      async ({ read }) => {
+        const queryClient = new QueryClient();
+        const server = serve("ask", () =>
+          Response.json({ message: "Unavailable" }, { status: 503 }),
+        );
+        await read(queryClient);
+        const runtime = acquireFor(
+          queryClient,
+          waiting(FULL_AUTO, "stored"),
+          fullAutoComposer,
+        );
+        expect(await answer(runtime)).toBe("sent");
+        expect(server.sent).toEqual(["ask"]);
+        queryClient.clear();
+      },
+    );
+
+    test.each([
+      { page: "still open", leave: () => undefined, rebuilt: false },
+      { page: "left and opened again", leave: leaveUntilSwept, rebuilt: true },
+    ])(
+      "is taken after a refusal above a ceiling lowered since it was read, on a page $page",
+      async ({ leave, rebuilt }) => {
+        const queryClient = new QueryClient();
+        const server = serve("full_auto");
+        await readCeiling(queryClient);
+        server.ceiling = "ask";
+        const data = waiting(FULL_AUTO, "stored");
+        const runtime = acquireFor(queryClient, data, fullAutoComposer);
+        expect(await answer(runtime)).toBe("not_sent");
+        const { queryKey } = localRunnersOptions(activeOrganizationId);
+        expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
+        // Nothing observes the read, so it still says what it said.
+        expect(queryClient.getQueryData(queryKey)?.maxApprovals).toBe(
+          "full_auto",
+        );
+        leave(queryClient, fullAutoComposer, data);
+        const next = acquireFor(
+          queryClient,
+          waiting(FULL_AUTO, "reloaded"),
+          fullAutoComposer,
+        );
+        expect(next !== runtime).toBe(rebuilt);
+        expect(await answer(next)).toBe("sent");
+        expect(server.sent).toEqual(["full_auto", "ask"]);
+        queryClient.clear();
+      },
+    );
   });
 
   test.each([true, false])(

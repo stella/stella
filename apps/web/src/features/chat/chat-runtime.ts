@@ -37,6 +37,7 @@ import {
   answerRunTarget,
   CHAT_CLOUD_RUN_TARGET,
   CHAT_LOCAL_RUN_COMPUTER_EVENT,
+  CHAT_LOCAL_RUN_REFUSAL,
   CHAT_LOCAL_RUN_STEER_EVENT,
   chatLocalRunComputerEventSchema,
   type ChatLocalRunQuestionReply,
@@ -93,6 +94,7 @@ import {
 } from "@/components/chat/chat-ui-tools";
 import {
   browserTurnLevel,
+  forgetBrowserTurnLevels,
   recordBrowserTurnLevel,
 } from "@/features/chat/browser-control/browser-approval-state";
 import { createBrowserExtensionTool } from "@/features/chat/browser-control/browser-client-tool";
@@ -905,8 +907,8 @@ export const createChatRuntime = ({
   /** The server turn the latest request runs; null from a new message until
    *  the server names its turn. */
   let turnId = activeTurnId;
-  /** Where the turn the page last sent, answered or loaded runs, which its
-   *  next answer goes by (`answerRunTarget`). */
+  /** Where the turn the page last sent, or loaded, was sent to, which its
+   *  answers go by (`answerRunTarget`). */
   let turnRunTarget = storedRunTarget;
   let postedRunTarget: ChatRunTarget | undefined;
   /** The turn the user last stopped. Its continuations never leave the page:
@@ -1212,8 +1214,23 @@ export const createChatRuntime = ({
     }
     return {
       settle: (failure) => {
-        if (failure === null) {
-          turnRunTarget = postedRunTarget;
+        // The ceiling is below what this page read, if it read one. The turn
+        // drops to a level every organization allows, so its next answer is
+        // taken; kept outside this runtime, which the reload can replace.
+        const turnMessageId = browserTurnId(snapshot.messages);
+        if (
+          turnMessageId !== null &&
+          hasChatErrorCode(failure, CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit)
+        ) {
+          recordBrowserTurnLevel(
+            key.threadId,
+            turnMessageId,
+            answerRunTarget({
+              turn: turnRunTarget,
+              lastSent:
+                browserTurnLevel(key.threadId, turnMessageId) ?? undefined,
+            }).approvals,
+          );
         }
         // A refusal that kept the answers comes back as a response
         // (`refusedChatResponse`) or names the boundary; every other one put
@@ -1443,6 +1460,9 @@ export const createChatRuntime = ({
           },
         );
       }
+      const turnMessageId = messages.findLast(
+        ({ role }) => role === "user",
+      )?.id;
       const prepared = Result.try({
         try: () =>
           buildSendRequestBody({
@@ -1451,8 +1471,15 @@ export const createChatRuntime = ({
             messages: toPersistedChatMessages(messages),
             run: runContext,
             requestBody: normalizeChatContinuationRequestBody(data),
-            turnRunTarget,
-            approvalCeiling: readApprovalCeiling?.(),
+            answers: {
+              turn: turnRunTarget,
+              lastSent:
+                turnMessageId === undefined
+                  ? undefined
+                  : (browserTurnLevel(key.threadId, turnMessageId) ??
+                    undefined),
+              ceiling: readApprovalCeiling?.(),
+            },
           }),
         catch: (cause) =>
           new ChatRequestError({
@@ -1462,13 +1489,10 @@ export const createChatRuntime = ({
           }),
       });
       const requestBody = readQueryResult(prepared);
-      // The turn's browser steps run at the level it was last sent with: a
-      // later pick reaches them only with an answer that lowers it. A send
-      // that names no target runs where the thread runs.
+      // The turn's browser steps run at the level it was last sent with: the
+      // member's message sets it, an answer only lowers it. A send that names
+      // no target runs where the thread runs.
       postedRunTarget = requestBody.runTarget ?? storedRunTarget;
-      const turnMessageId = messages.findLast(
-        ({ role }) => role === "user",
-      )?.id;
       if (turnMessageId !== undefined) {
         recordBrowserTurnLevel(
           key.threadId,
@@ -2993,8 +3017,7 @@ export const buildSendRequestBody = ({
   purpose = "send",
   run,
   requestBody,
-  turnRunTarget,
-  approvalCeiling,
+  answers,
 }: {
   context: ChatThreadOptionsContext | undefined;
   key: ChatThreadKey;
@@ -3005,9 +3028,8 @@ export const buildSendRequestBody = ({
     "parentRunId" | "resume" | "runId" | "threadId"
   >;
   requestBody?: ChatContinuationRequestBody | undefined;
-  /** Where the turn a continuation resumes runs; see `answerRunTarget`. */
-  turnRunTarget?: ChatRunTarget | undefined;
-  approvalCeiling?: DesktopRunnerApprovalMode | undefined;
+  /** The turn a continuation answers, as `answerRunTarget` reads it. */
+  answers?: Omit<Parameters<typeof answerRunTarget>[0], "picked"> | undefined;
 }): ChatSendRequest => {
   const message = messages.at(-1);
   if (!message) {
@@ -3076,9 +3098,9 @@ export const buildSendRequestBody = ({
     requestedTarget:
       message.role === "assistant"
         ? answerRunTarget({
-            turn: turnRunTarget,
+            turn: undefined,
+            ...answers,
             picked: context?.getRunTarget?.(),
-            ceiling: approvalCeiling,
           })
         : requestBody?.runTarget,
     resumesRun: run.resume !== undefined,
@@ -3522,4 +3544,5 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 export const resetChatRequestStateForTests = (): void => {
   activeTurnDocxEditPreferences.clear();
   activeTurnSendModes.clear();
+  forgetBrowserTurnLevels();
 };

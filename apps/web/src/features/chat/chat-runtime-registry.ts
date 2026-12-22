@@ -978,8 +978,7 @@ export const acquireChatRuntime = ({
     key,
     onError: (error) => {
       if (hasChatErrorCode(error, CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit)) {
-        // The ceiling was lowered since it was read; the next answer or
-        // send is held to it.
+        // The ceiling was lowered since it was read; the menu shows it.
         detached(
           queryClient.invalidateQueries({ queryKey: localRunnersKey }),
           "chat-queries.invalidate-approval-ceiling",

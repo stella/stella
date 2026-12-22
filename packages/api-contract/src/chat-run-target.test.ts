@@ -189,24 +189,29 @@ describe("where an answer to a turn that waits goes", () => {
     reasoningEffort: null,
   } as const satisfies ChatRunTarget;
 
-  test("the lowest of the turn's level, the one picked now and the ceiling", () => {
+  test("the lowest of the turn's level, the one last sent, the one picked now and the ceiling", () => {
     const limits = [undefined, ...DESKTOP_RUNNER_APPROVAL_MODES];
     for (const ran of DESKTOP_RUNNER_APPROVAL_MODES) {
       for (const level of limits) {
         for (const ceiling of limits) {
-          const { kind, approvals } = answerRunTarget({
-            turn: chatCloudRunTarget(ran),
-            picked: level === undefined ? computer : chatCloudRunTarget(level),
-            ceiling,
-          });
-          expect(kind).toBe("cloud");
-          const given = [ran, level, ceiling].filter(
-            (mode) => mode !== undefined,
-          );
-          expect(given).toContain(approvals);
-          expect(
-            given.every((mode) => isApprovalModeWithin(approvals, mode)),
-          ).toBe(true);
+          for (const lastSent of limits) {
+            const { kind, approvals } = answerRunTarget({
+              turn: chatCloudRunTarget(ran),
+              lastSent,
+              picked:
+                level === undefined ? computer : chatCloudRunTarget(level),
+              ceiling,
+            });
+            expect(kind).toBe("cloud");
+            // A ceiling not read yet is the lowest one.
+            const given = [ran, level, lastSent, ceiling ?? "ask"].filter(
+              (mode) => mode !== undefined,
+            );
+            expect(given).toContain(approvals);
+            expect(
+              given.every((mode) => isApprovalModeWithin(approvals, mode)),
+            ).toBe(true);
+          }
         }
       }
     }
@@ -215,7 +220,11 @@ describe("where an answer to a turn that waits goes", () => {
   test("a turn whose level on stella is not known goes on at the default", () => {
     for (const turn of [undefined, computer]) {
       expect(
-        answerRunTarget({ turn, picked: chatCloudRunTarget("full_auto") }),
+        answerRunTarget({
+          turn,
+          picked: chatCloudRunTarget("full_auto"),
+          ceiling: "full_auto",
+        }),
       ).toEqual(CHAT_CLOUD_RUN_TARGET);
     }
   });

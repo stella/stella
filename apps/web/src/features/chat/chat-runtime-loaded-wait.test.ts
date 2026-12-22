@@ -568,10 +568,14 @@ const AUTO_CLOUD = {
 
 /** Where an answer to a turn that ran at Full auto goes, by what changed. */
 const SINCE_FULL_AUTO = [
-  { since: "nothing", now: { picked: FULL_AUTO_CLOUD }, sent: FULL_AUTO_CLOUD },
+  {
+    since: "nothing",
+    now: { picked: FULL_AUTO_CLOUD, ceiling: "full_auto" },
+    sent: FULL_AUTO_CLOUD,
+  },
   {
     since: "the level was lowered",
-    now: { picked: AUTO_CLOUD },
+    now: { picked: AUTO_CLOUD, ceiling: "full_auto" },
     sent: AUTO_CLOUD,
   },
   {
@@ -587,7 +591,7 @@ const SINCE_FULL_AUTO = [
   {
     since: "a computer was picked, before the ceiling is read",
     now: { picked: LOCAL_TARGET },
-    sent: FULL_AUTO_CLOUD,
+    sent: CHAT_CLOUD_RUN_TARGET,
   },
   {
     since: "a computer was picked and the ceiling was lowered",
@@ -672,7 +676,7 @@ test.each(SINCE_FULL_AUTO)(
 test("a level raised since does not raise the turn, nor one an answer lowered", async () => {
   const { answer, posted, show, targets, unsubscribe } = await answerOwnTurn(
     AUTO_CLOUD,
-    { picked: FULL_AUTO_CLOUD },
+    { picked: FULL_AUTO_CLOUD, ceiling: "full_auto" },
   );
   try {
     show(NEXT_CALL_ID);
@@ -693,11 +697,12 @@ test("a level raised since does not raise the turn, nor one an answer lowered", 
 });
 
 test.each(TWO_CARDS_PAGES)(
-  "an answer refused above the ceiling keeps its question, answered again at a lower level (restored: $restored)",
+  "an answer refused above the ceiling keeps its question, whose next answer is within every ceiling (restored: $restored)",
   async ({ restored }) => {
     const targets: Targets = {
       picked: FULL_AUTO_CLOUD,
       stored: FULL_AUTO_CLOUD,
+      ceiling: "full_auto",
     };
     const { answer, cardStates, posted, unsubscribe } = await openTwoCards(
       restored,
@@ -723,7 +728,6 @@ test.each(TWO_CARDS_PAGES)(
       await settle();
       expect(cardStates()).toEqual(["input-complete", "input-complete"]);
 
-      targets.picked = CHAT_CLOUD_RUN_TARGET;
       expect(await answerBoth()).toEqual(["sent", "sent"]);
       expect(runTargetsOf(posted)).toEqual([
         FULL_AUTO_CLOUD,
