@@ -239,6 +239,39 @@ test("a save during a drag keeps the redaction on show, and saves once", async (
   expect(await callsTo(page, "clipboard_save_marked_up_image")).toHaveLength(1);
 });
 
+test("a save before the drag is drawn keeps the redaction", async ({
+  page,
+}) => {
+  const { canvas, drag, pick } = await openImageClip(page);
+  await pick("Redact");
+  await drag([85, 133], [85, 133], { release: false });
+  // One task: the page cannot render between the move and the shortcut.
+  await canvas.evaluate((element, width) => {
+    const box = element.getBoundingClientRect();
+    const scale = box.width / width;
+    element.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        clientX: box.x + 310 * scale,
+        clientY: box.y + 156 * scale,
+        pointerId: 1,
+      }),
+    );
+    globalThis.dispatchEvent(
+      new KeyboardEvent("keydown", { ctrlKey: true, key: "Enter" }),
+    );
+  }, IMAGE.width);
+  await expect
+    .poll(async () =>
+      (await tauriInvocations(page)).flatMap(({ command }) =>
+        command.startsWith("clipboard_save_") ? [command] : [],
+      ),
+    )
+    .toEqual(["clipboard_save_marked_up_image"]);
+  const { pixels } = await savedClip(page, [[200, 140]]);
+  expect(pixels).toEqual([[17, 17, 17, 255]]);
+});
+
 test("a save that ends after the editor was dismissed leaves the next clip open", async ({
   page,
 }) => {
