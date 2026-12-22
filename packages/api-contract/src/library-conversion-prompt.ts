@@ -25,10 +25,12 @@ const fieldLines = () =>
   });
 
 const addressLines = () =>
-  LIBRARY_LAW_ADDRESSES.map(({ source, address, provision, wording }) =>
+  LIBRARY_LAW_ADDRESSES.map(({ source, named, address, provision, wording }) =>
     [
-      `${source}: \`${address}\``,
-      ...(provision === null ? [] : [`one provision: add \`${provision}\``]),
+      `${source}. "${named}": \`${address}\``,
+      ...(provision === null
+        ? []
+        : [`"${provision.named}": add \`${provision.fragment}\``]),
       ...(wording === null
         ? []
         : [`the text of one day: \`${wording.address}\``]),
@@ -82,7 +84,7 @@ ${bullets([
   "Give each chapter or section a heading: `#` for the highest level, `##` below it.",
   "In a commentary, let the heading name the provision, such as `# § 2 Posádka`. The section then belongs to that provision of the act in `comments-on`.",
   "Give every footnote its own label within the file, also where the source starts from 1 in each chapter.",
-  "Markdown numbers lists by itself. Where the source numbers a list in another way, write the number as text: `3\\.` or `c)`.",
+  "Markdown numbers lists by itself. Where the source numbers a list in another way, write the number as text: `3\\.`, `3\\)` or `c)`.",
   "Put a backslash before a character of the text that Markdown would read as formatting, such as `*`, `_`, `[` or a `#` at the start of a line.",
   "HTML is read as plain text. Citations inside code are ignored, so do not set the text as code.",
 ])}
@@ -104,7 +106,8 @@ ${LIBRARY_MARKDOWN_EXAMPLE}
 ## 4. Links to the law
 
 - Add a link only where the text itself names the act and the provision, or the decision. The link covers the author's own words: \`[§ 2 odst. 1](address)\`.
-- Never invent an address, a date or an ECLI. When you are not sure, leave plain text and list the place for the person.
+- Build the address from the number the text gives, in the forms below. A reference back, such as "the same act", counts only when the act it means is certain.
+- Never invent an address, a date or an ECLI. A decision named only by its file number stays plain text. When you are not sure, leave plain text and list the place for the person.
 - For a source cited often, list it once in \`references\` and use its key only where the text shows nothing of its own: \`[@lode, § 2 odst. 1]\` is printed as the title and the provision, so a key in place of the author's words would change the text.
 - Fill in \`law-as-of\` only if the book states that day. A link without a date means the text of that day.
 

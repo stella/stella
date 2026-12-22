@@ -96,12 +96,12 @@ nothing is guessed in its place:
 
 The addresses that are looked up:
 
-| Source                | Address                                     | One provision         | The text of one day                                    |
-| --------------------- | ------------------------------------------- | --------------------- | ------------------------------------------------------ |
-| Czech act             | `https://www.e-sbirka.cz/eli/cz/sb/2090/12` | `#par_2-odst_1`       | `https://www.e-sbirka.cz/eli/cz/sb/2090/12/2090-01-01` |
-| Slovak act            | `https://www.slov-lex.sk/eli/sk/zz/2090/34` | `#paragraf-2.odsek-1` | `https://www.slov-lex.sk/eli/sk/zz/2090/34/20900101`   |
-| EU act                | `http://data.europa.eu/eli/reg/2090/1/oj`   | `#art_6.par_1`        | `http://data.europa.eu/eli/reg/2090/1/2090-01-01`      |
-| Decision with an ECLI | `ecli:ECLI:CZ:NS:2090:1.TDO.1.2090.1`       |                       |                                                        |
+| Source                        | Named as                       | Address                                     | One provision                                        | The text of one day                                    |
+| ----------------------------- | ------------------------------ | ------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------ |
+| Czech act                     | zákon č. 12/2090 Sb.           | `https://www.e-sbirka.cz/eli/cz/sb/2090/12` | § 2 odst. 1 písm. a): `#par_2-odst_1-pism_a`         | `https://www.e-sbirka.cz/eli/cz/sb/2090/12/2090-01-01` |
+| Slovak act                    | zákon č. 34/2090 Z. z.         | `https://www.slov-lex.sk/eli/sk/zz/2090/34` | § 2 ods. 1 písm. a): `#paragraf-2.odsek-1.pismeno-a` | `https://www.slov-lex.sk/eli/sk/zz/2090/34/20900101`   |
+| EU act; `reg`, `dir` or `dec` | Regulation (EU) 2090/1         | `http://data.europa.eu/eli/reg/2090/1/oj`   | Article 6(1)(f): `#art_6.par_1.pt_f`                 | `http://data.europa.eu/eli/reg/2090/1/2090-01-01`      |
+| Decision with an ECLI         | ECLI:CZ:NS:2090:1.TDO.1.2090.1 | `ecli:ECLI:CZ:NS:2090:1.TDO.1.2090.1`       |                                                      |                                                        |
 
 The address of an act in another official ELI portal is kept as a link and not
 checked.

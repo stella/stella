@@ -120,11 +120,13 @@ export const LIBRARY_FRONT_MATTER_GUIDE: Record<
 
 type LawAddressGuide = {
   source: string;
+  /** How a text names this source, so that the address can be built from it. */
+  named: string;
   /** The kind the address reader answers with. */
   kind: "decision" | "eu_act" | "national_act";
   address: string;
   /** What to add for one provision, and for the text of one day. */
-  provision: string | null;
+  provision: { fragment: string; named: string } | null;
   wording: { address: string; day: string } | null;
 };
 
@@ -132,9 +134,13 @@ type LawAddressGuide = {
 export const LIBRARY_LAW_ADDRESSES: readonly LawAddressGuide[] = [
   {
     source: "Czech act",
+    named: "zákon č. 12/2090 Sb.",
     kind: "national_act",
     address: "https://www.e-sbirka.cz/eli/cz/sb/2090/12",
-    provision: "#par_2-odst_1",
+    provision: {
+      fragment: "#par_2-odst_1-pism_a",
+      named: "§ 2 odst. 1 písm. a)",
+    },
     wording: {
       address: "https://www.e-sbirka.cz/eli/cz/sb/2090/12/2090-01-01",
       day: "2090-01-01",
@@ -142,19 +148,24 @@ export const LIBRARY_LAW_ADDRESSES: readonly LawAddressGuide[] = [
   },
   {
     source: "Slovak act",
+    named: "zákon č. 34/2090 Z. z.",
     kind: "national_act",
     address: "https://www.slov-lex.sk/eli/sk/zz/2090/34",
-    provision: "#paragraf-2.odsek-1",
+    provision: {
+      fragment: "#paragraf-2.odsek-1.pismeno-a",
+      named: "§ 2 ods. 1 písm. a)",
+    },
     wording: {
       address: "https://www.slov-lex.sk/eli/sk/zz/2090/34/20900101",
       day: "2090-01-01",
     },
   },
   {
-    source: "EU act",
+    source: "EU act; `reg`, `dir` or `dec`",
+    named: "Regulation (EU) 2090/1",
     kind: "eu_act",
     address: "http://data.europa.eu/eli/reg/2090/1/oj",
-    provision: "#art_6.par_1",
+    provision: { fragment: "#art_6.par_1.pt_f", named: "Article 6(1)(f)" },
     wording: {
       address: "http://data.europa.eu/eli/reg/2090/1/2090-01-01",
       day: "2090-01-01",
@@ -162,6 +173,7 @@ export const LIBRARY_LAW_ADDRESSES: readonly LawAddressGuide[] = [
   },
   {
     source: "Decision with an ECLI",
+    named: "ECLI:CZ:NS:2090:1.TDO.1.2090.1",
     kind: "decision",
     address: "ecli:ECLI:CZ:NS:2090:1.TDO.1.2090.1",
     provision: null,

@@ -77,10 +77,12 @@ test("every address the prompt shows is read as it says", () => {
     expect(prompt).toContain(address);
     expect(parseLawAddress(address, new Set()).type).toBe(kind);
     if (provision !== null) {
-      expect(prompt).toContain(provision);
+      expect(prompt).toContain(provision.fragment);
       expect(
-        parseLawAddress(`${address}${provision}`, new Set()),
-      ).toMatchObject({ provision: { type: "anchor" } });
+        parseLawAddress(`${address}${provision.fragment}`, new Set()),
+      ).toMatchObject({
+        provision: { type: "anchor", anchor: provision.fragment.slice(1) },
+      });
     }
     if (wording !== null) {
       expect(prompt).toContain(wording.address);
@@ -289,12 +291,15 @@ test("the public guide states the same facts", async () => {
       const { meaning, value } = LIBRARY_FRONT_MATTER_GUIDE[field];
       return [code(field), meaning, value];
     }),
-    ["Source", "Address", "One provision", "The text of one day"],
-    ...LIBRARY_LAW_ADDRESSES.map(({ source, address, provision, wording }) => [
-      source,
-      code(address),
-      code(provision),
-      code(wording?.address),
+    ["Source", "Named as", "Address", "One provision", "The text of one day"],
+    ...LIBRARY_LAW_ADDRESSES.map((entry) => [
+      entry.source,
+      entry.named,
+      code(entry.address),
+      entry.provision === null
+        ? ""
+        : `${entry.provision.named}: ${code(entry.provision.fragment)}`,
+      code(entry.wording?.address),
     ]),
     ["What", "Limit", "Past it"],
     ...LIBRARY_MARKDOWN_LIMITS.map(({ what, limit, past }) => [
