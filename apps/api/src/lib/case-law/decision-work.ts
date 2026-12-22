@@ -651,90 +651,55 @@ const incomingCanonicalWindowSql = ({
   sql`WITH
     capped AS MATERIALIZED (
       SELECT capped_rows.*,
+             p.language_group_key AS citing_language_group_key,
              row_number() OVER (ORDER BY capped_rows.id)::int AS ordinal
         FROM (${capped}) capped_rows
-    ),
-    distinct_far_decisions AS (
-      SELECT DISTINCT capped.edge_citing_decision_id AS decision_id
-        FROM capped
-       WHERE capped.edge_citing_decision_id IS NOT NULL
-    ),
-    far_decision_groups AS (
-      SELECT d.decision_id, p.language_group_key
-        FROM distinct_far_decisions d
         LEFT JOIN ${publishedCaseLawDecisions} p
-          ON p.id = d.decision_id
-    ),
-    distinct_far_groups AS (
-      SELECT DISTINCT language_group_key
-        FROM far_decision_groups
-       WHERE language_group_key IS NOT NULL
+          ON p.id = capped_rows.edge_citing_decision_id
     ),
     far_group_versions AS (
       SELECT g.language_group_key,
              array_agg(v.id ORDER BY v.id) AS members,
              (array_agg(v.id ORDER BY v.id))[1] AS min_member_id
-        FROM distinct_far_groups g
+        FROM (
+          SELECT DISTINCT capped.citing_language_group_key AS language_group_key
+            FROM capped
+           WHERE capped.citing_language_group_key IS NOT NULL
+        ) g
         CROSS JOIN LATERAL (${groupWorkVersionsSql(sql`g.language_group_key`)}) v
        WHERE v.is_version
        GROUP BY g.language_group_key
     ),
-    far_end_work AS (
-      SELECT fg.decision_id,
-             CASE
-               WHEN gv.members IS NOT NULL AND fg.decision_id = ANY (gv.members)
-                 THEN 'g:' || fg.language_group_key
-               ELSE 'd:' || fg.decision_id::text
-             END AS work_key,
-             CASE
-               WHEN gv.members IS NOT NULL AND fg.decision_id = ANY (gv.members)
-                 THEN gv.members
-               ELSE ARRAY[fg.decision_id]::uuid[]
-             END AS work_members,
-             CASE
-               WHEN gv.members IS NOT NULL AND fg.decision_id = ANY (gv.members)
-                 THEN gv.min_member_id
-               ELSE fg.decision_id
-             END AS min_work_id
-        FROM far_decision_groups fg
-        LEFT JOIN far_group_versions gv
-          ON gv.language_group_key = fg.language_group_key
-    ),
     window_identities AS (
       SELECT c.*,
-             fw.work_key AS citing_work_key,
-             fw.work_members AS citing_work_members,
-             fw.min_work_id AS min_citing_work_id,
+             CASE
+               WHEN gv.members IS NOT NULL AND c.edge_citing_decision_id = ANY (gv.members)
+                 THEN 'g:' || c.citing_language_group_key
+               ELSE 'd:' || c.edge_citing_decision_id::text
+             END AS citing_work_key,
+             CASE
+               WHEN gv.members IS NOT NULL AND c.edge_citing_decision_id = ANY (gv.members)
+                 THEN gv.members
+               ELSE ARRAY[c.edge_citing_decision_id]::uuid[]
+             END AS citing_work_members,
+             CASE
+               WHEN gv.members IS NOT NULL AND c.edge_citing_decision_id = ANY (gv.members)
+                 THEN gv.min_member_id
+               ELSE c.edge_citing_decision_id
+             END AS min_citing_work_id,
              first_value(c.edge_citing_decision_id) OVER (
-               PARTITION BY fw.work_key, c.kind
+               PARTITION BY
+                 CASE
+                   WHEN gv.members IS NOT NULL AND c.edge_citing_decision_id = ANY (gv.members)
+                     THEN 'g:' || c.citing_language_group_key
+                   ELSE 'd:' || c.edge_citing_decision_id::text
+                 END,
+                 c.kind
                ORDER BY c.edge_citing_decision_id
              ) AS min_in_window_citing_id
         FROM capped c
-        JOIN far_end_work fw
-          ON fw.decision_id = c.edge_citing_decision_id
-    ),
-    distinct_probes AS (
-      SELECT DISTINCT
-             citing_work_key,
-             kind,
-             min_in_window_citing_id,
-             citing_work_members
-        FROM window_identities
-       WHERE min_in_window_citing_id > min_citing_work_id
-    ),
-    probe_results AS (
-      SELECT dp.citing_work_key,
-             dp.kind,
-             NOT EXISTS (
-               SELECT 1
-                 FROM unnest(dp.citing_work_members) AS citing_version(id)
-                 JOIN ${caseLawCitations} canonical_rival
-                   ON canonical_rival.citing_decision_id = citing_version.id
-                WHERE citing_version.id < dp.min_in_window_citing_id
-                  AND canonical_rival.kind = dp.kind
-                  AND canonical_rival.cited_decision_id = ANY (${workIds})
-             ) AS is_canonical
-        FROM distinct_probes dp
+        LEFT JOIN far_group_versions gv
+          ON gv.language_group_key = c.citing_language_group_key
     )
     SELECT wi.id,
            wi.citation_text,
@@ -753,7 +718,28 @@ const incomingCanonicalWindowSql = ({
              ELSE pr.is_canonical
            END AS canonical
       FROM window_identities wi
-      LEFT JOIN probe_results pr
+      LEFT JOIN (
+        SELECT dp.citing_work_key,
+               dp.kind,
+               NOT EXISTS (
+                 SELECT 1
+                   FROM unnest(dp.citing_work_members) AS citing_version(id)
+                   JOIN ${caseLawCitations} canonical_rival
+                     ON canonical_rival.citing_decision_id = citing_version.id
+                  WHERE citing_version.id < dp.min_in_window_citing_id
+                    AND canonical_rival.kind = dp.kind
+                    AND canonical_rival.cited_decision_id = ANY (${workIds})
+               ) AS is_canonical
+          FROM (
+            SELECT DISTINCT
+                   citing_work_key,
+                   kind,
+                   min_in_window_citing_id,
+                   citing_work_members
+              FROM window_identities
+             WHERE min_in_window_citing_id > min_citing_work_id
+          ) dp
+      ) pr
         ON pr.citing_work_key = wi.citing_work_key
        AND pr.kind = wi.kind`;
 
