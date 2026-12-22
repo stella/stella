@@ -7,14 +7,6 @@ import {
 import { citingSentenceOf } from "@/features/case-law/citation-check/citing-sentence.logic";
 import type { TextRange } from "@/features/case-law/citation-check/citing-sentence.logic";
 
-/**
- * The link property carrying the whole sentence a link is cited for, which a
- * citation check judges. Absent where no sentence can be attributed to the
- * link. React receives it as `data-citing-sentence`.
- */
-export const CITING_SENTENCE_PROPERTY = "dataCitingSentence";
-export const CITING_SENTENCE_ATTRIBUTE = "data-citing-sentence";
-
 // What a sentence runs through besides plain inline markup.
 const SENTENCE_ELEMENTS: ReadonlySet<string> = new Set([
   ...INLINE_ELEMENTS,
@@ -44,15 +36,18 @@ const addInline = (paragraph: Paragraph, node: ElementContent) => {
   }
 };
 
-const attribute = ({ links, text }: Paragraph) => {
-  for (const target of links) {
-    const sentence = citingSentenceOf({ links, text }, target);
-    if (sentence !== null) {
-      target.link.properties = {
-        ...target.link.properties,
-        [CITING_SENTENCE_PROPERTY]: sentence,
-      };
-    }
+type CitedLink = {
+  paragraph: Paragraph;
+  place: TextRange;
+  /** Undefined until it is asked for. */
+  sentence?: string | null;
+};
+
+const citedLinks = new WeakMap<Element, CitedLink>();
+
+const keep = (paragraph: Paragraph) => {
+  for (const { end, link, start } of paragraph.links) {
+    citedLinks.set(link, { paragraph, place: { start, end } });
   }
 };
 
@@ -77,18 +72,38 @@ const visit = (parent: Root | Element) => {
       addInline(paragraph, child);
       continue;
     }
-    attribute(paragraph);
+    keep(paragraph);
     paragraph = emptyParagraph();
     visit(child);
   }
-  attribute(paragraph);
+  keep(paragraph);
 };
 
 /**
- * Gives every link the sentence it is cited for. Runs before
+ * Keeps the paragraph each link stands in, for `citingSentenceOfLink`. It
+ * reads no sentence: an answer is parsed again at every step of its stream,
+ * and a check is offered only once it is finished. Runs before
  * `rehypeCitationLeadIn`, which moves a court's abbreviation out of the text
  * and onto the link.
  */
 export const rehypeCitingSentence = () => (tree: Root) => {
   visit(tree);
+};
+
+/**
+ * The whole sentence a link of a parsed answer is cited for, which a citation
+ * check judges, or null where none can be attributed to it. Found when first
+ * asked for.
+ */
+export const citingSentenceOfLink = (
+  link: Element | undefined,
+): string | null => {
+  const cited = link === undefined ? undefined : citedLinks.get(link);
+  if (cited === undefined) {
+    return null;
+  }
+  if (cited.sentence === undefined) {
+    cited.sentence = citingSentenceOf(cited.paragraph, cited.place);
+  }
+  return cited.sentence;
 };

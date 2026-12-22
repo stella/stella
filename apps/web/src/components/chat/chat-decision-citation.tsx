@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import type { QueryFunctionContext } from "@tanstack/react-query";
 import { panic } from "better-result";
+import type { Element } from "hast";
 
 import { createCaseLawDecisionPath } from "@stll/api-contract/case-law-decision-route";
 import type { CaseLawDecisionRouteParams } from "@stll/api-contract/case-law-decision-route";
@@ -31,6 +32,7 @@ import {
 } from "@/components/chat/chat-decision-citations.logic";
 import type { ChatUIMessage } from "@/components/chat/chat-ui-tools-types";
 import { useExternalSourceStore } from "@/components/chat/external-source-store";
+import { citingSentenceOfLink } from "@/components/chat/rehype-citing-sentence";
 import { collectAnswerExternalSources } from "@/components/chat/source-chips.logic";
 import { CitationChip } from "@/components/references/citation-chip";
 import { InlineDecisionCitation } from "@/components/references/inline-decision-citation";
@@ -80,8 +82,8 @@ type CommonCitationProps = {
   leadIn?: string | undefined;
   /** Trailing bare court abbreviation absorbed by `rehypeCitationLeadIn`. */
   absorbedCourt?: string | undefined;
-  /** The answer's sentence the citation supports (`rehypeCitingSentence`). */
-  citingSentence?: string | undefined;
+  /** The parsed link, which names the sentence the citation supports. */
+  citingLink?: Element | undefined;
 };
 type ChatDecisionCitationProps = CommonCitationProps & { decisionId: string };
 type ChatRouteDecisionCitationProps = CommonCitationProps & {
@@ -117,7 +119,7 @@ const CitationView = ({
   renderPassage = true,
   leadIn,
   absorbedCourt,
-  citingSentence,
+  citingLink,
   onOpen,
 }: CommonCitationProps & {
   read: DecisionCitationRead;
@@ -158,7 +160,11 @@ const CitationView = ({
       onOpenInSidePanel: onOpen,
       paragraphNumber: paragraph?.courtParagraphNumber ?? null,
     };
-    if (citationCheck?.type !== "on" || citingSentence === undefined) {
+    // Only a finished answer's check asks for the sentence: finding it reads
+    // the whole paragraph for case numbers.
+    const citingSentence =
+      citationCheck?.type === "on" ? citingSentenceOfLink(citingLink) : null;
+    if (citationCheck?.type !== "on" || citingSentence === null) {
       return <InlineDecisionCitation {...inline} />;
     }
     return (

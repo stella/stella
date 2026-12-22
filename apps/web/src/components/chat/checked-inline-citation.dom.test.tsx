@@ -53,6 +53,8 @@ const { ChatAnswerDecisionProvider } = await import("./chat-decision-citation");
 const { StreamdownMentionLink } = await import("./streamdown-mention-link");
 const { citationCheckCatalog } =
   await import("@/features/case-law/citation-check/citation-check-catalog");
+const citingSentences =
+  await import("@/features/case-law/citation-check/citing-sentence.logic");
 const messages = (await import("@/i18n/langs/en.json")).default;
 
 const ORGANIZATION_ID = "citation-org";
@@ -218,7 +220,9 @@ const renderAnswer = async ({
                   >
                     <MessageResponseImpl
                       components={LINK_COMPONENTS}
-                      sourceOffsets
+                      {...(turnStatus === "running"
+                        ? { isAnimating: true }
+                        : { sourceOffsets: true })}
                     >
                       {markdown}
                     </MessageResponseImpl>
@@ -294,6 +298,33 @@ test("a running turn offers no check of a sentence it may still change", async (
 
   expect(checkButton()).toBeNull();
   expect(checks).toEqual([]);
+});
+
+test("an answer's sentences are read only once it offers checks", async () => {
+  answerChecksWith(SUPPORTED);
+  const link = `[${cited.caseNumber}](${CHAT_RESOURCE_HREF_PREFIX.case_law_decision}${cited.id})`;
+  const answer = `The period runs anew (${link}). It lasts ten years, see ${link}.\n\nThe debtor paid in part, see ${link}.`;
+  const read = spyOn(citingSentences, "citingSentenceOf");
+
+  // Every step of a stream parses the answer again.
+  for (let end = link.length; end < answer.length; end += link.length) {
+    await renderAnswer({
+      feature: "enabled",
+      markdown: answer.slice(0, end),
+      turnStatus: "running",
+    });
+    cleanup();
+  }
+  expect(read).not.toHaveBeenCalled();
+  await renderAnswer({ feature: "hidden", markdown: answer });
+  expect(
+    document.querySelectorAll("[data-decision-citation]").length,
+  ).toBeGreaterThan(0);
+  expect(read).not.toHaveBeenCalled();
+  cleanup();
+
+  await renderAnswer({ feature: "enabled", markdown: answer });
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
 });
 
 test("a check runs only when asked for, once, and names its chat", async () => {

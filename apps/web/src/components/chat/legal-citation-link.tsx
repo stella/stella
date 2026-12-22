@@ -1,6 +1,7 @@
 import type { MouseEventHandler, ReactElement, ReactNode } from "react";
 
 import { panic, Result } from "better-result";
+import type { Element } from "hast";
 import { useTranslations } from "use-intl";
 
 import { extractCaseLawDecisionIdFromIdRouteParam } from "@stll/api-contract/case-law-decision-route";
@@ -47,8 +48,8 @@ type LegalCitationLinkProps = {
   leadIn?: string | undefined;
   /** Trailing bare court abbreviation absorbed by `rehypeCitationLeadIn`. */
   absorbedCourt?: string | undefined;
-  /** The answer's sentence the link is cited for (`rehypeCitingSentence`). */
-  citingSentence?: string | undefined;
+  /** The parsed link, which names its sentence (`citingSentenceOfLink`). */
+  citingLink?: Element | undefined;
 };
 
 // One link per citation and no glyph: the citation's own text names the
@@ -274,7 +275,7 @@ export const LegalCitationLink = (props: LegalCitationLinkProps) => {
     return (
       <ChatDecisionCitation
         absorbedCourt={props.absorbedCourt}
-        citingSentence={props.citingSentence}
+        citingLink={props.citingLink}
         decisionId={props.source.caseLawDecision.decisionId}
         leadIn={props.leadIn}
         passage={passage}
@@ -315,7 +316,7 @@ export const LegalCitationLink = (props: LegalCitationLinkProps) => {
     const anchorId = props.anchorId ?? readUrlAnchor(citation.url);
     const decisionProps = {
       absorbedCourt: props.absorbedCourt,
-      citingSentence: props.citingSentence,
+      citingLink: props.citingLink,
       leadIn: props.leadIn,
       passage,
       ...(anchorId === undefined

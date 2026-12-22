@@ -4,7 +4,7 @@ import type { Element, ElementContent, Root } from "hast";
 import { rehypeChatLinks } from "@stll/chat/link-markdown";
 
 import {
-  CITING_SENTENCE_PROPERTY,
+  citingSentenceOfLink,
   rehypeCitingSentence,
 } from "@/components/chat/rehype-citing-sentence";
 
@@ -22,7 +22,7 @@ const sentences = (...blocks: Element[]) => {
   const tree: Root = { type: "root", children: blocks };
   rehypeChatLinks()(tree);
   rehypeCitingSentence()(tree);
-  const found: [string, unknown][] = [];
+  const found: [string, string | null][] = [];
   const walk = (node: Root | Element) => {
     for (const child of node.children) {
       if (child.type !== "element") {
@@ -32,7 +32,7 @@ const sentences = (...blocks: Element[]) => {
         const label = child.children.at(0);
         found.push([
           label?.type === "text" ? label.value : "",
-          child.properties[CITING_SENTENCE_PROPERTY],
+          citingSentenceOfLink(child),
         ]);
       }
       walk(child);
@@ -111,8 +111,8 @@ describe("the sentence a link is cited for", () => {
         ]),
       ),
     ).toEqual([
-      ["21 Cdo 1234/2020", undefined],
-      ["C-131/12", undefined],
+      ["21 Cdo 1234/2020", null],
+      ["C-131/12", null],
     ]);
   });
 
@@ -120,7 +120,7 @@ describe("the sentence a link is cited for", () => {
     const [found] = sentences(
       element("p", [text("word ".repeat(500)), link("C-131/12")]),
     );
-    expect(found).toEqual(["C-131/12", undefined]);
+    expect(found).toEqual(["C-131/12", null]);
   });
 
   test("a link that is the assertion counts as the sentence's own words", () => {
@@ -145,6 +145,6 @@ describe("the sentence a link is cited for", () => {
           link("rozsudek Nejvyššího soudu sp. zn. 21 Cdo 1/2020"),
         ]),
       ).map(([, sentence]) => sentence),
-    ).toEqual([undefined]);
+    ).toEqual([null]);
   });
 });
