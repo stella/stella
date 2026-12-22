@@ -8,6 +8,7 @@ import {
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Avatar, AvatarFallback } from "@stll/ui/avatar";
@@ -48,7 +49,10 @@ import { getWorkspacePrimaryNavItems } from "@/components/workspace-primary-nav"
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { usePublicShellInboxEntryEnabled } from "@/hooks/use-inbox-preview";
-import { usePublicAudience } from "@/hooks/use-public-audience";
+import {
+  type PublicAudience,
+  usePublicAudience,
+} from "@/hooks/use-public-audience";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import { HOTKEYS } from "@/lib/hotkeys";
@@ -156,21 +160,13 @@ export const PublicWorkspaceShell = ({
               <WorkspaceShell
                 endDock={inspector ?? defaultInspector}
                 navigation={{
-                  content:
-                    audience.type === "visitor" ? (
-                      <PublicSidebar
-                        authStatus={authStatus}
-                        requestAuth={requestAuth}
-                      />
-                    ) : (
-                      <Suspense fallback={<MemberSidebarLoading />}>
-                        {audience.type === "member" ? (
-                          <AppSidebar surface={UNTINTED_APP_SIDEBAR_SURFACE} />
-                        ) : (
-                          <MemberSidebarLoading />
-                        )}
-                      </Suspense>
-                    ),
+                  content: (
+                    <PublicShellSidebar
+                      audience={audience}
+                      authStatus={authStatus}
+                      requestAuth={requestAuth}
+                    />
+                  ),
                   mode: "responsive",
                 }}
                 topBar={() => topBar}
@@ -201,6 +197,38 @@ export const PublicWorkspaceShell = ({
       </AppHotkeysProvider>
     </AuthenticatedUserProvider>
   );
+};
+
+type PublicShellSidebarProps = {
+  audience: PublicAudience;
+  authStatus: ReturnType<typeof useClientAuthStatus>;
+  requestAuth: (redirectTo: string) => void;
+};
+
+const PublicShellSidebar = ({
+  audience,
+  authStatus,
+  requestAuth,
+}: PublicShellSidebarProps) => {
+  switch (audience.type) {
+    case "visitor":
+      return (
+        <PublicSidebar authStatus={authStatus} requestAuth={requestAuth} />
+      );
+    // Outside the boundary below: one that suspends after showing this would
+    // keep it in the page, hidden, beside its fallback.
+    case "member-loading":
+      return <MemberSidebarLoading />;
+    case "member":
+      return (
+        <Suspense fallback={<MemberSidebarLoading />}>
+          <AppSidebar surface={UNTINTED_APP_SIDEBAR_SURFACE} />
+        </Suspense>
+      );
+    default:
+      audience satisfies never;
+      return panic("Unhandled public audience");
+  }
 };
 
 const PublicSidebar = ({
