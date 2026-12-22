@@ -8,13 +8,18 @@ import {
   legislationSources,
 } from "@/api/db/schema";
 import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
+import { createPublicStatuteSearch } from "@/api/handlers/legislation/public-search";
 import { searchLegislationHandler } from "@/api/handlers/legislation/search";
+import { createHttpApp } from "@/api/http/app";
+import { routes } from "@/api/http/route";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   LegislationReadDb,
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
+import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
+import { serveForTest } from "@/api/tests/helpers/test-server";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -219,6 +224,44 @@ describe("a withdrawn version is found by no search", () => {
     expect(
       (await search(term, 2, pageOne.nextCursor ?? undefined)).ids,
     ).toEqual([withdrawn]);
+  });
+});
+
+// The route declares a read, so the test database refuses any write it makes.
+test("the public route finds a listed version and only reads", async () => {
+  const term = "verejnost";
+  const listed = await seedVersion({
+    term,
+    occurrences: 4,
+    citationAuthority: 10,
+  });
+  const definition = createPublicStatuteSearch(
+    async (body, _publicDb, observability) =>
+      await searchLegislationHandler(
+        body,
+        legislationDb,
+        observability,
+        searchDependencies,
+      ),
+  );
+  await using server = serveForTest(
+    createHttpApp({
+      routes: routes({ "/law/statutes/search": { POST: definition } }),
+      middleware: [errorBoundary],
+    }),
+  );
+
+  const response = await server.fetch(
+    new Request("http://localhost/law/statutes/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: term, country: "CZE", limit: 10 }),
+    }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    items: [{ documentId: listed }],
   });
 });
 
